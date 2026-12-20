@@ -1,0 +1,783 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  Car,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CornerUpLeft,
+  CornerUpRight,
+  Download,
+  FolderOpen,
+  Link2,
+  List,
+  Move,
+  Navigation,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Sliders,
+  Trash2,
+  Upload,
+  Wrench,
+} from 'lucide-react';
+import {
+  CATALOG,
+  HALL,
+  LIFT_SPECS,
+  ObjectKind,
+  SceneObject,
+  TransformMode,
+} from '../../types';
+import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
+import {
+  computeCarTurningPath,
+  sampleTurningPose,
+  TurnDirection,
+} from '../../utils/turningPath';
+
+type SidebarTab = 'inspector' | 'catalog' | 'list' | 'storage';
+
+interface SidebarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  objects: SceneObject[];
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  onAddObject: (kind: ObjectKind) => void;
+  onDuplicateObject: (id: string) => void;
+  onDeleteObject: (id: string) => void;
+  transformMode: TransformMode;
+  onTransformModeChange: (mode: TransformMode) => void;
+  liftHeight: number;
+  onLiftHeightChange: (h: number) => void;
+  onPlaceCarOnLift: (carId: string) => void;
+  showTurningPath: boolean;
+  onToggleTurningPath: () => void;
+  turnDirection: TurnDirection;
+  onTurnDirectionChange: (dir: TurnDirection) => void;
+  turnProgress: number;
+  onTurnProgressChange: (p: number) => void;
+  turnStraightDist: number;
+  onTurnStraightDistChange: (d: number) => void;
+  onSaveLocal: () => void;
+  onLoadLocal: () => void;
+  onResetDefault: () => void;
+  onExportJson: () => void;
+  onImportJson: (jsonText: string) => void;
+  onCopyShareLink: () => void;
+  statusMessage: string | null;
+}
+
+const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
+  {
+    title: 'Samochody (skala 1:1)',
+    kinds: [
+      'mazda_mx5_nb',
+      'bmw_e46_coupe',
+      'bmw_e46_compact',
+      'subaru_forester_mk2',
+      'nissan_cube',
+      'trabant',
+      'mini_cooper_2000',
+    ],
+  },
+  {
+    title: 'Podnośnik',
+    kinds: ['ravaglioli_kps32'],
+  },
+  {
+    title: 'Wyposażenie warsztatowe i biurowe',
+    kinds: [
+      'rubber_mat',
+      'office_desk',
+      'bhp_lockers',
+      'sofa',
+      'workbench',
+      'tool_cabinet',
+      'tire_rack',
+      'tire_rack_tv',
+      'parts_rack_bay',
+      'milling_machine',
+      'compressor',
+    ],
+  },
+];
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  onToggleCollapse,
+  objects,
+  selectedId,
+  onSelect,
+  onUpdateObject,
+  onAddObject,
+  onDuplicateObject,
+  onDeleteObject,
+  transformMode,
+  onTransformModeChange,
+  liftHeight,
+  onLiftHeightChange,
+  onPlaceCarOnLift,
+  showTurningPath,
+  onToggleTurningPath,
+  turnDirection,
+  onTurnDirectionChange,
+  turnProgress,
+  onTurnProgressChange,
+  turnStraightDist,
+  onTurnStraightDistChange,
+  onSaveLocal,
+  onLoadLocal,
+  onResetDefault,
+  onExportJson,
+  onImportJson,
+  onCopyShareLink,
+  statusMessage,
+}) => {
+  const [tab, setTab] = useState<SidebarTab>('inspector');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedObj = useMemo(
+    () => objects.find((o) => o.id === selectedId) ?? null,
+    [objects, selectedId]
+  );
+
+  const wallDists = useMemo(
+    () => (selectedObj ? computeWallDistances(selectedObj) : null),
+    [selectedObj]
+  );
+
+  const selectedCarPath = useMemo(() => {
+    if (!selectedObj || CATALOG[selectedObj.kind].category !== 'car') return null;
+    return computeCarTurningPath(selectedObj, objects, turnDirection, turnStraightDist);
+  }, [selectedObj, objects, turnDirection, turnStraightDist]);
+
+  const activeTurnPose = useMemo(
+    () => (selectedCarPath ? sampleTurningPose(selectedCarPath, turnProgress) : null),
+    [selectedCarPath, turnProgress]
+  );
+
+  const primaryLift = useMemo(
+    () => objects.find((o) => o.kind === 'ravaglioli_kps32') ?? null,
+    [objects]
+  );
+
+  const carOnLift = useMemo(
+    () => (primaryLift ? findCarOnLift(primaryLift, objects) : null),
+    [primaryLift, objects]
+  );
+
+  const cars = useMemo(
+    () => objects.filter((o) => CATALOG[o.kind].category === 'car'),
+    [objects]
+  );
+
+  const carHeight = carOnLift ? CATALOG[carOnLift.kind].height : null;
+  const roofY = carHeight !== null ? liftHeight + carHeight : null;
+  const distToCeiling = roofY !== null ? HALL.HEIGHT - roofY : null;
+  const isCeilingWarning =
+    distToCeiling !== null && distToCeiling < LIFT_SPECS.SAFE_CEILING_MARGIN;
+
+  const deg = selectedObj
+    ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
+    : 0;
+
+  const setRotationDeg = (newDeg: number) => {
+    if (!selectedObj) return;
+    const norm = ((newDeg % 360) + 360) % 360;
+    onUpdateObject(selectedObj.id, { rotationY: (norm * Math.PI) / 180 });
+  };
+
+  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onImportJson(reader.result);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const formatDist = (d: number) => `${d.toFixed(2)} m`;
+  const distClass = (d: number) =>
+    d < 0 ? 'dist-danger' : d < 0.35 ? 'dist-warn' : 'dist-ok';
+
+  return (
+    <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+      <button
+        className="sidebar-collapse-btn"
+        onClick={onToggleCollapse}
+        title={collapsed ? 'Rozwiń panel boczny' : 'Zwiń panel boczny'}
+      >
+        {collapsed ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+      </button>
+
+      {!collapsed && (
+        <div className="sidebar-inner">
+          {/* Tabs */}
+          <nav className="sidebar-tabs">
+            <button
+              className={`tab-btn ${tab === 'inspector' ? 'active' : ''}`}
+              onClick={() => setTab('inspector')}
+            >
+              <Sliders size={14} />
+              <span>Sterowanie</span>
+            </button>
+            <button
+              className={`tab-btn ${tab === 'catalog' ? 'active' : ''}`}
+              onClick={() => setTab('catalog')}
+            >
+              <Plus size={14} />
+              <span>Dodaj</span>
+            </button>
+            <button
+              className={`tab-btn ${tab === 'list' ? 'active' : ''}`}
+              onClick={() => setTab('list')}
+            >
+              <List size={14} />
+              <span>Obiekty ({objects.length})</span>
+            </button>
+            <button
+              className={`tab-btn ${tab === 'storage' ? 'active' : ''}`}
+              onClick={() => setTab('storage')}
+            >
+              <Save size={14} />
+              <span>Zapis</span>
+            </button>
+          </nav>
+
+          {statusMessage && (
+            <div className="status-toast">
+              <CheckCircle2 size={14} />
+              <span>{statusMessage}</span>
+            </div>
+          )}
+
+          <div className="sidebar-body">
+            {/* === TAB 1: INSPECTOR & LIFT CONTROLS === */}
+            {tab === 'inspector' && (
+              <>
+                {/* Ravaglioli KPS32 Lift Control Card */}
+                <section className={`panel-card ${isCeilingWarning ? 'card-danger' : ''}`}>
+                  <div className="card-header">
+                    <div className="card-title">
+                      <ArrowUpDown size={15} />
+                      <span>Podnośnik Ravaglioli KPS32</span>
+                    </div>
+                    <span className="pill-value">{liftHeight.toFixed(2)} m</span>
+                  </div>
+
+                  <div className="lift-specs-line">
+                    Szer. 3,15 m • Prześwit 2,50 m • Kolumny 2,65 m • Dolna rama
+                  </div>
+
+                  <div className="slider-row">
+                    <label htmlFor="lift-slider">Wysokość podnoszenia (0 – 2,0 m)</label>
+                    <input
+                      id="lift-slider"
+                      type="range"
+                      min={0}
+                      max={LIFT_SPECS.MAX_LIFT_HEIGHT}
+                      step={0.02}
+                      value={liftHeight}
+                      onChange={(e) => onLiftHeightChange(parseFloat(e.target.value))}
+                    />
+                    <div className="slider-ticks">
+                      <span>0,0 m</span>
+                      <span>1,0 m</span>
+                      <span>1,8 m</span>
+                      <span>2,0 m</span>
+                    </div>
+                  </div>
+
+                  {carOnLift ? (
+                    <div className={`clearance-box ${isCeilingWarning ? 'danger' : 'safe'}`}>
+                      <div className="clearance-car">
+                        Na podnośniku: <strong>{carOnLift.label}</strong> (wys.{' '}
+                        {CATALOG[carOnLift.kind].height.toFixed(2)} m)
+                      </div>
+                      <div className="clearance-metric">
+                        {isCeilingWarning ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
+                        <span>
+                          {distToCeiling! <= 0
+                            ? `KOLIZJA Z SUFITEM (${Math.round(distToCeiling! * 100)} cm)!`
+                            : `Dystans dachu do sufitu 3,70 m: ${Math.round(distToCeiling! * 100)} cm`}
+                        </span>
+                      </div>
+                      {isCeilingWarning && (
+                        <div className="clearance-hint">
+                          Przekroczono bezpieczny zapas 20 cm! Maksymalna bezpieczna wysokość dla tego
+                          auta: {Math.max(0, HALL.HEIGHT - carHeight! - 0.2).toFixed(2)} m.
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="clearance-empty">
+                      <span>Brak auta między kolumnami podnośnika.</span>
+                      {primaryLift && (
+                        <button
+                          className="btn-secondary small"
+                          onClick={() => {
+                            const tallestCar = [...cars].sort(
+                              (a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height
+                            )[0];
+                            const targetCar =
+                              selectedObj && CATALOG[selectedObj.kind].category === 'car'
+                                ? selectedObj
+                                : tallestCar;
+                            if (targetCar) onPlaceCarOnLift(targetCar.id);
+                          }}
+                          disabled={cars.length === 0}
+                        >
+                          <Car size={13} />
+                          <span>
+                            {selectedObj && CATALOG[selectedObj.kind].category === 'car'
+                              ? `Wstaw ${selectedObj.label} na podnośnik`
+                              : 'Wstaw auto na podnośnik (test sufitu)'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Selected Object Inspector */}
+                {selectedObj && wallDists ? (
+                  <section className="panel-card">
+                    <div className="card-header">
+                      <div className="card-title">
+                        <Move size={15} />
+                        <span>{selectedObj.label}</span>
+                      </div>
+                      <div className="card-actions">
+                        <button
+                          className="icon-btn"
+                          title="Duplikuj"
+                          onClick={() => onDuplicateObject(selectedObj.id)}
+                        >
+                          <Copy size={14} />
+                        </button>
+                        <button
+                          className="icon-btn danger"
+                          title="Usuń obiekt (Delete)"
+                          onClick={() => onDeleteObject(selectedObj.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="obj-meta">
+                      {CATALOG[selectedObj.kind].length.toFixed(2)} ×{' '}
+                      {CATALOG[selectedObj.kind].width.toFixed(2)} ×{' '}
+                      {CATALOG[selectedObj.kind].height.toFixed(2)} m
+                      {CATALOG[selectedObj.kind].doorSwing
+                        ? ` • Drzwi +${CATALOG[selectedObj.kind].doorSwing!.toFixed(1)} m/str.`
+                        : ''}
+                    </div>
+
+                    {/* Gizmo mode buttons */}
+                    <div className="btn-row">
+                      <button
+                        className={`btn-secondary ${transformMode === 'translate' ? 'active' : ''}`}
+                        onClick={() => onTransformModeChange('translate')}
+                      >
+                        <Move size={13} />
+                        <span>Przesuń (X/Z)</span>
+                      </button>
+                      <button
+                        className={`btn-secondary ${transformMode === 'rotate' ? 'active' : ''}`}
+                        onClick={() => onTransformModeChange('rotate')}
+                      >
+                        <RotateCw size={13} />
+                        <span>Obróć (Y)</span>
+                      </button>
+                    </div>
+
+                    {/* Numeric X / Z / Rotation controls */}
+                    <div className="coord-grid">
+                      <label>
+                        <span>Pozycja X (m)</span>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={YARD.X_MIN}
+                          max={YARD.X_MAX}
+                          value={selectedObj.x}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            if (!Number.isNaN(v)) {
+                              onUpdateObject(selectedObj.id, {
+                                x: Math.max(YARD.X_MIN, Math.min(YARD.X_MAX, v)),
+                              });
+                            }
+                          }}
+                        />
+                      </label>
+                      <label>
+                        <span>Pozycja Z (m)</span>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={YARD.Z_MIN}
+                          max={YARD.Z_MAX}
+                          value={selectedObj.z}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            if (!Number.isNaN(v)) {
+                              onUpdateObject(selectedObj.id, {
+                                z: Math.max(YARD.Z_MIN, Math.min(YARD.Z_MAX, v)),
+                              });
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="rotation-block">
+                      <div className="rot-header">
+                        <span>Obrót osi Y</span>
+                        <strong>{deg}°</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={359}
+                        step={1}
+                        value={deg}
+                        onChange={(e) => setRotationDeg(parseInt(e.target.value, 10))}
+                      />
+                      <div className="rot-presets">
+                        <button onClick={() => setRotationDeg(deg - 90)}>-90°</button>
+                        <button onClick={() => setRotationDeg(deg - 15)}>-15°</button>
+                        <button onClick={() => setRotationDeg(0)}>0°</button>
+                        <button onClick={() => setRotationDeg(deg + 15)}>+15°</button>
+                        <button onClick={() => setRotationDeg(deg + 90)}>+90°</button>
+                      </div>
+                    </div>
+
+                    {/* Turning / Exit Path Controls (for any selected car) */}
+                    {selectedCarPath && (
+                      <div className="turning-path-section">
+                        <label className="turning-toggle-row" htmlFor="turning-path-toggle">
+                          <input
+                            id="turning-path-toggle"
+                            type="checkbox"
+                            checked={showTurningPath}
+                            onChange={onToggleTurningPath}
+                          />
+                          <Navigation size={13} />
+                          <span>Pokaż tor jazdy (R = {selectedCarPath.turnRadius.toFixed(1)} m)</span>
+                        </label>
+
+                        {showTurningPath && (
+                          <>
+                            <div className="btn-row">
+                              <button
+                                className={`btn-secondary ${turnDirection === 'left' ? 'active' : ''}`}
+                                onClick={() => onTurnDirectionChange('left')}
+                              >
+                                <CornerUpLeft size={13} />
+                                <span>Wyjazd w lewo</span>
+                              </button>
+                              <button
+                                className={`btn-secondary ${turnDirection === 'right' ? 'active' : ''}`}
+                                onClick={() => onTurnDirectionChange('right')}
+                              >
+                                <CornerUpRight size={13} />
+                                <span>Wyjazd w prawo</span>
+                              </button>
+                            </div>
+
+                            <div className="slider-row">
+                              <div className="rot-header">
+                                <label htmlFor="turn-progress-slider">Pozycja na torze</label>
+                                <strong>{Math.round(turnProgress * 100)}%</strong>
+                              </div>
+                              <input
+                                id="turn-progress-slider"
+                                type="range"
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                value={turnProgress}
+                                onChange={(e) => onTurnProgressChange(parseFloat(e.target.value))}
+                              />
+                            </div>
+
+                            <div className="slider-row">
+                              <div className="rot-header">
+                                <label htmlFor="turn-straight-slider">Wyjazd prosto przed skrętem</label>
+                                <strong>{turnStraightDist.toFixed(1)} m</strong>
+                              </div>
+                              <input
+                                id="turn-straight-slider"
+                                type="range"
+                                min={0.4}
+                                max={3.2}
+                                step={0.1}
+                                value={turnStraightDist}
+                                onChange={(e) => onTurnStraightDistChange(parseFloat(e.target.value))}
+                              />
+                            </div>
+
+                            <div
+                              className={`clearance-box ${
+                                selectedCarPath.hasWallCollision || selectedCarPath.hasCarCollision
+                                  ? 'danger'
+                                  : 'safe'
+                              }`}
+                            >
+                              <div className="clearance-metric">
+                                {selectedCarPath.hasWallCollision || selectedCarPath.hasCarCollision ? (
+                                  <AlertTriangle size={14} />
+                                ) : (
+                                  <CheckCircle2 size={14} />
+                                )}
+                                <span>
+                                  {activeTurnPose &&
+                                  turnProgress > 0 &&
+                                  (activeTurnPose.wallCollision || activeTurnPose.carCollision)
+                                    ? `Kolizja w pozycji ${Math.round(turnProgress * 100)}% (${
+                                        activeTurnPose.wallCollision ? 'ściana' : 'inne auto'
+                                      })!`
+                                    : selectedCarPath.hasWallCollision && selectedCarPath.hasCarCollision
+                                      ? 'Kolizja na torze ze ścianą i innym autem'
+                                      : selectedCarPath.hasWallCollision
+                                        ? 'Kolizja na torze ze ścianą (zwiększ odcinek prosty)'
+                                        : selectedCarPath.hasCarCollision
+                                          ? 'Kolizja na torze z sąsiednim autem'
+                                          : 'Tor wyjazdu czysty — brak kolizji'}
+                                </span>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Exact distances from nearest walls */}
+                    <div className="wall-dist-section">
+                      <div className="wall-dist-title">
+                        Odległości od najbliższych ścian
+                      </div>
+                      <div className="wall-dist-grid">
+                        <div className={`dist-cell ${distClass(wallDists.left)}`}>
+                          <span>Lewa (-X)</span>
+                          <strong>{formatDist(wallDists.left)}</strong>
+                        </div>
+                        <div className={`dist-cell ${distClass(wallDists.right)}`}>
+                          <span>Prawa (+X)</span>
+                          <strong>{formatDist(wallDists.right)}</strong>
+                        </div>
+                        <div className={`dist-cell ${distClass(wallDists.top)}`}>
+                          <span>Góra (-Z)</span>
+                          <strong>{formatDist(wallDists.top)}</strong>
+                        </div>
+                        <div className={`dist-cell ${distClass(wallDists.bottom)}`}>
+                          <span>Dół (+Z)</span>
+                          <strong>{formatDist(wallDists.bottom)}</strong>
+                        </div>
+                      </div>
+                      <div className={`dist-min-bar ${distClass(wallDists.min)}`}>
+                        {wallDists.min < 0
+                          ? `Kolizja ze ścianą (${wallDists.min.toFixed(2)} m)!`
+                          : `Minimalny odstęp od ściany: ${wallDists.min.toFixed(2)} m`}
+                      </div>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="panel-card empty-hint">
+                    Kliknij dowolne auto, podnośnik lub mebel w hali, aby go przesunąć, obrócić i
+                    sprawdzić dokładne odległości od ścian.
+                  </section>
+                )}
+              </>
+            )}
+
+            {/* === TAB 2: ADD OBJECTS CATALOG === */}
+            {tab === 'catalog' && (
+              <div className="catalog-wrap">
+                {CATALOG_GROUPS.map((group) => (
+                  <section key={group.title} className="panel-card">
+                    <div className="card-title mb-2">
+                      {group.title.includes('Samochody') ? (
+                        <Car size={14} />
+                      ) : (
+                        <Wrench size={14} />
+                      )}
+                      <span>{group.title}</span>
+                    </div>
+                    <div className="catalog-list">
+                      {group.kinds.map((kind) => {
+                        const item = CATALOG[kind];
+                        return (
+                          <button
+                            key={kind}
+                            className="catalog-item"
+                            onClick={() => {
+                              onAddObject(kind);
+                              setTab('inspector');
+                            }}
+                          >
+                            <span
+                              className="color-swatch"
+                              style={{ backgroundColor: item.defaultColor }}
+                            />
+                            <div className="catalog-info">
+                              <div className="catalog-name">{item.name}</div>
+                              <div className="catalog-desc">{item.description}</div>
+                            </div>
+                            <Plus size={15} className="catalog-plus" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+
+            {/* === TAB 3: PLACED OBJECTS LIST === */}
+            {tab === 'list' && (
+              <section className="panel-card">
+                <div className="card-title mb-2">
+                  <List size={14} />
+                  <span>Obiekty w hali ({objects.length})</span>
+                </div>
+                <div className="obj-list">
+                  {objects.map((obj) => {
+                    const spec = CATALOG[obj.kind];
+                    const active = obj.id === selectedId;
+                    return (
+                      <div
+                        key={obj.id}
+                        className={`obj-list-row ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          onSelect(obj.id);
+                          setTab('inspector');
+                        }}
+                      >
+                        <span
+                          className="color-swatch small"
+                          style={{ backgroundColor: obj.color ?? spec.defaultColor }}
+                        />
+                        <div className="obj-list-info">
+                          <div className="obj-list-name">{obj.label}</div>
+                          <div className="obj-list-coords">
+                            X: {obj.x.toFixed(1)} m • Z: {obj.z.toFixed(1)} m
+                          </div>
+                        </div>
+                        <button
+                          className="icon-btn danger"
+                          title="Usuń"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteObject(obj.id);
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* === TAB 4: SAVE / LOAD JSON & LOCALSTORAGE === */}
+            {tab === 'storage' && (
+              <section className="panel-card">
+                <div className="card-title mb-2">
+                  <Save size={14} />
+                  <span>Zapis i wczytywanie układu (JSON)</span>
+                </div>
+                <p className="storage-note">
+                  Zapisz bieżące rozmieszczenie aut, podnośnika i mebli w pamięci przeglądarki
+                  (localStorage) lub wyeksportuj plik JSON.
+                </p>
+
+                <div className="storage-actions">
+                  <button className="btn-primary" onClick={onExportJson}>
+                    <Download size={14} />
+                    <span>Eksportuj układ do pliku JSON</span>
+                  </button>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={14} />
+                    <span>Importuj układ z pliku JSON</span>
+                  </button>
+                  <button className="btn-secondary" onClick={onCopyShareLink}>
+                    <Link2 size={14} />
+                    <span>Kopiuj link z układem</span>
+                  </button>
+                  <div className="divider" />
+                  <button className="btn-secondary" onClick={onSaveLocal}>
+                    <Save size={14} />
+                    <span>Zapisz układ w localStorage</span>
+                  </button>
+                  <button className="btn-secondary" onClick={onLoadLocal}>
+                    <FolderOpen size={14} />
+                    <span>Wczytaj z localStorage</span>
+                  </button>
+                  <div className="divider" />
+                  <button className="btn-danger-outline" onClick={onResetDefault}>
+                    <RotateCcw size={14} />
+                    <span>Przywróć układ domyślny</span>
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* Hidden file input shared by Zapis tab and persistent footer */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={handleFileImport}
+          />
+
+          {/* Always-accessible JSON Export / Import / Share Link Footer */}
+          <div className="sidebar-footer">
+            <button
+              className="footer-action-btn"
+              onClick={onExportJson}
+              title="Eksportuj układ do pliku JSON"
+            >
+              <Download size={13} />
+              <span>Eksport JSON</span>
+            </button>
+            <button
+              className="footer-action-btn"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importuj układ z pliku JSON"
+            >
+              <Upload size={13} />
+              <span>Import JSON</span>
+            </button>
+            <button
+              className="footer-action-btn accent"
+              onClick={onCopyShareLink}
+              title="Kopiuj link z układem (zapisuje pozycje w parametrach URL)"
+            >
+              <Link2 size={13} />
+              <span>Kopiuj link</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+};

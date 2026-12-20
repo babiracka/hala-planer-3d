@@ -1,0 +1,262 @@
+import React from 'react';
+import {
+  AlertTriangle,
+  Box,
+  Camera,
+  Car,
+  DoorClosed,
+  DoorOpen,
+  Flame,
+  Gauge,
+  LogOut,
+  MousePointerClick,
+  Wrench,
+} from 'lucide-react';
+import { SceneObject } from '../../types';
+import { DrivingCameraView } from '../../utils/driftPhysics';
+import { DrivingTelemetry } from '../Scene';
+
+interface WalkthroughHUDProps {
+  locked: boolean;
+  gateOpen: boolean;
+  onToggleGate: () => void;
+  drivingCameraView: DrivingCameraView;
+  onToggleDrivingCamera: () => void;
+  nearbyCar: SceneObject | null;
+  isNearbyDoorOpen: boolean;
+  drivingCar: SceneObject | null;
+  drivingTelemetry: DrivingTelemetry;
+  onOpenDoor: (carId: string) => void;
+  onCloseDoor: (carId: string) => void;
+  onEnterCar: (carId: string) => void;
+  onExitCar: () => void;
+  onExitWalkthrough: () => void;
+}
+
+export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = ({
+  locked,
+  gateOpen,
+  onToggleGate,
+  drivingCameraView,
+  onToggleDrivingCamera,
+  nearbyCar,
+  isNearbyDoorOpen,
+  drivingCar,
+  drivingTelemetry,
+  onOpenDoor,
+  onCloseDoor,
+  onEnterCar,
+  onExitCar,
+  onExitWalkthrough,
+}) => {
+  const isBrokenTrabant = drivingCar?.kind === 'trabant';
+
+  return (
+    <>
+      {locked && !drivingCar && <div className="walkthrough-crosshair" />}
+
+      {isBrokenTrabant && (
+        <div className="trabant-broken-banner" role="alert">
+          <Wrench size={24} className="trabant-broken-icon" />
+          <span>Julek zrób trabanta</span>
+        </div>
+      )}
+
+      {/* === LIVE DRIFT COMBO OVERLAY === */}
+      {drivingCar && !isBrokenTrabant && (drivingTelemetry.isDrifting || drivingTelemetry.driftScore > 0) && (
+        <div className={`drift-live-banner ${drivingTelemetry.isDrifting ? 'active' : 'fading'}`}>
+          <div className="drift-live-angle">
+            <Flame size={20} className="drift-flame-icon" />
+            <span>DRIFT</span>
+            <strong>{drivingTelemetry.slipAngleDeg}°</strong>
+          </div>
+          {drivingTelemetry.driftScore > 0 && (
+            <div className="drift-live-score">
+              +{drivingTelemetry.driftScore.toLocaleString('pl-PL')} pkt
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="walkthrough-hud">
+        {/* === DRIVING MODE HUD === */}
+        {drivingCar ? (
+          isBrokenTrabant ? (
+            <div className="driving-hud trabant-hud">
+              <button
+                className="btn-exit-car"
+                onClick={onExitCar}
+                title="Wysiądź z auta (skrót: E lub F)"
+              >
+                <LogOut size={14} />
+                <span>Wysiądź z auta [E]</span>
+              </button>
+              <button className="btn-secondary small" onClick={onExitWalkthrough}>
+                <Box size={13} />
+                <span>Wróć do 3D</span>
+              </button>
+            </div>
+          ) : (
+            <div className={`driving-hud ${drivingTelemetry.isDrifting ? 'drifting' : ''}`}>
+              <div className="driving-top-row">
+                <div className="driving-car-title">
+                  <Car size={16} />
+                  <span>W aucie: <strong>{drivingCar.label}</strong></span>
+                  <span className={`drivetrain-tag dt-${drivingTelemetry.drivetrain.toLowerCase()}`}>
+                    {drivingTelemetry.drivetrain}
+                  </span>
+                </div>
+
+                <div className="drive-telemetry">
+                  <span className={`drive-gear gear-${drivingTelemetry.gear.toLowerCase()}`}>
+                    {drivingTelemetry.gear}
+                  </span>
+                  <span className="drive-speed-pill">
+                    <Gauge size={14} />
+                    <strong>{drivingTelemetry.speedKmh}</strong> km/h
+                  </span>
+                  {drivingTelemetry.isDrifting && (
+                    <span className="drive-drift-pill">
+                      <Flame size={13} />
+                      <span>{drivingTelemetry.slipAngleDeg}°</span>
+                    </span>
+                  )}
+                  {drivingTelemetry.handbrake && (
+                    <span className="drive-hb-tag">RĘCZNY</span>
+                  )}
+                  {drivingTelemetry.clutchKick && (
+                    <span className="drive-clutch-tag">KOPNIĘCIE</span>
+                  )}
+                  {drivingTelemetry.bestDriftScore > 0 && (
+                    <span className="drive-best-pill" title="Najlepszy drift w tej sesji">
+                      Rekord: <strong>{drivingTelemetry.bestDriftScore.toLocaleString('pl-PL')}</strong>
+                    </span>
+                  )}
+                  {drivingTelemetry.colliding && (
+                    <span className="drive-collision-tag">
+                      <AlertTriangle size={13} />
+                      <span>Przeszkoda!</span>
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  className="btn-exit-car"
+                  onClick={onExitCar}
+                  title="Wysiądź z auta (skrót: E lub F)"
+                >
+                  <LogOut size={14} />
+                  <span>Wysiądź [E]</span>
+                </button>
+              </div>
+
+              <div className="driving-controls-hint">
+                <span>
+                  <span className="key-group">
+                    <kbd>W</kbd>
+                    <kbd>S</kbd>
+                  </span>{' '}
+                  gaz / hamulec •{' '}
+                  <span className="key-group">
+                    <kbd>A</kbd>
+                    <kbd>D</kbd>
+                  </span>{' '}
+                  skręt / kontra • <kbd>Spacja</kbd> ręczny (drift) • <kbd>Shift</kbd> kopnięcie sprzęgła • <kbd>C</kbd> kamera • <kbd>B</kbd> brama
+                </span>
+                <div className="car-interact-actions">
+                  <button
+                    className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
+                    onClick={onToggleDrivingCamera}
+                    title="Przełącz kamerę: Kokpit / Zza auta (skrót: C)"
+                  >
+                    <Camera size={13} />
+                    <span>{drivingCameraView === 'chase' ? 'Zza auta [C]' : 'Kokpit [C]'}</span>
+                  </button>
+                  <button
+                    className={`btn-secondary small ${gateOpen ? 'active' : ''}`}
+                    onClick={onToggleGate}
+                    title="Otwórz / zamknij bramę wjazdową (skrót: B)"
+                  >
+                    {gateOpen ? <DoorOpen size={13} /> : <DoorClosed size={13} />}
+                    <span>{gateOpen ? 'Brama otwarta' : 'Otwórz bramę'}</span>
+                  </button>
+                  <button className="btn-secondary small" onClick={onExitWalkthrough}>
+                    <Box size={13} />
+                    <span>Wróć do 3D</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        ) : (
+          <>
+            {/* === NEARBY CAR INTERACTION PROMPT === */}
+            {nearbyCar && (
+              <div className="car-interact-banner">
+                <div className="car-interact-label">
+                  <Car size={16} />
+                  <span>
+                    <strong>{nearbyCar.label}</strong>
+                    {isNearbyDoorOpen ? ' — drzwi otwarte' : ''}
+                  </span>
+                </div>
+
+                {!isNearbyDoorOpen ? (
+                  <button
+                    className="btn-primary small"
+                    onClick={() => onOpenDoor(nearbyCar.id)}
+                  >
+                    <DoorOpen size={14} />
+                    <span>Otwórz drzwi [E]</span>
+                  </button>
+                ) : (
+                  <div className="car-interact-actions">
+                    <button
+                      className="btn-emerald small"
+                      onClick={() => onEnterCar(nearbyCar.id)}
+                    >
+                      <Car size={14} />
+                      <span>Wsiądź do auta [E]</span>
+                    </button>
+                    <button
+                      className="btn-secondary small"
+                      onClick={() => onCloseDoor(nearbyCar.id)}
+                    >
+                      <DoorClosed size={14} />
+                      <span>Zamknij drzwi</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* === ON-FOOT WALKTHROUGH INSTRUCTIONS === */}
+            {!locked ? (
+              <div className="walkthrough-prompt">
+                <MousePointerClick size={16} />
+                <span>
+                  <strong>Kliknij lub przeciągnij myszką</strong>, aby się rozglądać •{' '}
+                  <span className="key-group">
+                    <kbd>W</kbd>
+                    <kbd>A</kbd>
+                    <kbd>S</kbd>
+                    <kbd>D</kbd>
+                  </span>{' '}
+                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie • <kbd>Shift</kbd> szybciej
+                </span>
+                <button className="btn-secondary small" onClick={onExitWalkthrough}>
+                  <Box size={13} />
+                  <span>Wróć do 3D</span>
+                </button>
+              </div>
+            ) : (
+              <div className="walkthrough-mini">
+                Wys. oczu: 1,70 m • <kbd>WASD</kbd> chodzenie • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  );
+};

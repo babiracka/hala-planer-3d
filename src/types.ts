@@ -1,0 +1,332 @@
+export type CameraMode = '3d' | '2d' | 'walkthrough';
+
+export type TransformMode = 'translate' | 'rotate';
+
+export type ObjectCategory = 'lift' | 'car' | 'equipment';
+
+export type ObjectKind =
+  | 'ravaglioli_kps32'
+  | 'mazda_mx5_nb'
+  | 'bmw_e46_coupe'
+  | 'bmw_e46_compact'
+  | 'subaru_forester_mk2'
+  | 'nissan_cube'
+  | 'trabant'
+  | 'mini_cooper_2000'
+  | 'workbench'
+  | 'tool_cabinet'
+  | 'tire_rack'
+  | 'tire_rack_tv'
+  | 'parts_rack_bay'
+  | 'compressor'
+  | 'rubber_mat'
+  | 'office_desk'
+  | 'sofa'
+  | 'bhp_lockers'
+  | 'milling_machine';
+
+export interface CatalogItem {
+  kind: ObjectKind;
+  name: string;
+  shortName: string;
+  category: ObjectCategory;
+  /** Width along local X axis (meters) */
+  width: number;
+  /** Length along local Z axis (meters) */
+  length: number;
+  /** Height along local Y axis (meters) */
+  height: number;
+  defaultColor: string;
+  /** Door opening width per side (meters) for cars */
+  doorSwing?: number;
+  description: string;
+}
+
+export interface SceneObject {
+  id: string;
+  kind: ObjectKind;
+  label: string;
+  x: number;
+  z: number;
+  /** Rotation around Y axis in radians */
+  rotationY: number;
+  color?: string;
+}
+
+export interface WallDistances {
+  left: number;   // Distance to nearest wall in -X direction
+  right: number;  // Distance to nearest wall in +X direction
+  top: number;    // Distance to nearest wall in -Z direction
+  bottom: number; // Distance to nearest wall in +Z direction
+  min: number;
+  /** World coordinates for rendering dimension lines on the floor */
+  lines: {
+    left: [number, number, number, number];   // x1, z1, x2, z2
+    right: [number, number, number, number];
+    top: [number, number, number, number];
+    bottom: [number, number, number, number];
+  };
+}
+
+export const HALL = {
+  LENGTH: 24.0,
+  WIDTH: 14.5,
+  HEIGHT: 3.7,
+  CORRIDOR_Z_MIN: 5.75,
+  CORRIDOR_Z_MAX: 8.75,
+  GATE_Z_MIN: 5.75,
+  GATE_Z_MAX: 8.75,
+  GATE_HEIGHT: 3.0,
+  LINTEL_Y_MIN: 2.7,
+  LINTEL_Y_MAX: 3.7,
+  WALL_THICKNESS: 0.4,
+  /** Biuro (18 m²): right side when entering through gate (X: 0–4.5, Z: 10.5–14.5) */
+  OFFICE_X_MAX: 4.5,
+  OFFICE_Z_MIN: 10.5,
+  /** WC: next to Biuro against Partition Wall 1 (X: 4.5–6.6, Z: 12.5–14.5) */
+  WC_X_MIN: 4.5,
+  WC_X_MAX: 6.6,
+  WC_Z_MIN: 12.5,
+  PARTITIONS: [
+    { xMin: 6.6, xMax: 7.0 },
+    { xMin: 12.4, xMax: 12.8 },
+    { xMin: 18.2, xMax: 18.6 },
+  ],
+  BAYS: [
+    { id: 'BOKS 1', xMin: 7.0, xMax: 12.4, zMin: 0, zMax: 5.75 },
+    { id: 'BOKS 2', xMin: 12.8, xMax: 18.2, zMin: 0, zMax: 5.75 },
+    { id: 'BOKS 3', xMin: 18.6, xMax: 24.0, zMin: 0, zMax: 5.75 },
+    { id: 'BOKS 4', xMin: 7.0, xMax: 12.4, zMin: 8.75, zMax: 14.5 },
+    { id: 'BOKS 5', xMin: 12.8, xMax: 18.2, zMin: 8.75, zMax: 14.5 },
+    { id: 'BOKS 6', xMin: 18.6, xMax: 24.0, zMin: 8.75, zMax: 14.5 },
+  ],
+} as const;
+
+export const LIFT_SPECS = {
+  TOTAL_WIDTH: 3.15,
+  COLUMN_CLEARANCE: 2.5,
+  DRIVE_THROUGH: 2.35,
+  COLUMN_HEIGHT: 2.65,
+  COLUMN_WIDTH: (3.15 - 2.5) / 2, // 0.325 m
+  MAX_LIFT_HEIGHT: 2.0,
+  SAFE_CEILING_MARGIN: 0.2, // 20 cm
+} as const;
+
+export const CATALOG: Record<ObjectKind, CatalogItem> = {
+  ravaglioli_kps32: {
+    kind: 'ravaglioli_kps32',
+    name: 'Podnośnik Ravaglioli KPS32',
+    shortName: 'Ravaglioli KPS32',
+    category: 'lift',
+    width: 3.15,
+    length: 1.4,
+    height: 2.65,
+    defaultColor: '#1d5fa7',
+    description: 'Dwukolumnowy elektromechaniczny (dolna rama, bez górnej belki), szer. 3,15 m, prześwit 2,50 m, wys. 2,65 m',
+  },
+  mazda_mx5_nb: {
+    kind: 'mazda_mx5_nb',
+    name: 'Mazda MX-5 NB',
+    shortName: 'MX-5 NB',
+    category: 'car',
+    width: 1.68,
+    length: 3.95,
+    height: 1.23,
+    defaultColor: '#c4ccd4',
+    doorSwing: 0.8,
+    description: '3,95 × 1,68 × 1,23 m • Srebrna / Mach Green • Drzwi +0,8 m/str.',
+  },
+  bmw_e46_coupe: {
+    kind: 'bmw_e46_coupe',
+    name: 'BMW E46 Cabrio / Coupe',
+    shortName: 'E46 Coupe',
+    category: 'car',
+    width: 1.76,
+    length: 4.49,
+    height: 1.37,
+    defaultColor: '#6d747c',
+    doorSwing: 0.9,
+    description: '4,49 × 1,76 × 1,37 m • Stahl-grau • Drzwi +0,9 m/str.',
+  },
+  bmw_e46_compact: {
+    kind: 'bmw_e46_compact',
+    name: 'BMW E46 Compact',
+    shortName: 'E46 Compact',
+    category: 'car',
+    width: 1.75,
+    length: 4.26,
+    height: 1.41,
+    defaultColor: '#1e5296',
+    doorSwing: 0.9,
+    description: '4,26 × 1,75 × 1,41 m • Topasblau / Velvetblau • Drzwi +0,9 m/str.',
+  },
+  subaru_forester_mk2: {
+    kind: 'subaru_forester_mk2',
+    name: 'Subaru Forester MK2',
+    shortName: 'Forester MK2',
+    category: 'car',
+    width: 1.73,
+    length: 4.45,
+    height: 1.59,
+    defaultColor: '#c2cad2',
+    doorSwing: 0.8,
+    description: '4,45 × 1,73 × 1,59 m • Srebrny • Drzwi +0,8 m/str.',
+  },
+  nissan_cube: {
+    kind: 'nissan_cube',
+    name: 'Nissan Cube',
+    shortName: 'Nissan Cube',
+    category: 'car',
+    width: 1.69,
+    length: 3.98,
+    height: 1.65,
+    defaultColor: '#f1f4f8',
+    doorSwing: 0.8,
+    description: '3,98 × 1,69 × 1,65 m • Biały • Drzwi +0,8 m/str.',
+  },
+  trabant: {
+    kind: 'trabant',
+    name: 'Trabant 601',
+    shortName: 'Trabant 601',
+    category: 'car',
+    width: 1.51,
+    length: 3.56,
+    height: 1.62,
+    defaultColor: '#8cd17d',
+    doorSwing: 0.8,
+    description: '3,56 × 1,51 × 1,62 m (z bagażnikiem) • Jasnozielony • Drzwi +0,8 m/str.',
+  },
+  mini_cooper_2000: {
+    kind: 'mini_cooper_2000',
+    name: 'Mini Cooper',
+    shortName: 'Mini Cooper',
+    category: 'car',
+    width: 1.69,
+    length: 3.63,
+    height: 1.42,
+    defaultColor: '#16181d',
+    doorSwing: 0.8,
+    description: '3,63 × 1,69 × 1,42 m • Czarne Mini Cooper • Drzwi +0,8 m/str.',
+  },
+  workbench: {
+    kind: 'workbench',
+    name: 'Stół warsztatowy ze ścianką',
+    shortName: 'Stół 2,0×0,8',
+    category: 'equipment',
+    width: 2.0,
+    length: 0.8,
+    height: 1.95,
+    defaultColor: '#b9412c',
+    description: '2,00 × 0,80 × 1,95 m • Blat drewniany, imadło + ścianka narzędziowa',
+  },
+  tool_cabinet: {
+    kind: 'tool_cabinet',
+    name: 'Szafka narzędziowa',
+    shortName: 'Szafka narz.',
+    category: 'equipment',
+    width: 0.78,
+    length: 0.5,
+    height: 0.95,
+    defaultColor: '#c9332b',
+    description: '0,78 × 0,50 × 0,95 m • Wózek warsztatowy z szufladami',
+  },
+  tire_rack: {
+    kind: 'tire_rack',
+    name: 'Regał na opony / części (2,0 m)',
+    shortName: 'Regał 2,0×0,6',
+    category: 'equipment',
+    width: 2.0,
+    length: 0.6,
+    height: 2.2,
+    defaultColor: '#365880',
+    description: '2,00 × 0,60 × 2,20 m • Regał magazynowy z oponami',
+  },
+  tire_rack_tv: {
+    kind: 'tire_rack_tv',
+    name: 'Regał ze ścianką TV (2,0 m)',
+    shortName: 'Regał + TV',
+    category: 'equipment',
+    width: 2.0,
+    length: 0.6,
+    height: 2.2,
+    defaultColor: '#365880',
+    description: '2,00 × 0,60 × 2,20 m • Regał z zabudowaną ścianką i telewizorem 65"',
+  },
+  parts_rack_bay: {
+    kind: 'parts_rack_bay',
+    name: 'Regał na części boksowy (1,6 m)',
+    shortName: 'Regał 1,6×0,6',
+    category: 'equipment',
+    width: 1.6,
+    length: 0.6,
+    height: 2.2,
+    defaultColor: '#3b628f',
+    description: '1,60 × 0,60 × 2,20 m • Regał na części dla najemcy boksu',
+  },
+  compressor: {
+    kind: 'compressor',
+    name: 'Kompresor warsztatowy',
+    shortName: 'Kompresor',
+    category: 'equipment',
+    width: 1.1,
+    length: 0.5,
+    height: 0.95,
+    defaultColor: '#2563a8',
+    description: '1,10 × 0,50 × 0,95 m • Zbiornik 150 L',
+  },
+  rubber_mat: {
+    kind: 'rubber_mat',
+    name: 'Wykładzina gumowa (boks)',
+    shortName: 'Wykładzina gum.',
+    category: 'equipment',
+    width: 5.34,
+    length: 5.68,
+    height: 0.015,
+    defaultColor: '#2b3038',
+    description: '5,34 × 5,68 m • Antypoślizgowa mata gumowa / PVC na podłogę boksu',
+  },
+  office_desk: {
+    kind: 'office_desk',
+    name: 'Biurko biurowe',
+    shortName: 'Biurko',
+    category: 'equipment',
+    width: 1.4,
+    length: 0.7,
+    height: 0.75,
+    defaultColor: '#c59c6d',
+    description: '1,40 × 0,70 × 0,75 m • Blat dębowy, monitor i fotel obrotowy',
+  },
+  sofa: {
+    kind: 'sofa',
+    name: 'Kanapa narożna (strefa chill)',
+    shortName: 'Kanapa 3×2',
+    category: 'equipment',
+    width: 2.0,
+    length: 3.0,
+    height: 0.85,
+    defaultColor: '#475569',
+    description: '3,00 × 2,00 × 0,85 m • Narożnik warsztatowy ze stolikiem',
+  },
+  bhp_lockers: {
+    kind: 'bhp_lockers',
+    name: 'Szafki BHP (ubraniowe)',
+    shortName: 'Szafki BHP',
+    category: 'equipment',
+    width: 1.6,
+    length: 0.5,
+    height: 1.85,
+    defaultColor: '#2563eb',
+    description: '1,60 × 0,50 × 1,85 m • Zestaw 4 metalowych szafek BHP na ubrania robocze',
+  },
+  milling_machine: {
+    kind: 'milling_machine',
+    name: 'Frezarka CNC (zabudowana)',
+    shortName: 'Frezarka CNC',
+    category: 'equipment',
+    width: 2.0,
+    length: 1.0,
+    height: 2.0,
+    defaultColor: '#c89e64',
+    description: '2,00 × 1,00 × 2,00 m • Zabudowana frezarka CNC z oknami z plexi i sterownikiem',
+  },
+};
