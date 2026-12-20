@@ -10,25 +10,31 @@ export interface WallBox2D {
 
 /** Exterior drivable & walkable Smardzów yard bounds (51.029821, 17.069814) */
 export const YARD = {
-  X_MIN: -53.0,
-  X_MAX: 29.2,
-  Z_MIN: -17.5,
-  Z_MAX: 44.0,
+  X_MIN: -48.0,
+  X_MAX: 58.0,
+  Z_MIN: -48.0,
+  Z_MAX: 29.5,
   COORDS_LABEL: '51.029821°N, 17.069814°E',
 } as const;
 
 /** Neighboring buildings & solid exterior boundaries around the Smardzów yard */
 export const EXTERIOR_OBSTACLES: WallBox2D[] = [
-  // South long dark-grey neighbor hall across the 7.5 m concrete lane
-  { xMin: -17.5, xMax: 25.5, zMin: 22.4, zMax: 34.6, name: 'Hala sąsiednia (południe)' },
-  // East twin N-S hall across the grass strip west of our driveway
-  { xMin: -21.5, xMax: -14.0, zMin: -20.0, zMax: 13.5, name: 'Hala sąsiednia (zachód A)' },
-  // West twin N-S hall flanking the central courtyard
-  { xMin: -46.5, xMax: -39.0, zMin: -20.0, zMax: 13.5, name: 'Hala sąsiednia (zachód B)' },
-  // Small gatehouse / portiernia beside the southern exit to the street
-  { xMin: -46.0, xMax: -41.5, zMin: 27.9, zMax: 31.6, name: 'Portiernia' },
-  // Southern treeline / fence strip between plaza and street (leaves 6 m wide exit at X = -52..-46)
-  { xMin: -46.0, xMax: 30.5, zMin: 35.2, zMax: 38.6, name: 'Ogrodzenie południowe' },
+  // Eastern continuation of our own long dark-grey hall (attached seamlessly to our X=24 east wall)
+  { xMin: 24.25, xMax: 54.0, zMin: -0.25, zMax: 14.75, name: 'Hala sąsiednia (wschód)' },
+  // Large nearly-square dark-grey hall across the 9 m north concrete drive lane
+  { xMin: 26.5, xMax: 51.5, zMin: -32.0, zMax: -9.0, name: 'Hala sąsiednia (północ-wschód)' },
+  // East twin N-S warehouse north of our hall & concrete plaza
+  { xMin: -1.5, xMax: 10.0, zMin: -54.0, zMax: -10.8, name: 'Hala sąsiednia (północ A)' },
+  // West twin N-S warehouse flanking the central courtyard
+  { xMin: -31.5, xMax: -20.0, zMin: -54.0, zMax: -11.8, name: 'Hala sąsiednia (północ B)' },
+  // Small gatehouse / portiernia beside the southern main entrance road
+  { xMin: -36.5, xMax: -31.0, zMin: 2.5, zMax: 7.5, name: 'Portiernia' },
+  // Detached dark-roof hall further west across the loop road
+  { xMin: -58.0, xMax: -46.5, zMin: -34.0, zMax: -20.0, name: 'Hala sąsiednia (zachód)' },
+  // Southern treeline / perimeter fence behind our hall (leaves 8.5 m wide exit at X = -45.5..-37)
+  { xMin: -37.0, xMax: 60.0, zMin: 18.6, zMax: 22.0, name: 'Ogrodzenie południowe' },
+  // Eastern perimeter fence beyond the concrete drive lane
+  { xMin: 58.2, xMax: 59.5, zMin: -50.0, zMax: 22.0, name: 'Ogrodzenie wschodnie' },
 ];
 
 /**

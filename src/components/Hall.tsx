@@ -855,8 +855,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
           normalScale={normalScales.ceiling}
           roughnessMap={wallTexCeiling.roughnessMap}
           displacementMap={wallTexCeiling.depthMap}
-          displacementScale={0.018}
-          displacementBias={-0.009}
+          displacementScale={0.006}
+          displacementBias={-0.003}
           color="#f8fafc"
           roughness={0.86}
           side={THREE.FrontSide}
@@ -870,28 +870,28 @@ export const Hall: React.FC<HallProps> = React.memo(({
             <LedFixture key={i} position={f.pos} rotationY={f.rotY} rayTracing={rayTracing} />
           ))}
 
-          {/* Galvanized steel electrical cable tray running along north side of corridor ceiling */}
-          <mesh position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.12, 6.08]}>
-            <boxGeometry args={[HALL.LENGTH - 0.3, 0.045, 0.16]} />
+          {/* Galvanized steel electrical cable tray tucked cleanly above banners along north corridor ceiling */}
+          <mesh position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.045, 6.08]}>
+            <boxGeometry args={[HALL.LENGTH - 0.3, 0.036, 0.14]} />
             <meshStandardMaterial color="#94a3b8" metalness={0.68} roughness={0.36} />
           </mesh>
-          {/* Blue aluminum compressed-air distribution main along south side of corridor ceiling */}
+          {/* Blue aluminum compressed-air distribution main tucked cleanly above banners */}
           <mesh
-            position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.14, 8.42]}
+            position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.048, 8.42]}
             rotation={[0, 0, Math.PI / 2]}
           >
-            <cylinderGeometry args={[0.024, 0.024, HALL.LENGTH - 0.3, 10]} />
+            <cylinderGeometry args={[0.022, 0.022, HALL.LENGTH - 0.3, 10]} />
             <meshStandardMaterial color="#2563eb" metalness={0.45} roughness={0.35} />
           </mesh>
           {/* Ceiling suspension brackets every 4 m */}
           {[3.5, 7.5, 11.5, 15.5, 19.5, 22.8].map((bx, bi) => (
             <group key={`br-${bi}`}>
-              <mesh position={[bx, HALL.HEIGHT - 0.06, 6.08]}>
-                <boxGeometry args={[0.025, 0.12, 0.18]} />
+              <mesh position={[bx, HALL.HEIGHT - 0.024, 6.08]}>
+                <boxGeometry args={[0.024, 0.048, 0.16]} />
                 <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.4} />
               </mesh>
-              <mesh position={[bx, HALL.HEIGHT - 0.07, 8.42]}>
-                <boxGeometry args={[0.025, 0.14, 0.05]} />
+              <mesh position={[bx, HALL.HEIGHT - 0.026, 8.42]}>
+                <boxGeometry args={[0.024, 0.052, 0.05]} />
                 <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.4} />
               </mesh>
             </group>

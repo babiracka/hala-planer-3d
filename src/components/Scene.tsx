@@ -799,7 +799,7 @@ const CameraRig: React.FC<{
       minPolarAngle={0}
       maxPolarAngle={is2D ? 0.001 : Math.PI / 2 - 0.03}
       minDistance={is2D ? 18 : 2.5}
-      maxDistance={is2D ? 185 : 115}
+      maxDistance={is2D ? 360 : 165}
       enabled={!isDraggingGizmo}
     />
   );
@@ -859,7 +859,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       shadows
       dpr={rayTracing ? [1, 1.35] : [1, 1.75]}
       style={{ width: '100%', height: '100%', display: 'block' }}
-      camera={{ position: [-2.5, 16.0, 21.8], fov: 45, near: 0.1, far: 320 }}
+      camera={{ position: [-2.5, 16.0, 21.8], fov: 45, near: 0.1, far: 520 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
@@ -871,7 +871,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <FpsTracker fpsRef={fpsRef} />
       <color attach="background" args={[rayTracing ? '#bcd6ee' : '#c8dcf0']} />
       {cameraMode !== '2d' && (
-        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 78, 225]} />
+        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 110, 320]} />
       )}
 
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
@@ -887,12 +887,12 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
         shadow-radius={rayTracing ? 3 : 2}
-        shadow-camera-left={-44}
-        shadow-camera-right={32}
-        shadow-camera-top={36}
-        shadow-camera-bottom={-24}
+        shadow-camera-left={-60}
+        shadow-camera-right={60}
+        shadow-camera-top={60}
+        shadow-camera-bottom={-45}
         shadow-camera-near={2}
-        shadow-camera-far={90}
+        shadow-camera-far={130}
         shadow-bias={-0.0003}
         shadow-normalBias={0.025}
       />
