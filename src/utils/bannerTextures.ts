@@ -108,14 +108,20 @@ function drawJdmWheel(
   ctx.restore();
 }
 
-/** Generate high-resolution horizontal pitbox banner CanvasTexture */
+const bannerTextureCache = new Map<BannerId, THREE.CanvasTexture>();
+
+/** Generate crisp cached horizontal pitbox banner CanvasTexture (512x160 = 75% less VRAM) */
 export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
+  const cached = bannerTextureCache.get(id);
+  if (cached) return cached;
+
   const W = 1024;
   const H = 320;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = 512;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   if (id === 'nightride') {
     ctx.fillStyle = '#24408f';
@@ -528,7 +534,8 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
+  bannerTextureCache.set(id, tex);
   return tex;
 }
 
@@ -538,14 +545,18 @@ export interface BannerDepthMaps {
   roughnessMap: THREE.CanvasTexture;
 }
 
+let cachedBannerDepthMaps: BannerDepthMaps | null = null;
+
 /**
- * Generates shared physical depth/height, tangent-space normal & roughness maps
+ * Generates shared cached physical depth/height, tangent-space normal & roughness maps
  * for all hanging vinyl/fabric pitbox banners (vertical draping waves, woven fabric
  * micro-grain, reinforced perimeter hem & raised metal grommet eyelets).
  */
 export function createPitboxBannerDepthMaps(): BannerDepthMaps {
-  const W = 512;
-  const H = 160;
+  if (cachedBannerDepthMaps) return cachedBannerDepthMaps;
+
+  const W = 256;
+  const H = 80;
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = W;
   depthCanvas.height = H;
@@ -576,33 +587,31 @@ export function createPitboxBannerDepthMaps(): BannerDepthMaps {
   }
   dCtx.putImageData(img, 0, 0);
 
-  // Welded perimeter hem border (slightly thicker double-layer vinyl edge)
+  // Welded perimeter hem border (scaled for 256x80 depth canvas)
   dCtx.strokeStyle = 'rgba(215, 215, 215, 0.55)';
-  dCtx.lineWidth = 6;
-  dCtx.strokeRect(4, 4, W - 8, H - 8);
+  dCtx.lineWidth = 3;
+  dCtx.strokeRect(2, 2, W - 4, H - 4);
   dCtx.strokeStyle = 'rgba(72, 72, 72, 0.45)';
-  dCtx.lineWidth = 1.5;
-  dCtx.strokeRect(8, 8, W - 16, H - 16);
+  dCtx.lineWidth = 1;
+  dCtx.strokeRect(4, 4, W - 8, H - 8);
 
-  // Metal grommet eyelets (scaled 0.5x from 1024x320 diffuse coordinates)
-  const grommetXs = [12, W * 0.25, W * 0.5, W * 0.75, W - 12];
+  // Metal grommet eyelets (scaled 0.25x from 1024x320 diffuse coordinates)
+  const grommetXs = [6, W * 0.25, W * 0.5, W * 0.75, W - 6];
   for (const gx of grommetXs) {
-    for (const gy of [8, H - 8]) {
-      // Raised metal eyelet ring
-      const ringGrad = dCtx.createRadialGradient(gx, gy, 1.4, gx, gy, 4.2);
+    for (const gy of [4, H - 4]) {
+      const ringGrad = dCtx.createRadialGradient(gx, gy, 0.8, gx, gy, 2.4);
       ringGrad.addColorStop(0.0, '#101010');
       ringGrad.addColorStop(0.45, '#f8f8f8');
       ringGrad.addColorStop(0.85, '#dcdcdc');
       ringGrad.addColorStop(1.0, 'rgba(130, 130, 130, 0)');
       dCtx.fillStyle = ringGrad;
       dCtx.beginPath();
-      dCtx.arc(gx, gy, 4.2, 0, Math.PI * 2);
+      dCtx.arc(gx, gy, 2.4, 0, Math.PI * 2);
       dCtx.fill();
 
-      // Recessed center hole
       dCtx.fillStyle = '#0c0c0c';
       dCtx.beginPath();
-      dCtx.arc(gx, gy, 1.6, 0, Math.PI * 2);
+      dCtx.arc(gx, gy, 0.9, 0, Math.PI * 2);
       dCtx.fill();
     }
   }
@@ -615,14 +624,15 @@ export function createPitboxBannerDepthMaps(): BannerDepthMaps {
     t.wrapS = THREE.ClampToEdgeWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;
     t.colorSpace = THREE.NoColorSpace;
-    t.anisotropy = 8;
+    t.anisotropy = 4;
     t.needsUpdate = true;
     return t;
   };
 
-  return {
+  cachedBannerDepthMaps = {
     depthMap: configure(depthCanvas),
     normalMap: configure(normalCanvas),
     roughnessMap: configure(roughCanvas),
   };
+  return cachedBannerDepthMaps;
 }

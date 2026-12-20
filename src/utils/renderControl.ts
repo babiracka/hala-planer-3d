@@ -1,0 +1,86 @@
+import { DrivetrainType } from './driftPhysics';
+
+/**
+ * Lightweight zero-React-overhead runtime control bus:
+ * - Coordinates on-demand shadow map updates (zero shadow renders when scene is static)
+ * - Coordinates smart planar floor reflection updates (skips idle reflection passes)
+ * - Streams 60 FPS driving telemetry directly to WalkthroughHUD without re-rendering App/Scene/Sidebar
+ */
+
+let shadowDirtyFrames = 3; // Render a few initial frames to capture startup + Suspense mounts
+let reflectorDirty = true;
+
+export function requestShadowMapUpdate(frames = 2): void {
+  if (frames > shadowDirtyFrames) {
+    shadowDirtyFrames = frames;
+  }
+  reflectorDirty = true;
+}
+
+export function consumeShadowMapDirty(): boolean {
+  if (shadowDirtyFrames > 0) {
+    shadowDirtyFrames -= 1;
+    return true;
+  }
+  return false;
+}
+
+export function markReflectorDirty(): void {
+  reflectorDirty = true;
+}
+
+export function consumeReflectorDirty(): boolean {
+  if (reflectorDirty) {
+    reflectorDirty = false;
+    return true;
+  }
+  return false;
+}
+
+export interface DrivingTelemetryData {
+  speedKmh: number;
+  gear: 'N' | 'D' | 'R';
+  steerNorm: number;
+  colliding: boolean;
+  slipAngleDeg: number;
+  isDrifting: boolean;
+  handbrake: boolean;
+  clutchKick: boolean;
+  drivetrain: DrivetrainType;
+  driftScore: number;
+  bestDriftScore: number;
+}
+
+export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
+  speedKmh: 0,
+  gear: 'N',
+  steerNorm: 0,
+  colliding: false,
+  slipAngleDeg: 0,
+  isDrifting: false,
+  handbrake: false,
+  clutchKick: false,
+  drivetrain: 'RWD',
+  driftScore: 0,
+  bestDriftScore: 0,
+};
+
+type TelemetryListener = (data: DrivingTelemetryData) => void;
+const telemetryListeners = new Set<TelemetryListener>();
+let latestTelemetry: DrivingTelemetryData = INITIAL_DRIVING_TELEMETRY;
+
+export function publishDrivingTelemetry(data: DrivingTelemetryData): void {
+  latestTelemetry = data;
+  telemetryListeners.forEach((fn) => fn(data));
+}
+
+export function getLatestDrivingTelemetry(): DrivingTelemetryData {
+  return latestTelemetry;
+}
+
+export function subscribeDrivingTelemetry(listener: TelemetryListener): () => void {
+  telemetryListeners.add(listener);
+  return () => {
+    telemetryListeners.delete(listener);
+  };
+}

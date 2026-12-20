@@ -743,25 +743,26 @@ const CameraRig: React.FC<{
       persp.fov = 45;
       persp.near = 0.1;
       persp.updateProjectionMatrix();
-      camera.position.set(-2.5, 16.0, 21.8);
+      camera.position.set(32.0, 19.5, 25.0);
       camera.up.set(0, 1, 0);
       if (orbitRef.current) {
-        orbitRef.current.target.set(13.0, 0.5, 7.25);
+        orbitRef.current.target.set(11.0, 0.5, 7.25);
         orbitRef.current.update();
       } else {
-        camera.lookAt(13.0, 0.5, 7.25);
+        camera.lookAt(11.0, 0.5, 7.25);
       }
     } else if (cameraMode === '2d') {
       persp.fov = 16;
-      persp.near = 0.1;
+      persp.near = 5.0;
       persp.updateProjectionMatrix();
-      camera.position.set(HALL.LENGTH / 2 + 1.5, 68, HALL.WIDTH / 2 + 0.001);
+      // +X camera offset keeps -X (North / entry gate) pointing UP and +X (South / back wall) pointing DOWN
+      camera.position.set(HALL.LENGTH / 2 + 0.08, 105, HALL.WIDTH / 2);
       camera.up.set(0, 1, 0);
       if (orbitRef.current) {
-        orbitRef.current.target.set(HALL.LENGTH / 2 + 1.5, 0, HALL.WIDTH / 2);
+        orbitRef.current.target.set(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
         orbitRef.current.update();
       } else {
-        camera.lookAt(HALL.LENGTH / 2 + 1.5, 0, HALL.WIDTH / 2);
+        camera.lookAt(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
       }
     }
   }, [cameraMode, camera]);
@@ -796,10 +797,10 @@ const CameraRig: React.FC<{
       dampingFactor={0.08}
       enableRotate={!is2D}
       screenSpacePanning={is2D}
-      minPolarAngle={0}
+      minPolarAngle={is2D ? 0.0005 : 0}
       maxPolarAngle={is2D ? 0.001 : Math.PI / 2 - 0.03}
-      minDistance={is2D ? 18 : 2.5}
-      maxDistance={is2D ? 360 : 165}
+      minDistance={is2D ? 22 : 2.5}
+      maxDistance={is2D ? 560 : 240}
       enabled={!isDraggingGizmo}
     />
   );
@@ -859,7 +860,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       shadows
       dpr={rayTracing ? [1, 1.35] : [1, 1.75]}
       style={{ width: '100%', height: '100%', display: 'block' }}
-      camera={{ position: [-2.5, 16.0, 21.8], fov: 45, near: 0.1, far: 520 }}
+      camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: 800 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
@@ -871,7 +872,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <FpsTracker fpsRef={fpsRef} />
       <color attach="background" args={[rayTracing ? '#bcd6ee' : '#c8dcf0']} />
       {cameraMode !== '2d' && (
-        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 110, 320]} />
+        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
       )}
 
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
@@ -887,12 +888,12 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
         shadow-radius={rayTracing ? 3 : 2}
-        shadow-camera-left={-60}
-        shadow-camera-right={60}
-        shadow-camera-top={60}
-        shadow-camera-bottom={-45}
+        shadow-camera-left={-95}
+        shadow-camera-right={95}
+        shadow-camera-top={95}
+        shadow-camera-bottom={-95}
         shadow-camera-near={2}
-        shadow-camera-far={130}
+        shadow-camera-far={220}
         shadow-bias={-0.0003}
         shadow-normalBias={0.025}
       />

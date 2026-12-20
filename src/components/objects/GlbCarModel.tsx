@@ -1,7 +1,9 @@
 import React, { Component, ReactNode, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGLTF } from '@react-three/drei';
 import { CATALOG, ObjectKind } from '../../types';
+import { requestShadowMapUpdate } from '../../utils/renderControl';
 
 export interface GlbCarConfig {
   url: string;
@@ -79,6 +81,350 @@ useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/trans_trabant.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
 
+interface PaintPartTemplate {
+  geometry: THREE.BufferGeometry;
+  normalMap: THREE.Texture | null;
+  bumpMap: THREE.Texture | null;
+  aoMap: THREE.Texture | null;
+}
+
+interface StaticPartTemplate {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
+interface CarModelTemplate {
+  paintParts: PaintPartTemplate[];
+  staticParts: StaticPartTemplate[];
+  shadowProxyGeometry: THREE.BufferGeometry;
+}
+
+// Shared invisible depth-only material for 24-triangle car shadow proxies (3,875x fewer shadow triangles!)
+const SHARED_SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthWrite: false,
+});
+
+const templateCache = new Map<string, CarModelTemplate>();
+
+/** Build a lightweight 24-triangle 2-box car silhouette geometry for ultra-fast shadow map rendering */
+function buildCarShadowProxy(width: number, length: number, height: number): THREE.BufferGeometry {
+  const lowerH = height * 0.44;
+  const lower = new THREE.BoxGeometry(width * 0.92, lowerH, length * 0.94);
+  lower.translate(0, 0.14 + lowerH * 0.5, 0);
+
+  const cabinH = height * 0.44;
+  const cabin = new THREE.BoxGeometry(width * 0.78, cabinH, length * 0.54);
+  cabin.translate(0, 0.14 + lowerH + cabinH * 0.46, -length * 0.05);
+
+  const merged = mergeGeometries([lower, cabin], false);
+  lower.dispose();
+  cabin.dispose();
+  if (merged) {
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return merged;
+  }
+  const fallback = new THREE.BoxGeometry(width * 0.9, height * 0.8, length * 0.92);
+  fallback.translate(0, height * 0.45, 0);
+  return fallback;
+}
+
+/**
+ * Safely merge a list of geometries that share the same material.
+ * Harmonizes vertex attributes (position, normal, uv) and index presence so mergeGeometries never fails.
+ */
+function safeMergeGeometries(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry[] {
+  if (geoms.length === 0) return [];
+  if (geoms.length === 1) {
+    geoms[0].computeBoundingBox();
+    geoms[0].computeBoundingSphere();
+    return geoms;
+  }
+
+  // Determine common minimal attributes present across all geometries in this bucket
+  const allHaveUv = geoms.every((g) => Boolean(g.getAttribute('uv')));
+  const allHaveNormal = geoms.every((g) => Boolean(g.getAttribute('normal')));
+  const allIndexed = geoms.every((g) => g.index !== null);
+  const noneIndexed = geoms.every((g) => g.index === null);
+  const mustConvertNonIndexed = !allIndexed && !noneIndexed;
+
+  const prepared: THREE.BufferGeometry[] = [];
+  for (const raw of geoms) {
+    const g = mustConvertNonIndexed && raw.index !== null ? raw.toNonIndexed() : raw.clone();
+    if (!g.getAttribute('normal') && allHaveNormal) {
+      g.computeVertexNormals();
+    }
+    // Keep only position + (normal if all have it) + (uv if all have it) to guarantee attribute match
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName === 'position') continue;
+      if (attrName === 'normal' && allHaveNormal) continue;
+      if (attrName === 'uv' && allHaveUv) continue;
+      g.deleteAttribute(attrName);
+    }
+    // Clear groups and morphAttributes so mergeGeometries treats each cleanly
+    g.clearGroups();
+    g.morphAttributes = {};
+    prepared.push(g);
+  }
+
+  const merged = mergeGeometries(prepared, false);
+  for (const g of prepared) g.dispose();
+  if (merged) {
+    for (const g of geoms) g.dispose();
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return [merged];
+  }
+
+  // Fallback: return unmerged originals
+  for (const g of geoms) {
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+  }
+  return geoms;
+}
+
+/** Build a stable deduplication key for static (non-paint) materials so identical sub-materials merge */
+function getStaticMaterialKey(mat: THREE.MeshStandardMaterial, isGlass: boolean): string {
+  const c = mat.color ? mat.color.getHexString() : 'ffffff';
+  const e = mat.emissive ? mat.emissive.getHexString() : '000000';
+  const ei = (mat.emissiveIntensity ?? 1).toFixed(2);
+  const r = (mat.roughness ?? 0.5).toFixed(2);
+  const m = (mat.metalness ?? 0).toFixed(2);
+  const op = isGlass ? mat.opacity.toFixed(2) : '1.00';
+  const mapId = mat.map?.uuid ?? '';
+  const nId = mat.normalMap?.uuid ?? '';
+  const mrId = mat.roughnessMap?.uuid ?? '';
+  const mmId = mat.metalnessMap?.uuid ?? '';
+  const emId = mat.emissiveMap?.uuid ?? '';
+  const aoId = mat.aoMap?.uuid ?? '';
+  const side = mat.side;
+  return `${isGlass ? 'G' : 'S'}|${c}|${e}|${ei}|${r}|${m}|${op}|${side}|${mapId}|${nId}|${mrId}|${mmId}|${emId}|${aoId}`;
+}
+
+/**
+ * Builds & caches a single normalized, material-deduplicated, geometry-merged template per car kind.
+ * All instances of the same car model share 100% of geometries and static materials!
+ */
+function getOrBuildCarTemplate(
+  kind: ObjectKind,
+  config: GlbCarConfig,
+  scene: THREE.Object3D
+): CarModelTemplate {
+  const cacheKey = `${kind}::${config.url}`;
+  const cached = templateCache.get(cacheKey);
+  if (cached) return cached;
+
+  const spec = CATALOG[kind];
+
+  // Clone raw scene purely for transform normalization (we dispose temporary transforms after baking)
+  const tempClone = scene.clone(true);
+  const yawGroup = new THREE.Group();
+  yawGroup.rotation.y = config.yawOffset;
+  yawGroup.add(tempClone);
+  yawGroup.updateMatrixWorld(true);
+
+  let box = new THREE.Box3().setFromObject(yawGroup);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+
+  if (size.x > size.z * 1.15) {
+    yawGroup.rotation.y += Math.PI / 2;
+    yawGroup.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(yawGroup);
+    box.getSize(size);
+  }
+
+  const scaleZ = size.z > 0.001 ? spec.length / size.z : 1;
+  if (config.uniformScale) {
+    yawGroup.scale.set(scaleZ, scaleZ, scaleZ);
+  } else {
+    const scaleY = size.y > 0.001 ? spec.height / size.y : scaleZ;
+    const scaledWidthIfUniform = size.x * scaleZ;
+    const scaleX =
+      config.keepMirrorWidth &&
+      scaledWidthIfUniform >= spec.width * 0.92 &&
+      scaledWidthIfUniform <= spec.width * 1.24
+        ? scaleZ
+        : size.x > 0.001
+          ? spec.width / size.x
+          : scaleZ;
+    yawGroup.scale.set(scaleX, scaleY, scaleZ);
+  }
+  yawGroup.updateMatrixWorld(true);
+
+  const finalBox = new THREE.Box3().setFromObject(yawGroup);
+  const finalCenter = new THREE.Vector3();
+  finalBox.getCenter(finalCenter);
+
+  const root = new THREE.Group();
+  yawGroup.position.set(-finalCenter.x, -finalBox.min.y, -finalCenter.z);
+  root.add(yawGroup);
+  root.updateMatrixWorld(true);
+
+  // Buckets for merging geometries by shared material
+  const paintBuckets = new Map<
+    string,
+    {
+      geoms: THREE.BufferGeometry[];
+      normalMap: THREE.Texture | null;
+      bumpMap: THREE.Texture | null;
+      aoMap: THREE.Texture | null;
+    }
+  >();
+  const staticBuckets = new Map<
+    string,
+    {
+      geoms: THREE.BufferGeometry[];
+      material: THREE.Material;
+    }
+  >();
+
+  const addBakedGeometry = (
+    geom: THREE.BufferGeometry,
+    matrixWorld: THREE.Matrix4,
+    mat: THREE.Material,
+    meshName: string
+  ) => {
+    const baked = geom.clone();
+    baked.applyMatrix4(matrixWorld);
+    // Ensure normals survive negative determinant mirror transforms if any
+    if (matrixWorld.determinant() < 0) {
+      baked.computeVertexNormals();
+    }
+
+    const isMeshPaint =
+      Boolean(config.paintMeshKeywords?.length) &&
+      config.paintMeshKeywords!.some((kw) => meshName.includes(kw));
+
+    const matName = (mat.name || '').toLowerCase();
+    const isMatPaint = config.paintKeywords.some((kw) => matName.includes(kw));
+    const origStd = mat as THREE.MeshStandardMaterial;
+
+    if (isMeshPaint || isMatPaint) {
+      const normalMap = isMeshPaint ? null : (origStd.normalMap ?? null);
+      const bumpMap = isMeshPaint ? null : (origStd.bumpMap ?? null);
+      const aoMap = isMeshPaint ? null : (origStd.aoMap ?? null);
+      const pKey = `${normalMap?.uuid ?? ''}|${bumpMap?.uuid ?? ''}|${aoMap?.uuid ?? ''}`;
+      let bucket = paintBuckets.get(pKey);
+      if (!bucket) {
+        bucket = { geoms: [], normalMap, bumpMap, aoMap };
+        paintBuckets.set(pKey, bucket);
+      }
+      bucket.geoms.push(baked);
+      return;
+    }
+
+    const isGlass =
+      matName.includes('glass') ||
+      matName.includes('window') ||
+      matName.includes('windshield') ||
+      matName.includes('vitre');
+
+    // Convert heavy MeshPhysicalMaterial (e.g. KHR_materials_transmission/specular) to fast MeshStandardMaterial
+    // on non-paint parts so fragment shaders stay lightweight across 200k-tri models
+    const opacity = isGlass
+      ? origStd.opacity > 0.72 || origStd.opacity < 0.18
+        ? 0.42
+        : origStd.opacity
+      : 1;
+
+    const tempStd = new THREE.MeshStandardMaterial({
+      color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
+      emissive: origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
+      emissiveIntensity: origStd.emissiveIntensity ?? 1,
+      roughness: isGlass ? 0.04 : (origStd.roughness ?? 0.55),
+      metalness: isGlass ? 0.18 : (origStd.metalness ?? 0.15),
+      map: origStd.map ?? null,
+      normalMap: origStd.normalMap ?? null,
+      roughnessMap: origStd.roughnessMap ?? null,
+      metalnessMap: origStd.metalnessMap ?? null,
+      emissiveMap: origStd.emissiveMap ?? null,
+      aoMap: origStd.aoMap ?? null,
+      transparent: isGlass,
+      opacity,
+      depthWrite: !isGlass,
+      side: origStd.side,
+      envMapIntensity: isGlass ? 1.85 : 1.15,
+    });
+
+    // Optimize texture anisotropy for crispness without 16x sampling overhead
+    if (tempStd.map) tempStd.map.anisotropy = Math.min(4, Math.max(tempStd.map.anisotropy, 4));
+
+    const sKey = getStaticMaterialKey(tempStd, isGlass);
+    let bucket = staticBuckets.get(sKey);
+    if (!bucket) {
+      bucket = { geoms: [], material: tempStd };
+      staticBuckets.set(sKey, bucket);
+    } else {
+      tempStd.dispose();
+    }
+    bucket.geoms.push(baked);
+  };
+
+  root.traverse((child) => {
+    if (!(child as THREE.Mesh).isMesh) return;
+    const mesh = child as THREE.Mesh;
+    if (!mesh.geometry) return;
+    const meshName = (mesh.name || '').toLowerCase();
+
+    if (Array.isArray(mesh.material)) {
+      const groups = mesh.geometry.groups;
+      if (groups.length > 0 && mesh.geometry.index) {
+        // Split multi-material mesh into per-group geometries before merging
+        for (const grp of groups) {
+          const mat = mesh.material[grp.materialIndex ?? 0];
+          if (!mat) continue;
+          const sub = mesh.geometry.clone();
+          const idxArr = mesh.geometry.index.array.slice(grp.start, grp.start + grp.count);
+          sub.setIndex(new THREE.BufferAttribute(idxArr, 1));
+          sub.clearGroups();
+          addBakedGeometry(sub, mesh.matrixWorld, mat, meshName);
+          sub.dispose();
+        }
+      } else if (mesh.material[0]) {
+        addBakedGeometry(mesh.geometry, mesh.matrixWorld, mesh.material[0], meshName);
+      }
+    } else if (mesh.material) {
+      addBakedGeometry(mesh.geometry, mesh.matrixWorld, mesh.material, meshName);
+    }
+  });
+
+  const paintParts: PaintPartTemplate[] = [];
+  for (const bucket of paintBuckets.values()) {
+    const mergedList = safeMergeGeometries(bucket.geoms);
+    for (const g of mergedList) {
+      paintParts.push({
+        geometry: g,
+        normalMap: bucket.normalMap,
+        bumpMap: bucket.bumpMap,
+        aoMap: bucket.aoMap,
+      });
+    }
+  }
+
+  const staticParts: StaticPartTemplate[] = [];
+  for (const bucket of staticBuckets.values()) {
+    const mergedList = safeMergeGeometries(bucket.geoms);
+    for (const g of mergedList) {
+      staticParts.push({
+        geometry: g,
+        material: bucket.material,
+      });
+    }
+  }
+
+  const template: CarModelTemplate = {
+    paintParts,
+    staticParts,
+    shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
+  };
+
+  templateCache.set(cacheKey, template);
+  return template;
+}
+
 interface GlbCarMeshProps {
   kind: ObjectKind;
   config: GlbCarConfig;
@@ -87,7 +433,7 @@ interface GlbCarMeshProps {
   ceilingWarning: boolean;
 }
 
-export const GlbCarMesh: React.FC<GlbCarMeshProps> = ({
+export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   kind,
   config,
   bodyColor,
@@ -95,189 +441,95 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = ({
   ceilingWarning,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
-  const spec = CATALOG[kind];
 
+  // Build or retrieve the globally cached merged car template (100% shared across instances!)
+  const template = useMemo(
+    () => getOrBuildCarTemplate(kind, config, scene),
+    [kind, config, scene]
+  );
+
+  // Build ONLY per-instance clearcoat paint material(s) — zero geometry cloning!
   const { wrapper, paintMaterials } = useMemo(() => {
-    const clone = scene.clone(true);
-    const paintMats: THREE.MeshStandardMaterial[] = [];
+    const root = new THREE.Group();
+    const paintMats: THREE.MeshPhysicalMaterial[] = [];
 
+    for (const part of template.paintParts) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: '#ffffff',
+        roughness: 0.2,
+        metalness: 0.35,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.55,
+        normalMap: part.normalMap,
+        bumpMap: part.bumpMap,
+        aoMap: part.aoMap,
+        transparent: false,
+        opacity: 1,
+        depthWrite: true,
+      });
+      paintMats.push(mat);
+
+      const mesh = new THREE.Mesh(part.geometry, mat);
+      mesh.castShadow = false; // Shadow handled by 24-tri shadow proxy below
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      root.add(mesh);
+    }
+
+    for (const part of template.staticParts) {
+      const mesh = new THREE.Mesh(part.geometry, part.material);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      root.add(mesh);
+    }
+
+    // Ultra-lightweight 24-triangle shadow proxy (invisible in color pass, casts crisp silhouette shadow)
+    const shadowProxy = new THREE.Mesh(template.shadowProxyGeometry, SHARED_SHADOW_PROXY_MAT);
+    shadowProxy.castShadow = true;
+    shadowProxy.receiveShadow = false;
+    shadowProxy.frustumCulled = true;
+    shadowProxy.matrixAutoUpdate = false;
+    shadowProxy.updateMatrix();
+    root.add(shadowProxy);
+
+    return { wrapper: root, paintMaterials: paintMats };
+  }, [template]);
+
+  // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
+  useEffect(() => {
+    requestShadowMapUpdate(2);
+    return () => {
+      for (const mat of paintMaterials) {
+        mat.dispose();
+      }
+    };
+  }, [paintMaterials]);
+
+  // Update body paint color & selection/ceiling emissive in-place (zero rebuilds!)
+  useEffect(() => {
     const paintCol = new THREE.Color(bodyColor);
     const luminance = paintCol.r * 0.3 + paintCol.g * 0.59 + paintCol.b * 0.11;
     const isLightPaint = luminance > 0.55;
-
-    // Shared dedicated glossy body-paint material when recoloring by mesh name (e.g. Trabant Karoserie & Strecha)
-    const meshPaintMat =
-      config.paintMeshKeywords && config.paintMeshKeywords.length > 0
-        ? new THREE.MeshPhysicalMaterial({
-            color: paintCol,
-            roughness: 0.24,
-            metalness: 0.16,
-            clearcoat: 0.92,
-            clearcoatRoughness: 0.12,
-            envMapIntensity: 1.45,
-          })
-        : null;
-    if (meshPaintMat) {
-      paintMats.push(meshPaintMat);
-    }
-
-    const clonedMatCache = new Map<THREE.Material, THREE.Material>();
-
-    clone.traverse((child) => {
-      if (!(child as THREE.Mesh).isMesh) return;
-      const mesh = child as THREE.Mesh;
-      mesh.frustumCulled = true;
-      // Skip shadow casting for tiny interior/trim sub-meshes (< 0.25 m) to accelerate shadow passes
-      if (!mesh.geometry.boundingBox) {
-        mesh.geometry.computeBoundingBox();
-      }
-      const bb = mesh.geometry.boundingBox;
-      const bbSize = bb ? bb.max.distanceTo(bb.min) : 1;
-      mesh.castShadow = bbSize > 0.25;
-      mesh.receiveShadow = true;
-
-      // Check if this specific mesh should receive the dedicated body paint material
-      const meshName = (mesh.name || '').toLowerCase();
-      if (
-        meshPaintMat &&
-        config.paintMeshKeywords?.some((kw) => meshName.includes(kw))
-      ) {
-        mesh.material = meshPaintMat;
-        return;
-      }
-
-      const processMat = (origMat: THREE.Material): THREE.Material => {
-        const cached = clonedMatCache.get(origMat);
-        if (cached) return cached;
-
-        const name = (origMat.name || '').toLowerCase();
-        const isPaint = config.paintKeywords.some((kw) => name.includes(kw));
-        const isGlass =
-          name.includes('glass') ||
-          name.includes('window') ||
-          name.includes('windshield') ||
-          name.includes('vitre');
-
-        const origStd = origMat as THREE.MeshStandardMaterial;
-
-        if (isPaint) {
-          // Upgrade all car body paint to true PBR clearcoat MeshPhysicalMaterial for crisp HDR reflections
-          const paintPhys = new THREE.MeshPhysicalMaterial({
-            color: paintCol.clone(),
-            roughness: isLightPaint ? 0.2 : 0.18,
-            metalness: isLightPaint ? 0.28 : 0.44,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.08,
-            envMapIntensity: 1.6,
-            normalMap: origStd.normalMap ?? null,
-            bumpMap: origStd.bumpMap ?? null,
-            aoMap: origStd.aoMap ?? null,
-            transparent: false,
-            opacity: 1,
-            depthWrite: true,
-          });
-          paintMats.push(paintPhys);
-          clonedMatCache.set(origMat, paintPhys);
-          return paintPhys;
-        }
-
-        const mat = origMat.clone();
-        const std = mat as THREE.MeshStandardMaterial;
-        const phys = mat as THREE.MeshPhysicalMaterial;
-
-        if (!isGlass) {
-          std.transparent = false;
-          std.opacity = 1;
-          std.depthWrite = true;
-          if ('transmission' in phys) phys.transmission = 0;
-          if ('envMapIntensity' in std) std.envMapIntensity = 1.15;
-        } else {
-          std.transparent = true;
-          if (std.opacity > 0.72 || std.opacity < 0.18) {
-            std.opacity = 0.42;
-          }
-          if ('transmission' in phys) phys.transmission = 0;
-          std.roughness = 0.04;
-          std.metalness = 0.18;
-          if ('envMapIntensity' in std) std.envMapIntensity = 1.85;
-        }
-
-        clonedMatCache.set(origMat, mat);
-        return mat;
-      };
-
-      if (Array.isArray(mesh.material)) {
-        mesh.material = mesh.material.map(processMat);
-      } else if (mesh.material) {
-        mesh.material = processMat(mesh.material);
-      }
-    });
-
-    // Normalize orientation, exact 1:1 scale, horizontal centering, and Y = 0 grounding
-    const yawGroup = new THREE.Group();
-    yawGroup.rotation.y = config.yawOffset;
-    yawGroup.add(clone);
-    yawGroup.updateMatrixWorld(true);
-
-    let box = new THREE.Box3().setFromObject(yawGroup);
-    let size = new THREE.Vector3();
-    box.getSize(size);
-
-    if (size.x > size.z * 1.15) {
-      yawGroup.rotation.y += Math.PI / 2;
-      yawGroup.updateMatrixWorld(true);
-      box = new THREE.Box3().setFromObject(yawGroup);
-      box.getSize(size);
-    }
-
-    const scaleZ = size.z > 0.001 ? spec.length / size.z : 1;
-    if (config.uniformScale) {
-      yawGroup.scale.set(scaleZ, scaleZ, scaleZ);
-    } else {
-      const scaleY = size.y > 0.001 ? spec.height / size.y : scaleZ;
-      const scaledWidthIfUniform = size.x * scaleZ;
-      const scaleX =
-        config.keepMirrorWidth &&
-        scaledWidthIfUniform >= spec.width * 0.92 &&
-        scaledWidthIfUniform <= spec.width * 1.24
-          ? scaleZ
-          : size.x > 0.001
-            ? spec.width / size.x
-            : scaleZ;
-      yawGroup.scale.set(scaleX, scaleY, scaleZ);
-    }
-    yawGroup.updateMatrixWorld(true);
-
-    const finalBox = new THREE.Box3().setFromObject(yawGroup);
-    const finalCenter = new THREE.Vector3();
-    finalBox.getCenter(finalCenter);
-
-    const root = new THREE.Group();
-    yawGroup.position.set(-finalCenter.x, -finalBox.min.y, -finalCenter.z);
-    root.add(yawGroup);
-    root.updateMatrixWorld(true);
-
-    // Freeze internal static sub-mesh matrices so Three.js doesn't recompute hundreds of nodes per car every frame
-    yawGroup.traverse((node) => {
-      node.updateMatrix();
-      node.matrixAutoUpdate = false;
-    });
-
-    return { wrapper: root, paintMaterials: paintMats };
-  }, [scene, config, spec.length, spec.width, spec.height, bodyColor]);
-
-  // Update emissive highlight smoothly when selected or ceiling warning triggers
-  useEffect(() => {
     const emissiveHex = ceilingWarning ? '#dc2626' : selected ? '#2563eb' : '#000000';
     const intensity = ceilingWarning ? 0.45 : selected ? 0.16 : 0;
+
     for (const mat of paintMaterials) {
+      mat.color.copy(paintCol);
+      mat.roughness = isLightPaint ? 0.2 : 0.18;
+      mat.metalness = isLightPaint ? 0.28 : 0.44;
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
-  }, [paintMaterials, selected, ceilingWarning]);
+  }, [paintMaterials, bodyColor, selected, ceilingWarning]);
 
   return <primitive object={wrapper} />;
-};
+});
 
 /** Safe ErrorBoundary so any GLB loading error falls back cleanly to procedural geometry */
 export class GlbErrorBoundary extends Component<

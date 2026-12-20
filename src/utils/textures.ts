@@ -36,40 +36,52 @@ export function createNormalMapFromDepthCanvas(
   const outImg = outCtx.createImageData(w, h);
   const dst = outImg.data;
 
-  const sample = (x: number, y: number): number => {
-    const wx = ((x % w) + w) % w;
-    const wy = ((y % h) + h) % h;
-    return src[(wy * w + wx) * 4] / 255;
-  };
+  // Pre-extract normalized grayscale height channel once for cache-friendly Sobel reads
+  const pixelCount = w * h;
+  const heights = new Float32Array(pixelCount);
+  const inv255 = 1 / 255;
+  for (let i = 0; i < pixelCount; i++) {
+    heights[i] = src[i << 2] * inv255;
+  }
+
+  const isPow2W = (w & (w - 1)) === 0;
+  const isPow2H = (h & (h - 1)) === 0;
+  const maskW = w - 1;
+  const maskH = h - 1;
 
   for (let y = 0; y < h; y++) {
+    const ym1 = isPow2H ? (y - 1) & maskH : (y === 0 ? h - 1 : y - 1);
+    const yp1 = isPow2H ? (y + 1) & maskH : (y === h - 1 ? 0 : y + 1);
+    const rowPrev = ym1 * w;
+    const rowCurr = y * w;
+    const rowNext = yp1 * w;
+
     for (let x = 0; x < w; x++) {
-      const tl = sample(x - 1, y - 1);
-      const t = sample(x, y - 1);
-      const tr = sample(x + 1, y - 1);
-      const l = sample(x - 1, y);
-      const r = sample(x + 1, y);
-      const bl = sample(x - 1, y + 1);
-      const b = sample(x, y + 1);
-      const br = sample(x + 1, y + 1);
+      const xm1 = isPow2W ? (x - 1) & maskW : (x === 0 ? w - 1 : x - 1);
+      const xp1 = isPow2W ? (x + 1) & maskW : (x === w - 1 ? 0 : x + 1);
+
+      const tl = heights[rowPrev + xm1];
+      const t = heights[rowPrev + x];
+      const tr = heights[rowPrev + xp1];
+      const l = heights[rowCurr + xm1];
+      const r = heights[rowCurr + xp1];
+      const bl = heights[rowNext + xm1];
+      const b = heights[rowNext + x];
+      const br = heights[rowNext + xp1];
 
       // 3x3 Sobel derivative
       const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
       const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
 
       // Three.js tangent-space normal convention (+X right, +Y up in UV, +Z out)
-      let nx = -dx * strength;
-      let ny = dy * strength;
-      let nz = 1.0;
-      const invLen = 1 / Math.hypot(nx, ny, nz);
-      nx *= invLen;
-      ny *= invLen;
-      nz *= invLen;
+      const nx = -dx * strength;
+      const ny = dy * strength;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1.0);
 
-      const idx = (y * w + x) * 4;
-      dst[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      dst[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      dst[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      const idx = (rowCurr + x) << 2;
+      dst[idx] = ((nx * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      dst[idx + 1] = ((ny * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      dst[idx + 2] = ((invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
       dst[idx + 3] = 255;
     }
   }
@@ -99,10 +111,14 @@ export function createRoughnessMapFromDepthCanvas(
   const outImg = outCtx.createImageData(w, h);
   const dst = outImg.data;
 
-  for (let i = 0; i < src.length; i += 4) {
-    const height = src[i] / 255;
-    const rough = maxRough - height * (maxRough - minRough);
-    const val = Math.max(0, Math.min(255, Math.round(rough * 255)));
+  const scale = (minRough - maxRough); // negative: higher height -> lower roughness
+  const base = maxRough * 255;
+  const len = src.length;
+
+  for (let i = 0; i < len; i += 4) {
+    let val = (base + src[i] * scale + 0.5) | 0;
+    if (val < 0) val = 0;
+    else if (val > 255) val = 255;
     dst[i] = val;
     dst[i + 1] = val;
     dst[i + 2] = val;
@@ -121,6 +137,41 @@ function getCachedPbr(key: string, factory: () => PbrTextureSet): PbrTextureSet 
   const created = factory();
   pbrCache.set(key, created);
   return created;
+}
+
+/**
+ * Reuse the exact same generated base canvases & GPU Texture.source image across repeat variants!
+ * Eliminates duplicate 512x512 canvas draws, Sobel passes, and GPU VRAM texture uploads.
+ */
+function getSharedPbrVariant(
+  baseKey: string,
+  repeatX: number,
+  repeatY: number,
+  baseFactory: () => PbrTextureSet
+): PbrTextureSet {
+  const variantKey = `${baseKey}:${repeatX}:${repeatY}`;
+  const existing = pbrCache.get(variantKey);
+  if (existing) return existing;
+
+  const base = getCachedPbr(`${baseKey}:__base__`, baseFactory);
+  const cloneTex = (tex: THREE.CanvasTexture): THREE.CanvasTexture => {
+    const c = tex.clone() as THREE.CanvasTexture;
+    c.source = tex.source; // Share single GPU texture upload across all repeat variants
+    c.repeat.set(repeatX, repeatY);
+    c.needsUpdate = true;
+    return c;
+  };
+
+  const depthMap = cloneTex(base.depthMap);
+  const variant: PbrTextureSet = {
+    map: cloneTex(base.map),
+    depthMap,
+    normalMap: cloneTex(base.normalMap),
+    roughnessMap: cloneTex(base.roughnessMap),
+    bumpMap: depthMap,
+  };
+  pbrCache.set(variantKey, variant);
+  return variant;
 }
 
 /**
@@ -182,7 +233,7 @@ export function buildPbrTextureSet(
  * Generates a white ribbed/fluted sandwich panel / PVC wall texture + depth, normal & roughness maps.
  */
 export function createRibbedWallTextures(repeatX = 12, repeatY = 2): PbrTextureSet {
-  return getCachedPbr(`ribbed:${repeatX}:${repeatY}`, () => {
+  return getSharedPbrVariant('ribbed', repeatX, repeatY, () => {
   const size = 512;
 
   // Color / diffuse map
@@ -256,8 +307,8 @@ export function createRibbedWallTextures(repeatX = 12, repeatY = 2): PbrTextureS
   dCtx.fillRect(size / 2 + 2, 0, 2, size);
 
   return buildPbrTextureSet(colorCanvas, depthCanvas, {
-    repeatX,
-    repeatY,
+    repeatX: 1,
+    repeatY: 1,
     normalStrength: 2.2,
     minRough: 0.48,
     maxRough: 0.82,
@@ -564,7 +615,7 @@ export function createOsbTexture(): THREE.CanvasTexture {
  * Generates a bright light-grey outdoor poured concrete yard texture + depth, normal & roughness maps.
  */
 export function createYardConcreteTextures(repeatX = 10, repeatY = 8): PbrTextureSet {
-  return getCachedPbr(`yard_concrete:${repeatX}:${repeatY}`, () => {
+  return getSharedPbrVariant('yard_concrete', repeatX, repeatY, () => {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -651,8 +702,8 @@ export function createYardConcreteTextures(repeatX = 10, repeatY = 8): PbrTextur
   drawJoint('#141414', 3.5);
 
   return buildPbrTextureSet(canvas, depthCanvas, {
-    repeatX,
-    repeatY,
+    repeatX: 1,
+    repeatY: 1,
     normalStrength: 2.6,
     minRough: 0.72,
     maxRough: 0.96,
@@ -668,7 +719,7 @@ export function createYardConcreteTexture(repeatX = 10, repeatY = 8): THREE.Canv
  * Generates a weathered reddish interlocking paving-stone (kostka brukowa) texture + depth, normal & roughness maps.
  */
 export function createPavingStoneTextures(repeatX = 6, repeatY = 2): PbrTextureSet {
-  return getCachedPbr(`paving:${repeatX}:${repeatY}`, () => {
+  return getSharedPbrVariant('paving', repeatX, repeatY, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -734,7 +785,7 @@ export function createPavingStoneTextures(repeatX = 6, repeatY = 2): PbrTextureS
  * Generates a natural green grass / lawn texture + depth, normal & roughness maps.
  */
 export function createGrassTextures(repeatX = 18, repeatY = 18): PbrTextureSet {
-  return getCachedPbr(`grass:${repeatX}:${repeatY}`, () => {
+  return getSharedPbrVariant('grass', repeatX, repeatY, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -813,7 +864,7 @@ export function createGrassTexture(repeatX = 18, repeatY = 18): THREE.CanvasText
  * Generates a weathered dark asphalt road texture + depth, normal & roughness maps.
  */
 export function createAsphaltRoadTextures(repeatX = 14): PbrTextureSet {
-  return getCachedPbr(`asphalt:${repeatX}`, () => {
+  return getSharedPbrVariant('asphalt', repeatX, 1, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -915,7 +966,7 @@ export function getSharedOsbTextures(): PbrTextureSet {
  * Generates warm laminated oak / butcher-block wood texture + depth, normal & roughness maps.
  */
 export function getWoodGrainTextures(repeatX = 2, repeatY = 1): PbrTextureSet {
-  return getCachedPbr(`wood_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('wood', repeatX, repeatY, () => {
     const size = 512;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -996,7 +1047,7 @@ export function getWoodGrainTextures(repeatX = 2, repeatY = 1): PbrTextureSet {
  * Generates woven upholstery fabric texture + depth, normal & roughness maps for the corner sofa.
  */
 export function getFabricTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
-  return getCachedPbr(`fabric_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('fabric', repeatX, repeatY, () => {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -1057,7 +1108,7 @@ export function getFabricTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
  * Generates perforated industrial tool pegboard texture + depth, normal & roughness maps.
  */
 export function getPegboardTextures(repeatX = 4, repeatY = 2): PbrTextureSet {
-  return getCachedPbr(`pegboard_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('pegboard', repeatX, repeatY, () => {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -1124,7 +1175,7 @@ export function getPegboardTextures(repeatX = 4, repeatY = 2): PbrTextureSet {
  * Generates subtle brushed / powder-coated industrial steel texture + depth, normal & roughness maps.
  */
 export function getBrushedMetalTextures(repeatX = 2, repeatY = 2): PbrTextureSet {
-  return getCachedPbr(`brushed_metal_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('brushed_metal', repeatX, repeatY, () => {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -1184,7 +1235,7 @@ export function getBrushedMetalTextures(repeatX = 2, repeatY = 2): PbrTextureSet
  * Generates clean ceramic/gres floor tiles with recessed grout lines (for Biuro & WC).
  */
 export function getCeramicTileTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
-  return getCachedPbr(`ceramic_tile_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('ceramic_tile', repeatX, repeatY, () => {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -1251,7 +1302,7 @@ export function getCeramicTileTextures(repeatX = 5, repeatY = 5): PbrTextureSet 
  * for exterior industrial roofs and neighboring warehouse facades.
  */
 export function getCorrugatedMetalTextures(repeatX = 12, repeatY = 2): PbrTextureSet {
-  return getCachedPbr(`corrugated_${repeatX}_${repeatY}`, () => {
+  return getSharedPbrVariant('corrugated', repeatX, repeatY, () => {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;

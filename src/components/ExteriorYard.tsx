@@ -105,7 +105,7 @@ const NeighborHall: React.FC<{
   ridgeAlong: 'x' | 'z';
   wallColor?: string;
   roofColor?: string;
-  flushWest?: boolean;
+  flushZMax?: boolean;
   claddingTex: PbrTextureSet;
   roofTex: PbrTextureSet;
   normalScale: THREE.Vector2;
@@ -119,7 +119,7 @@ const NeighborHall: React.FC<{
   ridgeAlong,
   wallColor = '#cfd5dc',
   roofColor = '#555b63',
-  flushWest = false,
+  flushZMax = false,
   claddingTex,
   roofTex,
   normalScale,
@@ -132,10 +132,10 @@ const NeighborHall: React.FC<{
   const slopeLen = Math.hypot(halfSpan + 0.25, ridgeHeight);
   const slopeAngle = Math.atan2(ridgeHeight, halfSpan);
   const roofCenterY = wallHeight + ridgeHeight / 2;
-  const roofLenX = flushWest ? w + 0.22 : w + 0.4;
-  const roofOffsetX = flushWest ? 0.11 : 0;
-  const plinthLenX = flushWest ? w + 0.04 : w + 0.08;
-  const plinthOffsetX = flushWest ? 0.02 : 0;
+  const roofLenZ = flushZMax ? d + 0.22 : d + 0.4;
+  const roofOffsetZ = flushZMax ? -0.11 : 0;
+  const plinthLenZ = flushZMax ? d + 0.04 : d + 0.08;
+  const plinthOffsetZ = flushZMax ? -0.02 : 0;
 
   const roofMatProps = {
     map: roofTex.map,
@@ -163,8 +163,8 @@ const NeighborHall: React.FC<{
         />
       </mesh>
       {/* Concrete foundation plinth */}
-      <mesh position={[plinthOffsetX, 0.14, 0]} receiveShadow>
-        <boxGeometry args={[plinthLenX, 0.28, d + 0.08]} />
+      <mesh position={[0, 0.14, plinthOffsetZ]} receiveShadow>
+        <boxGeometry args={[w + 0.08, 0.28, plinthLenZ]} />
         <meshStandardMaterial color="#8f969e" roughness={0.9} />
       </mesh>
 
@@ -172,51 +172,51 @@ const NeighborHall: React.FC<{
       {ridgeAlong === 'x' ? (
         <>
           <mesh
-            position={[roofOffsetX, roofCenterY, -halfSpan / 2]}
+            position={[0, roofCenterY, -halfSpan / 2]}
             rotation={[-slopeAngle, 0, 0]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[roofLenX, 0.14, slopeLen]} />
+            <boxGeometry args={[w + 0.4, 0.14, slopeLen]} />
             <meshStandardMaterial {...roofMatProps} />
           </mesh>
           <mesh
-            position={[roofOffsetX, roofCenterY, halfSpan / 2]}
+            position={[0, roofCenterY, halfSpan / 2]}
             rotation={[slopeAngle, 0, 0]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[roofLenX, 0.14, slopeLen]} />
+            <boxGeometry args={[w + 0.4, 0.14, slopeLen]} />
             <meshStandardMaterial {...roofMatProps} />
           </mesh>
           {/* Ridge cap */}
-          <mesh position={[roofOffsetX, wallHeight + ridgeHeight + 0.04, 0]}>
-            <boxGeometry args={[roofLenX + 0.04, 0.12, 0.24]} />
+          <mesh position={[0, wallHeight + ridgeHeight + 0.04, 0]}>
+            <boxGeometry args={[w + 0.44, 0.12, 0.24]} />
             <meshStandardMaterial color="#3c424a" roughness={0.65} metalness={0.3} />
           </mesh>
         </>
       ) : (
         <>
           <mesh
-            position={[-halfSpan / 2, roofCenterY, 0]}
+            position={[-halfSpan / 2, roofCenterY, roofOffsetZ]}
             rotation={[0, 0, slopeAngle]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[slopeLen, 0.14, d + 0.4]} />
+            <boxGeometry args={[slopeLen, 0.14, roofLenZ]} />
             <meshStandardMaterial {...roofMatProps} />
           </mesh>
           <mesh
-            position={[halfSpan / 2, roofCenterY, 0]}
+            position={[halfSpan / 2, roofCenterY, roofOffsetZ]}
             rotation={[0, 0, -slopeAngle]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[slopeLen, 0.14, d + 0.4]} />
+            <boxGeometry args={[slopeLen, 0.14, roofLenZ]} />
             <meshStandardMaterial {...roofMatProps} />
           </mesh>
-          <mesh position={[0, wallHeight + ridgeHeight + 0.04, 0]}>
-            <boxGeometry args={[0.24, 0.12, d + 0.44]} />
+          <mesh position={[0, wallHeight + ridgeHeight + 0.04, roofOffsetZ]}>
+            <boxGeometry args={[0.24, 0.12, roofLenZ + 0.04]} />
             <meshStandardMaterial color="#3c424a" roughness={0.65} metalness={0.3} />
           </mesh>
         </>
@@ -227,26 +227,27 @@ const NeighborHall: React.FC<{
 
 /**
  * 1:1 exterior yard & logistics park surroundings for Smardzów (51.029821, 17.069814):
- * Our hall (X: 0..24.0, Z: 0..14.5) occupies the western section of the southern long dark-grey hall:
- * - Seamlessly adjoined on the east (X: 24.28..54.0) by the eastern continuation of the same building
- * - West entry gate (X = 0) opens onto a concrete apron connecting directly to the wide maneuvering plaza
- * - North drive lane (Z: -9..0) separates us from the large NE dark-grey hall & twin N-S warehouses
- * - Southern treeline, perimeter fence & public asphalt road directly behind our south wall (Z > 14.5)
+ * Compass alignment (matching the satellite photo with North UP in 2D top-down view):
+ * - -X = North (our 14.5 m front wall with 3 m gate opens directly North onto the 14 m concrete plaza)
+ * - +X = South (our 24.0 m depth runs vertically North->South toward the treeline & public asphalt road)
+ * - -Z = East (eastern ~70 m continuation of the same 24 m deep dark-grey building + 40 x 37 m NE hall)
+ * - +Z = West (wide concrete maneuvering plaza, twin N-S warehouses, central courtyard & Portiernia)
  */
 export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
   showLabels,
   cameraMode,
   onBackgroundClick,
 }) => {
-  const yardConcreteWide = useMemo(() => createYardConcreteTextures(12, 4), []);
-  const yardConcreteStrip = useMemo(() => createYardConcreteTextures(3, 10), []);
-  const yardConcreteApron = useMemo(() => createYardConcreteTextures(4, 4), []);
-  const yardConcreteCourtyard = useMemo(() => createYardConcreteTextures(5, 10), []);
-  const pavingTex = useMemo(() => createPavingStoneTextures(8, 2), []);
-  const grassTex = useMemo(() => createGrassTextures(28, 26), []);
-  const asphaltTex = useMemo(() => createAsphaltRoadTextures(22), []);
-  const neighborWallTex = useMemo(() => getCorrugatedMetalTextures(10, 1), []);
-  const neighborRoofTex = useMemo(() => getCorrugatedMetalTextures(14, 3), []);
+  const yardConcreteWide = useMemo(() => createYardConcreteTextures(4, 18), []);
+  const yardConcretePlaza = useMemo(() => createYardConcreteTextures(6, 16), []);
+  const yardConcreteStrip = useMemo(() => createYardConcreteTextures(16, 3), []);
+  const yardConcreteCourtyard = useMemo(() => createYardConcreteTextures(14, 7), []);
+  const yardConcreteConnector = useMemo(() => createYardConcreteTextures(2, 8), []);
+  const pavingTex = useMemo(() => createPavingStoneTextures(2, 10), []);
+  const grassTex = useMemo(() => createGrassTextures(32, 42), []);
+  const asphaltTex = useMemo(() => createAsphaltRoadTextures(28), []);
+  const neighborWallTex = useMemo(() => getCorrugatedMetalTextures(14, 1), []);
+  const neighborRoofTex = useMemo(() => getCorrugatedMetalTextures(18, 4), []);
 
   const normalScales = useMemo(
     () => ({
@@ -268,51 +269,60 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     color,
   });
 
-  // Trees along the southern street treeline behind our hall, western loop edge, and eastern greenery
+  // Mature deciduous trees scaled 1:1 to the rescaled Smardzów complex
+  // (-X = North, +X = South, -Z = East, +Z = West)
   const trees = useMemo<Array<{ pos: [number, number, number]; scale: number; shade: string }>>(
     () => [
-      // Southern treeline along the asphalt street (with gap at X = -45.5..-37 for main entrance)
-      { pos: [-56.0, 0, 19.2], scale: 1.25, shade: '#355e2d' },
-      { pos: [-50.0, 0, 19.6], scale: 1.15, shade: '#406f35' },
-      { pos: [-32.0, 0, 16.5], scale: 1.18, shade: '#3c6833' },
-      { pos: [-26.0, 0, 17.8], scale: 1.28, shade: '#345a2b' },
-      { pos: [-20.0, 0, 18.4], scale: 1.22, shade: '#447239' },
-      { pos: [-14.0, 0, 19.0], scale: 1.25, shade: '#38632f' },
-      { pos: [-7.5, 0, 19.8], scale: 1.3, shade: '#305729' },
-      { pos: [-1.0, 0, 20.0], scale: 1.2, shade: '#3e6b35' },
-      { pos: [6.0, 0, 20.2], scale: 1.25, shade: '#36602e' },
-      { pos: [13.0, 0, 20.3], scale: 1.3, shade: '#427038' },
-      { pos: [20.0, 0, 20.1], scale: 1.18, shade: '#355c2d' },
-      { pos: [27.0, 0, 20.4], scale: 1.25, shade: '#3c6833' },
-      { pos: [34.5, 0, 20.2], scale: 1.3, shade: '#345a2b' },
-      { pos: [42.0, 0, 20.0], scale: 1.2, shade: '#416f37' },
-      { pos: [49.5, 0, 20.3], scale: 1.26, shade: '#36602e' },
-      { pos: [56.5, 0, 19.8], scale: 1.2, shade: '#3c6833' },
+      // Southern treeline directly behind our hall & eastern continuation (Z: -74..+18, X ~ 31..33)
+      { pos: [31.5, 0, -73.0], scale: 1.55, shade: '#3c6833' },
+      { pos: [32.2, 0, -63.0], scale: 1.65, shade: '#355c2d' },
+      { pos: [31.8, 0, -53.0], scale: 1.5, shade: '#416f37' },
+      { pos: [32.5, 0, -43.0], scale: 1.7, shade: '#345a2b' },
+      { pos: [32.0, 0, -33.0], scale: 1.6, shade: '#3c6833' },
+      { pos: [32.4, 0, -23.0], scale: 1.55, shade: '#36602e' },
+      { pos: [31.8, 0, -13.0], scale: 1.7, shade: '#427038' },
+      { pos: [32.2, 0, -3.0], scale: 1.6, shade: '#355c2d' },
+      { pos: [32.0, 0, 7.0], scale: 1.65, shade: '#3e6b35' },
+      { pos: [31.5, 0, 17.0], scale: 1.75, shade: '#305729' },
 
-      // Trees along the western road bend (matching the satellite photo)
-      { pos: [-48.2, 0, -2.0], scale: 1.18, shade: '#3a6632' },
-      { pos: [-49.0, 0, -8.5], scale: 1.24, shade: '#45733a' },
-      { pos: [-48.5, 0, -15.0], scale: 1.15, shade: '#345d2c' },
+      // Dense southern trees in the green lawn west of our hall & behind Portiernia (Z: 25..66)
+      { pos: [28.0, 0, 26.0], scale: 1.65, shade: '#38632f' },
+      { pos: [26.5, 0, 35.5], scale: 1.75, shade: '#447239' },
+      { pos: [25.0, 0, 45.0], scale: 1.6, shade: '#345a2b' },
+      { pos: [23.5, 0, 54.5], scale: 1.7, shade: '#3c6833' },
+      { pos: [22.0, 0, 64.0], scale: 1.55, shade: '#355e2d' },
 
-      // Dense greenery east & north-east of the big NE hall and eastern hall
-      { pos: [56.5, 0, -34.0], scale: 1.22, shade: '#396430' },
-      { pos: [57.2, 0, -25.0], scale: 1.3, shade: '#31572a' },
-      { pos: [56.8, 0, -16.5], scale: 1.18, shade: '#416f37' },
-      { pos: [61.5, 0, -8.0], scale: 1.25, shade: '#345c2c' },
-      { pos: [60.5, 0, 3.5], scale: 1.22, shade: '#3c6933' },
-      { pos: [59.8, 0, 12.0], scale: 1.28, shade: '#355c2d' },
-      { pos: [33.0, 0, -38.5], scale: 1.18, shade: '#3c6933' },
-      { pos: [43.0, 0, -39.5], scale: 1.26, shade: '#345c2c' },
-      { pos: [51.0, 0, -38.0], scale: 1.2, shade: '#437138' },
+      // Trees west of the main street entrance (Z > 91)
+      { pos: [26.0, 0, 93.0], scale: 1.6, shade: '#406f35' },
+      { pos: [27.5, 0, 103.0], scale: 1.7, shade: '#355e2d' },
+
+      // Trees along the western road bend (left edge of satellite photo, Z ~ 91..93)
+      { pos: [4.0, 0, 91.5], scale: 1.55, shade: '#3a6632' },
+      { pos: [-7.0, 0, 92.5], scale: 1.68, shade: '#45733a' },
+      { pos: [-18.0, 0, 92.0], scale: 1.55, shade: '#345d2c' },
+
+      // Lush eastern & north-eastern treeline (east of the 40x37 m NE hall & eastern hall, Z ~ -76..-84)
+      { pos: [-56.0, 0, -76.0], scale: 1.65, shade: '#396430' },
+      { pos: [-44.0, 0, -77.5], scale: 1.75, shade: '#31572a' },
+      { pos: [-31.0, 0, -77.0], scale: 1.6, shade: '#416f37' },
+      { pos: [-19.0, 0, -78.0], scale: 1.65, shade: '#345c2c' },
+      { pos: [-5.0, 0, -83.0], scale: 1.7, shade: '#3c6933' },
+      { pos: [9.0, 0, -82.0], scale: 1.6, shade: '#355c2d' },
+      { pos: [21.0, 0, -81.0], scale: 1.72, shade: '#3c6833' },
+
+      // Greenery north of the big NE hall (X ~ -60..-66)
+      { pos: [-60.0, 0, -37.0], scale: 1.55, shade: '#3c6933' },
+      { pos: [-62.0, 0, -51.0], scale: 1.7, shade: '#345c2c' },
+      { pos: [-59.5, 0, -64.0], scale: 1.6, shade: '#437138' },
     ],
     []
   );
 
   return (
     <group>
-      {/* === BASE GREEN MEADOW / SURROUNDING TERRAIN === */}
+      {/* === BASE GREEN MEADOW / SURROUNDING TERRAIN (ends cleanly at south edge of asphalt road X = 45.5) === */}
       <mesh
-        position={[4, -0.06, -10]}
+        position={[-39.75, -0.1, 10]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
         onClick={(e) => {
@@ -320,7 +330,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
           onBackgroundClick();
         }}
       >
-        <planeGeometry args={[210, 175]} />
+        <planeGeometry args={[170.5, 260]} />
         <meshStandardMaterial
           map={grassTex.map}
           normalMap={grassTex.normalMap}
@@ -330,178 +340,177 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         />
       </mesh>
 
-      {/* === POURED LIGHT-GREY CONCRETE MANEUVERING YARD & DRIVEWAYS === */}
-      {/* 1. North Concrete Drive Lane running along north wall of our hall & eastern hall (X: 0..58, Z: -9..0) */}
-      <mesh position={[29.0, -0.02, -4.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[58.0, 9.0]} />
+      {/* === POURED LIGHT-GREY CONCRETE MANEUVERING YARD & DRIVEWAYS (1:1 RESCALED, ZERO OVERLAP) === */}
+      {/* 1. North Concrete Drive Lane directly outside our 3 m gate & eastern hall (X: -14..0, Z: -78..14.5) */}
+      <mesh position={[-7.0, -0.02, -31.75]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[14.0, 92.5]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteWide)} />
       </mesh>
 
-      {/* 2. Main Concrete Maneuvering Plaza west/NW of our hall (X: -45.5..0, Z: -11.8..2.5) */}
-      <mesh position={[-22.75, -0.02, -4.65]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[45.5, 14.3]} />
-        <meshStandardMaterial {...concreteMatProps(yardConcreteWide)} />
+      {/* 2. Main Concrete Maneuvering Plaza west/NW of our hall (X: -19..4.3, Z: 14.5..88.5) */}
+      <mesh position={[-7.35, -0.02, 51.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[23.3, 74.0]} />
+        <meshStandardMaterial {...concreteMatProps(yardConcretePlaza)} />
       </mesh>
 
-      {/* 3. West Entry Apron directly outside our 3 m gate (X: -11.5..0, Z: 2.5..14.5) */}
-      <mesh position={[-5.75, -0.02, 8.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[11.5, 12.0]} />
-        <meshStandardMaterial {...concreteMatProps(yardConcreteApron)} />
+      {/* 3. Connector strip between North lane and East N-S warehouse / grass strip (X: -17..-14, Z: -17..14.5) */}
+      <mesh position={[-15.5, -0.02, -1.25]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[3.0, 31.5]} />
+        <meshStandardMaterial {...concreteMatProps(yardConcreteConnector)} />
       </mesh>
 
-      {/* 4. Connector strip north of drive lane (south of East N-S warehouse & grass strip, X: 0..19, Z: -10.8..-9.0) */}
-      <mesh position={[9.5, -0.02, -9.9]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[19.0, 1.8]} />
-        <meshStandardMaterial {...concreteMatProps(yardConcreteApron)} />
+      {/* Smooth curved SW turning apron widening between N-S driveway and main lane (X: -22..-17, Z: -17..-11) */}
+      <mesh position={[-19.5, -0.02, -14.0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[5.0, 6.0]} />
+        <meshStandardMaterial {...concreteMatProps(yardConcreteConnector)} />
       </mesh>
 
-      {/* Smooth curved SW turning apron widening between N-S driveway and main lane (X: 15..19, Z: -13.5..-10.8) */}
-      <mesh position={[17.0, -0.02, -12.15]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[4.0, 2.7]} />
-        <meshStandardMaterial {...concreteMatProps(yardConcreteApron)} />
-      </mesh>
-
-      {/* 5. North-South Concrete Driveway west of the large NE hall (X: 19..26.5, Z: -54..-9) */}
-      <mesh position={[22.75, -0.02, -31.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[7.5, 45.0]} />
+      {/* 4. North-South Concrete Driveway west of the 40x37 m NE hall (X: -95..-14, Z: -28..-17) */}
+      <mesh position={[-54.5, -0.02, -22.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[81.0, 11.0]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip)} />
       </mesh>
 
-      {/* 6. Central Courtyard between twin N-S warehouses (X: -20..-1.5, Z: -54..-11.8) */}
-      <mesh position={[-10.75, -0.02, -32.9]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[18.5, 42.2]} />
+      {/* 5. Central Concrete Courtyard between twin N-S warehouses (X: -95..-19, Z: 16.4..46.5) */}
+      <mesh position={[-57.0, -0.02, 31.45]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[76.0, 30.1]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteCourtyard, '#d6d8d4', 0.96)} />
       </mesh>
 
-      {/* Reddish paving-stone (kostka brukowa) threshold strips at East N-S warehouse & courtyard entrance */}
-      <mesh position={[4.25, -0.014, -9.6]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[11.5, 2.4]} />
+      {/* Reddish paving-stone (kostka brukowa) threshold strips at East & West N-S warehouses */}
+      <mesh position={[-15.2, -0.008, 6.35]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[3.6, 20.1]} />
         <meshStandardMaterial
           map={pavingTex.map}
           normalMap={pavingTex.normalMap}
           normalScale={normalScales.paving}
           roughnessMap={pavingTex.roughnessMap}
           roughness={0.96}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
         />
       </mesh>
-      <mesh position={[-21.5, -0.014, -10.8]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[4.0, 2.0]} />
+      <mesh position={[-17.6, -0.008, 49.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[2.8, 6.5]} />
         <meshStandardMaterial
           map={pavingTex.map}
           normalMap={pavingTex.normalMap}
           normalScale={normalScales.paving}
           roughnessMap={pavingTex.roughnessMap}
           roughness={0.96}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
         />
       </mesh>
 
-      {/* 7. West Loop Drive Lane around the West N-S warehouse (X: -45.5..-36.5, Z: -52..-11.8) */}
-      <mesh position={[-41.0, -0.02, -31.9]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[9.0, 40.2]} />
+      {/* 6. West Loop Drive Lane around the West twin N-S warehouse (X: -92..-19, Z: 74..88.5) */}
+      <mesh position={[-55.5, -0.02, 81.25]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[73.0, 14.5]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip)} />
       </mesh>
 
-      {/* 8. Southern Main Entrance Road connecting plaza to public asphalt street (X: -45.5..-37, Z: 2.5..23) */}
-      <mesh position={[-41.25, -0.02, 12.75]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[8.5, 20.5]} />
+      {/* 7. Southern Main Entrance Road connecting plaza to public asphalt street (X: 4.3..37, Z: 73.5..88.5) */}
+      <mesh position={[20.65, -0.02, 81.0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[32.7, 15.0]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip, '#dcdfda', 0.95)} />
       </mesh>
 
       {/* Subtle concrete threshold apron right under our 3 m gate (seamless transition to Y=0) */}
-      <mesh position={[-0.3, -0.01, 7.25]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[-0.35, -0.008, 7.25]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[0.7, 3.3]} />
         <meshStandardMaterial color="#9ea4ab" roughness={0.75} />
       </mesh>
 
       {/* === CONCRETE CURBS & PARKING BAY MARKINGS OUTSIDE === */}
-      {/* Curbs framing the green grass strip north of our hall (between East N-S warehouse & N-S driveway) */}
-      <mesh position={[18.95, 0.06, -33.75]} receiveShadow castShadow>
-        <boxGeometry args={[0.16, 0.14, 40.5]} />
+      {/* Curbs framing the green grass strip between East N-S warehouse & N-S driveway */}
+      <mesh position={[-58.5, 0.07, -16.92]} receiveShadow castShadow>
+        <boxGeometry args={[73.0, 0.16, 0.18]} />
         <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
       </mesh>
-      <mesh position={[12.5, 0.06, -10.85]} receiveShadow castShadow>
-        <boxGeometry args={[5.0, 0.14, 0.16]} />
+      <mesh position={[-17.08, 0.07, -7.35]} receiveShadow castShadow>
+        <boxGeometry args={[0.18, 0.16, 7.3]} />
         <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
       </mesh>
-      {/* Curbs framing the grassy strip between gatehouse & our west gate apron */}
-      <mesh position={[-21.25, 0.06, 2.55]} receiveShadow castShadow>
-        <boxGeometry args={[19.5, 0.14, 0.16]} />
+      {/* South curb of the main plaza framing the grassy lawn between Portiernia & our West wall */}
+      <mesh position={[4.38, 0.07, 39.0]} receiveShadow castShadow>
+        <boxGeometry args={[0.18, 0.16, 49.0]} />
         <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
       </mesh>
-      <mesh position={[-11.55, 0.06, 8.55]} receiveShadow castShadow>
-        <boxGeometry args={[0.16, 0.14, 12.0]} />
-        <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
-      </mesh>
-      {/* North curb opposite the eastern concrete lane */}
-      <mesh position={[42.25, 0.06, -9.05]} receiveShadow castShadow>
-        <boxGeometry args={[31.5, 0.14, 0.16]} />
+      {/* North curb opposite the eastern concrete drive lane */}
+      <mesh position={[-14.08, 0.07, -53.0]} receiveShadow castShadow>
+        <boxGeometry args={[0.18, 0.16, 50.0]} />
         <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
       </mesh>
       {/* Eastern end curb of the north drive lane */}
-      <mesh position={[58.05, 0.06, -4.5]} receiveShadow castShadow>
-        <boxGeometry args={[0.16, 0.14, 9.0]} />
+      <mesh position={[-7.0, 0.07, -78.08]} receiveShadow castShadow>
+        <boxGeometry args={[14.0, 0.16, 0.18]} />
         <meshStandardMaterial color="#b4b9bf" roughness={0.85} />
       </mesh>
 
-      {/* White painted outdoor parking stall lines along north wall (4 visitor spots, X: 2..13.2, Z: -4.6..-0.3) */}
-      {[2.0, 4.8, 7.6, 10.4, 13.2].map((px, i) => (
-        <mesh key={`park-${i}`} position={[px, -0.012, -2.5]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.1, 4.3]} />
+      {/* White painted outdoor parking stall lines along north facade east of our gate (4 visitor spots) */}
+      {[-2.0, -5.0, -8.0, -11.0, -14.0].map((pz, i) => (
+        <mesh key={`park-${i}`} position={[-2.6, -0.008, pz]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[4.4, 0.12]} />
           <meshBasicMaterial color="#ffffff" transparent opacity={0.72} />
         </mesh>
       ))}
 
-      {/* === PUBLIC ASPHALT ROAD DIRECTLY SOUTH OF OUR HALL + AGRICULTURAL FIELD === */}
-      <mesh position={[4, -0.03, 26.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[210, 7.6]} />
+      {/* === PUBLIC ASPHALT ROAD DIRECTLY SOUTH OF OUR HALL (runs E-W along Z) + AGRICULTURAL FIELD === */}
+      <mesh position={[41.0, -0.05, 10]} rotation={[-Math.PI / 2, 0, Math.PI / 2]} receiveShadow>
+        <planeGeometry args={[260, 9.0]} />
         <meshStandardMaterial
           map={asphaltTex.map}
           normalMap={asphaltTex.normalMap}
           normalScale={normalScales.asphalt}
           roughnessMap={asphaltTex.roughnessMap}
           roughness={0.96}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          polygonOffsetUnits={-1}
         />
       </mesh>
-      {/* Tilled agricultural field south of the street */}
-      <mesh position={[4, -0.05, 48.0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[210, 36]} />
+      {/* Tilled agricultural field south of the street (starts flush at X = 45.5, zero overlap with grass) */}
+      <mesh position={[80.5, -0.1, 10]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[70, 260]} />
         <meshStandardMaterial color="#585447" roughness={0.96} />
       </mesh>
 
-      {/* === NEIGHBORING INDUSTRIAL HALLS & GATEHOUSE (MATCHING SATELLITE PHOTO) === */}
-      {/* 1. Eastern continuation of our own long dark-grey hall (attached seamlessly to our X=24 east wall) */}
+      {/* === NEIGHBORING INDUSTRIAL HALLS & GATEHOUSE (1:1 RESCALED TO MATCH SATELLITE PHOTO) === */}
+      {/* 1. Eastern continuation of our own 24 m deep dark-grey hall (attached seamlessly to our Z = 0 east wall) */}
       <NeighborHall
-        xMin={24.28}
-        xMax={54.0}
-        zMin={-0.25}
-        zMax={14.75}
+        xMin={-0.25}
+        xMax={24.25}
+        zMin={-70.0}
+        zMax={-0.28}
         wallHeight={HALL.HEIGHT}
-        ridgeHeight={1.44}
-        ridgeAlong="x"
-        flushWest
+        ridgeHeight={2.0}
+        ridgeAlong="z"
+        flushZMax
         wallColor="#cfd5dc"
         roofColor="#4d535c"
         claddingTex={neighborWallTex}
         roofTex={neighborRoofTex}
         normalScale={normalScales.corrugated}
       />
-      {/* Subtle industrial roller doors on the north facade of the eastern hall continuation */}
-      {[30, 38, 46].map((dx, i) => (
-        <mesh key={`edoor-${i}`} position={[dx, 1.6, -0.28]}>
-          <boxGeometry args={[3.2, 3.2, 0.08]} />
+      {/* Industrial roller doors on the north facade of the eastern hall continuation */}
+      {[-12, -26, -40, -56].map((dz, i) => (
+        <mesh key={`edoor-${i}`} position={[-0.28, 1.65, dz]}>
+          <boxGeometry args={[0.08, 3.3, 3.4]} />
           <meshStandardMaterial color="#6b7280" roughness={0.55} metalness={0.3} />
         </mesh>
       ))}
 
-      {/* 2. Large nearly-square dark-grey hall across the 9 m north concrete lane (to our NE) */}
+      {/* 2. Large nearly-square dark-grey hall (~40 x 37 m) across the 14 m north concrete lane (NE) */}
       <NeighborHall
-        xMin={26.5}
-        xMax={51.5}
-        zMin={-32.0}
-        zMax={-9.0}
-        wallHeight={4.4}
-        ridgeHeight={1.8}
-        ridgeAlong="x"
+        xMin={-51.0}
+        xMax={-14.0}
+        zMin={-68.2}
+        zMax={-28.0}
+        wallHeight={5.2}
+        ridgeHeight={2.4}
+        ridgeAlong="z"
         wallColor="#cbd1d8"
         roofColor="#50565f"
         claddingTex={neighborWallTex}
@@ -509,22 +518,22 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         normalScale={normalScales.corrugated}
       />
       {/* Industrial dock doors on the west facade of the large NE hall facing the N-S driveway */}
-      {[-26, -20, -14].map((dz, i) => (
-        <mesh key={`nedoor-${i}`} position={[26.46, 1.6, dz]}>
-          <boxGeometry args={[0.08, 3.2, 3.0]} />
+      {[-43, -33, -23].map((dx, i) => (
+        <mesh key={`nedoor-${i}`} position={[dx, 1.75, -27.96]}>
+          <boxGeometry args={[3.4, 3.5, 0.08]} />
           <meshStandardMaterial color="#d8dde4" roughness={0.5} metalness={0.25} />
         </mesh>
       ))}
 
-      {/* 3. East twin N-S warehouse (directly north of the western half of our hall) */}
+      {/* 3. East twin N-S warehouse (~20 x 78 m, directly north of our hall across the plaza) */}
       <NeighborHall
-        xMin={-1.5}
-        xMax={10.0}
-        zMin={-54.0}
-        zMax={-10.8}
-        wallHeight={3.9}
-        ridgeHeight={1.3}
-        ridgeAlong="z"
+        xMin={-95.0}
+        xMax={-17.0}
+        zMin={-3.7}
+        zMax={16.4}
+        wallHeight={4.6}
+        ridgeHeight={1.8}
+        ridgeAlong="x"
         wallColor="#d5d9df"
         roofColor="#737880"
         claddingTex={neighborWallTex}
@@ -532,15 +541,15 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         normalScale={normalScales.corrugated}
       />
 
-      {/* 4. West twin N-S warehouse (flanking the central concrete courtyard) */}
+      {/* 4. West twin N-S warehouse (~20 x 76 m, flanking the 30 m central concrete courtyard) */}
       <NeighborHall
-        xMin={-31.5}
-        xMax={-20.0}
-        zMin={-54.0}
-        zMax={-11.8}
-        wallHeight={3.9}
-        ridgeHeight={1.3}
-        ridgeAlong="z"
+        xMin={-95.0}
+        xMax={-19.0}
+        zMin={46.5}
+        zMax={66.6}
+        wallHeight={4.6}
+        ridgeHeight={1.8}
+        ridgeAlong="x"
         wallColor="#d5d9df"
         roofColor="#737880"
         claddingTex={neighborWallTex}
@@ -550,13 +559,13 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
 
       {/* 5. Small Gatehouse / Portiernia beside the southern street entrance */}
       <NeighborHall
-        xMin={-36.5}
-        xMax={-31.0}
-        zMin={2.5}
-        zMax={7.5}
-        wallHeight={2.8}
-        ridgeHeight={0.85}
-        ridgeAlong="x"
+        xMin={4.3}
+        xMax={12.7}
+        zMin={63.5}
+        zMax={72.9}
+        wallHeight={3.2}
+        ridgeHeight={1.1}
+        ridgeAlong="z"
         wallColor="#d8dde3"
         roofColor="#464c56"
         claddingTex={neighborWallTex}
@@ -566,13 +575,13 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
 
       {/* 6. Detached dark-roof hall further west across the loop drive for horizon depth */}
       <NeighborHall
-        xMin={-58.0}
-        xMax={-46.5}
-        zMin={-34.0}
-        zMax={-20.0}
-        wallHeight={4.2}
-        ridgeHeight={1.6}
-        ridgeAlong="x"
+        xMin={-56.0}
+        xMax={-34.0}
+        zMin={90.5}
+        zMax={108.5}
+        wallHeight={4.5}
+        ridgeHeight={1.8}
+        ridgeAlong="z"
         wallColor="#cfd4da"
         roofColor="#4b515b"
         claddingTex={neighborWallTex}
@@ -582,22 +591,22 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
 
       {/* === PERIMETER FENCE & OPEN ENTRANCE GATE POSTS === */}
       {/* Open main street gate steel posts */}
-      <mesh position={[-45.6, 1.15, 19.2]} castShadow>
-        <boxGeometry args={[0.22, 2.3, 0.22]} />
+      <mesh position={[31.0, 1.25, 73.3]} castShadow>
+        <boxGeometry args={[0.26, 2.5, 0.26]} />
         <meshStandardMaterial color="#334155" metalness={0.5} roughness={0.4} />
       </mesh>
-      <mesh position={[-36.9, 1.15, 19.2]} castShadow>
-        <boxGeometry args={[0.22, 2.3, 0.22]} />
+      <mesh position={[31.0, 1.25, 88.7]} castShadow>
+        <boxGeometry args={[0.26, 2.5, 0.26]} />
         <meshStandardMaterial color="#334155" metalness={0.5} roughness={0.4} />
       </mesh>
       {/* East perimeter panel fence */}
-      <mesh position={[58.5, 1.0, -15.0]}>
-        <boxGeometry args={[0.08, 2.0, 69.0]} />
+      <mesh position={[-32.0, 1.1, -78.5]}>
+        <boxGeometry args={[126.0, 2.2, 0.1]} />
         <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.35} transparent opacity={0.68} />
       </mesh>
       {/* South perimeter fence behind treeline */}
-      <mesh position={[11.0, 1.0, 19.2]}>
-        <boxGeometry args={[95.5, 2.0, 0.08]} />
+      <mesh position={[31.0, 1.1, -2.5]}>
+        <boxGeometry args={[0.1, 2.2, 152.0]} />
         <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.35} transparent opacity={0.68} />
       </mesh>
 
@@ -621,16 +630,16 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         </mesh>
       </group>
 
-      {/* === OUR HALL'S EXTERIOR GABLE ROOF (visible only in walkthrough so 3D/2D stays open from above) === */}
+      {/* === OUR HALL'S EXTERIOR GABLE ROOF (visible only in walkthrough, ridge along E-W Z axis matching eastern hall) === */}
       {cameraMode === 'walkthrough' && (
         <group position={[HALL.LENGTH / 2, HALL.HEIGHT, HALL.WIDTH / 2]}>
           <mesh
-            position={[-0.05, 0.72, -HALL.WIDTH / 4]}
-            rotation={[-0.19, 0, 0]}
+            position={[-HALL.LENGTH / 4, 1.0, 0.08]}
+            rotation={[0, 0, Math.atan2(2.0, HALL.LENGTH / 2)]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[HALL.LENGTH + 0.6, 0.14, HALL.WIDTH / 2 + 0.5]} />
+            <boxGeometry args={[Math.hypot(HALL.LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.6]} />
             <meshStandardMaterial
               map={neighborRoofTex.map}
               normalMap={neighborRoofTex.normalMap}
@@ -642,12 +651,12 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             />
           </mesh>
           <mesh
-            position={[-0.05, 0.72, HALL.WIDTH / 4]}
-            rotation={[0.19, 0, 0]}
+            position={[HALL.LENGTH / 4, 1.0, 0.08]}
+            rotation={[0, 0, -Math.atan2(2.0, HALL.LENGTH / 2)]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[HALL.LENGTH + 0.6, 0.14, HALL.WIDTH / 2 + 0.5]} />
+            <boxGeometry args={[Math.hypot(HALL.LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.6]} />
             <meshStandardMaterial
               map={neighborRoofTex.map}
               normalMap={neighborRoofTex.normalMap}
@@ -658,8 +667,8 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
               metalness={0.28}
             />
           </mesh>
-          <mesh position={[-0.05, 1.44, 0]}>
-            <boxGeometry args={[HALL.LENGTH + 0.64, 0.14, 0.28]} />
+          <mesh position={[0, 2.04, 0.08]}>
+            <boxGeometry args={[0.28, 0.14, HALL.WIDTH + 0.64]} />
             <meshStandardMaterial color="#373c44" roughness={0.6} metalness={0.35} />
           </mesh>
         </group>
@@ -669,17 +678,17 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       {showLabels && cameraMode !== 'walkthrough' && (
         <group>
           <Html
-            position={[-5.8, 0.08, 7.25]}
+            position={[-5.5, 0.08, 7.25]}
             center
             zIndexRange={[10, 0]}
             style={{ pointerEvents: 'none' }}
           >
             <div className="zone-badge zone-yard">
-              PODJAZD PRZED BRAMĄ <span>~11,5 m</span>
+              PODJAZD PRZED BRAMĄ <span>~14 m</span>
             </div>
           </Html>
           <Html
-            position={[-20.0, 0.08, -4.6]}
+            position={[-7.5, 0.08, 42.0]}
             center
             zIndexRange={[10, 0]}
             style={{ pointerEvents: 'none' }}
@@ -689,13 +698,13 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             </div>
           </Html>
           <Html
-            position={[12.0, 0.08, -4.5]}
+            position={[-7.0, 0.08, -22.0]}
             center
             zIndexRange={[10, 0]}
             style={{ pointerEvents: 'none' }}
           >
             <div className="zone-badge zone-yard">
-              PARKING / DROGA DOJAZDOWA <span>9,0 m</span>
+              DROGA DOJAZDOWA / PARKING <span>14 m</span>
             </div>
           </Html>
         </group>

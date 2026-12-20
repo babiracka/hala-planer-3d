@@ -4,6 +4,8 @@ import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
 
+const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
+
 interface CarModelProps {
   kind: ObjectKind;
   color?: string;
@@ -356,11 +358,11 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
     <group>
       {/* Grounded soft ambient underbody & tire contact shadow (stays on floor & softens when lifted) */}
       <mesh
+        geometry={SHARED_UNIT_PLANE}
         position={[0, 0.0175, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-        scale={[shadowSpread, shadowSpread, 1]}
+        scale={[W * 1.24 * shadowSpread, L * 1.14 * shadowSpread, 1]}
       >
-        <planeGeometry args={[W * 1.24, L * 1.14]} />
         <meshBasicMaterial
           map={contactShadowTex}
           transparent
