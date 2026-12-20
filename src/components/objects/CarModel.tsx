@@ -1,6 +1,7 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
+import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
 
 interface CarModelProps {
@@ -311,7 +312,7 @@ const ProceduralCarBody: React.FC<{
 };
 
 /** 1:1 Car model: renders high-detail GLB model when available (with instant fallback), plus open-door clearance overlay */
-export const CarModel: React.FC<CarModelProps> = ({
+export const CarModel: React.FC<CarModelProps> = React.memo(({
   kind,
   color,
   showOpenDoors,
@@ -322,10 +323,14 @@ export const CarModel: React.FC<CarModelProps> = ({
 }) => {
   const spec = CATALOG[kind];
   const W = spec.width;
+  const L = spec.length;
   const H = spec.height;
   const bodyColor = color ?? spec.defaultColor;
   const doorSwing = spec.doorSwing ?? 0.8;
   const glbConfig = GLB_CAR_CONFIGS[kind];
+  const contactShadowTex = useMemo(() => getCarContactShadowTexture(), []);
+  const shadowOpacity = Math.max(0.18, 0.88 - liftElevation * 0.36);
+  const shadowSpread = 1 + liftElevation * 0.14;
 
   const isRoadster = kind === 'mazda_mx5_nb';
   const isCoupe = kind === 'bmw_e46_coupe';
@@ -348,8 +353,26 @@ export const CarModel: React.FC<CarModelProps> = ({
   );
 
   return (
-    <group position={[0, liftElevation, 0]}>
-      {glbConfig ? (
+    <group>
+      {/* Grounded soft ambient underbody & tire contact shadow (stays on floor & softens when lifted) */}
+      <mesh
+        position={[0, 0.0175, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        scale={[shadowSpread, shadowSpread, 1]}
+      >
+        <planeGeometry args={[W * 1.24, L * 1.14]} />
+        <meshBasicMaterial
+          map={contactShadowTex}
+          transparent
+          opacity={shadowOpacity}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </mesh>
+
+      <group position={[0, liftElevation, 0]}>
+        {glbConfig ? (
         <GlbErrorBoundary fallback={fallbackMesh}>
           <Suspense fallback={fallbackMesh}>
             <GlbCarMesh
@@ -458,6 +481,7 @@ export const CarModel: React.FC<CarModelProps> = ({
           ))}
         </group>
       )}
+      </group>
     </group>
   );
-};
+});

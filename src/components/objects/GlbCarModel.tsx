@@ -126,7 +126,14 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = ({
     clone.traverse((child) => {
       if (!(child as THREE.Mesh).isMesh) return;
       const mesh = child as THREE.Mesh;
-      mesh.castShadow = true;
+      mesh.frustumCulled = true;
+      // Skip shadow casting for tiny interior/trim sub-meshes (< 0.25 m) to accelerate shadow passes
+      if (!mesh.geometry.boundingBox) {
+        mesh.geometry.computeBoundingBox();
+      }
+      const bb = mesh.geometry.boundingBox;
+      const bbSize = bb ? bb.max.distanceTo(bb.min) : 1;
+      mesh.castShadow = bbSize > 0.25;
       mesh.receiveShadow = true;
 
       // Check if this specific mesh should receive the dedicated body paint material
@@ -248,6 +255,13 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = ({
     const root = new THREE.Group();
     yawGroup.position.set(-finalCenter.x, -finalBox.min.y, -finalCenter.z);
     root.add(yawGroup);
+    root.updateMatrixWorld(true);
+
+    // Freeze internal static sub-mesh matrices so Three.js doesn't recompute hundreds of nodes per car every frame
+    yawGroup.traverse((node) => {
+      node.updateMatrix();
+      node.matrixAutoUpdate = false;
+    });
 
     return { wrapper: root, paintMaterials: paintMats };
   }, [scene, config, spec.length, spec.width, spec.height, bodyColor]);

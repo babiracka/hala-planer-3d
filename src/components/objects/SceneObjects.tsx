@@ -40,9 +40,9 @@ interface SceneObjectsProps {
 const SingleSceneObject: React.FC<{
   obj: SceneObject;
   selected: boolean;
-  onSelect: () => void;
-  onWalkthroughCarClick: () => void;
-  onUpdate: (patch: Partial<SceneObject>) => void;
+  onSelect: (id: string) => void;
+  onWalkthroughCarClick: (id: string) => void;
+  onUpdate: (id: string, patch: Partial<SceneObject>) => void;
   transformMode: TransformMode;
   onDraggingChange: (dragging: boolean) => void;
   showOpenDoors: boolean;
@@ -56,8 +56,8 @@ const SingleSceneObject: React.FC<{
   carOnLiftHeight: number | null;
   carOnLiftName: string | null;
   cameraMode: CameraMode;
-  registerCarGroup: (el: THREE.Group | null) => void;
-}> = ({
+  carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
+}> = React.memo(({
   obj,
   selected,
   onSelect,
@@ -76,7 +76,7 @@ const SingleSceneObject: React.FC<{
   carOnLiftHeight,
   carOnLiftName,
   cameraMode,
-  registerCarGroup,
+  carGroupRefs,
 }) => {
   const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
   const controlsRef = useRef<any>(null);
@@ -97,7 +97,7 @@ const SingleSceneObject: React.FC<{
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
       pos.set(clampedX, 0, clampedZ);
-      onUpdate({
+      onUpdate(obj.id, {
         x: Math.round(clampedX * 100) / 100,
         z: Math.round(clampedZ * 100) / 100,
         rotationY: rotY,
@@ -110,7 +110,7 @@ const SingleSceneObject: React.FC<{
       controls.removeEventListener('dragging-changed', handleDragging);
       controls.removeEventListener('objectChange', handleChange);
     };
-  }, [selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate]);
+  }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate]);
 
   const showGizmo = selected && cameraMode !== 'walkthrough';
   const labelY =
@@ -118,12 +118,15 @@ const SingleSceneObject: React.FC<{
       ? spec.height + carElevation + 0.22
       : spec.height + 0.22;
 
-  const setGroupRef = (el: THREE.Group | null) => {
-    setGroupObj(el);
-    if (spec.category === 'car') {
-      registerCarGroup(el);
-    }
-  };
+  const setGroupRef = React.useCallback(
+    (el: THREE.Group | null) => {
+      setGroupObj(el);
+      if (spec.category === 'car') {
+        carGroupRefs.current[obj.id] = el;
+      }
+    },
+    [spec.category, carGroupRefs, obj.id]
+  );
 
   return (
     <>
@@ -135,12 +138,12 @@ const SingleSceneObject: React.FC<{
           if (cameraMode === 'walkthrough') {
             if (spec.category === 'car' && !isDrivingThisCar) {
               e.stopPropagation();
-              onWalkthroughCarClick();
+              onWalkthroughCarClick(obj.id);
             }
             return;
           }
           e.stopPropagation();
-          onSelect();
+          onSelect(obj.id);
         }}
       >
         {/* Selection highlight border on floor (skip oversized circular ring on full-bay rubber mats, which highlight directly) */}
@@ -214,7 +217,7 @@ const SingleSceneObject: React.FC<{
       )}
     </>
   );
-};
+});
 
 /** 3D floor-level dimension lines showing distances from selected object to 4 nearest walls */
 const SelectedWallDimensionLines: React.FC<{ obj: SceneObject }> = ({ obj }) => {
@@ -276,7 +279,7 @@ const SelectedWallDimensionLines: React.FC<{ obj: SceneObject }> = ({ obj }) => 
   );
 };
 
-export const SceneObjects: React.FC<SceneObjectsProps> = ({
+export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   objects,
   selectedId,
   onSelect,
@@ -331,9 +334,9 @@ export const SceneObjects: React.FC<SceneObjectsProps> = ({
             key={obj.id}
             obj={obj}
             selected={obj.id === selectedId}
-            onSelect={() => onSelect(obj.id)}
-            onWalkthroughCarClick={() => onWalkthroughCarClick(obj.id)}
-            onUpdate={(patch) => onUpdateObject(obj.id, patch)}
+            onSelect={onSelect}
+            onWalkthroughCarClick={onWalkthroughCarClick}
+            onUpdate={onUpdateObject}
             transformMode={transformMode}
             onDraggingChange={onDraggingChange}
             showOpenDoors={showOpenDoors}
@@ -347,9 +350,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = ({
             carOnLiftHeight={carOnThisLift ? CATALOG[carOnThisLift.kind].height : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}
             cameraMode={cameraMode}
-            registerCarGroup={(el) => {
-              carGroupRefs.current[obj.id] = el;
-            }}
+            carGroupRefs={carGroupRefs}
           />
         );
       })}
@@ -374,4 +375,4 @@ export const SceneObjects: React.FC<SceneObjectsProps> = ({
         )}
     </group>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   CameraMode,
@@ -74,6 +74,31 @@ export function App() {
   const [gateOpen, setGateOpen] = useState<boolean>(true);
   const [rayTracing, setRayTracing] = useState<boolean>(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const fpsRef = useRef<HTMLSpanElement>(null);
+
+  const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
+  const handleToggleOpenDoors = useCallback(() => setShowOpenDoors((v) => !v), []);
+  const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
+  const handleToggleGate = useCallback(() => setGateOpen((v) => !v), []);
+  const handleToggleRayTracing = useCallback(() => setRayTracing((v) => !v), []);
+  const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
+  const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
+  const handleCameraModeChange = useCallback((mode: CameraMode) => {
+    setCameraMode(mode);
+    if (mode === 'walkthrough') {
+      setSelectedId(null);
+    } else {
+      setDrivingCarId(null);
+      setNearbyCarId(null);
+      setOpenDoorCarIds({});
+    }
+  }, []);
+  const handleExitWalkthrough = useCallback(() => {
+    setDrivingCarId(null);
+    setNearbyCarId(null);
+    setOpenDoorCarIds({});
+    setCameraMode('3d');
+  }, []);
   const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(
     initial.fromUrl ? 'Wczytano układ z linku URL' : null
@@ -405,32 +430,27 @@ export function App() {
     <div className="app-shell">
       <TopBar
         cameraMode={cameraMode}
-        onCameraModeChange={(mode) => {
-          setCameraMode(mode);
-          if (mode === 'walkthrough') {
-            setSelectedId(null);
-          } else {
-            setDrivingCarId(null);
-            setNearbyCarId(null);
-            setOpenDoorCarIds({});
-          }
-        }}
+        onCameraModeChange={handleCameraModeChange}
         transformMode={transformMode}
         onTransformModeChange={setTransformMode}
         hasSelection={selectedId !== null}
         showGrid={showGrid}
-        onToggleGrid={() => setShowGrid((v) => !v)}
+        onToggleGrid={handleToggleGrid}
         showOpenDoors={showOpenDoors}
-        onToggleOpenDoors={() => setShowOpenDoors((v) => !v)}
+        onToggleOpenDoors={handleToggleOpenDoors}
         showLabels={showLabels}
-        onToggleLabels={() => setShowLabels((v) => !v)}
+        onToggleLabels={handleToggleLabels}
         gateOpen={gateOpen}
-        onToggleGate={() => setGateOpen((v) => !v)}
+        onToggleGate={handleToggleGate}
         rayTracing={rayTracing}
-        onToggleRayTracing={() => setRayTracing((v) => !v)}
+        onToggleRayTracing={handleToggleRayTracing}
       />
 
       <main className="viewport-wrap">
+        <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
+          <span ref={fpsRef}>60 FPS</span>
+        </div>
+
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
             <AlertTriangle size={16} />
@@ -465,17 +485,18 @@ export function App() {
           onNearbyCarChange={setNearbyCarId}
           onWalkthroughCarClick={handleWalkthroughCarClick}
           onInteractKey={handleWalkthroughInteractKey}
-          onToggleGate={() => setGateOpen((v) => !v)}
+          onToggleGate={handleToggleGate}
           onToggleDrivingCamera={handleToggleDrivingCamera}
           onDrivingTelemetry={setDrivingTelemetry}
           onPointerLockChange={setPointerLocked}
+          fpsRef={fpsRef}
         />
 
         {cameraMode === 'walkthrough' && (
           <WalkthroughHUD
             locked={pointerLocked}
             gateOpen={gateOpen}
-            onToggleGate={() => setGateOpen((v) => !v)}
+            onToggleGate={handleToggleGate}
             drivingCameraView={drivingCameraView}
             onToggleDrivingCamera={handleToggleDrivingCamera}
             nearbyCar={nearbyCar}
@@ -486,18 +507,13 @@ export function App() {
             onCloseDoor={handleCloseCarDoor}
             onEnterCar={handleEnterCar}
             onExitCar={handleExitCar}
-            onExitWalkthrough={() => {
-              setDrivingCarId(null);
-              setNearbyCarId(null);
-              setOpenDoorCarIds({});
-              setCameraMode('3d');
-            }}
+            onExitWalkthrough={handleExitWalkthrough}
           />
         )}
 
         <Sidebar
           collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onToggleCollapse={handleToggleSidebar}
           objects={objects}
           selectedId={selectedId}
           onSelect={handleSelectObject}
@@ -511,7 +527,7 @@ export function App() {
           onLiftHeightChange={setLiftHeight}
           onPlaceCarOnLift={handlePlaceCarOnLift}
           showTurningPath={showTurningPath}
-          onToggleTurningPath={() => setShowTurningPath((v) => !v)}
+          onToggleTurningPath={handleToggleTurningPath}
           turnDirection={turnDirection}
           onTurnDirectionChange={setTurnDirection}
           turnProgress={turnProgress}

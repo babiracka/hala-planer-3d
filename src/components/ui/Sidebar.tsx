@@ -108,7 +108,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
   },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   collapsed,
   onToggleCollapse,
   objects,
@@ -780,4 +780,4 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
     </aside>
   );
-};
+});

@@ -18,6 +18,28 @@ import {
 import { Hall } from './Hall';
 import { RayTracingEffects } from './RayTracingEffects';
 import { SceneObjects } from './objects/SceneObjects';
+
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+
+/** Zero-React-re-render FPS monitor updating a DOM element ref twice per second */
+const FpsTracker: React.FC<{ fpsRef: React.RefObject<HTMLSpanElement> }> = ({ fpsRef }) => {
+  const frames = useRef(0);
+  const lastTime = useRef(performance.now());
+  useFrame(() => {
+    frames.current += 1;
+    const now = performance.now();
+    const elapsed = now - lastTime.current;
+    if (elapsed >= 500) {
+      const fps = Math.round((frames.current * 1000) / elapsed);
+      if (fpsRef.current) {
+        fpsRef.current.textContent = `${fps} FPS`;
+      }
+      frames.current = 0;
+      lastTime.current = now;
+    }
+  });
+  return null;
+};
 import { DriftEffects } from './objects/DriftEffects';
 
 export interface DrivingTelemetry {
@@ -61,6 +83,7 @@ interface SceneProps {
   onToggleDrivingCamera: () => void;
   onDrivingTelemetry: (telemetry: DrivingTelemetry) => void;
   onPointerLockChange: (locked: boolean) => void;
+  fpsRef: React.RefObject<HTMLSpanElement>;
 }
 
 /** Animated 3D cockpit steering wheel & dashboard visible when driving inside a car */
@@ -186,6 +209,7 @@ const WalkthroughController: React.FC<{
 
   const lastNearbyId = useRef<string | null>(null);
   const lastTelemetryTime = useRef(0);
+  const lastTelemetryKey = useRef('');
   const wheelGroupRef = useRef<THREE.Group>(null);
   const rimRef = useRef<THREE.Group>(null);
 
@@ -569,26 +593,33 @@ const WalkthroughController: React.FC<{
         }
       }
 
-      // Throttled HUD telemetry update (~15 Hz)
-      if (now - lastTelemetryTime.current > 0.065) {
+      // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
+      if (now - lastTelemetryTime.current > 0.085) {
         lastTelemetryTime.current = now;
         const speedMag = Math.hypot(ds.vx, ds.vz);
         const kmh = Math.round(speedMag * 3.6);
         const gear: 'N' | 'D' | 'R' =
           ds.vFwd > 0.08 ? 'D' : ds.vFwd < -0.08 ? 'R' : 'N';
-        onDrivingTelemetry({
-          speedKmh: kmh,
-          gear,
-          steerNorm: ds.steer / driftSpec.maxSteerDrift,
-          colliding: ds.colliding,
-          slipAngleDeg: Math.round(ds.slipAngleDeg),
-          isDrifting: ds.isDrifting,
-          handbrake: Boolean(handbrake),
-          clutchKick: Boolean(clutchKick && throttle),
-          drivetrain: driftSpec.drivetrain,
-          driftScore: ds.driftScore,
-          bestDriftScore: ds.bestDriftScore,
-        });
+        const slipDeg = Math.round(ds.slipAngleDeg);
+        const hb = Boolean(handbrake);
+        const ck = Boolean(clutchKick && throttle);
+        const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}`;
+        if (tKey !== lastTelemetryKey.current) {
+          lastTelemetryKey.current = tKey;
+          onDrivingTelemetry({
+            speedKmh: kmh,
+            gear,
+            steerNorm: ds.steer / driftSpec.maxSteerDrift,
+            colliding: ds.colliding,
+            slipAngleDeg: slipDeg,
+            isDrifting: ds.isDrifting,
+            handbrake: hb,
+            clutchKick: ck,
+            drivetrain: driftSpec.drivetrain,
+            driftScore: ds.driftScore,
+            bestDriftScore: ds.bestDriftScore,
+          });
+        }
       }
       return;
     }
@@ -611,7 +642,7 @@ const WalkthroughController: React.FC<{
     if (forward.current.lengthSq() > 0.0001) {
       forward.current.normalize();
     }
-    right.current.crossVectors(forward.current, new THREE.Vector3(0, 1, 0)).normalize();
+    right.current.crossVectors(forward.current, UP_AXIS).normalize();
 
     move.current.set(0, 0, 0);
     if (keys.current['KeyW'] || keys.current['ArrowUp']) move.current.add(forward.current);
@@ -774,7 +805,7 @@ const CameraRig: React.FC<{
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({
+export const Scene: React.FC<SceneProps> = React.memo(({
   objects,
   selectedId,
   onSelect,
@@ -801,9 +832,13 @@ export const Scene: React.FC<SceneProps> = ({
   onToggleDrivingCamera,
   onDrivingTelemetry,
   onPointerLockChange,
+  fpsRef,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
+  const handleBackgroundClick = React.useCallback(() => {
+    if (cameraMode !== 'walkthrough') onSelect(null);
+  }, [cameraMode, onSelect]);
   const driftFxRef = useRef<DriftFxFrameData>({
     active: false,
     carX: 0,
@@ -822,37 +857,56 @@ export const Scene: React.FC<SceneProps> = ({
   return (
     <Canvas
       shadows
-      dpr={[1, 2]}
+      dpr={rayTracing ? [1, 1.35] : [1, 1.75]}
       style={{ width: '100%', height: '100%', display: 'block' }}
-      camera={{ position: [-2.5, 16.0, 21.8], fov: 45, near: 0.1, far: 340 }}
-      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
-      onPointerMissed={() => {
-        if (cameraMode !== 'walkthrough') onSelect(null);
+      camera={{ position: [-2.5, 16.0, 21.8], fov: 45, near: 0.1, far: 320 }}
+      gl={{
+        antialias: true,
+        powerPreference: 'high-performance',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.05,
       }}
+      onPointerMissed={handleBackgroundClick}
     >
+      <FpsTracker fpsRef={fpsRef} />
       <color attach="background" args={[rayTracing ? '#bcd6ee' : '#c8dcf0']} />
+      {cameraMode !== '2d' && (
+        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 78, 225]} />
+      )}
 
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.52 : 0.95]} />
+      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.54 : 0.95]} />
       <ambientLight intensity={rayTracing ? 0.2 : 0.44} color="#f5f8fc" />
 
       <directionalLight
         position={[14, 28, 20]}
-        intensity={rayTracing ? 1.45 : 1.08}
-        color={rayTracing ? '#fffaf0' : '#ffffff'}
+        intensity={rayTracing ? 1.52 : 1.12}
+        color={rayTracing ? '#fff9ee' : '#ffffff'}
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-radius={rayTracing ? 4 : 2}
-        shadow-camera-left={-55}
-        shadow-camera-right={42}
-        shadow-camera-top={44}
-        shadow-camera-bottom={-36}
-        shadow-camera-near={1}
-        shadow-camera-far={105}
-        shadow-bias={-0.0004}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-radius={rayTracing ? 3 : 2}
+        shadow-camera-left={-44}
+        shadow-camera-right={32}
+        shadow-camera-top={36}
+        shadow-camera-bottom={-24}
+        shadow-camera-near={2}
+        shadow-camera-far={90}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.025}
       />
+
+      {/* Natural warm outdoor daylight streaming into entry corridor when gate is open */}
+      {gateOpen && (
+        <pointLight
+          position={[1.3, 2.25, 7.25]}
+          intensity={rayTracing ? 10 : 7.5}
+          distance={14}
+          decay={2}
+          color="#fff3de"
+        />
+      )}
 
       <pointLight position={[3.6, 3.0, 2.85]} intensity={rayTracing ? 10 : 12} distance={15} decay={2} color="#f8fbff" />
       <pointLight position={[9.7, 3.0, 7.25]} intensity={rayTracing ? 11 : 14} distance={16} decay={2} color="#f8fbff" />
@@ -885,15 +939,13 @@ export const Scene: React.FC<SceneProps> = ({
         gateOpen={gateOpen}
         rayTracing={rayTracing}
         cameraMode={cameraMode}
-        onBackgroundClick={() => {
-          if (cameraMode !== 'walkthrough') onSelect(null);
-        }}
+        onBackgroundClick={handleBackgroundClick}
       />
 
       <SceneObjects
         objects={objects}
         selectedId={selectedId}
-        onSelect={(id) => onSelect(id)}
+        onSelect={onSelect}
         onUpdateObject={onUpdateObject}
         transformMode={transformMode}
         onDraggingChange={setIsDraggingGizmo}
@@ -912,4 +964,4 @@ export const Scene: React.FC<SceneProps> = ({
       />
     </Canvas>
   );
-};
+});

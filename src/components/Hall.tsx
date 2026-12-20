@@ -5,6 +5,8 @@ import { CameraMode, HALL } from '../types';
 import {
   createConcreteFloorTextures,
   createRibbedWallTextures,
+  getBrushedMetalTextures,
+  getCeramicTileTextures,
   PbrTextureSet,
 } from '../utils/textures';
 import {
@@ -23,25 +25,76 @@ interface HallProps {
   onBackgroundClick: () => void;
 }
 
-/** Single 1.5 m industrial ceiling LED luminaire */
+/** Single 1.5 m industrial ceiling LED luminaire with aluminum body & end-caps */
 const LedFixture: React.FC<{
   position: [number, number, number];
   rotationY?: number;
   rayTracing?: boolean;
 }> = ({ position, rotationY = 0, rayTracing = false }) => (
   <group position={position} rotation={[0, rotationY, 0]}>
-    <mesh position={[0, 0.025, 0]}>
-      <boxGeometry args={[1.55, 0.04, 0.14]} />
-      <meshStandardMaterial color="#d9dfe6" metalness={0.35} roughness={0.45} />
+    {/* Aluminum heat-sink housing */}
+    <mesh position={[0, 0.028, 0]}>
+      <boxGeometry args={[1.56, 0.042, 0.145]} />
+      <meshStandardMaterial color="#cfd6df" metalness={0.52} roughness={0.38} />
     </mesh>
-    <mesh position={[0, 0, 0]}>
-      <boxGeometry args={[1.48, 0.025, 0.11]} />
+    {/* Dark polycarbonate end-caps */}
+    {[-0.775, 0.775].map((ex, i) => (
+      <mesh key={i} position={[ex, 0.015, 0]}>
+        <boxGeometry args={[0.026, 0.048, 0.15]} />
+        <meshStandardMaterial color="#475569" roughness={0.5} metalness={0.3} />
+      </mesh>
+    ))}
+    {/* High-output opal LED diffuser lens */}
+    <mesh position={[0, -0.002, 0]}>
+      <boxGeometry args={[1.48, 0.024, 0.112]} />
       <meshStandardMaterial
         color="#ffffff"
         emissive="#f5f9ff"
-        emissiveIntensity={rayTracing ? 2.75 : 2.2}
+        emissiveIntensity={rayTracing ? 2.85 : 2.25}
         toneMapped={false}
       />
+    </mesh>
+  </group>
+);
+
+/** Wall-mounted 6 kg red powder fire extinguisher (gaśnica) + sign */
+const FireExtinguisher: React.FC<{
+  position: [number, number, number];
+  rotationY?: number;
+}> = ({ position, rotationY = 0 }) => (
+  <group position={position} rotation={[0, rotationY, 0]}>
+    {/* Red safety sign above */}
+    <mesh position={[0, 0.56, -0.065]}>
+      <boxGeometry args={[0.16, 0.16, 0.008]} />
+      <meshStandardMaterial color="#dc2626" roughness={0.4} />
+    </mesh>
+    <mesh position={[0, 0.56, -0.059]}>
+      <boxGeometry args={[0.09, 0.09, 0.004]} />
+      <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+    </mesh>
+    {/* Steel cylinder */}
+    <mesh position={[0, 0, 0]} castShadow>
+      <cylinderGeometry args={[0.072, 0.072, 0.44, 14]} />
+      <meshStandardMaterial color="#dc2626" metalness={0.35} roughness={0.28} />
+    </mesh>
+    {/* Dome shoulder */}
+    <mesh position={[0, 0.22, 0]}>
+      <sphereGeometry args={[0.072, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+      <meshStandardMaterial color="#dc2626" metalness={0.35} roughness={0.28} />
+    </mesh>
+    {/* Brass valve & black trigger handle */}
+    <mesh position={[0, 0.31, 0]}>
+      <cylinderGeometry args={[0.02, 0.022, 0.06, 10]} />
+      <meshStandardMaterial color="#d4af37" metalness={0.8} roughness={0.25} />
+    </mesh>
+    <mesh position={[0.03, 0.34, 0]} rotation={[0, 0, -0.25]}>
+      <boxGeometry args={[0.09, 0.016, 0.02]} />
+      <meshStandardMaterial color="#111827" roughness={0.5} />
+    </mesh>
+    {/* Black discharge hose */}
+    <mesh position={[-0.07, 0.08, 0.02]}>
+      <cylinderGeometry args={[0.012, 0.012, 0.36, 8]} />
+      <meshStandardMaterial color="#111827" roughness={0.85} />
     </mesh>
   </group>
 );
@@ -91,7 +144,7 @@ const WallWindow: React.FC<{
   );
 };
 
-export const Hall: React.FC<HallProps> = ({
+export const Hall: React.FC<HallProps> = React.memo(({
   showGrid,
   showLabels,
   gateOpen,
@@ -104,6 +157,9 @@ export const Hall: React.FC<HallProps> = ({
   const wallTexCeiling = useMemo(() => createRibbedWallTextures(18, 8), []);
   const floorTex = useMemo(() => createConcreteFloorTextures(), []);
   const bannerDepth = useMemo(() => createPitboxBannerDepthMaps(), []);
+  const officeTileTex = useMemo(() => getCeramicTileTextures(6, 5), []);
+  const wcTileTex = useMemo(() => getCeramicTileTextures(3, 3), []);
+  const gateMetalTex = useMemo(() => getBrushedMetalTextures(2, 3), []);
 
   const normalScales = useMemo(
     () => ({
@@ -112,6 +168,8 @@ export const Hall: React.FC<HallProps> = ({
       floorRtx: new THREE.Vector2(0.55, 0.55),
       floorStd: new THREE.Vector2(0.78, 0.78),
       banner: new THREE.Vector2(0.85, 0.85),
+      tile: new THREE.Vector2(0.85, 0.85),
+      gate: new THREE.Vector2(0.65, 0.65),
     }),
     []
   );
@@ -278,7 +336,7 @@ export const Hall: React.FC<HallProps> = ({
           onBackgroundClick();
         }}
       >
-        <planeGeometry args={[HALL.LENGTH, HALL.WIDTH, 72, 44]} />
+        <planeGeometry args={[HALL.LENGTH, HALL.WIDTH]} />
         {rayTracing && cameraMode !== '2d' ? (
           <MeshReflectorMaterial
             key="rtx-floor"
@@ -287,11 +345,11 @@ export const Hall: React.FC<HallProps> = ({
             normalScale={normalScales.floorRtx}
             roughnessMap={floorTex.roughnessMap}
             distortionMap={floorTex.depthMap}
-            distortion={0.032}
+            distortion={0.028}
             color="#a4abb3"
             mirror={0.46}
-            blur={[260, 80]}
-            resolution={512}
+            blur={[180, 60]}
+            resolution={256}
             mixBlur={1.6}
             mixStrength={1.25}
             roughness={0.58}
@@ -307,9 +365,6 @@ export const Hall: React.FC<HallProps> = ({
             normalMap={floorTex.normalMap}
             normalScale={normalScales.floorStd}
             roughnessMap={floorTex.roughnessMap}
-            displacementMap={floorTex.depthMap}
-            displacementScale={0.012}
-            displacementBias={-0.012}
             roughness={0.82}
             metalness={0.08}
             color="#b2b7bd"
@@ -320,13 +375,29 @@ export const Hall: React.FC<HallProps> = ({
       {/* Biuro (18 m²) floor finish: X 0..4.5, Z 10.65..14.5 */}
       <mesh position={[2.25, 0.003, 12.575]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[4.5, 3.85]} />
-        <meshStandardMaterial color="#cfd5dc" roughness={0.48} metalness={0.05} />
+        <meshStandardMaterial
+          map={officeTileTex.map}
+          normalMap={officeTileTex.normalMap}
+          normalScale={normalScales.tile}
+          roughnessMap={officeTileTex.roughnessMap}
+          color="#d5dce3"
+          roughness={0.72}
+          metalness={0.06}
+        />
       </mesh>
 
       {/* WC floor finish: X 4.65..6.6, Z 12.65..14.5 */}
       <mesh position={[5.625, 0.003, 13.575]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[1.95, 1.85]} />
-        <meshStandardMaterial color="#dce4ec" roughness={0.42} metalness={0.05} />
+        <meshStandardMaterial
+          map={wcTileTex.map}
+          normalMap={wcTileTex.normalMap}
+          normalScale={normalScales.tile}
+          roughnessMap={wcTileTex.roughnessMap}
+          color="#e2ebf3"
+          roughness={0.62}
+          metalness={0.06}
+        />
       </mesh>
 
       {/* Exterior Smardzów yard, concrete maneuvering plaza, driveways & neighboring complex (51.029821, 17.069814) */}
@@ -432,7 +503,15 @@ export const Hall: React.FC<HallProps> = ({
         {/* Insulated steel door leaf */}
         <mesh position={[0, 1.48, 0.725]} castShadow receiveShadow>
           <boxGeometry args={[0.08, 2.94, 1.44]} />
-          <meshStandardMaterial color="#e5e9ef" roughness={0.44} metalness={0.22} />
+          <meshStandardMaterial
+            map={gateMetalTex.map}
+            normalMap={gateMetalTex.normalMap}
+            normalScale={normalScales.gate}
+            roughnessMap={gateMetalTex.roughnessMap}
+            color="#e5e9ef"
+            roughness={0.78}
+            metalness={0.28}
+          />
         </mesh>
         {/* Outer perimeter steel frame trim */}
         <mesh position={[0, 1.48, 0.02]}>
@@ -471,7 +550,15 @@ export const Hall: React.FC<HallProps> = ({
         {/* Insulated steel door leaf */}
         <mesh position={[0, 1.48, -0.725]} castShadow receiveShadow>
           <boxGeometry args={[0.08, 2.94, 1.44]} />
-          <meshStandardMaterial color="#e5e9ef" roughness={0.44} metalness={0.22} />
+          <meshStandardMaterial
+            map={gateMetalTex.map}
+            normalMap={gateMetalTex.normalMap}
+            normalScale={normalScales.gate}
+            roughnessMap={gateMetalTex.roughnessMap}
+            color="#e5e9ef"
+            roughness={0.78}
+            metalness={0.28}
+          />
         </mesh>
         {/* Outer perimeter steel frame trim */}
         <mesh position={[0, 1.48, -0.02]}>
@@ -556,6 +643,25 @@ export const Hall: React.FC<HallProps> = ({
               <boxGeometry args={[t + 0.01, 0.03, 3.0]} />
               <meshStandardMaterial color="#dce2ea" roughness={0.5} />
             </mesh>
+            {/* Anthracite galvanized steel floor-track plinths & corridor corner guards */}
+            <mesh position={[cx, 0.045, HALL.CORRIDOR_Z_MIN / 2]} receiveShadow>
+              <boxGeometry args={[t + 0.018, 0.09, HALL.CORRIDOR_Z_MIN + 0.01]} />
+              <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.46} />
+            </mesh>
+            <mesh
+              position={[cx, 0.045, HALL.CORRIDOR_Z_MAX + (HALL.WIDTH - HALL.CORRIDOR_Z_MAX) / 2]}
+              receiveShadow
+            >
+              <boxGeometry args={[t + 0.018, 0.09, HALL.WIDTH - HALL.CORRIDOR_Z_MAX + 0.01]} />
+              <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.46} />
+            </mesh>
+            {/* Vertical anodized corner flashing trims framing the 3 m corridor passage */}
+            {[HALL.CORRIDOR_Z_MIN, HALL.CORRIDOR_Z_MAX].map((czEdge, ei) => (
+              <mesh key={`trim-${ei}`} position={[cx, HALL.LINTEL_Y_MIN / 2, czEdge]}>
+                <boxGeometry args={[t + 0.022, HALL.LINTEL_Y_MIN, 0.032]} />
+                <meshStandardMaterial color="#475569" metalness={0.5} roughness={0.42} />
+              </mesh>
+            ))}
 
             {/* Full-width horizontal pitbox banner row on gate-facing side (-X) at lintel height Y = 3.20 m */}
             {row.front.map((b, bi) => (
@@ -757,11 +863,99 @@ export const Hall: React.FC<HallProps> = ({
         />
       </mesh>
 
-      {/* === CEILING LED LUMINAIRES === */}
-      {showCeilingLights &&
-        ledFixtures.map((f, i) => (
-          <LedFixture key={i} position={f.pos} rotationY={f.rotY} rayTracing={rayTracing} />
-        ))}
+      {/* === CEILING LED LUMINAIRES + OVERHEAD CABLE TRAY & COMPRESSED-AIR LINE === */}
+      {showCeilingLights && (
+        <group>
+          {ledFixtures.map((f, i) => (
+            <LedFixture key={i} position={f.pos} rotationY={f.rotY} rayTracing={rayTracing} />
+          ))}
+
+          {/* Galvanized steel electrical cable tray running along north side of corridor ceiling */}
+          <mesh position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.12, 6.08]}>
+            <boxGeometry args={[HALL.LENGTH - 0.3, 0.045, 0.16]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.68} roughness={0.36} />
+          </mesh>
+          {/* Blue aluminum compressed-air distribution main along south side of corridor ceiling */}
+          <mesh
+            position={[HALL.LENGTH / 2, HALL.HEIGHT - 0.14, 8.42]}
+            rotation={[0, 0, Math.PI / 2]}
+          >
+            <cylinderGeometry args={[0.024, 0.024, HALL.LENGTH - 0.3, 10]} />
+            <meshStandardMaterial color="#2563eb" metalness={0.45} roughness={0.35} />
+          </mesh>
+          {/* Ceiling suspension brackets every 4 m */}
+          {[3.5, 7.5, 11.5, 15.5, 19.5, 22.8].map((bx, bi) => (
+            <group key={`br-${bi}`}>
+              <mesh position={[bx, HALL.HEIGHT - 0.06, 6.08]}>
+                <boxGeometry args={[0.025, 0.12, 0.18]} />
+                <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.4} />
+              </mesh>
+              <mesh position={[bx, HALL.HEIGHT - 0.07, 8.42]}>
+                <boxGeometry args={[0.025, 0.14, 0.05]} />
+                <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      )}
+
+      {/* === WORKSHOP SAFETY & UTILITY DETAILS (Perimeter plinths, 400V panel, fire extinguishers) === */}
+      {/* Perimeter wall-floor galvanized steel plinth tracks */}
+      <mesh position={[HALL.LENGTH / 2, 0.045, 0.008]} receiveShadow>
+        <boxGeometry args={[HALL.LENGTH, 0.09, 0.02]} />
+        <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.46} />
+      </mesh>
+      <mesh position={[HALL.LENGTH / 2, 0.045, HALL.WIDTH - 0.008]} receiveShadow>
+        <boxGeometry args={[HALL.LENGTH, 0.09, 0.02]} />
+        <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.46} />
+      </mesh>
+      <mesh position={[HALL.LENGTH - 0.008, 0.045, HALL.WIDTH / 2]} receiveShadow>
+        <boxGeometry args={[0.02, 0.09, HALL.WIDTH]} />
+        <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.46} />
+      </mesh>
+
+      {/* Wall-mounted 6 kg powder fire extinguishers (by gate & central partition) */}
+      <FireExtinguisher position={[0.095, 1.05, 5.42]} rotationY={Math.PI / 2} />
+      <FireExtinguisher position={[12.31, 1.05, 5.45]} rotationY={-Math.PI / 2} />
+
+      {/* Industrial 400V electrical distribution cabinet (rozdzielnica) right of entry gate */}
+      <group position={[0.09, 1.48, 9.35]} rotation={[0, Math.PI / 2, 0]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[0.48, 0.68, 0.18]} />
+          <meshStandardMaterial
+            map={gateMetalTex.map}
+            normalMap={gateMetalTex.normalMap}
+            normalScale={normalScales.gate}
+            color="#cbd5e1"
+            metalness={0.35}
+            roughness={0.45}
+          />
+        </mesh>
+        {/* High-voltage yellow triangle warning decal */}
+        <mesh position={[0, 0.14, 0.094]}>
+          <circleGeometry args={[0.055, 3]} />
+          <meshStandardMaterial color="#facc15" roughness={0.4} />
+        </mesh>
+        {/* Main red emergency isolator switch + green power indicator LED */}
+        <mesh position={[0.12, -0.06, 0.098]}>
+          <boxGeometry args={[0.07, 0.07, 0.025]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.35} />
+        </mesh>
+        <mesh position={[-0.12, 0.24, 0.096]}>
+          <sphereGeometry args={[0.012, 8, 8]} />
+          <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={1.6} />
+        </mesh>
+        {/* Red 3-phase 400V CEE industrial socket below cabinet */}
+        <mesh position={[-0.1, -0.44, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.036, 0.036, 0.08, 12]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.4} />
+        </mesh>
+        {/* Blue 230V industrial socket */}
+        <mesh position={[0.08, -0.44, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.032, 0.032, 0.08, 12]} />
+          <meshStandardMaterial color="#2563eb" roughness={0.4} />
+        </mesh>
+      </group>
 
       {/* === ZONE & BAY LABELS === */}
       {showLabels && cameraMode !== 'walkthrough' && (
@@ -819,4 +1013,4 @@ export const Hall: React.FC<HallProps> = ({
       )}
     </group>
   );
-};
+});

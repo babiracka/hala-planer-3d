@@ -1,28 +1,75 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
-import { createOsbTextures, createRubberMatTextures } from '../../utils/textures';
+import {
+  getBrushedMetalTextures,
+  getFabricTextures,
+  getPegboardTextures,
+  getSharedOsbTextures,
+  getSharedRubberMatTextures,
+  getTvScreenTexture,
+  getWoodGrainTextures,
+} from '../../utils/textures';
 
 interface FurnitureModelProps {
   kind: ObjectKind;
   selected: boolean;
 }
 
-export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }) => {
+export const FurnitureModel: React.FC<FurnitureModelProps> = React.memo(({ kind, selected }) => {
   const spec = CATALOG[kind];
   const selEmissive = selected ? '#1d4ed8' : '#000000';
   const selIntensity = selected ? 0.2 : 0;
 
   const rubberTex = useMemo(
-    () => (kind === 'rubber_mat' ? createRubberMatTextures() : null),
+    () => (kind === 'rubber_mat' ? getSharedRubberMatTextures() : null),
     [kind]
   );
   const osbTex = useMemo(
-    () => (kind === 'milling_machine' ? createOsbTextures() : null),
+    () => (kind === 'milling_machine' ? getSharedOsbTextures() : null),
     [kind]
   );
-  const rubberNormalScale = useMemo(() => new THREE.Vector2(1.25, 1.25), []);
-  const osbNormalScale = useMemo(() => new THREE.Vector2(1.15, 1.15), []);
+  const woodTex = useMemo(
+    () =>
+      kind === 'workbench' || kind === 'office_desk' || kind === 'sofa' || kind === 'tire_rack_tv'
+        ? getWoodGrainTextures(2, 1)
+        : null,
+    [kind]
+  );
+  const fabricTex = useMemo(
+    () => (kind === 'sofa' ? getFabricTextures(5, 5) : null),
+    [kind]
+  );
+  const pegboardTex = useMemo(
+    () => (kind === 'workbench' ? getPegboardTextures(4, 2) : null),
+    [kind]
+  );
+  const metalTex = useMemo(
+    () =>
+      kind === 'bhp_lockers' ||
+      kind === 'tool_cabinet' ||
+      kind === 'workbench' ||
+      kind === 'compressor'
+        ? getBrushedMetalTextures(2, 2)
+        : null,
+    [kind]
+  );
+  const tvTex = useMemo(
+    () => (kind === 'tire_rack_tv' ? getTvScreenTexture() : null),
+    [kind]
+  );
+
+  const normalScales = useMemo(
+    () => ({
+      rubber: new THREE.Vector2(1.25, 1.25),
+      osb: new THREE.Vector2(1.15, 1.15),
+      wood: new THREE.Vector2(0.75, 0.75),
+      fabric: new THREE.Vector2(0.95, 0.95),
+      pegboard: new THREE.Vector2(1.2, 1.2),
+      metal: new THREE.Vector2(0.55, 0.55),
+    }),
+    []
+  );
 
   if (kind === 'rubber_mat' && rubberTex) {
     const W = spec.width; // 5.34 m
@@ -36,7 +83,7 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
           <meshStandardMaterial
             map={rubberTex.map}
             normalMap={rubberTex.normalMap}
-            normalScale={rubberNormalScale}
+            normalScale={normalScales.rubber}
             roughnessMap={rubberTex.roughnessMap}
             roughness={0.92}
             metalness={0.06}
@@ -72,7 +119,7 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
     const osbMat = {
       map: osbTex?.map,
       normalMap: osbTex?.normalMap,
-      normalScale: osbNormalScale,
+      normalScale: normalScales.osb,
       roughnessMap: osbTex?.roughnessMap,
       color: '#d9b57d',
       roughness: 0.9,
@@ -290,9 +337,13 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
               <mesh castShadow>
                 <boxGeometry args={[colW - 0.022, H - 0.15, 0.022]} />
                 <meshStandardMaterial
+                  map={metalTex?.map}
+                  normalMap={metalTex?.normalMap}
+                  normalScale={normalScales.metal}
+                  roughnessMap={metalTex?.roughnessMap}
                   color="#2563eb"
-                  metalness={0.28}
-                  roughness={0.38}
+                  metalness={0.34}
+                  roughness={0.72}
                   emissive={selEmissive}
                   emissiveIntensity={selIntensity * 0.8}
                 />
@@ -337,8 +388,12 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         <mesh position={[-W / 2 + 0.45, 0.22, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.9, 0.44, L]} />
           <meshStandardMaterial
-            color="#475569"
-            roughness={0.85}
+            map={fabricTex?.map}
+            normalMap={fabricTex?.normalMap}
+            normalScale={normalScales.fabric}
+            roughnessMap={fabricTex?.roughnessMap}
+            color="#94a3b8"
+            roughness={0.96}
             emissive={selEmissive}
             emissiveIntensity={selIntensity}
           />
@@ -346,14 +401,25 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         {/* Long backrest along -X (against window wall) */}
         <mesh position={[-W / 2 + 0.12, 0.62, 0]} castShadow>
           <boxGeometry args={[0.24, 0.44, L]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
+          <meshStandardMaterial
+            map={fabricTex?.map}
+            normalMap={fabricTex?.normalMap}
+            normalScale={normalScales.fabric}
+            roughnessMap={fabricTex?.roughnessMap}
+            color="#73839a"
+            roughness={0.98}
+          />
         </mesh>
         {/* Short L-return chaise on TOP (-Z, extending +X to total width 2.0 m) */}
         <mesh position={[0.45, 0.22, -L / 2 + 0.45]} castShadow receiveShadow>
           <boxGeometry args={[W - 0.9, 0.44, 0.9]} />
           <meshStandardMaterial
-            color="#475569"
-            roughness={0.85}
+            map={fabricTex?.map}
+            normalMap={fabricTex?.normalMap}
+            normalScale={normalScales.fabric}
+            roughnessMap={fabricTex?.roughnessMap}
+            color="#94a3b8"
+            roughness={0.96}
             emissive={selEmissive}
             emissiveIntensity={selIntensity}
           />
@@ -361,17 +427,50 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         {/* Top backrest along -Z */}
         <mesh position={[0.45, 0.62, -L / 2 + 0.12]} castShadow>
           <boxGeometry args={[W - 0.9, 0.44, 0.24]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
+          <meshStandardMaterial
+            map={fabricTex?.map}
+            normalMap={fabricTex?.normalMap}
+            normalScale={normalScales.fabric}
+            roughnessMap={fabricTex?.roughnessMap}
+            color="#73839a"
+            roughness={0.98}
+          />
         </mesh>
         {/* Bottom armrest on +Z end */}
         <mesh position={[-W / 2 + 0.45, 0.48, L / 2 - 0.1]} castShadow>
           <boxGeometry args={[0.88, 0.24, 0.2]} />
-          <meshStandardMaterial color="#334155" roughness={0.85} />
+          <meshStandardMaterial
+            map={fabricTex?.map}
+            normalMap={fabricTex?.normalMap}
+            normalScale={normalScales.fabric}
+            color="#73839a"
+            roughness={0.95}
+          />
+        </mesh>
+        {/* Cozy accent throw pillows in the lounge corner */}
+        <mesh position={[-W / 2 + 0.34, 0.54, -L / 2 + 0.42]} rotation={[0.12, 0.45, -0.18]} castShadow>
+          <boxGeometry args={[0.16, 0.34, 0.36]} />
+          <meshStandardMaterial color="#b91c1c" roughness={0.92} />
+        </mesh>
+        <mesh position={[-W / 2 + 0.34, 0.54, 0.48]} rotation={[0.08, 0.12, -0.22]} castShadow>
+          <boxGeometry args={[0.15, 0.32, 0.36]} />
+          <meshStandardMaterial color="#d97706" roughness={0.92} />
+        </mesh>
+        <mesh position={[0.42, 0.54, -L / 2 + 0.34]} rotation={[-0.22, 0.1, 0.08]} castShadow>
+          <boxGeometry args={[0.36, 0.32, 0.15]} />
+          <meshStandardMaterial color="#1d4ed8" roughness={0.92} />
         </mesh>
         {/* Coffee table neatly tucked inside the L-nook */}
         <mesh position={[0.42, 0.4, 0.42]} castShadow receiveShadow>
           <boxGeometry args={[0.68, 0.05, 1.1]} />
-          <meshStandardMaterial color="#b08968" roughness={0.55} />
+          <meshStandardMaterial
+            map={woodTex?.map}
+            normalMap={woodTex?.normalMap}
+            normalScale={normalScales.wood}
+            roughnessMap={woodTex?.roughnessMap}
+            color="#d8b48a"
+            roughness={0.82}
+          />
         </mesh>
         {[
           [0.13, -0.06],
@@ -398,8 +497,12 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         <mesh position={[0, H - 0.02, 0]} castShadow receiveShadow>
           <boxGeometry args={[W, 0.04, D]} />
           <meshStandardMaterial
-            color="#c79e6e"
-            roughness={0.5}
+            map={woodTex?.map}
+            normalMap={woodTex?.normalMap}
+            normalScale={normalScales.wood}
+            roughnessMap={woodTex?.roughnessMap}
+            color="#e2be94"
+            roughness={0.78}
             emissive={selEmissive}
             emissiveIntensity={selIntensity}
           />
@@ -475,8 +578,12 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         <mesh position={[0, tableH - 0.03, 0]} castShadow receiveShadow>
           <boxGeometry args={[W, 0.06, D]} />
           <meshStandardMaterial
-            color="#c7955b"
-            roughness={0.55}
+            map={woodTex?.map}
+            normalMap={woodTex?.normalMap}
+            normalScale={normalScales.wood}
+            roughnessMap={woodTex?.roughnessMap}
+            color="#e4ba88"
+            roughness={0.8}
             emissive={selEmissive}
             emissiveIntensity={selIntensity}
           />
@@ -501,7 +608,15 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         {/* Right-side red drawer pedestal */}
         <mesh position={[W * 0.31, 0.46, 0]} castShadow>
           <boxGeometry args={[W * 0.34, 0.72, D - 0.1]} />
-          <meshStandardMaterial color="#b91c1c" metalness={0.25} roughness={0.4} />
+          <meshStandardMaterial
+            map={metalTex?.map}
+            normalMap={metalTex?.normalMap}
+            normalScale={normalScales.metal}
+            roughnessMap={metalTex?.roughnessMap}
+            color="#b91c1c"
+            metalness={0.32}
+            roughness={0.74}
+          />
         </mesh>
         {/* Drawer handles */}
         {[0.25, 0.46, 0.67].map((dy, i) => (
@@ -528,9 +643,13 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         <mesh position={[0, 1.46, pegZ]} castShadow receiveShadow>
           <boxGeometry args={[W - 0.06, 0.88, 0.028]} />
           <meshStandardMaterial
-            color="#263344"
-            metalness={0.42}
-            roughness={0.48}
+            map={pegboardTex?.map}
+            normalMap={pegboardTex?.normalMap}
+            normalScale={normalScales.pegboard}
+            roughnessMap={pegboardTex?.roughnessMap}
+            color="#cfd8e3"
+            metalness={0.48}
+            roughness={0.76}
             emissive={selEmissive}
             emissiveIntensity={selIntensity * 0.6}
           />
@@ -541,7 +660,7 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
           <meshStandardMaterial color="#475569" metalness={0.5} roughness={0.4} />
         </mesh>
         {[-0.72, -0.44, -0.16, 0.16, 0.44, 0.72].map((bx, i) => (
-          <mesh key={`kuweta-${i}`} position={[bx, 1.78, pegZ + 0.08]} castShadow>
+          <mesh key={`kuweta-${i}`} position={[bx, 1.78, pegZ + 0.08]}>
             <boxGeometry args={[0.2, 0.13, 0.14]} />
             <meshStandardMaterial color={i % 2 === 0 ? '#dc2626' : '#2563eb'} roughness={0.45} />
           </mesh>
@@ -598,9 +717,13 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         <mesh position={[0, 0.09 + (H - 0.09) / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[W, H - 0.09, D]} />
           <meshStandardMaterial
+            map={metalTex?.map}
+            normalMap={metalTex?.normalMap}
+            normalScale={normalScales.metal}
+            roughnessMap={metalTex?.roughnessMap}
             color="#c92a2a"
-            metalness={0.3}
-            roughness={0.38}
+            metalness={0.36}
+            roughness={0.68}
             emissive={selEmissive}
             emissiveIntensity={selIntensity}
           />
@@ -680,9 +803,8 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
               key={`tire-${lvl}-${ti}`}
               position={[tx, sy + 0.28, 0]}
               rotation={[0, 0, Math.PI / 2]}
-              castShadow
             >
-              <cylinderGeometry args={[0.26, 0.26, 0.2, 16]} />
+              <cylinderGeometry args={[0.26, 0.26, 0.2, 12]} />
               <meshStandardMaterial color="#181a1f" roughness={0.88} />
             </mesh>
           ))
@@ -690,14 +812,14 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
         {/* Parts storage bins on level 1 (for bay parts rack) */}
         {isPartsBay &&
           binOffsets.map((bx, i) => (
-            <mesh key={`midbin-${i}`} position={[bx, 0.99, 0]} castShadow>
+            <mesh key={`midbin-${i}`} position={[bx, 0.99, 0]}>
               <boxGeometry args={[binW, 0.34, 0.46]} />
               <meshStandardMaterial color={i === 1 ? '#1d4ed8' : '#334155'} roughness={0.5} />
             </mesh>
           ))}
         {/* Grey parts storage bins on bottom shelf */}
         {binOffsets.map((bx, i) => (
-          <mesh key={`bin-${i}`} position={[bx, 0.37, 0]} castShadow>
+          <mesh key={`bin-${i}`} position={[bx, 0.37, 0]}>
             <boxGeometry args={[binW, 0.34, 0.46]} />
             <meshStandardMaterial color="#475569" roughness={0.55} />
           </mesh>
@@ -721,7 +843,14 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
               (sx, i) => (
                 <mesh key={`slat-${i}`} position={[sx, H / 2, 0.024]}>
                   <boxGeometry args={[0.045, H - 0.04, 0.018]} />
-                  <meshStandardMaterial color="#8d6748" roughness={0.62} />
+                  <meshStandardMaterial
+                    map={woodTex?.map}
+                    normalMap={woodTex?.normalMap}
+                    normalScale={normalScales.wood}
+                    roughnessMap={woodTex?.roughnessMap}
+                    color="#b68a62"
+                    roughness={0.82}
+                  />
                 </mesh>
               )
             )}
@@ -733,17 +862,18 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
             {/* 65-inch Flatscreen TV housing */}
             <mesh position={[0, 1.32, 0.085]} castShadow>
               <boxGeometry args={[1.46, 0.84, 0.042]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.3} metalness={0.35} />
+              <meshStandardMaterial color="#0f172a" roughness={0.28} metalness={0.4} />
             </mesh>
-            {/* Glossy active TV screen */}
+            {/* Glossy active 65" TV screen playing Ebisu Drift Live */}
             <mesh position={[0, 1.32, 0.109]}>
               <planeGeometry args={[1.4, 0.78]} />
               <meshStandardMaterial
-                color="#172554"
-                emissive="#1d4ed8"
-                emissiveIntensity={0.42}
-                roughness={0.12}
-                metalness={0.2}
+                map={tvTex ?? undefined}
+                emissiveMap={tvTex ?? undefined}
+                emissive="#ffffff"
+                emissiveIntensity={0.68}
+                roughness={0.14}
+                metalness={0.15}
               />
             </mesh>
             {/* Subtle power LED dot */}
@@ -752,12 +882,12 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
               <meshBasicMaterial color="#22c55e" />
             </mesh>
             {/* Compact media / soundbar shelf beneath TV */}
-            <mesh position={[0, 0.76, 0.14]} castShadow>
+            <mesh position={[0, 0.76, 0.14]}>
               <boxGeometry args={[1.2, 0.035, 0.22]} />
               <meshStandardMaterial color="#334155" roughness={0.5} />
             </mesh>
             {/* Soundbar */}
-            <mesh position={[0, 0.81, 0.12]} castShadow>
+            <mesh position={[0, 0.81, 0.12]}>
               <boxGeometry args={[0.88, 0.06, 0.09]} />
               <meshStandardMaterial color="#111827" roughness={0.45} />
             </mesh>
@@ -774,9 +904,13 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
       <mesh position={[0, 0.36, 0]} rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
         <cylinderGeometry args={[0.21, 0.21, 0.94, 20]} />
         <meshStandardMaterial
+          map={metalTex?.map}
+          normalMap={metalTex?.normalMap}
+          normalScale={normalScales.metal}
+          roughnessMap={metalTex?.roughnessMap}
           color="#1d5fa7"
-          metalness={0.38}
-          roughness={0.34}
+          metalness={0.44}
+          roughness={0.62}
           emissive={selEmissive}
           emissiveIntensity={selIntensity}
         />
@@ -813,4 +947,4 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = ({ kind, selected }
       )}
     </group>
   );
-};
+});

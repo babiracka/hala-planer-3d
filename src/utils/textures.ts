@@ -113,6 +113,16 @@ export function createRoughnessMapFromDepthCanvas(
   return outCanvas;
 }
 
+const pbrCache = new Map<string, PbrTextureSet>();
+
+function getCachedPbr(key: string, factory: () => PbrTextureSet): PbrTextureSet {
+  const existing = pbrCache.get(key);
+  if (existing) return existing;
+  const created = factory();
+  pbrCache.set(key, created);
+  return created;
+}
+
 /**
  * Packages diffuse + depth canvases into a synchronized set of Three.js CanvasTextures.
  */
@@ -138,7 +148,7 @@ export function buildPbrTextureSet(
     normalStrength = 2.4,
     minRough = 0.45,
     maxRough = 0.9,
-    anisotropy = 8,
+    anisotropy = 4,
   } = options;
 
   const normalCanvas = createNormalMapFromDepthCanvas(depthCanvas, normalStrength);
@@ -172,6 +182,7 @@ export function buildPbrTextureSet(
  * Generates a white ribbed/fluted sandwich panel / PVC wall texture + depth, normal & roughness maps.
  */
 export function createRibbedWallTextures(repeatX = 12, repeatY = 2): PbrTextureSet {
+  return getCachedPbr(`ribbed:${repeatX}:${repeatY}`, () => {
   const size = 512;
 
   // Color / diffuse map
@@ -251,12 +262,14 @@ export function createRibbedWallTextures(repeatX = 12, repeatY = 2): PbrTextureS
     minRough: 0.48,
     maxRough: 0.82,
   });
+  });
 }
 
 /**
  * Generates an industrial troweled grey concrete floor texture + depth, normal & roughness maps.
  */
 export function createConcreteFloorTextures(): PbrTextureSet {
+  return getCachedPbr('concrete-floor', () => {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -352,12 +365,14 @@ export function createConcreteFloorTextures(): PbrTextureSet {
     minRough: 0.38,
     maxRough: 0.92,
   });
+  });
 }
 
 /**
  * Generates an industrial heavy-duty dark charcoal coin-grip rubber mat texture + depth, normal & roughness maps.
  */
 export function createRubberMatTextures(): PbrTextureSet {
+  return getCachedPbr('rubber_mat_base', () => {
   const size = 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
@@ -438,12 +453,14 @@ export function createRubberMatTextures(): PbrTextureSet {
     minRough: 0.56,
     maxRough: 0.92,
   });
+  });
 }
 
 /**
  * Generates a realistic OSB (oriented strand board) wood-flake texture + depth, normal & roughness maps.
  */
 export function createOsbTextures(): PbrTextureSet {
+  return getCachedPbr('osb_base', () => {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -535,6 +552,7 @@ export function createOsbTextures(): PbrTextureSet {
     minRough: 0.6,
     maxRough: 0.95,
   });
+  });
 }
 
 /** Backwards-compatible helper returning only the diffuse OSB texture */
@@ -546,6 +564,7 @@ export function createOsbTexture(): THREE.CanvasTexture {
  * Generates a bright light-grey outdoor poured concrete yard texture + depth, normal & roughness maps.
  */
 export function createYardConcreteTextures(repeatX = 10, repeatY = 8): PbrTextureSet {
+  return getCachedPbr(`yard_concrete:${repeatX}:${repeatY}`, () => {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -638,6 +657,7 @@ export function createYardConcreteTextures(repeatX = 10, repeatY = 8): PbrTextur
     minRough: 0.72,
     maxRough: 0.96,
   });
+  });
 }
 
 export function createYardConcreteTexture(repeatX = 10, repeatY = 8): THREE.CanvasTexture {
@@ -648,6 +668,7 @@ export function createYardConcreteTexture(repeatX = 10, repeatY = 8): THREE.Canv
  * Generates a weathered reddish interlocking paving-stone (kostka brukowa) texture + depth, normal & roughness maps.
  */
 export function createPavingStoneTextures(repeatX = 6, repeatY = 2): PbrTextureSet {
+  return getCachedPbr(`paving:${repeatX}:${repeatY}`, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -706,12 +727,14 @@ export function createPavingStoneTextures(repeatX = 6, repeatY = 2): PbrTextureS
     minRough: 0.76,
     maxRough: 0.98,
   });
+  });
 }
 
 /**
  * Generates a natural green grass / lawn texture + depth, normal & roughness maps.
  */
 export function createGrassTextures(repeatX = 18, repeatY = 18): PbrTextureSet {
+  return getCachedPbr(`grass:${repeatX}:${repeatY}`, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -779,6 +802,7 @@ export function createGrassTextures(repeatX = 18, repeatY = 18): PbrTextureSet {
     minRough: 0.84,
     maxRough: 0.99,
   });
+  });
 }
 
 export function createGrassTexture(repeatX = 18, repeatY = 18): THREE.CanvasTexture {
@@ -789,6 +813,7 @@ export function createGrassTexture(repeatX = 18, repeatY = 18): THREE.CanvasText
  * Generates a weathered dark asphalt road texture + depth, normal & roughness maps.
  */
 export function createAsphaltRoadTextures(repeatX = 14): PbrTextureSet {
+  return getCachedPbr(`asphalt:${repeatX}`, () => {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -863,8 +888,587 @@ export function createAsphaltRoadTextures(repeatX = 14): PbrTextureSet {
     minRough: 0.74,
     maxRough: 0.97,
   });
+  });
 }
 
 export function createAsphaltRoadTexture(repeatX = 14): THREE.CanvasTexture {
   return createAsphaltRoadTextures(repeatX).map;
+}
+
+// ============================================================================
+// CACHED PROCEDURAL PBR MATERIAL LIBRARY (wood, fabric, pegboard, metal, tiles, roofs, TV, shadows)
+// ============================================================================
+
+const singleTexCache = new Map<string, THREE.CanvasTexture>();
+
+/** Cached rubber mat PBR texture set (shared across all 6 pitbox bays) */
+export function getSharedRubberMatTextures(): PbrTextureSet {
+  return getCachedPbr('rubber_mat', () => createRubberMatTextures());
+}
+
+/** Cached OSB PBR texture set */
+export function getSharedOsbTextures(): PbrTextureSet {
+  return getCachedPbr('osb', () => createOsbTextures());
+}
+
+/**
+ * Generates warm laminated oak / butcher-block wood texture + depth, normal & roughness maps.
+ */
+export function getWoodGrainTextures(repeatX = 2, repeatY = 1): PbrTextureSet {
+  return getCachedPbr(`wood_${repeatX}_${repeatY}`, () => {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    ctx.fillStyle = '#c4935a';
+    ctx.fillRect(0, 0, size, size);
+    dCtx.fillStyle = '#b4b4b4';
+    dCtx.fillRect(0, 0, size, size);
+
+    let seed = 2719;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // 8 butcher-block oak staves with slight tone variation
+    const staves = 8;
+    const staveH = size / staves;
+    for (let s = 0; s < staves; s++) {
+      const y0 = s * staveH;
+      const shift = Math.round((rand() - 0.5) * 26);
+      const r = Math.min(245, Math.max(120, 198 + shift));
+      const g = Math.min(220, Math.max(85, 148 + Math.round(shift * 0.8)));
+      const b = Math.min(180, Math.max(55, 92 + Math.round(shift * 0.6)));
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.fillRect(0, y0, size, staveH);
+
+      const staveDepth = 168 + Math.round((rand() - 0.5) * 28);
+      dCtx.fillStyle = `rgb(${staveDepth}, ${staveDepth}, ${staveDepth})`;
+      dCtx.fillRect(0, y0, size, staveH);
+
+      // Longitudinal oak grain fibers
+      for (let f = 0; f < 42; f++) {
+        const fy = y0 + rand() * staveH;
+        const dark = rand() > 0.45;
+        ctx.strokeStyle = dark ? 'rgba(84, 52, 22, 0.14)' : 'rgba(244, 214, 168, 0.12)';
+        ctx.lineWidth = 0.8 + rand() * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, fy);
+        const amp = (rand() - 0.5) * 6;
+        ctx.bezierCurveTo(size * 0.33, fy + amp, size * 0.66, fy - amp, size, fy);
+        ctx.stroke();
+
+        const fh = dark ? 112 : 206;
+        dCtx.strokeStyle = `rgba(${fh}, ${fh}, ${fh}, 0.24)`;
+        dCtx.lineWidth = 1.1;
+        dCtx.beginPath();
+        dCtx.moveTo(0, fy);
+        dCtx.bezierCurveTo(size * 0.33, fy + amp, size * 0.66, fy - amp, size, fy);
+        dCtx.stroke();
+      }
+
+      // Subtle dark plank seam groove
+      ctx.fillStyle = 'rgba(72, 44, 18, 0.32)';
+      ctx.fillRect(0, y0, size, 1.5);
+      dCtx.fillStyle = '#3c3c3c';
+      dCtx.fillRect(0, y0, size, 2.5);
+    }
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 1.7,
+      minRough: 0.44,
+      maxRough: 0.78,
+    });
+  });
+}
+
+/**
+ * Generates woven upholstery fabric texture + depth, normal & roughness maps for the corner sofa.
+ */
+export function getFabricTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
+  return getCachedPbr(`fabric_${repeatX}_${repeatY}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, size, size);
+    dCtx.fillStyle = '#7c7c7c';
+    dCtx.fillRect(0, 0, size, size);
+
+    // Basket-weave upholstery pattern
+    const step = 4;
+    for (let y = 0; y < size; y += step) {
+      for (let x = 0; x < size; x += step) {
+        const horiz = ((x / step) + (y / step)) % 2 === 0;
+        ctx.fillStyle = horiz ? 'rgba(255,255,255,0.065)' : 'rgba(15,23,42,0.09)';
+        ctx.fillRect(x, y, horiz ? step : step - 1, horiz ? step - 1 : step);
+
+        dCtx.fillStyle = horiz ? '#c8c8c8' : '#8e8e8e';
+        dCtx.fillRect(x, y, step - 1, step - 1);
+      }
+    }
+
+    // Subtle fabric mottling
+    let seed = 4409;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 320; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 6 + rand() * 20;
+      const v = rand() > 0.5 ? 255 : 0;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.025)`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 2.1,
+      minRough: 0.84,
+      maxRough: 0.99,
+    });
+  });
+}
+
+/**
+ * Generates perforated industrial tool pegboard texture + depth, normal & roughness maps.
+ */
+export function getPegboardTextures(repeatX = 4, repeatY = 2): PbrTextureSet {
+  return getCachedPbr(`pegboard_${repeatX}_${repeatY}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    // Powder-coated anthracite steel sheet
+    ctx.fillStyle = '#253244';
+    ctx.fillRect(0, 0, size, size);
+    dCtx.fillStyle = '#dadada';
+    dCtx.fillRect(0, 0, size, size);
+
+    // Subtle panel frame border
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, size - 4, size - 4);
+    dCtx.strokeStyle = '#525252';
+    dCtx.lineWidth = 4;
+    dCtx.strokeRect(2, 2, size - 4, size - 4);
+
+    // Punched circular pegboard hole grid
+    const grid = 12;
+    const step = size / grid;
+    for (let row = 0; row < grid; row++) {
+      for (let col = 0; col < grid; col++) {
+        const cx = (col + 0.5) * step;
+        const cy = (row + 0.5) * step;
+        const r = step * 0.21;
+
+        ctx.fillStyle = '#0a0f17';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Deep punched hole with metallic chamfer rim in depth map
+        const hGrad = dCtx.createRadialGradient(cx, cy, r * 0.55, cx, cy, r * 1.45);
+        hGrad.addColorStop(0.0, '#080808');
+        hGrad.addColorStop(0.65, '#1a1a1a');
+        hGrad.addColorStop(0.85, '#f2f2f2');
+        hGrad.addColorStop(1.0, '#dadada');
+        dCtx.fillStyle = hGrad;
+        dCtx.beginPath();
+        dCtx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
+        dCtx.fill();
+      }
+    }
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 2.8,
+      minRough: 0.42,
+      maxRough: 0.96,
+    });
+  });
+}
+
+/**
+ * Generates subtle brushed / powder-coated industrial steel texture + depth, normal & roughness maps.
+ */
+export function getBrushedMetalTextures(repeatX = 2, repeatY = 2): PbrTextureSet {
+  return getCachedPbr(`brushed_metal_${repeatX}_${repeatY}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    // Neutral white-grey so material color tints it cleanly
+    ctx.fillStyle = '#f2f4f7';
+    ctx.fillRect(0, 0, size, size);
+    dCtx.fillStyle = '#a0a0a0';
+    dCtx.fillRect(0, 0, size, size);
+
+    let seed = 7717;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Fine directional steel brushing streaks + subtle powder-coat orange-peel grain
+    for (let i = 0; i < 650; i++) {
+      const y = rand() * size;
+      const x = rand() * size;
+      const len = 18 + rand() * 80;
+      const bright = rand() > 0.5;
+      ctx.fillStyle = bright ? 'rgba(255,255,255,0.06)' : 'rgba(90,100,115,0.05)';
+      ctx.fillRect(x, y, len, 1.2);
+
+      const hVal = bright ? 185 : 122;
+      dCtx.fillStyle = `rgba(${hVal},${hVal},${hVal},0.18)`;
+      dCtx.fillRect(x, y, len, 1.5);
+    }
+
+    for (let i = 0; i < 1600; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const hVal = 115 + Math.floor(rand() * 75);
+      dCtx.fillStyle = `rgba(${hVal},${hVal},${hVal},0.2)`;
+      dCtx.fillRect(x, y, 2, 2);
+    }
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 1.15,
+      minRough: 0.34,
+      maxRough: 0.62,
+    });
+  });
+}
+
+/**
+ * Generates clean ceramic/gres floor tiles with recessed grout lines (for Biuro & WC).
+ */
+export function getCeramicTileTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
+  return getCachedPbr(`ceramic_tile_${repeatX}_${repeatY}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    ctx.fillStyle = '#dde3ea';
+    ctx.fillRect(0, 0, size, size);
+    dCtx.fillStyle = '#e0e0e0';
+    dCtx.fillRect(0, 0, size, size);
+
+    let seed = 1303;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Subtle stone/ceramic glaze clouds
+    for (let i = 0; i < 180; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 8 + rand() * 28;
+      const s = 206 + Math.floor(rand() * 34);
+      ctx.fillStyle = `rgba(${s}, ${s + 3}, ${s + 7}, 0.1)`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2x2 tile grout grid
+    const drawGrid = (c: CanvasRenderingContext2D, color: string, lw: number) => {
+      c.strokeStyle = color;
+      c.lineWidth = lw;
+      c.strokeRect(lw / 2, lw / 2, size - lw, size - lw);
+      c.beginPath();
+      c.moveTo(size / 2, 0);
+      c.lineTo(size / 2, size);
+      c.moveTo(0, size / 2);
+      c.lineTo(size, size / 2);
+      c.stroke();
+    };
+
+    drawGrid(ctx, 'rgba(120, 132, 146, 0.55)', 3);
+    drawGrid(dCtx, 'rgba(95, 95, 95, 0.7)', 7);
+    drawGrid(dCtx, '#161616', 3);
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 2.3,
+      minRough: 0.28,
+      maxRough: 0.88,
+    });
+  });
+}
+
+/**
+ * Generates corrugated trapezoidal steel sheeting texture + depth, normal & roughness maps
+ * for exterior industrial roofs and neighboring warehouse facades.
+ */
+export function getCorrugatedMetalTextures(repeatX = 12, repeatY = 2): PbrTextureSet {
+  return getCachedPbr(`corrugated_${repeatX}_${repeatY}`, () => {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = size;
+    depthCanvas.height = size;
+    const dCtx = depthCanvas.getContext('2d')!;
+
+    const ribs = 12;
+    const ribW = size / ribs;
+    for (let i = 0; i < ribs; i++) {
+      const x = i * ribW;
+      const cGrad = ctx.createLinearGradient(x, 0, x + ribW, 0);
+      cGrad.addColorStop(0.0, '#c8ced6');
+      cGrad.addColorStop(0.22, '#eef2f6');
+      cGrad.addColorStop(0.5, '#ffffff');
+      cGrad.addColorStop(0.78, '#e3e8ee');
+      cGrad.addColorStop(1.0, '#bfc6cf');
+      ctx.fillStyle = cGrad;
+      ctx.fillRect(x, 0, ribW, size);
+
+      const dGrad = dCtx.createLinearGradient(x, 0, x + ribW, 0);
+      dGrad.addColorStop(0.0, '#242424');
+      dGrad.addColorStop(0.2, '#484848');
+      dGrad.addColorStop(0.32, '#ececec');
+      dGrad.addColorStop(0.68, '#ececec');
+      dGrad.addColorStop(0.8, '#484848');
+      dGrad.addColorStop(1.0, '#242424');
+      dCtx.fillStyle = dGrad;
+      dCtx.fillRect(x, 0, ribW, size);
+    }
+
+    // Horizontal sheet overlap seam across middle
+    ctx.fillStyle = 'rgba(40, 48, 60, 0.24)';
+    ctx.fillRect(0, size / 2 - 1, size, 2);
+    dCtx.fillStyle = '#181818';
+    dCtx.fillRect(0, size / 2 - 1, size, 2.5);
+
+    return buildPbrTextureSet(canvas, depthCanvas, {
+      repeatX,
+      repeatY,
+      normalStrength: 2.8,
+      minRough: 0.48,
+      maxRough: 0.82,
+    });
+  });
+}
+
+/**
+ * Generates a soft baked underbody + wheel-well contact shadow decal texture
+ * so every parked or driving car sits heavily grounded on the floor/mat.
+ */
+export function getCarContactShadowTexture(): THREE.CanvasTexture {
+  const key = 'car_contact_shadow';
+  const existing = singleTexCache.get(key);
+  if (existing) return existing;
+
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  // Outer soft ambient penumbra
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(1, H / W);
+  const outer = ctx.createRadialGradient(0, 0, W * 0.12, 0, 0, W * 0.49);
+  outer.addColorStop(0.0, 'rgba(6, 10, 16, 0.72)');
+  outer.addColorStop(0.58, 'rgba(8, 12, 18, 0.54)');
+  outer.addColorStop(0.82, 'rgba(10, 14, 22, 0.22)');
+  outer.addColorStop(1.0, 'rgba(10, 14, 22, 0.0)');
+  ctx.fillStyle = outer;
+  ctx.beginPath();
+  ctx.arc(0, 0, W * 0.49, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tight dark chassis footprint core
+  const drawDarkBlob = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+    g.addColorStop(0, `rgba(2, 4, 8, ${alpha})`);
+    g.addColorStop(0.7, `rgba(4, 6, 12, ${alpha * 0.55})`);
+    g.addColorStop(1, 'rgba(4, 6, 12, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawDarkBlob(W / 2, H / 2, W * 0.34, H * 0.36, 0.62);
+
+  // Four tire contact patches (extra dark ambient occlusion right under wheels)
+  const wheelXs = [W * 0.23, W * 0.77];
+  const wheelYs = [H * 0.22, H * 0.78];
+  for (const wx of wheelXs) {
+    for (const wy of wheelYs) {
+      drawDarkBlob(wx, wy, W * 0.14, H * 0.09, 0.78);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  singleTexCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Generates a vibrant 16:9 motorsport / Ebisu drift onboard screen texture for the lounge 65" TV.
+ */
+export function getTvScreenTexture(): THREE.CanvasTexture {
+  const key = 'lounge_tv_screen';
+  const existing = singleTexCache.get(key);
+  if (existing) return existing;
+
+  const W = 512;
+  const H = 288;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Sunset dusk sky over Ebisu Minami drift circuit
+  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.56);
+  sky.addColorStop(0, '#0f172a');
+  sky.addColorStop(0.55, '#1e3a5f');
+  sky.addColorStop(1, '#f97316');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H * 0.56);
+
+  // Mountain silhouette
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.56);
+  ctx.lineTo(90, H * 0.36);
+  ctx.lineTo(190, H * 0.48);
+  ctx.lineTo(310, H * 0.31);
+  ctx.lineTo(430, H * 0.44);
+  ctx.lineTo(W, H * 0.38);
+  ctx.lineTo(W, H * 0.56);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sweeping asphalt corner + red/white FIA rumble curbs
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(0, H * 0.56, W, H * 0.44);
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.64);
+  ctx.quadraticCurveTo(W * 0.55, H * 0.52, W, H * 0.72);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#f8fafc';
+    ctx.fillRect(i * 38, H * 0.565, 34, 8);
+  }
+
+  // Stylized drifting smoke plume + tail lights glow
+  for (let i = 0; i < 12; i++) {
+    const r = 14 + i * 3.5;
+    ctx.fillStyle = `rgba(226, 232, 240, ${0.32 - i * 0.022})`;
+    ctx.beginPath();
+    ctx.arc(285 - i * 16, 206 + Math.sin(i) * 6, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Silhouette of drift coupe sideways
+  ctx.save();
+  ctx.translate(310, 202);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-52, -16, 104, 24);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-46, -12, 92, 16);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(-52, -10, 10, 6);
+  ctx.fillRect(-52, -1, 10, 6);
+  ctx.restore();
+
+  // Motorsport Broadcast HUD overlay
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(14, 14, 168, 34);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(14, 14, 6, 34);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 14px Inter, sans-serif';
+  ctx.fillText('LIVE • EBISU MINAMI', 28, 36);
+
+  // Telemetry RPM bar bottom right
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.fillRect(W - 156, H - 56, 142, 42);
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(W - 146, H - 28, 72, 7);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(W - 72, H - 28, 28, 7);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(W - 42, H - 28, 18, 7);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 15px monospace';
+  ctx.fillText('114 KM/H  3RD', W - 146, H - 35);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  singleTexCache.set(key, tex);
+  return tex;
 }

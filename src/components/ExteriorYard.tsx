@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import { CameraMode, HALL } from '../types';
@@ -8,6 +8,7 @@ import {
   createGrassTextures,
   createPavingStoneTextures,
   createYardConcreteTextures,
+  getCorrugatedMetalTextures,
   PbrTextureSet,
 } from '../utils/textures';
 
@@ -17,33 +18,83 @@ interface ExteriorYardProps {
   onBackgroundClick: () => void;
 }
 
-/** Simple stylized deciduous tree for yard perimeter and street treeline */
-const YardTree: React.FC<{
-  position: [number, number, number];
-  scale?: number;
-  shade?: string;
-}> = ({ position, scale = 1, shade = '#3b6633' }) => (
-  <group position={position} scale={[scale, scale, scale]}>
-    <mesh position={[0, 1.35, 0]} castShadow>
-      <cylinderGeometry args={[0.16, 0.24, 2.7, 7]} />
-      <meshStandardMaterial color="#5c4632" roughness={0.92} />
-    </mesh>
-    <mesh position={[0, 3.6, 0]} castShadow receiveShadow>
-      <dodecahedronGeometry args={[1.65, 1]} />
-      <meshStandardMaterial color={shade} roughness={0.86} />
-    </mesh>
-    <mesh position={[0.75, 3.15, 0.45]} castShadow>
-      <dodecahedronGeometry args={[1.05, 1]} />
-      <meshStandardMaterial color="#4a7a3e" roughness={0.88} />
-    </mesh>
-    <mesh position={[-0.65, 3.25, -0.4]} castShadow>
-      <dodecahedronGeometry args={[1.0, 1]} />
-      <meshStandardMaterial color="#345c2c" roughness={0.88} />
-    </mesh>
-  </group>
-);
+/** Instanced layered deciduous trees: renders all 22 yard trees (176 sub-meshes) in just 3 GPU draw calls */
+const InstancedYardTrees: React.FC<{
+  trees: Array<{ pos: [number, number, number]; scale: number; shade: string }>;
+}> = ({ trees }) => {
+  const shadowRef = useRef<THREE.InstancedMesh>(null);
+  const trunkRef = useRef<THREE.InstancedMesh>(null);
+  const canopyRef = useRef<THREE.InstancedMesh>(null);
 
-/** Neighboring industrial gable-roof hall matching the Smardzów satellite layout */
+  useEffect(() => {
+    const shadow = shadowRef.current;
+    const trunk = trunkRef.current;
+    const canopy = canopyRef.current;
+    if (!shadow || !trunk || !canopy) return;
+
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    trees.forEach((t, i) => {
+      const [x, y, z] = t.pos;
+      const s = t.scale;
+
+      // Ground contact shadow ring
+      dummy.position.set(x, y - 0.04, z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      shadow.setMatrixAt(i, dummy.matrix);
+
+      // Tapered trunk
+      dummy.position.set(x, y + 1.35 * s, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      trunk.setMatrixAt(i, dummy.matrix);
+
+      // 4 layered foliage clusters per tree (88 instances in 1 draw call)
+      const lobes: Array<[number, number, number, number, string]> = [
+        [0, 3.65, 0, 1.55, t.shade],
+        [0.85, 3.15, 0.5, 1.05, '#4b7b3f'],
+        [-0.75, 3.25, -0.45, 1.02, '#31592a'],
+        [-0.2, 4.25, 0.15, 0.95, '#568747'],
+      ];
+      lobes.forEach(([ox, oy, oz, r, hex], li) => {
+        dummy.position.set(x + ox * s, y + oy * s, z + oz * s);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(r * s, r * s, r * s);
+        dummy.updateMatrix();
+        canopy.setMatrixAt(i * 4 + li, dummy.matrix);
+        canopy.setColorAt(i * 4 + li, color.set(hex));
+      });
+    });
+
+    shadow.instanceMatrix.needsUpdate = true;
+    trunk.instanceMatrix.needsUpdate = true;
+    canopy.instanceMatrix.needsUpdate = true;
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+  }, [trees]);
+
+  return (
+    <group>
+      <instancedMesh ref={shadowRef} args={[undefined, undefined, trees.length]}>
+        <circleGeometry args={[1.9, 12]} />
+        <meshBasicMaterial color="#1a2e16" transparent opacity={0.28} depthWrite={false} />
+      </instancedMesh>
+      <instancedMesh ref={trunkRef} args={[undefined, undefined, trees.length]} castShadow>
+        <cylinderGeometry args={[0.15, 0.25, 2.75, 7]} />
+        <meshStandardMaterial color="#59422e" roughness={0.95} />
+      </instancedMesh>
+      <instancedMesh ref={canopyRef} args={[undefined, undefined, trees.length * 4]} castShadow receiveShadow>
+        <icosahedronGeometry args={[1.0, 1]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.88} />
+      </instancedMesh>
+    </group>
+  );
+};
+
+/** Neighboring industrial gable-roof hall with corrugated steel cladding & roof depth maps */
 const NeighborHall: React.FC<{
   xMin: number;
   xMax: number;
@@ -54,7 +105,10 @@ const NeighborHall: React.FC<{
   ridgeAlong: 'x' | 'z';
   wallColor?: string;
   roofColor?: string;
-}> = ({
+  claddingTex: PbrTextureSet;
+  roofTex: PbrTextureSet;
+  normalScale: THREE.Vector2;
+}> = React.memo(({
   xMin,
   xMax,
   zMin,
@@ -64,6 +118,9 @@ const NeighborHall: React.FC<{
   ridgeAlong,
   wallColor = '#cfd5dc',
   roofColor = '#555b63',
+  claddingTex,
+  roofTex,
+  normalScale,
 }) => {
   const w = xMax - xMin;
   const d = zMax - zMin;
@@ -74,15 +131,38 @@ const NeighborHall: React.FC<{
   const slopeAngle = Math.atan2(ridgeHeight, halfSpan);
   const roofCenterY = wallHeight + ridgeHeight / 2;
 
+  const roofMatProps = {
+    map: roofTex.map,
+    normalMap: roofTex.normalMap,
+    normalScale,
+    roughnessMap: roofTex.roughnessMap,
+    color: roofColor,
+    roughness: 0.85,
+    metalness: 0.26,
+  };
+
   return (
     <group position={[cx, 0, cz]}>
-      {/* Main building body */}
+      {/* Main building body with corrugated cladding */}
       <mesh position={[0, wallHeight / 2, 0]} castShadow receiveShadow>
         <boxGeometry args={[w, wallHeight, d]} />
-        <meshStandardMaterial color={wallColor} roughness={0.78} />
+        <meshStandardMaterial
+          map={claddingTex.map}
+          normalMap={claddingTex.normalMap}
+          normalScale={normalScale}
+          roughnessMap={claddingTex.roughnessMap}
+          color={wallColor}
+          roughness={0.86}
+          metalness={0.14}
+        />
+      </mesh>
+      {/* Concrete foundation plinth */}
+      <mesh position={[0, 0.14, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.08, 0.28, d + 0.08]} />
+        <meshStandardMaterial color="#8f969e" roughness={0.9} />
       </mesh>
 
-      {/* Pitched two-slope gable roof */}
+      {/* Pitched two-slope corrugated gable roof */}
       {ridgeAlong === 'x' ? (
         <>
           <mesh
@@ -92,7 +172,7 @@ const NeighborHall: React.FC<{
             receiveShadow
           >
             <boxGeometry args={[w + 0.4, 0.14, slopeLen]} />
-            <meshStandardMaterial color={roofColor} roughness={0.72} metalness={0.18} />
+            <meshStandardMaterial {...roofMatProps} />
           </mesh>
           <mesh
             position={[0, roofCenterY, halfSpan / 2]}
@@ -101,12 +181,12 @@ const NeighborHall: React.FC<{
             receiveShadow
           >
             <boxGeometry args={[w + 0.4, 0.14, slopeLen]} />
-            <meshStandardMaterial color={roofColor} roughness={0.72} metalness={0.18} />
+            <meshStandardMaterial {...roofMatProps} />
           </mesh>
           {/* Ridge cap */}
           <mesh position={[0, wallHeight + ridgeHeight + 0.04, 0]}>
             <boxGeometry args={[w + 0.44, 0.12, 0.24]} />
-            <meshStandardMaterial color="#3c424a" roughness={0.65} />
+            <meshStandardMaterial color="#3c424a" roughness={0.65} metalness={0.3} />
           </mesh>
         </>
       ) : (
@@ -118,7 +198,7 @@ const NeighborHall: React.FC<{
             receiveShadow
           >
             <boxGeometry args={[slopeLen, 0.14, d + 0.4]} />
-            <meshStandardMaterial color={roofColor} roughness={0.72} metalness={0.18} />
+            <meshStandardMaterial {...roofMatProps} />
           </mesh>
           <mesh
             position={[halfSpan / 2, roofCenterY, 0]}
@@ -127,17 +207,17 @@ const NeighborHall: React.FC<{
             receiveShadow
           >
             <boxGeometry args={[slopeLen, 0.14, d + 0.4]} />
-            <meshStandardMaterial color={roofColor} roughness={0.72} metalness={0.18} />
+            <meshStandardMaterial {...roofMatProps} />
           </mesh>
           <mesh position={[0, wallHeight + ridgeHeight + 0.04, 0]}>
             <boxGeometry args={[0.24, 0.12, d + 0.44]} />
-            <meshStandardMaterial color="#3c424a" roughness={0.65} />
+            <meshStandardMaterial color="#3c424a" roughness={0.65} metalness={0.3} />
           </mesh>
         </>
       )}
     </group>
   );
-};
+});
 
 /**
  * 1:1 exterior yard & logistics park surroundings for Smardzów (51.029821, 17.069814):
@@ -145,7 +225,7 @@ const NeighborHall: React.FC<{
  * - Wide southern maneuvering plaza (plac manewrowy) & east-west drive lane
  * - Central courtyard between the twin N-S warehouses, gatehouse, trees & asphalt street
  */
-export const ExteriorYard: React.FC<ExteriorYardProps> = ({
+export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
   showLabels,
   cameraMode,
   onBackgroundClick,
@@ -156,6 +236,8 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
   const pavingTex = useMemo(() => createPavingStoneTextures(7, 2), []);
   const grassTex = useMemo(() => createGrassTextures(24, 24), []);
   const asphaltTex = useMemo(() => createAsphaltRoadTextures(18), []);
+  const neighborWallTex = useMemo(() => getCorrugatedMetalTextures(10, 1), []);
+  const neighborRoofTex = useMemo(() => getCorrugatedMetalTextures(14, 3), []);
 
   const normalScales = useMemo(
     () => ({
@@ -163,6 +245,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
       paving: new THREE.Vector2(1.15, 1.15),
       grass: new THREE.Vector2(0.95, 0.95),
       asphalt: new THREE.Vector2(1.05, 1.05),
+      corrugated: new THREE.Vector2(0.95, 0.95),
     }),
     []
   );
@@ -172,9 +255,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
     normalMap: tex.normalMap,
     normalScale: normalScales.concrete,
     roughnessMap: tex.roughnessMap,
-    displacementMap: tex.depthMap,
-    displacementScale: 0.022,
-    displacementBias: -0.022,
     roughness,
     color,
   });
@@ -225,15 +305,12 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
           onBackgroundClick();
         }}
       >
-        <planeGeometry args={[175, 130, 84, 64]} />
+        <planeGeometry args={[175, 130]} />
         <meshStandardMaterial
           map={grassTex.map}
           normalMap={grassTex.normalMap}
           normalScale={normalScales.grass}
           roughnessMap={grassTex.roughnessMap}
-          displacementMap={grassTex.depthMap}
-          displacementScale={0.11}
-          displacementBias={-0.08}
           roughness={0.98}
         />
       </mesh>
@@ -241,71 +318,65 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
       {/* === POURED LIGHT-GREY CONCRETE MANEUVERING YARD & DRIVEWAYS === */}
       {/* 1. West Entry Driveway directly outside our 3 m gate (X: -9.5..0.0, Z: -18..15) */}
       <mesh position={[-4.75, -0.02, -1.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[9.7, 33.2, 24, 64]} />
+        <planeGeometry args={[9.7, 33.2]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip)} />
       </mesh>
 
       {/* Smooth curved SW turning apron widening between driveway and main plaza */}
       <mesh position={[-11.8, -0.019, 14.0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[5.4, 3.8, 16, 12]} />
+        <planeGeometry args={[5.4, 3.8]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip)} />
       </mesh>
 
       {/* 2. South Concrete Drive Lane running along south side of our hall (X: -10..30, Z: 14.5..22.2) */}
       <mesh position={[10.0, -0.02, 18.35]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[40.2, 7.7, 64, 16]} />
+        <planeGeometry args={[40.2, 7.7]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteWide)} />
       </mesh>
 
       {/* 3. Main Concrete Maneuvering Plaza (Plac manewrowy, X: -53..-9.5, Z: 14.5..27.8) */}
       <mesh position={[-31.25, -0.02, 21.15]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[43.8, 13.3, 64, 24]} />
+        <planeGeometry args={[43.8, 13.3]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteWide)} />
       </mesh>
 
       {/* 4. Central Courtyard between twin N-S halls (X: -39..-21.5, Z: -18..14.5) */}
       <mesh position={[-30.25, -0.022, -1.75]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[17.6, 32.6, 32, 56]} />
+        <planeGeometry args={[17.6, 32.6]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteCourtyard, '#d6d8d4', 0.96)} />
       </mesh>
 
       {/* Reddish paving-stone (kostka brukowa) threshold strips at courtyard entrance (from satellite photo) */}
       <mesh position={[-25.2, -0.014, 14.2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[6.8, 1.8, 32, 10]} />
+        <planeGeometry args={[6.8, 1.8]} />
         <meshStandardMaterial
           map={pavingTex.map}
           normalMap={pavingTex.normalMap}
           normalScale={normalScales.paving}
           roughnessMap={pavingTex.roughnessMap}
-          displacementMap={pavingTex.depthMap}
-          displacementScale={0.014}
-          displacementBias={-0.014}
           roughness={0.96}
         />
       </mesh>
       <mesh position={[-37.5, -0.014, 14.2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[3.2, 1.8, 16, 10]} />
+        <planeGeometry args={[3.2, 1.8]} />
         <meshStandardMaterial
           map={pavingTex.map}
           normalMap={pavingTex.normalMap}
           normalScale={normalScales.paving}
           roughnessMap={pavingTex.roughnessMap}
-          displacementMap={pavingTex.depthMap}
-          displacementScale={0.014}
-          displacementBias={-0.014}
           roughness={0.96}
         />
       </mesh>
 
       {/* 5. West Loop Drive Lane around the left N-S hall (X: -53.5..-46.5, Z: -16..15) */}
       <mesh position={[-50.0, -0.02, -0.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[7.2, 31.2, 16, 56]} />
+        <planeGeometry args={[7.2, 31.2]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip)} />
       </mesh>
 
       {/* 6. Southern Main Entrance Road connecting plaza to public asphalt street (X: -52..-46, Z: 27.6..40.5) */}
       <mesh position={[-49.0, -0.02, 34.0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[6.4, 13.2, 16, 28]} />
+        <planeGeometry args={[6.4, 13.2]} />
         <meshStandardMaterial {...concreteMatProps(yardConcreteStrip, '#dcdfda', 0.95)} />
       </mesh>
 
@@ -346,15 +417,12 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
 
       {/* === PUBLIC ASPHALT ROAD AT THE SOUTH + AGRICULTURAL FIELD === */}
       <mesh position={[-12, -0.03, 43.2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[175, 7.6, 96, 12]} />
+        <planeGeometry args={[175, 7.6]} />
         <meshStandardMaterial
           map={asphaltTex.map}
           normalMap={asphaltTex.normalMap}
           normalScale={normalScales.asphalt}
           roughnessMap={asphaltTex.roughnessMap}
-          displacementMap={asphaltTex.depthMap}
-          displacementScale={0.022}
-          displacementBias={-0.016}
           roughness={0.96}
         />
       </mesh>
@@ -376,6 +444,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         ridgeAlong="x"
         wallColor="#cbd1d8"
         roofColor="#4c515a"
+        claddingTex={neighborWallTex}
+        roofTex={neighborRoofTex}
+        normalScale={normalScales.corrugated}
       />
       {/* Subtle industrial roller doors on the north facade of the south neighbor hall */}
       {[-11, -3, 6, 15].map((dx, i) => (
@@ -396,6 +467,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         ridgeAlong="z"
         wallColor="#d5d9df"
         roofColor="#737880"
+        claddingTex={neighborWallTex}
+        roofTex={neighborRoofTex}
+        normalScale={normalScales.corrugated}
       />
 
       {/* 3. West twin N-S warehouse (flanking the central courtyard) */}
@@ -409,6 +483,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         ridgeAlong="z"
         wallColor="#d5d9df"
         roofColor="#737880"
+        claddingTex={neighborWallTex}
+        roofTex={neighborRoofTex}
+        normalScale={normalScales.corrugated}
       />
 
       {/* 4. Small Gatehouse / Portiernia beside the southern street entrance */}
@@ -422,6 +499,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         ridgeAlong="x"
         wallColor="#d8dde3"
         roofColor="#464c56"
+        claddingTex={neighborWallTex}
+        roofTex={neighborRoofTex}
+        normalScale={normalScales.corrugated}
       />
 
       {/* 5. Detached house/hall further west for realistic horizon depth */}
@@ -435,6 +515,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         ridgeAlong="z"
         wallColor="#cfd4da"
         roofColor="#525862"
+        claddingTex={neighborWallTex}
+        roofTex={neighborRoofTex}
+        normalScale={normalScales.corrugated}
       />
 
       {/* === PERIMETER FENCE & OPEN ENTRANCE GATE POSTS === */}
@@ -458,10 +541,25 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
         <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.35} transparent opacity={0.68} />
       </mesh>
 
-      {/* === TREES & PERIMETER GREENERY === */}
-      {trees.map((t, i) => (
-        <YardTree key={`tree-${i}`} position={t.pos} scale={t.scale} shade={t.shade} />
-      ))}
+      {/* === INSTANCED TREES & PERIMETER GREENERY (3 draw calls total) === */}
+      <InstancedYardTrees trees={trees} />
+
+      {/* Exterior LED floodlight mounted above our 3 m gate */}
+      <group position={[-0.3, 3.45, 7.25]}>
+        <mesh>
+          <boxGeometry args={[0.16, 0.14, 0.36]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.6} roughness={0.4} />
+        </mesh>
+        <mesh position={[-0.085, -0.02, 0]}>
+          <boxGeometry args={[0.02, 0.1, 0.3]} />
+          <meshStandardMaterial
+            color="#ffffff"
+            emissive="#fef9c3"
+            emissiveIntensity={1.9}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
 
       {/* === OUR HALL'S EXTERIOR GABLE ROOF (visible only in walkthrough so 3D/2D stays open from above) === */}
       {cameraMode === 'walkthrough' && (
@@ -470,21 +568,39 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
             position={[0, 0.72, -HALL.WIDTH / 4]}
             rotation={[-0.19, 0, 0]}
             castShadow
+            receiveShadow
           >
             <boxGeometry args={[HALL.LENGTH + 0.7, 0.14, HALL.WIDTH / 2 + 0.5]} />
-            <meshStandardMaterial color="#4d535c" roughness={0.7} metalness={0.2} />
+            <meshStandardMaterial
+              map={neighborRoofTex.map}
+              normalMap={neighborRoofTex.normalMap}
+              normalScale={normalScales.corrugated}
+              roughnessMap={neighborRoofTex.roughnessMap}
+              color="#4d535c"
+              roughness={0.82}
+              metalness={0.28}
+            />
           </mesh>
           <mesh
             position={[0, 0.72, HALL.WIDTH / 4]}
             rotation={[0.19, 0, 0]}
             castShadow
+            receiveShadow
           >
             <boxGeometry args={[HALL.LENGTH + 0.7, 0.14, HALL.WIDTH / 2 + 0.5]} />
-            <meshStandardMaterial color="#4d535c" roughness={0.7} metalness={0.2} />
+            <meshStandardMaterial
+              map={neighborRoofTex.map}
+              normalMap={neighborRoofTex.normalMap}
+              normalScale={normalScales.corrugated}
+              roughnessMap={neighborRoofTex.roughnessMap}
+              color="#4d535c"
+              roughness={0.82}
+              metalness={0.28}
+            />
           </mesh>
           <mesh position={[0, 1.44, 0]}>
             <boxGeometry args={[HALL.LENGTH + 0.75, 0.14, 0.28]} />
-            <meshStandardMaterial color="#373c44" roughness={0.65} />
+            <meshStandardMaterial color="#373c44" roughness={0.6} metalness={0.35} />
           </mesh>
         </group>
       )}
@@ -526,4 +642,4 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = ({
       )}
     </group>
   );
-};
+});

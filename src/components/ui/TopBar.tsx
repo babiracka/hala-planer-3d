@@ -31,7 +31,7 @@ interface TopBarProps {
   onToggleRayTracing: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   cameraMode,
   onCameraModeChange,
   transformMode,
@@ -151,4 +151,4 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
-};
+});

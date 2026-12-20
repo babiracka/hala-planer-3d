@@ -1,8 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { HALL, LIFT_SPECS } from '../../types';
+import { getBrushedMetalTextures } from '../../utils/textures';
 
 interface LiftModelProps {
   liftHeight: number;
@@ -11,13 +12,15 @@ interface LiftModelProps {
   selected: boolean;
 }
 
-export const LiftModel: React.FC<LiftModelProps> = ({
+export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   liftHeight,
   carOnLiftHeight,
   carOnLiftName,
   selected,
 }) => {
   const warnMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const metalTex = useMemo(() => getBrushedMetalTextures(2, 4), []);
+  const metalNormalScale = useMemo(() => new THREE.Vector2(0.55, 0.55), []);
 
   const totalW = LIFT_SPECS.TOTAL_WIDTH; // 3.15 m
   const colW = LIFT_SPECS.COLUMN_WIDTH; // 0.325 m
@@ -137,9 +140,13 @@ export const LiftModel: React.FC<LiftModelProps> = ({
           <mesh position={[side * colCenterX, colH / 2, 0]} castShadow receiveShadow>
             <boxGeometry args={[colW, colH, colDepth]} />
             <meshStandardMaterial
+              map={metalTex.map}
+              normalMap={metalTex.normalMap}
+              normalScale={metalNormalScale}
+              roughnessMap={metalTex.roughnessMap}
               color={ravBlue}
-              metalness={0.32}
-              roughness={0.38}
+              metalness={0.38}
+              roughness={0.68}
               emissive={selected ? '#1e40af' : '#000000'}
               emissiveIntensity={selected ? 0.18 : 0}
             />
@@ -255,4 +262,4 @@ export const LiftModel: React.FC<LiftModelProps> = ({
       )}
     </group>
   );
-};
+});

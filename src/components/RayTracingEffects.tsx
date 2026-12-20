@@ -25,13 +25,16 @@ const PostProcessingPipeline: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
 
   const { composer, gtaoPass, bloomPass, renderTarget } = useMemo(() => {
-    const pixelRatio = Math.min(gl.getPixelRatio(), 2);
+    const pixelRatio = Math.min(gl.getPixelRatio(), 1.5);
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
+    // Half-res GTAO cuts screen-space ray-marching fillrate by 75% with identically smooth AO
+    const aoW = Math.max(1, Math.floor(width * 0.5));
+    const aoH = Math.max(1, Math.floor(height * 0.5));
 
     const rt = new THREE.WebGLRenderTarget(width, height, {
       type: THREE.HalfFloatType,
-      samples: gl.capabilities.isWebGL2 ? 4 : 0,
+      samples: gl.capabilities.isWebGL2 ? (pixelRatio > 1.15 ? 2 : 4) : 0,
     });
 
     const comp = new EffectComposer(gl, rt);
@@ -41,35 +44,35 @@ const PostProcessingPipeline: React.FC = () => {
     const renderPass = new RenderPass(scene, camera);
     comp.addPass(renderPass);
 
-    // Real-time screen-space ray-marched Ground Truth Ambient Occlusion
-    const gtao = new GTAOPass(scene, camera, width, height);
+    // Real-time half-res screen-space ray-marched Ground Truth Ambient Occlusion
+    const gtao = new GTAOPass(scene, camera, aoW, aoH);
     gtao.output = GTAOPass.OUTPUT.Default;
-    gtao.blendIntensity = 0.68;
+    gtao.blendIntensity = 0.72;
     gtao.updateGtaoMaterial({
-      radius: 0.52,
-      distanceExponent: 1.8,
-      thickness: 0.85,
+      radius: 0.46,
+      distanceExponent: 1.85,
+      thickness: 0.88,
       scale: 1.0,
-      samples: 12,
+      samples: 8,
       distanceFallOff: 1.0,
     });
     gtao.updatePdMaterial({
       lumaPhi: 10,
       depthPhi: 2,
       normalPhi: 3,
-      radius: 6,
+      radius: 5,
       radiusExponent: 2,
-      rings: 2,
-      samples: 12,
+      rings: 1,
+      samples: 8,
     });
     comp.addPass(gtao);
 
     // Subtle cinema HDR bloom on emissive LED tubes & intense metallic specular highlights
     const bloom = new UnrealBloomPass(
-      new THREE.Vector2(size.width, size.height),
-      0.24, // strength
-      0.52, // radius
-      1.08  // threshold (only HDR emissives & bright glints bloom)
+      new THREE.Vector2(aoW, aoH),
+      0.22, // strength
+      0.48, // radius
+      1.12  // threshold (only HDR emissives & bright glints bloom)
     );
     comp.addPass(bloom);
 
@@ -81,11 +84,14 @@ const PostProcessingPipeline: React.FC = () => {
 
   // Keep composer & passes synced on viewport resize
   useEffect(() => {
-    const pixelRatio = Math.min(gl.getPixelRatio(), 2);
+    const pixelRatio = Math.min(gl.getPixelRatio(), 1.5);
     composer.setPixelRatio(pixelRatio);
     composer.setSize(size.width, size.height);
-    bloomPass.resolution.set(size.width, size.height);
-  }, [composer, bloomPass, gl, size.width, size.height]);
+    const aoW = Math.max(1, Math.floor(size.width * pixelRatio * 0.5));
+    const aoH = Math.max(1, Math.floor(size.height * pixelRatio * 0.5));
+    gtaoPass.setSize(aoW, aoH);
+    bloomPass.resolution.set(aoW, aoH);
+  }, [composer, gtaoPass, bloomPass, gl, size.width, size.height]);
 
   // Dispose GPU render targets & shaders cleanly when Ray Tracing is toggled off
   useEffect(() => {
@@ -143,7 +149,7 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
       )}
 
       {/* 360° HDR Image-Based Lighting (IBL) cubemap with studio/garage ceiling LED strips */}
-      <Environment resolution={512} frames={1} environmentIntensity={0.88}>
+      <Environment resolution={256} frames={1} environmentIntensity={0.88}>
         {/* Overhead daylight sky fill */}
         <Lightformer
           form="rect"

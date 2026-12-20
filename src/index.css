@@ -169,6 +169,25 @@ textarea {
   box-shadow: 0 0 12px rgba(16, 185, 129, 0.24);
 }
 
+.fps-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 38;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #86efac;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  user-select: none;
+  backdrop-filter: blur(6px);
+}
+
 .viewport-ceiling-alert {
   position: absolute;
   top: 12px;

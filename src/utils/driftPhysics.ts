@@ -339,19 +339,21 @@ export function stepDriftPhysics(
   const maxSteer =
     driftSpec.maxSteerNormal + (driftSpec.maxSteerDrift - driftSpec.maxSteerNormal) * driftBlend;
 
-  // Update steering angle with natural front-wheel caster self-alignment during a drift
+  // Update steering angle with natural front-wheel caster self-alignment during powered drifts
   const velSlipAngle = totalSpeed > 1.2 ? Math.atan2(ds.vLat, Math.max(Math.abs(ds.vFwd), 0.6)) : 0;
   if (steerInput !== 0) {
     // Faster steering response when counter-steering into a slide
     const isCounterSteering =
-      Math.abs(ds.vLat) > 0.8 && Math.sign(steerInput) === Math.sign(ds.vLat);
-    const steerRate = isCounterSteering ? 4.4 : 2.9;
+      Math.abs(ds.vLat) > 0.6 && Math.sign(steerInput) === Math.sign(ds.vLat);
+    const steerRate = isCounterSteering ? 4.8 : 3.0;
     ds.steer = clamp(ds.steer + steerInput * steerRate * dt, -maxSteer, maxSteer);
   } else if (totalSpeed > 0.15) {
-    // Caster self-aligning torque: when sliding forward, front wheels gently track the slide direction
+    // Caster self-aligning torque: while on throttle in a drift, front wheels gently track the slide;
+    // when coasting off-throttle, wheels recenter toward 0 so the car straightens out cleanly!
+    const casterFactor = input.throttle && ds.vFwd > 1.5 ? 0.52 : 0.12;
     const casterTarget =
-      ds.vFwd > 1.5 ? clamp(velSlipAngle * 0.68, -maxSteer * 0.88, maxSteer * 0.88) : 0;
-    const alignRate = ds.isDrifting ? 4.2 : 2.8;
+      ds.vFwd > 1.5 ? clamp(velSlipAngle * casterFactor, -maxSteer * 0.78, maxSteer * 0.78) : 0;
+    const alignRate = ds.isDrifting ? 4.5 : 3.2;
     const diff = casterTarget - ds.steer;
     const maxDelta = alignRate * dt;
     if (Math.abs(diff) <= maxDelta) ds.steer = casterTarget;
@@ -371,153 +373,159 @@ export function stepDriftPhysics(
     const lx = Math.cos(ds.rotY);
     const lz = -Math.sin(ds.rotY);
 
-    let vFwd = ds.vx * fx + ds.vz * fz;
-    let vLat = ds.vx * lx + ds.vz * lz;
+    const vFwd = ds.vx * fx + ds.vz * fz;
+    const vLat = ds.vx * lx + ds.vz * lz;
+    const speedMag = Math.hypot(vFwd, vLat);
     let omega = ds.yawRate;
 
-    const speedMag = Math.hypot(vFwd, vLat);
-    const prevVFwd = vFwd;
-    const prevVLat = vLat;
-
-    // === 1. LONGITUDINAL FORCES (Throttle, Clutch-Kick, Braking, Handbrake, Drag) ===
-    let accelFwd = 0;
-    const clutchBoost = input.clutchKick && input.throttle ? 1.38 : 1.0;
+    // === 1. LONGITUDINAL TIRE FORCES (Throttle, Clutch-Kick, Braking, Handbrake, Drag) ===
+    let aFwd = 0;
+    const clutchBoost = input.clutchKick && input.throttle ? 1.35 : 1.0;
 
     if (input.throttle) {
       if (vFwd < -0.25) {
         // Braking from reverse
-        accelFwd = driftSpec.brakeDecel;
+        aFwd = driftSpec.brakeDecel;
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
-        const speedRatio = clamp(vFwd / Math.max(maxFwd, 0.1), 0, 1.15);
-        const torqueScale = clamp(1.18 - 0.68 * speedRatio * speedRatio, 0.12, 1.18);
-        accelFwd = driftSpec.engineAccel * torqueScale * clutchBoost;
-        // Slight extra push when drifting in RWD/AWD so you can power through long corners
-        if (ds.isDrifting && driftSpec.drivetrain !== 'FWD' && vFwd < maxFwd * 0.88) {
-          accelFwd *= 1.12;
+        const speedRatio = clamp(speedMag / Math.max(maxFwd, 0.1), 0, 1.15);
+        const torqueScale = clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
+        aFwd = driftSpec.engineAccel * torqueScale * clutchBoost;
+        // RWD/AWD keeps driving forward along the angled nose through a drift
+        if (ds.isDrifting && driftSpec.drivetrain !== 'FWD' && speedMag < maxFwd * 0.92) {
+          aFwd *= 1.18;
         }
       }
     } else if (input.brakeRev) {
       if (vFwd > 0.25) {
         // Service brakes (all 4 wheels)
-        accelFwd = -driftSpec.brakeDecel;
+        aFwd = -driftSpec.brakeDecel;
       } else {
         // Reverse gear
         const revRatio = clamp(-vFwd / Math.max(maxRev, 0.1), 0, 1.1);
-        accelFwd = -4.2 * clamp(1 - revRatio, 0, 1);
+        aFwd = -4.2 * clamp(1 - revRatio, 0, 1);
       }
     } else {
       // Engine braking + rolling resistance
-      if (Math.abs(vFwd) > 0.04) {
-        accelFwd = -Math.sign(vFwd) * (1.85 + 0.045 * Math.abs(vFwd));
-      } else {
-        vFwd = 0;
+      if (Math.abs(vFwd) > 0.05) {
+        aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd));
       }
     }
 
-    // Handbrake longitudinal drag: locks rear wheels (slows car moderately, doesn't dead-stop at speed!)
+    // Handbrake longitudinal drag: locks rear wheels (slows moderately at speed, stops cleanly when slow)
+    let parkingHandbrakeStop = false;
     if (input.handbrake) {
       if (speedMag < 1.2 && !input.throttle) {
-        // At parking speed without gas, handbrake holds car firmly stopped
-        vFwd *= Math.max(0, 1 - 14 * subDt);
-        vLat *= Math.max(0, 1 - 14 * subDt);
-        omega *= Math.max(0, 1 - 14 * subDt);
+        parkingHandbrakeStop = true;
       } else {
-        // At driving speed, handbrake scrubs moderate speed while swinging the tail
-        const hbDrag = input.throttle ? 1.9 : 4.8;
-        accelFwd -= Math.sign(vFwd || 1) * hbDrag;
+        const hbDrag = input.throttle ? 2.2 : 5.2;
+        aFwd -= Math.sign(vFwd || 1) * hbDrag;
       }
     }
 
-    // Aerodynamic + tire scrub drag during heavy sideways drift (realistic speed bleed unless on throttle)
-    if (Math.abs(vLat) > 0.6 && !input.throttle) {
-      accelFwd -= Math.sign(vFwd) * Math.min(2.6, Math.abs(vLat) * 0.35);
+    // Tire scrub drag during heavy sideways drift (especially when off throttle)
+    if (Math.abs(vLat) > 0.6) {
+      const scrubFactor = input.throttle ? 0.14 : 0.34;
+      aFwd -= Math.sign(vFwd || 1) * Math.min(3.0, Math.abs(vLat) * scrubFactor);
     }
 
-    vFwd += accelFwd * subDt;
-    vFwd = clamp(vFwd, -maxRev, maxFwd * (input.clutchKick ? 1.08 : 1.0));
-
-    // === 2. LATERAL & YAW DYNAMICS (Hybrid Low-Speed Ackermann + High-Speed Slip-Angle Drift) ===
+    // === 2. LATERAL & YAW DYNAMICS (Hybrid Low-Speed Ackermann + Energy-Exact 2D Slip-Angle Drift) ===
     const g = 9.81;
 
-    // Dynamic blend: 0 at < 0.8 m/s (crisp parking), 1 at > 2.6 m/s (full drift physics)
+    // Dynamic blend: 0 at < 0.8 m/s (crisp parking), 1 at > 2.4 m/s (full drift physics)
     const dynamicBlend =
-      vFwd >= -0.05 ? clamp((speedMag - 0.8) / 1.8, 0, 1) : 0;
+      vFwd >= -0.05 ? clamp((speedMag - 0.8) / 1.6, 0, 1) : 0;
 
     // Low-speed / reverse kinematic Ackermann yaw rate
     const kinematicOmega =
       Math.abs(vFwd) > 0.01 ? (vFwd / wheelbase) * Math.tan(ds.steer) : 0;
 
-    if (dynamicBlend < 0.01) {
+    let nextVx = ds.vx;
+    let nextVz = ds.vz;
+    let aLat = 0;
+
+    if (parkingHandbrakeStop) {
+      const damp = Math.max(0, 1 - 15 * subDt);
+      nextVx *= damp;
+      nextVz *= damp;
+      omega *= damp;
+      if (Math.hypot(nextVx, nextVz) < 0.04) {
+        nextVx = 0;
+        nextVz = 0;
+        omega = 0;
+      }
+    } else if (dynamicBlend < 0.01) {
       // Pure crisp parking & reversing mode
+      let newVFwd = vFwd + aFwd * subDt;
+      if (!input.throttle && !input.brakeRev && Math.abs(newVFwd) < 0.04) {
+        newVFwd = 0;
+      }
+      newVFwd = clamp(newVFwd, -maxRev, maxFwd);
+      const newVLat = vLat * Math.max(0, 1 - 18 * subDt);
       omega = kinematicOmega;
-      vLat *= Math.max(0, 1 - 18 * subDt);
-      if (Math.abs(vLat) < 0.01) vLat = 0;
+      nextVx = newVFwd * fx + newVLat * lx;
+      nextVz = newVFwd * fz + newVLat * lz;
     } else {
-      // Full 2D Bicycle Slip-Angle Physics!
+      // Full 2D Bicycle Slip-Angle Physics with exact world-frame velocity integration!
       const vDenom = Math.max(Math.abs(vFwd), 2.0);
       const slipFront = ds.steer - Math.atan2(vLat + omega * lf, vDenom);
       const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
 
-      // Compute dynamic rear grip reduction from:
-      // 1) Handbrake (locks rear wheels -> massive drop in lateral grip!)
-      // 2) Throttle oversteer (RWD/AWD friction circle: spinning rear wheels lose lateral grip!)
-      // 3) Clutch-kick (Shift: sudden torque spike breaks rear traction immediately!)
+      // Compute dynamic rear grip reduction from handbrake, throttle oversteer, and clutch-kick
       let rearGripMult = driftSpec.rearGrip * surfaceGrip;
       let frontGripMult = driftSpec.frontGrip * surfaceGrip;
 
       if (input.handbrake) {
-        rearGripMult *= 0.24; // Tail snaps out cleanly on Space!
+        rearGripMult *= 0.22; // Rear locks & steps out immediately on Space!
+      } else if (!input.throttle) {
+        // Lifting off the throttle restores strong rear traction so the car straightens out predictably
+        rearGripMult *= 1.32;
       }
 
       if (input.throttle) {
         const steerDemand = Math.abs(ds.steer) / Math.max(maxSteer, 0.1);
         const alreadySliding = clamp(Math.abs(vLat) / 2.2, 0, 1);
-        const powerFactor = clamp(0.35 + 0.65 * Math.max(steerDemand, alreadySliding), 0, 1);
-        const kickMult = input.clutchKick ? 1.48 : 1.0;
+        const powerFactor = clamp(0.32 + 0.68 * Math.max(steerDemand, alreadySliding), 0, 1);
+        const kickMult = input.clutchKick ? 1.5 : 1.0;
 
         if (driftSpec.drivetrain === 'RWD') {
           const loss = clamp(driftSpec.throttleOversteer * powerFactor * kickMult, 0, 0.72);
           rearGripMult *= 1 - loss;
         } else if (driftSpec.drivetrain === 'AWD') {
-          const rearLoss = clamp(driftSpec.throttleOversteer * powerFactor * kickMult, 0, 0.62);
+          const rearLoss = clamp(driftSpec.throttleOversteer * powerFactor * kickMult, 0, 0.6);
           rearGripMult *= 1 - rearLoss;
-          frontGripMult *= 1 - rearLoss * 0.35; // 4-wheel rally drift!
+          frontGripMult *= 1 - rearLoss * 0.32;
         } else {
           // FWD: heavy throttle slightly understeers front unless handbrake is pulled
-          frontGripMult *= 1 - 0.16 * powerFactor * (input.clutchKick ? 1.3 : 1.0);
+          frontGripMult *= 1 - 0.15 * powerFactor * (input.clutchKick ? 1.3 : 1.0);
         }
       }
 
-      // Smooth Pacejka-like saturating lateral tire force (per unit mass, m/s^2)
-      // Max lateral accel around grip * 1.15 * g (~10-12 m/s^2 on dry concrete)
-      const peakFrontLat = frontGripMult * g * 1.15;
-      const peakRearLat = rearGripMult * g * 1.15;
+      // Smooth Pacejka-like saturating lateral tire forces (m/s^2 per unit mass)
+      const peakFrontLat = frontGripMult * g * 1.18;
+      const peakRearLat = rearGripMult * g * 1.18;
 
       const fyFront = peakFrontLat * Math.tanh(driftSpec.frontStiffness * slipFront);
       const fyRear = peakRearLat * Math.tanh(driftSpec.rearStiffness * slipRear);
 
-      // Total lateral acceleration in car body frame (including centripetal term -vFwd * omega!)
-      // Derivation: d(v_world)/dt = d(vFwd*F + vLat*L)/dt
-      // Since dF/dt = omega*L and dL/dt = -omega*F:
-      // a_fwd = dvFwd/dt - omega * vLat
-      // a_lat = dvLat/dt + omega * vFwd
-      // Therefore: dvLat/dt = a_lat_tires - omega * vFwd
-      // Weight split 50/50 -> average lateral force (fyFront + fyRear) * 0.5
-      let latAccelTires = (fyFront + fyRear) * 0.5;
+      // Total lateral acceleration from tires
+      aLat = (fyFront + fyRear) * 0.5;
 
-      // Angular acceleration: torque = (lf * fyFront - lr * fyRear) / I_norm
-      // Normalized moment of inertia I_norm ~ lf * lr * inertiaFactor * 1.35
-      const invInertia = 1 / (lf * lr * driftSpec.inertiaFactor * 1.45);
-      let yawAccel = (lf * fyFront - lr * fyRear) * 0.55 * invInertia;
+      // Angular acceleration from front & rear lateral tire moments
+      const invInertia = 1 / (lf * lr * driftSpec.inertiaFactor * 1.38);
+      let yawAccel = (lf * fyFront - lr * fyRear) * 0.58 * invInertia;
 
-      // Handbrake / Clutch-kick initiation assist when steering at speed (crisp keyboard flick!)
-      if ((input.handbrake || (input.clutchKick && input.throttle && driftSpec.drivetrain !== 'FWD')) && Math.abs(steerInput) > 0 && speedMag > 2.2) {
-        const kickStrength = input.handbrake ? 4.8 : 3.4;
+      // Handbrake / Clutch-kick yaw flick when actively steering at speed
+      if (
+        (input.handbrake || (input.clutchKick && input.throttle && driftSpec.drivetrain !== 'FWD')) &&
+        Math.abs(steerInput) > 0 &&
+        speedMag > 2.2
+      ) {
+        const kickStrength = input.handbrake ? 5.2 : 3.6;
         yawAccel += steerInput * kickStrength;
       }
 
-      // RWD / AWD Donut capability at low-medium speed when full lock + full throttle (+ clutch kick)
+      // RWD / AWD Donut capability at low-medium speed when steering into the turn + throttle
       if (
         driftSpec.drivetrain !== 'FWD' &&
         input.throttle &&
@@ -525,38 +533,55 @@ export function stepDriftPhysics(
         speedMag > 1.2 &&
         speedMag < 7.5
       ) {
-        const donutBoost = input.clutchKick ? 3.8 : 1.45;
+        const donutBoost = input.clutchKick ? 4.2 : 1.75;
         yawAccel += steerInput * donutBoost;
       }
 
-      // Spin-out grace / angular damping so keyboard drifting holds glorious 35°-58° angles cleanly
+      // Active counter-steer recovery authority (pressing A/D into the slide straightens or transitions crisply!)
+      const isActivelyCounterSteering =
+        Math.abs(vLat) > 1.0 && steerInput !== 0 && Math.sign(steerInput) === Math.sign(vLat);
+      if (isActivelyCounterSteering) {
+        // Strong front bite torque in the counter-steer direction to catch/exit any drift cleanly
+        yawAccel += steerInput * 3.8;
+      }
+
+      // Spin-out grace / angular damping so keyboard drifts hold sweet 25°-52° angles cleanly
       const currentSlipAbs = Math.abs(Math.atan2(vLat, Math.max(Math.abs(vFwd), 0.5)));
-      const yawDamping = currentSlipAbs > 0.92 ? 4.6 : 1.65;
+      const yawDamping = currentSlipAbs > 0.85 ? 5.0 : 1.85;
       yawAccel -= omega * yawDamping;
 
-      // Integrate dynamic state
-      const dynVLat = vLat + (latAccelTires - omega * vFwd) * subDt;
-      const dynOmega = clamp(omega + yawAccel * subDt, -3.6, 3.6);
+      // Integrate world-frame velocity directly (exact Coriolis energy conservation!)
+      const dynVx = ds.vx + (aFwd * fx + aLat * lx) * subDt;
+      const dynVz = ds.vz + (aFwd * fz + aLat * lz) * subDt;
+      const dynOmega = clamp(omega + yawAccel * subDt, -3.8, 3.8);
 
       // Blend smoothly from low-speed kinematic to high-speed dynamic
-      vLat = dynVLat * dynamicBlend + vLat * (1 - dynamicBlend) * Math.max(0, 1 - 12 * subDt);
-      omega = dynOmega * dynamicBlend + kinematicOmega * (1 - dynamicBlend);
+      if (dynamicBlend < 0.999) {
+        const kinVFwd = clamp(vFwd + aFwd * subDt, -maxRev, maxFwd);
+        const kinVLat = vLat * Math.max(0, 1 - 14 * subDt);
+        const kinVx = kinVFwd * fx + kinVLat * lx;
+        const kinVz = kinVFwd * fz + kinVLat * lz;
+        nextVx = dynVx * dynamicBlend + kinVx * (1 - dynamicBlend);
+        nextVz = dynVz * dynamicBlend + kinVz * (1 - dynamicBlend);
+        omega = dynOmega * dynamicBlend + kinematicOmega * (1 - dynamicBlend);
+      } else {
+        nextVx = dynVx;
+        nextVz = dynVz;
+        omega = dynOmega;
+      }
 
-      // Keep longitudinal centrifugal coupling gentle so speed stays predictable in tight drifts
-      vFwd += omega * vLat * 0.22 * subDt;
-      vFwd = clamp(vFwd, -maxRev, maxFwd * (input.clutchKick ? 1.08 : 1.0));
+      // Enforce realistic total speed cap (prevents runaway energy under any drift maneuver)
+      const capSpeed = maxFwd * (input.clutchKick ? 1.08 : 1.0);
+      const nextMag = Math.hypot(nextVx, nextVz);
+      if (nextMag > capSpeed) {
+        const s = capSpeed / nextMag;
+        nextVx *= s;
+        nextVz *= s;
+      }
     }
 
-    // Reconstruct world-space velocity & propose next pose
+    // Propose next pose
     const nextRotY = ds.rotY + omega * subDt;
-    const nfx = Math.sin(nextRotY);
-    const nfz = Math.cos(nextRotY);
-    const nlx = Math.cos(nextRotY);
-    const nlz = -Math.sin(nextRotY);
-
-    const nextVx = vFwd * nfx + vLat * nlx;
-    const nextVz = vFwd * nfz + vLat * nlz;
-
     const nextX = ds.x + nextVx * subDt;
     const nextZ = ds.z + nextVz * subDt;
 
@@ -596,8 +621,8 @@ export function stepDriftPhysics(
       }
     }
 
-    accumLongAccel += (vFwd - prevVFwd) / subDt;
-    accumLatAccel += ((vLat - prevVLat) / subDt + omega * vFwd);
+    accumLongAccel += aFwd;
+    accumLatAccel += aLat;
   }
 
   // Recompute final car-frame velocity & telemetry metrics
