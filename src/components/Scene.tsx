@@ -23,6 +23,8 @@ import {
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
+import { applyTuningToDriftSpec } from '../utils/carTuning';
+import { isUiModalOpen } from '../utils/uiModal';
 import { Hall } from './Hall';
 import {
   COCKPIT_DRIVER_X,
@@ -32,6 +34,7 @@ import {
 } from './CockpitInterior';
 import { RayTracingEffects } from './RayTracingEffects';
 import { SceneObjects } from './objects/SceneObjects';
+import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import {
   consumeShadowMapDirty,
@@ -197,6 +200,8 @@ interface SceneProps {
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
+  /** Car tuning workshop: camera glides to the car on the lift (3D mode only) */
+  workshopFocus?: WorkshopFocus | null;
 }
 
 /** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
@@ -407,7 +412,7 @@ const WalkthroughController: React.FC<{
       const car = objectsRef.current.find((o) => o.id === drivingCarId) ?? null;
       activeCarRef.current = car;
       if (car) {
-        const driftSpec = CAR_DRIFT_SPECS[car.kind];
+        const driftSpec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
         driveState.current = createInitialDriftState(car.id, car.x, car.z, car.rotationY);
         // Start the HUD from the real surface under the wheels and forget the previous drive's dedupe key
         updateSurfaceContact(driveState.current, CATALOG[car.kind]);
@@ -496,6 +501,8 @@ const WalkthroughController: React.FC<{
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Workshop menu (or another modal) owns the keyboard
+      if (isUiModalOpen()) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
@@ -554,6 +561,10 @@ const WalkthroughController: React.FC<{
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
+    // Keys held when a modal opened must not keep walking / driving underneath it
+    if (isUiModalOpen()) {
+      for (const code in keys.current) keys.current[code] = false;
+    }
 
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
     const activeCarId = drivingCarIdRef.current;
@@ -563,7 +574,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = CAR_DRIFT_SPECS[car.kind];
+      const driftSpec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
       const ds = driveState.current;
       const isBrokenTrabant = car.kind === 'trabant';
       const prevCarX = ds.x;
@@ -1064,6 +1075,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   remoteCarStatesRef,
   carOccupants,
   onLocalCarStateSample,
+  workshopFocus = null,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -1148,6 +1160,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
       <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />
 
+      <WorkshopCamera focus={cameraMode === '3d' ? workshopFocus : null} />
       <CameraRig
         cameraMode={cameraMode}
         isDraggingGizmo={isDraggingGizmo}

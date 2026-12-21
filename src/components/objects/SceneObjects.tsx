@@ -206,6 +206,7 @@ const SingleSceneObject: React.FC<{
             selected={selected}
             liftElevation={carElevation}
             ceilingWarning={carCeilingWarning}
+            tuning={obj.tuning}
           />
         )}
         {spec.category === 'equipment' && (

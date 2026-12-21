@@ -4,6 +4,16 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useGLTF } from '@react-three/drei';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import type { CarTuning } from '../../utils/carTuning';
+import {
+  addMeshToRig,
+  applyTuningPose,
+  createTuningRig,
+  findWheelZones,
+  splitGeometryByWheel,
+  TIRE_NAME_RE,
+  WheelZone,
+} from '../../utils/carWheelRig';
 
 export interface GlbCarConfig {
   url: string;
@@ -83,6 +93,9 @@ useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
 
 interface PaintPartTemplate {
   geometry: THREE.BufferGeometry;
+  /** -1 = body, 0..3 = wheel (hub-centred, see carWheelRig) */
+  wheelIndex: number;
+  tire: boolean;
   normalMap: THREE.Texture | null;
   bumpMap: THREE.Texture | null;
   aoMap: THREE.Texture | null;
@@ -90,12 +103,15 @@ interface PaintPartTemplate {
 
 interface StaticPartTemplate {
   geometry: THREE.BufferGeometry;
+  wheelIndex: number;
+  tire: boolean;
   material: THREE.Material;
 }
 
 interface CarModelTemplate {
   paintParts: PaintPartTemplate[];
   staticParts: StaticPartTemplate[];
+  wheelZones: WheelZone[];
   shadowProxyGeometry: THREE.BufferGeometry;
 }
 
@@ -263,11 +279,17 @@ function getOrBuildCarTemplate(
   root.add(yawGroup);
   root.updateMatrixWorld(true);
 
-  // Buckets for merging geometries by shared material
+  const wheelZones = findWheelZones(root);
+  if (wheelZones.length !== 4) {
+    console.warn(`[tuning] ${kind}: no 4 road wheels found, wheel tuning will not be visible`);
+  }
+  // Buckets for merging geometries by shared material (body and each wheel kept apart)
   const paintBuckets = new Map<
     string,
     {
       geoms: THREE.BufferGeometry[];
+      wheelIndex: number;
+      tire: boolean;
       normalMap: THREE.Texture | null;
       bumpMap: THREE.Texture | null;
       aoMap: THREE.Texture | null;
@@ -277,6 +299,8 @@ function getOrBuildCarTemplate(
     string,
     {
       geoms: THREE.BufferGeometry[];
+      wheelIndex: number;
+      tire: boolean;
       material: THREE.Material;
     }
   >();
@@ -294,6 +318,19 @@ function getOrBuildCarTemplate(
       baked.computeVertexNormals();
     }
 
+    const tire = TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test((mat.name || '').toLowerCase());
+    for (const part of splitGeometryByWheel(baked, wheelZones, tire)) {
+      routeBakedGeometry(part.geometry, mat, meshName, part.wheelIndex, tire && part.wheelIndex >= 0);
+    }
+  };
+
+  const routeBakedGeometry = (
+    baked: THREE.BufferGeometry,
+    mat: THREE.Material,
+    meshName: string,
+    wheelIndex: number,
+    tire: boolean
+  ) => {
     const isMeshPaint =
       Boolean(config.paintMeshKeywords?.length) &&
       config.paintMeshKeywords!.some((kw) => meshName.includes(kw));
@@ -306,10 +343,10 @@ function getOrBuildCarTemplate(
       const normalMap = isMeshPaint ? null : (origStd.normalMap ?? null);
       const bumpMap = isMeshPaint ? null : (origStd.bumpMap ?? null);
       const aoMap = isMeshPaint ? null : (origStd.aoMap ?? null);
-      const pKey = `${normalMap?.uuid ?? ''}|${bumpMap?.uuid ?? ''}|${aoMap?.uuid ?? ''}`;
+      const pKey = `${wheelIndex}|${tire ? 't' : ''}|${normalMap?.uuid ?? ''}|${bumpMap?.uuid ?? ''}|${aoMap?.uuid ?? ''}`;
       let bucket = paintBuckets.get(pKey);
       if (!bucket) {
-        bucket = { geoms: [], normalMap, bumpMap, aoMap };
+        bucket = { geoms: [], wheelIndex, tire, normalMap, bumpMap, aoMap };
         paintBuckets.set(pKey, bucket);
       }
       bucket.geoms.push(baked);
@@ -352,10 +389,10 @@ function getOrBuildCarTemplate(
     // Optimize texture anisotropy for crispness without 16x sampling overhead
     if (tempStd.map) tempStd.map.anisotropy = Math.min(4, Math.max(tempStd.map.anisotropy, 4));
 
-    const sKey = getStaticMaterialKey(tempStd, isGlass);
+    const sKey = `${wheelIndex}|${tire ? 't' : ''}|${getStaticMaterialKey(tempStd, isGlass)}`;
     let bucket = staticBuckets.get(sKey);
     if (!bucket) {
-      bucket = { geoms: [], material: tempStd };
+      bucket = { geoms: [], wheelIndex, tire, material: tempStd };
       staticBuckets.set(sKey, bucket);
     } else {
       tempStd.dispose();
@@ -397,6 +434,8 @@ function getOrBuildCarTemplate(
     for (const g of mergedList) {
       paintParts.push({
         geometry: g,
+        wheelIndex: bucket.wheelIndex,
+        tire: bucket.tire,
         normalMap: bucket.normalMap,
         bumpMap: bucket.bumpMap,
         aoMap: bucket.aoMap,
@@ -410,6 +449,8 @@ function getOrBuildCarTemplate(
     for (const g of mergedList) {
       staticParts.push({
         geometry: g,
+        wheelIndex: bucket.wheelIndex,
+        tire: bucket.tire,
         material: bucket.material,
       });
     }
@@ -418,6 +459,7 @@ function getOrBuildCarTemplate(
   const template: CarModelTemplate = {
     paintParts,
     staticParts,
+    wheelZones,
     shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
   };
 
@@ -431,6 +473,8 @@ interface GlbCarMeshProps {
   bodyColor: string;
   selected: boolean;
   ceilingWarning: boolean;
+  /** Workshop modifications (ride height, wheel geometry, tyres) — posed in place, no rebuild */
+  tuning?: CarTuning;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -439,6 +483,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   bodyColor,
   selected,
   ceilingWarning,
+  tuning,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
 
@@ -449,8 +494,10 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials } = useMemo(() => {
-    const root = new THREE.Group();
+  const { wrapper, rig, paintMaterials } = useMemo(() => {
+    // Body group + 4 hub pivots (camber / toe / spacers / tyre size); see carWheelRig
+    const rig = createTuningRig(template.wheelZones);
+    const root = rig.root;
     const paintMats: THREE.MeshStandardMaterial[] = [];
 
     for (const part of template.paintParts) {
@@ -473,7 +520,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      root.add(mesh);
+      addMeshToRig(rig, mesh, part.wheelIndex, part.tire);
     }
 
     for (const part of template.staticParts) {
@@ -483,7 +530,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      root.add(mesh);
+      addMeshToRig(rig, mesh, part.wheelIndex, part.tire);
     }
 
     // Ultra-lightweight 24-triangle shadow proxy (invisible in color pass, casts crisp silhouette shadow)
@@ -493,9 +540,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     shadowProxy.frustumCulled = true;
     shadowProxy.matrixAutoUpdate = false;
     shadowProxy.updateMatrix();
-    root.add(shadowProxy);
+    rig.body.add(shadowProxy);
 
-    return { wrapper: root, paintMaterials: paintMats };
+    return { wrapper: root, rig, paintMaterials: paintMats };
   }, [template]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
@@ -525,6 +572,11 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mat.emissiveIntensity = intensity;
     }
   }, [paintMaterials, bodyColor, selected, ceilingWarning]);
+
+  useEffect(() => {
+    applyTuningPose(rig, kind, tuning);
+    requestShadowMapUpdate(2);
+  }, [rig, kind, tuning]);
 
   return <primitive object={wrapper} />;
 });

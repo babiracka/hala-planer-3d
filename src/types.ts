@@ -1,3 +1,5 @@
+import type { CarTuning } from './utils/carTuning';
+
 export type CameraMode = '3d' | '2d' | 'walkthrough';
 
 export type TransformMode = 'translate' | 'rotate';
@@ -60,6 +62,8 @@ export interface SceneObject {
   customHeight?: number;
   /** Number of shelf levels for configurable storage racks (2..8) */
   shelfLevels?: number;
+  /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */
+  tuning?: CarTuning;
 }
 
 export interface WallDistances {

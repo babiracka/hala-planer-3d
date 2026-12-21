@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Car } from 'lucide-react';
+import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
   CameraMode,
   CATALOG,
@@ -11,6 +11,8 @@ import {
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
 import { findCarOnLift } from './utils/geometry';
+import { sanitizeObjectsTuning } from './utils/carTuning';
+import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
 import { DrivingCameraView } from './utils/driftPhysics';
@@ -20,6 +22,8 @@ import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
+import { TuningWorkshop } from './components/ui/TuningWorkshop';
+import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
   buildRoomShareUrl,
@@ -59,7 +63,7 @@ function loadSavedInitialState(): {
       const parsed = JSON.parse(raw) as Partial<SavedPayload>;
       if (Array.isArray(parsed.objects) && parsed.objects.length > 0) {
         return {
-          objects: parsed.objects,
+          objects: sanitizeObjectsTuning(parsed.objects),
           liftHeight:
             typeof parsed.liftHeight === 'number'
               ? Math.max(0, Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, parsed.liftHeight))
@@ -198,7 +202,7 @@ export function App() {
   const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (cameraMode === 'walkthrough') return;
+      if (cameraMode === 'walkthrough' || isUiModalOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
@@ -306,7 +310,7 @@ export function App() {
     try {
       const parsed = JSON.parse(raw) as Partial<SavedPayload>;
       if (!Array.isArray(parsed.objects)) throw new Error('Invalid');
-      setObjects(parsed.objects);
+      setObjects(sanitizeObjectsTuning(parsed.objects));
       setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
       setSelectedId(null);
       showToast('Wczytano układ z localStorage');
@@ -337,7 +341,7 @@ export function App() {
       try {
         const parsed = JSON.parse(jsonText) as Partial<SavedPayload>;
         if (!Array.isArray(parsed.objects)) throw new Error('Invalid JSON');
-        setObjects(parsed.objects);
+        setObjects(sanitizeObjectsTuning(parsed.objects));
         setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
         setSelectedId(null);
         showToast('Zaimportowano układ z pliku JSON');
@@ -644,6 +648,31 @@ export function App() {
 
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
+  const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
+  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const workshop = useTuningWorkshop({
+    objects,
+    liftHeight,
+    drivingCarId,
+    cameraMode,
+    onUpdateObject: handleUpdateObject,
+    onSwitchTo3d: switchTo3d,
+    onOpen: clearSelection,
+    showToast,
+  });
+
+  // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
+  const workshopOpen = Boolean(workshop.car);
+  useEffect(() => {
+    if (!workshopOpen) return;
+    let wasCollapsed = false;
+    setSidebarCollapsed((prev) => {
+      wasCollapsed = prev;
+      return true;
+    });
+    return () => setSidebarCollapsed(wasCollapsed);
+  }, [workshopOpen]);
+
   return (
     <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''}`}>
       {!isMobileDriving && (
@@ -688,7 +717,32 @@ export function App() {
           </div>
         )}
 
-        {selectedCar && (
+        {workshop.canOpen && !workshop.car && !isMobileDriving && workshop.liftCar && (
+          <button
+            type="button"
+            className="viewport-tuning-cta"
+            onClick={workshop.open}
+            title="Otwórz warsztat modyfikacji auta na podnośniku (skrót: U)"
+          >
+            <Wrench size={16} />
+            <span>
+              Warsztat: <strong>{workshop.liftCar.label}</strong>
+            </span>
+            <kbd>U</kbd>
+          </button>
+        )}
+
+        {workshop.car && (
+          <TuningWorkshop
+            car={workshop.car}
+            category={workshop.category}
+            onCategoryChange={workshop.setCategory}
+            onChange={workshop.updateTuning}
+            onClose={workshop.close}
+          />
+        )}
+
+        {selectedCar && !workshop.car && (
           <button
             type="button"
             className="viewport-drive-cta"
@@ -712,7 +766,7 @@ export function App() {
           transformMode={transformMode}
           showGrid={showGrid}
           showOpenDoors={showOpenDoors}
-          showLabels={showLabels}
+          showLabels={showLabels && !workshop.car}
           gateOpen={gateOpen}
           rayTracing={rayTracing}
           liftHeight={liftHeight}
@@ -733,6 +787,7 @@ export function App() {
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
           onLocalCarStateSample={handleLocalCarStateSample}
+          workshopFocus={workshop.focus}
         />
 
         <MultiplayerPanel

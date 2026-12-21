@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
+import type { CarTuning } from '../../utils/carTuning';
 
 const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
 
@@ -17,6 +18,8 @@ interface CarModelProps {
   liftElevation?: number;
   /** Red glow if roof is within 20 cm of ceiling */
   ceilingWarning?: boolean;
+  /** Workshop modifications (GLB models only; the procedural fallback stays stock) */
+  tuning?: CarTuning;
 }
 
 /** Procedural fallback / Nissan Cube stylized 1:1 car mesh */
@@ -322,6 +325,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
   selected,
   liftElevation = 0,
   ceilingWarning = false,
+  tuning,
 }) => {
   const spec = CATALOG[kind];
   const W = spec.width;
@@ -383,6 +387,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
               bodyColor={bodyColor}
               selected={selected}
               ceilingWarning={ceilingWarning}
+              tuning={tuning}
             />
           </Suspense>
         </GlbErrorBoundary>

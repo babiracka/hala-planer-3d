@@ -1,0 +1,428 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Disc3, Gauge, RotateCcw, Wrench, X } from 'lucide-react';
+import { CATALOG, SceneObject } from '../../types';
+import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import {
+  applyTuningToDriftSpec,
+  CarTuning,
+  DEFAULT_TUNING,
+  ENGINE_STAGES,
+  estimatePowerHp,
+  EXHAUST_OPTIONS,
+  formatTireSize,
+  getRideHeightRange,
+  getStockTire,
+  getTireSize,
+  isLowerOnlyCar,
+  LOWER_ONLY_ERROR,
+  NumericRange,
+  patchTuning,
+  resolveTuning,
+  TUNING_LIMITS,
+  tuningPrice,
+  TURBO_OPTION,
+} from '../../utils/carTuning';
+import { acquireUiModal } from '../../utils/uiModal';
+import './TuningWorkshop.css';
+
+export type TuningCategory = 'suspension' | 'tires' | 'engine';
+
+interface NumRow {
+  type: 'num';
+  key: keyof CarTuning;
+  label: string;
+  hint: string;
+  range: NumericRange;
+  format: (v: number) => string;
+}
+interface ToggleRow {
+  type: 'toggle';
+  key: 'tireStretch' | 'turbo';
+  label: string;
+  hint: string;
+}
+interface ChoiceRow {
+  type: 'choice';
+  key: 'engineStage' | 'exhaust';
+  label: string;
+  options: ReadonlyArray<{ label: string; hint: string; price: number }>;
+}
+type Row = NumRow | ToggleRow | ChoiceRow;
+
+const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
+  { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
+  { id: 'tires', label: 'Opony', sub: 'Rozmiar, profil, naciąg', icon: <Disc3 size={18} /> },
+  { id: 'engine', label: 'Silnik', sub: 'Stage, turbo, wydech', icon: <Gauge size={18} /> },
+];
+
+const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
+
+function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']): Row[] {
+  if (cat === 'suspension') {
+    return [
+      {
+        type: 'num',
+        key: 'rideHeightMm',
+        label: 'Prześwit',
+        hint: isLowerOnlyCar(carId) ? 'Gwint tylko w dół' : 'Gwintowane zawieszenie',
+        range: getRideHeightRange(carId),
+        format: (v) => `${signed(v / 10, 1)} cm`,
+      },
+      { type: 'num', key: 'camberFrontDeg', label: 'Camber przód', hint: 'Pochylenie kół', range: TUNING_LIMITS.camberFrontDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'camberRearDeg', label: 'Camber tył', hint: 'Pochylenie kół', range: TUNING_LIMITS.camberRearDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'toeFrontDeg', label: 'Toe przód', hint: '+ zbieżność / − rozbieżność', range: TUNING_LIMITS.toeFrontDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'toeRearDeg', label: 'Toe tył', hint: '+ zbieżność / − rozbieżność', range: TUNING_LIMITS.toeRearDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'spacerFrontMm', label: 'Dystanse przód', hint: 'Na stronę', range: TUNING_LIMITS.spacerFrontMm, format: (v) => `${v} mm` },
+      { type: 'num', key: 'spacerRearMm', label: 'Dystanse tył', hint: 'Na stronę', range: TUNING_LIMITS.spacerRearMm, format: (v) => `${v} mm` },
+    ];
+  }
+  if (cat === 'tires') {
+    const stock = getStockTire(kind);
+    return [
+      { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: TUNING_LIMITS.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
+      { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: TUNING_LIMITS.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
+      { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: TUNING_LIMITS.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
+      { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Opona węższa od felgi' },
+    ];
+  }
+  return [
+    { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
+    { type: 'toggle', key: 'turbo', label: TURBO_OPTION.label, hint: `${TURBO_OPTION.price.toLocaleString('pl-PL')} zł` },
+    { type: 'choice', key: 'exhaust', label: 'Wydech', options: EXHAUST_OPTIONS },
+  ];
+}
+
+function rowRange(row: Row): NumericRange {
+  if (row.type === 'num') return row.range;
+  if (row.type === 'choice') return { min: 0, max: row.options.length - 1, step: 1 };
+  return { min: 0, max: 1, step: 1 };
+}
+
+function rowValue(row: Row, t: CarTuning): number {
+  const v = t[row.key];
+  return typeof v === 'boolean' ? (v ? 1 : 0) : v;
+}
+
+interface Props {
+  car: SceneObject;
+  category: TuningCategory;
+  onCategoryChange: (c: TuningCategory) => void;
+  onChange: (tuning: CarTuning | undefined) => void;
+  onClose: () => void;
+}
+
+/**
+ * Car tuning workshop menu (car on the Ravaglioli lift). Changes apply live to the car object,
+ * so they are saved, exported, shared by link and visible to other players.
+ * Keyboard: ↑↓/W S row, ←→/A D value, 1–3 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
+ */
+export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
+  const tuning = resolveTuning(car.tuning);
+  const rows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const [rowIdx, setRowIdx] = useState(0);
+  const [error, setError] = useState<{ msg: string; n: number } | null>(null);
+  const [shakeRow, setShakeRow] = useState<{ key: string; n: number } | null>(null);
+  const errorTimer = useRef<number | null>(null);
+
+  useEffect(() => setRowIdx(0), [category]);
+  // Workshop owns the keyboard while open
+  useEffect(() => acquireUiModal(), []);
+  useEffect(() => () => {
+    if (errorTimer.current) window.clearTimeout(errorTimer.current);
+  }, []);
+
+  const showError = useCallback((msg: string, rowKey: string) => {
+    setError((prev) => ({ msg, n: (prev?.n ?? 0) + 1 }));
+    setShakeRow((prev) => ({ key: rowKey, n: (prev?.n ?? 0) + 1 }));
+    if (errorTimer.current) window.clearTimeout(errorTimer.current);
+    errorTimer.current = window.setTimeout(() => setError(null), 2600);
+  }, []);
+
+  const setValue = useCallback(
+    (row: Row, value: number) => {
+      const r = rowRange(row);
+      const clamped = Math.max(r.min, Math.min(r.max, value));
+      // Wąski's coilovers only go down: any attempt above factory height is refused
+      if (row.key === 'rideHeightMm' && isLowerOnlyCar(car.id) && value > 0) {
+        showError(LOWER_ONLY_ERROR, row.key);
+        return;
+      }
+      if (clamped === rowValue(row, tuning)) return;
+      const patch: Partial<CarTuning> =
+        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: clamped };
+      onChange(patchTuning(car.tuning, patch, car.id));
+    },
+    [car.id, car.tuning, onChange, showError, tuning]
+  );
+
+  const step = useCallback(
+    (row: Row, dir: 1 | -1) => {
+      if (row.type === 'toggle') {
+        setValue(row, dir > 0 ? 1 : 0);
+        return;
+      }
+      const r = rowRange(row);
+      const next = Math.round((rowValue(row, tuning) + dir * r.step) * 1000) / 1000;
+      setValue(row, next);
+    },
+    [setValue, tuning]
+  );
+
+  const resetCategory = useCallback(() => {
+    const patch: Partial<CarTuning> = {};
+    for (const row of rows) (patch as Record<string, unknown>)[row.key] = DEFAULT_TUNING[row.key];
+    onChange(patchTuning(car.tuning, patch, car.id));
+  }, [rows, car.tuning, car.id, onChange]);
+
+  // Keyboard navigation (capture phase: nothing underneath sees these keys)
+  useEffect(() => {
+    const order = CATEGORIES.map((c) => c.id);
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const row = rows[Math.min(rowIdx, rows.length - 1)];
+      const ci = order.indexOf(category);
+      let handled = true;
+      switch (e.code) {
+        case 'Escape':
+          onClose();
+          break;
+        case 'ArrowUp':
+        case 'KeyW':
+          setRowIdx((i) => (i - 1 + rows.length) % rows.length);
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          setRowIdx((i) => (i + 1) % rows.length);
+          break;
+        case 'ArrowLeft':
+        case 'KeyA':
+          if (row) step(row, -1);
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          if (row) step(row, 1);
+          break;
+        case 'Enter':
+        case 'Space':
+          if (row?.type === 'toggle') setValue(row, rowValue(row, tuning) ? 0 : 1);
+          else if (row?.type === 'choice') setValue(row, (rowValue(row, tuning) + 1) % row.options.length);
+          break;
+        case 'Backspace':
+        case 'Delete':
+          if (row) setValue(row, rowValue(row, DEFAULT_TUNING));
+          break;
+        case 'Tab':
+          onCategoryChange(order[(ci + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
+          break;
+        case 'KeyQ':
+          onCategoryChange(order[(ci - 1 + order.length) % order.length]);
+          break;
+        case 'KeyE':
+          onCategoryChange(order[(ci + 1) % order.length]);
+          break;
+        case 'Digit1':
+        case 'Digit2':
+        case 'Digit3':
+          onCategoryChange(order[Number(e.code.slice(-1)) - 1]);
+          break;
+        default:
+          // Swallow other plain keys too, so planner / walkthrough shortcuts stay inactive
+          handled = e.key.length === 1;
+      }
+      if (handled) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [rows, rowIdx, category, step, setValue, tuning, onClose, onCategoryChange]);
+
+  // Stats: factory vs tuned
+  const stats = useMemo(() => {
+    const base = CAR_DRIFT_SPECS[car.kind];
+    const tuned = applyTuningToDriftSpec(base, car.kind, car.tuning);
+    const grip = (s: typeof base) => (s.frontGrip + s.rearGrip) / 2;
+    const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
+    const hp = estimatePowerHp(car.kind, tuning);
+    return [
+      { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 320, digits: 0 },
+      {
+        label: 'Przyspieszenie',
+        unit: '%',
+        stock: 100,
+        now: base.engineAccel > 0 ? (tuned.engineAccel / base.engineAccel) * 100 : 100,
+        max: 200,
+        digits: 0,
+      },
+      { label: 'V-max (plac)', unit: 'km/h', stock: base.maxSpeedOutside * 3.6, now: tuned.maxSpeedOutside * 3.6, max: 110, digits: 0 },
+      { label: 'Przyczepność', unit: '%', stock: 100, now: (grip(tuned) / grip(base)) * 100, max: 140, digits: 0 },
+    ];
+  }, [car.kind, car.tuning, tuning]);
+
+  const tire = getTireSize(car.kind, car.tuning);
+  const price = tuningPrice(tuning);
+  const isBroken = car.kind === 'trabant';
+  const activeRow = Math.min(rowIdx, rows.length - 1);
+
+  return (
+    <div className="tw-root" role="dialog" aria-label={`Warsztat: ${car.label}`}>
+      <header className="tw-header">
+        <div className="tw-header-tag">Warsztat · podnośnik KPS32</div>
+        <div className="tw-header-title">
+          <span className="tw-car-label">{car.label}</span>
+          <span className="tw-car-model">{CATALOG[car.kind].name}</span>
+        </div>
+        <div className="tw-price" title="Orientacyjny koszt części i robocizny">
+          <span>Rachunek</span>
+          <strong>{price.toLocaleString('pl-PL')} zł</strong>
+        </div>
+        <button type="button" className="tw-close" onClick={onClose} title="Zamknij (Esc)">
+          <X size={18} />
+        </button>
+      </header>
+
+      <div className="tw-body">
+        <nav className="tw-cats" aria-label="Kategorie">
+          {CATEGORIES.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`tw-cat ${c.id === category ? 'is-active' : ''}`}
+              onClick={() => onCategoryChange(c.id)}
+            >
+              <span className="tw-cat-key">{i + 1}</span>
+              <span className="tw-cat-icon">{c.icon}</span>
+              <span className="tw-cat-text">
+                <span className="tw-cat-label">{c.label}</span>
+                <span className="tw-cat-sub">{c.sub}</span>
+              </span>
+            </button>
+          ))}
+          <div className="tw-tire-chip" title="Aktualny rozmiar opon">
+            <Disc3 size={14} />
+            {formatTireSize(tire)}
+            {tuning.tireStretch && <em>naciąg</em>}
+          </div>
+        </nav>
+
+        <section className="tw-rows" aria-label="Opcje">
+          {rows.map((row, i) => {
+            const value = rowValue(row, tuning);
+            const r = rowRange(row);
+            const stockValue = rowValue(row, DEFAULT_TUNING);
+            const frac = (value - r.min) / (r.max - r.min || 1);
+            const stockFrac = (stockValue - r.min) / (r.max - r.min || 1);
+            const changed = value !== stockValue;
+            const shaking = shakeRow && shakeRow.key === row.key;
+            let display: string;
+            let hint: string;
+            if (row.type === 'num') {
+              display = row.format(value);
+              hint = row.hint;
+            } else if (row.type === 'toggle') {
+              display = value ? 'TAK' : 'NIE';
+              hint = row.hint;
+            } else {
+              const opt = row.options[value];
+              display = opt.label;
+              hint = `${opt.hint}${opt.price ? ` · ${opt.price.toLocaleString('pl-PL')} zł` : ''}`;
+            }
+            return (
+              <div
+                key={`${row.key}-${shaking ? shakeRow.n : 0}`}
+                className={`tw-row ${i === activeRow ? 'is-active' : ''} ${changed ? 'is-changed' : ''} ${shaking ? 'is-shaking' : ''}`}
+                onMouseEnter={() => setRowIdx(i)}
+              >
+                <div className="tw-row-head">
+                  <span className="tw-row-label">{row.label}</span>
+                  <span className="tw-row-hint">{hint}</span>
+                </div>
+                <div className="tw-row-ctrl">
+                  <button type="button" className="tw-step" onClick={() => step(row, -1)} aria-label={`${row.label}: mniej`}>
+                    <ChevronLeft size={16} />
+                  </button>
+                  <div
+                    className="tw-track"
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const f = (e.clientX - rect.left) / rect.width;
+                      const raw = r.min + f * (r.max - r.min);
+                      setValue(row, Math.round(raw / r.step) * r.step);
+                    }}
+                  >
+                    {/* Fill runs from the factory mark to the current value */}
+                    <div
+                      className="tw-track-fill"
+                      style={{
+                        left: `${Math.min(frac, stockFrac) * 100}%`,
+                        width: `${Math.abs(frac - stockFrac) * 100}%`,
+                      }}
+                    />
+                    <div className="tw-track-stock" style={{ left: `${stockFrac * 100}%` }} title="Fabryka" />
+                    {Math.round((r.max - r.min) / r.step) <= 8 &&
+                      Array.from({ length: Math.round((r.max - r.min) / r.step) - 1 }).map((_, k, arr) => (
+                        <div key={k} className="tw-track-tick" style={{ left: `${((k + 1) / (arr.length + 1)) * 100}%` }} />
+                      ))}
+                  </div>
+                  <button type="button" className="tw-step" onClick={() => step(row, 1)} aria-label={`${row.label}: więcej`}>
+                    <ChevronRight size={16} />
+                  </button>
+                  <span className="tw-row-value">{display}</span>
+                </div>
+              </div>
+            );
+          })}
+          <button type="button" className="tw-reset" onClick={resetCategory}>
+            <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
+          </button>
+          {isBroken && category === 'engine' && (
+            <p className="tw-note">Trabant i tak nie odpala. Ale tuning zostanie na papierach.</p>
+          )}
+        </section>
+      </div>
+
+      <footer className="tw-stats">
+        {stats.map((s) => {
+          const delta = s.now - s.stock;
+          const good = delta > 0.001;
+          const bad = delta < -0.001;
+          const finite = Number.isFinite(s.now);
+          const barFrac = finite ? Math.min(1, s.now / s.max) : 0;
+          const stockFrac = Math.min(1, s.stock / s.max);
+          return (
+            <div key={s.label} className="tw-stat">
+              <div className="tw-stat-top">
+                <span className="tw-stat-label">{s.label}</span>
+                <span className={`tw-stat-val ${good ? 'is-good' : bad ? 'is-bad' : ''}`}>
+                  {finite ? s.now.toFixed(s.digits) : '—'}
+                  <small>{s.unit}</small>
+                </span>
+              </div>
+              <div className="tw-stat-bar">
+                <div className="tw-stat-stock" style={{ width: `${stockFrac * 100}%` }} />
+                <div className={`tw-stat-now ${good ? 'is-good' : bad ? 'is-bad' : ''}`} style={{ width: `${barFrac * 100}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </footer>
+
+      <div className="tw-keys" aria-hidden>
+        <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
+        <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
+        <span><kbd>1</kbd>–<kbd>3</kbd> / <kbd>Tab</kbd> kategoria</span>
+        <span><kbd>⌫</kbd> fabryka</span>
+        <span><kbd>Esc</kbd> zamknij</span>
+      </div>
+
+      {error && (
+        <div key={error.n} className="tw-error" role="alert">
+          {error.msg}
+        </div>
+      )}
+    </div>
+  );
+};

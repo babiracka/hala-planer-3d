@@ -1,0 +1,371 @@
+import { CATALOG } from '../types';
+import type { ObjectKind, SceneObject } from '../types';
+import type { CarDriftSpec } from './driftPhysics';
+
+/**
+ * Warsztat modyfikacji aut. Wszystkie wartości to ODCHYŁKI od stanu fabrycznego, dzięki czemu
+ * tuning pozostaje poprawny także po zmianie rodzaju auta przy tym samym id (inne fabryczne opony).
+ * Brak pola `tuning` w obiekcie = auto fabryczne.
+ */
+export interface CarTuning {
+  /** Zmiana prześwitu (mm). Ujemna = obniżenie */
+  rideHeightMm: number;
+  /** Pochylenie kół (stopnie). Ujemne = góra koła do środka auta */
+  camberFrontDeg: number;
+  camberRearDeg: number;
+  /** Zbieżność (stopnie). Dodatnia = toe-in (przód koła do środka), ujemna = toe-out */
+  toeFrontDeg: number;
+  toeRearDeg: number;
+  /** Dystanse (mm na stronę) */
+  spacerFrontMm: number;
+  spacerRearMm: number;
+  /** Opony: zmiana szerokości (mm), profilu (punkty %), średnicy felgi (cale) */
+  tireWidthDeltaMm: number;
+  tireProfileDelta: number;
+  rimDeltaIn: number;
+  /** Naciąg: opona węższa od felgi */
+  tireStretch: boolean;
+  /** Silnik */
+  engineStage: 0 | 1 | 2 | 3;
+  turbo: boolean;
+  exhaust: 0 | 1 | 2;
+}
+
+export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
+  rideHeightMm: 0,
+  camberFrontDeg: 0,
+  camberRearDeg: 0,
+  toeFrontDeg: 0,
+  toeRearDeg: 0,
+  spacerFrontMm: 0,
+  spacerRearMm: 0,
+  tireWidthDeltaMm: 0,
+  tireProfileDelta: 0,
+  rimDeltaIn: 0,
+  tireStretch: false,
+  engineStage: 0,
+  turbo: false,
+  exhaust: 0,
+});
+
+type NumericKey = {
+  [K in keyof CarTuning]: CarTuning[K] extends number ? K : never;
+}[keyof CarTuning];
+
+export interface NumericRange {
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** Twarde limity (walidacja importu / linku / multiplayera i suwaki w menu) */
+export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
+  rideHeightMm: { min: -80, max: 60, step: 5 },
+  camberFrontDeg: { min: -8, max: 2, step: 0.5 },
+  camberRearDeg: { min: -8, max: 2, step: 0.5 },
+  toeFrontDeg: { min: -1.5, max: 1.5, step: 0.1 },
+  toeRearDeg: { min: -1.5, max: 1.5, step: 0.1 },
+  spacerFrontMm: { min: 0, max: 35, step: 5 },
+  spacerRearMm: { min: 0, max: 35, step: 5 },
+  tireWidthDeltaMm: { min: -40, max: 80, step: 10 },
+  tireProfileDelta: { min: -30, max: 15, step: 5 },
+  rimDeltaIn: { min: -2, max: 4, step: 1 },
+  engineStage: { min: 0, max: 3, step: 1 },
+  exhaust: { min: 0, max: 2, step: 1 },
+};
+
+/** Auto Wąskiego: gwint kręci się tylko w dół */
+export const LOWER_ONLY_CAR_ID = 'car-waski';
+export const LOWER_ONLY_ERROR = 'gwint kręci się w jedną stronę';
+
+export function isLowerOnlyCar(carId: string): boolean {
+  return carId === LOWER_ONLY_CAR_ID;
+}
+
+/** Zakres prześwitu dla konkretnego auta (rozpoznawane po id, nie po etykiecie) */
+export function getRideHeightRange(carId: string): NumericRange {
+  const r = TUNING_LIMITS.rideHeightMm;
+  return isLowerOnlyCar(carId) ? { ...r, max: 0 } : r;
+}
+
+export interface TireSize {
+  widthMm: number;
+  profile: number;
+  rimIn: number;
+}
+
+/** Fabryczne rozmiary opon */
+export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
+  mazda_mx5_nb: { widthMm: 195, profile: 50, rimIn: 15 },
+  bmw_e46_coupe: { widthMm: 205, profile: 55, rimIn: 16 },
+  bmw_e46_compact: { widthMm: 205, profile: 55, rimIn: 16 },
+  subaru_forester_mk2: { widthMm: 215, profile: 60, rimIn: 16 },
+  nissan_cube: { widthMm: 185, profile: 65, rimIn: 15 },
+  trabant: { widthMm: 145, profile: 80, rimIn: 13 },
+  mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
+};
+
+const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
+
+const TIRE_ABS = {
+  widthMm: { min: 125, max: 305 },
+  profile: { min: 25, max: 85 },
+  rimIn: { min: 12, max: 20 },
+};
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function snap(v: number, range: NumericRange): number {
+  const s = Math.round((v - range.min) / range.step) * range.step + range.min;
+  // Kill floating point noise (0.30000000000000004)
+  return clamp(Math.round(s * 1000) / 1000, range.min, range.max);
+}
+
+export function getStockTire(kind: ObjectKind): TireSize {
+  return STOCK_TIRES[kind] ?? FALLBACK_TIRE;
+}
+
+/** Rzeczywisty rozmiar opony po tuningu (zawsze w sensownych granicach, także po zmianie rodzaju auta) */
+export function getTireSize(kind: ObjectKind, t: CarTuning | undefined): TireSize {
+  const stock = getStockTire(kind);
+  if (!t) return stock;
+  return {
+    widthMm: clamp(stock.widthMm + t.tireWidthDeltaMm, TIRE_ABS.widthMm.min, TIRE_ABS.widthMm.max),
+    profile: clamp(stock.profile + t.tireProfileDelta, TIRE_ABS.profile.min, TIRE_ABS.profile.max),
+    rimIn: clamp(stock.rimIn + t.rimDeltaIn, TIRE_ABS.rimIn.min, TIRE_ABS.rimIn.max),
+  };
+}
+
+export function tireOuterDiameterMm(s: TireSize): number {
+  return s.rimIn * 25.4 + (2 * s.widthMm * s.profile) / 100;
+}
+
+export function formatTireSize(s: TireSize): string {
+  return `${s.widthMm}/${s.profile} R${s.rimIn}`;
+}
+
+/** Fill defaults for an object's tuning (undefined = stock) */
+export function resolveTuning(t: CarTuning | undefined): CarTuning {
+  return t ?? DEFAULT_TUNING;
+}
+
+export function isStockTuning(t: CarTuning): boolean {
+  return (Object.keys(DEFAULT_TUNING) as Array<keyof CarTuning>).every((k) => t[k] === DEFAULT_TUNING[k]);
+}
+
+export function tuningEquals(a: CarTuning | undefined, b: CarTuning | undefined): boolean {
+  if (a === b) return true;
+  const ra = resolveTuning(a);
+  const rb = resolveTuning(b);
+  return (Object.keys(DEFAULT_TUNING) as Array<keyof CarTuning>).every((k) => ra[k] === rb[k]);
+}
+
+/**
+ * Untrusted tuning (localStorage, plik JSON, link, multiplayer) -> poprawny CarTuning albo undefined (fabryka).
+ * Zła wartość pola nie kasuje reszty: zostaje wartość fabryczna tylko dla tego pola.
+ */
+export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: CarTuning = { ...DEFAULT_TUNING };
+  for (const key of Object.keys(TUNING_LIMITS) as NumericKey[]) {
+    const v = o[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    const range = key === 'rideHeightMm' ? getRideHeightRange(carId) : TUNING_LIMITS[key];
+    (out as unknown as Record<string, number>)[key] = snap(v, range);
+  }
+  out.tireStretch = o.tireStretch === true;
+  out.turbo = o.turbo === true;
+  return isStockTuning(out) ? undefined : out;
+}
+
+/**
+ * Validates `tuning` on every object of an untrusted layout: cars keep a sanitized copy,
+ * everything else loses the field. Objects without changes keep their reference.
+ */
+export function sanitizeObjectsTuning(objects: SceneObject[]): SceneObject[] {
+  return objects.map((obj) => {
+    if (!obj || typeof obj !== 'object' || !('tuning' in obj)) return obj;
+    const isCar = Boolean(CATALOG[obj.kind]) && CATALOG[obj.kind].category === 'car';
+    const tuning = isCar ? sanitizeTuning(obj.tuning, String(obj.id)) : undefined;
+    const { tuning: _dropped, ...rest } = obj;
+    return tuning ? { ...rest, tuning } : rest;
+  });
+}
+
+/** Order of fields in the compact share-link tuple (append only, never reorder) */
+const TUPLE_KEYS: Array<keyof CarTuning> = [
+  'rideHeightMm',
+  'camberFrontDeg',
+  'camberRearDeg',
+  'toeFrontDeg',
+  'toeRearDeg',
+  'spacerFrontMm',
+  'spacerRearMm',
+  'tireWidthDeltaMm',
+  'tireProfileDelta',
+  'rimDeltaIn',
+  'tireStretch',
+  'engineStage',
+  'turbo',
+  'exhaust',
+];
+
+export type TuningTuple = number[];
+
+export function encodeTuningTuple(t: CarTuning): TuningTuple {
+  return TUPLE_KEYS.map((k) => {
+    const v = t[k];
+    return typeof v === 'boolean' ? (v ? 1 : 0) : v;
+  });
+}
+
+export function decodeTuningTuple(raw: unknown, carId: string): CarTuning | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const obj: Record<string, unknown> = {};
+  TUPLE_KEYS.forEach((k, i) => {
+    const v = raw[i];
+    obj[k] = typeof DEFAULT_TUNING[k] === 'boolean' ? v === 1 || v === true : v;
+  });
+  return sanitizeTuning(obj, carId);
+}
+
+/** Applies a patch with clamping. Returns undefined when the result is stock. */
+export function patchTuning(
+  current: CarTuning | undefined,
+  patch: Partial<CarTuning>,
+  carId: string
+): CarTuning | undefined {
+  return sanitizeTuning({ ...resolveTuning(current), ...patch }, carId);
+}
+
+// ---------------------------------------------------------------------------
+// Engine catalogue (UI labels, prices, physics multipliers)
+// ---------------------------------------------------------------------------
+
+export const ENGINE_STAGES = [
+  { label: 'Fabryka', hint: 'Seryjna mapa', price: 0, accel: 1, vmax: 1 },
+  { label: 'Stage 1', hint: 'Remap ECU, filtr stożkowy', price: 1200, accel: 1.1, vmax: 1.04 },
+  { label: 'Stage 2', hint: 'Downpipe, intercooler, mapa', price: 3800, accel: 1.22, vmax: 1.08 },
+  { label: 'Stage 3', hint: 'Wałki, wtryski, kute tłoki', price: 9500, accel: 1.36, vmax: 1.13 },
+] as const;
+
+export const TURBO_OPTION = { label: 'Turbo / większa turbina', price: 6500, accel: 1.15, vmax: 1.06 };
+
+export const EXHAUST_OPTIONS = [
+  { label: 'Seryjny', hint: 'Cicho i kulturalnie', price: 0, accel: 1, vmax: 1 },
+  { label: 'Sportowy', hint: 'Tłumik środkowy out', price: 1500, accel: 1.03, vmax: 1.01 },
+  { label: 'Prosta rura', hint: 'Sąsiedzi już dzwonią', price: 2400, accel: 1.06, vmax: 1.02 },
+] as const;
+
+/** Approximate engine power (KM) for the stats bar */
+export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
+  mazda_mx5_nb: 140,
+  bmw_e46_coupe: 170,
+  bmw_e46_compact: 143,
+  subaru_forester_mk2: 125,
+  nissan_cube: 110,
+  trabant: 26,
+  mini_cooper_2000: 116,
+};
+
+export function engineMultipliers(t: CarTuning): { accel: number; vmax: number } {
+  const st = ENGINE_STAGES[t.engineStage];
+  const ex = EXHAUST_OPTIONS[t.exhaust];
+  return {
+    accel: st.accel * ex.accel * (t.turbo ? TURBO_OPTION.accel : 1),
+    vmax: st.vmax * ex.vmax * (t.turbo ? TURBO_OPTION.vmax : 1),
+  };
+}
+
+export function estimatePowerHp(kind: ObjectKind, t: CarTuning): number {
+  const base = STOCK_POWER_HP[kind] ?? 120;
+  return Math.round(base * engineMultipliers(t).accel);
+}
+
+/** Workshop bill in PLN (just for fun) */
+export function tuningPrice(t: CarTuning): number {
+  let p = ENGINE_STAGES[t.engineStage].price + EXHAUST_OPTIONS[t.exhaust].price;
+  if (t.turbo) p += TURBO_OPTION.price;
+  if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
+  if (t.camberFrontDeg !== 0 || t.camberRearDeg !== 0) p += 450;
+  if (t.toeFrontDeg !== 0 || t.toeRearDeg !== 0) p += 200;
+  p += (t.spacerFrontMm + t.spacerRearMm) * 12;
+  if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
+  if (t.tireStretch) p += 300;
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Physics
+// ---------------------------------------------------------------------------
+
+/** Lateral grip effect of static camber (negative camber helps up to ~-3°, beyond that hurts) */
+function camberGrip(deg: number): number {
+  if (deg > 0) return 1 - 0.04 * deg;
+  const neg = -deg;
+  return 1 + 0.025 * Math.min(neg, 3) - 0.035 * Math.max(0, neg - 3.5);
+}
+
+const driftSpecCache = new WeakMap<CarDriftSpec, Map<string, CarDriftSpec>>();
+
+/**
+ * Factory drift spec + tuning -> tuned drift spec (cheap; cached per tuning value).
+ * Engine: acceleration & top speed. Tyres: grip & cornering stiffness, overall diameter = gearing.
+ * Suspension: camber/toe/spacers -> grip & yaw response, ride height -> body roll & pitch.
+ */
+export function applyTuningToDriftSpec(
+  base: CarDriftSpec,
+  kind: ObjectKind,
+  tuning: CarTuning | undefined
+): CarDriftSpec {
+  if (!tuning) return base;
+  const key = `${kind}|${JSON.stringify(tuning)}`;
+  let perBase = driftSpecCache.get(base);
+  if (!perBase) {
+    perBase = new Map();
+    driftSpecCache.set(base, perBase);
+  }
+  const hit = perBase.get(key);
+  if (hit) return hit;
+
+  const t = tuning;
+  const eng = engineMultipliers(t);
+  const stock = getStockTire(kind);
+  const tire = getTireSize(kind, t);
+  // Bigger wheel = longer gearing: more top speed, less pull
+  const gearing = tireOuterDiameterMm(tire) / tireOuterDiameterMm(stock);
+  const widthGrip = 1 + ((tire.widthMm - stock.widthMm) / 100) * 0.25;
+  const stiff = 1 + ((stock.profile - tire.profile) / 100) * 0.6;
+  const stretchGrip = t.tireStretch ? 0.86 : 1;
+  const stretchStiff = t.tireStretch ? 1.08 : 1;
+  const spacerGrip = (mm: number) => 1 + mm * 0.0015;
+  const heightScale = clamp(1 + t.rideHeightMm / 200, 0.5, 1.4);
+  const trackScale = 1 - (t.spacerFrontMm + t.spacerRearMm) * 0.0015;
+
+  const tuned: CarDriftSpec = {
+    ...base,
+    engineAccel: (base.engineAccel * eng.accel) / gearing,
+    maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
+    maxReverseSpeed: base.maxReverseSpeed,
+    frontGrip: base.frontGrip * widthGrip * stretchGrip * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
+    // Rear toe-in calms the rear, toe-out makes it nervous
+    rearGrip:
+      base.rearGrip *
+      widthGrip *
+      stretchGrip *
+      camberGrip(t.camberRearDeg) *
+      spacerGrip(t.spacerRearMm) *
+      (1 + 0.05 * t.toeRearDeg),
+    frontStiffness: base.frontStiffness * stiff * stretchStiff,
+    rearStiffness: base.rearStiffness * stiff * stretchStiff,
+    // Front toe-out = sharper turn-in (lower yaw inertia)
+    inertiaFactor: base.inertiaFactor * clamp(1 + 0.08 * t.toeFrontDeg, 0.85, 1.15),
+    rollFactor: base.rollFactor * heightScale * trackScale,
+    pitchFactor: base.pitchFactor * heightScale,
+  };
+  perBase.set(key, tuned);
+  return tuned;
+}
