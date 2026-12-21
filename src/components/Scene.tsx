@@ -12,6 +12,7 @@ import {
 } from '../utils/turningPath';
 import {
   CAR_DRIFT_SPECS,
+  CarDriftSpec,
   createInitialDriftState,
   DriftCarState,
   DriftFxFrameData,
@@ -19,8 +20,14 @@ import {
   DrivetrainType,
   isPositionInsideHall,
   stepDriftPhysics,
+  stepCarSuspension,
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
+import {
+  createRemoteSuspensionTracker,
+  RemoteSuspensionTracker,
+  stepRemoteSuspension,
+} from '../utils/suspensionPhysics';
 import { Hall } from './Hall';
 import {
   COCKPIT_DRIVER_X,
@@ -198,14 +205,32 @@ interface SceneProps {
 }
 
 /** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
+interface RemoteSuspensionEntry {
+  tracker: RemoteSuspensionTracker;
+  spec: CarDriftSpec;
+  length: number;
+  width: number;
+}
+
 const RemoteCarsAnimator: React.FC<{
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
   drivingCarId: string | null;
-}> = ({ remoteCarStatesRef, carGroupRefs, drivingCarId }) => {
+  objects: SceneObject[];
+}> = ({ remoteCarStatesRef, carGroupRefs, drivingCarId, objects }) => {
   const lastShadowTick = useRef(0);
+  const objectsRef = useRef(objects);
+  objectsRef.current = objects;
+  // One sprung-body estimator per remote car, created once per carId (no per-frame allocation)
+  const suspensions = useRef(new Map<string, RemoteSuspensionEntry>());
   useFrame(({ clock }, delta) => {
     const map = remoteCarStatesRef?.current;
+    const susps = suspensions.current;
+    if (susps.size > (map ? map.size : 0)) {
+      susps.forEach((_, id) => {
+        if (!map || !map.has(id)) susps.delete(id);
+      });
+    }
     if (!map || map.size === 0) return;
 
     const dt = Math.min(delta, 0.05);
@@ -225,15 +250,43 @@ const RemoteCarsAnimator: React.FC<{
       rc.interpRotY += dRot * alpha;
       rc.interpSteer += (rc.targetSteer - rc.interpSteer) * alpha;
 
+      let entry = susps.get(carId);
+      if (!entry) {
+        const obj = objectsRef.current.find((o) => o.id === carId);
+        const kind = obj?.kind ?? 'bmw_e46_coupe';
+        entry = {
+          tracker: createRemoteSuspensionTracker(),
+          spec: CAR_DRIFT_SPECS[kind],
+          length: CATALOG[kind].length,
+          width: CATALOG[kind].width,
+        };
+        susps.set(carId, entry);
+      }
+      // No pitch/roll on the wire: estimate body motion from signed speed & yaw rate
+      const signedSpeed = rc.vx * Math.sin(rc.interpRotY) + rc.vz * Math.cos(rc.interpRotY);
+      stepRemoteSuspension(
+        entry.tracker,
+        entry.spec,
+        rc.interpX,
+        rc.interpZ,
+        rc.interpRotY,
+        signedSpeed,
+        entry.length,
+        entry.width,
+        dt
+      );
+      const susp = entry.tracker.susp;
+
       const grp = carGroupRefs.current[carId];
       if (grp) {
-        const gy = getGroundY(rc.interpX, rc.interpZ);
-        const tilt = getRampTilt(rc.interpX, rc.interpZ, rc.interpRotY);
-        grp.position.set(rc.interpX, gy, rc.interpZ);
+        grp.position.set(rc.interpX, susp.chassisY, rc.interpZ);
         grp.rotation.order = 'YXZ';
-        grp.rotation.set(tilt.pitch, rc.interpRotY, tilt.roll);
+        grp.rotation.set(susp.chassisPitch, rc.interpRotY, susp.chassisRoll);
       }
-      if (Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004) {
+      if (
+        Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004 ||
+        Math.abs(susp.heaveVel) + Math.abs(susp.pitchVel) + Math.abs(susp.rollVel) > 0.05
+      ) {
         movedAny = true;
       }
     });
@@ -644,18 +697,24 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
       }
 
-      // Apply 60 FPS transform + ramp slope + dynamic suspension roll/pitch directly to the car's Three.js Group
-      const carGroundY = getGroundY(ds.x, ds.z);
-      const rampTilt = getRampTilt(ds.x, ds.z, ds.rotY);
+      // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
+      stepCarSuspension(ds, spec, driftSpec, dt);
+
+      // Apply 60 FPS transform (road pose + suspension deviation) directly to the car's Three.js Group
+      const carGroundY = ds.roadY;
       if (carGroup) {
-        carGroup.position.set(ds.x, carGroundY, ds.z);
+        carGroup.position.set(ds.x, ds.chassisY, ds.z);
         carGroup.rotation.order = 'YXZ';
-        carGroup.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
+        carGroup.rotation.set(ds.chassisPitch, ds.rotY, ds.chassisRoll);
       }
 
-      // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car is actually moving
+      // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
       if (
-        Math.abs(ds.x - prevCarX) + Math.abs(ds.z - prevCarZ) + Math.abs(ds.rotY - prevCarRot) > 0.002 &&
+        Math.abs(ds.x - prevCarX) +
+          Math.abs(ds.z - prevCarZ) +
+          Math.abs(ds.rotY - prevCarRot) +
+          (Math.abs(ds.heaveVel) + Math.abs(ds.pitchVel) + Math.abs(ds.rollVel)) * dt >
+          0.002 &&
         now - lastDriveShadowTime.current >= 0.033
       ) {
         lastDriveShadowTime.current = now;
@@ -726,12 +785,13 @@ const WalkthroughController: React.FC<{
         const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
         const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
 
-        camera.position.set(camX, carGroundY + driverLocalY + crankShakeY, camZ);
+        // Head follows the body heave partially (neck soaks up the rest)
+        camera.position.set(camX, carGroundY + ds.heave * 0.6 + driverLocalY + crankShakeY, camZ);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
-          pitch.current - (ds.bodyPitch + rampTilt.pitch) * 0.45,
+          pitch.current - ds.chassisPitch * 0.45,
           worldYaw,
-          -(ds.bodyRoll + rampTilt.roll) * 0.55,
+          -ds.chassisRoll * 0.55,
           'YXZ'
         );
         camera.quaternion.setFromEuler(euler.current);
@@ -741,9 +801,9 @@ const WalkthroughController: React.FC<{
           wheelGroupRef.current.visible = true;
           const cx = ds.x + crankShakeX * 1.4 * cosR + driverLocalZ * sinR;
           const cz = ds.z - crankShakeX * 1.4 * sinR + driverLocalZ * cosR;
-          wheelGroupRef.current.position.set(cx, carGroundY + driverLocalY + crankShakeY * 1.4, cz);
+          wheelGroupRef.current.position.set(cx, ds.chassisY + driverLocalY + crankShakeY * 1.4, cz);
           wheelGroupRef.current.rotation.order = 'YXZ';
-          wheelGroupRef.current.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
+          wheelGroupRef.current.rotation.set(ds.chassisPitch, ds.rotY, ds.chassisRoll);
           // Steering wheel rotates ~1.5 turns from lock to lock
           rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
 
@@ -767,7 +827,7 @@ const WalkthroughController: React.FC<{
             gl,
             scene,
             ds.x,
-            carGroundY,
+            ds.chassisY,
             ds.z,
             ds.rotY,
             spec.width,
@@ -1162,6 +1222,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
         drivingCarId={drivingCarId}
+        objects={objects}
       />
 
       <DriftEffects
