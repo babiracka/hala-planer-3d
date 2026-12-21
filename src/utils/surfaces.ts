@@ -32,6 +32,8 @@ export interface SurfaceParams {
   rollRes: number;
   /** Speed-proportional rolling drag (1/s) – sinks wheels in soft ground */
   rollDrag: number;
+  /** Top-speed multiplier: engine torque fades earlier on draggy ground (smooth, no hard clamp) */
+  topSpeed: number;
   /** Bumpiness 0..1: random yaw & body shake at speed */
   roughness: number;
   /** Kind of particles / marks the tires leave */
@@ -57,6 +59,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 1.05,
     rollRes: 0.05,
     rollDrag: 0,
+    topSpeed: 1.0,
     roughness: 0,
     fx: 'rubber',
     markR: 0.04,
@@ -75,6 +78,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 1.0,
     rollRes: 0.12,
     rollDrag: 0,
+    topSpeed: 1.0,
     roughness: 0.04,
     fx: 'rubber',
     markR: 0.08,
@@ -93,6 +97,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 1.0,
     rollRes: 0.1,
     rollDrag: 0,
+    topSpeed: 1.0,
     roughness: 0.02,
     fx: 'rubber',
     markR: 0.05,
@@ -111,6 +116,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 0.95,
     rollRes: 0.25,
     rollDrag: 0.01,
+    topSpeed: 0.93,
     roughness: 0.38,
     fx: 'rubber',
     markR: 0.12,
@@ -129,6 +135,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 0.7,
     rollRes: 0.75,
     rollDrag: 0.045,
+    topSpeed: 0.8,
     roughness: 0.65,
     fx: 'dust',
     markR: 0.42,
@@ -147,6 +154,7 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     stiffness: 0.62,
     rollRes: 0.8,
     rollDrag: 0.04,
+    topSpeed: 0.68,
     roughness: 0.8,
     fx: 'mud',
     markR: 0.2,

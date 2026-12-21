@@ -335,6 +335,8 @@ interface SurfaceContact {
   leftRollDrag: number;
   rightRollDrag: number;
   roughness: number;
+  /** Mean top-speed multiplier of the 4 wheels */
+  topSpeed: number;
 }
 
 const SURF: SurfaceContact = {
@@ -351,6 +353,7 @@ const SURF: SurfaceContact = {
   leftRollDrag: 0,
   rightRollDrag: 0,
   roughness: 0,
+  topSpeed: 1,
 };
 const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0];
 
@@ -375,6 +378,7 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   SURF.leftRollDrag = (fl.rollDrag + rl.rollDrag) * 0.5;
   SURF.rightRollDrag = (fr.rollDrag + rr.rollDrag) * 0.5;
   SURF.roughness = (fl.roughness + fr.roughness + rl.roughness + rr.roughness) * 0.25;
+  SURF.topSpeed = (fl.topSpeed + fr.topSpeed + rl.topSpeed + rr.topSpeed) * 0.25;
 
   // Majority surface for the HUD (ties go to the rear wheels, which are sampled last)
   for (let i = 0; i < SURFACE_COUNTS.length; i++) SURFACE_COUNTS[i] = 0;
@@ -517,7 +521,8 @@ export function stepDriftPhysics(
         aFwd = driftSpec.brakeDecel;
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
-        const speedRatio = clamp(speedMag / Math.max(maxFwd, 0.1), 0, 1.15);
+        // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
+        const speedRatio = clamp(speedMag / Math.max(maxFwd * sc.topSpeed, 0.1), 0, 1.15);
         const torqueScale = clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
         aFwd = driftSpec.engineAccel * torqueScale * clutchBoost;
         // RWD/AWD keeps driving forward along the angled nose through a drift
@@ -552,6 +557,11 @@ export function stepDriftPhysics(
     const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack);
     if (Math.abs(vFwd) > 0.05) {
       aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
+    }
+    // Over the surface's top speed (e.g. rolling from concrete onto grass) -> extra drag eases you down
+    const surfaceTop = maxFwd * sc.topSpeed;
+    if (sc.topSpeed < 0.999 && vFwd > surfaceTop) {
+      aFwd -= Math.min(4.0, (vFwd - surfaceTop) * 1.1);
     }
 
     // Handbrake longitudinal drag: locks rear wheels (slows moderately at speed, stops cleanly when slow)
