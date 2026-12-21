@@ -46,7 +46,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
-import { VoiceListenerProbe } from './VoiceListenerProbe';
+import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -1417,7 +1417,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
-      <VoiceListenerProbe inWorld={cameraMode === 'walkthrough'} />
+      <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk'} />
     </Canvas>
   );
 });

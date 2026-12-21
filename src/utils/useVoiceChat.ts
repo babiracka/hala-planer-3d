@@ -1,8 +1,7 @@
 import { MutableRefObject, useEffect, useSyncExternalStore } from 'react';
 import type { MultiplayerManager, MultiplayerPlayer, RemoteCarLiveState } from './multiplayer';
-import { localListenerPose, voiceChat, VoiceUiState } from './voiceChat';
+import { voiceChat, VoiceUiState } from './voiceChat';
 
-const POSE_SEND_MS = 200; // 5 Hz
 const PTT_KEY = 'KeyV';
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -21,7 +20,7 @@ interface UseVoiceChatArgs {
 
 /**
  * Proximity voice chat for the multiplayer room: keeps the call mesh in line with the roster,
- * sends our position at 5 Hz, handles push-to-talk (V) and exposes the UI state.
+ * handles push-to-talk (V) and exposes the UI state. Positions come from playerPresence.
  * Call it after the effect that creates the MultiplayerManager.
  */
 export function useVoiceChat({
@@ -38,12 +37,9 @@ export function useVoiceChat({
     const manager = managerRef.current;
     if (!manager) return;
     voiceChat.setPeerSource(() => managerRef.current?.getPeer() ?? null);
-    manager.setVoiceHooks({
-      onIncomingCall: (call) => voiceChat.handleIncomingCall(call),
-      onRemotePlayerPose: (packet) => voiceChat.setRemotePose(packet),
-    });
+    manager.setCallHandler((call) => voiceChat.handleIncomingCall(call));
     return () => {
-      manager.setVoiceHooks({});
+      manager.setCallHandler(null);
       voiceChat.syncRoom(null, []);
     };
   }, [managerRef]);
@@ -66,24 +62,6 @@ export function useVoiceChat({
       inRoom ? players.map((p) => p.peerId) : []
     );
   }, [players, localPeerId, roomCode]);
-
-  // Our position for everybody else's panners (setInterval keeps going in background tabs)
-  useEffect(() => {
-    if (!roomCode || !localPeerId) return;
-    const timer = window.setInterval(() => {
-      const manager = managerRef.current;
-      const p = localListenerPose;
-      if (!manager || !manager.isInRoom() || !p.valid) return;
-      manager.sendPlayerPose({
-        x: Math.round(p.x * 100) / 100,
-        y: Math.round(p.y * 100) / 100,
-        z: Math.round(p.z * 100) / 100,
-        rotY: Math.round(Math.atan2(p.fx, p.fz) * 1000) / 1000,
-        mode: p.mode,
-      });
-    }, POSE_SEND_MS);
-    return () => window.clearInterval(timer);
-  }, [managerRef, roomCode, localPeerId]);
 
   // Push-to-talk: hold V (ignored while typing in a text field)
   useEffect(() => {

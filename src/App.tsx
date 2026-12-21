@@ -37,6 +37,7 @@ import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
+import { usePlayerPresence } from './utils/usePlayerPresence';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -719,7 +720,13 @@ export function App() {
     };
   }, [showToast, applyReplicatedCarPose]);
 
-  // Proximity voice chat (after the manager exists): call mesh, 5 Hz poses, push-to-talk
+  // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
+  usePlayerPresence({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+  });
   const voice = useVoiceChat({
     managerRef: mpManagerRef,
     players: mpPlayers,

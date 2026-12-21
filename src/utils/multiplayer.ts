@@ -1,9 +1,10 @@
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
+import type { PlayerPose } from './playerPresence';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-// v4: `player_pose` packets (voice chat positions) + PeerJS media calls between all players.
+// v4: `player_pose` packets (player presence, playerPresence.ts) + PeerJS media calls (voice chat).
 const PEER_PREFIX = 'smardzow-hala-v4-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -32,19 +33,8 @@ export interface CarStatePacket {
   speed: number;
 }
 
-/**
- * Where a player is (camera / head position), ~5 Hz. Feeds proximity voice chat.
- * `mode: 'plan'` = the player is in the 3D/2D planner, not standing in the world.
- */
-export interface PlayerPosePacket {
-  type: 'player_pose';
-  peerId: string;
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-  mode: 'world' | 'plan';
-}
+/** Where a player is (see playerPresence.ts, which owns this message). Untrusted on receipt. */
+export type PlayerPosePacket = { type: 'player_pose' } & PlayerPose;
 
 export interface RemoteCarLiveState {
   peerId: string;
@@ -90,12 +80,6 @@ type WireMessage =
   | CarStatePacket
   | PlayerPosePacket;
 
-/** Optional listeners for the voice chat module, set via `setVoiceHooks` (kept out of App's callbacks). */
-export interface MultiplayerVoiceHooks {
-  /** A peer (any player in the room) opened a media call to us */
-  onIncomingCall?: (call: MediaConnection) => void;
-  onRemotePlayerPose?: (packet: PlayerPosePacket) => void;
-}
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -177,7 +161,10 @@ export class MultiplayerManager {
   private editSeq = 0;
   private editAcks: Record<string, number> = {};
   private callbacks: MultiplayerCallbacks;
-  private voiceHooks: MultiplayerVoiceHooks = {};
+  /** Voice chat: a player in the room opened a media call to us */
+  private callHandler: ((call: MediaConnection) => void) | null = null;
+  /** Player presence: a `player_pose` arrived (raw; sanitize before use) */
+  private poseHandler: ((packet: PlayerPosePacket) => void) | null = null;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -196,17 +183,21 @@ export class MultiplayerManager {
     return this.peer && !this.peer.destroyed ? this.peer : null;
   }
 
-  public setVoiceHooks(hooks: MultiplayerVoiceHooks): void {
-    this.voiceHooks = hooks;
+  public setCallHandler(handler: ((call: MediaConnection) => void) | null): void {
+    this.callHandler = handler;
+  }
+
+  public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
+    this.poseHandler = handler;
   }
 
   private listenForCalls(peer: Peer): void {
     peer.on('call', (call) => {
-      if (this.peer !== peer || !this.voiceHooks.onIncomingCall) {
+      if (this.peer !== peer || !this.callHandler) {
         call.close();
         return;
       }
-      this.voiceHooks.onIncomingCall(call);
+      this.callHandler(call);
     });
   }
 
@@ -351,8 +342,8 @@ export class MultiplayerManager {
     }
   }
 
-  /** Local player's position for proximity voice (host relays guests' poses to everyone else) */
-  public sendPlayerPose(pose: Omit<PlayerPosePacket, 'type' | 'peerId'>): void {
+  /** Local player's pose (host relays guests' poses to everyone else). See playerPresence.ts */
+  public sendPlayerPose(pose: Omit<PlayerPose, 'peerId'>): void {
     if (!this.localPeerId || !this.roomCode) return;
     const packet: PlayerPosePacket = { type: 'player_pose', peerId: this.localPeerId, ...pose };
     if (this.isHost) {
@@ -494,7 +485,7 @@ export class MultiplayerManager {
     } else if (msg.type === 'player_pose') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       const packet: PlayerPosePacket = { ...msg, peerId: senderId };
-      this.voiceHooks.onRemotePlayerPose?.(packet);
+      this.poseHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
@@ -596,7 +587,7 @@ export class MultiplayerManager {
       this.callbacks.onRemoteCarState(msg);
     } else if (msg.type === 'player_pose') {
       if (msg.peerId === this.localPeerId) return;
-      this.voiceHooks.onRemotePlayerPose?.(msg);
+      this.poseHandler?.(msg);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {

@@ -1,7 +1,8 @@
 import type Peer from 'peerjs';
 import type { MediaConnection } from 'peerjs';
-import type { PlayerPosePacket } from './multiplayer';
 import { isPositionInsideHall } from './driftPhysics';
+import { createAudioBus, getAudioContext, isAudioRunning, onAudioStateChange, resumeAudio, resumeOnGesture } from './audioContext';
+import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
 
 /**
  * Proximity voice chat over PeerJS media calls.
@@ -40,41 +41,6 @@ const UNKNOWN_PEER_GRACE_MS = 5000;
 const RECONCILE_MS = 2000;
 /** Our outgoing call still has no audio after this long: hang up and dial again */
 const CALL_RETRY_MS = 8000;
-
-// ---- local listener pose (written every frame by VoiceListenerProbe inside the Canvas) -------
-export interface LocalListenerPose {
-  x: number;
-  y: number;
-  z: number;
-  /** Forward (unit) */
-  fx: number;
-  fy: number;
-  fz: number;
-  /** Up (unit) */
-  ux: number;
-  uy: number;
-  uz: number;
-  /** 'world' = walking or driving; 'plan' = 3D/2D planner camera */
-  mode: 'world' | 'plan';
-  valid: boolean;
-  /** Dev/test only: stop following the camera so a test can place the listener by hand */
-  frozen: boolean;
-}
-
-export const localListenerPose: LocalListenerPose = {
-  x: 0,
-  y: 1.7,
-  z: 0,
-  fx: 0,
-  fy: 0,
-  fz: -1,
-  ux: 0,
-  uy: 1,
-  uz: 0,
-  mode: 'plan',
-  valid: false,
-  frozen: false,
-};
 
 // ---- distance model (pure, exported for reuse / tests) -------------------------------------
 export function distanceGain(distance: number): number {
@@ -138,14 +104,6 @@ interface RemotePeer {
   muffled: boolean;
 }
 
-interface RemotePose {
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-  mode: 'world' | 'plan';
-}
-
 type PositionOverride = (peerId: string) => { x: number; z: number } | null;
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -163,6 +121,8 @@ function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 
 export class VoiceChat {
   private ctx: AudioContext | null = null;
+  /** Voice's own volume, under the shared master gain */
+  private bus: GainNode | null = null;
   private silentDest: MediaStreamAudioDestinationNode | null = null;
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
@@ -175,7 +135,6 @@ export class VoiceChat {
   private localPeerId: string | null = null;
   private rosterIds = new Set<string>();
   private peers = new Map<string, RemotePeer>();
-  private poses = new Map<string, RemotePose>();
   private positionOverride: PositionOverride = () => null;
 
   private timer: number | null = null;
@@ -198,12 +157,8 @@ export class VoiceChat {
     } catch {
       // ignore
     }
-    if (typeof window !== 'undefined') {
-      // Browsers start audio suspended until a user gesture: resume on the first one we see
-      const resume = () => this.resumeAudio();
-      window.addEventListener('pointerdown', resume, true);
-      window.addEventListener('keydown', resume, true);
-    }
+    resumeOnGesture();
+    onAudioStateChange(() => this.patch({ audioRunning: isAudioRunning() }));
   }
 
   // ---- external store (useSyncExternalStore) ----
@@ -234,15 +189,10 @@ export class VoiceChat {
     this.positionOverride = fn;
   }
 
-  public setRemotePose(packet: PlayerPosePacket): void {
-    if (!finite(packet.x) || !finite(packet.y) || !finite(packet.z)) return;
-    this.poses.set(packet.peerId, {
-      x: packet.x,
-      y: packet.y,
-      z: packet.z,
-      rotY: finite(packet.rotY) ? packet.rotY : 0,
-      mode: packet.mode === 'world' ? 'world' : 'plan',
-    });
+  /** Voice volume (0..1+), independent of the master volume */
+  public setVolume(volume: number): void {
+    const ctx = this.ensureContext();
+    if (ctx && this.bus) this.bus.gain.setTargetAtTime(Math.max(0, volume), ctx.currentTime, 0.02);
   }
 
   /**
@@ -257,15 +207,11 @@ export class VoiceChat {
     if (this.localPeerId !== localPeerId) {
       // New room (or new identity): nothing from before belongs here
       this.closeAllPeers();
-      this.poses.clear();
       this.localPeerId = localPeerId;
     }
     this.rosterIds = new Set(remotePeerIds.filter((id) => id !== localPeerId));
     this.ensureContext();
     this.startTicker();
-    for (const id of Array.from(this.poses.keys())) {
-      if (!this.rosterIds.has(id)) this.poses.delete(id);
-    }
     this.reconcile();
   }
 
@@ -391,13 +337,8 @@ export class VoiceChat {
   }
 
   public resumeAudio(): void {
-    const ctx = this.ctx;
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().then(
-        () => this.patch({ audioRunning: ctx.state === 'running' }),
-        () => undefined
-      );
-    }
+    this.ensureContext();
+    resumeAudio();
   }
 
   /** Dev/test introspection: what each remote sounds like right now and what is allocated */
@@ -408,7 +349,7 @@ export class VoiceChat {
       audioState: ctx?.state ?? 'none',
       mic: this.state.mic,
       transmitting: this.state.transmitting,
-      listener: { ...localListenerPose },
+      listener: { ...localPlayerPose },
       calls: this.peers.size,
       micTracksLive: this.micStream ? this.micStream.getTracks().filter((t) => t.readyState === 'live').length : 0,
       tickerRunning: this.timer !== null,
@@ -431,16 +372,12 @@ export class VoiceChat {
   // ---- internals: context and outgoing track ----
   private ensureContext(): AudioContext | null {
     if (this.ctx && this.ctx.state !== 'closed') return this.ctx;
-    const Ctor: typeof AudioContext | undefined =
-      typeof window !== 'undefined'
-        ? window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-        : undefined;
-    if (!Ctor) return null;
-    const ctx = new Ctor();
+    const ctx = getAudioContext();
+    if (!ctx) return null;
     this.ctx = ctx;
+    this.bus = createAudioBus(1);
     // Nothing connected to it: its track is continuous silence, sent until the mic is on
     this.silentDest = ctx.createMediaStreamDestination();
-    ctx.addEventListener('statechange', () => this.patch({ audioRunning: ctx.state === 'running' }));
     this.patch({ audioRunning: ctx.state === 'running' });
     return ctx;
   }
@@ -547,7 +484,7 @@ export class VoiceChat {
     gain.gain.value = 0;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
-    source.connect(panner).connect(filter).connect(gain).connect(ctx.destination);
+    source.connect(panner).connect(filter).connect(gain).connect(this.bus ?? ctx.destination);
     source.connect(analyser);
     Object.assign(entry, { source, panner, filter, gain, analyser });
     this.updateSpatial(entry, true);
@@ -589,14 +526,12 @@ export class VoiceChat {
 
   private teardownRoom(): void {
     this.closeAllPeers();
-    this.poses.clear();
     this.rosterIds.clear();
     this.localPeerId = null;
     if (this.state.mic !== 'off') this.disableMic();
     this.stopTicker();
     this.patch({ speaking: EMPTY_SET, connected: EMPTY_SET });
-    // Keep the AudioContext (one per page, browsers cap them) but let it sleep
-    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => undefined);
+    // The AudioContext is shared (audioContext.ts): never suspend or close it here
   }
 
   // ---- internals: spatial update + speaking detection ----
@@ -623,7 +558,7 @@ export class VoiceChat {
   }
 
   private updateListener(ctx: AudioContext): void {
-    const p = localListenerPose;
+    const p = localPlayerPose;
     const l = ctx.listener;
     if (l.positionX) {
       const t = ctx.currentTime;
@@ -647,9 +582,10 @@ export class VoiceChat {
     const ctx = this.ctx;
     const { panner, filter, gain } = entry;
     if (!ctx || !panner || !filter || !gain) return;
-    const me = localListenerPose;
-    const pose = this.poses.get(entry.peerId);
-    const spatial = Boolean(pose && pose.mode === 'world' && me.valid && me.mode === 'world');
+    const me = localPlayerPose;
+    const pose = remotePlayerPosesRef.current.get(entry.peerId);
+    const fresh = Boolean(pose && performance.now() - pose.lastUpdateMs < POSE_STALE_MS);
+    const spatial = Boolean(pose && fresh && pose.mode !== 'plan' && me.valid && me.mode !== 'plan');
 
     let x: number;
     let y: number;
@@ -721,5 +657,5 @@ export const voiceChat = new VoiceChat();
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   const w = window as unknown as { __voiceDebug: () => unknown; __voice: unknown };
   w.__voiceDebug = () => voiceChat.debug();
-  w.__voice = { chat: voiceChat, listener: localListenerPose };
+  w.__voice = { chat: voiceChat, listener: localPlayerPose, remote: remotePlayerPosesRef };
 }
