@@ -63,7 +63,14 @@ type WireMessage =
    */
   | { type: 'layout'; rev: number; acks: Record<string, number>; objects: unknown; liftHeight: unknown }
   /** Guest -> host: what the guest changed; the host applies it and broadcasts a new `layout` */
-  | { type: 'layout_edit'; seq: number; changed: unknown; removed: unknown; liftHeight?: unknown }
+  | {
+      type: 'layout_edit';
+      seq: number;
+      changed: unknown;
+      added: unknown;
+      removed: unknown;
+      liftHeight?: unknown;
+    }
   | CarStatePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
@@ -75,6 +82,7 @@ export interface RemoteLayout {
 /** A guest's layout change as sent over the wire. Untrusted: sanitize before use. */
 export interface RemoteLayoutEdit {
   changed: unknown;
+  added: unknown;
   removed: unknown;
   liftHeight?: unknown;
 }
@@ -324,6 +332,7 @@ export class MultiplayerManager {
       type: 'layout_edit',
       seq: this.editSeq,
       changed: edit.changed,
+      added: edit.added,
       removed: edit.removed,
       ...(edit.liftHeight !== undefined ? { liftHeight: edit.liftHeight } : {}),
     } satisfies WireMessage);
@@ -431,7 +440,12 @@ export class MultiplayerManager {
         this.editAcks[senderId] = Math.max(this.editAcks[senderId] ?? 0, msg.seq);
       }
       // App applies the edit and answers with sendLayout(), which broadcasts the new revision to all
-      this.callbacks.onRemoteLayoutEdit({ changed: msg.changed, removed: msg.removed, liftHeight: msg.liftHeight });
+      this.callbacks.onRemoteLayoutEdit({
+        changed: msg.changed,
+        added: msg.added,
+        removed: msg.removed,
+        liftHeight: msg.liftHeight,
+      });
     }
   }
 

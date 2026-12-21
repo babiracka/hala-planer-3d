@@ -11,6 +11,12 @@ import {
 import { YARD } from './geometry';
 
 const MAX_LABEL_LENGTH = 60;
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+/** Wraps an angle to (-π, π]; huge values would also break PeerJS binary serialization. */
+export function normalizeAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
 
 function finiteOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -39,9 +45,9 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     label: (typeof o.label === 'string' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
     x: clamp(finiteOr(o.x, 0), YARD.X_MIN, YARD.X_MAX),
     z: clamp(finiteOr(o.z, 0), YARD.Z_MIN, YARD.Z_MAX),
-    rotationY: finiteOr(o.rotationY, 0),
+    rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
   };
-  if (typeof o.color === 'string') obj.color = o.color.slice(0, 32);
+  if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
   if (isRackKind(kind) && typeof o.customHeight === 'number' && Number.isFinite(o.customHeight)) {
     obj.customHeight = clamp(o.customHeight, RACK_SPECS.MIN_HEIGHT, RACK_SPECS.MAX_HEIGHT);
   }
@@ -94,7 +100,7 @@ export function sanitizePose(
   return {
     x: Math.round(clamp(x, YARD.X_MIN, YARD.X_MAX) * 100) / 100,
     z: Math.round(clamp(z, YARD.Z_MIN, YARD.Z_MAX) * 100) / 100,
-    rotY,
+    rotY: normalizeAngle(rotY),
   };
 }
 

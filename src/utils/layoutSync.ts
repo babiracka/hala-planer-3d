@@ -53,7 +53,9 @@ export function rebaseLocalEdits(
     objects.push(localEdits.get(o.id) ?? o);
   }
   for (const [id, o] of localEdits) {
-    if (!seen.has(id)) objects.push(o);
+    // Re-add only objects we created ourselves. An object the room deleted stays deleted even
+    // if we changed it meanwhile (e.g. committed an exit pose): deletion wins.
+    if (!seen.has(id) && !baselineById.has(id)) objects.push(o);
   }
   return {
     result: { objects: mergePreservingRefs(current.objects, objects), liftHeight },
@@ -74,7 +76,10 @@ export function replaceById(objects: SceneObject[], replacement: SceneObject): S
 
 /** What a guest changed relative to the room's state. Untrusted when received: sanitize first. */
 export interface LayoutEdit {
+  /** Objects that existed in the room and were modified: ignored if the room deleted them */
   changed: SceneObject[];
+  /** Objects created by this player */
+  added: SceneObject[];
   removed: string[];
   /** Present only when the lift height was changed */
   liftHeight?: number;
@@ -84,7 +89,8 @@ export function diffLayout(current: LayoutState, baseline: LayoutState): LayoutE
   const baselineById = new Map(baseline.objects.map((o) => [o.id, o]));
   const currentIds = new Set(current.objects.map((o) => o.id));
   const edit: LayoutEdit = {
-    changed: current.objects.filter((o) => baselineById.get(o.id) !== o),
+    changed: current.objects.filter((o) => baselineById.has(o.id) && baselineById.get(o.id) !== o),
+    added: current.objects.filter((o) => !baselineById.has(o.id)),
     removed: baseline.objects.filter((o) => !currentIds.has(o.id)).map((o) => o.id),
   };
   if (current.liftHeight !== baseline.liftHeight) edit.liftHeight = current.liftHeight;
@@ -92,13 +98,18 @@ export function diffLayout(current: LayoutState, baseline: LayoutState): LayoutE
 }
 
 export function isEmptyEdit(edit: LayoutEdit): boolean {
-  return edit.changed.length === 0 && edit.removed.length === 0 && edit.liftHeight === undefined;
+  return (
+    edit.changed.length === 0 &&
+    edit.added.length === 0 &&
+    edit.removed.length === 0 &&
+    edit.liftHeight === undefined
+  );
 }
 
 /** Applies a (sanitized) edit on top of a state; untouched objects keep their references. */
 export function applyLayoutEdit(state: LayoutState, edit: LayoutEdit): LayoutState {
   const removed = new Set(edit.removed);
-  const changedById = new Map(edit.changed.map((o) => [o.id, o]));
+  const changedById = new Map([...edit.changed, ...edit.added].map((o) => [o.id, o]));
   const seen = new Set<string>();
   const objects: SceneObject[] = [];
   for (const o of state.objects) {
@@ -106,8 +117,11 @@ export function applyLayoutEdit(state: LayoutState, edit: LayoutEdit): LayoutSta
     seen.add(o.id);
     objects.push(changedById.get(o.id) ?? o);
   }
-  for (const o of edit.changed) {
-    if (!seen.has(o.id) && !removed.has(o.id)) objects.push(o);
+  // Changes to objects that are gone (deleted by someone else) are dropped; only additions add
+  for (const o of edit.added) {
+    if (seen.has(o.id) || removed.has(o.id)) continue;
+    seen.add(o.id);
+    objects.push(o);
   }
   return { objects, liftHeight: edit.liftHeight ?? state.liftHeight };
 }

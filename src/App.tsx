@@ -172,6 +172,10 @@ export function App() {
   // Guest: edits sent to the host but not yet included in a layout it published. They are
   // re-applied on top of every received layout until acknowledged, so nothing rolls back.
   const pendingEditsRef = useRef<Array<{ seq: number; edit: LayoutEdit }>>([]);
+  // Guest who just joined: the first layout from the host replaces ours entirely
+  const awaitingRoomLayoutRef = useRef(false);
+  // When the oldest unsent local edit was made (caps the debounce, see the publish effect)
+  const unsentSinceRef = useRef<number | null>(null);
   const drivingCarIdRef = useRef<string | null>(null);
 
   const handleMpNicknameChange = useCallback((name: string) => {
@@ -542,9 +546,19 @@ export function App() {
         if (!code) {
           syncBaselineRef.current = null;
           pendingEditsRef.current = [];
+          awaitingRoomLayoutRef.current = false;
+          unsentSinceRef.current = null;
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
           syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+          if (!manager.isRoomHost()) {
+            awaitingRoomLayoutRef.current = true;
+            // We hold no claim in this room: stop driving whatever we drove offline
+            if (drivingCarIdRef.current) {
+              drivingCarIdRef.current = null;
+              setDrivingCarId(null);
+            }
+          }
         }
         // Clean up any remote car entries whose owner no longer claims them
         const activeRemoteCarIds = new Set(
@@ -607,6 +621,12 @@ export function App() {
       onRemoteLayout: (layout, ackedEditSeq) => {
         const sanitized = sanitizeLayoutPayload(layout);
         if (!sanitized) return;
+        if (awaitingRoomLayoutRef.current) {
+          // First layout after joining: the room's hall replaces ours, nothing of ours is pending
+          awaitingRoomLayoutRef.current = false;
+          pendingEditsRef.current = [];
+          syncBaselineRef.current = null;
+        }
         // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
         pendingEditsRef.current = pendingEditsRef.current.filter((p) => p.seq > ackedEditSeq);
         const incoming = pendingEditsRef.current.reduce(
@@ -621,6 +641,7 @@ export function App() {
       onRemoteLayoutEdit: (raw) => {
         const edit = {
           changed: sanitizeObjects(raw.changed),
+          added: sanitizeObjects(raw.added),
           removed: Array.isArray(raw.removed)
             ? raw.removed.filter((id): id is string => typeof id === 'string')
             : [],
@@ -635,7 +656,9 @@ export function App() {
         syncBaselineRef.current = result;
         manager.sendLayout(result);
       },
-      getLocalLayout: () => ({ objects: objectsRef.current, liftHeight: liftHeightRef.current }),
+      // Joining guests get what the room was last told (unpublished host edits follow as a new revision)
+      getLocalLayout: () =>
+        syncBaselineRef.current ?? { objects: objectsRef.current, liftHeight: liftHeightRef.current },
     });
     // Puts a layout that came from the room into local state and reconciles dependent UI state
     function applySyncedLayout(result: LayoutState) {
@@ -701,10 +724,19 @@ export function App() {
     const manager = mpManagerRef.current;
     const base = syncBaselineRef.current;
     if (!manager || !manager.isInRoom() || !base) return;
-    if (base.objects === objects && base.liftHeight === liftHeight) return;
+    if (base.objects === objects && base.liftHeight === liftHeight) {
+      unsentSinceRef.current = null;
+      return;
+    }
+    // 250 ms debounce, but never wait more than 1 s in total: received layouts also change
+    // `objects` and would otherwise keep postponing our edit while others are busy.
+    const now = performance.now();
+    if (unsentSinceRef.current === null) unsentSinceRef.current = now;
+    const delay = Math.max(0, Math.min(250, 1000 - (now - unsentSinceRef.current)));
     const timer = window.setTimeout(() => {
       const baseline = syncBaselineRef.current;
       if (!baseline) return;
+      unsentSinceRef.current = null;
       const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
       const edit = diffLayout(state, baseline);
       syncBaselineRef.current = state;
@@ -715,7 +747,7 @@ export function App() {
         const seq = manager.sendLayoutEdit(edit);
         if (seq !== null) pendingEditsRef.current.push({ seq, edit });
       }
-    }, 250);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [objects, liftHeight]);
 
