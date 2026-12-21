@@ -94,6 +94,15 @@ export const ESTATE_POLYGON: Point2[] = [
 /** Main entrance gate: opening in the recessed wall segment at X ≈ 22, where the access road comes in */
 export const SITE_GATE = { x: 22.0, zMin: 94.5, zMax: 104.5 } as const;
 
+/** Open sliding gate leaf parked inside the wall, east of the opening (drawn and collided from these dimensions) */
+export const SITE_GATE_LEAF = {
+  xMin: SITE_GATE.x - 0.39,
+  xMax: SITE_GATE.x - 0.31,
+  zMin: SITE_GATE.zMin - (SITE_GATE.zMax - SITE_GATE.zMin) - 0.2,
+  zMax: SITE_GATE.zMin - 0.2,
+  height: 1.9,
+} as const;
+
 export const WALL_HEIGHT = 2.2;
 export const WALL_THICKNESS = 0.22;
 
@@ -339,11 +348,26 @@ function wallObstacles(): WallBox2D[] {
   return out;
 }
 
+/** Approximate a round footprint with horizontal AABB slices (half-width taken at each slice's middle),
+ *  so corners stay within ~0.4 m of the real circle instead of the 1.6 m of a single bounding square */
+function circleObstacles(x: number, z: number, r: number, name: string, slices = 8): WallBox2D[] {
+  const out: WallBox2D[] = [];
+  const h = (2 * r) / slices;
+  for (let i = 0; i < slices; i++) {
+    const z0 = -r + i * h;
+    const mid = z0 + h / 2;
+    const hw = Math.sqrt(Math.max(0, r * r - mid * mid));
+    out.push({ xMin: x - hw, xMax: x + hw, zMin: z + z0, zMax: z + z0 + h, name });
+  }
+  return out;
+}
+
 /** Every solid site object a car or walking player can bump into */
 export const SITE_OBSTACLES: WallBox2D[] = [
   ...SITE_BUILDINGS.map((b) => ({ xMin: b.xMin, xMax: b.xMax, zMin: b.zMin, zMax: b.zMax, name: b.name })),
-  ...SITE_SILOS.map((s) => ({ xMin: s.x - s.r, xMax: s.x + s.r, zMin: s.z - s.r, zMax: s.z + s.r, name: s.name })),
+  ...SITE_SILOS.flatMap((s) => circleObstacles(s.x, s.z, s.r, s.name)),
   ...wallObstacles(),
+  { xMin: SITE_GATE_LEAF.xMin, xMax: SITE_GATE_LEAF.xMax, zMin: SITE_GATE_LEAF.zMin, zMax: SITE_GATE_LEAF.zMax, name: 'Skrzydło bramy' },
   ...SITE_TREES.filter((t) => inBounds(t.pos[0], t.pos[2], 1)).map((t) => {
     const r = 0.22 * t.scale + 0.05;
     return { xMin: t.pos[0] - r, xMax: t.pos[0] + r, zMin: t.pos[2] - r, zMax: t.pos[2] + r, name: 'Drzewo' };

@@ -12,6 +12,7 @@ import {
   SITE_BUILDINGS,
   SITE_FIELD,
   SITE_GATE,
+  SITE_GATE_LEAF,
   SITE_GATE_APRON,
   SITE_GATE_ROAD,
   SITE_GATE_ROAD_WIDTH,
@@ -61,7 +62,8 @@ const InstancedYardTrees: React.FC<{
       const [x, y, z] = t.pos;
       const s = t.scale;
 
-      dummy.position.set(x, y - 0.04, z);
+      // Contact shadow sits just above the highest ground layer (concrete -0.03, lawns -0.02, track -0.012)
+      dummy.position.set(x, y + 0.004, z);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
@@ -143,6 +145,10 @@ const NEIGHBOR_HALLS: NeighborHallDef[] = [
   // 2. All other estate buildings at yard level
   ...SITE_BUILDINGS.map((b) => ({ ...b, baseY: -HALL_ELEVATION })),
 ];
+
+/** Clear width of the concrete lane between the foot of our ramp and the NE hall's south facade */
+const ACCESS_LANE_WIDTH =
+  -RAMP_LENGTH - Math.max(...SITE_BUILDINGS.filter((b) => b.name.startsWith('Hala NE')).map((b) => b.xMax));
 
 export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
   showLabels,
@@ -393,7 +399,15 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     // Main entrance gate: steel posts either side of the opening + open sliding gate leaf parked along the wall
     details.addBox(0.3, 2.6, 0.3, SITE_GATE.x, -HALL_ELEVATION + 1.3, SITE_GATE.zMin, '#334155');
     details.addBox(0.3, 2.6, 0.3, SITE_GATE.x, -HALL_ELEVATION + 1.3, SITE_GATE.zMax, '#334155');
-    details.addBox(0.08, 1.9, SITE_GATE.zMax - SITE_GATE.zMin, SITE_GATE.x - 0.35, -HALL_ELEVATION + 1.05, SITE_GATE.zMin - (SITE_GATE.zMax - SITE_GATE.zMin) / 2 - 0.2, '#475569');
+    details.addBox(
+      SITE_GATE_LEAF.xMax - SITE_GATE_LEAF.xMin,
+      SITE_GATE_LEAF.height,
+      SITE_GATE_LEAF.zMax - SITE_GATE_LEAF.zMin,
+      (SITE_GATE_LEAF.xMin + SITE_GATE_LEAF.xMax) / 2,
+      -HALL_ELEVATION + 0.1 + SITE_GATE_LEAF.height / 2,
+      (SITE_GATE_LEAF.zMin + SITE_GATE_LEAF.zMax) / 2,
+      '#475569'
+    );
 
     // Silos and round tanks: cylinder body + conical cap
     for (const silo of SITE_SILOS) {
@@ -583,7 +597,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
           <SpriteLabel
             position={[-8.5, -HALL_ELEVATION + 0.35, -18.0]}
             text="DROGA DOJAZDOWA"
-            subtext="11,0 m za podjazdem"
+            subtext={`${ACCESS_LANE_WIDTH.toFixed(1).replace('.', ',')} m za podjazdem`}
             variant="zone-yard"
             height={0.55}
           />

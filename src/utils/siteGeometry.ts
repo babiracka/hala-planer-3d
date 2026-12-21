@@ -81,21 +81,24 @@ export function flatRibbon(
   const right: Point2[] = [];
   for (let i = 0; i < line.length; i++) {
     const prev = line[Math.max(0, i - 1)];
+    const cur = line[i];
     const next = line[Math.min(line.length - 1, i + 1)];
-    let dx = next[0] - prev[0];
-    let dz = next[1] - prev[1];
+    // Normalise incoming and outgoing directions separately so long/short segment pairs don't skew the joint
+    const inLen = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+    const outLen = Math.hypot(next[0] - cur[0], next[1] - cur[1]);
+    const inX = inLen > 0 ? (cur[0] - prev[0]) / inLen : 0;
+    const inZ = inLen > 0 ? (cur[1] - prev[1]) / inLen : 0;
+    const outX = outLen > 0 ? (next[0] - cur[0]) / outLen : inX;
+    const outZ = outLen > 0 ? (next[1] - cur[1]) / outLen : inZ;
+    const startX = inLen > 0 ? inX : outX;
+    const startZ = inLen > 0 ? inZ : outZ;
+    let dx = startX + outX;
+    let dz = startZ + outZ;
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
-    // Mitre length correction against the incoming segment
-    let scale = 1;
-    if (i > 0 && i < line.length - 1) {
-      const sx = line[i][0] - prev[0];
-      const sz = line[i][1] - prev[1];
-      const sl = Math.hypot(sx, sz) || 1;
-      const cos = (sx / sl) * dx + (sz / sl) * dz;
-      scale = 1 / Math.max(0.5, cos);
-    }
+    // Mitre: offset grows by 1/cos(half turn angle) so both edges keep the full width
+    const scale = 1 / Math.max(0.5, dx * startX + dz * startZ);
     const nx = -dz * half * scale;
     const nz = dx * half * scale;
     left.push([line[i][0] + nx, line[i][1] + nz]);
