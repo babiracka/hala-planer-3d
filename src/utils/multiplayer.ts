@@ -1,9 +1,11 @@
 import Peer, { DataConnection } from 'peerjs';
+import { ingestPlayerPose } from './playerPresence';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-const PEER_PREFIX = 'smardzow-hala-v3-';
+// v4: `player_pose` packets (where every player stands, for avatars and proximity voice).
+const PEER_PREFIX = 'smardzow-hala-v4-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -29,6 +31,21 @@ export interface CarStatePacket {
   vx: number;
   vz: number;
   speed: number;
+}
+
+/**
+ * Where a player is, ~10 Hz on foot (1 Hz otherwise). x/y/z = feet position, rotY = look yaw
+ * (forward = (sin rotY, cos rotY)). `walk` = on foot in the walkthrough, `drive` = in a car,
+ * `plan` = in the 3D/2D planner. Received poses land in playerPresence.ts.
+ */
+export interface PlayerPosePacket {
+  type: 'player_pose';
+  peerId: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  mode: 'walk' | 'drive' | 'plan';
 }
 
 export interface RemoteCarLiveState {
@@ -72,7 +89,8 @@ type WireMessage =
       removed: unknown;
       liftHeight?: unknown;
     }
-  | CarStatePacket;
+  | CarStatePacket
+  | PlayerPosePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -306,6 +324,17 @@ export class MultiplayerManager {
     }
   }
 
+  /** Local player's pose (host relays guests' poses to everyone else) */
+  public sendPlayerPose(pose: Omit<PlayerPosePacket, 'type' | 'peerId'>): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const packet: PlayerPosePacket = { type: 'player_pose', peerId: this.localPeerId, ...pose };
+    if (this.isHost) {
+      this.broadcastFromHost(packet);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send(packet);
+    }
+  }
+
   /**
    * Host only: publish the room's layout. The host's layout is authoritative: it is stamped with a
    * new revision and sent to every guest (the author of a change included), so all peers converge.
@@ -435,6 +464,11 @@ export class MultiplayerManager {
       this.callbacks.onRemoteCarState(packet);
       // Relay to all OTHER guests
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'player_pose') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      const packet: PlayerPosePacket = { ...msg, peerId: senderId };
+      ingestPlayerPose(packet);
+      this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       if (typeof msg.seq === 'number') {
@@ -533,6 +567,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'car_state') {
       if (msg.peerId === this.localPeerId) return;
       this.callbacks.onRemoteCarState(msg);
+    } else if (msg.type === 'player_pose') {
+      if (msg.peerId === this.localPeerId) return;
+      ingestPlayerPose(msg);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {
