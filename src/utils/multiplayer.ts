@@ -1,9 +1,10 @@
+import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection } from 'peerjs';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-const PEER_PREFIX = 'smardzow-hala-v3-';
+const PEER_PREFIX = 'smardzow-hala-v4-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -72,6 +73,8 @@ type WireMessage =
       removed: unknown;
       liftHeight?: unknown;
     }
+  /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
+  | { type: 'env_state'; env: unknown }
   | CarStatePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
@@ -159,6 +162,24 @@ export class MultiplayerManager {
     this.callbacks = callbacks;
   }
 
+  /** Host: env_state heartbeat timer + settings-change subscription */
+  private envTimer: ReturnType<typeof setInterval> | null = null;
+  private envUnsub: (() => void) | null = null;
+
+  private startEnvBroadcast(): void {
+    this.stopEnvBroadcast();
+    const send = () => this.broadcastFromHost({ type: 'env_state', env: getEnvStatePayload() });
+    this.envTimer = setInterval(send, 4000);
+    this.envUnsub = onEnvSettingsChange(send);
+  }
+
+  private stopEnvBroadcast(): void {
+    if (this.envTimer) clearInterval(this.envTimer);
+    this.envTimer = null;
+    this.envUnsub?.();
+    this.envUnsub = null;
+  }
+
   public getLocalPeerId(): string | null {
     return this.localPeerId;
   }
@@ -191,6 +212,7 @@ export class MultiplayerManager {
       ];
       this.callbacks.onStatusChange('connected', null);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
+      this.startEnvBroadcast();
     });
 
     peer.on('connection', (conn) => {
@@ -349,6 +371,8 @@ export class MultiplayerManager {
   }
 
   public disconnect(): void {
+    this.stopEnvBroadcast();
+    clearHostEnvState();
     for (const conn of this.guestConns.values()) {
       try {
         conn.close();
@@ -417,6 +441,7 @@ export class MultiplayerManager {
         objects: layout.objects,
         liftHeight: layout.liftHeight,
       } satisfies WireMessage);
+      conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -540,6 +565,9 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', `Pokój jest pełny (maks. ${MAX_MULTIPLAYER_PLAYERS} graczy)`);
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
+    } else if (msg.type === 'env_state') {
+      // Host is authoritative for time of day & weather (sanitized in envState)
+      applyHostEnvState(msg.env);
     } else if (msg.type === 'layout') {
       // Defensive: never go back to an older revision
       if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;

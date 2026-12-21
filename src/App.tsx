@@ -35,6 +35,7 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -937,6 +938,7 @@ export function App() {
             <span ref={fpsRef}>60 FPS</span>
           </div>
         )}
+        {!isMobileDriving && <EnvironmentPanel />}
 
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
