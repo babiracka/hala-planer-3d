@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Car, Check, Crown, Link2, LogOut, Users, X } from 'lucide-react';
+import { Car, Check, Crown, Link2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
 import {
@@ -29,6 +29,10 @@ interface MultiplayerPanelProps {
   onCopyRoomLink: () => void;
   onSelectCarToDrive: (carId: string) => void;
   onExitCar: () => void;
+  /** Voice chat controls, shown while in a room */
+  voiceSlot?: React.ReactNode;
+  /** Players whose voice is currently heard (speaking indicator) */
+  speakingPeerIds?: ReadonlySet<string>;
 }
 
 export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
@@ -51,6 +55,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onCopyRoomLink,
   onSelectCarToDrive,
   onExitCar,
+  voiceSlot,
+  speakingPeerIds,
 }) => {
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [copied, setCopied] = useState(false);
@@ -211,6 +217,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           </div>
 
+          {voiceSlot}
+
           {/* Connected Players */}
           <div className="mp-section-title">
             Gracze w pokoju ({players.length}/{MAX_MULTIPLAYER_PLAYERS})
@@ -219,11 +227,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             {players.map((p) => {
               const car = p.carId ? cars.find((c) => c.id === p.carId) : null;
               const isMe = p.peerId === localPeerId;
+              const speaking = Boolean(speakingPeerIds?.has(p.peerId));
               return (
-                <div key={p.peerId} className={`mp-player-row ${isMe ? 'me' : ''}`}>
+                <div
+                  key={p.peerId}
+                  className={`mp-player-row ${isMe ? 'me' : ''} ${speaking ? 'speaking' : ''}`}
+                >
                   <span className="mp-player-name">
                     {p.isHost && <Crown size={12} className="mp-crown" />}
                     {p.nickname}
+                    {speaking && <Volume2 size={12} className="mp-speaking-icon" aria-label="mówi" />}
                     {isMe && <em className="mp-me-tag">(Ty)</em>}
                   </span>
                   <span className="mp-player-car">{car ? car.label : 'pieszo'}</span>
