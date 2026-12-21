@@ -44,6 +44,10 @@ import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
+import { EnvironmentLights } from './EnvironmentLights';
+import { NightLights } from './NightLights';
+import { WeatherEffects } from './WeatherEffects';
+import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
 import { PanJanek } from './objects/PanJanek';
@@ -127,10 +131,25 @@ const SUN_DISTANCE = 110;
 const SUN_RECENTER_DIST = 8;
 const SUN_FOCUS_MAX_DIST = 55;
 
-// Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y)
+// Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y).
+// The key light follows the day cycle (sun by day, moon by night: ENV.keyDir), so the basis is
+// rebuilt whenever the applied direction changes.
 const SUN_Z = new THREE.Vector3(...SUN_DIR).normalize();
 const SUN_X = new THREE.Vector3(0, 1, 0).cross(SUN_Z).normalize();
 const SUN_Y = new THREE.Vector3().crossVectors(SUN_Z, SUN_X);
+function setSunBasis(dir: readonly [number, number, number]): void {
+  SUN_Z.set(dir[0], dir[1], dir[2]).normalize();
+  // Keep the light above the ground plane for the shadow camera even when the key dips low
+  if (SUN_Z.y < 0.05) SUN_Z.setY(0.05).normalize();
+  SUN_X.set(0, 1, 0).cross(SUN_Z).normalize();
+  SUN_Y.crossVectors(SUN_Z, SUN_X);
+}
+/** Re-aim the key light only after it turned by more than this (accelerated time: ~every 3 s) */
+const SUN_REAIM_COS = Math.cos(THREE.MathUtils.degToRad(0.75));
+/** Minimum time between re-aims (manual slider drags) */
+const SUN_REAIM_MIN_S = 0.12;
+const _keyDir = new THREE.Vector3();
+const _keyColor = new THREE.Color();
 const _camDir = new THREE.Vector3();
 const _focus = new THREE.Vector3();
 const _snapped = new THREE.Vector3();
@@ -174,6 +193,13 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   const scene = useThree((s) => s.scene);
   const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
   const centerRef = useRef<THREE.Vector3 | null>(null);
+  const aimedDirRef = useRef(new THREE.Vector3(...SUN_DIR).normalize());
+  const lastAimRef = useRef(-Infinity);
+  const paletteVersionRef = useRef(-1);
+  const lastFlashRef = useRef(0);
+  useEffect(() => {
+    paletteVersionRef.current = -1; // re-apply the palette after a mode switch
+  }, [rayTracing]);
 
   useEffect(() => {
     const light = lightRef.current;
@@ -185,13 +211,35 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     };
   }, [scene]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, clock }) => {
     const light = lightRef.current;
     if (!light) return;
+
+    // Intensity & colour from the day-cycle palette (+ lightning), cheap uniform writes
+    if (paletteVersionRef.current !== ENV.paletteVersion || ENV.flash !== lastFlashRef.current) {
+      paletteVersionRef.current = ENV.paletteVersion;
+      lastFlashRef.current = ENV.flash;
+      const p = ENV.palette;
+      light.intensity = p.keyIntensity * (rayTracing ? 1.03 : 1) + ENV.flash * 1.2;
+      light.color.copy(_keyColor.setRGB(p.keyColor[0], p.keyColor[1], p.keyColor[2], THREE.SRGBColorSpace));
+    }
+
+    // Re-aim when the sun/moon moved enough: rebuild the light basis and force a re-placement,
+    // which redraws the shadow map once (requestShadowMapUpdate also refreshes the floor reflection)
+    _keyDir.set(ENV.keyDir[0], ENV.keyDir[1], ENV.keyDir[2]).normalize();
+    const now = clock.elapsedTime;
+    let reaimed = false;
+    if (_keyDir.dot(aimedDirRef.current) < SUN_REAIM_COS && now - lastAimRef.current >= SUN_REAIM_MIN_S) {
+      aimedDirRef.current.copy(_keyDir);
+      lastAimRef.current = now;
+      setSunBasis(ENV.keyDir);
+      reaimed = true;
+    }
+
     const orbitTarget = cameraMode !== 'walkthrough' ? controls?.target ?? null : null;
     const focus = getShadowFocus(camera, orbitTarget, _focus);
     const center = centerRef.current;
-    if (center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
+    if (!reaimed && center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
 
     centerRef.current = (center ?? new THREE.Vector3()).copy(focus);
     snapToShadowTexels(focus, _snapped);
@@ -205,8 +253,9 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   return (
     <directionalLight
       ref={lightRef}
-      intensity={rayTracing ? 1.75 : 1.7}
-      color={rayTracing ? '#fff6e6' : '#fff4e2'}
+      // Initial values only: the day cycle drives intensity & colour every palette update
+      intensity={1.7}
+      color="#fff4e2"
       castShadow
       shadow-mapSize-width={SUN_SHADOW_MAP}
       shadow-mapSize-height={SUN_SHADOW_MAP}
@@ -1382,17 +1431,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         openDoorCarIds={openDoorCarIds}
         rayTracing={rayTracing}
       />
-      <color attach="background" args={[rayTracing ? '#bcd6ee' : '#c8dcf0']} />
-      {cameraMode !== '2d' && (
-        <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
-      )}
+      {/* Time of day + weather: sky, fog, hemisphere/ambient fill (EnvironmentLights.tsx) */}
+      <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
 
       <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
-
-      {/* Lower flat fill than before so walls keep contrast; in Ray Tracing mode the global IBL adds the rest */}
-      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.75]} />
-      <ambientLight intensity={rayTracing ? 0.08 : 0.16} color="#f5f8fc" />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
@@ -1442,6 +1485,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+
+      <NightLights
+        objects={objects}
+        drivingCarId={drivingCarId}
+        carOccupants={carOccupants}
+        carGroupRefs={carGroupRefs}
+      />
+      <WeatherEffects cameraMode={cameraMode} />
 
       <Hall
         showGrid={showGrid}

@@ -35,6 +35,7 @@ import {
   getCorrugatedMetalTextures,
 } from '../utils/textures';
 import { SpriteLabel } from './ui/SpriteLabel';
+import { registerWeatherMaterials } from './WeatherEffects';
 
 interface ExteriorYardProps {
   showLabels: boolean;
@@ -283,6 +284,27 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       }),
     };
   }, [normalScales]);
+
+  // Weather: wet / snowy look for outdoor ground and neighbour roofs (WeatherEffects.tsx)
+  useEffect(
+    () =>
+      registerWeatherMaterials({
+        ground: [
+          materials.concWide,
+          materials.concPlaza,
+          materials.concConnector,
+          materials.concStrip,
+          materials.concEntrance,
+          materials.concCourtyard,
+          materials.paving,
+          siteMats.concrete,
+          siteMats.asphalt,
+        ],
+        grass: [siteMats.green],
+        roof: [materials.neighborRoof],
+      }),
+    [materials, siteMats]
+  );
 
   // Whole-estate ground cover in 3 draw calls: concrete yard, grass/scrub/dirt, asphalt road & paths
   const siteGround = useMemo(() => {
