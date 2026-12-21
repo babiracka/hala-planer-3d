@@ -175,6 +175,23 @@ export function App() {
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
   const mpConnectingRef = useRef(false);
+  // Car whose exit pose (committed by Scene a render later) must not land in the room we're joining
+  const discardExitPoseCarRef = useRef<string | null>(null);
+  const joinTimeoutRef = useRef<number | null>(null);
+  // Plain functions over refs and state setters: stable enough for the manager's callbacks
+  function clearJoinTimeout() {
+    if (joinTimeoutRef.current !== null) {
+      window.clearTimeout(joinTimeoutRef.current);
+      joinTimeoutRef.current = null;
+    }
+  }
+  // Ends a join attempt that can't complete, keeping the reason visible in the panel
+  function abortJoin(reason: string) {
+    if (!awaitingRoomLayoutRef.current) return;
+    mpManagerRef.current?.disconnect(); // resets the join state via the empty roster
+    setMpStatus('error');
+    setMpError(reason);
+  }
   // When the oldest unsent local edit was made (caps the debounce, see the publish effect)
   const unsentSinceRef = useRef<number | null>(null);
   const drivingCarIdRef = useRef<string | null>(null);
@@ -251,6 +268,11 @@ export function App() {
   }, [cameraMode, selectedId]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
+    if (discardExitPoseCarRef.current === id) {
+      // Exit pose of the car we drove offline before joining: the room's hall replaces ours
+      discardExitPoseCarRef.current = null;
+      return;
+    }
     setObjects((prev) => prev.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj)));
   }, []);
 
@@ -540,7 +562,10 @@ export function App() {
     const manager = new MultiplayerManager({
       onStatusChange: (status, err) => {
         mpConnectingRef.current = status === 'connecting';
-        if (status === 'error' || status === 'disconnected') awaitingRoomLayoutRef.current = false;
+        if (status === 'error' && awaitingRoomLayoutRef.current) {
+          // Failed while joining: tear the attempt down (PeerJS may keep a half-open channel)
+          window.setTimeout(() => abortJoin(err ?? 'Nie udało się dołączyć do pokoju'), 0);
+        }
         setMpStatus(status);
         setMpError(err ?? null);
         if (status === 'disconnected') {
@@ -556,6 +581,8 @@ export function App() {
           pendingEditsRef.current = [];
           awaitingRoomLayoutRef.current = false;
           unsentSinceRef.current = null;
+          discardExitPoseCarRef.current = null;
+          clearJoinTimeout();
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
           syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
@@ -625,6 +652,8 @@ export function App() {
         if (awaitingRoomLayoutRef.current) {
           // First layout after joining: the room's hall replaces ours, nothing of ours is pending
           awaitingRoomLayoutRef.current = false;
+          discardExitPoseCarRef.current = null;
+          clearJoinTimeout();
           pendingEditsRef.current = [];
           syncBaselineRef.current = null;
         }
@@ -752,32 +781,37 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [objects, liftHeight]);
 
-  // Step out of the car before connecting, so its exit pose is committed to the offline hall
-  // and can't leak into the room as a guest edit (we hold no claim there yet).
-  const runAfterLeavingCar = useCallback((action: () => void) => {
-    if (!drivingCarIdRef.current) {
-      action();
-      return;
-    }
-    drivingCarIdRef.current = null;
-    setDrivingCarId(null);
-    window.setTimeout(action, 100);
-  }, []);
-
   const handleMpCreateRoom = useCallback(() => {
-    runAfterLeavingCar(() => mpManagerRef.current?.createRoom(mpNickname));
-  }, [mpNickname, runAfterLeavingCar]);
+    // The host owns the hall: leaving the car is a normal exit, its pose is published as usual
+    if (drivingCarIdRef.current) {
+      drivingCarIdRef.current = null;
+      setDrivingCarId(null);
+    }
+    mpManagerRef.current?.createRoom(mpNickname);
+  }, [mpNickname]);
 
   const handleMpJoinRoom = useCallback(
     (code: string) => {
-      runAfterLeavingCar(() => {
-        mpManagerRef.current?.joinRoom(code, mpNickname);
-        // Set after joinRoom (it disconnects first, which resets this): no edits or car
-        // claims until the host's layout arrives
-        if (mpConnectingRef.current) awaitingRoomLayoutRef.current = true;
-      });
+      const manager = mpManagerRef.current;
+      if (!manager) return;
+      // Leave the car we drove offline; its exit pose is discarded (the room's hall replaces ours)
+      const drivenCarId = drivingCarIdRef.current;
+      if (drivenCarId) {
+        drivingCarIdRef.current = null;
+        setDrivingCarId(null);
+      }
+      manager.joinRoom(code, mpNickname); // disconnects first, which resets the join state
+      if (!mpConnectingRef.current) return; // invalid code: nothing started
+      // Everything below runs in the same tick, so no input can slip in between
+      awaitingRoomLayoutRef.current = true;
+      discardExitPoseCarRef.current = drivenCarId;
+      clearJoinTimeout();
+      joinTimeoutRef.current = window.setTimeout(() => {
+        joinTimeoutRef.current = null;
+        if (awaitingRoomLayoutRef.current) abortJoin('Host nie odpowiada: nie udało się dołączyć do pokoju');
+      }, 15000);
     },
-    [mpNickname, runAfterLeavingCar]
+    [mpNickname]
   );
 
   const handleMpLeaveRoom = useCallback(() => {
