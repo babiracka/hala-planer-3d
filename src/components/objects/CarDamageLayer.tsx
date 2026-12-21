@@ -20,7 +20,7 @@ import {
 } from '../../utils/carDebris';
 import { checkWallDrivingCollision } from '../../utils/turningPath';
 import { markReflectorDirty, requestShadowMapUpdate } from '../../utils/renderControl';
-import { getCarDamageRig } from './carDamageRig';
+import { getCarDamageRig, lastDeformTiming } from './carDamageRig';
 
 interface CarDamageLayerProps {
   objects: SceneObject[];
@@ -90,7 +90,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     const api = {
       state: (id: string) => {
         const s = peekCarDamage(id);
-        return s ? { kind: s.kind, health: Array.from(s.health), status: Array.from(s.status), zone: Array.from(s.zoneDamage) } : null;
+        return s ? { kind: s.kind, health: Array.from(s.health), status: Array.from(s.status), zone: Array.from(s.zoneDamage), dents: s.dentCount } : null;
       },
       hit: (id: string, localDirX: number, localDirZ: number, speed: number) => {
         const o = objects.find((x) => x.id === id);
@@ -111,6 +111,8 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
       },
       debrisCount,
       debris: debugDebris,
+      /** Last dent pass timing (ms): split build + vertex deform */
+      deformTiming: () => ({ ...lastDeformTiming }),
       /** Draw calls of the last rendered frame */
       calls: () => threeRef.current.gl.info.render.calls,
       pose: (id: string) => {

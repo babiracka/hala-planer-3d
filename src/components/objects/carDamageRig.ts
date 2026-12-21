@@ -5,7 +5,8 @@ import {
   DAMAGE_PART_IDS,
   PartStatus,
 } from '../../utils/carDamage';
-import type { DamageSplit } from '../../utils/carDamageParts';
+import type { DamageSplit, DamageSplitPiece } from '../../utils/carDamageParts';
+import { deformPositions, recomputeAffectedNormals } from '../../utils/carDeform';
 import { getDebrisContainer, removeDebris, removeDebrisOf, spawnDebris } from '../../utils/carDebris';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 
@@ -36,12 +37,30 @@ const _q = new THREE.Quaternion();
  * first damage, poses hanging parts and hands detached ones to the debris integrator.
  * Intact cars keep the merged meshes, so undamaged cars cost no extra draw calls.
  */
+/** Per-instance vertex buffers of one template geometry, created on the first dent */
+interface DeformBuffers {
+  position: THREE.BufferAttribute;
+  normal: THREE.BufferAttribute | null;
+  affected: Uint8Array;
+}
+
+/** Dev measurement (ms): split lookup / build in the dent pass, vertex deform, and the last rig build */
+export const lastDeformTiming = { splitMs: 0, deformMs: 0, buildMs: 0 };
+
 export class CarDamageRig {
   readonly anchor = new THREE.Group();
   /** state.version last drawn; -1 = never synced (a fresh rig applies state without debris) */
   syncedVersion = -1;
   private rigGroup: THREE.Group | null = null;
   private parts: (RigPart | null)[] = [];
+  /** Every split mesh with the piece it draws (to swap in dented geometry) */
+  private pieceMeshes: Array<{ mesh: THREE.Mesh; piece: DamageSplitPiece }> = [];
+  /** Meshes currently drawing a per-instance dented geometry, with the shared one to restore */
+  private dentedMeshes = new Map<THREE.Mesh, { shared: THREE.BufferGeometry; sourceIndex: number }>();
+  /** Per source geometry; null = shared template buffers (not dented / not deformable) */
+  private deform: (DeformBuffers | null)[] = [];
+  /** dentVersion last applied; -1 = undeformed */
+  private appliedDentVersion = -1;
 
   constructor(
     private readonly bodyParent: THREE.Object3D,
@@ -56,19 +75,22 @@ export class CarDamageRig {
 
   private build(): void {
     if (this.rigGroup) return;
+    const tSplit = performance.now();
     const split = this.getSplit();
+    lastDeformTiming.buildMs = performance.now() - tSplit;
     const rig = new THREE.Group();
     rig.name = 'car-damage-split';
-    const makeMesh = (geometry: THREE.BufferGeometry, paintIndex: number, material: THREE.Material | null) => {
-      const mat = paintIndex >= 0 ? this.paintMaterials[paintIndex] : material;
-      const mesh = new THREE.Mesh(geometry, mat ?? undefined);
+    const makeMesh = (piece: DamageSplitPiece) => {
+      const mat = piece.paintIndex >= 0 ? this.paintMaterials[piece.paintIndex] : piece.material;
+      const mesh = new THREE.Mesh(piece.geometry, mat ?? undefined);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
+      this.pieceMeshes.push({ mesh, piece });
       return mesh;
     };
-    for (const piece of split.body) rig.add(makeMesh(piece.geometry, piece.paintIndex, piece.material));
+    for (const piece of split.body) rig.add(makeMesh(piece));
 
     const carBox = new THREE.Box3();
     for (const p of split.parts) if (p) carBox.union(p.box);
@@ -83,7 +105,7 @@ export class CarDamageRig {
       inner.position.copy(p.pivot).negate();
       inner.matrixAutoUpdate = false;
       inner.updateMatrix();
-      for (const piece of p.pieces) inner.add(makeMesh(piece.geometry, piece.paintIndex, piece.material));
+      for (const piece of p.pieces) inner.add(makeMesh(piece));
       pivot.add(inner);
       rig.add(pivot);
       const center = p.box.getCenter(new THREE.Vector3());
@@ -164,10 +186,13 @@ export class CarDamageRig {
     const firstSync = this.syncedVersion === -1;
     this.syncedVersion = state.version;
 
-    let anyDamage = false;
-    for (let i = 0; i < DAMAGE_PART_COUNT; i++) if (state.status[i] !== PartStatus.Attached) anyDamage = true;
+    let partsDamaged = false;
+    for (let i = 0; i < DAMAGE_PART_COUNT; i++) if (state.status[i] !== PartStatus.Attached) partsDamaged = true;
 
-    if (!anyDamage) {
+    if (!partsDamaged) {
+      // Only dents (or nothing): keep the cheap merged meshes, dented in place
+      if (state.dentCount === 0) this.releaseDeform();
+      else if (state.dentVersion !== this.appliedDentVersion || this.rigGroup?.parent) this.applyDents(state, false);
       // Repaired (or never damaged): every part home, merged body back
       for (const part of this.parts) {
         if (!part) continue;
@@ -179,7 +204,9 @@ export class CarDamageRig {
       return;
     }
 
+    const wasSplit = Boolean(this.rigGroup?.parent);
     this.setSplitVisible(true);
+    const dentsDue = state.dentVersion !== this.appliedDentVersion || !wasSplit;
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];
       if (!part) continue;
@@ -198,7 +225,140 @@ export class CarDamageRig {
       }
       part.shown = want;
     }
+    if (state.dentCount === 0) this.releaseDeform();
+    else if (dentsDue) this.applyDents(state, true);
     requestShadowMapUpdate(1);
+  }
+
+  /**
+   * Part status at the previous dent pass. Pieces already off then are frozen; a piece torn
+   * off by this very hit still takes its dent first and flies away crumpled.
+   */
+  private frozenStatus: Uint8Array | null = null;
+
+  /**
+   * Re-deform every deformable source from the template positions with all dents of the
+   * state. Runs on impact only. Dented meshes draw per-instance geometries that share index /
+   * uv buffers with the template and own their positions and normals. `split` picks which
+   * meshes to point at them: the split rig (parts damaged) or the merged intact meshes.
+   */
+  private applyDents(state: CarDamageState, split: boolean): void {
+    const t0 = performance.now();
+    const data = this.getSplit();
+    const t1 = performance.now();
+    if (this.deform.length !== data.sources.length) this.deform = data.sources.map(() => null);
+
+    // Vertices of pieces lying on the ground keep the dents they flew off with
+    const frozen: (Uint8Array | null)[] = data.sources.map(() => null);
+    const prev = this.frozenStatus;
+    if (split && prev) {
+      for (let pi = 0; pi < data.parts.length; pi++) {
+        const part = data.parts[pi];
+        if (!part || prev[pi] !== PartStatus.Detached || state.status[pi] !== PartStatus.Detached) continue;
+        for (const piece of part.pieces) {
+          const idx = piece.geometry.index;
+          if (!idx) continue;
+          const count = data.sources[piece.sourceIndex].geometry.getAttribute('position').count;
+          let mask = frozen[piece.sourceIndex];
+          if (!mask) mask = frozen[piece.sourceIndex] = new Uint8Array(count);
+          const arr = idx.array;
+          for (let k = 0; k < arr.length; k++) mask[arr[k]] = 1;
+        }
+      }
+    }
+
+    for (let si = 0; si < data.sources.length; si++) {
+      if (!data.deformable[si]) continue;
+      const src = data.sources[si].geometry;
+      const srcPos = src.getAttribute('position') as THREE.BufferAttribute | undefined;
+      if (!srcPos || srcPos.itemSize !== 3 || 'isInterleavedBufferAttribute' in srcPos) continue;
+      const srcNrm = src.getAttribute('normal') as THREE.BufferAttribute | undefined;
+      const hasNrm = Boolean(srcNrm && srcNrm.itemSize === 3 && !('isInterleavedBufferAttribute' in srcNrm));
+      let buf = this.deform[si];
+      if (!buf) {
+        // Start from the template so frozen vertices never read zeros
+        buf = {
+          position: new THREE.BufferAttribute(Float32Array.from(srcPos.array as ArrayLike<number>), 3),
+          normal: hasNrm ? new THREE.BufferAttribute(Float32Array.from(srcNrm!.array as ArrayLike<number>), 3) : null,
+          affected: new Uint8Array(srcPos.count),
+        };
+        this.deform[si] = buf;
+      }
+      const pos = buf.position.array as Float32Array;
+      deformPositions(srcPos.array, pos, srcPos.count, state.dents, state.dentCount, buf.affected, frozen[si]);
+      buf.position.needsUpdate = true;
+      if (buf.normal && srcNrm) {
+        recomputeAffectedNormals(
+          pos,
+          buf.normal.array as Float32Array,
+          srcNrm.array,
+          src.index ? src.index.array : null,
+          srcPos.count,
+          buf.affected,
+          frozen[si]
+        );
+        buf.normal.needsUpdate = true;
+      }
+    }
+
+    // Point the visible meshes at the dented buffers
+    if (split) {
+      for (const pm of this.pieceMeshes) this.useDented(pm.mesh, pm.piece.geometry, pm.piece.sourceIndex);
+    } else {
+      for (const m of this.intactMeshes) {
+        const mesh = m as THREE.Mesh;
+        const shared = this.dentedMeshes.get(mesh)?.shared ?? mesh.geometry;
+        const si = data.sources.findIndex((src) => src.geometry === shared);
+        if (si >= 0) this.useDented(mesh, shared, si);
+      }
+    }
+    this.frozenStatus = Uint8Array.from(state.status);
+    this.appliedDentVersion = state.dentVersion;
+    lastDeformTiming.splitMs = t1 - t0;
+    lastDeformTiming.deformMs = performance.now() - t1;
+    requestShadowMapUpdate(1);
+  }
+
+  private useDented(mesh: THREE.Mesh, shared: THREE.BufferGeometry, sourceIndex: number): void {
+    const buf = this.deform[sourceIndex];
+    if (!buf || this.dentedMeshes.has(mesh)) return;
+    const g = new THREE.BufferGeometry();
+    for (const name of Object.keys(shared.attributes)) {
+      if (name === 'position' || (name === 'normal' && buf.normal)) continue;
+      g.setAttribute(name, shared.getAttribute(name));
+    }
+    g.setAttribute('position', buf.position);
+    if (buf.normal) g.setAttribute('normal', buf.normal);
+    g.setIndex(shared.index);
+    for (const grp of shared.groups) g.addGroup(grp.start, grp.count, grp.materialIndex);
+    // Dents only push inwards (≤ MAX_TOTAL_DENT): the template bounds still cover them
+    g.boundingBox = shared.boundingBox ? shared.boundingBox.clone() : null;
+    g.boundingSphere = shared.boundingSphere ? shared.boundingSphere.clone() : null;
+    if (g.boundingSphere) g.boundingSphere.radius += 0.4;
+    mesh.geometry = g;
+    this.dentedMeshes.set(mesh, { shared, sourceIndex });
+  }
+
+  /** Back to the shared template geometry; frees only the per-instance position / normal buffers */
+  private releaseDeform(): void {
+    if (this.appliedDentVersion === -1 && this.dentedMeshes.size === 0) return;
+    this.dentedMeshes.forEach(({ shared, sourceIndex }, mesh) => {
+      const g = mesh.geometry;
+      mesh.geometry = shared;
+      if (g === shared) return;
+      // Strip shared buffers first: disposing them would drop the template's GPU buffers
+      const buf = this.deform[sourceIndex];
+      for (const name of Object.keys(g.attributes)) {
+        const attr = g.getAttribute(name);
+        if (!buf || (attr !== buf.position && attr !== buf.normal)) g.deleteAttribute(name);
+      }
+      g.setIndex(null);
+      g.dispose();
+    });
+    this.dentedMeshes.clear();
+    this.deform = [];
+    this.frozenStatus = null;
+    this.appliedDentVersion = -1;
   }
 
   /** Dev aid: push every part outward so the zone split can be checked by eye */
@@ -228,6 +388,7 @@ export class CarDamageRig {
       this.restPose(part, false);
       part.shown = PartStatus.Attached;
     }
+    this.releaseDeform();
     this.setSplitVisible(false);
     this.syncedVersion = -1;
     // Geometries are shared with the cached split; materials belong to the car instance
