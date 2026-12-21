@@ -808,7 +808,7 @@ const WalkthroughController: React.FC<{
         const slipDeg = Math.round(ds.slipAngleDeg);
         const hb = Boolean(handbrake);
         const ck = Boolean(clutchKick && throttle);
-        const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}`;
+        const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
         if (tKey !== lastTelemetryKey.current) {
           lastTelemetryKey.current = tKey;
           publishDrivingTelemetry({
@@ -823,6 +823,7 @@ const WalkthroughController: React.FC<{
             drivetrain: driftSpec.drivetrain,
             driftScore: ds.driftScore,
             bestDriftScore: ds.bestDriftScore,
+            surface: ds.surface,
           });
         }
       }

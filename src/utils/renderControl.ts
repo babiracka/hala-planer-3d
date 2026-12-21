@@ -1,4 +1,5 @@
 import { DrivetrainType } from './driftPhysics';
+import { Surface } from './surfaces';
 
 /**
  * Lightweight zero-React-overhead runtime control bus:
@@ -49,6 +50,8 @@ export interface DrivingTelemetryData {
   drivetrain: DrivetrainType;
   driftScore: number;
   bestDriftScore: number;
+  /** Surface under most wheels */
+  surface: Surface;
 }
 
 export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
@@ -63,6 +66,7 @@ export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
   drivetrain: 'RWD',
   driftScore: 0,
   bestDriftScore: 0,
+  surface: Surface.HallFloor,
 };
 
 type TelemetryListener = (data: DrivingTelemetryData) => void;

@@ -19,6 +19,7 @@ import {
   getLatestDrivingTelemetry,
   subscribeDrivingTelemetry,
 } from '../../utils/renderControl';
+import { SURFACE_PARAMS } from '../../utils/surfaces';
 
 interface WalkthroughHUDProps {
   locked: boolean;
@@ -127,6 +128,12 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   <span className="drive-speed-pill">
                     <Gauge size={14} />
                     <strong>{drivingTelemetry.speedKmh}</strong> km/h
+                  </span>
+                  <span
+                    className={`drive-surface-pill surface-${SURFACE_PARAMS[drivingTelemetry.surface].fx}`}
+                    title="Nawierzchnia pod kołami"
+                  >
+                    {SURFACE_PARAMS[drivingTelemetry.surface].label}
                   </span>
                   {drivingTelemetry.isDrifting && (
                     <span className="drive-drift-pill">

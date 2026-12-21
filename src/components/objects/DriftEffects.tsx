@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { DriftFxFrameData } from '../../utils/driftPhysics';
 import { getGroundY } from '../../utils/geometry';
+import { getSurfaceAt, SURFACE_PARAMS } from '../../utils/surfaces';
 import { RemoteCarLiveState } from '../../utils/multiplayer';
 import { CATALOG, SceneObject } from '../../types';
 
@@ -42,6 +43,8 @@ export const DriftEffects: React.FC<{
   const skidIndex = useRef(0);
   const skidSpawnTimer = useRef(0);
   const smokeSpawnTimer = useRef(0);
+  const frontSpinTimer = useRef(0);
+  const rollDustTimer = useRef(0);
   const smokeCursor = useRef(0);
   const activePuffCount = useRef(0);
   const remoteFxTimers = useRef<Map<string, { skid: number; smoke: number }>>(new Map());
@@ -83,10 +86,18 @@ export const DriftEffects: React.FC<{
       }
     }
     if (smokeMeshRef.current) {
+      const smokeInit = new THREE.Color('#e2e8f0');
       for (let i = 0; i < MAX_SMOKE_PUFFS; i++) {
         smokeMeshRef.current.setMatrixAt(i, zeroMat);
+        smokeMeshRef.current.setColorAt(i, smokeInit);
       }
       smokeMeshRef.current.instanceMatrix.needsUpdate = true;
+      if (smokeMeshRef.current.instanceColor) {
+        smokeMeshRef.current.instanceColor.needsUpdate = true;
+      }
+      // instanceColor was added after the material's first compile -> force a shader rebuild
+      const mat = smokeMeshRef.current.material as THREE.Material;
+      mat.needsUpdate = true;
     }
   }, []);
 
@@ -105,31 +116,58 @@ export const DriftEffects: React.FC<{
       if (!skidMesh) return;
       const idx = skidIndex.current;
       skidIndex.current = (idx + 1) % MAX_SKID_MARKS;
-      const darkness = 0.08 + (1 - Math.min(1, slip)) * 0.22;
-      tempColor.setRGB(darkness, darkness, darkness + 0.015);
+      // Surface-tinted marks: black rubber on floor/concrete/asphalt, light scuffs on gravel, brown ruts on grass
+      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
+      const fade = (1 - Math.min(1, slip)) * (sp.fx === 'rubber' ? 0.22 : 0.08);
+      tempColor.setRGB(sp.markR + fade, sp.markG + fade, sp.markB + fade + 0.01);
       dummy.position.set(wx, getGroundY(wx, wz) + 0.016, wz);
       dummy.rotation.order = 'YXZ';
       dummy.rotation.set(-Math.PI / 2, velYaw, 0);
-      dummy.scale.set(0.21, segLen, 1);
+      dummy.scale.set(sp.fx === 'rubber' ? 0.21 : 0.26, segLen, 1);
       dummy.updateMatrix();
       skidMesh.setMatrixAt(idx, dummy.matrix);
       skidMesh.setColorAt(idx, tempColor);
     };
 
+    let smokeColorDirty = false;
     const spawnPuff = (wx: number, wz: number, slip: number, vx: number, vz: number) => {
-      const p = puffs.current[smokeCursor.current];
+      const idx = smokeCursor.current;
+      const p = puffs.current[idx];
       smokeCursor.current = (smokeCursor.current + 1) % MAX_SMOKE_PUFFS;
       if (!p.alive) activePuffCount.current += 1;
+      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
       p.alive = true;
       p.age = 0;
-      p.maxAge = 0.65 + slip * 0.6 + Math.random() * 0.25;
       p.x = wx + (Math.random() - 0.5) * 0.16;
       p.y = getGroundY(wx, wz) + 0.14 + Math.random() * 0.08;
       p.z = wz + (Math.random() - 0.5) * 0.16;
-      p.vx = vx * 0.14 + (Math.random() - 0.5) * 0.9;
-      p.vy = 0.55 + slip * 0.65 + Math.random() * 0.35;
-      p.vz = vz * 0.14 + (Math.random() - 0.5) * 0.9;
-      p.baseScale = 0.18 + slip * 0.16;
+      if (sp.fx === 'dust') {
+        // Low, wide, lingering dust cloud trailing behind the car
+        p.maxAge = 1.0 + slip * 0.9 + Math.random() * 0.4;
+        p.vx = vx * 0.22 + (Math.random() - 0.5) * 1.2;
+        p.vy = 0.3 + slip * 0.35 + Math.random() * 0.2;
+        p.vz = vz * 0.22 + (Math.random() - 0.5) * 1.2;
+        p.baseScale = 0.26 + slip * 0.24;
+      } else if (sp.fx === 'mud') {
+        // Small dark clods of mud & torn turf, short-lived and close to the ground
+        p.y -= 0.06;
+        p.maxAge = 0.35 + slip * 0.3 + Math.random() * 0.15;
+        p.vx = -vx * 0.08 + (Math.random() - 0.5) * 1.6;
+        p.vy = 0.25 + Math.random() * 0.45;
+        p.vz = -vz * 0.08 + (Math.random() - 0.5) * 1.6;
+        p.baseScale = 0.08 + slip * 0.07;
+      } else {
+        p.maxAge = 0.65 + slip * 0.6 + Math.random() * 0.25;
+        p.vx = vx * 0.14 + (Math.random() - 0.5) * 0.9;
+        p.vy = 0.55 + slip * 0.65 + Math.random() * 0.35;
+        p.vz = vz * 0.14 + (Math.random() - 0.5) * 0.9;
+        p.baseScale = (0.18 + slip * 0.16) * (sp.puffAmount > 1.2 ? 1.2 : 1);
+      }
+      if (smokeMesh) {
+        tempColor.setRGB(sp.puffR, sp.puffG, sp.puffB);
+        smokeMesh.setColorAt(idx, tempColor);
+        smokeColorDirty = true;
+      }
       p.rotX = Math.random() * Math.PI;
       p.rotY = Math.random() * Math.PI;
       p.rotZ = Math.random() * Math.PI;
@@ -178,11 +216,49 @@ export const DriftEffects: React.FC<{
       }
 
       smokeSpawnTimer.current += dt;
-      const smokeInterval = Math.max(0.022, 0.065 - fx.rearWheelSlip * 0.038);
+      const rearAmount = SURFACE_PARAMS[getSurfaceAt(fx.carX + rearAxleZ * sinR, fx.carZ + rearAxleZ * cosR)].puffAmount;
+      const smokeInterval = Math.max(0.016, 0.065 - fx.rearWheelSlip * 0.038) / rearAmount;
       if (fx.rearWheelSlip > 0.3 && smokeSpawnTimer.current >= smokeInterval) {
         smokeSpawnTimer.current = 0;
         spawnPuff(rearLX, rearLZ, fx.rearWheelSlip, fx.vx, fx.vz);
         spawnPuff(rearRX, rearRZ, fx.rearWheelSlip, fx.vx, fx.vz);
+      }
+    }
+
+    // FWD wheelspin on loose ground: front wheels dig in and throw dirt
+    if (fx.active && fx.drivetrain === 'FWD' && fx.frontWheelSlip > 0.4 && fx.speed > 0.6) {
+      const cosR = Math.cos(fx.rotY);
+      const sinR = Math.sin(fx.rotY);
+      const halfTrack = fx.carWidth * 0.4;
+      const frontAxleZ = fx.carLength * 0.31;
+      frontSpinTimer.current += dt;
+      if (frontSpinTimer.current >= 0.05) {
+        frontSpinTimer.current = 0;
+        const flx = fx.carX + halfTrack * cosR + frontAxleZ * sinR;
+        const flz = fx.carZ - halfTrack * sinR + frontAxleZ * cosR;
+        const frx = fx.carX - halfTrack * cosR + frontAxleZ * sinR;
+        const frz = fx.carZ + halfTrack * sinR + frontAxleZ * cosR;
+        spawnPuff(flx, flz, fx.frontWheelSlip, fx.vx, fx.vz);
+        spawnPuff(frx, frz, fx.frontWheelSlip, fx.vx, fx.vz);
+      }
+    }
+
+    // Driving fast over gravel / grass leaves a light dust or spray trail even without sliding
+    if (fx.active && fx.speed > 5 && fx.rearWheelSlip <= 0.3) {
+      const cosR = Math.cos(fx.rotY);
+      const sinR = Math.sin(fx.rotY);
+      const rearAxleZ = -fx.carLength * 0.31;
+      const rx = fx.carX + rearAxleZ * sinR;
+      const rz = fx.carZ + rearAxleZ * cosR;
+      const sp = SURFACE_PARAMS[getSurfaceAt(rx, rz)];
+      if (sp.fx !== 'rubber') {
+        rollDustTimer.current += dt;
+        if (rollDustTimer.current >= 0.11 - Math.min(0.05, fx.speed * 0.003)) {
+          rollDustTimer.current = 0;
+          const side = Math.random() < 0.5 ? 1 : -1;
+          const ht = fx.carWidth * 0.4 * side;
+          spawnPuff(rx + ht * cosR, rz - ht * sinR, 0.15, fx.vx, fx.vz);
+        }
       }
     }
 
@@ -229,6 +305,10 @@ export const DriftEffects: React.FC<{
           spawnPuff(rearRX, rearRZ, slip, rc.vx, rc.vz);
         }
       });
+    }
+
+    if (smokeColorDirty && smokeMesh?.instanceColor) {
+      smokeMesh.instanceColor.needsUpdate = true;
     }
 
     if (skidDirty && skidMesh) {
@@ -306,7 +386,7 @@ export const DriftEffects: React.FC<{
       >
         <dodecahedronGeometry args={[0.5, 1]} />
         <meshStandardMaterial
-          color="#e2e8f0"
+          color="#ffffff"
           roughness={0.96}
           metalness={0}
           transparent
