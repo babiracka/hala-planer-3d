@@ -52,6 +52,7 @@ import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
 import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
+import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { PanJanek } from './objects/PanJanek';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
@@ -376,6 +377,8 @@ interface SceneProps {
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
+  /** Multiplayer: other players as walking figures + sending our own pose */
+  playerAvatars?: PlayerAvatarsProps;
 }
 
 /**
@@ -1389,6 +1392,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   remoteCarStatesRef,
   carOccupants,
   onLocalCarStateSample,
+  playerAvatars,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -1481,6 +1485,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         objects={objects}
       />
 
+      {playerAvatars && (
+        <RemotePlayers
+          {...playerAvatars}
+          cameraMode={cameraMode}
+          drivingCarId={drivingCarId}
+        />
+      )}
       <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <DriftEffects

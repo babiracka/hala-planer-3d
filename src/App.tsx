@@ -864,6 +864,11 @@ export function App() {
     mpManagerRef.current?.sendCarState(sample);
   }, []);
 
+  const playerAvatars = useMemo(
+    () => ({ players: mpPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
+    [mpPlayers, mpLocalPeerId, voice.speaking]
+  );
+
   const allCars = useMemo(
     () => objects.filter((o) => CATALOG[o.kind].category === 'car'),
     [objects]
@@ -1021,6 +1026,7 @@ export function App() {
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
           onLocalCarStateSample={handleLocalCarStateSample}
+          playerAvatars={playerAvatars}
         />
 
         <MultiplayerPanel
