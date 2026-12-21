@@ -118,19 +118,9 @@ function polygonsOverlap(
   return checkAxes(polyA) && checkAxes(polyB);
 }
 
-function wallToPoly(w: WallBox2D): Array<[number, number]> {
-  return [
-    [w.xMin, w.zMin],
-    [w.xMax, w.zMin],
-    [w.xMax, w.zMax],
-    [w.xMin, w.zMax],
-  ];
-}
-
-const WALL_POLYS = HALL_WALL_BOXES.map(wallToPoly);
-
 // Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
 const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
+
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
     w.name === 'Ściana lewa'
@@ -410,13 +400,9 @@ export function computeCarTurningPath(
     const cz = rz - rearAxleOffset * Math.cos(theta);
     const corners = getCarCorners(cx, cz, theta, spec.width, spec.length);
 
-    let wallCollision = false;
-    for (const wp of WALL_POLYS) {
-      if (polygonsOverlap(corners, wp)) {
-        wallCollision = true;
-        break;
-      }
-    }
+    // Same OBB-vs-AABB test (and 2 cm tolerance) as live driving; the preview has no gate state,
+    // so it keeps treating the hall gate as closed
+    const wallCollision = checkWallDrivingCollision(cx, cz, theta, spec.width, spec.length, false);
 
     let carCollision = false;
     for (const cp of otherCarPolys) {

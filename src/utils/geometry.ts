@@ -1,4 +1,5 @@
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
+import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
   xMin: number;
@@ -8,22 +9,24 @@ export interface WallBox2D {
   name: string;
 }
 
-/** Exterior drivable & walkable Smardzów yard bounds (51.029821, 17.069814)
- *  Compass orientation: -X = North (gate opens North onto concrete plaza), +X = South (trees & street),
- *  -Z = East (eastern continuation of long hall & big NE hall), +Z = West (western neighbor unit, plaza, Portiernia & entrance) */
+/** Exterior drivable & walkable bounds: the whole walled Smardzów estate (51.029760, 17.069983 — pin from the owner's Maps link, inside our hall) + the road south of it.
+ *  Compass orientation: -X = North (gate opens North onto the concrete lane), +X = South (trees, wall & Mikołaja Reja road),
+ *  -Z = East (eastern continuation of our long hall & big NE hall), +Z = West (twin warehouses, gatehouse & main entrance).
+ *  Real-world layout lives in ./smardzowSite.ts (OSM footprints + satellite imagery). */
 export const YARD = {
-  X_MIN: -90.0,
-  X_MAX: 45.0,
-  Z_MIN: -63.5,
-  Z_MAX: 103.0,
-  COORDS_LABEL: '51.029821°N, 17.069814°E',
+  X_MIN: SITE_BOUNDS.X_MIN,
+  X_MAX: SITE_BOUNDS.X_MAX,
+  Z_MIN: SITE_BOUNDS.Z_MIN,
+  Z_MAX: SITE_BOUNDS.Z_MAX,
+  COORDS_LABEL: '51.029760°N, 17.069983°E',
 } as const;
 
 /** Our hall + southern building sits 80 cm above the surrounding Smardzów yard,
  *  connected along its entire north facade by a 3.0 m concrete ramp (~26.7% / 14.9° slope). */
 export const HALL_ELEVATION = 0.8;
 export const RAMP_LENGTH = 3.0;
-export const RAMP_Z_MIN = -55.5;
+/** East end of our long building (OSM footprint: 91 m long, Z = -61..29.5) */
+export const RAMP_Z_MIN = -61.0;
 export const RAMP_Z_MAX = 29.5;
 export const RAMP_SLOPE_RAD = Math.atan2(HALL_ELEVATION, RAMP_LENGTH);
 
@@ -50,26 +53,13 @@ export function getRampTilt(x: number, z: number, rotY: number): { pitch: number
   return { pitch: 0, roll: 0 };
 }
 
-/** Neighboring buildings & solid exterior boundaries around the rescaled 1:1 Smardzów yard */
+/** Our own long building's neighbouring bays + every real Smardzów estate building, wall and tree */
 export const EXTERIOR_OBSTACLES: WallBox2D[] = [
   // Western end unit of the same 24 m deep dark-grey hall (one bay west of our hall, Z = 14.75..29.5)
-  { xMin: -0.25, xMax: 24.25, zMin: 14.75, zMax: 29.5, name: 'Hala sąsiednia (zachód — segment skrajny)' },
+  { xMin: -0.25, xMax: 24.25, zMin: 14.75, zMax: RAMP_Z_MAX, name: 'Hala sąsiednia (zachód — segment skrajny)' },
   // Eastern continuation of our own long dark-grey hall (attached seamlessly to our Z = 0 east wall)
-  { xMin: -0.25, xMax: 24.25, zMin: -55.5, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
-  // Large nearly-square dark-grey hall (~40 x 37 m) across the 14 m north concrete lane to our NE
-  { xMin: -51.0, xMax: -14.0, zMin: -53.7, zMax: -13.5, name: 'Hala sąsiednia (północ-wschód)' },
-  // East twin N-S warehouse across the concrete plaza to our NW
-  { xMin: -95.0, xMax: -17.0, zMin: 10.8, zMax: 30.9, name: 'Hala sąsiednia (północ A)' },
-  // West twin N-S warehouse flanking the 30 m central concrete courtyard
-  { xMin: -95.0, xMax: -19.0, zMin: 61.0, zMax: 81.1, name: 'Hala sąsiednia (północ B)' },
-  // Small gatehouse / portiernia beside the southern street entrance
-  { xMin: 4.3, xMax: 12.7, zMin: 78.0, zMax: 87.4, name: 'Portiernia' },
-  // Detached dark-roof hall further west across the loop road
-  { xMin: -56.0, xMax: -34.0, zMin: 105.0, zMax: 123.0, name: 'Hala sąsiednia (zachód)' },
-  // Southern treeline / perimeter fence behind our hall (leaves 15 m wide exit at Z = 88.0..103.0)
-  { xMin: 30.2, xMax: 34.5, zMin: -64.0, zMax: 87.7, name: 'Ogrodzenie południowe' },
-  // Eastern perimeter fence beyond the concrete drive lane
-  { xMin: -95.0, xMax: 34.5, zMin: -65.0, zMax: -63.5, name: 'Ogrodzenie wschodnie' },
+  { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
+  ...SITE_OBSTACLES,
 ];
 
 /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
+import { SPRUNG_BODY_NAME } from './sprungBody';
 import {
   CarTuning,
   getStockTire,
@@ -202,7 +203,10 @@ export function splitGeometryByWheel(
 /** Instance rig: body group + 4 hub groups (each with tyre & rim child groups) */
 export interface TuningRig {
   root: THREE.Group;
+  /** Static tuning offset (ride height, bigger wheels); never touched by the suspension */
   body: THREE.Group;
+  /** Child of `body` named SPRUNG_BODY_NAME: Scene's suspension sets its heave / pitch / roll */
+  sprung: THREE.Group;
   hubs: THREE.Group[];
 }
 
@@ -211,6 +215,9 @@ export function createTuningRig(zones: WheelZone[]): TuningRig {
   const body = new THREE.Group();
   body.name = TUNING_BODY_NAME;
   root.add(body);
+  const sprung = new THREE.Group();
+  sprung.name = SPRUNG_BODY_NAME;
+  body.add(sprung);
   const hubs: THREE.Group[] = [];
   if (zones.length === 4) {
     zones.forEach((z, i) => {
@@ -228,14 +235,14 @@ export function createTuningRig(zones: WheelZone[]): TuningRig {
       hubs.push(hub);
     });
   }
-  return { root, body, hubs };
+  return { root, body, sprung, hubs };
 }
 
 /** Adds a template mesh to the right place of the rig */
 export function addMeshToRig(rig: TuningRig, mesh: THREE.Object3D, wheelIndex: number, isTire: boolean): void {
   const hub = wheelIndex >= 0 ? rig.hubs[wheelIndex] : undefined;
   if (!hub) {
-    rig.body.add(mesh);
+    rig.sprung.add(mesh);
     return;
   }
   hub.children[isTire ? 0 : 1].add(mesh);

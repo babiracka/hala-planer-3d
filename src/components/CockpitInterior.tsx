@@ -131,7 +131,12 @@ export function updateCockpitMirrors(
 
   gl.setRenderTarget(rt);
   gl.clear();
+  // The driven car (and its shadow proxy) is hidden for this pass: keep a pending shadow-map refresh
+  // for the main render instead of letting three.js redraw the map without the car and clear the flag
+  const pendingShadowRefresh = gl.shadowMap.needsUpdate;
+  gl.shadowMap.needsUpdate = false;
   gl.render(scene, cam);
+  gl.shadowMap.needsUpdate = pendingShadowRefresh;
   gl.setRenderTarget(prevTarget);
 
   if (cockpitGroup) cockpitGroup.visible = prevCockpitVis;

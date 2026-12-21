@@ -3,6 +3,29 @@ import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
+import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
+import {
+  ESTATE_POLYGON,
+  RoofStyle,
+  SITE_BIKE_PATH,
+  SITE_BIKE_PATH_WIDTH,
+  SITE_BUILDINGS,
+  SITE_FIELD,
+  SITE_GATE,
+  SITE_GATE_LEAF,
+  SITE_GATE_APRON,
+  SITE_GATE_ROAD,
+  SITE_GATE_ROAD_WIDTH,
+  SITE_GREEN,
+  SITE_ROAD,
+  SITE_ROAD_WIDTH,
+  SITE_SILOS,
+  SITE_TRACK,
+  SITE_TREES,
+  SITE_WALL_LINES,
+  WALL_HEIGHT,
+  WALL_THICKNESS,
+} from '../utils/smardzowSite';
 import {
   createAsphaltRoadTextures,
   createGrassTextures,
@@ -18,7 +41,7 @@ interface ExteriorYardProps {
   onBackgroundClick: () => void;
 }
 
-/** Instanced layered deciduous trees: renders all 28 yard trees in just 3 GPU draw calls */
+/** Instanced layered deciduous trees & bushes: renders every site tree in just 3 GPU draw calls */
 const InstancedYardTrees: React.FC<{
   trees: Array<{ pos: [number, number, number]; scale: number; shade: string }>;
 }> = React.memo(({ trees }) => {
@@ -39,7 +62,8 @@ const InstancedYardTrees: React.FC<{
       const [x, y, z] = t.pos;
       const s = t.scale;
 
-      dummy.position.set(x, y - 0.04, z);
+      // Contact shadow sits just above the highest ground layer (concrete -0.03, lawns -0.02, track -0.012)
+      dummy.position.set(x, y + 0.004, z);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
@@ -99,6 +123,7 @@ interface NeighborHallDef {
   wallHeight: number;
   ridgeHeight: number;
   ridgeAlong: 'x' | 'z';
+  roof?: RoofStyle;
   wallColor: string;
   roofColor: string;
   /** Base Y elevation (0 for elevated southern building pad, -HALL_ELEVATION for yard level) */
@@ -108,26 +133,22 @@ interface NeighborHallDef {
 }
 
 /**
- * 1:1 rescaled Smardzów neighboring halls (compass: -X = North, +X = South, -Z = East, +Z = West).
- * Our hall (X: 0..24.0, Z: 0..14.5) sits vertically as the 2nd bay from the western edge of the
- * 24 m deep southern dark-grey hall, elevated +50 cm above the surrounding yard (baseY = 0 vs -0.5).
+ * Our own long building's neighbouring bays (elevated +80 cm with our hall) followed by every real
+ * Smardzów estate building from OSM (compass: -X = North, +X = South, -Z = East, +Z = West).
+ * Our hall (X: 0..24.0, Z: 0..14.5) is the 2nd bay from the western end of the 91 m long building.
  */
 const NEIGHBOR_HALLS: NeighborHallDef[] = [
-  // 1a. Western end bay of our own 24 m deep dark-grey hall (elevated +50 cm with our hall)
-  { xMin: -0.25, xMax: 24.25, zMin: 14.78, zMax: 29.5, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMin: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
-  // 1b. Eastern continuation of our own 24 m deep dark-grey hall (elevated +50 cm with our hall)
-  { xMin: -0.25, xMax: 24.25, zMin: -55.5, zMax: -0.28, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMax: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
-  // 2. Large nearly-square dark-grey hall (~40 x 37 m) across the north concrete lane (yard level)
-  { xMin: -51.0, xMax: -14.0, zMin: -53.7, zMax: -13.5, wallHeight: 5.2, ridgeHeight: 2.4, ridgeAlong: 'z', baseY: -HALL_ELEVATION, wallColor: '#cbd1d8', roofColor: '#50565f' },
-  // 3. East twin N-S warehouse (~20 x 78 m, yard level)
-  { xMin: -95.0, xMax: -17.0, zMin: 10.8, zMax: 30.9, wallHeight: 4.6, ridgeHeight: 1.8, ridgeAlong: 'x', baseY: -HALL_ELEVATION, wallColor: '#d5d9df', roofColor: '#737880' },
-  // 4. West twin N-S warehouse (~20 x 76 m, yard level)
-  { xMin: -95.0, xMax: -19.0, zMin: 61.0, zMax: 81.1, wallHeight: 4.6, ridgeHeight: 1.8, ridgeAlong: 'x', baseY: -HALL_ELEVATION, wallColor: '#d5d9df', roofColor: '#737880' },
-  // 5. Small Gatehouse / Portiernia beside the southern street entrance (yard level)
-  { xMin: 4.3, xMax: 12.7, zMin: 78.0, zMax: 87.4, wallHeight: 3.2, ridgeHeight: 1.1, ridgeAlong: 'z', baseY: -HALL_ELEVATION, wallColor: '#d8dde3', roofColor: '#464c56' },
-  // 6. Detached dark-roof hall further west across the loop drive (yard level)
-  { xMin: -56.0, xMax: -34.0, zMin: 105.0, zMax: 123.0, wallHeight: 4.5, ridgeHeight: 1.8, ridgeAlong: 'z', baseY: -HALL_ELEVATION, wallColor: '#cfd4da', roofColor: '#4b515b' },
+  // 1a. Western end bay of our own 24 m deep dark-grey hall (elevated +80 cm with our hall)
+  { xMin: -0.25, xMax: 24.25, zMin: 14.78, zMax: RAMP_Z_MAX, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMin: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
+  // 1b. Eastern continuation of our own 24 m deep dark-grey hall (elevated +80 cm with our hall)
+  { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.28, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMax: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
+  // 2. All other estate buildings at yard level
+  ...SITE_BUILDINGS.map((b) => ({ ...b, baseY: -HALL_ELEVATION })),
 ];
+
+/** Clear width of the concrete lane between the foot of our ramp and the NE hall's south facade */
+const ACCESS_LANE_WIDTH =
+  -RAMP_LENGTH - Math.max(...SITE_BUILDINGS.filter((b) => b.name.startsWith('Hala NE')).map((b) => b.xMax));
 
 export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
   showLabels,
@@ -140,8 +161,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
   const yardConcreteConnector = useMemo(() => createYardConcreteTextures(2, 8), []);
   const yardConcreteCourtyard = useMemo(() => createYardConcreteTextures(14, 7), []);
   const pavingTex = useMemo(() => createPavingStoneTextures(2, 10), []);
-  const grassTex = useMemo(() => createGrassTextures(32, 42), []);
-  const asphaltTex = useMemo(() => createAsphaltRoadTextures(28), []);
+  const grassTex = useMemo(() => createGrassTextures(80, 98), []);
   const neighborWallTex = useMemo(() => getCorrugatedMetalTextures(14, 1), []);
   const neighborRoofTex = useMemo(() => getCorrugatedMetalTextures(18, 4), []);
 
@@ -224,7 +244,66 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     normalScales,
   ]);
 
-  // Collapse all 7 neighbor halls, curbs, dock doors, gate posts, parking lines & floodlight into just 4 draw calls!
+  // Site ground-cover materials: world-space UVs (repeat 1) so one merged mesh per material covers the whole estate
+  const siteMats = useMemo(() => {
+    const conc = createYardConcreteTextures(1, 1);
+    const grass = createGrassTextures(1, 1);
+    const asphalt = createAsphaltRoadTextures(1);
+    return {
+      concrete: new THREE.MeshStandardMaterial({
+        map: conc.map,
+        normalMap: conc.normalMap,
+        normalScale: normalScales.concrete,
+        roughnessMap: conc.roughnessMap,
+        roughness: 0.95,
+        color: '#dfe2dd',
+      }),
+      green: new THREE.MeshStandardMaterial({
+        map: grass.map,
+        normalMap: grass.normalMap,
+        normalScale: normalScales.grass,
+        roughnessMap: grass.roughnessMap,
+        roughness: 0.98,
+        vertexColors: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+      asphalt: new THREE.MeshStandardMaterial({
+        map: asphalt.map,
+        normalMap: asphalt.normalMap,
+        normalScale: normalScales.asphalt,
+        roughnessMap: asphalt.roughnessMap,
+        roughness: 0.96,
+        vertexColors: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    };
+  }, [normalScales]);
+
+  // Whole-estate ground cover in 3 draw calls: concrete yard, grass/scrub/dirt, asphalt road & paths
+  const siteGround = useMemo(() => {
+    const concrete = mergeFlat([
+      flatPolygon(ESTATE_POLYGON, -0.03, 5),
+      flatPolygon(SITE_GATE_APRON, -0.03, 5),
+      flatRibbon(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, -0.031, 5),
+    ]);
+    const tint = { grass: '#ffffff', scrub: '#c2b083', dirt: '#b39a76' } as const;
+    const green = mergeFlat([
+      ...SITE_GREEN.map((g) => flatPolygon(g.pts, -0.02, 6, tint[g.kind])),
+      flatRibbon(SITE_TRACK, 3.6, -0.012, 6, '#a48e6c'),
+    ]);
+    const asphalt = mergeFlat([
+      flatRibbon(SITE_ROAD, SITE_ROAD_WIDTH, -0.06, 14, '#ffffff', 'strip'),
+      flatRibbon(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, -0.065, 10, '#c9c9c9', 'strip'),
+    ]);
+    const field = flatPolygon(SITE_FIELD, -0.085, 8);
+    return { concrete, green, asphalt, field };
+  }, []);
+
+  // Collapse all neighbor halls, curbs, dock doors, gate posts, parking lines & floodlight into just 4 draw calls!
   const mergedGeoms = useMemo(() => {
     const walls = new MergedGeometryBuilder({ vertexColors: true, keepUv: true });
     const roofs = new MergedGeometryBuilder({ vertexColors: true, keepUv: true });
@@ -253,7 +332,26 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       walls.addBox(w, h.wallHeight, d, cx, y0 + h.wallHeight / 2, cz, h.wallColor);
       details.addBox(w + 0.08, 0.28, plinthLenZ, cx, y0 + 0.14, cz + plinthOffsetZ, '#8f969e');
 
-      if (h.ridgeAlong === 'x') {
+      if (h.roof === 'segmented') {
+        // Row of small transverse gables repeating along the long axis (striped roofs on the satellite photo)
+        const along = h.ridgeAlong === 'x' ? w : d;
+        const across = h.ridgeAlong === 'x' ? d : w;
+        const n = Math.max(1, Math.round(along / 4.4));
+        const seg = along / n;
+        const segSlopeLen = Math.hypot(seg / 2, h.ridgeHeight) + 0.04;
+        const segAngle = Math.atan2(h.ridgeHeight, seg / 2);
+        const start = (h.ridgeAlong === 'x' ? h.xMin : h.zMin) + seg / 2;
+        for (let i = 0; i < n; i++) {
+          const c = start + i * seg;
+          if (h.ridgeAlong === 'x') {
+            roofs.addBox(segSlopeLen, 0.12, across + 0.3, c - seg / 4, roofCenterY, cz, h.roofColor, 0, 0, segAngle);
+            roofs.addBox(segSlopeLen, 0.12, across + 0.3, c + seg / 4, roofCenterY, cz, h.roofColor, 0, 0, -segAngle);
+          } else {
+            roofs.addBox(across + 0.3, 0.12, segSlopeLen, cx, roofCenterY, c - seg / 4, h.roofColor, -segAngle, 0, 0);
+            roofs.addBox(across + 0.3, 0.12, segSlopeLen, cx, roofCenterY, c + seg / 4, h.roofColor, segAngle, 0, 0);
+          }
+        }
+      } else if (h.ridgeAlong === 'x') {
         roofs.addBox(w + 0.4, 0.14, slopeLen, cx, roofCenterY, cz - halfSpan / 2, h.roofColor, -slopeAngle, 0, 0);
         roofs.addBox(w + 0.4, 0.14, slopeLen, cx, roofCenterY, cz + halfSpan / 2, h.roofColor, slopeAngle, 0, 0);
         details.addBox(w + 0.44, 0.12, 0.24, cx, y0 + h.wallHeight + h.ridgeHeight + 0.04, cz, '#3c424a');
@@ -273,7 +371,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     details.addBox(0.22, 0.04, padZLen, -RAMP_LENGTH, -HALL_ELEVATION + 0.01, padZCenter, '#475569');
 
     // Industrial roller doors on north facade of western end bay & eastern continuation (at elevated Y = 0)
-    for (const dz of [22.1, -10, -24, -38, -49]) {
+    for (const dz of [22.1, -10, -24, -38, -49, -57]) {
       details.addBox(0.08, 3.3, 3.4, -0.28, 1.65, dz, '#6b7280');
     }
     // Industrial dock doors on west facade of the large 40x37 m NE hall (at yard level Y = -0.5)
@@ -281,17 +379,43 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       details.addBox(3.4, 3.5, 0.08, dx, -HALL_ELEVATION + 1.75, -13.46, '#d8dde4');
     }
 
-    // Concrete curbs (at yard level Y = -0.5)
-    const curbY = -HALL_ELEVATION + 0.07;
-    details.addBox(73.0, 0.16, 0.18, -58.5, curbY, -2.42, '#b4b9bf');
-    details.addBox(0.18, 0.16, 7.3, -17.08, curbY, 7.15, '#b4b9bf');
-    details.addBox(0.18, 0.16, 49.0, 4.38, curbY, 53.5, '#b4b9bf');
-    details.addBox(0.18, 0.16, 50.0, -14.08, curbY, -38.5, '#b4b9bf');
-    details.addBox(14.0, 0.16, 0.18, -7.0, curbY, -63.58, '#b4b9bf');
+    // Precast concrete perimeter wall: one panel run per segment + posts every ~2.5 m (yard level)
+    const wallY = -HALL_ELEVATION + WALL_HEIGHT / 2;
+    for (const line of SITE_WALL_LINES) {
+      for (let i = 0; i < line.length - 1; i++) {
+        const [ax, az] = line[i];
+        const [bx, bz] = line[i + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        const ry = -Math.atan2(bz - az, bx - ax);
+        details.addBox(len + 0.1, WALL_HEIGHT, WALL_THICKNESS, (ax + bx) / 2, wallY, (az + bz) / 2, '#a3a8ad', 0, ry, 0);
+        const posts = Math.max(1, Math.round(len / 2.5));
+        for (let k = 0; k <= posts; k++) {
+          const t = k / posts;
+          details.addBox(0.3, WALL_HEIGHT + 0.12, WALL_THICKNESS + 0.12, ax + (bx - ax) * t, wallY + 0.06, az + (bz - az) * t, '#8d9298', 0, ry, 0);
+        }
+      }
+    }
 
-    // Main street gate steel posts (yard level) + floodlight housing (hall level)
-    details.addBox(0.26, 2.5, 0.26, 31.0, -HALL_ELEVATION + 1.25, 87.8, '#334155');
-    details.addBox(0.26, 2.5, 0.26, 31.0, -HALL_ELEVATION + 1.25, 103.2, '#334155');
+    // Main entrance gate: steel posts either side of the opening + open sliding gate leaf parked along the wall
+    details.addBox(0.3, 2.6, 0.3, SITE_GATE.x, -HALL_ELEVATION + 1.3, SITE_GATE.zMin, '#334155');
+    details.addBox(0.3, 2.6, 0.3, SITE_GATE.x, -HALL_ELEVATION + 1.3, SITE_GATE.zMax, '#334155');
+    details.addBox(
+      SITE_GATE_LEAF.xMax - SITE_GATE_LEAF.xMin,
+      SITE_GATE_LEAF.height,
+      SITE_GATE_LEAF.zMax - SITE_GATE_LEAF.zMin,
+      (SITE_GATE_LEAF.xMin + SITE_GATE_LEAF.xMax) / 2,
+      -HALL_ELEVATION + 0.1 + SITE_GATE_LEAF.height / 2,
+      (SITE_GATE_LEAF.zMin + SITE_GATE_LEAF.zMax) / 2,
+      '#475569'
+    );
+
+    // Silos and round tanks: cylinder body + conical cap
+    for (const silo of SITE_SILOS) {
+      details.addCylinder(silo.r, silo.r, silo.h, 18, silo.x, -HALL_ELEVATION + silo.h / 2, silo.z, '#c3c8cd');
+      details.addCylinder(0.25, silo.r + 0.08, silo.r * 0.45, 18, silo.x, -HALL_ELEVATION + silo.h + silo.r * 0.225, silo.z, '#9aa1a8');
+    }
+
+    // Exterior floodlight housing above our gate (hall level)
     details.addBox(0.16, 0.14, 0.36, -0.3, 3.45, 7.25, '#1e293b');
 
     // White outdoor parking lines on the flat north concrete lane just past the 3.0 m ramp
@@ -322,53 +446,13 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     };
   }, []);
 
-  const trees = useMemo<Array<{ pos: [number, number, number]; scale: number; shade: string }>>(
-    () => [
-      // Southern treeline behind our hall & adjoining units
-      { pos: [31.5, 0, -58.5], scale: 1.55, shade: '#3c6833' },
-      { pos: [32.2, 0, -48.5], scale: 1.65, shade: '#355c2d' },
-      { pos: [31.8, 0, -38.5], scale: 1.5, shade: '#416f37' },
-      { pos: [32.5, 0, -28.5], scale: 1.7, shade: '#345a2b' },
-      { pos: [32.0, 0, -18.5], scale: 1.6, shade: '#3c6833' },
-      { pos: [32.4, 0, -8.5], scale: 1.55, shade: '#36602e' },
-      { pos: [31.8, 0, 1.5], scale: 1.7, shade: '#427038' },
-      { pos: [32.2, 0, 11.5], scale: 1.6, shade: '#355c2d' },
-      { pos: [32.0, 0, 21.5], scale: 1.65, shade: '#3e6b35' },
-      { pos: [31.5, 0, 31.5], scale: 1.75, shade: '#305729' },
-      // Southern trees west of the long building & behind Portiernia
-      { pos: [28.0, 0, 40.5], scale: 1.65, shade: '#38632f' },
-      { pos: [26.5, 0, 50.0], scale: 1.75, shade: '#447239' },
-      { pos: [25.0, 0, 59.5], scale: 1.6, shade: '#345a2b' },
-      { pos: [23.5, 0, 69.0], scale: 1.7, shade: '#3c6833' },
-      { pos: [22.0, 0, 78.5], scale: 1.55, shade: '#355e2d' },
-      // West of main street entrance & along western road bend
-      { pos: [26.0, 0, 107.5], scale: 1.6, shade: '#406f35' },
-      { pos: [27.5, 0, 117.5], scale: 1.7, shade: '#355e2d' },
-      { pos: [4.0, 0, 106.0], scale: 1.55, shade: '#3a6632' },
-      { pos: [-7.0, 0, 107.0], scale: 1.68, shade: '#45733a' },
-      { pos: [-18.0, 0, 106.5], scale: 1.55, shade: '#345d2c' },
-      // Eastern & north-eastern perimeter greenery
-      { pos: [-56.0, 0, -61.5], scale: 1.65, shade: '#396430' },
-      { pos: [-44.0, 0, -63.0], scale: 1.75, shade: '#31572a' },
-      { pos: [-31.0, 0, -62.5], scale: 1.6, shade: '#416f37' },
-      { pos: [-19.0, 0, -63.5], scale: 1.65, shade: '#345c2c' },
-      { pos: [-5.0, 0, -68.5], scale: 1.7, shade: '#3c6933' },
-      { pos: [9.0, 0, -67.5], scale: 1.6, shade: '#355c2d' },
-      { pos: [21.0, 0, -66.5], scale: 1.72, shade: '#3c6833' },
-      { pos: [-60.0, 0, -22.5], scale: 1.55, shade: '#3c6933' },
-      { pos: [-62.0, 0, -36.5], scale: 1.7, shade: '#345c2c' },
-      { pos: [-59.5, 0, -49.5], scale: 1.6, shade: '#437138' },
-    ],
-    []
-  );
-
   return (
     <group name="exterior-yard">
       {/* === SURROUNDING YARD AT -50 cm BELOW OUR ELEVATED HALL FLOOR === */}
       <group position={[0, -HALL_ELEVATION, 0]}>
-        {/* === BASE GREEN MEADOW / SURROUNDING TERRAIN (ends cleanly at south edge of asphalt road X = 45.5) === */}
+        {/* === BASE MEADOW AROUND THE ESTATE (fields, verges, land beyond the wall) === */}
         <mesh
-          position={[-39.75, -0.1, 24.5]}
+          position={[-85.0, -0.1, 60.0]}
           rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
           onClick={(e) => {
@@ -376,7 +460,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             onBackgroundClick();
           }}
         >
-          <planeGeometry args={[170.5, 260]} />
+          <planeGeometry args={[430, 520]} />
           <meshStandardMaterial
             map={grassTex.map}
             normalMap={grassTex.normalMap}
@@ -386,69 +470,18 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
           />
         </mesh>
 
-        {/* === POURED CONCRETE YARD & DRIVEWAYS (1:1 RESCALED, ZERO OVERLAP, SHARED PBR MATERIALS) === */}
-        <mesh position={[-7.0, -0.02, -17.25]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concWide} receiveShadow>
-          <planeGeometry args={[14.0, 92.5]} />
-        </mesh>
-        <mesh position={[-7.35, -0.02, 66.0]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concPlaza} receiveShadow>
-          <planeGeometry args={[23.3, 74.0]} />
-        </mesh>
-        <mesh position={[-15.5, -0.02, 13.25]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concConnector} receiveShadow>
-          <planeGeometry args={[3.0, 31.5]} />
-        </mesh>
-        <mesh position={[-19.5, -0.02, 0.5]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concConnector} receiveShadow>
-          <planeGeometry args={[5.0, 6.0]} />
-        </mesh>
-        <mesh position={[-54.5, -0.02, -8.0]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concStrip} receiveShadow>
-          <planeGeometry args={[81.0, 11.0]} />
-        </mesh>
-        <mesh position={[-57.0, -0.02, 45.95]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concCourtyard} receiveShadow>
-          <planeGeometry args={[76.0, 30.1]} />
-        </mesh>
-        <mesh position={[-15.2, -0.008, 20.85]} rotation={[-Math.PI / 2, 0, 0]} material={materials.paving} receiveShadow>
-          <planeGeometry args={[3.6, 20.1]} />
-        </mesh>
-        <mesh position={[-17.6, -0.008, 64.0]} rotation={[-Math.PI / 2, 0, 0]} material={materials.paving} receiveShadow>
-          <planeGeometry args={[2.8, 6.5]} />
-        </mesh>
-        <mesh position={[-55.5, -0.02, 95.75]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concStrip} receiveShadow>
-          <planeGeometry args={[73.0, 14.5]} />
-        </mesh>
-        <mesh position={[20.65, -0.02, 95.5]} rotation={[-Math.PI / 2, 0, 0]} material={materials.concEntrance} receiveShadow>
-          <planeGeometry args={[32.7, 15.0]} />
+        {/* Tilled field south of the road-side tree row */}
+        <mesh geometry={siteGround.field} receiveShadow>
+          <meshStandardMaterial color="#5c5848" roughness={0.97} />
         </mesh>
 
-        {/* Public asphalt road (runs E-W along Z) + tilled agricultural field (flush at X = 45.5, zero overlap) */}
-        <mesh position={[41.0, -0.05, 24.5]} rotation={[-Math.PI / 2, 0, Math.PI / 2]} receiveShadow>
-          <planeGeometry args={[260, 9.0]} />
-          <meshStandardMaterial
-            map={asphaltTex.map}
-            normalMap={asphaltTex.normalMap}
-            normalScale={normalScales.asphalt}
-            roughnessMap={asphaltTex.roughnessMap}
-            roughness={0.96}
-            polygonOffset
-            polygonOffsetFactor={-1}
-            polygonOffsetUnits={-1}
-          />
-        </mesh>
-        <mesh position={[80.5, -0.1, 24.5]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[70, 260]} />
-          <meshStandardMaterial color="#585447" roughness={0.96} />
-        </mesh>
-
-        {/* Perimeter panel fences */}
-        <mesh position={[-32.0, 1.1, -64.0]}>
-          <boxGeometry args={[126.0, 2.2, 0.1]} />
-          <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.35} transparent opacity={0.68} />
-        </mesh>
-        <mesh position={[31.0, 1.1, 12.0]}>
-          <boxGeometry args={[0.1, 2.2, 152.0]} />
-          <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.35} transparent opacity={0.68} />
-        </mesh>
+        {/* === WALLED ESTATE GROUND (OSM + satellite): concrete yard, lawns/scrub/dirt track, asphalt road & cycle path === */}
+        <mesh geometry={siteGround.concrete} material={siteMats.concrete} receiveShadow />
+        <mesh geometry={siteGround.green} material={siteMats.green} receiveShadow />
+        <mesh geometry={siteGround.asphalt} material={siteMats.asphalt} receiveShadow />
 
         {/* Instanced trees (3 draw calls total) */}
-        <InstancedYardTrees trees={trees} />
+        <InstancedYardTrees trees={SITE_TREES} />
       </group>
 
       {/* === 5.8 m CONCRETE RAMP (PODJAZD +50 cm) ACROSS ENTIRE LENGTH OF SOUTHERN BUILDING === */}
@@ -555,9 +588,16 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             height={0.6}
           />
           <SpriteLabel
+            position={[SITE_GATE.x + 6, -HALL_ELEVATION + 0.35, (SITE_GATE.zMin + SITE_GATE.zMax) / 2]}
+            text="BRAMA WJAZDOWA"
+            subtext="ul. Mikołaja Reja"
+            variant="zone-yard"
+            height={0.55}
+          />
+          <SpriteLabel
             position={[-8.5, -HALL_ELEVATION + 0.35, -18.0]}
             text="DROGA DOJAZDOWA"
-            subtext="11,0 m za podjazdem"
+            subtext={`${ACCESS_LANE_WIDTH.toFixed(1).replace('.', ',')} m za podjazdem`}
             variant="zone-yard"
             height={0.55}
           />

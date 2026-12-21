@@ -1,5 +1,5 @@
 import { CATALOG } from '../types';
-import type { ObjectKind, SceneObject } from '../types';
+import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
 
 /**
@@ -75,12 +75,16 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   exhaust: { min: 0, max: 2, step: 1 },
 };
 
-/** Auto Wąskiego: gwint kręci się tylko w dół */
-export const LOWER_ONLY_CAR_ID = 'car-waski';
+/**
+ * Cars whose coilovers only go down (recognised by id, never by label). Raising above the
+ * factory height is refused with LOWER_ONLY_ERROR. Wąski's silver Miata; his Forester
+ * (`car-waski`) raises and lowers normally.
+ */
+export const LOWER_ONLY_CAR_IDS: readonly string[] = ['car-waski-miata'];
 export const LOWER_ONLY_ERROR = 'gwint kręci się w jedną stronę';
 
 export function isLowerOnlyCar(carId: string): boolean {
-  return carId === LOWER_ONLY_CAR_ID;
+  return LOWER_ONLY_CAR_IDS.includes(carId);
 }
 
 /** Zakres prześwitu dla konkretnego auta (rozpoznawane po id, nie po etykiecie) */
@@ -191,20 +195,6 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
   out.tireStretch = o.tireStretch === true;
   out.turbo = o.turbo === true;
   return isStockTuning(out) ? undefined : out;
-}
-
-/**
- * Validates `tuning` on every object of an untrusted layout: cars keep a sanitized copy,
- * everything else loses the field. Objects without changes keep their reference.
- */
-export function sanitizeObjectsTuning(objects: SceneObject[]): SceneObject[] {
-  return objects.map((obj) => {
-    if (!obj || typeof obj !== 'object' || !('tuning' in obj)) return obj;
-    const isCar = Boolean(CATALOG[obj.kind]) && CATALOG[obj.kind].category === 'car';
-    const tuning = isCar ? sanitizeTuning(obj.tuning, String(obj.id)) : undefined;
-    const { tuning: _dropped, ...rest } = obj;
-    return tuning ? { ...rest, tuning } : rest;
-  });
 }
 
 /** Order of fields in the compact share-link tuple (append only, never reorder) */
@@ -377,6 +367,9 @@ export function applyTuningToDriftSpec(
     inertiaFactor: base.inertiaFactor * clamp(1 + 0.03 * t.toeFrontDeg, 0.85, 1.15),
     rollFactor: base.rollFactor * heightScale * trackScale,
     pitchFactor: base.pitchFactor * heightScale,
+    // Coilovers: a lowered car rides on stiffer, shorter springs (bump stops come sooner)
+    suspFreqHz: base.suspFreqHz * clamp(1 - t.rideHeightMm / 300, 0.85, 1.3),
+    suspTravel: base.suspTravel * clamp(1 + t.rideHeightMm / 200, 0.6, 1.3),
   };
   perBase.set(key, tuned);
   return tuned;

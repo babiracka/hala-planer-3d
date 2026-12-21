@@ -11,10 +11,26 @@ import {
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
 import { findCarOnLift } from './utils/geometry';
-import { sanitizeObjectsTuning, tunedCarHeight } from './utils/carTuning';
+import { tunedCarHeight } from './utils/carTuning';
 import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
+import {
+  sanitizeLayoutPayload,
+  sanitizeLiftHeight,
+  sanitizeObjects,
+  sanitizePose,
+  sameExceptPose,
+} from './utils/sanitizeLayout';
+import {
+  applyLayoutEdit,
+  diffLayout,
+  isEmptyEdit,
+  LayoutEdit,
+  LayoutState,
+  rebaseLocalEdits,
+  replaceById,
+} from './utils/layoutSync';
 import { DrivingCameraView } from './utils/driftPhysics';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
@@ -50,8 +66,9 @@ function loadSavedInitialState(): {
   liftHeight: number;
   fromUrl: boolean;
 } {
-  // 1. Check URL query parameter (?layout=...) first for shared layouts
-  const fromUrl = parseLayoutFromUrl();
+  // 1. Check URL query parameter (?layout=...) first for shared layouts.
+  //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
+  const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
     return { ...fromUrl, fromUrl: true };
   }
@@ -60,16 +77,9 @@ function loadSavedInitialState(): {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedPayload>;
-      if (Array.isArray(parsed.objects) && parsed.objects.length > 0) {
-        return {
-          objects: sanitizeObjectsTuning(parsed.objects),
-          liftHeight:
-            typeof parsed.liftHeight === 'number'
-              ? Math.max(0, Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, parsed.liftHeight))
-              : 0,
-          fromUrl: false,
-        };
+      const saved = sanitizeLayoutPayload(JSON.parse(raw));
+      if (saved && saved.objects.length > 0) {
+        return { ...saved, fromUrl: false };
       }
     }
   } catch {
@@ -160,6 +170,35 @@ export function App() {
   mpPlayersRef.current = mpPlayers;
   const mpLocalPeerIdRef = useRef<string | null>(mpLocalPeerId);
   mpLocalPeerIdRef.current = mpLocalPeerId;
+  // Last layout this player knows the room has (last received or last sent). Local state that
+  // differs from it is an unsent edit. null = not in a room.
+  const syncBaselineRef = useRef<LayoutState | null>(null);
+  // Guest: edits sent to the host but not yet included in a layout it published. They are
+  // re-applied on top of every received layout until acknowledged, so nothing rolls back.
+  const pendingEditsRef = useRef<Array<{ seq: number; edit: LayoutEdit }>>([]);
+  // Guest who just joined: the first layout from the host replaces ours entirely
+  const awaitingRoomLayoutRef = useRef(false);
+  const mpConnectingRef = useRef(false);
+  // Car whose exit pose (committed by Scene a render later) must not land in the room we're joining
+  const discardExitPoseCarRef = useRef<string | null>(null);
+  const joinTimeoutRef = useRef<number | null>(null);
+  // Plain functions over refs and state setters: stable enough for the manager's callbacks
+  function clearJoinTimeout() {
+    if (joinTimeoutRef.current !== null) {
+      window.clearTimeout(joinTimeoutRef.current);
+      joinTimeoutRef.current = null;
+    }
+  }
+  // Ends a join attempt that can't complete, keeping the reason visible in the panel
+  function abortJoin(reason: string) {
+    if (!awaitingRoomLayoutRef.current) return;
+    mpManagerRef.current?.disconnect(); // resets the join state via the empty roster
+    setMpStatus('error');
+    setMpError(reason);
+  }
+  // When the oldest unsent local edit was made (caps the debounce, see the publish effect)
+  const unsentSinceRef = useRef<number | null>(null);
+  const drivingCarIdRef = useRef<string | null>(null);
 
   const handleMpNicknameChange = useCallback((name: string) => {
     setMpNickname(name);
@@ -191,6 +230,15 @@ export function App() {
   const showToast = useCallback((msg: string) => {
     setStatusMessage(msg);
   }, []);
+
+  // A shared ?layout=... link is a one-time import: drop it from the address bar so that
+  // a later "Zapisz" + reload brings back the user's own save, not the shared layout.
+  useEffect(() => {
+    if (!initial.fromUrl) return;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('layout');
+    window.history.replaceState(null, '', cleanUrl.toString());
+  }, [initial.fromUrl]);
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -224,6 +272,11 @@ export function App() {
   }, [cameraMode, selectedId]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
+    if (discardExitPoseCarRef.current === id) {
+      // Exit pose of the car we drove offline before joining: the room's hall replaces ours
+      discardExitPoseCarRef.current = null;
+      return;
+    }
     setObjects((prev) => prev.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj)));
   }, []);
 
@@ -297,8 +350,12 @@ export function App() {
       liftHeight: liftHeightRef.current,
       objects: objectsRef.current,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    showToast('Zapisano układ w localStorage');
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      showToast('Zapisano układ w localStorage');
+    } catch {
+      showToast('Nie udało się zapisać układu (brak miejsca w localStorage?)');
+    }
   }, [showToast]);
 
   const handleLoadLocal = useCallback(() => {
@@ -308,10 +365,10 @@ export function App() {
       return;
     }
     try {
-      const parsed = JSON.parse(raw) as Partial<SavedPayload>;
-      if (!Array.isArray(parsed.objects)) throw new Error('Invalid');
-      setObjects(sanitizeObjectsTuning(parsed.objects));
-      setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
+      const saved = sanitizeLayoutPayload(JSON.parse(raw));
+      if (!saved) throw new Error('Invalid');
+      setObjects(saved.objects);
+      setLiftHeight(saved.liftHeight);
       setSelectedId(null);
       showToast('Wczytano układ z localStorage');
     } catch {
@@ -339,10 +396,10 @@ export function App() {
   const handleImportJson = useCallback(
     (jsonText: string) => {
       try {
-        const parsed = JSON.parse(jsonText) as Partial<SavedPayload>;
-        if (!Array.isArray(parsed.objects)) throw new Error('Invalid JSON');
-        setObjects(sanitizeObjectsTuning(parsed.objects));
-        setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
+        const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
+        if (!imported) throw new Error('Invalid JSON');
+        setObjects(imported.objects);
+        setLiftHeight(imported.liftHeight);
         setSelectedId(null);
         showToast('Zaimportowano układ z pliku JSON');
       } catch {
@@ -354,7 +411,7 @@ export function App() {
 
   const handleCopyShareLink = useCallback(async () => {
     const shareUrl = buildShareableLayoutUrl(objectsRef.current, liftHeightRef.current);
-    window.history.replaceState(null, '', shareUrl);
+    // Don't put the layout into our own address bar: it would override later saves on reload.
     try {
       await navigator.clipboard.writeText(shareUrl);
       showToast('Skopiowano link z układem do schowka!');
@@ -365,13 +422,19 @@ export function App() {
       el.style.opacity = '0';
       document.body.appendChild(el);
       el.select();
+      let copied = false;
       try {
-        document.execCommand('copy');
-        showToast('Skopiowano link z układem (zapisano w URL)');
+        copied = document.execCommand('copy');
       } catch {
-        showToast('Zapisano układ w adresie URL — skopiuj z paska przeglądarki');
+        copied = false;
       }
       document.body.removeChild(el);
+      if (copied) {
+        showToast('Skopiowano link z układem do schowka!');
+      } else {
+        // Last resort: show the link so it can be copied by hand
+        window.prompt('Skopiuj link z układem:', shareUrl);
+      }
     }
   }, [showToast]);
 
@@ -400,6 +463,11 @@ export function App() {
 
   const handleEnterCar = useCallback(
     (carId: string): boolean => {
+      // Joining a room: the room's hall (and who drives what) isn't known yet
+      if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
+        showToast('Poczekaj, aż połączysz się z pokojem');
+        return false;
+      }
       // Block entering a car currently claimed by another multiplayer player
       const otherOccupant = mpPlayersRef.current.find(
         (p) => p.carId === carId && p.peerId !== mpLocalPeerIdRef.current
@@ -459,10 +527,49 @@ export function App() {
     }
   }, []);
 
+  drivingCarIdRef.current = drivingCarId;
+
+  // A car pose that every peer applies on its own (car released, driver went silent). It goes
+  // into the sync baseline too, so it isn't mistaken for a local edit and rebroadcast.
+  const applyReplicatedCarPose = useCallback(
+    (carId: string, pose: { x: number; z: number; rotY: number }) => {
+      const current = objectsRef.current;
+      const car = current.find((o) => o.id === carId);
+      if (!car) return;
+      const moved: SceneObject = { ...car, x: pose.x, z: pose.z, rotationY: pose.rotY };
+      const next = replaceById(current, moved);
+      objectsRef.current = next;
+      setObjects(next);
+      const base = syncBaselineRef.current;
+      if (!base) return;
+      if (base.objects === current) {
+        // Nothing pending: stay in sync with the very same array
+        syncBaselineRef.current = { ...base, objects: next };
+        return;
+      }
+      const baseCar = base.objects.find((o) => o.id === carId);
+      if (!baseCar) return;
+      // Share the new object unless the car has unsent non-pose changes (label, colour…): then
+      // move the baseline's own copy so those changes are still detected and sent. A pose-only
+      // difference (e.g. our own exit commit) is superseded by this pose, so it isn't an edit.
+      const baseMoved =
+        baseCar === car || sameExceptPose(baseCar, car)
+          ? moved
+          : { ...baseCar, x: pose.x, z: pose.z, rotationY: pose.rotY };
+      syncBaselineRef.current = { ...base, objects: replaceById(base.objects, baseMoved) };
+    },
+    []
+  );
+
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
     const manager = new MultiplayerManager({
       onStatusChange: (status, err) => {
+        mpConnectingRef.current = status === 'connecting';
+        if (status === 'error' && awaitingRoomLayoutRef.current) {
+          // Failed while joining: tear the attempt down (PeerJS may keep a half-open channel)
+          window.setTimeout(() => abortJoin(err ?? 'Nie udało się dołączyć do pokoju'), 0);
+        }
         setMpStatus(status);
         setMpError(err ?? null);
         if (status === 'disconnected') {
@@ -473,6 +580,18 @@ export function App() {
         setMpPlayers(players);
         setMpLocalPeerId(localId);
         setMpRoomCode(code);
+        if (!code) {
+          syncBaselineRef.current = null;
+          pendingEditsRef.current = [];
+          awaitingRoomLayoutRef.current = false;
+          unsentSinceRef.current = null;
+          discardExitPoseCarRef.current = null;
+          clearJoinTimeout();
+        } else if (!syncBaselineRef.current) {
+          // Entering a room: what we have now is in sync until we change it
+          syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+          if (!manager.isRoomHost()) awaitingRoomLayoutRef.current = true;
+        }
         // Clean up any remote car entries whose owner no longer claims them
         const activeRemoteCarIds = new Set(
           players.filter((p) => p.peerId !== localId && p.carId).map((p) => p.carId as string)
@@ -524,35 +643,177 @@ export function App() {
       },
       onRemoteCarReleased: (carId, x, z, rotY) => {
         remoteCarStatesRef.current.delete(carId);
-        if (typeof x === 'number' && typeof z === 'number' && typeof rotY === 'number') {
-          setObjects((prev) =>
-            prev.map((o) =>
-              o.id === carId
-                ? { ...o, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, rotationY: rotY }
-                : o
-            )
-          );
-        }
+        const pose = sanitizePose(x, z, rotY);
+        if (pose) applyReplicatedCarPose(carId, pose);
       },
       onClaimRejected: (carId, ownerNickname) => {
         setDrivingCarId((prev) => (prev === carId ? null : prev));
         showToast(`Auto jest już zajęte przez: ${ownerNickname}`);
       },
+      onRemoteLayout: (layout, ackedEditSeq) => {
+        const sanitized = sanitizeLayoutPayload(layout);
+        if (!sanitized) return;
+        if (awaitingRoomLayoutRef.current) {
+          // First layout after joining: the room's hall replaces ours, nothing of ours is pending
+          awaitingRoomLayoutRef.current = false;
+          discardExitPoseCarRef.current = null;
+          clearJoinTimeout();
+          pendingEditsRef.current = [];
+          syncBaselineRef.current = null;
+        }
+        // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
+        pendingEditsRef.current = pendingEditsRef.current.filter((p) => p.seq > ackedEditSeq);
+        const incoming = pendingEditsRef.current.reduce(
+          (state, p) => applyLayoutEdit(state, p.edit),
+          sanitized
+        );
+        const current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+        const { result, baseline } = rebaseLocalEdits(current, syncBaselineRef.current, incoming);
+        syncBaselineRef.current = baseline;
+        applySyncedLayout(result);
+      },
+      onRemoteLayoutEdit: (raw) => {
+        const edit = {
+          changed: sanitizeObjects(raw.changed),
+          added: sanitizeObjects(raw.added),
+          removed: Array.isArray(raw.removed)
+            ? raw.removed.filter((id): id is string => typeof id === 'string')
+            : [],
+          ...(raw.liftHeight !== undefined ? { liftHeight: sanitizeLiftHeight(raw.liftHeight) } : {}),
+        };
+        // Host: merge the guest's change into our own state (our unsent edits stay), then publish
+        const result = applyLayoutEdit(
+          { objects: objectsRef.current, liftHeight: liftHeightRef.current },
+          edit
+        );
+        applySyncedLayout(result);
+        syncBaselineRef.current = result;
+        manager.sendLayout(result);
+      },
+      // Joining guests get what the room was last told (unpublished host edits follow as a new revision)
+      getLocalLayout: () =>
+        syncBaselineRef.current ?? { objects: objectsRef.current, liftHeight: liftHeightRef.current },
     });
+    // Puts a layout that came from the room into local state and reconciles dependent UI state
+    function applySyncedLayout(result: LayoutState) {
+      objectsRef.current = result.objects;
+      liftHeightRef.current = result.liftHeight;
+      setObjects(result.objects);
+      setLiftHeight(result.liftHeight);
+      const ids = new Set(result.objects.map((o) => o.id));
+      setSelectedId((prev) => (prev && ids.has(prev) ? prev : null));
+      for (const cid of Array.from(remoteCarStatesRef.current.keys())) {
+        if (!ids.has(cid)) remoteCarStatesRef.current.delete(cid);
+      }
+      // Someone removed the car we're driving: step out and free the claim
+      const driving = drivingCarIdRef.current;
+      if (driving && !ids.has(driving)) {
+        drivingCarIdRef.current = null;
+        setDrivingCarId(null);
+        manager.claimCar(null);
+        showToast('Twoje auto zostało usunięte z hali przez innego gracza');
+      }
+    }
     mpManagerRef.current = manager;
     return () => {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast]);
+  }, [showToast, applyReplicatedCarPose]);
+
+  // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
+  // dropped connection the host hasn't noticed yet), park their car where it was last seen
+  // instead of leaving a frozen, half-interpolated ghost.
+  useEffect(() => {
+    const STALE_AFTER_MS = 4000;
+    const timer = window.setInterval(() => {
+      const map = remoteCarStatesRef.current;
+      if (map.size === 0) return;
+      const now = performance.now();
+      let parkedAny = false;
+      for (const [carId, rc] of map) {
+        if (now - rc.lastUpdateMs > STALE_AFTER_MS) {
+          map.delete(carId);
+          const pose = sanitizePose(rc.targetX, rc.targetZ, rc.targetRotY);
+          if (pose) applyReplicatedCarPose(carId, pose);
+          parkedAny = parkedAny || Boolean(pose);
+        }
+      }
+      // Unlike car_released, this timeout is local: a guest who joined after the driver's last
+      // packet never sees it, so the host publishes the parked pose.
+      const manager = mpManagerRef.current;
+      if (parkedAny && manager?.isRoomHost()) {
+        const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+        syncBaselineRef.current = state;
+        manager.sendLayout(state);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [applyReplicatedCarPose]);
+
+  // Share local layout edits with the room (debounced: dragging commits ~30x/s).
+  // Only state that differs from what the room already has is sent, so applying a received
+  // layout or a replicated car pose never echoes back.
+  useEffect(() => {
+    const manager = mpManagerRef.current;
+    const base = syncBaselineRef.current;
+    if (!manager || !manager.isInRoom() || !base || awaitingRoomLayoutRef.current) return;
+    if (base.objects === objects && base.liftHeight === liftHeight) {
+      unsentSinceRef.current = null;
+      return;
+    }
+    // 250 ms debounce, but never wait more than 1 s in total: received layouts also change
+    // `objects` and would otherwise keep postponing our edit while others are busy.
+    const now = performance.now();
+    if (unsentSinceRef.current === null) unsentSinceRef.current = now;
+    const delay = Math.max(0, Math.min(250, 1000 - (now - unsentSinceRef.current)));
+    const timer = window.setTimeout(() => {
+      const baseline = syncBaselineRef.current;
+      if (!baseline || awaitingRoomLayoutRef.current) return;
+      unsentSinceRef.current = null;
+      const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+      const edit = diffLayout(state, baseline);
+      syncBaselineRef.current = state;
+      if (isEmptyEdit(edit)) return;
+      if (manager.isRoomHost()) {
+        manager.sendLayout(state);
+      } else {
+        const seq = manager.sendLayoutEdit(edit);
+        if (seq !== null) pendingEditsRef.current.push({ seq, edit });
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [objects, liftHeight]);
 
   const handleMpCreateRoom = useCallback(() => {
+    // The host owns the hall: leaving the car is a normal exit, its pose is published as usual
+    if (drivingCarIdRef.current) {
+      drivingCarIdRef.current = null;
+      setDrivingCarId(null);
+    }
     mpManagerRef.current?.createRoom(mpNickname);
   }, [mpNickname]);
 
   const handleMpJoinRoom = useCallback(
     (code: string) => {
-      mpManagerRef.current?.joinRoom(code, mpNickname);
+      const manager = mpManagerRef.current;
+      if (!manager) return;
+      // Leave the car we drove offline; its exit pose is discarded (the room's hall replaces ours)
+      const drivenCarId = drivingCarIdRef.current;
+      if (drivenCarId) {
+        drivingCarIdRef.current = null;
+        setDrivingCarId(null);
+      }
+      manager.joinRoom(code, mpNickname); // disconnects first, which resets the join state
+      if (!mpConnectingRef.current) return; // invalid code: nothing started
+      // Everything below runs in the same tick, so no input can slip in between
+      awaitingRoomLayoutRef.current = true;
+      discardExitPoseCarRef.current = drivenCarId;
+      clearJoinTimeout();
+      joinTimeoutRef.current = window.setTimeout(() => {
+        joinTimeoutRef.current = null;
+        if (awaitingRoomLayoutRef.current) abortJoin('Host nie odpowiada: nie udało się dołączyć do pokoju');
+      }, 15000);
     },
     [mpNickname]
   );

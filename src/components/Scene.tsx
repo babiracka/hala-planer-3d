@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types';
-import { clampWalkthroughPosition, getGroundY, getRampTilt } from '../utils/geometry';
+import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import {
   checkCarDrivingCollision,
   checkWallDrivingCollision,
@@ -12,6 +12,7 @@ import {
 } from '../utils/turningPath';
 import {
   CAR_DRIFT_SPECS,
+  CarDriftSpec,
   createInitialDriftState,
   DriftCarState,
   DriftFxFrameData,
@@ -20,11 +21,20 @@ import {
   isPositionInsideHall,
   stepDriftPhysics,
   updateSurfaceContact,
+  stepCarSuspension,
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { isUiModalOpen } from '../utils/uiModal';
+import { applySprungPose, resetSprungPose } from '../utils/sprungBody';
+import {
+  CarRoadPose,
+  computeCarRoadPose,
+  createRemoteSuspensionTracker,
+  RemoteSuspensionTracker,
+  stepRemoteSuspension,
+} from '../utils/suspensionPhysics';
 import { Hall } from './Hall';
 import {
   COCKPIT_DRIVER_X,
@@ -33,9 +43,13 @@ import {
   updateCockpitMirrors,
 } from './CockpitInterior';
 import { RayTracingEffects } from './RayTracingEffects';
+import { DevRenderProbe } from './DevRenderProbe';
+import { SUN_DIR } from '../utils/lighting';
+import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { PanJanek } from './objects/PanJanek';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -95,6 +109,117 @@ const SmartShadowUpdater: React.FC<{
   });
 
   return null;
+};
+
+/**
+ * Sun shadow frustum that follows the camera's focus instead of covering a fixed area,
+ * so shadow resolution does not depend on how big the yard map grows.
+ * - Half-size 70 m with a 2048² map: ~6.8 cm per texel
+ * - Re-centres only when the focus drifts > SUN_RECENTER_DIST, so the shadow map is not
+ *   redrawn every frame while orbiting
+ * - The centre is snapped to whole shadow-map texels in light space, so static shadows
+ *   never shimmer when the frustum moves
+ */
+const SUN_SHADOW_HALF = 70;
+const SUN_SHADOW_MAP = 2048;
+const SUN_TEXEL = (SUN_SHADOW_HALF * 2) / SUN_SHADOW_MAP;
+const SUN_DISTANCE = 110;
+const SUN_RECENTER_DIST = 8;
+const SUN_FOCUS_MAX_DIST = 55;
+
+// Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y)
+const SUN_Z = new THREE.Vector3(...SUN_DIR).normalize();
+const SUN_X = new THREE.Vector3(0, 1, 0).cross(SUN_Z).normalize();
+const SUN_Y = new THREE.Vector3().crossVectors(SUN_Z, SUN_X);
+const _camDir = new THREE.Vector3();
+const _focus = new THREE.Vector3();
+const _snapped = new THREE.Vector3();
+
+/**
+ * Shadow centre: the orbit target in the planning views (3D/2D, where the camera can sit up
+ * to 240 m away), otherwise the ground point the player looks at, at most SUN_FOCUS_MAX_DIST ahead.
+ */
+function getShadowFocus(
+  camera: THREE.Camera,
+  orbitTarget: THREE.Vector3 | null,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  if (orbitTarget) {
+    out.copy(orbitTarget);
+    out.y = 0;
+    return out;
+  }
+  camera.getWorldDirection(_camDir);
+  const pos = camera.position;
+  let t = 25;
+  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, -pos.y / _camDir.y));
+  out.copy(pos).addScaledVector(_camDir, t);
+  out.y = 0;
+  return out;
+}
+
+function snapToShadowTexels(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const x = Math.round(p.dot(SUN_X) / SUN_TEXEL) * SUN_TEXEL;
+  const y = Math.round(p.dot(SUN_Y) / SUN_TEXEL) * SUN_TEXEL;
+  const z = p.dot(SUN_Z);
+  return out.set(0, 0, 0).addScaledVector(SUN_X, x).addScaledVector(SUN_Y, y).addScaledVector(SUN_Z, z);
+}
+
+/**
+ * Warm key light with a camera-following 2048² shadow map.
+ * The map is only re-rendered on demand (see SmartShadowUpdater) and on re-centring.
+ */
+const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ rayTracing, cameraMode }) => {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const scene = useThree((s) => s.scene);
+  const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
+  const centerRef = useRef<THREE.Vector3 | null>(null);
+
+  useEffect(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    scene.add(light.target);
+    centerRef.current = null; // force placement on the next frame
+    return () => {
+      scene.remove(light.target);
+    };
+  }, [scene]);
+
+  useFrame(({ camera }) => {
+    const light = lightRef.current;
+    if (!light) return;
+    const orbitTarget = cameraMode !== 'walkthrough' ? controls?.target ?? null : null;
+    const focus = getShadowFocus(camera, orbitTarget, _focus);
+    const center = centerRef.current;
+    if (center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
+
+    centerRef.current = (center ?? new THREE.Vector3()).copy(focus);
+    snapToShadowTexels(focus, _snapped);
+    light.target.position.copy(_snapped);
+    light.target.updateMatrixWorld();
+    light.position.copy(_snapped).addScaledVector(SUN_Z, SUN_DISTANCE);
+    light.updateMatrixWorld();
+    requestShadowMapUpdate(1);
+  });
+
+  return (
+    <directionalLight
+      ref={lightRef}
+      intensity={rayTracing ? 1.75 : 1.7}
+      color={rayTracing ? '#fff6e6' : '#fff4e2'}
+      castShadow
+      shadow-mapSize-width={SUN_SHADOW_MAP}
+      shadow-mapSize-height={SUN_SHADOW_MAP}
+      shadow-camera-left={-SUN_SHADOW_HALF}
+      shadow-camera-right={SUN_SHADOW_HALF}
+      shadow-camera-top={SUN_SHADOW_HALF}
+      shadow-camera-bottom={-SUN_SHADOW_HALF}
+      shadow-camera-near={1}
+      shadow-camera-far={SUN_DISTANCE + 120}
+      shadow-bias={-0.0002}
+      shadow-normalBias={0.03}
+    />
+  );
 };
 
 /**
@@ -205,14 +330,37 @@ interface SceneProps {
 }
 
 /** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
+interface RemoteSuspensionEntry {
+  tracker: RemoteSuspensionTracker;
+  spec: CarDriftSpec;
+  length: number;
+  width: number;
+}
+
 const RemoteCarsAnimator: React.FC<{
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
   drivingCarId: string | null;
-}> = ({ remoteCarStatesRef, carGroupRefs, drivingCarId }) => {
+  objects: SceneObject[];
+}> = ({ remoteCarStatesRef, carGroupRefs, drivingCarId, objects }) => {
   const lastShadowTick = useRef(0);
+  const objectsRef = useRef(objects);
+  objectsRef.current = objects;
+  // One sprung-body estimator per remote car, created once per carId (no per-frame allocation)
+  const suspensions = useRef(new Map<string, RemoteSuspensionEntry>());
   useFrame(({ clock }, delta) => {
     const map = remoteCarStatesRef?.current;
+    const susps = suspensions.current;
+    if (susps.size > (map ? map.size : 0)) {
+      susps.forEach((_, id) => {
+        if (!map || !map.has(id)) {
+          susps.delete(id);
+          // Car released / player left: settle the body back onto its wheels
+          const g = carGroupRefs.current[id];
+          if (g) resetSprungPose(g);
+        }
+      });
+    }
     if (!map || map.size === 0) return;
 
     const dt = Math.min(delta, 0.05);
@@ -232,15 +380,44 @@ const RemoteCarsAnimator: React.FC<{
       rc.interpRotY += dRot * alpha;
       rc.interpSteer += (rc.targetSteer - rc.interpSteer) * alpha;
 
+      let entry = susps.get(carId);
+      if (!entry) {
+        const obj = objectsRef.current.find((o) => o.id === carId);
+        const kind = obj?.kind ?? 'bmw_e46_coupe';
+        entry = {
+          tracker: createRemoteSuspensionTracker(),
+          spec: applyTuningToDriftSpec(CAR_DRIFT_SPECS[kind], kind, obj?.tuning),
+          length: CATALOG[kind].length,
+          width: CATALOG[kind].width,
+        };
+        susps.set(carId, entry);
+      }
+      // No pitch/roll on the wire: estimate body motion from signed speed & yaw rate
+      const signedSpeed = rc.vx * Math.sin(rc.interpRotY) + rc.vz * Math.cos(rc.interpRotY);
+      stepRemoteSuspension(
+        entry.tracker,
+        entry.spec,
+        rc.interpX,
+        rc.interpZ,
+        rc.interpRotY,
+        signedSpeed,
+        entry.length,
+        entry.width,
+        dt
+      );
+      const susp = entry.tracker.susp;
+
       const grp = carGroupRefs.current[carId];
       if (grp) {
-        const gy = getGroundY(rc.interpX, rc.interpZ);
-        const tilt = getRampTilt(rc.interpX, rc.interpZ, rc.interpRotY);
-        grp.position.set(rc.interpX, gy, rc.interpZ);
+        grp.position.set(rc.interpX, susp.roadY, rc.interpZ);
         grp.rotation.order = 'YXZ';
-        grp.rotation.set(tilt.pitch, rc.interpRotY, tilt.roll);
+        grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
+        applySprungPose(grp, susp.heave, susp.bodyPitch, susp.bodyRoll);
       }
-      if (Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004) {
+      if (
+        Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004 ||
+        Math.abs(susp.heaveVel) + Math.abs(susp.pitchVel) + Math.abs(susp.rollVel) > 0.05
+      ) {
         movedAny = true;
       }
     });
@@ -328,6 +505,7 @@ const WalkthroughController: React.FC<{
 
   // Live 2D rigid-body drift physics state (mutated at 60 FPS, committed to React on exit)
   const driveState = useRef<DriftCarState>(createInitialDriftState());
+  const exitPose = useRef<CarRoadPose>({ y: 0, pitch: 0, roll: 0 });
   const chaseCamPos = useRef(new THREE.Vector3());
   const chaseCamLook = useRef(new THREE.Vector3());
   const chaseCamInitialized = useRef(false);
@@ -366,13 +544,15 @@ const WalkthroughController: React.FC<{
         rotationY: ds.rotY,
       });
 
-      // Reset any dynamic suspension roll/pitch on the car group when exiting (preserving ramp tilt)
+      // Park the car on the same 4-wheel road pose parked cars use, and settle the sprung body
       const prevGroup = carGroupRefs.current[prevId];
-      if (prevGroup) {
-        const exitTilt = getRampTilt(ds.x, ds.z, ds.rotY);
-        prevGroup.position.set(ds.x, getGroundY(ds.x, ds.z), ds.z);
+      if (prevGroup && car) {
+        const exitSpec = CATALOG[car.kind];
+        const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current);
+        prevGroup.position.set(ds.x, pose.y, ds.z);
         prevGroup.rotation.order = 'YXZ';
-        prevGroup.rotation.set(exitTilt.pitch, ds.rotY, exitTilt.roll);
+        prevGroup.rotation.set(pose.pitch, ds.rotY, pose.roll);
+        resetSprungPose(prevGroup);
       }
 
       if (car) {
@@ -500,9 +680,24 @@ const WalkthroughController: React.FC<{
       }
     };
 
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      return ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable;
+    };
+    // Release all held keys when focus leaves the page (Alt-Tab, switching tabs) so the car doesn't keep going
+    const releaseAllKeys = () => {
+      for (const code of Object.keys(keys.current)) keys.current[code] = false;
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) releaseAllKeys();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       // Workshop menu (or another modal) owns the keyboard
       if (isUiModalOpen()) return;
+      // Typing a nickname / room code must not drive, open doors or toggle the gate
+      if (isTypingTarget(e.target)) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
@@ -526,6 +721,8 @@ const WalkthroughController: React.FC<{
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseAllKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       // Commit car position if user switched out of walkthrough while still driving
@@ -534,8 +731,19 @@ const WalkthroughController: React.FC<{
         const ds = driveState.current;
         const grp = carGroupRefs.current[activeId];
         if (grp) {
-          grp.rotation.order = 'YXZ';
-          grp.rotation.set(0, ds.rotY, 0);
+          // Same parked pose as a normal exit: 4-wheel road pose + body settled on its wheels
+          const car = objectsRef.current.find((o) => o.id === activeId);
+          if (car) {
+            const cs = CATALOG[car.kind];
+            const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, cs.length, cs.width, exitPose.current);
+            grp.position.set(ds.x, pose.y, ds.z);
+            grp.rotation.order = 'YXZ';
+            grp.rotation.set(pose.pitch, ds.rotY, pose.roll);
+          } else {
+            grp.rotation.order = 'YXZ';
+            grp.rotation.set(0, ds.rotY, 0);
+          }
+          resetSprungPose(grp);
         }
         updateObjRef.current(activeId, {
           x: Math.round(ds.x * 100) / 100,
@@ -550,6 +758,8 @@ const WalkthroughController: React.FC<{
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseAllKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (document.pointerLockElement === dom) {
         document.exitPointerLock?.();
       }
@@ -663,18 +873,26 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
       }
 
-      // Apply 60 FPS transform + ramp slope + dynamic suspension roll/pitch directly to the car's Three.js Group
-      const carGroundY = getGroundY(ds.x, ds.z);
-      const rampTilt = getRampTilt(ds.x, ds.z, ds.rotY);
+      // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
+      stepCarSuspension(ds, spec, driftSpec, dt);
+
+      // Apply 60 FPS transform (road pose + suspension deviation) directly to the car's Three.js Group
+      const carGroundY = ds.roadY;
       if (carGroup) {
-        carGroup.position.set(ds.x, carGroundY, ds.z);
+        // Wheels & contact shadow follow the road; only the sprung body moves on the springs
+        carGroup.position.set(ds.x, ds.roadY, ds.z);
         carGroup.rotation.order = 'YXZ';
-        carGroup.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
+        carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
+        applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
       }
 
-      // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car is actually moving
+      // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
       if (
-        Math.abs(ds.x - prevCarX) + Math.abs(ds.z - prevCarZ) + Math.abs(ds.rotY - prevCarRot) > 0.002 &&
+        Math.abs(ds.x - prevCarX) +
+          Math.abs(ds.z - prevCarZ) +
+          Math.abs(ds.rotY - prevCarRot) +
+          (Math.abs(ds.heaveVel) + Math.abs(ds.pitchVel) + Math.abs(ds.rollVel)) * dt >
+          0.002 &&
         now - lastDriveShadowTime.current >= 0.033
       ) {
         lastDriveShadowTime.current = now;
@@ -745,12 +963,13 @@ const WalkthroughController: React.FC<{
         const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
         const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
 
-        camera.position.set(camX, carGroundY + driverLocalY + crankShakeY, camZ);
+        // Head follows the body heave partially (neck soaks up the rest)
+        camera.position.set(camX, carGroundY + ds.heave * 0.6 + driverLocalY + crankShakeY, camZ);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
-          pitch.current - (ds.bodyPitch + rampTilt.pitch) * 0.45,
+          pitch.current - ds.chassisPitch * 0.45,
           worldYaw,
-          -(ds.bodyRoll + rampTilt.roll) * 0.55,
+          -ds.chassisRoll * 0.55,
           'YXZ'
         );
         camera.quaternion.setFromEuler(euler.current);
@@ -760,9 +979,9 @@ const WalkthroughController: React.FC<{
           wheelGroupRef.current.visible = true;
           const cx = ds.x + crankShakeX * 1.4 * cosR + driverLocalZ * sinR;
           const cz = ds.z - crankShakeX * 1.4 * sinR + driverLocalZ * cosR;
-          wheelGroupRef.current.position.set(cx, carGroundY + driverLocalY + crankShakeY * 1.4, cz);
+          wheelGroupRef.current.position.set(cx, ds.chassisY + driverLocalY + crankShakeY * 1.4, cz);
           wheelGroupRef.current.rotation.order = 'YXZ';
-          wheelGroupRef.current.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
+          wheelGroupRef.current.rotation.set(ds.chassisPitch, ds.rotY, ds.chassisRoll);
           // Steering wheel rotates ~1.5 turns from lock to lock
           rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
 
@@ -786,7 +1005,7 @@ const WalkthroughController: React.FC<{
             gl,
             scene,
             ds.x,
-            carGroundY,
+            ds.chassisY,
             ds.z,
             ds.rotY,
             spec.width,
@@ -1106,12 +1325,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
-        toneMapping: THREE.ACESFilmicToneMapping,
+        // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
+        toneMapping: THREE.NeutralToneMapping,
         toneMappingExposure: 1.0,
       }}
       onPointerMissed={handleBackgroundClick}
     >
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
+      <DevRenderProbe />
       <SmartShadowUpdater
         objects={objects}
         liftHeight={liftHeight}
@@ -1126,28 +1347,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
       )}
 
+      <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.58 : 0.98]} />
-      <ambientLight intensity={rayTracing ? 0.22 : 0.46} color="#f5f8fc" />
+      {/* Lower flat fill than before so walls keep contrast; in Ray Tracing mode the global IBL adds the rest */}
+      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.75]} />
+      <ambientLight intensity={rayTracing ? 0.08 : 0.16} color="#f5f8fc" />
 
-      <directionalLight
-        position={[14, 28, 20]}
-        intensity={rayTracing ? 1.52 : 1.12}
-        color={rayTracing ? '#fff9ee' : '#ffffff'}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-radius={rayTracing ? 2.5 : 2}
-        shadow-camera-left={-95}
-        shadow-camera-right={95}
-        shadow-camera-top={95}
-        shadow-camera-bottom={-95}
-        shadow-camera-near={2}
-        shadow-camera-far={220}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.025}
-      />
+      <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
       {/* Consolidated 3 balanced overhead interior lights (40% less per-pixel PBR lighting shader work!) */}
       <pointLight
@@ -1155,7 +1362,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         intensity={rayTracing ? (gateOpen ? 15 : 12) : 15}
         distance={19}
         decay={2}
-        color={gateOpen ? '#fff8ec' : '#f8fbff'}
+        color={gateOpen ? '#fff6e8' : '#f8fbff'}
       />
       <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
       <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />
@@ -1184,6 +1391,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
         drivingCarId={drivingCarId}
+        objects={objects}
       />
 
       <DriftEffects
@@ -1191,6 +1399,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         objects={objects}
       />
+
+      <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <Hall
         showGrid={showGrid}

@@ -1,9 +1,11 @@
-import React, { Component, ReactNode, useEffect, useMemo } from 'react';
+import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGLTF } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { IBL_HOLDER } from '../../utils/lighting';
 import type { CarTuning } from '../../utils/carTuning';
 import {
   addMeshToRig,
@@ -93,7 +95,7 @@ useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
 
 interface PaintPartTemplate {
   geometry: THREE.BufferGeometry;
-  /** -1 = body, 0..3 = wheel (hub-centred, see carWheelRig) */
+  /** -1 = sprung body, 0..3 = unsprung wheel (hub-centred, see carWheelRig) */
   wheelIndex: number;
   tire: boolean;
   normalMap: THREE.Texture | null;
@@ -318,6 +320,7 @@ function getOrBuildCarTemplate(
       baked.computeVertexNormals();
     }
 
+    // Recognized tyre geometry is always unsprung (each triangle to its wheel, roof-rack spares stay on the body)
     const tire = TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test((mat.name || '').toLowerCase());
     for (const part of splitGeometryByWheel(baked, wheelZones, tire)) {
       routeBakedGeometry(part.geometry, mat, meshName, part.wheelIndex, tire && part.wheelIndex >= 0);
@@ -383,7 +386,7 @@ function getOrBuildCarTemplate(
       opacity,
       depthWrite: !isGlass,
       side: origStd.side,
-      envMapIntensity: isGlass ? 0.72 : 0.42,
+      envMapIntensity: isGlass ? 0.85 : 0.45,
     });
 
     // Optimize texture anisotropy for crispness without 16x sampling overhead
@@ -495,7 +498,8 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
   const { wrapper, rig, paintMaterials } = useMemo(() => {
-    // Body group + 4 hub pivots (camber / toe / spacers / tyre size); see carWheelRig
+    // root -> tuning body (ride height) -> sprung body (Scene's suspension) + 4 wheel hubs
+    // (camber / toe / spacers / tyre size) that stay on the road; see carWheelRig
     const rig = createTuningRig(template.wheelZones);
     const root = rig.root;
     const paintMats: THREE.MeshStandardMaterial[] = [];
@@ -540,7 +544,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     shadowProxy.frustumCulled = true;
     shadowProxy.matrixAutoUpdate = false;
     shadowProxy.updateMatrix();
-    rig.body.add(shadowProxy);
+    rig.sprung.add(shadowProxy);
 
     return { wrapper: root, rig, paintMaterials: paintMats };
   }, [template]);
@@ -567,7 +571,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mat.color.copy(paintCol);
       mat.roughness = isLightPaint ? 0.44 : 0.34;
       mat.metalness = isLightPaint ? 0.14 : 0.26;
-      mat.envMapIntensity = isLightPaint ? 0.38 : 0.5;
+      mat.envMapIntensity = isLightPaint ? 0.55 : 0.7;
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
@@ -577,6 +581,31 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     applyTuningPose(rig, kind, tuning);
     requestShadowMapUpdate(2);
   }, [rig, kind, tuning]);
+
+  // Pin the baked IBL cube map (see SceneEnvironment) onto the car's own materials, so paint,
+  // glass and trim reflect in every mode without making the whole scene sample the env map.
+  // An explicit envMap also keeps each material's own envMapIntensity (scene.environment would
+  // override it with scene.environmentIntensity).
+  const boundEnvRef = useRef<THREE.Texture | null>(null);
+  const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
+  useFrame(() => {
+    const env = IBL_HOLDER.environment;
+    // Re-bind when the env OR the material set changes (e.g. a layout import swaps the car kind
+    // under the same object id, which rebuilds the template and paint materials)
+    if (env === boundEnvRef.current && paintMaterials === boundMatsRef.current) return;
+    boundEnvRef.current = env;
+    boundMatsRef.current = paintMaterials;
+    const apply = (mat: THREE.Material) => {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial || std.envMap === env) return;
+      // Toggling envMap on/off changes shader defines; swapping one env texture for another does not
+      const togglesDefine = (std.envMap === null) !== (env === null);
+      std.envMap = env;
+      if (togglesDefine) std.needsUpdate = true;
+    };
+    for (const mat of paintMaterials) apply(mat);
+    for (const part of template.staticParts) apply(part.material);
+  });
 
   return <primitive object={wrapper} />;
 });

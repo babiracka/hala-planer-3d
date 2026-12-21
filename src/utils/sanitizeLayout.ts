@@ -1,0 +1,151 @@
+import {
+  CATALOG,
+  isRackKind,
+  isWidthConfigurableKind,
+  LIFT_SPECS,
+  ObjectKind,
+  RACK_SPECS,
+  SceneObject,
+  WIDTH_SPECS,
+} from '../types';
+import { YARD } from './geometry';
+import { sanitizeTuning, tuningEquals } from './carTuning';
+
+const MAX_LABEL_LENGTH = 60;
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+/** Wraps an angle to (-π, π]; huge values would also break PeerJS binary serialization. */
+export function normalizeAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function isKnownKind(kind: unknown): kind is ObjectKind {
+  return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(CATALOG, kind);
+}
+
+/** Turns one untrusted object (localStorage, JSON file, URL, multiplayer) into a valid SceneObject, or null. */
+export function sanitizeSceneObject(raw: unknown): SceneObject | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (!isKnownKind(o.kind)) return null;
+  const kind = o.kind;
+  const id = typeof o.id === 'string' && o.id ? o.id.slice(0, 80) : null;
+  if (!id) return null;
+
+  const obj: SceneObject = {
+    id,
+    kind,
+    label: (typeof o.label === 'string' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
+    x: clamp(finiteOr(o.x, 0), YARD.X_MIN, YARD.X_MAX),
+    z: clamp(finiteOr(o.z, 0), YARD.Z_MIN, YARD.Z_MAX),
+    rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
+  };
+  if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
+  if (isRackKind(kind) && typeof o.customHeight === 'number' && Number.isFinite(o.customHeight)) {
+    obj.customHeight = clamp(o.customHeight, RACK_SPECS.MIN_HEIGHT, RACK_SPECS.MAX_HEIGHT);
+  }
+  if (isRackKind(kind) && typeof o.shelfLevels === 'number' && Number.isFinite(o.shelfLevels)) {
+    obj.shelfLevels = clamp(Math.round(o.shelfLevels), RACK_SPECS.MIN_LEVELS, RACK_SPECS.MAX_LEVELS);
+  }
+  if (isWidthConfigurableKind(kind) && typeof o.customWidth === 'number' && Number.isFinite(o.customWidth)) {
+    obj.customWidth = clamp(o.customWidth, WIDTH_SPECS.MIN_WIDTH, WIDTH_SPECS.MAX_WIDTH);
+  }
+  // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
+  if (CATALOG[kind].category === 'car') {
+    const tuning = sanitizeTuning(o.tuning, id);
+    if (tuning) obj.tuning = tuning;
+  }
+  return obj;
+}
+
+/** Drops invalid entries and duplicate ids. */
+export function sanitizeObjects(raw: unknown): SceneObject[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SceneObject[] = [];
+  for (const entry of raw) {
+    const obj = sanitizeSceneObject(entry);
+    if (!obj || seen.has(obj.id)) continue;
+    seen.add(obj.id);
+    out.push(obj);
+  }
+  return out;
+}
+
+export function sanitizeLiftHeight(raw: unknown): number {
+  return clamp(finiteOr(raw, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
+}
+
+/** Parses a saved layout payload ({ objects, liftHeight }). Returns null when nothing usable is inside. */
+export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[]; liftHeight: number } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (!Array.isArray(p.objects)) return null;
+  const objects = sanitizeObjects(p.objects);
+  // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
+  if (objects.length === 0 && p.objects.length > 0) return null;
+  return { objects, liftHeight: sanitizeLiftHeight(p.liftHeight) };
+}
+
+/** Validates a car pose received over the network. Returns null for non-finite values. */
+export function sanitizePose(
+  x: unknown,
+  z: unknown,
+  rotY: unknown
+): { x: number; z: number; rotY: number } | null {
+  if (typeof x !== 'number' || typeof z !== 'number' || typeof rotY !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(rotY)) return null;
+  return {
+    x: Math.round(clamp(x, YARD.X_MIN, YARD.X_MAX) * 100) / 100,
+    z: Math.round(clamp(z, YARD.Z_MIN, YARD.Z_MAX) * 100) / 100,
+    rotY: normalizeAngle(rotY),
+  };
+}
+
+/** Same object apart from where it stands (x, z, rotation) */
+export function sameExceptPose(a: SceneObject, b: SceneObject): boolean {
+  return sameObject({ ...a, x: 0, z: 0, rotationY: 0 }, { ...b, x: 0, z: 0, rotationY: 0 });
+}
+
+function sameObject(a: SceneObject, b: SceneObject): boolean {
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.label === b.label &&
+    a.x === b.x &&
+    a.z === b.z &&
+    a.rotationY === b.rotationY &&
+    a.color === b.color &&
+    a.customWidth === b.customWidth &&
+    a.customHeight === b.customHeight &&
+    a.shelfLevels === b.shelfLevels &&
+    tuningEquals(a.tuning, b.tuning)
+  );
+}
+
+/**
+ * Returns `next`, but reuses objects from `prev` that did not change, so memoized 3D objects
+ * don't re-render when a synced layout arrives. Returns `prev` itself when nothing changed.
+ */
+export function mergePreservingRefs(prev: SceneObject[], next: SceneObject[]): SceneObject[] {
+  const byId = new Map(prev.map((o) => [o.id, o]));
+  let changed = prev.length !== next.length;
+  const merged = next.map((o, i) => {
+    const old = byId.get(o.id);
+    if (old && sameObject(old, o)) {
+      if (prev[i] !== old) changed = true;
+      return old;
+    }
+    changed = true;
+    return o;
+  });
+  return changed ? merged : prev;
+}

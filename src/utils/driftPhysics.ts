@@ -1,6 +1,7 @@
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
+import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -37,6 +38,12 @@ export interface CarDriftSpec {
   rollFactor: number;
   /** Body pitch multiplier (rad per m/s^2 longitudinal accel) */
   pitchFactor: number;
+  /** Suspension natural frequency for heave & pitch (Hz, higher = stiffer springs) */
+  suspFreqHz: number;
+  /** Suspension damping ratio (<1 overshoots; ~0.25 wallowy, ~0.5 taut) */
+  suspZeta: number;
+  /** Bump-stop compression travel (m) */
+  suspTravel: number;
 }
 
 export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
@@ -58,6 +65,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.92,
     rollFactor: 0.0062,
     pitchFactor: 0.0046,
+    suspFreqHz: 2.0,
+    suspZeta: 0.42,
+    suspTravel: 0.06,
   },
   bmw_e46_compact: {
     drivetrain: 'RWD',
@@ -76,6 +86,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.84, // Short overhang -> eager tail!
     rollFactor: 0.0066,
     pitchFactor: 0.0048,
+    suspFreqHz: 1.95,
+    suspZeta: 0.4,
+    suspTravel: 0.06,
   },
   mazda_mx5_nb: {
     drivetrain: 'RWD',
@@ -94,6 +107,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.78, // Lightweight roadster -> ultra-snappy transitions!
     rollFactor: 0.0054,
     pitchFactor: 0.0042,
+    suspFreqHz: 2.35,
+    suspZeta: 0.5,
+    suspTravel: 0.045,
   },
   // AWD Rally Powerslider
   subaru_forester_mk2: {
@@ -113,6 +129,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.98,
     rollFactor: 0.0082, // Taller SUV body roll
     pitchFactor: 0.0058,
+    suspFreqHz: 1.5,
+    suspZeta: 0.32,
+    suspTravel: 0.085,
   },
   // FWD Handbrake Sliders
   mini_cooper_2000: {
@@ -132,6 +151,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.82,
     rollFactor: 0.0052,
     pitchFactor: 0.0044,
+    suspFreqHz: 2.15,
+    suspZeta: 0.45,
+    suspTravel: 0.05,
   },
   nissan_cube: {
     drivetrain: 'FWD',
@@ -150,6 +172,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 0.95,
     rollFactor: 0.0105, // Tall boxy body lean!
     pitchFactor: 0.0068,
+    suspFreqHz: 1.15,
+    suspZeta: 0.24,
+    suspTravel: 0.08,
   },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
@@ -169,6 +194,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     inertiaFactor: 1,
     rollFactor: 0.008,
     pitchFactor: 0.006,
+    suspFreqHz: 1.3,
+    suspZeta: 0.26,
+    suspTravel: 0.07,
   },
   ravaglioli_kps32: getDefaultDriftSpec(),
   workbench: getDefaultDriftSpec(),
@@ -205,6 +233,9 @@ function getDefaultDriftSpec(): CarDriftSpec {
     inertiaFactor: 0.92,
     rollFactor: 0.0065,
     pitchFactor: 0.005,
+    suspFreqHz: 1.75,
+    suspZeta: 0.36,
+    suspTravel: 0.065,
   };
 }
 
@@ -217,7 +248,7 @@ export interface DriftInput {
   clutchKick: number; // 0 or 1 (Shift)
 }
 
-export interface DriftCarState {
+export interface DriftCarState extends SuspensionState {
   carId: string | null;
   x: number;
   z: number;
@@ -233,10 +264,9 @@ export interface DriftCarState {
   yawRate: number;
   /** Front wheel steering angle (rad, positive = left) */
   steer: number;
-  /** Smooth chassis roll angle (rad) */
-  bodyRoll: number;
-  /** Smooth chassis pitch angle (rad) */
-  bodyPitch: number;
+  /** World velocity at the previous suspension step (for measured chassis accel) */
+  suspPrevVx: number;
+  suspPrevVz: number;
   /** Current slip angle magnitude (degrees) */
   slipAngleDeg: number;
   /** Signed slip angle (radians, velocity direction minus heading) */
@@ -268,6 +298,9 @@ export function createInitialDriftState(
   rotY = 0
 ): DriftCarState {
   return {
+    ...createSuspensionState(),
+    suspPrevVx: 0,
+    suspPrevVz: 0,
     carId,
     x,
     z,
@@ -278,8 +311,6 @@ export function createInitialDriftState(
     vLat: 0,
     yawRate: 0,
     steer: 0,
-    bodyRoll: 0,
-    bodyPitch: 0,
     slipAngleDeg: 0,
     slipAngleRad: 0,
     rearWheelSlip: 0,
@@ -496,8 +527,6 @@ export function stepDriftPhysics(
   const SUBSTEPS = 4;
   const subDt = dt / SUBSTEPS;
 
-  let accumLatAccel = 0;
-  let accumLongAccel = 0;
   let hitAnyWall = false;
 
   for (let step = 0; step < SUBSTEPS; step++) {
@@ -831,8 +860,6 @@ export function stepDriftPhysics(
       ds.yawRate = omega;
     }
 
-    accumLongAccel += aFwd;
-    accumLatAccel += aLat;
   }
 
   // Recompute final car-frame velocity & telemetry metrics
@@ -914,16 +941,48 @@ export function stepDriftPhysics(
     }
   }
 
-  // Smooth suspension body roll & pitch (for realistic visual tilt in chase & cockpit view)
-  const avgLatAccel = accumLatAccel / SUBSTEPS;
-  const avgLongAccel = accumLongAccel / SUBSTEPS;
-  // Positive latAccel (turning left) leans roof outward to the right (-X => positive Z roll)
-  const targetRoll = clamp(avgLatAccel * driftSpec.rollFactor, -0.095, 0.095);
-  // Positive accel squats rear (nose lifts -> negative X pitch around +X left axis)
-  const targetPitch = clamp(-avgLongAccel * driftSpec.pitchFactor, -0.055, 0.055);
-  const suspLerp = Math.min(1, dt * 10);
-  ds.bodyRoll += (targetRoll - ds.bodyRoll) * suspLerp;
-  ds.bodyPitch += (targetPitch - ds.bodyPitch) * suspLerp;
-
+  // Rough ground (paving, grass ruts) rattles the body: a small disturbance of the sprung
+  // state, which stepCarSuspension then lets the springs absorb
   applySurfaceBodyShake(ds, sc.roughness, finalSpeed);
+}
+
+/**
+ * Step the sprung body (heave / pitch / roll spring-dampers + road shape) of the
+ * locally driven car. Driven by the car's *measured* accelerations, so braking,
+ * throttle, cornering, drifts and wall / car impacts all load the springs.
+ */
+export function stepCarSuspension(
+  ds: DriftCarState,
+  carSpec: CatalogItem,
+  driftSpec: CarDriftSpec,
+  dt: number
+): void {
+  // World-frame acceleration projected onto the car's axes: includes centripetal,
+  // slip-angle changes and impacts consistently (no rotating-frame artefacts)
+  let aLong = 0;
+  let aLat = 0;
+  if (dt > 0) {
+    const ax = (ds.vx - ds.suspPrevVx) / dt;
+    const az = (ds.vz - ds.suspPrevVz) / dt;
+    const sinR = Math.sin(ds.rotY);
+    const cosR = Math.cos(ds.rotY);
+    aLong = ax * sinR + az * cosR;
+    aLat = ax * cosR - az * sinR; // + toward the car's left (+X local)
+  }
+  ds.suspPrevVx = ds.vx;
+  ds.suspPrevVz = ds.vz;
+  // `colliding` marks wall / car hits: only those velocity jumps become an impact impulse
+  stepSuspension(
+    ds,
+    driftSpec,
+    ds.x,
+    ds.z,
+    ds.rotY,
+    carSpec.length,
+    carSpec.width,
+    aLong,
+    aLat,
+    dt,
+    ds.colliding
+  );
 }
