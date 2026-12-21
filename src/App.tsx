@@ -35,6 +35,8 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
+import { useVoiceChat } from './utils/useVoiceChat';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -717,6 +719,15 @@ export function App() {
     };
   }, [showToast, applyReplicatedCarPose]);
 
+  // Proximity voice chat (after the manager exists): call mesh, 5 Hz poses, push-to-talk
+  const voice = useVoiceChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    remoteCarStatesRef,
+  });
+
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
   // instead of leaving a frozen, half-interpolated ghost.
@@ -1016,7 +1027,10 @@ export function App() {
           onCopyRoomLink={handleMpCopyRoomLink}
           onSelectCarToDrive={handleDriveSelectedCar}
           onExitCar={handleExitCar}
+          voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
+          speakingPeerIds={voice.speaking}
         />
+        <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls
