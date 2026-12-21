@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -17,6 +17,12 @@ import {
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { Hall } from './Hall';
+import {
+  COCKPIT_DRIVER_X,
+  CockpitInterior,
+  createMirrorRenderRig,
+  updateCockpitMirrors,
+} from './CockpitInterior';
 import { RayTracingEffects } from './RayTracingEffects';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
@@ -239,60 +245,10 @@ const RemoteCarsAnimator: React.FC<{
   return null;
 };
 
-/** Animated 3D cockpit steering wheel & dashboard visible when driving inside a car */
-const CockpitSteeringWheel: React.FC<{
-  wheelGroupRef: React.RefObject<THREE.Group>;
-  rimRef: React.RefObject<THREE.Group>;
-}> = ({ wheelGroupRef, rimRef }) => (
-  <group ref={wheelGroupRef} visible={false}>
-    {/* Sleek dark dashboard cowl */}
-    <mesh position={[0, -0.26, 0.14]}>
-      <boxGeometry args={[0.92, 0.22, 0.34]} />
-      <meshStandardMaterial color="#181b22" roughness={0.78} metalness={0.12} />
-    </mesh>
-    {/* Subtle green/amber instrument cluster glow */}
-    <mesh position={[0, -0.14, 0.11]} rotation={[-0.25, 0, 0]}>
-      <boxGeometry args={[0.32, 0.08, 0.02]} />
-      <meshStandardMaterial color="#0f172a" emissive="#38bdf8" emissiveIntensity={0.55} />
-    </mesh>
-    {/* Rotating 3-spoke sport steering wheel */}
-    <group ref={rimRef} position={[0, -0.16, -0.02]} rotation={[0.26, 0, 0]}>
-      <mesh>
-        <torusGeometry args={[0.165, 0.019, 12, 32]} />
-        <meshStandardMaterial color="#111318" roughness={0.62} metalness={0.2} />
-      </mesh>
-      {/* Top red center-mark racing stripe */}
-      <mesh position={[0, 0.165, 0]}>
-        <boxGeometry args={[0.024, 0.036, 0.042]} />
-        <meshStandardMaterial color="#ef4444" roughness={0.35} />
-      </mesh>
-      {/* Center horn hub */}
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.046, 0.046, 0.032, 16]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.45} />
-      </mesh>
-      {/* 3 aluminum spokes */}
-      <mesh position={[-0.085, -0.01, 0]}>
-        <boxGeometry args={[0.14, 0.026, 0.016]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.28} />
-      </mesh>
-      <mesh position={[0.085, -0.01, 0]}>
-        <boxGeometry args={[0.14, 0.026, 0.016]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.28} />
-      </mesh>
-      <mesh position={[0, -0.085, 0]}>
-        <boxGeometry args={[0.028, 0.14, 0.016]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.28} />
-      </mesh>
-    </group>
-  </group>
-);
-
 /**
  * First-person WASD walkthrough + interactive car driving controller:
  * - On foot: eye height 1.70 m, proximity detection near cars, E/click to open door & enter.
- * - Inside car: driver-seat first-person view + animated 3D steering wheel + 60 FPS Ackermann WASD driving
- *   with live SAT wall/car collision detection and clean exit back onto foot beside the car.
+ * - Inside car: LHD driver-seat cockpit view + MOMO Prototipo wheel + live mirrors + 60 FPS drift physics.
  */
 const WalkthroughController: React.FC<{
   objects: SceneObject[];
@@ -323,7 +279,7 @@ const WalkthroughController: React.FC<{
   onPointerLockChange,
   onLocalCarStateSample,
 }) => {
-  const { camera, gl } = useThree();
+  const { camera, gl, scene } = useThree();
   const keys = useRef<Record<string, boolean>>({});
   const yaw = useRef(-Math.PI / 2); // On-foot world yaw
   const pitch = useRef(-0.04);
@@ -371,6 +327,15 @@ const WalkthroughController: React.FC<{
   const activeCarRef = useRef<SceneObject | null>(null);
   const wheelGroupRef = useRef<THREE.Group>(null);
   const rimRef = useRef<THREE.Group>(null);
+  const speedNeedleRef = useRef<THREE.Group>(null);
+  const rpmNeedleRef = useRef<THREE.Group>(null);
+  const mirrorRig = useMemo(() => createMirrorRenderRig(), []);
+
+  useEffect(() => {
+    return () => {
+      mirrorRig.dispose();
+    };
+  }, [mirrorRig]);
 
   // Sync enter / exit car transitions
   useEffect(() => {
@@ -450,7 +415,7 @@ const WalkthroughController: React.FC<{
   // Initial walkthrough camera & input listeners
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
-    persp.fov = 65;
+    persp.fov = 68;
     persp.near = 0.05;
     persp.updateProjectionMatrix();
     camera.position.set(1.5, 1.7, 7.25);
@@ -725,7 +690,8 @@ const WalkthroughController: React.FC<{
         const targetDriftLook = ds.isDrifting ? Math.max(-0.32, Math.min(0.32, ds.slipAngleRad * 0.36)) : 0;
         smoothDriftLookYaw.current += (targetDriftLook - smoothDriftLookYaw.current) * Math.min(1, dt * 6);
 
-        const driverLocalX = spec.width * 0.21; // Left driver seat (LHD)
+        // Driver sits authentically on the LEFT side (LHD) of the full-width cabin
+        const driverLocalX = COCKPIT_DRIVER_X;
         const driverLocalY = Math.max(1.04, spec.height * 0.79);
         const driverLocalZ = spec.length * 0.14; // Clear view over hood & out windshield
 
@@ -742,17 +708,46 @@ const WalkthroughController: React.FC<{
         );
         camera.quaternion.setFromEuler(euler.current);
 
-        // Position & animate 3D cockpit steering wheel directly in front of driver seat
+        // Anchor the full-width LHD cockpit on the car's centerline so the driver sits on the left
         if (wheelGroupRef.current && rimRef.current) {
           wheelGroupRef.current.visible = true;
-          const wheelZ = driverLocalZ + 0.42;
-          const wx = ds.x + (driverLocalX + crankShakeX * 1.4) * cosR + wheelZ * sinR;
-          const wz = ds.z - (driverLocalX + crankShakeX * 1.4) * sinR + wheelZ * cosR;
-          wheelGroupRef.current.position.set(wx, carGroundY + driverLocalY - 0.04 + crankShakeY * 1.4, wz);
+          const cx = ds.x + crankShakeX * 1.4 * cosR + driverLocalZ * sinR;
+          const cz = ds.z - crankShakeX * 1.4 * sinR + driverLocalZ * cosR;
+          wheelGroupRef.current.position.set(cx, carGroundY + driverLocalY + crankShakeY * 1.4, cz);
           wheelGroupRef.current.rotation.order = 'YXZ';
           wheelGroupRef.current.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
           // Steering wheel rotates ~1.5 turns from lock to lock
           rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
+
+          // Live analog speedometer & tachometer needles
+          const speedKmh = Math.hypot(ds.vx, ds.vz) * 3.6;
+          if (speedNeedleRef.current) {
+            const speedFrac = Math.min(1, speedKmh / 240);
+            speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
+          }
+          if (rpmNeedleRef.current) {
+            const rpmFrac = Math.min(
+              0.96,
+              0.12 + ((speedKmh % 48) / 56) + (throttle > 0 ? 0.2 : 0) + (ds.isDrifting ? 0.16 : 0)
+            );
+            rpmNeedleRef.current.rotation.z = -2.35 + rpmFrac * 4.7;
+          }
+
+          // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
+          updateCockpitMirrors(
+            mirrorRig,
+            gl,
+            scene,
+            ds.x,
+            carGroundY,
+            ds.z,
+            ds.rotY,
+            spec.width,
+            spec.length,
+            spec.height,
+            wheelGroupRef.current,
+            carGroup ?? null
+          );
         }
       }
 
@@ -879,7 +874,15 @@ const WalkthroughController: React.FC<{
     }
   });
 
-  return <CockpitSteeringWheel wheelGroupRef={wheelGroupRef} rimRef={rimRef} />;
+  return (
+    <CockpitInterior
+      cockpitRef={wheelGroupRef}
+      wheelRimRef={rimRef}
+      speedNeedleRef={speedNeedleRef}
+      rpmNeedleRef={rpmNeedleRef}
+      mirrorRig={mirrorRig}
+    />
+  );
 };
 
 /**
