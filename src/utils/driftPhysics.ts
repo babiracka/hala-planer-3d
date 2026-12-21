@@ -1,5 +1,6 @@
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import type { CarCollisionHit } from './turningPath';
+import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -254,6 +255,10 @@ export interface DriftCarState {
   driftGraceTimer: number;
   /** True when touching a wall/obstacle */
   colliding: boolean;
+  /** Surface under each wheel, FL, FR, RL, RR (written in place every frame) */
+  wheelSurfaces: Surface[];
+  /** Surface under most wheels (HUD) */
+  surface: Surface;
 }
 
 export function createInitialDriftState(
@@ -284,6 +289,8 @@ export function createInitialDriftState(
     bestDriftScore: 0,
     driftGraceTimer: 0,
     colliding: false,
+    wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
+    surface: Surface.Concrete,
   };
 }
 
@@ -311,6 +318,118 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+/** Per-frame surface contact, aggregated per axle and per side (module scratch, zero allocation) */
+interface SurfaceContact {
+  frontLat: number;
+  rearLat: number;
+  frontLong: number;
+  rearLong: number;
+  frontStiff: number;
+  rearStiff: number;
+  /** Mean longitudinal grip of left / right wheels */
+  leftLong: number;
+  rightLong: number;
+  /** Rolling resistance of left / right wheel pairs: constant part and speed-proportional part */
+  leftRoll: number;
+  rightRoll: number;
+  leftRollDrag: number;
+  rightRollDrag: number;
+  roughness: number;
+  /** Mean top-speed multiplier of the 4 wheels */
+  topSpeed: number;
+}
+
+const SURF: SurfaceContact = {
+  frontLat: 1,
+  rearLat: 1,
+  frontLong: 1,
+  rearLong: 1,
+  frontStiff: 1,
+  rearStiff: 1,
+  leftLong: 1,
+  rightLong: 1,
+  leftRoll: 0,
+  rightRoll: 0,
+  leftRollDrag: 0,
+  rightRollDrag: 0,
+  roughness: 0,
+  topSpeed: 1,
+};
+const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0];
+
+/** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
+export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
+  const ws = ds.wheelSurfaces;
+  sampleWheelSurfaces(ds.x, ds.z, ds.rotY, carSpec.width, carSpec.length, ws);
+  const fl = SURFACE_PARAMS[ws[0]];
+  const fr = SURFACE_PARAMS[ws[1]];
+  const rl = SURFACE_PARAMS[ws[2]];
+  const rr = SURFACE_PARAMS[ws[3]];
+  SURF.frontLat = (fl.latGrip + fr.latGrip) * 0.5;
+  SURF.rearLat = (rl.latGrip + rr.latGrip) * 0.5;
+  SURF.frontLong = (fl.longGrip + fr.longGrip) * 0.5;
+  SURF.rearLong = (rl.longGrip + rr.longGrip) * 0.5;
+  SURF.frontStiff = (fl.stiffness + fr.stiffness) * 0.5;
+  SURF.rearStiff = (rl.stiffness + rr.stiffness) * 0.5;
+  SURF.leftLong = (fl.longGrip + rl.longGrip) * 0.5;
+  SURF.rightLong = (fr.longGrip + rr.longGrip) * 0.5;
+  SURF.leftRoll = (fl.rollRes + rl.rollRes) * 0.5;
+  SURF.rightRoll = (fr.rollRes + rr.rollRes) * 0.5;
+  SURF.leftRollDrag = (fl.rollDrag + rl.rollDrag) * 0.5;
+  SURF.rightRollDrag = (fr.rollDrag + rr.rollDrag) * 0.5;
+  SURF.roughness = (fl.roughness + fr.roughness + rl.roughness + rr.roughness) * 0.25;
+  SURF.topSpeed = (fl.topSpeed + fr.topSpeed + rl.topSpeed + rr.topSpeed) * 0.25;
+
+  // Majority surface for the HUD (ties go to the rear wheels, which are sampled last)
+  for (let i = 0; i < SURFACE_COUNTS.length; i++) SURFACE_COUNTS[i] = 0;
+  let best = ws[3];
+  let bestCount = 0;
+  for (let i = 0; i < 4; i++) {
+    const c = ++SURFACE_COUNTS[ws[i]];
+    if (c >= bestCount) {
+      bestCount = c;
+      best = ws[i];
+    }
+  }
+  ds.surface = best;
+  return SURF;
+}
+
+/** Traction-limited drive acceleration cap per unit of drive-axle grip (m/s^2) */
+function tractionCap(drivetrain: DrivetrainType): number {
+  return drivetrain === 'AWD' ? 13.5 : 11.0;
+}
+
+/**
+ * Rolling resistance + uneven-ground side pull. Returns the extra longitudinal deceleration
+ * magnitude; writes the yaw acceleration from left/right drag imbalance into `SURF_PULL.yaw`.
+ * Two wheels on grass drag harder than two on concrete, so the car pulls toward the grass.
+ */
+const SURF_PULL = { yaw: 0 };
+function surfaceDrag(
+  sc: SurfaceContact,
+  vFwd: number,
+  braking: boolean,
+  brakeDecel: number,
+  halfTrack: number
+): number {
+  const absV = Math.abs(vFwd);
+  const left = sc.leftRoll + sc.leftRollDrag * absV + (braking ? brakeDecel * 0.5 * sc.leftLong : 0);
+  const right = sc.rightRoll + sc.rightRollDrag * absV + (braking ? brakeDecel * 0.5 * sc.rightLong : 0);
+  // Drag on the left side yaws the nose left (positive yaw) when rolling forward, mirrored in reverse
+  const dir = vFwd >= 0 ? 1 : -1;
+  SURF_PULL.yaw = absV > 0.5 ? (left - right) * halfTrack * 0.75 * dir : 0;
+  return (sc.leftRoll + sc.rightRoll) * 0.5 + (sc.leftRollDrag + sc.rightRollDrag) * 0.5 * absV;
+}
+
+/** Small random body shake on rough ground (paving rattle, grass ruts), scaled by speed. */
+function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number): void {
+  if (roughness <= 0.01 || speed < 0.5) return;
+  const amp = roughness * Math.min(1, speed / 9);
+  ds.bodyRoll += (Math.random() - 0.5) * 0.012 * amp;
+  ds.bodyPitch += (Math.random() - 0.5) * 0.009 * amp;
+}
+
 /**
  * Step 2D slip-angle drift physics with 4 substeps per frame for rock-solid stability.
  * Seamlessly blends crisp Ackermann parking kinematics at low speed with realistic
@@ -328,8 +447,16 @@ export function stepDriftPhysics(
   checkWallOnly?: (nx: number, nz: number, nRotY: number) => boolean
 ): void {
   const insideHall = isPositionInsideHall(ds.x, ds.z);
-  // Polished epoxy workshop floor is slightly slicker than outdoor rough concrete -> easier low-speed slides!
-  const surfaceGrip = insideHall ? 0.86 : 1.0;
+  // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
+  const sc = updateSurfaceContact(ds, carSpec);
+  const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
+  const driveLong =
+    driftSpec.drivetrain === 'RWD'
+      ? sc.rearLong
+      : driftSpec.drivetrain === 'FWD'
+        ? sc.frontLong
+        : (sc.frontLong + sc.rearLong) * 0.5;
+  let wheelspinExcess = 0;
   const maxFwd = insideHall ? driftSpec.maxSpeedInside : driftSpec.maxSpeedOutside;
   const maxRev = insideHall ? Math.min(3.0, driftSpec.maxReverseSpeed) : driftSpec.maxReverseSpeed;
 
@@ -386,26 +513,37 @@ export function stepDriftPhysics(
 
     // === 1. LONGITUDINAL TIRE FORCES (Throttle, Clutch-Kick, Braking, Handbrake, Drag) ===
     let aFwd = 0;
+    let isBraking = false;
+    const surfaceBrakeGrip = Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
     const clutchBoost = input.clutchKick && input.throttle ? 1.35 : 1.0;
 
     if (input.throttle) {
       if (vFwd < -0.25) {
-        // Braking from reverse
-        aFwd = driftSpec.brakeDecel;
+        // Braking from reverse, limited by surface grip
+        aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
+        isBraking = true;
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
-        const speedRatio = clamp(speedMag / Math.max(maxFwd, 0.1), 0, 1.15);
+        // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
+        const speedRatio = clamp(speedMag / Math.max(maxFwd * sc.topSpeed, 0.1), 0, 1.15);
         const torqueScale = clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
         aFwd = driftSpec.engineAccel * torqueScale * clutchBoost;
         // RWD/AWD keeps driving forward along the angled nose through a drift
         if (ds.isDrifting && driftSpec.drivetrain !== 'FWD' && speedMag < maxFwd * 0.92) {
           aFwd *= 1.18;
         }
+        // Traction limit: loose ground can't take full torque -> wheelspin instead of acceleration
+        const traction = tractionCap(driftSpec.drivetrain) * driveLong;
+        if (aFwd > traction) {
+          wheelspinExcess = Math.max(wheelspinExcess, (aFwd - traction) / aFwd);
+          aFwd = traction;
+        }
       }
     } else if (input.brakeRev) {
       if (vFwd > 0.25) {
-        // Service brakes (all 4 wheels)
-        aFwd = -driftSpec.brakeDecel;
+        // Service brakes (all 4 wheels), limited by surface grip
+        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
+        isBraking = true;
       } else {
         // Reverse gear
         const revRatio = clamp(-vFwd / Math.max(maxRev, 0.1), 0, 1.1);
@@ -416,6 +554,17 @@ export function stepDriftPhysics(
       if (Math.abs(vFwd) > 0.05) {
         aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd));
       }
+    }
+
+    // Surface rolling resistance (soft grass / gravel bog the car down) + left/right drag imbalance
+    const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack);
+    if (Math.abs(vFwd) > 0.05) {
+      aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
+    }
+    // Over the surface's top speed (e.g. rolling from concrete onto grass) -> extra drag eases you down
+    const surfaceTop = maxFwd * sc.topSpeed;
+    if (sc.topSpeed < 0.999 && vFwd > surfaceTop) {
+      aFwd -= Math.min(4.0, (vFwd - surfaceTop) * 1.1);
     }
 
     // Handbrake longitudinal drag: locks rear wheels (slows moderately at speed, stops cleanly when slow)
@@ -478,8 +627,13 @@ export function stepDriftPhysics(
       const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
 
       // Compute dynamic rear grip reduction from handbrake, throttle oversteer, and clutch-kick
-      let rearGripMult = driftSpec.rearGrip * surfaceGrip;
-      let frontGripMult = driftSpec.frontGrip * surfaceGrip;
+      let rearGripMult = driftSpec.rearGrip * sc.rearLat;
+      let frontGripMult = driftSpec.frontGrip * sc.frontLat;
+      // Spinning drive wheels lose lateral bite (roost out on gravel / grass)
+      if (wheelspinExcess > 0) {
+        if (driftSpec.drivetrain !== 'FWD') rearGripMult *= 1 - 0.4 * wheelspinExcess;
+        if (driftSpec.drivetrain !== 'RWD') frontGripMult *= 1 - 0.3 * wheelspinExcess;
+      }
 
       if (input.handbrake) {
         rearGripMult *= 0.22; // Rear locks & steps out immediately on Space!
@@ -511,8 +665,8 @@ export function stepDriftPhysics(
       const peakFrontLat = frontGripMult * g * 1.18;
       const peakRearLat = rearGripMult * g * 1.18;
 
-      const fyFront = peakFrontLat * Math.tanh(driftSpec.frontStiffness * slipFront);
-      const fyRear = peakRearLat * Math.tanh(driftSpec.rearStiffness * slipRear);
+      const fyFront = peakFrontLat * Math.tanh(driftSpec.frontStiffness * sc.frontStiff * slipFront);
+      const fyRear = peakRearLat * Math.tanh(driftSpec.rearStiffness * sc.rearStiff * slipRear);
 
       // Total lateral acceleration from tires
       aLat = (fyFront + fyRear) * 0.5;
@@ -520,6 +674,13 @@ export function stepDriftPhysics(
       // Angular acceleration from front & rear lateral tire moments
       const invInertia = 1 / (lf * lr * driftSpec.inertiaFactor * 1.38);
       let yawAccel = (lf * fyFront - lr * fyRear) * 0.58 * invInertia;
+
+      // Uneven surface under left vs right wheels pulls the nose toward the draggier side
+      yawAccel += SURF_PULL.yaw * invInertia * 1.6;
+      // Rough ground (ruts, paving) nudges the heading randomly at speed
+      if (sc.roughness > 0.01) {
+        yawAccel += (Math.random() - 0.5) * 2.4 * sc.roughness * Math.min(1, speedMag / 8);
+      }
 
       // Handbrake / Clutch-kick yaw flick when actively steering at speed
       if (
@@ -662,6 +823,12 @@ export function stepDriftPhysics(
           ds.yawRate = 0;
         }
       }
+    } else {
+      // Sub-millimetre step (high FPS, traction-limited launch on grass): skip the collision test
+      // but keep integrating velocity, otherwise the car never builds up speed from rest
+      ds.vx = nextVx;
+      ds.vz = nextVz;
+      ds.yawRate = omega;
     }
 
     accumLongAccel += aFwd;
@@ -697,15 +864,24 @@ export function stepDriftPhysics(
         : 0.45
       : 0;
 
+  // Traction-limited wheelspin on loose ground also kicks up dust / mud
+  const surfaceSpin = wheelspinExcess > 0.05 ? clamp(0.35 + wheelspinExcess * 1.6, 0, 0.95) : 0;
   ds.rearWheelSlip = clamp(
-    Math.max(lateralSlideNorm, handbrakeSlide, wheelspinBurnout * clamp(finalSpeed / 3.0, 0.35, 1)),
+    Math.max(
+      lateralSlideNorm,
+      handbrakeSlide,
+      wheelspinBurnout * clamp(finalSpeed / 3.0, 0.35, 1),
+      driftSpec.drivetrain !== 'FWD' ? surfaceSpin : 0
+    ),
     0,
     1
   );
   ds.frontWheelSlip = clamp(
     driftSpec.drivetrain === 'AWD'
       ? ds.rearWheelSlip * 0.72
-      : lateralSlideNorm * 0.45,
+      : driftSpec.drivetrain === 'FWD'
+        ? Math.max(lateralSlideNorm * 0.45, surfaceSpin)
+        : lateralSlideNorm * 0.45,
     0,
     1
   );
@@ -748,4 +924,6 @@ export function stepDriftPhysics(
   const suspLerp = Math.min(1, dt * 10);
   ds.bodyRoll += (targetRoll - ds.bodyRoll) * suspLerp;
   ds.bodyPitch += (targetPitch - ds.bodyPitch) * suspLerp;
+
+  applySurfaceBodyShake(ds, sc.roughness, finalSpeed);
 }

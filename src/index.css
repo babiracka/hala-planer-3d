@@ -1602,6 +1602,30 @@ textarea {
   color: #cbd5e1;
 }
 
+.drive-surface-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+}
+
+.drive-surface-pill.surface-dust {
+  background: rgba(120, 98, 66, 0.85);
+  border-color: rgba(214, 186, 140, 0.6);
+  color: #fef3c7;
+}
+
+.drive-surface-pill.surface-mud {
+  background: rgba(54, 83, 38, 0.88);
+  border-color: rgba(134, 179, 94, 0.6);
+  color: #ecfccb;
+}
+
 .drive-drift-pill {
   display: inline-flex;
   align-items: center;
