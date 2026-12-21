@@ -1045,14 +1045,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   return (
     <Canvas
       shadows
-      dpr={rayTracing ? [1, 1.35] : [1, 1.75]}
+      dpr={rayTracing ? [1, 1.25] : [1, 1.5]}
       style={{ width: '100%', height: '100%', display: 'block' }}
       camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: 800 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.05,
+        toneMappingExposure: 1.0,
       }}
       onPointerMissed={handleBackgroundClick}
     >

@@ -53,18 +53,18 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       normalMap: floorTex.normalMap,
       normalScale,
       roughnessMap: floorTex.roughnessMap,
-      color: '#a4abb3',
-      roughness: 0.58,
-      metalness: 0.14,
+      color: '#a8afb7',
+      roughness: 0.76,
+      metalness: 0.08,
     });
-    material.mirror = 0.46;
+    material.mirror = 0.22;
     material.textureMatrix = textureMatrix;
-    material.mixBlur = 1.6;
-    material.mixStrength = 1.25;
+    material.mixBlur = 2.0;
+    material.mixStrength = 0.65;
     material.tDiffuse = fbo1.texture;
     material.tDiffuseBlur = fbo2.texture;
     material.hasBlur = true;
-    material.distortion = 0.028;
+    material.distortion = 0.012;
     material.distortionMap = floorTex.depthMap;
     material.defines = {
       ...(material.defines || {}),

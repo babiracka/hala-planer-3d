@@ -334,8 +334,8 @@ function getOrBuildCarTemplate(
       color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
       emissive: origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
       emissiveIntensity: origStd.emissiveIntensity ?? 1,
-      roughness: isGlass ? 0.04 : (origStd.roughness ?? 0.55),
-      metalness: isGlass ? 0.18 : (origStd.metalness ?? 0.15),
+      roughness: isGlass ? 0.12 : Math.max(0.35, origStd.roughness ?? 0.55),
+      metalness: isGlass ? 0.14 : Math.min(0.45, origStd.metalness ?? 0.15),
       map: origStd.map ?? null,
       normalMap: origStd.normalMap ?? null,
       roughnessMap: origStd.roughnessMap ?? null,
@@ -346,7 +346,7 @@ function getOrBuildCarTemplate(
       opacity,
       depthWrite: !isGlass,
       side: origStd.side,
-      envMapIntensity: isGlass ? 1.85 : 1.15,
+      envMapIntensity: isGlass ? 0.72 : 0.42,
     });
 
     // Optimize texture anisotropy for crispness without 16x sampling overhead
@@ -448,21 +448,18 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     [kind, config, scene]
   );
 
-  // Build ONLY per-instance clearcoat paint material(s) — zero geometry cloning!
+  // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
   const { wrapper, paintMaterials } = useMemo(() => {
     const root = new THREE.Group();
-    const paintMats: THREE.MeshPhysicalMaterial[] = [];
+    const paintMats: THREE.MeshStandardMaterial[] = [];
 
     for (const part of template.paintParts) {
-      const mat = new THREE.MeshPhysicalMaterial({
+      const mat = new THREE.MeshStandardMaterial({
         color: '#ffffff',
-        roughness: 0.2,
-        metalness: 0.35,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.55,
-        normalMap: part.normalMap,
-        bumpMap: part.bumpMap,
+        roughness: 0.38,
+        metalness: 0.2,
+        envMapIntensity: 0.45,
+        // Omit noisy compressed normal/bump maps on body paint so silver/light panels look smooth, never dented
         aoMap: part.aoMap,
         transparent: false,
         opacity: 1,
@@ -521,8 +518,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
     for (const mat of paintMaterials) {
       mat.color.copy(paintCol);
-      mat.roughness = isLightPaint ? 0.2 : 0.18;
-      mat.metalness = isLightPaint ? 0.28 : 0.44;
+      mat.roughness = isLightPaint ? 0.44 : 0.34;
+      mat.metalness = isLightPaint ? 0.14 : 0.26;
+      mat.envMapIntensity = isLightPaint ? 0.38 : 0.5;
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }

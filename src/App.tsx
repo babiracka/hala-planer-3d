@@ -87,7 +87,8 @@ export function App() {
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [gateOpen, setGateOpen] = useState<boolean>(true);
-  const [rayTracing, setRayTracing] = useState<boolean>(true);
+  // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
+  const [rayTracing, setRayTracing] = useState<boolean>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const fpsRef = useRef<HTMLSpanElement>(null);
 

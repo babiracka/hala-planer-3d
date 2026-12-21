@@ -66,7 +66,7 @@ const PostProcessingPipeline: React.FC = () => {
     gtao.setGBuffer(dt1, undefined);
     shrinkNormalRT(gtao); // Unused when _renderGBuffer = false
     gtao.output = GTAOPass.OUTPUT.Default;
-    gtao.blendIntensity = 0.7;
+    gtao.blendIntensity = 0.45;
     gtao.updateGtaoMaterial({
       radius: 0.46,
       distanceExponent: 1.85,
@@ -86,12 +86,12 @@ const PostProcessingPipeline: React.FC = () => {
     });
     comp.addPass(gtao);
 
-    // True half-res HDR bloom on emissive LED tubes & bright metallic glints
+    // Subtle half-res HDR bloom strictly on bright emissive LED tubes & lamps
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(aoW, aoH),
-      0.22,
-      0.48,
-      1.12
+      0.12,
+      0.4,
+      1.35
     );
     comp.addPass(bloom);
 
@@ -183,64 +183,53 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
         />
       )}
 
-      {/* 128px single-frame PMREM HDR IBL cubemap (4x faster init, identical clearcoat reflections) */}
-      <Environment resolution={128} frames={1} environmentIntensity={0.88}>
+      {/* Soft, diffuse 128px IBL dome (eliminates harsh striped reflections on silver/metallic cars) */}
+      <Environment resolution={128} frames={1} environmentIntensity={0.45}>
         <Lightformer
           form="rect"
-          intensity={1.6}
-          color="#dbeafe"
-          scale={[36, 36, 1]}
+          intensity={1.15}
+          color="#e8f1fb"
+          scale={[48, 48, 1]}
           position={[0, 14, 0]}
           rotation={[Math.PI / 2, 0, 0]}
         />
-        {[-9, -3, 3, 9].map((lx, idx) => (
-          <Lightformer
-            key={`led-strip-${idx}`}
-            form="rect"
-            intensity={4.2}
-            color="#f8fbff"
-            scale={[1.4, 14, 1]}
-            position={[lx, 6.2, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-          />
-        ))}
         <Lightformer
           form="rect"
-          intensity={3.6}
-          color="#ffffff"
-          scale={[20, 0.9, 1]}
-          position={[0, 6.0, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-        />
-        <Lightformer
-          form="circle"
-          intensity={5.5}
-          color="#fff4e0"
-          scale={7}
-          position={[-16, 8, 9]}
-          target={[0, 0, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.95}
-          color="#e2e8f0"
-          scale={[24, 6, 1]}
-          position={[0, 2, -14]}
+          intensity={0.7}
+          color="#f8fafc"
+          scale={[40, 12, 1]}
+          position={[0, 3, -18]}
           target={[0, 2, 0]}
         />
         <Lightformer
           form="rect"
-          intensity={0.95}
-          color="#e2e8f0"
-          scale={[24, 6, 1]}
-          position={[0, 2, 14]}
+          intensity={0.7}
+          color="#f8fafc"
+          scale={[40, 12, 1]}
+          position={[0, 3, 18]}
+          target={[0, 2, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.65}
+          color="#fff7ed"
+          scale={[30, 12, 1]}
+          position={[-18, 4, 0]}
           target={[0, 2, 0]}
         />
         <Lightformer
           form="rect"
           intensity={0.55}
+          color="#e2e8f0"
+          scale={[30, 12, 1]}
+          position={[18, 4, 0]}
+          target={[0, 2, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.4}
           color="#64748b"
-          scale={[32, 32, 1]}
+          scale={[40, 40, 1]}
           position={[0, -6, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
         />
