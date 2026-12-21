@@ -315,6 +315,18 @@ export function createInitialLayout(): SceneObject[] {
       color: '#bac3cc',
     },
 
+    // === PLAC PRZED HALĄ (beton, obok rampy, z dala od pasa przed bramą Z 5,75–8,75) ===
+    // Druga fura Wąskiego: srebrna Miata, gwint tylko w dół (LOWER_ONLY_CAR_IDS w utils/carTuning)
+    {
+      id: 'car-waski-miata',
+      kind: 'mazda_mx5_nb',
+      label: 'Wąski – Miata',
+      x: -6.5,
+      z: 1.6,
+      rotationY: 0,
+      color: '#c0c6cc',
+    },
+
     // === DEKORACJE I KLIMAT (COZY) ===
     {
       id: 'jdm_poster-1',

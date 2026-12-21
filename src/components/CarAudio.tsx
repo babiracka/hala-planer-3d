@@ -181,6 +181,13 @@ function acquireVoice(
     if (v.carId === carId) {
       v.wanted = true;
       if (local) v.local = true;
+      // Workshop tuning may have changed since the voice was bound (cached object, so cheap)
+      const tunedObj = cars.get(carId);
+      const tunedSpec = tunedObj ? engineSoundParams(tunedObj) : v.spec;
+      if (tunedSpec && tunedSpec !== v.spec) {
+        v.spec = tunedSpec;
+        v.engine.setSpec(tunedSpec);
+      }
       if (v.dying) {
         // Got back in before it finished spinning down: restart
         v.dying = false;

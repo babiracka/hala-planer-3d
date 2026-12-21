@@ -9,6 +9,8 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
+import type { CarTuning } from '../../utils/carTuning';
+import { applyTuningPose } from '../../utils/carTuningPose';
 import {
   FIXED_WHEEL_PART_RE,
   TIRE_NAME_RE,
@@ -18,6 +20,7 @@ import {
   createWheelRig,
   findWheelZones,
   splitGeometryByWheel,
+  WheelRig,
 } from '../../utils/wheelRig';
 
 export interface GlbCarConfig {
@@ -518,6 +521,8 @@ interface GlbCarMeshProps {
   bodyColor: string;
   selected: boolean;
   ceilingWarning: boolean;
+  /** Workshop modifications, posed through the wheel rig (see carTuningPose) */
+  tuning?: CarTuning;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -526,6 +531,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   bodyColor,
   selected,
   ceilingWarning,
+  tuning,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
 
@@ -657,6 +663,12 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
   });
+
+  // Tuning: ride height, camber / toe / spacers, tyre size (no geometry rebuild)
+  useEffect(() => {
+    applyTuningPose(wrapper, (wrapper.userData.wheelRig as WheelRig | undefined) ?? null, kind, tuning);
+    requestShadowMapUpdate(2);
+  }, [wrapper, kind, tuning]);
 
   return <primitive object={wrapper} />;
 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Car } from 'lucide-react';
+import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
   CameraMode,
   CATALOG,
@@ -11,6 +11,8 @@ import {
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
 import { findCarOnLift } from './utils/geometry';
+import { tunedCarHeight } from './utils/carTuning';
+import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
 import {
@@ -40,6 +42,8 @@ import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
+import { TuningWorkshop } from './components/ui/TuningWorkshop';
+import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
   buildRoomShareUrl,
@@ -298,7 +302,7 @@ export function App() {
   const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (cameraMode === 'walkthrough') return;
+      if (cameraMode === 'walkthrough' || isUiModalOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
@@ -1007,7 +1011,7 @@ export function App() {
       if (obj.kind === 'ravaglioli_kps32') {
         const car = findCarOnLift(obj, objects);
         if (car) {
-          const dist = HALL.HEIGHT - (liftHeight + CATALOG[car.kind].height);
+          const dist = HALL.HEIGHT - (liftHeight + tunedCarHeight(car.kind, car.tuning));
           if (dist < LIFT_SPECS.SAFE_CEILING_MARGIN) {
             return { ceilingWarning: true, ceilingDistCm: Math.round(dist * 100) };
           }
@@ -1018,6 +1022,31 @@ export function App() {
   }, [objects, liftHeight]);
 
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
+
+  const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
+  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const workshop = useTuningWorkshop({
+    objects,
+    liftHeight,
+    drivingCarId,
+    cameraMode,
+    onUpdateObject: handleUpdateObject,
+    onSwitchTo3d: switchTo3d,
+    onOpen: clearSelection,
+    showToast,
+  });
+
+  // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
+  const workshopOpen = Boolean(workshop.car);
+  useEffect(() => {
+    if (!workshopOpen) return;
+    let wasCollapsed = false;
+    setSidebarCollapsed((prev) => {
+      wasCollapsed = prev;
+      return true;
+    });
+    return () => setSidebarCollapsed(wasCollapsed);
+  }, [workshopOpen]);
 
   return (
     <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''}`}>
@@ -1064,7 +1093,32 @@ export function App() {
           </div>
         )}
 
-        {selectedCar && (
+        {workshop.canOpen && !workshop.car && !isMobileDriving && workshop.liftCar && (
+          <button
+            type="button"
+            className="viewport-tuning-cta"
+            onClick={workshop.open}
+            title="Otwórz warsztat modyfikacji auta na podnośniku (skrót: U)"
+          >
+            <Wrench size={16} />
+            <span>
+              Warsztat: <strong>{workshop.liftCar.label}</strong>
+            </span>
+            <kbd>U</kbd>
+          </button>
+        )}
+
+        {workshop.car && (
+          <TuningWorkshop
+            car={workshop.car}
+            category={workshop.category}
+            onCategoryChange={workshop.setCategory}
+            onChange={workshop.updateTuning}
+            onClose={workshop.close}
+          />
+        )}
+
+        {selectedCar && !workshop.car && (
           <button
             type="button"
             className="viewport-drive-cta"
@@ -1088,7 +1142,7 @@ export function App() {
           transformMode={transformMode}
           showGrid={showGrid}
           showOpenDoors={showOpenDoors}
-          showLabels={showLabels}
+          showLabels={showLabels && !workshop.car}
           gateOpen={gateOpen}
           rayTracing={rayTracing}
           liftHeight={liftHeight}
@@ -1109,6 +1163,7 @@ export function App() {
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
           onLocalCarStateSample={handleLocalCarStateSample}
+          workshopFocus={workshop.focus}
           playerAvatars={playerAvatars}
         />
 

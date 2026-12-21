@@ -204,10 +204,13 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
 
 const FALLBACK_SPEC: EngineSpec = { ...BASE, name: 'Generic I4' };
 
-/** Optional tuning fields another branch adds to car objects (read defensively). */
+/** Workshop tuning fields (CarTuning in utils/carTuning), read defensively. */
 interface TuningLike {
+  engineStage?: number;
+  /** legacy name */
   stage?: number;
   turbo?: boolean | number;
+  /** 0 stock, 1 sport, 2 straight pipe */
   exhaust?: string | number | boolean;
 }
 
@@ -221,11 +224,14 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
   const base = ENGINE_SPECS[car.kind] ?? FALLBACK_SPEC;
   const t = (car.tuning && typeof car.tuning === 'object' ? car.tuning : null) as TuningLike | null;
   if (!t) return base;
-  const stage = typeof t.stage === 'number' && Number.isFinite(t.stage) ? Math.max(0, Math.min(3, t.stage)) : 0;
+  const rawStage = typeof t.engineStage === 'number' ? t.engineStage : t.stage;
+  const stage = typeof rawStage === 'number' && Number.isFinite(rawStage) ? Math.max(0, Math.min(3, rawStage)) : 0;
   const turbo = t.turbo === true ? 1 : typeof t.turbo === 'number' && Number.isFinite(t.turbo) ? Math.max(0, Math.min(1, t.turbo)) : 0;
   const sportExhaust = Boolean(t.exhaust) && t.exhaust !== 'stock' && t.exhaust !== 0;
+  // Straight pipe: louder and pops even more than a sport exhaust
+  const straightPipe = t.exhaust === 2 || t.exhaust === 'straight';
   if (stage === 0 && turbo === 0 && !sportExhaust) return base;
-  const key = `${car.kind}|${stage}|${turbo}|${sportExhaust ? 1 : 0}`;
+  const key = `${car.kind}|${stage}|${turbo}|${sportExhaust ? 1 : 0}|${straightPipe ? 1 : 0}`;
   let spec = paramsCache.get(key);
   if (!spec) {
     spec = {
@@ -234,10 +240,10 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
       limiterRpm: base.limiterRpm + stage * 250,
       revRate: base.revRate * (1 + stage * 0.08),
       rasp: Math.min(1, base.rasp + stage * 0.08 + (sportExhaust ? 0.15 : 0)),
-      volume: base.volume * (sportExhaust ? 1.3 : 1) * (1 + stage * 0.04),
+      volume: base.volume * (sportExhaust ? (straightPipe ? 1.5 : 1.3) : 1) * (1 + stage * 0.04),
       brightness: base.brightness * (sportExhaust ? 0.85 : 1), // louder and lower
       breath: base.breath + (sportExhaust ? 0.15 : 0),
-      popChance: Math.min(1, base.popChance + (sportExhaust ? 0.35 : 0) + stage * 0.05),
+      popChance: Math.min(1, base.popChance + (sportExhaust ? (straightPipe ? 0.55 : 0.35) : 0) + stage * 0.05),
       turbo: Math.max(base.turbo, turbo),
     };
     paramsCache.set(key, spec);

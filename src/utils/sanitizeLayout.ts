@@ -9,6 +9,7 @@ import {
   WIDTH_SPECS,
 } from '../types';
 import { YARD } from './geometry';
+import { sanitizeTuning, tuningEquals } from './carTuning';
 
 const MAX_LABEL_LENGTH = 60;
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -56,6 +57,11 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   if (isWidthConfigurableKind(kind) && typeof o.customWidth === 'number' && Number.isFinite(o.customWidth)) {
     obj.customWidth = clamp(o.customWidth, WIDTH_SPECS.MIN_WIDTH, WIDTH_SPECS.MAX_WIDTH);
+  }
+  // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
+  if (CATALOG[kind].category === 'car') {
+    const tuning = sanitizeTuning(o.tuning, id);
+    if (tuning) obj.tuning = tuning;
   }
   return obj;
 }
@@ -120,7 +126,8 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.color === b.color &&
     a.customWidth === b.customWidth &&
     a.customHeight === b.customHeight &&
-    a.shelfLevels === b.shelfLevels
+    a.shelfLevels === b.shelfLevels &&
+    tuningEquals(a.tuning, b.tuning)
   );
 }
 

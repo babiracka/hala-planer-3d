@@ -8,6 +8,7 @@ import {
   SceneObject,
   WIDTH_SPECS,
 } from '../types';
+import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
 export interface SavedLayoutPayload {
   version: 1;
@@ -20,7 +21,7 @@ export interface SavedLayoutPayload {
 interface CompactUrlPayload {
   v: 1;
   l: number; // liftHeight
-  o: Array<[string, ObjectKind, string, number, number, number, string?, number?, number?, number?]>;
+  o: Array<[string, ObjectKind, string, number, number, number, (string | null)?, (number | null)?, (number | null)?, (number | null)?, TuningTuple?]>;
 }
 
 function toBase64Url(str: string): string {
@@ -52,7 +53,7 @@ export function buildShareableLayoutUrl(
     v: 1,
     l: Math.round(liftHeight * 100) / 100,
     o: objects.map((obj) => {
-      const tuple: [string, ObjectKind, string, number, number, number, string?, number?, number?, number?] = [
+      const tuple: [string, ObjectKind, string, number, number, number, (string | null)?, (number | null)?, (number | null)?, (number | null)?, TuningTuple?] = [
         obj.id,
         obj.kind,
         obj.label,
@@ -64,13 +65,19 @@ export function buildShareableLayoutUrl(
       if (
         obj.customHeight !== undefined ||
         obj.shelfLevels !== undefined ||
-        obj.customWidth !== undefined
+        obj.customWidth !== undefined ||
+        obj.tuning
       ) {
+        // null (not undefined) so JSON keeps the positions when only the tuning slot is used
         tuple.push(
-          obj.customHeight !== undefined ? Math.round(obj.customHeight * 100) / 100 : undefined,
-          obj.shelfLevels,
-          obj.customWidth !== undefined ? Math.round(obj.customWidth * 100) / 100 : undefined
+          obj.customHeight !== undefined ? Math.round(obj.customHeight * 100) / 100 : null,
+          obj.shelfLevels ?? null,
+          obj.customWidth !== undefined ? Math.round(obj.customWidth * 100) / 100 : null
         );
+      }
+      if (obj.tuning) {
+        if (tuple.length === 6) tuple.push(null);
+        tuple.push(encodeTuningTuple(obj.tuning));
       }
       return tuple;
     }),
@@ -95,7 +102,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const parsedHeight =
@@ -122,6 +129,10 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(parsedLevels !== undefined ? { shelfLevels: parsedLevels } : {}),
         ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
       });
+      if (CATALOG[objKind].category === 'car') {
+        const tuning = decodeTuningTuple(tuningTuple, String(id));
+        if (tuning) objects[objects.length - 1].tuning = tuning;
+      }
     }
 
     if (objects.length === 0) return null;
