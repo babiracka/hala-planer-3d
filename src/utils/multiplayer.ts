@@ -3,6 +3,7 @@ import {
   APP_BUILD_TIME,
   APP_VERSION,
   clearRoomSession,
+  claimVersionReload,
   getClientId,
   saveRoomLayoutSnapshot,
   saveRoomSession,
@@ -94,6 +95,8 @@ type WireMessage =
   | { type: 'version_mismatch'; hostVersion: string; hostBuildTime: number }
   /** Host -> guests: the host left with "Opuść pokój", don't wait for it to come back */
   | { type: 'room_closed' }
+  /** Host -> guest: the same player (clientId) joined again from another tab; this one is dropped */
+  | { type: 'replaced' }
   | { type: 'claim_car'; carId: string | null }
   | { type: 'roster'; roomCode: string; players: MultiplayerPlayer[] }
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
@@ -290,6 +293,8 @@ export class MultiplayerManager {
    * session: the signaling server frees the host's id at once and guests notice immediately.
    */
   public releaseForUnload(): void {
+    // The TTL of the stored room counts from the moment the page was left
+    if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
     this.clearRetryTimers();
     this.teardownPeer();
@@ -571,7 +576,13 @@ export class MultiplayerManager {
           const stale = this.guestConns.get(pid);
           this.handleGuestDisconnected(pid);
           try {
-            stale?.close();
+            // A reloaded tab's old connection is dead anyway; a duplicated tab must stop retrying
+            if (stale?.open) stale.send({ type: 'replaced' } satisfies WireMessage);
+          } catch {
+            // ignore
+          }
+          try {
+            if (stale) setTimeout(() => stale.close(), 300);
           } catch {
             // ignore
           }
@@ -869,14 +880,26 @@ export class MultiplayerManager {
     } else if (msg.type === 'version_mismatch') {
       const hostOlder = typeof msg.hostBuildTime === 'number' && msg.hostBuildTime < APP_BUILD_TIME;
       const hostVersion = String(msg.hostVersion ?? '?').slice(0, 16);
-      clearRoomSession();
+      // Keep the stored room: after the reload that fixes this, the player is back in it on its own
+      const code = this.roomCode;
+      if (code) touchRoomSession(code);
       this.disconnect();
+      if (!hostOlder && claimVersionReload(hostVersion)) {
+        // Host runs a newer build (just deployed): reload once to get it, then rejoin
+        this.callbacks.onStatusChange('reconnecting', `Host ma nowszą wersję gry (${hostVersion}): odświeżam stronę…`);
+        window.setTimeout(() => window.location.reload(), 1500);
+        return;
+      }
       this.callbacks.onStatusChange(
         'error',
         hostOlder
           ? `Host ma inną (starszą) wersję gry: ${hostVersion}, Ty: ${APP_VERSION}. Niech host odświeży stronę.`
           : `Host ma inną wersję gry: ${hostVersion}, Ty: ${APP_VERSION}. Odśwież stronę.`
       );
+    } else if (msg.type === 'replaced') {
+      clearRoomSession();
+      this.disconnect();
+      this.callbacks.onStatusChange('error', 'Dołączyłeś do tego pokoju w innej karcie');
     } else if (msg.type === 'room_closed') {
       clearRoomSession();
       this.disconnect();

@@ -26,6 +26,7 @@ export interface RoomLayoutSnapshot {
 const SESSION_KEY = 'smardzow_room_session_v1';
 const LAYOUT_KEY = 'smardzow_room_layout_v1';
 const CLIENT_ID_KEY = 'smardzow_client_id_v1';
+const VERSION_RELOAD_KEY = 'smardzow_version_reload_v1';
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
 
 /** Short build id (commit hash) baked in by vite.config.ts. DEV: `?fakeVersion=x` overrides it. */
@@ -146,5 +147,19 @@ export function loadRoomLayoutSnapshot(roomCode: string): RoomLayoutSnapshot | n
     return { roomCode, objects: s.objects, liftHeight: s.liftHeight };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Host runs another build: may this tab reload to pick it up? At most once per host version,
+ * so a stale cached index.html can't make it reload forever.
+ */
+export function claimVersionReload(hostVersion: string): boolean {
+  try {
+    if (sessionStorage.getItem(VERSION_RELOAD_KEY) === hostVersion) return false;
+    sessionStorage.setItem(VERSION_RELOAD_KEY, hostVersion);
+    return true;
+  } catch {
+    return false;
   }
 }
