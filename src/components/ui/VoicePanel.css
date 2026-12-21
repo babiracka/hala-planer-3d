@@ -100,7 +100,7 @@
 .voice-hud {
   position: fixed;
   left: 14px;
-  bottom: 14px;
+  bottom: 46px; /* above the FPS badge */
   z-index: 40;
   display: inline-flex;
   align-items: center;

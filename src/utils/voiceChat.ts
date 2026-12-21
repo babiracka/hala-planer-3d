@@ -36,6 +36,10 @@ const SPEAKING_HOLD_MS = 350;
 const TICK_MS = 66;
 /** A call to a peer that isn't (yet) in our roster is kept this long before being dropped */
 const UNKNOWN_PEER_GRACE_MS = 5000;
+/** How often the mesh is checked against the roster (missed calls, dead calls) */
+const RECONCILE_MS = 2000;
+/** Our outgoing call still has no audio after this long: hang up and dial again */
+const CALL_RETRY_MS = 8000;
 
 // ---- local listener pose (written every frame by VoiceListenerProbe inside the Canvas) -------
 export interface LocalListenerPose {
@@ -175,6 +179,7 @@ export class VoiceChat {
   private positionOverride: PositionOverride = () => null;
 
   private timer: number | null = null;
+  private lastReconcile = 0;
   private scratch: Float32Array<ArrayBuffer> | null = null;
   private listeners = new Set<() => void>();
   private state: VoiceUiState = {
@@ -258,20 +263,40 @@ export class VoiceChat {
     this.rosterIds = new Set(remotePeerIds.filter((id) => id !== localPeerId));
     this.ensureContext();
     this.startTicker();
-
-    const now = performance.now();
-    for (const [id, entry] of this.peers) {
-      if (!this.rosterIds.has(id) && now - entry.createdAt > UNKNOWN_PEER_GRACE_MS) this.closePeer(id);
-    }
     for (const id of Array.from(this.poses.keys())) {
       if (!this.rosterIds.has(id)) this.poses.delete(id);
     }
+    this.reconcile();
+  }
+
+  /**
+   * Mesh self-healing, run on roster changes and every RECONCILE_MS: drop calls to players who
+   * left, dial players we should call but haven't, redial our calls that never got audio.
+   */
+  private reconcile(): void {
+    const localId = this.localPeerId;
+    if (!localId) return;
+    const now = performance.now();
+    this.lastReconcile = now;
+    for (const [id, entry] of Array.from(this.peers)) {
+      const age = now - entry.createdAt;
+      if (!this.rosterIds.has(id)) {
+        if (age > UNKNOWN_PEER_GRACE_MS) this.closePeer(id);
+      } else if (localId < id && !entry.stream && age > CALL_RETRY_MS) {
+        this.closePeer(id);
+      }
+    }
     for (const id of this.rosterIds) {
-      if (!this.peers.has(id) && localPeerId < id) this.placeCall(id);
+      if (!this.peers.has(id) && localId < id) this.placeCall(id);
     }
   }
 
   public handleIncomingCall(call: MediaConnection): void {
+    // A call can beat our own roster update (React effect): we are in the room once the Peer is
+    if (!this.localPeerId) {
+      const peer = this.getPeer();
+      if (peer && !peer.destroyed && peer.id) this.localPeerId = peer.id;
+    }
     if (!this.localPeerId) {
       call.close();
       return;
@@ -591,6 +616,7 @@ export class VoiceChat {
     const ctx = this.ctx;
     if (!ctx) return;
     if (ctx.state === 'suspended' && this.localPeerId) this.patch({ audioRunning: false });
+    if (performance.now() - this.lastReconcile > RECONCILE_MS) this.reconcile();
     this.updateListener(ctx);
     for (const entry of this.peers.values()) this.updateSpatial(entry, false);
     this.updateSpeaking(performance.now());
