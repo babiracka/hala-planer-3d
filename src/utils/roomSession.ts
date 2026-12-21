@@ -151,13 +151,18 @@ export function loadRoomLayoutSnapshot(roomCode: string): RoomLayoutSnapshot | n
 }
 
 /**
- * Host runs another build: may this tab reload to pick it up? At most once per host version,
- * so a stale cached index.html can't make it reload forever.
+ * Host runs another build: may this tab reload to pick it up? At most once per host version and
+ * once per 5 minutes overall, so a stale cached index.html (or a misbehaving host) can't make it
+ * reload in a loop.
  */
 export function claimVersionReload(hostVersion: string): boolean {
   try {
-    if (sessionStorage.getItem(VERSION_RELOAD_KEY) === hostVersion) return false;
-    sessionStorage.setItem(VERSION_RELOAD_KEY, hostVersion);
+    const raw = sessionStorage.getItem(VERSION_RELOAD_KEY);
+    const last = raw ? (JSON.parse(raw) as { v?: unknown; at?: unknown }) : null;
+    if (last && (last.v === hostVersion || (typeof last.at === 'number' && Date.now() - last.at < 5 * 60_000))) {
+      return false;
+    }
+    sessionStorage.setItem(VERSION_RELOAD_KEY, JSON.stringify({ v: hostVersion, at: Date.now() }));
     return true;
   } catch {
     return false;

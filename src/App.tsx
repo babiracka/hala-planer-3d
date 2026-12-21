@@ -35,6 +35,10 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
+import { useVoiceChat } from './utils/useVoiceChat';
+import { usePlayerPresence } from './utils/usePlayerPresence';
+import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -151,7 +155,9 @@ export function App() {
   const [openDoorCarIds, setOpenDoorCarIds] = useState<Record<string, boolean>>({});
   const [nearbyCarId, setNearbyCarId] = useState<string | null>(null);
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
-  const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>('cockpit');
+  const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
+    detectMobileDevice() ? 'chase' : 'cockpit'
+  );
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
@@ -808,6 +814,21 @@ export function App() {
     };
   }, [showToast, applyReplicatedCarPose]);
 
+  // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
+  usePlayerPresence({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+  });
+  const voice = useVoiceChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    remoteCarStatesRef,
+  });
+
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
   // instead of leaving a frozen, half-interpolated ghost.
@@ -926,6 +947,11 @@ export function App() {
     mpManagerRef.current?.sendCarState(sample);
   }, []);
 
+  const playerAvatars = useMemo(
+    () => ({ players: mpPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
+    [mpPlayers, mpLocalPeerId, voice.speaking]
+  );
+
   const allCars = useMemo(
     () => objects.filter((o) => CATALOG[o.kind].category === 'car'),
     [objects]
@@ -1025,6 +1051,7 @@ export function App() {
             <span ref={fpsRef}>60 FPS</span>
           </div>
         )}
+        {!isMobileDriving && <EnvironmentPanel />}
 
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
@@ -1082,6 +1109,7 @@ export function App() {
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
           onLocalCarStateSample={handleLocalCarStateSample}
+          playerAvatars={playerAvatars}
         />
 
         <MultiplayerPanel
@@ -1106,7 +1134,10 @@ export function App() {
           onCopyRoomLink={handleMpCopyRoomLink}
           onSelectCarToDrive={handleDriveSelectedCar}
           onExitCar={handleExitCar}
+          voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
+          speakingPeerIds={voice.speaking}
         />
+        <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls

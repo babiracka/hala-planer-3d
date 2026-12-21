@@ -9,6 +9,16 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
+import {
+  FIXED_WHEEL_PART_RE,
+  TIRE_NAME_RE,
+  WheelPart,
+  WheelZone,
+  addMeshToWheelRig,
+  createWheelRig,
+  findWheelZones,
+  splitGeometryByWheel,
+} from '../../utils/wheelRig';
 
 export interface GlbCarConfig {
   url: string;
@@ -86,18 +96,24 @@ useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/trans_trabant.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
 
-interface PaintPartTemplate {
-  geometry: THREE.BufferGeometry;
+/** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
+interface WheelPlacement {
   /** Unsprung (wheel / tyre / brake) geometry that stays on the road */
   wheel: boolean;
+  /** -1 = body, 0..3 = wheel; wheel geometry is centred on its hub */
+  wheelIndex: number;
+  wheelPart: WheelPart;
+}
+
+interface PaintPartTemplate extends WheelPlacement {
+  geometry: THREE.BufferGeometry;
   normalMap: THREE.Texture | null;
   bumpMap: THREE.Texture | null;
   aoMap: THREE.Texture | null;
 }
 
-interface StaticPartTemplate {
+interface StaticPartTemplate extends WheelPlacement {
   geometry: THREE.BufferGeometry;
-  wheel: boolean;
   material: THREE.Material;
 }
 
@@ -105,6 +121,8 @@ interface CarModelTemplate {
   paintParts: PaintPartTemplate[];
   staticParts: StaticPartTemplate[];
   shadowProxyGeometry: THREE.BufferGeometry;
+  /** 4 road wheels, or [] when the model's wheels can't be split (then nothing rolls) */
+  wheelZones: WheelZone[];
 }
 
 // Shared invisible depth-only material for 24-triangle car shadow proxies (3,875x fewer shadow triangles!)
@@ -114,150 +132,6 @@ const SHARED_SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({
 });
 
 const templateCache = new Map<string, CarModelTemplate>();
-
-/** Wheel cylinder in car-template space (axle along X); elliptical because the
- *  model normalization may scale Y and Z differently */
-interface WheelZone {
-  cy: number;
-  cz: number;
-  ry: number;
-  rz: number;
-  xMin: number;
-  xMax: number;
-}
-
-const TIRE_NAME_RE = /tire|tyre|pneumat|reifen|pneu/;
-
-/**
- * Locate the 4 wheels from tyre-material vertices (clustered by quadrant), so wheels can
- * be split off the merged body and stay on the ground while the sprung body moves.
- * Returns [] when the model has no recognizable tyres (then everything stays sprung).
- */
-function findWheelZones(root: THREE.Object3D): WheelZone[] {
-  const boxes = [0, 1, 2, 3].map(() => new THREE.Box3());
-  const v = new THREE.Vector3();
-  let found = 0;
-  root.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    const meshName = (mesh.name || '').toLowerCase();
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const matIsTire = mats.map((m) => Boolean(m) && TIRE_NAME_RE.test((m.name || '').toLowerCase()));
-    const wholeTire = TIRE_NAME_RE.test(meshName);
-    if (!wholeTire && !matIsTire.some(Boolean)) return;
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos) return;
-    const groups = mesh.geometry.groups;
-    const index = mesh.geometry.index;
-    const addVertex = (i: number) => {
-      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      const q = (v.x >= 0 ? 1 : 0) + (v.z >= 0 ? 2 : 0);
-      boxes[q].expandByPoint(v);
-      found++;
-    };
-    if (!wholeTire && Array.isArray(mesh.material) && groups.length > 0 && index) {
-      for (const grp of groups) {
-        if (!matIsTire[grp.materialIndex ?? 0]) continue;
-        for (let k = grp.start; k < grp.start + grp.count; k++) addVertex(index.getX(k));
-      }
-    } else if (wholeTire || matIsTire[0]) {
-      for (let i = 0; i < pos.count; i++) addVertex(i);
-    }
-  });
-  if (found < 24) return [];
-  const zones: WheelZone[] = [];
-  for (const b of boxes) {
-    if (b.isEmpty()) return [];
-    const ry = (b.max.y - b.min.y) * 0.5;
-    const rz = (b.max.z - b.min.z) * 0.5;
-    // Reject spare wheels / odd clusters that are not a plausible road wheel
-    if (ry < 0.15 || ry > 0.55 || rz < 0.15 || rz > 0.55 || b.min.y > 0.25) return [];
-    zones.push({
-      cy: (b.min.y + b.max.y) * 0.5,
-      cz: (b.min.z + b.max.z) * 0.5,
-      ry,
-      rz,
-      xMin: b.min.x - 0.03,
-      xMax: b.max.x + 0.03,
-    });
-  }
-  return zones;
-}
-
-function isInWheelZone(zones: WheelZone[], x: number, y: number, z: number, radiusScale: number): boolean {
-  for (const w of zones) {
-    if (x < w.xMin || x > w.xMax) continue;
-    const dy = (y - w.cy) / (w.ry * radiusScale);
-    const dz = (z - w.cz) / (w.rz * radiusScale);
-    if (dy * dy + dz * dz <= 1) return true;
-  }
-  return false;
-}
-
-/**
- * Split a baked geometry into [sprung body, unsprung wheel] triangles.
- * Either side is null when empty. Load-time only.
- */
-function splitWheelTriangles(
-  geom: THREE.BufferGeometry,
-  zones: WheelZone[]
-): [THREE.BufferGeometry | null, THREE.BufferGeometry | null] {
-  const src = geom.index ? geom.toNonIndexed() : geom;
-  const pos = src.getAttribute('position');
-  const triCount = Math.floor(pos.count / 3);
-  const isWheelTri = new Uint8Array(triCount);
-  let wheelTris = 0;
-  for (let t = 0; t < triCount; t++) {
-    const a = t * 3;
-    const cx = (pos.getX(a) + pos.getX(a + 1) + pos.getX(a + 2)) / 3;
-    const cy = (pos.getY(a) + pos.getY(a + 1) + pos.getY(a + 2)) / 3;
-    const cz = (pos.getZ(a) + pos.getZ(a + 1) + pos.getZ(a + 2)) / 3;
-    if (
-      isInWheelZone(zones, cx, cy, cz, 1.04) &&
-      isInWheelZone(zones, pos.getX(a), pos.getY(a), pos.getZ(a), 1.15) &&
-      isInWheelZone(zones, pos.getX(a + 1), pos.getY(a + 1), pos.getZ(a + 1), 1.15) &&
-      isInWheelZone(zones, pos.getX(a + 2), pos.getY(a + 2), pos.getZ(a + 2), 1.15)
-    ) {
-      isWheelTri[t] = 1;
-      wheelTris++;
-    }
-  }
-  if (wheelTris === 0) {
-    if (src !== geom) src.dispose();
-    return [geom, null];
-  }
-  if (wheelTris === triCount) {
-    if (src !== geom) src.dispose();
-    return [null, geom];
-  }
-
-  const build = (wanted: number, count: number): THREE.BufferGeometry => {
-    const out = new THREE.BufferGeometry();
-    for (const name of Object.keys(src.attributes)) {
-      const attr = src.getAttribute(name);
-      const size = attr.itemSize;
-      const arr = new Float32Array(count * 3 * size);
-      let o = 0;
-      for (let t = 0; t < triCount; t++) {
-        if (isWheelTri[t] !== wanted) continue;
-        for (let k = 0; k < 3; k++) {
-          const i = t * 3 + k;
-          arr[o++] = attr.getX(i);
-          if (size > 1) arr[o++] = attr.getY(i);
-          if (size > 2) arr[o++] = attr.getZ(i);
-          if (size > 3) arr[o++] = attr.getW(i);
-        }
-      }
-      out.setAttribute(name, new THREE.BufferAttribute(arr, size));
-    }
-    return out;
-  };
-  const body = build(0, triCount - wheelTris);
-  const wheel = build(1, wheelTris);
-  if (src !== geom) src.dispose();
-  geom.dispose();
-  return [body, wheel];
-}
 
 /** Build a lightweight 24-triangle 2-box car silhouette geometry for ultra-fast shadow map rendering */
 function buildCarShadowProxy(width: number, length: number, height: number): THREE.BufferGeometry {
@@ -419,9 +293,8 @@ function getOrBuildCarTemplate(
   // Buckets for merging geometries by shared material (body and wheels kept apart)
   const paintBuckets = new Map<
     string,
-    {
+    WheelPlacement & {
       geoms: THREE.BufferGeometry[];
-      wheel: boolean;
       normalMap: THREE.Texture | null;
       bumpMap: THREE.Texture | null;
       aoMap: THREE.Texture | null;
@@ -429,9 +302,8 @@ function getOrBuildCarTemplate(
   >();
   const staticBuckets = new Map<
     string,
-    {
+    WheelPlacement & {
       geoms: THREE.BufferGeometry[];
-      wheel: boolean;
       material: THREE.Material;
     }
   >();
@@ -450,25 +322,35 @@ function getOrBuildCarTemplate(
     }
 
     if (wheelZones.length === 0) {
-      routeBakedGeometry(baked, mat, meshName, false);
+      routeBakedGeometry(baked, mat, meshName, -1, 'rim');
       return;
     }
-    // Recognized tyre geometry is always unsprung, whatever its shape
-    if (TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test((mat.name || '').toLowerCase())) {
-      routeBakedGeometry(baked, mat, meshName, true);
-      return;
+    const matName = (mat.name || '').toLowerCase();
+    // Recognized tyre geometry goes to its wheel whatever its shape (spares stay with the body)
+    const isTire = TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test(matName);
+    const wheelPart: WheelPart = isTire
+      ? 'tire'
+      : FIXED_WHEEL_PART_RE.test(meshName) || FIXED_WHEEL_PART_RE.test(matName)
+        ? 'fixed'
+        : 'rim';
+    for (const part of splitGeometryByWheel(baked, wheelZones, isTire)) {
+      routeBakedGeometry(part.geometry, mat, meshName, part.wheelIndex, wheelPart);
     }
-    const [bodyPart, wheelPart] = splitWheelTriangles(baked, wheelZones);
-    if (bodyPart) routeBakedGeometry(bodyPart, mat, meshName, false);
-    if (wheelPart) routeBakedGeometry(wheelPart, mat, meshName, true);
   };
 
   const routeBakedGeometry = (
     baked: THREE.BufferGeometry,
     mat: THREE.Material,
     meshName: string,
-    wheel: boolean
+    wheelIndex: number,
+    wheelPart: WheelPart
   ) => {
+    const placement: WheelPlacement = {
+      wheel: wheelIndex >= 0,
+      wheelIndex,
+      wheelPart: wheelIndex >= 0 ? wheelPart : 'rim',
+    };
+    const wKey = `${wheelIndex}${placement.wheelPart[0]}`;
     const isMeshPaint =
       Boolean(config.paintMeshKeywords?.length) &&
       config.paintMeshKeywords!.some((kw) => meshName.includes(kw));
@@ -481,10 +363,10 @@ function getOrBuildCarTemplate(
       const normalMap = isMeshPaint ? null : (origStd.normalMap ?? null);
       const bumpMap = isMeshPaint ? null : (origStd.bumpMap ?? null);
       const aoMap = isMeshPaint ? null : (origStd.aoMap ?? null);
-      const pKey = `${wheel ? 'w' : 'b'}|${normalMap?.uuid ?? ''}|${bumpMap?.uuid ?? ''}|${aoMap?.uuid ?? ''}`;
+      const pKey = `${wKey}|${normalMap?.uuid ?? ''}|${bumpMap?.uuid ?? ''}|${aoMap?.uuid ?? ''}`;
       let bucket = paintBuckets.get(pKey);
       if (!bucket) {
-        bucket = { geoms: [], wheel, normalMap, bumpMap, aoMap };
+        bucket = { geoms: [], ...placement, normalMap, bumpMap, aoMap };
         paintBuckets.set(pKey, bucket);
       }
       bucket.geoms.push(baked);
@@ -529,10 +411,10 @@ function getOrBuildCarTemplate(
     // Optimize texture anisotropy for crispness without 16x sampling overhead
     if (tempStd.map) tempStd.map.anisotropy = Math.min(4, Math.max(tempStd.map.anisotropy, 4));
 
-    const sKey = `${wheel ? 'w' : 'b'}|${getStaticMaterialKey(tempStd, isGlass)}`;
+    const sKey = `${wKey}|${getStaticMaterialKey(tempStd, isGlass)}`;
     let bucket = staticBuckets.get(sKey);
     if (!bucket) {
-      bucket = { geoms: [], wheel, material: tempStd };
+      bucket = { geoms: [], ...placement, material: tempStd };
       staticBuckets.set(sKey, bucket);
     } else {
       tempStd.dispose();
@@ -575,6 +457,8 @@ function getOrBuildCarTemplate(
       paintParts.push({
         geometry: g,
         wheel: bucket.wheel,
+        wheelIndex: bucket.wheelIndex,
+        wheelPart: bucket.wheelPart,
         normalMap: bucket.normalMap,
         bumpMap: bucket.bumpMap,
         aoMap: bucket.aoMap,
@@ -589,6 +473,8 @@ function getOrBuildCarTemplate(
       staticParts.push({
         geometry: g,
         wheel: bucket.wheel,
+        wheelIndex: bucket.wheelIndex,
+        wheelPart: bucket.wheelPart,
         material: bucket.material,
       });
     }
@@ -598,6 +484,7 @@ function getOrBuildCarTemplate(
     paintParts,
     staticParts,
     shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
+    wheelZones,
   };
 
   templateCache.set(cacheKey, template);
@@ -658,6 +545,13 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     // Detachable parts are split out of the sprung body's meshes on damage
     const bodyParent: THREE.Object3D = sprung;
     const intactMeshes: THREE.Mesh[] = [];
+    // 4 × pivot → static → spin wheels (null when the model's wheels can't be split)
+    const wheelRig = createWheelRig(root, template.wheelZones);
+    const place = (mesh: THREE.Mesh, part: WheelPlacement) => {
+      if (!addMeshToWheelRig(wheelRig, mesh, part.wheelIndex, part.wheelPart)) {
+        (part.wheel ? root : sprung).add(mesh);
+      }
+    };
     const paintMats: THREE.MeshStandardMaterial[] = [];
 
     for (const part of template.paintParts) {
@@ -680,7 +574,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      (part.wheel ? root : sprung).add(mesh);
+      place(mesh, part);
       if (!part.wheel) intactMeshes.push(mesh);
     }
 
@@ -691,7 +585,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      (part.wheel ? root : sprung).add(mesh);
+      place(mesh, part);
       if (!part.wheel) intactMeshes.push(mesh);
     }
 

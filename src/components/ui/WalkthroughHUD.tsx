@@ -20,6 +20,7 @@ import {
   subscribeDrivingTelemetry,
 } from '../../utils/renderControl';
 import { SURFACE_PARAMS } from '../../utils/surfaces';
+import { CarAudioControls } from './CarAudioControls';
 import { CarRepairButton } from './CarRepairButton';
 
 interface WalkthroughHUDProps {
@@ -106,6 +107,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 <LogOut size={14} />
                 <span>Wysiądź z auta [E]</span>
               </button>
+              <CarAudioControls />
               <button className="btn-secondary small" onClick={onExitWalkthrough}>
                 <Box size={13} />
                 <span>Wróć do 3D</span>
@@ -187,6 +189,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   skręt / kontra • <kbd>Spacja</kbd> ręczny (drift) • <kbd>Shift</kbd> kopnięcie sprzęgła • <kbd>C</kbd> kamera • <kbd>B</kbd> brama
                 </span>
                 <div className="car-interact-actions">
+                  <CarAudioControls />
                   <button
                     className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
                     onClick={onToggleDrivingCamera}
@@ -267,6 +270,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   </span>{' '}
                   ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie • <kbd>Shift</kbd> szybciej
                 </span>
+                <CarAudioControls />
                 <button className="btn-secondary small" onClick={onExitWalkthrough}>
                   <Box size={13} />
                   <span>Wróć do 3D</span>

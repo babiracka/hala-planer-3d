@@ -1,6 +1,7 @@
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
+import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
@@ -420,14 +421,19 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   const fr = SURFACE_PARAMS[ws[1]];
   const rl = SURFACE_PARAMS[ws[2]];
   const rr = SURFACE_PARAMS[ws[3]];
-  SURF.frontLat = (fl.latGrip + fr.latGrip) * 0.5;
-  SURF.rearLat = (rl.latGrip + rr.latGrip) * 0.5;
-  SURF.frontLong = (fl.longGrip + fr.longGrip) * 0.5;
-  SURF.rearLong = (rl.longGrip + rr.longGrip) * 0.5;
-  SURF.frontStiff = (fl.stiffness + fr.stiffness) * 0.5;
-  SURF.rearStiff = (rl.stiffness + rr.stiffness) * 0.5;
-  SURF.leftLong = (fl.longGrip + rl.longGrip) * 0.5;
-  SURF.rightLong = (fr.longGrip + rr.longGrip) * 0.5;
+  // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
+  const flLong = fl.longGrip * WEATHER_GRIP_LONG[ws[0]];
+  const frLong = fr.longGrip * WEATHER_GRIP_LONG[ws[1]];
+  const rlLong = rl.longGrip * WEATHER_GRIP_LONG[ws[2]];
+  const rrLong = rr.longGrip * WEATHER_GRIP_LONG[ws[3]];
+  SURF.frontLat = (fl.latGrip * WEATHER_GRIP_LAT[ws[0]] + fr.latGrip * WEATHER_GRIP_LAT[ws[1]]) * 0.5;
+  SURF.rearLat = (rl.latGrip * WEATHER_GRIP_LAT[ws[2]] + rr.latGrip * WEATHER_GRIP_LAT[ws[3]]) * 0.5;
+  SURF.frontLong = (flLong + frLong) * 0.5;
+  SURF.rearLong = (rlLong + rrLong) * 0.5;
+  SURF.frontStiff = (fl.stiffness * WEATHER_GRIP_STIFF[ws[0]] + fr.stiffness * WEATHER_GRIP_STIFF[ws[1]]) * 0.5;
+  SURF.rearStiff = (rl.stiffness * WEATHER_GRIP_STIFF[ws[2]] + rr.stiffness * WEATHER_GRIP_STIFF[ws[3]]) * 0.5;
+  SURF.leftLong = (flLong + rlLong) * 0.5;
+  SURF.rightLong = (frLong + rrLong) * 0.5;
   SURF.leftRoll = (fl.rollRes + rl.rollRes) * 0.5;
   SURF.rightRoll = (fr.rollRes + rr.rollRes) * 0.5;
   SURF.leftRollDrag = (fl.rollDrag + rl.rollDrag) * 0.5;

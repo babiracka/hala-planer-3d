@@ -9,7 +9,21 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
+const PUBLIC_PWA_PATHS = new Set([
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon-192.png',
+  '/icon-512.png',
+]);
+
 export default function middleware(request) {
+  const pathname = new URL(request.url).pathname;
+  if (PUBLIC_PWA_PATHS.has(pathname)) {
+    return new Response(null, {
+      headers: { 'x-middleware-next': '1' },
+    });
+  }
+
   const user = process.env.BASIC_AUTH_USER || 'planer';
   const pass = process.env.BASIC_AUTH_PASS || 'haliniorze';
   const expected = 'Basic ' + btoa(`${user}:${pass}`);

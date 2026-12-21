@@ -1,4 +1,6 @@
-import Peer, { DataConnection } from 'peerjs';
+import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
+import Peer, { DataConnection, MediaConnection } from 'peerjs';
+import type { PlayerPose } from './playerPresence';
 import {
   APP_BUILD_TIME,
   APP_VERSION,
@@ -13,8 +15,10 @@ import {
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-// v5: `join` carries clientId + build version; `version_mismatch`, `room_closed`; room reconnect.
-const PEER_PREFIX = 'smardzow-hala-v5-';
+// v4: `player_pose` packets (player presence, playerPresence.ts) + PeerJS media calls (voice chat).
+// v5: `env_state` (host time of day & weather).
+// v6: `join` carries clientId + build version; `version_mismatch`, `room_closed`, `replaced`; room reconnect.
+const PEER_PREFIX = 'smardzow-hala-v6-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Reloaded host: how long to keep trying to get its room's peer id back from the signaling server */
 const HOST_RECLAIM_MS = 30_000;
@@ -69,6 +73,9 @@ export interface CarStatePacket {
   speed: number;
 }
 
+/** Where a player is (see playerPresence.ts, which owns this message). Untrusted on receipt. */
+export type PlayerPosePacket = { type: 'player_pose' } & PlayerPose;
+
 export interface RemoteCarLiveState {
   peerId: string;
   carId: string;
@@ -116,7 +123,10 @@ type WireMessage =
       removed: unknown;
       liftHeight?: unknown;
     }
-  | CarStatePacket;
+  /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
+  | { type: 'env_state'; env: unknown }
+  | CarStatePacket
+  | PlayerPosePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -211,9 +221,31 @@ export class MultiplayerManager {
   private attemptTimer: number | null = null;
   private unloading = false;
   private callbacks: MultiplayerCallbacks;
+  /** Voice chat: a player in the room opened a media call to us */
+  private callHandler: ((call: MediaConnection) => void) | null = null;
+  /** Player presence: a `player_pose` arrived (raw; sanitize before use) */
+  private poseHandler: ((packet: PlayerPosePacket) => void) | null = null;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
+  }
+
+  /** Host: env_state heartbeat timer + settings-change subscription */
+  private envTimer: ReturnType<typeof setInterval> | null = null;
+  private envUnsub: (() => void) | null = null;
+
+  private startEnvBroadcast(): void {
+    this.stopEnvBroadcast();
+    const send = () => this.broadcastFromHost({ type: 'env_state', env: getEnvStatePayload() });
+    this.envTimer = setInterval(send, 4000);
+    this.envUnsub = onEnvSettingsChange(send);
+  }
+
+  private stopEnvBroadcast(): void {
+    if (this.envTimer) clearInterval(this.envTimer);
+    this.envTimer = null;
+    this.envUnsub?.();
+    this.envUnsub = null;
   }
 
   public getLocalPeerId(): string | null {
@@ -222,6 +254,32 @@ export class MultiplayerManager {
 
   public getRoomCode(): string | null {
     return this.roomCode;
+  }
+
+  /**
+   * The live PeerJS object (media calls ride on it), or null when not in a room.
+   * A reloaded host / a guest that lost the signaling server gets a NEW Peer: read it per call.
+   */
+  public getPeer(): Peer | null {
+    return this.peer && !this.peer.destroyed ? this.peer : null;
+  }
+
+  public setCallHandler(handler: ((call: MediaConnection) => void) | null): void {
+    this.callHandler = handler;
+  }
+
+  public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
+    this.poseHandler = handler;
+  }
+
+  private listenForCalls(peer: Peer): void {
+    peer.on('call', (call) => {
+      if (this.peer !== peer || !this.callHandler) {
+        call.close();
+        return;
+      }
+      this.callHandler(call);
+    });
   }
 
   /** True for a host, also while a reloaded host is still reclaiming its room (not yet in it) */
@@ -296,6 +354,7 @@ export class MultiplayerManager {
     // The TTL of the stored room counts from the moment the page was left
     if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
+    this.stopEnvBroadcast();
     this.clearRetryTimers();
     this.teardownPeer();
   }
@@ -321,6 +380,17 @@ export class MultiplayerManager {
     };
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
 
+    if (this.isHost) {
+      this.broadcastFromHost(packet);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send(packet);
+    }
+  }
+
+  /** Local player's pose (host relays guests' poses to everyone else). See playerPresence.ts */
+  public sendPlayerPose(pose: Omit<PlayerPose, 'peerId'>): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const packet: PlayerPosePacket = { type: 'player_pose', peerId: this.localPeerId, ...pose };
     if (this.isHost) {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
@@ -376,6 +446,8 @@ export class MultiplayerManager {
    * `destroyDelayMs`: keep the old peer alive that long so queued messages still go out.
    */
   public disconnect(destroyDelayMs = 0): void {
+    this.stopEnvBroadcast();
+    clearHostEnvState();
     this.clearRetryTimers();
     this.teardownPeer(destroyDelayMs);
     this.isHost = false;
@@ -398,6 +470,7 @@ export class MultiplayerManager {
   private newPeer(id?: string): Peer {
     const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
     this.peer = peer;
+    this.listenForCalls(peer);
     return peer;
   }
 
@@ -481,6 +554,7 @@ export class MultiplayerManager {
       this.persistHostLayout(this.callbacks.getLocalLayout());
       this.callbacks.onStatusChange('connected', null);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
+      this.startEnvBroadcast();
     });
 
     peer.on('connection', (conn) => {
@@ -523,6 +597,8 @@ export class MultiplayerManager {
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
+      // A voice call to a player who just left/reloaded: not a problem of the room
+      if (err?.type === 'peer-unavailable') return;
       if (this.reconnectDeadline > 0 && HOST_RETRYABLE_ERRORS.has(String(err?.type))) {
         this.scheduleHostRetry();
         return;
@@ -616,6 +692,7 @@ export class MultiplayerManager {
         objects: layout.objects,
         liftHeight: layout.liftHeight,
       } satisfies WireMessage);
+      conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -633,6 +710,11 @@ export class MultiplayerManager {
       this.lastKnownCarPose.set(packet.carId, { x: packet.x, z: packet.z, rotY: packet.rotY });
       this.callbacks.onRemoteCarState(packet);
       // Relay to all OTHER guests
+      this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'player_pose') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      const packet: PlayerPosePacket = { ...msg, peerId: senderId };
+      this.poseHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
@@ -742,6 +824,10 @@ export class MultiplayerManager {
 
     peer.on('error', (err) => {
       if (this.peer !== peer) return;
+      // Voice calls dial other players too: only "the host isn't there" concerns the room
+      if (err?.type === 'peer-unavailable' && code && !String(err?.message ?? '').includes(`${PEER_PREFIX}${code}`)) {
+        return;
+      }
       if (this.reconnectDeadline > 0) {
         // Host not (back) yet, or our own peer broke: try again until the deadline
         this.scheduleGuestRetry();
@@ -871,6 +957,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'car_state') {
       if (msg.peerId === this.localPeerId) return;
       this.callbacks.onRemoteCarState(msg);
+    } else if (msg.type === 'player_pose') {
+      if (msg.peerId === this.localPeerId) return;
+      this.poseHandler?.(msg);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {
@@ -906,6 +995,9 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', 'Host zamknął pokój');
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
+    } else if (msg.type === 'env_state') {
+      // Host is authoritative for time of day & weather (sanitized in envState)
+      applyHostEnvState(msg.env);
     } else if (msg.type === 'layout') {
       // Defensive: never go back to an older revision
       if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;
