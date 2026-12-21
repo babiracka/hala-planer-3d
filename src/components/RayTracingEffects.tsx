@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Environment, Lightformer, Sky } from '@react-three/drei';
+import { Sky } from '@react-three/drei';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode } from '../types';
+import { SUN_DIR } from '../utils/lighting';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -20,7 +21,7 @@ interface RayTracingEffectsProps {
  *   reconstructs view-space normals from depth WITHOUT a second full-scene geometry pass!
  * - True half-res GTAO (6 horizon samples + 6 Poisson denoiser taps)
  * - True half-res UnrealBloomPass (75% less bloom fillrate vs full-res)
- * - ACES Filmic tone mapping via OutputPass
+ * - Renderer tone mapping (PBR Neutral) applied via OutputPass
  */
 const PostProcessingPipeline: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
@@ -158,9 +159,9 @@ const PostProcessingPipeline: React.FC = () => {
 
 /**
  * Complete Real-Time Ray-Tracing Visual Suite:
- * 1. Procedural 360° HDR IBL Environment with overhead LED Lightformers matching garage lighting
- * 2. Physically-based Rayleigh/Mie atmospheric Sky outside over Smardzów
- * 3. Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + ACES Filmic Output
+ * (IBL environment lives in SceneEnvironment and is shared with the default mode)
+ * 1. Physically-based Rayleigh/Mie atmospheric Sky outside over Smardzów
+ * 2. Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + tone-mapped Output
  */
 export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
   enabled,
@@ -175,65 +176,13 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
       {cameraMode !== '2d' && (
         <Sky
           distance={450000}
-          sunPosition={[34, 24, 22]}
+          sunPosition={SUN_DIR}
           turbidity={3.2}
           rayleigh={0.8}
           mieCoefficient={0.004}
           mieDirectionalG={0.82}
         />
       )}
-
-      {/* Soft, diffuse 128px IBL dome (eliminates harsh striped reflections on silver/metallic cars) */}
-      <Environment resolution={128} frames={1} environmentIntensity={0.45}>
-        <Lightformer
-          form="rect"
-          intensity={1.15}
-          color="#e8f1fb"
-          scale={[48, 48, 1]}
-          position={[0, 14, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.7}
-          color="#f8fafc"
-          scale={[40, 12, 1]}
-          position={[0, 3, -18]}
-          target={[0, 2, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.7}
-          color="#f8fafc"
-          scale={[40, 12, 1]}
-          position={[0, 3, 18]}
-          target={[0, 2, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.65}
-          color="#fff7ed"
-          scale={[30, 12, 1]}
-          position={[-18, 4, 0]}
-          target={[0, 2, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.55}
-          color="#e2e8f0"
-          scale={[30, 12, 1]}
-          position={[18, 4, 0]}
-          target={[0, 2, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.4}
-          color="#64748b"
-          scale={[40, 40, 1]}
-          position={[0, -6, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        />
-      </Environment>
 
       {usePostFx && <PostProcessingPipeline />}
     </>

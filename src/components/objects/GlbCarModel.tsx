@@ -1,7 +1,8 @@
-import React, { Component, ReactNode, useEffect, useMemo } from 'react';
+import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGLTF } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 
@@ -346,7 +347,7 @@ function getOrBuildCarTemplate(
       opacity,
       depthWrite: !isGlass,
       side: origStd.side,
-      envMapIntensity: isGlass ? 0.72 : 0.42,
+      envMapIntensity: isGlass ? 0.85 : 0.45,
     });
 
     // Optimize texture anisotropy for crispness without 16x sampling overhead
@@ -520,11 +521,32 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mat.color.copy(paintCol);
       mat.roughness = isLightPaint ? 0.44 : 0.34;
       mat.metalness = isLightPaint ? 0.14 : 0.26;
-      mat.envMapIntensity = isLightPaint ? 0.38 : 0.5;
+      mat.envMapIntensity = isLightPaint ? 0.55 : 0.7;
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
   }, [paintMaterials, bodyColor, selected, ceilingWarning]);
+
+  // Pin the scene's IBL cube map onto the car's own materials. With scene.environment alone,
+  // three.js overrides every material's envMapIntensity with scene.environmentIntensity, so paint
+  // and glass would reflect exactly as dimly as walls. An explicit envMap keeps their own intensity.
+  const sceneRef = useThree((s) => s.scene);
+  const boundEnvRef = useRef<THREE.Texture | null>(null);
+  useFrame(() => {
+    const env = sceneRef.environment;
+    if (env === boundEnvRef.current) return;
+    const hadEnv = boundEnvRef.current !== null;
+    boundEnvRef.current = env;
+    const apply = (mat: THREE.Material) => {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial || std.envMap === env) return;
+      std.envMap = env;
+      // Toggling envMap on/off changes shader defines; swapping one env texture for another does not
+      if (!hadEnv || !env) std.needsUpdate = true;
+    };
+    for (const mat of paintMaterials) apply(mat);
+    for (const part of template.staticParts) apply(part.material);
+  });
 
   return <primitive object={wrapper} />;
 });

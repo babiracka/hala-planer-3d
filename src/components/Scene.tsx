@@ -29,6 +29,9 @@ import {
   updateCockpitMirrors,
 } from './CockpitInterior';
 import { RayTracingEffects } from './RayTracingEffects';
+import { DevRenderProbe } from './DevRenderProbe';
+import { SUN_DIR } from '../utils/lighting';
+import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
 import {
@@ -90,6 +93,60 @@ const SmartShadowUpdater: React.FC<{
   });
 
   return null;
+};
+
+/**
+ * Sun shadow frustum: aimed at the hall + yard instead of the world origin.
+ */
+const SUN_TARGET: [number, number, number] = [-6, 0, 34];
+const SUN_POSITION: [number, number, number] = [
+  SUN_TARGET[0] + SUN_DIR[0] * 2,
+  SUN_TARGET[1] + SUN_DIR[1] * 2,
+  SUN_TARGET[2] + SUN_DIR[2] * 2,
+];
+const SUN_SHADOW_HALF = 72;
+
+/**
+ * Warm key light with a tighter, 2048² shadow map:
+ * ~7 cm per texel instead of ~19 cm, so car, rack and lift shadows are crisp.
+ * The map is only re-rendered on demand (see SmartShadowUpdater), so the bigger map
+ * costs nothing while the scene is static.
+ */
+const SunLight: React.FC<{ rayTracing: boolean }> = ({ rayTracing }) => {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const scene = useThree((s) => s.scene);
+
+  useEffect(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    light.target.position.set(...SUN_TARGET);
+    scene.add(light.target);
+    light.target.updateMatrixWorld();
+    requestShadowMapUpdate(2);
+    return () => {
+      scene.remove(light.target);
+    };
+  }, [scene]);
+
+  return (
+    <directionalLight
+      ref={lightRef}
+      position={SUN_POSITION}
+      intensity={rayTracing ? 1.75 : 1.7}
+      color={rayTracing ? '#fff6e6' : '#fff4e2'}
+      castShadow
+      shadow-mapSize-width={2048}
+      shadow-mapSize-height={2048}
+      shadow-camera-left={-SUN_SHADOW_HALF}
+      shadow-camera-right={SUN_SHADOW_HALF}
+      shadow-camera-top={SUN_SHADOW_HALF}
+      shadow-camera-bottom={-SUN_SHADOW_HALF}
+      shadow-camera-near={10}
+      shadow-camera-far={190}
+      shadow-bias={-0.0002}
+      shadow-normalBias={0.03}
+    />
+  );
 };
 
 /**
@@ -1085,12 +1142,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
-        toneMapping: THREE.ACESFilmicToneMapping,
+        // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
+        toneMapping: THREE.NeutralToneMapping,
         toneMappingExposure: 1.0,
       }}
       onPointerMissed={handleBackgroundClick}
     >
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
+      <DevRenderProbe />
       <SmartShadowUpdater
         objects={objects}
         liftHeight={liftHeight}
@@ -1105,28 +1164,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
       )}
 
+      <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.58 : 0.98]} />
-      <ambientLight intensity={rayTracing ? 0.22 : 0.46} color="#f5f8fc" />
+      {/* Low flat fill: the IBL environment now does most of the soft fill, so walls keep contrast */}
+      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.4]} />
+      <ambientLight intensity={rayTracing ? 0.08 : 0.1} color="#f5f8fc" />
 
-      <directionalLight
-        position={[14, 28, 20]}
-        intensity={rayTracing ? 1.52 : 1.12}
-        color={rayTracing ? '#fff9ee' : '#ffffff'}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-radius={rayTracing ? 2.5 : 2}
-        shadow-camera-left={-95}
-        shadow-camera-right={95}
-        shadow-camera-top={95}
-        shadow-camera-bottom={-95}
-        shadow-camera-near={2}
-        shadow-camera-far={220}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.025}
-      />
+      <SunLight rayTracing={rayTracing} />
 
       {/* Consolidated 3 balanced overhead interior lights (40% less per-pixel PBR lighting shader work!) */}
       <pointLight
@@ -1134,7 +1179,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         intensity={rayTracing ? (gateOpen ? 15 : 12) : 15}
         distance={19}
         decay={2}
-        color={gateOpen ? '#fff8ec' : '#f8fbff'}
+        color={gateOpen ? '#fff6e8' : '#f8fbff'}
       />
       <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
       <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />
