@@ -348,15 +348,17 @@ function wallObstacles(): WallBox2D[] {
   return out;
 }
 
-/** Approximate a round footprint with horizontal AABB slices (half-width taken at each slice's middle),
- *  so corners stay within ~0.4 m of the real circle instead of the 1.6 m of a single bounding square */
-function circleObstacles(x: number, z: number, r: number, name: string, slices = 8): WallBox2D[] {
+/** Conservatively cover a round footprint with horizontal AABB slices: each slice takes the circle's widest
+ *  half-width within it, so the cylinder never pokes out, while corners overshoot by at most ~0.6 m
+ *  (a single bounding square overshoots by 1.6 m) */
+function circleObstacles(x: number, z: number, r: number, name: string, slices = 12): WallBox2D[] {
   const out: WallBox2D[] = [];
   const h = (2 * r) / slices;
   for (let i = 0; i < slices; i++) {
     const z0 = -r + i * h;
-    const mid = z0 + h / 2;
-    const hw = Math.sqrt(Math.max(0, r * r - mid * mid));
+    const z1 = z0 + h;
+    const nearest = z0 <= 0 && z1 >= 0 ? 0 : Math.min(Math.abs(z0), Math.abs(z1));
+    const hw = Math.sqrt(Math.max(0, r * r - nearest * nearest));
     out.push({ xMin: x - hw, xMax: x + hw, zMin: z + z0, zMax: z + z0 + h, name });
   }
   return out;

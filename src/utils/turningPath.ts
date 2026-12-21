@@ -118,22 +118,9 @@ function polygonsOverlap(
   return checkAxes(polyA) && checkAxes(polyB);
 }
 
-function wallToPoly(w: WallBox2D): Array<[number, number]> {
-  return [
-    [w.xMin, w.zMin],
-    [w.xMax, w.zMin],
-    [w.xMax, w.zMax],
-    [w.xMin, w.zMax],
-  ];
-}
-
-
 // Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
 const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
 
-// Turning-path preview has no gate state, so it keeps testing the closed hall walls, plus every exterior
-// obstacle (estate buildings, perimeter wall, trees) so the preview agrees with checkWallDrivingCollision.
-const TURN_PATH_WALLS = CLOSED_GATE_WALLS.map((w) => ({ box: w, poly: wallToPoly(w) }));
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
     w.name === 'Ściana lewa'
@@ -413,24 +400,9 @@ export function computeCarTurningPath(
     const cz = rz - rearAxleOffset * Math.cos(theta);
     const corners = getCarCorners(cx, cz, theta, spec.width, spec.length);
 
-    let wallCollision = false;
-    let cxMin = Infinity;
-    let cxMax = -Infinity;
-    let czMin = Infinity;
-    let czMax = -Infinity;
-    for (const [px, pz] of corners) {
-      if (px < cxMin) cxMin = px;
-      if (px > cxMax) cxMax = px;
-      if (pz < czMin) czMin = pz;
-      if (pz > czMax) czMax = pz;
-    }
-    for (const { box, poly } of TURN_PATH_WALLS) {
-      if (box.xMax < cxMin || box.xMin > cxMax || box.zMax < czMin || box.zMin > czMax) continue;
-      if (polygonsOverlap(corners, poly)) {
-        wallCollision = true;
-        break;
-      }
-    }
+    // Same OBB-vs-AABB test (and 2 cm tolerance) as live driving; the preview has no gate state,
+    // so it keeps treating the hall gate as closed
+    const wallCollision = checkWallDrivingCollision(cx, cz, theta, spec.width, spec.length, false);
 
     let carCollision = false;
     for (const cp of otherCarPolys) {
