@@ -40,7 +40,7 @@ export const SITE_BOUNDS = {
 export const SITE_BUILDINGS: SiteBuilding[] = [
   // Large dark-grey hall across the north concrete lane (two adjoining parts)
   { name: 'Hala NE (część zachodnia)', xMin: -55.0, xMax: -36.1, zMin: -52.8, zMax: -13.5, wallHeight: 6.0, ridgeHeight: 2.2, ridgeAlong: 'z', roof: 'gable', wallColor: '#cbd1d8', roofColor: '#50565f' },
-  { name: 'Hala NE (część wschodnia)', xMin: -36.1, xMax: -15.7, zMin: -52.8, zMax: -13.7, wallHeight: 6.0, ridgeHeight: 2.2, ridgeAlong: 'z', roof: 'gable', wallColor: '#cbd1d8', roofColor: '#50565f' },
+  { name: 'Hala NE (część wschodnia)', xMin: -36.1, xMax: -15.7, zMin: -52.8, zMax: -13.5, wallHeight: 6.0, ridgeHeight: 2.2, ridgeAlong: 'z', roof: 'gable', wallColor: '#cbd1d8', roofColor: '#50565f' },
   // Pair of halls at the far north-east corner of the estate
   { name: 'Hala północno-wschodnia A', xMin: -183.1, xMax: -163.0, zMin: -52.2, zMax: -12.0, wallHeight: 5.6, ridgeHeight: 2.0, ridgeAlong: 'z', roof: 'gable', wallColor: '#cfd4da', roofColor: '#4b515b' },
   { name: 'Hala północno-wschodnia B', xMin: -164.2, xMax: -143.5, zMin: -52.4, zMax: -12.3, wallHeight: 5.6, ridgeHeight: 2.0, ridgeAlong: 'z', roof: 'gable', wallColor: '#cfd4da', roofColor: '#4b515b' },

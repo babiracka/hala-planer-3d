@@ -9,7 +9,7 @@ export interface WallBox2D {
   name: string;
 }
 
-/** Exterior drivable & walkable bounds: the whole walled Smardzów estate (51.029821, 17.069814) + the road south of it.
+/** Exterior drivable & walkable bounds: the whole walled Smardzów estate (51.029760, 17.069983 — pin from the owner's Maps link, inside our hall) + the road south of it.
  *  Compass orientation: -X = North (gate opens North onto the concrete lane), +X = South (trees, wall & Mikołaja Reja road),
  *  -Z = East (eastern continuation of our long hall & big NE hall), +Z = West (twin warehouses, gatehouse & main entrance).
  *  Real-world layout lives in ./smardzowSite.ts (OSM footprints + satellite imagery). */
@@ -18,7 +18,7 @@ export const YARD = {
   X_MAX: SITE_BOUNDS.X_MAX,
   Z_MIN: SITE_BOUNDS.Z_MIN,
   Z_MAX: SITE_BOUNDS.Z_MAX,
-  COORDS_LABEL: '51.029821°N, 17.069814°E',
+  COORDS_LABEL: '51.029760°N, 17.069983°E',
 } as const;
 
 /** Our hall + southern building sits 80 cm above the surrounding Smardzów yard,
