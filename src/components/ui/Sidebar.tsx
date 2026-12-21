@@ -38,6 +38,7 @@ import {
 } from '../../types';
 import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
 import { tunedCarHeight } from '../../utils/carTuning';
+import { CarRepairButton } from './CarRepairButton';
 import {
   CAR_TURN_RADIUS,
   computeCarTurningPath,
@@ -594,6 +595,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <span>Wsiądź i jedź (E)</span>
                       </button>
                     )}
+                    {CATALOG[selectedObj.kind].category === 'car' && <CarRepairButton carId={selectedObj.id} />}
 
                     {/* Gizmo mode buttons */}
                     <div className="btn-row">

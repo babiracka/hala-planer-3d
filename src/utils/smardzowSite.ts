@@ -1,4 +1,5 @@
 import type { WallBox2D } from './geometry';
+import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH } from './raceTrack';
 
 /**
  * Real-world layout of the walled industrial estate in Smardzów around our hall, in hall coordinates
@@ -28,12 +29,12 @@ export interface SiteBuilding {
   roofColor: string;
 }
 
-/** Drivable bounds: whole walled estate + the public road and bike path south of it */
+/** Drivable bounds: whole walled estate, the public road south of it and the race track on the field beyond */
 export const SITE_BOUNDS = {
   X_MIN: -215.0,
-  X_MAX: 70.0,
-  Z_MIN: -96.0,
-  Z_MAX: 240.0,
+  X_MAX: 235.0,
+  Z_MIN: -450.0,
+  Z_MAX: 275.0,
 } as const;
 
 /** Neighbouring buildings at yard level (our own long hall is modelled separately in ExteriorYard / geometry) */
@@ -163,7 +164,7 @@ export const SITE_TRACK: Point2[] = [
 
 /** Mikołaja Reja (powiat road 1938D), asphalt, ~7 m wide, runs along the south of the estate */
 export const SITE_ROAD: Point2[] = [
-  [33.9, 270.0], [34.6, 242.3], [36.4, 170.3], [40.1, 123.4], [42.2, 100.5], [45.0, 76.0], [63.3, -80.1], [65.2, -95.1], [66.5, -105.5], [72.0, -150.0],
+  [33.9, 270.0], [34.6, 242.3], [36.4, 170.3], [40.1, 123.4], [42.2, 100.5], [45.0, 76.0], [63.3, -80.1], [65.2, -95.1], [66.5, -105.5], [86.4, -263.1], [102.6, -388.6], [107.2, -424.6], [111.0, -470.0],
 ];
 export const SITE_ROAD_WIDTH = 7.0;
 
@@ -184,12 +185,12 @@ export const SITE_GATE_APRON: Point2[] = [[22.1, 89.0], [34.9, 90.1], [33.1, 110
 
 /** Tilled field south of the road-side tree row */
 export const SITE_FIELD: Point2[] = [
-  [74.0, -150.0], [72.8, -92.1], [63.9, -19.9], [54.4, 68.7], [47.2, 130.7], [45.4, 156.3], [43.4, 215.0], [43.0, 270.0], [260.0, 270.0], [260.0, -150.0],
+  [120.0, -480.0], [116.2, -424.6], [111.6, -388.6], [95.4, -263.1], [79.0, -150.0], [72.8, -92.1], [63.9, -19.9], [54.4, 68.7], [47.2, 130.7], [45.4, 156.3], [43.4, 215.0], [43.0, 278.0], [300.0, 278.0], [300.0, -480.0],
 ];
 
 /** Road-side tree rows (OSM natural=tree_row) and tree belts outside the wall */
 const TREE_ROWS: Array<{ pts: Point2[]; spacing: number }> = [
-  { pts: [[70.8, -92.1], [61.9, -19.9], [52.4, 68.7], [45.2, 130.7], [43.4, 156.3], [41.4, 215.0], [41.0, 248.2]], spacing: 9 },
+  { pts: [[115.5, -460.0], [111.2, -388.6], [95.0, -263.1], [78.5, -150.0], [70.8, -92.1], [61.9, -19.9], [52.4, 68.7], [45.2, 130.7], [43.4, 156.3], [41.4, 215.0], [41.0, 248.2]], spacing: 9 },
   { pts: [[-212.0, 243.0], [20.0, 243.5]], spacing: 7 },
   { pts: [[-219.5, -95.0], [-219.0, 238.0]], spacing: 8 },
 ];
@@ -301,6 +302,10 @@ function generateTrees(): SiteTree[] {
       const n = Math.max(1, Math.floor(len / row.spacing));
       for (let k = 0; k < n; k++) {
         const t = (k + 0.5) / n;
+        const tx = ax + (bx - ax) * t;
+        const tz = az + (bz - az) * t;
+        // Keep the race-track access road clear
+        if (distToPolyline(tx, tz, RACE_TRACK_ACCESS) < RACE_TRACK_ACCESS_WIDTH / 2 + 2.5) continue;
         trees.push({
           pos: [Math.round((ax + (bx - ax) * t + (rand() - 0.5)) * 10) / 10, 0, Math.round((az + (bz - az) * t) * 10) / 10],
           scale: 1.45 + rand() * 0.45,

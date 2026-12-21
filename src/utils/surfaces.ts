@@ -12,9 +12,9 @@ import {
   SITE_ROAD,
   SITE_ROAD_WIDTH,
   SITE_TRACK,
-  distToPolyline,
   pointInPolygon,
 } from './smardzowSite';
+import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, RACE_TRACK_LINES, RACE_TRACK_RUNWAY } from './raceTrack';
 
 /**
  * Surface-dependent driving: map of what lies under each wheel + per-surface tire parameters.
@@ -22,7 +22,8 @@ import {
  * Two layers, both derived from the same data the ground meshes are drawn from:
  *  - `SURFACE_ZONES`: exact rectangles that win first (epoxy hall floor, concrete ramp);
  *  - a 1 m raster of the whole Smardzów site, built once from `smardzowSite.ts` (concrete yard,
- *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road & cycle path as asphalt).
+ *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road, cycle path and the race track
+ *    as asphalt, the old runway slab under the track as concrete).
  * When the map changes, edit `smardzowSite.ts`; physics, effects and HUD all follow.
  *
  * Lookup is a few rectangle tests + one typed-array read, no allocation: fine for 4 wheels at 60 FPS.
@@ -214,68 +215,81 @@ const GRID_NX = Math.ceil((SITE_BOUNDS.X_MAX - SITE_BOUNDS.X_MIN) / CELL);
 const GRID_NZ = Math.ceil((SITE_BOUNDS.Z_MAX - SITE_BOUNDS.Z_MIN) / CELL);
 
 type Pt = readonly [number, number];
-interface Box {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-}
-function bboxOf(pts: readonly Pt[], pad = 0): Box {
-  let x0 = Infinity;
-  let x1 = -Infinity;
-  let z0 = Infinity;
-  let z1 = -Infinity;
-  for (const [x, z] of pts) {
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    z0 = Math.min(z0, z);
-    z1 = Math.max(z1, z);
-  }
-  return { x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad };
-}
-const inBox = (b: Box, x: number, z: number) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
-
-/** Site layers in ExteriorYard draw order (top first); bboxes let most cells skip the exact tests */
 type Layer =
-  | { kind: 'line'; box: Box; pts: Pt[]; half: number; surface: Surface }
-  | { kind: 'poly'; box: Box; pts: Pt[]; surface: Surface };
-function line(pts: Pt[], width: number, surface: Surface): Layer {
-  return { kind: 'line', box: bboxOf(pts, width / 2), pts, half: width / 2, surface };
-}
-function poly(pts: Pt[], surface: Surface): Layer {
-  return { kind: 'poly', box: bboxOf(pts), pts, surface };
-}
-const SITE_LAYERS: Layer[] = [
-  line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
-  ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
-  poly(ESTATE_POLYGON, Surface.Concrete),
-  poly(SITE_GATE_APRON, Surface.Concrete),
-  line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
-  line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
-  line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
-];
+  | { kind: 'line'; pts: readonly Pt[]; half: number; surface: Surface }
+  | { kind: 'poly'; pts: readonly Pt[]; surface: Surface };
+const line = (pts: readonly Pt[], width: number, surface: Surface): Layer => ({ kind: 'line', pts, half: width / 2, surface });
+const poly = (pts: readonly Pt[], surface: Surface): Layer => ({ kind: 'poly', pts, surface });
 
-function classifySitePoint(x: number, z: number): Surface {
-  for (const l of SITE_LAYERS) {
-    if (!inBox(l.box, x, z)) continue;
-    if (l.kind === 'poly' ? pointInPolygon(x, z, l.pts as [number, number][]) : distToPolyline(x, z, l.pts as [number, number][]) <= l.half) {
-      return l.surface;
-    }
-  }
-  return Surface.Grass; // meadow, verges, field
-}
+/** Site ground layers BOTTOM to TOP, mirroring the mesh stacking in ExteriorYard (later layers paint over earlier) */
+const SITE_LAYERS: Layer[] = [
+  line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
+  line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
+  poly(RACE_TRACK_RUNWAY, Surface.Concrete),
+  ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
+  line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
+  line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
+  poly(SITE_GATE_APRON, Surface.Concrete),
+  poly(ESTATE_POLYGON, Surface.Concrete),
+  ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
+  line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
+];
 
 let siteGrid: Uint8Array | null = null;
 
-/** ~96k cells, ~100 ms once: prebuilt when the browser is idle after load, else on the first lookup */
-function buildSiteGrid(): Uint8Array {
-  const grid = new Uint8Array(GRID_NX * GRID_NZ);
-  for (let ix = 0; ix < GRID_NX; ix++) {
-    const x = GRID_X0 + (ix + 0.5) * CELL;
-    for (let iz = 0; iz < GRID_NZ; iz++) {
-      grid[ix * GRID_NZ + iz] = classifySitePoint(x, GRID_Z0 + (iz + 0.5) * CELL);
+const clampIx = (v: number) => Math.max(0, Math.min(GRID_NX - 1, v));
+const clampIz = (v: number) => Math.max(0, Math.min(GRID_NZ - 1, v));
+
+/** Paint one layer into the grid, testing only cells inside its (per-segment) bounding boxes */
+function paintLayer(grid: Uint8Array, layer: Layer): void {
+  if (layer.kind === 'poly') {
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const [x, z] of layer.pts) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z);
+      z1 = Math.max(z1, z);
+    }
+    const pts = layer.pts as [number, number][];
+    for (let ix = clampIx(Math.floor((x0 - GRID_X0) / CELL)); ix <= clampIx(Math.floor((x1 - GRID_X0) / CELL)); ix++) {
+      const x = GRID_X0 + (ix + 0.5) * CELL;
+      for (let iz = clampIz(Math.floor((z0 - GRID_Z0) / CELL)); iz <= clampIz(Math.floor((z1 - GRID_Z0) / CELL)); iz++) {
+        if (pointInPolygon(x, GRID_Z0 + (iz + 0.5) * CELL, pts)) grid[ix * GRID_NZ + iz] = layer.surface;
+      }
+    }
+    return;
+  }
+  const { pts, half } = layer;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz || 1e-9;
+    const ix0 = clampIx(Math.floor((Math.min(ax, bx) - half - GRID_X0) / CELL));
+    const ix1 = clampIx(Math.floor((Math.max(ax, bx) + half - GRID_X0) / CELL));
+    const iz0 = clampIz(Math.floor((Math.min(az, bz) - half - GRID_Z0) / CELL));
+    const iz1 = clampIz(Math.floor((Math.max(az, bz) + half - GRID_Z0) / CELL));
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const x = GRID_X0 + (ix + 0.5) * CELL;
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const z = GRID_Z0 + (iz + 0.5) * CELL;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+        const ex = x - (ax + t * dx);
+        const ez = z - (az + t * dz);
+        if (ex * ex + ez * ez <= half * half) grid[ix * GRID_NZ + iz] = layer.surface;
+      }
     }
   }
+}
+
+/** ~330k cells painted once (tens of ms): prebuilt when the browser is idle after load, else on the first lookup */
+function buildSiteGrid(): Uint8Array {
+  const grid = new Uint8Array(GRID_NX * GRID_NZ).fill(Surface.Grass); // meadow, verges, field
+  for (const layer of SITE_LAYERS) paintLayer(grid, layer);
   return grid;
 }
 

@@ -1,6 +1,7 @@
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
+import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
@@ -289,6 +290,15 @@ export interface DriftCarState extends SuspensionState {
   wheelSurfaces: Surface[];
   /** Surface under most wheels (HUD) */
   surface: Surface;
+  /**
+   * Strongest impact of the last step (car damage input): closing speed along the contact
+   * normal (m/s, 0 = none), world-space unit direction from the car towards the contact,
+   * and the id of the car that was hit (null for walls)
+   */
+  impactSpeed: number;
+  impactDirX: number;
+  impactDirZ: number;
+  impactOtherId: string | null;
 }
 
 export function createInitialDriftState(
@@ -322,7 +332,22 @@ export function createInitialDriftState(
     colliding: false,
     wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
     surface: Surface.Concrete,
+    impactSpeed: 0,
+    impactDirX: 0,
+    impactDirZ: 0,
+    impactOtherId: null,
   };
+}
+
+/** Keep the strongest impact of a step (normal closing speed only, so scraping along a wall is not a crash) */
+function recordImpact(ds: DriftCarState, speed: number, dirX: number, dirZ: number, otherId: string | null): void {
+  if (!(speed > ds.impactSpeed)) return;
+  const len = Math.hypot(dirX, dirZ);
+  if (len < 1e-6) return;
+  ds.impactSpeed = speed;
+  ds.impactDirX = dirX / len;
+  ds.impactDirZ = dirZ / len;
+  ds.impactOtherId = otherId;
 }
 
 /** Shared live data channel from 60 FPS physics loop to 3D DriftEffects (zero React re-renders) */
@@ -396,14 +421,19 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   const fr = SURFACE_PARAMS[ws[1]];
   const rl = SURFACE_PARAMS[ws[2]];
   const rr = SURFACE_PARAMS[ws[3]];
-  SURF.frontLat = (fl.latGrip + fr.latGrip) * 0.5;
-  SURF.rearLat = (rl.latGrip + rr.latGrip) * 0.5;
-  SURF.frontLong = (fl.longGrip + fr.longGrip) * 0.5;
-  SURF.rearLong = (rl.longGrip + rr.longGrip) * 0.5;
-  SURF.frontStiff = (fl.stiffness + fr.stiffness) * 0.5;
-  SURF.rearStiff = (rl.stiffness + rr.stiffness) * 0.5;
-  SURF.leftLong = (fl.longGrip + rl.longGrip) * 0.5;
-  SURF.rightLong = (fr.longGrip + rr.longGrip) * 0.5;
+  // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
+  const flLong = fl.longGrip * WEATHER_GRIP_LONG[ws[0]];
+  const frLong = fr.longGrip * WEATHER_GRIP_LONG[ws[1]];
+  const rlLong = rl.longGrip * WEATHER_GRIP_LONG[ws[2]];
+  const rrLong = rr.longGrip * WEATHER_GRIP_LONG[ws[3]];
+  SURF.frontLat = (fl.latGrip * WEATHER_GRIP_LAT[ws[0]] + fr.latGrip * WEATHER_GRIP_LAT[ws[1]]) * 0.5;
+  SURF.rearLat = (rl.latGrip * WEATHER_GRIP_LAT[ws[2]] + rr.latGrip * WEATHER_GRIP_LAT[ws[3]]) * 0.5;
+  SURF.frontLong = (flLong + frLong) * 0.5;
+  SURF.rearLong = (rlLong + rrLong) * 0.5;
+  SURF.frontStiff = (fl.stiffness * WEATHER_GRIP_STIFF[ws[0]] + fr.stiffness * WEATHER_GRIP_STIFF[ws[1]]) * 0.5;
+  SURF.rearStiff = (rl.stiffness * WEATHER_GRIP_STIFF[ws[2]] + rr.stiffness * WEATHER_GRIP_STIFF[ws[3]]) * 0.5;
+  SURF.leftLong = (flLong + rlLong) * 0.5;
+  SURF.rightLong = (frLong + rrLong) * 0.5;
   SURF.leftRoll = (fl.rollRes + rl.rollRes) * 0.5;
   SURF.rightRoll = (fr.rollRes + rr.rollRes) * 0.5;
   SURF.leftRollDrag = (fl.rollDrag + rl.rollDrag) * 0.5;
@@ -528,6 +558,8 @@ export function stepDriftPhysics(
   const subDt = dt / SUBSTEPS;
 
   let hitAnyWall = false;
+  ds.impactSpeed = 0;
+  ds.impactOtherId = null;
 
   for (let step = 0; step < SUBSTEPS; step++) {
     const fx = Math.sin(ds.rotY);
@@ -800,6 +832,7 @@ export function stepDriftPhysics(
       const rvz = nextVz - carHit.otherVz;
       const vn = rvx * carHit.nx + rvz * carHit.nz;
       if (vn < 0) {
+        recordImpact(ds, -vn, -carHit.nx, -carHit.nz, carHit.otherId);
         const restitution = 0.36;
         const j = -(1 + restitution) * vn;
         // Apply normal impulse + light tangential damping so tandem scrapes glide smoothly
@@ -831,22 +864,27 @@ export function stepDriftPhysics(
         hitAnyWall = true;
         // Try sliding along X or Z independently so drifting near walls doesn't hard-lock the car!
         if (!checkCollision(nextX, ds.z, ds.rotY)) {
+          // Blocked along Z: the normal part of the hit is the Z velocity
+          recordImpact(ds, Math.abs(nextVz), 0, nextVz, null);
           ds.x = nextX;
           ds.vx = nextVx * 0.6;
           ds.vz = 0;
           ds.yawRate *= 0.25;
         } else if (!checkCollision(ds.x, nextZ, ds.rotY)) {
+          recordImpact(ds, Math.abs(nextVx), nextVx, 0, null);
           ds.z = nextZ;
           ds.vx = 0;
           ds.vz = nextVz * 0.6;
           ds.yawRate *= 0.25;
         } else if (!checkCollision(ds.x, ds.z, nextRotY)) {
+          recordImpact(ds, Math.hypot(nextVx, nextVz) * 0.8, nextVx, nextVz, null);
           ds.rotY = nextRotY;
           ds.vx *= 0.2;
           ds.vz *= 0.2;
           ds.yawRate = omega * 0.4;
         } else {
           // Hard impact: stop cleanly
+          recordImpact(ds, Math.hypot(nextVx, nextVz), nextVx, nextVz, null);
           ds.vx = 0;
           ds.vz = 0;
           ds.yawRate = 0;

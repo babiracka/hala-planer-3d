@@ -1,0 +1,132 @@
+.voice-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.voice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #475569;
+  flex-shrink: 0;
+}
+
+.voice-status.idle .voice-dot {
+  background: #f59e0b;
+}
+.voice-status.idle {
+  color: #fcd34d;
+}
+.voice-status.live .voice-dot {
+  background: #10b981;
+}
+.voice-status.live {
+  color: #6ee7b7;
+}
+.voice-status.talk .voice-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.35);
+}
+.voice-status.talk {
+  color: #86efac;
+}
+
+.voice-ptt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.voice-ptt kbd {
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.voice-unmute {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+}
+
+.voice-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+.mp-player-row.speaking {
+  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.7);
+}
+
+.mp-speaking-icon {
+  color: #4ade80;
+}
+
+.voice-hud {
+  position: fixed;
+  left: 14px;
+  bottom: 46px; /* above the FPS badge */
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  pointer-events: none;
+}
+
+.voice-hud.idle {
+  border-color: rgba(245, 158, 11, 0.5);
+}
+.voice-hud.live {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+.voice-hud.talk {
+  border-color: rgba(34, 197, 94, 0.9);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+.voice-hud-others {
+  color: #94a3b8;
+  font-weight: 500;
+}

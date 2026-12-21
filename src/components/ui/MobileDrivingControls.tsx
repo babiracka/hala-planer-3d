@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   ChevronLeft,
@@ -8,11 +8,14 @@ import {
   Flame,
   Gauge,
   LogOut,
+  Maximize2,
+  Minimize2,
   Users,
+  Zap,
 } from 'lucide-react';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
-import { mobileDriveInput, resetMobileDriveInput } from '../../utils/mobileControls';
+import { mobileDriveInput, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
 import {
   DrivingTelemetryData,
   getLatestDrivingTelemetry,
@@ -31,8 +34,15 @@ interface MobileDrivingControlsProps {
   onExitCar: () => void;
 }
 
-type TouchKey = 'steerLeft' | 'steerRight' | 'throttle' | 'brakeRev' | 'drift';
+type PedalKey = 'throttle' | 'brakeRev' | 'drift';
 
+/**
+ * Asphalt-inspired mobile multi-touch driving controls:
+ * - Fixed to 100dvh so Chrome/Safari bottom bars NEVER cut off buttons
+ * - Left thumb: unified slide-to-steer pad (tap OR slide smoothly between Left & Right)
+ * - Right thumb: optional AUTO-GAZ (Asphalt-style), dedicated DRIFT button, plus GAZ & HAM/R pedals
+ * - Uses native Touch events + Pointer events so simultaneous multi-touch always registers cleanly
+ */
 export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React.memo(({
   drivingCar,
   drivingCameraView,
@@ -45,13 +55,31 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   onExitCar,
 }) => {
   const [telemetry, setTelemetry] = useState<DrivingTelemetryData>(getLatestDrivingTelemetry);
-  const [pressed, setPressed] = useState<Record<TouchKey, boolean>>({
-    steerLeft: false,
-    steerRight: false,
+  const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
+  const [autoGas, setAutoGas] = useState<boolean>(false);
+  const autoGasRef = useRef<boolean>(false);
+  autoGasRef.current = autoGas;
+
+  const [steerState, setSteerState] = useState<'left' | 'right' | null>(null);
+  const [pressed, setPressed] = useState<Record<PedalKey, boolean>>({
     throttle: false,
     brakeRev: false,
     drift: false,
   });
+
+  const steerPadRef = useRef<HTMLDivElement>(null);
+  const steerTouchIdRef = useRef<number | null>(null);
+  const manualGasRef = useRef<boolean>(false);
+  const brakeRef = useRef<boolean>(false);
+
+  const syncThrottle = () => {
+    // Brake/Reverse always overrides Auto-Gas so you can stop or reverse immediately
+    mobileDriveInput.throttle = !brakeRef.current && (manualGasRef.current || autoGasRef.current);
+  };
+
+  useEffect(() => {
+    syncThrottle();
+  }, [autoGas]);
 
   useEffect(() => {
     setTelemetry(getLatestDrivingTelemetry());
@@ -61,14 +89,12 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   // Safety reset so touch pedals never stay stuck on tab switch / unmount
   useEffect(() => {
     const clearAll = () => {
+      manualGasRef.current = false;
+      brakeRef.current = false;
+      steerTouchIdRef.current = null;
       resetMobileDriveInput();
-      setPressed({
-        steerLeft: false,
-        steerRight: false,
-        throttle: false,
-        brakeRev: false,
-        drift: false,
-      });
+      setSteerState(null);
+      setPressed({ throttle: false, brakeRev: false, drift: false });
     };
     window.addEventListener('blur', clearAll);
     document.addEventListener('visibilitychange', clearAll);
@@ -79,39 +105,136 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
     };
   }, []);
 
-  const setKeyState = (key: TouchKey, down: boolean) => {
+  // === LEFT THUMB: ASPHALT SLIDE-TO-STEER PAD ===
+  const updateSteerFromClientX = (clientX: number) => {
+    const el = steerPadRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const rel = (clientX - rect.left) / Math.max(1, rect.width);
+    if (rel < 0.48) {
+      mobileDriveInput.steerLeft = true;
+      mobileDriveInput.steerRight = false;
+      setSteerState('left');
+    } else if (rel > 0.52) {
+      mobileDriveInput.steerLeft = false;
+      mobileDriveInput.steerRight = true;
+      setSteerState('right');
+    } else {
+      mobileDriveInput.steerLeft = false;
+      mobileDriveInput.steerRight = false;
+      setSteerState(null);
+    }
+  };
+
+  const clearSteer = () => {
+    steerTouchIdRef.current = null;
+    mobileDriveInput.steerLeft = false;
+    mobileDriveInput.steerRight = false;
+    setSteerState(null);
+  };
+
+  const handleSteerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = e.changedTouches[0];
+    if (!t) return;
+    steerTouchIdRef.current = t.identifier;
+    updateSteerFromClientX(t.clientX);
+  };
+
+  const handleSteerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      if (t.identifier === steerTouchIdRef.current) {
+        updateSteerFromClientX(t.clientX);
+        return;
+      }
+    }
+  };
+
+  const handleSteerTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === steerTouchIdRef.current) {
+        clearSteer();
+        return;
+      }
+    }
+  };
+
+  // Fallback mouse/pointer handlers for desktop emulation or stylus
+  const handleSteerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return; // Handled by native touch events above
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    updateSteerFromClientX(e.clientX);
+  };
+
+  const handleSteerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || e.buttons === 0) return;
+    e.preventDefault();
+    updateSteerFromClientX(e.clientX);
+  };
+
+  const handleSteerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    clearSteer();
+  };
+
+  // === RIGHT THUMB: PEDALS & DRIFT ===
+  const setPedalState = (key: PedalKey, down: boolean) => {
     if (key === 'drift') {
-      // Single ergonomic DRIFT button: engages handbrake + clutch-kick for effortless mobile drifts
       mobileDriveInput.handbrake = down;
       mobileDriveInput.clutchKick = down;
-    } else {
-      mobileDriveInput[key] = down;
+    } else if (key === 'throttle') {
+      manualGasRef.current = down;
+      syncThrottle();
+    } else if (key === 'brakeRev') {
+      brakeRef.current = down;
+      mobileDriveInput.brakeRev = down;
+      syncThrottle();
     }
     setPressed((prev) => (prev[key] === down ? prev : { ...prev, [key]: down }));
   };
 
-  const bindTouch = (key: TouchKey) => ({
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+  const bindPedal = (key: PedalKey) => ({
+    onTouchStart: (e: React.TouchEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
-      }
-      setKeyState(key, true);
+      setPedalState(key, true);
+    },
+    onTouchEnd: (e: React.TouchEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setPedalState(key, false);
+    },
+    onTouchCancel: (e: React.TouchEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      setPedalState(key, false);
+    },
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPedalState(key, true);
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'touch') return;
       e.preventDefault();
-      e.stopPropagation();
-      setKeyState(key, false);
+      setPedalState(key, false);
     },
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      setKeyState(key, false);
-    },
-    onLostPointerCapture: () => {
-      setKeyState(key, false);
+    onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'touch') return;
+      setPedalState(key, false);
     },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
@@ -141,12 +264,22 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
         </div>
 
         <div className="mobile-drive-actions">
+          {canFullscreen && (
+            <button
+              type="button"
+              className={`mobile-hud-btn ${isFullscreen ? 'active' : ''}`}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
+            >
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          )}
           {!isBrokenTrabant && (
             <button
               type="button"
               className={`mobile-hud-btn ${drivingCameraView === 'chase' ? 'active' : ''}`}
               onClick={onToggleDrivingCamera}
-              title="Zmień kamerę"
+              title="Zmień kamerę (Zza auta / Kokpit)"
             >
               <Camera size={16} />
             </button>
@@ -179,56 +312,74 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
         </div>
       </div>
 
-      {/* Bottom Multi-Touch Controls (hidden for broken static Trabant) */}
+      {/* Bottom Asphalt-Style Multi-Touch Controls */}
       {!isBrokenTrabant && (
         <div className="mobile-drive-controls">
-          {/* Left Thumb: Steering */}
-          <div className="mobile-steer-pad">
-            <button
-              type="button"
-              className={`mobile-ctrl-btn steer ${pressed.steerLeft ? 'pressed' : ''}`}
-              aria-label="Skręt w lewo"
-              {...bindTouch('steerLeft')}
-            >
+          {/* Left Thumb: Unified Asphalt Slide-to-Steer Pad */}
+          <div
+            ref={steerPadRef}
+            className="mobile-steer-rocker"
+            role="group"
+            aria-label="Sterowanie skrętem"
+            onTouchStart={handleSteerTouchStart}
+            onTouchMove={handleSteerTouchMove}
+            onTouchEnd={handleSteerTouchEnd}
+            onTouchCancel={handleSteerTouchEnd}
+            onPointerDown={handleSteerPointerDown}
+            onPointerMove={handleSteerPointerMove}
+            onPointerUp={handleSteerPointerUp}
+            onPointerCancel={handleSteerPointerUp}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className={`mobile-rocker-half ${steerState === 'left' ? 'pressed' : ''}`}>
               <ChevronLeft size={34} />
-            </button>
-            <button
-              type="button"
-              className={`mobile-ctrl-btn steer ${pressed.steerRight ? 'pressed' : ''}`}
-              aria-label="Skręt w prawo"
-              {...bindTouch('steerRight')}
-            >
+              <span>LEWO</span>
+            </div>
+            <div className="mobile-rocker-divider" />
+            <div className={`mobile-rocker-half ${steerState === 'right' ? 'pressed' : ''}`}>
               <ChevronRight size={34} />
-            </button>
+              <span>PRAWO</span>
+            </div>
           </div>
 
-          {/* Right Thumb: Drift + Brake/Reverse + Gas */}
+          {/* Right Thumb: Auto-Gas + Drift + Brake/Rev + Gas */}
           <div className="mobile-pedal-pad">
-            <button
-              type="button"
-              className={`mobile-ctrl-btn drift ${pressed.drift ? 'pressed' : ''}`}
-              aria-label="Drift / Ręczny"
-              {...bindTouch('drift')}
-            >
-              <Flame size={20} />
-              <span>DRIFT</span>
-            </button>
+            <div className="mobile-top-pedal-row">
+              <button
+                type="button"
+                className={`mobile-autogas-btn ${autoGas ? 'active' : ''}`}
+                onClick={() => setAutoGas((v) => !v)}
+                aria-pressed={autoGas}
+              >
+                <Zap size={14} />
+                <span>AUTO</span>
+              </button>
+              <button
+                type="button"
+                className={`mobile-ctrl-btn drift ${pressed.drift ? 'pressed' : ''}`}
+                aria-label="Drift / Ręczny"
+                {...bindPedal('drift')}
+              >
+                <Flame size={18} />
+                <span>DRIFT</span>
+              </button>
+            </div>
             <div className="mobile-pedal-row">
               <button
                 type="button"
                 className={`mobile-ctrl-btn brake ${pressed.brakeRev ? 'pressed' : ''}`}
                 aria-label="Hamulec / Wsteczny"
-                {...bindTouch('brakeRev')}
+                {...bindPedal('brakeRev')}
               >
                 <span>HAM / R</span>
               </button>
               <button
                 type="button"
-                className={`mobile-ctrl-btn gas ${pressed.throttle ? 'pressed' : ''}`}
+                className={`mobile-ctrl-btn gas ${pressed.throttle || (autoGas && !pressed.brakeRev) ? 'pressed' : ''}`}
                 aria-label="Gaz"
-                {...bindTouch('throttle')}
+                {...bindPedal('throttle')}
               >
-                <span>GAZ</span>
+                <span>{autoGas ? 'AUTO' : 'GAZ'}</span>
               </button>
             </div>
           </div>

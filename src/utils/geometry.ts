@@ -219,49 +219,73 @@ export function findCarOnLift(
   return bestCar;
 }
 
+// Gate-open halves of the left wall (module constants: the clamp runs every frame per walker)
+const LEFT_WALL_ABOVE_GATE: WallBox2D = {
+  xMin: -0.3,
+  xMax: 0,
+  zMin: -0.3,
+  zMax: HALL.GATE_Z_MIN,
+  name: 'Ściana lewa (góra)',
+};
+const LEFT_WALL_BELOW_GATE: WallBox2D = {
+  xMin: -0.3,
+  xMax: 0,
+  zMin: HALL.GATE_Z_MAX,
+  zMax: HALL.WIDTH + 0.3,
+  name: 'Ściana lewa (dół)',
+};
+
+// Scratch state for clampWalkthroughPosition (single-threaded, no per-call allocation)
+let clampX = 0;
+let clampZ = 0;
+let clampR = 0;
+
+function resolveClampWall(wall: WallBox2D): void {
+  const closestX = Math.max(wall.xMin, Math.min(clampX, wall.xMax));
+  const closestZ = Math.max(wall.zMin, Math.min(clampZ, wall.zMax));
+  const dx = clampX - closestX;
+  const dz = clampZ - closestZ;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq < clampR * clampR) {
+    if (distSq > 1e-6) {
+      const dist = Math.sqrt(distSq);
+      clampX = closestX + (dx / dist) * clampR;
+      clampZ = closestZ + (dz / dist) * clampR;
+    } else {
+      const penLeft = Math.abs(clampX - wall.xMin);
+      const penRight = Math.abs(wall.xMax - clampX);
+      const penTop = Math.abs(clampZ - wall.zMin);
+      const penBottom = Math.abs(wall.zMax - clampZ);
+      const m = Math.min(penLeft, penRight, penTop, penBottom);
+      if (m === penLeft) clampX = wall.xMin - clampR;
+      else if (m === penRight) clampX = wall.xMax + clampR;
+      else if (m === penTop) clampZ = wall.zMin - clampR;
+      else clampZ = wall.zMax + clampR;
+    }
+  }
+}
+
 /**
  * Clamp walkthrough player position against solid hall walls AND exterior neighbor buildings.
  * Allows passing freely through the 3.0 m entry gate (Z: 5.75..8.75) onto the exterior yard when `gateOpen` is true.
+ * Pass `out` to receive the result without allocating (per-frame callers).
  */
 export function clampWalkthroughPosition(
   x: number,
   z: number,
   radius = 0.35,
-  gateOpen = true
+  gateOpen = true,
+  out: [number, number] = [0, 0]
 ): [number, number] {
-  let nx = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
-  let nz = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
+  clampR = radius;
+  clampX = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
+  clampZ = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
 
   // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65
-  const inOfficeDoorX = nx > 3.15 && nx < 3.95;
+  const inOfficeDoorX = clampX > 3.15 && clampX < 3.95;
   // WC doorway at X = 5.25..6.15 on Z = 12.5..12.65
-  const inWcDoorX = nx > 5.3 && nx < 6.1;
-
-  const resolveWall = (wall: WallBox2D) => {
-    const closestX = Math.max(wall.xMin, Math.min(nx, wall.xMax));
-    const closestZ = Math.max(wall.zMin, Math.min(nz, wall.zMax));
-    const dx = nx - closestX;
-    const dz = nz - closestZ;
-    const distSq = dx * dx + dz * dz;
-
-    if (distSq < radius * radius) {
-      if (distSq > 1e-6) {
-        const dist = Math.sqrt(distSq);
-        nx = closestX + (dx / dist) * radius;
-        nz = closestZ + (dz / dist) * radius;
-      } else {
-        const penLeft = Math.abs(nx - wall.xMin);
-        const penRight = Math.abs(wall.xMax - nx);
-        const penTop = Math.abs(nz - wall.zMin);
-        const penBottom = Math.abs(wall.zMax - nz);
-        const m = Math.min(penLeft, penRight, penTop, penBottom);
-        if (m === penLeft) nx = wall.xMin - radius;
-        else if (m === penRight) nx = wall.xMax + radius;
-        else if (m === penTop) nz = wall.zMin - radius;
-        else nz = wall.zMax + radius;
-      }
-    }
-  };
+  const inWcDoorX = clampX > 5.3 && clampX < 6.1;
 
   for (const wall of HALL_WALL_BOXES) {
     if (wall.name === 'Ściana Biura (front)' && inOfficeDoorX) {
@@ -272,16 +296,18 @@ export function clampWalkthroughPosition(
     }
     // Split left wall around the 3.0 m gate opening when gate is open
     if (gateOpen && wall.name === 'Ściana lewa') {
-      resolveWall({ xMin: -0.3, xMax: 0, zMin: -0.3, zMax: HALL.GATE_Z_MIN, name: 'Ściana lewa (góra)' });
-      resolveWall({ xMin: -0.3, xMax: 0, zMin: HALL.GATE_Z_MAX, zMax: HALL.WIDTH + 0.3, name: 'Ściana lewa (dół)' });
+      resolveClampWall(LEFT_WALL_ABOVE_GATE);
+      resolveClampWall(LEFT_WALL_BELOW_GATE);
       continue;
     }
-    resolveWall(wall);
+    resolveClampWall(wall);
   }
 
   for (const obs of EXTERIOR_OBSTACLES) {
-    resolveWall(obs);
+    resolveClampWall(obs);
   }
 
-  return [nx, nz];
+  out[0] = clampX;
+  out[1] = clampZ;
+  return out;
 }
