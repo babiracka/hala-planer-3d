@@ -63,8 +63,9 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   rideHeightMm: { min: -80, max: 60, step: 5 },
   camberFrontDeg: { min: -8, max: 2, step: 0.5 },
   camberRearDeg: { min: -8, max: 2, step: 0.5 },
-  toeFrontDeg: { min: -1.5, max: 1.5, step: 0.1 },
-  toeRearDeg: { min: -1.5, max: 1.5, step: 0.1 },
+  // Real alignment is ±0.5°; the range is exaggerated so the wheels visibly point in / out
+  toeFrontDeg: { min: -5, max: 5, step: 0.25 },
+  toeRearDeg: { min: -5, max: 5, step: 0.25 },
   spacerFrontMm: { min: 0, max: 35, step: 5 },
   spacerRearMm: { min: 0, max: 35, step: 5 },
   tireWidthDeltaMm: { min: -40, max: 80, step: 10 },
@@ -140,6 +141,17 @@ export function getTireSize(kind: ObjectKind, t: CarTuning | undefined): TireSiz
 
 export function tireOuterDiameterMm(s: TireSize): number {
   return s.rimIn * 25.4 + (2 * s.widthMm * s.profile) / 100;
+}
+
+/**
+ * Roof height of a tuned car (m): factory height + ride height + half the change of wheel diameter.
+ * Used for the lift ceiling check.
+ */
+export function tunedCarHeight(kind: ObjectKind, t: CarTuning | undefined): number {
+  const base = CATALOG[kind].height;
+  if (!t) return base;
+  const wheelRise = (tireOuterDiameterMm(getTireSize(kind, t)) - tireOuterDiameterMm(getStockTire(kind))) / 2000;
+  return base + t.rideHeightMm / 1000 + wheelRise;
 }
 
 export function formatTireSize(s: TireSize): string {
@@ -358,11 +370,11 @@ export function applyTuningToDriftSpec(
       stretchGrip *
       camberGrip(t.camberRearDeg) *
       spacerGrip(t.spacerRearMm) *
-      (1 + 0.05 * t.toeRearDeg),
+      (1 + 0.02 * t.toeRearDeg),
     frontStiffness: base.frontStiffness * stiff * stretchStiff,
     rearStiffness: base.rearStiffness * stiff * stretchStiff,
     // Front toe-out = sharper turn-in (lower yaw inertia)
-    inertiaFactor: base.inertiaFactor * clamp(1 + 0.08 * t.toeFrontDeg, 0.85, 1.15),
+    inertiaFactor: base.inertiaFactor * clamp(1 + 0.03 * t.toeFrontDeg, 0.85, 1.15),
     rollFactor: base.rollFactor * heightScale * trackScale,
     pitchFactor: base.pitchFactor * heightScale,
   };

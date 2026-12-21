@@ -51,10 +51,11 @@ export function useTuningWorkshop({
 
   const liftCar = useMemo(() => findAnyCarOnLift(objects), [objects]);
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
-  const canOpen = Boolean(liftCar && liftCar.id !== drivingCarId);
+  // Not while driving any car: switching to the 3D view would pull the player out of it
+  const canOpen = Boolean(liftCar && !drivingCarId);
 
   const open = useCallback(() => {
-    if (!liftCar || liftCar.id === drivingCarId) return;
+    if (!liftCar || drivingCarId) return;
     if (document.pointerLockElement) document.exitPointerLock?.();
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
@@ -63,13 +64,13 @@ export function useTuningWorkshop({
 
   const close = useCallback(() => setCarId(null), []);
 
-  // Auto-close: car gone, no longer a car (kind changed), off the lift, or we started driving it
+  // Auto-close: car gone, no longer a car (kind changed), off the lift, or we started driving (any car)
   useEffect(() => {
     if (!carId) return;
     let reason: string | null = null;
     if (!car) reason = 'Auto usunięte — zamknięto warsztat';
     else if (CATALOG[car.kind]?.category !== 'car') reason = 'To już nie jest auto — zamknięto warsztat';
-    else if (drivingCarId === carId) reason = 'Odjazd z warsztatu';
+    else if (drivingCarId) reason = 'Za kierownicą — zamknięto warsztat';
     else if (!isOnAnyLift(carId, objects)) reason = 'Auto zjechało z podnośnika — zamknięto warsztat';
     if (reason) {
       setCarId(null);

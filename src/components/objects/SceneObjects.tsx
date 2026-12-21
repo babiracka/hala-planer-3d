@@ -11,6 +11,7 @@ import {
 } from '../../types';
 import { computeWallDistances, findCarOnLift, getGroundY, getRampTilt, YARD } from '../../utils/geometry';
 import { CarModel } from './CarModel';
+import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
 import { FurnitureModel } from './FurnitureModel';
 import { TurningPathOverlay } from './TurningPathOverlay';
@@ -354,7 +355,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
         const car = findCarOnLift(obj, objects);
         if (car) {
           liftToCar.set(obj.id, car);
-          const roofY = liftHeight + CATALOG[car.kind].height;
+          const roofY = liftHeight + tunedCarHeight(car.kind, car.tuning);
           const warning = HALL.HEIGHT - roofY < LIFT_SPECS.SAFE_CEILING_MARGIN;
           carToLift.set(car.id, { liftId: obj.id, warning });
         }
@@ -393,7 +394,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             carElevation={liftInfo ? liftHeight : 0}
             carCeilingWarning={liftInfo ? liftInfo.warning : false}
             isCarOnLift={Boolean(liftInfo)}
-            carOnLiftHeight={carOnThisLift ? CATALOG[carOnThisLift.kind].height : null}
+            carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}
             cameraMode={cameraMode}
             carGroupRefs={carGroupRefs}

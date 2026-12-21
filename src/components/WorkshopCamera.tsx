@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
+import { HALL_WALL_BOXES, WallBox2D } from '../utils/geometry';
 
 /** Where the workshop camera looks: a car on the lift and the view preset of the open category */
 export interface WorkshopFocus {
@@ -16,10 +17,42 @@ export interface WorkshopFocus {
 
 /** Camera offsets in car-local space (+Z = front, +X = side) */
 const PRESETS: Record<WorkshopFocus['view'], { eye: [number, number, number]; look: [number, number, number] }> = {
-  overview: { eye: [4.4, 1.7, 4.8], look: [0, -0.15, 0] },
-  wheel: { eye: [2.9, 0.45, 2.9], look: [0.6, -0.35, 1.15] },
-  front: { eye: [1.6, 1.6, 5.6], look: [0, -0.1, 0.6] },
+  // Lateral offsets stay small: lift bays are 5.4 m wide, walls on both sides
+  overview: { eye: [2.1, 1.6, 5.0], look: [0, -0.15, 0.2] },
+  wheel: { eye: [1.9, 0.5, 2.9], look: [0.6, -0.35, 1.15] },
+  front: { eye: [0.9, 1.5, 5.4], look: [0, -0.1, 0.6] },
 };
+
+/** 2D segment vs. wall box (slab test), boxes slightly inflated so the lens never touches a wall */
+function segmentHitsBox(ax: number, az: number, bx: number, bz: number, w: WallBox2D, pad = 0.15): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const slabs: Array<[number, number, number]> = [
+    [dx, ax, 0],
+    [dz, az, 1],
+  ];
+  for (const [d, a, axis] of slabs) {
+    const min = (axis === 0 ? w.xMin : w.zMin) - pad;
+    const max = (axis === 0 ? w.xMax : w.zMax) + pad;
+    if (Math.abs(d) < 1e-9) {
+      if (a < min || a > max) return false;
+      continue;
+    }
+    let ta = (min - a) / d;
+    let tb = (max - a) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function viewBlocked(eye: THREE.Vector3, look: THREE.Vector3): boolean {
+  return HALL_WALL_BOXES.some((w) => segmentHitsBox(look.x, look.z, eye.x, eye.z, w));
+}
 
 /**
  * Glides the orbit camera to a showroom angle of the car being tuned. After the glide the user
@@ -41,17 +74,30 @@ export const WorkshopCamera: React.FC<{ focus: WorkshopFocus | null }> = ({ focu
     }
     const preset = PRESETS[focus.view];
     const scale = Math.max(0.85, focus.length / 4.2);
-    const toWorld = (v: [number, number, number], s: number) =>
-      new THREE.Vector3(v[0] * s, v[1], v[2] * s)
+    const toWorld = (v: [number, number, number], s: number, mx: number, mz: number) =>
+      new THREE.Vector3(v[0] * s * mx, v[1], v[2] * s * mz)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.rotY)
         .add(new THREE.Vector3(focus.x, focus.y, focus.z));
-    const eye = toWorld(preset.eye, scale);
-    const look = toWorld(preset.look, scale);
-    // The menu covers the left part of the screen: slide the view left so the car sits right of it
-    const viewDir = look.clone().sub(eye).setY(0).normalize();
-    const screenLeft = new THREE.Vector3(viewDir.z, 0, -viewDir.x);
-    const shift = screenLeft.multiplyScalar(eye.distanceTo(look) * 0.22);
-    goal.current = { eye: eye.add(shift), look: look.add(shift), t: 0 };
+    // Try the preset, then mirrored to the other side / the other end of the car, so the
+    // camera never ends up behind a bay wall (e.g. a car reversed onto the lift)
+    const candidates: Array<{ eye: THREE.Vector3; look: THREE.Vector3 }> = [];
+    for (const [mx, mz] of [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ]) {
+      const eye = toWorld(preset.eye, scale, mx, mz);
+      const look = toWorld(preset.look, scale, mx, mz);
+      // The menu covers the left part of the screen: slide the view left so the car sits right of it
+      const viewDir = look.clone().sub(eye).setY(0).normalize();
+      const screenLeft = new THREE.Vector3(viewDir.z, 0, -viewDir.x);
+      const shift = screenLeft.multiplyScalar(eye.distanceTo(look) * 0.2);
+      candidates.push({ eye: eye.clone().add(shift), look: look.clone().add(shift) });
+      candidates.push({ eye, look });
+    }
+    const pick = candidates.find((c) => !viewBlocked(c.eye, c.look)) ?? candidates[1];
+    goal.current = { eye: pick.eye, look: pick.look, t: 0 };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

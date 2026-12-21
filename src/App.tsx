@@ -11,7 +11,7 @@ import {
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
 import { findCarOnLift } from './utils/geometry';
-import { sanitizeObjectsTuning } from './utils/carTuning';
+import { sanitizeObjectsTuning, tunedCarHeight } from './utils/carTuning';
 import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
@@ -636,7 +636,7 @@ export function App() {
       if (obj.kind === 'ravaglioli_kps32') {
         const car = findCarOnLift(obj, objects);
         if (car) {
-          const dist = HALL.HEIGHT - (liftHeight + CATALOG[car.kind].height);
+          const dist = HALL.HEIGHT - (liftHeight + tunedCarHeight(car.kind, car.tuning));
           if (dist < LIFT_SPECS.SAFE_CEILING_MARGIN) {
             return { ceilingWarning: true, ceilingDistCm: Math.round(dist * 100) };
           }

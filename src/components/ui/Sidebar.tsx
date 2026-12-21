@@ -37,6 +37,7 @@ import {
   WIDTH_SPECS,
 } from '../../types';
 import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
+import { tunedCarHeight } from '../../utils/carTuning';
 import {
   CAR_TURN_RADIUS,
   computeCarTurningPath,
@@ -196,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [objects]
   );
 
-  const carHeight = carOnLift ? CATALOG[carOnLift.kind].height : null;
+  const carHeight = carOnLift ? tunedCarHeight(carOnLift.kind, carOnLift.tuning) : null;
   const roofY = carHeight !== null ? liftHeight + carHeight : null;
   const distToCeiling = roofY !== null ? HALL.HEIGHT - roofY : null;
   const isCeilingWarning =
@@ -321,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     <div className={`clearance-box ${isCeilingWarning ? 'danger' : 'safe'}`}>
                       <div className="clearance-car">
                         Na podnośniku: <strong>{carOnLift.label}</strong> (wys.{' '}
-                        {CATALOG[carOnLift.kind].height.toFixed(2)} m)
+                        {tunedCarHeight(carOnLift.kind, carOnLift.tuning).toFixed(2)} m)
                       </div>
                       <div className="clearance-metric">
                         {isCeilingWarning ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
