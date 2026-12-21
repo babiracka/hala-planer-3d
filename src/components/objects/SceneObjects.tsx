@@ -9,12 +9,14 @@ import {
   SceneObject,
   TransformMode,
 } from '../../types';
-import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
+import { computeWallDistances, findCarOnLift, getGroundY, getRampTilt, YARD } from '../../utils/geometry';
 import { CarModel } from './CarModel';
 import { LiftModel } from './LiftModel';
 import { FurnitureModel } from './FurnitureModel';
 import { TurningPathOverlay } from './TurningPathOverlay';
 import { TurnDirection } from '../../utils/turningPath';
+import { SpriteLabel } from '../ui/SpriteLabel';
+import { requestShadowMapUpdate } from '../../utils/renderControl';
 
 interface SceneObjectsProps {
   objects: SceneObject[];
@@ -33,6 +35,7 @@ interface SceneObjectsProps {
   turnStraightDist: number;
   openDoorCarIds: Record<string, boolean>;
   drivingCarId: string | null;
+  carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   onWalkthroughCarClick: (carId: string) => void;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }
@@ -48,6 +51,7 @@ const SingleSceneObject: React.FC<{
   showOpenDoors: boolean;
   driverDoorOpen: boolean;
   isDrivingThisCar: boolean;
+  occupant?: { nickname: string; isLocal: boolean };
   showLabels: boolean;
   liftHeight: number;
   carElevation: number;
@@ -68,6 +72,7 @@ const SingleSceneObject: React.FC<{
   showOpenDoors,
   driverDoorOpen,
   isDrivingThisCar,
+  occupant,
   showLabels,
   liftHeight,
   carElevation,
@@ -83,25 +88,45 @@ const SingleSceneObject: React.FC<{
   const spec = CATALOG[obj.kind];
 
   // Sync TransformControls dragging event to disable OrbitControls while dragging
+  // Throttles React state sync during active drag while keeping 60 FPS Three.js transforms!
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls || !groupObj) return;
 
-    const handleDragging = (event: { value: boolean }) => {
-      onDraggingChange(event.value);
-    };
-    const handleChange = () => {
+    let lastCommit = 0;
+
+    const commitTransform = () => {
       const pos = groupObj.position;
       const rotY = groupObj.rotation.y;
-      // Keep strictly grounded on Y = 0 and clamped inside hall + exterior Smardzów yard
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      pos.set(clampedX, 0, clampedZ);
+      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
       onUpdate(obj.id, {
         x: Math.round(clampedX * 100) / 100,
         z: Math.round(clampedZ * 100) / 100,
         rotationY: rotY,
       });
+    };
+
+    const handleDragging = (event: { value: boolean }) => {
+      onDraggingChange(event.value);
+      if (!event.value) {
+        commitTransform();
+        requestShadowMapUpdate(2);
+      }
+    };
+
+    const handleChange = () => {
+      const pos = groupObj.position;
+      const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
+      const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
+      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
+      requestShadowMapUpdate(1);
+      const now = performance.now();
+      if (now - lastCommit >= 34) {
+        lastCommit = now;
+        commitTransform();
+      }
     };
 
     controls.addEventListener('dragging-changed', handleDragging);
@@ -113,10 +138,13 @@ const SingleSceneObject: React.FC<{
   }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate]);
 
   const showGizmo = selected && cameraMode !== 'walkthrough';
+  const effectiveHeight = obj.customHeight ?? spec.height;
   const labelY =
     spec.category === 'car'
-      ? spec.height + carElevation + 0.22
-      : spec.height + 0.22;
+      ? effectiveHeight + carElevation + 0.22
+      : effectiveHeight + 0.22;
+  const groundY = getGroundY(obj.x, obj.z);
+  const rampTilt = spec.category === 'car' ? getRampTilt(obj.x, obj.z, obj.rotationY) : { pitch: 0, roll: 0 };
 
   const setGroupRef = React.useCallback(
     (el: THREE.Group | null) => {
@@ -132,8 +160,8 @@ const SingleSceneObject: React.FC<{
     <>
       <group
         ref={setGroupRef}
-        position={[obj.x, 0, obj.z]}
-        rotation={[0, obj.rotationY, 0]}
+        position={[obj.x, groundY, obj.z]}
+        rotation={[rampTilt.pitch, obj.rotationY, rampTilt.roll, 'YXZ']}
         onClick={(e) => {
           if (cameraMode === 'walkthrough') {
             if (spec.category === 'car' && !isDrivingThisCar) {
@@ -151,8 +179,8 @@ const SingleSceneObject: React.FC<{
           <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
-                Math.hypot(spec.width, spec.length) * 0.52,
-                Math.hypot(spec.width, spec.length) * 0.56,
+                Math.hypot(obj.customWidth ?? spec.width, spec.length) * 0.52,
+                Math.hypot(obj.customWidth ?? spec.width, spec.length) * 0.56,
                 40,
               ]}
             />
@@ -181,24 +209,39 @@ const SingleSceneObject: React.FC<{
           />
         )}
         {spec.category === 'equipment' && (
-          <FurnitureModel kind={obj.kind} selected={selected} />
+          <FurnitureModel
+            kind={obj.kind}
+            selected={selected}
+            color={obj.color}
+            customWidth={obj.customWidth}
+            customHeight={obj.customHeight}
+            shelfLevels={obj.shelfLevels}
+          />
         )}
 
-        {/* Floating object label (hidden in walkthrough, hidden on lifted car, and hidden for bay mats/racks & office desks unless selected) */}
+        {/* Multiplayer player nickname badge above occupied car (visible in 3D, 2D AND walkthrough) */}
+        {occupant && !(occupant.isLocal && isDrivingThisCar) && (
+          <SpriteLabel
+            position={[0, labelY + 0.36, 0]}
+            text={occupant.nickname}
+            subtext={obj.label}
+            variant="object-selected"
+            height={0.48}
+          />
+        )}
+
+        {/* Zero-DOM GPU floating object label */}
         {showLabels &&
           cameraMode !== 'walkthrough' &&
           !isCarOnLift &&
+          !occupant &&
           ((!obj.id.startsWith('bay-') && !obj.id.startsWith('office-desk-')) || selected) && (
-          <Html
-            position={[0, labelY, 0]}
-            center
-            zIndexRange={[12, 0]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <div className={`obj-label ${selected ? 'selected' : ''}`}>
-              {obj.label}
-            </div>
-          </Html>
+          <SpriteLabel
+            position={[0, labelY + 0.14, 0]}
+            text={obj.label}
+            variant={selected ? 'object-selected' : 'object'}
+            height={selected ? 0.44 : 0.36}
+          />
         )}
       </group>
 
@@ -296,6 +339,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   turnStraightDist,
   openDoorCarIds,
   drivingCarId,
+  carOccupants,
   onWalkthroughCarClick,
   carGroupRefs,
 }) => {
@@ -342,6 +386,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             showOpenDoors={showOpenDoors}
             driverDoorOpen={Boolean(openDoorCarIds[obj.id])}
             isDrivingThisCar={drivingCarId === obj.id}
+            occupant={carOccupants?.[obj.id]}
             showLabels={showLabels}
             liftHeight={liftHeight}
             carElevation={liftInfo ? liftHeight : 0}

@@ -27,13 +27,18 @@ import {
 import {
   CATALOG,
   HALL,
+  isRackKind,
+  isWidthConfigurableKind,
   LIFT_SPECS,
   ObjectKind,
+  RACK_SPECS,
   SceneObject,
   TransformMode,
+  WIDTH_SPECS,
 } from '../../types';
 import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
 import {
+  CAR_TURN_RADIUS,
   computeCarTurningPath,
   sampleTurningPose,
   TurnDirection,
@@ -56,6 +61,7 @@ interface SidebarProps {
   liftHeight: number;
   onLiftHeightChange: (h: number) => void;
   onPlaceCarOnLift: (carId: string) => void;
+  onDriveCar: (carId: string) => void;
   showTurningPath: boolean;
   onToggleTurningPath: () => void;
   turnDirection: TurnDirection;
@@ -91,6 +97,10 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
     kinds: ['ravaglioli_kps32'],
   },
   {
+    title: 'Dekoracje i klimat (Cozy)',
+    kinds: ['jdm_poster', 'potted_plant', 'corner_led_lamp'],
+  },
+  {
     title: 'Wyposażenie warsztatowe i biurowe',
     kinds: [
       'rubber_mat',
@@ -123,6 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   liftHeight,
   onLiftHeightChange,
   onPlaceCarOnLift,
+  onDriveCar,
   showTurningPath,
   onToggleTurningPath,
   turnDirection,
@@ -152,10 +163,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [selectedObj]
   );
 
-  const selectedCarPath = useMemo(() => {
+  const selectedCarRadius = useMemo(() => {
     if (!selectedObj || CATALOG[selectedObj.kind].category !== 'car') return null;
+    return CAR_TURN_RADIUS[selectedObj.kind] ?? 5.0;
+  }, [selectedObj]);
+
+  // Only run expensive 48-step SAT turning-path simulation when the user actually enabled it!
+  const selectedCarPath = useMemo(() => {
+    if (!showTurningPath || !selectedObj || CATALOG[selectedObj.kind].category !== 'car') {
+      return null;
+    }
     return computeCarTurningPath(selectedObj, objects, turnDirection, turnStraightDist);
-  }, [selectedObj, objects, turnDirection, turnStraightDist]);
+  }, [showTurningPath, selectedObj, objects, turnDirection, turnStraightDist]);
 
   const activeTurnPose = useMemo(
     () => (selectedCarPath ? sampleTurningPose(selectedCarPath, turnProgress) : null),
@@ -377,12 +396,203 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     <div className="obj-meta">
                       {CATALOG[selectedObj.kind].length.toFixed(2)} ×{' '}
-                      {CATALOG[selectedObj.kind].width.toFixed(2)} ×{' '}
-                      {CATALOG[selectedObj.kind].height.toFixed(2)} m
+                      {(selectedObj.customWidth ?? CATALOG[selectedObj.kind].width).toFixed(2)} ×{' '}
+                      {(selectedObj.customHeight ?? CATALOG[selectedObj.kind].height).toFixed(2)} m
+                      {isRackKind(selectedObj.kind)
+                        ? ` • ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS} poz.`
+                        : ''}
                       {CATALOG[selectedObj.kind].doorSwing
                         ? ` • Drzwi +${CATALOG[selectedObj.kind].doorSwing!.toFixed(1)} m/str.`
                         : ''}
                     </div>
+
+                    {/* Configurable width for storage racks & workbenches */}
+                    {isWidthConfigurableKind(selectedObj.kind) && (() => {
+                      const curW = selectedObj.customWidth ?? CATALOG[selectedObj.kind].width;
+                      return (
+                        <div className="rotation-block" style={{ marginBottom: 10 }}>
+                          <div className="rot-header">
+                            <span>Szerokość {selectedObj.kind === 'workbench' ? 'stołu' : 'regału'}</span>
+                            <strong>{curW.toFixed(2)} m</strong>
+                          </div>
+                          <input
+                            type="range"
+                            min={WIDTH_SPECS.MIN_WIDTH}
+                            max={WIDTH_SPECS.MAX_WIDTH}
+                            step={0.1}
+                            value={curW}
+                            onChange={(e) =>
+                              onUpdateObject(selectedObj.id, {
+                                customWidth: Math.round(parseFloat(e.target.value) * 100) / 100,
+                              })
+                            }
+                          />
+                          <div className="rot-presets">
+                            {[1.2, 1.6, 2.0, 2.4, 3.0].map((w) => (
+                              <button
+                                key={w}
+                                className={Math.abs(curW - w) < 0.05 ? 'active' : ''}
+                                onClick={() => onUpdateObject(selectedObj.id, { customWidth: w })}
+                              >
+                                {w.toFixed(1)} m
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* RGB Light color picker for Corner LED Lamp & accent color for JDM Poster */}
+                    {(selectedObj.kind === 'corner_led_lamp' || selectedObj.kind === 'jdm_poster') && (() => {
+                      const curColor = selectedObj.color ?? CATALOG[selectedObj.kind].defaultColor;
+                      const isLamp = selectedObj.kind === 'corner_led_lamp';
+                      const swatches: Array<{ label: string; hex: string }> = [
+                        { label: 'Ciepły', hex: '#ffbe76' },
+                        { label: 'Amber', hex: '#ff6b35' },
+                        { label: 'Neon róż', hex: '#ff2e97' },
+                        { label: 'Fiolet', hex: '#a855f7' },
+                        { label: 'Cyjan', hex: '#00e5ff' },
+                        { label: 'Czerwień', hex: '#ef4444' },
+                        { label: 'Zieleń', hex: '#22c55e' },
+                      ];
+                      return (
+                        <div className="rotation-block" style={{ marginBottom: 10 }}>
+                          <div className="rot-header">
+                            <span>{isLamp ? 'Kolor światła LED' : 'Kolor akcentu plakatu'}</span>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                              <span style={{ fontFamily: 'monospace', fontSize: 11 }}>{curColor.toUpperCase()}</span>
+                              <input
+                                type="color"
+                                value={curColor}
+                                onChange={(e) => onUpdateObject(selectedObj.id, { color: e.target.value })}
+                                style={{
+                                  width: 24,
+                                  height: 20,
+                                  border: 'none',
+                                  background: 'transparent',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                }}
+                              />
+                            </label>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                            {swatches.map((sw) => (
+                              <button
+                                key={sw.hex}
+                                type="button"
+                                title={sw.label}
+                                onClick={() => onUpdateObject(selectedObj.id, { color: sw.hex })}
+                                style={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: 6,
+                                  background: sw.hex,
+                                  border: curColor.toLowerCase() === sw.hex.toLowerCase()
+                                    ? '2px solid #ffffff'
+                                    : '1px solid rgba(255,255,255,0.28)',
+                                  boxShadow: isLamp ? `0 0 8px ${sw.hex}88` : 'none',
+                                  cursor: 'pointer',
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Configurable height (up to 3.2 m) & shelf levels for storage racks */}
+                    {isRackKind(selectedObj.kind) && (() => {
+                      const rackHeight = selectedObj.customHeight ?? CATALOG[selectedObj.kind].height;
+                      const rackLevels = selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS;
+                      const levelGapCm =
+                        rackLevels > 1
+                          ? Math.round(((Math.max(0.35, rackHeight - 0.32)) / (rackLevels - 1)) * 100)
+                          : Math.round(rackHeight * 100);
+                      const ceilingGapCm = Math.round((HALL.HEIGHT - rackHeight) * 100);
+                      return (
+                        <div className="rotation-block" style={{ marginBottom: 10 }}>
+                          <div className="rot-header">
+                            <span>Wysokość regału</span>
+                            <strong>
+                              {rackHeight.toFixed(2)} m{' '}
+                              <span style={{ fontWeight: 400, opacity: 0.72 }}>
+                                (do sufitu {ceilingGapCm} cm)
+                              </span>
+                            </strong>
+                          </div>
+                          <input
+                            type="range"
+                            min={RACK_SPECS.MIN_HEIGHT}
+                            max={RACK_SPECS.MAX_HEIGHT}
+                            step={0.1}
+                            value={rackHeight}
+                            onChange={(e) =>
+                              onUpdateObject(selectedObj.id, {
+                                customHeight: Math.round(parseFloat(e.target.value) * 100) / 100,
+                              })
+                            }
+                          />
+                          <div className="rot-presets" style={{ marginBottom: 10 }}>
+                            {[1.8, 2.2, 2.6, 3.0, 3.2].map((h) => (
+                              <button
+                                key={h}
+                                className={Math.abs(rackHeight - h) < 0.05 ? 'active' : ''}
+                                onClick={() => onUpdateObject(selectedObj.id, { customHeight: h })}
+                              >
+                                {h.toFixed(1)} m
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="rot-header">
+                            <span>Liczba poziomów (półek)</span>
+                            <strong>
+                              {rackLevels}{' '}
+                              <span style={{ fontWeight: 400, opacity: 0.72 }}>
+                                (~{levelGapCm} cm / poz.)
+                              </span>
+                            </strong>
+                          </div>
+                          <input
+                            type="range"
+                            min={RACK_SPECS.MIN_LEVELS}
+                            max={RACK_SPECS.MAX_LEVELS}
+                            step={1}
+                            value={rackLevels}
+                            onChange={(e) =>
+                              onUpdateObject(selectedObj.id, {
+                                shelfLevels: parseInt(e.target.value, 10),
+                              })
+                            }
+                          />
+                          <div className="rot-presets">
+                            {[2, 3, 4, 5, 6, 7, 8].map((lvl) => (
+                              <button
+                                key={lvl}
+                                className={rackLevels === lvl ? 'active' : ''}
+                                onClick={() => onUpdateObject(selectedObj.id, { shelfLevels: lvl })}
+                              >
+                                {lvl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Enter & drive selected car directly from 3D/2D planner */}
+                    {CATALOG[selectedObj.kind].category === 'car' && (
+                      <button
+                        className="btn-primary full"
+                        style={{ marginBottom: 8 }}
+                        onClick={() => onDriveCar(selectedObj.id)}
+                        title="Wsiądź do zaznaczonego auta i jedź (skrót: E)"
+                      >
+                        <Car size={14} />
+                        <span>Wsiądź i jedź (E)</span>
+                      </button>
+                    )}
 
                     {/* Gizmo mode buttons */}
                     <div className="btn-row">
@@ -465,7 +675,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     </div>
 
                     {/* Turning / Exit Path Controls (for any selected car) */}
-                    {selectedCarPath && (
+                    {selectedCarRadius !== null && (
                       <div className="turning-path-section">
                         <label className="turning-toggle-row" htmlFor="turning-path-toggle">
                           <input
@@ -475,10 +685,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             onChange={onToggleTurningPath}
                           />
                           <Navigation size={13} />
-                          <span>Pokaż tor jazdy (R = {selectedCarPath.turnRadius.toFixed(1)} m)</span>
+                          <span>Pokaż tor jazdy (R = {selectedCarRadius.toFixed(1)} m)</span>
                         </label>
 
-                        {showTurningPath && (
+                        {showTurningPath && selectedCarPath && (
                           <>
                             <div className="btn-row">
                               <button

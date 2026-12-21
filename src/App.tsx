@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Car } from 'lucide-react';
 import {
   CameraMode,
   CATALOG,
@@ -14,12 +14,23 @@ import { findCarOnLift } from './utils/geometry';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
 import { DrivingCameraView } from './utils/driftPhysics';
-import { Scene, DrivingTelemetry } from './components/Scene';
+import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import {
+  buildRoomShareUrl,
+  CarStatePacket,
+  getRoomCodeFromUrl,
+  MultiplayerManager,
+  MultiplayerPlayer,
+  MultiplayerStatus,
+  RemoteCarLiveState,
+} from './utils/multiplayer';
 
-const STORAGE_KEY = 'planer_hali_3d_layout_v12';
+const STORAGE_KEY = 'planer_hali_3d_layout_v13';
+const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
 
 interface SavedPayload {
   version: 1;
@@ -64,7 +75,11 @@ function loadSavedInitialState(): {
 export function App() {
   const initial = useMemo(() => loadSavedInitialState(), []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
+  const objectsRef = useRef<SceneObject[]>(objects);
+  objectsRef.current = objects;
   const [liftHeight, setLiftHeight] = useState<number>(initial.liftHeight);
+  const liftHeightRef = useRef<number>(liftHeight);
+  liftHeightRef.current = liftHeight;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
@@ -89,12 +104,14 @@ export function App() {
       setSelectedId(null);
     } else {
       setDrivingCarId(null);
+      mpManagerRef.current?.claimCar(null);
       setNearbyCarId(null);
       setOpenDoorCarIds({});
     }
   }, []);
   const handleExitWalkthrough = useCallback(() => {
     setDrivingCarId(null);
+    mpManagerRef.current?.claimCar(null);
     setNearbyCarId(null);
     setOpenDoorCarIds({});
     setCameraMode('3d');
@@ -113,38 +130,55 @@ export function App() {
   const [nearbyCarId, setNearbyCarId] = useState<string | null>(null);
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>('cockpit');
-  const [drivingTelemetry, setDrivingTelemetry] = useState<DrivingTelemetry>({
-    speedKmh: 0,
-    gear: 'N',
-    steerNorm: 0,
-    colliding: false,
-    slipAngleDeg: 0,
-    isDrifting: false,
-    handbrake: false,
-    clutchKick: false,
-    drivetrain: 'RWD',
-    driftScore: 0,
-    bestDriftScore: 0,
+
+  // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
+  const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
+  const [mpOpen, setMpOpen] = useState<boolean>(() => Boolean(initialRoomFromUrl));
+  const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [mpRoomCode, setMpRoomCode] = useState<string | null>(null);
+  const [mpPlayers, setMpPlayers] = useState<MultiplayerPlayer[]>([]);
+  const [mpLocalPeerId, setMpLocalPeerId] = useState<string | null>(null);
+  const [mpNickname, setMpNickname] = useState<string>(() => {
+    try {
+      return localStorage.getItem(NICK_STORAGE_KEY) || `Kierowca${Math.floor(10 + Math.random() * 89)}`;
+    } catch {
+      return 'Kierowca';
+    }
   });
+  const mpManagerRef = useRef<MultiplayerManager | null>(null);
+  const remoteCarStatesRef = useRef<Map<string, RemoteCarLiveState>>(new Map());
+  const mpPlayersRef = useRef<MultiplayerPlayer[]>(mpPlayers);
+  mpPlayersRef.current = mpPlayers;
+  const mpLocalPeerIdRef = useRef<string | null>(mpLocalPeerId);
+  mpLocalPeerIdRef.current = mpLocalPeerId;
+
+  const handleMpNicknameChange = useCallback((name: string) => {
+    setMpNickname(name);
+    try {
+      localStorage.setItem(NICK_STORAGE_KEY, name);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleMultiplayer = useCallback(() => setMpOpen((v) => !v), []);
 
   const handleToggleDrivingCamera = useCallback(() => {
     setDrivingCameraView((prev) => (prev === 'cockpit' ? 'chase' : 'cockpit'));
   }, []);
 
-  const handleSelectObject = useCallback(
-    (id: string | null) => {
-      setSelectedId(id);
-      if (id) {
-        const obj = objects.find((o) => o.id === id);
-        if (obj && CATALOG[obj.kind].category === 'car') {
-          // Default turn direction toward the entry gate (X = 0)
-          setTurnDirection(obj.z < HALL.WIDTH / 2 ? 'right' : 'left');
-          setTurnProgress(0);
-        }
+  const handleSelectObject = useCallback((id: string | null) => {
+    setSelectedId(id);
+    if (id) {
+      const obj = objectsRef.current.find((o) => o.id === id);
+      if (obj && CATALOG[obj.kind].category === 'car') {
+        // Default turn direction toward the entry gate (X = 0)
+        setTurnDirection(obj.z < HALL.WIDTH / 2 ? 'right' : 'left');
+        setTurnProgress(0);
       }
-    },
-    [objects]
-  );
+    }
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -157,6 +191,7 @@ export function App() {
   }, [statusMessage]);
 
   // Global keyboard shortcuts (outside walkthrough & text inputs)
+  const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (cameraMode === 'walkthrough') return;
@@ -169,6 +204,8 @@ export function App() {
         setTransformMode('rotate');
       } else if (e.key === 'Escape') {
         setSelectedId(null);
+      } else if ((e.key === 'e' || e.key === 'E') && selectedId) {
+        driveSelectedCarRef.current?.(selectedId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         setObjects((prev) => prev.filter((o) => o.id !== selectedId));
         setSelectedId(null);
@@ -185,12 +222,11 @@ export function App() {
   const handleAddObject = useCallback(
     (kind: ObjectKind) => {
       const spec = CATALOG[kind];
-      const count = objects.filter((o) => o.kind === kind).length + 1;
+      const count = objectsRef.current.filter((o) => o.kind === kind).length + 1;
       const newObj: SceneObject = {
         id: `${kind}-${Date.now()}`,
         kind,
         label: `${spec.shortName} #${count}`,
-        // Spawn cleanly in central corridor so user immediately sees and drags it
         x: 9.8 + ((count * 0.7) % 6),
         z: 7.25,
         rotationY: Math.PI / 2,
@@ -201,12 +237,12 @@ export function App() {
       setTransformMode('translate');
       showToast(`Dodano: ${newObj.label}`);
     },
-    [objects, showToast]
+    [showToast]
   );
 
   const handleDuplicateObject = useCallback(
     (id: string) => {
-      const src = objects.find((o) => o.id === id);
+      const src = objectsRef.current.find((o) => o.id === id);
       if (!src) return;
       const dup: SceneObject = {
         ...src,
@@ -219,21 +255,21 @@ export function App() {
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
     },
-    [objects, showToast]
+    [showToast]
   );
 
   const handleDeleteObject = useCallback(
     (id: string) => {
       setObjects((prev) => prev.filter((o) => o.id !== id));
-      if (selectedId === id) setSelectedId(null);
+      setSelectedId((prev) => (prev === id ? null : prev));
       showToast('Usunięto obiekt');
     },
-    [selectedId, showToast]
+    [showToast]
   );
 
   const handlePlaceCarOnLift = useCallback(
     (carId: string) => {
-      const lift = objects.find((o) => o.kind === 'ravaglioli_kps32');
+      const lift = objectsRef.current.find((o) => o.kind === 'ravaglioli_kps32');
       if (!lift) return;
       handleUpdateObject(carId, {
         x: lift.x,
@@ -243,19 +279,19 @@ export function App() {
       setSelectedId(carId);
       showToast('Ustawiono auto centralnie na podnośniku');
     },
-    [objects, handleUpdateObject, showToast]
+    [handleUpdateObject, showToast]
   );
 
   const handleSaveLocal = useCallback(() => {
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
-      liftHeight,
-      objects,
+      liftHeight: liftHeightRef.current,
+      objects: objectsRef.current,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     showToast('Zapisano układ w localStorage');
-  }, [liftHeight, objects, showToast]);
+  }, [showToast]);
 
   const handleLoadLocal = useCallback(() => {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -279,8 +315,8 @@ export function App() {
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
-      liftHeight,
-      objects,
+      liftHeight: liftHeightRef.current,
+      objects: objectsRef.current,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -290,7 +326,7 @@ export function App() {
     a.click();
     URL.revokeObjectURL(url);
     showToast('Wyeksportowano plik planer-hali-uklad.json');
-  }, [liftHeight, objects, showToast]);
+  }, [showToast]);
 
   const handleImportJson = useCallback(
     (jsonText: string) => {
@@ -309,13 +345,12 @@ export function App() {
   );
 
   const handleCopyShareLink = useCallback(async () => {
-    const shareUrl = buildShareableLayoutUrl(objects, liftHeight);
+    const shareUrl = buildShareableLayoutUrl(objectsRef.current, liftHeightRef.current);
     window.history.replaceState(null, '', shareUrl);
     try {
       await navigator.clipboard.writeText(shareUrl);
       showToast('Skopiowano link z układem do schowka!');
     } catch {
-      // Fallback copy via temporary input for restricted contexts
       const el = document.createElement('textarea');
       el.value = shareUrl;
       el.style.position = 'fixed';
@@ -330,7 +365,7 @@ export function App() {
       }
       document.body.removeChild(el);
     }
-  }, [objects, liftHeight, showToast]);
+  }, [showToast]);
 
   const handleResetDefault = useCallback(() => {
     setObjects(createInitialLayout());
@@ -356,14 +391,21 @@ export function App() {
   }, []);
 
   const handleEnterCar = useCallback(
-    (carId: string) => {
-      // Prevent driving a car that is currently raised on the lift
-      for (const obj of objects) {
+    (carId: string): boolean => {
+      // Block entering a car currently claimed by another multiplayer player
+      const otherOccupant = mpPlayersRef.current.find(
+        (p) => p.carId === carId && p.peerId !== mpLocalPeerIdRef.current
+      );
+      if (otherOccupant) {
+        showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
+        return false;
+      }
+      for (const obj of objectsRef.current) {
         if (obj.kind === 'ravaglioli_kps32') {
-          const onLift = findCarOnLift(obj, objects);
-          if (onLift && onLift.id === carId && liftHeight > 0.08) {
+          const onLift = findCarOnLift(obj, objectsRef.current);
+          if (onLift && onLift.id === carId && liftHeightRef.current > 0.08) {
             showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
-            return;
+            return false;
           }
         }
       }
@@ -373,13 +415,168 @@ export function App() {
         return next;
       });
       setDrivingCarId(carId);
+      mpManagerRef.current?.claimCar(carId);
+      return true;
     },
-    [objects, liftHeight, showToast]
+    [showToast]
   );
+
+  // Enter a car directly from the 3D / 2D planner: select car -> "Wsiądź i jedź" (or press E)
+  const handleDriveSelectedCar = useCallback(
+    (carId: string) => {
+      const car = objectsRef.current.find((o) => o.id === carId);
+      if (!car || CATALOG[car.kind].category !== 'car') return;
+      if (!handleEnterCar(carId)) return;
+      setNearbyCarId(null);
+      setSelectedId(null);
+      setCameraMode('walkthrough');
+      showToast(`Wsiadłeś do: ${car.label} — E aby wysiąść`);
+    },
+    [handleEnterCar, showToast]
+  );
+  driveSelectedCarRef.current = handleDriveSelectedCar;
 
   const handleExitCar = useCallback(() => {
     setDrivingCarId(null);
+    mpManagerRef.current?.claimCar(null);
   }, []);
+
+  // Initialize PeerJS MultiplayerManager once
+  useEffect(() => {
+    const manager = new MultiplayerManager({
+      onStatusChange: (status, err) => {
+        setMpStatus(status);
+        setMpError(err ?? null);
+        if (status === 'disconnected') {
+          remoteCarStatesRef.current.clear();
+        }
+      },
+      onRosterChange: (players, localId, code) => {
+        setMpPlayers(players);
+        setMpLocalPeerId(localId);
+        setMpRoomCode(code);
+        // Clean up any remote car entries whose owner no longer claims them
+        const activeRemoteCarIds = new Set(
+          players.filter((p) => p.peerId !== localId && p.carId).map((p) => p.carId as string)
+        );
+        for (const cid of Array.from(remoteCarStatesRef.current.keys())) {
+          if (!activeRemoteCarIds.has(cid)) {
+            remoteCarStatesRef.current.delete(cid);
+          }
+        }
+      },
+      onRemoteCarState: (packet: CarStatePacket) => {
+        const map = remoteCarStatesRef.current;
+        const existing = map.get(packet.carId);
+        const now = performance.now();
+        if (existing) {
+          existing.peerId = packet.peerId;
+          existing.targetX = packet.x;
+          existing.targetZ = packet.z;
+          existing.targetRotY = packet.rotY;
+          existing.targetSteer = packet.steer;
+          existing.isDrifting = packet.isDrifting;
+          existing.rearWheelSlip = packet.rearWheelSlip;
+          existing.frontWheelSlip = packet.frontWheelSlip;
+          existing.vx = packet.vx;
+          existing.vz = packet.vz;
+          existing.speed = packet.speed;
+          existing.lastUpdateMs = now;
+        } else {
+          map.set(packet.carId, {
+            peerId: packet.peerId,
+            carId: packet.carId,
+            targetX: packet.x,
+            targetZ: packet.z,
+            targetRotY: packet.rotY,
+            targetSteer: packet.steer,
+            interpX: packet.x,
+            interpZ: packet.z,
+            interpRotY: packet.rotY,
+            interpSteer: packet.steer,
+            isDrifting: packet.isDrifting,
+            rearWheelSlip: packet.rearWheelSlip,
+            frontWheelSlip: packet.frontWheelSlip,
+            vx: packet.vx,
+            vz: packet.vz,
+            speed: packet.speed,
+            lastUpdateMs: now,
+          });
+        }
+      },
+      onRemoteCarReleased: (carId, x, z, rotY) => {
+        remoteCarStatesRef.current.delete(carId);
+        if (typeof x === 'number' && typeof z === 'number' && typeof rotY === 'number') {
+          setObjects((prev) =>
+            prev.map((o) =>
+              o.id === carId
+                ? { ...o, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, rotationY: rotY }
+                : o
+            )
+          );
+        }
+      },
+      onClaimRejected: (carId, ownerNickname) => {
+        setDrivingCarId((prev) => (prev === carId ? null : prev));
+        showToast(`Auto jest już zajęte przez: ${ownerNickname}`);
+      },
+    });
+    mpManagerRef.current = manager;
+    return () => {
+      manager.disconnect();
+      mpManagerRef.current = null;
+    };
+  }, [showToast]);
+
+  const handleMpCreateRoom = useCallback(() => {
+    mpManagerRef.current?.createRoom(mpNickname);
+  }, [mpNickname]);
+
+  const handleMpJoinRoom = useCallback(
+    (code: string) => {
+      mpManagerRef.current?.joinRoom(code, mpNickname);
+    },
+    [mpNickname]
+  );
+
+  const handleMpLeaveRoom = useCallback(() => {
+    mpManagerRef.current?.disconnect();
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('room');
+    window.history.replaceState(null, '', cleanUrl.toString());
+    showToast('Opuszczono pokój Multiplayer');
+  }, [showToast]);
+
+  const handleMpCopyRoomLink = useCallback(async () => {
+    if (!mpRoomCode) return;
+    const shareUrl = buildRoomShareUrl(mpRoomCode);
+    window.history.replaceState(null, '', shareUrl);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast(`Skopiowano link do pokoju ${mpRoomCode}!`);
+    } catch {
+      showToast(`Link pokoju zapisany w pasku adresu (?room=${mpRoomCode})`);
+    }
+  }, [mpRoomCode, showToast]);
+
+  const handleLocalCarStateSample = useCallback((sample: Omit<CarStatePacket, 'type' | 'peerId'>) => {
+    mpManagerRef.current?.sendCarState(sample);
+  }, []);
+
+  const allCars = useMemo(
+    () => objects.filter((o) => CATALOG[o.kind].category === 'car'),
+    [objects]
+  );
+
+  const carOccupants = useMemo(() => {
+    const map: Record<string, { nickname: string; isLocal: boolean }> = {};
+    for (const p of mpPlayers) {
+      if (p.carId) {
+        map[p.carId] = { nickname: p.nickname, isLocal: p.peerId === mpLocalPeerId };
+      }
+    }
+    return map;
+  }, [mpPlayers, mpLocalPeerId]);
 
   const handleWalkthroughCarClick = useCallback(
     (carId: string) => {
@@ -409,6 +606,11 @@ export function App() {
     () => (drivingCarId ? objects.find((o) => o.id === drivingCarId) ?? null : null),
     [drivingCarId, objects]
   );
+  const selectedCar = useMemo(() => {
+    if (!selectedId || cameraMode === 'walkthrough') return null;
+    const obj = objects.find((o) => o.id === selectedId);
+    return obj && CATALOG[obj.kind].category === 'car' ? obj : null;
+  }, [selectedId, cameraMode, objects]);
 
   // Global lift ceiling warning status for TopBar
   const { ceilingWarning, ceilingDistCm } = useMemo(() => {
@@ -444,6 +646,10 @@ export function App() {
         onToggleGate={handleToggleGate}
         rayTracing={rayTracing}
         onToggleRayTracing={handleToggleRayTracing}
+        mpOpen={mpOpen}
+        mpPlayerCount={mpPlayers.length}
+        mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
+        onToggleMultiplayer={handleToggleMultiplayer}
       />
 
       <main className="viewport-wrap">
@@ -460,6 +666,21 @@ export function App() {
                 : `UWAGA SUFIT 3,70 m! Dystans dachu: ${ceilingDistCm} cm (< 20 cm)`}
             </span>
           </div>
+        )}
+
+        {selectedCar && (
+          <button
+            type="button"
+            className="viewport-drive-cta"
+            onClick={() => handleDriveSelectedCar(selectedCar.id)}
+            title="Wsiądź do zaznaczonego auta i jedź (skrót: E)"
+          >
+            <Car size={16} />
+            <span>
+              Wsiądź i jedź: <strong>{selectedCar.label}</strong>
+            </span>
+            <kbd>E</kbd>
+          </button>
         )}
 
         <Scene
@@ -487,9 +708,32 @@ export function App() {
           onInteractKey={handleWalkthroughInteractKey}
           onToggleGate={handleToggleGate}
           onToggleDrivingCamera={handleToggleDrivingCamera}
-          onDrivingTelemetry={setDrivingTelemetry}
           onPointerLockChange={setPointerLocked}
           fpsRef={fpsRef}
+          remoteCarStatesRef={remoteCarStatesRef}
+          carOccupants={carOccupants}
+          onLocalCarStateSample={handleLocalCarStateSample}
+        />
+
+        <MultiplayerPanel
+          open={mpOpen}
+          onClose={() => setMpOpen(false)}
+          status={mpStatus}
+          error={mpError}
+          roomCode={mpRoomCode}
+          initialJoinCode={initialRoomFromUrl}
+          nickname={mpNickname}
+          onNicknameChange={handleMpNicknameChange}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          cars={allCars}
+          drivingCarId={drivingCarId}
+          onCreateRoom={handleMpCreateRoom}
+          onJoinRoom={handleMpJoinRoom}
+          onLeaveRoom={handleMpLeaveRoom}
+          onCopyRoomLink={handleMpCopyRoomLink}
+          onSelectCarToDrive={handleDriveSelectedCar}
+          onExitCar={handleExitCar}
         />
 
         {cameraMode === 'walkthrough' && (
@@ -502,7 +746,6 @@ export function App() {
             nearbyCar={nearbyCar}
             isNearbyDoorOpen={Boolean(nearbyCar && openDoorCarIds[nearbyCar.id])}
             drivingCar={drivingCar}
-            drivingTelemetry={drivingTelemetry}
             onOpenDoor={handleOpenCarDoor}
             onCloseDoor={handleCloseCarDoor}
             onEnterCar={handleEnterCar}
@@ -526,6 +769,7 @@ export function App() {
           liftHeight={liftHeight}
           onLiftHeightChange={setLiftHeight}
           onPlaceCarOnLift={handlePlaceCarOnLift}
+          onDriveCar={handleDriveSelectedCar}
           showTurningPath={showTurningPath}
           onToggleTurningPath={handleToggleTurningPath}
           turnDirection={turnDirection}

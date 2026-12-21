@@ -15,45 +15,64 @@ interface RayTracingEffectsProps {
 }
 
 /**
- * Full-screen post-processing pipeline for Ray Tracing mode:
- * - HDR Multisampled RenderTarget
- * - GTAOPass (Ground Truth Ambient Occlusion — real-time screen-space ray-marched horizon AO + Poisson denoiser)
- * - UnrealBloomPass (physically-based HDR halation on ceiling LED luminaires & chrome speculars)
- * - OutputPass (ACES Filmic tone mapping + sRGB encoding)
+ * Ultra-optimized post-processing pipeline for Ray Tracing mode:
+ * - Resolves WebGL2 MSAA depth directly into the composer's DepthTexture so GTAOPass
+ *   reconstructs view-space normals from depth WITHOUT a second full-scene geometry pass!
+ * - True half-res GTAO (6 horizon samples + 6 Poisson denoiser taps)
+ * - True half-res UnrealBloomPass (75% less bloom fillrate vs full-res)
+ * - ACES Filmic tone mapping via OutputPass
  */
 const PostProcessingPipeline: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
 
-  const { composer, gtaoPass, bloomPass, renderTarget } = useMemo(() => {
-    const pixelRatio = Math.min(gl.getPixelRatio(), 1.5);
+  const { composer, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
+    const pixelRatio = Math.min(gl.getPixelRatio(), 1.35);
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
-    // Half-res GTAO cuts screen-space ray-marching fillrate by 75% with identically smooth AO
     const aoW = Math.max(1, Math.floor(width * 0.5));
     const aoH = Math.max(1, Math.floor(height * 0.5));
 
+    const makeDepthTex = () => {
+      const dt = new THREE.DepthTexture(width, height);
+      dt.format = THREE.DepthFormat;
+      dt.type = THREE.UnsignedIntType;
+      return dt;
+    };
+
+    const dt1 = makeDepthTex();
+    const dt2 = makeDepthTex();
+
     const rt = new THREE.WebGLRenderTarget(width, height, {
       type: THREE.HalfFloatType,
-      samples: gl.capabilities.isWebGL2 ? (pixelRatio > 1.15 ? 2 : 4) : 0,
+      depthTexture: dt1,
+      resolveDepthBuffer: true,
+      samples: gl.capabilities.isWebGL2 ? 2 : 0,
     });
 
     const comp = new EffectComposer(gl, rt);
+    // Give ping-pong renderTarget2 its own independent depthTexture so FBO attachments never collide
+    comp.renderTarget2.depthTexture = dt2;
     comp.setPixelRatio(pixelRatio);
     comp.setSize(size.width, size.height);
 
     const renderPass = new RenderPass(scene, camera);
     comp.addPass(renderPass);
 
-    // Real-time half-res screen-space ray-marched Ground Truth Ambient Occlusion
+    // Zero-extra-geometry-pass GTAO: feeds resolved main-pass DepthTexture directly to GTAO
     const gtao = new GTAOPass(scene, camera, aoW, aoH);
+    const shrinkNormalRT = (pass: GTAOPass) => {
+      (pass as unknown as { normalRenderTarget?: THREE.WebGLRenderTarget }).normalRenderTarget?.setSize(1, 1);
+    };
+    gtao.setGBuffer(dt1, undefined);
+    shrinkNormalRT(gtao); // Unused when _renderGBuffer = false
     gtao.output = GTAOPass.OUTPUT.Default;
-    gtao.blendIntensity = 0.72;
+    gtao.blendIntensity = 0.7;
     gtao.updateGtaoMaterial({
       radius: 0.46,
       distanceExponent: 1.85,
       thickness: 0.88,
       scale: 1.0,
-      samples: 8,
+      samples: 6,
       distanceFallOff: 1.0,
     });
     gtao.updatePdMaterial({
@@ -63,56 +82,73 @@ const PostProcessingPipeline: React.FC = () => {
       radius: 5,
       radiusExponent: 2,
       rings: 1,
-      samples: 8,
+      samples: 6,
     });
     comp.addPass(gtao);
 
-    // Subtle cinema HDR bloom on emissive LED tubes & intense metallic specular highlights
+    // True half-res HDR bloom on emissive LED tubes & bright metallic glints
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(aoW, aoH),
-      0.22, // strength
-      0.48, // radius
-      1.12  // threshold (only HDR emissives & bright glints bloom)
+      0.22,
+      0.48,
+      1.12
     );
     comp.addPass(bloom);
 
     const output = new OutputPass();
     comp.addPass(output);
 
-    return { composer: comp, gtaoPass: gtao, bloomPass: bloom, renderTarget: rt };
+    // Re-enforce half-res after EffectComposer.addPass (which overrides pass sizes to full-res!)
+    gtao.setSize(aoW, aoH);
+    shrinkNormalRT(gtao);
+    bloom.setSize(aoW, aoH);
+
+    return {
+      composer: comp,
+      gtaoPass: gtao,
+      bloomPass: bloom,
+      renderTarget: rt,
+      depthTex1: dt1,
+      depthTex2: dt2,
+    };
   }, [gl, scene, camera]);
 
-  // Keep composer & passes synced on viewport resize
+  // Keep composer & half-res passes synced on viewport resize
   useEffect(() => {
-    const pixelRatio = Math.min(gl.getPixelRatio(), 1.5);
+    const pixelRatio = Math.min(gl.getPixelRatio(), 1.35);
     composer.setPixelRatio(pixelRatio);
     composer.setSize(size.width, size.height);
     const aoW = Math.max(1, Math.floor(size.width * pixelRatio * 0.5));
     const aoH = Math.max(1, Math.floor(size.height * pixelRatio * 0.5));
     gtaoPass.setSize(aoW, aoH);
-    bloomPass.resolution.set(aoW, aoH);
+    (gtaoPass as unknown as { normalRenderTarget?: THREE.WebGLRenderTarget }).normalRenderTarget?.setSize(1, 1);
+    bloomPass.setSize(aoW, aoH);
   }, [composer, gtaoPass, bloomPass, gl, size.width, size.height]);
 
-  // Dispose GPU render targets & shaders cleanly when Ray Tracing is toggled off
+  // Dispose all GPU render targets, depth textures & shaders cleanly when Ray Tracing toggles off
   useEffect(() => {
     return () => {
       gtaoPass.dispose();
       bloomPass.dispose();
       composer.dispose();
       renderTarget.dispose();
+      depthTex1.dispose();
+      depthTex2.dispose();
     };
-  }, [composer, gtaoPass, bloomPass, renderTarget]);
+  }, [composer, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2]);
 
-  // Priority 1 takes over rendering AFTER MeshReflectorMaterial (priority 0) updates its reflection pass
+  // Priority 1 runs AFTER SmartReflectorFloor (priority 0) updates its cached mirror pass
   useFrame(() => {
     const persp = camera as THREE.PerspectiveCamera;
     if (gtaoPass.gtaoMaterial?.uniforms) {
       gtaoPass.gtaoMaterial.uniforms.cameraNear.value = persp.near;
       gtaoPass.gtaoMaterial.uniforms.cameraFar.value = persp.far;
     }
-    if (gtaoPass.depthRenderMaterial?.uniforms) {
-      gtaoPass.depthRenderMaterial.uniforms.cameraNear.value = persp.near;
-      gtaoPass.depthRenderMaterial.uniforms.cameraFar.value = persp.far;
+    // Bind whichever ping-pong buffer RenderPass is about to render into
+    const activeDepth = composer.readBuffer.depthTexture;
+    if (activeDepth) {
+      gtaoPass.gtaoMaterial.uniforms.tDepth.value = activeDepth;
+      gtaoPass.pdMaterial.uniforms.tDepth.value = activeDepth;
     }
     composer.render();
   }, 1);
@@ -122,11 +158,11 @@ const PostProcessingPipeline: React.FC = () => {
 
 /**
  * Complete Real-Time Ray-Tracing Visual Suite:
- * 1. Procedural 360° HDR IBL Environment with overhead LED Lightformers matching our garage lighting
+ * 1. Procedural 360° HDR IBL Environment with overhead LED Lightformers matching garage lighting
  * 2. Physically-based Rayleigh/Mie atmospheric Sky outside over Smardzów
- * 3. Screen-space ray-marched GTAO + Unreal HDR Bloom + ACES OutputPass (in 3D & Walkthrough modes)
+ * 3. Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + ACES Filmic Output
  */
-export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
+export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
   enabled,
   cameraMode,
 }) => {
@@ -136,7 +172,6 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
 
   return (
     <>
-      {/* Physically-based atmospheric sky dome over the Smardzów complex */}
       {cameraMode !== '2d' && (
         <Sky
           distance={450000}
@@ -148,9 +183,8 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
         />
       )}
 
-      {/* 360° HDR Image-Based Lighting (IBL) cubemap with studio/garage ceiling LED strips */}
-      <Environment resolution={256} frames={1} environmentIntensity={0.88}>
-        {/* Overhead daylight sky fill */}
+      {/* 128px single-frame PMREM HDR IBL cubemap (4x faster init, identical clearcoat reflections) */}
+      <Environment resolution={128} frames={1} environmentIntensity={0.88}>
         <Lightformer
           form="rect"
           intensity={1.6}
@@ -159,7 +193,6 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
           position={[0, 14, 0]}
           rotation={[Math.PI / 2, 0, 0]}
         />
-        {/* Crisp garage ceiling LED luminaire light strips (creates authentic linear clearcoat reflections on car hoods!) */}
         {[-9, -3, 3, 9].map((lx, idx) => (
           <Lightformer
             key={`led-strip-${idx}`}
@@ -171,7 +204,6 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
             rotation={[Math.PI / 2, 0, 0]}
           />
         ))}
-        {/* Corridor longitudinal LED strip reflection */}
         <Lightformer
           form="rect"
           intensity={3.6}
@@ -180,7 +212,6 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
           position={[0, 6.0, 0]}
           rotation={[Math.PI / 2, 0, 0]}
         />
-        {/* Warm sunlit side bounce from open gate / west sky */}
         <Lightformer
           form="circle"
           intensity={5.5}
@@ -189,7 +220,6 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
           position={[-16, 8, 9]}
           target={[0, 0, 0]}
         />
-        {/* Subtle neutral white wall & floor bounce */}
         <Lightformer
           form="rect"
           intensity={0.95}
@@ -216,8 +246,7 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = ({
         />
       </Environment>
 
-      {/* Screen-space ray-marched GTAO + HDR Bloom + ACES Filmic Output */}
       {usePostFx && <PostProcessingPipeline />}
     </>
   );
-};
+});

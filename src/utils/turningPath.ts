@@ -127,7 +127,123 @@ function wallToPoly(w: WallBox2D): Array<[number, number]> {
 }
 
 const WALL_POLYS = HALL_WALL_BOXES.map(wallToPoly);
-const EXTERIOR_POLYS = EXTERIOR_OBSTACLES.map(wallToPoly);
+
+// Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
+const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
+const OPEN_GATE_WALLS: WallBox2D[] = [
+  ...HALL_WALL_BOXES.flatMap((w) =>
+    w.name === 'Ściana lewa'
+      ? [
+          { xMin: -0.3, xMax: 0, zMin: -0.3, zMax: 5.75, name: 'Ściana lewa (góra)' },
+          { xMin: -0.3, xMax: 0, zMin: 8.75, zMax: 14.8, name: 'Ściana lewa (dół)' },
+        ]
+      : [w]
+  ),
+  ...EXTERIOR_OBSTACLES,
+];
+
+// Reusable flat scratch buffers for zero-GC SAT collision tests (4 corners x 2 coords = 8 floats)
+const _carA = new Float64Array(8);
+const _carB = new Float64Array(8);
+
+function fillRectCorners(
+  out: Float64Array,
+  x: number,
+  z: number,
+  cos: number,
+  sin: number,
+  hw: number,
+  hl: number
+): void {
+  const wCos = hw * cos;
+  const wSin = hw * sin;
+  const lSin = hl * sin;
+  const lCos = hl * cos;
+  // FL (+hw, +hl)
+  out[0] = x + wCos + lSin;
+  out[1] = z - wSin + lCos;
+  // FR (-hw, +hl)
+  out[2] = x - wCos + lSin;
+  out[3] = z + wSin + lCos;
+  // RR (-hw, -hl)
+  out[4] = x - wCos - lSin;
+  out[5] = z + wSin - lCos;
+  // RL (+hw, -hl)
+  out[6] = x + wCos - lSin;
+  out[7] = z - wSin - lCos;
+}
+
+/** Zero-allocation SAT overlap test between an oriented rectangle (8 floats) and an AABB */
+function obbOverlapsAabb(
+  obb: Float64Array,
+  obbXMin: number,
+  obbXMax: number,
+  obbZMin: number,
+  obbZMax: number,
+  ax1: number,
+  az1: number,
+  ax2: number,
+  az2: number,
+  wall: WallBox2D
+): boolean {
+  // 1. World X/Z axis broadphase (simultaneously checks both AABB normals!)
+  if (
+    obbXMax <= wall.xMin + 0.02 ||
+    wall.xMax <= obbXMin + 0.02 ||
+    obbZMax <= wall.zMin + 0.02 ||
+    wall.zMax <= obbZMin + 0.02
+  ) {
+    return false;
+  }
+
+  // 2. Check the 2 oriented axes of the OBB against the AABB's 4 corners
+  const checkAxis = (nx: number, nz: number): boolean => {
+    let minA = Infinity;
+    let maxA = -Infinity;
+    for (let i = 0; i < 8; i += 2) {
+      const p = obb[i] * nx + obb[i + 1] * nz;
+      if (p < minA) minA = p;
+      if (p > maxA) maxA = p;
+    }
+    const p0 = wall.xMin * nx + wall.zMin * nz;
+    const p1 = wall.xMax * nx + wall.zMin * nz;
+    const p2 = wall.xMax * nx + wall.zMax * nz;
+    const p3 = wall.xMin * nx + wall.zMax * nz;
+    const minB = Math.min(p0, p1, p2, p3);
+    const maxB = Math.max(p0, p1, p2, p3);
+    return !(maxA <= minB + 0.02 || maxB <= minA + 0.02);
+  };
+
+  return checkAxis(ax1, az1) && checkAxis(ax2, az2);
+}
+
+/** Zero-allocation SAT overlap test between two oriented rectangles (8 floats each) */
+function obbOverlapsObb(a: Float64Array, b: Float64Array): boolean {
+  const testAxes = (poly: Float64Array): boolean => {
+    // Only 2 unique edge normals for a rectangle (edges 0->1 and 1->2)
+    for (let i = 0; i < 4; i += 2) {
+      const nx = -(poly[i + 3] - poly[i + 1]);
+      const ny = poly[i + 2] - poly[i];
+      let minA = Infinity;
+      let maxA = -Infinity;
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (let k = 0; k < 8; k += 2) {
+        const pa = a[k] * nx + a[k + 1] * ny;
+        if (pa < minA) minA = pa;
+        if (pa > maxA) maxA = pa;
+        const pb = b[k] * nx + b[k + 1] * ny;
+        if (pb < minB) minB = pb;
+        if (pb > maxB) maxB = pb;
+      }
+      if (maxA <= minB + 0.02 || maxB <= minA + 0.02) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return testAxes(a) && testAxes(b);
+}
 
 /**
  * Compute realistic 3-phase Ackermann exit path for a selected car:
@@ -288,50 +404,51 @@ export function checkCarDrivingCollision(
   allObjects: SceneObject[],
   gateOpen: boolean
 ): boolean {
-  // Keep within exterior Smardzów complex bounds (concrete yard, plaza, courtyard & road edge)
+  // Keep within exterior Smardzów complex bounds
   if (x < YARD.X_MIN || x > YARD.X_MAX || z < YARD.Z_MIN || z > YARD.Z_MAX) return true;
 
-  const corners = getCarCorners(x, z, rotY, width, length);
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  const cos = Math.cos(rotY);
+  const sin = Math.sin(rotY);
+  const absCos = Math.abs(cos);
+  const absSin = Math.abs(sin);
 
-  for (let i = 0; i < HALL_WALL_BOXES.length; i++) {
-    const wall = HALL_WALL_BOXES[i];
-    // When the double-leaf entry gate is open, allow driving through the 3.0 m doorway (Z: 5.75..8.75)
-    if (gateOpen && wall.name === 'Ściana lewa') {
-      const topSeg: Array<[number, number]> = [
-        [-0.3, -0.3],
-        [0, -0.3],
-        [0, 5.75],
-        [-0.3, 5.75],
-      ];
-      const botSeg: Array<[number, number]> = [
-        [-0.3, 8.75],
-        [0, 8.75],
-        [0, 14.8],
-        [-0.3, 14.8],
-      ];
-      if (polygonsOverlap(corners, topSeg) || polygonsOverlap(corners, botSeg)) {
-        return true;
-      }
-      continue;
-    }
+  // World-space AABB of active car (4 scalars for instant broadphase culling)
+  const rx = hw * absCos + hl * absSin;
+  const rz = hw * absSin + hl * absCos;
+  const xMin = x - rx;
+  const xMax = x + rx;
+  const zMin = z - rz;
+  const zMax = z + rz;
 
-    if (polygonsOverlap(corners, WALL_POLYS[i])) {
+  fillRectCorners(_carA, x, z, cos, sin, hw, hl);
+
+  // 1. Static walls & exterior obstacles (broadphase AABB + zero-alloc OBB SAT)
+  const walls = gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  for (let i = 0; i < walls.length; i++) {
+    if (obbOverlapsAabb(_carA, xMin, xMax, zMin, zMax, cos, -sin, sin, cos, walls[i])) {
       return true;
     }
   }
 
-  for (let i = 0; i < EXTERIOR_POLYS.length; i++) {
-    if (polygonsOverlap(corners, EXTERIOR_POLYS[i])) {
-      return true;
-    }
-  }
-
-  for (const obj of allObjects) {
+  // 2. Other cars (bounding-radius broadphase rejects 95%+ in 2 multiplications!)
+  const carRadius = Math.sqrt(hw * hw + hl * hl);
+  for (let i = 0; i < allObjects.length; i++) {
+    const obj = allObjects[i];
     if (obj.id === carId) continue;
     const spec = CATALOG[obj.kind];
     if (spec.category !== 'car') continue;
-    const otherCorners = getCarCorners(obj.x, obj.z, obj.rotationY, spec.width, spec.length);
-    if (polygonsOverlap(corners, otherCorners)) {
+
+    const dx = obj.x - x;
+    const dz = obj.z - z;
+    const maxDist = carRadius + 2.6; // Max half-diagonal of any catalog car is ~2.41 m
+    if (dx * dx + dz * dz > maxDist * maxDist) continue;
+
+    const ohw = spec.width * 0.5;
+    const ohl = spec.length * 0.5;
+    fillRectCorners(_carB, obj.x, obj.z, Math.cos(obj.rotationY), Math.sin(obj.rotationY), ohw, ohl);
+    if (obbOverlapsObb(_carA, _carB)) {
       return true;
     }
   }

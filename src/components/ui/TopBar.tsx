@@ -9,6 +9,7 @@ import {
   RotateCw,
   Sparkles,
   Tag,
+  Users,
   Warehouse,
 } from 'lucide-react';
 import { CameraMode, TransformMode } from '../../types';
@@ -29,6 +30,10 @@ interface TopBarProps {
   onToggleGate: () => void;
   rayTracing: boolean;
   onToggleRayTracing: () => void;
+  mpOpen: boolean;
+  mpPlayerCount: number;
+  mpConnected: boolean;
+  onToggleMultiplayer: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
@@ -47,6 +52,10 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onToggleGate,
   rayTracing,
   onToggleRayTracing,
+  mpOpen,
+  mpPlayerCount,
+  mpConnected,
+  onToggleMultiplayer,
 }) => {
   return (
     <header className="topbar">
@@ -147,6 +156,14 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         >
           <Sparkles size={14} />
           <span>{rayTracing ? 'Ray Tracing ON' : 'Ray Tracing'}</span>
+        </button>
+        <button
+          className={`toggle-btn mp-btn ${mpConnected ? 'active-mp' : mpOpen ? 'active' : ''}`}
+          onClick={onToggleMultiplayer}
+          title="Multiplayer WebRTC P2P (do 8 graczy)"
+        >
+          <Users size={14} />
+          <span>{mpConnected ? `Multiplayer (${mpPlayerCount}/8)` : 'Multiplayer'}</span>
         </button>
       </div>
     </header>

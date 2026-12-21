@@ -23,7 +23,10 @@ export type ObjectKind =
   | 'office_desk'
   | 'sofa'
   | 'bhp_lockers'
-  | 'milling_machine';
+  | 'milling_machine'
+  | 'jdm_poster'
+  | 'potted_plant'
+  | 'corner_led_lamp';
 
 export interface CatalogItem {
   kind: ObjectKind;
@@ -51,6 +54,12 @@ export interface SceneObject {
   /** Rotation around Y axis in radians */
   rotationY: number;
   color?: string;
+  /** Custom width along local X axis for configurable racks & workbenches (meters) */
+  customWidth?: number;
+  /** Custom height for configurable storage racks (meters, 1.4..3.2 m) */
+  customHeight?: number;
+  /** Number of shelf levels for configurable storage racks (2..8) */
+  shelfLevels?: number;
 }
 
 export interface WallDistances {
@@ -111,6 +120,28 @@ export const LIFT_SPECS = {
   MAX_LIFT_HEIGHT: 2.0,
   SAFE_CEILING_MARGIN: 0.2, // 20 cm
 } as const;
+
+export const RACK_SPECS = {
+  MIN_HEIGHT: 1.4,
+  MAX_HEIGHT: 3.2,
+  DEFAULT_HEIGHT: 2.2,
+  MIN_LEVELS: 2,
+  MAX_LEVELS: 8,
+  DEFAULT_LEVELS: 4,
+} as const;
+
+export const WIDTH_SPECS = {
+  MIN_WIDTH: 0.8,
+  MAX_WIDTH: 4.0,
+} as const;
+
+export function isRackKind(kind: ObjectKind): boolean {
+  return kind === 'tire_rack' || kind === 'tire_rack_tv' || kind === 'parts_rack_bay';
+}
+
+export function isWidthConfigurableKind(kind: ObjectKind): boolean {
+  return isRackKind(kind) || kind === 'workbench';
+}
 
 export const CATALOG: Record<ObjectKind, CatalogItem> = {
   ravaglioli_kps32: {
@@ -328,5 +359,38 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 2.0,
     defaultColor: '#c89e64',
     description: '2,00 × 1,00 × 2,00 m • Zabudowana frezarka CNC z oknami z plexi i sterownikiem',
+  },
+  jdm_poster: {
+    kind: 'jdm_poster',
+    name: 'Plakat JDM (ramka ścienna)',
+    shortName: 'Plakat JDM',
+    category: 'equipment',
+    width: 0.9,
+    length: 0.08,
+    height: 2.35,
+    defaultColor: '#ef4444',
+    description: '0,90 × 0,08 × 1,30 m (wys. zawieszenia 1,05–2,35 m) • Plakat JDM w czarnej ramie',
+  },
+  potted_plant: {
+    kind: 'potted_plant',
+    name: 'Roślina w doniczce (Monstera)',
+    shortName: 'Roślina',
+    category: 'equipment',
+    width: 0.65,
+    length: 0.65,
+    height: 1.45,
+    defaultColor: '#2d6a4f',
+    description: '0,65 × 0,65 × 1,45 m • Dekoracyjna roślina doniczkowa do biura lub strefy chill',
+  },
+  corner_led_lamp: {
+    kind: 'corner_led_lamp',
+    name: 'Lampa narożna LED (RGB)',
+    shortName: 'Lampa LED',
+    category: 'equipment',
+    width: 0.38,
+    length: 0.38,
+    height: 1.55,
+    defaultColor: '#ff6b35',
+    description: '0,38 × 0,38 × 1,55 m • Narożna lampa podłogowa LED z regulacją koloru światła',
   },
 };

@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { DriftFxFrameData } from '../../utils/driftPhysics';
+import { getGroundY } from '../../utils/geometry';
+import { RemoteCarLiveState } from '../../utils/multiplayer';
+import { CATALOG, SceneObject } from '../../types';
 
 const MAX_SKID_MARKS = 720;
 const MAX_SMOKE_PUFFS = 150;
@@ -24,12 +27,15 @@ interface SmokePuff {
 
 /**
  * High-performance zero-allocation 3D drift visual effects:
+ * - O(1) idle early-out when not drifting and no smoke puffs are alive
  * - Persistent dark rubber skid marks on the concrete yard & workshop floor
  * - Billowing white/grey tire smoke clouds emitted from slipping rear (or AWD) wheels
  */
 export const DriftEffects: React.FC<{
   fxRef: React.MutableRefObject<DriftFxFrameData>;
-}> = ({ fxRef }) => {
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+  objects?: SceneObject[];
+}> = React.memo(({ fxRef, remoteCarStatesRef, objects }) => {
   const skidMeshRef = useRef<THREE.InstancedMesh>(null);
   const smokeMeshRef = useRef<THREE.InstancedMesh>(null);
 
@@ -37,12 +43,14 @@ export const DriftEffects: React.FC<{
   const skidSpawnTimer = useRef(0);
   const smokeSpawnTimer = useRef(0);
   const smokeCursor = useRef(0);
+  const activePuffCount = useRef(0);
+  const remoteFxTimers = useRef<Map<string, { skid: number; smoke: number }>>(new Map());
+  const objectsRef = useRef(objects);
+  objectsRef.current = objects;
 
-  // Reusable math objects (zero GC per frame)
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const tempColor = useMemo(() => new THREE.Color(), []);
 
-  // Pre-allocate smoke particle pool
   const puffs = useRef<SmokePuff[]>(
     Array.from({ length: MAX_SMOKE_PUFFS }, () => ({
       alive: false,
@@ -61,13 +69,13 @@ export const DriftEffects: React.FC<{
     }))
   );
 
-  // Initialize all instances hidden below ground
   useEffect(() => {
     const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    const initColor = new THREE.Color('#14161a');
     if (skidMeshRef.current) {
       for (let i = 0; i < MAX_SKID_MARKS; i++) {
         skidMeshRef.current.setMatrixAt(i, zeroMat);
-        skidMeshRef.current.setColorAt(i, new THREE.Color('#14161a'));
+        skidMeshRef.current.setColorAt(i, initColor);
       }
       skidMeshRef.current.instanceMatrix.needsUpdate = true;
       if (skidMeshRef.current.instanceColor) {
@@ -83,10 +91,51 @@ export const DriftEffects: React.FC<{
   }, []);
 
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.05);
     const fx = fxRef.current;
+    const remoteMap = remoteCarStatesRef?.current;
+    const hasRemote = Boolean(remoteMap && remoteMap.size > 0);
+    // O(1) instant early-out when not drifting and no smoke puffs are alive
+    if (!fx.active && !hasRemote && activePuffCount.current === 0) return;
+
+    const dt = Math.min(delta, 0.05);
     const skidMesh = skidMeshRef.current;
     const smokeMesh = smokeMeshRef.current;
+
+    const stampSkid = (wx: number, wz: number, velYaw: number, segLen: number, slip: number) => {
+      if (!skidMesh) return;
+      const idx = skidIndex.current;
+      skidIndex.current = (idx + 1) % MAX_SKID_MARKS;
+      const darkness = 0.08 + (1 - Math.min(1, slip)) * 0.22;
+      tempColor.setRGB(darkness, darkness, darkness + 0.015);
+      dummy.position.set(wx, getGroundY(wx, wz) + 0.016, wz);
+      dummy.rotation.order = 'YXZ';
+      dummy.rotation.set(-Math.PI / 2, velYaw, 0);
+      dummy.scale.set(0.21, segLen, 1);
+      dummy.updateMatrix();
+      skidMesh.setMatrixAt(idx, dummy.matrix);
+      skidMesh.setColorAt(idx, tempColor);
+    };
+
+    const spawnPuff = (wx: number, wz: number, slip: number, vx: number, vz: number) => {
+      const p = puffs.current[smokeCursor.current];
+      smokeCursor.current = (smokeCursor.current + 1) % MAX_SMOKE_PUFFS;
+      if (!p.alive) activePuffCount.current += 1;
+      p.alive = true;
+      p.age = 0;
+      p.maxAge = 0.65 + slip * 0.6 + Math.random() * 0.25;
+      p.x = wx + (Math.random() - 0.5) * 0.16;
+      p.y = getGroundY(wx, wz) + 0.14 + Math.random() * 0.08;
+      p.z = wz + (Math.random() - 0.5) * 0.16;
+      p.vx = vx * 0.14 + (Math.random() - 0.5) * 0.9;
+      p.vy = 0.55 + slip * 0.65 + Math.random() * 0.35;
+      p.vz = vz * 0.14 + (Math.random() - 0.5) * 0.9;
+      p.baseScale = 0.18 + slip * 0.16;
+      p.rotX = Math.random() * Math.PI;
+      p.rotY = Math.random() * Math.PI;
+      p.rotZ = Math.random() * Math.PI;
+    };
+
+    let skidDirty = false;
 
     if (fx.active && fx.rearWheelSlip > 0.22 && fx.speed > 1.1) {
       const cosR = Math.cos(fx.rotY);
@@ -95,84 +144,102 @@ export const DriftEffects: React.FC<{
       const rearAxleZ = -fx.carLength * 0.31;
       const frontAxleZ = fx.carLength * 0.31;
 
-      const toWorld = (lx: number, lz: number): [number, number] => [
-        fx.carX + lx * cosR + lz * sinR,
-        fx.carZ - lx * sinR + lz * cosR,
-      ];
+      const rearLX = fx.carX + halfTrack * cosR + rearAxleZ * sinR;
+      const rearLZ = fx.carZ - halfTrack * sinR + rearAxleZ * cosR;
+      const rearRX = fx.carX - halfTrack * cosR + rearAxleZ * sinR;
+      const rearRZ = fx.carZ + halfTrack * sinR + rearAxleZ * cosR;
 
-      // 1. Spawn persistent rubber skid marks along velocity vector
       skidSpawnTimer.current += dt;
       const skidInterval = Math.max(0.018, 0.042 - fx.speed * 0.0014);
       if (skidMesh && skidSpawnTimer.current >= skidInterval) {
         skidSpawnTimer.current = 0;
         const velYaw = Math.atan2(fx.vx, fx.vz);
         const segLen = Math.max(0.24, Math.min(0.68, fx.speed * skidInterval * 1.45));
-        const tireWidth = 0.21;
-        const darkness = 0.08 + (1 - fx.rearWheelSlip) * 0.22; // Darker rubber at higher slip
-        tempColor.setRGB(darkness, darkness, darkness + 0.015);
+        stampSkid(rearLX, rearLZ, velYaw, segLen, fx.rearWheelSlip);
+        stampSkid(rearRX, rearRZ, velYaw, segLen, fx.rearWheelSlip);
 
-        const wheels: Array<[number, number]> = [
-          toWorld(+halfTrack, rearAxleZ),
-          toWorld(-halfTrack, rearAxleZ),
-        ];
-
-        // AWD also leaves subtle front tire tracks during heavy 4-wheel drifts
         if (fx.drivetrain === 'AWD' && fx.frontWheelSlip > 0.45) {
-          wheels.push(toWorld(+halfTrack, frontAxleZ), toWorld(-halfTrack, frontAxleZ));
+          stampSkid(
+            fx.carX + halfTrack * cosR + frontAxleZ * sinR,
+            fx.carZ - halfTrack * sinR + frontAxleZ * cosR,
+            velYaw,
+            segLen,
+            fx.rearWheelSlip
+          );
+          stampSkid(
+            fx.carX - halfTrack * cosR + frontAxleZ * sinR,
+            fx.carZ + halfTrack * sinR + frontAxleZ * cosR,
+            velYaw,
+            segLen,
+            fx.rearWheelSlip
+          );
         }
-
-        for (const [wx, wz] of wheels) {
-          const idx = skidIndex.current;
-          skidIndex.current = (idx + 1) % MAX_SKID_MARKS;
-
-          dummy.position.set(wx, 0.016, wz);
-          dummy.rotation.order = 'YXZ';
-          dummy.rotation.set(-Math.PI / 2, velYaw, 0);
-          dummy.scale.set(tireWidth, segLen, 1);
-          dummy.updateMatrix();
-
-          skidMesh.setMatrixAt(idx, dummy.matrix);
-          skidMesh.setColorAt(idx, tempColor);
-        }
-        skidMesh.instanceMatrix.needsUpdate = true;
-        if (skidMesh.instanceColor) skidMesh.instanceColor.needsUpdate = true;
+        skidDirty = true;
       }
 
-      // 2. Spawn tire smoke clouds from rear contact patches
       smokeSpawnTimer.current += dt;
       const smokeInterval = Math.max(0.022, 0.065 - fx.rearWheelSlip * 0.038);
       if (fx.rearWheelSlip > 0.3 && smokeSpawnTimer.current >= smokeInterval) {
         smokeSpawnTimer.current = 0;
-        const rearWheels: Array<[number, number]> = [
-          toWorld(+halfTrack, rearAxleZ),
-          toWorld(-halfTrack, rearAxleZ),
-        ];
-
-        for (const [wx, wz] of rearWheels) {
-          const p = puffs.current[smokeCursor.current];
-          smokeCursor.current = (smokeCursor.current + 1) % MAX_SMOKE_PUFFS;
-
-          p.alive = true;
-          p.age = 0;
-          p.maxAge = 0.65 + fx.rearWheelSlip * 0.6 + Math.random() * 0.25;
-          p.x = wx + (Math.random() - 0.5) * 0.16;
-          p.y = 0.14 + Math.random() * 0.08;
-          p.z = wz + (Math.random() - 0.5) * 0.16;
-          // Smoke inherits partial velocity + random turbulent spread + gentle rise
-          p.vx = fx.vx * 0.14 + (Math.random() - 0.5) * 0.9;
-          p.vy = 0.55 + fx.rearWheelSlip * 0.65 + Math.random() * 0.35;
-          p.vz = fx.vz * 0.14 + (Math.random() - 0.5) * 0.9;
-          p.baseScale = 0.18 + fx.rearWheelSlip * 0.16;
-          p.rotX = Math.random() * Math.PI;
-          p.rotY = Math.random() * Math.PI;
-          p.rotZ = Math.random() * Math.PI;
-        }
+        spawnPuff(rearLX, rearLZ, fx.rearWheelSlip, fx.vx, fx.vz);
+        spawnPuff(rearRX, rearRZ, fx.rearWheelSlip, fx.vx, fx.vz);
       }
     }
 
-    // 3. Animate active smoke puffs
-    if (smokeMesh) {
+    // Remote multiplayer cars drift smoke & skid marks
+    if (remoteMap && remoteMap.size > 0) {
+      const objList = objectsRef.current;
+      remoteMap.forEach((rc, carId) => {
+        const slip = rc.isDrifting ? Math.max(0.65, rc.rearWheelSlip) : rc.rearWheelSlip;
+        if (slip <= 0.24 || rc.speed <= 1.0) return;
+
+        let timers = remoteFxTimers.current.get(carId);
+        if (!timers) {
+          timers = { skid: 0, smoke: 0 };
+          remoteFxTimers.current.set(carId, timers);
+        }
+
+        const carObj = objList?.find((o) => o.id === carId);
+        const spec = carObj ? CATALOG[carObj.kind] : null;
+        const halfTrack = (spec?.width ?? 1.72) * 0.4;
+        const rearAxleZ = -(spec?.length ?? 4.1) * 0.31;
+        const cosR = Math.cos(rc.interpRotY);
+        const sinR = Math.sin(rc.interpRotY);
+        const rearLX = rc.interpX + halfTrack * cosR + rearAxleZ * sinR;
+        const rearLZ = rc.interpZ - halfTrack * sinR + rearAxleZ * cosR;
+        const rearRX = rc.interpX - halfTrack * cosR + rearAxleZ * sinR;
+        const rearRZ = rc.interpZ + halfTrack * sinR + rearAxleZ * cosR;
+
+        timers.skid += dt;
+        const skidInterval = Math.max(0.024, 0.048 - rc.speed * 0.0012);
+        if (skidMesh && timers.skid >= skidInterval) {
+          timers.skid = 0;
+          const velYaw = Math.hypot(rc.vx, rc.vz) > 0.4 ? Math.atan2(rc.vx, rc.vz) : rc.interpRotY;
+          const segLen = Math.max(0.24, Math.min(0.68, rc.speed * skidInterval * 1.45));
+          stampSkid(rearLX, rearLZ, velYaw, segLen, slip);
+          stampSkid(rearRX, rearRZ, velYaw, segLen, slip);
+          skidDirty = true;
+        }
+
+        timers.smoke += dt;
+        const smokeInterval = Math.max(0.03, 0.072 - slip * 0.036);
+        if (timers.smoke >= smokeInterval) {
+          timers.smoke = 0;
+          spawnPuff(rearLX, rearLZ, slip, rc.vx, rc.vz);
+          spawnPuff(rearRX, rearRZ, slip, rc.vx, rc.vz);
+        }
+      });
+    }
+
+    if (skidDirty && skidMesh) {
+      skidMesh.instanceMatrix.needsUpdate = true;
+      if (skidMesh.instanceColor) skidMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 3. Animate active smoke puffs (skipped completely when activePuffCount === 0)
+    if (smokeMesh && activePuffCount.current > 0) {
       let anyUpdated = false;
+      const drag = Math.max(0, 1 - 2.2 * dt);
       for (let i = 0; i < MAX_SMOKE_PUFFS; i++) {
         const p = puffs.current[i];
         if (!p.alive) continue;
@@ -181,6 +248,7 @@ export const DriftEffects: React.FC<{
         p.age += dt;
         if (p.age >= p.maxAge) {
           p.alive = false;
+          activePuffCount.current = Math.max(0, activePuffCount.current - 1);
           dummy.position.set(0, -10, 0);
           dummy.scale.set(0, 0, 0);
           dummy.updateMatrix();
@@ -188,17 +256,15 @@ export const DriftEffects: React.FC<{
           continue;
         }
 
-        const t = p.age / p.maxAge; // 0..1
-        // Slow horizontal drag, gentle rise
-        p.vx *= Math.max(0, 1 - 2.2 * dt);
-        p.vz *= Math.max(0, 1 - 2.2 * dt);
+        const t = p.age / p.maxAge;
+        p.vx *= drag;
+        p.vz *= drag;
         p.x += p.vx * dt;
         p.y += p.vy * (1 - t * 0.5) * dt;
         p.z += p.vz * dt;
         p.rotY += 0.6 * dt;
 
-        // Grow quickly then shrink gently away at the end of life (since InstancedMesh shares opacity)
-        const envelope = t < 0.72 ? 0.5 + t * 2.2 : (1 - t) / 0.28 * 2.08;
+        const envelope = t < 0.72 ? 0.5 + t * 2.2 : ((1 - t) / 0.28) * 2.08;
         const s = Math.max(0.001, p.baseScale * envelope);
 
         dummy.position.set(p.x, p.y, p.z);
@@ -217,7 +283,6 @@ export const DriftEffects: React.FC<{
 
   return (
     <group>
-      {/* Persistent dark tire skid marks on the floor */}
       <instancedMesh
         ref={skidMeshRef}
         args={[undefined, undefined, MAX_SKID_MARKS]}
@@ -234,7 +299,6 @@ export const DriftEffects: React.FC<{
         />
       </instancedMesh>
 
-      {/* Billowing tire smoke clouds */}
       <instancedMesh
         ref={smokeMeshRef}
         args={[undefined, undefined, MAX_SMOKE_PUFFS]}
@@ -252,4 +316,4 @@ export const DriftEffects: React.FC<{
       </instancedMesh>
     </group>
   );
-};
+});

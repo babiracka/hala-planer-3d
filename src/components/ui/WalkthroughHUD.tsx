@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Box,
@@ -14,7 +14,11 @@ import {
 } from 'lucide-react';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
-import { DrivingTelemetry } from '../Scene';
+import {
+  DrivingTelemetryData,
+  getLatestDrivingTelemetry,
+  subscribeDrivingTelemetry,
+} from '../../utils/renderControl';
 
 interface WalkthroughHUDProps {
   locked: boolean;
@@ -25,7 +29,6 @@ interface WalkthroughHUDProps {
   nearbyCar: SceneObject | null;
   isNearbyDoorOpen: boolean;
   drivingCar: SceneObject | null;
-  drivingTelemetry: DrivingTelemetry;
   onOpenDoor: (carId: string) => void;
   onCloseDoor: (carId: string) => void;
   onEnterCar: (carId: string) => void;
@@ -33,7 +36,7 @@ interface WalkthroughHUDProps {
   onExitWalkthrough: () => void;
 }
 
-export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = ({
+export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   locked,
   gateOpen,
   onToggleGate,
@@ -42,13 +45,23 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = ({
   nearbyCar,
   isNearbyDoorOpen,
   drivingCar,
-  drivingTelemetry,
   onOpenDoor,
   onCloseDoor,
   onEnterCar,
   onExitCar,
   onExitWalkthrough,
 }) => {
+  // Subscribe locally to 60 FPS driving telemetry so App, Scene, TopBar & Sidebar NEVER re-render while driving!
+  const [drivingTelemetry, setDrivingTelemetry] = useState<DrivingTelemetryData>(
+    getLatestDrivingTelemetry
+  );
+
+  useEffect(() => {
+    if (!drivingCar) return;
+    setDrivingTelemetry(getLatestDrivingTelemetry());
+    return subscribeDrivingTelemetry(setDrivingTelemetry);
+  }, [drivingCar]);
+
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
 
   return (
@@ -259,4 +272,4 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = ({
       </div>
     </>
   );
-};
+});

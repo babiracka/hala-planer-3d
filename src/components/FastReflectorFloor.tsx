@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { extend, useFrame, useThree } from '@react-three/fiber';
 import { MeshReflectorMaterial as MeshReflectorMaterialImpl } from '@react-three/drei/materials/MeshReflectorMaterial';
 import { BlurPass } from '@react-three/drei/materials/BlurPass';
+import { consumeReflectorDirty } from '../utils/renderControl';
 
 extend({ FastMeshReflectorMaterialImpl: MeshReflectorMaterialImpl });
 
@@ -243,7 +244,8 @@ export const FastReflectorFloor: React.FC<FastReflectorFloorProps> = ({
 
     frameCounter.current++;
 
-    // 2. Check if camera moved (always render first few warmup frames so GLB cars load into reflection)
+    // 2. Check if camera moved or scene changed (always render first few warmup frames so GLB cars load into reflection)
+    const sceneDirty = consumeReflectorDirty();
     const camMoved =
       lastCamPos.current.distanceToSquared(camera.position) > 1e-6 ||
       Math.abs(lastCamQuat.current.dot(camera.quaternion)) < 0.999999;
@@ -253,12 +255,12 @@ export const FastReflectorFloor: React.FC<FastReflectorFloorProps> = ({
       // Spread warmup captures across frames so async GLB cars settle into reflections cleanly
       if (frameCounter.current % 6 !== 0) return;
       warmupFrames.current--;
-    } else if (camMoved) {
-      // Half-rate reflection updates while camera moves (blurred concrete stays silky smooth at 2x FPS)
-      if (frameCounter.current % 2 !== 0) return;
+    } else if (sceneDirty || camMoved) {
+      // Half-rate reflection updates while camera/car moves (blurred concrete stays silky smooth at 2x FPS)
+      if (!sceneDirty && frameCounter.current % 2 !== 0) return;
     } else {
-      // Camera stationary: refresh gently every 18 frames (~3 Hz) in case a car/door/lift animates
-      if (frameCounter.current % 18 !== 0) return;
+      // Completely skip reflection render when camera and scene are static (0 GPU cost when idle!)
+      return;
     }
 
     lastCamPos.current.copy(camera.position);

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types';
-import { clampWalkthroughPosition } from '../utils/geometry';
+import { clampWalkthroughPosition, getGroundY, getRampTilt } from '../utils/geometry';
 import { checkCarDrivingCollision, TurnDirection } from '../utils/turningPath';
 import {
   CAR_DRIFT_SPECS,
@@ -15,16 +15,99 @@ import {
   isPositionInsideHall,
   stepDriftPhysics,
 } from '../utils/driftPhysics';
+import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { Hall } from './Hall';
 import { RayTracingEffects } from './RayTracingEffects';
 import { SceneObjects } from './objects/SceneObjects';
+import { DriftEffects } from './objects/DriftEffects';
+import {
+  consumeShadowMapDirty,
+  DrivingTelemetryData,
+  INITIAL_DRIVING_TELEMETRY,
+  markReflectorDirty,
+  publishDrivingTelemetry,
+  requestShadowMapUpdate,
+} from '../utils/renderControl';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-/** Zero-React-re-render FPS monitor updating a DOM element ref twice per second */
-const FpsTracker: React.FC<{ fpsRef: React.RefObject<HTMLSpanElement> }> = ({ fpsRef }) => {
+/**
+ * On-demand shadow map controller:
+ * - Disables Three.js's default 60 Hz shadow map redraw when nothing moves (0 ms shadow pass when static)
+ * - Immediately updates shadows on object/lift/gate/door/camera changes and staggered GLB mount warmups
+ * - While driving, only refreshes shadows when the car actually moves (via requestShadowMapUpdate)
+ */
+const SmartShadowUpdater: React.FC<{
+  objects: SceneObject[];
+  liftHeight: number;
+  gateOpen: boolean;
+  cameraMode: CameraMode;
+  showOpenDoors: boolean;
+  openDoorCarIds: Record<string, boolean>;
+  rayTracing: boolean;
+}> = ({
+  objects,
+  liftHeight,
+  gateOpen,
+  cameraMode,
+  showOpenDoors,
+  openDoorCarIds,
+  rayTracing,
+}) => {
+  const { gl } = useThree();
+
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    const timers = [300, 900, 1800, 3000].map((ms) =>
+      window.setTimeout(() => requestShadowMapUpdate(1), ms)
+    );
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl]);
+
+  useEffect(() => {
+    requestShadowMapUpdate(2);
+  }, [objects, liftHeight, gateOpen, cameraMode, showOpenDoors, openDoorCarIds, rayTracing]);
+
+  useFrame(() => {
+    if (consumeShadowMapDirty()) {
+      gl.shadowMap.needsUpdate = true;
+    }
+  });
+
+  return null;
+};
+
+/**
+ * Zero-React-re-render FPS monitor + smooth adaptive DPR governor:
+ * - Updates the FPS badge directly via DOM ref twice per second
+ * - Gently adjusts renderer pixelRatio if sustained FPS dips below 42, and restores up to target when >= 56
+ */
+const PerformanceGovernor: React.FC<{
+  fpsRef: React.RefObject<HTMLSpanElement>;
+  rayTracing: boolean;
+}> = ({ fpsRef, rayTracing }) => {
+  const { setDpr } = useThree();
   const frames = useRef(0);
   const lastTime = useRef(performance.now());
+  const lowStreak = useRef(0);
+  const highStreak = useRef(0);
+  const currentDprRef = useRef(rayTracing ? 1.25 : 1.5);
+
+  const maxDpr = Math.min(window.devicePixelRatio || 1, rayTracing ? 1.35 : 1.65);
+  const minDpr = rayTracing ? 0.8 : 1.0;
+
+  useEffect(() => {
+    const startDpr = Math.min(window.devicePixelRatio || 1, rayTracing ? 1.25 : 1.5);
+    currentDprRef.current = startDpr;
+    setDpr(startDpr);
+    lowStreak.current = 0;
+    highStreak.current = 0;
+  }, [rayTracing, setDpr]);
+
   useFrame(() => {
     frames.current += 1;
     const now = performance.now();
@@ -34,27 +117,42 @@ const FpsTracker: React.FC<{ fpsRef: React.RefObject<HTMLSpanElement> }> = ({ fp
       if (fpsRef.current) {
         fpsRef.current.textContent = `${fps} FPS`;
       }
+
+      if (fps < 42) {
+        lowStreak.current += 1;
+        highStreak.current = 0;
+        if (lowStreak.current >= 2 && currentDprRef.current > minDpr + 0.02) {
+          currentDprRef.current = Math.max(
+            minDpr,
+            Math.round((currentDprRef.current - 0.12) * 100) / 100
+          );
+          setDpr(currentDprRef.current);
+          lowStreak.current = 0;
+        }
+      } else if (fps >= 56) {
+        highStreak.current += 1;
+        lowStreak.current = 0;
+        if (highStreak.current >= 4 && currentDprRef.current < maxDpr - 0.02) {
+          currentDprRef.current = Math.min(
+            maxDpr,
+            Math.round((currentDprRef.current + 0.08) * 100) / 100
+          );
+          setDpr(currentDprRef.current);
+          highStreak.current = 0;
+        }
+      } else {
+        lowStreak.current = 0;
+        highStreak.current = 0;
+      }
+
       frames.current = 0;
       lastTime.current = now;
     }
   });
   return null;
 };
-import { DriftEffects } from './objects/DriftEffects';
 
-export interface DrivingTelemetry {
-  speedKmh: number;
-  gear: 'N' | 'D' | 'R';
-  steerNorm: number; // -1 (right) .. +1 (left)
-  colliding: boolean;
-  slipAngleDeg: number;
-  isDrifting: boolean;
-  handbrake: boolean;
-  clutchKick: boolean;
-  drivetrain: DrivetrainType;
-  driftScore: number;
-  bestDriftScore: number;
-}
+export type DrivingTelemetry = DrivingTelemetryData;
 
 interface SceneProps {
   objects: SceneObject[];
@@ -81,10 +179,65 @@ interface SceneProps {
   onInteractKey: () => void;
   onToggleGate: () => void;
   onToggleDrivingCamera: () => void;
-  onDrivingTelemetry: (telemetry: DrivingTelemetry) => void;
   onPointerLockChange: (locked: boolean) => void;
   fpsRef: React.RefObject<HTMLSpanElement>;
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+  carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
+  onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
 }
+
+/** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
+const RemoteCarsAnimator: React.FC<{
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+  carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
+  drivingCarId: string | null;
+}> = ({ remoteCarStatesRef, carGroupRefs, drivingCarId }) => {
+  const lastShadowTick = useRef(0);
+  useFrame(({ clock }, delta) => {
+    const map = remoteCarStatesRef?.current;
+    if (!map || map.size === 0) return;
+
+    const dt = Math.min(delta, 0.05);
+    const alpha = 1 - Math.exp(-14 * dt);
+    let movedAny = false;
+
+    map.forEach((rc, carId) => {
+      if (carId === drivingCarId) return;
+      const dx = rc.targetX - rc.interpX;
+      const dz = rc.targetZ - rc.interpZ;
+      const dRot = Math.atan2(
+        Math.sin(rc.targetRotY - rc.interpRotY),
+        Math.cos(rc.targetRotY - rc.interpRotY)
+      );
+      rc.interpX += dx * alpha;
+      rc.interpZ += dz * alpha;
+      rc.interpRotY += dRot * alpha;
+      rc.interpSteer += (rc.targetSteer - rc.interpSteer) * alpha;
+
+      const grp = carGroupRefs.current[carId];
+      if (grp) {
+        const gy = getGroundY(rc.interpX, rc.interpZ);
+        const tilt = getRampTilt(rc.interpX, rc.interpZ, rc.interpRotY);
+        grp.position.set(rc.interpX, gy, rc.interpZ);
+        grp.rotation.order = 'YXZ';
+        grp.rotation.set(tilt.pitch, rc.interpRotY, tilt.roll);
+      }
+      if (Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004) {
+        movedAny = true;
+      }
+    });
+
+    if (movedAny) {
+      const now = clock.getElapsedTime();
+      if (now - lastShadowTick.current > 0.05) {
+        lastShadowTick.current = now;
+        requestShadowMapUpdate(1);
+        markReflectorDirty();
+      }
+    }
+  });
+  return null;
+};
 
 /** Animated 3D cockpit steering wheel & dashboard visible when driving inside a car */
 const CockpitSteeringWheel: React.FC<{
@@ -153,8 +306,8 @@ const WalkthroughController: React.FC<{
   onInteractKey: () => void;
   onToggleGate: () => void;
   onToggleDrivingCamera: () => void;
-  onDrivingTelemetry: (telemetry: DrivingTelemetry) => void;
   onPointerLockChange: (locked: boolean) => void;
+  onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
 }> = ({
   objects,
   gateOpen,
@@ -167,8 +320,8 @@ const WalkthroughController: React.FC<{
   onInteractKey,
   onToggleGate,
   onToggleDrivingCamera,
-  onDrivingTelemetry,
   onPointerLockChange,
+  onLocalCarStateSample,
 }) => {
   const { camera, gl } = useThree();
   const keys = useRef<Record<string, boolean>>({});
@@ -199,6 +352,9 @@ const WalkthroughController: React.FC<{
   toggleCamRef.current = onToggleDrivingCamera;
   const updateObjRef = useRef(onUpdateObject);
   updateObjRef.current = onUpdateObject;
+  const localCarSampleRef = useRef(onLocalCarStateSample);
+  localCarSampleRef.current = onLocalCarStateSample;
+  const lastNetSendTime = useRef(0);
 
   // Live 2D rigid-body drift physics state (mutated at 60 FPS, committed to React on exit)
   const driveState = useRef<DriftCarState>(createInitialDriftState());
@@ -210,6 +366,9 @@ const WalkthroughController: React.FC<{
   const lastNearbyId = useRef<string | null>(null);
   const lastTelemetryTime = useRef(0);
   const lastTelemetryKey = useRef('');
+  const lastDriveShadowTime = useRef(0);
+  const nearbyCheckFrame = useRef(0);
+  const activeCarRef = useRef<SceneObject | null>(null);
   const wheelGroupRef = useRef<THREE.Group>(null);
   const rimRef = useRef<THREE.Group>(null);
 
@@ -228,11 +387,13 @@ const WalkthroughController: React.FC<{
         rotationY: ds.rotY,
       });
 
-      // Reset any dynamic suspension roll/pitch on the car group when exiting
+      // Reset any dynamic suspension roll/pitch on the car group when exiting (preserving ramp tilt)
       const prevGroup = carGroupRefs.current[prevId];
       if (prevGroup) {
+        const exitTilt = getRampTilt(ds.x, ds.z, ds.rotY);
+        prevGroup.position.set(ds.x, getGroundY(ds.x, ds.z), ds.z);
         prevGroup.rotation.order = 'YXZ';
-        prevGroup.rotation.set(0, ds.rotY, 0);
+        prevGroup.rotation.set(exitTilt.pitch, ds.rotY, exitTilt.roll);
       }
 
       if (car) {
@@ -252,34 +413,25 @@ const WalkthroughController: React.FC<{
           0.35,
           gateOpenRef.current
         );
-        camera.position.set(ex, 1.7, ez);
+        camera.position.set(ex, getGroundY(ex, ez) + 1.7, ez);
         yaw.current = ds.rotY + Math.PI; // Look back toward car / hall
         pitch.current = -0.06;
       }
 
       driveState.current = createInitialDriftState();
+      activeCarRef.current = null;
       driftFxRef.current.active = false;
       chaseCamInitialized.current = false;
       smoothDriftLookYaw.current = 0;
-      onDrivingTelemetry({
-        speedKmh: 0,
-        gear: 'N',
-        steerNorm: 0,
-        colliding: false,
-        slipAngleDeg: 0,
-        isDrifting: false,
-        handbrake: false,
-        clutchKick: false,
-        drivetrain: 'RWD',
-        driftScore: 0,
-        bestDriftScore: 0,
-      });
+      publishDrivingTelemetry(INITIAL_DRIVING_TELEMETRY);
+      requestShadowMapUpdate(2);
       if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
     }
 
     // Entering a car: initialize live drift physics state from the car's current pose
     if (drivingCarId) {
-      const car = objectsRef.current.find((o) => o.id === drivingCarId);
+      const car = objectsRef.current.find((o) => o.id === drivingCarId) ?? null;
+      activeCarRef.current = car;
       if (car) {
         const driftSpec = CAR_DRIFT_SPECS[car.kind];
         driveState.current = createInitialDriftState(car.id, car.x, car.z, car.rotationY);
@@ -287,22 +439,13 @@ const WalkthroughController: React.FC<{
         pitch.current = -0.06;
         chaseCamInitialized.current = false;
         smoothDriftLookYaw.current = 0;
-        onDrivingTelemetry({
-          speedKmh: 0,
-          gear: 'N',
-          steerNorm: 0,
-          colliding: false,
-          slipAngleDeg: 0,
-          isDrifting: false,
-          handbrake: false,
-          clutchKick: false,
+        publishDrivingTelemetry({
+          ...INITIAL_DRIVING_TELEMETRY,
           drivetrain: driftSpec.drivetrain,
-          driftScore: 0,
-          bestDriftScore: 0,
         });
       }
     }
-  }, [drivingCarId, camera, carGroupRefs, driftFxRef, onDrivingTelemetry]);
+  }, [drivingCarId, camera, carGroupRefs, driftFxRef]);
 
   // Initial walkthrough camera & input listeners
   useEffect(() => {
@@ -436,7 +579,7 @@ const WalkthroughController: React.FC<{
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
     const activeCarId = drivingCarIdRef.current;
     if (activeCarId && driveState.current.carId === activeCarId) {
-      const car = objectsRef.current.find((o) => o.id === activeCarId);
+      const car = activeCarRef.current ?? objectsRef.current.find((o) => o.id === activeCarId);
       const carGroup = carGroupRefs.current[activeCarId];
       if (!car) return;
 
@@ -444,6 +587,9 @@ const WalkthroughController: React.FC<{
       const driftSpec = CAR_DRIFT_SPECS[car.kind];
       const ds = driveState.current;
       const isBrokenTrabant = car.kind === 'trabant';
+      const prevCarX = ds.x;
+      const prevCarZ = ds.z;
+      const prevCarRot = ds.rotY;
 
       const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] ? 1 : 0;
       const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] ? 1 : 0;
@@ -505,11 +651,23 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
       }
 
-      // Apply 60 FPS transform + dynamic suspension roll/pitch directly to the car's Three.js Group
+      // Apply 60 FPS transform + ramp slope + dynamic suspension roll/pitch directly to the car's Three.js Group
+      const carGroundY = getGroundY(ds.x, ds.z);
+      const rampTilt = getRampTilt(ds.x, ds.z, ds.rotY);
       if (carGroup) {
-        carGroup.position.set(ds.x, 0, ds.z);
+        carGroup.position.set(ds.x, carGroundY, ds.z);
         carGroup.rotation.order = 'YXZ';
-        carGroup.rotation.set(ds.bodyPitch, ds.rotY, ds.bodyRoll);
+        carGroup.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
+      }
+
+      // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car is actually moving
+      if (
+        Math.abs(ds.x - prevCarX) + Math.abs(ds.z - prevCarZ) + Math.abs(ds.rotY - prevCarRot) > 0.002 &&
+        now - lastDriveShadowTime.current >= 0.033
+      ) {
+        lastDriveShadowTime.current = now;
+        requestShadowMapUpdate(1);
+        markReflectorDirty();
       }
 
       const viewMode = isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
@@ -535,12 +693,12 @@ const WalkthroughController: React.FC<{
         chaseYaw += lookOffsetYaw.current;
 
         const camDist = insideHall ? 4.35 : 5.65;
-        const camHeight = insideHall ? 1.95 : 2.35;
+        const camHeight = carGroundY + (insideHall ? 1.95 : 2.35);
         const desiredCamX = ds.x - Math.sin(chaseYaw) * camDist;
         const desiredCamZ = ds.z - Math.cos(chaseYaw) * camDist;
         const desiredLookX = ds.x + sinR * 1.4;
         const desiredLookZ = ds.z + cosR * 1.4;
-        const desiredLookY = Math.max(0.75, spec.height * 0.65);
+        const desiredLookY = carGroundY + Math.max(0.75, spec.height * 0.65);
 
         if (!chaseCamInitialized.current) {
           chaseCamPos.current.set(desiredCamX, camHeight, desiredCamZ);
@@ -574,9 +732,14 @@ const WalkthroughController: React.FC<{
         const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
         const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
 
-        camera.position.set(camX, driverLocalY + crankShakeY, camZ);
+        camera.position.set(camX, carGroundY + driverLocalY + crankShakeY, camZ);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
-        euler.current.set(pitch.current - ds.bodyPitch * 0.45, worldYaw, -ds.bodyRoll * 0.55, 'YXZ');
+        euler.current.set(
+          pitch.current - (ds.bodyPitch + rampTilt.pitch) * 0.45,
+          worldYaw,
+          -(ds.bodyRoll + rampTilt.roll) * 0.55,
+          'YXZ'
+        );
         camera.quaternion.setFromEuler(euler.current);
 
         // Position & animate 3D cockpit steering wheel directly in front of driver seat
@@ -585,12 +748,31 @@ const WalkthroughController: React.FC<{
           const wheelZ = driverLocalZ + 0.42;
           const wx = ds.x + (driverLocalX + crankShakeX * 1.4) * cosR + wheelZ * sinR;
           const wz = ds.z - (driverLocalX + crankShakeX * 1.4) * sinR + wheelZ * cosR;
-          wheelGroupRef.current.position.set(wx, driverLocalY - 0.04 + crankShakeY * 1.4, wz);
+          wheelGroupRef.current.position.set(wx, carGroundY + driverLocalY - 0.04 + crankShakeY * 1.4, wz);
           wheelGroupRef.current.rotation.order = 'YXZ';
-          wheelGroupRef.current.rotation.set(ds.bodyPitch, ds.rotY, ds.bodyRoll);
+          wheelGroupRef.current.rotation.set(ds.bodyPitch + rampTilt.pitch, ds.rotY, ds.bodyRoll + rampTilt.roll);
           // Steering wheel rotates ~1.5 turns from lock to lock
           rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
         }
+      }
+
+      // Throttled 20 Hz (50 ms) WebRTC multiplayer car state broadcast (zero React re-renders)
+      if (localCarSampleRef.current && now - lastNetSendTime.current >= 0.05) {
+        lastNetSendTime.current = now;
+        const speedMag = Math.hypot(ds.vx, ds.vz);
+        localCarSampleRef.current({
+          carId: activeCarId,
+          x: ds.x,
+          z: ds.z,
+          rotY: ds.rotY,
+          steer: ds.steer,
+          isDrifting: ds.isDrifting,
+          rearWheelSlip: ds.rearWheelSlip,
+          frontWheelSlip: ds.frontWheelSlip,
+          vx: ds.vx,
+          vz: ds.vz,
+          speed: speedMag,
+        });
       }
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
@@ -606,7 +788,7 @@ const WalkthroughController: React.FC<{
         const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}`;
         if (tKey !== lastTelemetryKey.current) {
           lastTelemetryKey.current = tKey;
-          onDrivingTelemetry({
+          publishDrivingTelemetry({
             speedKmh: kmh,
             gear,
             steerNorm: ds.steer / driftSpec.maxSteerDrift,
@@ -658,12 +840,15 @@ const WalkthroughController: React.FC<{
         0.35,
         gateOpenRef.current
       );
-      camera.position.set(nx, 1.7, nz);
+      camera.position.set(nx, getGroundY(nx, nz) + 1.7, nz);
     } else {
-      camera.position.y = 1.7;
+      camera.position.y = getGroundY(camera.position.x, camera.position.z) + 1.7;
     }
 
-    // Detect nearest car within 2.3 m of its body perimeter for interactive open-door / enter prompt
+    // Detect nearest car within 2.35 m (checked every 4th frame = ~15 Hz, zero noticeable lag)
+    nearbyCheckFrame.current = (nearbyCheckFrame.current + 1) & 3;
+    if (nearbyCheckFrame.current !== 0) return;
+
     let closestCarId: string | null = null;
     let closestEdgeDist = 2.35;
     const px = camera.position.x;
@@ -672,9 +857,9 @@ const WalkthroughController: React.FC<{
     for (const obj of objectsRef.current) {
       const spec = CATALOG[obj.kind];
       if (spec.category !== 'car') continue;
-      // Transform player position into car local space for accurate box-edge distance
       const dx = px - obj.x;
       const dz = pz - obj.z;
+      if (dx * dx + dz * dz > 28) continue;
       const cos = Math.cos(-obj.rotationY);
       const sin = Math.sin(-obj.rotationY);
       const lx = dx * cos + dz * sin;
@@ -715,8 +900,8 @@ const CameraRig: React.FC<{
   onInteractKey: () => void;
   onToggleGate: () => void;
   onToggleDrivingCamera: () => void;
-  onDrivingTelemetry: (telemetry: DrivingTelemetry) => void;
   onPointerLockChange: (locked: boolean) => void;
+  onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
 }> = ({
   cameraMode,
   isDraggingGizmo,
@@ -731,8 +916,8 @@ const CameraRig: React.FC<{
   onInteractKey,
   onToggleGate,
   onToggleDrivingCamera,
-  onDrivingTelemetry,
   onPointerLockChange,
+  onLocalCarStateSample,
 }) => {
   const { camera } = useThree();
   const orbitRef = useRef<any>(null);
@@ -781,8 +966,8 @@ const CameraRig: React.FC<{
         onInteractKey={onInteractKey}
         onToggleGate={onToggleGate}
         onToggleDrivingCamera={onToggleDrivingCamera}
-        onDrivingTelemetry={onDrivingTelemetry}
         onPointerLockChange={onPointerLockChange}
+        onLocalCarStateSample={onLocalCarStateSample}
       />
     );
   }
@@ -831,9 +1016,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   onInteractKey,
   onToggleGate,
   onToggleDrivingCamera,
-  onDrivingTelemetry,
   onPointerLockChange,
   fpsRef,
+  remoteCarStatesRef,
+  carOccupants,
+  onLocalCarStateSample,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -869,7 +1056,16 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       }}
       onPointerMissed={handleBackgroundClick}
     >
-      <FpsTracker fpsRef={fpsRef} />
+      <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
+      <SmartShadowUpdater
+        objects={objects}
+        liftHeight={liftHeight}
+        gateOpen={gateOpen}
+        cameraMode={cameraMode}
+        showOpenDoors={showOpenDoors}
+        openDoorCarIds={openDoorCarIds}
+        rayTracing={rayTracing}
+      />
       <color attach="background" args={[rayTracing ? '#bcd6ee' : '#c8dcf0']} />
       {cameraMode !== '2d' && (
         <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
@@ -877,8 +1073,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.54 : 0.95]} />
-      <ambientLight intensity={rayTracing ? 0.2 : 0.44} color="#f5f8fc" />
+      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.58 : 0.98]} />
+      <ambientLight intensity={rayTracing ? 0.22 : 0.46} color="#f5f8fc" />
 
       <directionalLight
         position={[14, 28, 20]}
@@ -887,7 +1083,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
-        shadow-radius={rayTracing ? 3 : 2}
+        shadow-radius={rayTracing ? 2.5 : 2}
         shadow-camera-left={-95}
         shadow-camera-right={95}
         shadow-camera-top={95}
@@ -898,21 +1094,16 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         shadow-normalBias={0.025}
       />
 
-      {/* Natural warm outdoor daylight streaming into entry corridor when gate is open */}
-      {gateOpen && (
-        <pointLight
-          position={[1.3, 2.25, 7.25]}
-          intensity={rayTracing ? 10 : 7.5}
-          distance={14}
-          decay={2}
-          color="#fff3de"
-        />
-      )}
-
-      <pointLight position={[3.6, 3.0, 2.85]} intensity={rayTracing ? 10 : 12} distance={15} decay={2} color="#f8fbff" />
-      <pointLight position={[9.7, 3.0, 7.25]} intensity={rayTracing ? 11 : 14} distance={16} decay={2} color="#f8fbff" />
-      <pointLight position={[15.5, 3.0, 7.25]} intensity={rayTracing ? 11 : 14} distance={16} decay={2} color="#f8fbff" />
-      <pointLight position={[21.3, 3.0, 7.25]} intensity={rayTracing ? 11 : 14} distance={16} decay={2} color="#f8fbff" />
+      {/* Consolidated 3 balanced overhead interior lights (40% less per-pixel PBR lighting shader work!) */}
+      <pointLight
+        position={[4.2, 3.05, 5.4]}
+        intensity={rayTracing ? (gateOpen ? 15 : 12) : 15}
+        distance={19}
+        decay={2}
+        color={gateOpen ? '#fff8ec' : '#f8fbff'}
+      />
+      <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
+      <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />
 
       <CameraRig
         cameraMode={cameraMode}
@@ -928,11 +1119,21 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onInteractKey={onInteractKey}
         onToggleGate={onToggleGate}
         onToggleDrivingCamera={onToggleDrivingCamera}
-        onDrivingTelemetry={onDrivingTelemetry}
         onPointerLockChange={onPointerLockChange}
+        onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      <DriftEffects fxRef={driftFxRef} />
+      <RemoteCarsAnimator
+        remoteCarStatesRef={remoteCarStatesRef}
+        carGroupRefs={carGroupRefs}
+        drivingCarId={drivingCarId}
+      />
+
+      <DriftEffects
+        fxRef={driftFxRef}
+        remoteCarStatesRef={remoteCarStatesRef}
+        objects={objects}
+      />
 
       <Hall
         showGrid={showGrid}
@@ -960,6 +1161,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         turnStraightDist={turnStraightDist}
         openDoorCarIds={openDoorCarIds}
         drivingCarId={drivingCarId}
+        carOccupants={carOccupants}
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />

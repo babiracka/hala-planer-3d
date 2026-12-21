@@ -180,6 +180,9 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   sofa: getDefaultDriftSpec(),
   bhp_lockers: getDefaultDriftSpec(),
   milling_machine: getDefaultDriftSpec(),
+  jdm_poster: getDefaultDriftSpec(),
+  potted_plant: getDefaultDriftSpec(),
+  corner_led_lamp: getDefaultDriftSpec(),
 };
 
 function getDefaultDriftSpec(): CarDriftSpec {

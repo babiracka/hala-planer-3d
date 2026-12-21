@@ -1,4 +1,13 @@
-import { CATALOG, LIFT_SPECS, ObjectKind, SceneObject } from '../types';
+import {
+  CATALOG,
+  isRackKind,
+  isWidthConfigurableKind,
+  LIFT_SPECS,
+  ObjectKind,
+  RACK_SPECS,
+  SceneObject,
+  WIDTH_SPECS,
+} from '../types';
 
 export interface SavedLayoutPayload {
   version: 1;
@@ -11,7 +20,7 @@ export interface SavedLayoutPayload {
 interface CompactUrlPayload {
   v: 1;
   l: number; // liftHeight
-  o: Array<[string, ObjectKind, string, number, number, number, string?]>;
+  o: Array<[string, ObjectKind, string, number, number, number, string?, number?, number?, number?]>;
 }
 
 function toBase64Url(str: string): string {
@@ -42,15 +51,29 @@ export function buildShareableLayoutUrl(
   const compact: CompactUrlPayload = {
     v: 1,
     l: Math.round(liftHeight * 100) / 100,
-    o: objects.map((obj) => [
-      obj.id,
-      obj.kind,
-      obj.label,
-      Math.round(obj.x * 100) / 100,
-      Math.round(obj.z * 100) / 100,
-      Math.round(((obj.rotationY * 180) / Math.PI) * 10) / 10,
-      obj.color,
-    ]),
+    o: objects.map((obj) => {
+      const tuple: [string, ObjectKind, string, number, number, number, string?, number?, number?, number?] = [
+        obj.id,
+        obj.kind,
+        obj.label,
+        Math.round(obj.x * 100) / 100,
+        Math.round(obj.z * 100) / 100,
+        Math.round(((obj.rotationY * 180) / Math.PI) * 10) / 10,
+        obj.color,
+      ];
+      if (
+        obj.customHeight !== undefined ||
+        obj.shelfLevels !== undefined ||
+        obj.customWidth !== undefined
+      ) {
+        tuple.push(
+          obj.customHeight !== undefined ? Math.round(obj.customHeight * 100) / 100 : undefined,
+          obj.shelfLevels,
+          obj.customWidth !== undefined ? Math.round(obj.customWidth * 100) / 100 : undefined
+        );
+      }
+      return tuple;
+    }),
   };
   const encoded = toBase64Url(JSON.stringify(compact));
   const url = new URL(window.location.href);
@@ -72,16 +95,32 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth] = entry;
       if (!(kind in CATALOG)) continue;
+      const objKind = kind as ObjectKind;
+      const parsedHeight =
+        isRackKind(objKind) && typeof customHeight === 'number' && !Number.isNaN(customHeight)
+          ? Math.max(RACK_SPECS.MIN_HEIGHT, Math.min(RACK_SPECS.MAX_HEIGHT, customHeight))
+          : undefined;
+      const parsedLevels =
+        isRackKind(objKind) && typeof shelfLevels === 'number' && !Number.isNaN(shelfLevels)
+          ? Math.max(RACK_SPECS.MIN_LEVELS, Math.min(RACK_SPECS.MAX_LEVELS, Math.round(shelfLevels)))
+          : undefined;
+      const parsedWidth =
+        isWidthConfigurableKind(objKind) && typeof customWidth === 'number' && !Number.isNaN(customWidth)
+          ? Math.max(WIDTH_SPECS.MIN_WIDTH, Math.min(WIDTH_SPECS.MAX_WIDTH, customWidth))
+          : undefined;
       objects.push({
         id: String(id),
-        kind: kind as ObjectKind,
+        kind: objKind,
         label: String(label),
         x: Number(x) || 0,
         z: Number(z) || 0,
         rotationY: ((Number(rotDeg) || 0) * Math.PI) / 180,
         color: typeof color === 'string' ? color : undefined,
+        ...(parsedHeight !== undefined ? { customHeight: parsedHeight } : {}),
+        ...(parsedLevels !== undefined ? { shelfLevels: parsedLevels } : {}),
+        ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
       });
     }
 

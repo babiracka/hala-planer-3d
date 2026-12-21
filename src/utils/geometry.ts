@@ -10,33 +10,66 @@ export interface WallBox2D {
 
 /** Exterior drivable & walkable Smardzów yard bounds (51.029821, 17.069814)
  *  Compass orientation: -X = North (gate opens North onto concrete plaza), +X = South (trees & street),
- *  -Z = East (eastern continuation of long hall & big NE hall), +Z = West (plaza, Portiernia & entrance) */
+ *  -Z = East (eastern continuation of long hall & big NE hall), +Z = West (western neighbor unit, plaza, Portiernia & entrance) */
 export const YARD = {
   X_MIN: -90.0,
   X_MAX: 45.0,
-  Z_MIN: -78.0,
-  Z_MAX: 88.5,
+  Z_MIN: -63.5,
+  Z_MAX: 103.0,
   COORDS_LABEL: '51.029821°N, 17.069814°E',
 } as const;
 
+/** Our hall + southern building sits 80 cm above the surrounding Smardzów yard,
+ *  connected along its entire north facade by a 3.0 m concrete ramp (~26.7% / 14.9° slope). */
+export const HALL_ELEVATION = 0.8;
+export const RAMP_LENGTH = 3.0;
+export const RAMP_Z_MIN = -55.5;
+export const RAMP_Z_MAX = 29.5;
+export const RAMP_SLOPE_RAD = Math.atan2(HALL_ELEVATION, RAMP_LENGTH);
+
+/** World ground Y relative to hall interior floor (hall = 0.0, yard = -0.50, ramp = linear slope) */
+export function getGroundY(x: number, z: number): number {
+  if (x >= -0.25 && x <= 24.5 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
+    return 0;
+  }
+  if (x >= -RAMP_LENGTH && x < 0 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
+    const t = (x + RAMP_LENGTH) / RAMP_LENGTH; // 0 at yard (-5.8), 1 at hall threshold (0)
+    return -HALL_ELEVATION * (1 - t);
+  }
+  return -HALL_ELEVATION;
+}
+
+/** Local pitch/roll tilt (rad) for a vehicle resting on the 5.8 m concrete ramp */
+export function getRampTilt(x: number, z: number, rotY: number): { pitch: number; roll: number } {
+  if (x > -RAMP_LENGTH && x < 0 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
+    return {
+      pitch: -RAMP_SLOPE_RAD * Math.sin(rotY),
+      roll: RAMP_SLOPE_RAD * Math.cos(rotY),
+    };
+  }
+  return { pitch: 0, roll: 0 };
+}
+
 /** Neighboring buildings & solid exterior boundaries around the rescaled 1:1 Smardzów yard */
 export const EXTERIOR_OBSTACLES: WallBox2D[] = [
+  // Western end unit of the same 24 m deep dark-grey hall (one bay west of our hall, Z = 14.75..29.5)
+  { xMin: -0.25, xMax: 24.25, zMin: 14.75, zMax: 29.5, name: 'Hala sąsiednia (zachód — segment skrajny)' },
   // Eastern continuation of our own long dark-grey hall (attached seamlessly to our Z = 0 east wall)
-  { xMin: -0.25, xMax: 24.25, zMin: -70.0, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
+  { xMin: -0.25, xMax: 24.25, zMin: -55.5, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
   // Large nearly-square dark-grey hall (~40 x 37 m) across the 14 m north concrete lane to our NE
-  { xMin: -51.0, xMax: -14.0, zMin: -68.2, zMax: -28.0, name: 'Hala sąsiednia (północ-wschód)' },
-  // East twin N-S warehouse directly north of our hall across the concrete plaza
-  { xMin: -95.0, xMax: -17.0, zMin: -3.7, zMax: 16.4, name: 'Hala sąsiednia (północ A)' },
+  { xMin: -51.0, xMax: -14.0, zMin: -53.7, zMax: -13.5, name: 'Hala sąsiednia (północ-wschód)' },
+  // East twin N-S warehouse across the concrete plaza to our NW
+  { xMin: -95.0, xMax: -17.0, zMin: 10.8, zMax: 30.9, name: 'Hala sąsiednia (północ A)' },
   // West twin N-S warehouse flanking the 30 m central concrete courtyard
-  { xMin: -95.0, xMax: -19.0, zMin: 46.5, zMax: 66.6, name: 'Hala sąsiednia (północ B)' },
+  { xMin: -95.0, xMax: -19.0, zMin: 61.0, zMax: 81.1, name: 'Hala sąsiednia (północ B)' },
   // Small gatehouse / portiernia beside the southern street entrance
-  { xMin: 4.3, xMax: 12.7, zMin: 63.5, zMax: 72.9, name: 'Portiernia' },
+  { xMin: 4.3, xMax: 12.7, zMin: 78.0, zMax: 87.4, name: 'Portiernia' },
   // Detached dark-roof hall further west across the loop road
-  { xMin: -56.0, xMax: -34.0, zMin: 90.5, zMax: 108.5, name: 'Hala sąsiednia (zachód)' },
-  // Southern treeline / perimeter fence behind our hall (leaves 15 m wide exit at Z = 73.5..88.5)
-  { xMin: 30.2, xMax: 34.5, zMin: -78.5, zMax: 73.2, name: 'Ogrodzenie południowe' },
+  { xMin: -56.0, xMax: -34.0, zMin: 105.0, zMax: 123.0, name: 'Hala sąsiednia (zachód)' },
+  // Southern treeline / perimeter fence behind our hall (leaves 15 m wide exit at Z = 88.0..103.0)
+  { xMin: 30.2, xMax: 34.5, zMin: -64.0, zMax: 87.7, name: 'Ogrodzenie południowe' },
   // Eastern perimeter fence beyond the concrete drive lane
-  { xMin: -95.0, xMax: 34.5, zMin: -79.5, zMax: -78.0, name: 'Ogrodzenie wschodnie' },
+  { xMin: -95.0, xMax: 34.5, zMin: -65.0, zMax: -63.5, name: 'Ogrodzenie wschodnie' },
 ];
 
 /**
@@ -74,7 +107,7 @@ export function getObjectAABB(obj: SceneObject): {
   zMax: number;
 } {
   const spec = CATALOG[obj.kind];
-  const hw = spec.width / 2;
+  const hw = (obj.customWidth ?? spec.width) / 2;
   const hl = spec.length / 2;
   const c = Math.abs(Math.cos(obj.rotationY));
   const s = Math.abs(Math.sin(obj.rotationY));

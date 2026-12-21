@@ -1523,3 +1523,119 @@ export function getTvScreenTexture(): THREE.CanvasTexture {
   singleTexCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Generates a stylish framed vertical JDM / Tokyo Drift poster texture with customizable accent color.
+ */
+export function getJdmPosterTexture(accentColor = '#ef4444'): THREE.CanvasTexture {
+  const key = `jdm_poster_${accentColor}`;
+  const existing = singleTexCache.get(key);
+  if (existing) return existing;
+
+  const W = 384;
+  const H = 560;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Deep midnight gradient background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0b1020');
+  bg.addColorStop(0.55, '#151c32');
+  bg.addColorStop(1, '#090d16');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Inner cream poster border
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.18)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+
+  // Rising sun / retro neon disc
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.42, 108, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Horizontal retro synthwave scanlines across the bottom half of the sun
+  ctx.fillStyle = '#12182b';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(W * 0.5 - 115, H * 0.42 + 18 + i * 15, 230, 3 + i * 1.1);
+  }
+
+  // Stylized Mt. Fuji silhouette
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.moveTo(26, H * 0.62);
+  ctx.lineTo(W * 0.36, H * 0.44);
+  ctx.lineTo(W * 0.5, H * 0.44);
+  ctx.lineTo(W * 0.64, H * 0.44);
+  ctx.lineTo(W - 26, H * 0.62);
+  ctx.closePath();
+  ctx.fill();
+  // Snow cap
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(W * 0.36, H * 0.44);
+  ctx.lineTo(W * 0.44, H * 0.44);
+  ctx.lineTo(W * 0.5, H * 0.48);
+  ctx.lineTo(W * 0.56, H * 0.44);
+  ctx.lineTo(W * 0.64, H * 0.44);
+  ctx.lineTo(W * 0.59, H * 0.49);
+  ctx.lineTo(W * 0.41, H * 0.49);
+  ctx.closePath();
+  ctx.fill();
+
+  // Stylized JDM coupe rear 3/4 silhouette + glowing taillights
+  ctx.fillStyle = '#070a12';
+  ctx.beginPath();
+  ctx.moveTo(64, H * 0.69);
+  ctx.lineTo(96, H * 0.61);
+  ctx.lineTo(148, H * 0.55);
+  ctx.lineTo(246, H * 0.55);
+  ctx.lineTo(298, H * 0.61);
+  ctx.lineTo(320, H * 0.69);
+  ctx.lineTo(320, H * 0.74);
+  ctx.lineTo(64, H * 0.74);
+  ctx.closePath();
+  ctx.fill();
+  // Rear wing
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(88, H * 0.585, 208, 6);
+  // Taillight bar
+  ctx.fillStyle = '#ff2e4c';
+  ctx.fillRect(82, H * 0.665, 58, 12);
+  ctx.fillRect(244, H * 0.665, 58, 12);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(164, H * 0.68, 56, 16);
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 11px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('JDM-86', W / 2, H * 0.68 + 12);
+
+  // Header & Japanese drift typography
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 42px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('TOKYO DRIFT', W / 2, 86);
+
+  ctx.fillStyle = accentColor;
+  ctx.font = '700 18px Inter, sans-serif';
+  ctx.fillText('峠 • MIDNIGHT CLUB • 走り屋', W / 2, 118);
+
+  // Bottom motorsport footer specs
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 22px monospace';
+  ctx.fillText('SMARDZÓW GARAGE', W / 2, H - 82);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+  ctx.font = '600 13px monospace';
+  ctx.fillText('TURBO • RWD • TOUGE SPEC', W / 2, H - 52);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  singleTexCache.set(key, tex);
+  return tex;
+}
