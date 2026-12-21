@@ -46,6 +46,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
+import { WeatherEffects } from './WeatherEffects';
 import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
@@ -1437,6 +1438,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carOccupants={carOccupants}
         carGroupRefs={carGroupRefs}
       />
+      <WeatherEffects cameraMode={cameraMode} />
 
       <Hall
         showGrid={showGrid}
