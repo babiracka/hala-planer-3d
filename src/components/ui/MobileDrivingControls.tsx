@@ -8,12 +8,14 @@ import {
   Flame,
   Gauge,
   LogOut,
+  Maximize2,
+  Minimize2,
   Users,
   Zap,
 } from 'lucide-react';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
-import { mobileDriveInput, resetMobileDriveInput } from '../../utils/mobileControls';
+import { mobileDriveInput, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
 import {
   DrivingTelemetryData,
   getLatestDrivingTelemetry,
@@ -53,6 +55,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   onExitCar,
 }) => {
   const [telemetry, setTelemetry] = useState<DrivingTelemetryData>(getLatestDrivingTelemetry);
+  const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
   const [autoGas, setAutoGas] = useState<boolean>(false);
   const autoGasRef = useRef<boolean>(false);
   autoGasRef.current = autoGas;
@@ -261,6 +264,16 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
         </div>
 
         <div className="mobile-drive-actions">
+          {canFullscreen && (
+            <button
+              type="button"
+              className={`mobile-hud-btn ${isFullscreen ? 'active' : ''}`}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
+            >
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          )}
           {!isBrokenTrabant && (
             <button
               type="button"

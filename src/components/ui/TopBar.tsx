@@ -1,18 +1,24 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Box,
   DoorOpen,
+  Download,
   Footprints,
   Grid,
   Map,
+  Maximize2,
+  Menu,
+  Minimize2,
   Move,
   RotateCw,
   Sparkles,
   Tag,
   Users,
   Warehouse,
+  X,
 } from 'lucide-react';
 import { CameraMode, TransformMode } from '../../types';
+import { useFullscreen, useIsMobile, usePwaInstall } from '../../utils/mobileControls';
 
 interface TopBarProps {
   cameraMode: CameraMode;
@@ -57,6 +63,194 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   mpConnected,
   onToggleMultiplayer,
 }) => {
+  const isMobile = useIsMobile();
+  const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
+  const { canInstall, promptInstall } = usePwaInstall();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // === COMPACT 1-ROW MOBILE TOPBAR (Priority 1: Spacer & Multiplayer, Priority 2: 3D & 2D, rest under Hamburger) ===
+  if (isMobile) {
+    return (
+      <header className="topbar mobile-topbar">
+        <div className="mobile-top-primary">
+          <button
+            className={`mobile-top-btn primary-pill ${cameraMode === 'walkthrough' ? 'active' : ''}`}
+            onClick={() => {
+              setMenuOpen(false);
+              onCameraModeChange('walkthrough');
+            }}
+            title="Wirtualny spacer i jazda"
+          >
+            <Footprints size={14} />
+            <span>Spacer</span>
+          </button>
+
+          <button
+            className={`mobile-top-btn primary-pill ${mpConnected ? 'active-mp' : mpOpen ? 'active' : ''}`}
+            onClick={() => {
+              setMenuOpen(false);
+              onToggleMultiplayer();
+            }}
+            title="Multiplayer P2P"
+          >
+            <Users size={14} />
+            <span>{mpConnected ? `MP ${mpPlayerCount}/8` : 'Multi'}</span>
+          </button>
+
+          <div className="mobile-top-divider" />
+
+          <button
+            className={`mobile-top-btn ${cameraMode === '3d' ? 'active' : ''}`}
+            onClick={() => {
+              setMenuOpen(false);
+              onCameraModeChange('3d');
+            }}
+            title="Planowanie 3D"
+          >
+            <Box size={14} />
+            <span>3D</span>
+          </button>
+
+          <button
+            className={`mobile-top-btn ${cameraMode === '2d' ? 'active' : ''}`}
+            onClick={() => {
+              setMenuOpen(false);
+              onCameraModeChange('2d');
+            }}
+            title="Rzut 2D z góry"
+          >
+            <Map size={14} />
+            <span>2D</span>
+          </button>
+        </div>
+
+        <div className="mobile-top-right">
+          {canFullscreen && (
+            <button
+              className={`mobile-top-icon-btn ${isFullscreen ? 'active' : ''}`}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+          )}
+          <button
+            className={`mobile-top-icon-btn ${menuOpen ? 'active' : ''}`}
+            onClick={() => setMenuOpen((v) => !v)}
+            title="Menu opcji"
+            aria-expanded={menuOpen}
+          >
+            {menuOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+        </div>
+
+        {menuOpen && (
+          <>
+            <div className="mobile-menu-backdrop" onClick={() => setMenuOpen(false)} />
+            <div className="mobile-menu-dropdown" role="menu">
+              {hasSelection && cameraMode !== 'walkthrough' && (
+                <div className="mobile-menu-row">
+                  <button
+                    className={`mobile-menu-item half ${transformMode === 'translate' ? 'active' : ''}`}
+                    onClick={() => {
+                      onTransformModeChange('translate');
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <Move size={15} />
+                    <span>Przesuń</span>
+                  </button>
+                  <button
+                    className={`mobile-menu-item half ${transformMode === 'rotate' ? 'active' : ''}`}
+                    onClick={() => {
+                      onTransformModeChange('rotate');
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <RotateCw size={15} />
+                    <span>Obróć</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                className={`mobile-menu-item ${showGrid ? 'active' : ''}`}
+                onClick={onToggleGrid}
+              >
+                <Grid size={15} />
+                <span>Siatka 1 m</span>
+                <span className="mobile-menu-state">{showGrid ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                className={`mobile-menu-item ${showOpenDoors ? 'active-amber' : ''}`}
+                onClick={onToggleOpenDoors}
+              >
+                <DoorOpen size={15} />
+                <span>Pokaż otwarte drzwi</span>
+                <span className="mobile-menu-state">{showOpenDoors ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                className={`mobile-menu-item ${showLabels ? 'active' : ''}`}
+                onClick={onToggleLabels}
+              >
+                <Tag size={15} />
+                <span>Etykiety</span>
+                <span className="mobile-menu-state">{showLabels ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                className={`mobile-menu-item ${gateOpen ? 'active' : ''}`}
+                onClick={onToggleGate}
+              >
+                <Warehouse size={15} />
+                <span>Brama wjazdowa</span>
+                <span className="mobile-menu-state">{gateOpen ? 'Otwarta' : 'Zamknięta'}</span>
+              </button>
+
+              <button
+                className={`mobile-menu-item ${rayTracing ? 'active-rtx' : ''}`}
+                onClick={onToggleRayTracing}
+              >
+                <Sparkles size={15} />
+                <span>Ray Tracing (RT)</span>
+                <span className="mobile-menu-state">{rayTracing ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {canFullscreen && (
+                <button
+                  className={`mobile-menu-item ${isFullscreen ? 'active' : ''}`}
+                  onClick={() => {
+                    toggleFullscreen();
+                    setMenuOpen(false);
+                  }}
+                >
+                  {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                  <span>{isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Tryb pełnoekranowy'}</span>
+                </button>
+              )}
+
+              {canInstall && (
+                <button
+                  className="mobile-menu-item install-cta"
+                  onClick={() => {
+                    promptInstall();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <Download size={15} />
+                  <span>Zainstaluj aplikację</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </header>
+    );
+  }
+
+  // === DESKTOP TOPBAR ===
   return (
     <header className="topbar">
       <div className="topbar-brand">
