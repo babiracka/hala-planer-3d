@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Car, Check, Crown, Link2, LogOut, Users, Volume2, X } from 'lucide-react';
+import { Car, Check, Crown, Link2, Loader2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
 import { assignPlayerColors } from '../../utils/playerColors';
@@ -16,6 +16,10 @@ interface MultiplayerPanelProps {
   onClose: () => void;
   status: MultiplayerStatus;
   error: string | null;
+  /** Progress notice while status is `reconnecting` */
+  notice?: string | null;
+  /** Short build id, shown in the lobby (host and guests must match) */
+  appVersion?: string;
   roomCode: string | null;
   initialJoinCode: string;
   nickname: string;
@@ -42,6 +46,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onClose,
   status,
   error,
+  notice = null,
+  appVersion,
   roomCode,
   initialJoinCode,
   nickname,
@@ -66,7 +72,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   if (!open) return null;
 
   const isConnected = status === 'connected' && roomCode !== null;
-  const isConnecting = status === 'connecting';
+  const isReconnecting = status === 'reconnecting';
+  const isConnecting = status === 'connecting' || isReconnecting;
 
   const handleCopy = () => {
     onCopyRoomLink();
@@ -97,7 +104,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
         </button>
       </div>
 
-      {hasInviteCode && !isConnected && (
+      {hasInviteCode && !isConnected && !isReconnecting && (
         <div className="mp-invite-banner">
           <span>Zaproszenie do pokoju</span>
           <strong>{joinCode || initialJoinCode}</strong>
@@ -120,7 +127,17 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 
       {error && <div className="mp-error">{error}</div>}
 
-      {!isConnected ? (
+      {isReconnecting ? (
+        <div className="mp-reconnect" role="status" aria-live="polite">
+          <div className="mp-reconnect-row">
+            <Loader2 size={16} className="mp-spin" />
+            <span>{notice || `Łączę ponownie z pokojem ${roomCode ?? ''}…`}</span>
+          </div>
+          <button className="btn-secondary full" onClick={onLeaveRoom}>
+            Anuluj
+          </button>
+        </div>
+      ) : !isConnected ? (
         <div className="mp-lobby">
           {hasInviteCode ? (
             <>
@@ -191,6 +208,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           )}
           <p className="mp-hint">
             Bezpośrednie połączenie P2P (WebRTC / PeerJS) — bez serwera, do {MAX_MULTIPLAYER_PLAYERS} graczy naraz.
+            {appVersion && (
+              <>
+                {' '}Wersja gry: <code className="mp-version">{appVersion}</code>
+              </>
+            )}
           </p>
         </div>
       ) : (
@@ -251,6 +273,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               );
             })}
           </div>
+
+          {appVersion && (
+            <div className="mp-hint">
+              Wersja gry: <code className="mp-version">{appVersion}</code>
+            </div>
+          )}
 
           {/* Car Selector */}
           <div className="mp-section-title" style={{ marginTop: 10 }}>

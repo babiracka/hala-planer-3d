@@ -1,16 +1,54 @@
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 import type { PlayerPose } from './playerPresence';
+import {
+  APP_BUILD_TIME,
+  APP_VERSION,
+  clearRoomSession,
+  claimVersionReload,
+  getClientId,
+  saveRoomLayoutSnapshot,
+  saveRoomSession,
+  touchRoomSession,
+} from './roomSession';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
 // v4: `player_pose` packets (player presence, playerPresence.ts) + PeerJS media calls (voice chat).
 // v5: `env_state` (host time of day & weather).
-const PEER_PREFIX = 'smardzow-hala-v5-';
+// v6: `join` carries clientId + build version; `version_mismatch`, `room_closed`, `replaced`; room reconnect.
+const PEER_PREFIX = 'smardzow-hala-v6-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Reloaded host: how long to keep trying to get its room's peer id back from the signaling server */
+const HOST_RECLAIM_MS = 30_000;
+/** Guest: how long to wait for a host that went away (reload) or for the room after our own reload */
+const GUEST_RECONNECT_MS = 60_000;
+/**
+ * One reconnect attempt that neither opens nor fails within this is abandoned and retried.
+ * The signaling server holds an offer to an absent peer ~5 s before answering `peer-unavailable`
+ * (and hands it over if that peer appears meanwhile), so shorter attempts gain nothing.
+ */
+const ATTEMPT_TIMEOUT_MS = 6_000;
+/** Guests retry quickly (each attempt already waits on the server); the host backs off further */
+const GUEST_RETRY_MAX_MS = 1_500;
+const HOST_RETRY_MAX_MS = 4_000;
+/** Peer errors after which a reloaded host simply tries again (old peer not expired yet, flaky net) */
+const HOST_RETRYABLE_ERRORS = new Set([
+  'unavailable-id',
+  'network',
+  'server-error',
+  'socket-error',
+  'socket-closed',
+  'disconnected',
+]);
 
-export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+/**
+ * `reconnecting`: in a room but not connected right now (reloaded host reclaiming its id, guest
+ * waiting for a host who reloads, guest coming back after its own reload). The message passed with
+ * it via onStatusChange is a human-readable notice, not an error.
+ */
+export type MultiplayerStatus = 'disconnected' | 'connecting' | 'reconnecting' | 'connected' | 'error';
 
 export interface MultiplayerPlayer {
   peerId: string;
@@ -59,7 +97,13 @@ export interface RemoteCarLiveState {
 }
 
 type WireMessage =
-  | { type: 'join'; nickname: string }
+  | { type: 'join'; nickname: string; clientId?: string; version?: string; buildTime?: number }
+  /** Host -> guest: different build, the guest is not admitted */
+  | { type: 'version_mismatch'; hostVersion: string; hostBuildTime: number }
+  /** Host -> guests: the host left with "Opuść pokój", don't wait for it to come back */
+  | { type: 'room_closed' }
+  /** Host -> guest: the same player (clientId) joined again from another tab; this one is dropped */
+  | { type: 'replaced' }
   | { type: 'claim_car'; carId: string | null }
   | { type: 'roster'; roomCode: string; players: MultiplayerPlayer[] }
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
@@ -84,7 +128,6 @@ type WireMessage =
   | CarStatePacket
   | PlayerPosePacket;
 
-
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
   objects: unknown;
@@ -100,7 +143,8 @@ export interface RemoteLayoutEdit {
 }
 
 export interface MultiplayerCallbacks {
-  onStatusChange: (status: MultiplayerStatus, error?: string | null) => void;
+  /** `message`: error text for `error`, progress notice for `reconnecting` */
+  onStatusChange: (status: MultiplayerStatus, message?: string | null) => void;
   onRosterChange: (players: MultiplayerPlayer[], localPeerId: string | null, roomCode: string | null) => void;
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
@@ -148,6 +192,10 @@ export function buildRoomShareUrl(roomCode: string): string {
 
 /**
  * Serverless WebRTC P2P multiplayer manager powered by PeerJS (star topology: 1 Host + up to 7 Guests = 8 players).
+ *
+ * Reloads don't break the room: the host comes back under the same peer id (retrying while the
+ * signaling server still holds the old one), guests wait for it and reconnect on their own, and a
+ * guest who reloads rejoins and replaces its old roster entry (matched by a stable clientId).
  */
 export class MultiplayerManager {
   private peer: Peer | null = null;
@@ -157,6 +205,8 @@ export class MultiplayerManager {
   private localNickname = 'Kierowca';
   private hostConn: DataConnection | null = null;
   private guestConns = new Map<string, DataConnection>();
+  /** Host: peerId -> clientId of each guest, to recognise a guest that reloaded */
+  private guestClientIds = new Map<string, string>();
   private players: MultiplayerPlayer[] = [];
   private lastKnownCarPose = new Map<string, { x: number; z: number; rotY: number }>();
   /** Host: revision of the last broadcast layout. Guest: newest revision received. */
@@ -164,6 +214,12 @@ export class MultiplayerManager {
   /** Guest: seq of the last layout edit sent. Host: newest edit seq applied, per guest. */
   private editSeq = 0;
   private editAcks: Record<string, number> = {};
+  /** > 0 while reconnecting: when to give up (Date.now() ms) */
+  private reconnectDeadline = 0;
+  private retryAttempt = 0;
+  private retryTimer: number | null = null;
+  private attemptTimer: number | null = null;
+  private unloading = false;
   private callbacks: MultiplayerCallbacks;
   /** Voice chat: a player in the room opened a media call to us */
   private callHandler: ((call: MediaConnection) => void) | null = null;
@@ -200,7 +256,10 @@ export class MultiplayerManager {
     return this.roomCode;
   }
 
-  /** The live PeerJS object (media calls ride on it), or null when not in a room */
+  /**
+   * The live PeerJS object (media calls ride on it), or null when not in a room.
+   * A reloaded host / a guest that lost the signaling server gets a NEW Peer: read it per call.
+   */
   public getPeer(): Peer | null {
     return this.peer && !this.peer.destroyed ? this.peer : null;
   }
@@ -223,65 +282,37 @@ export class MultiplayerManager {
     });
   }
 
-  public createRoom(nickname: string): void {
-    this.disconnect();
-    this.isHost = true;
-    this.localNickname = nickname.trim() || 'Host';
-    const code = generateRoomCode(6);
-    this.roomCode = code;
-    this.callbacks.onStatusChange('connecting', null);
-
-    const peer = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
-    this.peer = peer;
-    this.listenForCalls(peer);
-
-    peer.on('open', (id) => {
-      if (this.peer !== peer) return;
-      this.localPeerId = id;
-      this.players = [
-        {
-          peerId: id,
-          nickname: this.localNickname,
-          carId: null,
-          isHost: true,
-        },
-      ];
-      this.callbacks.onStatusChange('connected', null);
-      this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
-      this.startEnvBroadcast();
-    });
-
-    peer.on('connection', (conn) => {
-      if (this.peer !== peer) return;
-      conn.on('open', () => {
-        if (this.players.length >= MAX_MULTIPLAYER_PLAYERS) {
-          conn.send({ type: 'room_full' } satisfies WireMessage);
-          setTimeout(() => conn.close(), 150);
-          return;
-        }
-        this.guestConns.set(conn.peer, conn);
-      });
-
-      conn.on('data', (raw) => {
-        this.handleHostIncoming(conn, raw as WireMessage);
-      });
-
-      conn.on('close', () => {
-        this.handleGuestDisconnected(conn.peer);
-      });
-
-      conn.on('error', () => {
-        this.handleGuestDisconnected(conn.peer);
-      });
-    });
-
-    peer.on('error', (err) => {
-      if (this.peer !== peer) return;
-      this.callbacks.onStatusChange('error', err?.message || 'Błąd połączenia P2P');
-    });
+  /** True for a host, also while a reloaded host is still reclaiming its room (not yet in it) */
+  public isHostRole(): boolean {
+    return this.isHost && this.roomCode !== null;
   }
 
-  public joinRoom(rawCode: string, nickname: string): void {
+  /**
+   * Host a room. `resume`: come back to a room this tab hosted before a reload, under the same
+   * code, continuing its layout revisions.
+   */
+  public createRoom(nickname: string, resume?: { roomCode: string; layoutRev: number }): void {
+    this.disconnect();
+    if (!resume) clearRoomSession();
+    this.isHost = true;
+    this.localNickname = nickname.trim() || 'Host';
+    const code = resume ? sanitizeRoomCode(resume.roomCode) : generateRoomCode(6);
+    this.roomCode = code;
+    this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
+    if (resume) {
+      this.reconnectDeadline = Date.now() + HOST_RECLAIM_MS;
+      this.callbacks.onStatusChange('reconnecting', `Wracam jako host pokoju ${code}…`);
+    } else {
+      this.callbacks.onStatusChange('connecting', null);
+    }
+    this.openHostPeer();
+  }
+
+  /**
+   * Join a room as a guest. `resume`: rejoin after this tab reloaded; a room that isn't there
+   * (yet) is retried for a while instead of failing at once.
+   */
+  public joinRoom(rawCode: string, nickname: string, opts?: { resume?: boolean }): void {
     const code = sanitizeRoomCode(rawCode);
     if (code.length < 4) {
       this.callbacks.onStatusChange('error', 'Podaj poprawny kod pokoju');
@@ -289,52 +320,43 @@ export class MultiplayerManager {
     }
 
     this.disconnect();
+    if (!opts?.resume) clearRoomSession();
     this.isHost = false;
     this.roomCode = code;
     this.localNickname = nickname.trim() || 'Gracz';
-    this.callbacks.onStatusChange('connecting', null);
+    if (opts?.resume) {
+      this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
+      this.callbacks.onStatusChange('reconnecting', `Łączę ponownie z pokojem ${code}…`);
+      this.armAttemptTimeout();
+    } else {
+      this.callbacks.onStatusChange('connecting', null);
+    }
+    this.openGuestPeer();
+  }
 
-    const peer = new Peer({ debug: 0 });
-    this.peer = peer;
-    this.listenForCalls(peer);
+  /** "Opuść pokój": forget the room for good (no rejoin after a reload) and tell the others */
+  public leaveRoom(): void {
+    clearRoomSession();
+    if (this.isHost && this.localPeerId) {
+      this.broadcastFromHost({ type: 'room_closed' });
+      // Give the reliable channels a moment to deliver it before the peer goes away
+      this.disconnect(400);
+    } else {
+      this.disconnect();
+    }
+  }
 
-    peer.on('open', (id) => {
-      if (this.peer !== peer) return;
-      this.localPeerId = id;
-      // Reliable = ordered channel: layout edits, snapshots and car releases must not be reordered
-      const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
-      this.hostConn = conn;
-
-      conn.on('open', () => {
-        if (this.hostConn !== conn) return;
-        conn.send({ type: 'join', nickname: this.localNickname } satisfies WireMessage);
-        this.callbacks.onStatusChange('connected', null);
-      });
-
-      conn.on('data', (raw) => {
-        this.handleGuestIncoming(raw as WireMessage);
-      });
-
-      conn.on('close', () => {
-        if (this.hostConn !== conn) return;
-        this.disconnect();
-        this.callbacks.onStatusChange('error', 'Host zamknął pokój lub utracono połączenie');
-      });
-
-      conn.on('error', () => {
-        if (this.hostConn !== conn) return;
-        this.callbacks.onStatusChange('error', 'Nie udało się połączyć z pokojem');
-      });
-    });
-
-    peer.on('error', (err) => {
-      if (this.peer !== peer) return;
-      const msg =
-        err?.type === 'peer-unavailable'
-          ? `Pokój "${code}" nie istnieje lub host jest offline`
-          : err?.message || 'Błąd połączenia WebRTC';
-      this.callbacks.onStatusChange('error', msg);
-    });
+  /**
+   * The page is going away (reload / close). Drop the connection right now, keeping the stored
+   * session: the signaling server frees the host's id at once and guests notice immediately.
+   */
+  public releaseForUnload(): void {
+    // The TTL of the stored room counts from the moment the page was left
+    if (this.roomCode) touchRoomSession(this.roomCode);
+    this.unloading = true;
+    this.stopEnvBroadcast();
+    this.clearRetryTimers();
+    this.teardownPeer();
   }
 
   public claimCar(carId: string | null): boolean {
@@ -383,6 +405,7 @@ export class MultiplayerManager {
   public sendLayout(layout: RemoteLayout): void {
     if (!this.isHost || !this.localPeerId || !this.roomCode) return;
     this.layoutRev += 1;
+    this.persistHostLayout(layout);
     this.broadcastFromHost({
       type: 'layout',
       rev: this.layoutRev,
@@ -418,33 +441,15 @@ export class MultiplayerManager {
     return Boolean(this.localPeerId && this.roomCode);
   }
 
-  public disconnect(): void {
+  /**
+   * Leave the room locally (the stored session is kept: see leaveRoom to forget it).
+   * `destroyDelayMs`: keep the old peer alive that long so queued messages still go out.
+   */
+  public disconnect(destroyDelayMs = 0): void {
     this.stopEnvBroadcast();
     clearHostEnvState();
-    for (const conn of this.guestConns.values()) {
-      try {
-        conn.close();
-      } catch {
-        // ignore
-      }
-    }
-    this.guestConns.clear();
-    if (this.hostConn) {
-      try {
-        this.hostConn.close();
-      } catch {
-        // ignore
-      }
-      this.hostConn = null;
-    }
-    if (this.peer) {
-      try {
-        this.peer.destroy();
-      } catch {
-        // ignore
-      }
-      this.peer = null;
-    }
+    this.clearRetryTimers();
+    this.teardownPeer(destroyDelayMs);
     this.isHost = false;
     this.roomCode = null;
     this.localPeerId = null;
@@ -453,8 +458,176 @@ export class MultiplayerManager {
     this.layoutRev = 0;
     this.editSeq = 0;
     this.editAcks = {};
+    this.guestClientIds.clear();
+    this.reconnectDeadline = 0;
+    this.retryAttempt = 0;
     this.callbacks.onRosterChange([], null, null);
     this.callbacks.onStatusChange('disconnected', null);
+  }
+
+  // === Peer lifecycle ===
+
+  private newPeer(id?: string): Peer {
+    const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+    this.peer = peer;
+    this.listenForCalls(peer);
+    return peer;
+  }
+
+  /** Closes connections and the peer without touching room state or emitting callbacks */
+  private teardownPeer(destroyDelayMs = 0): void {
+    const conns = Array.from(this.guestConns.values());
+    this.guestConns.clear();
+    const hostConn = this.hostConn;
+    this.hostConn = null;
+    const peer = this.peer;
+    this.peer = null; // handlers check `this.peer !== peer` and ignore the events below
+    const destroy = () => {
+      for (const conn of conns) {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }
+      try {
+        hostConn?.close();
+      } catch {
+        // ignore
+      }
+      try {
+        peer?.destroy();
+      } catch {
+        // ignore
+      }
+    };
+    if (destroyDelayMs > 0) window.setTimeout(destroy, destroyDelayMs);
+    else destroy();
+  }
+
+  private clearRetryTimers(): void {
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    if (this.attemptTimer !== null) {
+      window.clearTimeout(this.attemptTimer);
+      this.attemptTimer = null;
+    }
+  }
+
+  private nextBackoffMs(maxMs: number): number {
+    const delay = Math.min(maxMs, 500 * 1.5 ** this.retryAttempt);
+    this.retryAttempt += 1;
+    return delay;
+  }
+
+  /** Ends a reconnect that ran out of time: forget the room and show why */
+  private failReconnect(message: string): void {
+    clearRoomSession();
+    this.disconnect();
+    this.callbacks.onStatusChange('error', message);
+  }
+
+  // === Host ===
+
+  private openHostPeer(): void {
+    const code = this.roomCode;
+    if (!code) return;
+    const peer = this.newPeer(`${PEER_PREFIX}${code}`);
+
+    peer.on('open', (id) => {
+      if (this.peer !== peer) return;
+      this.clearRetryTimers();
+      this.reconnectDeadline = 0;
+      this.retryAttempt = 0;
+      this.localPeerId = id;
+      this.players = [
+        {
+          peerId: id,
+          nickname: this.localNickname,
+          carId: null,
+          isHost: true,
+        },
+      ];
+      saveRoomSession({ roomCode: code, role: 'host', nickname: this.localNickname, layoutRev: this.layoutRev });
+      this.persistHostLayout(this.callbacks.getLocalLayout());
+      this.callbacks.onStatusChange('connected', null);
+      this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
+      this.startEnvBroadcast();
+    });
+
+    peer.on('connection', (conn) => {
+      if (this.peer !== peer) return;
+      conn.on('open', () => {
+        if (this.peer !== peer) return;
+        if (this.players.length >= MAX_MULTIPLAYER_PLAYERS) {
+          conn.send({ type: 'room_full' } satisfies WireMessage);
+          setTimeout(() => conn.close(), 150);
+          return;
+        }
+        this.guestConns.set(conn.peer, conn);
+      });
+
+      conn.on('data', (raw) => {
+        if (this.peer !== peer) return;
+        this.handleHostIncoming(conn, raw as WireMessage);
+      });
+
+      conn.on('close', () => {
+        if (this.peer !== peer) return;
+        this.handleGuestDisconnected(conn.peer, conn);
+      });
+
+      conn.on('error', () => {
+        if (this.peer !== peer) return;
+        this.handleGuestDisconnected(conn.peer, conn);
+      });
+    });
+
+    // Lost the signaling server mid-game: get back on it (guests already connected stay connected)
+    peer.on('disconnected', () => {
+      if (this.peer !== peer || this.unloading || !this.localPeerId) return;
+      try {
+        peer.reconnect();
+      } catch {
+        // ignore
+      }
+    });
+
+    peer.on('error', (err) => {
+      if (this.peer !== peer) return;
+      // A voice call to a player who just left/reloaded: not a problem of the room
+      if (err?.type === 'peer-unavailable') return;
+      if (this.reconnectDeadline > 0 && HOST_RETRYABLE_ERRORS.has(String(err?.type))) {
+        this.scheduleHostRetry();
+        return;
+      }
+      this.callbacks.onStatusChange('error', err?.message || 'Błąd połączenia P2P');
+    });
+  }
+
+  /** Reloaded host: the old peer may still hold our id on the signaling server for a few seconds */
+  private scheduleHostRetry(): void {
+    if (this.retryTimer !== null) return;
+    this.teardownPeer();
+    if (Date.now() >= this.reconnectDeadline) {
+      this.failReconnect(
+        `Nie udało się odzyskać pokoju ${this.roomCode}: kod jest wciąż zajęty. Stwórz nowy pokój.`
+      );
+      return;
+    }
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = null;
+      this.openHostPeer();
+    }, this.nextBackoffMs(HOST_RETRY_MAX_MS));
+  }
+
+  /** Host: remember what the room was last told, so a reload brings the same hall back */
+  private persistHostLayout(layout: RemoteLayout): void {
+    if (!this.roomCode) return;
+    saveRoomLayoutSnapshot({ roomCode: this.roomCode, objects: layout.objects, liftHeight: layout.liftHeight });
+    touchRoomSession(this.roomCode, this.layoutRev);
   }
 
   private handleHostIncoming(conn: DataConnection, msg: WireMessage): void {
@@ -462,6 +635,36 @@ export class MultiplayerManager {
     const senderId = conn.peer;
 
     if (msg.type === 'join') {
+      if (msg.version !== APP_VERSION) {
+        conn.send({
+          type: 'version_mismatch',
+          hostVersion: APP_VERSION,
+          hostBuildTime: APP_BUILD_TIME,
+        } satisfies WireMessage);
+        setTimeout(() => conn.close(), 300);
+        return;
+      }
+      // Same player after a reload: its old connection may not have closed yet, replace it
+      const clientId = typeof msg.clientId === 'string' ? msg.clientId.slice(0, 64) : '';
+      if (clientId) {
+        for (const [pid, cid] of Array.from(this.guestClientIds.entries())) {
+          if (cid !== clientId || pid === senderId) continue;
+          const stale = this.guestConns.get(pid);
+          this.handleGuestDisconnected(pid);
+          try {
+            // A reloaded tab's old connection is dead anyway; a duplicated tab must stop retrying
+            if (stale?.open) stale.send({ type: 'replaced' } satisfies WireMessage);
+          } catch {
+            // ignore
+          }
+          try {
+            if (stale) setTimeout(() => stale.close(), 300);
+          } catch {
+            // ignore
+          }
+        }
+        this.guestClientIds.set(senderId, clientId);
+      }
       const existing = this.players.find((p) => p.peerId === senderId);
       const nick = (msg.nickname || 'Gracz').trim().slice(0, 20) || 'Gracz';
       if (existing) {
@@ -558,8 +761,12 @@ export class MultiplayerManager {
     return true;
   }
 
-  private handleGuestDisconnected(peerId: string): void {
+  /** `conn`: the connection that closed; ignored if that guest has a newer one by now */
+  private handleGuestDisconnected(peerId: string, conn?: DataConnection): void {
+    const current = this.guestConns.get(peerId);
+    if (conn && current && current !== conn) return;
     this.guestConns.delete(peerId);
+    this.guestClientIds.delete(peerId);
     delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
     if (idx === -1) return;
@@ -603,10 +810,149 @@ export class MultiplayerManager {
     }
   }
 
+  // === Guest ===
+
+  private openGuestPeer(): void {
+    const peer = this.newPeer();
+    const code = this.roomCode;
+
+    peer.on('open', (id) => {
+      if (this.peer !== peer) return;
+      this.localPeerId = id;
+      if (!this.hostConn) this.connectToHost();
+    });
+
+    peer.on('error', (err) => {
+      if (this.peer !== peer) return;
+      // Voice calls dial other players too: only "the host isn't there" concerns the room
+      if (err?.type === 'peer-unavailable' && code && !String(err?.message ?? '').includes(`${PEER_PREFIX}${code}`)) {
+        return;
+      }
+      if (this.reconnectDeadline > 0) {
+        // Host not (back) yet, or our own peer broke: try again until the deadline
+        this.scheduleGuestRetry();
+        return;
+      }
+      const msg =
+        err?.type === 'peer-unavailable'
+          ? `Pokój "${code}" nie istnieje lub host jest offline`
+          : err?.message || 'Błąd połączenia WebRTC';
+      this.callbacks.onStatusChange('error', msg);
+    });
+  }
+
+  private connectToHost(): void {
+    const peer = this.peer;
+    const code = this.roomCode;
+    if (!peer || !code) return;
+    // Reliable = ordered channel: layout edits, snapshots and car releases must not be reordered
+    const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
+    this.hostConn = conn;
+    let opened = false;
+
+    conn.on('open', () => {
+      if (this.hostConn !== conn) return;
+      opened = true;
+      this.clearRetryTimers();
+      this.reconnectDeadline = 0;
+      this.retryAttempt = 0;
+      // The host may have reloaded: it starts a fresh ack table and its revisions are accepted anew
+      this.layoutRev = 0;
+      this.editSeq = 0;
+      conn.send({
+        type: 'join',
+        nickname: this.localNickname,
+        clientId: getClientId(),
+        version: APP_VERSION,
+        buildTime: APP_BUILD_TIME,
+      } satisfies WireMessage);
+      saveRoomSession({ roomCode: code, role: 'guest', nickname: this.localNickname, layoutRev: 0 });
+      this.callbacks.onStatusChange('connected', null);
+    });
+
+    conn.on('data', (raw) => {
+      if (this.hostConn !== conn) return;
+      this.handleGuestIncoming(raw as WireMessage);
+    });
+
+    conn.on('close', () => {
+      if (this.hostConn !== conn || this.unloading) return;
+      if (opened) {
+        this.startHostLostWait();
+      } else if (this.reconnectDeadline > 0) {
+        this.scheduleGuestRetry();
+      } else {
+        this.disconnect();
+        this.callbacks.onStatusChange('error', 'Host zamknął pokój lub utracono połączenie');
+      }
+    });
+
+    conn.on('error', () => {
+      if (this.hostConn !== conn || this.unloading) return;
+      if (this.reconnectDeadline > 0) {
+        this.scheduleGuestRetry();
+        return;
+      }
+      if (!opened) this.callbacks.onStatusChange('error', 'Nie udało się połączyć z pokojem');
+    });
+  }
+
+  /** The host went away (most likely reloading): wait for it instead of leaving the room */
+  private startHostLostWait(): void {
+    this.hostConn = null;
+    this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
+    this.retryAttempt = 0;
+    this.callbacks.onStatusChange('reconnecting', 'Host się przeładowuje, czekam…');
+    this.scheduleGuestRetry(800);
+  }
+
+  private armAttemptTimeout(): void {
+    if (this.attemptTimer !== null) window.clearTimeout(this.attemptTimer);
+    this.attemptTimer = window.setTimeout(() => {
+      this.attemptTimer = null;
+      if (!this.hostConn?.open) this.scheduleGuestRetry();
+    }, ATTEMPT_TIMEOUT_MS);
+  }
+
+  private scheduleGuestRetry(delayMs?: number): void {
+    if (this.retryTimer !== null) return;
+    if (this.attemptTimer !== null) {
+      window.clearTimeout(this.attemptTimer);
+      this.attemptTimer = null;
+    }
+    const stale = this.hostConn;
+    this.hostConn = null;
+    try {
+      stale?.close();
+    } catch {
+      // ignore
+    }
+    if (Date.now() >= this.reconnectDeadline) {
+      this.failReconnect(
+        `Pokój ${this.roomCode} nie istnieje: host mógł zaktualizować grę. Odśwież stronę albo stwórz nowy pokój.`
+      );
+      return;
+    }
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = null;
+      this.armAttemptTimeout();
+      const peer = this.peer;
+      if (peer && !peer.destroyed && !peer.disconnected && peer.open) {
+        this.connectToHost();
+      } else {
+        // Our own peer lost the signaling server: start over with a new one
+        this.teardownPeer();
+        this.localPeerId = null;
+        this.openGuestPeer();
+      }
+    }, delayMs ?? this.nextBackoffMs(GUEST_RETRY_MAX_MS));
+  }
+
   private handleGuestIncoming(msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'roster') {
       this.players = msg.players;
+      if (this.roomCode) touchRoomSession(this.roomCode);
       this.callbacks.onRosterChange([...msg.players], this.localPeerId, msg.roomCode);
     } else if (msg.type === 'car_state') {
       if (msg.peerId === this.localPeerId) return;
@@ -617,8 +963,36 @@ export class MultiplayerManager {
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {
+      clearRoomSession();
       this.disconnect();
       this.callbacks.onStatusChange('error', `Pokój jest pełny (maks. ${MAX_MULTIPLAYER_PLAYERS} graczy)`);
+    } else if (msg.type === 'version_mismatch') {
+      const hostOlder = typeof msg.hostBuildTime === 'number' && msg.hostBuildTime < APP_BUILD_TIME;
+      const hostVersion = String(msg.hostVersion ?? '?').slice(0, 16);
+      // Keep the stored room: after the reload that fixes this, the player is back in it on its own
+      const code = this.roomCode;
+      if (code) touchRoomSession(code);
+      this.disconnect();
+      if (!hostOlder && claimVersionReload(hostVersion)) {
+        // Host runs a newer build (just deployed): reload once to get it, then rejoin
+        this.callbacks.onStatusChange('reconnecting', `Host ma nowszą wersję gry (${hostVersion}): odświeżam stronę…`);
+        window.setTimeout(() => window.location.reload(), 1500);
+        return;
+      }
+      this.callbacks.onStatusChange(
+        'error',
+        hostOlder
+          ? `Host ma inną (starszą) wersję gry: ${hostVersion}, Ty: ${APP_VERSION}. Niech host odświeży stronę.`
+          : `Host ma inną wersję gry: ${hostVersion}, Ty: ${APP_VERSION}. Odśwież stronę.`
+      );
+    } else if (msg.type === 'replaced') {
+      clearRoomSession();
+      this.disconnect();
+      this.callbacks.onStatusChange('error', 'Dołączyłeś do tego pokoju w innej karcie');
+    } else if (msg.type === 'room_closed') {
+      clearRoomSession();
+      this.disconnect();
+      this.callbacks.onStatusChange('error', 'Host zamknął pokój');
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
     } else if (msg.type === 'env_state') {
