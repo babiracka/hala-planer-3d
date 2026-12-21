@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { HALL } from '../../types';
 import { getGroundY, HALL_ELEVATION } from '../../utils/geometry';
 import { SpriteLabel } from '../ui/SpriteLabel';
+import { CHAR_GEO } from './characterParts';
 
 interface PatrolWaypoint {
   x: number;
@@ -626,31 +627,17 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           {/* Left Leg (+X) */}
           <group ref={leftLegRef} position={[0.122, 0.78, 0]}>
             {/* Smooth rounded thigh & calf */}
-            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim}>
-              <capsuleGeometry args={[0.102, 0.24, 8, 16]} />
-            </mesh>
-            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim}>
-              <capsuleGeometry args={[0.09, 0.24, 8, 16]} />
-            </mesh>
+            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.thigh} />
+            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.calf} />
             {/* Rounded rolled denim cuff */}
-            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff}>
-              <torusGeometry args={[0.088, 0.022, 10, 18]} />
-            </mesh>
-            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff}>
-              <cylinderGeometry args={[0.094, 0.094, 0.055, 16]} />
-            </mesh>
+            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffRing} />
+            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffBand} />
 
             {/* Black Work Boot (visible outdoors) */}
             <group ref={leftBootRef}>
-              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot}>
-                <cylinderGeometry args={[0.078, 0.084, 0.1, 14]} />
-              </mesh>
-              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot}>
-                <capsuleGeometry args={[0.062, 0.1, 8, 14]} />
-              </mesh>
-              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole}>
-                <capsuleGeometry args={[0.068, 0.125, 6, 14]} />
-              </mesh>
+              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot} geometry={CHAR_GEO.bootShaft} />
+              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot} geometry={CHAR_GEO.bootToe} />
+              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole} geometry={CHAR_GEO.bootSole} />
             </group>
 
             {/* Red House Slipper / Czerwony Kapeć (visible inside the hall!) */}
@@ -672,30 +659,16 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
           {/* Right Leg (-X) */}
           <group ref={rightLegRef} position={[-0.122, 0.78, 0]}>
-            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim}>
-              <capsuleGeometry args={[0.102, 0.24, 8, 16]} />
-            </mesh>
-            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim}>
-              <capsuleGeometry args={[0.09, 0.24, 8, 16]} />
-            </mesh>
-            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff}>
-              <torusGeometry args={[0.088, 0.022, 10, 18]} />
-            </mesh>
-            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff}>
-              <cylinderGeometry args={[0.094, 0.094, 0.055, 16]} />
-            </mesh>
+            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.thigh} />
+            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.calf} />
+            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffRing} />
+            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffBand} />
 
             {/* Black Work Boot (visible outdoors) */}
             <group ref={rightBootRef}>
-              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot}>
-                <cylinderGeometry args={[0.078, 0.084, 0.1, 14]} />
-              </mesh>
-              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot}>
-                <capsuleGeometry args={[0.062, 0.1, 8, 14]} />
-              </mesh>
-              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole}>
-                <capsuleGeometry args={[0.068, 0.125, 6, 14]} />
-              </mesh>
+              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot} geometry={CHAR_GEO.bootShaft} />
+              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot} geometry={CHAR_GEO.bootToe} />
+              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole} geometry={CHAR_GEO.bootSole} />
             </group>
 
             {/* Red House Slipper / Czerwony Kapeć (visible inside the hall!) */}
@@ -714,17 +687,11 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
           {/* ==================== SMOOTH ORGANIC TORSO & DENIM OVERALLS ==================== */}
           {/* Rounded denim hips / waist */}
-          <mesh position={[0, 0.86, 0]} scale={[1.18, 0.78, 0.85]} castShadow material={mats.denim}>
-            <sphereGeometry args={[0.21, 18, 14]} />
-          </mesh>
+          <mesh position={[0, 0.86, 0]} scale={[1.18, 0.78, 0.85]} castShadow material={mats.denim} geometry={CHAR_GEO.hips} />
           {/* Upper chest in dark charcoal long-sleeve shirt */}
-          <mesh position={[0, 1.18, -0.005]} scale={[1.12, 1.0, 0.82]} castShadow material={mats.shirt}>
-            <capsuleGeometry args={[0.205, 0.18, 10, 18]} />
-          </mesh>
+          <mesh position={[0, 1.18, -0.005]} scale={[1.12, 1.0, 0.82]} castShadow material={mats.shirt} geometry={CHAR_GEO.chest} />
           {/* Friendly stout mechanic belly in denim overalls */}
-          <mesh position={[0, 1.02, 0.045]} scale={[1.08, 0.96, 0.88]} castShadow material={mats.denim}>
-            <sphereGeometry args={[0.215, 18, 14]} />
-          </mesh>
+          <mesh position={[0, 1.02, 0.045]} scale={[1.08, 0.96, 0.88]} castShadow material={mats.denim} geometry={CHAR_GEO.belly} />
           {/* Curved front denim bib */}
           <mesh position={[0, 1.15, 0.125]} scale={[1.0, 1.05, 0.45]} castShadow material={mats.denim}>
             <capsuleGeometry args={[0.145, 0.11, 8, 16]} />
@@ -789,40 +756,24 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           {/* Left Arm (+X) */}
           <group ref={leftArmRef} position={[0.275, 1.32, 0]} rotation={[0, 0, 0.09]}>
             {/* Rounded shoulder cap */}
-            <mesh castShadow material={mats.shirt}>
-              <sphereGeometry args={[0.082, 14, 12]} />
-            </mesh>
+            <mesh castShadow material={mats.shirt} geometry={CHAR_GEO.shoulder} />
             {/* Upper arm + forearm */}
-            <mesh position={[0.02, -0.14, 0]} castShadow material={mats.shirt}>
-              <capsuleGeometry args={[0.068, 0.16, 8, 14]} />
-            </mesh>
-            <mesh position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} castShadow material={mats.shirt}>
-              <capsuleGeometry args={[0.056, 0.16, 8, 14]} />
-            </mesh>
+            <mesh position={[0.02, -0.14, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.upperArm} />
+            <mesh position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.forearm} />
             {/* Rounded hand */}
-            <mesh position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin}>
-              <sphereGeometry args={[0.048, 12, 10]} />
-            </mesh>
+            <mesh position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin} geometry={CHAR_GEO.hand} />
           </group>
 
           {/* Right Arm (-X, bends smoothly to hold steaming coffee mug!) */}
           <group ref={rightArmRef} position={[-0.275, 1.32, 0]} rotation={[0, 0, -0.09]}>
-            <mesh castShadow material={mats.shirt}>
-              <sphereGeometry args={[0.082, 14, 12]} />
-            </mesh>
-            <mesh position={[-0.02, -0.14, 0]} castShadow material={mats.shirt}>
-              <capsuleGeometry args={[0.068, 0.16, 8, 14]} />
-            </mesh>
+            <mesh castShadow material={mats.shirt} geometry={CHAR_GEO.shoulder} />
+            <mesh position={[-0.02, -0.14, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.upperArm} />
 
             {/* Articulated elbow / forearm pivot */}
             <group ref={rightForearmRef} position={[-0.02, -0.25, 0]} rotation={[-0.12, 0, 0]}>
-              <mesh position={[0, -0.09, 0]} castShadow material={mats.shirt}>
-                <capsuleGeometry args={[0.056, 0.15, 8, 14]} />
-              </mesh>
+              <mesh position={[0, -0.09, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.forearmShort} />
               {/* Rounded hand */}
-              <mesh position={[0, -0.22, 0.01]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin}>
-                <sphereGeometry args={[0.048, 12, 10]} />
-              </mesh>
+              <mesh position={[0, -0.22, 0.01]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin} geometry={CHAR_GEO.hand} />
 
               {/* Steaming Ceramic Coffee Mug (visible for 30s after visiting coffee machine!) */}
               <group ref={coffeeMugRef} position={[0, -0.24, 0.04]} rotation={[1.55, 0, 0]} visible={false}>
@@ -853,63 +804,33 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           {/* ==================== EXPRESSIVE ROUNDED HEAD, MUSTACHE & CAP ==================== */}
           <group ref={headRef} position={[0, 1.46, 0.02]}>
             {/* Neck */}
-            <mesh position={[0, -0.02, 0]} material={mats.skin}>
-              <cylinderGeometry args={[0.072, 0.088, 0.1, 14]} />
-            </mesh>
+            <mesh position={[0, -0.02, 0]} material={mats.skin} geometry={CHAR_GEO.neck} />
             {/* Smooth oval head */}
-            <mesh position={[0, 0.115, 0]} scale={[0.97, 1.07, 0.98]} castShadow material={mats.skin}>
-              <sphereGeometry args={[0.136, 20, 16]} />
-            </mesh>
+            <mesh position={[0, 0.115, 0]} scale={[0.97, 1.07, 0.98]} castShadow material={mats.skin} geometry={CHAR_GEO.head} />
             {/* Friendly cheeks & rounded chin */}
-            <mesh position={[0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush}>
-              <sphereGeometry args={[0.042, 12, 10]} />
-            </mesh>
-            <mesh position={[-0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush}>
-              <sphereGeometry args={[0.042, 12, 10]} />
-            </mesh>
-            <mesh position={[0, 0.02, 0.065]} scale={[1.1, 0.8, 0.9]} material={mats.skin}>
-              <sphereGeometry args={[0.068, 14, 12]} />
-            </mesh>
+            <mesh position={[0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush} geometry={CHAR_GEO.cheek} />
+            <mesh position={[-0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush} geometry={CHAR_GEO.cheek} />
+            <mesh position={[0, 0.02, 0.065]} scale={[1.1, 0.8, 0.9]} material={mats.skin} geometry={CHAR_GEO.chin} />
             {/* Ears */}
-            <mesh position={[0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin}>
-              <sphereGeometry args={[0.032, 10, 10]} />
-            </mesh>
-            <mesh position={[-0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin}>
-              <sphereGeometry args={[0.032, 10, 10]} />
-            </mesh>
+            <mesh position={[0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin} geometry={CHAR_GEO.ear} />
+            <mesh position={[-0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin} geometry={CHAR_GEO.ear} />
             {/* Silver-grey side & back hair */}
-            <mesh position={[0, 0.125, -0.045]} scale={[1.04, 0.92, 0.96]} material={mats.hair}>
-              <sphereGeometry args={[0.124, 16, 14]} />
-            </mesh>
-            <mesh position={[0.115, 0.135, 0.02]} material={mats.hair}>
-              <sphereGeometry args={[0.034, 10, 10]} />
-            </mesh>
-            <mesh position={[-0.115, 0.135, 0.02]} material={mats.hair}>
-              <sphereGeometry args={[0.034, 10, 10]} />
-            </mesh>
+            <mesh position={[0, 0.125, -0.045]} scale={[1.04, 0.92, 0.96]} material={mats.hair} geometry={CHAR_GEO.hairBack} />
+            <mesh position={[0.115, 0.135, 0.02]} material={mats.hair} geometry={CHAR_GEO.hairSide} />
+            <mesh position={[-0.115, 0.135, 0.02]} material={mats.hair} geometry={CHAR_GEO.hairSide} />
 
             {/* Rounded nose */}
-            <mesh position={[0, 0.105, 0.135]} scale={[1.05, 0.92, 1.05]} material={mats.skinBlush}>
-              <sphereGeometry args={[0.025, 12, 10]} />
-            </mesh>
+            <mesh position={[0, 0.105, 0.135]} scale={[1.05, 0.92, 1.05]} material={mats.skinBlush} geometry={CHAR_GEO.nose} />
             {/* Eyes (white sclera + dark pupils) */}
             {[-0.044, 0.044].map((ex, i) => (
               <group key={i} position={[ex, 0.136, 0.116]}>
-                <mesh scale={[1.1, 0.85, 0.7]} material={mats.eyeWhite}>
-                  <sphereGeometry args={[0.017, 10, 10]} />
-                </mesh>
-                <mesh position={[0, 0, 0.009]} material={mats.eyeIris}>
-                  <sphereGeometry args={[0.01, 10, 10]} />
-                </mesh>
+                <mesh scale={[1.1, 0.85, 0.7]} material={mats.eyeWhite} geometry={CHAR_GEO.eyeWhite} />
+                <mesh position={[0, 0, 0.009]} material={mats.eyeIris} geometry={CHAR_GEO.pupil} />
               </group>
             ))}
             {/* Expressive arched grey eyebrows */}
-            <mesh position={[0.046, 0.164, 0.122]} rotation={[0, 0, -0.14]} material={mats.hair}>
-              <capsuleGeometry args={[0.008, 0.03, 6, 8]} />
-            </mesh>
-            <mesh position={[-0.046, 0.164, 0.122]} rotation={[0, 0, 0.14]} material={mats.hair}>
-              <capsuleGeometry args={[0.008, 0.03, 6, 8]} />
-            </mesh>
+            <mesh position={[0.046, 0.164, 0.122]} rotation={[0, 0, -0.14]} material={mats.hair} geometry={CHAR_GEO.eyebrow} />
+            <mesh position={[-0.046, 0.164, 0.122]} rotation={[0, 0, 0.14]} material={mats.hair} geometry={CHAR_GEO.eyebrow} />
 
             {/* Iconic thick curved handlebar mustache (smooth capsules, zero boxy edges!) */}
             <mesh position={[0.026, 0.074, 0.132]} rotation={[0.12, 0.18, 1.32]} material={mats.mustache}>
@@ -923,21 +844,13 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
             </mesh>
 
             {/* Black baseball cap (smooth dome + curved visor + top button + back strap) */}
-            <mesh position={[0, 0.172, -0.005]} scale={[1.04, 0.88, 1.06]} castShadow material={mats.cap}>
-              <sphereGeometry args={[0.142, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
-            </mesh>
+            <mesh position={[0, 0.172, -0.005]} scale={[1.04, 0.88, 1.06]} castShadow material={mats.cap} geometry={CHAR_GEO.capDome} />
             {/* Curved cap brim / visor */}
-            <mesh position={[0, 0.175, 0.145]} rotation={[0.18, 0, 0]} scale={[1.05, 0.18, 1.05]} castShadow material={mats.cap}>
-              <sphereGeometry args={[0.105, 16, 10]} />
-            </mesh>
+            <mesh position={[0, 0.175, 0.145]} rotation={[0.18, 0, 0]} scale={[1.05, 0.18, 1.05]} castShadow material={mats.cap} geometry={CHAR_GEO.capBrim} />
             {/* Cap top button */}
-            <mesh position={[0, 0.296, -0.005]} material={mats.cap}>
-              <sphereGeometry args={[0.014, 10, 10]} />
-            </mesh>
+            <mesh position={[0, 0.296, -0.005]} material={mats.cap} geometry={CHAR_GEO.capButton} />
             {/* Back adjustment strap */}
-            <mesh position={[0, 0.175, -0.145]} material={mats.cap}>
-              <boxGeometry args={[0.075, 0.02, 0.012]} />
-            </mesh>
+            <mesh position={[0, 0.175, -0.145]} material={mats.cap} geometry={CHAR_GEO.capStrap} />
           </group>
         </group>
       </group>

@@ -1,54 +1,30 @@
 import React, { forwardRef, useImperativeHandle, useRef } from 'react';
 import * as THREE from 'three';
+import { CHAR_GEO, CHAR_RIG } from './characterParts';
 
 /**
- * Low-poly "block" person (~1.78 m) built from boxes: cap + jacket in the player's colour,
- * dark trousers, shoes, skin-tone head and hands, two dot eyes so facing is readable.
+ * A player in the multiplayer walkthrough, in the same rounded style and proportions as the
+ * Pan Janek NPC (it is built from the same shared body-part geometries, see characterParts.ts):
+ * work jacket and baseball cap in the player's colour, charcoal work trousers, black boots.
  * Faces +Z in local space (forward = (sin rotY, cos rotY) once the root is rotated by rotY).
  *
  * Geometries and materials are module-level and shared by every avatar; only the jacket/cap
  * materials are per colour (cached, at most one per palette entry).
  */
 
-const HIP_Y = 0.9;
-const SHOULDER_Y = 1.45;
-const SHOULDER_X = 0.3;
-
-/** Box whose top face sits at the local origin: rotating its group swings it like a limb */
-function hangingBox(w: number, h: number, d: number, dz = 0): THREE.BoxGeometry {
-  const g = new THREE.BoxGeometry(w, h, d);
-  g.translate(0, -h / 2, dz);
-  return g;
-}
-
-const GEO = {
-  leg: hangingBox(0.17, 0.82, 0.19),
-  shoe: (() => {
-    const g = new THREE.BoxGeometry(0.18, 0.09, 0.28);
-    g.translate(0, -0.855, 0.04);
-    return g;
-  })(),
-  pelvis: new THREE.BoxGeometry(0.42, 0.16, 0.24),
-  torso: new THREE.BoxGeometry(0.48, 0.58, 0.27),
-  zip: new THREE.BoxGeometry(0.03, 0.5, 0.01),
-  arm: hangingBox(0.13, 0.56, 0.15),
-  hand: (() => {
-    const g = new THREE.BoxGeometry(0.11, 0.12, 0.12);
-    g.translate(0, -0.62, 0);
-    return g;
-  })(),
-  neck: new THREE.BoxGeometry(0.12, 0.08, 0.12),
-  head: new THREE.BoxGeometry(0.25, 0.27, 0.26),
-  eye: new THREE.BoxGeometry(0.04, 0.04, 0.01),
-  cap: new THREE.BoxGeometry(0.27, 0.09, 0.28),
-  brim: new THREE.BoxGeometry(0.24, 0.02, 0.13),
-};
+const ZIP_GEO = new THREE.BoxGeometry(0.018, 0.36, 0.012);
+const COLLAR_GEO = new THREE.TorusGeometry(0.1, 0.03, 8, 18);
 
 const MAT = {
-  skin: new THREE.MeshStandardMaterial({ color: '#e0b48f', roughness: 0.75 }),
-  trousers: new THREE.MeshStandardMaterial({ color: '#2b3442', roughness: 0.85 }),
-  shoes: new THREE.MeshStandardMaterial({ color: '#1a1a1d', roughness: 0.6 }),
-  eyes: new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.4 }),
+  skin: new THREE.MeshStandardMaterial({ color: '#e5ae87', roughness: 0.68, metalness: 0.02 }),
+  skinBlush: new THREE.MeshStandardMaterial({ color: '#d99873', roughness: 0.72, metalness: 0.02 }),
+  hair: new THREE.MeshStandardMaterial({ color: '#4a3526', roughness: 0.85, metalness: 0.02 }),
+  eyeWhite: new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3 }),
+  eyeIris: new THREE.MeshStandardMaterial({ color: '#14171c', roughness: 0.25 }),
+  trousers: new THREE.MeshStandardMaterial({ color: '#2f3640', roughness: 0.84, metalness: 0.04 }),
+  trouserCuff: new THREE.MeshStandardMaterial({ color: '#3d4652', roughness: 0.86, metalness: 0.03 }),
+  boot: new THREE.MeshStandardMaterial({ color: '#22252a', roughness: 0.72, metalness: 0.08 }),
+  sole: new THREE.MeshStandardMaterial({ color: '#121417', roughness: 0.92 }),
   zip: new THREE.MeshStandardMaterial({ color: '#d9dde3', roughness: 0.35, metalness: 0.6 }),
 };
 
@@ -58,7 +34,7 @@ const capMats = new Map<string, THREE.MeshStandardMaterial>();
 function jacketMaterial(color: string): THREE.MeshStandardMaterial {
   let m = jacketMats.get(color);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    m = new THREE.MeshStandardMaterial({ color, roughness: 0.74, metalness: 0.03 });
     jacketMats.set(color, m);
   }
   return m;
@@ -70,7 +46,8 @@ function capMaterial(color: string): THREE.MeshStandardMaterial {
     // Slightly darker than the jacket, so cap and jacket read as two garments
     m = new THREE.MeshStandardMaterial({
       color: new THREE.Color(color).multiplyScalar(0.72),
-      roughness: 0.8,
+      roughness: 0.78,
+      metalness: 0.05,
     });
     capMats.set(color, m);
   }
@@ -131,8 +108,8 @@ export function animateAvatar(
   rig.armL.rotation.x = -sw * armAmp;
   rig.armR.rotation.x = sw * armAmp;
   // Elbows-out-ish: arms hang slightly away from the body, more when running
-  rig.armL.rotation.z = -0.06 - run * 0.08;
-  rig.armR.rotation.z = 0.06 + run * 0.08;
+  rig.armL.rotation.z = -0.09 - run * 0.08;
+  rig.armR.rotation.z = 0.09 + run * 0.08;
 
   const breathe = Math.sin(anim.idleT * 1.7) * 0.008 * (1 - gait);
   const bob = Math.abs(Math.cos(anim.phase)) * 0.045 * gait * (1 + run);
@@ -149,6 +126,34 @@ interface PlayerAvatarProps {
   color: string;
   children?: React.ReactNode;
 }
+
+const EYE_X = [-0.044, 0.044];
+
+/** One leg hanging from the hip: trouser thigh + calf, cuff, black work boot. side -1 = -X */
+const Leg: React.FC<{ side: 1 | -1; legRef: React.RefObject<THREE.Group> }> = ({ side, legRef }) => (
+  <group ref={legRef} position={[side * CHAR_RIG.hipX, CHAR_RIG.hipY, 0]}>
+    <mesh geometry={CHAR_GEO.thigh} material={MAT.trousers} position={[0, -0.18, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.calf} material={MAT.trousers} position={[0, -0.46, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.cuffBand} material={MAT.trouserCuff} position={[0, -0.635, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.bootShaft} material={MAT.boot} position={[0, -0.71, 0.01]} castShadow />
+    <mesh geometry={CHAR_GEO.bootToe} material={MAT.boot} position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.bootSole} material={MAT.sole} position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
+  </group>
+);
+
+/** One arm hanging from the shoulder: jacket sleeve + bare hand. side -1 = -X */
+const Arm: React.FC<{
+  side: 1 | -1;
+  armRef: React.RefObject<THREE.Group>;
+  jacket: THREE.Material;
+}> = ({ side, armRef, jacket }) => (
+  <group ref={armRef} position={[side * CHAR_RIG.shoulderX, CHAR_RIG.shoulderY, 0]}>
+    <mesh geometry={CHAR_GEO.shoulder} material={jacket} castShadow />
+    <mesh geometry={CHAR_GEO.upperArm} material={jacket} position={[side * 0.02, -0.14, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.forearm} material={jacket} position={[side * 0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} castShadow />
+    <mesh geometry={CHAR_GEO.hand} material={MAT.skin} position={[side * 0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} castShadow />
+  </group>
+);
 
 /** The avatar mesh. Position/rotation of the root and limb poses are driven via the rig ref. */
 export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, children }, ref) => {
@@ -180,36 +185,43 @@ export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, c
   return (
     <group ref={root}>
       <group ref={body}>
-        {/* Legs hang from the hips, so rotating their group swings them */}
-        <group ref={legL} position={[-0.11, HIP_Y, 0]}>
-          <mesh geometry={GEO.leg} material={MAT.trousers} castShadow />
-          <mesh geometry={GEO.shoe} material={MAT.shoes} castShadow />
-        </group>
-        <group ref={legR} position={[0.11, HIP_Y, 0]}>
-          <mesh geometry={GEO.leg} material={MAT.trousers} castShadow />
-          <mesh geometry={GEO.shoe} material={MAT.shoes} castShadow />
-        </group>
+        <Leg side={-1} legRef={legL} />
+        <Leg side={1} legRef={legR} />
 
-        <mesh geometry={GEO.pelvis} material={MAT.trousers} position={[0, HIP_Y + 0.04, 0]} castShadow />
-        <mesh geometry={GEO.torso} material={jacket} position={[0, HIP_Y + 0.38, 0]} castShadow />
-        <mesh geometry={GEO.zip} material={MAT.zip} position={[0, HIP_Y + 0.38, 0.137]} />
+        {/* Hips in trousers, jacket over chest and belly (slimmer than Pan Janek's belly) */}
+        <mesh geometry={CHAR_GEO.hips} material={MAT.trousers} position={[0, 0.86, 0]} scale={[1.12, 0.72, 0.8]} castShadow />
+        <mesh geometry={CHAR_GEO.chest} material={jacket} position={[0, 1.18, -0.005]} scale={[1.1, 1.0, 0.8]} castShadow />
+        <mesh geometry={CHAR_GEO.belly} material={jacket} position={[0, 1.0, 0.02]} scale={[1.02, 0.92, 0.78]} castShadow />
+        <mesh geometry={ZIP_GEO} material={MAT.zip} position={[0, 1.1, 0.172]} rotation={[-0.08, 0, 0]} />
+        <mesh geometry={COLLAR_GEO} material={jacket} position={[0, 1.41, 0.0]} rotation={[Math.PI / 2, 0, 0]} castShadow />
 
-        <group ref={armL} position={[-SHOULDER_X, SHOULDER_Y, 0]}>
-          <mesh geometry={GEO.arm} material={jacket} castShadow />
-          <mesh geometry={GEO.hand} material={MAT.skin} castShadow />
-        </group>
-        <group ref={armR} position={[SHOULDER_X, SHOULDER_Y, 0]}>
-          <mesh geometry={GEO.arm} material={jacket} castShadow />
-          <mesh geometry={GEO.hand} material={MAT.skin} castShadow />
-        </group>
+        <Arm side={-1} armRef={armL} jacket={jacket} />
+        <Arm side={1} armRef={armR} jacket={jacket} />
 
-        <mesh geometry={GEO.neck} material={MAT.skin} position={[0, 1.52, 0]} />
-        <group ref={head} position={[0, 1.56, 0]}>
-          <mesh geometry={GEO.head} material={MAT.skin} position={[0, 0.135, 0]} castShadow />
-          <mesh geometry={GEO.eye} material={MAT.eyes} position={[-0.06, 0.16, 0.131]} />
-          <mesh geometry={GEO.eye} material={MAT.eyes} position={[0.06, 0.16, 0.131]} />
-          <mesh geometry={GEO.cap} material={cap} position={[0, 0.29, 0]} castShadow />
-          <mesh geometry={GEO.brim} material={cap} position={[0, 0.255, 0.18]} castShadow />
+        <group ref={head} position={[0, CHAR_RIG.headY, CHAR_RIG.headZ]}>
+          <mesh geometry={CHAR_GEO.neck} material={MAT.skin} position={[0, -0.02, 0]} />
+          <mesh geometry={CHAR_GEO.head} material={MAT.skin} position={[0, 0.115, 0]} scale={[0.97, 1.07, 0.98]} castShadow />
+          <mesh geometry={CHAR_GEO.chin} material={MAT.skin} position={[0, 0.02, 0.065]} scale={[1.05, 0.8, 0.9]} />
+          <mesh geometry={CHAR_GEO.ear} material={MAT.skin} position={[0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} />
+          <mesh geometry={CHAR_GEO.ear} material={MAT.skin} position={[-0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} />
+          <mesh geometry={CHAR_GEO.hairBack} material={MAT.hair} position={[0, 0.125, -0.045]} scale={[1.04, 0.92, 0.96]} />
+          <mesh geometry={CHAR_GEO.hairSide} material={MAT.hair} position={[0.115, 0.135, 0.02]} />
+          <mesh geometry={CHAR_GEO.hairSide} material={MAT.hair} position={[-0.115, 0.135, 0.02]} />
+          <mesh geometry={CHAR_GEO.nose} material={MAT.skinBlush} position={[0, 0.105, 0.135]} scale={[1.0, 0.92, 1.0]} />
+          {EYE_X.map((ex) => (
+            <group key={ex} position={[ex, 0.136, 0.116]}>
+              <mesh geometry={CHAR_GEO.eyeWhite} material={MAT.eyeWhite} scale={[1.1, 0.85, 0.7]} />
+              <mesh geometry={CHAR_GEO.pupil} material={MAT.eyeIris} position={[0, 0, 0.009]} />
+            </group>
+          ))}
+          <mesh geometry={CHAR_GEO.eyebrow} material={MAT.hair} position={[0.046, 0.164, 0.122]} rotation={[0, 0, -0.14]} />
+          <mesh geometry={CHAR_GEO.eyebrow} material={MAT.hair} position={[-0.046, 0.164, 0.122]} rotation={[0, 0, 0.14]} />
+
+          {/* Baseball cap in the player's colour */}
+          <mesh geometry={CHAR_GEO.capDome} material={cap} position={[0, 0.172, -0.005]} scale={[1.04, 0.88, 1.06]} castShadow />
+          <mesh geometry={CHAR_GEO.capBrim} material={cap} position={[0, 0.175, 0.145]} rotation={[0.18, 0, 0]} scale={[1.05, 0.18, 1.05]} castShadow />
+          <mesh geometry={CHAR_GEO.capButton} material={cap} position={[0, 0.296, -0.005]} />
+          <mesh geometry={CHAR_GEO.capStrap} material={cap} position={[0, 0.175, -0.145]} />
         </group>
       </group>
       {children}
