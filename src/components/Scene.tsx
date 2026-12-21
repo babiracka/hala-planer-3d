@@ -26,6 +26,7 @@ import {
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applySprungPose, resetSprungPose } from '../utils/sprungBody';
+import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
   CarRoadPose,
   computeCarRoadPose,
@@ -443,7 +444,7 @@ const RemoteCarsAnimator: React.FC<{
   objectsRef.current = objects;
   // One sprung-body estimator per remote car, created once per carId (no per-frame allocation)
   const suspensions = useRef(new Map<string, RemoteSuspensionEntry>());
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     const map = remoteCarStatesRef?.current;
     const susps = suspensions.current;
     if (susps.size > (map ? map.size : 0)) {
@@ -508,6 +509,12 @@ const RemoteCarsAnimator: React.FC<{
         grp.rotation.order = 'YXZ';
         grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
         applySprungPose(grp, susp.heave, susp.bodyPitch, susp.bodyRoll);
+        // Rolling / steering wheels only within sight (spin angle is not visible from afar)
+        const cdx = rc.interpX - camera.position.x;
+        const cdz = rc.interpZ - camera.position.z;
+        if (cdx * cdx + cdz * cdz < 80 * 80) {
+          updateRemoteCarWheels(grp, rc, signedSpeed, (dRot * alpha) / Math.max(dt, 1e-3), entry.spec.drivetrain, dt);
+        }
       }
       if (
         Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004 ||
@@ -982,6 +989,7 @@ const WalkthroughController: React.FC<{
         carGroup.rotation.order = 'YXZ';
         carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
         applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
+        updateDrivenCarWheels(carGroup, ds, { throttle, handbrake, clutchKick }, driftSpec.drivetrain, dt);
       }
 
       // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
