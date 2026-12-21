@@ -15,6 +15,77 @@ interface PatrolWaypoint {
   faceYaw?: number;
 }
 
+const PAN_JANEK_QUOTES: string[] = [
+  'Nie no, tyle to nie.',
+  'Nie, nie można.',
+  'A na co to komu?',
+  'Kto panu tak to zrobił?',
+  'Panie, to jeszcze pojeździ.',
+  'Gdzie znowu ta dziesiątka…',
+  'Nie ruszaj, bo zepsujesz.',
+  'Na trytytkę i będzie trzymać.',
+  'Kiedyś to były auta…',
+  'Bez młotka nie podchodź.',
+  'Tylko mi tu nie nabrudź.',
+  'Jak działa, to nie ruszaj.',
+];
+
+/** Draws a crisp comic-style speech bubble onto a reusable 2D canvas */
+function drawSpeechBubble(canvas: HTMLCanvasElement, text: string): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Measure text to size bubble cleanly
+  ctx.font = '700 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const metrics = ctx.measureText(text);
+  const padX = 40;
+  const boxW = Math.min(w - 24, Math.max(240, Math.ceil(metrics.width + padX * 2)));
+  const boxH = 88;
+  const x = (w - boxW) / 2;
+  const y = 14;
+  const r = 24;
+
+  // Soft drop shadow
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
+
+  // Rounded speech bubble + downward pointer tail
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + boxW - r, y);
+  ctx.quadraticCurveTo(x + boxW, y, x + boxW, y + r);
+  ctx.lineTo(x + boxW, y + boxH - r);
+  ctx.quadraticCurveTo(x + boxW, y + boxH, x + boxW - r, y + boxH);
+  ctx.lineTo(w / 2 + 18, y + boxH);
+  ctx.lineTo(w / 2, y + boxH + 24);
+  ctx.lineTo(w / 2 - 18, y + boxH);
+  ctx.lineTo(x + r, y + boxH);
+  ctx.quadraticCurveTo(x, y + boxH, x, y + boxH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = '#fffdf7';
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp dark comic outline
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#1e293b';
+  ctx.stroke();
+
+  // Text
+  ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, y + boxH / 2 + 1, boxW - 32);
+}
+
 // Coffee station tucked cleanly beside the hall entrance against the Biuro wall (out of driving lane)
 const COFFEE_STATION_X = 1.15;
 const COFFEE_STATION_Z = 9.95;
@@ -207,9 +278,28 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   const rightBootRef = useRef<THREE.Group>(null);
   const leftSlipperRef = useRef<THREE.Group>(null);
   const rightSlipperRef = useRef<THREE.Group>(null);
+  const bubbleSpriteRef = useRef<THREE.Sprite>(null);
 
   const gateOpenRef = useRef(gateOpen);
   gateOpenRef.current = gateOpen;
+
+  // Reusable canvas & texture for Pan Janek's 10-second speech bubble
+  const speechBubble = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 144;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    return { canvas, texture };
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      speechBubble.texture.dispose();
+    };
+  }, [speechBubble]);
 
   // Randomized start position outside the entrance & randomized patrol route per page load
   const initialSetup = useMemo(() => {
@@ -234,6 +324,8 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     waypointIdx: 0,
     pauseTimer: 0.6,
     coffeeTimer: 0,
+    speechTimer: 0,
+    lastQuoteIdx: -1,
     walkPhase: 0,
     idlePhase: 0,
     dodging: false,
@@ -323,6 +415,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     if (nearestMovingDistSq < 11.0) {
       // Step briskly out of the moving car's way
       st.dodging = true;
+      st.speechTimer = 0;
       moveSpeed = 2.45;
       const nx = st.x + dodgeX * moveSpeed * dt;
       const nz = st.z + dodgeZ * moveSpeed * dt;
@@ -361,11 +454,25 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
         if (dist < 0.32) {
           // Arrived at waypoint!
-          st.pauseTimer = wp.pauseSec;
+          const isRealStop = wp.pauseSec >= 1.0;
+          if (isRealStop) {
+            // Stop for 10 seconds and show a random classic Pan Janek quote bubble!
+            st.pauseTimer = 10.0;
+            st.speechTimer = 10.0;
+            let qIdx = Math.floor(Math.random() * PAN_JANEK_QUOTES.length);
+            if (qIdx === st.lastQuoteIdx) {
+              qIdx = (qIdx + 1) % PAN_JANEK_QUOTES.length;
+            }
+            st.lastQuoteIdx = qIdx;
+            drawSpeechBubble(speechBubble.canvas, PAN_JANEK_QUOTES[qIdx]);
+            speechBubble.texture.needsUpdate = true;
+          } else {
+            st.pauseTimer = wp.pauseSec;
+          }
           st.pauseFaceYaw = wp.faceYaw ?? null;
           if (wp.isCoffee) {
-            // Grab a fresh hot coffee for the next 30 seconds!
-            st.coffeeTimer = 30.0;
+            // 10s stop at the coffee station + 30s walking with the steaming coffee mug!
+            st.coffeeTimer = 40.0;
           }
           st.waypointIdx += 1;
           if (st.waypointIdx >= st.route.length) {
@@ -408,6 +515,22 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     if (steamRef.current && holdingCoffee) {
       steamRef.current.position.y = 0.065 + ((st.idlePhase * 0.08) % 0.045);
       steamRef.current.rotation.y = st.idlePhase * 1.4;
+    }
+
+    // 4b. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
+    if (st.speechTimer > 0) {
+      st.speechTimer = Math.max(0, st.speechTimer - dt);
+    }
+    if (bubbleSpriteRef.current) {
+      const showBubble = st.speechTimer > 0 && !isMoving;
+      bubbleSpriteRef.current.visible = showBubble;
+      if (showBubble) {
+        const elapsed = 10.0 - st.speechTimer;
+        const popIn = Math.min(1, elapsed / 0.22);
+        const popOut = Math.min(1, st.speechTimer / 0.25);
+        const s = popIn * popOut;
+        bubbleSpriteRef.current.scale.set(2.35 * s, 0.53 * s, 1);
+      }
     }
 
     // 5. Smooth articulated walk / idle / coffee-holding / dodge animation
@@ -492,6 +615,11 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
       {/* Pan Janek NPC */}
       <group ref={rootRef} position={[initialSetup.startX, 0, initialSetup.startZ]}>
         <SpriteLabel position={[0, 2.08, 0]} text="Pan Janek" subtext="Mechanik" height={0.42} />
+
+        {/* Comic speech bubble above head (visible for 10s when stopped) */}
+        <sprite ref={bubbleSpriteRef} position={[0, 2.58, 0]} scale={[2.35, 0.53, 1]} visible={false}>
+          <spriteMaterial map={speechBubble.texture} transparent depthTest={false} />
+        </sprite>
 
         <group ref={bodyRef}>
           {/* ==================== LEGS, WORK BOOTS & RED HALL SLIPPERS ==================== */}
