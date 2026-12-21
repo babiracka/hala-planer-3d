@@ -17,7 +17,9 @@ export const DevRenderProbe: React.FC = () => {
     if (!import.meta.env.DEV) return;
     const w = window as unknown as Record<string, unknown>;
     w.__r3f = { gl, scene, camera };
-    w.__renderBench = async (n = 40, withShadows = false) => {
+    // Runs are serialized: an overlapping call would reset GPU_DISJOINT_EXT under a pending run
+    let queue: Promise<unknown> = Promise.resolve();
+    const runBench = async (n: number, withShadows: boolean) => {
       const ctx = gl.getContext() as WebGL2RenderingContext;
       const ext = ctx.getExtension('EXT_disjoint_timer_query_webgl2');
       const gpu: number[] = [];
@@ -38,7 +40,12 @@ export const DevRenderProbe: React.FC = () => {
         }
       }
       ctx.finish();
-      await new Promise((r) => setTimeout(r, 300));
+      // Wait until the last query resolves (up to 2 s; a throttled background tab can be slow)
+      const last = queries[queries.length - 1];
+      for (let waited = 0; last && waited < 2000; waited += 50) {
+        if (ctx.getQueryParameter(last, ctx.QUERY_RESULT_AVAILABLE)) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
       // A GPU clock discontinuity (power state change, context switch) invalidates every pending query
       const disjoint = ext ? Boolean(ctx.getParameter(ext.GPU_DISJOINT_EXT)) : false;
       for (const q of queries) {
@@ -54,6 +61,11 @@ export const DevRenderProbe: React.FC = () => {
       };
       const size = `${ctx.drawingBufferWidth}x${ctx.drawingBufferHeight}`;
       return { gpuMs: med(gpu), cpuMs: med(cpu), samples: gpu.length, disjoint, size };
+    };
+    w.__renderBench = (n = 40, withShadows = false) => {
+      const run = queue.then(() => runBench(n, withShadows));
+      queue = run.catch(() => undefined);
+      return run;
     };
     return () => {
       delete w.__renderBench;

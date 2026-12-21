@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { MeshReflectorMaterial as ReflectorMatImpl } from '@react-three/drei/materials/MeshReflectorMaterial';
 import { BlurPass } from '@react-three/drei/materials/BlurPass';
 import { PbrTextureSet } from '../utils/textures';
-import { consumeReflectorDirty } from '../utils/renderControl';
+import { consumeReflectorDirty, getShadowMapVersion } from '../utils/renderControl';
 
 interface SmartReflectorFloorProps {
   floorTex: PbrTextureSet;
@@ -108,6 +108,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     };
   }, [state]);
 
+  // Shadow-map version the cached reflection was rendered with (-1 = never)
+  const reflectedShadowVersionRef = useRef(-1);
+
   useFrame(() => {
     const parent = meshRef.current;
     if (!parent) return;
@@ -120,7 +123,10 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     }
 
     // Check if camera moved or scene changed (objects/gate/lift/driving)
-    const dirty = consumeReflectorDirty();
+    // Also re-render once the shadow map has been refreshed since the cached reflection, otherwise
+    // a moved object or toggled gate with a static camera would keep an outdated reflection forever
+    const shadowVersion = getShadowMapVersion();
+    const dirty = consumeReflectorDirty() || shadowVersion !== reflectedShadowVersionRef.current;
     const camEl = camera.matrixWorld.elements;
     let camMoved = !state.hasRenderedOnce;
     if (!camMoved) {
@@ -233,6 +239,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     gl.shadowMap.needsUpdate = false;
     gl.render(scene, virtualCamera);
     gl.shadowMap.needsUpdate = pendingShadowRefresh;
+    // If the refresh is still pending (main render does it), keep the old version so the next
+    // frame re-renders the reflection with the fresh shadow map
+    if (!pendingShadowRefresh) reflectedShadowVersionRef.current = shadowVersion;
     state.blurPass.render(gl, state.fbo1, state.fbo2);
 
     gl.xr.enabled = currentXrEnabled;

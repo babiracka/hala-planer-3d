@@ -9,6 +9,13 @@ import { DrivetrainType } from './driftPhysics';
 
 let shadowDirtyFrames = 3; // Render a few initial frames to capture startup + Suspense mounts
 let reflectorDirty = true;
+// Bumped every time a shadow-map refresh is scheduled, so cached passes (floor reflection)
+// can tell their last render used an older shadow map
+let shadowMapVersion = 0;
+
+export function getShadowMapVersion(): number {
+  return shadowMapVersion;
+}
 
 export function requestShadowMapUpdate(frames = 2): void {
   if (frames > shadowDirtyFrames) {
@@ -20,6 +27,7 @@ export function requestShadowMapUpdate(frames = 2): void {
 export function consumeShadowMapDirty(): boolean {
   if (shadowDirtyFrames > 0) {
     shadowDirtyFrames -= 1;
+    shadowMapVersion += 1;
     return true;
   }
   return false;
