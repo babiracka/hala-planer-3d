@@ -46,6 +46,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
+import { PanJanek } from './objects/PanJanek';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -1385,6 +1386,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         objects={objects}
       />
+
+      <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <Hall
         showGrid={showGrid}
