@@ -9,7 +9,8 @@ import {
   SceneObject,
   TransformMode,
 } from '../../types';
-import { computeWallDistances, findCarOnLift, getGroundY, getRampTilt, YARD } from '../../utils/geometry';
+import { computeWallDistances, findCarOnLift, getGroundY, YARD } from '../../utils/geometry';
+import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { LiftModel } from './LiftModel';
 import { FurnitureModel } from './FurnitureModel';
@@ -94,16 +95,33 @@ const SingleSceneObject: React.FC<{
     if (!controls || !groupObj) return;
 
     let lastCommit = 0;
+    const carPose = { y: 0, pitch: 0, roll: 0 };
+
+    // Cars sit on the 4-wheel road pose (same as driving / parking); other objects on the ground point
+    const placeOnGround = (x: number, z: number) => {
+      if (spec.category === 'car') {
+        computeCarRoadPose(x, z, groupObj.rotation.y, spec.length, spec.width, carPose);
+        groupObj.position.set(x, carPose.y, z);
+        groupObj.rotation.order = 'YXZ';
+        groupObj.rotation.x = carPose.pitch;
+        groupObj.rotation.z = carPose.roll;
+      } else {
+        groupObj.position.set(x, getGroundY(x, z), z);
+      }
+    };
 
     const commitTransform = () => {
       const pos = groupObj.position;
       const rotY = groupObj.rotation.y;
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
+      // Commit the exact rounded pose that will be stored, so props and the live group agree
+      const roundedX = Math.round(clampedX * 100) / 100;
+      const roundedZ = Math.round(clampedZ * 100) / 100;
+      placeOnGround(roundedX, roundedZ);
       onUpdate(obj.id, {
-        x: Math.round(clampedX * 100) / 100,
-        z: Math.round(clampedZ * 100) / 100,
+        x: roundedX,
+        z: roundedZ,
         rotationY: rotY,
       });
     };
@@ -120,7 +138,7 @@ const SingleSceneObject: React.FC<{
       const pos = groupObj.position;
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
+      placeOnGround(clampedX, clampedZ);
       requestShadowMapUpdate(1);
       const now = performance.now();
       if (now - lastCommit >= 34) {
@@ -143,8 +161,17 @@ const SingleSceneObject: React.FC<{
     spec.category === 'car'
       ? effectiveHeight + carElevation + 0.22
       : effectiveHeight + 0.22;
-  const groundY = getGroundY(obj.x, obj.z);
-  const rampTilt = spec.category === 'car' ? getRampTilt(obj.x, obj.z, obj.rotationY) : { pitch: 0, roll: 0 };
+  // Cars rest on the road under their 4 wheels (same pose the driving physics uses)
+  const carPose =
+    spec.category === 'car'
+      ? computeCarRoadPose(obj.x, obj.z, obj.rotationY, spec.length, spec.width, {
+          y: 0,
+          pitch: 0,
+          roll: 0,
+        })
+      : null;
+  const groundY = carPose ? carPose.y : getGroundY(obj.x, obj.z);
+  const rampTilt = carPose ?? { pitch: 0, roll: 0 };
 
   const setGroupRef = React.useCallback(
     (el: THREE.Group | null) => {
