@@ -1389,8 +1389,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
           {...playerAvatars}
           cameraMode={cameraMode}
           drivingCarId={drivingCarId}
-          gateOpen={gateOpen}
-          remoteCarStatesRef={remoteCarStatesRef}
         />
       )}
 

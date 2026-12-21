@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { CameraMode } from '../types';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
-import type { MultiplayerPlayer, PlayerPosePacket, RemoteCarLiveState } from '../utils/multiplayer';
+import type { MultiplayerPlayer, PlayerPosePacket } from '../utils/multiplayer';
 import {
   assignPlayerColors,
   getRemotePlayerPose,
@@ -32,6 +32,8 @@ const MAX_EXTRAPOLATION_S = 0.3;
 const BODY_RADIUS = 0.3;
 
 const camPos = new THREE.Vector3();
+const camDir = new THREE.Vector3();
+const clamped: [number, number] = [0, 0];
 let lastShadowTick = 0;
 
 function wrapAngle(a: number): number {
@@ -48,8 +50,6 @@ export interface PlayerAvatarsProps {
 interface RemotePlayersProps extends PlayerAvatarsProps {
   cameraMode: CameraMode;
   drivingCarId: string | null;
-  gateOpen: boolean;
-  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
 }
 
 /**
@@ -63,8 +63,6 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
   onLocalPose,
   cameraMode,
   drivingCarId,
-  gateOpen,
-  remoteCarStatesRef,
 }) => {
   const bots = usePoseBots();
   const everyone = useMemo(
@@ -72,8 +70,6 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
     [players, bots]
   );
   const colors = useMemo(() => assignPlayerColors(everyone), [everyone]);
-  const gateOpenRef = useRef(gateOpen);
-  gateOpenRef.current = gateOpen;
 
   return (
     <>
@@ -87,8 +83,6 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
             key={p.peerId}
             player={p}
             color={colors[p.peerId]}
-            gateOpenRef={gateOpenRef}
-            remoteCarStatesRef={remoteCarStatesRef}
           />
         ))}
     </>
@@ -98,9 +92,7 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
 const RemotePlayerAvatar: React.FC<{
   player: MultiplayerPlayer;
   color: string;
-  gateOpenRef: React.MutableRefObject<boolean>;
-  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
-}> = ({ player, color, gateOpenRef, remoteCarStatesRef }) => {
+}> = ({ player, color }) => {
   const rig = useRef<AvatarRig>(null);
   const label = useRef<THREE.Group>(null);
   const anim = useMemo(() => createAvatarAnimState(), []);
@@ -115,11 +107,9 @@ const RemotePlayerAvatar: React.FC<{
     const s = st.current;
     const pose = getRemotePlayerPose(player.peerId);
     const now = performance.now();
-    const carId = playerRef.current.carId;
-    // Seated in a car: the car itself carries the nick badge, the figure stays hidden
-    const driving =
-      pose?.mode === 'drive' || Boolean(carId && remoteCarStatesRef?.current.has(carId));
-    const visible = Boolean(pose && pose.mode === 'walk' && !driving && now - pose.lastUpdateMs < POSE_STALE_MS);
+    // Seated in a car (roster carId): the car itself carries the nick badge, the figure hides
+    const driving = Boolean(playerRef.current.carId);
+    const visible = Boolean(pose && pose.mode === 'world' && !driving && now - pose.lastUpdateMs < POSE_STALE_MS);
     r.root.visible = visible;
     if (!visible || !pose) {
       s.ready = false;
@@ -143,10 +133,11 @@ const RemotePlayerAvatar: React.FC<{
       s.x += (tx - s.x) * k;
       s.z += (tz - s.z) * k;
     }
-    // Interpolation may cut a corner through a door jamb: keep the body out of walls
-    const [cx, cz] = clampWalkthroughPosition(s.x, s.z, BODY_RADIUS, gateOpenRef.current);
-    s.x = cx;
-    s.z = cz;
+    // Interpolation may cut a corner through a door jamb: keep the body out of walls. The gate
+    // counts as open: its state is per player, and the sender already respected their own.
+    clampWalkthroughPosition(s.x, s.z, BODY_RADIUS, true, clamped);
+    s.x = clamped[0];
+    s.z = clamped[1];
 
     const mx = s.x - prevX;
     const mz = s.z - prevZ;
@@ -190,9 +181,9 @@ const RemotePlayerAvatar: React.FC<{
 };
 
 /**
- * Reports the local player's pose: 10 Hz on foot, 1 Hz in a car or the planner. The camera is
- * sampled every frame, but packets go out from a timer, so a player whose tab is in the
- * background (no animation frames) keeps being seen where they stand instead of timing out.
+ * Reports the local player's pose: 10 Hz in the world (walking or driving), 1 Hz in the planner.
+ * Runs on a timer reading the camera as of the last rendered frame, so a player whose tab is in
+ * the background (no animation frames) keeps being seen where they stand instead of timing out.
  * Dev: `?walkBot=1` walks the local pose along a scripted path instead (two-tab testing).
  */
 const LocalPoseBroadcaster: React.FC<{
@@ -201,24 +192,8 @@ const LocalPoseBroadcaster: React.FC<{
   onLocalPose: (pose: Omit<PlayerPosePacket, 'type' | 'peerId'>) => void;
 }> = ({ cameraMode, drivingCarId, onLocalPose }) => {
   const { camera } = useThree();
-  const sample = useRef({ x: 1.5, y: 0, z: 7.25, rotY: Math.PI / 2 });
-  const mode: PlayerPosePacket['mode'] =
-    cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk';
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  const dir = useMemo(() => new THREE.Vector3(), []);
-  const onPoseRef = useRef(onLocalPose);
-  onPoseRef.current = onLocalPose;
-
-  useFrame(() => {
-    if (modeRef.current !== 'walk') return;
-    camera.getWorldDirection(dir);
-    const s = sample.current;
-    s.x = camera.position.x;
-    s.y = camera.position.y - 1.7;
-    s.z = camera.position.z;
-    s.rotY = Math.atan2(dir.x, dir.z);
-  });
+  const stateRef = useRef({ cameraMode, drivingCarId, onLocalPose });
+  stateRef.current = { cameraMode, drivingCarId, onLocalPose };
 
   useEffect(() => {
     const walkBot =
@@ -227,20 +202,24 @@ const LocalPoseBroadcaster: React.FC<{
     let tick = 0;
     const timer = window.setInterval(() => {
       tick++;
-      const m = modeRef.current;
-      const s = sample.current;
-      if (walkBot && m === 'walk') {
-        const p = scriptedWalkPose((Date.now() - start) / 1000, 0, 1.6);
-        s.x = p.x;
-        s.z = p.z;
-        s.rotY = p.rotY;
-      }
-      const every = m === 'walk' ? 1 : POSE_IDLE_SEND_INTERVAL_MS / POSE_SEND_INTERVAL_MS;
+      const st = stateRef.current;
+      const mode: PlayerPosePacket['mode'] = st.cameraMode === 'walkthrough' ? 'world' : 'plan';
+      const every = mode === 'world' ? 1 : POSE_IDLE_SEND_INTERVAL_MS / POSE_SEND_INTERVAL_MS;
       if (tick % every !== 0) return;
-      onPoseRef.current({ x: s.x, y: s.y, z: s.z, rotY: s.rotY, mode: m });
+      camera.getWorldDirection(camDir);
+      let { x, y, z } = camera.position;
+      let rotY = Math.atan2(camDir.x, camDir.z);
+      if (walkBot && mode === 'world' && !st.drivingCarId) {
+        const p = scriptedWalkPose((Date.now() - start) / 1000, 0, 1.6);
+        x = p.x;
+        z = p.z;
+        y = getGroundY(x, z) + 1.7;
+        rotY = p.rotY;
+      }
+      st.onLocalPose({ x, y, z, rotY, mode });
     }, POSE_SEND_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [camera]);
   return null;
 };
 

@@ -5,13 +5,13 @@
  */
 import type { MultiplayerPlayer, PlayerPosePacket } from './multiplayer';
 
-/** walk = on foot in the walkthrough, drive = seated in a car, plan = in the 3D/2D planner */
-export type PlayerPoseMode = 'walk' | 'drive' | 'plan';
+/** world = in the walkthrough (on foot, or in a car per the roster), plan = in the 3D/2D planner */
+export type PlayerPoseMode = 'world' | 'plan';
 
 export interface RemotePlayerPose {
   peerId: string;
   mode: PlayerPoseMode;
-  /** Newest position from the wire (feet / camera ground point, world units) */
+  /** Newest ground position from the wire (world units; the wire's y = head height is unused) */
   x: number;
   z: number;
   /** Facing angle: forward = (sin rotY, cos rotY), same convention as cars */
@@ -23,7 +23,7 @@ export interface RemotePlayerPose {
   lastUpdateMs: number;
 }
 
-/** Interval between local pose packets while walking (10 Hz) and while planning / driving */
+/** Interval between local pose packets in the world (10 Hz) and in the planner */
 export const POSE_SEND_INTERVAL_MS = 100;
 export const POSE_IDLE_SEND_INTERVAL_MS = 1000;
 /** A pose older than this is hidden (tab crashed, player left without the host noticing yet) */
@@ -41,10 +41,7 @@ export function getRemotePlayerPose(peerId: string): RemotePlayerPose | undefine
 }
 
 function toMode(raw: unknown): PlayerPoseMode {
-  // 'world' is what the voice chat branch sends for "standing in the world"
-  if (raw === 'drive') return 'drive';
-  if (raw === 'plan') return 'plan';
-  return 'walk';
+  return raw === 'world' ? 'world' : 'plan';
 }
 
 function finite(n: unknown): n is number {
@@ -72,7 +69,7 @@ export function ingestPlayerPose(packet: PlayerPosePacket): void {
     return;
   }
   const dt = (now - prev.lastUpdateMs) / 1000;
-  if (dt > 0.02 && dt < 1.5 && prev.mode === 'walk' && mode === 'walk') {
+  if (dt > 0.02 && dt < 1.5 && prev.mode === 'world' && mode === 'world') {
     // Smooth the estimate a bit: packets arrive with jitter
     const nvx = (packet.x - prev.x) / dt;
     const nvz = (packet.z - prev.z) / dt;
@@ -228,7 +225,7 @@ export function startPoseBots(count: number): PoseBot[] {
     const start = Date.now();
     const timer = window.setInterval(() => {
       const p = scriptedWalkPose((Date.now() - start) / 1000, i, speed);
-      ingestPlayerPose({ type: 'player_pose', peerId, x: p.x, y: 0, z: p.z, rotY: p.rotY, mode: 'walk' });
+      ingestPlayerPose({ type: 'player_pose', peerId, x: p.x, y: 1.7, z: p.z, rotY: p.rotY, mode: 'world' });
     }, POSE_SEND_INTERVAL_MS);
     bots.push({
       player: { peerId, nickname: `Bot ${i + 1}`, carId: null, isHost: false },

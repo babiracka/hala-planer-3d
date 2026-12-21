@@ -4,7 +4,7 @@ import { ingestPlayerPose } from './playerPresence';
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-// v4: `player_pose` packets (where every player stands, for avatars and proximity voice).
+// v4: `player_pose` packets (player positions: avatars + voice chat).
 const PEER_PREFIX = 'smardzow-hala-v4-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -34,9 +34,11 @@ export interface CarStatePacket {
 }
 
 /**
- * Where a player is, ~10 Hz on foot (1 Hz otherwise). x/y/z = feet position, rotY = look yaw
- * (forward = (sin rotY, cos rotY)). `walk` = on foot in the walkthrough, `drive` = in a car,
- * `plan` = in the 3D/2D planner. Received poses land in playerPresence.ts.
+ * Where a player is (camera / head position), ~10 Hz in the world, 1 Hz in the planner.
+ * rotY = look yaw, forward = (sin rotY, cos rotY). `mode: 'plan'` = the player is in the 3D/2D
+ * planner, not standing in the world. Whether a 'world' player sits in a car comes from the
+ * roster's carId. Same shape as the proximity voice branch. Received poses land in
+ * playerPresence.ts.
  */
 export interface PlayerPosePacket {
   type: 'player_pose';
@@ -45,7 +47,7 @@ export interface PlayerPosePacket {
   y: number;
   z: number;
   rotY: number;
-  mode: 'walk' | 'drive' | 'plan';
+  mode: 'world' | 'plan';
 }
 
 export interface RemoteCarLiveState {
