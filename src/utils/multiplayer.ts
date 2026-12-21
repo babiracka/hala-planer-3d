@@ -1,8 +1,9 @@
 import Peer, { DataConnection } from 'peerjs';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
-// v2: layout sync protocol (host revisions + guest edits with acks) is not compatible with v1 clients
-const PEER_PREFIX = 'smardzow-hala-v2-';
+// Bump on every incompatible wire change so old and new builds never share a room.
+// v3: host revisions + guest edits with acks and separate `added`.
+const PEER_PREFIX = 'smardzow-hala-v3-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';

@@ -11,7 +11,7 @@ import {
 import { YARD } from './geometry';
 
 const MAX_LABEL_LENGTH = 60;
-const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 /** Wraps an angle to (-π, π]; huge values would also break PeerJS binary serialization. */
 export function normalizeAngle(a: number): number {

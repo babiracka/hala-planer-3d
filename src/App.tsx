@@ -174,6 +174,7 @@ export function App() {
   const pendingEditsRef = useRef<Array<{ seq: number; edit: LayoutEdit }>>([]);
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
+  const mpConnectingRef = useRef(false);
   // When the oldest unsent local edit was made (caps the debounce, see the publish effect)
   const unsentSinceRef = useRef<number | null>(null);
   const drivingCarIdRef = useRef<string | null>(null);
@@ -436,6 +437,11 @@ export function App() {
 
   const handleEnterCar = useCallback(
     (carId: string): boolean => {
+      // Joining a room: the room's hall (and who drives what) isn't known yet
+      if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
+        showToast('Poczekaj, aż połączysz się z pokojem');
+        return false;
+      }
       // Block entering a car currently claimed by another multiplayer player
       const otherOccupant = mpPlayersRef.current.find(
         (p) => p.carId === carId && p.peerId !== mpLocalPeerIdRef.current
@@ -533,6 +539,8 @@ export function App() {
   useEffect(() => {
     const manager = new MultiplayerManager({
       onStatusChange: (status, err) => {
+        mpConnectingRef.current = status === 'connecting';
+        if (status === 'error' || status === 'disconnected') awaitingRoomLayoutRef.current = false;
         setMpStatus(status);
         setMpError(err ?? null);
         if (status === 'disconnected') {
@@ -551,14 +559,7 @@ export function App() {
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
           syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
-          if (!manager.isRoomHost()) {
-            awaitingRoomLayoutRef.current = true;
-            // We hold no claim in this room: stop driving whatever we drove offline
-            if (drivingCarIdRef.current) {
-              drivingCarIdRef.current = null;
-              setDrivingCarId(null);
-            }
-          }
+          if (!manager.isRoomHost()) awaitingRoomLayoutRef.current = true;
         }
         // Clean up any remote car entries whose owner no longer claims them
         const activeRemoteCarIds = new Set(
@@ -723,7 +724,7 @@ export function App() {
   useEffect(() => {
     const manager = mpManagerRef.current;
     const base = syncBaselineRef.current;
-    if (!manager || !manager.isInRoom() || !base) return;
+    if (!manager || !manager.isInRoom() || !base || awaitingRoomLayoutRef.current) return;
     if (base.objects === objects && base.liftHeight === liftHeight) {
       unsentSinceRef.current = null;
       return;
@@ -735,7 +736,7 @@ export function App() {
     const delay = Math.max(0, Math.min(250, 1000 - (now - unsentSinceRef.current)));
     const timer = window.setTimeout(() => {
       const baseline = syncBaselineRef.current;
-      if (!baseline) return;
+      if (!baseline || awaitingRoomLayoutRef.current) return;
       unsentSinceRef.current = null;
       const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
       const edit = diffLayout(state, baseline);
@@ -751,15 +752,32 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [objects, liftHeight]);
 
+  // Step out of the car before connecting, so its exit pose is committed to the offline hall
+  // and can't leak into the room as a guest edit (we hold no claim there yet).
+  const runAfterLeavingCar = useCallback((action: () => void) => {
+    if (!drivingCarIdRef.current) {
+      action();
+      return;
+    }
+    drivingCarIdRef.current = null;
+    setDrivingCarId(null);
+    window.setTimeout(action, 100);
+  }, []);
+
   const handleMpCreateRoom = useCallback(() => {
-    mpManagerRef.current?.createRoom(mpNickname);
-  }, [mpNickname]);
+    runAfterLeavingCar(() => mpManagerRef.current?.createRoom(mpNickname));
+  }, [mpNickname, runAfterLeavingCar]);
 
   const handleMpJoinRoom = useCallback(
     (code: string) => {
-      mpManagerRef.current?.joinRoom(code, mpNickname);
+      runAfterLeavingCar(() => {
+        mpManagerRef.current?.joinRoom(code, mpNickname);
+        // Set after joinRoom (it disconnects first, which resets this): no edits or car
+        // claims until the host's layout arrives
+        if (mpConnectingRef.current) awaitingRoomLayoutRef.current = true;
+      });
     },
-    [mpNickname]
+    [mpNickname, runAfterLeavingCar]
   );
 
   const handleMpLeaveRoom = useCallback(() => {
