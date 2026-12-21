@@ -66,7 +66,8 @@ export function flatPolygon(pts: Point2[], y: number, tile: number, colorHex = '
 /**
  * Constant-width strip along a polyline (mitred joins), e.g. a road or path.
  * `strip` UVs run U along the centreline (1 unit = `tile` m) and V 0..1 across the width,
- * matching road textures that paint edge lines across V; otherwise UVs are world-space.
+ * matching road textures that paint edge lines across V; `plain` keeps the same U but samples only the
+ * unmarked asphalt band (V 0.1..0.4, between the edge line and the centre dash); otherwise UVs are world-space.
  */
 export function flatRibbon(
   line: Point2[],
@@ -74,7 +75,7 @@ export function flatRibbon(
   y: number,
   tile: number,
   colorHex = '#ffffff',
-  uvMode: 'world' | 'strip' = 'world'
+  uvMode: 'world' | 'strip' | 'plain' = 'world'
 ): THREE.BufferGeometry {
   const half = width / 2;
   const left: Point2[] = [];
@@ -113,7 +114,8 @@ export function flatRibbon(
     const u1 = (dist + segLen) / tile;
     dist += segLen;
     const quad: Point2[] = [left[i], right[i], right[i + 1], left[i + 1]];
-    const quadUv: Point2[] = [[u0, 0], [u0, 1], [u1, 1], [u1, 0]];
+    const [v0, v1] = uvMode === 'plain' ? [0.1, 0.4] : [0, 1];
+    const quadUv: Point2[] = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]];
     for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
       const cross = (quad[b][0] - quad[a][0]) * (quad[c][1] - quad[a][1]) - (quad[b][1] - quad[a][1]) * (quad[c][0] - quad[a][0]);
       const tri = cross < 0 ? [a, b, c] : [a, c, b];
@@ -125,7 +127,7 @@ export function flatRibbon(
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  return finalize(g, y, tile, colorHex, uvMode === 'strip' ? uvs : undefined);
+  return finalize(g, y, tile, colorHex, uvMode === 'world' ? undefined : uvs);
 }
 
 export function mergeFlat(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
