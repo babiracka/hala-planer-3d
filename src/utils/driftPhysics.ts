@@ -791,5 +791,18 @@ export function stepCarSuspension(
   }
   ds.suspPrevVx = ds.vx;
   ds.suspPrevVz = ds.vz;
-  stepSuspension(ds, driftSpec, ds.x, ds.z, ds.rotY, carSpec.length, carSpec.width, aLong, aLat, dt);
+  // `colliding` marks wall / car hits: only those velocity jumps become an impact impulse
+  stepSuspension(
+    ds,
+    driftSpec,
+    ds.x,
+    ds.z,
+    ds.rotY,
+    carSpec.length,
+    carSpec.width,
+    aLong,
+    aLat,
+    dt,
+    ds.colliding
+  );
 }

@@ -90,6 +90,8 @@ const ROAD_KICK_GAIN = 0.75;
 const BUMP_RESTITUTION = 0.3;
 /** Clamp for chassis acceleration fed into the springs (m/s^2) */
 const MAX_ACCEL = 15;
+/** Ceiling for non-impact accelerations fed into the springs (m/s^2), above any tyre grip */
+const MAX_SUSTAINED_ACCEL = 24;
 const SUBSTEPS = 4;
 /** Max body angular-velocity kick from a single impact (rad/s) */
 const MAX_IMPACT_KICK = 1.2;
@@ -196,31 +198,54 @@ function sampleRoad(
 }
 
 /**
- * Keep one wheel's spring deflection within its stops.
+ * Keep every wheel's spring deflection within its bump / rebound stops.
  * Corner deflection (m, + = extended) = heave + a * pitch + b * roll, where
- * a = +half-wheelbase for rear / - for front (pitch + = nose down) and
+ * a = -half-wheelbase for front / + for rear (pitch + = nose down) and
  * b = +half-track for left / - for right (roll + = left side up).
- * A violation is removed along the corner gradient (minimum change to the body pose)
- * and the corner's closing velocity bounces off the rubber stop.
+ * Symmetric Jacobi solve: all violated corners are evaluated against the same pose and
+ * their minimum-change corrections averaged, so symmetric loads (pure braking, a straight
+ * ramp) never create roll. A few passes converge; closing velocity bounces off the rubber.
  */
-function enforceCornerStop(s: SuspensionState, a: number, b: number, compMax: number, extMax: number): void {
-  const d = s.heave + a * s.bodyPitch + b * s.bodyRoll;
-  let excess = 0;
-  if (d < -compMax) excess = d + compMax;
-  else if (d > extMax) excess = d - extMax;
-  else return;
-  const g2 = 1 + a * a + b * b;
-  const k = excess / g2;
-  s.heave -= k;
-  s.bodyPitch -= k * a;
-  s.bodyRoll -= k * b;
-  const vn = s.heaveVel + a * s.pitchVel + b * s.rollVel;
-  // Only reflect motion that drives further into the stop
-  if (vn * excess > 0) {
-    const kv = ((1 + BUMP_RESTITUTION) * vn) / g2;
-    s.heaveVel -= kv;
-    s.pitchVel -= kv * a;
-    s.rollVel -= kv * b;
+function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: number, extMax: number): void {
+  for (let pass = 0; pass < 4; pass++) {
+    let dH = 0;
+    let dP = 0;
+    let dR = 0;
+    let dVH = 0;
+    let dVP = 0;
+    let dVR = 0;
+    let active = 0;
+    for (let ci = 0; ci < 4; ci++) {
+      const a = ci < 2 ? -hw : hw;
+      const b = (ci & 1) === 0 ? ht : -ht;
+      const d = s.heave + a * s.bodyPitch + b * s.bodyRoll;
+      let excess = 0;
+      if (d < -compMax) excess = d + compMax;
+      else if (d > extMax) excess = d - extMax;
+      else continue;
+      active++;
+      const g2 = 1 + a * a + b * b;
+      const k = excess / g2;
+      dH -= k;
+      dP -= k * a;
+      dR -= k * b;
+      const vn = s.heaveVel + a * s.pitchVel + b * s.rollVel;
+      // Only reflect motion that drives further into the stop
+      if (vn * excess > 0) {
+        const kv = ((1 + BUMP_RESTITUTION) * vn) / g2;
+        dVH -= kv;
+        dVP -= kv * a;
+        dVR -= kv * b;
+      }
+    }
+    if (active === 0) return;
+    const inv = 1 / active;
+    s.heave += dH * inv;
+    s.bodyPitch += dP * inv;
+    s.bodyRoll += dR * inv;
+    s.heaveVel += dVH * inv;
+    s.pitchVel += dVP * inv;
+    s.rollVel += dVR * inv;
   }
 }
 
@@ -239,7 +264,8 @@ export function stepSuspension(
   carWidth: number,
   aLong: number,
   aLat: number,
-  dt: number
+  dt: number,
+  impact = false
 ): void {
   sampleRoad(s, x, z, rotY, carLength, carWidth, dt);
 
@@ -247,10 +273,12 @@ export function stepSuspension(
     // An acceleration beyond what tyres can sustain is an impact: its whole velocity change
     // becomes one bounded impulse (and no sustained spring input that frame), so the body
     // response does not depend on how many frames the velocity change was spread over.
-    const longImpact = Math.abs(aLong) > MAX_ACCEL;
-    const latImpact = Math.abs(aLat) > MAX_ACCEL;
-    const al = longImpact ? 0 : aLong;
-    const at = latImpact ? 0 : aLat;
+    // Sustained accelerations (braking, cornering, handbrake) always go through the springs,
+    // clamped to what tyres can deliver. Only a collision frame becomes an impulse.
+    const longImpact = impact && Math.abs(aLong) > MAX_ACCEL;
+    const latImpact = impact && Math.abs(aLat) > MAX_ACCEL;
+    const al = longImpact ? 0 : clamp(aLong, -MAX_SUSTAINED_ACCEL, MAX_SUSTAINED_ACCEL);
+    const at = latImpact ? 0 : clamp(aLat, -MAX_SUSTAINED_ACCEL, MAX_SUSTAINED_ACCEL);
     const impulseLong = longImpact ? aLong * dt : 0;
     const impulseLat = latImpact ? aLat * dt : 0;
 
@@ -294,12 +322,7 @@ export function stepSuspension(
       s.bodyRoll += s.rollVel * h;
 
       // Bump stops (dobicie) and rebound stops at each of the 4 wheels
-      for (let pass = 0; pass < 2; pass++) {
-        enforceCornerStop(s, -hw, ht, compMax, extMax); // front-left
-        enforceCornerStop(s, -hw, -ht, compMax, extMax); // front-right
-        enforceCornerStop(s, hw, ht, compMax, extMax); // rear-left
-        enforceCornerStop(s, hw, -ht, compMax, extMax); // rear-right
-      }
+      solveCornerStops(s, hw, ht, compMax, extMax);
     }
   }
 

@@ -115,10 +115,13 @@ const SingleSceneObject: React.FC<{
       const rotY = groupObj.rotation.y;
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      placeOnGround(clampedX, clampedZ);
+      // Commit the exact rounded pose that will be stored, so props and the live group agree
+      const roundedX = Math.round(clampedX * 100) / 100;
+      const roundedZ = Math.round(clampedZ * 100) / 100;
+      placeOnGround(roundedX, roundedZ);
       onUpdate(obj.id, {
-        x: Math.round(clampedX * 100) / 100,
-        z: Math.round(clampedZ * 100) / 100,
+        x: roundedX,
+        z: roundedZ,
         rotationY: rotY,
       });
     };
