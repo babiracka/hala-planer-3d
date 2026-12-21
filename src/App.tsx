@@ -147,7 +147,9 @@ export function App() {
   const [openDoorCarIds, setOpenDoorCarIds] = useState<Record<string, boolean>>({});
   const [nearbyCarId, setNearbyCarId] = useState<string | null>(null);
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
-  const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>('cockpit');
+  const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
+    detectMobileDevice() ? 'chase' : 'cockpit'
+  );
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);

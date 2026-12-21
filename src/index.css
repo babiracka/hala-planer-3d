@@ -24,6 +24,7 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #0f172a;
   color: var(--text-main);
@@ -32,8 +33,9 @@ body,
 .app-shell {
   display: flex;
   flex-direction: column;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   user-select: none;
 }
 
@@ -1767,15 +1769,18 @@ textarea {
 }
 
 .mobile-drive-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 50;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  z-index: 60;
   pointer-events: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(22px, calc(env(safe-area-inset-bottom) + 14px)) max(10px, env(safe-area-inset-left));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1909,29 +1914,98 @@ textarea {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
+  width: 100%;
 }
 
-.mobile-steer-pad {
+/* Asphalt-style unified slide-to-steer rocker */
+.mobile-steer-rocker {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: stretch;
+  width: clamp(148px, 44vw, 200px);
+  height: clamp(78px, 14dvh, 96px);
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(15, 23, 42, 0.64);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-rocker-half {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  transition: background 0.07s ease, color 0.07s ease;
+}
+
+.mobile-rocker-half.pressed {
+  background: rgba(37, 99, 235, 0.9);
+  color: #ffffff;
+}
+
+.mobile-rocker-divider {
+  width: 1.5px;
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .mobile-pedal-pad {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
   pointer-events: auto;
+}
+
+.mobile-top-pedal-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-autogas-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 11px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-autogas-btn.active {
+  background: rgba(22, 163, 74, 0.92);
+  border-color: #bbf7d0;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.5);
 }
 
 .mobile-pedal-row {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 
 .mobile-ctrl-btn {
@@ -1942,12 +2016,12 @@ textarea {
   gap: 3px;
   border-radius: 18px;
   border: 2px solid rgba(255, 255, 255, 0.28);
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(15, 23, 42, 0.65);
   color: #f8fafc;
   font-weight: 800;
   letter-spacing: 0.04em;
   backdrop-filter: blur(8px);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1955,25 +2029,14 @@ textarea {
   transition: transform 0.06s ease, background 0.08s ease, border-color 0.08s ease;
 }
 
-.mobile-ctrl-btn.steer {
-  width: 78px;
-  height: 78px;
-}
-
-.mobile-ctrl-btn.steer.pressed {
-  transform: scale(0.93);
-  background: rgba(37, 99, 235, 0.85);
-  border-color: #93c5fd;
-}
-
 .mobile-ctrl-btn.drift {
   flex-direction: row;
-  width: 156px;
-  height: 52px;
-  border-radius: 14px;
-  font-size: 14px;
-  background: rgba(194, 65, 12, 0.68);
-  border-color: rgba(251, 146, 60, 0.78);
+  width: clamp(92px, 26vw, 120px);
+  height: 44px;
+  border-radius: 13px;
+  font-size: 13px;
+  background: rgba(194, 65, 12, 0.78);
+  border-color: rgba(251, 146, 60, 0.85);
   color: #ffedd5;
 }
 
@@ -1986,30 +2049,30 @@ textarea {
 }
 
 .mobile-ctrl-btn.brake {
-  width: 72px;
-  height: 72px;
-  font-size: 12px;
-  background: rgba(127, 29, 29, 0.68);
-  border-color: rgba(248, 113, 113, 0.65);
+  width: clamp(66px, 19vw, 82px);
+  height: clamp(66px, 12dvh, 76px);
+  font-size: 11.5px;
+  background: rgba(127, 29, 29, 0.74);
+  border-color: rgba(248, 113, 113, 0.72);
 }
 
 .mobile-ctrl-btn.brake.pressed {
   transform: scale(0.93);
-  background: rgba(220, 38, 38, 0.92);
+  background: rgba(220, 38, 38, 0.94);
   border-color: #fecaca;
 }
 
 .mobile-ctrl-btn.gas {
-  width: 76px;
-  height: 92px;
+  width: clamp(74px, 21vw, 92px);
+  height: clamp(82px, 15dvh, 96px);
   font-size: 14px;
-  background: rgba(20, 83, 45, 0.72);
-  border-color: rgba(74, 222, 128, 0.72);
+  background: rgba(20, 83, 45, 0.78);
+  border-color: rgba(74, 222, 128, 0.78);
 }
 
 .mobile-ctrl-btn.gas.pressed {
   transform: scale(0.94);
-  background: rgba(22, 163, 74, 0.94);
+  background: rgba(22, 163, 74, 0.96);
   border-color: #bbf7d0;
   box-shadow: 0 0 22px rgba(34, 197, 94, 0.55);
 }
