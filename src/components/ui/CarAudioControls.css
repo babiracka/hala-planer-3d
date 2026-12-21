@@ -1,0 +1,17 @@
+.car-audio-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.car-audio-volume {
+  width: 78px;
+  height: 4px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.car-audio-volume:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

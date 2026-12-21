@@ -1,0 +1,299 @@
+import { CarAudioBuffers, startLoop } from './carAudioBuffers';
+import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engineModel';
+
+/**
+ * Synthesised engine voice (Web Audio, no samples).
+ *
+ *   osc (PeriodicWave: one engine cycle, firing-order harmonics + uneven sub-orders)
+ *     -> drive gain -> waveshaper (asymmetric tanh = rasp on load)
+ *   noise -> bandpass -> AM at firing rate (intake / exhaust breath) ----+
+ *     -> lowpass (cutoff follows firing frequency & load) -> burble AM -> level -> out
+ *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
+ *   turbo whistle (sine) ----------------------------------------------------------> out
+ *   one-shots: exhaust pops, two-stroke coughs, blow-off ---------------------------> out
+ *
+ * `update()` only schedules AudioParam ramps (setTargetAtTime): no allocation per frame.
+ */
+
+const waveCache = new WeakMap<EngineSpec, PeriodicWave>();
+let shaperCurve: Float32Array<ArrayBuffer> | null = null;
+
+const HARMONICS = 72;
+
+function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
+  const hit = waveCache.get(spec);
+  if (hit) return hit;
+  const F = firingOrder(spec);
+  const real = new Float32Array(HARMONICS + 1);
+  const imag = new Float32Array(HARMONICS + 1);
+  for (let k = 1; k <= HARMONICS; k++) {
+    const m = k / F;
+    let a: number;
+    if (k % F === 0) {
+      // Firing pulses and their overtones
+      a = 1 / Math.pow(m, spec.rolloff);
+    } else {
+      // Cylinder-to-cylinder differences leak energy into the other engine orders
+      a = (spec.uneven * 0.7) / Math.pow(m + 0.6, spec.rolloff);
+    }
+    if (spec.layout === 'boxer4' && k % 2 === 0 && k % F !== 0) {
+      // Unequal-length headers: strong once-per-revolution order ("boxer rumble")
+      a += 0.45 / Math.pow(m + 0.3, spec.rolloff);
+    }
+    if (spec.layout === 'inline6' && k % 3 === 0) {
+      // Six-cylinder wail: 1.5 order of the revolution helps the smooth top end
+      a *= 1.25;
+    }
+    if (spec.layout === 'twoStrokeTwin' && k % F === 0 && (k / F) % 2 === 1) {
+      // Ring-ding: odd multiples of the firing order stay loud (thin, buzzy pulse)
+      a *= 1.5;
+    }
+    // Cosine phases line the harmonics up into sharp pressure pulses (like real exhaust pulses)
+    real[k] = a;
+    imag[k] = 0;
+  }
+  const wave = ctx.createPeriodicWave(real, imag);
+  waveCache.set(spec, wave);
+  return wave;
+}
+
+function getShaperCurve(): Float32Array<ArrayBuffer> {
+  if (shaperCurve) return shaperCurve;
+  const n = 2048;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    // Asymmetric soft clip: even harmonics, a "chrapliwy" exhaust edge when driven hard
+    c[i] = x >= 0 ? Math.tanh(x * 1.6) : Math.tanh(x * 1.15) * 0.88;
+  }
+  shaperCurve = c;
+  return c;
+}
+
+const TAU = 0.03;
+
+export class EngineVoice {
+  readonly out: GainNode;
+  private readonly ctx: AudioContext;
+  private readonly buffers: CarAudioBuffers;
+  private readonly osc: OscillatorNode;
+  private readonly drive: GainNode;
+  private readonly shaper: WaveShaperNode;
+  private readonly lp: BiquadFilterNode;
+  private readonly burbleAm: GainNode;
+  private readonly burbleOsc: OscillatorNode;
+  private readonly burbleDepth: GainNode;
+  private readonly level: GainNode;
+  private readonly noiseBp: BiquadFilterNode;
+  private readonly noiseAm: GainNode;
+  private readonly noiseAmOsc: OscillatorNode;
+  private readonly noiseAmDepth: GainNode;
+  private readonly noiseGain: GainNode;
+  private readonly starterOsc: OscillatorNode;
+  private readonly starterAm: GainNode;
+  private readonly starterAmOsc: OscillatorNode;
+  private readonly starterGain: GainNode;
+  private readonly whistleOsc: OscillatorNode;
+  private readonly whistleGain: GainNode;
+  private spec: EngineSpec | null = null;
+  /** Last values pushed to the graph (debug / tests) */
+  readonly debug = { level: 0, freq: 0, firing: 0, cutoff: 0, drive: 0, noise: 0, starter: 0, whistle: 0 };
+
+  constructor(ctx: AudioContext, buffers: CarAudioBuffers) {
+    this.ctx = ctx;
+    this.buffers = buffers;
+    this.out = ctx.createGain();
+
+    this.osc = ctx.createOscillator();
+    this.osc.frequency.value = 10;
+    this.drive = ctx.createGain();
+    this.drive.gain.value = 0.6;
+    this.shaper = ctx.createWaveShaper();
+    this.shaper.curve = getShaperCurve();
+    this.shaper.oversample = '2x';
+    this.lp = ctx.createBiquadFilter();
+    this.lp.type = 'lowpass';
+    this.lp.frequency.value = 800;
+    this.lp.Q.value = 0.8;
+    this.burbleAm = ctx.createGain();
+    this.burbleAm.gain.value = 1;
+    this.burbleOsc = ctx.createOscillator();
+    this.burbleOsc.type = 'sine';
+    this.burbleOsc.frequency.value = 10;
+    this.burbleDepth = ctx.createGain();
+    this.burbleDepth.gain.value = 0;
+    this.level = ctx.createGain();
+    this.level.gain.value = 0;
+
+    this.osc.connect(this.drive);
+    this.drive.connect(this.shaper);
+    this.shaper.connect(this.lp);
+    this.lp.connect(this.burbleAm);
+    this.burbleOsc.connect(this.burbleDepth);
+    this.burbleDepth.connect(this.burbleAm.gain);
+    this.burbleAm.connect(this.level);
+    this.level.connect(this.out);
+
+    // Breath: noise band around the exhaust note, chopped at the firing rate
+    const noise = startLoop(ctx, buffers.white);
+    this.noiseBp = ctx.createBiquadFilter();
+    this.noiseBp.type = 'bandpass';
+    this.noiseBp.frequency.value = 400;
+    this.noiseBp.Q.value = 0.9;
+    this.noiseAm = ctx.createGain();
+    this.noiseAm.gain.value = 0.5;
+    this.noiseAmOsc = ctx.createOscillator();
+    this.noiseAmOsc.frequency.value = 30;
+    this.noiseAmDepth = ctx.createGain();
+    this.noiseAmDepth.gain.value = 0.5;
+    this.noiseGain = ctx.createGain();
+    this.noiseGain.gain.value = 0;
+    noise.connect(this.noiseBp);
+    this.noiseBp.connect(this.noiseAm);
+    this.noiseAmOsc.connect(this.noiseAmDepth);
+    this.noiseAmDepth.connect(this.noiseAm.gain);
+    this.noiseAm.connect(this.noiseGain);
+    this.noiseGain.connect(this.lp);
+
+    // Starter motor: geared whine pulsing with each compression stroke
+    this.starterOsc = ctx.createOscillator();
+    this.starterOsc.type = 'sawtooth';
+    this.starterOsc.frequency.value = 145;
+    const starterLp = ctx.createBiquadFilter();
+    starterLp.type = 'lowpass';
+    starterLp.frequency.value = 1300;
+    this.starterAm = ctx.createGain();
+    this.starterAm.gain.value = 0.55;
+    this.starterAmOsc = ctx.createOscillator();
+    this.starterAmOsc.frequency.value = 7;
+    const starterAmDepth = ctx.createGain();
+    starterAmDepth.gain.value = 0.45;
+    this.starterGain = ctx.createGain();
+    this.starterGain.gain.value = 0;
+    this.starterOsc.connect(starterLp);
+    starterLp.connect(this.starterAm);
+    this.starterAmOsc.connect(starterAmDepth);
+    starterAmDepth.connect(this.starterAm.gain);
+    this.starterAm.connect(this.starterGain);
+    this.starterGain.connect(this.out);
+
+    // Turbo whistle (silent unless the tuning adds a turbo)
+    this.whistleOsc = ctx.createOscillator();
+    this.whistleOsc.type = 'sine';
+    this.whistleOsc.frequency.value = 3000;
+    this.whistleGain = ctx.createGain();
+    this.whistleGain.gain.value = 0;
+    this.whistleOsc.connect(this.whistleGain);
+    this.whistleGain.connect(this.out);
+
+    const t = ctx.currentTime;
+    this.osc.start(t);
+    this.burbleOsc.start(t);
+    this.noiseAmOsc.start(t);
+    this.starterOsc.start(t);
+    this.starterAmOsc.start(t);
+    this.whistleOsc.start(t);
+  }
+
+  /** Switch engine character (on car change). */
+  setSpec(spec: EngineSpec): void {
+    if (this.spec === spec) return;
+    this.spec = spec;
+    this.osc.setPeriodicWave(buildWave(this.ctx, spec));
+    this.burbleDepth.gain.setTargetAtTime(spec.burble * 0.5, this.ctx.currentTime, 0.05);
+  }
+
+  /** Push the engine state into the graph. */
+  update(st: EngineState): void {
+    const spec = this.spec;
+    if (!spec) return;
+    const t = this.ctx.currentTime;
+    const rpm = st.rpm;
+    const load = st.load;
+    const rpmFrac = Math.min(1, rpm / spec.redlineRpm);
+    const cycle = Math.max(1, cycleHz(spec, rpm));
+    const firing = Math.max(1, firingHz(spec, rpm));
+    const cranking = st.mode === 'crank';
+
+    // Running factor: fades the combustion sound in as the engine catches and out as it stops
+    const runF = st.mode === 'run' ? 1 : Math.min(1, Math.max(0, (rpm - 250) / (spec.idleRpm * 0.7)));
+    const overrunDip = st.overrun ? 0.72 : 1;
+    const level =
+      spec.volume * 0.32 * runF * overrunDip * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
+    const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0);
+    const cutoff = Math.min(
+      9500,
+      // Floor keeps the idle audible on small speakers (fundamental is often < 40 Hz)
+      Math.max(380 + 500 * load, firing * spec.brightness * (0.5 + 0.9 * load + 0.25 * rpmFrac))
+    );
+    const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.25 : 0)) * (0.4 + 0.6 * rpmFrac);
+
+    this.osc.frequency.setTargetAtTime(cycle, t, 0.012);
+    this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
+    this.noiseAmOsc.frequency.setTargetAtTime(firing, t, 0.012);
+    this.noiseBp.frequency.setTargetAtTime(Math.min(6000, firing * 3.2 + 180), t, TAU);
+    this.drive.gain.setTargetAtTime(drive, t, TAU);
+    this.lp.frequency.setTargetAtTime(cutoff, t, TAU);
+    this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);
+    this.noiseGain.gain.setTargetAtTime(noise, t, TAU);
+
+    // Starter motor follows the cranking speed
+    const starter = cranking ? 0.07 * spec.volume : 0;
+    this.starterGain.gain.setTargetAtTime(starter, t, cranking ? 0.02 : 0.06);
+    if (cranking) {
+      this.starterOsc.frequency.setTargetAtTime(120 + rpm * 0.16, t, 0.05);
+      this.starterAmOsc.frequency.setTargetAtTime((rpm / 60) * (spec.cylinders / (spec.strokes === 4 ? 2 : 1)), t, 0.05);
+    }
+
+    // Turbo whistle rises with boost
+    const whistle = spec.turbo * st.boost * 0.045;
+    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.05);
+    this.whistleOsc.frequency.setTargetAtTime(1800 + st.boost * 5200 + rpmFrac * 900, t, 0.08);
+
+    const d = this.debug;
+    d.level = level;
+    d.freq = cycle;
+    d.firing = firing;
+    d.cutoff = cutoff;
+    d.drive = drive;
+    d.noise = noise;
+    d.starter = starter;
+    d.whistle = whistle;
+
+    // One-shots queued by the model
+    if (st.pendingPops > 0) {
+      const n = Math.min(st.pendingPops, 5);
+      for (let i = 0; i < n; i++) {
+        this.oneShot(this.buffers.pop, t + i * (0.04 + Math.random() * 0.09), (0.25 + Math.random() * 0.25) * spec.volume, 0.75 + Math.random() * 0.5);
+      }
+      st.pendingPops = 0;
+    }
+    if (st.pendingCoughs > 0) {
+      const n = Math.min(st.pendingCoughs, 3);
+      for (let i = 0; i < n; i++) {
+        this.oneShot(this.buffers.cough, t + i * (0.12 + Math.random() * 0.1), 0.35 * spec.volume, 0.85 + Math.random() * 0.3);
+      }
+      st.pendingCoughs = 0;
+    }
+    if (st.pendingBlowOff > 0) {
+      this.oneShot(this.buffers.blowOff, t, 0.25 * spec.turbo, 0.9 + Math.random() * 0.2);
+      st.pendingBlowOff = 0;
+    }
+  }
+
+  /** Rare event sound (pop, cough, blow-off): the only nodes created after construction. */
+  private oneShot(buffer: AudioBuffer, when: number, gain: number, rate: number): void {
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.out);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    src.start(when);
+  }
+}
