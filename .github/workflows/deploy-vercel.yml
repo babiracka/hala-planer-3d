@@ -1,0 +1,53 @@
+name: Deploy to Vercel Production
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: vercel-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERCEL_ORG_ID: team_ZluAyl0NngqYIBIzYo7JsdIV
+  VERCEL_PROJECT_ID: prj_O64OAhLmeJJTkw0xt2TFQ65mBfF5
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript & Vite build check
+        run: npx tsc --noEmit && npm run build
+
+      - name: Install Vercel CLI
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel environment configuration
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build Vercel production artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy to Vercel production
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: vercel deploy --prebuilt --prod --yes --token=${{ secrets.VERCEL_TOKEN }}

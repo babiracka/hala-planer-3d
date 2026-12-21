@@ -1,5 +1,6 @@
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D, YARD } from './geometry';
+import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
 
@@ -245,6 +246,84 @@ function obbOverlapsObb(a: Float64Array, b: Float64Array): boolean {
   return testAxes(a) && testAxes(b);
 }
 
+export interface CarCollisionHit {
+  /** Unit push-out normal pointing AWAY from the hit car (towards our car) */
+  nx: number;
+  nz: number;
+  /** Overlap penetration depth in meters (> 0) */
+  penetration: number;
+  /** Hit car's live velocity (0, 0 for parked cars) */
+  otherVx: number;
+  otherVz: number;
+  /** Hit car's center X/Z */
+  otherX: number;
+  otherZ: number;
+}
+
+/**
+ * Computes the Minimum Translation Vector (MTV) between two overlapping OBBs (a = our car, b = other car).
+ * Returns null if separated, or { nx, nz, penetration } pointing from b toward a.
+ */
+function obbOverlapMTV(
+  a: Float64Array,
+  ax: number,
+  az: number,
+  b: Float64Array,
+  bx: number,
+  bz: number
+): { nx: number; nz: number; penetration: number } | null {
+  let minOverlap = Infinity;
+  let bestNx = 0;
+  let bestNz = 0;
+
+  const testPolyAxes = (poly: Float64Array): boolean => {
+    for (let i = 0; i < 4; i += 2) {
+      const rawNx = -(poly[i + 3] - poly[i + 1]);
+      const rawNz = poly[i + 2] - poly[i];
+      const len = Math.hypot(rawNx, rawNz);
+      if (len < 1e-6) continue;
+      const nx = rawNx / len;
+      const nz = rawNz / len;
+
+      let minA = Infinity;
+      let maxA = -Infinity;
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (let k = 0; k < 8; k += 2) {
+        const pa = a[k] * nx + a[k + 1] * nz;
+        if (pa < minA) minA = pa;
+        if (pa > maxA) maxA = pa;
+        const pb = b[k] * nx + b[k + 1] * nz;
+        if (pb < minB) minB = pb;
+        if (pb > maxB) maxB = pb;
+      }
+
+      const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+      if (overlap <= 0.01) {
+        return false; // Separating axis found
+      }
+      if (overlap < minOverlap) {
+        minOverlap = overlap;
+        bestNx = nx;
+        bestNz = nz;
+      }
+    }
+    return true;
+  };
+
+  if (!testPolyAxes(a) || !testPolyAxes(b)) return null;
+
+  // Ensure normal points from other car (b) toward our car (a)
+  const dirX = ax - bx;
+  const dirZ = az - bz;
+  if (dirX * bestNx + dirZ * bestNz < 0) {
+    bestNx = -bestNx;
+    bestNz = -bestNz;
+  }
+
+  return { nx: bestNx, nz: bestNz, penetration: minOverlap };
+}
+
 /**
  * Compute realistic 3-phase Ackermann exit path for a selected car:
  *   Phase 1: Pull straight forward (`straightDist` meters) to clear side obstacles
@@ -391,20 +470,16 @@ export function sampleTurningPose(
 }
 
 /**
- * Real-time SAT collision check while driving a car inside the hall OR outside on the Smardzów yard.
- * Allows passing through the 3.0 m entry gate (X <= 0, Z: 5.75..8.75) when `gateOpen` is true.
+ * Checks ONLY static walls & exterior Smardzów yard bounds (no cars).
  */
-export function checkCarDrivingCollision(
-  carId: string,
+export function checkWallDrivingCollision(
   x: number,
   z: number,
   rotY: number,
   width: number,
   length: number,
-  allObjects: SceneObject[],
   gateOpen: boolean
 ): boolean {
-  // Keep within exterior Smardzów complex bounds
   if (x < YARD.X_MIN || x > YARD.X_MAX || z < YARD.Z_MIN || z > YARD.Z_MAX) return true;
 
   const hw = width * 0.5;
@@ -414,7 +489,6 @@ export function checkCarDrivingCollision(
   const absCos = Math.abs(cos);
   const absSin = Math.abs(sin);
 
-  // World-space AABB of active car (4 scalars for instant broadphase culling)
   const rx = hw * absCos + hl * absSin;
   const rz = hw * absSin + hl * absCos;
   const xMin = x - rx;
@@ -424,13 +498,96 @@ export function checkCarDrivingCollision(
 
   fillRectCorners(_carA, x, z, cos, sin, hw, hl);
 
-  // 1. Static walls & exterior obstacles (broadphase AABB + zero-alloc OBB SAT)
   const walls = gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   for (let i = 0; i < walls.length; i++) {
     if (obbOverlapsAabb(_carA, xMin, xMax, zMin, zMax, cos, -sin, sin, cos, walls[i])) {
       return true;
     }
   }
+  return false;
+}
+
+/**
+ * Checks car-to-car SAT overlap against both parked cars AND live moving multiplayer cars.
+ * Returns the deepest collision hit with MTV normal, penetration depth, and other car velocity.
+ */
+export function findCarToCarOverlap(
+  carId: string,
+  x: number,
+  z: number,
+  rotY: number,
+  width: number,
+  length: number,
+  allObjects: SceneObject[],
+  remoteCars?: Map<string, RemoteCarLiveState>
+): CarCollisionHit | null {
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  const cos = Math.cos(rotY);
+  const sin = Math.sin(rotY);
+  fillRectCorners(_carA, x, z, cos, sin, hw, hl);
+
+  const carRadius = Math.sqrt(hw * hw + hl * hl);
+  let deepest: CarCollisionHit | null = null;
+
+  for (let i = 0; i < allObjects.length; i++) {
+    const obj = allObjects[i];
+    if (obj.id === carId) continue;
+    const spec = CATALOG[obj.kind];
+    if (spec.category !== 'car') continue;
+
+    // Use live interpolated multiplayer pose when another player is driving this car
+    const remote = remoteCars ? remoteCars.get(obj.id) : undefined;
+    const ox = remote ? remote.interpX : obj.x;
+    const oz = remote ? remote.interpZ : obj.z;
+    const oRotY = remote ? remote.interpRotY : obj.rotationY;
+
+    const dx = ox - x;
+    const dz = oz - z;
+    const maxDist = carRadius + 2.6;
+    if (dx * dx + dz * dz > maxDist * maxDist) continue;
+
+    const ohw = spec.width * 0.5;
+    const ohl = spec.length * 0.5;
+    fillRectCorners(_carB, ox, oz, Math.cos(oRotY), Math.sin(oRotY), ohw, ohl);
+    const mtv = obbOverlapMTV(_carA, x, z, _carB, ox, oz);
+    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
+      deepest = {
+        nx: mtv.nx,
+        nz: mtv.nz,
+        penetration: mtv.penetration,
+        otherVx: remote ? remote.vx : 0,
+        otherVz: remote ? remote.vz : 0,
+        otherX: ox,
+        otherZ: oz,
+      };
+    }
+  }
+
+  return deepest;
+}
+
+/**
+ * Real-time SAT collision check while driving a car inside the hall OR outside on the Smardzów yard.
+ * Allows passing through the 3.0 m entry gate (X <= 0, Z: 5.75..8.75) when `gateOpen` is true.
+ * Uses live multiplayer poses from `remoteCars` when other players are driving those cars.
+ */
+export function checkCarDrivingCollision(
+  carId: string,
+  x: number,
+  z: number,
+  rotY: number,
+  width: number,
+  length: number,
+  allObjects: SceneObject[],
+  gateOpen: boolean,
+  remoteCars?: Map<string, RemoteCarLiveState>
+): boolean {
+  if (checkWallDrivingCollision(x, z, rotY, width, length, gateOpen)) return true;
+
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  fillRectCorners(_carA, x, z, Math.cos(rotY), Math.sin(rotY), hw, hl);
 
   // 2. Other cars (bounding-radius broadphase rejects 95%+ in 2 multiplications!)
   const carRadius = Math.sqrt(hw * hw + hl * hl);
@@ -440,14 +597,19 @@ export function checkCarDrivingCollision(
     const spec = CATALOG[obj.kind];
     if (spec.category !== 'car') continue;
 
-    const dx = obj.x - x;
-    const dz = obj.z - z;
+    const remote = remoteCars ? remoteCars.get(obj.id) : undefined;
+    const ox = remote ? remote.interpX : obj.x;
+    const oz = remote ? remote.interpZ : obj.z;
+    const oRotY = remote ? remote.interpRotY : obj.rotationY;
+
+    const dx = ox - x;
+    const dz = oz - z;
     const maxDist = carRadius + 2.6; // Max half-diagonal of any catalog car is ~2.41 m
     if (dx * dx + dz * dz > maxDist * maxDist) continue;
 
     const ohw = spec.width * 0.5;
     const ohl = spec.length * 0.5;
-    fillRectCorners(_carB, obj.x, obj.z, Math.cos(obj.rotationY), Math.sin(obj.rotationY), ohw, ohl);
+    fillRectCorners(_carB, ox, oz, Math.cos(oRotY), Math.sin(oRotY), ohw, ohl);
     if (obbOverlapsObb(_carA, _carB)) {
       return true;
     }

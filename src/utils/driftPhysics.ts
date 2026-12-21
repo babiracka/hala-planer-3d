@@ -1,4 +1,5 @@
 import { CatalogItem, HALL, ObjectKind } from '../types';
+import type { CarCollisionHit } from './turningPath';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -322,7 +323,9 @@ export function stepDriftPhysics(
   carSpec: CatalogItem,
   driftSpec: CarDriftSpec,
   dt: number,
-  checkCollision: (nx: number, nz: number, nRotY: number) => boolean
+  checkCollision: (nx: number, nz: number, nRotY: number) => boolean,
+  findCarOverlap?: (nx: number, nz: number, nRotY: number) => CarCollisionHit | null,
+  checkWallOnly?: (nx: number, nz: number, nRotY: number) => boolean
 ): void {
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Polished epoxy workshop floor is slightly slicker than outdoor rough concrete -> easier low-speed slides!
@@ -588,8 +591,45 @@ export function stepDriftPhysics(
     const nextX = ds.x + nextVx * subDt;
     const nextZ = ds.z + nextVz * subDt;
 
-    // === 3. COLLISION CHECK WITH SMOOTH WALL-SLIDING FALLBACK ===
-    if (Math.hypot(nextX - ds.x, nextZ - ds.z) > 1e-5 || Math.abs(nextRotY - ds.rotY) > 1e-5) {
+    // === 3. COLLISION CHECK (CAR-TO-CAR BOUNCE/PUSH-OUT + SMOOTH WALL-SLIDING) ===
+    const carHit = findCarOverlap ? findCarOverlap(nextX, nextZ, nextRotY) : null;
+    if (carHit) {
+      hitAnyWall = true;
+      // Push our car cleanly out of the overlap along the SAT Minimum Translation Vector
+      const pushDist = carHit.penetration + 0.015;
+      const sepX = nextX + carHit.nx * pushDist;
+      const sepZ = nextZ + carHit.nz * pushDist;
+      if (!checkWallOnly || !checkWallOnly(sepX, sepZ, nextRotY)) {
+        ds.x = sepX;
+        ds.z = sepZ;
+        ds.rotY = nextRotY;
+      }
+
+      // Compute relative velocity along collision normal for realistic bumper bounce & door-to-door slide
+      const rvx = nextVx - carHit.otherVx;
+      const rvz = nextVz - carHit.otherVz;
+      const vn = rvx * carHit.nx + rvz * carHit.nz;
+      if (vn < 0) {
+        const restitution = 0.36;
+        const j = -(1 + restitution) * vn;
+        // Apply normal impulse + light tangential damping so tandem scrapes glide smoothly
+        const tx = -carHit.nz;
+        const tz = carHit.nx;
+        const vt = rvx * tx + rvz * tz;
+        ds.vx = nextVx + carHit.nx * j * 0.85 - tx * vt * 0.14;
+        ds.vz = nextVz + carHit.nz * j * 0.85 - tz * vt * 0.14;
+
+        // Glancing corner hit imparts a subtle realistic yaw spin
+        const relX = carHit.otherX - ds.x;
+        const relZ = carHit.otherZ - ds.z;
+        const torque = (relX * carHit.nz - relZ * carHit.nx) * Math.min(4.0, Math.abs(vn)) * 0.12;
+        ds.yawRate = clamp(omega * 0.65 + torque, -2.5, 2.5);
+      } else {
+        ds.vx = nextVx * 0.85;
+        ds.vz = nextVz * 0.85;
+        ds.yawRate = omega * 0.7;
+      }
+    } else if (Math.hypot(nextX - ds.x, nextZ - ds.z) > 1e-5 || Math.abs(nextRotY - ds.rotY) > 1e-5) {
       if (!checkCollision(nextX, nextZ, nextRotY)) {
         ds.x = nextX;
         ds.z = nextZ;

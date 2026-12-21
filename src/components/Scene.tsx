@@ -4,7 +4,12 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types';
 import { clampWalkthroughPosition, getGroundY, getRampTilt } from '../utils/geometry';
-import { checkCarDrivingCollision, TurnDirection } from '../utils/turningPath';
+import {
+  checkCarDrivingCollision,
+  checkWallDrivingCollision,
+  findCarToCarOverlap,
+  TurnDirection,
+} from '../utils/turningPath';
 import {
   CAR_DRIFT_SPECS,
   createInitialDriftState,
@@ -257,6 +262,7 @@ const WalkthroughController: React.FC<{
   drivingCameraView: DrivingCameraView;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onNearbyCarChange: (carId: string | null) => void;
   onInteractKey: () => void;
@@ -271,6 +277,7 @@ const WalkthroughController: React.FC<{
   drivingCameraView,
   carGroupRefs,
   driftFxRef,
+  remoteCarStatesRef,
   onUpdateObject,
   onNearbyCarChange,
   onInteractKey,
@@ -596,6 +603,27 @@ const WalkthroughController: React.FC<{
               spec.width,
               spec.length,
               objectsRef.current,
+              gateOpenRef.current,
+              remoteCarStatesRef?.current
+            ),
+          (nx, nz, nRotY) =>
+            findCarToCarOverlap(
+              activeCarId,
+              nx,
+              nz,
+              nRotY,
+              spec.width,
+              spec.length,
+              objectsRef.current,
+              remoteCarStatesRef?.current
+            ),
+          (nx, nz, nRotY) =>
+            checkWallDrivingCollision(
+              nx,
+              nz,
+              nRotY,
+              spec.width,
+              spec.length,
               gateOpenRef.current
             )
         );
@@ -898,6 +926,7 @@ const CameraRig: React.FC<{
   drivingCameraView: DrivingCameraView;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onNearbyCarChange: (carId: string | null) => void;
   onInteractKey: () => void;
@@ -914,6 +943,7 @@ const CameraRig: React.FC<{
   drivingCameraView,
   carGroupRefs,
   driftFxRef,
+  remoteCarStatesRef,
   onUpdateObject,
   onNearbyCarChange,
   onInteractKey,
@@ -964,6 +994,7 @@ const CameraRig: React.FC<{
         drivingCameraView={drivingCameraView}
         carGroupRefs={carGroupRefs}
         driftFxRef={driftFxRef}
+        remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
         onNearbyCarChange={onNearbyCarChange}
         onInteractKey={onInteractKey}
@@ -1117,6 +1148,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCameraView={drivingCameraView}
         carGroupRefs={carGroupRefs}
         driftFxRef={driftFxRef}
+        remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
         onNearbyCarChange={onNearbyCarChange}
         onInteractKey={onInteractKey}
