@@ -23,6 +23,8 @@ export interface DamageSplitSource {
 
 export interface DamageSplitPiece {
   geometry: THREE.BufferGeometry;
+  /** Index of the source geometry it was cut from (its vertex buffers are shared) */
+  sourceIndex: number;
   paintIndex: number;
   material: THREE.Material | null;
 }
@@ -40,6 +42,10 @@ export interface DamageSplitPart {
 }
 
 export interface DamageSplit {
+  /** The template geometries the pieces were cut from, in input order */
+  sources: DamageSplitSource[];
+  /** Per source: may be dented (wheel / tyre materials keep their shape) */
+  deformable: boolean[];
   /** What stays on the car (everything not in a part) */
   body: DamageSplitPiece[];
   /** Indexed by DAMAGE_PART_IDS order; null when the model has no triangles for that part */
@@ -247,7 +253,8 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
     partBoxes.push(new THREE.Box3());
   }
 
-  for (const src of sources) {
+  for (let srcIndex = 0; srcIndex < sources.length; srcIndex++) {
+    const src = sources[srcIndex];
     const geom = src.geometry;
     const pos = geom.getAttribute('position');
     if (!pos) continue;
@@ -256,7 +263,7 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
     const matName = materialName(src.material);
     const wheelMat = src.paintIndex < 0 && WHEEL_MAT_RE.test(matName);
     if (wheelMat || triCount === 0) {
-      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      body.push({ geometry: geom, sourceIndex: srcIndex, paintIndex: src.paintIndex, material: src.material });
       continue;
     }
     const glass = src.paintIndex < 0 && isGlassMaterial(src.material);
@@ -264,7 +271,7 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
     const buckets: number[][] = [];
     for (let i = 0; i <= DAMAGE_PART_COUNT; i++) buckets.push([]);
     if (INTERIOR_MAT_RE.test(matName)) {
-      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      body.push({ geometry: geom, sourceIndex: srcIndex, paintIndex: src.paintIndex, material: src.material });
       continue;
     }
 
@@ -325,13 +332,14 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
     }
 
     if (buckets[0].length === triCount * 3) {
-      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      body.push({ geometry: geom, sourceIndex: srcIndex, paintIndex: src.paintIndex, material: src.material });
       continue;
     }
     for (let k = 0; k <= DAMAGE_PART_COUNT; k++) {
       const tris = buckets[k];
       if (tris.length === 0) continue;
       const piece: DamageSplitPiece = {
+        sourceIndex: srcIndex,
         geometry: makeIndexed(geom, tris, pos.count),
         paintIndex: src.paintIndex,
         material: src.material,
@@ -353,5 +361,6 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
     const h = hingeFor(id, box);
     parts.push({ id, pieces, pivot: h.pivot, hangAxis: h.axis, hangAngle: h.angle, box });
   }
-  return { body, parts };
+  const deformable = sources.map((src) => src.paintIndex >= 0 || !WHEEL_MAT_RE.test(materialName(src.material)));
+  return { sources, deformable, body, parts };
 }

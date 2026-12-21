@@ -90,7 +90,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     const api = {
       state: (id: string) => {
         const s = peekCarDamage(id);
-        return s ? { kind: s.kind, health: Array.from(s.health), status: Array.from(s.status), zone: Array.from(s.zoneDamage) } : null;
+        return s ? { kind: s.kind, health: Array.from(s.health), status: Array.from(s.status), zone: Array.from(s.zoneDamage), dents: s.dentCount } : null;
       },
       hit: (id: string, localDirX: number, localDirZ: number, speed: number) => {
         const o = objects.find((x) => x.id === id);

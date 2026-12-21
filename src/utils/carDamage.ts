@@ -1,4 +1,4 @@
-import type { ObjectKind } from '../types';
+import { CATALOG, ObjectKind } from '../types';
 
 /**
  * Per-car damage model (pure data, no three.js).
@@ -69,6 +69,19 @@ export const HANG_HEALTH = 0.55;
 /** Re-hits in the same zone within this window (s) only count the part above the earlier hit */
 const ZONE_RECENT_WINDOW = 0.35;
 
+/**
+ * Sheet-metal dents, car-local (+X left, +Z front, y up from the ground, same space as the
+ * car template). One dent = DENT_STRIDE floats:
+ * [centerX, centerY, centerZ, dirX, dirZ (unit, outward), radius (m), depth (m), seed]
+ */
+export const DENT_STRIDE = 8;
+export const MAX_DENTS = 24;
+/** Deepest a single dent gets (m); overlapping dents add up to MAX_TOTAL_DENT in the renderer */
+export const MAX_DENT_DEPTH = 0.3;
+export const MAX_TOTAL_DENT = 0.38;
+/** A new dent this close (fraction of its radius) to an existing one deepens it instead */
+const DENT_MERGE_FRACTION = 0.45;
+
 export interface CarDamageState {
   kind: ObjectKind;
   /** Per part health, 1 = new, 0 = gone */
@@ -79,6 +92,11 @@ export interface CarDamageState {
   /** Severity of the latest hit per zone and when it happened (s), for bounce de-duplication */
   recentSeverity: Float32Array;
   recentTime: Float64Array;
+  /** Dents, DENT_STRIDE floats each (see DENT_STRIDE) */
+  dents: Float32Array;
+  dentCount: number;
+  /** Bumped when dents change, so the renderer only re-deforms when needed */
+  dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
   version: number;
   /** Last impact that changed something: world-space car velocity and direction to the hit point */
@@ -95,6 +113,8 @@ export interface CarDamageState {
 const states = new Map<string, CarDamageState>();
 const listeners = new Set<() => void>();
 let globalVersion = 0;
+/** Global dent revision counter: a fresh state never reuses a revision a renderer already drew */
+let dentSerial = 0;
 
 function notify(): void {
   globalVersion++;
@@ -111,6 +131,9 @@ function createState(kind: ObjectKind): CarDamageState {
     zoneDamage: new Float32Array(DAMAGE_ZONE_COUNT),
     recentSeverity: new Float32Array(DAMAGE_ZONE_COUNT),
     recentTime: new Float64Array(DAMAGE_ZONE_COUNT).fill(-1e9),
+    dents: new Float32Array(MAX_DENTS * DENT_STRIDE),
+    dentCount: 0,
+    dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
   };
@@ -200,7 +223,10 @@ export function applyCarImpact(
   }
   if (e0 + e1 + e2 + e3 <= 0) return false;
 
-  let changed = false;
+  // Dent the panel facing the contact, scaled by what this hit added on top of recent ones
+  const dented = addDent(s, kind, dx, dz, Math.max(e0, e1, e2, e3) / Math.max(w0, w1, w2, w3, 0.05));
+
+  let changed = dented;
   let worn = false;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.status[i] === PartStatus.Detached) continue;
@@ -236,6 +262,65 @@ export function applyCarImpact(
   return changed;
 }
 
+/**
+ * Record a dent where the contact direction (car-local unit dx, dz) leaves the car's
+ * footprint. `severity` is the impact severity in the hit zone. Returns true if the
+ * dent list changed.
+ */
+function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, severity: number): boolean {
+  if (!(severity > 0)) return false;
+  const spec = CATALOG[kind];
+  const halfW = spec.width * 0.5;
+  const halfL = spec.length * 0.5;
+  // Ray from the centre to the footprint rectangle; pull the centre a little inside the skin
+  const tx = Math.abs(dx) > 1e-6 ? halfW / Math.abs(dx) : Infinity;
+  const tz = Math.abs(dz) > 1e-6 ? halfL / Math.abs(dz) : Infinity;
+  const t = Math.min(tx, tz) * 0.97;
+  const cx = dx * t;
+  const cz = dz * t;
+  // Bumpers / sills take most hits: a bit lower on the nose and tail than on the doors
+  const cy = spec.height * (Math.abs(dz) > Math.abs(dx) ? 0.36 : 0.42);
+  const depth = Math.min(MAX_DENT_DEPTH, 0.035 + 0.12 * severity);
+  const radius = Math.min(1.05, 0.42 + 0.22 * Math.sqrt(severity));
+
+  // Close to an existing dent: deepen and widen it
+  for (let i = 0; i < s.dentCount; i++) {
+    const o = i * DENT_STRIDE;
+    const ex = s.dents[o] - cx;
+    const ey = s.dents[o + 1] - cy;
+    const ez = s.dents[o + 2] - cz;
+    const r = s.dents[o + 5];
+    if (ex * ex + ey * ey + ez * ez < (r * DENT_MERGE_FRACTION) ** 2) {
+      s.dents[o + 6] = Math.min(MAX_DENT_DEPTH, s.dents[o + 6] + depth * 0.7);
+      s.dents[o + 5] = Math.min(1.1, Math.max(r, radius) + 0.04);
+      s.dentVersion = ++dentSerial;
+      return true;
+    }
+  }
+
+  let slot = s.dentCount;
+  if (slot >= MAX_DENTS) {
+    // Full: replace the shallowest dent
+    slot = 0;
+    for (let i = 1; i < MAX_DENTS; i++) {
+      if (s.dents[i * DENT_STRIDE + 6] < s.dents[slot * DENT_STRIDE + 6]) slot = i;
+    }
+  } else {
+    s.dentCount++;
+  }
+  const o = slot * DENT_STRIDE;
+  s.dents[o] = cx;
+  s.dents[o + 1] = cy;
+  s.dents[o + 2] = cz;
+  s.dents[o + 3] = dx;
+  s.dents[o + 4] = dz;
+  s.dents[o + 5] = radius;
+  s.dents[o + 6] = depth;
+  s.dents[o + 7] = (((dentSerial + 1) * 0.618 + cx * 3.1 + cz * 1.7) % 1 + 1) % 1;
+  s.dentVersion = ++dentSerial;
+  return true;
+}
+
 /** Restore every part of a car */
 export function repairCar(carId: string): void {
   const s = states.get(carId);
@@ -245,6 +330,9 @@ export function repairCar(carId: string): void {
   s.zoneDamage.fill(0);
   s.recentSeverity.fill(0);
   s.recentTime.fill(-1e9);
+  s.dents.fill(0);
+  s.dentCount = 0;
+  s.dentVersion = ++dentSerial;
   s.version++;
   notify();
 }
@@ -300,6 +388,7 @@ export function clearAllCarDamage(): void {
 export function isCarDamaged(carId: string): boolean {
   const s = states.get(carId);
   if (!s) return false;
+  if (s.dentCount > 0) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
   }
