@@ -1,0 +1,484 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { CATALOG, ObjectKind, SceneObject } from '../types';
+import { getAudioBus, getAudioContext, resumeOnGesture, setListenerPose } from '../utils/audioContext';
+import { getCarAudioBuffers } from '../utils/carAudioBuffers';
+import { localDriveAudio } from '../utils/carAudioBus';
+import { carAudioBusGain, getCarAudioSettings, subscribeCarAudioSettings } from '../utils/carAudioSettings';
+import { CAR_DRIFT_SPECS } from '../utils/driftPhysics';
+import { EngineVoice } from '../utils/engineAudio';
+import {
+  createEngineState,
+  EngineInput,
+  EngineSpec,
+  EngineState,
+  engineSoundParams,
+  prepareEngine,
+  startEngine,
+  stepEngine,
+  stopEngine,
+} from '../utils/engineModel';
+import type { RemoteCarLiveState } from '../utils/multiplayer';
+import { sampleWheelSurfaces, Surface } from '../utils/surfaces';
+import { TireInput, TireVoice } from '../utils/tireAudio';
+
+/**
+ * Car sounds: engine + tires for the locally driven car and for other players' cars.
+ *
+ * Lives inside the <Canvas> (needs the camera for the listener and useFrame for timing).
+ * A small pool of voices (1 local + the 6 nearest remote cars), each voice = engine + tires
+ * -> PannerNode at the car's position -> 'cars' bus. Voices are created on demand, reused,
+ * and never created or destroyed per frame.
+ */
+
+const MAX_REMOTE_VOICES = 6;
+const BUS_NAME = 'cars';
+
+interface CarAudioProps {
+  drivingCarId: string | null;
+  objects: SceneObject[];
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+}
+
+class CarVoice {
+  readonly engine: EngineVoice;
+  readonly tire: TireVoice;
+  readonly panner: PannerNode;
+  readonly out: GainNode;
+  readonly st: EngineState = createEngineState();
+  readonly wheels: Surface[] = [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete];
+  readonly engineIn: EngineInput = {
+    vFwd: 0,
+    throttle: 0,
+    brake: 0,
+    driveSlip: 0,
+    clutchKick: 0,
+    crankHeld: false,
+    broken: false,
+  };
+  readonly tireIn: TireInput = { speed: 0, slip: 0, slipAngleDeg: 0, isDrifting: false, wheels: this.wheels };
+  carId: string | null = null;
+  kind: ObjectKind | null = null;
+  spec: EngineSpec | null = null;
+  local = false;
+  wanted = false;
+  /** Engine switched off, waiting for it to spin down before the voice is freed */
+  dying = false;
+  connected = false;
+  freedAt = 0;
+  x = 0;
+  y = 0.5;
+  z = 0;
+  // Remote throttle estimation
+  lastSpeed = 0;
+  accel = 0;
+  // Collision edge detection
+  prevColliding = false;
+  impactCooldown = 0;
+
+  private readonly ctx: AudioContext;
+  private readonly bus: GainNode;
+
+  constructor(ctx: AudioContext, bus: GainNode) {
+    this.ctx = ctx;
+    this.bus = bus;
+    const buffers = getCarAudioBuffers(ctx);
+    this.engine = new EngineVoice(ctx, buffers);
+    this.tire = new TireVoice(ctx, buffers);
+    this.panner = ctx.createPanner();
+    this.panner.panningModel = 'equalpower';
+    this.panner.distanceModel = 'inverse';
+    this.panner.refDistance = 3;
+    this.panner.rolloffFactor = 1.1;
+    this.panner.maxDistance = 400;
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    this.engine.out.connect(this.out);
+    this.tire.out.connect(this.out);
+    this.out.connect(this.panner);
+  }
+
+  bind(carId: string, kind: ObjectKind, spec: EngineSpec, local: boolean): void {
+    this.carId = carId;
+    this.kind = kind;
+    this.local = local;
+    this.dying = false;
+    this.spec = spec;
+    const st = this.st;
+    st.mode = 'off';
+    st.rpm = 0;
+    st.load = 0;
+    st.gear = 0;
+    st.flare = 0;
+    st.pendingPops = 0;
+    st.pendingCoughs = 0;
+    prepareEngine(st, kind, spec);
+    this.engine.setSpec(spec);
+    this.lastSpeed = 0;
+    this.accel = 0;
+    this.prevColliding = false;
+    if (!this.connected) {
+      this.panner.connect(this.bus);
+      this.connected = true;
+    }
+    this.out.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.out.gain.setTargetAtTime(1, this.ctx.currentTime, 0.05);
+  }
+
+  /** Stop sounding right away (pushed out of the nearest-N, or sound switched off). */
+  free(): void {
+    this.carId = null;
+    this.kind = null;
+    this.dying = false;
+    this.local = false;
+    stopEngine(this.st);
+    this.st.rpm = 0;
+    this.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+    this.tire.mute();
+    this.freedAt = this.ctx.currentTime;
+  }
+
+  /** Disconnect long-silent voices so the browser stops rendering them. */
+  sleepIfIdle(): void {
+    if (this.carId === null && this.connected && this.ctx.currentTime - this.freedAt > 0.6) {
+      this.panner.disconnect();
+      this.connected = false;
+    }
+  }
+
+  setPosition(x: number, y: number, z: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    const p = this.panner;
+    if (p.positionX) {
+      const t = this.ctx.currentTime;
+      p.positionX.setTargetAtTime(x, t, 0.02);
+      p.positionY.setTargetAtTime(y, t, 0.02);
+      p.positionZ.setTargetAtTime(z, t, 0.02);
+    } else {
+      p.setPosition(x, y, z);
+    }
+  }
+}
+
+// Module scratch (no per-frame allocation)
+const camPos = new THREE.Vector3();
+const camFwd = new THREE.Vector3();
+const camUp = new THREE.Vector3();
+const nearIds: string[] = new Array(MAX_REMOTE_VOICES).fill('');
+const nearDist: number[] = new Array(MAX_REMOTE_VOICES).fill(Infinity);
+let surfaceOverride: Surface | null = null;
+
+/** Voice already playing this car, else a free / new one bound to it (null when the pool is full). */
+function acquireVoice(
+  pool: CarVoice[],
+  carId: string,
+  local: boolean,
+  ctx: AudioContext,
+  bus: GainNode,
+  cars: Map<string, SceneObject>
+): CarVoice | null {
+  for (const v of pool) {
+    if (v.carId === carId) {
+      v.wanted = true;
+      if (local) v.local = true;
+      if (v.dying) {
+        // Got back in before it finished spinning down: restart
+        v.dying = false;
+        startEngine(v.st);
+      }
+      return v;
+    }
+  }
+  const obj = cars.get(carId);
+  if (!obj) return null;
+  let voice: CarVoice | undefined;
+  for (const v of pool) {
+    if (v.carId === null) {
+      voice = v;
+      break;
+    }
+  }
+  if (!voice) {
+    if (pool.length >= MAX_REMOTE_VOICES + 1) return null;
+    voice = new CarVoice(ctx, bus);
+    pool.push(voice);
+  }
+  voice.bind(carId, obj.kind, engineSoundParams(obj), local);
+  voice.wanted = true;
+  return voice;
+}
+
+// Nearest-N insertion (module-level callback: no closure allocated per frame)
+let nearExclude: string | null = null;
+function considerRemote(rc: RemoteCarLiveState, carId: string): void {
+  if (carId === nearExclude) return;
+  const dx = rc.interpX - camPos.x;
+  const dz = rc.interpZ - camPos.z;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= nearDist[MAX_REMOTE_VOICES - 1]) return;
+  let i = MAX_REMOTE_VOICES - 1;
+  while (i > 0 && nearDist[i - 1] > d2) {
+    nearDist[i] = nearDist[i - 1];
+    nearIds[i] = nearIds[i - 1];
+    i--;
+  }
+  nearDist[i] = d2;
+  nearIds[i] = carId;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remoteCarStatesRef }) => {
+  const poolRef = useRef<CarVoice[]>([]);
+  const busRef = useRef<GainNode | null>(null);
+  const drivingRef = useRef(drivingCarId);
+  drivingRef.current = drivingCarId;
+  const kindById = useMemo(() => {
+    const m = new Map<string, SceneObject>();
+    for (const o of objects) if (CATALOG[o.kind]?.category === 'car') m.set(o.id, o);
+    return m;
+  }, [objects]);
+  const kindByIdRef = useRef(kindById);
+  kindByIdRef.current = kindById;
+
+  // Settings -> bus gain; pause sound while the tab is hidden (useFrame stops, voices would drone)
+  useEffect(() => {
+    resumeOnGesture();
+    const apply = () => {
+      const bus = busRef.current;
+      const ctx = bus?.context;
+      if (!bus || !ctx) return;
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      bus.gain.setTargetAtTime(hidden ? 0 : carAudioBusGain(getCarAudioSettings()), ctx.currentTime, 0.05);
+    };
+    const unsub = subscribeCarAudioSettings(apply);
+    document.addEventListener('visibilitychange', apply);
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', apply);
+      for (const v of poolRef.current) v.free();
+    };
+  }, []);
+
+  // DEV: inspect node values from the console / test scripts (headless can't listen)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { __carAudio?: unknown };
+    w.__carAudio = {
+      snapshot: () => {
+        const ctx = busRef.current?.context as AudioContext | undefined;
+        return {
+          ctxState: ctx?.state ?? 'none',
+          busGain: busRef.current?.gain.value ?? 0,
+          settings: getCarAudioSettings(),
+          voices: poolRef.current.map((v) => ({
+            carId: v.carId,
+            kind: v.kind,
+            local: v.local,
+            dying: v.dying,
+            connected: v.connected,
+            engine: v.spec?.name ?? null,
+            mode: v.st.mode,
+            rpm: Math.round(v.st.rpm),
+            gear: v.st.gear,
+            load: +v.st.load.toFixed(2),
+            overrun: v.st.overrun,
+            pos: [+v.x.toFixed(2), +v.z.toFixed(2)],
+            out: +v.out.gain.value.toFixed(3),
+            eng: { ...v.engine.debug },
+            tire: { ...v.tire.debug, wheels: [...v.wheels] },
+          })),
+        };
+      },
+      /** Live drive frame (DriftCarState reference): tests can move the car */
+      drive: localDriveAudio,
+      /** Remote cars map (multiplayer): tests can inject a fake driver */
+      remotes: remoteCarStatesRef,
+      /** Force every wheel onto one surface (0 hall, 1 concrete, 2 asphalt, 3 paving, 4 gravel, 5 grass), null = real map */
+      setSurface: (s: Surface | null) => {
+        surfaceOverride = s;
+      },
+    };
+    return () => {
+      delete w.__carAudio;
+    };
+  }, []);
+
+  useFrame(({ camera }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const settings = getCarAudioSettings();
+    const pool = poolRef.current;
+    const localId = drivingRef.current;
+    const remoteMap = remoteCarStatesRef?.current;
+    const anyRemote = Boolean(remoteMap && remoteMap.size > 0);
+
+    if (!settings.enabled) {
+      for (const v of pool) {
+        if (v.carId) v.free();
+        v.sleepIfIdle();
+      }
+      return;
+    }
+    // Nothing to play and nothing fading out: don't even create the AudioContext
+    let anyBound = false;
+    for (const v of pool) if (v.carId) anyBound = true;
+    if (!localId && !anyRemote && !anyBound) {
+      for (const v of pool) v.sleepIfIdle();
+      return;
+    }
+
+    let bus = busRef.current;
+    if (!bus) {
+      const ctx = getAudioContext();
+      bus = getAudioBus(BUS_NAME);
+      if (!ctx || !bus) return;
+      busRef.current = bus;
+      bus.gain.value = carAudioBusGain(settings);
+    }
+    const ctx = bus.context as AudioContext;
+
+    // --- listener follows the camera ---
+    camera.getWorldPosition(camPos);
+    camera.getWorldDirection(camFwd);
+    camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    setListenerPose(camPos.x, camPos.y, camPos.z, camFwd.x, camFwd.y, camFwd.z, camUp.x, camUp.y, camUp.z);
+
+    for (const v of pool) v.wanted = false;
+
+    // --- local car ---
+    const lf = localDriveAudio;
+    let localVoice: CarVoice | null = null;
+    if (localId && lf.carId === localId && lf.ds) {
+      localVoice = acquireVoice(pool, localId, true, ctx, bus, kindByIdRef.current);
+      if (localVoice && localVoice.st.mode === 'off' && !lf.broken && !localVoice.dying) startEngine(localVoice.st);
+    }
+
+    // --- nearest remote cars ---
+    for (let i = 0; i < MAX_REMOTE_VOICES; i++) {
+      nearIds[i] = '';
+      nearDist[i] = Infinity;
+    }
+    if (remoteMap) {
+      nearExclude = localId;
+      remoteMap.forEach(considerRemote);
+      for (let i = 0; i < MAX_REMOTE_VOICES; i++) {
+        if (!nearIds[i]) break;
+        const v = acquireVoice(pool, nearIds[i], false, ctx, bus, kindByIdRef.current);
+        if (v && v.st.mode === 'off' && !v.dying) startEngine(v.st);
+      }
+    }
+
+    // --- voices no longer wanted: driver got out -> shut down; out of range -> cut ---
+    for (const v of pool) {
+      if (v.carId === null) {
+        v.sleepIfIdle();
+        continue;
+      }
+      if (!v.wanted) {
+        const stillRemote = !v.local && remoteMap?.has(v.carId);
+        if (stillRemote || v.carId === localId) {
+          v.free(); // just pushed out of the nearest-N
+          continue;
+        }
+        if (!v.dying) {
+          v.dying = true;
+          stopEngine(v.st);
+        }
+      }
+
+      const spec = v.spec as EngineSpec;
+      const ein = v.engineIn;
+      const tin = v.tireIn;
+      if (v.dying) {
+        ein.vFwd = 0;
+        ein.throttle = 0;
+        ein.brake = 0;
+        ein.driveSlip = 0;
+        ein.crankHeld = false;
+        tin.speed = 0;
+        tin.slip = 0;
+        tin.isDrifting = false;
+        stepEngine(v.st, spec, ein, dt);
+        v.engine.update(v.st);
+        v.tire.update(tin, dt);
+        if (v.st.rpm < 5) v.free();
+        continue;
+      }
+
+      if (v.local && v === localVoice && lf.ds) {
+        const ds = lf.ds;
+        const drivetrain = CAR_DRIFT_SPECS[v.kind as ObjectKind]?.drivetrain ?? 'RWD';
+        ein.vFwd = ds.vFwd;
+        ein.throttle = lf.throttle;
+        ein.brake = lf.brake;
+        ein.driveSlip =
+          drivetrain === 'RWD'
+            ? ds.rearWheelSlip
+            : drivetrain === 'FWD'
+              ? ds.frontWheelSlip
+              : Math.max(ds.rearWheelSlip, ds.frontWheelSlip);
+        // Handbrake slides aren't wheelspin
+        if (lf.handbrake) ein.driveSlip *= 0.3;
+        ein.clutchKick = lf.clutchKick;
+        ein.broken = lf.broken;
+        ein.crankHeld = lf.broken && (lf.throttle > 0 || lf.brake > 0);
+        const speed = Math.hypot(ds.vx, ds.vz);
+        tin.speed = speed;
+        tin.slip = Math.max(ds.rearWheelSlip, ds.frontWheelSlip);
+        tin.slipAngleDeg = ds.slipAngleDeg;
+        tin.isDrifting = ds.isDrifting;
+        for (let i = 0; i < 4; i++) v.wheels[i] = ds.wheelSurfaces[i];
+        v.setPosition(ds.x, ds.roadY + 0.5, ds.z);
+        if (ds.colliding && !v.prevColliding && v.impactCooldown <= 0 && v.lastSpeed > 1.2) {
+          v.tire.impact(v.lastSpeed / 8);
+          v.impactCooldown = 0.35;
+        }
+        v.prevColliding = ds.colliding;
+        v.lastSpeed = speed;
+      } else if (remoteMap) {
+        const rc = remoteMap.get(v.carId);
+        if (!rc) continue;
+        const cat = CATALOG[v.kind as ObjectKind];
+        const signed = rc.vx * Math.sin(rc.interpRotY) + rc.vz * Math.cos(rc.interpRotY);
+        const speed = rc.speed;
+        // No throttle on the wire: infer it from acceleration and wheelspin
+        const rawAccel = (speed - v.lastSpeed) / Math.max(dt, 1e-3);
+        v.lastSpeed = speed;
+        v.accel += (rawAccel - v.accel) * (1 - Math.exp(-5 * dt));
+        let thr = clamp01(v.accel / 2.2);
+        if (speed > 2.5 && v.accel > -0.6) thr = Math.max(thr, 0.35); // holding speed
+        if (rc.rearWheelSlip > 0.35 || rc.isDrifting) thr = Math.max(thr, 0.85); // drifting = on the gas
+        if (v.accel < -3) thr = 0; // braking
+        ein.vFwd = signed;
+        ein.throttle = thr;
+        ein.brake = 0;
+        ein.driveSlip = Math.max(rc.rearWheelSlip, rc.frontWheelSlip);
+        ein.clutchKick = 0;
+        ein.broken = false;
+        ein.crankHeld = false;
+        tin.speed = speed;
+        tin.slip = Math.max(rc.rearWheelSlip, rc.frontWheelSlip);
+        tin.slipAngleDeg = speed > 1 ? Math.abs(Math.atan2(
+          rc.vx * Math.cos(rc.interpRotY) - rc.vz * Math.sin(rc.interpRotY),
+          Math.max(Math.abs(signed), 0.35)
+        )) * (180 / Math.PI) : 0;
+        tin.isDrifting = rc.isDrifting;
+        if (cat) sampleWheelSurfaces(rc.interpX, rc.interpZ, rc.interpRotY, cat.width, cat.length, v.wheels);
+        v.setPosition(rc.interpX, 0.5, rc.interpZ);
+      }
+
+      if (surfaceOverride !== null) for (let i = 0; i < 4; i++) v.wheels[i] = surfaceOverride;
+      if (v.impactCooldown > 0) v.impactCooldown -= dt;
+      stepEngine(v.st, spec, ein, dt);
+      v.engine.update(v.st);
+      v.tire.update(tin, dt);
+    }
+  });
+
+  return null;
+};

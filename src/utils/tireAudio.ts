@@ -1,0 +1,271 @@
+import { CarAudioBuffers, startLoop } from './carAudioBuffers';
+import { Surface } from './surfaces';
+
+/**
+ * Tire voice: what the 4 contact patches sound like on the ground under them.
+ *
+ *  - squeal  (asphalt, concrete, paving, epoxy hall floor): two resonant noise bands + a wobbling
+ *            tone, pitch rises with slip; the hall floor squeaks higher and louder,
+ *  - crunch  (gravel): looped crackle sped up with wheel speed, loud when sliding,
+ *  - swish   (grass): muffled low noise,
+ *  - roll    (all): brown-noise road roar rising with speed, paving joints rattle it,
+ *  - impact  one-shot on wall / car hits.
+ */
+
+export interface TireInput {
+  /** Ground speed (m/s) */
+  speed: number;
+  /** Max wheel slip 0..1 (rear / front, includes handbrake and wheelspin) */
+  slip: number;
+  /** Slip angle (deg) */
+  slipAngleDeg: number;
+  isDrifting: boolean;
+  /** Surface under FL, FR, RL, RR */
+  wheels: ArrayLike<Surface>;
+}
+
+interface SurfaceSound {
+  /** Squeal loudness & pitch multiplier (0 = loose ground, no squeal) */
+  squeal: number;
+  squealPitch: number;
+  crunch: number;
+  swish: number;
+  /** Rolling roar loudness and brightness */
+  roll: number;
+  rollBright: number;
+  /** Rattle (paving joints) depth */
+  rattle: number;
+}
+
+const SURFACE_SOUND: Record<Surface, SurfaceSound> = {
+  [Surface.HallFloor]: { squeal: 1.15, squealPitch: 1.35, crunch: 0, swish: 0, roll: 0.35, rollBright: 1.4, rattle: 0 },
+  [Surface.Concrete]: { squeal: 0.9, squealPitch: 1.05, crunch: 0, swish: 0, roll: 0.6, rollBright: 1.1, rattle: 0.08 },
+  [Surface.Asphalt]: { squeal: 1.0, squealPitch: 0.95, crunch: 0, swish: 0, roll: 0.7, rollBright: 1.0, rattle: 0 },
+  [Surface.Paving]: { squeal: 0.7, squealPitch: 1.0, crunch: 0, swish: 0, roll: 0.9, rollBright: 1.2, rattle: 0.6 },
+  [Surface.Gravel]: { squeal: 0, squealPitch: 1, crunch: 1, swish: 0.15, roll: 0.85, rollBright: 0.8, rattle: 0.25 },
+  [Surface.Grass]: { squeal: 0, squealPitch: 1, crunch: 0.05, swish: 1, roll: 0.35, rollBright: 0.45, rattle: 0.1 },
+};
+
+const TAU = 0.04;
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+export class TireVoice {
+  readonly out: GainNode;
+  private readonly ctx: AudioContext;
+  private readonly buffers: CarAudioBuffers;
+  private readonly squealBp1: BiquadFilterNode;
+  private readonly squealBp2: BiquadFilterNode;
+  private readonly squealTone: OscillatorNode;
+  private readonly squealVib: OscillatorNode;
+  private readonly squealVibDepth: GainNode;
+  private readonly squealGain: GainNode;
+  private readonly crunchSrc: AudioBufferSourceNode;
+  private readonly crunchGain: GainNode;
+  private readonly swishLp: BiquadFilterNode;
+  private readonly swishGain: GainNode;
+  private readonly rollLp: BiquadFilterNode;
+  private readonly rollAm: GainNode;
+  private readonly rattleOsc: OscillatorNode;
+  private readonly rattleDepth: GainNode;
+  private readonly rollGain: GainNode;
+  private wobble = Math.random() * 10;
+  readonly debug = { squeal: 0, squealFreq: 0, crunch: 0, swish: 0, roll: 0, rollCutoff: 0, surface: 'hard' as string };
+
+  constructor(ctx: AudioContext, buffers: CarAudioBuffers) {
+    this.ctx = ctx;
+    this.buffers = buffers;
+    this.out = ctx.createGain();
+
+    // --- squeal ---
+    const squealNoise = startLoop(ctx, buffers.white);
+    this.squealBp1 = ctx.createBiquadFilter();
+    this.squealBp1.type = 'bandpass';
+    this.squealBp1.frequency.value = 900;
+    this.squealBp1.Q.value = 14;
+    this.squealBp2 = ctx.createBiquadFilter();
+    this.squealBp2.type = 'bandpass';
+    this.squealBp2.frequency.value = 1900;
+    this.squealBp2.Q.value = 18;
+    this.squealTone = ctx.createOscillator();
+    this.squealTone.type = 'triangle';
+    this.squealTone.frequency.value = 900;
+    this.squealVib = ctx.createOscillator();
+    this.squealVib.frequency.value = 7.3;
+    this.squealVibDepth = ctx.createGain();
+    this.squealVibDepth.gain.value = 30;
+    const toneGain = ctx.createGain();
+    toneGain.gain.value = 0.07;
+    this.squealGain = ctx.createGain();
+    this.squealGain.gain.value = 0;
+    squealNoise.connect(this.squealBp1);
+    squealNoise.connect(this.squealBp2);
+    this.squealBp1.connect(this.squealGain);
+    const bp2Gain = ctx.createGain();
+    bp2Gain.gain.value = 0.6;
+    this.squealBp2.connect(bp2Gain);
+    bp2Gain.connect(this.squealGain);
+    this.squealVib.connect(this.squealVibDepth);
+    this.squealVibDepth.connect(this.squealTone.frequency);
+    this.squealTone.connect(toneGain);
+    toneGain.connect(this.squealGain);
+    this.squealGain.connect(this.out);
+
+    // --- gravel crunch ---
+    this.crunchSrc = startLoop(ctx, buffers.crackle);
+    const crunchHp = ctx.createBiquadFilter();
+    crunchHp.type = 'highpass';
+    crunchHp.frequency.value = 900;
+    this.crunchGain = ctx.createGain();
+    this.crunchGain.gain.value = 0;
+    this.crunchSrc.connect(crunchHp);
+    crunchHp.connect(this.crunchGain);
+    this.crunchGain.connect(this.out);
+
+    // --- grass swish ---
+    const swishNoise = startLoop(ctx, buffers.white);
+    this.swishLp = ctx.createBiquadFilter();
+    this.swishLp.type = 'lowpass';
+    this.swishLp.frequency.value = 450;
+    this.swishLp.Q.value = 0.5;
+    this.swishGain = ctx.createGain();
+    this.swishGain.gain.value = 0;
+    swishNoise.connect(this.swishLp);
+    this.swishLp.connect(this.swishGain);
+    this.swishGain.connect(this.out);
+
+    // --- rolling roar ---
+    const rollNoise = startLoop(ctx, buffers.brown);
+    this.rollLp = ctx.createBiquadFilter();
+    this.rollLp.type = 'lowpass';
+    this.rollLp.frequency.value = 200;
+    this.rollAm = ctx.createGain();
+    this.rollAm.gain.value = 1;
+    this.rattleOsc = ctx.createOscillator();
+    this.rattleOsc.type = 'square';
+    this.rattleOsc.frequency.value = 10;
+    this.rattleDepth = ctx.createGain();
+    this.rattleDepth.gain.value = 0;
+    this.rollGain = ctx.createGain();
+    this.rollGain.gain.value = 0;
+    rollNoise.connect(this.rollLp);
+    this.rollLp.connect(this.rollAm);
+    this.rattleOsc.connect(this.rattleDepth);
+    this.rattleDepth.connect(this.rollAm.gain);
+    this.rollAm.connect(this.rollGain);
+    this.rollGain.connect(this.out);
+
+    const t = ctx.currentTime;
+    this.squealTone.start(t);
+    this.squealVib.start(t);
+    this.rattleOsc.start(t);
+  }
+
+  update(input: TireInput, dt: number): void {
+    const t = this.ctx.currentTime;
+    // Mix of the 4 wheels' surfaces
+    let squeal = 0;
+    let pitch = 0;
+    let crunch = 0;
+    let swish = 0;
+    let roll = 0;
+    let bright = 0;
+    let rattle = 0;
+    let hardWheels = 0;
+    const w = input.wheels;
+    for (let i = 0; i < 4; i++) {
+      const s = SURFACE_SOUND[w[i] as Surface] ?? SURFACE_SOUND[Surface.Concrete];
+      squeal += s.squeal * 0.25;
+      if (s.squeal > 0) {
+        pitch += s.squealPitch;
+        hardWheels++;
+      }
+      crunch += s.crunch * 0.25;
+      swish += s.swish * 0.25;
+      roll += s.roll * 0.25;
+      bright += s.rollBright * 0.25;
+      rattle += s.rattle * 0.25;
+    }
+    pitch = hardWheels > 0 ? pitch / hardWheels : 1;
+
+    const speed = input.speed;
+    const speedF = Math.min(1, speed / 16);
+    // Slide intensity: wheel slip, plus the slip angle itself while really sideways
+    const slide = Math.max(
+      smoothstep(0.12, 0.75, input.slip),
+      input.isDrifting ? smoothstep(6, 25, input.slipAngleDeg) : 0
+    );
+    const moving = smoothstep(0.4, 3, speed);
+
+    // Squeal: needs grippy ground, slip and some speed (a burnout squeals at standstill too)
+    const squealAmt = squeal * slide * Math.max(moving, input.slip > 0.6 ? 0.6 : 0);
+    this.wobble += dt * (2 + slide * 5);
+    const wob = Math.sin(this.wobble * 3.1) * 0.03 + Math.sin(this.wobble * 7.7) * 0.02;
+    const squealFreq = (720 + slide * 380 + speedF * 160) * pitch * (1 + wob);
+    const squealGain = squealAmt * 0.22;
+
+    // Gravel crunch grows with speed and much more when sliding
+    const crunchGain = crunch * (moving * (0.05 + 0.18 * speedF) + slide * 0.28);
+    // Grass: muffled swish
+    const swishGain = swish * (moving * (0.05 + 0.12 * speedF) + slide * 0.12);
+    // Rolling roar
+    const rollGain = roll * moving * (0.04 + 0.22 * speedF);
+    const rollCutoff = (140 + speed * 38) * bright;
+
+    this.squealGain.gain.setTargetAtTime(squealGain, t, squealGain > this.debug.squeal ? 0.03 : 0.08);
+    this.squealBp1.frequency.setTargetAtTime(squealFreq, t, TAU);
+    this.squealBp2.frequency.setTargetAtTime(squealFreq * 2.08, t, TAU);
+    this.squealTone.frequency.setTargetAtTime(squealFreq, t, TAU);
+    this.squealVib.frequency.setTargetAtTime(6 + slide * 4, t, 0.1);
+    this.crunchGain.gain.setTargetAtTime(crunchGain, t, TAU);
+    this.crunchSrc.playbackRate.setTargetAtTime(0.55 + speedF * 0.9 + slide * 0.4, t, 0.1);
+    this.swishGain.gain.setTargetAtTime(swishGain, t, TAU);
+    this.swishLp.frequency.setTargetAtTime(280 + speedF * 450, t, 0.1);
+    this.rollGain.gain.setTargetAtTime(rollGain, t, 0.06);
+    this.rollLp.frequency.setTargetAtTime(rollCutoff, t, 0.06);
+    // Joints every ~0.5 m: rattle rate follows the speed
+    this.rattleOsc.frequency.setTargetAtTime(Math.max(1, speed * 2.2), t, 0.1);
+    this.rattleDepth.gain.setTargetAtTime(rattle * 0.45, t, 0.1);
+
+    const d = this.debug;
+    d.squeal = squealGain;
+    d.squealFreq = squealFreq;
+    d.crunch = crunchGain;
+    d.swish = swishGain;
+    d.roll = rollGain;
+    d.rollCutoff = rollCutoff;
+    d.surface = crunch > 0.4 ? 'gravel' : swish > 0.4 ? 'grass' : 'hard';
+  }
+
+  /** Silence everything (car parked / voice released). */
+  mute(): void {
+    const t = this.ctx.currentTime;
+    this.squealGain.gain.setTargetAtTime(0, t, 0.05);
+    this.crunchGain.gain.setTargetAtTime(0, t, 0.05);
+    this.swishGain.gain.setTargetAtTime(0, t, 0.05);
+    this.rollGain.gain.setTargetAtTime(0, t, 0.05);
+    this.debug.squeal = 0;
+    this.debug.crunch = 0;
+    this.debug.swish = 0;
+    this.debug.roll = 0;
+  }
+
+  /** Collision thump, intensity 0..1. */
+  impact(intensity: number): void {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.buffers.impact;
+    src.playbackRate.value = 0.85 + Math.random() * 0.3;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.15 + 0.55 * Math.min(1, intensity);
+    src.connect(g);
+    g.connect(this.out);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    src.start();
+  }
+}

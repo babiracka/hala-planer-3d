@@ -46,6 +46,8 @@ import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
+import { CarAudio } from './CarAudio';
+import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { PanJanek } from './objects/PanJanek';
 import {
   consumeShadowMapDirty,
@@ -862,6 +864,9 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
       }
 
+      // Engine & tire sounds read this frame's inputs (CarAudio)
+      publishLocalDriveAudio(ds, car.kind, throttle, brakeRev, handbrake, clutchKick, isBrokenTrabant);
+
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
 
@@ -1386,6 +1391,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         objects={objects}
       />
+
+      <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
