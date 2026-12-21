@@ -37,8 +37,10 @@ export const DevRenderProbe: React.FC = () => {
       }
       ctx.finish();
       await new Promise((r) => setTimeout(r, 300));
+      // A GPU clock discontinuity (power state change, context switch) invalidates every pending query
+      const disjoint = ext ? Boolean(ctx.getParameter(ext.GPU_DISJOINT_EXT)) : false;
       for (const q of queries) {
-        if (ctx.getQueryParameter(q, ctx.QUERY_RESULT_AVAILABLE)) {
+        if (!disjoint && ctx.getQueryParameter(q, ctx.QUERY_RESULT_AVAILABLE)) {
           gpu.push(ctx.getQueryParameter(q, ctx.QUERY_RESULT) / 1e6);
         }
         ctx.deleteQuery(q);
@@ -49,7 +51,7 @@ export const DevRenderProbe: React.FC = () => {
         return +s[Math.floor(s.length / 2)].toFixed(2);
       };
       const size = `${ctx.drawingBufferWidth}x${ctx.drawingBufferHeight}`;
-      return { gpuMs: med(gpu), cpuMs: med(cpu), samples: gpu.length, size };
+      return { gpuMs: med(gpu), cpuMs: med(cpu), samples: gpu.length, disjoint, size };
     };
     return () => {
       delete w.__renderBench;

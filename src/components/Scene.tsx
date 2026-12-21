@@ -96,54 +96,96 @@ const SmartShadowUpdater: React.FC<{
 };
 
 /**
- * Sun shadow frustum: aimed at the hall + yard instead of the world origin.
+ * Sun shadow frustum that follows the camera's focus instead of covering a fixed area,
+ * so shadow resolution does not depend on how big the yard map grows.
+ * - Half-size 70 m with a 2048² map: ~6.8 cm per texel
+ * - Re-centres only when the focus drifts > SUN_RECENTER_DIST, so the shadow map is not
+ *   redrawn every frame while orbiting
+ * - The centre is snapped to whole shadow-map texels in light space, so static shadows
+ *   never shimmer when the frustum moves
  */
-const SUN_TARGET: [number, number, number] = [-6, 0, 34];
-const SUN_POSITION: [number, number, number] = [
-  SUN_TARGET[0] + SUN_DIR[0] * 2,
-  SUN_TARGET[1] + SUN_DIR[1] * 2,
-  SUN_TARGET[2] + SUN_DIR[2] * 2,
-];
-// Covers the whole yard (checked: corners around (-32,-64), (-60,100), (41,100), (80,24) project inside)
-const SUN_SHADOW_HALF = 98;
+const SUN_SHADOW_HALF = 70;
+const SUN_SHADOW_MAP = 2048;
+const SUN_TEXEL = (SUN_SHADOW_HALF * 2) / SUN_SHADOW_MAP;
+const SUN_DISTANCE = 110;
+const SUN_RECENTER_DIST = 8;
+const SUN_FOCUS_MAX_DIST = 55;
+
+// Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y)
+const SUN_Z = new THREE.Vector3(...SUN_DIR).normalize();
+const SUN_X = new THREE.Vector3(0, 1, 0).cross(SUN_Z).normalize();
+const SUN_Y = new THREE.Vector3().crossVectors(SUN_Z, SUN_X);
+const _camDir = new THREE.Vector3();
+const _focus = new THREE.Vector3();
+const _snapped = new THREE.Vector3();
+
+/** Ground point the player is looking at (or a point ahead when looking level) */
+function getShadowFocus(camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+  camera.getWorldDirection(_camDir);
+  const pos = camera.position;
+  let t = 25;
+  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, -pos.y / _camDir.y));
+  out.copy(pos).addScaledVector(_camDir, t);
+  out.y = 0;
+  return out;
+}
+
+function snapToShadowTexels(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const x = Math.round(p.dot(SUN_X) / SUN_TEXEL) * SUN_TEXEL;
+  const y = Math.round(p.dot(SUN_Y) / SUN_TEXEL) * SUN_TEXEL;
+  const z = p.dot(SUN_Z);
+  return out.set(0, 0, 0).addScaledVector(SUN_X, x).addScaledVector(SUN_Y, y).addScaledVector(SUN_Z, z);
+}
 
 /**
- * Warm key light with a 2048² shadow map aimed at the hall + yard:
- * ~10 cm per texel instead of ~19 cm, so car, rack and lift shadows are crisp.
- * The map is only re-rendered on demand (see SmartShadowUpdater), so the bigger map
- * costs nothing while the scene is static.
+ * Warm key light with a camera-following 2048² shadow map.
+ * The map is only re-rendered on demand (see SmartShadowUpdater) and on re-centring.
  */
 const SunLight: React.FC<{ rayTracing: boolean }> = ({ rayTracing }) => {
   const lightRef = useRef<THREE.DirectionalLight>(null);
   const scene = useThree((s) => s.scene);
+  const centerRef = useRef<THREE.Vector3 | null>(null);
 
   useEffect(() => {
     const light = lightRef.current;
     if (!light) return;
-    light.target.position.set(...SUN_TARGET);
     scene.add(light.target);
-    light.target.updateMatrixWorld();
-    requestShadowMapUpdate(2);
+    centerRef.current = null; // force placement on the next frame
     return () => {
       scene.remove(light.target);
     };
   }, [scene]);
 
+  useFrame(({ camera }) => {
+    const light = lightRef.current;
+    if (!light) return;
+    const focus = getShadowFocus(camera, _focus);
+    const center = centerRef.current;
+    if (center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
+
+    centerRef.current = (center ?? new THREE.Vector3()).copy(focus);
+    snapToShadowTexels(focus, _snapped);
+    light.target.position.copy(_snapped);
+    light.target.updateMatrixWorld();
+    light.position.copy(_snapped).addScaledVector(SUN_Z, SUN_DISTANCE);
+    light.updateMatrixWorld();
+    requestShadowMapUpdate(1);
+  });
+
   return (
     <directionalLight
       ref={lightRef}
-      position={SUN_POSITION}
       intensity={rayTracing ? 1.75 : 1.7}
       color={rayTracing ? '#fff6e6' : '#fff4e2'}
       castShadow
-      shadow-mapSize-width={2048}
-      shadow-mapSize-height={2048}
+      shadow-mapSize-width={SUN_SHADOW_MAP}
+      shadow-mapSize-height={SUN_SHADOW_MAP}
       shadow-camera-left={-SUN_SHADOW_HALF}
       shadow-camera-right={SUN_SHADOW_HALF}
       shadow-camera-top={SUN_SHADOW_HALF}
       shadow-camera-bottom={-SUN_SHADOW_HALF}
-      shadow-camera-near={10}
-      shadow-camera-far={190}
+      shadow-camera-near={1}
+      shadow-camera-far={SUN_DISTANCE + 120}
       shadow-bias={-0.0002}
       shadow-normalBias={0.03}
     />

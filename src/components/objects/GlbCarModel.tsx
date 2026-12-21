@@ -533,17 +533,21 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   // An explicit envMap also keeps each material's own envMapIntensity (scene.environment would
   // override it with scene.environmentIntensity).
   const boundEnvRef = useRef<THREE.Texture | null>(null);
+  const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
   useFrame(() => {
     const env = IBL_HOLDER.environment;
-    if (env === boundEnvRef.current) return;
-    const hadEnv = boundEnvRef.current !== null;
+    // Re-bind when the env OR the material set changes (e.g. a layout import swaps the car kind
+    // under the same object id, which rebuilds the template and paint materials)
+    if (env === boundEnvRef.current && paintMaterials === boundMatsRef.current) return;
     boundEnvRef.current = env;
+    boundMatsRef.current = paintMaterials;
     const apply = (mat: THREE.Material) => {
       const std = mat as THREE.MeshStandardMaterial;
       if (!std.isMeshStandardMaterial || std.envMap === env) return;
-      std.envMap = env;
       // Toggling envMap on/off changes shader defines; swapping one env texture for another does not
-      if (!hadEnv || !env) std.needsUpdate = true;
+      const togglesDefine = (std.envMap === null) !== (env === null);
+      std.envMap = env;
+      if (togglesDefine) std.needsUpdate = true;
     };
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
