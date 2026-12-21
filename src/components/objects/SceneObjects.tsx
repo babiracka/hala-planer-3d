@@ -95,13 +95,27 @@ const SingleSceneObject: React.FC<{
     if (!controls || !groupObj) return;
 
     let lastCommit = 0;
+    const carPose = { y: 0, pitch: 0, roll: 0 };
+
+    // Cars sit on the 4-wheel road pose (same as driving / parking); other objects on the ground point
+    const placeOnGround = (x: number, z: number) => {
+      if (spec.category === 'car') {
+        computeCarRoadPose(x, z, groupObj.rotation.y, spec.length, spec.width, carPose);
+        groupObj.position.set(x, carPose.y, z);
+        groupObj.rotation.order = 'YXZ';
+        groupObj.rotation.x = carPose.pitch;
+        groupObj.rotation.z = carPose.roll;
+      } else {
+        groupObj.position.set(x, getGroundY(x, z), z);
+      }
+    };
 
     const commitTransform = () => {
       const pos = groupObj.position;
       const rotY = groupObj.rotation.y;
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
+      placeOnGround(clampedX, clampedZ);
       onUpdate(obj.id, {
         x: Math.round(clampedX * 100) / 100,
         z: Math.round(clampedZ * 100) / 100,
@@ -121,7 +135,7 @@ const SingleSceneObject: React.FC<{
       const pos = groupObj.position;
       const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
       const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
-      pos.set(clampedX, getGroundY(clampedX, clampedZ), clampedZ);
+      placeOnGround(clampedX, clampedZ);
       requestShadowMapUpdate(1);
       const now = performance.now();
       if (now - lastCommit >= 34) {

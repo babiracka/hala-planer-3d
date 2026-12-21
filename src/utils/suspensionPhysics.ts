@@ -196,6 +196,35 @@ function sampleRoad(
 }
 
 /**
+ * Keep one wheel's spring deflection within its stops.
+ * Corner deflection (m, + = extended) = heave + a * pitch + b * roll, where
+ * a = +half-wheelbase for rear / - for front (pitch + = nose down) and
+ * b = +half-track for left / - for right (roll + = left side up).
+ * A violation is removed along the corner gradient (minimum change to the body pose)
+ * and the corner's closing velocity bounces off the rubber stop.
+ */
+function enforceCornerStop(s: SuspensionState, a: number, b: number, compMax: number, extMax: number): void {
+  const d = s.heave + a * s.bodyPitch + b * s.bodyRoll;
+  let excess = 0;
+  if (d < -compMax) excess = d + compMax;
+  else if (d > extMax) excess = d - extMax;
+  else return;
+  const g2 = 1 + a * a + b * b;
+  const k = excess / g2;
+  s.heave -= k;
+  s.bodyPitch -= k * a;
+  s.bodyRoll -= k * b;
+  const vn = s.heaveVel + a * s.pitchVel + b * s.rollVel;
+  // Only reflect motion that drives further into the stop
+  if (vn * excess > 0) {
+    const kv = ((1 + BUMP_RESTITUTION) * vn) / g2;
+    s.heaveVel -= kv;
+    s.pitchVel -= kv * a;
+    s.rollVel -= kv * b;
+  }
+}
+
+/**
  * Advance the sprung body by dt.
  * @param aLong chassis longitudinal acceleration (m/s^2, + = speeding up forward)
  * @param aLat chassis lateral acceleration (m/s^2, + = toward the car's left)
@@ -215,12 +244,15 @@ export function stepSuspension(
   sampleRoad(s, x, z, rotY, carLength, carWidth, dt);
 
   if (dt > 0) {
-    const al = clamp(aLong, -MAX_ACCEL, MAX_ACCEL);
-    const at = clamp(aLat, -MAX_ACCEL, MAX_ACCEL);
-    // Velocity change beyond the sustained-accel clamp (impacts) is an impulse:
-    // the same delta-v gives the same body kick at any frame rate.
-    const impulseLong = (aLong - al) * dt;
-    const impulseLat = (aLat - at) * dt;
+    // An acceleration beyond what tyres can sustain is an impact: its whole velocity change
+    // becomes one bounded impulse (and no sustained spring input that frame), so the body
+    // response does not depend on how many frames the velocity change was spread over.
+    const longImpact = Math.abs(aLong) > MAX_ACCEL;
+    const latImpact = Math.abs(aLat) > MAX_ACCEL;
+    const al = longImpact ? 0 : aLong;
+    const at = latImpact ? 0 : aLat;
+    const impulseLong = longImpact ? aLong * dt : 0;
+    const impulseLat = latImpact ? aLat * dt : 0;
 
     // Accel squats rear (nose up => negative pitch); braking dives the nose.
     const targetPitch = -al * spec.pitchFactor;
@@ -244,12 +276,12 @@ export function stepSuspension(
       s.rollVel += clamp(wr2 * spec.rollFactor * impulseLat, -MAX_IMPACT_KICK, MAX_IMPACT_KICK);
     }
 
-    // Stops sized so a wheel arch never travels more than ~1.25x the spring travel
+    // Bump / rebound stops apply per wheel: heave, pitch and roll add up at each corner
     const travel = spec.suspTravel;
-    const heaveMin = -travel;
-    const heaveMax = travel * 0.8;
-    const pitchLim = (travel * 1.25) / (carWheelbase(carLength) * 0.5);
-    const rollLim = (travel * 1.25) / (carTrack(carWidth) * 0.5);
+    const compMax = travel;
+    const extMax = travel * 0.8;
+    const hw = carWheelbase(carLength) * 0.5;
+    const ht = carTrack(carWidth) * 0.5;
 
     const h = dt / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) {
@@ -261,21 +293,12 @@ export function stepSuspension(
       s.rollVel += (wr2 * (targetRoll - s.bodyRoll) - cr * s.rollVel) * h;
       s.bodyRoll += s.rollVel * h;
 
-      // Bump stops (dobicie) and rebound stops: clamp and bounce off the rubber
-      if (s.heave < heaveMin) {
-        s.heave = heaveMin;
-        if (s.heaveVel < 0) s.heaveVel = -s.heaveVel * BUMP_RESTITUTION;
-      } else if (s.heave > heaveMax) {
-        s.heave = heaveMax;
-        if (s.heaveVel > 0) s.heaveVel = -s.heaveVel * BUMP_RESTITUTION;
-      }
-      if (s.bodyPitch < -pitchLim || s.bodyPitch > pitchLim) {
-        s.bodyPitch = clamp(s.bodyPitch, -pitchLim, pitchLim);
-        if (s.bodyPitch * s.pitchVel > 0) s.pitchVel = -s.pitchVel * BUMP_RESTITUTION;
-      }
-      if (s.bodyRoll < -rollLim || s.bodyRoll > rollLim) {
-        s.bodyRoll = clamp(s.bodyRoll, -rollLim, rollLim);
-        if (s.bodyRoll * s.rollVel > 0) s.rollVel = -s.rollVel * BUMP_RESTITUTION;
+      // Bump stops (dobicie) and rebound stops at each of the 4 wheels
+      for (let pass = 0; pass < 2; pass++) {
+        enforceCornerStop(s, -hw, ht, compMax, extMax); // front-left
+        enforceCornerStop(s, -hw, -ht, compMax, extMax); // front-right
+        enforceCornerStop(s, hw, ht, compMax, extMax); // rear-left
+        enforceCornerStop(s, hw, -ht, compMax, extMax); // rear-right
       }
     }
   }

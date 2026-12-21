@@ -586,8 +586,19 @@ const WalkthroughController: React.FC<{
         const ds = driveState.current;
         const grp = carGroupRefs.current[activeId];
         if (grp) {
-          grp.rotation.order = 'YXZ';
-          grp.rotation.set(0, ds.rotY, 0);
+          // Same parked pose as a normal exit: 4-wheel road pose + body settled on its wheels
+          const car = objectsRef.current.find((o) => o.id === activeId);
+          if (car) {
+            const cs = CATALOG[car.kind];
+            const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, cs.length, cs.width, exitPose.current);
+            grp.position.set(ds.x, pose.y, ds.z);
+            grp.rotation.order = 'YXZ';
+            grp.rotation.set(pose.pitch, ds.rotY, pose.roll);
+          } else {
+            grp.rotation.order = 'YXZ';
+            grp.rotation.set(0, ds.rotY, 0);
+          }
+          resetSprungPose(grp);
         }
         updateObjRef.current(activeId, {
           x: Math.round(ds.x * 100) / 100,

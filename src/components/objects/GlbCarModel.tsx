@@ -111,11 +111,13 @@ const SHARED_SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({
 
 const templateCache = new Map<string, CarModelTemplate>();
 
-/** Wheel cylinder in car-template space (axle along X) */
+/** Wheel cylinder in car-template space (axle along X); elliptical because the
+ *  model normalization may scale Y and Z differently */
 interface WheelZone {
   cy: number;
   cz: number;
-  r: number;
+  ry: number;
+  rz: number;
   xMin: number;
   xMax: number;
 }
@@ -162,13 +164,15 @@ function findWheelZones(root: THREE.Object3D): WheelZone[] {
   const zones: WheelZone[] = [];
   for (const b of boxes) {
     if (b.isEmpty()) return [];
-    const r = (b.max.y - b.min.y) * 0.5;
+    const ry = (b.max.y - b.min.y) * 0.5;
+    const rz = (b.max.z - b.min.z) * 0.5;
     // Reject spare wheels / odd clusters that are not a plausible road wheel
-    if (r < 0.15 || r > 0.55 || b.min.y > 0.25) return [];
+    if (ry < 0.15 || ry > 0.55 || rz < 0.15 || rz > 0.55 || b.min.y > 0.25) return [];
     zones.push({
       cy: (b.min.y + b.max.y) * 0.5,
       cz: (b.min.z + b.max.z) * 0.5,
-      r,
+      ry,
+      rz,
       xMin: b.min.x - 0.03,
       xMax: b.max.x + 0.03,
     });
@@ -179,10 +183,9 @@ function findWheelZones(root: THREE.Object3D): WheelZone[] {
 function isInWheelZone(zones: WheelZone[], x: number, y: number, z: number, radiusScale: number): boolean {
   for (const w of zones) {
     if (x < w.xMin || x > w.xMax) continue;
-    const dy = y - w.cy;
-    const dz = z - w.cz;
-    const rr = w.r * radiusScale;
-    if (dy * dy + dz * dz <= rr * rr) return true;
+    const dy = (y - w.cy) / (w.ry * radiusScale);
+    const dz = (z - w.cz) / (w.rz * radiusScale);
+    if (dy * dy + dz * dz <= 1) return true;
   }
   return false;
 }
@@ -444,6 +447,11 @@ function getOrBuildCarTemplate(
 
     if (wheelZones.length === 0) {
       routeBakedGeometry(baked, mat, meshName, false);
+      return;
+    }
+    // Recognized tyre geometry is always unsprung, whatever its shape
+    if (TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test((mat.name || '').toLowerCase())) {
+      routeBakedGeometry(baked, mat, meshName, true);
       return;
     }
     const [bodyPart, wheelPart] = splitWheelTriangles(baked, wheelZones);
