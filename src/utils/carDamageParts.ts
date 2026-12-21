@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import { DAMAGE_PART_COUNT, DAMAGE_PART_IDS, DamagePartId } from './carDamage';
+
+/**
+ * Splits a car template (geometries already baked into car space: +Z front, +X left,
+ * y = 0 on the ground, centred in X/Z) into detachable parts by zone boxes.
+ *
+ * None of the GLBs has separate door / hood nodes (they are merged per material), so every
+ * triangle is assigned by its centroid, normalized to the car's bounding box:
+ *   u = x / halfWidth  (+1 = left edge), v = y / height, w = z / halfLength (+1 = front)
+ * A few material hints refine it: glass only goes into lights / doors / tailgate, wheel
+ * materials never move, and a dedicated mirror material (when the model has one) defines
+ * the mirror boxes. Load-time only; sub-geometries share the source vertex buffers and get
+ * their own index, so the split costs no vertex memory.
+ */
+
+export interface DamageSplitSource {
+  geometry: THREE.BufferGeometry;
+  /** Index into the instance's paint materials, or -1 for a static (shared) material */
+  paintIndex: number;
+  material: THREE.Material | null;
+}
+
+export interface DamageSplitPiece {
+  geometry: THREE.BufferGeometry;
+  paintIndex: number;
+  material: THREE.Material | null;
+}
+
+export interface DamageSplitPart {
+  id: DamagePartId;
+  pieces: DamageSplitPiece[];
+  /** Hinge / pivot point in car space */
+  pivot: THREE.Vector3;
+  /** Rotation axis ('x' | 'y' | 'z') and angle (rad) when hanging loose; 0 = no hanging pose */
+  hangAxis: 'x' | 'y' | 'z';
+  hangAngle: number;
+  /** Bounding box of the part in car space */
+  box: THREE.Box3;
+}
+
+export interface DamageSplit {
+  /** What stays on the car (everything not in a part) */
+  body: DamageSplitPiece[];
+  /** Indexed by DAMAGE_PART_IDS order; null when the model has no triangles for that part */
+  parts: (DamageSplitPart | null)[];
+}
+
+const WHEEL_MAT_RE = /tire|tyre|pneumat|rim|brake|disk|wheel|kolo|krytk|bolt/;
+const MIRROR_MAT_RE = /mirror/;
+/** Cabin materials never leave the car with a panel */
+const INTERIOR_MAT_RE = /interior|seat|int_rieur|floor|dessous|speedo|podlaha/;
+/** A connected island smaller than this (fraction of car length / width / height) moves as a whole */
+const ISLAND_MAX_L = 0.42;
+const ISLAND_MAX_W = 0.62;
+const ISLAND_MAX_H = 0.6;
+
+const P = {
+  frontBumper: 0,
+  rearBumper: 1,
+  hood: 2,
+  trunk: 3,
+  doorL: 4,
+  doorR: 5,
+  mirrorL: 6,
+  mirrorR: 7,
+  headlightL: 8,
+  headlightR: 9,
+} as const;
+
+// Sanity: the constant map above must follow DAMAGE_PART_IDS order
+for (const [id, i] of Object.entries(P)) {
+  if (DAMAGE_PART_IDS[i] !== id) throw new Error(`carDamageParts: part order mismatch for ${id}`);
+}
+
+interface MirrorBoxes {
+  left: THREE.Box3 | null;
+  right: THREE.Box3 | null;
+}
+
+function isGlassMaterial(mat: THREE.Material | null): boolean {
+  if (!mat) return false;
+  const name = (mat.name || '').toLowerCase();
+  return mat.transparent || /glass|window|vitre|okna/.test(name);
+}
+
+function materialName(mat: THREE.Material | null): string {
+  return mat ? (mat.name || '').toLowerCase() : '';
+}
+
+/**
+ * Part index for a triangle centroid in normalized car space, or -1 to stay on the body.
+ * `x, y, z` are raw car-space coordinates (for the mirror-material boxes).
+ */
+function classify(
+  u: number,
+  v: number,
+  w: number,
+  x: number,
+  y: number,
+  z: number,
+  glass: boolean,
+  mirrors: MirrorBoxes,
+  mirrorFromMaterial: boolean
+): number {
+  const au = Math.abs(u);
+  // Mirrors: the widest point of the car near the A-pillar, at shoulder height
+  if (mirrorFromMaterial) {
+    if (mirrors.left && mirrors.left.containsPoint(_p.set(x, y, z))) return P.mirrorL;
+    if (mirrors.right && mirrors.right.containsPoint(_p.set(x, y, z))) return P.mirrorR;
+  } else if (au > 0.88 && v > 0.48 && v < 0.82 && w > -0.25 && w < 0.6) {
+    return u > 0 ? P.mirrorL : P.mirrorR;
+  }
+  // Headlights: glass at the front corners
+  if (glass && w > 0.74 && v > 0.2 && v < 0.62 && au > 0.25) {
+    return u > 0 ? P.headlightL : P.headlightR;
+  }
+  if (w > 0.84 && v < 0.42) return P.frontBumper;
+  if (w < -0.84 && v < 0.42) return P.rearBumper;
+  if (!glass && w > 0.36 && v >= 0.42 && v < 0.78 && au < 0.82) return P.hood;
+  if (w < -0.55 && v >= 0.42 && v < 0.93 && au < 0.82) return P.trunk;
+  // Front doors (lower skin, plus the side window glass)
+  if (au > 0.6 && w > -0.22 && w < 0.3 && v > 0.14 && v < (glass ? 0.88 : 0.64)) {
+    return u > 0 ? P.doorL : P.doorR;
+  }
+  return -1;
+}
+
+const _p = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+
+function findMirrorBoxes(sources: DamageSplitSource[]): MirrorBoxes {
+  const left = new THREE.Box3();
+  const right = new THREE.Box3();
+  for (const src of sources) {
+    if (src.paintIndex >= 0 || !MIRROR_MAT_RE.test(materialName(src.material))) continue;
+    const pos = src.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      _p.fromBufferAttribute(pos, i);
+      (_p.x >= 0 ? left : right).expandByPoint(_p);
+    }
+  }
+  const grow = (b: THREE.Box3): THREE.Box3 | null => {
+    if (b.isEmpty()) return null;
+    // The mirror glass sits inside a painted housing: grow towards the body and around it
+    const size = b.getSize(new THREE.Vector3());
+    const m = Math.max(size.x, size.y, size.z);
+    b.expandByVector(new THREE.Vector3(m * 0.45, m * 0.45, m * 0.6));
+    return b;
+  };
+  return { left: grow(left), right: grow(right) };
+}
+
+/** Union-find over vertices joined by triangles; returns the island root of every vertex */
+function islandsByVertex(index: THREE.BufferAttribute | null, vertexCount: number, triCount: number): Int32Array {
+  const parent = new Int32Array(vertexCount);
+  for (let i = 0; i < vertexCount; i++) parent[i] = i;
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+  for (let t = 0; t < triCount; t++) {
+    const a = index ? index.getX(t * 3) : t * 3;
+    const b = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const c = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    union(a, b);
+    union(b, c);
+  }
+  for (let i = 0; i < vertexCount; i++) parent[i] = find(i);
+  return parent;
+}
+
+/** Bounding box over all sources (car space) */
+function computeCarBox(sources: DamageSplitSource[]): THREE.Box3 {
+  const box = new THREE.Box3();
+  for (const s of sources) {
+    if (!s.geometry.boundingBox) s.geometry.computeBoundingBox();
+    box.union(s.geometry.boundingBox!);
+  }
+  return box;
+}
+
+function makeIndexed(source: THREE.BufferGeometry, tris: number[], vertexCount: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of Object.keys(source.attributes)) {
+    g.setAttribute(name, source.getAttribute(name));
+  }
+  const arr = vertexCount > 65535 ? new Uint32Array(tris) : new Uint16Array(tris);
+  g.setIndex(new THREE.BufferAttribute(arr, 1));
+  g.boundingBox = source.boundingBox ? source.boundingBox.clone() : null;
+  g.boundingSphere = source.boundingSphere ? source.boundingSphere.clone() : null;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  return g;
+}
+
+function hingeFor(id: DamagePartId, box: THREE.Box3): { pivot: THREE.Vector3; axis: 'x' | 'y' | 'z'; angle: number } {
+  const c = box.getCenter(new THREE.Vector3());
+  switch (id) {
+    case 'hood':
+      // Hinged at the windscreen, the crumpled front pops up
+      return { pivot: new THREE.Vector3(c.x, box.max.y, box.min.z), axis: 'x', angle: -0.24 };
+    case 'trunk':
+      return { pivot: new THREE.Vector3(c.x, box.max.y, box.max.z), axis: 'x', angle: 0.26 };
+    case 'doorL':
+      // Front hinge, the rear edge swings out (+X)
+      return { pivot: new THREE.Vector3(c.x, c.y, box.max.z), axis: 'y', angle: -0.42 };
+    case 'doorR':
+      return { pivot: new THREE.Vector3(c.x, c.y, box.max.z), axis: 'y', angle: 0.42 };
+    case 'frontBumper':
+      // Still clipped on the left end, the right end drops
+      return { pivot: new THREE.Vector3(box.max.x, box.max.y, c.z), axis: 'z', angle: 0.16 };
+    case 'rearBumper':
+      return { pivot: new THREE.Vector3(box.min.x, box.max.y, c.z), axis: 'z', angle: -0.16 };
+    default:
+      return { pivot: c, axis: 'x', angle: 0 };
+  }
+}
+
+/** Build the split for one car template. Load-time only (allocates freely). */
+export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
+  const carBox = computeCarBox(sources);
+  const cx = (carBox.min.x + carBox.max.x) * 0.5;
+  const cz = (carBox.min.z + carBox.max.z) * 0.5;
+  const halfW = Math.max(0.01, (carBox.max.x - carBox.min.x) * 0.5);
+  const halfL = Math.max(0.01, (carBox.max.z - carBox.min.z) * 0.5);
+  const height = Math.max(0.01, carBox.max.y - carBox.min.y);
+  const minY = carBox.min.y;
+
+  const mirrors = findMirrorBoxes(sources);
+  const mirrorFromMaterial = Boolean(mirrors.left && mirrors.right);
+
+  const body: DamageSplitPiece[] = [];
+  const partPieces: DamageSplitPiece[][] = [];
+  const partBoxes: THREE.Box3[] = [];
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+    partPieces.push([]);
+    partBoxes.push(new THREE.Box3());
+  }
+
+  for (const src of sources) {
+    const geom = src.geometry;
+    const pos = geom.getAttribute('position');
+    if (!pos) continue;
+    const index = geom.index;
+    const triCount = Math.floor((index ? index.count : pos.count) / 3);
+    const matName = materialName(src.material);
+    const wheelMat = src.paintIndex < 0 && WHEEL_MAT_RE.test(matName);
+    if (wheelMat || triCount === 0) {
+      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      continue;
+    }
+    const glass = src.paintIndex < 0 && isGlassMaterial(src.material);
+
+    const buckets: number[][] = [];
+    for (let i = 0; i <= DAMAGE_PART_COUNT; i++) buckets.push([]);
+    if (INTERIOR_MAT_RE.test(matName)) {
+      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      continue;
+    }
+
+    // Connected islands (triangles sharing vertex indices): small ones (lamps, mirrors,
+    // handles, separate panels) move as one piece instead of being sawn along a zone edge
+    const vertIsland = islandsByVertex(index, pos.count, triCount);
+    const islandBoxes = new Map<number, THREE.Box3>();
+    for (let t = 0; t < triCount; t++) {
+      const ia = index ? index.getX(t * 3) : t * 3;
+      const root = vertIsland[ia];
+      let b = islandBoxes.get(root);
+      if (!b) {
+        b = new THREE.Box3();
+        islandBoxes.set(root, b);
+      }
+      for (let k = 0; k < 3; k++) {
+        const vi = index ? index.getX(t * 3 + k) : t * 3 + k;
+        b.expandByPoint(_a.fromBufferAttribute(pos, vi));
+      }
+    }
+    const islandPart = new Map<number, number>();
+    islandBoxes.forEach((b, root) => {
+      const sx = b.max.x - b.min.x;
+      const sy = b.max.y - b.min.y;
+      const sz = b.max.z - b.min.z;
+      if (sx > ISLAND_MAX_W * halfW * 2 || sy > ISLAND_MAX_H * height || sz > ISLAND_MAX_L * halfL * 2) return;
+      const ix = (b.min.x + b.max.x) * 0.5;
+      const iy = (b.min.y + b.max.y) * 0.5;
+      const iz = (b.min.z + b.max.z) * 0.5;
+      islandPart.set(
+        root,
+        classify((ix - cx) / halfW, (iy - minY) / height, (iz - cz) / halfL, ix, iy, iz, glass, mirrors, mirrorFromMaterial)
+      );
+    });
+
+    for (let t = 0; t < triCount; t++) {
+      const ia = index ? index.getX(t * 3) : t * 3;
+      const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      _a.fromBufferAttribute(pos, ia);
+      _b.fromBufferAttribute(pos, ib);
+      _c.fromBufferAttribute(pos, ic);
+      let part = islandPart.get(vertIsland[ia]);
+      if (part === undefined && src.paintIndex < 0) {
+        // Large trim / rubber / glass shells stay whole on the body; only paint gets sawn
+        part = -1;
+      } else if (part === undefined) {
+        const x = (_a.x + _b.x + _c.x) / 3;
+        const y = (_a.y + _b.y + _c.y) / 3;
+        const z = (_a.z + _b.z + _c.z) / 3;
+        part = classify((x - cx) / halfW, (y - minY) / height, (z - cz) / halfL, x, y, z, glass, mirrors, mirrorFromMaterial);
+      }
+      const bucket = buckets[part + 1];
+      bucket.push(ia, ib, ic);
+      if (part >= 0) {
+        partBoxes[part].expandByPoint(_a).expandByPoint(_b).expandByPoint(_c);
+      }
+    }
+
+    if (buckets[0].length === triCount * 3) {
+      body.push({ geometry: geom, paintIndex: src.paintIndex, material: src.material });
+      continue;
+    }
+    for (let k = 0; k <= DAMAGE_PART_COUNT; k++) {
+      const tris = buckets[k];
+      if (tris.length === 0) continue;
+      const piece: DamageSplitPiece = {
+        geometry: makeIndexed(geom, tris, pos.count),
+        paintIndex: src.paintIndex,
+        material: src.material,
+      };
+      if (k === 0) body.push(piece);
+      else partPieces[k - 1].push(piece);
+    }
+  }
+
+  const parts: (DamageSplitPart | null)[] = [];
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+    const pieces = partPieces[i];
+    const box = partBoxes[i];
+    if (pieces.length === 0 || box.isEmpty()) {
+      parts.push(null);
+      continue;
+    }
+    const id = DAMAGE_PART_IDS[i];
+    const h = hingeFor(id, box);
+    parts.push({ id, pieces, pivot: h.pivot, hangAxis: h.axis, hangAngle: h.angle, box });
+  }
+  return { body, parts };
+}

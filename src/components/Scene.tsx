@@ -47,6 +47,8 @@ import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
 import { PanJanek } from './objects/PanJanek';
+import { CarDamageLayer } from './objects/CarDamageLayer';
+import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -322,6 +324,49 @@ interface SceneProps {
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
+}
+
+/**
+ * Feed the strongest impact of this physics step into the damage model: our car takes it
+ * in the zone facing the contact, a car we hit takes it on the opposite side.
+ */
+function reportCarImpact(
+  car: SceneObject,
+  ds: DriftCarState,
+  preVx: number,
+  preVz: number,
+  objects: SceneObject[],
+  remoteCars: Map<string, RemoteCarLiveState> | undefined
+): void {
+  const now = performance.now() / 1000;
+  const dirX = ds.impactDirX;
+  const dirZ = ds.impactDirZ;
+  // World -> car-local (+X left, +Z front) for a car with yaw rotY
+  let c = Math.cos(ds.rotY);
+  let s = Math.sin(ds.rotY);
+  applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
+
+  const otherId = ds.impactOtherId;
+  if (!otherId) return;
+  const other = objects.find((o) => o.id === otherId);
+  if (!other) return;
+  const remote = remoteCars?.get(otherId);
+  const oRot = remote ? remote.interpRotY : other.rotationY;
+  c = Math.cos(oRot);
+  s = Math.sin(oRot);
+  // Contact direction seen from the other car points back at us
+  applyCarImpact(
+    other.id,
+    other.kind,
+    -dirX * c + dirZ * s,
+    -dirX * s - dirZ * c,
+    ds.impactSpeed,
+    now,
+    remote ? remote.vx : preVx * 0.35,
+    remote ? remote.vz : preVz * 0.35,
+    -dirX,
+    -dirZ
+  );
 }
 
 /** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
@@ -806,6 +851,8 @@ const WalkthroughController: React.FC<{
           crankShakeY = Math.cos(now * 58) * 0.006;
         }
       } else {
+        const preVx = ds.vx;
+        const preVz = ds.vz;
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick },
@@ -845,6 +892,10 @@ const WalkthroughController: React.FC<{
               gateOpenRef.current
             )
         );
+
+        if (ds.impactSpeed > IMPACT_MIN_SPEED) {
+          reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
+        }
 
         // Push live 60 FPS wheel slip & pose to 3D DriftEffects (skid marks + tire smoke)
         const speedMag = Math.hypot(ds.vx, ds.vz);
@@ -1380,6 +1431,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         objects={objects}
       />
+
+      <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <DriftEffects
         fxRef={driftFxRef}
