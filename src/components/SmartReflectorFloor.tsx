@@ -227,7 +227,12 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     gl.setRenderTarget(state.fbo1);
     gl.state.buffers.depth.setMask(true);
     if (!gl.autoClear) gl.clear();
+    // Shadow casters (exterior-yard, this floor) are hidden for this pass: keep a pending shadow-map
+    // refresh for the main render, otherwise three.js would redraw the map without them and clear the flag
+    const pendingShadowRefresh = gl.shadowMap.needsUpdate;
+    gl.shadowMap.needsUpdate = false;
     gl.render(scene, virtualCamera);
+    gl.shadowMap.needsUpdate = pendingShadowRefresh;
     state.blurPass.render(gl, state.fbo1, state.fbo2);
 
     gl.xr.enabled = currentXrEnabled;

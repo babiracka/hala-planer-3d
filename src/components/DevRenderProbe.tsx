@@ -23,6 +23,8 @@ export const DevRenderProbe: React.FC = () => {
       const gpu: number[] = [];
       const cpu: number[] = [];
       const queries: WebGLQuery[] = [];
+      // GPU_DISJOINT_EXT reports discontinuities since the last read: read once to set the boundary
+      if (ext) ctx.getParameter(ext.GPU_DISJOINT_EXT);
       for (let i = 0; i < n; i++) {
         const q = ext ? ctx.createQuery() : null;
         if (ext && q) ctx.beginQuery(ext.TIME_ELAPSED_EXT, q);

@@ -119,8 +119,20 @@ const _camDir = new THREE.Vector3();
 const _focus = new THREE.Vector3();
 const _snapped = new THREE.Vector3();
 
-/** Ground point the player is looking at (or a point ahead when looking level) */
-function getShadowFocus(camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+/**
+ * Shadow centre: the orbit target in the planning views (3D/2D, where the camera can sit up
+ * to 240 m away), otherwise the ground point the player looks at, at most SUN_FOCUS_MAX_DIST ahead.
+ */
+function getShadowFocus(
+  camera: THREE.Camera,
+  orbitTarget: THREE.Vector3 | null,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  if (orbitTarget) {
+    out.copy(orbitTarget);
+    out.y = 0;
+    return out;
+  }
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
@@ -141,9 +153,10 @@ function snapToShadowTexels(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3
  * Warm key light with a camera-following 2048² shadow map.
  * The map is only re-rendered on demand (see SmartShadowUpdater) and on re-centring.
  */
-const SunLight: React.FC<{ rayTracing: boolean }> = ({ rayTracing }) => {
+const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ rayTracing, cameraMode }) => {
   const lightRef = useRef<THREE.DirectionalLight>(null);
   const scene = useThree((s) => s.scene);
+  const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
   const centerRef = useRef<THREE.Vector3 | null>(null);
 
   useEffect(() => {
@@ -159,7 +172,8 @@ const SunLight: React.FC<{ rayTracing: boolean }> = ({ rayTracing }) => {
   useFrame(({ camera }) => {
     const light = lightRef.current;
     if (!light) return;
-    const focus = getShadowFocus(camera, _focus);
+    const orbitTarget = cameraMode !== 'walkthrough' ? controls?.target ?? null : null;
+    const focus = getShadowFocus(camera, orbitTarget, _focus);
     const center = centerRef.current;
     if (center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
 
@@ -1214,7 +1228,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.75]} />
       <ambientLight intensity={rayTracing ? 0.08 : 0.16} color="#f5f8fc" />
 
-      <SunLight rayTracing={rayTracing} />
+      <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
       {/* Consolidated 3 balanced overhead interior lights (40% less per-pixel PBR lighting shader work!) */}
       <pointLight
