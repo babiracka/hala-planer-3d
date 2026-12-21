@@ -1,0 +1,314 @@
+import type { ObjectKind } from '../types';
+
+/**
+ * Per-car damage model (pure data, no three.js).
+ *
+ * Impacts are bucketed into 4 body zones (front / rear / left / right, car-local).
+ * Every zone keeps an accumulated damage value — unused by the renderer today, it is the
+ * input reserved for the later sheet-metal deformation step. Every detachable part keeps
+ * its own health: impacts in the zones it belongs to wear it down; below HANG_HEALTH a
+ * hinged part hangs loose, at 0 it detaches and flies off as debris.
+ *
+ * State lives in a module-level Map keyed by scene object id, so it survives leaving and
+ * re-entering a car (driveState is reset on exit) and is never serialized into the layout.
+ */
+
+export const DamageZone = { Front: 0, Rear: 1, Left: 2, Right: 3 } as const;
+export const DAMAGE_ZONE_COUNT = 4;
+
+export const PartStatus = { Attached: 0, Hanging: 1, Detached: 2 } as const;
+export type PartStatusValue = (typeof PartStatus)[keyof typeof PartStatus];
+
+export const DAMAGE_PART_IDS = [
+  'frontBumper',
+  'rearBumper',
+  'hood',
+  'trunk',
+  'doorL',
+  'doorR',
+  'mirrorL',
+  'mirrorR',
+  'headlightL',
+  'headlightR',
+] as const;
+export type DamagePartId = (typeof DAMAGE_PART_IDS)[number];
+export const DAMAGE_PART_COUNT = DAMAGE_PART_IDS.length;
+
+export interface DamagePartDef {
+  id: DamagePartId;
+  /** Health lost per unit of impact severity, per zone [front, rear, left, right] */
+  sensitivity: [number, number, number, number];
+  /** Hinged parts hang loose before falling off */
+  canHang: boolean;
+}
+
+/** +X is the car's left (driver) side, +Z its front */
+export const DAMAGE_PART_DEFS: readonly DamagePartDef[] = [
+  { id: 'frontBumper', sensitivity: [1.25, 0, 0.12, 0.12], canHang: true },
+  { id: 'rearBumper', sensitivity: [0, 1.25, 0.12, 0.12], canHang: true },
+  { id: 'hood', sensitivity: [0.72, 0, 0.05, 0.05], canHang: true },
+  { id: 'trunk', sensitivity: [0, 0.72, 0.05, 0.05], canHang: true },
+  { id: 'doorL', sensitivity: [0, 0, 0.85, 0], canHang: true },
+  { id: 'doorR', sensitivity: [0, 0, 0, 0.85], canHang: true },
+  { id: 'mirrorL', sensitivity: [0.12, 0, 1.35, 0], canHang: false },
+  { id: 'mirrorR', sensitivity: [0.12, 0, 0, 1.35], canHang: false },
+  { id: 'headlightL', sensitivity: [0.8, 0, 0.35, 0], canHang: false },
+  { id: 'headlightR', sensitivity: [0.8, 0, 0, 0.35], canHang: false },
+];
+
+/** Closing speed (m/s, along the contact normal) below which an impact does nothing (~11 km/h) */
+export const IMPACT_MIN_SPEED = 3.0;
+/** Closing speed above the minimum that gives severity 1 (≈ 9 m/s ≈ 32 km/h total) */
+const IMPACT_SPEED_SCALE = 6.0;
+/** Hinged parts hang loose below this health */
+export const HANG_HEALTH = 0.55;
+/** Re-hits in the same zone within this window (s) only count the part above the earlier hit */
+const ZONE_RECENT_WINDOW = 0.35;
+
+export interface CarDamageState {
+  kind: ObjectKind;
+  /** Per part health, 1 = new, 0 = gone */
+  health: Float32Array;
+  status: Uint8Array;
+  /** Accumulated severity per zone — reserved input for future body deformation */
+  zoneDamage: Float32Array;
+  /** Severity of the latest hit per zone and when it happened (s), for bounce de-duplication */
+  recentSeverity: Float32Array;
+  recentTime: Float64Array;
+  /** Bumped on every visible change; renderers sync when it differs from what they drew */
+  version: number;
+  /** Last impact that changed something: world-space car velocity and direction to the hit point */
+  lastImpact: {
+    time: number;
+    carVx: number;
+    carVz: number;
+    dirX: number;
+    dirZ: number;
+    severity: number;
+  };
+}
+
+const states = new Map<string, CarDamageState>();
+const listeners = new Set<() => void>();
+let globalVersion = 0;
+
+function notify(): void {
+  globalVersion++;
+  listeners.forEach((l) => l());
+}
+
+function createState(kind: ObjectKind): CarDamageState {
+  const health = new Float32Array(DAMAGE_PART_COUNT);
+  health.fill(1);
+  return {
+    kind,
+    health,
+    status: new Uint8Array(DAMAGE_PART_COUNT),
+    zoneDamage: new Float32Array(DAMAGE_ZONE_COUNT),
+    recentSeverity: new Float32Array(DAMAGE_ZONE_COUNT),
+    recentTime: new Float64Array(DAMAGE_ZONE_COUNT).fill(-1e9),
+    version: 1,
+    lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
+  };
+}
+
+/** Damage state of a car, created on first use; reset when the car's kind changed under the same id */
+export function getCarDamage(carId: string, kind: ObjectKind): CarDamageState {
+  let s = states.get(carId);
+  if (!s || s.kind !== kind) {
+    const prevVersion = s ? s.version : 0;
+    s = createState(kind);
+    s.version = prevVersion + 1;
+    states.set(carId, s);
+  }
+  return s;
+}
+
+/** Existing state or undefined (no allocation) */
+export function peekCarDamage(carId: string): CarDamageState | undefined {
+  return states.get(carId);
+}
+
+export function forEachCarDamage(fn: (state: CarDamageState, carId: string) => void): void {
+  states.forEach(fn);
+}
+
+/** Impact severity for a closing speed (m/s); 0 below the threshold, quadratic above (∝ energy) */
+export function impactSeverity(closingSpeed: number): number {
+  const over = closingSpeed - IMPACT_MIN_SPEED;
+  if (!(over > 0)) return 0;
+  const s = over / IMPACT_SPEED_SCALE;
+  return s * s;
+}
+
+/**
+ * Apply one impact. `localDirX/Z` is the unit direction from the car centre towards the
+ * contact (car-local: +X left, +Z front). `carVx/Vz` is the car's world velocity just before
+ * the hit and `worldDirX/Z` the same contact direction in world space (both for debris launch).
+ * Returns true when any part changed status (the renderer then re-syncs).
+ */
+export function applyCarImpact(
+  carId: string,
+  kind: ObjectKind,
+  localDirX: number,
+  localDirZ: number,
+  closingSpeed: number,
+  nowSec: number,
+  carVx = 0,
+  carVz = 0,
+  worldDirX = 0,
+  worldDirZ = 0
+): boolean {
+  const severity = impactSeverity(closingSpeed);
+  if (severity <= 0) return false;
+
+  const len = Math.hypot(localDirX, localDirZ);
+  const dx = len > 1e-6 ? localDirX / len : 0;
+  const dz = len > 1e-6 ? localDirZ / len : 1;
+  const s = getCarDamage(carId, kind);
+
+  // Zone weights from the contact direction: a corner hit loads two zones
+  const w0 = dz > 0 ? dz : 0;
+  const w1 = dz < 0 ? -dz : 0;
+  const w2 = dx > 0 ? dx : 0;
+  const w3 = dx < 0 ? -dx : 0;
+
+  // Effective severity per zone, minus what a hit in the same zone moments ago already dealt
+  // (bounces and pushing into a wall at high FPS must not stack up)
+  let e0 = 0;
+  let e1 = 0;
+  let e2 = 0;
+  let e3 = 0;
+  for (let z = 0; z < DAMAGE_ZONE_COUNT; z++) {
+    const wz = z === 0 ? w0 : z === 1 ? w1 : z === 2 ? w2 : w3;
+    if (wz <= 0.05) continue;
+    const zoneSev = severity * wz;
+    const recent = nowSec - s.recentTime[z] < ZONE_RECENT_WINDOW ? s.recentSeverity[z] : 0;
+    const eff = zoneSev - recent;
+    if (eff <= 0) continue;
+    s.recentSeverity[z] = zoneSev;
+    s.recentTime[z] = nowSec;
+    s.zoneDamage[z] += eff;
+    if (z === 0) e0 = eff;
+    else if (z === 1) e1 = eff;
+    else if (z === 2) e2 = eff;
+    else e3 = eff;
+  }
+  if (e0 + e1 + e2 + e3 <= 0) return false;
+
+  let changed = false;
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+    if (s.status[i] === PartStatus.Detached) continue;
+    const def = DAMAGE_PART_DEFS[i];
+    const loss =
+      e0 * def.sensitivity[0] + e1 * def.sensitivity[1] + e2 * def.sensitivity[2] + e3 * def.sensitivity[3];
+    if (loss <= 0) continue;
+    const h = Math.max(0, s.health[i] - loss);
+    s.health[i] = h;
+    const next =
+      h <= 0 ? PartStatus.Detached : def.canHang && h < HANG_HEALTH ? PartStatus.Hanging : PartStatus.Attached;
+    if (next !== s.status[i]) {
+      s.status[i] = next;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    const li = s.lastImpact;
+    li.time = nowSec;
+    li.carVx = carVx;
+    li.carVz = carVz;
+    li.dirX = worldDirX;
+    li.dirZ = worldDirZ;
+    li.severity = severity;
+    s.version++;
+    notify();
+  }
+  return changed;
+}
+
+/** Restore every part of a car */
+export function repairCar(carId: string): void {
+  const s = states.get(carId);
+  if (!s) return;
+  s.health.fill(1);
+  s.status.fill(PartStatus.Attached);
+  s.zoneDamage.fill(0);
+  s.recentSeverity.fill(0);
+  s.recentTime.fill(-1e9);
+  s.version++;
+  notify();
+}
+
+/** Overwrite a car's part state (multiplayer sync); returns true if anything changed */
+export function setCarDamageStatus(
+  carId: string,
+  kind: ObjectKind,
+  status: ArrayLike<number>,
+  health?: ArrayLike<number>
+): boolean {
+  const s = getCarDamage(carId, kind);
+  let changed = false;
+  for (let i = 0; i < DAMAGE_PART_COUNT && i < status.length; i++) {
+    const st = status[i] | 0;
+    if (st !== s.status[i]) {
+      s.status[i] = st;
+      changed = true;
+    }
+    if (health && i < health.length) s.health[i] = health[i];
+  }
+  if (changed) {
+    s.version++;
+    notify();
+  }
+  return changed;
+}
+
+/** Drop state of cars that no longer exist (or whose kind changed under the same id) */
+export function pruneCarDamage(cars: ReadonlyArray<{ id: string; kind: ObjectKind }>): void {
+  if (states.size === 0) return;
+  let removed = false;
+  states.forEach((s, id) => {
+    const car = cars.find((c) => c.id === id);
+    if (!car || car.kind !== s.kind) {
+      states.delete(id);
+      removed = true;
+    }
+  });
+  if (removed) notify();
+}
+
+export function clearAllCarDamage(): void {
+  if (states.size === 0) return;
+  states.clear();
+  notify();
+}
+
+export function isCarDamaged(carId: string): boolean {
+  const s = states.get(carId);
+  if (!s) return false;
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+    if (s.health[i] < 1) return true;
+  }
+  return false;
+}
+
+/** 0..100 % overall condition for the UI */
+export function carConditionPercent(carId: string): number {
+  const s = states.get(carId);
+  if (!s) return 100;
+  let sum = 0;
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) sum += s.health[i];
+  return Math.round((sum / DAMAGE_PART_COUNT) * 100);
+}
+
+export function subscribeCarDamage(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getCarDamageVersion(): number {
+  return globalVersion;
+}

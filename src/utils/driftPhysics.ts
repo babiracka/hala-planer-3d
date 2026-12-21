@@ -259,6 +259,15 @@ export interface DriftCarState {
   wheelSurfaces: Surface[];
   /** Surface under most wheels (HUD) */
   surface: Surface;
+  /**
+   * Strongest impact of the last step (car damage input): closing speed along the contact
+   * normal (m/s, 0 = none), world-space unit direction from the car towards the contact,
+   * and the id of the car that was hit (null for walls)
+   */
+  impactSpeed: number;
+  impactDirX: number;
+  impactDirZ: number;
+  impactOtherId: string | null;
 }
 
 export function createInitialDriftState(
@@ -291,7 +300,22 @@ export function createInitialDriftState(
     colliding: false,
     wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
     surface: Surface.Concrete,
+    impactSpeed: 0,
+    impactDirX: 0,
+    impactDirZ: 0,
+    impactOtherId: null,
   };
+}
+
+/** Keep the strongest impact of a step (normal closing speed only, so scraping along a wall is not a crash) */
+function recordImpact(ds: DriftCarState, speed: number, dirX: number, dirZ: number, otherId: string | null): void {
+  if (!(speed > ds.impactSpeed)) return;
+  const len = Math.hypot(dirX, dirZ);
+  if (len < 1e-6) return;
+  ds.impactSpeed = speed;
+  ds.impactDirX = dirX / len;
+  ds.impactDirZ = dirZ / len;
+  ds.impactOtherId = otherId;
 }
 
 /** Shared live data channel from 60 FPS physics loop to 3D DriftEffects (zero React re-renders) */
@@ -499,6 +523,8 @@ export function stepDriftPhysics(
   let accumLatAccel = 0;
   let accumLongAccel = 0;
   let hitAnyWall = false;
+  ds.impactSpeed = 0;
+  ds.impactOtherId = null;
 
   for (let step = 0; step < SUBSTEPS; step++) {
     const fx = Math.sin(ds.rotY);
@@ -771,6 +797,7 @@ export function stepDriftPhysics(
       const rvz = nextVz - carHit.otherVz;
       const vn = rvx * carHit.nx + rvz * carHit.nz;
       if (vn < 0) {
+        recordImpact(ds, -vn, -carHit.nx, -carHit.nz, carHit.otherId);
         const restitution = 0.36;
         const j = -(1 + restitution) * vn;
         // Apply normal impulse + light tangential damping so tandem scrapes glide smoothly
@@ -802,22 +829,27 @@ export function stepDriftPhysics(
         hitAnyWall = true;
         // Try sliding along X or Z independently so drifting near walls doesn't hard-lock the car!
         if (!checkCollision(nextX, ds.z, ds.rotY)) {
+          // Blocked along Z: the normal part of the hit is the Z velocity
+          recordImpact(ds, Math.abs(nextVz), 0, nextVz, null);
           ds.x = nextX;
           ds.vx = nextVx * 0.6;
           ds.vz = 0;
           ds.yawRate *= 0.25;
         } else if (!checkCollision(ds.x, nextZ, ds.rotY)) {
+          recordImpact(ds, Math.abs(nextVx), nextVx, 0, null);
           ds.z = nextZ;
           ds.vx = 0;
           ds.vz = nextVz * 0.6;
           ds.yawRate *= 0.25;
         } else if (!checkCollision(ds.x, ds.z, nextRotY)) {
+          recordImpact(ds, Math.hypot(nextVx, nextVz) * 0.8, nextVx, nextVz, null);
           ds.rotY = nextRotY;
           ds.vx *= 0.2;
           ds.vz *= 0.2;
           ds.yawRate = omega * 0.4;
         } else {
           // Hard impact: stop cleanly
+          recordImpact(ds, Math.hypot(nextVx, nextVz), nextVx, nextVz, null);
           ds.vx = 0;
           ds.vz = 0;
           ds.yawRate = 0;

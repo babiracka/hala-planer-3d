@@ -258,6 +258,8 @@ export interface CarCollisionHit {
   /** Hit car's center X/Z */
   otherX: number;
   otherZ: number;
+  /** Hit car's scene object id */
+  otherId: string;
 }
 
 /**
@@ -560,6 +562,7 @@ export function findCarToCarOverlap(
         otherVz: remote ? remote.vz : 0,
         otherX: ox,
         otherZ: oz,
+        otherId: obj.id,
       };
     }
   }
