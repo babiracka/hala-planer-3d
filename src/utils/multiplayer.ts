@@ -467,6 +467,7 @@ export class MultiplayerManager {
 
   private handleGuestDisconnected(peerId: string): void {
     this.guestConns.delete(peerId);
+    delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
     if (idx === -1) return;
     const [removed] = this.players.splice(idx, 1);

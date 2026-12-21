@@ -18,6 +18,7 @@ import {
   sanitizeLiftHeight,
   sanitizeObjects,
   sanitizePose,
+  sameExceptPose,
 } from './utils/sanitizeLayout';
 import {
   applyLayoutEdit,
@@ -512,10 +513,13 @@ export function App() {
       }
       const baseCar = base.objects.find((o) => o.id === carId);
       if (!baseCar) return;
-      // Share the new object only if the car had no unsent local changes; otherwise move the
-      // baseline's own copy so those changes (label, colour…) are still detected and sent.
+      // Share the new object unless the car has unsent non-pose changes (label, colour…): then
+      // move the baseline's own copy so those changes are still detected and sent. A pose-only
+      // difference (e.g. our own exit commit) is superseded by this pose, so it isn't an edit.
       const baseMoved =
-        baseCar === car ? moved : { ...baseCar, x: pose.x, z: pose.z, rotationY: pose.rotY };
+        baseCar === car || sameExceptPose(baseCar, car)
+          ? moved
+          : { ...baseCar, x: pose.x, z: pose.z, rotationY: pose.rotY };
       syncBaselineRef.current = { ...base, objects: replaceById(base.objects, baseMoved) };
     },
     []
@@ -669,12 +673,22 @@ export function App() {
       const map = remoteCarStatesRef.current;
       if (map.size === 0) return;
       const now = performance.now();
+      let parkedAny = false;
       for (const [carId, rc] of map) {
         if (now - rc.lastUpdateMs > STALE_AFTER_MS) {
           map.delete(carId);
           const pose = sanitizePose(rc.targetX, rc.targetZ, rc.targetRotY);
           if (pose) applyReplicatedCarPose(carId, pose);
+          parkedAny = parkedAny || Boolean(pose);
         }
+      }
+      // Unlike car_released, this timeout is local: a guest who joined after the driver's last
+      // packet never sees it, so the host publishes the parked pose.
+      const manager = mpManagerRef.current;
+      if (parkedAny && manager?.isRoomHost()) {
+        const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+        syncBaselineRef.current = state;
+        manager.sendLayout(state);
       }
     }, 1000);
     return () => window.clearInterval(timer);

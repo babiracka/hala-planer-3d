@@ -98,6 +98,11 @@ export function sanitizePose(
   };
 }
 
+/** Same object apart from where it stands (x, z, rotation) */
+export function sameExceptPose(a: SceneObject, b: SceneObject): boolean {
+  return sameObject({ ...a, x: 0, z: 0, rotationY: 0 }, { ...b, x: 0, z: 0, rotationY: 0 });
+}
+
 function sameObject(a: SceneObject, b: SceneObject): boolean {
   return (
     a.id === b.id &&
