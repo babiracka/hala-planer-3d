@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   CarDamageState,
   DAMAGE_PART_COUNT,
+  DEBRIS_POSE_LENGTH,
   DAMAGE_PART_IDS,
   PartStatus,
 } from '../../utils/carDamage';
@@ -151,7 +152,7 @@ export class CarDamageRig {
     if (this.rigGroup && part.pivot.parent !== this.rigGroup) this.rigGroup.add(part.pivot);
   }
 
-  private launch(part: RigPart, state: CarDamageState, nowSec: number, fresh: boolean): void {
+  private launch(part: RigPart, state: CarDamageState, nowSec: number, fresh: boolean, index: number): void {
     const container = getDebrisContainer();
     if (!container || !this.rigGroup) {
       part.pivot.visible = false;
@@ -161,6 +162,24 @@ export class CarDamageRig {
     this.rigGroup.updateWorldMatrix(true, true);
     container.attach(part.pivot);
     part.pivot.updateMatrix();
+
+    // Multiplayer: came off on another player's screen (damageSync.ts)
+    const hint = state.debrisHint?.[index];
+    if (hint) {
+      state.debrisHint![index] = null;
+      const p = hint.pose;
+      if (p && p.length >= DEBRIS_POSE_LENGTH) {
+        part.pivot.position.set(p[0], p[1], p[2]);
+        part.pivot.quaternion.set(p[3], p[4], p[5], p[6]).normalize();
+        part.pivot.updateMatrix();
+        _vel.set(p[7], p[8], p[9]);
+        _ang.set(p[10], p[11], p[12]);
+        spawnDebris(part.pivot, this, part.comLocal, part.halfExtents, _vel, _ang);
+        requestShadowMapUpdate(1);
+        return;
+      }
+      fresh = false;
+    }
 
     // Launch velocity: the car's own velocity at the hit plus a kick away from the body
     this.bodyParent.getWorldQuaternion(_q);
@@ -179,6 +198,23 @@ export class CarDamageRig {
     _ang.set(jitter() * 5, jitter() * 4, jitter() * 5).multiplyScalar(recent ? 1 : 0.3);
     spawnDebris(part.pivot, this, part.comLocal, part.halfExtents, _vel, _ang);
     requestShadowMapUpdate(1);
+    if (!hint) {
+      const pv = part.pivot;
+      (state.lastLaunch ??= [])[index] = {
+        pose: [pv.position.x, pv.position.y, pv.position.z, pv.quaternion.x, pv.quaternion.y, pv.quaternion.z, pv.quaternion.w, _vel.x, _vel.y, _vel.z, _ang.x, _ang.y, _ang.z],
+        time: nowSec,
+      };
+    }
+  }
+
+  /** Multiplayer: pose of a part lying in the scene (debris container space), null if not shown */
+  detachedPartPose(index: number): number[] | null {
+    const part = this.parts[index];
+    const container = getDebrisContainer();
+    if (!part || part.shown !== PartStatus.Detached || !container) return null;
+    const pv = part.pivot;
+    if (pv.parent !== container || !pv.visible) return null;
+    return [pv.position.x, pv.position.y, pv.position.z, pv.quaternion.x, pv.quaternion.y, pv.quaternion.z, pv.quaternion.w];
   }
 
   /** Bring the drawn car in line with its damage state */
@@ -213,11 +249,11 @@ export class CarDamageRig {
       const want = state.status[i];
       if (want === part.shown) continue;
       if (want === PartStatus.Detached) {
-        if (firstSync && nowSec - state.lastImpact.time > 0.6) {
+        if (firstSync && nowSec - state.lastImpact.time > 0.6 && !state.debrisHint?.[i]) {
           // Rig (re)mounted long after the part came off: its debris went with the old rig
           part.pivot.visible = false;
         } else {
-          this.launch(part, state, nowSec, true);
+          this.launch(part, state, nowSec, true, i);
         }
       } else {
         this.reattach(part);

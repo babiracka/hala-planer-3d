@@ -62,6 +62,7 @@ import {
   RemoteCarLiveState,
 } from './utils/multiplayer';
 import { clearAllCarDamage } from './utils/carDamage';
+import { attachDamageSync } from './utils/damageSync';
 import {
   APP_VERSION,
   clearRoomSession,
@@ -828,6 +829,7 @@ export function App() {
       }
     }
     mpManagerRef.current = manager;
+    const detachDamageSync = attachDamageSync(manager);
 
     // Back in the room this tab was in before the reload (deferred: StrictMode mounts twice in dev).
     // Later mounts (dev HMR) resume whatever is stored, since the cleanup below left the room.
@@ -867,6 +869,7 @@ export function App() {
       window.clearTimeout(resumeTimer);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
+      detachDamageSync();
       manager.disconnect();
       mpManagerRef.current = null;
     };

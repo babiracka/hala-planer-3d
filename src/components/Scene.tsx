@@ -438,8 +438,9 @@ function reportCarImpact(
   if (!otherId) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
-  const remote = remoteCars?.get(otherId);
-  const oRot = remote ? remote.interpRotY : other.rotationY;
+  // Multiplayer: a car another player drives is damaged by that player's own collision check
+  if (remoteCars?.has(otherId)) return;
+  const oRot = other.rotationY;
   c = Math.cos(oRot);
   s = Math.sin(oRot);
   // Contact direction seen from the other car points back at us
@@ -450,8 +451,8 @@ function reportCarImpact(
     -dirX * s - dirZ * c,
     ds.impactSpeed,
     now,
-    remote ? remote.vx : preVx * 0.35,
-    remote ? remote.vz : preVz * 0.35,
+    preVx * 0.35,
+    preVz * 0.35,
     -dirX,
     -dirZ
   );

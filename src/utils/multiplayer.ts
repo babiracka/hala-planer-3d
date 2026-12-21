@@ -150,6 +150,10 @@ type WireMessage =
       lapsCompleted: number;
       timingActive: boolean;
     }
+  /** Complete damage of one car (author -> host -> everyone else). `from`: author, set by the host */
+  | { type: 'car_damage'; data: unknown; from?: string }
+  /** Host -> joining guest: damage of every car in the room */
+  | { type: 'car_damage_all'; data: unknown }
   | CarStatePacket
   | PlayerPosePacket;
 
@@ -165,6 +169,16 @@ export interface RemoteLayoutEdit {
   added: unknown;
   removed: unknown;
   liftHeight?: unknown;
+}
+
+/** Car damage sync (damageSync.ts). All payloads are untrusted: sanitize them there. */
+export interface DamageSyncHandler {
+  /** One car's damage from `fromPeerId` (host: from a guest; guest: relayed by the host) */
+  onRemoteDamage: (data: unknown, fromPeerId: string) => void;
+  /** Guest: the room's damage of all cars, on every (re)join */
+  onDamageSnapshot: (data: unknown) => void;
+  /** Host: what a joining guest gets */
+  getDamageSnapshot: () => unknown;
 }
 
 export interface MultiplayerCallbacks {
@@ -253,6 +267,7 @@ export class MultiplayerManager {
   private callHandler: ((call: MediaConnection) => void) | null = null;
   /** Player presence: a `player_pose` arrived (raw; sanitize before use) */
   private poseHandler: ((packet: PlayerPosePacket) => void) | null = null;
+  private damageHandler: DamageSyncHandler | null = null;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -294,6 +309,20 @@ export class MultiplayerManager {
 
   public setCallHandler(handler: ((call: MediaConnection) => void) | null): void {
     this.callHandler = handler;
+  }
+
+  public setDamageSyncHandler(handler: DamageSyncHandler | null): void {
+    this.damageHandler = handler;
+  }
+
+  /** One car's complete damage state: guest -> host, host -> all guests */
+  public sendCarDamage(data: unknown): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      this.broadcastFromHost({ type: 'car_damage', data, from: this.localPeerId });
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'car_damage', data } satisfies WireMessage);
+    }
   }
 
   public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
@@ -776,6 +805,13 @@ export class MultiplayerManager {
         liftHeight: layout.liftHeight,
       } satisfies WireMessage);
       conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
+      if (this.damageHandler) {
+        conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
+      }
+    } else if (msg.type === 'car_damage') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      this.damageHandler?.onRemoteDamage(msg.data, senderId);
+      this.broadcastFromHost({ type: 'car_damage', data: msg.data, from: senderId }, senderId);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -1086,6 +1122,12 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', 'Host zamknął pokój');
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
+    } else if (msg.type === 'car_damage') {
+      if (typeof msg.from === 'string' && msg.from !== this.localPeerId) {
+        this.damageHandler?.onRemoteDamage(msg.data, msg.from);
+      }
+    } else if (msg.type === 'car_damage_all') {
+      this.damageHandler?.onDamageSnapshot(msg.data);
     } else if (msg.type === 'env_state') {
       // Host is authoritative for time of day & weather (sanitized in envState)
       applyHostEnvState(msg.env);
