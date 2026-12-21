@@ -1,11 +1,31 @@
+import { HALL } from '../types';
+import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
+import {
+  ESTATE_POLYGON,
+  SITE_BIKE_PATH,
+  SITE_BIKE_PATH_WIDTH,
+  SITE_BOUNDS,
+  SITE_GATE_APRON,
+  SITE_GATE_ROAD,
+  SITE_GATE_ROAD_WIDTH,
+  SITE_GREEN,
+  SITE_ROAD,
+  SITE_ROAD_WIDTH,
+  SITE_TRACK,
+  distToPolyline,
+  pointInPolygon,
+} from './smardzowSite';
+
 /**
- * Surface-dependent driving: zone map of what lies under each wheel + per-surface tire parameters.
+ * Surface-dependent driving: map of what lies under each wheel + per-surface tire parameters.
  *
- * The zone table mirrors the ground meshes in `ExteriorYard.tsx` (yard concrete, paving strips,
- * asphalt road, grass meadow) and `Hall.tsx` (epoxy workshop floor). When the yard map changes,
- * update only `SURFACE_ZONES` below: physics, effects and HUD all read from it.
+ * Two layers, both derived from the same data the ground meshes are drawn from:
+ *  - `SURFACE_ZONES`: exact rectangles that win first (epoxy hall floor, concrete ramp);
+ *  - a 1 m raster of the whole Smardzów site, built once from `smardzowSite.ts` (concrete yard,
+ *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road & cycle path as asphalt).
+ * When the map changes, edit `smardzowSite.ts`; physics, effects and HUD all follow.
  *
- * Lookup is a linear scan over ~15 rectangles with no allocation, cheap enough for 4 wheels at 60 FPS.
+ * Lookup is a few rectangle tests + one typed-array read, no allocation: fine for 4 wheels at 60 FPS.
  */
 
 export enum Surface {
@@ -176,35 +196,96 @@ export interface SurfaceZone {
   name: string;
 }
 
-/**
- * First match wins, so overlapping patches (paving laid on concrete) come before what they sit on.
- * Anything not covered is the grass meadow. Coordinates are world X/Z (yard meshes only offset Y).
- *
- * Gravel: the current yard has no visible gravel area, so no zone uses it yet. When the satellite
- * map adds one (e.g. a szuter lane or parking), add its rectangle here with Surface.Gravel.
- */
+/** Exact zones checked before the site raster (first match wins). Coordinates are world X/Z. */
 export const SURFACE_ZONES: readonly SurfaceZone[] = [
-  // Hall.tsx — epoxy workshop floor (HALL 24.0 x 14.5)
-  { xMin: 0, xMax: 24.0, zMin: 0, zMax: 14.5, surface: Surface.HallFloor, name: 'Posadzka hali' },
-  // ExteriorYard.tsx — 3 m concrete ramp along the north facade
-  { xMin: -3.0, xMax: 0.0, zMin: -55.5, zMax: 29.5, surface: Surface.Concrete, name: 'Rampa' },
-  // Paving-stone strips (drawn just above the concrete)
-  { xMin: -17.0, xMax: -13.4, zMin: 10.8, zMax: 30.9, surface: Surface.Paving, name: 'Kostka (łącznik)' },
-  { xMin: -19.0, xMax: -16.2, zMin: 60.75, zMax: 67.25, surface: Surface.Paving, name: 'Kostka (plac)' },
-  // Poured concrete yard & driveways
-  { xMin: -14.0, xMax: 0.0, zMin: -63.5, zMax: 29.0, surface: Surface.Concrete, name: 'Pas betonowy północny' },
-  { xMin: -19.0, xMax: 4.3, zMin: 29.0, zMax: 103.0, surface: Surface.Concrete, name: 'Plac betonowy' },
-  { xMin: -17.0, xMax: -14.0, zMin: -2.5, zMax: 29.0, surface: Surface.Concrete, name: 'Łącznik' },
-  { xMin: -22.0, xMax: -17.0, zMin: -2.5, zMax: 3.5, surface: Surface.Concrete, name: 'Łącznik (zachód)' },
-  { xMin: -95.0, xMax: -14.0, zMin: -13.5, zMax: -2.5, surface: Surface.Concrete, name: 'Pas betonowy wschodni' },
-  { xMin: -95.0, xMax: -19.0, zMin: 30.9, zMax: 61.0, surface: Surface.Concrete, name: 'Dziedziniec' },
-  { xMin: -92.0, xMax: -19.0, zMin: 88.5, zMax: 103.0, surface: Surface.Concrete, name: 'Pas betonowy południowy' },
-  { xMin: 4.3, xMax: 37.0, zMin: 88.0, zMax: 103.0, surface: Surface.Concrete, name: 'Wjazd' },
-  // Public asphalt road along the southern edge
-  { xMin: 36.5, xMax: 45.5, zMin: -105.5, zMax: 154.5, surface: Surface.Asphalt, name: 'Droga asfaltowa' },
+  // Hall.tsx — epoxy workshop floor
+  { xMin: 0, xMax: HALL.LENGTH, zMin: 0, zMax: HALL.WIDTH, surface: Surface.HallFloor, name: 'Posadzka hali' },
+  // ExteriorYard.tsx — 3 m concrete ramp along the whole north facade of our long building
+  { xMin: -RAMP_LENGTH, xMax: 0.0, zMin: RAMP_Z_MIN, zMax: RAMP_Z_MAX, surface: Surface.Concrete, name: 'Rampa' },
 ];
 
 const ZONE_COUNT = SURFACE_ZONES.length;
+
+/** Raster resolution (m) and extent: the drivable site bounds */
+const CELL = 1.0;
+const GRID_X0 = SITE_BOUNDS.X_MIN;
+const GRID_Z0 = SITE_BOUNDS.Z_MIN;
+const GRID_NX = Math.ceil((SITE_BOUNDS.X_MAX - SITE_BOUNDS.X_MIN) / CELL);
+const GRID_NZ = Math.ceil((SITE_BOUNDS.Z_MAX - SITE_BOUNDS.Z_MIN) / CELL);
+
+type Pt = readonly [number, number];
+interface Box {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+function bboxOf(pts: readonly Pt[], pad = 0): Box {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (const [x, z] of pts) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+  }
+  return { x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad };
+}
+const inBox = (b: Box, x: number, z: number) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
+
+/** Site layers in ExteriorYard draw order (top first); bboxes let most cells skip the exact tests */
+type Layer =
+  | { kind: 'line'; box: Box; pts: Pt[]; half: number; surface: Surface }
+  | { kind: 'poly'; box: Box; pts: Pt[]; surface: Surface };
+function line(pts: Pt[], width: number, surface: Surface): Layer {
+  return { kind: 'line', box: bboxOf(pts, width / 2), pts, half: width / 2, surface };
+}
+function poly(pts: Pt[], surface: Surface): Layer {
+  return { kind: 'poly', box: bboxOf(pts), pts, surface };
+}
+const SITE_LAYERS: Layer[] = [
+  line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
+  ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
+  poly(ESTATE_POLYGON, Surface.Concrete),
+  poly(SITE_GATE_APRON, Surface.Concrete),
+  line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
+  line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
+  line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
+];
+
+function classifySitePoint(x: number, z: number): Surface {
+  for (const l of SITE_LAYERS) {
+    if (!inBox(l.box, x, z)) continue;
+    if (l.kind === 'poly' ? pointInPolygon(x, z, l.pts as [number, number][]) : distToPolyline(x, z, l.pts as [number, number][]) <= l.half) {
+      return l.surface;
+    }
+  }
+  return Surface.Grass; // meadow, verges, field
+}
+
+let siteGrid: Uint8Array | null = null;
+
+/** ~96k cells, ~100 ms once: prebuilt when the browser is idle after load, else on the first lookup */
+function buildSiteGrid(): Uint8Array {
+  const grid = new Uint8Array(GRID_NX * GRID_NZ);
+  for (let ix = 0; ix < GRID_NX; ix++) {
+    const x = GRID_X0 + (ix + 0.5) * CELL;
+    for (let iz = 0; iz < GRID_NZ; iz++) {
+      grid[ix * GRID_NZ + iz] = classifySitePoint(x, GRID_Z0 + (iz + 0.5) * CELL);
+    }
+  }
+  return grid;
+}
+
+if (typeof window !== 'undefined') {
+  const prebuild = () => {
+    if (siteGrid === null) siteGrid = buildSiteGrid();
+  };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prebuild, { timeout: 4000 });
+  else window.setTimeout(prebuild, 1500);
+}
 
 /** Surface type under world point (x, z). Zero-allocation, safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
@@ -214,7 +295,11 @@ export function getSurfaceAt(x: number, z: number): Surface {
       return zone.surface;
     }
   }
-  return Surface.Grass;
+  const ix = Math.floor((x - GRID_X0) / CELL);
+  const iz = Math.floor((z - GRID_Z0) / CELL);
+  if (ix < 0 || iz < 0 || ix >= GRID_NX || iz >= GRID_NZ) return Surface.Grass;
+  if (siteGrid === null) siteGrid = buildSiteGrid();
+  return siteGrid[ix * GRID_NZ + iz] as Surface;
 }
 
 export function getSurfaceParams(surface: Surface): SurfaceParams {
