@@ -7,6 +7,8 @@ import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
+import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
+import { CarDamageRig } from './carDamageRig';
 
 export interface GlbCarConfig {
   url: string;
@@ -521,6 +523,8 @@ function getOrBuildCarTemplate(
       side: origStd.side,
       envMapIntensity: isGlass ? 0.85 : 0.45,
     });
+    // Keep the source name: the damage split reads material hints (glass, mirror, tyre)
+    tempStd.name = mat.name;
 
     // Optimize texture anisotropy for crispness without 16x sampling overhead
     if (tempStd.map) tempStd.map.anisotropy = Math.min(4, Math.max(tempStd.map.anisotropy, 4));
@@ -600,6 +604,27 @@ function getOrBuildCarTemplate(
   return template;
 }
 
+const damageSplitCache = new WeakMap<CarModelTemplate, DamageSplit>();
+
+/** Lazily split a template into detachable parts (first damage of any car of this kind) */
+function getOrBuildDamageSplit(template: CarModelTemplate): DamageSplit {
+  let split = damageSplitCache.get(template);
+  if (!split) {
+    // Wheels stay on the unsprung root and never come off; paintIndex keeps the original
+    // index into paintParts (= the instance's paint material list)
+    const sources: DamageSplitSource[] = [];
+    template.paintParts.forEach((p, i) => {
+      if (!p.wheel) sources.push({ geometry: p.geometry, paintIndex: i, material: null });
+    });
+    for (const p of template.staticParts) {
+      if (!p.wheel) sources.push({ geometry: p.geometry, paintIndex: -1, material: p.material });
+    }
+    split = buildDamageSplit(sources);
+    damageSplitCache.set(template, split);
+  }
+  return split;
+}
+
 interface GlbCarMeshProps {
   kind: ObjectKind;
   config: GlbCarConfig;
@@ -624,12 +649,15 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
     sprung.name = SPRUNG_BODY_NAME;
     root.add(sprung);
+    // Detachable parts are split out of the sprung body's meshes on damage
+    const bodyParent: THREE.Object3D = sprung;
+    const intactMeshes: THREE.Mesh[] = [];
     const paintMats: THREE.MeshStandardMaterial[] = [];
 
     for (const part of template.paintParts) {
@@ -653,6 +681,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       (part.wheel ? root : sprung).add(mesh);
+      if (!part.wheel) intactMeshes.push(mesh);
     }
 
     for (const part of template.staticParts) {
@@ -663,6 +692,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       (part.wheel ? root : sprung).add(mesh);
+      if (!part.wheel) intactMeshes.push(mesh);
     }
 
     // Ultra-lightweight 24-triangle shadow proxy (invisible in color pass, casts crisp silhouette shadow)
@@ -674,18 +704,22 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     shadowProxy.updateMatrix();
     sprung.add(shadowProxy);
 
-    return { wrapper: root, paintMaterials: paintMats };
+    const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
+
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig };
   }, [template]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
   useEffect(() => {
     requestShadowMapUpdate(2);
     return () => {
+      // Debris of this car shares its paint materials: take it out of the scene first
+      damageRig.dispose();
       for (const mat of paintMaterials) {
         mat.dispose();
       }
     };
-  }, [paintMaterials]);
+  }, [paintMaterials, damageRig]);
 
   // Update body paint color & selection/ceiling emissive in-place (zero rebuilds!)
   useEffect(() => {

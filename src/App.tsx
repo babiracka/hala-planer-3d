@@ -48,6 +48,7 @@ import {
   RemoteCarLiveState,
 } from './utils/multiplayer';
 import { prunePlayerPoses } from './utils/playerPresence';
+import { clearAllCarDamage } from './utils/carDamage';
 
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
@@ -365,6 +366,7 @@ export function App() {
     try {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (!saved) throw new Error('Invalid');
+      clearAllCarDamage();
       setObjects(saved.objects);
       setLiftHeight(saved.liftHeight);
       setSelectedId(null);
@@ -396,6 +398,7 @@ export function App() {
       try {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
+        clearAllCarDamage();
         setObjects(imported.objects);
         setLiftHeight(imported.liftHeight);
         setSelectedId(null);
@@ -437,6 +440,8 @@ export function App() {
   }, [showToast]);
 
   const handleResetDefault = useCallback(() => {
+    // Same ids come back in the default layout: start them undamaged
+    clearAllCarDamage();
     setObjects(createInitialLayout());
     setLiftHeight(0);
     setSelectedId(null);
