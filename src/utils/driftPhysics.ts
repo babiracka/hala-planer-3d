@@ -263,8 +263,9 @@ export interface DriftCarState extends SuspensionState {
   yawRate: number;
   /** Front wheel steering angle (rad, positive = left) */
   steer: number;
-  /** Forward speed at the previous suspension step (for measured longitudinal accel) */
-  suspPrevVFwd: number;
+  /** World velocity at the previous suspension step (for measured chassis accel) */
+  suspPrevVx: number;
+  suspPrevVz: number;
   /** Current slip angle magnitude (degrees) */
   slipAngleDeg: number;
   /** Signed slip angle (radians, velocity direction minus heading) */
@@ -293,7 +294,8 @@ export function createInitialDriftState(
 ): DriftCarState {
   return {
     ...createSuspensionState(),
-    suspPrevVFwd: 0,
+    suspPrevVx: 0,
+    suspPrevVz: 0,
     carId,
     x,
     z,
@@ -775,9 +777,19 @@ export function stepCarSuspension(
   driftSpec: CarDriftSpec,
   dt: number
 ): void {
-  const aLong = dt > 0 ? (ds.vFwd - ds.suspPrevVFwd) / dt : 0;
-  ds.suspPrevVFwd = ds.vFwd;
-  // Centripetal (lateral) accel of the chassis, + toward the car's left
-  const aLat = ds.vFwd * ds.yawRate;
+  // World-frame acceleration projected onto the car's axes: includes centripetal,
+  // slip-angle changes and impacts consistently (no rotating-frame artefacts)
+  let aLong = 0;
+  let aLat = 0;
+  if (dt > 0) {
+    const ax = (ds.vx - ds.suspPrevVx) / dt;
+    const az = (ds.vz - ds.suspPrevVz) / dt;
+    const sinR = Math.sin(ds.rotY);
+    const cosR = Math.cos(ds.rotY);
+    aLong = ax * sinR + az * cosR;
+    aLat = ax * cosR - az * sinR; // + toward the car's left (+X local)
+  }
+  ds.suspPrevVx = ds.vx;
+  ds.suspPrevVz = ds.vz;
   stepSuspension(ds, driftSpec, ds.x, ds.z, ds.rotY, carSpec.length, carSpec.width, aLong, aLat, dt);
 }

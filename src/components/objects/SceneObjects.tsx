@@ -9,7 +9,8 @@ import {
   SceneObject,
   TransformMode,
 } from '../../types';
-import { computeWallDistances, findCarOnLift, getGroundY, getRampTilt, YARD } from '../../utils/geometry';
+import { computeWallDistances, findCarOnLift, getGroundY, YARD } from '../../utils/geometry';
+import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { LiftModel } from './LiftModel';
 import { FurnitureModel } from './FurnitureModel';
@@ -143,8 +144,17 @@ const SingleSceneObject: React.FC<{
     spec.category === 'car'
       ? effectiveHeight + carElevation + 0.22
       : effectiveHeight + 0.22;
-  const groundY = getGroundY(obj.x, obj.z);
-  const rampTilt = spec.category === 'car' ? getRampTilt(obj.x, obj.z, obj.rotationY) : { pitch: 0, roll: 0 };
+  // Cars rest on the road under their 4 wheels (same pose the driving physics uses)
+  const carPose =
+    spec.category === 'car'
+      ? computeCarRoadPose(obj.x, obj.z, obj.rotationY, spec.length, spec.width, {
+          y: 0,
+          pitch: 0,
+          roll: 0,
+        })
+      : null;
+  const groundY = carPose ? carPose.y : getGroundY(obj.x, obj.z);
+  const rampTilt = carPose ?? { pitch: 0, roll: 0 };
 
   const setGroupRef = React.useCallback(
     (el: THREE.Group | null) => {

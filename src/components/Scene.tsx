@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types';
-import { clampWalkthroughPosition, getGroundY, getRampTilt } from '../utils/geometry';
+import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import {
   checkCarDrivingCollision,
   checkWallDrivingCollision,
@@ -23,7 +23,10 @@ import {
   stepCarSuspension,
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
+import { applySprungPose, resetSprungPose } from '../utils/sprungBody';
 import {
+  CarRoadPose,
+  computeCarRoadPose,
   createRemoteSuspensionTracker,
   RemoteSuspensionTracker,
   stepRemoteSuspension,
@@ -228,7 +231,12 @@ const RemoteCarsAnimator: React.FC<{
     const susps = suspensions.current;
     if (susps.size > (map ? map.size : 0)) {
       susps.forEach((_, id) => {
-        if (!map || !map.has(id)) susps.delete(id);
+        if (!map || !map.has(id)) {
+          susps.delete(id);
+          // Car released / player left: settle the body back onto its wheels
+          const g = carGroupRefs.current[id];
+          if (g) resetSprungPose(g);
+        }
       });
     }
     if (!map || map.size === 0) return;
@@ -279,9 +287,10 @@ const RemoteCarsAnimator: React.FC<{
 
       const grp = carGroupRefs.current[carId];
       if (grp) {
-        grp.position.set(rc.interpX, susp.chassisY, rc.interpZ);
+        grp.position.set(rc.interpX, susp.roadY, rc.interpZ);
         grp.rotation.order = 'YXZ';
-        grp.rotation.set(susp.chassisPitch, rc.interpRotY, susp.chassisRoll);
+        grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
+        applySprungPose(grp, susp.heave, susp.bodyPitch, susp.bodyRoll);
       }
       if (
         Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004 ||
@@ -374,6 +383,7 @@ const WalkthroughController: React.FC<{
 
   // Live 2D rigid-body drift physics state (mutated at 60 FPS, committed to React on exit)
   const driveState = useRef<DriftCarState>(createInitialDriftState());
+  const exitPose = useRef<CarRoadPose>({ y: 0, pitch: 0, roll: 0 });
   const chaseCamPos = useRef(new THREE.Vector3());
   const chaseCamLook = useRef(new THREE.Vector3());
   const chaseCamInitialized = useRef(false);
@@ -412,13 +422,15 @@ const WalkthroughController: React.FC<{
         rotationY: ds.rotY,
       });
 
-      // Reset any dynamic suspension roll/pitch on the car group when exiting (preserving ramp tilt)
+      // Park the car on the same 4-wheel road pose parked cars use, and settle the sprung body
       const prevGroup = carGroupRefs.current[prevId];
-      if (prevGroup) {
-        const exitTilt = getRampTilt(ds.x, ds.z, ds.rotY);
-        prevGroup.position.set(ds.x, getGroundY(ds.x, ds.z), ds.z);
+      if (prevGroup && car) {
+        const exitSpec = CATALOG[car.kind];
+        const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current);
+        prevGroup.position.set(ds.x, pose.y, ds.z);
         prevGroup.rotation.order = 'YXZ';
-        prevGroup.rotation.set(exitTilt.pitch, ds.rotY, exitTilt.roll);
+        prevGroup.rotation.set(pose.pitch, ds.rotY, pose.roll);
+        resetSprungPose(prevGroup);
       }
 
       if (car) {
@@ -703,9 +715,11 @@ const WalkthroughController: React.FC<{
       // Apply 60 FPS transform (road pose + suspension deviation) directly to the car's Three.js Group
       const carGroundY = ds.roadY;
       if (carGroup) {
-        carGroup.position.set(ds.x, ds.chassisY, ds.z);
+        // Wheels & contact shadow follow the road; only the sprung body moves on the springs
+        carGroup.position.set(ds.x, ds.roadY, ds.z);
         carGroup.rotation.order = 'YXZ';
-        carGroup.rotation.set(ds.chassisPitch, ds.rotY, ds.chassisRoll);
+        carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
+        applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
       }
 
       // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
