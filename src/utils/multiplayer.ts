@@ -56,7 +56,10 @@ type WireMessage =
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
   | { type: 'room_full' }
   | { type: 'claim_rejected'; carId: string; ownerNickname: string }
-  | { type: 'layout'; objects: unknown; liftHeight: unknown }
+  /** Host -> guests: authoritative layout, `rev` increases with every accepted change */
+  | { type: 'layout'; rev: number; objects: unknown; liftHeight: unknown }
+  /** Guest -> host: what the guest changed; the host applies it and broadcasts a new `layout` */
+  | { type: 'layout_edit'; changed: unknown; removed: unknown; liftHeight?: unknown }
   | CarStatePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
@@ -65,14 +68,23 @@ export interface RemoteLayout {
   liftHeight: unknown;
 }
 
+/** A guest's layout change as sent over the wire. Untrusted: sanitize before use. */
+export interface RemoteLayoutEdit {
+  changed: unknown;
+  removed: unknown;
+  liftHeight?: unknown;
+}
+
 export interface MultiplayerCallbacks {
   onStatusChange: (status: MultiplayerStatus, error?: string | null) => void;
   onRosterChange: (players: MultiplayerPlayer[], localPeerId: string | null, roomCode: string | null) => void;
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
   onClaimRejected: (carId: string, ownerNickname: string) => void;
-  /** Another player changed the hall layout (or the host sent it on join) */
+  /** Guest: the host published the room's layout (on join and after every accepted change) */
   onRemoteLayout: (layout: RemoteLayout) => void;
+  /** Host: a guest changed something. Apply it, then call `sendLayout` with the result. */
+  onRemoteLayoutEdit: (edit: RemoteLayoutEdit) => void;
   /** Host only: current local layout, sent to every player who joins */
   getLocalLayout: () => RemoteLayout;
 }
@@ -120,6 +132,8 @@ export class MultiplayerManager {
   private guestConns = new Map<string, DataConnection>();
   private players: MultiplayerPlayer[] = [];
   private lastKnownCarPose = new Map<string, { x: number; z: number; rotY: number }>();
+  /** Host: revision of the last broadcast layout. Guest: newest revision received. */
+  private layoutRev = 0;
   private callbacks: MultiplayerCallbacks;
 
   constructor(callbacks: MultiplayerCallbacks) {
@@ -272,15 +286,34 @@ export class MultiplayerManager {
     }
   }
 
-  /** Share a local layout change with the room (host -> all guests, guest -> host, who relays it). */
+  /**
+   * Host only: publish the room's layout. The host's layout is authoritative: it is stamped with a
+   * new revision and sent to every guest (the author of a change included), so all peers converge.
+   */
   public sendLayout(layout: RemoteLayout): void {
-    if (!this.localPeerId || !this.roomCode) return;
-    const msg: WireMessage = { type: 'layout', objects: layout.objects, liftHeight: layout.liftHeight };
-    if (this.isHost) {
-      this.broadcastFromHost(msg);
-    } else if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send(msg);
-    }
+    if (!this.isHost || !this.localPeerId || !this.roomCode) return;
+    this.layoutRev += 1;
+    this.broadcastFromHost({
+      type: 'layout',
+      rev: this.layoutRev,
+      objects: layout.objects,
+      liftHeight: layout.liftHeight,
+    });
+  }
+
+  /** Guest only: send what this player changed to the host, who merges it and republishes. */
+  public sendLayoutEdit(edit: RemoteLayoutEdit): void {
+    if (this.isHost || !this.hostConn || !this.hostConn.open) return;
+    this.hostConn.send({
+      type: 'layout_edit',
+      changed: edit.changed,
+      removed: edit.removed,
+      ...(edit.liftHeight !== undefined ? { liftHeight: edit.liftHeight } : {}),
+    } satisfies WireMessage);
+  }
+
+  public isRoomHost(): boolean {
+    return this.isHost && this.isInRoom();
   }
 
   public isInRoom(): boolean {
@@ -317,6 +350,7 @@ export class MultiplayerManager {
     this.localPeerId = null;
     this.players = [];
     this.lastKnownCarPose.clear();
+    this.layoutRev = 0;
     this.callbacks.onRosterChange([], null, null);
     this.callbacks.onStatusChange('disconnected', null);
   }
@@ -346,7 +380,12 @@ export class MultiplayerManager {
       this.broadcastRoster();
       // Host's hall is the shared one: everybody who joins gets it
       const layout = this.callbacks.getLocalLayout();
-      conn.send({ type: 'layout', objects: layout.objects, liftHeight: layout.liftHeight } satisfies WireMessage);
+      conn.send({
+        type: 'layout',
+        rev: this.layoutRev,
+        objects: layout.objects,
+        liftHeight: layout.liftHeight,
+      } satisfies WireMessage);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -365,10 +404,10 @@ export class MultiplayerManager {
       this.callbacks.onRemoteCarState(packet);
       // Relay to all OTHER guests
       this.broadcastFromHost(packet, senderId);
-    } else if (msg.type === 'layout') {
+    } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
-      this.callbacks.onRemoteLayout({ objects: msg.objects, liftHeight: msg.liftHeight });
-      this.broadcastFromHost({ type: 'layout', objects: msg.objects, liftHeight: msg.liftHeight }, senderId);
+      // App applies the edit and answers with sendLayout(), which broadcasts the new revision to all
+      this.callbacks.onRemoteLayoutEdit({ changed: msg.changed, removed: msg.removed, liftHeight: msg.liftHeight });
     }
   }
 
@@ -462,6 +501,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
     } else if (msg.type === 'layout') {
+      // Unordered channel: drop anything older than what we already applied
+      if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;
+      this.layoutRev = msg.rev;
       this.callbacks.onRemoteLayout({ objects: msg.objects, liftHeight: msg.liftHeight });
     }
   }

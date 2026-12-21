@@ -76,9 +76,26 @@ export function sanitizeLiftHeight(raw: unknown): number {
 export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[]; liftHeight: number } | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
+  if (!Array.isArray(p.objects)) return null;
   const objects = sanitizeObjects(p.objects);
-  if (objects.length === 0) return null;
+  // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
+  if (objects.length === 0 && p.objects.length > 0) return null;
   return { objects, liftHeight: sanitizeLiftHeight(p.liftHeight) };
+}
+
+/** Validates a car pose received over the network. Returns null for non-finite values. */
+export function sanitizePose(
+  x: unknown,
+  z: unknown,
+  rotY: unknown
+): { x: number; z: number; rotY: number } | null {
+  if (typeof x !== 'number' || typeof z !== 'number' || typeof rotY !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(rotY)) return null;
+  return {
+    x: Math.round(clamp(x, YARD.X_MIN, YARD.X_MAX) * 100) / 100,
+    z: Math.round(clamp(z, YARD.Z_MIN, YARD.Z_MAX) * 100) / 100,
+    rotY,
+  };
 }
 
 function sameObject(a: SceneObject, b: SceneObject): boolean {
