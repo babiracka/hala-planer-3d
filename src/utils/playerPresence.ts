@@ -1,239 +1,215 @@
 /**
- * Where the other players are standing: the `player_pose` stream (~10 Hz) turned into poses the
- * avatars can follow smoothly. The wire packet lives in multiplayer.ts; this module owns the
- * receiving side (`ingestPlayerPose`) and what renderers read (`getRemotePlayerPoses`).
+ * Player presence: where every player in the multiplayer room is (`player_pose` packets).
+ *
+ * Owner of the `player_pose` wire message. Consumers (voice chat, avatars, …) read:
+ *   - `localPlayerPose`         – our own pose, written every frame by <PlayerPresenceProbe>
+ *   - `remotePlayerPosesRef`    – peerId → latest pose + smoothed (interpolated) pose
+ *
+ * Sending: ~10 Hz while walking or driving. When the local player switches to the planner
+ * ('plan') one last packet with mode 'plan' goes out, then nothing until they're back.
+ * Interpolation runs every frame from the probe (`stepRemotePlayerPoses`).
+ * Cleanup: poses of players who left the roster are dropped; leaving the room clears all.
  */
-import type { MultiplayerPlayer, PlayerPosePacket } from './multiplayer';
 
-/** world = in the walkthrough (on foot, or in a car per the roster), plan = in the 3D/2D planner */
-export type PlayerPoseMode = 'world' | 'plan';
+export type PlayerMode = 'walk' | 'drive' | 'plan';
 
-export interface RemotePlayerPose {
+/** One player's pose as sent over the wire (`type: 'player_pose'` is added by the manager) */
+export interface PlayerPose {
   peerId: string;
-  mode: PlayerPoseMode;
-  /** Newest ground position from the wire (world units; the wire's y = head height is unused) */
+  /** World position of the player's head / camera (m) */
   x: number;
+  y?: number;
   z: number;
-  /** Facing angle: forward = (sin rotY, cos rotY), same convention as cars */
+  /** Heading (rad), three.js convention: rotation about +Y, 0 = looking towards -Z */
   rotY: number;
-  /** Velocity estimated from the last two samples (m/s), for extrapolating between packets */
-  vx: number;
-  vz: number;
-  /** performance.now() of the newest sample */
+  /** Look up (+) / down (−) (rad) */
+  pitch?: number;
+  mode: PlayerMode;
+  /** Horizontal speed (m/s) */
+  speed?: number;
+  /** Sender's clock (ms, performance.now()) – only for ordering packets from the same sender */
+  t: number;
+}
+
+/** A remote player as kept on our side */
+export interface RemotePlayerPoseState {
+  peerId: string;
+  /** Latest pose received */
+  target: PlayerPose;
+  /** Smoothed values, updated every frame: use these for rendering */
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  pitch: number;
+  mode: PlayerMode;
+  speed: number;
+  /** performance.now() on our side when `target` arrived */
   lastUpdateMs: number;
 }
 
-/** Interval between local pose packets in the world (10 Hz) and in the planner */
-export const POSE_SEND_INTERVAL_MS = 100;
-export const POSE_IDLE_SEND_INTERVAL_MS = 1000;
-/** A pose older than this is hidden (tab crashed, player left without the host noticing yet) */
-export const POSE_STALE_MS = 5000;
-
-const remotePoses = new Map<string, RemotePlayerPose>();
-
-/** Interface the renderer reads: every known remote player's latest pose */
-export function getRemotePlayerPoses(): Iterable<RemotePlayerPose> {
-  return remotePoses.values();
+/** Our own pose (camera = eyes), written every frame by PlayerPresenceProbe */
+export interface LocalPlayerPose {
+  x: number;
+  y: number;
+  z: number;
+  /** Forward (unit) */
+  fx: number;
+  fy: number;
+  fz: number;
+  /** Up (unit) */
+  ux: number;
+  uy: number;
+  uz: number;
+  mode: PlayerMode;
+  /** Horizontal speed (m/s), smoothed */
+  speed: number;
+  /** At least one frame has been written */
+  valid: boolean;
+  /** Dev/test only: the probe stops following the camera so a test can place us by hand */
+  frozen: boolean;
 }
 
-export function getRemotePlayerPose(peerId: string): RemotePlayerPose | undefined {
-  return remotePoses.get(peerId);
+export const DEFAULT_EYE_HEIGHT = 1.7;
+export const POSE_SEND_HZ = 10;
+/** Silent for this long (crashed tab, lost link): consumers may treat the pose as stale */
+export const POSE_STALE_MS = 3000;
+
+export const localPlayerPose: LocalPlayerPose = {
+  x: 0,
+  y: DEFAULT_EYE_HEIGHT,
+  z: 0,
+  fx: 0,
+  fy: 0,
+  fz: -1,
+  ux: 0,
+  uy: 1,
+  uz: 0,
+  mode: 'plan',
+  speed: 0,
+  valid: false,
+  frozen: false,
+};
+
+export const remotePlayerPosesRef: { current: Map<string, RemotePlayerPoseState> } = {
+  current: new Map(),
+};
+
+export function localHeading(p: LocalPlayerPose = localPlayerPose): number {
+  return Math.atan2(-p.fx, -p.fz);
 }
 
-function toMode(raw: unknown): PlayerPoseMode {
-  return raw === 'world' ? 'world' : 'plan';
+export function localPitch(p: LocalPlayerPose = localPlayerPose): number {
+  return Math.asin(Math.max(-1, Math.min(1, p.fy)));
+}
+
+/** Packet to send now, or null when nothing should go out (planner, already reported) */
+export function buildLocalPose(peerId: string): Omit<PlayerPose, 'peerId'> | null {
+  const p = localPlayerPose;
+  if (!p.valid || !peerId) return null;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    x: r2(p.x),
+    y: r2(p.y),
+    z: r2(p.z),
+    rotY: r3(localHeading(p)),
+    pitch: r3(localPitch(p)),
+    mode: p.mode,
+    speed: r2(p.speed),
+    t: Math.round(performance.now()),
+  };
 }
 
 function finite(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n);
 }
 
-/** Feed one received packet (already relayed / filtered by MultiplayerManager) */
-export function ingestPlayerPose(packet: PlayerPosePacket): void {
-  if (!packet || typeof packet.peerId !== 'string') return;
-  if (!finite(packet.x) || !finite(packet.z) || !finite(packet.rotY)) return;
+const MODES: readonly PlayerMode[] = ['walk', 'drive', 'plan'];
+
+/** Validate an untrusted packet into a PlayerPose (null = drop it) */
+export function sanitizePlayerPose(raw: unknown, peerId: string): PlayerPose | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = raw as Record<string, unknown>;
+  if (!finite(m.x) || !finite(m.z)) return null;
+  const mode = MODES.includes(m.mode as PlayerMode) ? (m.mode as PlayerMode) : 'walk';
+  return {
+    peerId,
+    x: m.x,
+    y: finite(m.y) ? m.y : undefined,
+    z: m.z,
+    rotY: finite(m.rotY) ? m.rotY : 0,
+    pitch: finite(m.pitch) ? m.pitch : undefined,
+    mode,
+    speed: finite(m.speed) ? Math.max(0, m.speed) : undefined,
+    t: finite(m.t) ? m.t : 0,
+  };
+}
+
+/** Store a received pose (out-of-order packets from the same sender are dropped) */
+export function applyRemotePlayerPose(pose: PlayerPose): void {
+  const map = remotePlayerPosesRef.current;
+  const existing = map.get(pose.peerId);
   const now = performance.now();
-  const mode = toMode(packet.mode);
-  const prev = remotePoses.get(packet.peerId);
-  if (!prev) {
-    remotePoses.set(packet.peerId, {
-      peerId: packet.peerId,
-      mode,
-      x: packet.x,
-      z: packet.z,
-      rotY: packet.rotY,
-      vx: 0,
-      vz: 0,
+  const y = pose.y ?? DEFAULT_EYE_HEIGHT;
+  if (existing) {
+    // Sender restarted its clock (reload) if t jumps far back: accept
+    if (pose.t < existing.target.t && existing.target.t - pose.t < 60_000) return;
+    // Teleport instead of gliding when the jump is big (entered a car far away, respawn)
+    if (Math.hypot(pose.x - existing.x, pose.z - existing.z) > 15) {
+      existing.x = pose.x;
+      existing.y = y;
+      existing.z = pose.z;
+      existing.rotY = pose.rotY;
+    }
+    existing.target = pose;
+    existing.mode = pose.mode;
+    existing.speed = pose.speed ?? 0;
+    existing.lastUpdateMs = now;
+  } else {
+    map.set(pose.peerId, {
+      peerId: pose.peerId,
+      target: pose,
+      x: pose.x,
+      y,
+      z: pose.z,
+      rotY: pose.rotY,
+      pitch: pose.pitch ?? 0,
+      mode: pose.mode,
+      speed: pose.speed ?? 0,
       lastUpdateMs: now,
     });
-    return;
-  }
-  const dt = (now - prev.lastUpdateMs) / 1000;
-  if (dt > 0.02 && dt < 1.5 && prev.mode === 'world' && mode === 'world') {
-    // Smooth the estimate a bit: packets arrive with jitter
-    const nvx = (packet.x - prev.x) / dt;
-    const nvz = (packet.z - prev.z) / dt;
-    prev.vx = prev.vx * 0.3 + nvx * 0.7;
-    prev.vz = prev.vz * 0.3 + nvz * 0.7;
-  } else {
-    prev.vx = 0;
-    prev.vz = 0;
-  }
-  prev.mode = mode;
-  prev.x = packet.x;
-  prev.z = packet.z;
-  prev.rotY = packet.rotY;
-  prev.lastUpdateMs = now;
-}
-
-/** Drop poses of players no longer in the room (and our own, should it ever come back to us) */
-export function prunePlayerPoses(players: MultiplayerPlayer[], localPeerId: string | null): void {
-  const ids = new Set(players.map((p) => p.peerId));
-  for (const id of Array.from(remotePoses.keys())) {
-    if (!ids.has(id) || id === localPeerId) remotePoses.delete(id);
   }
 }
 
-export function clearPlayerPoses(): void {
-  remotePoses.clear();
+function lerpAngle(a: number, b: number, t: number): number {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Player colours. The roster carries none, so every client derives the same colour per player:
-// hash of the peerId, then the next free palette slot in roster order (roster order is the same
-// on every client, so collisions resolve identically everywhere).
-
-export const PLAYER_PALETTE = [
-  '#e4572e', // vermilion
-  '#2e86de', // blue
-  '#f4c20d', // yellow
-  '#17a589', // teal
-  '#8e44ad', // purple
-  '#ef6fa8', // pink
-  '#6ab04c', // green
-  '#ff8f1f', // orange
-  '#1b2a6b', // navy
-  '#9b5d3a', // brown
-] as const;
-
-function hashString(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+/** Smooth every remote pose towards its latest target (called once per frame) */
+export function stepRemotePlayerPoses(deltaSec: number): void {
+  const k = 1 - Math.exp(-Math.min(deltaSec, 0.25) * 12);
+  for (const s of remotePlayerPosesRef.current.values()) {
+    const t = s.target;
+    s.x += (t.x - s.x) * k;
+    s.y += ((t.y ?? DEFAULT_EYE_HEIGHT) - s.y) * k;
+    s.z += (t.z - s.z) * k;
+    s.rotY = lerpAngle(s.rotY, t.rotY, k);
+    s.pitch += ((t.pitch ?? 0) - s.pitch) * k;
   }
-  return h >>> 0;
 }
 
-export function assignPlayerColors(players: MultiplayerPlayer[]): Record<string, string> {
-  const taken = new Set<number>();
-  const out: Record<string, string> = {};
-  for (const p of players) {
-    let slot = hashString(p.peerId) % PLAYER_PALETTE.length;
-    for (let i = 0; i < PLAYER_PALETTE.length && taken.has(slot); i++) {
-      slot = (slot + 1) % PLAYER_PALETTE.length;
-    }
-    taken.add(slot);
-    out[p.peerId] = PLAYER_PALETTE[slot];
+/** Keep only players still in the room */
+export function pruneRemotePlayerPoses(rosterPeerIds: Iterable<string>): void {
+  const keep = new Set(rosterPeerIds);
+  for (const id of Array.from(remotePlayerPosesRef.current.keys())) {
+    if (!keep.has(id)) remotePlayerPosesRef.current.delete(id);
   }
-  return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Dev-only stand-in for other players: `?poseBot=N` walks N fake players around the hall.
-// Driven by Date.now() + setInterval, so it keeps moving even when its tab is in the background.
-
-const BOT_PATHS: Array<Array<[number, number]>> = [
-  // Up and down the central corridor (Z 5.75..8.75), with a detour into bay 3
-  [
-    [2, 7.25],
-    [21.3, 7.25],
-    [21.3, 2.5],
-    [21.3, 7.25],
-  ],
-  // Out through the gate onto the yard and back
-  [
-    [5, 7.25],
-    [-6, 7.25],
-    [-6, 16],
-    [-6, 7.25],
-  ],
-  // Into bay 1 and along the corridor
-  [
-    [9.7, 7.25],
-    [9.7, 2.2],
-    [9.7, 7.25],
-    [16, 7.25],
-  ],
-];
-
-function samplePath(path: Array<[number, number]>, distance: number): { x: number; z: number; rotY: number } {
-  let total = 0;
-  for (let i = 0; i < path.length; i++) {
-    const a = path[i];
-    const b = path[(i + 1) % path.length];
-    total += Math.hypot(b[0] - a[0], b[1] - a[1]);
-  }
-  let d = ((distance % total) + total) % total;
-  for (let i = 0; i < path.length; i++) {
-    const a = path[i];
-    const b = path[(i + 1) % path.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (d <= len) {
-      const t = len > 0 ? d / len : 0;
-      return {
-        x: a[0] + (b[0] - a[0]) * t,
-        z: a[1] + (b[1] - a[1]) * t,
-        rotY: Math.atan2(b[0] - a[0], b[1] - a[1]),
-      };
-    }
-    d -= len;
-  }
-  return { x: path[0][0], z: path[0][1], rotY: 0 };
-}
-
-/**
- * Scripted walk along one of the bot paths at `speed` m/s, pausing 3 s out of every 12 s
- * (to show idle). `t` = seconds since start.
- */
-export function scriptedWalkPose(
-  t: number,
-  pathIndex: number,
-  speed: number
-): { x: number; z: number; rotY: number } {
-  const path = BOT_PATHS[pathIndex % BOT_PATHS.length];
-  const cycle = t % 12;
-  const moving = cycle < 9;
-  const walked = Math.floor(t / 12) * 9 * speed + Math.min(cycle, 9) * speed;
-  const p = samplePath(path, walked + pathIndex * 7);
-  if (!moving) p.rotY += Math.sin(t * 0.8) * 0.6; // looking around while standing
-  return p;
-}
-
-export interface PoseBot {
-  player: MultiplayerPlayer;
-  stop: () => void;
-}
-
-/** Fake remote players fed through the same ingest path as real packets (dev testing only) */
-export function startPoseBots(count: number): PoseBot[] {
-  const bots: PoseBot[] = [];
-  for (let i = 0; i < Math.min(count, 7); i++) {
-    const peerId = `pose-bot-${i}`;
-    // Alternate a stroll (1.6 m/s) and a run (5.5 m/s)
-    const speed = i % 2 === 0 ? 1.6 : 5.5;
-    const start = Date.now();
-    const timer = window.setInterval(() => {
-      const p = scriptedWalkPose((Date.now() - start) / 1000, i, speed);
-      ingestPlayerPose({ type: 'player_pose', peerId, x: p.x, y: 1.7, z: p.z, rotY: p.rotY, mode: 'world' });
-    }, POSE_SEND_INTERVAL_MS);
-    bots.push({
-      player: { peerId, nickname: `Bot ${i + 1}`, carId: null, isHost: false },
-      stop: () => {
-        window.clearInterval(timer);
-        remotePoses.delete(peerId);
-      },
-    });
-  }
-  return bots;
+export function clearRemotePlayerPoses(): void {
+  remotePlayerPosesRef.current.clear();
 }

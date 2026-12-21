@@ -35,6 +35,9 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
+import { useVoiceChat } from './utils/useVoiceChat';
+import { usePlayerPresence } from './utils/usePlayerPresence';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -44,10 +47,8 @@ import {
   MultiplayerManager,
   MultiplayerPlayer,
   MultiplayerStatus,
-  PlayerPosePacket,
   RemoteCarLiveState,
 } from './utils/multiplayer';
-import { prunePlayerPoses } from './utils/playerPresence';
 import { clearAllCarDamage } from './utils/carDamage';
 
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
@@ -583,7 +584,6 @@ export function App() {
         setMpPlayers(players);
         setMpLocalPeerId(localId);
         setMpRoomCode(code);
-        prunePlayerPoses(players, localId);
         if (!code) {
           syncBaselineRef.current = null;
           pendingEditsRef.current = [];
@@ -725,6 +725,21 @@ export function App() {
     };
   }, [showToast, applyReplicatedCarPose]);
 
+  // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
+  usePlayerPresence({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+  });
+  const voice = useVoiceChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    remoteCarStatesRef,
+  });
+
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
   // instead of leaving a frozen, half-interpolated ghost.
@@ -846,17 +861,9 @@ export function App() {
     mpManagerRef.current?.sendCarState(sample);
   }, []);
 
-  const handleLocalPlayerPose = useCallback((pose: Omit<PlayerPosePacket, 'type' | 'peerId'>) => {
-    mpManagerRef.current?.sendPlayerPose(pose);
-  }, []);
-
   const playerAvatars = useMemo(
-    () => ({
-      players: mpPlayers,
-      localPeerId: mpLocalPeerId,
-      onLocalPose: mpRoomCode ? handleLocalPlayerPose : undefined,
-    }),
-    [mpPlayers, mpLocalPeerId, mpRoomCode, handleLocalPlayerPose]
+    () => ({ players: mpPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
+    [mpPlayers, mpLocalPeerId, voice.speaking]
   );
 
   const allCars = useMemo(
@@ -1038,7 +1045,10 @@ export function App() {
           onCopyRoomLink={handleMpCopyRoomLink}
           onSelectCarToDrive={handleDriveSelectedCar}
           onExitCar={handleExitCar}
+          voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
+          speakingPeerIds={voice.speaking}
         />
+        <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls

@@ -50,6 +50,7 @@ import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { PanJanek } from './objects/PanJanek';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
+import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -1483,6 +1484,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
+      <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk'} />
     </Canvas>
   );
 });
