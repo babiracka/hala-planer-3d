@@ -122,9 +122,13 @@ function wheelZoneAt(zones: WheelZone[], x: number, y: number, z: number, radius
   return -1;
 }
 
-/** Rolling radius of a wheel zone: the wheel is made round at this radius (see `splitGeometryByWheel`) */
+/**
+ * Rolling radius of a wheel zone. The geometry is made round at radius ry and the pivot stretches
+ * it back to rz along Z, so the tread at the contact patch moves at spinRate * rz.
+ * (Hub height comes from `hubLocal.y`, not from this.)
+ */
 export function wheelZoneRadius(z: WheelZone): number {
-  return z.ry;
+  return z.rz;
 }
 
 export interface WheelSplitPart {
@@ -203,8 +207,8 @@ export function splitGeometryByWheel(
       out.translate(-z.cx, -z.cy, -z.cz);
       const round = z.ry / z.rz;
       if (Math.abs(round - 1) > 0.005) {
+        // scale() also transforms normals (normal matrix), so smooth shading survives
         out.scale(1, 1, round);
-        if (out.getAttribute('normal')) out.computeVertexNormals();
       }
     }
     return out;
