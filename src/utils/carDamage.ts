@@ -316,7 +316,8 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   s.dents[o + 4] = dz;
   s.dents[o + 5] = radius;
   s.dents[o + 6] = depth;
-  s.dents[o + 7] = (((dentSerial + 1) * 0.618 + cx * 3.1 + cz * 1.7) % 1 + 1) % 1;
+  // Deterministic from slot and position, so replaying the same hit elsewhere (multiplayer) crumples alike
+  s.dents[o + 7] = (((slot * 0.618 + cx * 3.1 + cz * 1.7 + cy * 0.7) % 1) + 1) % 1;
   s.dentVersion = ++dentSerial;
   return true;
 }

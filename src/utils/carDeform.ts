@@ -14,7 +14,9 @@ const DENT_Y_SCALE = 0.72;
 
 /**
  * Write deformed positions of `orig` into `out` (both xyz triplets, `count` vertices).
- * Sets affected[i] = 1 for displaced vertices. Returns how many vertices moved.
+ * Sets affected[i] = 1 for displaced vertices. Vertices with frozen[i] = 1 (pieces lying on
+ * the ground) keep whatever `out` holds and are reported as not affected.
+ * Returns how many vertices moved.
  */
 export function deformPositions(
   orig: ArrayLike<number>,
@@ -22,11 +24,16 @@ export function deformPositions(
   count: number,
   dents: Float32Array,
   dentCount: number,
-  affected: Uint8Array
+  affected: Uint8Array,
+  frozen: Uint8Array | null = null
 ): number {
   let moved = 0;
   for (let i = 0; i < count; i++) {
     const i3 = i * 3;
+    if (frozen && frozen[i]) {
+      affected[i] = 0;
+      continue;
+    }
     const x = orig[i3];
     const y = orig[i3 + 1];
     const z = orig[i3 + 2];
@@ -84,7 +91,8 @@ export function deformPositions(
 
 /**
  * Recompute normals of the affected vertices only (others keep the authored normals, so
- * hard edges and custom shading elsewhere stay untouched). `index` null = non-indexed.
+ * hard edges and custom shading elsewhere stay untouched; frozen ones keep their current
+ * normals). `index` null = non-indexed.
  */
 export function recomputeAffectedNormals(
   pos: Float32Array,
@@ -92,10 +100,12 @@ export function recomputeAffectedNormals(
   origNormals: ArrayLike<number>,
   index: ArrayLike<number> | null,
   vertexCount: number,
-  affected: Uint8Array
+  affected: Uint8Array,
+  frozen: Uint8Array | null = null
 ): void {
   for (let i = 0; i < vertexCount; i++) {
     const i3 = i * 3;
+    if (frozen && frozen[i]) continue;
     if (affected[i]) {
       normals[i3] = 0;
       normals[i3 + 1] = 0;

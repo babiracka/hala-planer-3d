@@ -20,7 +20,7 @@ import {
 } from '../../utils/carDebris';
 import { checkWallDrivingCollision } from '../../utils/turningPath';
 import { markReflectorDirty, requestShadowMapUpdate } from '../../utils/renderControl';
-import { getCarDamageRig } from './carDamageRig';
+import { getCarDamageRig, lastDeformTiming } from './carDamageRig';
 
 interface CarDamageLayerProps {
   objects: SceneObject[];
@@ -111,6 +111,8 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
       },
       debrisCount,
       debris: debugDebris,
+      /** Last dent pass timing (ms): split build + vertex deform */
+      deformTiming: () => ({ ...lastDeformTiming }),
       /** Draw calls of the last rendered frame */
       calls: () => threeRef.current.gl.info.render.calls,
       pose: (id: string) => {
