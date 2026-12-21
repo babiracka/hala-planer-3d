@@ -44,8 +44,10 @@ import {
   MultiplayerManager,
   MultiplayerPlayer,
   MultiplayerStatus,
+  PlayerPosePacket,
   RemoteCarLiveState,
 } from './utils/multiplayer';
+import { prunePlayerPoses } from './utils/playerPresence';
 
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
@@ -576,6 +578,7 @@ export function App() {
         setMpPlayers(players);
         setMpLocalPeerId(localId);
         setMpRoomCode(code);
+        prunePlayerPoses(players, localId);
         if (!code) {
           syncBaselineRef.current = null;
           pendingEditsRef.current = [];
@@ -838,6 +841,19 @@ export function App() {
     mpManagerRef.current?.sendCarState(sample);
   }, []);
 
+  const handleLocalPlayerPose = useCallback((pose: Omit<PlayerPosePacket, 'type' | 'peerId'>) => {
+    mpManagerRef.current?.sendPlayerPose(pose);
+  }, []);
+
+  const playerAvatars = useMemo(
+    () => ({
+      players: mpPlayers,
+      localPeerId: mpLocalPeerId,
+      onLocalPose: mpRoomCode ? handleLocalPlayerPose : undefined,
+    }),
+    [mpPlayers, mpLocalPeerId, mpRoomCode, handleLocalPlayerPose]
+  );
+
   const allCars = useMemo(
     () => objects.filter((o) => CATALOG[o.kind].category === 'car'),
     [objects]
@@ -994,6 +1010,7 @@ export function App() {
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
           onLocalCarStateSample={handleLocalCarStateSample}
+          playerAvatars={playerAvatars}
         />
 
         <MultiplayerPanel

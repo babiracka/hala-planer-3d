@@ -46,6 +46,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
+import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -321,6 +322,8 @@ interface SceneProps {
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
+  /** Multiplayer: other players as walking figures + sending our own pose */
+  playerAvatars?: PlayerAvatarsProps;
 }
 
 /** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
@@ -1282,6 +1285,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   remoteCarStatesRef,
   carOccupants,
   onLocalCarStateSample,
+  playerAvatars,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -1379,6 +1383,16 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         objects={objects}
       />
+
+      {playerAvatars && (
+        <RemotePlayers
+          {...playerAvatars}
+          cameraMode={cameraMode}
+          drivingCarId={drivingCarId}
+          gateOpen={gateOpen}
+          remoteCarStatesRef={remoteCarStatesRef}
+        />
+      )}
 
       <DriftEffects
         fxRef={driftFxRef}

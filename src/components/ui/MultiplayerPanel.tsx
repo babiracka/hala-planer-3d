@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Car, Check, Crown, Link2, LogOut, Users, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import { assignPlayerColors } from '../../utils/playerPresence';
 import {
   MAX_MULTIPLAYER_PLAYERS,
   MultiplayerPlayer,
@@ -54,6 +55,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 }) => {
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [copied, setCopied] = useState(false);
+  const playerColors = useMemo(() => assignPlayerColors(players), [players]);
 
   if (!open) return null;
 
@@ -222,6 +224,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               return (
                 <div key={p.peerId} className={`mp-player-row ${isMe ? 'me' : ''}`}>
                   <span className="mp-player-name">
+                    <span
+                      className="mp-player-color"
+                      style={{ background: playerColors[p.peerId] }}
+                      title="Kolor kurtki i czapki postaci"
+                    />
                     {p.isHost && <Crown size={12} className="mp-crown" />}
                     {p.nickname}
                     {isMe && <em className="mp-me-tag">(Ty)</em>}
