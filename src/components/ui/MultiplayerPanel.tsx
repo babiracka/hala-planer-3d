@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Car, Check, Crown, Link2, LogOut, Users, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
+import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
 import {
   MAX_MULTIPLAYER_PLAYERS,
   MultiplayerPlayer,
@@ -10,6 +11,7 @@ import {
 
 interface MultiplayerPanelProps {
   open: boolean;
+  isMobile?: boolean;
   onClose: () => void;
   status: MultiplayerStatus;
   error: string | null;
@@ -31,6 +33,7 @@ interface MultiplayerPanelProps {
 
 export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   open,
+  isMobile = false,
   onClose,
   status,
   error,
@@ -63,12 +66,18 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const hasInviteCode = Boolean(initialJoinCode);
+
   return (
-    <div className="mp-panel" role="dialog" aria-label="Multiplayer P2P">
+    <div
+      className={`mp-panel ${isMobile ? 'mobile-sheet' : ''}`}
+      role="dialog"
+      aria-label="Multiplayer P2P"
+    >
       <div className="mp-header">
         <div className="mp-title">
           <Users size={15} />
-          <span>Multiplayer P2P</span>
+          <span>{hasInviteCode && !isConnected ? 'Dołącz do jazdy' : 'Multiplayer P2P'}</span>
           {isConnected && (
             <span className="mp-pill">
               {players.length}/{MAX_MULTIPLAYER_PLAYERS}
@@ -79,6 +88,13 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           <X size={14} />
         </button>
       </div>
+
+      {hasInviteCode && !isConnected && (
+        <div className="mp-invite-banner">
+          <span>Zaproszenie do pokoju</span>
+          <strong>{joinCode || initialJoinCode}</strong>
+        </div>
+      )}
 
       {/* Nickname input */}
       <div className="mp-field">
@@ -98,36 +114,73 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 
       {!isConnected ? (
         <div className="mp-lobby">
-          <button
-            className="btn-primary full"
-            onClick={onCreateRoom}
-            disabled={isConnecting || !nickname.trim()}
-          >
-            <Users size={14} />
-            <span>{isConnecting ? 'Łączenie WebRTC...' : 'Stwórz pokój (Host)'}</span>
-          </button>
+          {hasInviteCode ? (
+            <>
+              <button
+                className="btn-primary full mp-big-cta"
+                onClick={() => onJoinRoom(joinCode)}
+                disabled={isConnecting || joinCode.length < 4 || !nickname.trim()}
+              >
+                <Users size={16} />
+                <span>{isConnecting ? 'Łączenie z pokojem...' : `Dołącz do pokoju ${joinCode}`}</span>
+              </button>
 
-          <div className="mp-divider">
-            <span>lub dołącz kodem</span>
-          </div>
+              <div className="mp-divider">
+                <span>inny kod lub własny pokój</span>
+              </div>
 
-          <div className="mp-join-row">
-            <input
-              type="text"
-              value={joinCode}
-              onChange={(e) => setJoinCode(sanitizeRoomCode(e.target.value))}
-              placeholder="KOD POKOJU"
-              maxLength={10}
-              disabled={isConnecting}
-            />
-            <button
-              className="btn-secondary"
-              onClick={() => onJoinRoom(joinCode)}
-              disabled={isConnecting || joinCode.length < 4 || !nickname.trim()}
-            >
-              Dołącz
-            </button>
-          </div>
+              <div className="mp-join-row">
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(sanitizeRoomCode(e.target.value))}
+                  placeholder="KOD POKOJU"
+                  maxLength={10}
+                  disabled={isConnecting}
+                />
+                <button
+                  className="btn-secondary"
+                  onClick={onCreateRoom}
+                  disabled={isConnecting || !nickname.trim()}
+                >
+                  Stwórz nowy
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button
+                className="btn-primary full"
+                onClick={onCreateRoom}
+                disabled={isConnecting || !nickname.trim()}
+              >
+                <Users size={14} />
+                <span>{isConnecting ? 'Łączenie WebRTC...' : 'Stwórz pokój (Host)'}</span>
+              </button>
+
+              <div className="mp-divider">
+                <span>lub dołącz kodem</span>
+              </div>
+
+              <div className="mp-join-row">
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(sanitizeRoomCode(e.target.value))}
+                  placeholder="KOD POKOJU"
+                  maxLength={10}
+                  disabled={isConnecting}
+                />
+                <button
+                  className="btn-secondary"
+                  onClick={() => onJoinRoom(joinCode)}
+                  disabled={isConnecting || joinCode.length < 4 || !nickname.trim()}
+                >
+                  Dołącz
+                </button>
+              </div>
+            </>
+          )}
           <p className="mp-hint">
             Bezpośrednie połączenie P2P (WebRTC / PeerJS) — bez serwera, do {MAX_MULTIPLAYER_PLAYERS} graczy naraz.
           </p>
@@ -189,10 +242,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId;
               const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
               const isBroken = car.kind === 'trabant';
+              const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
               return (
                 <div
                   key={car.id}
                   className={`mp-car-row ${isMine ? 'mine' : ''} ${isTakenByOther ? 'taken' : ''}`}
+                  onClick={() => {
+                    if (isMobile && !isMine && !isTakenByOther) {
+                      onSelectCarToDrive(car.id);
+                    }
+                  }}
                 >
                   <div className="mp-car-info">
                     <span
@@ -200,7 +259,14 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                       style={{ background: car.color ?? CATALOG[car.kind].defaultColor }}
                     />
                     <div>
-                      <div className="mp-car-name">{car.label}</div>
+                      <div className="mp-car-name">
+                        {car.label}
+                        {drivetrain && !isBroken && (
+                          <span className={`drivetrain-tag dt-${drivetrain.toLowerCase()} mp-dt-tag`}>
+                            {drivetrain}
+                          </span>
+                        )}
+                      </div>
                       <div className="mp-car-sub">
                         {isTakenByOther
                           ? `Zajęte: ${occupant!.nickname}`

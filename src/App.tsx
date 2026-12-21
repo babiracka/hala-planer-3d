@@ -19,6 +19,8 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
+import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
   buildRoomShareUrl,
   CarStatePacket,
@@ -89,7 +91,8 @@ export function App() {
   const [gateOpen, setGateOpen] = useState<boolean>(true);
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const isMobile = useIsMobile();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
   const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
@@ -422,7 +425,7 @@ export function App() {
     [showToast]
   );
 
-  // Enter a car directly from the 3D / 2D planner: select car -> "Wsiądź i jedź" (or press E)
+  // Enter a car directly from the 3D / 2D planner or Multiplayer panel
   const handleDriveSelectedCar = useCallback(
     (carId: string) => {
       const car = objectsRef.current.find((o) => o.id === carId);
@@ -431,7 +434,14 @@ export function App() {
       setNearbyCarId(null);
       setSelectedId(null);
       setCameraMode('walkthrough');
-      showToast(`Wsiadłeś do: ${car.label} — E aby wysiąść`);
+      if (detectMobileDevice()) {
+        setMpOpen(false);
+        setSidebarCollapsed(true);
+        setDrivingCameraView('chase');
+        showToast(`Jedziesz: ${car.label}`);
+      } else {
+        showToast(`Wsiadłeś do: ${car.label} — E aby wysiąść`);
+      }
     },
     [handleEnterCar, showToast]
   );
@@ -440,6 +450,9 @@ export function App() {
   const handleExitCar = useCallback(() => {
     setDrivingCarId(null);
     mpManagerRef.current?.claimCar(null);
+    if (detectMobileDevice()) {
+      setMpOpen(true);
+    }
   }, []);
 
   // Initialize PeerJS MultiplayerManager once
@@ -629,34 +642,40 @@ export function App() {
     return { ceilingWarning: false, ceilingDistCm: null };
   }, [objects, liftHeight]);
 
+  const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
+
   return (
-    <div className="app-shell">
-      <TopBar
-        cameraMode={cameraMode}
-        onCameraModeChange={handleCameraModeChange}
-        transformMode={transformMode}
-        onTransformModeChange={setTransformMode}
-        hasSelection={selectedId !== null}
-        showGrid={showGrid}
-        onToggleGrid={handleToggleGrid}
-        showOpenDoors={showOpenDoors}
-        onToggleOpenDoors={handleToggleOpenDoors}
-        showLabels={showLabels}
-        onToggleLabels={handleToggleLabels}
-        gateOpen={gateOpen}
-        onToggleGate={handleToggleGate}
-        rayTracing={rayTracing}
-        onToggleRayTracing={handleToggleRayTracing}
-        mpOpen={mpOpen}
-        mpPlayerCount={mpPlayers.length}
-        mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
-        onToggleMultiplayer={handleToggleMultiplayer}
-      />
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''}`}>
+      {!isMobileDriving && (
+        <TopBar
+          cameraMode={cameraMode}
+          onCameraModeChange={handleCameraModeChange}
+          transformMode={transformMode}
+          onTransformModeChange={setTransformMode}
+          hasSelection={selectedId !== null}
+          showGrid={showGrid}
+          onToggleGrid={handleToggleGrid}
+          showOpenDoors={showOpenDoors}
+          onToggleOpenDoors={handleToggleOpenDoors}
+          showLabels={showLabels}
+          onToggleLabels={handleToggleLabels}
+          gateOpen={gateOpen}
+          onToggleGate={handleToggleGate}
+          rayTracing={rayTracing}
+          onToggleRayTracing={handleToggleRayTracing}
+          mpOpen={mpOpen}
+          mpPlayerCount={mpPlayers.length}
+          mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
+          onToggleMultiplayer={handleToggleMultiplayer}
+        />
+      )}
 
       <main className="viewport-wrap">
-        <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
-          <span ref={fpsRef}>60 FPS</span>
-        </div>
+        {!isMobileDriving && (
+          <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
+            <span ref={fpsRef}>60 FPS</span>
+          </div>
+        )}
 
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
@@ -718,6 +737,7 @@ export function App() {
 
         <MultiplayerPanel
           open={mpOpen}
+          isMobile={isMobile}
           onClose={() => setMpOpen(false)}
           status={mpStatus}
           error={mpError}
@@ -737,7 +757,21 @@ export function App() {
           onExitCar={handleExitCar}
         />
 
-        {cameraMode === 'walkthrough' && (
+        {isMobileDriving && drivingCar && (
+          <MobileDrivingControls
+            drivingCar={drivingCar}
+            drivingCameraView={drivingCameraView}
+            onToggleDrivingCamera={handleToggleDrivingCamera}
+            gateOpen={gateOpen}
+            onToggleGate={handleToggleGate}
+            mpPlayerCount={mpPlayers.length}
+            mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
+            onOpenMultiplayer={() => setMpOpen(true)}
+            onExitCar={handleExitCar}
+          />
+        )}
+
+        {cameraMode === 'walkthrough' && !isMobileDriving && (
           <WalkthroughHUD
             locked={pointerLocked}
             gateOpen={gateOpen}
@@ -755,38 +789,40 @@ export function App() {
           />
         )}
 
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={handleToggleSidebar}
-          objects={objects}
-          selectedId={selectedId}
-          onSelect={handleSelectObject}
-          onUpdateObject={handleUpdateObject}
-          onAddObject={handleAddObject}
-          onDuplicateObject={handleDuplicateObject}
-          onDeleteObject={handleDeleteObject}
-          transformMode={transformMode}
-          onTransformModeChange={setTransformMode}
-          liftHeight={liftHeight}
-          onLiftHeightChange={setLiftHeight}
-          onPlaceCarOnLift={handlePlaceCarOnLift}
-          onDriveCar={handleDriveSelectedCar}
-          showTurningPath={showTurningPath}
-          onToggleTurningPath={handleToggleTurningPath}
-          turnDirection={turnDirection}
-          onTurnDirectionChange={setTurnDirection}
-          turnProgress={turnProgress}
-          onTurnProgressChange={setTurnProgress}
-          turnStraightDist={turnStraightDist}
-          onTurnStraightDistChange={setTurnStraightDist}
-          onSaveLocal={handleSaveLocal}
-          onLoadLocal={handleLoadLocal}
-          onResetDefault={handleResetDefault}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
-          onCopyShareLink={handleCopyShareLink}
-          statusMessage={statusMessage}
-        />
+        {!isMobileDriving && (
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={handleToggleSidebar}
+            objects={objects}
+            selectedId={selectedId}
+            onSelect={handleSelectObject}
+            onUpdateObject={handleUpdateObject}
+            onAddObject={handleAddObject}
+            onDuplicateObject={handleDuplicateObject}
+            onDeleteObject={handleDeleteObject}
+            transformMode={transformMode}
+            onTransformModeChange={setTransformMode}
+            liftHeight={liftHeight}
+            onLiftHeightChange={setLiftHeight}
+            onPlaceCarOnLift={handlePlaceCarOnLift}
+            onDriveCar={handleDriveSelectedCar}
+            showTurningPath={showTurningPath}
+            onToggleTurningPath={handleToggleTurningPath}
+            turnDirection={turnDirection}
+            onTurnDirectionChange={setTurnDirection}
+            turnProgress={turnProgress}
+            onTurnProgressChange={setTurnProgress}
+            turnStraightDist={turnStraightDist}
+            onTurnStraightDistChange={setTurnStraightDist}
+            onSaveLocal={handleSaveLocal}
+            onLoadLocal={handleLoadLocal}
+            onResetDefault={handleResetDefault}
+            onExportJson={handleExportJson}
+            onImportJson={handleImportJson}
+            onCopyShareLink={handleCopyShareLink}
+            statusMessage={statusMessage}
+          />
+        )}
       </main>
     </div>
   );

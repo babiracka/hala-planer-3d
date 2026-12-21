@@ -21,6 +21,7 @@ import {
   stepDriftPhysics,
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
+import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { Hall } from './Hall';
 import {
   COCKPIT_DRIVER_X,
@@ -540,6 +541,7 @@ const WalkthroughController: React.FC<{
       if (document.pointerLockElement === dom) {
         document.exitPointerLock?.();
       }
+      resetMobileDriveInput();
       onPointerLockChange(false);
       onNearbyCarChange(null);
     };
@@ -563,12 +565,13 @@ const WalkthroughController: React.FC<{
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
 
-      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] ? 1 : 0;
-      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] ? 1 : 0;
-      const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] ? 1 : 0;
-      const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] ? 1 : 0;
-      const handbrake = keys.current['Space'] ? 1 : 0;
-      const clutchKick = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 1 : 0;
+      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : 0;
+      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : 0;
+      const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft ? 1 : 0;
+      const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight ? 1 : 0;
+      const handbrake = keys.current['Space'] || mobileDriveInput.handbrake ? 1 : 0;
+      const clutchKick =
+        keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick ? 1 : 0;
       const now = clock.getElapsedTime();
 
       let crankShakeX = 0;
