@@ -386,6 +386,14 @@ export function tickEnvironment(dt: number): void {
   forceRecompute = false;
 }
 
+/**
+ * Ray Tracing mode keeps drei's physical Sky while the sun is up and the sky mostly clear;
+ * otherwise (night, overcast) the gradient dome takes over.
+ */
+export function rtSkyVisible(rayTracing: boolean): boolean {
+  return rayTracing && ENV.sunAltDeg > -2 && WEATHER_PRESETS[ENV.weather].cloudCover < 0.5;
+}
+
 /** Test / DEV helper: jump the smoothed weather state to its target at once */
 export function settleWeather(): void {
   const preset = WEATHER_PRESETS[effective().weather];

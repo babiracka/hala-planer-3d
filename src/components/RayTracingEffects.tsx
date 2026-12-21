@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Sky } from '@react-three/drei';
@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode } from '../types';
 import { SUN_DIR } from '../utils/lighting';
+import { ENV, rtSkyVisible } from '../utils/envState';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -158,6 +159,32 @@ const PostProcessingPipeline: React.FC = () => {
 };
 
 /**
+ * drei's physical Sky following the day cycle's sun. Hidden at night / under overcast, where the
+ * gradient dome from EnvironmentLights takes over.
+ */
+const DayCycleSky: React.FC = () => {
+  const ref = useRef<React.ElementRef<typeof Sky>>(null);
+  useFrame(() => {
+    const sky = ref.current;
+    if (!sky) return;
+    sky.visible = rtSkyVisible(true);
+    const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+    uniforms?.sunPosition?.value.set(ENV.sunDir[0], ENV.sunDir[1], ENV.sunDir[2]);
+  });
+  return (
+    <Sky
+      ref={ref}
+      distance={450000}
+      sunPosition={SUN_DIR}
+      turbidity={3.2}
+      rayleigh={0.8}
+      mieCoefficient={0.004}
+      mieDirectionalG={0.82}
+    />
+  );
+};
+
+/**
  * Complete Real-Time Ray-Tracing Visual Suite:
  * (IBL environment lives in SceneEnvironment and is shared with the default mode)
  * 1. Physically-based Rayleigh/Mie atmospheric Sky outside over Smardzów
@@ -173,16 +200,7 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
 
   return (
     <>
-      {cameraMode !== '2d' && (
-        <Sky
-          distance={450000}
-          sunPosition={SUN_DIR}
-          turbidity={3.2}
-          rayleigh={0.8}
-          mieCoefficient={0.004}
-          mieDirectionalG={0.82}
-        />
-      )}
+      {cameraMode !== '2d' && <DayCycleSky />}
 
       {usePostFx && <PostProcessingPipeline />}
     </>
