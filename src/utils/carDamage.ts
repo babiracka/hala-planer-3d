@@ -58,8 +58,12 @@ export const DAMAGE_PART_DEFS: readonly DamagePartDef[] = [
 
 /** Closing speed (m/s, along the contact normal) below which an impact does nothing (~11 km/h) */
 export const IMPACT_MIN_SPEED = 3.0;
-/** Closing speed above the minimum that gives severity 1 (≈ 9 m/s ≈ 32 km/h total) */
-const IMPACT_SPEED_SCALE = 6.0;
+/**
+ * Closing speed above the minimum that gives severity 1 (≈ 7.2 m/s ≈ 26 km/h total, the hall
+ * speed cap): one full-speed hit in the hall tears off the bumper in front of it, ~6 m/s
+ * makes it hang, 5 m/s and below only wears parts down
+ */
+const IMPACT_SPEED_SCALE = 4.2;
 /** Hinged parts hang loose below this health */
 export const HANG_HEALTH = 0.55;
 /** Re-hits in the same zone within this window (s) only count the part above the earlier hit */
@@ -197,6 +201,7 @@ export function applyCarImpact(
   if (e0 + e1 + e2 + e3 <= 0) return false;
 
   let changed = false;
+  let worn = false;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.status[i] === PartStatus.Detached) continue;
     const def = DAMAGE_PART_DEFS[i];
@@ -205,6 +210,7 @@ export function applyCarImpact(
     if (loss <= 0) continue;
     const h = Math.max(0, s.health[i] - loss);
     s.health[i] = h;
+    worn = true;
     const next =
       h <= 0 ? PartStatus.Detached : def.canHang && h < HANG_HEALTH ? PartStatus.Hanging : PartStatus.Attached;
     if (next !== s.status[i]) {
@@ -222,6 +228,9 @@ export function applyCarImpact(
     li.dirZ = worldDirZ;
     li.severity = severity;
     s.version++;
+    notify();
+  } else if (worn) {
+    // Health only (UI condition %); no version bump, the model looks the same
     notify();
   }
   return changed;
@@ -278,10 +287,14 @@ export function pruneCarDamage(cars: ReadonlyArray<{ id: string; kind: ObjectKin
   if (removed) notify();
 }
 
+/**
+ * Repair every car (layout reset / load). States are repaired in place rather than deleted,
+ * so models that stay mounted under the same id see the version bump and put their parts
+ * back; states of cars that are gone are pruned on the next objects update.
+ */
 export function clearAllCarDamage(): void {
   if (states.size === 0) return;
-  states.clear();
-  notify();
+  states.forEach((_, id) => repairCar(id));
 }
 
 export function isCarDamaged(carId: string): boolean {

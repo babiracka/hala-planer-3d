@@ -111,6 +111,8 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
       },
       debrisCount,
       debris: debugDebris,
+      /** Draw calls of the last rendered frame */
+      calls: () => threeRef.current.gl.info.render.calls,
       pose: (id: string) => {
         const g = carGroupRefs.current[id];
         return g ? { x: g.position.x, y: g.position.y, z: g.position.z, rotY: g.rotation.y } : null;
