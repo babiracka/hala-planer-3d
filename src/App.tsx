@@ -23,6 +23,7 @@ import {
   applyLayoutEdit,
   diffLayout,
   isEmptyEdit,
+  LayoutEdit,
   LayoutState,
   rebaseLocalEdits,
   replaceById,
@@ -167,6 +168,9 @@ export function App() {
   // Last layout this player knows the room has (last received or last sent). Local state that
   // differs from it is an unsent edit. null = not in a room.
   const syncBaselineRef = useRef<LayoutState | null>(null);
+  // Guest: edits sent to the host but not yet included in a layout it published. They are
+  // re-applied on top of every received layout until acknowledged, so nothing rolls back.
+  const pendingEditsRef = useRef<Array<{ seq: number; edit: LayoutEdit }>>([]);
   const drivingCarIdRef = useRef<string | null>(null);
 
   const handleMpNicknameChange = useCallback((name: string) => {
@@ -492,14 +496,27 @@ export function App() {
   // into the sync baseline too, so it isn't mistaken for a local edit and rebroadcast.
   const applyReplicatedCarPose = useCallback(
     (carId: string, pose: { x: number; z: number; rotY: number }) => {
-      const car = objectsRef.current.find((o) => o.id === carId);
+      const current = objectsRef.current;
+      const car = current.find((o) => o.id === carId);
       if (!car) return;
       const moved: SceneObject = { ...car, x: pose.x, z: pose.z, rotationY: pose.rotY };
-      const next = replaceById(objectsRef.current, moved);
+      const next = replaceById(current, moved);
       objectsRef.current = next;
       setObjects(next);
       const base = syncBaselineRef.current;
-      if (base) syncBaselineRef.current = { ...base, objects: replaceById(base.objects, moved) };
+      if (!base) return;
+      if (base.objects === current) {
+        // Nothing pending: stay in sync with the very same array
+        syncBaselineRef.current = { ...base, objects: next };
+        return;
+      }
+      const baseCar = base.objects.find((o) => o.id === carId);
+      if (!baseCar) return;
+      // Share the new object only if the car had no unsent local changes; otherwise move the
+      // baseline's own copy so those changes (label, colour…) are still detected and sent.
+      const baseMoved =
+        baseCar === car ? moved : { ...baseCar, x: pose.x, z: pose.z, rotationY: pose.rotY };
+      syncBaselineRef.current = { ...base, objects: replaceById(base.objects, baseMoved) };
     },
     []
   );
@@ -520,6 +537,7 @@ export function App() {
         setMpRoomCode(code);
         if (!code) {
           syncBaselineRef.current = null;
+          pendingEditsRef.current = [];
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
           syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
@@ -582,9 +600,15 @@ export function App() {
         setDrivingCarId((prev) => (prev === carId ? null : prev));
         showToast(`Auto jest już zajęte przez: ${ownerNickname}`);
       },
-      onRemoteLayout: (layout) => {
-        const incoming = sanitizeLayoutPayload(layout);
-        if (!incoming) return;
+      onRemoteLayout: (layout, ackedEditSeq) => {
+        const sanitized = sanitizeLayoutPayload(layout);
+        if (!sanitized) return;
+        // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
+        pendingEditsRef.current = pendingEditsRef.current.filter((p) => p.seq > ackedEditSeq);
+        const incoming = pendingEditsRef.current.reduce(
+          (state, p) => applyLayoutEdit(state, p.edit),
+          sanitized
+        );
         const current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
         const { result, baseline } = rebaseLocalEdits(current, syncBaselineRef.current, incoming);
         syncBaselineRef.current = baseline;
@@ -668,14 +692,15 @@ export function App() {
       const baseline = syncBaselineRef.current;
       if (!baseline) return;
       const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+      const edit = diffLayout(state, baseline);
+      syncBaselineRef.current = state;
+      if (isEmptyEdit(edit)) return;
       if (manager.isRoomHost()) {
         manager.sendLayout(state);
       } else {
-        const edit = diffLayout(state, baseline);
-        if (isEmptyEdit(edit)) return;
-        manager.sendLayoutEdit(edit);
+        const seq = manager.sendLayoutEdit(edit);
+        if (seq !== null) pendingEditsRef.current.push({ seq, edit });
       }
-      syncBaselineRef.current = state;
     }, 250);
     return () => window.clearTimeout(timer);
   }, [objects, liftHeight]);

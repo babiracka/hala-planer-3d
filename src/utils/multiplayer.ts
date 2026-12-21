@@ -1,7 +1,8 @@
 import Peer, { DataConnection } from 'peerjs';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
-const PEER_PREFIX = 'smardzow-hala-v1-';
+// v2: layout sync protocol (host revisions + guest edits with acks) is not compatible with v1 clients
+const PEER_PREFIX = 'smardzow-hala-v2-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -56,10 +57,13 @@ type WireMessage =
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
   | { type: 'room_full' }
   | { type: 'claim_rejected'; carId: string; ownerNickname: string }
-  /** Host -> guests: authoritative layout, `rev` increases with every accepted change */
-  | { type: 'layout'; rev: number; objects: unknown; liftHeight: unknown }
+  /**
+   * Host -> guests: authoritative layout, `rev` increases with every accepted change.
+   * `acks[peerId]` = seq of the newest edit from that guest already included in this layout.
+   */
+  | { type: 'layout'; rev: number; acks: Record<string, number>; objects: unknown; liftHeight: unknown }
   /** Guest -> host: what the guest changed; the host applies it and broadcasts a new `layout` */
-  | { type: 'layout_edit'; changed: unknown; removed: unknown; liftHeight?: unknown }
+  | { type: 'layout_edit'; seq: number; changed: unknown; removed: unknown; liftHeight?: unknown }
   | CarStatePacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
@@ -81,8 +85,11 @@ export interface MultiplayerCallbacks {
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
   onClaimRejected: (carId: string, ownerNickname: string) => void;
-  /** Guest: the host published the room's layout (on join and after every accepted change) */
-  onRemoteLayout: (layout: RemoteLayout) => void;
+  /**
+   * Guest: the host published the room's layout (on join and after every accepted change).
+   * `ackedEditSeq` = newest of this guest's edits (see sendLayoutEdit) already included in it.
+   */
+  onRemoteLayout: (layout: RemoteLayout, ackedEditSeq: number) => void;
   /** Host: a guest changed something. Apply it, then call `sendLayout` with the result. */
   onRemoteLayoutEdit: (edit: RemoteLayoutEdit) => void;
   /** Host only: current local layout, sent to every player who joins */
@@ -134,6 +141,9 @@ export class MultiplayerManager {
   private lastKnownCarPose = new Map<string, { x: number; z: number; rotY: number }>();
   /** Host: revision of the last broadcast layout. Guest: newest revision received. */
   private layoutRev = 0;
+  /** Guest: seq of the last layout edit sent. Host: newest edit seq applied, per guest. */
+  private editSeq = 0;
+  private editAcks: Record<string, number> = {};
   private callbacks: MultiplayerCallbacks;
 
   constructor(callbacks: MultiplayerCallbacks) {
@@ -223,7 +233,8 @@ export class MultiplayerManager {
     peer.on('open', (id) => {
       if (this.peer !== peer) return;
       this.localPeerId = id;
-      const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: false });
+      // Reliable = ordered channel: layout edits, snapshots and car releases must not be reordered
+      const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
       this.hostConn = conn;
 
       conn.on('open', () => {
@@ -296,20 +307,27 @@ export class MultiplayerManager {
     this.broadcastFromHost({
       type: 'layout',
       rev: this.layoutRev,
+      acks: { ...this.editAcks },
       objects: layout.objects,
       liftHeight: layout.liftHeight,
     });
   }
 
-  /** Guest only: send what this player changed to the host, who merges it and republishes. */
-  public sendLayoutEdit(edit: RemoteLayoutEdit): void {
-    if (this.isHost || !this.hostConn || !this.hostConn.open) return;
+  /**
+   * Guest only: send what this player changed to the host, who merges it and republishes.
+   * Returns the edit's seq (acknowledged later via `onRemoteLayout`), or null if not sent.
+   */
+  public sendLayoutEdit(edit: RemoteLayoutEdit): number | null {
+    if (this.isHost || !this.hostConn || !this.hostConn.open) return null;
+    this.editSeq += 1;
     this.hostConn.send({
       type: 'layout_edit',
+      seq: this.editSeq,
       changed: edit.changed,
       removed: edit.removed,
       ...(edit.liftHeight !== undefined ? { liftHeight: edit.liftHeight } : {}),
     } satisfies WireMessage);
+    return this.editSeq;
   }
 
   public isRoomHost(): boolean {
@@ -351,6 +369,8 @@ export class MultiplayerManager {
     this.players = [];
     this.lastKnownCarPose.clear();
     this.layoutRev = 0;
+    this.editSeq = 0;
+    this.editAcks = {};
     this.callbacks.onRosterChange([], null, null);
     this.callbacks.onStatusChange('disconnected', null);
   }
@@ -383,6 +403,7 @@ export class MultiplayerManager {
       conn.send({
         type: 'layout',
         rev: this.layoutRev,
+        acks: { ...this.editAcks },
         objects: layout.objects,
         liftHeight: layout.liftHeight,
       } satisfies WireMessage);
@@ -406,6 +427,9 @@ export class MultiplayerManager {
       this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
+      if (typeof msg.seq === 'number') {
+        this.editAcks[senderId] = Math.max(this.editAcks[senderId] ?? 0, msg.seq);
+      }
       // App applies the edit and answers with sendLayout(), which broadcasts the new revision to all
       this.callbacks.onRemoteLayoutEdit({ changed: msg.changed, removed: msg.removed, liftHeight: msg.liftHeight });
     }
@@ -501,10 +525,14 @@ export class MultiplayerManager {
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
     } else if (msg.type === 'layout') {
-      // Unordered channel: drop anything older than what we already applied
+      // Defensive: never go back to an older revision
       if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;
       this.layoutRev = msg.rev;
-      this.callbacks.onRemoteLayout({ objects: msg.objects, liftHeight: msg.liftHeight });
+      const ack = msg.acks && this.localPeerId ? msg.acks[this.localPeerId] : undefined;
+      this.callbacks.onRemoteLayout(
+        { objects: msg.objects, liftHeight: msg.liftHeight },
+        typeof ack === 'number' ? ack : 0
+      );
     }
   }
 }
