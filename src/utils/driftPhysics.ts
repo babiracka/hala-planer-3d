@@ -513,12 +513,15 @@ export function stepDriftPhysics(
 
     // === 1. LONGITUDINAL TIRE FORCES (Throttle, Clutch-Kick, Braking, Handbrake, Drag) ===
     let aFwd = 0;
+    let isBraking = false;
+    const surfaceBrakeGrip = Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
     const clutchBoost = input.clutchKick && input.throttle ? 1.35 : 1.0;
 
     if (input.throttle) {
       if (vFwd < -0.25) {
-        // Braking from reverse
-        aFwd = driftSpec.brakeDecel;
+        // Braking from reverse, limited by surface grip
+        aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
+        isBraking = true;
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
         // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
@@ -539,7 +542,8 @@ export function stepDriftPhysics(
     } else if (input.brakeRev) {
       if (vFwd > 0.25) {
         // Service brakes (all 4 wheels), limited by surface grip
-        aFwd = -driftSpec.brakeDecel * Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
+        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
+        isBraking = true;
       } else {
         // Reverse gear
         const revRatio = clamp(-vFwd / Math.max(maxRev, 0.1), 0, 1.1);
@@ -553,7 +557,6 @@ export function stepDriftPhysics(
     }
 
     // Surface rolling resistance (soft grass / gravel bog the car down) + left/right drag imbalance
-    const isBraking = Boolean(input.brakeRev) && vFwd > 0.25;
     const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack);
     if (Math.abs(vFwd) > 0.05) {
       aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
@@ -820,6 +823,12 @@ export function stepDriftPhysics(
           ds.yawRate = 0;
         }
       }
+    } else {
+      // Sub-millimetre step (high FPS, traction-limited launch on grass): skip the collision test
+      // but keep integrating velocity, otherwise the car never builds up speed from rest
+      ds.vx = nextVx;
+      ds.vz = nextVz;
+      ds.yawRate = omega;
     }
 
     accumLongAccel += aFwd;

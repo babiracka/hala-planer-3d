@@ -19,6 +19,7 @@ import {
   DrivetrainType,
   isPositionInsideHall,
   stepDriftPhysics,
+  updateSurfaceContact,
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { Hall } from './Hall';
@@ -407,6 +408,9 @@ const WalkthroughController: React.FC<{
       if (car) {
         const driftSpec = CAR_DRIFT_SPECS[car.kind];
         driveState.current = createInitialDriftState(car.id, car.x, car.z, car.rotationY);
+        // Start the HUD from the real surface under the wheels and forget the previous drive's dedupe key
+        updateSurfaceContact(driveState.current, CATALOG[car.kind]);
+        lastTelemetryKey.current = '';
         lookOffsetYaw.current = 0;
         pitch.current = -0.06;
         chaseCamInitialized.current = false;
@@ -414,6 +418,7 @@ const WalkthroughController: React.FC<{
         publishDrivingTelemetry({
           ...INITIAL_DRIVING_TELEMETRY,
           drivetrain: driftSpec.drivetrain,
+          surface: driveState.current.surface,
         });
       }
     }

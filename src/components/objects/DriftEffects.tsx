@@ -250,14 +250,21 @@ export const DriftEffects: React.FC<{
       const rearAxleZ = -fx.carLength * 0.31;
       const rx = fx.carX + rearAxleZ * sinR;
       const rz = fx.carZ + rearAxleZ * cosR;
-      const sp = SURFACE_PARAMS[getSurfaceAt(rx, rz)];
-      if (sp.fx !== 'rubber') {
+      const ht = fx.carWidth * 0.4;
+      // Check each rear wheel on its own; only wheels on loose ground throw dust / spray
+      const rlx = rx + ht * cosR;
+      const rlz = rz - ht * sinR;
+      const rrx = rx - ht * cosR;
+      const rrz = rz + ht * sinR;
+      const leftLoose = SURFACE_PARAMS[getSurfaceAt(rlx, rlz)].fx !== 'rubber';
+      const rightLoose = SURFACE_PARAMS[getSurfaceAt(rrx, rrz)].fx !== 'rubber';
+      if (leftLoose || rightLoose) {
         rollDustTimer.current += dt;
         if (rollDustTimer.current >= 0.11 - Math.min(0.05, fx.speed * 0.003)) {
           rollDustTimer.current = 0;
-          const side = Math.random() < 0.5 ? 1 : -1;
-          const ht = fx.carWidth * 0.4 * side;
-          spawnPuff(rx + ht * cosR, rz - ht * sinR, 0.15, fx.vx, fx.vz);
+          const useLeft = leftLoose && (!rightLoose || Math.random() < 0.5);
+          if (useLeft) spawnPuff(rlx, rlz, 0.15, fx.vx, fx.vz);
+          else spawnPuff(rrx, rrz, 0.15, fx.vx, fx.vz);
         }
       }
     }
