@@ -35,6 +35,9 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
+import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
+import { useVoiceChat } from './utils/useVoiceChat';
+import { usePlayerPresence } from './utils/usePlayerPresence';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -46,6 +49,7 @@ import {
   MultiplayerStatus,
   RemoteCarLiveState,
 } from './utils/multiplayer';
+import { clearAllCarDamage } from './utils/carDamage';
 
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
@@ -363,6 +367,7 @@ export function App() {
     try {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (!saved) throw new Error('Invalid');
+      clearAllCarDamage();
       setObjects(saved.objects);
       setLiftHeight(saved.liftHeight);
       setSelectedId(null);
@@ -394,6 +399,7 @@ export function App() {
       try {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
+        clearAllCarDamage();
         setObjects(imported.objects);
         setLiftHeight(imported.liftHeight);
         setSelectedId(null);
@@ -435,6 +441,8 @@ export function App() {
   }, [showToast]);
 
   const handleResetDefault = useCallback(() => {
+    // Same ids come back in the default layout: start them undamaged
+    clearAllCarDamage();
     setObjects(createInitialLayout());
     setLiftHeight(0);
     setSelectedId(null);
@@ -716,6 +724,21 @@ export function App() {
       mpManagerRef.current = null;
     };
   }, [showToast, applyReplicatedCarPose]);
+
+  // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
+  usePlayerPresence({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+  });
+  const voice = useVoiceChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    remoteCarStatesRef,
+  });
 
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
@@ -1016,7 +1039,10 @@ export function App() {
           onCopyRoomLink={handleMpCopyRoomLink}
           onSelectCarToDrive={handleDriveSelectedCar}
           onExitCar={handleExitCar}
+          voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
+          speakingPeerIds={voice.speaking}
         />
+        <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls

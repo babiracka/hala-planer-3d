@@ -1,0 +1,38 @@
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { localPlayerPose, PlayerMode, stepRemotePlayerPoses } from '../utils/playerPresence';
+
+const _pos = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _up = new THREE.Vector3();
+
+/**
+ * Lives inside the Canvas. Every frame: copies the camera (= the player's eyes while walking or
+ * driving) into `localPlayerPose` and smooths the remote players' poses. Renders nothing.
+ */
+export function PlayerPresenceProbe({ mode }: { mode: PlayerMode }) {
+  useFrame(({ camera }, delta) => {
+    stepRemotePlayerPoses(delta);
+    const p = localPlayerPose;
+    if (p.frozen) return;
+    camera.getWorldPosition(_pos);
+    camera.getWorldDirection(_fwd);
+    _up.copy(camera.up).applyQuaternion(camera.quaternion).normalize();
+    if (p.valid && delta > 0) {
+      const v = Math.hypot(_pos.x - p.x, _pos.z - p.z) / delta;
+      p.speed += (Math.min(v, 80) - p.speed) * Math.min(1, delta * 8);
+    }
+    p.x = _pos.x;
+    p.y = _pos.y;
+    p.z = _pos.z;
+    p.fx = _fwd.x;
+    p.fy = _fwd.y;
+    p.fz = _fwd.z;
+    p.ux = _up.x;
+    p.uy = _up.y;
+    p.uz = _up.z;
+    p.mode = mode;
+    p.valid = true;
+  });
+  return null;
+}

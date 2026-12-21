@@ -21,6 +21,7 @@ import {
 } from '../../utils/renderControl';
 import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { CarAudioControls } from './CarAudioControls';
+import { CarRepairButton } from './CarRepairButton';
 
 interface WalkthroughHUDProps {
   locked: boolean;
@@ -161,6 +162,8 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     </span>
                   )}
                 </div>
+
+                <CarRepairButton carId={drivingCar.id} compact />
 
                 <button
                   className="btn-exit-car"

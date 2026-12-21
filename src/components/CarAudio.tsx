@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
-import { getAudioBus, getAudioContext, resumeOnGesture, setListenerPose } from '../utils/audioContext';
+import { createAudioBus, getAudioContext, resumeOnGesture } from '../utils/audioContext';
 import { getCarAudioBuffers } from '../utils/carAudioBuffers';
 import { localDriveAudio } from '../utils/carAudioBus';
 import { carAudioBusGain, getCarAudioSettings, subscribeCarAudioSettings } from '../utils/carAudioSettings';
@@ -33,7 +33,6 @@ import { TireInput, TireVoice } from '../utils/tireAudio';
  */
 
 const MAX_REMOTE_VOICES = 6;
-const BUS_NAME = 'cars';
 
 interface CarAudioProps {
   drivingCarId: string | null;
@@ -74,7 +73,6 @@ class CarVoice {
   lastSpeed = 0;
   accel = 0;
   // Collision edge detection
-  prevColliding = false;
   impactCooldown = 0;
 
   private readonly ctx: AudioContext;
@@ -117,7 +115,6 @@ class CarVoice {
     this.engine.setSpec(spec);
     this.lastSpeed = 0;
     this.accel = 0;
-    this.prevColliding = false;
     if (!this.connected) {
       this.panner.connect(this.bus);
       this.connected = true;
@@ -229,6 +226,35 @@ function considerRemote(rc: RemoteCarLiveState, carId: string): void {
   nearIds[i] = carId;
 }
 
+/**
+ * Move the shared context's listener (ears) to the camera. Voice chat sets it the same way while
+ * active; both write the same camera pose, so the double write is harmless.
+ */
+function setListenerPose(
+  ctx: AudioContext,
+  px: number, py: number, pz: number,
+  fx: number, fy: number, fz: number,
+  ux: number, uy: number, uz: number
+): void {
+  const l = ctx.listener;
+  if (l.positionX) {
+    const t = ctx.currentTime;
+    const k = 0.02;
+    l.positionX.setTargetAtTime(px, t, k);
+    l.positionY.setTargetAtTime(py, t, k);
+    l.positionZ.setTargetAtTime(pz, t, k);
+    l.forwardX.setTargetAtTime(fx, t, k);
+    l.forwardY.setTargetAtTime(fy, t, k);
+    l.forwardZ.setTargetAtTime(fz, t, k);
+    l.upX.setTargetAtTime(ux, t, k);
+    l.upY.setTargetAtTime(uy, t, k);
+    l.upZ.setTargetAtTime(uz, t, k);
+  } else {
+    l.setPosition(px, py, pz);
+    l.setOrientation(fx, fy, fz, ux, uy, uz);
+  }
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -335,10 +361,9 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     let bus = busRef.current;
     if (!bus) {
       const ctx = getAudioContext();
-      bus = getAudioBus(BUS_NAME);
+      bus = createAudioBus(carAudioBusGain(settings));
       if (!ctx || !bus) return;
       busRef.current = bus;
-      bus.gain.value = carAudioBusGain(settings);
     }
     const ctx = bus.context as AudioContext;
 
@@ -346,7 +371,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     camera.getWorldPosition(camPos);
     camera.getWorldDirection(camFwd);
     camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    setListenerPose(camPos.x, camPos.y, camPos.z, camFwd.x, camFwd.y, camFwd.z, camUp.x, camUp.y, camUp.z);
+    setListenerPose(ctx, camPos.x, camPos.y, camPos.z, camFwd.x, camFwd.y, camFwd.z, camUp.x, camUp.y, camUp.z);
 
     for (const v of pool) v.wanted = false;
 
@@ -434,15 +459,21 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.isDrifting = ds.isDrifting;
         for (let i = 0; i < 4; i++) v.wheels[i] = ds.wheelSurfaces[i];
         v.setPosition(ds.x, ds.roadY + 0.5, ds.z);
-        if (ds.colliding && !v.prevColliding && v.impactCooldown <= 0 && v.lastSpeed > 1.2) {
-          v.tire.impact(v.lastSpeed / 8);
+        // Impact speed along the hit normal (same value the damage model uses); glancing scrapes stay quiet
+        if (ds.impactSpeed > 1.2 && v.impactCooldown <= 0) {
+          v.tire.impact(ds.impactSpeed / 7);
           v.impactCooldown = 0.35;
         }
-        v.prevColliding = ds.colliding;
         v.lastSpeed = speed;
       } else if (remoteMap) {
         const rc = remoteMap.get(v.carId);
         if (!rc) continue;
+        // A malformed packet (NaN / Infinity) would make AudioParam calls throw and stop the loop
+        if (
+          !Number.isFinite(rc.interpX) || !Number.isFinite(rc.interpZ) || !Number.isFinite(rc.interpRotY) ||
+          !Number.isFinite(rc.vx) || !Number.isFinite(rc.vz) || !Number.isFinite(rc.speed) ||
+          !Number.isFinite(rc.rearWheelSlip) || !Number.isFinite(rc.frontWheelSlip)
+        ) continue;
         const cat = CATALOG[v.kind as ObjectKind];
         const signed = rc.vx * Math.sin(rc.interpRotY) + rc.vz * Math.cos(rc.interpRotY);
         const speed = rc.speed;
