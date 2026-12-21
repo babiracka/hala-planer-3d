@@ -674,7 +674,22 @@ const WalkthroughController: React.FC<{
       }
     };
 
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      return ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable;
+    };
+    // Release all held keys when focus leaves the page (Alt-Tab, switching tabs) so the car doesn't keep going
+    const releaseAllKeys = () => {
+      for (const code of Object.keys(keys.current)) keys.current[code] = false;
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) releaseAllKeys();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      // Typing a nickname / room code must not drive, open doors or toggle the gate
+      if (isTypingTarget(e.target)) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
@@ -698,6 +713,8 @@ const WalkthroughController: React.FC<{
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseAllKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       // Commit car position if user switched out of walkthrough while still driving
@@ -733,6 +750,8 @@ const WalkthroughController: React.FC<{
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseAllKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (document.pointerLockElement === dom) {
         document.exitPointerLock?.();
       }
