@@ -104,11 +104,12 @@ const SUN_POSITION: [number, number, number] = [
   SUN_TARGET[1] + SUN_DIR[1] * 2,
   SUN_TARGET[2] + SUN_DIR[2] * 2,
 ];
-const SUN_SHADOW_HALF = 72;
+// Covers the whole yard (checked: corners around (-32,-64), (-60,100), (41,100), (80,24) project inside)
+const SUN_SHADOW_HALF = 98;
 
 /**
- * Warm key light with a tighter, 2048² shadow map:
- * ~7 cm per texel instead of ~19 cm, so car, rack and lift shadows are crisp.
+ * Warm key light with a 2048² shadow map aimed at the hall + yard:
+ * ~10 cm per texel instead of ~19 cm, so car, rack and lift shadows are crisp.
  * The map is only re-rendered on demand (see SmartShadowUpdater), so the bigger map
  * costs nothing while the scene is static.
  */
@@ -1167,9 +1168,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      {/* Low flat fill: the IBL environment now does most of the soft fill, so walls keep contrast */}
-      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.4]} />
-      <ambientLight intensity={rayTracing ? 0.08 : 0.1} color="#f5f8fc" />
+      {/* Lower flat fill than before so walls keep contrast; in Ray Tracing mode the global IBL adds the rest */}
+      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.75]} />
+      <ambientLight intensity={rayTracing ? 0.08 : 0.16} color="#f5f8fc" />
 
       <SunLight rayTracing={rayTracing} />
 

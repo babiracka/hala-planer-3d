@@ -2,9 +2,10 @@ import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGLTF } from '@react-three/drei';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { IBL_HOLDER } from '../../utils/lighting';
 
 export interface GlbCarConfig {
   url: string;
@@ -527,13 +528,13 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     }
   }, [paintMaterials, bodyColor, selected, ceilingWarning]);
 
-  // Pin the scene's IBL cube map onto the car's own materials. With scene.environment alone,
-  // three.js overrides every material's envMapIntensity with scene.environmentIntensity, so paint
-  // and glass would reflect exactly as dimly as walls. An explicit envMap keeps their own intensity.
-  const sceneRef = useThree((s) => s.scene);
+  // Pin the baked IBL cube map (see SceneEnvironment) onto the car's own materials, so paint,
+  // glass and trim reflect in every mode without making the whole scene sample the env map.
+  // An explicit envMap also keeps each material's own envMapIntensity (scene.environment would
+  // override it with scene.environmentIntensity).
   const boundEnvRef = useRef<THREE.Texture | null>(null);
   useFrame(() => {
-    const env = sceneRef.environment;
+    const env = IBL_HOLDER.environment;
     if (env === boundEnvRef.current) return;
     const hadEnv = boundEnvRef.current !== null;
     boundEnvRef.current = env;
