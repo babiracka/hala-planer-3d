@@ -47,6 +47,13 @@ import {
   RemoteCarLiveState,
 } from './utils/multiplayer';
 import { clearAllCarDamage } from './utils/carDamage';
+import {
+  APP_VERSION,
+  clearRoomSession,
+  loadRoomLayoutSnapshot,
+  loadRoomSession,
+  RoomSession,
+} from './utils/roomSession';
 
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
@@ -148,9 +155,24 @@ export function App() {
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
-  const [mpOpen, setMpOpen] = useState<boolean>(() => Boolean(initialRoomFromUrl));
+  // Room this tab was in before a reload: rejoined automatically (an invite to another room wins)
+  const resumeRoomSessionRef = useRef<RoomSession | null | undefined>(undefined);
+  if (resumeRoomSessionRef.current === undefined) {
+    const session = loadRoomSession();
+    if (session && initialRoomFromUrl && initialRoomFromUrl !== session.roomCode) {
+      clearRoomSession();
+      resumeRoomSessionRef.current = null;
+    } else {
+      resumeRoomSessionRef.current = session;
+    }
+  }
+  const [mpOpen, setMpOpen] = useState<boolean>(
+    () => Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)
+  );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
   const [mpError, setMpError] = useState<string | null>(null);
+  // Progress notice while reconnecting ("Host się przeładowuje, czekam…")
+  const [mpNotice, setMpNotice] = useState<string | null>(null);
   const [mpRoomCode, setMpRoomCode] = useState<string | null>(null);
   const [mpPlayers, setMpPlayers] = useState<MultiplayerPlayer[]>([]);
   const [mpLocalPeerId, setMpLocalPeerId] = useState<string | null>(null);
@@ -184,6 +206,29 @@ export function App() {
     if (joinTimeoutRef.current !== null) {
       window.clearTimeout(joinTimeoutRef.current);
       joinTimeoutRef.current = null;
+    }
+  }
+  // A join that got connected must receive the room's layout soon, or it is given up
+  function startJoinTimeout() {
+    clearJoinTimeout();
+    joinTimeoutRef.current = window.setTimeout(() => {
+      joinTimeoutRef.current = null;
+      if (awaitingRoomLayoutRef.current) abortJoin('Host nie odpowiada: nie udało się dołączyć do pokoju');
+    }, 15000);
+  }
+  // Guest lost the host (or is rejoining after its own reload): the host's layout will replace ours
+  // once it's back, so local edits made meanwhile are dropped rather than merged.
+  function beginRoomResync() {
+    clearJoinTimeout(); // the manager has its own, longer deadline while reconnecting
+    awaitingRoomLayoutRef.current = true;
+    pendingEditsRef.current = [];
+    unsentSinceRef.current = null;
+    const drivenCarId = drivingCarIdRef.current;
+    if (drivenCarId) {
+      // The host forgets who drives what when it reloads: step out, the room's pose wins
+      drivingCarIdRef.current = null;
+      setDrivingCarId(null);
+      discardExitPoseCarRef.current = drivenCarId;
     }
   }
   // Ends a join attempt that can't complete, keeping the reason visible in the panel
@@ -566,7 +611,18 @@ export function App() {
   useEffect(() => {
     const manager = new MultiplayerManager({
       onStatusChange: (status, err) => {
-        mpConnectingRef.current = status === 'connecting';
+        mpConnectingRef.current = status === 'connecting' || status === 'reconnecting';
+        if (status === 'reconnecting') {
+          setMpStatus(status);
+          setMpError(null);
+          setMpNotice(err ?? null);
+          if (!manager.isHostRole()) beginRoomResync();
+          return;
+        }
+        setMpNotice(null);
+        if (status === 'connected' && awaitingRoomLayoutRef.current && joinTimeoutRef.current === null) {
+          startJoinTimeout(); // reconnected guest: now the layout must follow
+        }
         if (status === 'error' && awaitingRoomLayoutRef.current) {
           // Failed while joining: tear the attempt down (PeerJS may keep a half-open channel)
           window.setTimeout(() => abortJoin(err ?? 'Nie udało się dołączyć do pokoju'), 0);
@@ -716,7 +772,37 @@ export function App() {
       }
     }
     mpManagerRef.current = manager;
+
+    // Back in the room this tab was in before the reload (deferred: StrictMode mounts twice in dev).
+    // Later mounts (dev HMR) resume whatever is stored, since the cleanup below left the room.
+    const resumeTimer = window.setTimeout(() => {
+      const session = resumeRoomSessionRef.current ?? loadRoomSession();
+      resumeRoomSessionRef.current = null;
+      if (!session) return;
+      const nickname = session.nickname || 'Gracz';
+      if (session.role === 'host') {
+        // The hall the room last saw, not whatever was saved locally
+        const snapshot = loadRoomLayoutSnapshot(session.roomCode);
+        const restored = snapshot ? sanitizeLayoutPayload(snapshot) : null;
+        if (restored) applySyncedLayout(restored);
+        manager.createRoom(nickname, { roomCode: session.roomCode, layoutRev: session.layoutRev });
+      } else {
+        manager.joinRoom(session.roomCode, nickname, { resume: true });
+      }
+    }, 0);
+
+    // Reload / close: drop the connection at once (frees the host's id, guests notice immediately)
+    const onPageHide = () => manager.releaseForUnload();
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted && loadRoomSession()) window.location.reload();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+
     return () => {
+      window.clearTimeout(resumeTimer);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       manager.disconnect();
       mpManagerRef.current = null;
     };
@@ -810,17 +896,14 @@ export function App() {
       // Everything below runs in the same tick, so no input can slip in between
       awaitingRoomLayoutRef.current = true;
       discardExitPoseCarRef.current = drivenCarId;
-      clearJoinTimeout();
-      joinTimeoutRef.current = window.setTimeout(() => {
-        joinTimeoutRef.current = null;
-        if (awaitingRoomLayoutRef.current) abortJoin('Host nie odpowiada: nie udało się dołączyć do pokoju');
-      }, 15000);
+      startJoinTimeout();
     },
     [mpNickname]
   );
 
+  // Also "Anuluj" while reconnecting. Forgets the room, so a reload won't rejoin it.
   const handleMpLeaveRoom = useCallback(() => {
-    mpManagerRef.current?.disconnect();
+    mpManagerRef.current?.leaveRoom();
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete('room');
     window.history.replaceState(null, '', cleanUrl.toString());
@@ -1007,6 +1090,8 @@ export function App() {
           onClose={() => setMpOpen(false)}
           status={mpStatus}
           error={mpError}
+          notice={mpNotice}
+          appVersion={APP_VERSION}
           roomCode={mpRoomCode}
           initialJoinCode={initialRoomFromUrl}
           nickname={mpNickname}
