@@ -1,9 +1,11 @@
-import React, { Component, ReactNode, useEffect, useMemo } from 'react';
+import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGLTF } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { IBL_HOLDER } from '../../utils/lighting';
 
 export interface GlbCarConfig {
   url: string;
@@ -346,7 +348,7 @@ function getOrBuildCarTemplate(
       opacity,
       depthWrite: !isGlass,
       side: origStd.side,
-      envMapIntensity: isGlass ? 0.72 : 0.42,
+      envMapIntensity: isGlass ? 0.85 : 0.45,
     });
 
     // Optimize texture anisotropy for crispness without 16x sampling overhead
@@ -520,11 +522,36 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mat.color.copy(paintCol);
       mat.roughness = isLightPaint ? 0.44 : 0.34;
       mat.metalness = isLightPaint ? 0.14 : 0.26;
-      mat.envMapIntensity = isLightPaint ? 0.38 : 0.5;
+      mat.envMapIntensity = isLightPaint ? 0.55 : 0.7;
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
   }, [paintMaterials, bodyColor, selected, ceilingWarning]);
+
+  // Pin the baked IBL cube map (see SceneEnvironment) onto the car's own materials, so paint,
+  // glass and trim reflect in every mode without making the whole scene sample the env map.
+  // An explicit envMap also keeps each material's own envMapIntensity (scene.environment would
+  // override it with scene.environmentIntensity).
+  const boundEnvRef = useRef<THREE.Texture | null>(null);
+  const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
+  useFrame(() => {
+    const env = IBL_HOLDER.environment;
+    // Re-bind when the env OR the material set changes (e.g. a layout import swaps the car kind
+    // under the same object id, which rebuilds the template and paint materials)
+    if (env === boundEnvRef.current && paintMaterials === boundMatsRef.current) return;
+    boundEnvRef.current = env;
+    boundMatsRef.current = paintMaterials;
+    const apply = (mat: THREE.Material) => {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial || std.envMap === env) return;
+      // Toggling envMap on/off changes shader defines; swapping one env texture for another does not
+      const togglesDefine = (std.envMap === null) !== (env === null);
+      std.envMap = env;
+      if (togglesDefine) std.needsUpdate = true;
+    };
+    for (const mat of paintMaterials) apply(mat);
+    for (const part of template.staticParts) apply(part.material);
+  });
 
   return <primitive object={wrapper} />;
 });

@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { MeshReflectorMaterial as ReflectorMatImpl } from '@react-three/drei/materials/MeshReflectorMaterial';
 import { BlurPass } from '@react-three/drei/materials/BlurPass';
 import { PbrTextureSet } from '../utils/textures';
-import { consumeReflectorDirty } from '../utils/renderControl';
+import { consumeReflectorDirty, getShadowMapVersion } from '../utils/renderControl';
 
 interface SmartReflectorFloorProps {
   floorTex: PbrTextureSet;
@@ -108,6 +108,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     };
   }, [state]);
 
+  // Shadow-map version the cached reflection was rendered with (-1 = never)
+  const reflectedShadowVersionRef = useRef(-1);
+
   useFrame(() => {
     const parent = meshRef.current;
     if (!parent) return;
@@ -121,6 +124,12 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
 
     // Check if camera moved or scene changed (objects/gate/lift/driving)
     const dirty = consumeReflectorDirty();
+    // Re-render once the shadow map was actually refreshed after the cached reflection (otherwise a
+    // moved object or toggled gate with a static camera keeps an outdated reflection forever).
+    // A refresh still pending for this frame's main render does not count yet: the version is bumped
+    // when the refresh is scheduled, and rendering now would still use the old shadow map.
+    const shadowVersion = getShadowMapVersion();
+    const shadowStale = shadowVersion !== reflectedShadowVersionRef.current && !gl.shadowMap.needsUpdate;
     const camEl = camera.matrixWorld.elements;
     let camMoved = !state.hasRenderedOnce;
     if (!camMoved) {
@@ -132,11 +141,11 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       }
     }
 
-    if (!camMoved && !dirty) {
+    if (!camMoved && !dirty && !shadowStale) {
       return; // Scene and camera are static — reuse cached reflection FBO at zero GPU cost!
     }
 
-    // Throttle moving-camera updates to every 2nd frame (~30 Hz) after initial frame
+    // Throttle moving-camera and shadow-follow-up updates to every 2nd frame (~30 Hz) after initial frame
     state.frameCounter += 1;
     if (state.hasRenderedOnce && !dirty && (state.frameCounter & 1) === 1) {
       return;
@@ -227,7 +236,15 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     gl.setRenderTarget(state.fbo1);
     gl.state.buffers.depth.setMask(true);
     if (!gl.autoClear) gl.clear();
+    // Shadow casters (exterior-yard, this floor) are hidden for this pass: keep a pending shadow-map
+    // refresh for the main render, otherwise three.js would redraw the map without them and clear the flag
+    const pendingShadowRefresh = gl.shadowMap.needsUpdate;
+    gl.shadowMap.needsUpdate = false;
     gl.render(scene, virtualCamera);
+    gl.shadowMap.needsUpdate = pendingShadowRefresh;
+    // If the refresh is still pending (main render does it), keep the old version so the next
+    // frame re-renders the reflection with the fresh shadow map
+    if (!pendingShadowRefresh) reflectedShadowVersionRef.current = shadowVersion;
     state.blurPass.render(gl, state.fbo1, state.fbo2);
 
     gl.xr.enabled = currentXrEnabled;

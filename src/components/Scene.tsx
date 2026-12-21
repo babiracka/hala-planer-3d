@@ -31,6 +31,9 @@ import {
   updateCockpitMirrors,
 } from './CockpitInterior';
 import { RayTracingEffects } from './RayTracingEffects';
+import { DevRenderProbe } from './DevRenderProbe';
+import { SUN_DIR } from '../utils/lighting';
+import { SceneEnvironment } from './SceneEnvironment';
 import { SceneObjects } from './objects/SceneObjects';
 import { DriftEffects } from './objects/DriftEffects';
 import {
@@ -92,6 +95,117 @@ const SmartShadowUpdater: React.FC<{
   });
 
   return null;
+};
+
+/**
+ * Sun shadow frustum that follows the camera's focus instead of covering a fixed area,
+ * so shadow resolution does not depend on how big the yard map grows.
+ * - Half-size 70 m with a 2048² map: ~6.8 cm per texel
+ * - Re-centres only when the focus drifts > SUN_RECENTER_DIST, so the shadow map is not
+ *   redrawn every frame while orbiting
+ * - The centre is snapped to whole shadow-map texels in light space, so static shadows
+ *   never shimmer when the frustum moves
+ */
+const SUN_SHADOW_HALF = 70;
+const SUN_SHADOW_MAP = 2048;
+const SUN_TEXEL = (SUN_SHADOW_HALF * 2) / SUN_SHADOW_MAP;
+const SUN_DISTANCE = 110;
+const SUN_RECENTER_DIST = 8;
+const SUN_FOCUS_MAX_DIST = 55;
+
+// Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y)
+const SUN_Z = new THREE.Vector3(...SUN_DIR).normalize();
+const SUN_X = new THREE.Vector3(0, 1, 0).cross(SUN_Z).normalize();
+const SUN_Y = new THREE.Vector3().crossVectors(SUN_Z, SUN_X);
+const _camDir = new THREE.Vector3();
+const _focus = new THREE.Vector3();
+const _snapped = new THREE.Vector3();
+
+/**
+ * Shadow centre: the orbit target in the planning views (3D/2D, where the camera can sit up
+ * to 240 m away), otherwise the ground point the player looks at, at most SUN_FOCUS_MAX_DIST ahead.
+ */
+function getShadowFocus(
+  camera: THREE.Camera,
+  orbitTarget: THREE.Vector3 | null,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  if (orbitTarget) {
+    out.copy(orbitTarget);
+    out.y = 0;
+    return out;
+  }
+  camera.getWorldDirection(_camDir);
+  const pos = camera.position;
+  let t = 25;
+  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, -pos.y / _camDir.y));
+  out.copy(pos).addScaledVector(_camDir, t);
+  out.y = 0;
+  return out;
+}
+
+function snapToShadowTexels(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const x = Math.round(p.dot(SUN_X) / SUN_TEXEL) * SUN_TEXEL;
+  const y = Math.round(p.dot(SUN_Y) / SUN_TEXEL) * SUN_TEXEL;
+  const z = p.dot(SUN_Z);
+  return out.set(0, 0, 0).addScaledVector(SUN_X, x).addScaledVector(SUN_Y, y).addScaledVector(SUN_Z, z);
+}
+
+/**
+ * Warm key light with a camera-following 2048² shadow map.
+ * The map is only re-rendered on demand (see SmartShadowUpdater) and on re-centring.
+ */
+const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ rayTracing, cameraMode }) => {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const scene = useThree((s) => s.scene);
+  const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
+  const centerRef = useRef<THREE.Vector3 | null>(null);
+
+  useEffect(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    scene.add(light.target);
+    centerRef.current = null; // force placement on the next frame
+    return () => {
+      scene.remove(light.target);
+    };
+  }, [scene]);
+
+  useFrame(({ camera }) => {
+    const light = lightRef.current;
+    if (!light) return;
+    const orbitTarget = cameraMode !== 'walkthrough' ? controls?.target ?? null : null;
+    const focus = getShadowFocus(camera, orbitTarget, _focus);
+    const center = centerRef.current;
+    if (center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
+
+    centerRef.current = (center ?? new THREE.Vector3()).copy(focus);
+    snapToShadowTexels(focus, _snapped);
+    light.target.position.copy(_snapped);
+    light.target.updateMatrixWorld();
+    light.position.copy(_snapped).addScaledVector(SUN_Z, SUN_DISTANCE);
+    light.updateMatrixWorld();
+    requestShadowMapUpdate(1);
+  });
+
+  return (
+    <directionalLight
+      ref={lightRef}
+      intensity={rayTracing ? 1.75 : 1.7}
+      color={rayTracing ? '#fff6e6' : '#fff4e2'}
+      castShadow
+      shadow-mapSize-width={SUN_SHADOW_MAP}
+      shadow-mapSize-height={SUN_SHADOW_MAP}
+      shadow-camera-left={-SUN_SHADOW_HALF}
+      shadow-camera-right={SUN_SHADOW_HALF}
+      shadow-camera-top={SUN_SHADOW_HALF}
+      shadow-camera-bottom={-SUN_SHADOW_HALF}
+      shadow-camera-near={1}
+      shadow-camera-far={SUN_DISTANCE + 120}
+      shadow-bias={-0.0002}
+      shadow-normalBias={0.03}
+    />
+  );
 };
 
 /**
@@ -1094,12 +1208,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
-        toneMapping: THREE.ACESFilmicToneMapping,
+        // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
+        toneMapping: THREE.NeutralToneMapping,
         toneMappingExposure: 1.0,
       }}
       onPointerMissed={handleBackgroundClick}
     >
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
+      <DevRenderProbe />
       <SmartShadowUpdater
         objects={objects}
         liftHeight={liftHeight}
@@ -1114,28 +1230,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         <fog attach="fog" args={[rayTracing ? '#c6dbee' : '#cfe0f0', 150, 480]} />
       )}
 
+      <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
-      <hemisphereLight args={['#f8fbff', '#8d96a0', rayTracing ? 0.58 : 0.98]} />
-      <ambientLight intensity={rayTracing ? 0.22 : 0.46} color="#f5f8fc" />
+      {/* Lower flat fill than before so walls keep contrast; in Ray Tracing mode the global IBL adds the rest */}
+      <hemisphereLight args={['#eef5ff', '#7d8794', rayTracing ? 0.32 : 0.75]} />
+      <ambientLight intensity={rayTracing ? 0.08 : 0.16} color="#f5f8fc" />
 
-      <directionalLight
-        position={[14, 28, 20]}
-        intensity={rayTracing ? 1.52 : 1.12}
-        color={rayTracing ? '#fff9ee' : '#ffffff'}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-radius={rayTracing ? 2.5 : 2}
-        shadow-camera-left={-95}
-        shadow-camera-right={95}
-        shadow-camera-top={95}
-        shadow-camera-bottom={-95}
-        shadow-camera-near={2}
-        shadow-camera-far={220}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.025}
-      />
+      <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
       {/* Consolidated 3 balanced overhead interior lights (40% less per-pixel PBR lighting shader work!) */}
       <pointLight
@@ -1143,7 +1245,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         intensity={rayTracing ? (gateOpen ? 15 : 12) : 15}
         distance={19}
         decay={2}
-        color={gateOpen ? '#fff8ec' : '#f8fbff'}
+        color={gateOpen ? '#fff6e8' : '#f8fbff'}
       />
       <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
       <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />

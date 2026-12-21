@@ -1347,7 +1347,9 @@ export function getCorrugatedMetalTextures(repeatX = 12, repeatY = 2): PbrTextur
     return buildPbrTextureSet(canvas, depthCanvas, {
       repeatX,
       repeatY,
-      normalStrength: 2.8,
+      // Gentle ribs: at 200+ ribs per roof, strong normals alias into moire under IBL/sun specular
+      // (the Sobel normal saturates, so the strength has to drop a lot to soften the slope)
+      normalStrength: 0.3,
       minRough: 0.48,
       maxRough: 0.82,
     });
