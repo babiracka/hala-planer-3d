@@ -56,7 +56,14 @@ type WireMessage =
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
   | { type: 'room_full' }
   | { type: 'claim_rejected'; carId: string; ownerNickname: string }
+  | { type: 'layout'; objects: unknown; liftHeight: unknown }
   | CarStatePacket;
+
+/** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
+export interface RemoteLayout {
+  objects: unknown;
+  liftHeight: unknown;
+}
 
 export interface MultiplayerCallbacks {
   onStatusChange: (status: MultiplayerStatus, error?: string | null) => void;
@@ -64,6 +71,10 @@ export interface MultiplayerCallbacks {
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
   onClaimRejected: (carId: string, ownerNickname: string) => void;
+  /** Another player changed the hall layout (or the host sent it on join) */
+  onRemoteLayout: (layout: RemoteLayout) => void;
+  /** Host only: current local layout, sent to every player who joins */
+  getLocalLayout: () => RemoteLayout;
 }
 
 export function generateRoomCode(length = 6): string {
@@ -261,6 +272,21 @@ export class MultiplayerManager {
     }
   }
 
+  /** Share a local layout change with the room (host -> all guests, guest -> host, who relays it). */
+  public sendLayout(layout: RemoteLayout): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const msg: WireMessage = { type: 'layout', objects: layout.objects, liftHeight: layout.liftHeight };
+    if (this.isHost) {
+      this.broadcastFromHost(msg);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send(msg);
+    }
+  }
+
+  public isInRoom(): boolean {
+    return Boolean(this.localPeerId && this.roomCode);
+  }
+
   public disconnect(): void {
     for (const conn of this.guestConns.values()) {
       try {
@@ -318,6 +344,9 @@ export class MultiplayerManager {
         });
       }
       this.broadcastRoster();
+      // Host's hall is the shared one: everybody who joins gets it
+      const layout = this.callbacks.getLocalLayout();
+      conn.send({ type: 'layout', objects: layout.objects, liftHeight: layout.liftHeight } satisfies WireMessage);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -336,6 +365,10 @@ export class MultiplayerManager {
       this.callbacks.onRemoteCarState(packet);
       // Relay to all OTHER guests
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'layout') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      this.callbacks.onRemoteLayout({ objects: msg.objects, liftHeight: msg.liftHeight });
+      this.broadcastFromHost({ type: 'layout', objects: msg.objects, liftHeight: msg.liftHeight }, senderId);
     }
   }
 
@@ -428,6 +461,8 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', `Pokój jest pełny (maks. ${MAX_MULTIPLAYER_PLAYERS} graczy)`);
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
+    } else if (msg.type === 'layout') {
+      this.callbacks.onRemoteLayout({ objects: msg.objects, liftHeight: msg.liftHeight });
     }
   }
 }

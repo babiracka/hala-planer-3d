@@ -13,6 +13,7 @@ import { createInitialLayout } from './data/initialLayout';
 import { findCarOnLift } from './utils/geometry';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
+import { mergePreservingRefs, sanitizeLayoutPayload } from './utils/sanitizeLayout';
 import { DrivingCameraView } from './utils/driftPhysics';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
@@ -46,8 +47,9 @@ function loadSavedInitialState(): {
   liftHeight: number;
   fromUrl: boolean;
 } {
-  // 1. Check URL query parameter (?layout=...) first for shared layouts
-  const fromUrl = parseLayoutFromUrl();
+  // 1. Check URL query parameter (?layout=...) first for shared layouts.
+  //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
+  const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
     return { ...fromUrl, fromUrl: true };
   }
@@ -56,16 +58,9 @@ function loadSavedInitialState(): {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedPayload>;
-      if (Array.isArray(parsed.objects) && parsed.objects.length > 0) {
-        return {
-          objects: parsed.objects,
-          liftHeight:
-            typeof parsed.liftHeight === 'number'
-              ? Math.max(0, Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, parsed.liftHeight))
-              : 0,
-          fromUrl: false,
-        };
+      const saved = sanitizeLayoutPayload(JSON.parse(raw));
+      if (saved) {
+        return { ...saved, fromUrl: false };
       }
     }
   } catch {
@@ -156,6 +151,8 @@ export function App() {
   mpPlayersRef.current = mpPlayers;
   const mpLocalPeerIdRef = useRef<string | null>(mpLocalPeerId);
   mpLocalPeerIdRef.current = mpLocalPeerId;
+  // Last layout received from the room: used to avoid echoing it straight back
+  const lastRemoteLayoutRef = useRef<{ objects: SceneObject[]; liftHeight: number } | null>(null);
 
   const handleMpNicknameChange = useCallback((name: string) => {
     setMpNickname(name);
@@ -187,6 +184,15 @@ export function App() {
   const showToast = useCallback((msg: string) => {
     setStatusMessage(msg);
   }, []);
+
+  // A shared ?layout=... link is a one-time import: drop it from the address bar so that
+  // a later "Zapisz" + reload brings back the user's own save, not the shared layout.
+  useEffect(() => {
+    if (!initial.fromUrl) return;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('layout');
+    window.history.replaceState(null, '', cleanUrl.toString());
+  }, [initial.fromUrl]);
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -293,8 +299,12 @@ export function App() {
       liftHeight: liftHeightRef.current,
       objects: objectsRef.current,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    showToast('Zapisano układ w localStorage');
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      showToast('Zapisano układ w localStorage');
+    } catch {
+      showToast('Nie udało się zapisać układu (brak miejsca w localStorage?)');
+    }
   }, [showToast]);
 
   const handleLoadLocal = useCallback(() => {
@@ -304,10 +314,10 @@ export function App() {
       return;
     }
     try {
-      const parsed = JSON.parse(raw) as Partial<SavedPayload>;
-      if (!Array.isArray(parsed.objects)) throw new Error('Invalid');
-      setObjects(parsed.objects);
-      setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
+      const saved = sanitizeLayoutPayload(JSON.parse(raw));
+      if (!saved) throw new Error('Invalid');
+      setObjects(saved.objects);
+      setLiftHeight(saved.liftHeight);
       setSelectedId(null);
       showToast('Wczytano układ z localStorage');
     } catch {
@@ -335,10 +345,10 @@ export function App() {
   const handleImportJson = useCallback(
     (jsonText: string) => {
       try {
-        const parsed = JSON.parse(jsonText) as Partial<SavedPayload>;
-        if (!Array.isArray(parsed.objects)) throw new Error('Invalid JSON');
-        setObjects(parsed.objects);
-        setLiftHeight(typeof parsed.liftHeight === 'number' ? parsed.liftHeight : 0);
+        const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
+        if (!imported) throw new Error('Invalid JSON');
+        setObjects(imported.objects);
+        setLiftHeight(imported.liftHeight);
         setSelectedId(null);
         showToast('Zaimportowano układ z pliku JSON');
       } catch {
@@ -350,7 +360,7 @@ export function App() {
 
   const handleCopyShareLink = useCallback(async () => {
     const shareUrl = buildShareableLayoutUrl(objectsRef.current, liftHeightRef.current);
-    window.history.replaceState(null, '', shareUrl);
+    // Don't put the layout into our own address bar: it would override later saves on reload.
     try {
       await navigator.clipboard.writeText(shareUrl);
       showToast('Skopiowano link z układem do schowka!');
@@ -363,9 +373,9 @@ export function App() {
       el.select();
       try {
         document.execCommand('copy');
-        showToast('Skopiowano link z układem (zapisano w URL)');
+        showToast('Skopiowano link z układem do schowka!');
       } catch {
-        showToast('Zapisano układ w adresie URL — skopiuj z paska przeglądarki');
+        showToast('Nie udało się skopiować linku do schowka');
       }
       document.body.removeChild(el);
     }
@@ -534,6 +544,18 @@ export function App() {
         setDrivingCarId((prev) => (prev === carId ? null : prev));
         showToast(`Auto jest już zajęte przez: ${ownerNickname}`);
       },
+      onRemoteLayout: (layout) => {
+        const incoming = sanitizeLayoutPayload(layout);
+        if (!incoming) return;
+        const merged = mergePreservingRefs(objectsRef.current, incoming.objects);
+        lastRemoteLayoutRef.current = { objects: merged, liftHeight: incoming.liftHeight };
+        objectsRef.current = merged;
+        liftHeightRef.current = incoming.liftHeight;
+        setObjects(merged);
+        setLiftHeight(incoming.liftHeight);
+        setSelectedId((prev) => (prev && merged.some((o) => o.id === prev) ? prev : null));
+      },
+      getLocalLayout: () => ({ objects: objectsRef.current, liftHeight: liftHeightRef.current }),
     });
     mpManagerRef.current = manager;
     return () => {
@@ -541,6 +563,47 @@ export function App() {
       mpManagerRef.current = null;
     };
   }, [showToast]);
+
+  // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
+  // dropped connection the host hasn't noticed yet), park their car where it was last seen
+  // instead of leaving a frozen, half-interpolated ghost.
+  useEffect(() => {
+    const STALE_AFTER_MS = 4000;
+    const timer = window.setInterval(() => {
+      const map = remoteCarStatesRef.current;
+      if (map.size === 0) return;
+      const now = performance.now();
+      const parked: Array<{ carId: string; x: number; z: number; rotY: number }> = [];
+      for (const [carId, rc] of map) {
+        if (now - rc.lastUpdateMs > STALE_AFTER_MS) {
+          parked.push({ carId, x: rc.targetX, z: rc.targetZ, rotY: rc.targetRotY });
+          map.delete(carId);
+        }
+      }
+      if (parked.length === 0) return;
+      setObjects((prev) =>
+        prev.map((o) => {
+          const p = parked.find((c) => c.carId === o.id);
+          return p
+            ? { ...o, x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100, rotationY: p.rotY }
+            : o;
+        })
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Share local layout edits with the room (debounced: dragging commits ~30x/s)
+  useEffect(() => {
+    const manager = mpManagerRef.current;
+    if (!manager || !manager.isInRoom()) return;
+    const remote = lastRemoteLayoutRef.current;
+    if (remote && remote.objects === objects && remote.liftHeight === liftHeight) return;
+    const timer = window.setTimeout(() => {
+      manager.sendLayout({ objects, liftHeight });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [objects, liftHeight]);
 
   const handleMpCreateRoom = useCallback(() => {
     mpManagerRef.current?.createRoom(mpNickname);
