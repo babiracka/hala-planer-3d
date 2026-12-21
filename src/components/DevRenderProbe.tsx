@@ -42,8 +42,9 @@ export const DevRenderProbe: React.FC = () => {
       ctx.finish();
       // Wait until the last query resolves (up to 2 s; a throttled background tab can be slow)
       const last = queries[queries.length - 1];
-      for (let waited = 0; last && waited < 2000; waited += 50) {
-        if (ctx.getQueryParameter(last, ctx.QUERY_RESULT_AVAILABLE)) break;
+      // Real elapsed time, not summed timer delays: throttled timers can fire seconds late
+      const deadline = performance.now() + 2000;
+      while (last && !ctx.getQueryParameter(last, ctx.QUERY_RESULT_AVAILABLE) && performance.now() < deadline) {
         await new Promise((r) => setTimeout(r, 50));
       }
       // A GPU clock discontinuity (power state change, context switch) invalidates every pending query

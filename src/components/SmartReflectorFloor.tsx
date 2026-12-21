@@ -123,10 +123,13 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     }
 
     // Check if camera moved or scene changed (objects/gate/lift/driving)
-    // Also re-render once the shadow map has been refreshed since the cached reflection, otherwise
-    // a moved object or toggled gate with a static camera would keep an outdated reflection forever
+    const dirty = consumeReflectorDirty();
+    // Re-render once the shadow map was actually refreshed after the cached reflection (otherwise a
+    // moved object or toggled gate with a static camera keeps an outdated reflection forever).
+    // A refresh still pending for this frame's main render does not count yet: the version is bumped
+    // when the refresh is scheduled, and rendering now would still use the old shadow map.
     const shadowVersion = getShadowMapVersion();
-    const dirty = consumeReflectorDirty() || shadowVersion !== reflectedShadowVersionRef.current;
+    const shadowStale = shadowVersion !== reflectedShadowVersionRef.current && !gl.shadowMap.needsUpdate;
     const camEl = camera.matrixWorld.elements;
     let camMoved = !state.hasRenderedOnce;
     if (!camMoved) {
@@ -138,11 +141,11 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       }
     }
 
-    if (!camMoved && !dirty) {
+    if (!camMoved && !dirty && !shadowStale) {
       return; // Scene and camera are static — reuse cached reflection FBO at zero GPU cost!
     }
 
-    // Throttle moving-camera updates to every 2nd frame (~30 Hz) after initial frame
+    // Throttle moving-camera and shadow-follow-up updates to every 2nd frame (~30 Hz) after initial frame
     state.frameCounter += 1;
     if (state.hasRenderedOnce && !dirty && (state.frameCounter & 1) === 1) {
       return;
