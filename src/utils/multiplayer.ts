@@ -1,9 +1,10 @@
-import Peer, { DataConnection } from 'peerjs';
+import Peer, { DataConnection, MediaConnection } from 'peerjs';
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
-const PEER_PREFIX = 'smardzow-hala-v3-';
+// v4: `player_pose` packets (voice chat positions) + PeerJS media calls between all players.
+const PEER_PREFIX = 'smardzow-hala-v4-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -29,6 +30,20 @@ export interface CarStatePacket {
   vx: number;
   vz: number;
   speed: number;
+}
+
+/**
+ * Where a player is (camera / head position), ~5 Hz. Feeds proximity voice chat.
+ * `mode: 'plan'` = the player is in the 3D/2D planner, not standing in the world.
+ */
+export interface PlayerPosePacket {
+  type: 'player_pose';
+  peerId: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  mode: 'world' | 'plan';
 }
 
 export interface RemoteCarLiveState {
@@ -72,7 +87,15 @@ type WireMessage =
       removed: unknown;
       liftHeight?: unknown;
     }
-  | CarStatePacket;
+  | CarStatePacket
+  | PlayerPosePacket;
+
+/** Optional listeners for the voice chat module, set via `setVoiceHooks` (kept out of App's callbacks). */
+export interface MultiplayerVoiceHooks {
+  /** A peer (any player in the room) opened a media call to us */
+  onIncomingCall?: (call: MediaConnection) => void;
+  onRemotePlayerPose?: (packet: PlayerPosePacket) => void;
+}
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -154,6 +177,7 @@ export class MultiplayerManager {
   private editSeq = 0;
   private editAcks: Record<string, number> = {};
   private callbacks: MultiplayerCallbacks;
+  private voiceHooks: MultiplayerVoiceHooks = {};
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -167,6 +191,25 @@ export class MultiplayerManager {
     return this.roomCode;
   }
 
+  /** The live PeerJS object (media calls ride on it), or null when not in a room */
+  public getPeer(): Peer | null {
+    return this.peer && !this.peer.destroyed ? this.peer : null;
+  }
+
+  public setVoiceHooks(hooks: MultiplayerVoiceHooks): void {
+    this.voiceHooks = hooks;
+  }
+
+  private listenForCalls(peer: Peer): void {
+    peer.on('call', (call) => {
+      if (this.peer !== peer || !this.voiceHooks.onIncomingCall) {
+        call.close();
+        return;
+      }
+      this.voiceHooks.onIncomingCall(call);
+    });
+  }
+
   public createRoom(nickname: string): void {
     this.disconnect();
     this.isHost = true;
@@ -177,6 +220,7 @@ export class MultiplayerManager {
 
     const peer = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
     this.peer = peer;
+    this.listenForCalls(peer);
 
     peer.on('open', (id) => {
       if (this.peer !== peer) return;
@@ -238,6 +282,7 @@ export class MultiplayerManager {
 
     const peer = new Peer({ debug: 0 });
     this.peer = peer;
+    this.listenForCalls(peer);
 
     peer.on('open', (id) => {
       if (this.peer !== peer) return;
@@ -299,6 +344,17 @@ export class MultiplayerManager {
     };
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
 
+    if (this.isHost) {
+      this.broadcastFromHost(packet);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send(packet);
+    }
+  }
+
+  /** Local player's position for proximity voice (host relays guests' poses to everyone else) */
+  public sendPlayerPose(pose: Omit<PlayerPosePacket, 'type' | 'peerId'>): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const packet: PlayerPosePacket = { type: 'player_pose', peerId: this.localPeerId, ...pose };
     if (this.isHost) {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
@@ -435,6 +491,11 @@ export class MultiplayerManager {
       this.callbacks.onRemoteCarState(packet);
       // Relay to all OTHER guests
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'player_pose') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      const packet: PlayerPosePacket = { ...msg, peerId: senderId };
+      this.voiceHooks.onRemotePlayerPose?.(packet);
+      this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       if (typeof msg.seq === 'number') {
@@ -533,6 +594,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'car_state') {
       if (msg.peerId === this.localPeerId) return;
       this.callbacks.onRemoteCarState(msg);
+    } else if (msg.type === 'player_pose') {
+      if (msg.peerId === this.localPeerId) return;
+      this.voiceHooks.onRemotePlayerPose?.(msg);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {
