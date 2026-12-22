@@ -15,7 +15,6 @@ import {
 } from '../utils/bannerTextures';
 import { HALL_INTERIOR_GROUP } from './InteriorCulling';
 import { ExteriorYard } from './ExteriorYard';
-import { SmartReflectorFloor } from './SmartReflectorFloor';
 import { SpriteLabel } from './ui/SpriteLabel';
 
 interface HallProps {
@@ -27,6 +26,11 @@ interface HallProps {
   onBackgroundClick: () => void;
 }
 
+
+/** Planar reflections are only downloaded once Ray Tracing is switched on */
+const SmartReflectorFloor = React.lazy(() =>
+  import('./SmartReflectorFloor').then((m) => ({ default: m.SmartReflectorFloor }))
+);
 
 /** Instanced ceiling LED luminaires: collapses 21 fixtures (84 draw calls) into just 3 GPU draw calls */
 const InstancedLedFixtures: React.FC<{
@@ -518,12 +522,14 @@ export const Hall: React.FC<HallProps> = React.memo(({
       >
         <planeGeometry args={[HALL.LENGTH, HALL.WIDTH]} />
         {rayTracing && cameraMode !== '2d' ? (
-          <SmartReflectorFloor
-            key="rtx-floor"
-            floorTex={floorTex}
-            normalScale={normalScales.floorRtx}
-            meshRef={floorMeshRef}
-          />
+          <React.Suspense fallback={standardFloorMaterial}>
+            <SmartReflectorFloor
+              key="rtx-floor"
+              floorTex={floorTex}
+              normalScale={normalScales.floorRtx}
+              meshRef={floorMeshRef}
+            />
+          </React.Suspense>
         ) : (
           standardFloorMaterial
         )}

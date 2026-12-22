@@ -43,7 +43,6 @@ import {
   createMirrorRenderRig,
   updateCockpitMirrors,
 } from './CockpitInterior';
-import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SUN_DIR } from '../utils/lighting';
 import { SceneEnvironment } from './SceneEnvironment';
@@ -88,6 +87,11 @@ import {
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
+
+/** Post-processing passes are only downloaded once Ray Tracing is switched on */
+const RayTracingEffects = React.lazy(() =>
+  import('./RayTracingEffects').then((m) => ({ default: m.RayTracingEffects }))
+);
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -1883,7 +1887,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
 
       <SceneEnvironment rayTracing={rayTracing} />
-      <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
+      {rayTracing && (
+        <React.Suspense fallback={null}>
+          <RayTracingEffects enabled cameraMode={cameraMode} />
+        </React.Suspense>
+      )}
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
