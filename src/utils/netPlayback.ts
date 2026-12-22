@@ -31,6 +31,8 @@ const MAX_SAMPLES = 48;
 const EXTRAPOLATE_MS = 250;
 /** Silent for longer than this: whatever comes next is a new beginning (ms) */
 const RESTART_MS = 10_000;
+/** After a break this long the sender's clock is compared with ours: a reloaded page starts it anew (ms) */
+const CLOCK_CHECK_MS = 1000;
 const MAX_GAP_MS = 1200;
 const MAX_JITTER_MS = 150;
 /** The playback clock runs at most this much faster or slower while the delay changes */
@@ -64,8 +66,13 @@ export class Playback {
 
   /** `knowsVelocity` false: it is worked out from the samples. Returns false for a late or repeated sample */
   public push(m: Motion, timing: SampleTiming, now: number, knowsVelocity: boolean): boolean {
-    if (this.samples.length && now - this.arrivedAt > RESTART_MS) this.reset();
-    const last = this.samples[this.samples.length - 1];
+    const silent = now - this.arrivedAt;
+    let last: Sample | undefined = this.samples[this.samples.length - 1];
+    if (last && (silent > RESTART_MS ||
+      (silent > CLOCK_CHECK_MS && Math.abs(((timing.t - last.at) & 0xffff) - silent) > CLOCK_CHECK_MS))) {
+      this.reset();
+      last = undefined;
+    }
     if (!last) {
       this.samples.push({ ...m, at: timing.t, jump: timing.jump });
       this.offset = now - timing.t;
