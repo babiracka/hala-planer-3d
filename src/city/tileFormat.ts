@@ -1,0 +1,118 @@
+/**
+ * Binary city tile: 500 x 500 m, written by `scripts/city/build-tiles.mjs`, read by the tile worker.
+ *
+ * Little endian. Points are int16 pairs (x, z) in steps of 2 cm from the tile's CENTRE, so a building may
+ * reach 400 m past the edge of its tile. No dependencies and only erasable TypeScript: Node runs this file as is.
+ */
+export const TILE_SIZE = 500;
+export const POINT_STEP = 0.02;
+const MAGIC = 0x3157; // "W1"
+
+/** Ground areas, in painting order (later ones cover earlier ones) */
+export const AREA = {
+  residential: 0, built: 1, farmland: 2, wetland: 3, park: 4, grass: 5, scrub: 6, wood: 7,
+  sand: 8, pitch: 9, parking: 10, plaza: 11, water: 12, bridge: 13,
+} as const;
+
+/** Lines, in painting order */
+export const LINE = {
+  stream: 0, rail: 1, tram: 2, path: 3, footway: 4, cycleway: 5, track: 6, service: 7, living: 8,
+  residential: 9, tertiary: 10, secondary: 11, primary: 12, trunk: 13, motorway: 14,
+} as const;
+
+/** What a line is made of */
+export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3 } as const;
+
+export const BUILDING = {
+  block: 0, tenement: 1, house: 2, industrial: 3, garage: 4, public: 5, office: 6, church: 7, plain: 8,
+} as const;
+
+/** Building flags */
+export const B_GABLE = 1;
+/** Stands on posts (petrol station roof, raised storey): no collision, open underneath */
+export const B_RAISED = 2;
+/** Collision only: drawn by a neighbouring tile or by a landmark model */
+export const B_HIDDEN = 4;
+/** Drawn only: a part of a building whose outline does the colliding */
+export const B_SHELL = 8;
+/** Roof rises to a point over the middle (spires, domes, tents) */
+export const B_PYRAMID = 16;
+
+export const L_ONEWAY = 1;
+export const L_MARKED = 2;
+export const L_BRIDGE = 4;
+
+export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centre, not closed
+
+export interface TileArea { kind: number; rings: Ring[] }
+export interface TileLine { kind: number; pave: number; flags: number; width: number; pts: Ring }
+export interface TileBuilding {
+  kind: number;
+  flags: number;
+  variant: number;
+  /** Top of the walls, underside, and how far the roof rises above the walls (m) */
+  height: number;
+  minHeight: number;
+  roofHeight: number;
+  /** RGB565 from the map, 0 = pick from the palette of its kind */
+  wall: number;
+  roof: number;
+  rings: Ring[];
+}
+/** Way through a building (archway): walls within `half` metres of it do not collide */
+export interface TilePassage { half: number; pts: Ring }
+
+export interface CityTile {
+  /** Ground rectangles x0, z0, x1, z1: the whole tile, less the area of the hall's own map */
+  cells: number[][];
+  areas: TileArea[];
+  lines: TileLine[];
+  buildings: TileBuilding[];
+  passages: TilePassage[];
+  trees: Ring;
+}
+
+export function encodeTile(t: CityTile): Uint8Array {
+  let buf = new DataView(new ArrayBuffer(1 << 16));
+  let o = 0;
+  const need = (n: number) => {
+    if (o + n <= buf.byteLength) return;
+    const next = new Uint8Array(Math.max(buf.byteLength * 2, o + n));
+    next.set(new Uint8Array(buf.buffer));
+    buf = new DataView(next.buffer);
+  };
+  const u8 = (v: number) => { need(1); buf.setUint8(o, v); o += 1; };
+  const u16 = (v: number) => { need(2); buf.setUint16(o, Math.min(65535, Math.max(0, Math.round(v))), true); o += 2; };
+  const i16 = (v: number) => { need(2); buf.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(v))), true); o += 2; };
+  const pts = (p: Ring) => { u16(p.length / 2); for (const v of p) i16(v / POINT_STEP); };
+  const rings = (r: Ring[]) => { u8(r.length); r.forEach(pts); };
+  u16(MAGIC);
+  u16(t.cells.length); t.cells.forEach((c) => c.forEach((v) => i16(v / POINT_STEP)));
+  u16(t.areas.length); for (const a of t.areas) { u8(a.kind); rings(a.rings); }
+  u16(t.lines.length); for (const l of t.lines) { u8(l.kind); u8(l.pave); u8(l.flags); u8(l.width * 5); pts(l.pts); }
+  u16(t.buildings.length);
+  for (const b of t.buildings) { u8(b.kind); u8(b.flags); u8(b.variant); u16(b.height * 10); u16(b.minHeight * 10); u8(b.roofHeight * 4); u16(b.wall); u16(b.roof); rings(b.rings); }
+  u16(t.passages.length); for (const p of t.passages) { u8(p.half * 20); pts(p.pts); }
+  pts(t.trees);
+  return new Uint8Array(buf.buffer, 0, o);
+}
+
+export function decodeTile(data: ArrayBuffer): CityTile {
+  const buf = new DataView(data);
+  let o = 0;
+  const u8 = () => buf.getUint8(o++);
+  const u16 = () => { o += 2; return buf.getUint16(o - 2, true); };
+  const i16 = () => { o += 2; return buf.getInt16(o - 2, true); };
+  const list = <T,>(fn: () => T): T[] => { const n = u16(); const out: T[] = []; for (let i = 0; i < n; i++) out.push(fn()); return out; };
+  const pts = (): Ring => { const n = u16() * 2; const out: Ring = new Array(n); for (let i = 0; i < n; i++) out[i] = i16() * POINT_STEP; return out; };
+  const rings = (): Ring[] => { const n = u8(); const out: Ring[] = []; for (let i = 0; i < n; i++) out.push(pts()); return out; };
+  if (u16() !== MAGIC) throw new Error('not a city tile');
+  return {
+    cells: list(() => [i16(), i16(), i16(), i16()].map((v) => v * POINT_STEP)),
+    areas: list(() => ({ kind: u8(), rings: rings() })),
+    lines: list(() => ({ kind: u8(), pave: u8(), flags: u8(), width: u8() / 5, pts: pts() })),
+    buildings: list(() => ({ kind: u8(), flags: u8(), variant: u8(), height: u16() / 10, minHeight: u16() / 10, roofHeight: u8() / 4, wall: u16(), roof: u16(), rings: rings() })),
+    passages: list(() => ({ half: u8() / 20, pts: pts() })),
+    trees: pts(),
+  };
+}

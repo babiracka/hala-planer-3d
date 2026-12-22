@@ -1,5 +1,7 @@
+import { isInWorld, isOnSite } from '../city/bounds';
+import { hitsCityWall } from '../city/cityWorld';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
-import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D, YARD } from './geometry';
+import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
@@ -459,7 +461,8 @@ export function sampleTurningPose(
 }
 
 /**
- * Checks ONLY static walls & exterior Smardzów yard bounds (no cars).
+ * Checks ONLY static walls & the limits of the world (no cars): the hall and its surroundings here,
+ * buildings of the city off the site.
  */
 export function checkWallDrivingCollision(
   x: number,
@@ -469,7 +472,8 @@ export function checkWallDrivingCollision(
   length: number,
   gateOpen: boolean
 ): boolean {
-  if (x < YARD.X_MIN || x > YARD.X_MAX || z < YARD.Z_MIN || z > YARD.Z_MAX) return true;
+  if (!isInWorld(x, z)) return true;
+  if (!isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
 
   const hw = width * 0.5;
   const hl = length * 0.5;

@@ -8,7 +8,7 @@ import {
   SceneObject,
   WIDTH_SPECS,
 } from '../types';
-import { YARD } from './geometry';
+import { CITY_BOUNDS } from '../city/bounds';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
 const MAX_LABEL_LENGTH = 60;
@@ -44,8 +44,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     id,
     kind,
     label: (typeof o.label === 'string' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
-    x: clamp(finiteOr(o.x, 0), YARD.X_MIN, YARD.X_MAX),
-    z: clamp(finiteOr(o.z, 0), YARD.Z_MIN, YARD.Z_MAX),
+    x: clamp(finiteOr(o.x, 0), CITY_BOUNDS.X_MIN, CITY_BOUNDS.X_MAX),
+    z: clamp(finiteOr(o.z, 0), CITY_BOUNDS.Z_MIN, CITY_BOUNDS.Z_MAX),
     rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
   };
   if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
@@ -104,8 +104,8 @@ export function sanitizePose(
   if (typeof x !== 'number' || typeof z !== 'number' || typeof rotY !== 'number') return null;
   if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(rotY)) return null;
   return {
-    x: Math.round(clamp(x, YARD.X_MIN, YARD.X_MAX) * 100) / 100,
-    z: Math.round(clamp(z, YARD.Z_MIN, YARD.Z_MAX) * 100) / 100,
+    x: Math.round(clamp(x, CITY_BOUNDS.X_MIN, CITY_BOUNDS.X_MAX) * 100) / 100,
+    z: Math.round(clamp(z, CITY_BOUNDS.Z_MIN, CITY_BOUNDS.Z_MAX) * 100) / 100,
     rotY: normalizeAngle(rotY),
   };
 }

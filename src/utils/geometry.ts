@@ -1,3 +1,5 @@
+import { CITY_BOUNDS, isOnSite } from '../city/bounds';
+import { clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
@@ -250,8 +252,9 @@ export function clampWalkthroughPosition(
   out: [number, number] = [0, 0]
 ): [number, number] {
   clampR = radius;
-  clampX = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
-  clampZ = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
+  clampX = Math.max(CITY_BOUNDS.X_MIN + radius, Math.min(CITY_BOUNDS.X_MAX - radius, x));
+  clampZ = Math.max(CITY_BOUNDS.Z_MIN + radius, Math.min(CITY_BOUNDS.Z_MAX - radius, z));
+  if (!isOnSite(clampX, clampZ)) return clampCityWalker(clampX, clampZ, radius, out);
 
   // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65
   const inOfficeDoorX = clampX > 3.15 && clampX < 3.95;
