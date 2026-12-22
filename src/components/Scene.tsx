@@ -62,6 +62,18 @@ import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
+import {
+  BOGDAN_HOME,
+  BOGDAN_RETURN_WAYPOINTS,
+  BOGDAN_TO_TRACK_WAYPOINTS,
+  bogdanRuntime,
+  cancelBogdanShuttle,
+  isBogdanCarryingPlayer,
+  stepBogdanAlongWaypoints,
+  TRAILER_DECK_LOCAL_Y,
+  TRAILER_DECK_LOCAL_Z,
+  updateBogdanSnapshot,
+} from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
@@ -712,6 +724,7 @@ const WalkthroughController: React.FC<{
       smoothDriftLookYaw.current = 0;
       publishDrivingTelemetry(INITIAL_DRIVING_TELEMETRY);
       resetTrackTimer();
+      cancelBogdanShuttle();
       requestShadowMapUpdate(2);
       if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
     }
@@ -971,6 +984,34 @@ const WalkthroughController: React.FC<{
       for (const code in keys.current) keys.current[code] = false;
     }
 
+    // === BOGDAN AUTO-RETURN TO HALL ENTRANCE (runs independently after dropping player at Tor Krzywa) ===
+    if (bogdanRuntime.phase === 'returning' && bogdanRuntime.bogdanId) {
+      const bGrp = carGroupRefs.current[bogdanRuntime.bogdanId];
+      const done = stepBogdanAlongWaypoints(BOGDAN_RETURN_WAYPOINTS, 17.5, dt);
+      if (bGrp) {
+        bGrp.position.set(bogdanRuntime.bx, getGroundY(bogdanRuntime.bx, bogdanRuntime.bz), bogdanRuntime.bz);
+        bGrp.rotation.order = 'YXZ';
+        bGrp.rotation.set(0, bogdanRuntime.bRotY, 0);
+      }
+      if (done) {
+        bogdanRuntime.bx = BOGDAN_HOME.x;
+        bogdanRuntime.bz = BOGDAN_HOME.z;
+        bogdanRuntime.bRotY = BOGDAN_HOME.rotY;
+        if (bGrp) {
+          bGrp.position.set(BOGDAN_HOME.x, getGroundY(BOGDAN_HOME.x, BOGDAN_HOME.z), BOGDAN_HOME.z);
+          bGrp.rotation.set(0, BOGDAN_HOME.rotY, 0);
+        }
+        updateObjRef.current(bogdanRuntime.bogdanId, {
+          x: BOGDAN_HOME.x,
+          z: BOGDAN_HOME.z,
+          rotationY: BOGDAN_HOME.rotY,
+        });
+        bogdanRuntime.phase = 'idle';
+        bogdanRuntime.dismissedNearTrailer = false;
+        updateBogdanSnapshot('idle', 0);
+      }
+    }
+
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
     const activeCarId = drivingCarIdRef.current;
     if (activeCarId && driveState.current.carId === activeCarId) {
@@ -997,6 +1038,132 @@ const WalkthroughController: React.FC<{
 
       let crankShakeX = 0;
       let crankShakeY = 0;
+
+      // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
+      if (isBogdanCarryingPlayer() && bogdanRuntime.playerCarId === activeCarId && bogdanRuntime.bogdanId) {
+        const rt = bogdanRuntime;
+        const bGrp = carGroupRefs.current[rt.bogdanId];
+        ds.vx = 0;
+        ds.vz = 0;
+        ds.vFwd = 0;
+        ds.vLat = 0;
+        ds.yawRate = 0;
+        ds.colliding = false;
+        driftFxRef.current.active = false;
+        if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+
+        if (rt.phase === 'loading') {
+          rt.phaseTime += dt;
+          const u = Math.min(1, rt.phaseTime / 1.9);
+          const ease = u * u * (3 - 2 * u);
+          const sinB = Math.sin(rt.bRotY);
+          const cosB = Math.cos(rt.bRotY);
+          const deckX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
+          const deckZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
+          const deckY = getGroundY(rt.bx, rt.bz) + TRAILER_DECK_LOCAL_Y;
+          const cx = rt.loadStartX + (deckX - rt.loadStartX) * ease;
+          const cz = rt.loadStartZ + (deckZ - rt.loadStartZ) * ease;
+          const cy = rt.loadStartY + (deckY - rt.loadStartY) * ease;
+          const dYaw = Math.atan2(Math.sin(rt.bRotY - rt.loadStartRotY), Math.cos(rt.bRotY - rt.loadStartRotY));
+          const cRot = rt.loadStartRotY + dYaw * ease;
+          ds.x = cx;
+          ds.z = cz;
+          ds.rotY = cRot;
+          if (carGroup) {
+            carGroup.position.set(cx, cy, cz);
+            carGroup.rotation.order = 'YXZ';
+            carGroup.rotation.set(0, cRot, 0);
+          }
+          if (u >= 1) {
+            rt.phase = 'driving_to_track';
+            rt.phaseTime = 0;
+            rt.wpIdx = 1;
+            updateBogdanSnapshot('driving_to_track', 0);
+          }
+        } else if (rt.phase === 'driving_to_track') {
+          const arrived = stepBogdanAlongWaypoints(BOGDAN_TO_TRACK_WAYPOINTS, 18.0, dt);
+          const bGroundY = getGroundY(rt.bx, rt.bz);
+          if (bGrp) {
+            bGrp.position.set(rt.bx, bGroundY, rt.bz);
+            bGrp.rotation.order = 'YXZ';
+            bGrp.rotation.set(0, rt.bRotY, 0);
+          }
+          const sinB = Math.sin(rt.bRotY);
+          const cosB = Math.cos(rt.bRotY);
+          const deckX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
+          const deckZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
+          const deckY = bGroundY + TRAILER_DECK_LOCAL_Y;
+          ds.x = deckX;
+          ds.z = deckZ;
+          ds.rotY = rt.bRotY;
+          if (carGroup) {
+            carGroup.position.set(deckX, deckY, deckZ);
+            carGroup.rotation.order = 'YXZ';
+            carGroup.rotation.set(0, rt.bRotY, 0);
+          }
+          updateBogdanSnapshot(
+            'driving_to_track',
+            Math.min(0.99, rt.wpIdx / (BOGDAN_TO_TRACK_WAYPOINTS.length - 1))
+          );
+          if (arrived) {
+            rt.bRotY = Math.PI; // Facing -Z into Tor Krzywa entry chute
+            if (bGrp) bGrp.rotation.set(0, rt.bRotY, 0);
+            rt.phase = 'unloading';
+            rt.phaseTime = 0;
+            updateBogdanSnapshot('unloading', 1);
+          }
+        } else if (rt.phase === 'unloading') {
+          rt.phaseTime += dt;
+          const u = Math.min(1, rt.phaseTime / 1.7);
+          const ease = u * u * (3 - 2 * u);
+          const bGroundY = getGroundY(rt.bx, rt.bz);
+          const sinB = Math.sin(rt.bRotY);
+          const cosB = Math.cos(rt.bRotY);
+          const startX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
+          const startZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
+          const startY = bGroundY + TRAILER_DECK_LOCAL_Y;
+          // Roll straight off into the Tor Krzywa red-white cone entry chute (triggers lap timer prompt!)
+          const endX = 94.5;
+          const endZ = 264.8;
+          const endY = getGroundY(endX, endZ);
+          const cx = startX + (endX - startX) * ease;
+          const cz = startZ + (endZ - startZ) * ease;
+          const cy = startY + (endY - startY) * ease;
+          ds.x = cx;
+          ds.z = cz;
+          ds.rotY = Math.PI;
+          if (carGroup) {
+            carGroup.position.set(cx, cy, cz);
+            carGroup.rotation.order = 'YXZ';
+            carGroup.rotation.set(0, Math.PI, 0);
+          }
+          if (u >= 1) {
+            // Hand control back to player inside the Tor Krzywa entry chute!
+            ds.x = endX;
+            ds.z = endZ;
+            ds.rotY = Math.PI;
+            ds.roadY = endY;
+            chaseCamInitialized.current = false;
+            stepTrackTimer(endX, endZ + 1.5, endX, endZ, performance.now());
+            // Bogdan now autonomously drives back to his home spot by the hall!
+            rt.phase = 'returning';
+            rt.playerCarId = null;
+            rt.wpIdx = 0;
+            updateBogdanSnapshot('returning', 0);
+          }
+        }
+
+        // Smooth scenic chase camera behind Bogdan's BMW F11 + trailer rig during the shuttle ride
+        const sinB = Math.sin(rt.bRotY);
+        const cosB = Math.cos(rt.bRotY);
+        const bY = getGroundY(rt.bx, rt.bz);
+        const camX = rt.bx - sinB * 12.5;
+        const camZ = rt.bz - cosB * 12.5;
+        const camY = bY + 3.8;
+        camera.position.lerp(chaseCamPos.current.set(camX, camY, camZ), 1 - Math.exp(-5 * dt));
+        camera.lookAt(rt.bx, bY + 1.2, rt.bz);
+        return;
+      }
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -1130,8 +1297,8 @@ const WalkthroughController: React.FC<{
         }
         chaseYaw += lookOffsetYaw.current;
 
-        const camDist = insideHall ? 4.35 : 5.65;
-        const camHeight = carGroundY + (insideHall ? 1.95 : 2.35);
+        const camDist = car.kind === 'bmw_f11_laweta' ? 11.4 : insideHall ? 4.35 : 5.65;
+        const camHeight = carGroundY + (car.kind === 'bmw_f11_laweta' ? 3.2 : insideHall ? 1.95 : 2.35);
         const desiredCamX = ds.x - Math.sin(chaseYaw) * camDist;
         const desiredCamZ = ds.z - Math.cos(chaseYaw) * camDist;
         const desiredLookX = ds.x + sinR * 1.4;
@@ -1166,7 +1333,7 @@ const WalkthroughController: React.FC<{
         // Driver sits authentically on the LEFT side (LHD) of the full-width cabin
         const driverLocalX = COCKPIT_DRIVER_X;
         const driverLocalY = Math.max(1.04, spec.height * 0.79);
-        const driverLocalZ = spec.length * 0.14; // Clear view over hood & out windshield
+        const driverLocalZ = car.kind === 'bmw_f11_laweta' ? 3.65 : spec.length * 0.14; // Clear view over hood & out windshield
 
         const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
         const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
@@ -1246,6 +1413,49 @@ const WalkthroughController: React.FC<{
 
       // Update Tor Krzywa entry-chute prompt & roundabout lap timer (zero React overhead)
       stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
+
+      // Detect pulling up to Bogdan's trailer near the hall -> show "Jedź na Krzywą [G]" prompt
+      if (
+        car.kind !== 'bmw_f11_laweta' &&
+        (bogdanRuntime.phase === 'idle' || bogdanRuntime.phase === 'prompt')
+      ) {
+        const bogdan = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
+        if (bogdan && bogdan.x < 10) {
+          const sinB = Math.sin(bogdan.rotationY);
+          const cosB = Math.cos(bogdan.rotationY);
+          // Trailer rear/deck center world position
+          const tx = bogdan.x + sinB * -4.2;
+          const tz = bogdan.z + cosB * -4.2;
+          const distToTrailer = Math.hypot(ds.x - tx, ds.z - tz);
+          if (distToTrailer < 7.2) {
+            if (bogdanRuntime.phase === 'idle' && !bogdanRuntime.dismissedNearTrailer) {
+              bogdanRuntime.bogdanId = bogdan.id;
+              bogdanRuntime.playerCarId = activeCarId;
+              bogdanRuntime.bx = bogdan.x;
+              bogdanRuntime.bz = bogdan.z;
+              bogdanRuntime.bRotY = bogdan.rotationY;
+              bogdanRuntime.loadStartX = ds.x;
+              bogdanRuntime.loadStartZ = ds.z;
+              bogdanRuntime.loadStartY = ds.roadY;
+              bogdanRuntime.loadStartRotY = ds.rotY;
+              bogdanRuntime.phase = 'prompt';
+              updateBogdanSnapshot('prompt', 0);
+            } else if (bogdanRuntime.phase === 'prompt') {
+              // Keep loading start pose fresh while player adjusts car position
+              bogdanRuntime.loadStartX = ds.x;
+              bogdanRuntime.loadStartZ = ds.z;
+              bogdanRuntime.loadStartY = ds.roadY;
+              bogdanRuntime.loadStartRotY = ds.rotY;
+            }
+          } else if (distToTrailer > 9.5) {
+            bogdanRuntime.dismissedNearTrailer = false;
+            if (bogdanRuntime.phase === 'prompt') {
+              bogdanRuntime.phase = 'idle';
+              updateBogdanSnapshot('idle', 0);
+            }
+          }
+        }
+      }
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {

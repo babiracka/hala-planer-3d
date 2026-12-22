@@ -77,6 +77,16 @@ export function createInitialLayout(): SceneObject[] {
   };
 
   return [
+    // === BOGDAN: CZARNE BMW F11 Z LAWETĄ PRZY WJEŹDZIE DO HALI (transport na Tor Krzywa!) ===
+    {
+      id: 'car-bogdan-f11',
+      kind: 'bmw_f11_laweta',
+      label: 'Bogdan',
+      x: -9.8,
+      z: 16.5,
+      rotationY: 0,
+      color: '#111318',
+    },
     // === STREFA PRZY BRAMIE (lewa strona od wejścia: X 0–6.6, Z 0–5.75) ===
     // Podgrzebacz (w poprzek przy korytarzu): Nissan Cube (stanowisko do doraźnej pracy)
     {

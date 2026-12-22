@@ -38,6 +38,7 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
+import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
 import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
@@ -95,7 +96,23 @@ function loadSavedInitialState(): {
     if (raw) {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (saved && saved.objects.length > 0) {
-        return { ...saved, fromUrl: false };
+        // Ensure Bogdan's BMW F11 + trailer is present outside the hall even on older saved layouts
+        const hasBogdan = saved.objects.some((o) => o.kind === 'bmw_f11_laweta');
+        const objs = hasBogdan
+          ? saved.objects
+          : [
+              {
+                id: 'car-bogdan-f11',
+                kind: 'bmw_f11_laweta' as const,
+                label: 'Bogdan',
+                x: -9.8,
+                z: 16.5,
+                rotationY: 0,
+                color: '#111318',
+              },
+              ...saved.objects,
+            ];
+        return { ...saved, objects: objs, fromUrl: false };
       }
     }
   } catch {
@@ -1291,6 +1308,7 @@ export function App() {
         <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
+        <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
 
         {mpStatus === 'connected' && mpRoomCode !== null && (
           <F1LeaderboardHUD

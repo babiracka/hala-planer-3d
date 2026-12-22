@@ -13,6 +13,7 @@ export type ObjectKind =
   | 'bmw_e46_compact'
   | 'subaru_forester_mk2'
   | 'nissan_cube'
+  | 'bmw_f11_laweta'
   | 'trabant'
   | 'mini_cooper_2000'
   | 'workbench'
@@ -218,6 +219,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#f1f4f8',
     doorSwing: 0.8,
     description: '3,98 × 1,69 × 1,65 m • Biały • Drzwi +0,8 m/str.',
+  },
+  bmw_f11_laweta: {
+    kind: 'bmw_f11_laweta',
+    name: 'BMW F11 + Laweta (Bogdan)',
+    shortName: 'Bogdan',
+    category: 'car',
+    width: 2.35,
+    length: 11.79,
+    height: 1.55,
+    defaultColor: '#111318',
+    doorSwing: 0.85,
+    description: '11,79 × 2,35 × 1,55 m • Czarne BMW F11 z lawetą na Tor Krzywa',
   },
   trabant: {
     kind: 'trabant',

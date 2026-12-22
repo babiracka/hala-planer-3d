@@ -178,6 +178,25 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.2,
     popChance: 0,
   },
+  // BMW 530d / 535i F11 Touring towing rig ("Bogdan")
+  bmw_f11_laweta: {
+    ...BASE,
+    name: 'BMW F11 3.0 R6',
+    layout: 'i6',
+    cylinders: 6,
+    idleRpm: 680,
+    redlineRpm: 5800,
+    limiterRpm: 6000,
+    revRate: 5600,
+    crankTime: 0.85,
+    volume: 0.88,
+    rasp: 0.28,
+    brightness: 3.6,
+    uneven: 0.04,
+    rolloff: 1.15,
+    breath: 0.25,
+    popChance: 0.08,
+  },
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,

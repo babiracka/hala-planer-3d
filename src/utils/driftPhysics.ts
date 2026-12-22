@@ -177,6 +177,27 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.24,
     suspTravel: 0.08,
   },
+  bmw_f11_laweta: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 18.5, // ~67 km/h with trailer
+    maxSpeedInside: 6.2,
+    maxReverseSpeed: 3.4,
+    engineAccel: 6.8,
+    brakeDecel: 10.5,
+    maxSteerNormal: 0.52,
+    maxSteerDrift: 0.62,
+    frontStiffness: 5.2,
+    rearStiffness: 5.8,
+    frontGrip: 1.08,
+    rearGrip: 1.15,
+    throttleOversteer: 0.22,
+    inertiaFactor: 1.45,
+    rollFactor: 0.0065,
+    pitchFactor: 0.0045,
+    suspFreqHz: 1.55,
+    suspZeta: 0.42,
+    suspTravel: 0.055,
+  },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
     drivetrain: 'FWD',

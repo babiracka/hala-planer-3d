@@ -106,6 +106,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   bmw_e46_compact: { widthMm: 205, profile: 55, rimIn: 16 },
   subaru_forester_mk2: { widthMm: 215, profile: 60, rimIn: 16 },
   nissan_cube: { widthMm: 185, profile: 65, rimIn: 15 },
+  bmw_f11_laweta: { widthMm: 245, profile: 45, rimIn: 18 },
   trabant: { widthMm: 145, profile: 80, rimIn: 13 },
   mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
 };
@@ -269,6 +270,7 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   bmw_e46_compact: 143,
   subaru_forester_mk2: 125,
   nissan_cube: 110,
+  bmw_f11_laweta: 258,
   trabant: 26,
   mini_cooper_2000: 116,
 };
