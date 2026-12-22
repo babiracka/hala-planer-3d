@@ -264,6 +264,27 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
   bmw_f11_laweta: BOGDAN_DIESEL,
   range_rover_p38: M51,
+  // Small 2.0 six: short stroke per cylinder, revs freely, creamy and quiet until the last thousand
+  lexus_is200: {
+    ...BASE,
+    name: 'Toyota 1G-FE 2.0 I6',
+    layout: 'inline6',
+    cylinders: 6,
+    bodyHz: 215,
+    idleRpm: 700,
+    redlineRpm: 6600,
+    limiterRpm: 6800,
+    gears: 6,
+    revRate: 7400,
+    crankTime: 0.75,
+    volume: 0.8,
+    rasp: 0.27,
+    brightness: 4.8,
+    uneven: 0.03,
+    rolloff: 1.12,
+    breath: 0.28,
+    popChance: 0.2,
+  },
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -348,6 +369,9 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
   rover46: { ...V8, name: 'Rover 4.6 V8', bodyHz: 112, idleRpm: 680, redlineRpm: 5300, limiterRpm: 5500, revRate: 5900, volume: 1.2, rasp: 0.46, brightness: 3, burble: 0.38, popChance: 0.3 },
+  jz2ge: { ...M54, name: 'Toyota 2JZ-GE 3.0 I6', bodyHz: 160, redlineRpm: 6500, limiterRpm: 6700, gears: 5, volume: 0.95, rasp: 0.4 },
+  // Iron-block twin turbo: deep six, loud whistle, blow-off on every lift
+  jz2gte: { ...M54, name: 'Toyota 2JZ-GTE 3.0 I6 biturbo', bodyHz: 142, redlineRpm: 6800, limiterRpm: 7000, gears: 6, revRate: 7600, volume: 1.08, rasp: 0.55, brightness: 4, breath: 0.42, popChance: 0.6, turbo: 0.95 },
   // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
   f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };

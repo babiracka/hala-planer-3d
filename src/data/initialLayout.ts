@@ -346,6 +346,16 @@ export function createInitialLayout(): SceneObject[] {
       rotationY: -Math.PI / 2,
       color: '#17465f',
     },
+    // Obok Range Rovera, na następnym miejscu
+    {
+      id: 'car-is200',
+      kind: 'lexus_is200',
+      label: 'Lexus IS200',
+      x: -5.7,
+      z: -6.5,
+      rotationY: -Math.PI / 2,
+      color: '#a9b0b7',
+    },
 
     // === DEKORACJE I KLIMAT (COZY) ===
     {

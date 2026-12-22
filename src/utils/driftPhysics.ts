@@ -282,6 +282,29 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspTravel: 0.11,
     offroad: 0.6,
   },
+  // Nimble rear-drive saloon: neutral and grippy as sold, slides willingly once the diff is locked
+  lexus_is200: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 18.0,
+    aeroDrag: 0.000335, // -> ~215 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.0,
+    brakeDecel: 13.2,
+    maxSteerNormal: 0.6,
+    maxSteerDrift: 0.85,
+    frontStiffness: 5.6,
+    rearStiffness: 4.7,
+    frontGrip: 1.19,
+    rearGrip: 1.24,
+    throttleOversteer: 0.52,
+    inertiaFactor: 0.9,
+    rollFactor: 0.006,
+    pitchFactor: 0.0046,
+    suspFreqHz: 2.05,
+    suspZeta: 0.44,
+    suspTravel: 0.055,
+  },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
     drivetrain: 'FWD',

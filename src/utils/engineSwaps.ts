@@ -17,6 +17,8 @@ export type EngineSwapId =
   | 'n63'
   | 'rover40'
   | 'rover46'
+  | 'jz2ge'
+  | 'jz2gte'
   | 'f136';
 
 export interface EngineSwap {
@@ -82,6 +84,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.5 R6 D', hint: 'Fabryka, diesel BMW M51 136 KM', hp: 136, price: 0 },
     { id: 'rover40', label: '4.0 V8', hint: 'Fabryczna benzyna Rovera, 190 KM', hp: 190, price: 12000 },
     { id: 'rover46', label: '4.6 V8', hint: 'Topowa benzyna z HSE, 225 KM', hp: 225, price: 17500 },
+    F136,
+  ],
+  lexus_is200: [
+    { id: null, label: '2.0 R6', hint: 'Fabryka, 1G-FE 155 KM', hp: 155, price: 0 },
+    { id: 'jz2ge', label: '3.0 R6', hint: 'Toyota 2JZ-GE z IS300, 214 KM', hp: 214, price: 11000 },
+    { id: 'jz2gte', label: '3.0 R6 BT', hint: 'Toyota 2JZ-GTE biturbo z Supry, 330 KM', hp: 330, price: 39000 },
     F136,
   ],
 };

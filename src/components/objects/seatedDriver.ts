@@ -42,6 +42,7 @@ const SEATS: Partial<Record<ObjectKind, SeatSpec>> = {
   trabant: { hip: [0.32, 0.48, -0.14], scale: 0.77, recline: 0.12, seat: true },
   mini_cooper_2000: { hip: [0.35, 0.43, -0.11], scale: 0.85, recline: 0.1, wheel: [0.35, 0.82, 0.35] },
   range_rover_p38: { hip: [0.4, 0.89, -0.1], scale: 0.74, recline: 0.1 },
+  lexus_is200: { hip: [0.36, 0.5, -0.15], scale: 0.81, recline: 0.1, wheel: [0.36, 0.86, 0.4] },
 };
 
 /** Colour the template avatar is mounted with; tells the player's garments from the rest */

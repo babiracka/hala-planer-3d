@@ -18,6 +18,7 @@ export type ObjectKind =
   | 'trabant'
   | 'mini_cooper_2000'
   | 'range_rover_p38'
+  | 'lexus_is200'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -289,6 +290,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#17465f',
     doorSwing: 0.9,
     description: '4,71 × 1,89 × 1,82 m • Niebieski • Drzwi +0,9 m/str.',
+  },
+  lexus_is200: {
+    kind: 'lexus_is200',
+    name: 'Lexus IS200 Sport',
+    shortName: 'IS200',
+    category: 'car',
+    width: 1.72,
+    length: 4.4,
+    height: 1.42,
+    defaultColor: '#a9b0b7',
+    doorSwing: 0.85,
+    description: '4,40 × 1,72 × 1,42 m • Srebrny • Drzwi +0,85 m/str.',
   },
   workbench: {
     kind: 'workbench',
