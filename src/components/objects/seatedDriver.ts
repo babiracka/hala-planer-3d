@@ -46,11 +46,11 @@ const SEATS: Partial<Record<ObjectKind, SeatSpec>> = {
 /** Colour the template avatar is mounted with; tells the player's garments from the rest */
 export const TEMPLATE_COLOR = '#ff00ff';
 
-const { hipY, hipX, shoulderY, shoulderX, headY, headZ } = CHAR_RIG;
-/** Joints the walking avatar bends at (below the hip / the knee / the shoulder / the elbow) */
-const THIGH = 0.32;
-const SHIN = 0.38;
-const UPPER_ARM = 0.235;
+/** The same joints as the avatar on foot bends at (avatarMoves.ts) */
+const {
+  hipY, hipX, shoulderY, shoulderX, headY, headZ,
+  kneeDrop: THIGH, ankleDrop: SHIN, elbowDrop: UPPER_ARM,
+} = CHAR_RIG;
 const FOREARM = 0.23;
 /** The avatar's arms are short for its height; sitting at a wheel they are drawn at natural length */
 const ARM_LENGTH = 1.25;
@@ -94,7 +94,22 @@ export function bakeFigure(rig: AvatarRig): void {
   const toRoot = rig.root.matrixWorld.clone().invert();
   const parts = new Map<string, { geometries: THREE.BufferGeometry[]; tints: number[] }>();
   const color = new THREE.Color();
-  const center = new THREE.Vector3();
+  // Innermost joint a mesh hangs from. The avatar's "L" is its -X side, the driver's right
+  const joints = new Map<THREE.Object3D, [string, Vec3]>([[rig.head, ['head', [0, headY, headZ]]]]);
+  const limbs = [
+    [rig.legL, rig.shinL, rig.footL, rig.armL, rig.foreL],
+    [rig.legR, rig.shinR, rig.footR, rig.armR, rig.foreR],
+  ];
+  limbs.forEach(([leg, shin, foot, arm, fore], i) => {
+    const x = SIDES[i] * hipX;
+    const ax = SIDES[i] * shoulderX;
+    joints.set(leg, [`thigh${i}`, [x, hipY, 0]]);
+    joints.set(shin, [`shin${i}`, [x, hipY - THIGH, 0]]);
+    joints.set(foot, [`foot${i}`, [x, hipY - THIGH - SHIN, 0]]);
+    joints.set(arm, [`upperArm${i}`, [ax, shoulderY, 0]]);
+    // The forearm's offsets put the hand in line with the elbow
+    joints.set(fore, [`forearm${i}`, [ax + SIDES[i] * 0.025, shoulderY - UPPER_ARM, 0.035]]);
+  });
 
   rig.body.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -104,28 +119,14 @@ export function bakeFigure(rig: AvatarRig): void {
       if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
     }
     g.applyMatrix4(mesh.matrixWorld.clone().premultiply(toRoot));
-    g.computeBoundingBox();
-    g.boundingBox!.getCenter(center);
 
     let key = 'torso';
     let joint: Vec3 = [0, hipY, 0];
     for (let p: THREE.Object3D | null = mesh; p && p !== rig.body; p = p.parent) {
-      const leg = p === rig.legL ? 0 : p === rig.legR ? 1 : -1;
-      const arm = p === rig.armL ? 0 : p === rig.armR ? 1 : -1;
-      if (p === rig.head) {
-        key = 'head';
-        joint = [0, headY, headZ];
-      } else if (leg >= 0) {
-        const x = SIDES[leg] * hipX;
-        const drop = hipY - center.y;
-        if (drop < THIGH) [key, joint] = [`thigh${leg}`, [x, hipY, 0]];
-        else if (drop < THIGH + SHIN - 0.03) [key, joint] = [`shin${leg}`, [x, hipY - THIGH, 0]];
-        else [key, joint] = [`foot${leg}`, [x, hipY - THIGH - SHIN, 0]];
-      } else if (arm >= 0) {
-        const x = SIDES[arm] * shoulderX;
-        // The forearm's offsets put the hand in line with the elbow
-        if (shoulderY - center.y < UPPER_ARM) [key, joint] = [`upperArm${arm}`, [x, shoulderY, 0]];
-        else [key, joint] = [`forearm${arm}`, [x + SIDES[arm] * 0.025, shoulderY - UPPER_ARM, 0.035]];
+      const found = joints.get(p);
+      if (found) {
+        [key, joint] = found;
+        break;
       }
     }
     g.translate(-joint[0], -joint[1], -joint[2]);
