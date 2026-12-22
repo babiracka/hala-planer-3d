@@ -626,7 +626,7 @@ inBumper('lamp_white', 0.675, 0.545, 0.487, 0.543, 0.0935);
 // Number plates
 const plate = (z, y, dir) => {
   addGeometry('plate_white', at(box(0.52, 0.114, 0.008), 0, y, z));
-  addGeometry('plate_blue', at(box(0.042, 0.112, 0.009), dir * 0.238, y, z + dir * 0.0005));
+  addGeometry('plate_blue', at(box(0.042, 0.112, 0.009), dir * -0.238, y, z + dir * 0.0005));
 };
 plate(2.3515, 0.655, 1);
 plate(REAR - 0.003, 0.93, -1);
