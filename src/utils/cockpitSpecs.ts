@@ -880,7 +880,7 @@ const P38: CockpitSpec = {
       [0.16, 0.62, 1.0, 1.4, 0.2, 0.62],
       [-0.14, 0.14, 0.61, 0.88, -0.3, 0.8],
     ],
-    doorMirror: [0.84, 1.12, 1.1, 1.36, 0.55, 0.76],
+    doorMirror: [0.905, 1.14, 1.15, 1.34, 0.55, 0.77],
     trim: /^interior/i,
     beltY: 1.16, floorY: 0.63, liner: '#d3cbb8', door: '#b8ad98', doorInsert: '#9c9075', carpet: '#232426',
     seatX: 0.7, seat: '#c2b498', seatInsert: '#b5a688',

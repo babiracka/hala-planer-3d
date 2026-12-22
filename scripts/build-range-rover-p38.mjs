@@ -369,7 +369,7 @@ patch('carpaint', [
 const seam = (s0, s1, y0, y1) => patch('underbody', strip(s0, s1, y0, y1), skin(-0.01), { max: 0.1 });
 for (const [s, y0] of [[DOOR_F, SILL], [DOOR_M, SILL], [DOOR_R, ARCH_Y + Math.sqrt(ARCH_R ** 2 - (DOOR_R - AXLE_R) ** 2)], [S_TAIL, 0.58]]) seam(s - 0.04, s + 0.04, y0, BELT + 0.01);
 seam(S_TAIL, pillarAt(BELT) - 0.012, BELT - 0.015, BELT + 0.015);
-seam(S_TAIL - 0.012, S_TAIL + 0.012, BELT, GUTTER);
+seam(S_TAIL - 0.035, S_TAIL + 0.035, BELT, GUTTER);
 // Edge of the clamshell bonnet along the wing
 patch('grille_black', strip(DOOR_F + GAP, LAMP_SIDE, 0.989, 0.995), skin(0.0025), { max: 0.3 });
 
@@ -506,6 +506,13 @@ patch('carpaint', [...noseAt([RIDGE[1]]), ...deckOutline(0, 0.9).filter(([x, z])
 patch('grille_black', [[0, 0.98], ...deckOutline(0.05, 0.98)], deck(-0.014), { max: 0.25, flip: true });
 patch('plastic_black', [[0, 0.88], [0.82, 0.84], [0.845, 0.9], [0.8, HOOD_BACK + 0.01], [0, HOOD_BACK + 0.01]], deck(-0.006), { max: 0.12, flip: true });
 
+// Bulkhead below the scuttle's inner edge, or the driver looks through between dash and windscreen
+{
+  const xs = range(-0.86, 0.86, 12);
+  const z = (x) => lerp(0.882, 0.842, Math.abs(x) / 0.82);
+  grid('underbody', [xs.map((x) => [x, deckY(x, z(x)) - 0.004, z(x)]), xs.map((x) => [x, 0.95, z(x)])], () => [0, 0, -1]);
+}
+
 /* ---- roof: long and flat ---- */
 const REAR_EDGE = skin()(S_REAR_FLAT, GUTTER)[2];
 const roofH = (z) => lerp(0.107, 0.072, smooth(-z, 0, 1.75));
@@ -569,12 +576,12 @@ for (const x of [0.36, -0.3]) addGeometry('plastic_black', at(box(0.52, 0.012, 0
 /* ---- cabin lining ---- */
 const lining = skin(-0.034);
 patch('interior_shell', [
-  [S_REAR_FLAT, 0.56], ...arch(AXLE_R, 180 - degAtY(0.56, ARCH_R + 0.02), degAtY(0.56, ARCH_R + 0.02), ARCH_R + 0.02), [0.99, 0.56], [0.99, 1.06], [PILLAR_B[0] - 0.045, PILLAR_B[1] - 0.02], [PILLAR_T[0] - 0.04, GUTTER - 0.01], [S_REAR_FLAT, GUTTER - 0.01],
+  [S_REAR_FLAT, 0.56], ...arch(AXLE_R, 180 - degAtY(0.56, ARCH_R + 0.02), degAtY(0.56, ARCH_R + 0.02), ARCH_R + 0.02), [0.99, 0.56], [0.99, 1.06], [PILLAR_B[0] - 0.014, PILLAR_B[1] - 0.02], [PILLAR_T[0] - 0.014, GUTTER + 0.004], [S_REAR_FLAT, GUTTER + 0.004],
 ], lining, { holes: [grow(windowF, 0.012), grow(windowR, 0.012), grow(windowQ, 0.012)], flip: true, max: 0.24 });
 patch('interior_shell', [
   [S_MID_R, 0.7], [S_REAR_FLAT, 0.7], [S_REAR_FLAT, GUTTER], [S_MID_R, GUTTER], ...[...tailWin].reverse(),
 ], lining, { flip: true, max: 0.2 });
-patch('interior_shell', rect(0.89, 0.955, 0, 1), screen(-0.026), { flip: true });
+patch('interior_shell', rect(0.89, 0.985, 0, 1), screen(-0.036), { flip: true, max: 0.1 });
 patch('interior_shell', rect(0, 0.89, 0.935, 1), screen(-0.026), { flip: true });
 
 // Inner skin of the front door, a separate piece: it swings and falls off together with the painted outside
