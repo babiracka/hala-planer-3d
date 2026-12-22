@@ -26,7 +26,9 @@ import {
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
-import { engineSoundParams, gearTopSpeeds, tachoRpm } from '../utils/engineModel';
+import { engineSoundParams } from '../utils/engineModel';
+import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
+import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { isUiModalOpen } from '../utils/uiModal';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
@@ -720,7 +722,7 @@ const WalkthroughController: React.FC<{
   const rimRef = useRef<THREE.Group>(null);
   const speedNeedleRef = useRef<THREE.Group>(null);
   const rpmNeedleRef = useRef<THREE.Group>(null);
-  const tachoRef = useRef({ carId: '', tuning: undefined as SceneObject['tuning'], gears: [] as number[], frac: 0 });
+  const tachoFracRef = useRef(0);
   const driverEye = useRef(new THREE.Vector3());
   const mirrorRig = useMemo(() => createMirrorRenderRig(), []);
   const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
@@ -786,6 +788,7 @@ const WalkthroughController: React.FC<{
       }
 
       driveState.current = createInitialDriftState();
+      resetLocalDrivetrain();
       activeCarRef.current = null;
       driftFxRef.current.active = false;
       chaseCamInitialized.current = false;
@@ -988,6 +991,10 @@ const WalkthroughController: React.FC<{
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
         toggleCamRef.current();
+      } else if (drivingCarIdRef.current && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyQ') requestShift(1);
+        else if (e.code === 'KeyZ') requestShift(-1);
+        else if (e.code === 'KeyL') toggleManualGearbox();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1126,6 +1133,8 @@ const WalkthroughController: React.FC<{
         ds.colliding = false;
         driftFxRef.current.active = false;
         hideCockpit();
+        // On the trailer: engine idles whatever the pedals do
+        stepLocalDrivetrain(car, ds, driftSpec, 0, 0, 0, 0, dt);
 
         if (rt.phase === 'loading') {
           rt.phaseTime += dt;
@@ -1279,6 +1288,9 @@ const WalkthroughController: React.FC<{
         return;
       }
 
+      // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
+      stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
         ds.vx = 0;
@@ -1297,7 +1309,7 @@ const WalkthroughController: React.FC<{
         const preVz = ds.vz;
         stepDriftPhysics(
           ds,
-          { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick },
+          { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick, drive: localDrive },
           spec,
           driftSpec,
           dt,
@@ -1361,7 +1373,7 @@ const WalkthroughController: React.FC<{
       }
 
       // Engine & tire sounds read this frame's inputs (CarAudio)
-      publishLocalDriveAudio(ds, car.kind, throttle, brakeRev, handbrake, clutchKick, isBrokenTrabant);
+      publishLocalDriveAudio(ds, car.kind, localEngine);
 
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
@@ -1374,7 +1386,7 @@ const WalkthroughController: React.FC<{
         carGroup.rotation.order = 'YXZ';
         carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
         applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
-        updateDrivenCarWheels(carGroup, ds, { throttle, handbrake, clutchKick }, driftSpec.drivetrain, dt);
+        updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
       }
 
       // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
@@ -1497,17 +1509,9 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const tacho = tachoRef.current;
-            if (tacho.carId !== activeCarId || tacho.tuning !== car.tuning) {
-              tacho.carId = activeCarId;
-              tacho.tuning = car.tuning;
-              gearTopSpeeds(car.kind, engineSoundParams(car), tacho.gears, car.tuning);
-            }
-            const rpm = tachoRpm(engineSoundParams(car), tacho.gears, Math.abs(ds.vFwd), throttle);
-            const spin = 1 + (ds.isDrifting && throttle > 0 ? 0.2 * ds.rearWheelSlip : 0);
-            const rpmFrac = Math.min(0.96, (rpm * spin) / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
-            tacho.frac += (rpmFrac - tacho.frac) * (1 - Math.exp(-14 * dt));
-            rpmNeedleRef.current.rotation.z = -2.35 + tacho.frac * 4.7;
+            const rpmFrac = Math.min(0.96, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
+            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp(-20 * dt));
+            rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
           }
 
           // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
@@ -1544,6 +1548,7 @@ const WalkthroughController: React.FC<{
           vx: ds.vx,
           vz: ds.vz,
           speed: speedMag,
+          engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
         });
       }
 
@@ -1596,17 +1601,22 @@ const WalkthroughController: React.FC<{
         lastTelemetryTime.current = now;
         const speedMag = Math.hypot(ds.vx, ds.vz);
         const kmh = Math.round(speedMag * 3.6);
-        const gear: 'N' | 'D' | 'R' =
-          ds.vFwd > 0.08 ? 'D' : ds.vFwd < -0.08 ? 'R' : 'N';
+        const gear = localEngine.gear;
+        const { redlineRpm } = engineSoundParams(car);
+        // Shift light: time for the next gear
+        const revsHigh = gear > 0 && localEngine.rpm > redlineRpm * 0.9;
+        const shiftDenied = localEngine.denied > 0;
         const slipDeg = Math.round(ds.slipAngleDeg);
         const hb = Boolean(handbrake);
         const ck = Boolean(clutchKick && throttle);
-        const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
+        const tKey = `${kmh}|${gear}|${revsHigh}|${shiftDenied}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
         if (tKey !== lastTelemetryKey.current) {
           lastTelemetryKey.current = tKey;
           publishDrivingTelemetry({
             speedKmh: kmh,
             gear,
+            revsHigh,
+            shiftDenied,
             steerNorm: ds.steer / driftSpec.maxSteerDrift,
             colliding: ds.colliding,
             slipAngleDeg: slipDeg,
