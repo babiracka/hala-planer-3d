@@ -408,7 +408,8 @@ function getOrBuildCarTemplate(
 
     const tempStd = new THREE.MeshStandardMaterial({
       color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
-      emissive: origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
+      // The E46's lamp glass glows by itself in the file; lamps are lit by carLightRig
+      emissive: origStd.emissive && matName !== 'light' ? origStd.emissive.clone() : new THREE.Color('#000000'),
       emissiveIntensity: origStd.emissiveIntensity ?? 1,
       roughness: isGlass ? 0.12 : Math.max(0.35, origStd.roughness ?? 0.55),
       metalness: isGlass ? 0.14 : Math.min(0.45, origStd.metalness ?? 0.15),
