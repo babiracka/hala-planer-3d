@@ -152,6 +152,12 @@ textarea {
   color: #ffffff;
 }
 
+/* Links styled like the neighbouring buttons (GitHub) */
+a.toggle-btn,
+a.mobile-menu-item {
+  text-decoration: none;
+}
+
 .toggle-btn.active {
   background: rgba(37, 99, 235, 0.24);
   border-color: rgba(59, 130, 246, 0.65);

@@ -142,6 +142,8 @@ export interface WheelSplitPart {
  * `wholeWheel` = the geometry is tyre: every road-level triangle goes to its quadrant's wheel.
  * Wheel pieces are centred on their hub, and their Z is scaled by ry/rz so the wheel is round
  * (a non-uniformly normalized model would otherwise roll an ellipse that visibly pulses).
+ * Pieces of an indexed geometry stay indexed, so split meshes keep their shared vertices (GPU vertex
+ * reuse, smooth normals on dents, connected islands in the damage split).
  * Consumes `geom` when it is split. Load-time only.
  */
 export function splitGeometryByWheel(
@@ -150,57 +152,70 @@ export function splitGeometryByWheel(
   wholeWheel: boolean
 ): WheelSplitPart[] {
   if (zones.length !== 4) return [{ geometry: geom, wheelIndex: -1 }];
-  const src = geom.index ? geom.toNonIndexed() : geom;
-  const pos = src.getAttribute('position');
-  const triCount = Math.floor(pos.count / 3);
+  const pos = geom.getAttribute('position');
+  const index = geom.index;
+  const corner = (i: number) => (index ? index.getX(i) : i);
+  const triCount = Math.floor((index ? index.count : pos.count) / 3);
   const owner = new Int8Array(triCount);
   const counts = [0, 0, 0, 0, 0]; // [body, w0..w3]
   for (let t = 0; t < triCount; t++) {
-    const a = t * 3;
-    const cx = (pos.getX(a) + pos.getX(a + 1) + pos.getX(a + 2)) / 3;
-    const cy = (pos.getY(a) + pos.getY(a + 1) + pos.getY(a + 2)) / 3;
-    const cz = (pos.getZ(a) + pos.getZ(a + 1) + pos.getZ(a + 2)) / 3;
+    const a = corner(t * 3);
+    const b = corner(t * 3 + 1);
+    const c = corner(t * 3 + 2);
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
     let w = -1;
     if (wholeWheel) {
       // A spare tyre (roof rack, tailgate) stays with the body
       if (cy <= MAX_ROAD_WHEEL_TOP) w = (cx >= 0 ? 1 : 0) + (cz >= 0 ? 2 : 0);
     } else {
-      const c = wheelZoneAt(zones, cx, cy, cz, 1.04);
+      const zone = wheelZoneAt(zones, cx, cy, cz, 1.04);
       if (
-        c >= 0 &&
-        wheelZoneAt(zones, pos.getX(a), pos.getY(a), pos.getZ(a), 1.15) === c &&
-        wheelZoneAt(zones, pos.getX(a + 1), pos.getY(a + 1), pos.getZ(a + 1), 1.15) === c &&
-        wheelZoneAt(zones, pos.getX(a + 2), pos.getY(a + 2), pos.getZ(a + 2), 1.15) === c
+        zone >= 0 &&
+        wheelZoneAt(zones, pos.getX(a), pos.getY(a), pos.getZ(a), 1.15) === zone &&
+        wheelZoneAt(zones, pos.getX(b), pos.getY(b), pos.getZ(b), 1.15) === zone &&
+        wheelZoneAt(zones, pos.getX(c), pos.getY(c), pos.getZ(c), 1.15) === zone
       ) {
-        w = c;
+        w = zone;
       }
     }
     owner[t] = w;
     counts[w + 1]++;
   }
   if (counts[0] === triCount) {
-    if (src !== geom) src.dispose();
     return [{ geometry: geom, wheelIndex: -1 }];
   }
 
   const build = (wanted: number, count: number): THREE.BufferGeometry => {
     const out = new THREE.BufferGeometry();
-    for (const name of Object.keys(src.attributes)) {
-      const attr = src.getAttribute(name);
-      const size = attr.itemSize;
-      const arr = new Float32Array(count * 3 * size);
-      let o = 0;
-      for (let t = 0; t < triCount; t++) {
-        if (owner[t] !== wanted) continue;
-        for (let k = 0; k < 3; k++) {
-          const i = t * 3 + k;
-          arr[o++] = attr.getX(i);
-          if (size > 1) arr[o++] = attr.getY(i);
-          if (size > 2) arr[o++] = attr.getZ(i);
-          if (size > 3) arr[o++] = attr.getW(i);
+    // Source vertices this piece uses, in first-use order
+    const remap = new Int32Array(pos.count).fill(-1);
+    const used: number[] = [];
+    const tris = new Uint32Array(count * 3);
+    let o = 0;
+    for (let t = 0; t < triCount; t++) {
+      if (owner[t] !== wanted) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = corner(t * 3 + k);
+        if (remap[i] < 0) {
+          remap[i] = used.length;
+          used.push(i);
         }
+        tris[o++] = remap[i];
+      }
+    }
+    for (const name of Object.keys(geom.attributes)) {
+      const attr = geom.getAttribute(name);
+      const size = attr.itemSize;
+      const arr = new Float32Array(used.length * size);
+      for (let v = 0; v < used.length; v++) {
+        for (let k = 0; k < size; k++) arr[v * size + k] = attr.getComponent(used[v], k);
       }
       out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    if (index) {
+      out.setIndex(new THREE.BufferAttribute(used.length > 65535 ? tris : new Uint16Array(tris), 1));
     }
     if (wanted >= 0) {
       const z = zones[wanted];
@@ -219,7 +234,6 @@ export function splitGeometryByWheel(
     const count = counts[w + 1];
     if (count > 0) parts.push({ geometry: build(w, count), wheelIndex: w });
   }
-  if (src !== geom) src.dispose();
   geom.dispose();
   return parts;
 }

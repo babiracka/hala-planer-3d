@@ -1784,27 +1784,27 @@ export function getJdmPosterTexture(accentColor = '#ef4444'): THREE.CanvasTextur
   ctx.fillStyle = '#fef08a';
   ctx.fillRect(164, H * 0.68, 56, 16);
   ctx.fillStyle = '#111827';
-  ctx.font = 'bold 11px monospace';
+  ctx.font = 'bold 12px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('JDM-86', W / 2, H * 0.68 + 12);
+  ctx.fillText('CHUJ-86', W / 2, H * 0.68 + 12);
 
   // Header & Japanese drift typography
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 42px Inter, sans-serif';
+  ctx.font = '900 46px Impact, "Arial Black", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('TOKYO DRIFT', W / 2, 86);
+  ctx.fillText('DRIFT NA WSI', W / 2, 86, 330);
 
   ctx.fillStyle = accentColor;
-  ctx.font = '700 18px Inter, sans-serif';
-  ctx.fillText('峠 • MIDNIGHT CLUB • 走り屋', W / 2, 118);
+  ctx.font = '800 22px Inter, Arial, sans-serif';
+  ctx.fillText('SĄSIEDZI MAJĄ PRZEJEBANE', W / 2, 122, 330);
 
   // Bottom motorsport footer specs
   ctx.fillStyle = '#f8fafc';
   ctx.font = '800 22px monospace';
-  ctx.fillText('SMARDZÓW GARAGE', W / 2, H - 82);
+  ctx.fillText('SMARDZÓW ZAPIERDALA', W / 2, H - 82, 330);
   ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-  ctx.font = '600 13px monospace';
-  ctx.fillText('TURBO • RWD • TOUGE SPEC', W / 2, H - 52);
+  ctx.font = '700 18px monospace';
+  ctx.fillText('BEZ OC • BEZ PRZEGLĄDU • BEZ SENSU', W / 2, H - 48, 330);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
