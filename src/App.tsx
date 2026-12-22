@@ -78,6 +78,7 @@ import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
+import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { sanitizeCarLights } from './utils/carLights';
 import { isAway } from './utils/s67';
@@ -1492,6 +1493,7 @@ export function App() {
     lastLapMs: number | null;
     lapsCompleted: number;
     timingActive: boolean;
+    lapSectors?: SectorTimes;
     lastKey: string;
   }>({ bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false, lastKey: '' });
 
@@ -1507,18 +1509,20 @@ export function App() {
       return;
     }
 
-    const pushIfChanged = (snap: { phase: string; lap: number; bestLapMs: number | null; lastLapMs: number | null }) => {
+    const pushIfChanged = (snap: { phase: string; lap: number; bestLapMs: number | null; lastLapMs: number | null; bestLapSectors: SectorTimes | null }) => {
       const s = mpSessionLapRef.current;
       const timingActive = snap.phase === 'running' || snap.phase === 'armed';
       if (snap.bestLapMs !== null && (s.bestLapMs === null || snap.bestLapMs < s.bestLapMs)) {
         s.bestLapMs = snap.bestLapMs;
+        s.lapSectors = snap.bestLapSectors ?? undefined;
       }
       if (snap.lastLapMs !== null && snap.lastLapMs !== s.lastLapMs) {
         s.lastLapMs = snap.lastLapMs;
         s.lapsCompleted += 1;
       }
       s.timingActive = timingActive;
-      const key = `${s.bestLapMs}|${s.lastLapMs}|${s.lapsCompleted}|${s.timingActive}`;
+      const sectorBests = getRoomSectorBests('krzywa');
+      const key = `${s.bestLapMs}|${s.lastLapMs}|${s.lapsCompleted}|${s.timingActive}|${sectorBests}`;
       if (key !== s.lastKey) {
         s.lastKey = key;
         mpManagerRef.current?.sendLapUpdate({
@@ -1526,6 +1530,8 @@ export function App() {
           lastLapMs: s.lastLapMs,
           lapsCompleted: s.lapsCompleted,
           timingActive: s.timingActive,
+          lapSectors: s.lapSectors,
+          sectorBests,
         });
       }
     };
@@ -1537,6 +1543,7 @@ export function App() {
   // Kept per room, not per connection: a host reload or a dropped link must not wipe them
   const mpPoznanLapRef = useRef<LapStats>({ bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false });
   useEffect(() => {
+    resetRoomSectors();
     if (!mpRoomCode) return;
     const s: LapStats = { bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false };
     mpPoznanLapRef.current = s;
@@ -1544,12 +1551,17 @@ export function App() {
     return subscribePoznanTimer((t) => {
       const timingActive = t.phase === 'running';
       const newLap = t.lastLapMs !== null && t.lastLapMs !== seenLap;
-      if (!newLap && timingActive === s.timingActive) return;
+      const sectorBests = getRoomSectorBests('poznan');
+      if (!newLap && timingActive === s.timingActive && String(sectorBests) === String(s.sectorBests ?? ',,')) return;
+      s.sectorBests = sectorBests;
       s.timingActive = timingActive;
       if (newLap) {
         seenLap = t.lastLapMs;
         s.lastLapMs = t.lastLapMs;
-        s.bestLapMs = Math.min(t.lastLapMs!, s.bestLapMs ?? Infinity);
+        if (t.lastLapMs! < (s.bestLapMs ?? Infinity)) {
+          s.bestLapMs = t.lastLapMs;
+          s.lapSectors = t.lastLapSectors ?? undefined;
+        }
         s.lapsCompleted++;
       }
       mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
