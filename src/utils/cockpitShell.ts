@@ -17,9 +17,6 @@ const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _c = new THREE.Color();
 
-/** Frames between checks for meshes swapped by the damage rig */
-const RECHECK_FRAMES = 10;
-
 function inCut(cut: CutBox[], x: number, y: number, z: number): boolean {
   for (const b of cut) {
     if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && z >= b[4] && z <= b[5]) return true;
@@ -56,7 +53,6 @@ export class CockpitShell {
   private body: THREE.Object3D | null = null;
   private spec: CockpitSpec | null = null;
   private signature = '';
-  private frame = 0;
 
   constructor(private readonly trimMaterial: THREE.Material) {}
 
@@ -68,7 +64,7 @@ export class CockpitShell {
       return;
     }
     const same = body === this.body && spec === this.spec;
-    if (same && this.frame++ % RECHECK_FRAMES !== 0) return;
+    // Every frame: the damage rig swaps meshes at any time, and a late swap would flash the old cabin
     const meshes = this.collect(body);
     const signature = meshes.map((m) => m.id).join();
     if (!same || signature !== this.signature) {
