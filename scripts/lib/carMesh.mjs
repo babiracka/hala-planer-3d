@@ -535,8 +535,11 @@ export function coupeBody(spec) {
 }
 
 /** Numbers for bodyKit.ts: edge lines of the body, boot lid heights and a fit of the bonnet */
-export function printKitNumbers(b, { yFront, yRear, ySill, offFront = 0.01, offRear = 0.01, hoodZ, tailZ }) {
+export function printKitNumbers(b, { halfTrack, tireW, yFront, yRear, ySill, offFront = 0.01, offRear = 0.01, hoodZ, tailZ }) {
   const r3 = (v) => Math.round(v * 1000) / 1000;
+  // ARCHES in wheelFitment.ts: fender edge above the wheel against the tyre's side and top (mm)
+  const { wheelR, archR } = b.spec;
+  console.log('arches', JSON.stringify([b.spec.axleF, b.spec.axleR].map((z) => [Math.round((b.skin(z, wheelR + archR)[0] - halfTrack - tireW / 2) * 1000), Math.round((archR - wheelR) * 1000)])));
   const at2 = (s, y, off) => { const p = offset(b.skin, off)(s, y); return [Math.max(0, r3(p[0])), r3(p[2])]; };
   const out = (name, ss, y, off) => console.log(name, y, JSON.stringify(ss.map((s) => at2(s, y, off))));
   out('front', [b.S_FRONT, b.sFront(0.25), b.sFront(0.5), b.sFront(0.65), b.sFront(0.75), b.zF + 0.12, b.zF], yFront, offFront);

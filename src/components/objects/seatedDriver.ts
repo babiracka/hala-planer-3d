@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ObjectKind } from '../../types';
 import { CockpitKit } from '../../utils/cockpitKit';
+import { getCarSeats, type SeatSpec } from '../../utils/carSeats';
 import { getCockpitSpec } from '../../utils/cockpitSpecs';
 import { CHAR_RIG } from './characterParts';
 import type { AvatarRig } from './PlayerAvatar';
 
 /**
- * The player avatar sitting at the wheel.
+ * The player avatar sitting in a car: at the wheel, or as a passenger with the hands on the lap.
  *
  * The figure is baked from a mounted <PlayerAvatar> at rest, so it always looks like the one on foot,
  * whatever that component is made of. ~45 meshes become 7 with one shared material: legs (posed once
@@ -17,32 +18,6 @@ import type { AvatarRig } from './PlayerAvatar';
  */
 
 type Vec3 = [number, number, number];
-
-interface SeatSpec {
-  /** Hip joints' centre (m). It sinks a little into the cushion, which hides the gap between the two */
-  hip: Vec3;
-  /** Size of the figure: the roof decides */
-  scale: number;
-  /** Backwards lean of the torso (rad) */
-  recline: number;
-  /** Steering wheel centre as modelled in the GLB, when it is not where the cockpit view has its own */
-  wheel?: Vec3;
-  /** The model has no seats: bring one along */
-  seat?: boolean;
-}
-
-/** Measured on each GLB: cushion, backrest, roof above the head, wheel */
-const SEATS: Partial<Record<ObjectKind, SeatSpec>> = {
-  mazda_mx5_nb: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline: 0.12 },
-  bmw_e46_compact: { hip: [0.36, 0.5, -0.17], scale: 0.82, recline: 0.08, wheel: [0.36, 0.81, 0.33] },
-  bmw_e46_coupe: { hip: [0.38, 0.47, -0.18], scale: 0.81, recline: 0.08, wheel: [0.38, 0.785, 0.35] },
-  subaru_forester_mk2: { hip: [0.36, 0.73, 0.07], scale: 0.71, recline: 0.12 },
-  nissan_cube: { hip: [0.36, 0.56, 0.05], scale: 0.86, recline: 0.14 },
-  bmw_f11_laweta: { hip: [0.38, 0.51, -0.08], scale: 0.86, recline: 0.14, seat: true },
-  trabant: { hip: [0.32, 0.48, -0.14], scale: 0.77, recline: 0.12, seat: true },
-  mini_cooper_2000: { hip: [0.35, 0.43, -0.11], scale: 0.85, recline: 0.1, wheel: [0.35, 0.82, 0.35] },
-  mazda_rx7_fc: { hip: [0.37, 0.43, -0.2], scale: 0.74, recline: 0.2, wheel: [0.37, 0.755, 0.27] },
-};
 
 /** Colour the template avatar is mounted with; tells the player's garments from the rest */
 export const TEMPLATE_COLOR = '#ff00ff';
@@ -81,6 +56,8 @@ interface Figure {
 /** Sides are indexed 0 = -X (the driver's right), 1 = +X */
 const SIDES: readonly number[] = [-1, 1];
 const DOWN = new THREE.Vector3(0, -1, 0);
+const ORIGIN = new THREE.Vector3();
+const KNEE_HINT = new THREE.Vector3(0, 1, 0.25);
 
 let figure: Figure | null = null;
 
@@ -211,8 +188,23 @@ function middleJoint(from: THREE.Vector3, to: THREE.Vector3, a: number, b: numbe
 
 const legsCache = new Map<SeatSpec, THREE.BufferGeometry>();
 
-/** Legs down to the pedals (and the seat, if the car has none), in car space. They never move. */
-function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind): THREE.BufferGeometry {
+/** A passenger's knee above the hip-to-foot line, relative to the hip (m) */
+function legJoints(seat: SeatSpec, floorY: number, driver: boolean, ankle: THREE.Vector3, knee: THREE.Vector3): void {
+  const s = seat.scale;
+  const reach = (THIGH + SHIN) * s;
+  const drop = seat.hip[1] - (floorY + 0.1 * s);
+  if (driver) {
+    ankle.set(0, -drop, Math.sqrt(Math.max(0.01, (reach * 0.93) ** 2 - drop * drop)));
+  } else {
+    ankle.set(0, -drop, THIGH * s + 0.05);
+    // A high bench: the feet hang above the floor
+    if (ankle.length() > reach * 0.97) ankle.setLength(reach * 0.97);
+  }
+  middleJoint(ORIGIN, ankle, THIGH * s, SHIN * s, KNEE_HINT, knee);
+}
+
+/** Legs down to the floor (and the seat, if the car has none), in car space. They never move. */
+function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind, driver: boolean): THREE.BufferGeometry {
   let legs = legsCache.get(seat);
   if (legs) return legs;
   const { shell, scale } = getCockpitSpec(kind);
@@ -221,23 +213,21 @@ function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind): THREE.BufferGeome
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const size = new THREE.Vector3(s, s, s);
-  const hint = new THREE.Vector3(0, 1, 0.25);
   const add = (part: Baked, at: THREE.Vector3, dir: THREE.Vector3) => {
     q.setFromUnitVectors(DOWN, dir);
     list.push(part.geometry.clone().applyMatrix4(m.compose(at, q, size)));
   };
-  const reach = (THIGH + SHIN) * s;
+  const ankleAt = new THREE.Vector3();
+  const kneeAt = new THREE.Vector3();
+  legJoints(seat, shell.floorY * scale[1], driver, ankleAt, kneeAt);
   SIDES.forEach((side, i) => {
     const hip = new THREE.Vector3(seat.hip[0] + side * hipX * s, seat.hip[1], seat.hip[2]);
-    const ankleY = shell.floorY * scale[1] + 0.1 * s;
-    const drop = hip.y - ankleY;
-    const ankle = new THREE.Vector3(hip.x, ankleY, hip.z + Math.sqrt(Math.max(0.01, (reach * 0.93) ** 2 - drop * drop)));
-    const knee = new THREE.Vector3();
-    middleJoint(hip, ankle, THIGH * s, SHIN * s, hint, knee);
+    const ankle = ankleAt.clone().add(hip);
+    const knee = kneeAt.clone().add(hip);
     add(f.thigh[i], hip, new THREE.Vector3().subVectors(knee, hip).normalize());
     add(f.shin[i], knee, new THREE.Vector3().subVectors(ankle, knee).normalize());
-    // Sole resting on a pedal
-    add(f.foot[i], ankle, new THREE.Vector3(0, -0.88, 0.48).normalize());
+    // Sole resting on a pedal, or flat on the floor
+    add(f.foot[i], ankle, driver ? new THREE.Vector3(0, -0.88, 0.48).normalize() : DOWN);
   });
   if (seat.seat) {
     // Low back, no headrest: the chase camera looks at the driver from behind
@@ -261,7 +251,13 @@ const _e = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _hint = new THREE.Vector3();
 
-/** One seated driver. `root` lives in the space of the car's sprung body. */
+/** Between the eyes of whoever sits in `seat`, in car space */
+export function getSeatEye(seat: SeatSpec, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(0, headY - hipY + 0.136, headZ + 0.116).applyAxisAngle(X_AXIS, -seat.recline)
+    .multiplyScalar(seat.scale).add(_s.set(...seat.hip));
+}
+
+/** One seated player. `root` lives in the space of the car's sprung body. */
 export class SeatedDriver {
   readonly root = new THREE.Group();
   /** Between the eyes, in car space */
@@ -273,17 +269,23 @@ export class SeatedDriver {
   private readonly head: THREE.Mesh;
   private readonly upperArms: THREE.Mesh[];
   private readonly forearms: THREE.Mesh[];
+  /** Where each hand rests on the lap (figure's space); null at the wheel */
+  private readonly lap: THREE.Vector3[] | null = null;
   /** Steering wheel in the figure's space */
   private readonly wheel = new THREE.Vector3();
   private readonly wheelRadius: number;
   private readonly wheelTilt: number;
   private posedSteer = NaN;
   private posedLean = NaN;
+  private posedLook = NaN;
 
-  constructor(kind: ObjectKind, color: string) {
+  /** `seatIndex` 0 = at the wheel */
+  constructor(kind: ObjectKind, color: string, seatIndex = 0) {
     const f = figure!;
     const spec = getCockpitSpec(kind);
-    const seat = SEATS[kind] ?? SEATS.bmw_e46_compact!;
+    const seats = getCarSeats(kind);
+    const seat = seats[seatIndex] ?? seats[0];
+    const driver = seat === seats[0];
     this.seat = seat;
     const parts = getTinted(f, color);
     const mesh = (g: THREE.BufferGeometry) => new THREE.Mesh(g, DRIVER_MATERIAL);
@@ -296,7 +298,7 @@ export class SeatedDriver {
     this.figure.position.set(...seat.hip);
     this.figure.scale.setScalar(seat.scale);
     this.figure.add(this.torso, ...this.upperArms, ...this.forearms);
-    this.root.add(mesh(getLegs(f, seat, kind)), this.figure);
+    this.root.add(mesh(getLegs(f, seat, kind, driver)), this.figure);
     this.root.matrixAutoUpdate = false;
     this.root.visible = false;
 
@@ -304,20 +306,32 @@ export class SeatedDriver {
     this.wheel.set(wx, wy, wz).sub(this.figure.position).divideScalar(seat.scale);
     this.wheelRadius = spec.wheel.radius / seat.scale;
     this.wheelTilt = spec.wheel.tilt;
+    if (!driver) {
+      const knee = new THREE.Vector3();
+      legJoints(seat, spec.shell.floorY * spec.scale[1], false, new THREE.Vector3(), knee);
+      knee.multiplyScalar(0.72 / seat.scale);
+      this.lap = SIDES.map((side) => new THREE.Vector3(side * (hipX + 0.02), knee.y + 0.1, knee.z));
+    }
     this.pose(0, 0);
-    this.eye.set(0, headY - hipY + 0.136, headZ + 0.116).applyEuler(this.torso.rotation)
-      .multiplyScalar(seat.scale).add(this.figure.position);
+    getSeatEye(seat, this.eye);
   }
 
-  /** `steer`: front wheels (rad, + = left). `lean`: sideways tilt of the torso (rad). No allocation. */
-  pose(steer: number, lean: number): void {
-    if (Math.abs(steer - this.posedSteer) < 0.002 && Math.abs(lean - this.posedLean) < 0.001) return;
+  /**
+   * `steer`: front wheels (rad, + = left). `lean`: sideways tilt of the torso (rad).
+   * `look`: a passenger's head turned from straight ahead (rad, + = left). No allocation.
+   */
+  pose(steer: number, lean: number, look = 0): void {
+    if (
+      Math.abs(steer - this.posedSteer) < 0.002 && Math.abs(lean - this.posedLean) < 0.001 &&
+      Math.abs(look - this.posedLook) < 0.005
+    ) return;
+    this.posedLook = look;
     this.posedSteer = steer;
     this.posedLean = lean;
     const turn = Math.max(-1, Math.min(1, steer / FULL_STEER));
     this.torso.rotation.set(-this.seat.recline, 0, lean);
     // Eyes stay level and look into the bend
-    this.head.rotation.set(this.seat.recline, turn * 0.35, -lean * 0.7);
+    this.head.rotation.set(this.seat.recline, this.lap ? look : turn * 0.35, -lean * 0.7);
     this.torso.updateMatrix();
     const phi = -turn * HAND_TURN;
     for (let i = 0; i < 2; i++) {
@@ -325,8 +339,11 @@ export class SeatedDriver {
       _s.set(side * shoulderX, shoulderY - hipY, 0).applyMatrix4(this.torso.matrix);
       // Hands at a quarter to three, a touch lower
       const a = phi + (side > 0 ? -0.12 : Math.PI + 0.12);
-      _g.set(Math.cos(a) * this.wheelRadius, Math.sin(a) * this.wheelRadius, -0.02)
-        .applyAxisAngle(X_AXIS, this.wheelTilt).add(this.wheel);
+      if (this.lap) _g.copy(this.lap[i]);
+      else {
+        _g.set(Math.cos(a) * this.wheelRadius, Math.sin(a) * this.wheelRadius, -0.02)
+          .applyAxisAngle(X_AXIS, this.wheelTilt).add(this.wheel);
+      }
       const stretch = Math.max(
         ARM_LENGTH,
         Math.min(MAX_ARM_STRETCH, _s.distanceTo(_g) / ((UPPER_ARM + FOREARM) * 0.985))

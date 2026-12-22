@@ -173,4 +173,4 @@ buildCabin(mesh, {
 
 mesh.write(new URL('../public/models/mazda_rx7_fc.glb', import.meta.url), 'hala-planer-3d/scripts/build-rx7-fc.mjs');
 console.log('popup', JSON.stringify(POPUP));
-printKitNumbers(body, { yFront: 0.24, yRear: 0.3, ySill: 0.2, hoodZ: [0.95, 1.75], tailZ: -2.03 });
+printKitNumbers(body, { halfTrack: 0.725, tireW: 0.205, yFront: 0.24, yRear: 0.3, ySill: 0.2, hoodZ: [0.95, 1.75], tailZ: -2.03 });
