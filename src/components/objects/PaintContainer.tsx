@@ -3,19 +3,25 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../../types';
 import { isBogdanCarryingPlayer } from '../../utils/bogdanShuttle';
+import { isCarDamaged, repairCar } from '../../utils/carDamage';
 import { ENV } from '../../utils/envState';
 import { HALL_ELEVATION } from '../../utils/geometry';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
+import type { RemoteCarLiveState } from '../../utils/multiplayer';
 import {
+  announcePaintBayRepair,
   isCarInPaintBay,
   PAINT_CONTAINER,
   paintMistRequest,
+  requestPaintMist,
   setPaintBayCarId,
 } from '../../utils/paintContainer';
 import { getLatestDrivingTelemetry, requestShadowMapUpdate } from '../../utils/renderControl';
 
 /** Cars faster than this don't count as standing in the bay (km/h) */
 const OPEN_MAX_KMH = 8;
+/** How often (s) other players' cars are checked for driving into the shop */
+const REMOTE_CHECK_SECONDS = 0.25;
 
 const HALF_W = PAINT_CONTAINER.innerWidth / 2;
 const HALF_L = PAINT_CONTAINER.length / 2;
@@ -291,12 +297,20 @@ const MIST_SECONDS = 1.4;
 /** Night-time intensity of the single bay light, without it paint looks black after dusk */
 const BAY_LIGHT_INTENSITY = 16;
 
-/** Tracks whether the locally driven car stands in the bay and draws the paint mist around it */
+/**
+ * Tracks whether the locally driven car stands in the bay, repairs cars that drive in and draws the
+ * paint mist. Damage is local to each client, so every client also repairs other players' cars
+ * when it sees them drive in (no network message needed).
+ */
 export const PaintBayTracker: React.FC<{
   drivingCarId: string | null;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
-}> = ({ drivingCarId, carGroupRefs }) => {
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+}> = ({ drivingCarId, carGroupRefs, remoteCarStatesRef }) => {
   const inside = useRef(false);
+  /** Cars already served on their current visit: repair happens once per drive-in */
+  const visitors = useRef(new Set<string>());
+  const remoteCheckIn = useRef(0);
   const pointsRef = useRef<THREE.Points>(null);
   const lightRef = useRef<THREE.PointLight>(null);
   const mistAge = useRef(MIST_SECONDS);
@@ -350,6 +364,41 @@ export const PaintBayTracker: React.FC<{
       inside.current = true;
     }
     setPaintBayCarId(inside.current ? drivingCarId : null);
+
+    // A visit ends only when the car is seen outside, not when its driver gets out
+    if (drivingCarId && car) {
+      if (!isCarInPaintBay(car.position.x, car.position.z, true)) {
+        visitors.current.delete(drivingCarId);
+      } else if (inside.current && !visitors.current.has(drivingCarId)) {
+        visitors.current.add(drivingCarId);
+        if (isCarDamaged(drivingCarId)) {
+          repairCar(drivingCarId);
+          requestPaintMist('#e2e8f0');
+          announcePaintBayRepair(drivingCarId);
+        }
+      }
+    }
+
+    remoteCheckIn.current -= delta;
+    if (remoteCheckIn.current <= 0 && remoteCarStatesRef) {
+      remoteCheckIn.current = REMOTE_CHECK_SECONDS;
+      for (const remote of remoteCarStatesRef.current.values()) {
+        if (remote.carId === drivingCarId) continue;
+        const pos = carGroupRefs.current[remote.carId]?.position;
+        const x = pos ? pos.x : remote.interpX;
+        const z = pos ? pos.z : remote.interpZ;
+        if (!isCarInPaintBay(x, z, true)) {
+          visitors.current.delete(remote.carId);
+        } else if (
+          !visitors.current.has(remote.carId) &&
+          isCarInPaintBay(x, z, false) &&
+          Math.abs(remote.speed) * 3.6 <= OPEN_MAX_KMH
+        ) {
+          visitors.current.add(remote.carId);
+          repairCar(remote.carId);
+        }
+      }
+    }
     // Only the intensity changes: hiding the light would recompile every material
     if (lightRef.current) lightRef.current.intensity = BAY_LIGHT_INTENSITY * ENV.palette.lamps;
 
