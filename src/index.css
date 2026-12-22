@@ -2534,10 +2534,10 @@ a.mobile-menu-item {
 
 /* === F1 BROADCAST-STYLE LIVE TIMING TOWER (MULTIPLAYER) === */
 .f1-tower {
-  position: fixed;
-  top: 66px;
+  position: absolute;
+  top: 14px;
   left: 14px;
-  z-index: 42;
+  z-index: 54;
   width: 248px;
   background: rgba(11, 14, 22, 0.88);
   backdrop-filter: blur(12px);
@@ -2547,9 +2547,20 @@ a.mobile-menu-item {
   box-shadow: 0 12px 30px rgba(2, 6, 23, 0.55);
   font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   user-select: none;
+  transition: left 0.18s ease;
+}
+
+/* Keep the F1 leaderboard visible alongside the open Multiplayer panel */
+.mp-panel ~ .f1-tower:not(.mobile) {
+  left: 338px;
+}
+
+.mp-panel ~ .paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
+  left: 576px;
 }
 
 .f1-tower.mobile {
+  position: fixed;
   width: 204px;
   top: 58px;
   left: 8px;

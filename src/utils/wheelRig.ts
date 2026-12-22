@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { islandsByVertex } from './carDamageParts';
 
 /**
  * Per-wheel rig for GLB cars.
@@ -138,8 +140,46 @@ export interface WheelSplitPart {
 }
 
 /**
+ * Hands arch and body pieces that dip into a wheel zone back to the body. A real rim, disc or hub is
+ * a connected island that fits inside the tyre, while an arch liner carries on far beyond it.
+ */
+function releaseBodyIslands(
+  geom: THREE.BufferGeometry,
+  zones: WheelZone[],
+  owner: Int8Array,
+  counts: number[]
+): void {
+  // Weld by position only: UV / normal seams would cut an arch into small wheel-sized islands
+  const bare = new THREE.BufferGeometry();
+  bare.setAttribute('position', geom.getAttribute('position'));
+  bare.setIndex(geom.index);
+  const welded = mergeVertices(bare);
+  const pos = welded.getAttribute('position');
+  const index = welded.index!; // keeps the triangle order of `geom`
+  const island = islandsByVertex(index, pos.count, owner.length);
+
+  // Islands with a vertex outside the tyre, per wheel (bit = wheel index)
+  const outside = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    zones.forEach((z, w) => {
+      if (Math.hypot((pos.getY(i) - z.cy) / z.ry, (pos.getZ(i) - z.cz) / z.rz) > 1.05) {
+        outside[island[i]] |= 1 << w;
+      }
+    });
+  }
+  for (let t = 0; t < owner.length; t++) {
+    const w = owner[t];
+    if (w < 0 || !(outside[island[index.getX(t * 3)]] & (1 << w))) continue;
+    owner[t] = -1;
+    counts[w + 1]--;
+    counts[0]++;
+  }
+}
+
+/**
  * Split a baked (car-template space) geometry into body + per-wheel pieces.
- * `wholeWheel` = the geometry is tyre: every road-level triangle goes to its quadrant's wheel.
+ * `part` = what the geometry is when it belongs to a wheel. Tyre: every road-level triangle goes to
+ * its quadrant's wheel. Rim: only pieces that fit inside the tyre (see `releaseBodyIslands`).
  * Wheel pieces are centred on their hub, and their Z is scaled by ry/rz so the wheel is round
  * (a non-uniformly normalized model would otherwise roll an ellipse that visibly pulses).
  * Pieces of an indexed geometry stay indexed, so split meshes keep their shared vertices (GPU vertex
@@ -149,7 +189,7 @@ export interface WheelSplitPart {
 export function splitGeometryByWheel(
   geom: THREE.BufferGeometry,
   zones: WheelZone[],
-  wholeWheel: boolean
+  part: WheelPart
 ): WheelSplitPart[] {
   if (zones.length !== 4) return [{ geometry: geom, wheelIndex: -1 }];
   const pos = geom.getAttribute('position');
@@ -166,7 +206,7 @@ export function splitGeometryByWheel(
     const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
     const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
     let w = -1;
-    if (wholeWheel) {
+    if (part === 'tire') {
       // A spare tyre (roof rack, tailgate) stays with the body
       if (cy <= MAX_ROAD_WHEEL_TOP) w = (cx >= 0 ? 1 : 0) + (cz >= 0 ? 2 : 0);
     } else {
@@ -183,6 +223,7 @@ export function splitGeometryByWheel(
     owner[t] = w;
     counts[w + 1]++;
   }
+  if (part === 'rim' && counts[0] < triCount) releaseBodyIslands(geom, zones, owner, counts);
   if (counts[0] === triCount) {
     return [{ geometry: geom, wheelIndex: -1 }];
   }
