@@ -18,6 +18,10 @@ const WALL_RADIUS = 0.35;
 const BODY_RADIUS = 0.28;
 /** A car lifted at least this high can be walked under (m) */
 const WALK_UNDER_HEIGHT = 1.6;
+/** ...and at least this high when crouching (m) */
+const CROUCH_UNDER_HEIGHT = 1.15;
+/** Underbody above the lift's arms (m) */
+const UNDERBODY = 0.15;
 /** Overlap solved at once; anything deeper is left by gliding out (m, m/s) */
 const SHALLOW = 0.08;
 const GLIDE_SPEED = 3;
@@ -36,7 +40,15 @@ interface Obstacle {
   hl: number;
   /** Not solid right now: a fast car, handled by the hit detection */
   off: boolean;
+  /** Standing on a lift: solid only while the lift is too low to pass underneath */
+  lifted: boolean;
 }
+
+/** Things overhead lower than a jumping head: the office and toilet door frames */
+const LOW_LINTELS: ReadonlyArray<[xMin: number, xMax: number, zMin: number, zMax: number, height: number]> = [
+  [3.0, 4.1, 10.25, 10.9, 2.1],
+  [5.15, 6.25, 12.25, 12.9, 2.1],
+];
 
 /** Fixtures that belong to the building, not to the layout: toilet and washbasin */
 const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
@@ -46,13 +58,15 @@ const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
 
 let obstacles: Obstacle[] = [];
 let builtFor: SceneObject[] | null = null;
-let builtUnder = false;
+let liftNow = 0;
+/** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
+let crouched = false;
 
 const parked = (): null => null;
 
 function make(x: number, z: number, rotY: number, width: number, length: number, carId: string | null = null, trailer = false): Obstacle {
   return {
-    carId, trailer, x, z, rotY, cos: Math.cos(rotY), sin: Math.sin(rotY), hw: width / 2, hl: length / 2, off: false,
+    carId, trailer, x, z, rotY, cos: Math.cos(rotY), sin: Math.sin(rotY), hw: width / 2, hl: length / 2, off: false, lifted: false,
   };
 }
 
@@ -108,13 +122,13 @@ function setPose(o: Obstacle, x: number, z: number, rotY: number): void {
 export function updateWalkObstacles(
   objects: SceneObject[], remoteCars: Map<string, RemoteCarLiveState> | undefined, liftHeight: number
 ): void {
-  const under = liftHeight >= WALK_UNDER_HEIGHT;
-  if (objects !== builtFor || under !== builtUnder) {
+  liftNow = liftHeight;
+  if (objects !== builtFor) {
     builtFor = objects;
-    builtUnder = under;
     const next = FIXTURES.map(([x, z, w, l]) => make(x, z, 0, w, l));
-    const lifted = under ? new Set(computeLiftOccupancy(objects, liftHeight, parked, null).values()) : null;
-    for (const o of objects) if (!lifted?.has(o.id)) addObject(o, next);
+    for (const o of objects) addObject(o, next);
+    const onLift = new Set(computeLiftOccupancy(objects, liftHeight, parked, null).values());
+    for (const o of next) o.lifted = o.carId !== null && onLift.has(o.carId);
     obstacles = next;
   }
   for (const o of obstacles) {
@@ -148,16 +162,38 @@ function depthIn(o: Obstacle, x: number, z: number, radius: number): number {
   return radius - Math.hypot(Math.max(ax, 0), Math.max(az, 0));
 }
 
+/** Lifted high enough to pass underneath */
+function isOverhead(o: Obstacle): boolean {
+  return o.lifted && liftNow >= (crouched ? CROUCH_UNDER_HEIGHT : WALK_UNDER_HEIGHT);
+}
+
 function deepest(x: number, z: number, radius: number): number {
   let d = -Infinity;
-  for (const o of obstacles) if (!o.off) d = Math.max(d, depthIn(o, x, z, radius));
+  for (const o of obstacles) if (!o.off && !isOverhead(o)) d = Math.max(d, depthIn(o, x, z, radius));
   return d;
 }
 
 /** Is a car, a piece of furniture or a lift column within `radius` of the point? Fast cars count too */
 export function isBlocked(x: number, z: number, radius = BODY_RADIUS): boolean {
-  for (const o of obstacles) if (depthIn(o, x, z, radius) > EPS) return true;
+  for (const o of obstacles) if (!isOverhead(o) && depthIn(o, x, z, radius) > EPS) return true;
   return false;
+}
+
+/** Free height above the floor (m); Infinity where nothing hangs lower than a jump reaches */
+export function headroomAt(x: number, z: number): number {
+  let room = Infinity;
+  for (const [xMin, xMax, zMin, zMax, height] of LOW_LINTELS) {
+    if (x > xMin && x < xMax && z > zMin && z < zMax) room = height;
+  }
+  for (const o of obstacles) {
+    if (o.lifted && depthIn(o, x, z, BODY_RADIUS) > EPS) room = Math.min(room, liftNow + UNDERBODY);
+  }
+  return room;
+}
+
+/** Somebody crouching here may get up: no low car right above them */
+export function canStandAt(x: number, z: number): boolean {
+  return headroomAt(x, z) >= WALK_UNDER_HEIGHT + UNDERBODY;
 }
 
 /** Move (px, pz) out of one obstacle through the nearest edge */
@@ -192,7 +228,7 @@ function settle(x: number, z: number, gate: boolean): boolean {
     px = spot[0];
     pz = spot[1];
     let moved = false;
-    for (const o of obstacles) if (!o.off && pushOut(o)) moved = true;
+    for (const o of obstacles) if (!o.off && !isOverhead(o) && pushOut(o)) moved = true;
     if (!moved) return true;
   }
   clampWalkthroughPosition(px, pz, WALL_RADIUS, gate, spot);
@@ -296,8 +332,17 @@ const glideTo: [number, number] = [0, 0];
 /**
  * One on-foot step from (x, z) by (mx, mz), also to be called when standing still: things may move
  * into us. Never lets anyone get stuck: with nowhere to go, only walls count.
+ * `low` = crouching, fits under a car lifted halfway.
  */
 export function stepWalker(
+  x: number, z: number, mx: number, mz: number, dt: number, gate: boolean, out: [number, number], low = false
+): void {
+  crouched = low;
+  walkStep(x, z, mx, mz, dt, gate, out);
+  crouched = false;
+}
+
+function walkStep(
   x: number, z: number, mx: number, mz: number, dt: number, gate: boolean, out: [number, number]
 ): void {
   const depth = deepest(x, z, BODY_RADIUS);
