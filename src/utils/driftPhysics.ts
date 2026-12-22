@@ -293,6 +293,9 @@ export interface DriftInput {
   brakeRev: number; // S / ArrowDown
   steerLeft: number; // A / ArrowLeft
   steerRight: number; // D / ArrowRight
+  /** Steering wheel: its position is the position of the front wheels, +1 full left .. -1 full right.
+   *  Replaces steerLeft / steerRight together with their smoothing, speed limit and self-aligning */
+  steerDirect?: number | null;
   handbrake: number; // 0 or 1 (Space)
   clutchKick: number; // 0 or 1 (Shift)
   /** Gearbox output for this frame; without it the car always pulls as if in the right gear */
@@ -504,6 +507,9 @@ export function topSpeedOutside(spec: CarDriftSpec): number {
   }
   return lo;
 }
+
+/** rad/s of the front wheels under a steering wheel: faster than any hands */
+const DIRECT_STEER_RATE = 12;
 
 /** Below this speed (m/s, ~61 km/h) handling is untouched; above it steering and yaw get calmer */
 const HIGH_SPEED_FROM = 17;
@@ -718,7 +724,12 @@ export function stepDriftPhysics(
 
   // Update steering angle with natural front-wheel caster self-alignment during powered drifts
   const velSlipAngle = totalSpeed > 1.2 ? velSlip(ds.vLat, ds.vFwd) : 0;
-  if (steerInput !== 0) {
+  if (input.steerDirect != null) {
+    // One lock at all speeds, so the ratio never changes in the hands. The rate only hides the jump
+    // when the wheel takes over from the keyboard
+    const diff = clamp(input.steerDirect, -1, 1) * driftSpec.maxSteerDrift - ds.steer;
+    ds.steer += clamp(diff, -DIRECT_STEER_RATE * dt, DIRECT_STEER_RATE * dt);
+  } else if (steerInput !== 0) {
     // Faster steering response when counter-steering into a slide
     const isCounterSteering =
       Math.abs(ds.vLat) > 0.6 && Math.sign(steerInput) === Math.sign(ds.vLat);

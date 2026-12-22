@@ -65,6 +65,7 @@ import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
+import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
@@ -1310,7 +1311,16 @@ export function App() {
     drivingCarId,
     sitting: Boolean(sittingSofaId),
     enterWalkthrough: () => handleCameraModeChange('walkthrough'),
-    onConnected: () => showToast(cameraMode === 'walkthrough' ? 'Pad podłączony' : 'Pad podłączony. Przycisk Menu: spacer po hali'),
+    onConnected: (device) =>
+      showToast(
+        device === 'wheel'
+          ? 'Kierownica podłączona'
+          : device === 'new-wheel'
+            ? 'Wykryto kierownicę. Ustaw ją przyciskiem „Kierownica”'
+            : cameraMode === 'walkthrough'
+              ? 'Pad podłączony'
+              : 'Pad podłączony. Przycisk Menu: spacer po hali'
+      ),
   });
 
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
@@ -1449,6 +1459,8 @@ export function App() {
           workshopFocus={workshop.focus}
           playerAvatars={playerAvatars}
         />
+
+        <WheelPanel />
 
         <MultiplayerPanel
           open={mpOpen}
