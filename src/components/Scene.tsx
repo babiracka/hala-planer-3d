@@ -57,6 +57,7 @@ import { DriftEffects } from './objects/DriftEffects';
 import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
@@ -2004,6 +2005,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
+      <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk'} />
     </Canvas>
   );

@@ -13,6 +13,7 @@ import {
   createPitboxBannerDepthMaps,
   createPitboxBannerTexture,
 } from '../utils/bannerTextures';
+import { HALL_INTERIOR_GROUP } from './InteriorCulling';
 import { ExteriorYard } from './ExteriorYard';
 import { SmartReflectorFloor } from './SmartReflectorFloor';
 import { SpriteLabel } from './ui/SpriteLabel';
@@ -26,7 +27,6 @@ interface HallProps {
   onBackgroundClick: () => void;
 }
 
-const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
 
 /** Instanced ceiling LED luminaires: collapses 21 fixtures (84 draw calls) into just 3 GPU draw calls */
 const InstancedLedFixtures: React.FC<{
@@ -369,6 +369,80 @@ export const Hall: React.FC<HallProps> = React.memo(({
     };
   }, [extT, H]);
 
+  // ~25 wall segments collapse into one mesh per material + shadow flag (UVs kept, so textures match 1:1)
+  const wallGeoms = useMemo(() => {
+    const builder = () => new MergedGeometryBuilder({ vertexColors: false, keepUv: true });
+    const long = builder();
+    long.addBox(HALL.LENGTH + extT * 2, H, extT, HALL.LENGTH / 2, H / 2, -extT / 2);
+    long.addBox(HALL.LENGTH + extT * 2, H, extT, HALL.LENGTH / 2, H / 2, HALL.WIDTH + extT / 2);
+    long.addBox(extT, H, HALL.WIDTH, HALL.LENGTH + extT / 2, H / 2, HALL.WIDTH / 2);
+
+    // Left wall (X = 0) around the gate and the two windows
+    const shortCasting = builder();
+    const shortFlat = builder();
+    shortCasting.addBox(extT, H, 1.5, -extT / 2, H / 2, 0.75);
+    shortFlat.addBox(extT, 1.1, 2.0, -extT / 2, 0.55, 2.5);
+    shortFlat.addBox(extT, 1.2, 2.0, -extT / 2, 3.1, 2.5);
+    shortCasting.addBox(extT, H, 5.75 - 3.5, -extT / 2, H / 2, (3.5 + 5.75) / 2);
+    shortCasting.addBox(extT, 0.7, 3.0, -extT / 2, 3.35, 7.25);
+    shortCasting.addBox(extT, H, 11.4 - 8.75, -extT / 2, H / 2, (8.75 + 11.4) / 2);
+    shortFlat.addBox(extT, 1.1, 1.8, -extT / 2, 0.55, 12.3);
+    shortFlat.addBox(extT, 1.2, 1.8, -extT / 2, 3.1, 12.3);
+    shortCasting.addBox(extT, H, 14.5 - 13.2, -extT / 2, H / 2, (13.2 + 14.5) / 2);
+
+    // 3 partition walls + corridor lintels
+    const interior = builder();
+    const interiorFlat = builder();
+    const lintelY = (HALL.LINTEL_Y_MIN + HALL.LINTEL_Y_MAX) / 2;
+    const backLen = HALL.WIDTH - HALL.CORRIDOR_Z_MAX;
+    for (const p of HALL.PARTITIONS) {
+      const cx = (p.xMin + p.xMax) / 2;
+      const t = p.xMax - p.xMin;
+      interior.addBox(t, H, HALL.CORRIDOR_Z_MIN, cx, H / 2, HALL.CORRIDOR_Z_MIN / 2);
+      interior.addBox(t, H, backLen, cx, H / 2, HALL.CORRIDOR_Z_MAX + backLen / 2);
+      interior.addBox(t, HALL.LINTEL_Y_MAX - HALL.LINTEL_Y_MIN, 3.0, cx, lintelY, 7.25);
+    }
+    // Biuro & WC walls
+    interior.addBox(3.1, H, 0.15, 1.55, H / 2, 10.575);
+    interiorFlat.addBox(0.9, 1.6, 0.15, 3.55, 2.9, 10.575);
+    interior.addBox(0.65, H, 0.15, 4.325, H / 2, 10.575);
+    interior.addBox(0.15, H, 4.0, 4.575, H / 2, 12.5);
+    interior.addBox(0.6, H, 0.15, 4.95, H / 2, 12.575);
+    interiorFlat.addBox(0.9, 1.6, 0.15, 5.7, 2.9, 12.575);
+    interior.addBox(0.45, H, 0.15, 6.375, H / 2, 12.575);
+
+    return {
+      long: long.build(),
+      shortCasting: shortCasting.build(),
+      shortFlat: shortFlat.build(),
+      interior: interior.build(),
+      interiorFlat: interiorFlat.build(),
+    };
+  }, [extT, H]);
+
+  // 32 banners collapse into one mesh per banner texture
+  const bannerGeoms = useMemo(() => {
+    const byId = new Map<BannerId, MergedGeometryBuilder>();
+    const add = (id: BannerId, w: number, h: number, x: number, y: number, z: number, ry: number) => {
+      let b = byId.get(id);
+      if (!b) {
+        b = new MergedGeometryBuilder({ vertexColors: false, keepUv: true });
+        byId.set(id, b);
+      }
+      b.addPlane(w, h, x, y, z, undefined, 0, ry, 0);
+    };
+    const lintelY = (HALL.LINTEL_Y_MIN + HALL.LINTEL_Y_MAX) / 2;
+    HALL.PARTITIONS.forEach((p, idx) => {
+      const row = PARTITION_BANNER_ROWS[idx];
+      for (const b of row.front) add(b.id, b.w, 0.88, p.xMin - 0.018, lintelY, b.z, -Math.PI / 2);
+      for (const b of row.back) add(b.id, b.w, 0.88, p.xMax + 0.018, lintelY, b.z, Math.PI / 2);
+    });
+    // Far-end & entry gate header banners
+    add('326power', 2.86, 0.88, HALL.LENGTH - 0.02, 3.2, 7.25, -Math.PI / 2);
+    add('greddy', 2.86, 0.62, 0.024, 3.35, 7.25, Math.PI / 2);
+    return Array.from(byId, ([id, b]) => ({ id, geom: b.build() }));
+  }, []);
+
   // Build crisp 1 m measurement grid geometry (1 m minor + 5 m major)
   const { minorGridGeom, majorGridGeom } = useMemo(() => {
     const minorVerts: number[] = [];
@@ -415,6 +489,18 @@ export const Hall: React.FC<HallProps> = React.memo(({
     return list;
   }, []);
 
+  const standardFloorMaterial = (
+    <meshStandardMaterial
+      key="std-floor"
+      map={floorTex.map}
+      normalMap={floorTex.normalMap}
+      normalScale={normalScales.floorStd}
+      roughnessMap={floorTex.roughnessMap}
+      roughness={0.82}
+      metalness={0.08}
+      color="#b2b7bd"
+    />
+  );
   const showCeilingLights = cameraMode !== '2d';
 
   return (
@@ -439,16 +525,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
             meshRef={floorMeshRef}
           />
         ) : (
-          <meshStandardMaterial
-            key="std-floor"
-            map={floorTex.map}
-            normalMap={floorTex.normalMap}
-            normalScale={normalScales.floorStd}
-            roughnessMap={floorTex.roughnessMap}
-            roughness={0.82}
-            metalness={0.08}
-            color="#b2b7bd"
-          />
+          standardFloorMaterial
         )}
       </mesh>
 
@@ -509,45 +586,10 @@ export const Hall: React.FC<HallProps> = React.memo(({
         </group>
       )}
 
-      {/* === EXTERIOR WALLS (sharing 2 memoized PBR materials) === */}
-      <mesh position={[HALL.LENGTH / 2, H / 2, -extT / 2]} material={sharedMaterials.wallLong} receiveShadow castShadow>
-        <boxGeometry args={[HALL.LENGTH + extT * 2, H, extT]} />
-      </mesh>
-      <mesh position={[HALL.LENGTH / 2, H / 2, HALL.WIDTH + extT / 2]} material={sharedMaterials.wallLong} receiveShadow castShadow>
-        <boxGeometry args={[HALL.LENGTH + extT * 2, H, extT]} />
-      </mesh>
-      <mesh position={[HALL.LENGTH + extT / 2, H / 2, HALL.WIDTH / 2]} material={sharedMaterials.wallLong} receiveShadow castShadow>
-        <boxGeometry args={[extT, H, HALL.WIDTH]} />
-      </mesh>
-
-      {/* Left wall (X = 0) */}
-      <mesh position={[-extT / 2, H / 2, 0.75]} material={sharedMaterials.wallShort} receiveShadow castShadow>
-        <boxGeometry args={[extT, H, 1.5]} />
-      </mesh>
-      <mesh position={[-extT / 2, 0.55, 2.5]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[extT, 1.1, 2.0]} />
-      </mesh>
-      <mesh position={[-extT / 2, 3.1, 2.5]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[extT, 1.2, 2.0]} />
-      </mesh>
-      <mesh position={[-extT / 2, H / 2, (3.5 + 5.75) / 2]} material={sharedMaterials.wallShort} receiveShadow castShadow>
-        <boxGeometry args={[extT, H, 5.75 - 3.5]} />
-      </mesh>
-      <mesh position={[-extT / 2, 3.35, 7.25]} material={sharedMaterials.wallShort} receiveShadow castShadow>
-        <boxGeometry args={[extT, 0.7, 3.0]} />
-      </mesh>
-      <mesh position={[-extT / 2, H / 2, (8.75 + 11.4) / 2]} material={sharedMaterials.wallShort} receiveShadow castShadow>
-        <boxGeometry args={[extT, H, 11.4 - 8.75]} />
-      </mesh>
-      <mesh position={[-extT / 2, 0.55, 12.3]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[extT, 1.1, 1.8]} />
-      </mesh>
-      <mesh position={[-extT / 2, 3.1, 12.3]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[extT, 1.2, 1.8]} />
-      </mesh>
-      <mesh position={[-extT / 2, H / 2, (13.2 + 14.5) / 2]} material={sharedMaterials.wallShort} receiveShadow castShadow>
-        <boxGeometry args={[extT, H, 14.5 - 13.2]} />
-      </mesh>
+      {/* === WALLS: one merged mesh per material + shadow flag === */}
+      <mesh geometry={wallGeoms.long} material={sharedMaterials.wallLong} receiveShadow castShadow />
+      <mesh geometry={wallGeoms.shortCasting} material={sharedMaterials.wallShort} receiveShadow castShadow />
+      <mesh geometry={wallGeoms.shortFlat} material={sharedMaterials.wallShort} receiveShadow />
 
       {/* Double-leaf outward-swinging garage gate (6 draw calls total) */}
       <group position={[-0.06, 0, 5.79]} rotation={[0, gateOpen ? -1.78 : 0, 0]}>
@@ -569,92 +611,20 @@ export const Hall: React.FC<HallProps> = React.memo(({
         </mesh>
       </group>
 
-      {/* === 3 PARTITION WALLS + CORRIDOR LINTELS + PITBOX BANNERS (zero vertex displacement!) === */}
-      {HALL.PARTITIONS.map((p, idx) => {
-        const cx = (p.xMin + p.xMax) / 2;
-        const t = p.xMax - p.xMin;
-        const lintelY = (HALL.LINTEL_Y_MIN + HALL.LINTEL_Y_MAX) / 2;
-        const row = PARTITION_BANNER_ROWS[idx];
-        return (
-          <group key={idx}>
-            <mesh position={[cx, H / 2, HALL.CORRIDOR_Z_MIN / 2]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-              <boxGeometry args={[t, H, HALL.CORRIDOR_Z_MIN]} />
-            </mesh>
-            <mesh
-              position={[cx, H / 2, HALL.CORRIDOR_Z_MAX + (HALL.WIDTH - HALL.CORRIDOR_Z_MAX) / 2]}
-              material={sharedMaterials.wallShort}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[t, H, HALL.WIDTH - HALL.CORRIDOR_Z_MAX]} />
-            </mesh>
-            <mesh position={[cx, lintelY, 7.25]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-              <boxGeometry args={[t, HALL.LINTEL_Y_MAX - HALL.LINTEL_Y_MIN, 3.0]} />
-            </mesh>
-
-            {row.front.map((b, bi) => (
-              <mesh
-                key={`f-${bi}`}
-                geometry={SHARED_UNIT_PLANE}
-                material={sharedMaterials.banners[b.id]}
-                position={[p.xMin - 0.018, lintelY, b.z]}
-                rotation={[0, -Math.PI / 2, 0]}
-                scale={[b.w, 0.88, 1]}
-              />
-            ))}
-
-            {row.back.map((b, bi) => (
-              <mesh
-                key={`b-${bi}`}
-                geometry={SHARED_UNIT_PLANE}
-                material={sharedMaterials.banners[b.id]}
-                position={[p.xMax + 0.018, lintelY, b.z]}
-                rotation={[0, Math.PI / 2, 0]}
-                scale={[b.w, 0.88, 1]}
-              />
-            ))}
+      {/* === PITBOX BANNERS + CEILING UTILITIES (skipped while hidden from outside, see InteriorCulling) === */}
+      <group name={HALL_INTERIOR_GROUP}>
+        {bannerGeoms.map(({ id, geom }) => (
+          <mesh key={id} geometry={geom} material={sharedMaterials.banners[id]} />
+        ))}
+        <mesh geometry={wallGeoms.interior} material={sharedMaterials.wallShort} receiveShadow castShadow />
+        <mesh geometry={wallGeoms.interiorFlat} material={sharedMaterials.wallShort} receiveShadow />
+        {showCeilingLights && (
+          <group>
+            <InstancedLedFixtures fixtures={ledFixtures} rayTracing={rayTracing} />
+            <mesh geometry={staticDetailGeoms.overheadGeom} material={sharedMaterials.trimVC} />
           </group>
-        );
-      })}
-
-      {/* Far-end & entry gate header banners */}
-      <mesh
-        geometry={SHARED_UNIT_PLANE}
-        material={sharedMaterials.banners['326power']}
-        position={[HALL.LENGTH - 0.02, 3.2, 7.25]}
-        rotation={[0, -Math.PI / 2, 0]}
-        scale={[2.86, 0.88, 1]}
-      />
-      <mesh
-        geometry={SHARED_UNIT_PLANE}
-        material={sharedMaterials.banners['greddy']}
-        position={[0.024, 3.35, 7.25]}
-        rotation={[0, Math.PI / 2, 0]}
-        scale={[2.86, 0.62, 1]}
-      />
-
-      {/* === BIURO & WC WALLS === */}
-      <mesh position={[1.55, H / 2, 10.575]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-        <boxGeometry args={[3.1, H, 0.15]} />
-      </mesh>
-      <mesh position={[3.55, 2.9, 10.575]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[0.9, 1.6, 0.15]} />
-      </mesh>
-      <mesh position={[4.325, H / 2, 10.575]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-        <boxGeometry args={[0.65, H, 0.15]} />
-      </mesh>
-      <mesh position={[4.575, H / 2, 12.5]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-        <boxGeometry args={[0.15, H, 4.0]} />
-      </mesh>
-      <mesh position={[4.95, H / 2, 12.575]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-        <boxGeometry args={[0.6, H, 0.15]} />
-      </mesh>
-      <mesh position={[5.7, 2.9, 12.575]} material={sharedMaterials.wallShort} receiveShadow>
-        <boxGeometry args={[0.9, 1.6, 0.15]} />
-      </mesh>
-      <mesh position={[6.375, H / 2, 12.575]} material={sharedMaterials.wallShort} castShadow receiveShadow>
-        <boxGeometry args={[0.45, H, 0.15]} />
-      </mesh>
+        )}
+      </group>
 
       {/* === MERGED STATIC DETAILS (frames, trims, plinths, bollards, doors, WC fixtures, fire extinguishers, 400V panel) === */}
       <mesh geometry={staticDetailGeoms.detailsGeom} material={sharedMaterials.trimVC} receiveShadow />
@@ -673,14 +643,6 @@ export const Hall: React.FC<HallProps> = React.memo(({
           side={THREE.FrontSide}
         />
       </mesh>
-
-      {/* === INSTANCED CEILING LED LUMINAIRES + MERGED OVERHEAD UTILITIES === */}
-      {showCeilingLights && (
-        <group>
-          <InstancedLedFixtures fixtures={ledFixtures} rayTracing={rayTracing} />
-          <mesh geometry={staticDetailGeoms.overheadGeom} material={sharedMaterials.trimVC} />
-        </group>
-      )}
 
       {/* === ZERO-DOM GPU ZONE & BAY LABELS === */}
       {showLabels && cameraMode !== 'walkthrough' && (
