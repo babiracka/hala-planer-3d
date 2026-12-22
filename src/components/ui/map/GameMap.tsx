@@ -1,0 +1,46 @@
+import React, { useCallback, useEffect, useRef } from 'react';
+import { registerBuiltInMapLayers } from '../../../utils/mapData';
+import type { MapSources } from '../../../utils/mapMarkers';
+import { isUiModalOpen } from '../../../utils/uiModal';
+import { Minimap } from './Minimap';
+import { WorldMap } from './WorldMap';
+import './GameMap.css';
+
+registerBuiltInMapLayers();
+
+interface GameMapProps extends MapSources {
+  showMinimap: boolean;
+  isMobile: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** Minimap plus the big map behind the M key */
+export const GameMap: React.FC<GameMapProps> = ({ showMinimap, isMobile, open, onOpenChange, ...live }) => {
+  const sources = useRef<MapSources>(live);
+  sources.current = live;
+
+  useEffect(() => {
+    if (open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      onOpenChange(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onOpenChange]);
+
+  const show = useCallback(() => {
+    if (!isUiModalOpen()) onOpenChange(true);
+  }, [onOpenChange]);
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+
+  return (
+    <>
+      {showMinimap && <Minimap sources={sources} isMobile={isMobile} onOpen={show} />}
+      {open && <WorldMap sources={sources} onClose={close} />}
+    </>
+  );
+};
