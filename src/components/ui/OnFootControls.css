@@ -1,0 +1,125 @@
+.gesture-wheel {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(2, 6, 23, 0.45) 0, rgba(2, 6, 23, 0) 62vmin);
+  animation: gesture-wheel-in 0.12s ease-out;
+}
+
+.gesture-wheel.touch {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.gesture-wheel > * {
+  grid-area: 1 / 1;
+}
+
+.gesture-wheel svg {
+  width: min(380px, 88vmin);
+  height: min(380px, 88vmin);
+}
+
+.gesture-wheel .hub {
+  fill: rgba(2, 6, 23, 0.72);
+}
+
+.gesture-wheel path {
+  fill: rgba(15, 23, 42, 0.86);
+  stroke: rgba(148, 163, 184, 0.28);
+  stroke-width: 1;
+}
+
+.gesture-wheel text {
+  font-size: 34px;
+}
+
+.gesture-wheel .selected path {
+  fill: rgba(37, 99, 235, 0.94);
+  stroke: #93c5fd;
+}
+
+.gesture-wheel .selected text {
+  font-size: 44px;
+}
+
+.gesture-wheel-name {
+  width: min(108px, 25vmin);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.25;
+  color: #cbd5e1;
+  text-shadow: 0 1px 4px rgba(2, 6, 23, 0.9);
+}
+
+.gesture-wheel-name strong {
+  font-size: 15px;
+  color: #ffffff;
+}
+
+@keyframes gesture-wheel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.onfoot-buttons {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onfoot-buttons button {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.onfoot-buttons button:active,
+.onfoot-buttons button.active {
+  background: rgba(37, 99, 235, 0.88);
+  border-color: #93c5fd;
+  color: #ffffff;
+}
+
+/* Clear of the car door / sofa prompt above the bottom bar */
+@media (orientation: portrait) {
+  .onfoot-buttons {
+    top: 36%;
+  }
+}
+
+/* Clear of the side panel tab */
+@media (orientation: landscape) and (max-height: 480px) {
+  .onfoot-buttons {
+    top: 58%;
+  }
+}
+
+/* The buttons replace these key hints on touch screens */
+.onfoot-buttons ~ .walkthrough-hud .hint-moves {
+  display: none;
+}
