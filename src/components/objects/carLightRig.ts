@@ -137,7 +137,7 @@ export class CarLightRig {
       for (const box of spec[key] ?? []) {
         const sides = box[0] < 0 ? [1] : [1, -1];
         for (const sign of sides) {
-          const centre = this.cutLamp(sources, box, sign, pos, uv, col);
+          const centre = this.cutLamp(sources, box, sign, pos, uv, col, spec.procedural);
           if (centre && key === 'head') this.headlights[sign > 0 ? 0 : 1] = centre;
         }
       }
@@ -170,7 +170,8 @@ export class CarLightRig {
     sign: number,
     pos: number[],
     uv: number[],
-    col: number[]
+    col: number[],
+    placed = false
   ): THREE.Vector3 | null {
     const bounds = new THREE.Box3();
     let tris = 0;
@@ -183,9 +184,10 @@ export class CarLightRig {
       for (let i = 0; i + 2 < count; i += 3) {
         for (let k = 0; k < 3; k++) _v[k].fromBufferAttribute(p, index ? index.getX(i + k) : i + k);
         const [a, b, c] = _v;
+        if (placed) for (const v of _v) v.applyMatrix4(_rel);
         if (box && !inBox(box, sign, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3)) continue;
         for (const v of _v) {
-          v.applyMatrix4(_rel);
+          if (!placed) v.applyMatrix4(_rel);
           bounds.expandByPoint(v);
           pos.push(v.x, v.y, v.z);
           uv.push(0.5, 0.5);

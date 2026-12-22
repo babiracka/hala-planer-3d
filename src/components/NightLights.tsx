@@ -8,6 +8,7 @@ import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } fro
 import { CAR_LIGHTS, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
+import { HALINA } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isAway } from '../utils/s67';
 import { getSprungBody } from '../utils/sprungBody';
@@ -133,7 +134,9 @@ function beamReach(x: number, z: number, dx: number, dz: number, yaw: number, ga
 let litInside = false;
 let litGate = false;
 function reachesPoint(x: number, z: number): boolean {
-  return isPositionInsideHall(x, z) === litInside || (litGate && z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX);
+  if (isPositionInsideHall(x, z) === litInside) return true;
+  if (!litGate) return false;
+  return (z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX) || (z > HALINA.GATE_Z_MIN && z < HALINA.GATE_Z_MAX);
 }
 
 /** Bogdan's autopilot has no pedals: it brakes on the last metres of its route (see stepBogdanAlongWaypoints) */
@@ -274,7 +277,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         const g = carGroupRefs.current[car.id];
         const autopilot = shuttle && car.id === bogdanRuntime.bogdanId;
         const spec = CAR_LIGHTS[car.kind];
-        const body = g && getSprungBody(g);
+        const body = g && (spec?.procedural ? g : getSprungBody(g));
         let entry = lit.get(car.id);
         if ((!car.occupied && !autopilot) || !spec || !g || !body || used >= MAX_CARS) {
           if (entry) {

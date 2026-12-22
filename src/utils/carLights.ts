@@ -27,6 +27,8 @@ export interface CarLightSpec {
   reverse?: LampBox[];
   /** Names of the model's lamp materials (lowercase); keeps bodywork inside a box dark */
   material: RegExp;
+  /** Model put together from primitives in code: no sprung body, every mesh has its own place */
+  procedural?: boolean;
 }
 
 const E46: CarLightSpec = {
@@ -51,6 +53,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     stop: [[-0.1, 0.1, 0.8, 0.87, -1.9, -1.85]],
     reverse: [[0.4, 0.53, 0.62, 0.78, -1.9, -1.82]],
     material: /redglass|clearglass/,
+  },
+  mazda_mx5_na: {
+    head: [[0.38, 0.58, 0.62, 0.82, 1.5, 1.6]],
+    tail: [[0.34, 0.7, 0.48, 0.64, -2, -1.88]],
+    material: /^na-lamp$/,
+    procedural: true,
   },
   bmw_e46_compact: E46,
   bmw_e46_coupe: scaled(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),
