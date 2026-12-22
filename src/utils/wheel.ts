@@ -299,7 +299,8 @@ export class WheelCapture {
 
   poll(now: number): (Binding & { id: string }) | null {
     for (const gp of navigator.getGamepads()) {
-      if (!gp?.connected) continue;
+      // An ordinary pad lying next to the wheel stays a pad
+      if (!gp?.connected || !looksLikeWheel(gp)) continue;
       for (let i = 0; i < gp.axes.length; i++) {
         const hit = this.watch(gp, 'axis', i, gp.axes[i], now);
         if (hit) return hit;

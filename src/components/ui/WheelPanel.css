@@ -1,8 +1,8 @@
-/* Steering wheel button and settings (WheelPanel.tsx); the button sits above the FPS badge */
+/* Steering wheel button and settings (WheelPanel.tsx); the bottom left corner belongs to chat and voice */
 .wheel-pill {
   position: absolute;
-  bottom: 42px;
-  left: 12px;
+  top: 56px;
+  left: 16px;
   z-index: 38;
   display: inline-flex;
   align-items: center;

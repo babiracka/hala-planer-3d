@@ -1316,7 +1316,7 @@ export function App() {
         device === 'wheel'
           ? 'Kierownica podłączona'
           : device === 'new-wheel'
-            ? 'Wykryto kierownicę. Ustaw ją przyciskiem „Kierownica”'
+            ? 'Wykryto kierownicę lub inny kontroler. Ustaw go przyciskiem „Kierownica”'
             : cameraMode === 'walkthrough'
               ? 'Pad podłączony'
               : 'Pad podłączony. Przycisk Menu: spacer po hali'
