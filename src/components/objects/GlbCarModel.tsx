@@ -12,6 +12,8 @@ import { CarDamageRig } from './carDamageRig';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
+import { getRimMaterial } from '../../utils/rimDesignGeometry';
+import { releaseRims } from '../../utils/rimRig';
 import { releaseTireStretch } from '../../utils/tireStretch';
 import { areHeadlightsOn } from '../../utils/carLights';
 import { attachMx5NaCustomKit, isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
@@ -794,6 +796,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
     apply(getBodyKitMaterial());
+    apply(getRimMaterial());
   });
 
   // Universal body kit (workshop): one extra mesh, none when nothing is fitted
@@ -802,15 +805,17 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   }, [bodyKit, kind, tuning, bodyColor]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
-  // Free this car's stretched tyres on unmount (declared before the pose effect, which rebuilds them)
+  // Free this car's reshaped tyres and rims on unmount (declared before the pose effect, which rebuilds them)
   useEffect(() => {
     const rig = wrapper.userData.wheelRig as WheelRig | undefined;
     return () => {
-      if (rig) releaseTireStretch(rig);
+      if (!rig) return;
+      releaseTireStretch(rig);
+      releaseRims(rig);
     };
   }, [wrapper]);
 
-  // Tuning: ride height, camber / toe / spacers, tyre size (only tyre stretch rebuilds geometry)
+  // Tuning: ride height, camber / toe / spacers, tyres and rims (geometry is rebuilt only when their shape changes)
   useEffect(() => {
     applyTuningPose(wrapper, (wrapper.userData.wheelRig as WheelRig | undefined) ?? null, kind, tuning);
     requestShadowMapUpdate(2);
