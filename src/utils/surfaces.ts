@@ -14,7 +14,13 @@ import {
   SITE_TRACK,
   pointInPolygon,
 } from './smardzowSite';
-import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, RACE_TRACK_LINES, RACE_TRACK_RUNWAY } from './raceTrack';
+import {
+  getTorKrzywaKerbStrips,
+  RACE_TRACK_ACCESS,
+  RACE_TRACK_ACCESS_WIDTH,
+  RACE_TRACK_LINES,
+  RACE_TRACK_RUNWAY,
+} from './raceTrack';
 
 /**
  * Surface-dependent driving: map of what lies under each wheel + per-surface tire parameters.
@@ -36,6 +42,7 @@ export enum Surface {
   Paving = 3,
   Gravel = 4,
   Grass = 5,
+  Kerb = 6,
 }
 
 export type SurfaceFx = 'rubber' | 'dust' | 'mud';
@@ -186,6 +193,25 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     puffB: 0.18,
     puffAmount: 1.1,
   },
+  // Surface.Kerb — raised red-white FIA rumble strip: bumpy, slightly lower grip, kicks suspension & rumbles
+  {
+    label: 'Tarka',
+    longGrip: 0.88,
+    latGrip: 0.82,
+    stiffness: 0.8,
+    rollRes: 0.28,
+    rollDrag: 0.005,
+    topSpeed: 0.95,
+    roughness: 0.82,
+    fx: 'rubber',
+    markR: 0.1,
+    markG: 0.1,
+    markB: 0.11,
+    puffR: 0.86,
+    puffG: 0.88,
+    puffB: 0.9,
+    puffAmount: 0.85,
+  },
 ];
 
 export interface SurfaceZone {
@@ -233,6 +259,8 @@ const SITE_LAYERS: Layer[] = [
   poly(ESTATE_POLYGON, Surface.Concrete),
   ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
   line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
+  // Raised Tor Krzywa kerbs (painted last so riding a kerb triggers rumble audio & suspension kick)
+  ...getTorKrzywaKerbStrips().map((k) => line(k.pts, k.width + 0.35, Surface.Kerb)),
 ];
 
 let siteGrid: Uint8Array | null = null;

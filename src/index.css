@@ -2341,3 +2341,154 @@ textarea {
   font-weight: 700;
   opacity: 0.85;
 }
+
+/* === TOR KRZYWA LAP TIMER & ENTRY CHUTE PROMPT === */
+.track-timer-overlay {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  max-width: calc(100vw - 24px);
+}
+
+.track-timer-prompt,
+.track-timer-bar {
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  color: #f8fafc;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.55);
+}
+
+.track-timer-prompt {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.track-timer-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.track-timer-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.track-timer-sub {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.track-timer-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.track-timer-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.track-timer-bar.armed {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.track-timer-bar.running {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.track-timer-lap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.track-timer-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+}
+
+.track-timer-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #cbd5e1;
+  padding-left: 10px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.track-timer-split.best {
+  color: #fde047;
+}
+
+.track-timer-armed-text {
+  font-size: 12.5px;
+  color: #fef3c7;
+}
+
+.track-timer-icon-red {
+  color: #ef4444;
+  flex-shrink: 0;
+}
+
+.track-timer-icon-amber {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.track-timer-icon-green {
+  color: #22c55e;
+  flex-shrink: 0;
+}
+
+.track-timer-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.track-timer-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #ffffff;
+}

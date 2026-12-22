@@ -44,6 +44,7 @@ const SURFACE_SOUND: Record<Surface, SurfaceSound> = {
   [Surface.Paving]: { squeal: 0.7, squealPitch: 1.0, crunch: 0, swish: 0, roll: 0.9, rollBright: 1.2, rattle: 0.6 },
   [Surface.Gravel]: { squeal: 0, squealPitch: 1, crunch: 1, swish: 0.15, roll: 0.85, rollBright: 0.8, rattle: 0.25 },
   [Surface.Grass]: { squeal: 0, squealPitch: 1, crunch: 0.05, swish: 1, roll: 0.35, rollBright: 0.45, rattle: 0.1 },
+  [Surface.Kerb]: { squeal: 0.72, squealPitch: 0.86, crunch: 0.22, swish: 0, roll: 1.55, rollBright: 1.4, rattle: 2.1 },
 };
 
 const TAU = 0.04;
@@ -72,6 +73,9 @@ export class TireVoice {
   private readonly rattleOsc: OscillatorNode;
   private readonly rattleDepth: GainNode;
   private readonly rollGain: GainNode;
+  private readonly kerbOsc: OscillatorNode;
+  private readonly kerbLp: BiquadFilterNode;
+  private readonly kerbGain: GainNode;
   private wobble = Math.random() * 10;
   readonly debug = { squeal: 0, squealFreq: 0, crunch: 0, swish: 0, roll: 0, rollCutoff: 0, surface: 'hard' as string };
 
@@ -158,10 +162,25 @@ export class TireVoice {
     this.rollAm.connect(this.rollGain);
     this.rollGain.connect(this.out);
 
+    // --- raised FIA kerb rumble strip ("tarka" rhythmic low thump/buzz) ---
+    this.kerbOsc = ctx.createOscillator();
+    this.kerbOsc.type = 'sawtooth';
+    this.kerbOsc.frequency.value = 48;
+    this.kerbLp = ctx.createBiquadFilter();
+    this.kerbLp.type = 'lowpass';
+    this.kerbLp.frequency.value = 230;
+    this.kerbLp.Q.value = 2.2;
+    this.kerbGain = ctx.createGain();
+    this.kerbGain.gain.value = 0;
+    this.kerbOsc.connect(this.kerbLp);
+    this.kerbLp.connect(this.kerbGain);
+    this.kerbGain.connect(this.out);
+
     const t = ctx.currentTime;
     this.squealTone.start(t);
     this.squealVib.start(t);
     this.rattleOsc.start(t);
+    this.kerbOsc.start(t);
   }
 
   update(input: TireInput, dt: number): void {
@@ -175,8 +194,10 @@ export class TireVoice {
     let bright = 0;
     let rattle = 0;
     let hardWheels = 0;
+    let kerbWheels = 0;
     const w = input.wheels;
     for (let i = 0; i < 4; i++) {
+      if (w[i] === Surface.Kerb) kerbWheels++;
       const s = SURFACE_SOUND[w[i] as Surface] ?? SURFACE_SOUND[Surface.Concrete];
       squeal += s.squeal * 0.25;
       if (s.squeal > 0) {
@@ -230,6 +251,14 @@ export class TireVoice {
     this.rattleOsc.frequency.setTargetAtTime(Math.max(1, speed * 2.2), t, 0.1);
     this.rattleDepth.gain.setTargetAtTime(rattle * 0.45, t, 0.1);
 
+    // Raised FIA kerb rumble: pitch & intensity scale with speed and wheels on the kerb
+    const kerbAmt = kerbWheels > 0 ? (0.45 + kerbWheels * 0.14) * moving : 0;
+    const kerbGain = kerbAmt * (0.12 + 0.16 * speedF);
+    const kerbFreq = 26 + Math.min(82, speed * 3.6);
+    this.kerbOsc.frequency.setTargetAtTime(kerbFreq, t, 0.04);
+    this.kerbLp.frequency.setTargetAtTime(160 + speed * 14, t, 0.05);
+    this.kerbGain.gain.setTargetAtTime(kerbGain, t, 0.025);
+
     const d = this.debug;
     d.squeal = squealGain;
     d.squealFreq = squealFreq;
@@ -247,6 +276,7 @@ export class TireVoice {
     this.crunchGain.gain.setTargetAtTime(0, t, 0.05);
     this.swishGain.gain.setTargetAtTime(0, t, 0.05);
     this.rollGain.gain.setTargetAtTime(0, t, 0.05);
+    this.kerbGain.gain.setTargetAtTime(0, t, 0.04);
     this.debug.squeal = 0;
     this.debug.crunch = 0;
     this.debug.swish = 0;

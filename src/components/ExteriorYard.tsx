@@ -4,6 +4,7 @@ import { CameraMode, HALL } from '../types';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, RACE_TRACK_LINES, RACE_TRACK_RUNWAY } from '../utils/raceTrack';
+import { TorKrzywaProps } from './TorKrzywaProps';
 import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
 import {
   ESTATE_POLYGON,
@@ -549,6 +550,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       <mesh geometry={mergedGeoms.neighborWallsGeom} material={materials.neighborWall} castShadow receiveShadow />
       <mesh geometry={mergedGeoms.neighborRoofsGeom} material={materials.neighborRoof} castShadow receiveShadow />
       <mesh geometry={mergedGeoms.detailsGeom} material={materials.detailsVC} receiveShadow />
+
+      {/* Tor Krzywa kerbs (tarki), traffic cones (pachołki), tire walls, organizer building & start/finish line */}
+      <TorKrzywaProps />
 
       {/* Exterior LED floodlight emitter */}
       <mesh position={[-0.385, 3.43, 7.25]}>

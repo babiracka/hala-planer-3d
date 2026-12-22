@@ -36,6 +36,7 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -1234,6 +1235,8 @@ export function App() {
           speakingPeerIds={voice.speaking}
         />
         <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
+
+        <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls

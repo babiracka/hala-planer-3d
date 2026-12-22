@@ -1,5 +1,5 @@
 import type { WallBox2D } from './geometry';
-import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH } from './raceTrack';
+import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, TOR_KRZYWA_OBSTACLES } from './raceTrack';
 
 /**
  * Real-world layout of the walled industrial estate in Smardzów around our hall, in hall coordinates
@@ -34,7 +34,7 @@ export const SITE_BOUNDS = {
   X_MIN: -215.0,
   X_MAX: 235.0,
   Z_MIN: -450.0,
-  Z_MAX: 275.0,
+  Z_MAX: 295.0,
 } as const;
 
 /** Neighbouring buildings at yard level (our own long hall is modelled separately in ExteriorYard / geometry) */
@@ -375,6 +375,7 @@ export const SITE_OBSTACLES: WallBox2D[] = [
   ...SITE_SILOS.flatMap((s) => circleObstacles(s.x, s.z, s.r, s.name)),
   ...wallObstacles(),
   { xMin: SITE_GATE_LEAF.xMin, xMax: SITE_GATE_LEAF.xMax, zMin: SITE_GATE_LEAF.zMin, zMax: SITE_GATE_LEAF.zMax, name: 'Skrzydło bramy' },
+  ...TOR_KRZYWA_OBSTACLES,
   ...SITE_TREES.filter((t) => inBounds(t.pos[0], t.pos[2], 1)).map((t) => {
     const r = 0.22 * t.scale + 0.05;
     return { xMin: t.pos[0] - r, xMax: t.pos[0] + r, zMin: t.pos[2] - r, zMax: t.pos[2] + r, name: 'Drzewo' };

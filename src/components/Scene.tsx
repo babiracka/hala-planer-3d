@@ -61,6 +61,7 @@ import { PanJanek } from './objects/PanJanek';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { updateTvScreenAnimation } from '../utils/textures';
+import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -707,6 +708,7 @@ const WalkthroughController: React.FC<{
       chaseCamInitialized.current = false;
       smoothDriftLookYaw.current = 0;
       publishDrivingTelemetry(INITIAL_DRIVING_TELEMETRY);
+      resetTrackTimer();
       requestShadowMapUpdate(2);
       if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
     }
@@ -1235,6 +1237,9 @@ const WalkthroughController: React.FC<{
           speed: speedMag,
         });
       }
+
+      // Update Tor Krzywa entry-chute prompt & roundabout lap timer (zero React overhead)
+      stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {

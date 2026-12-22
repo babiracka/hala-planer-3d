@@ -483,8 +483,23 @@ function surfaceDrag(
   return (sc.leftRoll + sc.rightRoll) * 0.5 + (sc.leftRollDrag + sc.rightRollDrag) * 0.5 * absV;
 }
 
-/** Small random body shake on rough ground (paving rattle, grass ruts), scaled by speed. */
+/** Small random body shake on rough ground + raised-kerb roll lift & rumble kick. */
 function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number): void {
+  const ws = ds.wheelSurfaces;
+  const leftKerb = (ws[0] === Surface.Kerb ? 0.5 : 0) + (ws[2] === Surface.Kerb ? 0.5 : 0);
+  const rightKerb = (ws[1] === Surface.Kerb ? 0.5 : 0) + (ws[3] === Surface.Kerb ? 0.5 : 0);
+  const anyKerb = leftKerb + rightKerb;
+
+  if (anyKerb > 0) {
+    // Kerb sits physically higher than the asphalt: tilts the car away from the raised side
+    ds.bodyRoll += (rightKerb - leftKerb) * 0.036;
+    if (speed > 0.6) {
+      const rumble = Math.sin(performance.now() * 0.045 * Math.min(18, speed)) * Math.min(1, speed / 8);
+      ds.bodyPitch += rumble * 0.011 * anyKerb;
+      ds.bodyRoll += rumble * 0.013 * anyKerb;
+    }
+  }
+
   if (roughness <= 0.01 || speed < 0.5) return;
   const amp = roughness * Math.min(1, speed / 9);
   ds.bodyRoll += (Math.random() - 0.5) * 0.012 * amp;
