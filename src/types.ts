@@ -19,6 +19,7 @@ export type ObjectKind =
   | 'mini_cooper_2000'
   | 'mazda_rx7_fc'
   | 'nissan_300zx'
+  | 'mazda_929_hb'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -302,6 +303,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#d9a514',
     doorSwing: 0.95,
     description: '4,31 × 1,79 × 1,25 m • Żółta perła, V6 biturbo • Drzwi +0,95 m/str.',
+  },
+  mazda_929_hb: {
+    kind: 'mazda_929_hb',
+    name: 'Mazda 929 Coupe 2.0i (HB)',
+    shortName: '929 HB Coupe',
+    category: 'car',
+    width: 1.69,
+    length: 4.64,
+    height: 1.355,
+    defaultColor: '#dcdad2',
+    doorSwing: 0.95,
+    description: '4,64 × 1,69 × 1,36 m • Kremowa biel, wysuwane lampy • Drzwi +0,95 m/str.',
   },
   workbench: {
     kind: 'workbench',

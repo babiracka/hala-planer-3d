@@ -63,6 +63,7 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
   mazda_rx7_fc: { widthIn: 7, etMm: 40 },
   nissan_300zx: { widthIn: 7.5, etMm: 45 },
+  mazda_929_hb: { widthIn: 5.5, etMm: 35 },
 };
 const MAX_RIM_IN = 12;
 
@@ -152,6 +153,7 @@ const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [numbe
   mini_cooper_2000: { front: [4, 13], rear: [10, -17] },
   mazda_rx7_fc: { front: [4, 36], rear: [19, 36] },
   nissan_300zx: { front: [0, 37], rear: [19, 37] },
+  mazda_929_hb: { front: [19, 45], rear: [28, 45] },
 };
 
 export interface WheelFit {
