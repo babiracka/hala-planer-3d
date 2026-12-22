@@ -106,9 +106,10 @@ export function getCityMaterials(): CityMaterials {
   const ground = groundTexture();
   const { day, night } = facadeTextures();
   shared = {
-    base: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }),
-    // Painted straight over the base in the order of its triangles: roads over lawns over estates, no z-fighting
-    overlay: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, depthTest: false, depthWrite: false }),
+    base: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
+    // Painted straight over the base in the order of its triangles: roads over lawns over estates, no z-fighting.
+    // The base is pushed back a little, so that only hills in front hide the paint
+    overlay: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, depthWrite: false }),
     buildings: new THREE.MeshLambertMaterial({ map: day, vertexColors: true, emissive: '#ffffff', emissiveMap: night, emissiveIntensity: 0 }),
     trees: new THREE.MeshLambertMaterial({ vertexColors: true }),
     treeGeometry: treeGeometry(),

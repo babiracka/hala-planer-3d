@@ -2,21 +2,23 @@
  * OpenStreetMap -> binary city tiles in public/city (format: src/city/tileFormat.ts).
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
- *   node scripts/city/build-tiles.mjs wroclaw.v8 public/city [--slice]
+ *   node scripts/city/build-tiles.mjs wroclaw.v8 nmt-folder public/city [--slice]     (nmt: see heights.mjs)
  *
  * Covers Wrocław within its administrative limits, the surroundings of the hall and a corridor along the
  * way there. `--slice` writes only the corridor and the centre. Needs Node 22.18+ (imports .ts directly).
- * Data © OpenStreetMap contributors, ODbL.
+ * Data © OpenStreetMap contributors, ODbL; terrain heights: GUGiK (open data).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
-import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, encodeTile, L_BRIDGE, L_MARKED, L_ONEWAY, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_MARKED, L_ONEWAY, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { raiseBridges } from './decks.mjs';
+import { buildGrid, loadTerrain } from './heights.mjs';
 import { buildGraph, route } from './route.mjs';
 
-const [, , input, outDir, ...opts] = process.argv;
+const [, , input, nmtDir, outDir, ...opts] = process.argv;
 const SLICE = opts.includes('--slice');
 const T = TILE_SIZE;
 const WROCLAW = 451516; // boundary relation
@@ -89,10 +91,10 @@ function clipSeg(ax, az, bx, bz, [x0, z0, x1, z1]) {
   return t0 < t1 ? [t0, t1] : null;
 }
 /** Points every 150 m at most: a tile stores whole segments, and its coordinates reach only 650 m */
-function densify(p) {
+function densify(p, step = 150) {
   const out = [p[0], p[1]];
   for (let i = 2; i < p.length; i += 2) {
-    const n = Math.ceil(Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) / 150);
+    const n = Math.ceil(Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) / step);
     for (let k = 1; k <= n; k++) out.push(p[i - 2] + ((p[i] - p[i - 2]) * k) / n, p[i - 1] + ((p[i + 1] - p[i - 1]) * k) / n);
   }
   return out;
@@ -149,7 +151,7 @@ function assemble(rel) {
 function areaKind(t) {
   if (t['area:highway'] || t.building) return -1;
   if (t.natural === 'water' || t.waterway === 'riverbank' || t.waterway === 'dock' || t.landuse === 'basin' || t.landuse === 'reservoir') return t.covered === 'yes' || t.intermittent === 'yes' ? -1 : AREA.water;
-  if (t.man_made === 'bridge') return AREA.bridge;
+  if (t.man_made === 'bridge') return -1; // drawn from its roads
   if (t.amenity === 'parking') return !t.parking || t.parking === 'surface' ? AREA.parking : -1;
   if ((t.highway === 'pedestrian' || t.highway === 'footway' || t.highway === 'service' || t.place === 'square') && (t.area === 'yes' || t.type === 'multipolygon' || t.place)) return t.highway === 'service' ? AREA.parking : AREA.plaza;
   const l = t.landuse, n = t.natural, e = t.leisure;
@@ -213,7 +215,7 @@ function heightTag(t) {
 
 // --- collect ----------------------------------------------------------------
 console.time('features');
-const areas = [], lines = [], buildings = [], parts = [];
+const areas = [], lines = [], decks = [], roadWays = [], buildings = [], parts = [];
 const NAMED = { white: 'f2f2ee', grey: '8c8c8c', gray: '8c8c8c', black: '333333', red: 'a5402f', brown: '7a5238', yellow: 'd9c37a', orange: 'c9783f', green: '6f9478', blue: '6480a8', beige: 'd9ccb0', silver: 'b8bcc0', maroon: '703030' };
 /** Colour tag -> RGB565 */
 function rgb565(c) {
@@ -254,7 +256,10 @@ for (const w of ways) {
   }
   if (t.highway || t.railway || t.waterway) {
     const l = lineOf(t);
-    if (l) for (const p of cutSite(densify(simplify(project(w.ll), 0.12)))) lines.push({ ...l, pts: p, passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name });
+    if (!l) continue;
+    if (t.bridge && t.bridge !== 'no' && l.kind !== LINE.stream) l.flags |= L_BRIDGE;
+    const pts = project(w.ll);
+    roadWays.push({ ...l, pts: l.flags & L_BRIDGE ? densify(pts, 15) : pts, layer: num(t.layer) || (l.flags & L_BRIDGE ? 1 : 0), passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name });
   }
 }
 for (const r of rels) {
@@ -263,6 +268,72 @@ for (const r of rels) {
   for (const { outer, holes } of assemble(r)) if (r.tags.building) addBuilding(r.tags, outer, holes, -r.id); else addArea(r.tags, outer, holes);
 }
 console.timeEnd('features');
+
+// --- terrain, bridges ---------------------------------------------------------
+console.time('terrain');
+const terrain = loadTerrain(nmtDir);
+const W = 5, wet = new Map(); // 5 m cells under water, by 500 m block
+for (const a of areas) {
+  if (a.kind !== AREA.water || areaOf(a.outer) < 400) continue;
+  const q = bbox(a.outer), rings = [a.outer, ...a.holes];
+  for (let j = Math.floor(q[1] / W); j <= q[3] / W; j++) {
+    const z = (j + 0.5) * W, cuts = [];
+    for (const r of rings) for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) if (r[i + 1] > z !== r[k + 1] > z) cuts.push(((r[k] - r[i]) * (z - r[i + 1])) / (r[k + 1] - r[i + 1]) + r[i]);
+    cuts.sort((x, y) => x - y);
+    for (let k = 0; k + 1 < cuts.length; k += 2) for (let i = Math.ceil(cuts[k] / W - 0.5); i <= cuts[k + 1] / W - 0.5; i++) {
+      const key = Math.floor(i / 100) * 4096 + Math.floor(j / 100);
+      let g = wet.get(key); if (!g) wet.set(key, (g = new Uint8Array(10000)));
+      g[(((i % 100) + 100) % 100) * 100 + (((j % 100) + 100) % 100)] = 1;
+    }
+  }
+}
+const isWater = (x, z) => { const i = Math.floor(x / W), j = Math.floor(z / W), g = wet.get(Math.floor(i / 100) * 4096 + Math.floor(j / 100)); return !!g && g[(((i % 100) + 100) % 100) * 100 + (((j % 100) + 100) % 100)] === 1; };
+// Streets keep the ground they really run on, also next to a steep river bank
+const paved = new Set();
+for (const w of roadWays) if (w.kind >= LINE.service && !(w.flags & L_BRIDGE)) for (let i = 0; i + 3 < w.pts.length; i += 2) {
+  const [ax, az, bx, bz] = w.pts.slice(i, i + 4), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
+  for (let k = 0; k <= n; k++) paved.add(Math.round((ax + ((bx - ax) * k) / (n || 1)) / 20) * 65536 + Math.round((az + ((bz - az) * k) / (n || 1)) / 20));
+}
+const relief = buildGrid(terrain, isWater, (x, z) => paved.has(Math.round(x / 20) * 65536 + Math.round(z / 20)));
+console.timeEnd('terrain');
+console.time('decks');
+const raise = raiseBridges(roadWays, relief.at, terrain.fine, (x, z) => (isWater(x, z) ? relief.at(x, z) : null));
+for (const w of roadWays) {
+  const { pts, y, ...l } = w;
+  if (!y) { for (const p of cutSite(densify(simplify(pts, 0.12)))) lines.push({ ...l, pts: p }); continue; }
+  // Every 10 m, never under the terrain; stretches level with it are ordinary lines
+  const q = [pts[0], pts[1]], h = [y[0]];
+  for (let i = 1; i < y.length; i++) {
+    const [ax, az, bx, bz] = pts.slice(i * 2 - 2, i * 2 + 2), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 10) || 1;
+    for (let k = 1; k <= n; k++) { q.push(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n); h.push(y[i - 1] + ((y[i] - y[i - 1]) * k) / n); }
+  }
+  const over = h.map((v, i) => { const g = relief.at(q[i * 2], q[i * 2 + 1]); h[i] = Math.max(v, g + 0.02); return v - g; });
+  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.1 || over[i] > 0.1) && !isOnSite((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
+  for (let i = 1; i < h.length;) {
+    const deck = up(i), from = i - 1;
+    while (i < h.length && up(i) === deck) i++;
+    const p = q.slice(from * 2, i * 2);
+    if (deck) decks.push({ ...l, pts: p, y: h.slice(from, i) });
+    else for (const c of cutSite(densify(simplify(p, 0.12)))) lines.push({ ...l, flags: l.flags & ~L_BRIDGE, pts: c });
+  }
+}
+// Tram rails and strips that run on a wider deck take over its height
+{
+  const C = 40, near = new Map(), ck = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  for (const d of decks) if (d.kind >= LINE.service) for (let i = 1; i < d.y.length; i++) { const k = ck((d.pts[i * 2] + d.pts[i * 2 - 2]) / 2, (d.pts[i * 2 + 1] + d.pts[i * 2 - 1]) / 2); (near.get(k) ?? near.set(k, []).get(k)).push([d, i]); }
+  for (const d of decks) if (d.kind === LINE.tram) for (let i = 0; i < d.y.length; i++) {
+    const x = d.pts[i * 2], z = d.pts[i * 2 + 1];
+    let best = null;
+    for (const s of [-1, 0, 1]) for (const t of [-1, 0, 1]) for (const [o, m] of near.get(ck(x + s * C, z + t * C)) ?? []) {
+      const [ax, az, bx, bz] = o.pts.slice(m * 2 - 2, m * 2 + 2), l = (bx - ax) ** 2 + (bz - az) ** 2, u = l ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l)) : 0;
+      const dist = Math.hypot(x - ax - u * (bx - ax), z - az - u * (bz - az)), v = o.y[m - 1] + (o.y[m] - o.y[m - 1]) * u;
+      if (dist < o.width / 2 + 1.5 && Math.abs(v - d.y[i]) < 2.5 && (!best || dist < best[0])) best = [dist, v];
+    }
+    if (best) d.y[i] = best[1];
+  }
+}
+console.timeEnd('decks');
+console.log(raise);
 
 // --- building heights and looks ---------------------------------------------
 const cell = (x, z, s) => `${Math.floor(x / s)},${Math.floor(z / s)}`;
@@ -283,6 +354,7 @@ for (const o of [...buildings]) {
   if (!o.parts || o.parts.reduce((s, q) => s + q.size, 0) < o.size * 0.55) continue;
   withParts++;
   o.outline = true;
+  o.parts.forEach((q) => { q.whole = o; });
   if (!o.h) o.h = Math.max(...o.parts.map((q) => q.h));
   buildings.push(...o.parts);
 }
@@ -335,13 +407,14 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
 
 // Most Grunwaldzki: two granite portals and the suspension bands, on the axis of the mapped roadway
 {
+  const level = Math.max(...roadWays.filter((w) => w.name === 'most Grunwaldzki' && w.y).flatMap((w) => w.y));
   const span = ways.filter((w) => w.tags.name === 'most Grunwaldzki' && w.tags.highway === 'secondary').map((w) => project(w.ll))[0];
   if (span) {
     const [ax, az, bx, bz] = [span[0], span[1], span.at(-2), span.at(-1)], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
     const box = (along, across, len, wid, h, minHeight, wall) => {
       const cx = ax + ux * along - uz * across, cz = az + uz * along + ux * across, r = [];
       for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) r.push(cx + ux * s * len / 2 - uz * t * wid / 2, cz + uz * s * len / 2 + ux * t * wid / 2);
-      buildings.push({ id: 1, t: {}, outer: r, holes: [], cx, cz, box: bbox(r), size: len * wid, h, minHeight, roofHeight: 0, wall, roof: wall, kind: BUILDING.plain, variant: 0, flags: minHeight ? B_RAISED : 0 });
+      buildings.push({ id: 1, t: {}, outer: r, holes: [], cx, cz, box: bbox(r), size: len * wid, h, minHeight, roofHeight: 0, wall, roof: wall, deck: level, kind: BUILDING.plain, variant: 0, flags: minHeight ? B_RAISED : 0 });
     };
     const granite = rgb565('#a08f7c'), steel = rgb565('#5b6f78'), side = 11.2;
     for (const end of [2, L - 2]) { for (const s of [-1, 1]) box(end, s * side, 5, 4.4, 20.5, 0, granite); box(end, 0, 4.4, side * 2 - 4.4, 20.5, 13.5, granite); }
@@ -367,7 +440,10 @@ else {
       for (let k = 0; k < 9; k++) if (inRing((i + 0.1 + 0.4 * (k % 3)) * T, (j + 0.1 + 0.4 * Math.floor(k / 3)) * T, ring)) { wanted.add(key(i, j)); break; }
   }
 }
-const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], buildings: [], trees: [] }]));
+// One more ring that can be seen but not entered, so that the world does not end in a void
+const core = new Set(wanted);
+for (const k of core) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); }
+const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], decks: [], buildings: [], trees: [] }]));
 const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Math.floor((q[2] + pad) / T); i++) for (let j = Math.floor((q[1] - pad) / T); j <= Math.floor((q[3] + pad) / T); j++) { const t = tiles.get(key(i, j)); if (t) fn(t, i, j); } };
 
 // --- trees: mapped ones, rows, and a scatter in the woods ------------------
@@ -386,6 +462,14 @@ areas.sort((a, b) => a.kind - b.kind || b.a - a.a);
 for (const a of areas) bin(bbox(a.outer), 0, (t) => t.areas.push(a));
 lines.sort((a, b) => a.kind - b.kind);
 for (const l of lines) for (let i = 0, w = l.width / 2 + 1; i + 3 < l.pts.length; i += 2) bin(bbox(l.pts.slice(i, i + 4)), w, (t) => { const last = t.lines.at(-1); if (last?.l === l && last.to === i) last.to = i + 2; else t.lines.push({ l, from: i, to: i + 2 }); });
+for (const l of decks) for (let i = 0, w = l.width / 2 + 2; i + 3 < l.pts.length; i += 2) bin(bbox(l.pts.slice(i, i + 4)), w, (t) => { const last = t.decks.at(-1); if (last?.l === l && last.to === i) last.to = i + 2; else t.decks.push({ l, from: i, to: i + 2 }); });
+for (const b of buildings) {
+  if (b.deck !== undefined) { b.ground = b.deck; b.drop = b.minHeight ? 0 : 12; continue; }
+  if (b.whole) b.ground = b.whole.ground;
+  const g = []; for (let i = 0; i < b.outer.length; i += 2) g.push(relief.at(b.outer[i], b.outer[i + 1]));
+  // Next to a river the coarse terrain dips to the water: the building stays on its real ground
+  b.ground ??= Math.max(relief.at(b.cx, b.cz), isOnSite(b.cx, b.cz) ? 0 : Math.min(terrain.fine(b.cx, b.cz), Math.max(...g) + 3)); b.drop = Math.max(0, b.ground - Math.min(...g)) + 0.3;
+}
 for (const b of buildings) bin(b.box, 0, (t, i, j) => t.buildings.push([b, Math.floor(b.cx / T) === i && Math.floor(b.cz / T) === j]));
 for (const b of buildings) { const i = Math.floor(b.cx / T), j = Math.floor(b.cz / T), t = tiles.get(key(i, j)); if (t && !t.buildings.some((q) => q[0] === b)) t.buildings.push([b, true]); }
 for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isOnSite(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
@@ -443,9 +527,13 @@ for (const [k, t] of tiles) {
     if (t.buildings.some(([b]) => x > b.box[0] - 1 && x < b.box[2] + 1 && z > b.box[1] - 1 && z < b.box[3] + 1 && inRing(x, z, b.outer))) continue;
     seen.add(g); trees.push(x - ox, z - oz);
   }
+  const heights = new Float32Array(HEIGHT_N * HEIGHT_N);
+  for (let p = 0; p < HEIGHT_N; p++) for (let q = 0; q < HEIGHT_N; q++) heights[p * HEIGHT_N + q] = relief.node(rect[0] + p * HEIGHT_STEP, rect[1] + q * HEIGHT_STEP);
+  const outDecks = t.decks.map(({ l, from, to }) => ({ kind: l.kind, pave: l.pave, flags: l.flags, width: l.width, pts: local(l.pts.slice(from, to + 2)), y: l.y.slice(from / 2, to / 2 + 1) }));
   const tile = {
+    heights, decks: outDecks,
     cells: cells.map((c) => [c[0] - ox, c[1] - oz, c[2] - ox, c[3] - oz]), areas: outAreas, lines: outLines, passages, trees,
-    buildings: t.buildings.map(([b, own]) => ({ kind: b.kind, flags: own ? b.flags : b.flags | B_HIDDEN, variant: b.variant, height: b.h, minHeight: b.minHeight, roofHeight: b.roofHeight, wall: b.wall, roof: b.roof, rings: [b.outer, ...b.holes].slice(0, 255).map(local) })),
+    buildings: t.buildings.map(([b, own]) => ({ kind: b.kind, ground: b.ground, drop: b.drop, flags: own ? b.flags : b.flags | B_HIDDEN, variant: b.variant, height: b.h, minHeight: b.minHeight, roofHeight: b.roofHeight, wall: b.wall, roof: b.roof, rings: [b.outer, ...b.holes].slice(0, 255).map(local) })),
   };
   const data = encodeTile(tile);
   fs.writeFileSync(path.join(outDir, `${k}.bin`), data);
@@ -472,8 +560,8 @@ function crosses([ax, az, bx, bz], ring) {
   return false;
 }
 // Tile list as rows: { x index: "z indices" }, plus a stamp that renews cached tiles after a rebuild
-const rows = {};
-for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) (rows[i] ??= []).push(j);
-fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows }));
+const rows = {}, edge = {};
+for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) ? rows : edge)[i] ??= []).push(j);
+fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows, edge }));
 console.timeEnd('write');
 console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, skippedTiny, brokenRings, withParts });

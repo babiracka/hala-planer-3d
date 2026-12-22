@@ -23,3 +23,10 @@ export function isOnSite(x: number, z: number): boolean {
 export function isInWorld(x: number, z: number): boolean {
   return x > CITY_BOUNDS.X_MIN && x < CITY_BOUNDS.X_MAX && z > CITY_BOUNDS.Z_MIN && z < CITY_BOUNDS.Z_MAX;
 }
+
+/** Distance (m) from the hall's own map, 0 on it */
+export function siteDistance(x: number, z: number): number {
+  let best = Infinity;
+  for (const [x0, z0, x1, z1] of SITE_RECTS) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
+  return best;
+}

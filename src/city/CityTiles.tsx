@@ -26,7 +26,7 @@ const EXITS = [[34, 250], [109, -450]] as const;
 const WAKE_DISTANCE = 170;
 const SLEEP_DISTANCE = 280;
 const GROUND_Y = -HALL_ELEVATION - 0.01;
-const BASE_Y = -HALL_ELEVATION - 0.1; // above the meadow and the field of the hall's map
+const BASE_Y = GROUND_Y - 0.05;
 
 interface LiveTile { group: THREE.Group; dispose: () => void }
 
@@ -61,7 +61,7 @@ function makeTile(t: TileResult, ix: number, iz: number): LiveTile {
   add(t.base, mat.base, BASE_Y, -20, false);
   add(t.overlay, mat.overlay, GROUND_Y, -19, false);
   add(t.buildings, mat.buildings, GROUND_Y, 0, true);
-  const n = t.trees.length / 3;
+  const n = t.trees.length / 4;
   if (n > 0) {
     const trees = new THREE.InstancedMesh(mat.treeGeometry, mat.trees, n);
     const m = new THREE.Matrix4();
@@ -71,8 +71,8 @@ function makeTile(t: TileResult, ix: number, iz: number): LiveTile {
     const s = new THREE.Vector3();
     const c = new THREE.Color();
     for (let i = 0; i < n; i++) {
-      const [x, z, size] = [t.trees[i * 3], t.trees[i * 3 + 1], t.trees[i * 3 + 2]];
-      m.compose(p.set(x, GROUND_Y, z), q.setFromAxisAngle(up, x * 7.3 + z), s.set(size, size * (0.9 + (Math.abs(x * 3.7 + z) % 1) * 0.35), size));
+      const [x, y, z, size] = [t.trees[i * 4], t.trees[i * 4 + 1], t.trees[i * 4 + 2], t.trees[i * 4 + 3]];
+      m.compose(p.set(x, y + GROUND_Y, z), q.setFromAxisAngle(up, x * 7.3 + z), s.set(size, size * (0.9 + (Math.abs(x * 3.7 + z) % 1) * 0.35), size));
       trees.setMatrixAt(i, m);
       trees.setColorAt(i, c.setScalar(0.8 + (Math.abs(x * 1.3 + z * 2.1) % 1) * 0.4));
     }
@@ -100,6 +100,7 @@ class CityLoader {
   readonly stats = { tiles: 0, bytes: 0, workerMs: 0, pending: 0 };
   private worker: Worker | null = null;
   private index: Set<number> | null = null;
+  private version = '';
   private indexRequested = false;
   private pending = new Map<number, [number, number]>();
   private ready: TileReply[] = [];
@@ -116,10 +117,13 @@ class CityLoader {
     this.indexRequested = true;
     fetch(`${import.meta.env.BASE_URL}city/index.json`)
       .then((r) => r.json())
-      .then((j: { rows: Record<string, number[]> }) => {
-        this.index = new Set();
-        for (const ix in j.rows) for (const iz of j.rows[ix]) this.index.add(tileKey(Number(ix), iz));
-        setCityIndex(this.index);
+      .then((j: { v: string; rows: Record<string, number[]>; edge: Record<string, number[]> }) => {
+        const all = new Set<number>();
+        for (const ix in j.rows) for (const iz of j.rows[ix]) all.add(tileKey(Number(ix), iz));
+        setCityIndex(new Set(all));
+        for (const ix in j.edge) for (const iz of j.edge[ix]) all.add(tileKey(Number(ix), iz));
+        this.version = j.v;
+        this.index = all;
       })
       .catch(() => window.setTimeout(() => { this.indexRequested = false; }, 4000));
   }
@@ -147,7 +151,7 @@ class CityLoader {
     if (best === Infinity) return;
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
-    const url = new URL(`${import.meta.env.BASE_URL}city/${bx}_${bz}.bin`, window.location.href).href;
+    const url = new URL(`${import.meta.env.BASE_URL}city/${bx}_${bz}.bin?${this.version}`, window.location.href).href;
     this.worker!.postMessage({ key, url } satisfies TileRequest);
   }
 
@@ -163,7 +167,8 @@ class CityLoader {
     const made = makeTile(tile, at[0], at[1]);
     this.live.set(key, made);
     this.root.add(made.group);
-    addCityGround(key, { raster: tile.raster, walls: tile.walls, wallStart: tile.wallStart, wallItems: tile.wallItems });
+    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems } = tile;
+    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems });
     requestShadowMapUpdate(1);
   }
 

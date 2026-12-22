@@ -1,17 +1,23 @@
 import { TILE_SIZE } from './tileFormat';
-import { R_BUILDING, R_GRASS, R_WATER, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { DECK_SIZE, deckHeight, R_BUILDING, R_DECK, R_GRASS, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
- * What physics knows about the city: surfaces, water and walls of the tiles loaded around the player.
- * Filled by `CityTiles`, read by driving, walking and effects. Queries allocate nothing.
+ * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
+ * Filled by `CityTiles`, read by driving, walking and effects. Queries allocate nothing. Heights are metres
+ * above the yard of the hall.
  *
- * A tile that does not exist is a meadow; one that is still on its way counts as open asphalt.
+ * The world ends where the tiles do (its outermost ring is only scenery); a tile that is still on its way
+ * counts as open asphalt.
+ *
+ * Bridges put two levels over one point. Which one is meant follows from where the player is: `trackCityLevel`
+ * keeps their height, and everything near them is looked up from that level. Elsewhere the top one counts.
  */
-type Ground = Pick<TileResult, 'raster' | 'walls' | 'wallStart' | 'wallItems'>;
+type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems'>;
 
 const R_ASPHALT = 2;
 const HALF = TILE_SIZE / 2;
 const tiles = new Map<number, Ground>();
+/** Tiles one may enter */
 let existing: Set<number> | null = null;
 
 export const tileKey = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
@@ -28,19 +34,69 @@ function rasterAt(x: number, z: number): number {
   return t.raster[Math.floor(z - iz * TILE_SIZE) * TILE_SIZE + Math.floor(x - ix * TILE_SIZE)];
 }
 
+/** How far above the level one is on a surface may lie and still be stepped or rolled onto (m) */
+const STEP_UP = 0.7;
+/** Beyond this distance the player's level says nothing (m) */
+const LEVEL_RANGE = 40;
+let [levelX, levelZ, level] = [NaN, NaN, NaN];
+
+const levelAt = (x: number, z: number): number => (Math.abs(x - levelX) < LEVEL_RANGE && Math.abs(z - levelZ) < LEVEL_RANGE ? level : NaN);
+
+/** Surface code of the deck found by the last `cityHeightAt`, -1 = it was the terrain */
+let onDeck = -1;
+
+/** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
+export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
+  onDeck = -1;
+  const ix = Math.floor(x / TILE_SIZE);
+  const iz = Math.floor(z / TILE_SIZE);
+  const t = tiles.get(tileKey(ix, iz));
+  if (!t) return near === near ? near : 0;
+  const lx = x - (ix + 0.5) * TILE_SIZE;
+  const lz = z - (iz + 0.5) * TILE_SIZE;
+  let h = terrainAt(t.heights, lx, lz);
+  if (!(t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)] & R_DECK)) return h;
+  const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
+  for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
+    const o = t.deckItems[i] * DECK_SIZE;
+    const y = deckHeight(t.decks, o, lx, lz, 0.4);
+    if (y > h && !(y > near + STEP_UP)) { h = y; onDeck = t.decks[o + 7]; }
+  }
+  return h;
+}
+
+/** Follows the player (their car, or themselves on foot) from bridge to street; once per frame off the site */
+export function trackCityLevel(x: number, z: number): void {
+  level = cityHeightAt(x, z);
+  levelX = x;
+  levelZ = z;
+}
+
 /** Value of the `Surface` enum under a point off the hall's own map */
 export function citySurfaceAt(x: number, z: number): number {
-  const r = rasterAt(x, z) & ~R_BUILDING;
-  return r === R_WATER ? R_GRASS : r;
+  const r = rasterAt(x, z);
+  if (r & R_DECK) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
+  return (r & 7) === R_WATER ? R_GRASS : r & 7;
 }
 
 export function isCityWater(x: number, z: number): boolean {
-  return (rasterAt(x, z) & ~R_BUILDING) === R_WATER;
+  const r = rasterAt(x, z);
+  if ((r & 7) !== R_WATER) return false;
+  if (r & R_DECK) cityHeightAt(x, z); else return true;
+  return onDeck < 0;
 }
 
 export function isCityBuilding(x: number, z: number): boolean {
-  return (rasterAt(x, z) & R_BUILDING) !== 0;
+  const r = rasterAt(x, z);
+  if (!(r & R_BUILDING)) return false;
+  if (r & R_DECK) cityHeightAt(x, z); else return true;
+  return onDeck < 0;
 }
+
+const isBeyondCity = (x: number, z: number): boolean => !!existing && !existing.has(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
+
+/** Height from which walls are felt: a little above the ground at the one who bumps into them */
+let wallFrom = 0;
 
 /** Calls `hit` with every wall near the box until it returns true; the same wall may come up twice */
 function someWall(x0: number, z0: number, x1: number, z1: number, hit: (ax: number, az: number, bx: number, bz: number) => boolean): boolean {
@@ -59,6 +115,7 @@ function someWall(x0: number, z0: number, x1: number, z1: number, hit: (ax: numb
             const w = t.wallItems[i] * 4;
             const mx = ox + HALF;
             const mz = oz + HALF;
+            if (t.wallY[w / 2 + 1] < wallFrom || t.wallY[w / 2] > wallFrom + 1) continue; // passes under or over
             if (hit(t.walls[w] + mx, t.walls[w + 1] + mz, t.walls[w + 2] + mx, t.walls[w + 3] + mz)) return true;
           }
         }
@@ -98,7 +155,8 @@ function wallCrossesBox(ax: number, az: number, cx: number, cz: number): boolean
 
 /** A car (rectangle) against the city's buildings and trees */
 export function hitsCityWall(x: number, z: number, rotY: number, width: number, length: number): boolean {
-  if (isCityBuilding(x, z)) return true;
+  if (isBeyondCity(x, z) || isCityBuilding(x, z)) return true;
+  wallFrom = cityHeightAt(x, z) + 0.3;
   bx = x;
   bz = z;
   bCos = Math.cos(rotY);
@@ -137,6 +195,8 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   wx = x;
   wz = z;
   wr = radius;
+  if (isBeyondCity(x, z) && levelX === levelX) { out[0] = levelX; out[1] = levelZ; return out; }
+  wallFrom = cityHeightAt(x, z) + 0.3;
   if (isCityWater(wx, wz) || isInsideBuilding(wx, wz)) stepToDryLand();
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);
   out[0] = wx;

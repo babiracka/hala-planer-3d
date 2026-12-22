@@ -1,5 +1,5 @@
 import { CITY_BOUNDS, isOnSite } from '../city/bounds';
-import { clampCityWalker } from '../city/cityWorld';
+import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { clampPoznanWalker, isPoznanSide } from './poznanTrack';
@@ -35,8 +35,12 @@ export const RAMP_Z_MIN = -61.0;
 export const RAMP_Z_MAX = 29.5;
 export const RAMP_SLOPE_RAD = Math.atan2(HALL_ELEVATION, RAMP_LENGTH);
 
-/** World ground Y relative to hall interior floor (hall = 0.0, yard = -0.50, ramp = linear slope) */
-export function getGroundY(x: number, z: number): number {
+/**
+ * World ground Y relative to hall interior floor (hall = 0.0, yard = -HALL_ELEVATION, ramp = linear slope,
+ * the city: its terrain and bridges). Under and on a bridge the level near `nearY` counts, by default the player's.
+ */
+export function getGroundY(x: number, z: number, nearY?: number): number {
+  if (!isOnSite(x, z) && !isPoznanSide(x, z)) return cityHeightAt(x, z, nearY === undefined ? undefined : nearY + HALL_ELEVATION) - HALL_ELEVATION;
   if (x >= -0.25 && x <= 24.5 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
     return 0;
   }

@@ -2,11 +2,14 @@
  * Binary city tile: 500 x 500 m, written by `scripts/city/build-tiles.mjs`, read by the tile worker.
  *
  * Little endian. Points are int16 pairs (x, z) in steps of 2 cm from the tile's CENTRE, so a building may
- * reach 400 m past the edge of its tile. No dependencies and only erasable TypeScript: Node runs this file as is.
+ * reach 400 m past the edge of its tile. Heights are int16 centimetres above the ground at the hall. No dependencies and only erasable TypeScript: Node runs this file as is.
  */
 export const TILE_SIZE = 500;
 export const POINT_STEP = 0.02;
-const MAGIC = 0x3157; // "W1"
+/** Terrain grid: a height every 20 m, 26 x 26 per tile, edges shared with the neighbours */
+export const HEIGHT_STEP = 20;
+export const HEIGHT_N = TILE_SIZE / HEIGHT_STEP + 1;
+const MAGIC = 0x3257; // "W2"
 
 /** Ground areas, in painting order (later ones cover earlier ones) */
 export const AREA = {
@@ -46,7 +49,12 @@ export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centr
 
 export interface TileArea { kind: number; rings: Ring[] }
 export interface TileLine { kind: number; pave: number; flags: number; width: number; pts: Ring }
+/** Road, path or railway above the terrain: a bridge (L_BRIDGE, open underneath) or the embankment leading to it */
+export interface TileDeck extends TileLine { y: number[] }
 export interface TileBuilding {
+  /** Ground at the building, and how far below that its lowest corner reaches (m) */
+  ground: number;
+  drop: number;
   kind: number;
   flags: number;
   variant: number;
@@ -65,7 +73,10 @@ export interface TilePassage { half: number; pts: Ring }
 export interface CityTile {
   /** Ground rectangles x0, z0, x1, z1: the whole tile, less the area of the hall's own map */
   cells: number[][];
+  /** HEIGHT_N x HEIGHT_N ground heights (m), index ix * HEIGHT_N + iz */
+  heights: Float32Array;
   areas: TileArea[];
+  decks: TileDeck[];
   lines: TileLine[];
   buildings: TileBuilding[];
   passages: TilePassage[];
@@ -88,10 +99,12 @@ export function encodeTile(t: CityTile): Uint8Array {
   const rings = (r: Ring[]) => { u8(r.length); r.forEach(pts); };
   u16(MAGIC);
   u16(t.cells.length); t.cells.forEach((c) => c.forEach((v) => i16(v / POINT_STEP)));
+  for (let i = 0; i < HEIGHT_N * HEIGHT_N; i++) i16(t.heights[i] * 100);
   u16(t.areas.length); for (const a of t.areas) { u8(a.kind); rings(a.rings); }
   u16(t.lines.length); for (const l of t.lines) { u8(l.kind); u8(l.pave); u8(l.flags); u8(l.width * 5); pts(l.pts); }
+  u16(t.decks.length); for (const d of t.decks) { u8(d.kind); u8(d.pave); u8(d.flags); u8(d.width * 5); pts(d.pts); d.y.forEach((v) => i16(v * 100)); }
   u16(t.buildings.length);
-  for (const b of t.buildings) { u8(b.kind); u8(b.flags); u8(b.variant); u16(b.height * 10); u16(b.minHeight * 10); u8(b.roofHeight * 4); u16(b.wall); u16(b.roof); rings(b.rings); }
+  for (const b of t.buildings) { u8(b.kind); u8(b.flags); i16(b.ground * 100); u8(Math.min(25, b.drop) * 10); u8(b.variant); u16(b.height * 10); u16(b.minHeight * 10); u8(b.roofHeight * 4); u16(b.wall); u16(b.roof); rings(b.rings); }
   u16(t.passages.length); for (const p of t.passages) { u8(p.half * 20); pts(p.pts); }
   pts(t.trees);
   return new Uint8Array(buf.buffer, 0, o);
@@ -109,9 +122,14 @@ export function decodeTile(data: ArrayBuffer): CityTile {
   if (u16() !== MAGIC) throw new Error('not a city tile');
   return {
     cells: list(() => [i16(), i16(), i16(), i16()].map((v) => v * POINT_STEP)),
+    heights: Float32Array.from({ length: HEIGHT_N * HEIGHT_N }, () => i16() / 100),
     areas: list(() => ({ kind: u8(), rings: rings() })),
     lines: list(() => ({ kind: u8(), pave: u8(), flags: u8(), width: u8() / 5, pts: pts() })),
-    buildings: list(() => ({ kind: u8(), flags: u8(), variant: u8(), height: u16() / 10, minHeight: u16() / 10, roofHeight: u8() / 4, wall: u16(), roof: u16(), rings: rings() })),
+    decks: list(() => {
+      const d = { kind: u8(), pave: u8(), flags: u8(), width: u8() / 5, pts: pts() };
+      return { ...d, y: Array.from({ length: d.pts.length / 2 }, () => i16() / 100) };
+    }),
+    buildings: list(() => ({ kind: u8(), flags: u8(), ground: i16() / 100, drop: u8() / 10, variant: u8(), height: u16() / 10, minHeight: u16() / 10, roofHeight: u8() / 4, wall: u16(), roof: u16(), rings: rings() })),
     passages: list(() => ({ half: u8() / 20, pts: pts() })),
     trees: pts(),
   };
