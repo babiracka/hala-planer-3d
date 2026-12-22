@@ -360,7 +360,7 @@ export const EXHAUST_OPTIONS = [
 export const DIFFERENTIAL_OPTIONS = [
   { label: 'Otwarty', hint: 'Fabryka: w poślizgu buksuje jedno koło', price: 0 },
   { label: 'Szpera', hint: 'Trakcja na wyjściu, drift pod kontrolą', price: 4200 },
-  { label: 'Spaw', hint: 'Najłatwiejszy drift, ciasno skręca niechętnie', price: 350 },
+  { label: 'Spaw', hint: 'Najłatwiejszy drift, bez asysty skrętu', price: 350 },
 ] as const;
 
 /** Same parts in the front axle: they pull the car out of a corner instead of pushing it sideways */
@@ -373,7 +373,14 @@ export const FWD_DIFFERENTIAL_OPTIONS = [
 export const TIRE_COMPOUNDS = [
   { label: 'Seryjna', hint: 'Fabryczna mieszanka', price: 0, front: 1, rear: 1, breakaway: 1 },
   { label: 'Sport', hint: 'Półslick: trzyma się toru', price: 2200, front: 1.14, rear: 1.14, breakaway: 0.6 },
-  { label: 'Drift', hint: 'Przód trzyma, tył puszcza', price: 900, front: 1.05, rear: 0.88, breakaway: 1.15 },
+  { label: 'Drift', hint: 'Tył puszcza, ze szperą bez asysty skrętu', price: 900, front: 1.05, rear: 0.88, breakaway: 1.15 },
+] as const;
+
+/** A front-wheel-drive car always keeps the steering assist */
+export const FWD_TIRE_COMPOUNDS = [
+  TIRE_COMPOUNDS[0],
+  TIRE_COMPOUNDS[1],
+  { ...TIRE_COMPOUNDS[2], hint: 'Przód trzyma, tył puszcza' },
 ] as const;
 
 /** Approximate engine power (KM) for the stats bar */
@@ -603,6 +610,7 @@ export function applyTuningToDriftSpec(
     roughLoss: susp.roughLoss,
     toeDrag: susp.toeDrag,
     differential: t.differential,
+    driftTyres: t.tireCompound === 2,
     throttleOversteer: base.throttleOversteer * compound.breakaway,
     traction: widthGrip * stretchGrip(fwd ? stretchFront : stretchRear) * (fwd ? compound.front : compound.rear) * susp.traction * (1 - camberEdgeLoss(fwd ? t.camberFrontDeg : t.camberRearDeg)),
     cgScale: (base.cgScale ?? 1) * susp.cg,

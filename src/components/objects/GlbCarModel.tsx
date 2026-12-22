@@ -19,12 +19,12 @@ import { areHeadlightsOn } from '../../utils/carLights';
 import { attachMx5NaCustomKit, isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
 import {
   FIXED_WHEEL_PART_RE,
-  TIRE_NAME_RE,
   WheelPart,
   WheelZone,
   addMeshToWheelRig,
   createWheelRig,
   findWheelZones,
+  isTireName,
   splitGeometryByWheel,
   WheelRig,
 } from '../../utils/wheelRig';
@@ -47,6 +47,13 @@ export interface GlbCarConfig {
   popupMeshPrefix?: string;
   /** Lowercase node name providing the pop-up headlights hinge pivot in the GLB */
   popupPivotNode?: string;
+  /** Exact lowercase name of the tyre material, for models whose names don't say which one it is */
+  tireMaterial?: string;
+  /**
+   * Measure the model by its vertices. Needed when a mesh is rotated: its transformed bounding box
+   * comes out too big, so the car would be squashed and float above the floor.
+   */
+  preciseBounds?: boolean;
 }
 
 export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
@@ -64,6 +71,8 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     // GLTFLoader drops the dots from node names (Cube.007, Empty.005 in the file)
     popupMeshPrefix: 'cube007',
     popupPivotNode: 'empty005',
+    tireMaterial: 'material.014',
+    preciseBounds: true,
   },
   bmw_e46_compact: {
     url: '/models/bmw_318ti_e46_compact.glb',
@@ -288,14 +297,14 @@ function getOrBuildCarTemplate(
   yawGroup.add(tempClone);
   yawGroup.updateMatrixWorld(true);
 
-  let box = new THREE.Box3().setFromObject(yawGroup);
+  let box = new THREE.Box3().setFromObject(yawGroup, config.preciseBounds);
   const size = new THREE.Vector3();
   box.getSize(size);
 
   if (size.x > size.z * 1.15) {
     yawGroup.rotation.y += Math.PI / 2;
     yawGroup.updateMatrixWorld(true);
-    box = new THREE.Box3().setFromObject(yawGroup);
+    box = new THREE.Box3().setFromObject(yawGroup, config.preciseBounds);
     box.getSize(size);
   }
 
@@ -317,7 +326,7 @@ function getOrBuildCarTemplate(
   }
   yawGroup.updateMatrixWorld(true);
 
-  const finalBox = new THREE.Box3().setFromObject(yawGroup);
+  const finalBox = new THREE.Box3().setFromObject(yawGroup, config.preciseBounds);
   const finalCenter = new THREE.Vector3();
   finalBox.getCenter(finalCenter);
 
@@ -326,7 +335,7 @@ function getOrBuildCarTemplate(
   root.add(yawGroup);
   root.updateMatrixWorld(true);
 
-  const wheelZones = findWheelZones(root);
+  const wheelZones = findWheelZones(root, config.tireMaterial);
 
   // Locate optional pop-up headlights hinge pivot (in normalized car-template space)
   let popupPivot: [number, number, number] | undefined;
@@ -405,7 +414,7 @@ function getOrBuildCarTemplate(
     }
     const matName = (mat.name || '').toLowerCase();
     // Recognized tyre geometry goes to its wheel whatever its shape (spares stay with the body)
-    const isTire = TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test(matName);
+    const isTire = isTireName(meshName, matName, config.tireMaterial);
     const wheelPart: WheelPart = isTire
       ? 'tire'
       : FIXED_WHEEL_PART_RE.test(meshName) || FIXED_WHEEL_PART_RE.test(matName)
@@ -717,7 +726,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
     // Custom HKS front bumper + Bomex side skirts + chrome "おもしろい" + silver Advan SA3R rims for MX-5 NA
     if (kind === 'mazda_mx5_na' && paintMats[0]) {
-      attachMx5NaCustomKit(sprung, paintMats[0]);
+      attachMx5NaCustomKit(sprung, paintMats[0], wheelRig);
     }
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);

@@ -14,6 +14,7 @@ import {
   EXHAUST_OPTIONS,
   formatTireSize,
   FWD_DIFFERENTIAL_OPTIONS,
+  FWD_TIRE_COMPOUNDS,
   getRideHeightRange,
   getStockTire,
   getTireRanges,
@@ -159,7 +160,7 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
     const stock = getStockTire(kind);
     const ranges = getTireRanges(kind);
     return [
-      { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: TIRE_COMPOUNDS },
+      { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: CAR_DRIFT_SPECS[kind].drivetrain === 'FWD' ? FWD_TIRE_COMPOUNDS : TIRE_COMPOUNDS },
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: ranges.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: ranges.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: ranges.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
