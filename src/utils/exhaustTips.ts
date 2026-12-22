@@ -16,7 +16,7 @@ const EXHAUST_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[]>> = {
   mini_cooper_2000: [[0.06, 0.222, -1.815], [-0.068, 0.222, -1.815]],
   bmw_f11_laweta: [[0.59, 0.375, -2.39], [0.51, 0.375, -2.39]],
   // No pipe on these models: under the bumper, where the real cars have it
-  mazda_mx5_na: [[-0.45, 0.5, -1.87]],
+  mazda_mx5_na: [[-0.45, 0.25, -1.9]],
   nissan_cube: [[-0.45, 0.26, -1.93]],
   trabant: [[0.38, 0.24, -1.68]],
 };
