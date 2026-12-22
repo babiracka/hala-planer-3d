@@ -646,6 +646,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
               selected={selected}
               ceilingWarning={ceilingWarning}
               tuning={tuning}
+              liftElevation={liftElevation}
               paintFinish={paintFinish}
             />
           </Suspense>
