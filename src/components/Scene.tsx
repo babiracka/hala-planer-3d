@@ -993,6 +993,10 @@ const WalkthroughController: React.FC<{
         bGrp.rotation.order = 'YXZ';
         bGrp.rotation.set(0, bogdanRuntime.bRotY, 0);
       }
+      if (clock.getElapsedTime() - lastDriveShadowTime.current > 0.12) {
+        lastDriveShadowTime.current = clock.getElapsedTime();
+        requestShadowMapUpdate(1);
+      }
       if (done) {
         bogdanRuntime.bx = BOGDAN_HOME.x;
         bogdanRuntime.bz = BOGDAN_HOME.z;
@@ -1106,48 +1110,94 @@ const WalkthroughController: React.FC<{
             Math.min(0.99, rt.wpIdx / (BOGDAN_TO_TRACK_WAYPOINTS.length - 1))
           );
           if (arrived) {
-            rt.bRotY = Math.PI; // Facing -Z into Tor Krzywa entry chute
-            if (bGrp) bGrp.rotation.set(0, rt.bRotY, 0);
+            // Bogdan stops facing +Z in the paddock so the trailer rear faces -Z straight down the entry chute!
+            rt.bRotY = 0;
+            if (bGrp) bGrp.rotation.set(0, 0, 0);
+            rt.loadStartX = rt.trailerDeckX;
+            rt.loadStartZ = rt.trailerDeckZ;
+            rt.loadStartY = getGroundY(rt.trailerDeckX, rt.trailerDeckZ) + TRAILER_DECK_LOCAL_Y;
+            rt.loadStartRotY = rt.trailerWorldYaw;
             rt.phase = 'unloading';
             rt.phaseTime = 0;
             updateBogdanSnapshot('unloading', 1);
           }
         } else if (rt.phase === 'unloading') {
+          if (bGrp) {
+            bGrp.position.set(rt.bx, getGroundY(rt.bx, rt.bz), rt.bz);
+            bGrp.rotation.order = 'YXZ';
+            bGrp.rotation.set(0, rt.bRotY, 0);
+          }
+          // Realistic 2-stage reverse unload:
+          //  Stage 1 (0..55%): car reverses straight OFF the rear of the trailer (-Z) down to ground level
+          //  Stage 2 (55..100%): car smoothly turns 180° in the clear entry chute to face -Z toward the roundabout!
           rt.phaseTime += dt;
-          const u = Math.min(1, rt.phaseTime / 1.7);
-          const ease = u * u * (3 - 2 * u);
-          const startX = rt.trailerDeckX;
-          const startZ = rt.trailerDeckZ;
-          const startY = getGroundY(startX, startZ) + TRAILER_DECK_LOCAL_Y;
-          // Roll straight off into the Tor Krzywa red-white cone entry chute (triggers lap timer prompt!)
+          const totalDur = 2.6;
+          const u = Math.min(1, rt.phaseTime / totalDur);
+          const startX = rt.loadStartX;
+          const startZ = rt.loadStartZ;
+          const startY = rt.loadStartY;
+          const startYaw = rt.loadStartRotY;
+          const midX = startX;
+          const midZ = startZ - 7.8; // Safely clear behind the trailer rear!
+          const midY = getGroundY(midX, midZ);
           const endX = 94.5;
-          const endZ = 264.8;
+          const endZ = 259.5;
           const endY = getGroundY(endX, endZ);
-          const cx = startX + (endX - startX) * ease;
-          const cz = startZ + (endZ - startZ) * ease;
-          const cy = startY + (endY - startY) * ease;
+
+          let cx: number;
+          let cy: number;
+          let cz: number;
+          let cRot: number;
+
+          if (u < 0.55) {
+            const p = u / 0.55;
+            const ease = p * p * (3 - 2 * p);
+            cx = startX + (midX - startX) * ease;
+            cz = startZ + (midZ - startZ) * ease;
+            // Drop smoothly off the ramp during the first 60% of reversing
+            const rampP = Math.min(1, p / 0.65);
+            const rampEase = rampP * rampP * (3 - 2 * rampP);
+            cy = startY + (midY - startY) * rampEase;
+            cRot = startYaw;
+          } else {
+            const p = (u - 0.55) / 0.45;
+            const ease = p * p * (3 - 2 * p);
+            // Smooth arc swinging slightly right then aligning straight down the entry chute (-Z)
+            cx = midX + (endX - midX) * ease + Math.sin(p * Math.PI) * 1.6;
+            cz = midZ + (endZ - midZ) * ease;
+            cy = midY + (endY - midY) * ease;
+            const dYaw = Math.atan2(Math.sin(Math.PI - startYaw), Math.cos(Math.PI - startYaw));
+            cRot = startYaw + dYaw * ease;
+          }
+
           ds.x = cx;
           ds.z = cz;
-          ds.rotY = Math.PI;
+          ds.rotY = cRot;
           if (carGroup) {
             carGroup.position.set(cx, cy, cz);
             carGroup.rotation.order = 'YXZ';
-            carGroup.rotation.set(0, Math.PI, 0);
+            carGroup.rotation.set(0, cRot, 0);
           }
           if (u >= 1) {
-            // Hand control back to player inside the Tor Krzywa entry chute!
+            // Hand control back to player inside the Tor Krzywa entry chute facing the roundabout!
             ds.x = endX;
             ds.z = endZ;
             ds.rotY = Math.PI;
             ds.roadY = endY;
             chaseCamInitialized.current = false;
             stepTrackTimer(endX, endZ + 1.5, endX, endZ, performance.now());
-            // Bogdan now autonomously drives back to his home spot by the hall!
+            // Bogdan now loops around the open paddock apron and drives back through the open gap to the hall!
             rt.phase = 'returning';
             rt.playerCarId = null;
             rt.wpIdx = 0;
             updateBogdanSnapshot('returning', 0);
           }
+        }
+
+        // Keep sun shadow map updating smoothly while Bogdan & trailer move (no frozen ghost shadow!)
+        if (now - lastDriveShadowTime.current > 0.1) {
+          lastDriveShadowTime.current = now;
+          requestShadowMapUpdate(1);
         }
 
         // Smooth scenic chase camera behind Bogdan's BMW F11 + trailer rig during the shuttle ride

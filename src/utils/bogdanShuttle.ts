@@ -33,7 +33,7 @@ export const BOGDAN_HOME = {
 export const TRAILER_DECK_LOCAL_Z = -6.67;
 export const TRAILER_DECK_LOCAL_Y = 0.58;
 
-/** Verified obstacle-free route from the hall entrance yard to Tor Krzywa entry chute */
+/** Verified obstacle-free route from the hall entrance yard cleanly THROUGH the open Tor Krzywa entry chute gap (X=94.5) into the paddock */
 export const BOGDAN_TO_TRACK_WAYPOINTS: ReadonlyArray<[number, number]> = [
   [-9.8, 16.5],
   [-9.8, 48.0],
@@ -43,15 +43,21 @@ export const BOGDAN_TO_TRACK_WAYPOINTS: ReadonlyArray<[number, number]> = [
   [42.2, 100.5],
   [104.2, 108.2],
   [99.0, 152.0],
-  [118.0, 218.0],
-  [112.0, 256.0],
-  [94.5, 276.0],
+  [115.0, 215.0],
+  [108.0, 248.0],
+  [94.5, 256.0],
+  [94.5, 276.5],
 ];
 
-/** Return route from Tor Krzywa paddock back to Bogdan's parking spot outside the hall */
+/** Return route: neat U-turn on the open paddock apron behind Z=265.2, then straight out through the open gap at X=94.5 back to the hall */
 export const BOGDAN_RETURN_WAYPOINTS: ReadonlyArray<[number, number]> = [
-  [112.0, 256.0],
-  [118.0, 218.0],
+  [105.0, 280.5],
+  [116.0, 276.5],
+  [108.0, 271.5],
+  [94.5, 269.5],
+  [94.5, 256.0],
+  [108.0, 248.0],
+  [115.0, 215.0],
   [99.0, 152.0],
   [104.2, 108.2],
   [42.2, 100.5],
@@ -160,7 +166,14 @@ export function skipBogdanDriveToTrack(): void {
   const last = BOGDAN_TO_TRACK_WAYPOINTS[BOGDAN_TO_TRACK_WAYPOINTS.length - 1];
   bogdanRuntime.bx = last[0];
   bogdanRuntime.bz = last[1];
-  bogdanRuntime.bRotY = Math.PI; // Facing -Z straight into entry chute
+  bogdanRuntime.bRotY = 0; // Facing +Z into paddock so trailer rear points -Z straight into the entry chute!
+  bogdanRuntime.trailerDeckX = last[0];
+  bogdanRuntime.trailerDeckZ = last[1] + TRAILER_DECK_LOCAL_Z;
+  bogdanRuntime.trailerWorldYaw = 0;
+  bogdanRuntime.loadStartX = bogdanRuntime.trailerDeckX;
+  bogdanRuntime.loadStartZ = bogdanRuntime.trailerDeckZ;
+  bogdanRuntime.loadStartY = -0.8 + TRAILER_DECK_LOCAL_Y;
+  bogdanRuntime.loadStartRotY = 0;
   bogdanRuntime.phase = 'unloading';
   bogdanRuntime.phaseTime = 0;
   updateBogdanSnapshot('unloading', 1);
