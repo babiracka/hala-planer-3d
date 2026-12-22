@@ -26,6 +26,7 @@ type View = WorkshopFocus['view'];
 const CATEGORY_VIEW: Record<TuningCategory, View> = {
   suspension: 'overview',
   tires: 'wheel',
+  rims: 'wheel',
   engine: 'front',
   lips: 'front',
   aero: 'rear',

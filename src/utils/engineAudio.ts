@@ -143,7 +143,7 @@ export class EngineVoice {
   private readonly starterAm: GainNode;
   private readonly starterAmOsc: OscillatorNode;
   private readonly starterGain: GainNode;
-  private readonly whistleOsc: OscillatorNode;
+  private readonly whistleBp: BiquadFilterNode;
   private readonly whistleGain: GainNode;
   /** Diesel knock, built only when a diesel plays on this voice */
   private knockOsc: OscillatorNode | null = null;
@@ -251,13 +251,15 @@ export class EngineVoice {
     this.starterAm.connect(this.starterGain);
     this.starterGain.connect(this.out);
 
-    // Turbo whistle (silent unless the tuning adds a turbo)
-    this.whistleOsc = ctx.createOscillator();
-    this.whistleOsc.type = 'sine';
-    this.whistleOsc.frequency.value = 3000;
+    // Turbo: air rushing through the compressor (silent unless the engine has one)
+    this.whistleBp = ctx.createBiquadFilter();
+    this.whistleBp.type = 'bandpass';
+    this.whistleBp.frequency.value = 700;
+    this.whistleBp.Q.value = 2.2;
     this.whistleGain = ctx.createGain();
     this.whistleGain.gain.value = 0;
-    this.whistleOsc.connect(this.whistleGain);
+    noise.connect(this.whistleBp);
+    this.whistleBp.connect(this.whistleGain);
     this.whistleGain.connect(this.out);
 
     const t = ctx.currentTime;
@@ -266,7 +268,6 @@ export class EngineVoice {
     this.noiseAmOsc.start(t);
     this.starterOsc.start(t);
     this.starterAmOsc.start(t);
-    this.whistleOsc.start(t);
   }
 
   /** Switch engine character (on car change). */
@@ -365,10 +366,10 @@ export class EngineVoice {
       this.starterAmOsc.frequency.setTargetAtTime((rpm / 60) * (spec.cylinders / (spec.strokes === 4 ? 2 : 1)), t, 0.05);
     }
 
-    // Turbo whistle rises with boost
-    const whistle = spec.turbo * boost * 0.045;
-    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.05);
-    this.whistleOsc.frequency.setTargetAtTime(1800 + boost * 5200 + rpmFrac * 900, t, 0.08);
+    // Turbo rush rises with boost, only on the gas. Low pitch and a hard cap: a high, steady tone hurts the ears
+    const whistle = Math.min(0.13, spec.turbo * boost * load * 0.13);
+    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.06);
+    this.whistleBp.frequency.setTargetAtTime(Math.min(1700, 650 + boost * 850 + rpmFrac * 200), t, 0.1);
 
     const d = this.debug;
     d.level = level;

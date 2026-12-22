@@ -9,8 +9,27 @@ interface F1LeaderboardHUDProps {
   localPeerId: string | null;
   objects: SceneObject[];
   isMobile?: boolean;
-  /** Which circuit's times to rank */
-  track?: 'krzywa' | 'poznan';
+}
+
+type Track = 'krzywa' | 'poznan';
+
+const TRACKS: ReadonlyArray<{ id: Track; label: string }> = [
+  { id: 'krzywa', label: 'Krzywa' },
+  { id: 'poznan', label: 'Poznań' },
+];
+const TRACK_KEY = 'planer_hali_leaderboard_track_v1';
+
+function loadTrack(): Track {
+  try {
+    return localStorage.getItem(TRACK_KEY) === 'poznan' ? 'poznan' : 'krzywa';
+  } catch {
+    return 'krzywa';
+  }
+}
+
+/** A mouse or finger click must not leave focus behind: Space (handbrake) would press the button again */
+function blurAfterPointer(e: React.MouseEvent<HTMLButtonElement>): void {
+  if (e.detail > 0) e.currentTarget.blur();
 }
 
 const TEAM_PALETTE = [
@@ -40,7 +59,7 @@ function formatDelta(ms: number): string {
 }
 
 /**
- * Formula 1 broadcast-style live timing tower for multiplayer sessions on Tor Krzywa.
+ * Formula 1 broadcast-style live timing tower for multiplayer sessions, one circuit at a time.
  * Ranks all connected drivers by their fastest full lap time (since players start individually,
  * full lap time is the primary metric), with F1 purple fastest-lap highlight & delta to P1.
  */
@@ -49,8 +68,16 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
   localPeerId,
   objects,
   isMobile = false,
-  track = 'krzywa',
 }) => {
+  const [track, setTrack] = useState<Track>(loadTrack);
+  const selectTrack = (next: Track) => {
+    setTrack(next);
+    try {
+      localStorage.setItem(TRACK_KEY, next);
+    } catch {
+      // Private mode: the choice lives until the page is closed
+    }
+  };
   const trackName = track === 'poznan' ? 'Tor Poznań' : 'Tor Krzywa';
   const players = useMemo(
     () => (track === 'poznan' ? allPlayers.map((p) => ({ ...p, ...NO_LAPS, ...p.poznan })) : allPlayers),
@@ -91,20 +118,42 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
       className={`f1-tower ${collapsed ? 'collapsed' : ''} ${isMobile ? 'mobile' : ''}`}
       aria-label={`Tabela czasów ${trackName}`}
     >
-      <button
-        type="button"
-        className="f1-tower-header"
-        onClick={() => setCollapsed((c) => !c)}
-        title={collapsed ? 'Rozwiń tabelę czasów' : 'Zwiń tabelę czasów'}
-      >
+      <div className="f1-tower-header">
         <span className="f1-tower-accent" />
         <Flag size={13} className="f1-tower-flag" />
-        <span className="f1-tower-brand">{trackName.toUpperCase()}</span>
-        <span className="f1-tower-live">LIVE</span>
-        <span className="f1-tower-chevron">
-          {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </span>
-      </button>
+        <div className="f1-tower-switch" role="group" aria-label="Tor, którego czasy pokazuje tabela">
+          {TRACKS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`f1-tower-track ${track === t.id ? 'active' : ''}`}
+              aria-pressed={track === t.id}
+              onClick={(e) => {
+                selectTrack(t.id);
+                blurAfterPointer(e);
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="f1-tower-collapse"
+          onClick={(e) => {
+            setCollapsed((c) => !c);
+            blurAfterPointer(e);
+          }}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Rozwiń tabelę czasów' : 'Zwiń tabelę czasów'}
+          title={collapsed ? 'Rozwiń tabelę czasów' : 'Zwiń tabelę czasów'}
+        >
+          <span className="f1-tower-live">LIVE</span>
+          <span className="f1-tower-chevron">
+            {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </span>
+        </button>
+      </div>
 
       {!collapsed && (
         <div className="f1-tower-rows">

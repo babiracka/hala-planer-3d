@@ -38,7 +38,16 @@ interface WalkthroughHUDProps {
   onToggleDrivingCamera: () => void;
   nearbyCar: SceneObject | null;
   isNearbyDoorOpen: boolean;
+  /** Somebody else drives the car nearby: passenger seats left in it. null = its driver's seat is free */
+  nearbyFreeSeats: number | null;
   drivingCar: SceneObject | null;
+  /** The car we are a passenger in */
+  ridingCar: SceneObject | null;
+  /** Nobody is at the wheel of that car */
+  wheelFree: boolean;
+  onRideCar: (carId: string) => void;
+  onLeaveRide: () => void;
+  onTakeWheel: () => void;
   nearbySofa: SceneObject | null;
   sittingSofa: SceneObject | null;
   kebabsRemaining?: number;
@@ -81,7 +90,13 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   onToggleDrivingCamera,
   nearbyCar,
   isNearbyDoorOpen,
+  nearbyFreeSeats,
   drivingCar,
+  ridingCar,
+  wheelFree,
+  onRideCar,
+  onLeaveRide,
+  onTakeWheel,
   nearbySofa,
   sittingSofa,
   kebabsRemaining = 3,
@@ -126,7 +141,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
 
   return (
     <>
-      {(locked || liftAim || padHints) && !drivingCar && <div className="walkthrough-crosshair" />}
+      {(locked || liftAim || padHints) && !drivingCar && !ridingCar && <div className="walkthrough-crosshair" />}
 
       {isBrokenTrabant && (
         <div className="trabant-broken-banner" role="alert">
@@ -280,6 +295,34 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             </div>
           )
+        ) : ridingCar ? (
+          <div className="driving-hud trabant-hud">
+            <div className="car-interact-label">
+              <Car size={16} />
+              <span>
+                Pasażer: <strong>{ridingCar.label}</strong>
+              </span>
+            </div>
+            {wheelFree && (
+              <button className="btn-emerald small" onClick={onTakeWheel} title="Przesiądź się za kierownicę (skrót: R)">
+                <Car size={14} />
+                <span>Za kierownicę [{padHints ? 'A' : 'R'}]</span>
+              </button>
+            )}
+            <button
+              className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
+              onClick={onToggleDrivingCamera}
+              title="Przełącz widok: z fotela / zza auta (skrót: C)"
+            >
+              <Camera size={13} />
+              <span>{drivingCameraView === 'chase' ? 'Zza auta' : 'Z fotela'} [{padHints ? 'X' : 'C'}]</span>
+            </button>
+            <CarAudioControls />
+            <button className="btn-exit-car" onClick={onLeaveRide} title="Wysiądź z auta (skrót: E lub F)">
+              <LogOut size={14} />
+              <span>Wysiądź [{useKey}]</span>
+            </button>
+          </div>
         ) : sittingSofa ? (
           <div className="driving-hud trabant-hud">
             <div className="car-interact-label">
@@ -327,11 +370,20 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   <Car size={16} />
                   <span>
                     <strong>{nearbyCar.label}</strong>
-                    {isNearbyDoorOpen ? ' — drzwi otwarte' : ''}
+                    {nearbyFreeSeats === null && isNearbyDoorOpen ? ' — drzwi otwarte' : ''}
                   </span>
                 </div>
 
-                {!isNearbyDoorOpen ? (
+                {nearbyFreeSeats !== null ? (
+                  nearbyFreeSeats > 0 ? (
+                    <button className="btn-emerald small" onClick={() => onRideCar(nearbyCar.id)}>
+                      <Car size={14} />
+                      <span>Wsiądź jako pasażer [{useKey}]</span>
+                    </button>
+                  ) : (
+                    <span>Brak wolnych miejsc</span>
+                  )
+                ) : !isNearbyDoorOpen ? (
                   <button
                     className="btn-primary small"
                     onClick={() => onOpenDoor(nearbyCar.id)}
