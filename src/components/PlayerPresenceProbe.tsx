@@ -1,5 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { getGestureEye } from '../utils/gestureView';
 import { createFlightPose, sampleLocalKnockdown } from '../utils/playerKnockdown';
 import { localPlayerPose, PlayerMode, stepRemotePlayerPoses } from '../utils/playerPresence';
 
@@ -28,6 +29,13 @@ export function PlayerPresenceProbe({ mode }: { mode: PlayerMode }) {
     camera.getWorldPosition(_pos);
     camera.getWorldDirection(_fwd);
     _up.copy(camera.up).applyQuaternion(camera.quaternion).normalize();
+    // Making a gesture: the camera is outside, our eyes are where they were
+    const outside = getGestureEye();
+    if (outside) {
+      _pos.copy(outside.eye);
+      _fwd.set(0, 0, -1).applyQuaternion(outside.quat);
+      _up.set(0, 1, 0).applyQuaternion(outside.quat);
+    }
     if (p.valid && delta > 0) {
       const v = Math.hypot(_pos.x - p.x, _pos.z - p.z) / delta;
       p.speed += (Math.min(v, 80) - p.speed) * Math.min(1, delta * 8);

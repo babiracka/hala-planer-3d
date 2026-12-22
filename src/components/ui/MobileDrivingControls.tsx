@@ -249,7 +249,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
       {/* Compact Top HUD */}
       <div className="mobile-drive-topbar">
         <div className={`mobile-drive-telemetry ${telemetry.isDrifting ? 'drifting' : ''}`}>
-          {!isBrokenTrabant && <GearBadge kind={drivingCar.kind} telemetry={telemetry} />}
+          {!isBrokenTrabant && <GearBadge car={drivingCar} telemetry={telemetry} />}
           <span className="mobile-drive-speed">
             <Gauge size={13} />
             <strong>{telemetry.speedKmh}</strong>

@@ -29,6 +29,7 @@ import { localHeading, localPlayerPose, remotePlayerPosesRef } from '../utils/pl
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
 import { getLiftHeight } from '../utils/liftMotion';
 import { updateWalkObstacles } from '../utils/walkCollision';
+import { relaxMoves } from './objects/avatarMoves';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
 
 const HIT_RADIUS = 0.3;
@@ -110,6 +111,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
     prepareStandSpot();
     const flying = sampleLocalKnockdown(view.yaw + Math.PI, pose);
     if (flying) {
+      relaxMoves(r);
       applyFlightPose(r, pose);
       const now = performance.now();
       if (now - lastShadow.current > 50) {

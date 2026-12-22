@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { createAudioBus, getAudioContext, resumeOnGesture } from '../utils/audioContext';
 import { getCarAudioBuffers } from '../utils/carAudioBuffers';
+import { bogdanRuntime } from '../utils/bogdanShuttle';
 import { localDriveAudio } from '../utils/carAudioBus';
 import { carAudioBusGain, getCarAudioSettings, subscribeCarAudioSettings } from '../utils/carAudioSettings';
 import { createCarMix, EngineVoice } from '../utils/engineAudio';
@@ -217,13 +218,35 @@ function acquireVoice(
     }
   }
   if (!voice) {
-    if (pool.length >= MAX_REMOTE_VOICES + 1) return null;
+    if (pool.length >= MAX_REMOTE_VOICES + 2) return null;
     voice = new CarVoice(ctx, bus);
     pool.push(voice);
   }
   voice.bind(carId, obj.kind, engineSoundParams(obj), obj.tuning, local);
   voice.wanted = true;
   return voice;
+}
+
+/**
+ * Bogdan's rig on autopilot: only its position is animated, so speed and throttle are worked out here.
+ * The speed is eased, because the animation starts and stops at once and would skip all the gears.
+ */
+const rig = { x: 0, z: 0, speed: 0, fresh: true };
+function driveRigEngine(v: CarVoice, ein: EngineInput, dt: number): void {
+  const { bx, bz } = bogdanRuntime;
+  const moved = Math.hypot(bx - rig.x, bz - rig.z) / Math.max(dt, 1e-3);
+  rig.x = bx;
+  rig.z = bz;
+  const real = rig.fresh || moved > 40 ? 0 : moved;
+  rig.fresh = false;
+  const gap = real - rig.speed;
+  rig.speed += Math.max(-9 * dt, Math.min(3 * dt, gap));
+  ein.vFwd = rig.speed;
+  ein.throttle = gap > 1 ? 0.9 : gap > -1 && real > 1 ? 0.35 : 0;
+  ein.brake = 0;
+  ein.driveSlip = 0;
+  ein.drifting = false;
+  v.setPosition(bx, 0.5, bz);
 }
 
 // Nearest-N insertion (module-level callback: no closure allocated per frame)
@@ -385,6 +408,12 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     const localId = drivingRef.current;
     const remoteMap = remoteCarStatesRef?.current;
     const anyRemote = Boolean(remoteMap && remoteMap.size > 0);
+    const rigPhase = bogdanRuntime.phase;
+    const rigId = rigPhase !== 'idle' && rigPhase !== 'prompt' && bogdanRuntime.bogdanId !== localId ? bogdanRuntime.bogdanId : null;
+    if (!rigId) {
+      rig.fresh = true;
+      rig.speed = 0;
+    }
 
     if (!settings.enabled) {
       for (const v of pool) {
@@ -396,7 +425,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     // Nothing to play and nothing fading out: don't even create the AudioContext
     let anyBound = false;
     for (const v of pool) if (v.carId) anyBound = true;
-    if (!localId && !anyRemote && !anyBound) {
+    if (!localId && !anyRemote && !rigId && !anyBound) {
       for (const v of pool) v.sleepIfIdle();
       return;
     }
@@ -440,6 +469,12 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         const v = acquireVoice(pool, nearIds[i], false, ctx, mix, kindByIdRef.current);
         if (v && v.st.mode === 'off' && !v.dying) startEngine(v.st);
       }
+    }
+
+    // --- Bogdan's autopilot rig ---
+    if (rigId) {
+      const v = acquireVoice(pool, rigId, false, ctx, mix, kindByIdRef.current);
+      if (v && v.st.mode === 'off' && !v.dying) startEngine(v.st);
     }
 
     // --- voices no longer wanted: driver got out -> shut down; out of range -> cut ---
@@ -499,6 +534,12 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         }
         v.lastSpeed = speed;
         stepped = true; // the driving loop already did
+      } else if (v.carId === rigId) {
+        driveRigEngine(v, ein, dt);
+        tin.speed = rig.speed;
+        tin.slip = 0;
+        tin.slipAngleDeg = 0;
+        tin.isDrifting = false;
       } else if (remoteMap) {
         const rc = remoteMap.get(v.carId);
         if (!rc) continue;

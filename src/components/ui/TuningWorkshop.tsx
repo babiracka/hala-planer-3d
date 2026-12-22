@@ -23,6 +23,7 @@ import {
   TURBO_OPTION,
 } from '../../utils/carTuning';
 import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { engineOptions } from '../../utils/engineSwaps';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
@@ -44,7 +45,7 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | KitPartId | KitFinishKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | KitPartId | KitFinishKey;
   label: string;
   /** Row does nothing until this body kit part is fitted */
   needs?: KitPartId;
@@ -55,7 +56,7 @@ type Row = NumRow | ToggleRow | ChoiceRow;
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Rozmiar, profil, naciąg', icon: <Disc3 size={18} /> },
-  { id: 'engine', label: 'Silnik', sub: 'Stage, turbo, wydech', icon: <Gauge size={18} /> },
+  { id: 'engine', label: 'Silnik', sub: 'Swap, stage, turbo, wydech', icon: <Gauge size={18} /> },
   { id: 'lips', label: 'Dokładki', sub: 'Zderzaki i progi', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, spoiler, wlot', icon: <Wind size={18} /> },
 ];
@@ -107,7 +108,9 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       ];
     });
   }
+  const engines = engineOptions(kind);
   return [
+    ...(engines.length > 0 ? [{ type: 'choice', key: 'engineSwap', label: 'Silnik', options: engines } as const] : []),
     { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
     { type: 'toggle', key: 'turbo', label: TURBO_OPTION.label, hint: `${TURBO_OPTION.price.toLocaleString('pl-PL')} zł` },
     { type: 'choice', key: 'exhaust', label: 'Wydech', options: EXHAUST_OPTIONS },
@@ -122,6 +125,8 @@ function rowRange(row: Row): NumericRange {
 
 function rowValue(row: Row, t: CarTuning): number {
   const v = t[row.key];
+  // An option this car doesn't have (its kind was changed) counts as the factory one
+  if (row.type === 'choice' && !row.options[Number(v)]) return 0;
   return typeof v === 'boolean' ? (v ? 1 : 0) : v;
 }
 
@@ -283,7 +288,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
     const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
     const hp = estimatePowerHp(car.kind, tuning);
     return [
-      { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 320, digits: 0 },
+      { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 600, digits: 0 },
       {
         label: 'Przyspieszenie',
         unit: '%',
@@ -298,7 +303,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
   }, [car.kind, car.tuning, tuning]);
 
   const tire = getTireSize(car.kind, car.tuning);
-  const price = tuningPrice(tuning);
+  const price = tuningPrice(car.kind, tuning);
   const isBroken = car.kind === 'trabant';
   const activeRow = Math.min(rowIdx, rows.length - 1);
 
