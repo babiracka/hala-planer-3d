@@ -17,6 +17,7 @@ export type ObjectKind =
   | 'bmw_f11_laweta'
   | 'trabant'
   | 'mini_cooper_2000'
+  | 'range_rover_p38'
   | 'mazda_rx7_fc'
   | 'workbench'
   | 'tool_cabinet'
@@ -77,6 +78,8 @@ export interface SceneObject {
   tuning?: CarTuning;
   /** Bogdan's car only: where his trailer is and what it carries (absent = behind him, empty). See trailer.ts */
   trailer?: TrailerState;
+  /** Lifts only: height at rest (m, absent = 0). The live one while moving is getLiftHeight(id) in liftMotion.ts */
+  liftHeight?: number;
 }
 
 /** Shared state of the car trailer. Write it only through `withTrailer` */
@@ -296,6 +299,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#16181d',
     doorSwing: 0.8,
     description: '3,63 × 1,69 × 1,42 m • Czarne Mini Cooper • Drzwi +0,8 m/str.',
+  },
+  range_rover_p38: {
+    kind: 'range_rover_p38',
+    name: 'Range Rover P38 2.5 TDS',
+    shortName: 'P38',
+    category: 'car',
+    width: 1.89,
+    length: 4.713,
+    height: 1.817,
+    defaultColor: '#17465f',
+    doorSwing: 0.9,
+    description: '4,71 × 1,89 × 1,82 m • Niebieski • Drzwi +0,9 m/str.',
   },
   mazda_rx7_fc: {
     kind: 'mazda_rx7_fc',

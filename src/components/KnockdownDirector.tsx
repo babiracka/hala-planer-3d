@@ -27,7 +27,6 @@ import {
 } from '../utils/playerKnockdown';
 import { localHeading, localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
-import { getLiftHeight } from '../utils/liftMotion';
 import { updateWalkObstacles } from '../utils/walkCollision';
 import { relaxMoves } from './objects/avatarMoves';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
@@ -78,8 +77,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   useFrame(({ camera }, delta) => {
     const remoteCars = remoteCarStatesRef?.current;
     updateCarThreats(delta, objects, drivingCarId, driftFxRef.current, remoteCars);
-    // The live height: React only knows where the lift last stood still
-    updateWalkObstacles(objects, remoteCars, getLiftHeight());
+    updateWalkObstacles(objects, remoteCars);
     if (import.meta.env.DEV) hitPoseBots(gateOpen);
 
     const me = localPlayerPose;

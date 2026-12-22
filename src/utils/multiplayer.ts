@@ -22,6 +22,7 @@ import {
   saveCustomRoomCode,
 } from './roomCode';
 import { createRateLimiter, sanitizeChatText } from './chat';
+import { readSectorStats, type SectorStats } from './lapSplits';
 import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
 
 export { sanitizeRoomCode };
@@ -64,7 +65,7 @@ const HOST_RETRYABLE_ERRORS = new Set([
  */
 export type MultiplayerStatus = 'disconnected' | 'connecting' | 'reconnecting' | 'connected' | 'error';
 
-export interface MultiplayerPlayer {
+export interface MultiplayerPlayer extends SectorStats {
   peerId: string;
   nickname: string;
   /** The car this player drives */
@@ -84,7 +85,7 @@ export interface MultiplayerPlayer {
   poznan?: LapStats;
 }
 
-export interface LapStats {
+export interface LapStats extends SectorStats {
   bestLapMs: number | null;
   lastLapMs: number | null;
   lapsCompleted: number;
@@ -224,13 +225,7 @@ type WireMessage =
   /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
   | { type: 'env_state'; env: unknown }
   /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
-  | {
-      type: 'lap_update';
-      bestLapMs: number | null;
-      lastLapMs: number | null;
-      lapsCompleted: number;
-      timingActive: boolean;
-    }
+  | ({ type: 'lap_update' } & LapStats)
   /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
   | ({ type: 'poznan_lap_update' } & LapStats)
   /** Complete damage of one car (author -> host -> everyone else) */
@@ -251,7 +246,8 @@ type WireMessage =
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
   objects: unknown;
-  liftHeight: unknown;
+  /** One height for all lifts: only from older versions, now each lift carries its own */
+  liftHeight?: unknown;
 }
 
 /** A guest's layout change as sent over the wire. Untrusted: sanitize before use. */
@@ -673,12 +669,7 @@ export class MultiplayerManager {
   }
 
   /** Publish local player's Tor Krzywa lap timing stats to the room leaderboard */
-  public sendLapUpdate(stats: {
-    bestLapMs: number | null;
-    lastLapMs: number | null;
-    lapsCompleted: number;
-    timingActive: boolean;
-  }): void {
+  public sendLapUpdate(stats: LapStats): void {
     if (!this.localPeerId || !this.roomCode) return;
     if (this.isHost) {
       const me = this.players.find((p) => p.peerId === this.localPeerId);
@@ -687,6 +678,8 @@ export class MultiplayerManager {
       me.lastLapMs = stats.lastLapMs;
       me.lapsCompleted = stats.lapsCompleted;
       me.timingActive = stats.timingActive;
+      me.lapSectors = stats.lapSectors;
+      me.sectorBests = stats.sectorBests;
       this.broadcastRoster();
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send({
@@ -709,7 +702,7 @@ export class MultiplayerManager {
       rev: this.layoutRev,
       acks: { ...this.editAcks },
       objects: layout.objects,
-      liftHeight: layout.liftHeight,
+      liftHeight: 0,
     });
   }
 
@@ -726,7 +719,6 @@ export class MultiplayerManager {
       changed: edit.changed,
       added: edit.added,
       removed: edit.removed,
-      ...(edit.liftHeight !== undefined ? { liftHeight: edit.liftHeight } : {}),
     } satisfies WireMessage);
     return this.editSeq;
   }
@@ -944,7 +936,7 @@ export class MultiplayerManager {
   /** Host: remember what the room was last told, so a reload brings the same hall back */
   private persistHostLayout(layout: RemoteLayout): void {
     if (!this.roomCode) return;
-    saveRoomLayoutSnapshot({ roomCode: this.roomCode, objects: layout.objects, liftHeight: layout.liftHeight });
+    saveRoomLayoutSnapshot({ roomCode: this.roomCode, objects: layout.objects, liftHeight: 0 });
     touchRoomSession(this.roomCode, this.layoutRev);
   }
 
@@ -1008,7 +1000,7 @@ export class MultiplayerManager {
         rev: this.layoutRev,
         acks: { ...this.editAcks },
         objects: layout.objects,
-        liftHeight: layout.liftHeight,
+        liftHeight: 0,
       } satisfies WireMessage);
       conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
       if (this.damageHandler) {
@@ -1069,6 +1061,7 @@ export class MultiplayerManager {
       player.lastLapMs = typeof msg.lastLapMs === 'number' && Number.isFinite(msg.lastLapMs) ? msg.lastLapMs : null;
       player.lapsCompleted = typeof msg.lapsCompleted === 'number' && msg.lapsCompleted >= 0 ? Math.floor(msg.lapsCompleted) : 0;
       player.timingActive = Boolean(msg.timingActive);
+      Object.assign(player, readSectorStats(msg));
       this.broadcastRoster();
     } else if (msg.type === 'poznan_lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
@@ -1079,6 +1072,7 @@ export class MultiplayerManager {
         lastLapMs: time(msg.lastLapMs),
         lapsCompleted: Math.max(0, Math.floor(time(msg.lapsCompleted) ?? 0)),
         timingActive: Boolean(msg.timingActive),
+        ...readSectorStats(msg),
       };
       this.broadcastRoster();
     } else if (msg.type === 'layout_edit') {
@@ -1333,7 +1327,12 @@ export class MultiplayerManager {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'roster') {
       if (!Array.isArray(msg.players)) return;
-      this.players = msg.players.map((p) => ({ ...p, ride: p.carId ? null : sanitizeRide(p.ride) }));
+      this.players = msg.players.map((p) => ({
+        ...p,
+        ride: p.carId ? null : sanitizeRide(p.ride),
+        ...readSectorStats(p),
+        ...(p.poznan ? { poznan: { ...p.poznan, ...readSectorStats(p.poznan) } } : {}),
+      }));
       if (this.roomCode) touchRoomSession(this.roomCode);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, msg.roomCode);
     } else if (msg.type === 'car_state') {
