@@ -2012,7 +2012,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       )}
       <KnockdownDirector
         objects={objects}
-        liftHeight={liftHeight}
         gateOpen={gateOpen}
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
         drivingCarId={drivingCarId}
