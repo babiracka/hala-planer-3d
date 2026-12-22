@@ -2,16 +2,15 @@ import * as THREE from 'three';
 import type { ObjectKind } from '../../types';
 import { BODY_KIT_MESH_NAME, hasBodyKit, KIT_PARTS } from '../../utils/bodyKit';
 import { ATLAS, BodyKitGeometry, buildBodyKitGeometry } from '../../utils/bodyKitGeometry';
+import type { BodyScan } from '../../utils/bodyScan';
 import { CarDamageState, DAMAGE_PART_IDS, DamagePartId, PartStatus } from '../../utils/carDamage';
 import { deformPositions, recomputeAffectedNormals } from '../../utils/carDeform';
 import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import type { DamageAttachment } from './carDamageRig';
 
 /** Damageable panel each kit part is bolted to (KIT_PARTS order); the sills never come off */
-const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk'];
+const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk', null];
 const CARRIER_INDEX = CARRIERS.map((id) => (id ? DAMAGE_PART_IDS.indexOf(id) : -1));
-
-const WHITE = new THREE.Color('#ffffff');
 
 let material: THREE.MeshStandardMaterial | null = null;
 
@@ -87,17 +86,18 @@ export class BodyKitRig implements DamageAttachment {
   constructor(
     private readonly parent: THREE.Object3D,
     /** The car's own paint: body-coloured parts match its colour and finish and follow every repaint */
-    private readonly paint: THREE.Material
+    private readonly paint: THREE.Material,
+    private readonly scan: () => BodyScan
   ) {}
 
   /** Returns true when the fitted parts changed */
   update(kind: ObjectKind, tuningIn: CarTuning | undefined): boolean {
     const t = resolveTuning(tuningIn);
-    const key = hasBodyKit(t) ? `${kind}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
+    const key = hasBodyKit(kind, t) ? `${kind}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
     if (key === this.key) return false;
     this.clear();
     this.key = key;
-    this.data = key ? buildBodyKitGeometry(kind, t, WHITE) : null;
+    this.data = key ? buildBodyKitGeometry(kind, t, this.scan) : null;
     this.apply();
     return true;
   }
@@ -138,13 +138,12 @@ export class BodyKitRig implements DamageAttachment {
     g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     g.setAttribute('color', new THREE.BufferAttribute(d.color, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
-    // Body-coloured triangles last, in a group of their own drawn with the car's paint
-    const painted = (i: number) => Math.abs(d.uv[i * 2 + 1] - ATLAS.paintV) < 1e-3;
+    // Painted triangles last, in a group of their own
     const sorted = new Uint32Array(index.length);
     let split = 0;
     let end = index.length;
     for (let i = 0; i < index.length; i += 3) {
-      const at = painted(index[i]) ? (end -= 3) : (split += 3) - 3;
+      const at = d.painted[index[i]] ? (end -= 3) : (split += 3) - 3;
       for (let k = 0; k < 3; k++) sorted[at + k] = index[i + k];
     }
     g.setIndex(new THREE.BufferAttribute(sorted, 1));

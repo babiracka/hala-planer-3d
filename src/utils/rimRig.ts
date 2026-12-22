@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { caliperOuter } from './caliperGeometry';
 import { acquireRim, getRimMaterial, releaseRim } from './rimDesignGeometry';
 import { RIM_DESIGNS } from './rimDesigns';
 import { buildRimGeometry, maxRimLip, RimProfile } from './rimShape';
@@ -103,10 +104,10 @@ function fitWheel(rig: WheelRig, wheel: RigWheel, fit: RimFit): Pick<WheelState,
     mesh.scale.x = side;
     wheel.spin.add(mesh);
     wheel.rim.visible = false;
-    if (m.caliper !== null) {
-      const room = out - lip - d.dish - d.thickness - 0.012;
-      wheel.fixed.position.x = -side * Math.max(0, m.caliper * fit.scale - room);
-    }
+    const room = out - lip - d.dish - d.thickness - 0.012;
+    // A car without calipers of its own may wear the workshop's (carStyleRig.ts): always right behind the spokes
+    const over = m.caliper !== null ? Math.max(0, m.caliper * fit.scale - room) : caliperOuter(m.lipOut, m.lipIn) * fit.scale - room;
+    wheel.fixed.position.x = -side * over;
     return { swapped: [], custom: { mesh, key } };
   }
   if (fit.half === 0 && fit.lip === 0) return none;
