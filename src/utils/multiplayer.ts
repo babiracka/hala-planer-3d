@@ -109,6 +109,8 @@ export interface CarStatePacket {
   speed: number;
   /** [gear, rpm, load 0..1, on the limiter, exhaust bangs] for sound and fire. Missing from older builds; see sanitizeRemoteEngine */
   engine?: RemoteEngineTuple;
+  /** Bits: 1 brake, 2 reverse. Left out when both are off; see sanitizeCarLights */
+  lights?: number;
   /** Trailer towed by this player (or by his shuttle). Untrusted: read by receiveRig in trailer.ts */
   rig?: RigPacket;
 }
@@ -184,6 +186,8 @@ export interface RemoteCarLiveState {
   engine: RemoteEngineTuple | null;
   /** Bangs of that car already played here (exhaustPops.ts) */
   popsSeen?: number;
+  /** Brake / reverse light bits (carLights.ts), 0 from older builds */
+  lights: number;
   lastUpdateMs: number;
 }
 
