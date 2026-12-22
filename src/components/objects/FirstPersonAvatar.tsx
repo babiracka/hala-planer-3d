@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { SceneObject } from '../../types';
 import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
+import { isLocalKnockedDown } from '../../utils/playerKnockdown';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
 
 /** Synthesizes a playful Minecraft-style crunchy chomp sound via Web Audio API */
@@ -231,7 +232,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   useFrame((_, delta) => {
     const root = rootRef.current;
     if (!root) return;
-    if (!visible) {
+    // Knocked down: KnockdownDirector shows the whole body from outside instead
+    if (!visible || isLocalKnockedDown()) {
       root.visible = false;
       if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;
