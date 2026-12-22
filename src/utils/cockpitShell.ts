@@ -15,7 +15,13 @@ import type { CockpitSpec, CutBox, ShellSpec } from './cockpitSpecs';
 
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
-const _c = new THREE.Color();
+
+const colors = new Map<string, THREE.Color>();
+function color(hex: string): THREE.Color {
+  let c = colors.get(hex);
+  if (!c) colors.set(hex, (c = new THREE.Color(hex)));
+  return c;
+}
 
 function inCut(cut: CutBox[], x: number, y: number, z: number): boolean {
   for (const b of cut) {
@@ -148,45 +154,54 @@ export class CockpitShell {
       _m.multiplyMatrices(toBody, mesh.matrixWorld);
       const isTrim = !isPaint && shell.trim.test(material.name);
       const line = isPaint && Boolean(shell.lineBody);
-      const kept: number[] = [];
-      const tri = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-
+      const kept = new Uint32Array(triCount * 3);
+      let keptCount = 0;
+      const boxes = isPaint ? cutPaint : cut;
       for (let t = 0; t < triCount; t++) {
-        const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
-        let cx = 0;
-        let cy = 0;
-        let cz = 0;
-        for (let k = 0; k < 3; k++) {
-          tri[k].fromBufferAttribute(p, ids[k]).applyMatrix4(_m);
-          cx += tri[k].x / 3;
-          cy += tri[k].y / 3;
-          cz += tri[k].z / 3;
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+        // Only the centre is moved to body space: a wreck's parts share one big vertex buffer, so
+        // transforming whole buffers per mesh (or three corners per triangle) would stall the frame
+        _v.set(
+          (p.getX(i0) + p.getX(i1) + p.getX(i2)) / 3,
+          (p.getY(i0) + p.getY(i1) + p.getY(i2)) / 3,
+          (p.getZ(i0) + p.getZ(i1) + p.getZ(i2)) / 3
+        ).applyMatrix4(_m);
+        const { x: cx, y: cy, z: cz } = _v;
+        const removed = inCut(boxes, cx, cy, cz);
+        if (!removed) {
+          kept[keptCount++] = i0;
+          kept[keptCount++] = i1;
+          kept[keptCount++] = i2;
         }
-        const removed = inCut(isPaint ? cutPaint : cut, cx, cy, cz);
-        if (!removed) kept.push(ids[0], ids[1], ids[2]);
         if ((!isTrim || removed) && !line) continue;
         if (line && (cz > spec.dash.points[0].z || cy < shell.floorY - 0.02)) continue;
         // Body lining: the painted skin seen from behind, so flip winding and normals
-        const order = line ? [0, 2, 1] : [0, 1, 2];
-        _c.set(zoneColor(shell, cx, cy, cz));
-        for (const k of order) {
-          pos.push(tri[k].x, tri[k].y, tri[k].z);
+        const order = line ? [i0, i2, i1] : [i0, i1, i2];
+        const onSeat = Math.abs(cx) < shell.seatX;
+        for (const i of order) {
+          _v.fromBufferAttribute(p, i).applyMatrix4(_m);
+          const y = _v.y;
+          pos.push(_v.x, y, _v.z);
           if (n) {
-            _v.fromBufferAttribute(n, ids[k]).transformDirection(_m);
+            _v.fromBufferAttribute(n, i).transformDirection(_m);
             if (line) _v.negate();
             nrm.push(_v.x, _v.y, _v.z);
           } else nrm.push(0, 1, 0);
-          col.push(_c.r, _c.g, _c.b);
+          // Door cards blend between zones per vertex; one colour per triangle leaves a saw-tooth edge
+          const c = color(zoneColor(shell, cx, onSeat ? cy : y, cz));
+          col.push(c.r, c.g, c.b);
         }
       }
 
       if (isTrim) {
         this.conceal(mesh);
-      } else if (kept.length < triCount * 3) {
+      } else if (keptCount < triCount * 3) {
         this.conceal(mesh);
         const copyGeo = new THREE.BufferGeometry();
         for (const name of Object.keys(g.attributes)) copyGeo.setAttribute(name, g.getAttribute(name));
-        copyGeo.setIndex(kept);
+        copyGeo.setIndex(new THREE.BufferAttribute(kept.slice(0, keptCount), 1));
         const copy = new THREE.Mesh(copyGeo, material);
         copy.matrixAutoUpdate = false;
         copy.matrix.copy(_m);

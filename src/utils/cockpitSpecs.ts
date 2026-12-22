@@ -239,6 +239,8 @@ const MAZDA: CockpitSpec = {
       [-0.13, 0.13, 0.3, 0.8, -0.35, 0.4],
       [-0.3, 0.3, 1.0, 1.3, 0.0, 0.3],
       // Tangled quarter-light frames, replaced by plain pillars
+      [0.5, 0.8, 0.815, 1.25, -0.15, 0.2],
+      [-0.8, -0.5, 0.815, 1.25, -0.15, 0.2],
       [0.5, 0.74, 0.85, 1.25, -0.15, 0.45],
       [-0.74, -0.5, 0.85, 1.25, -0.15, 0.45],
       // Open top: roof, rear window and the side glass frames
@@ -341,7 +343,7 @@ const E46: CockpitSpec = {
     seatX: 0, seat: '#1f2023', seatInsert: '#1f2023',
   },
   mirrors: {
-    center: { pos: [0.0, 1.11, 0.24], w: 0.22, h: 0.058, yaw: -0.3 },
+    center: { pos: [0.0, 1.2, 0.23], w: 0.22, h: 0.058, yaw: -0.3 },
     left: { pos: [0.89, 0.965, 0.43], w: 0.16, h: 0.1, yaw: 0.3 },
     right: { pos: [-0.87, 0.975, 0.62], w: 0.16, h: 0.1, yaw: -0.4 },
     color: '#1a1b1d',
@@ -412,6 +414,9 @@ const FORESTER: CockpitSpec = {
       [-0.66, 0.66, 0.78, 1.27, 0.3, 1.02],
       [-0.57, 0.57, 0.5, 0.8, 0.42, 1.02],
       [-0.15, 0.15, 0.5, 1.0, -0.05, 0.6],
+      // Lower column shroud and the tunnel sides
+      [0.14, 0.56, 0.84, 1.2, 0.05, 0.32],
+      [-0.21, 0.21, 0.5, 1.0, -0.05, 0.45],
       [-0.3, 0.3, 1.27, 1.47, 0.2, 0.6],
     ],
     doorMirror: [0.8, 1.1, 0.98, 1.25, 0.35, 0.72],
@@ -449,6 +454,8 @@ const FORESTER: CockpitSpec = {
     });
     k.at([0, 0.74, 0.36], [0, 0, 0], () => k.shifter(0.13, '#1c1d1f', false));
     k.at([0.06, 0.75, 0.18], [0, 0, 0], () => k.handbrake(0.2, '#2b2d30'));
+    // Backs the front of the door cards, opened up together with the old dash
+    for (const sx of [1, -1]) k.box([0.01, 0.46, 1.1], [sx * 0.72, 0.82, 0.45], '#a8a294');
     doors(k, 0.6, 0.85, 0.3, '#8f8a7d', '#c3c8ce');
   },
 };
@@ -542,6 +549,8 @@ const CUBE: CockpitSpec = {
       k.slab(0.15, 0.13, 0.09, 0.03, [0, -0.02, 0.02], '#1d1e21', [Math.PI / 2 - 0.5, 0, 0]);
       k.shifter(0.13, '#a7acb3', true);
     });
+    // Backs the front of the door cards, opened up together with the old dash
+    for (const sx of [1, -1]) k.box([0.01, 0.62, 1.2], [sx * 0.8, 0.74, 0.45], '#26272b');
     doors(k, 0.775, 0.86, 0.25, '#34363b', '#c3c8ce');
   },
 };
@@ -806,6 +815,17 @@ const F11: CockpitSpec = {
     });
     k.at([-0.05, 0.705, 0.22], [-Math.PI / 2, 0, 0], () => k.disc(0.03, 0.03, [0, 0, 0], '#aeb3ba', true));
     k.slab(0.24, 0.3, 0.1, 0.04, [0, 0.73, -0.16], '#b6ab97', [Math.PI / 2, 0, 0]);
+    // The model ships without seats or a floor: two armchairs, a bench, carpet and the load cover
+    const leather = '#b6ab97';
+    k.box([1.5, 0.02, 1.3], [0, 0.37, -0.58], '#1a1b1d');
+    for (const sx of [1, -1]) {
+      k.slab(0.5, 0.52, 0.15, 0.08, [sx * 0.41, 0.52, -0.02], leather, [Math.PI / 2 - 0.1, 0, 0]);
+      k.slab(0.5, 0.66, 0.13, 0.1, [sx * 0.41, 0.84, -0.4], leather, [-0.24, 0, 0]);
+      k.slab(0.27, 0.17, 0.09, 0.05, [sx * 0.41, 1.21, -0.49], leather, [-0.15, 0, 0]);
+    }
+    k.slab(1.36, 0.46, 0.16, 0.06, [0, 0.52, -0.92], leather, [Math.PI / 2 - 0.1, 0, 0]);
+    k.slab(1.36, 0.6, 0.12, 0.08, [0, 0.8, -1.2], leather, [-0.3, 0, 0]);
+    k.box([1.3, 0.02, 0.85], [0, 0.98, -1.7], '#1f2023');
     // The model's own headliner, seals and door cards are torn: cover them
     trimTube(k, [
       [0.725, 0.99, 0.87], [0.7, 1.15, 0.57], [0.655, 1.28, 0.34], [0.615, 1.36, 0.12], [0.59, 1.385, -0.2], [0.585, 1.385, -1.05],
