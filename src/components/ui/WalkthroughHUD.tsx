@@ -11,6 +11,7 @@ import {
   LogOut,
   MousePointerClick,
   Tv,
+  Utensils,
   Wrench,
 } from 'lucide-react';
 import { SceneObject } from '../../types';
@@ -35,6 +36,8 @@ interface WalkthroughHUDProps {
   drivingCar: SceneObject | null;
   nearbySofa: SceneObject | null;
   sittingSofa: SceneObject | null;
+  kebabsRemaining?: number;
+  onEatKebab?: () => void;
   onSitSofa: (sofaId: string) => void;
   onStandUpSofa: () => void;
   onOpenDoor: (carId: string) => void;
@@ -55,6 +58,8 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   drivingCar,
   nearbySofa,
   sittingSofa,
+  kebabsRemaining = 3,
+  onEatKebab,
   onSitSofa,
   onStandUpSofa,
   onOpenDoor,
@@ -73,6 +78,18 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
     setDrivingTelemetry(getLatestDrivingTelemetry());
     return subscribeDrivingTelemetry(setDrivingTelemetry);
   }, [drivingCar]);
+
+  // Press [K] while sitting on the sofa to grab & eat a kebab (works even with pointer lock)
+  useEffect(() => {
+    if (!sittingSofa || !onEatKebab) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'KeyK' && !e.repeat) {
+        onEatKebab();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sittingSofa, onEatKebab]);
 
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
 
@@ -231,6 +248,20 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 <strong>Na kanapie</strong> — Ebisu Drift TV
               </span>
             </div>
+            {onEatKebab && (
+              <button
+                className="btn-emerald small"
+                onClick={onEatKebab}
+                title="Weź kebaba ze stołu i zjedz (skrót: K)"
+              >
+                <Utensils size={14} />
+                <span>
+                  {kebabsRemaining > 0
+                    ? `Zjedz kebaba (${kebabsRemaining}) [K]`
+                    : 'Domów kebaby [K]'}
+                </span>
+              </button>
+            )}
             <button
               className="btn-exit-car"
               onClick={onStandUpSofa}

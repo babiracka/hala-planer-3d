@@ -10,7 +10,8 @@ import {
   TransformMode,
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
-import { findCarOnLift, YARD } from './utils/geometry';
+import { YARD } from './utils/geometry';
+import { LIFT_LOWERED_MAX, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import { getScreenCenterGround } from './utils/renderControl';
 import { tunedCarHeight } from './utils/carTuning';
 import { isUiModalOpen } from './utils/uiModal';
@@ -48,6 +49,7 @@ import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
+import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -182,6 +184,8 @@ export function App() {
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
   const [nearbySofaId, setNearbySofaId] = useState<string | null>(null);
   const [sittingSofaId, setSittingSofaId] = useState<string | null>(null);
+  const [kebabsRemaining, setKebabsRemaining] = useState<number>(3);
+  const [eatKebabSeq, setEatKebabSeq] = useState<number>(0);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
     detectMobileDevice() ? 'chase' : 'cockpit'
   );
@@ -225,6 +229,18 @@ export function App() {
   });
   const mpManagerRef = useRef<MultiplayerManager | null>(null);
   const remoteCarStatesRef = useRef<Map<string, RemoteCarLiveState>>(new Map());
+  // Pose of the car we are driving (20 Hz sample from Scene). Kept after getting out until the
+  // exit pose is committed to `objects`, so the car never flashes back to where it was entered.
+  const localCarPoseRef = useRef<({ carId: string } & CarPose) | null>(null);
+  const getLiveCarPose = useCallback((carId: string): CarPose | null => {
+    const local = localCarPoseRef.current;
+    if (local?.carId === carId) return local;
+    const remote = remoteCarStatesRef.current.get(carId);
+    return remote ? { x: remote.targetX, z: remote.targetZ, rotY: remote.targetRotY } : null;
+  }, []);
+  const liftCars = useLiftOccupancy(objects, liftHeight, getLiveCarPose);
+  const liftCarsRef = useRef(liftCars);
+  liftCarsRef.current = liftCars;
   const mpPlayersRef = useRef<MultiplayerPlayer[]>(mpPlayers);
   mpPlayersRef.current = mpPlayers;
   const mpLocalPeerIdRef = useRef<string | null>(mpLocalPeerId);
@@ -238,8 +254,6 @@ export function App() {
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
   const mpConnectingRef = useRef(false);
-  // Car whose exit pose (committed by Scene a render later) must not land in the room we're joining
-  const discardExitPoseCarRef = useRef<string | null>(null);
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
   function clearJoinTimeout() {
@@ -263,12 +277,11 @@ export function App() {
     awaitingRoomLayoutRef.current = true;
     pendingEditsRef.current = [];
     unsentSinceRef.current = null;
-    const drivenCarId = drivingCarIdRef.current;
-    if (drivenCarId) {
-      // The host forgets who drives what when it reloads: step out, the room's pose wins
+    if (drivingCarIdRef.current) {
+      // The host forgets who drives what when it reloads: step out. Our exit pose stays local
+      // (nothing is sent while awaiting the room's layout), then the room's pose wins.
       drivingCarIdRef.current = null;
       setDrivingCarId(null);
-      discardExitPoseCarRef.current = drivenCarId;
     }
   }
   // Ends a join attempt that can't complete, keeping the reason visible in the panel
@@ -354,10 +367,8 @@ export function App() {
   }, [cameraMode, selectedId]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
-    if (discardExitPoseCarRef.current === id) {
-      // Exit pose of the car we drove offline before joining: the room's hall replaces ours
-      discardExitPoseCarRef.current = null;
-      return;
+    if (patch.x !== undefined && localCarPoseRef.current?.carId === id) {
+      localCarPoseRef.current = null; // `objects` has the real pose from now on
     }
     setObjects((prev) => prev.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj)));
   }, []);
@@ -566,14 +577,12 @@ export function App() {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
         return false;
       }
-      for (const obj of objectsRef.current) {
-        if (obj.kind === 'ravaglioli_kps32') {
-          const onLift = findCarOnLift(obj, objectsRef.current);
-          if (onLift && onLift.id === carId && liftHeightRef.current > 0.08) {
-            showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
-            return false;
-          }
-        }
+      if (
+        liftHeightRef.current > LIFT_LOWERED_MAX &&
+        Array.from(liftCarsRef.current.values()).includes(carId)
+      ) {
+        showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
+        return false;
       }
       setOpenDoorCarIds((prev) => {
         const next = { ...prev };
@@ -686,7 +695,6 @@ export function App() {
           pendingEditsRef.current = [];
           awaitingRoomLayoutRef.current = false;
           unsentSinceRef.current = null;
-          discardExitPoseCarRef.current = null;
           clearJoinTimeout();
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
@@ -697,10 +705,12 @@ export function App() {
         const activeRemoteCarIds = new Set(
           players.filter((p) => p.peerId !== localId && p.carId).map((p) => p.carId as string)
         );
-        for (const cid of Array.from(remoteCarStatesRef.current.keys())) {
-          if (!activeRemoteCarIds.has(cid)) {
-            remoteCarStatesRef.current.delete(cid);
-          }
+        for (const [cid, rc] of Array.from(remoteCarStatesRef.current)) {
+          if (activeRemoteCarIds.has(cid)) continue;
+          remoteCarStatesRef.current.delete(cid);
+          // No car_released came first (we left the room, the host reloaded): park it where we see it
+          const pose = sanitizePose(rc.targetX, rc.targetZ, rc.targetRotY);
+          if (pose) applyReplicatedCarPose(cid, pose);
         }
       },
       onRemoteCarState: (packet: CarStatePacket) => {
@@ -757,7 +767,6 @@ export function App() {
         if (awaitingRoomLayoutRef.current) {
           // First layout after joining: the room's hall replaces ours, nothing of ours is pending
           awaitingRoomLayoutRef.current = false;
-          discardExitPoseCarRef.current = null;
           clearJoinTimeout();
           pendingEditsRef.current = [];
           syncBaselineRef.current = null;
@@ -836,7 +845,15 @@ export function App() {
     }, 0);
 
     // Reload / close: drop the connection at once (frees the host's id, guests notice immediately)
-    const onPageHide = () => manager.releaseForUnload();
+    // Driven cars go into the host's snapshot where they are, not where their drivers got in.
+    const onPageHide = () =>
+      manager.releaseForUnload({
+        objects: objectsRef.current.map((o) => {
+          const live = getLiveCarPose(o.id);
+          return live ? { ...o, x: live.x, z: live.z, rotationY: live.rotY } : o;
+        }),
+        liftHeight: liftHeightRef.current,
+      });
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted && loadRoomSession()) window.location.reload();
     };
@@ -850,7 +867,7 @@ export function App() {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast, applyReplicatedCarPose]);
+  }, [showToast, applyReplicatedCarPose, getLiveCarPose]);
 
   // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
   usePlayerPresence({
@@ -944,9 +961,8 @@ export function App() {
     (code: string) => {
       const manager = mpManagerRef.current;
       if (!manager) return;
-      // Leave the car we drove offline; its exit pose is discarded (the room's hall replaces ours)
-      const drivenCarId = drivingCarIdRef.current;
-      if (drivenCarId) {
+      // Leave the car we drove offline; its exit pose stays local (the room's hall replaces ours)
+      if (drivingCarIdRef.current) {
         drivingCarIdRef.current = null;
         setDrivingCarId(null);
       }
@@ -954,7 +970,6 @@ export function App() {
       if (!mpConnectingRef.current) return; // invalid code: nothing started
       // Everything below runs in the same tick, so no input can slip in between
       awaitingRoomLayoutRef.current = true;
-      discardExitPoseCarRef.current = drivenCarId;
       startJoinTimeout();
     },
     [mpNickname]
@@ -982,6 +997,7 @@ export function App() {
   }, [mpRoomCode, showToast]);
 
   const handleLocalCarStateSample = useCallback((sample: Omit<CarStatePacket, 'type' | 'peerId'>) => {
+    localCarPoseRef.current = { carId: sample.carId, x: sample.x, z: sample.z, rotY: sample.rotY };
     mpManagerRef.current?.sendCarState(sample);
   }, []);
 
@@ -1019,10 +1035,21 @@ export function App() {
 
   const handleSitSofa = useCallback((sofaId: string) => {
     setSittingSofaId(sofaId);
+    setKebabsRemaining(3);
   }, []);
 
   const handleStandUpSofa = useCallback(() => {
     setSittingSofaId(null);
+  }, []);
+
+  const handleEatKebab = useCallback(() => {
+    setKebabsRemaining((prev) => {
+      if (prev > 0) {
+        setEatKebabSeq((n) => n + 1);
+        return prev - 1;
+      }
+      return 3;
+    });
   }, []);
 
   const handleWalkthroughInteractKey = useCallback(() => {
@@ -1070,19 +1097,16 @@ export function App() {
 
   // Global lift ceiling warning status for TopBar
   const { ceilingWarning, ceilingDistCm } = useMemo(() => {
-    for (const obj of objects) {
-      if (obj.kind === 'ravaglioli_kps32') {
-        const car = findCarOnLift(obj, objects);
-        if (car) {
-          const dist = HALL.HEIGHT - (liftHeight + tunedCarHeight(car.kind, car.tuning));
-          if (dist < LIFT_SPECS.SAFE_CEILING_MARGIN) {
-            return { ceilingWarning: true, ceilingDistCm: Math.round(dist * 100) };
-          }
-        }
+    for (const carId of liftCars.values()) {
+      const car = objects.find((o) => o.id === carId);
+      if (!car) continue;
+      const dist = HALL.HEIGHT - (liftHeight + tunedCarHeight(car.kind, car.tuning));
+      if (dist < LIFT_SPECS.SAFE_CEILING_MARGIN) {
+        return { ceilingWarning: true, ceilingDistCm: Math.round(dist * 100) };
       }
     }
     return { ceilingWarning: false, ceilingDistCm: null };
-  }, [objects, liftHeight]);
+  }, [objects, liftCars, liftHeight]);
 
   // Sync local Tor Krzywa lap times to multiplayer room leaderboard (only on lap completion or timing state toggle)
   const mpSessionLapRef = useRef<{
@@ -1138,6 +1162,8 @@ export function App() {
   const workshop = useTuningWorkshop({
     objects,
     liftHeight,
+    liftCars,
+    getLiveCarPose,
     drivingCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
@@ -1256,6 +1282,7 @@ export function App() {
           gateOpen={gateOpen}
           rayTracing={rayTracing}
           liftHeight={liftHeight}
+          liftCars={liftCars}
           showTurningPath={showTurningPath}
           turnDirection={turnDirection}
           turnProgress={turnProgress}
@@ -1264,6 +1291,8 @@ export function App() {
           drivingCarId={drivingCarId}
           drivingCameraView={drivingCameraView}
           sittingSofaId={sittingSofaId}
+          kebabsRemaining={kebabsRemaining}
+          eatKebabSeq={eatKebabSeq}
           onNearbyCarChange={setNearbyCarId}
           onNearbySofaChange={setNearbySofaId}
           onStandUpSofa={handleStandUpSofa}
@@ -1310,6 +1339,10 @@ export function App() {
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
 
+        {cameraMode === 'walkthrough' && drivingCar && (
+          <PaintShopPanel car={drivingCar} isMobile={isMobile} onUpdateObject={handleUpdateObject} />
+        )}
+
         {mpStatus === 'connected' && mpRoomCode !== null && (
           <F1LeaderboardHUD
             players={mpPlayers}
@@ -1345,6 +1378,8 @@ export function App() {
             drivingCar={drivingCar}
             nearbySofa={nearbySofa}
             sittingSofa={sittingSofa}
+            kebabsRemaining={kebabsRemaining}
+            onEatKebab={handleEatKebab}
             onSitSofa={handleSitSofa}
             onStandUpSofa={handleStandUpSofa}
             onOpenDoor={handleOpenCarDoor}
@@ -1369,6 +1404,7 @@ export function App() {
             transformMode={transformMode}
             onTransformModeChange={setTransformMode}
             liftHeight={liftHeight}
+            liftCars={liftCars}
             onLiftHeightChange={setLiftHeight}
             onPlaceCarOnLift={handlePlaceCarOnLift}
             onDriveCar={handleDriveSelectedCar}

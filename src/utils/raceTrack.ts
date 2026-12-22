@@ -29,8 +29,8 @@ export const RACE_TRACK_LINES: RaceTrackLine[] = [
   { name: 'Pętla główna', width: 10.0, pts: [[120.6, 225.9], [123.6, 210.0], [127.2, 185.5], [126.9, 180.4], [122.3, 169.7], [121.4, 165.5], [121.5, 162.3], [123.4, 156.4], [125.3, 153.3], [131.5, 146.6], [133.7, 142.3], [134.5, 136.5], [134.3, 134.3], [133.1, 129.8], [130.6, 125.1], [129.0, 119.3], [128.9, 116.1], [129.5, 112.1], [130.7, 108.6], [132.9, 105.1], [137.6, 100.5], [140.1, 96.7], [141.0, 94.2], [157.2, -12.3], [157.3, -15.2], [155.9, -21.1], [154.9, -23.5], [153.2, -26.3], [140.8, -43.0], [139.3, -47.1], [138.7, -50.6], [138.7, -54.0], [139.3, -57.9], [140.9, -61.7], [142.7, -64.7], [145.3, -67.6], [154.2, -74.4], [161.9, -81.4], [167.0, -87.9], [169.5, -93.1], [175.5, -136.5], [174.5, -141.8], [168.5, -153.3], [165.5, -160.4], [165.2, -165.2], [165.9, -170.7], [169.0, -190.5], [170.8, -195.2], [173.7, -198.1], [184.4, -205.4], [186.4, -208.1], [201.3, -303.8], [201.7, -308.6], [201.5, -313.7], [200.9, -318.0], [198.3, -327.0], [194.9, -333.7], [181.3, -354.0], [179.3, -358.4], [178.7, -362.8], [179.3, -366.9], [182.2, -371.1], [189.8, -377.6], [201.0, -384.1], [206.9, -388.1], [210.3, -391.3], [212.9, -395.2], [214.9, -399.4], [216.2, -404.1], [217.5, -412.2], [217.2, -415.8], [216.2, -418.7], [214.6, -420.4], [212.8, -421.6], [210.5, -422.4], [207.7, -422.5], [198.7, -421.1], [192.4, -419.2], [177.2, -413.2], [164.7, -406.8], [159.4, -403.6], [153.5, -398.9], [148.8, -394.2], [146.1, -389.8], [144.1, -384.8], [143.4, -380.4], [143.3, -375.7], [143.9, -370.1], [147.1, -358.0], [156.3, -334.0], [157.9, -327.8], [161.5, -310.5], [162.5, -302.9], [163.1, -289.0], [160.9, -273.7], [158.4, -268.8], [145.9, -251.1], [134.8, -233.7], [131.7, -226.6], [129.4, -220.4], [127.3, -212.1], [126.3, -204.2], [126.3, -198.3], [127.1, -190.6], [128.6, -184.1], [131.0, -176.9], [134.0, -170.4], [142.7, -154.9], [147.1, -144.0], [148.5, -138.1], [149.2, -132.7], [148.9, -121.7], [147.5, -114.8], [145.5, -109.1], [141.4, -101.5], [137.4, -96.8], [132.1, -92.2], [119.6, -84.1], [115.6, -81.9], [107.7, -74.7], [104.8, -71.3], [101.3, -65.6], [99.4, -60.3], [98.3, -55.7], [97.5, -48.2], [97.2, -40.0], [98.5, -26.4], [100.2, -19.4], [102.0, -14.2], [105.7, -6.6], [112.0, 4.2], [114.1, 10.1], [115.3, 15.4], [115.6, 20.9], [115.0, 34.3], [94.0, 170.7], [92.1, 179.2], [88.0, 185.4], [79.7, 191.9]] },
 ];
 
-/** Strip of the old concrete runway the track is laid on (trimmed to the track's extent, incl. paddock apron) */
-export const RACE_TRACK_RUNWAY: Point2[] = [[133.2, 283.5], [227.4, -435.1], [182.4, -440.7], [74.4, 276.2]];
+/** Strip of the old concrete runway the track is laid on (trimmed to the track's extent, incl. enlarged paddock apron) */
+export const RACE_TRACK_RUNWAY: Point2[] = [[137.0, 306.0], [227.4, -435.1], [182.4, -440.7], [70.0, 298.0]];
 
 /** Asphalt link from Mikołaja Reja, straight across from the estate gate, to the main straight */
 export const RACE_TRACK_ACCESS: Point2[] = [[42.2, 100.5], [104.2, 108.2]];
@@ -89,8 +89,8 @@ export const TOR_KRZYWA_OBSTACLES = [
   },
   // Left paddock tire/concrete barrier between building and entry chute
   { xMin: 85.1, xMax: 90.0, zMin: 264.4, zMax: 266.2, name: 'Tor Krzywa — Banda z opon (wjazd L)' },
-  // Right paddock tire/concrete barrier from entry chute to right runway edge
-  { xMin: 99.0, xMax: 132.5, zMin: 264.4, zMax: 266.4, name: 'Tor Krzywa — Banda z opon (wjazd P)' },
+  // Right paddock tire/concrete barrier (leaving X = 119..129 open as Bogdan's paddock service exit!)
+  { xMin: 99.0, xMax: 119.0, zMin: 264.4, zMax: 266.4, name: 'Tor Krzywa — Banda z opon (wjazd P)' },
 ] as const;
 
 export interface TorKrzywaKerbStrip {
@@ -271,9 +271,9 @@ export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
     { x0: 131.5, z0: 265.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
     // Far hairpin outer tire wall
     { x0: 221.0, z0: -427.0, x1: 192.0, z1: -428.5, radius: 0.55, kind: 'tire_wall' },
-    // Paddock front barriers (leaving entry chute X = 90..99 wide open)
+    // Paddock front barriers (entry chute X = 90..99 open + right service exit X = 119..129 open for Bogdan!)
     { x0: 85.4, z0: 265.2, x1: 89.8, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
-    { x0: 99.2, z0: 265.2, x1: 131.5, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
+    { x0: 99.2, z0: 265.2, x1: 118.8, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
     // Left-side ad-board wall SPLIT cleanly around RACE_TRACK_ACCESS (Z = 94..118) so hall->track drive-in is 100% open!
     { x0: 49.0, z0: 248.0, x1: 68.0, z1: 118.0, radius: 0.35, kind: 'ad_wall' },
     { x0: 71.5, z0: 94.0, x1: 83.0, z1: 15.0, radius: 0.35, kind: 'ad_wall' },
@@ -397,9 +397,9 @@ export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
     placeShortcutGate([...pts].reverse());
   }
 
-  // 3. Right paddock curved tire chicane accent
+  // 3. Right paddock curved tire chicane accent (kept left of the X=119..129 service exit)
   for (let i = 0; i < 9; i++) {
-    tireStacks.push({ x: 117.0 + i * 0.95, z: 256.5 + Math.sin(i * 0.3) * 0.5, radius: 0.42, stacks: 1 });
+    tireStacks.push({ x: 103.0 + i * 0.95, z: 256.5 + Math.sin(i * 0.3) * 0.5, radius: 0.42, stacks: 1 });
   }
 
   // 4. Red-white cone entry chute leading from paddock to roundabout
@@ -442,6 +442,7 @@ export function resolveTorKrzywaBarrierBounce(
     yawRate: number;
     colliding: boolean;
     impactSpeed: number;
+    impactKind?: 'metal' | 'concrete' | 'tire' | 'barrel';
   },
   carWidth: number,
   carLength: number
@@ -465,8 +466,15 @@ export function resolveTorKrzywaBarrierBounce(
   let bestNz = 0;
   let bestLever = 0;
   let bestRestitution = 0.46;
+  let bestKind: 'tire' | 'barrel' | 'concrete' = 'tire';
 
-  const testCircle = (cx: number, cz: number, obsR: number, restitution: number) => {
+  const testCircle = (
+    cx: number,
+    cz: number,
+    obsR: number,
+    restitution: number,
+    kind: 'tire' | 'barrel' | 'concrete'
+  ) => {
     for (let p = 0; p < 3; p++) {
       const px = probes[p][0];
       const pz = probes[p][1];
@@ -483,6 +491,7 @@ export function resolveTorKrzywaBarrierBounce(
           bestNz = dz / d;
           bestLever = probes[p][2];
           bestRestitution = restitution;
+          bestKind = kind;
         }
       }
     }
@@ -493,6 +502,7 @@ export function resolveTorKrzywaBarrierBounce(
     const abz = w.z1 - w.z0;
     const abLenSq = abx * abx + abz * abz || 1;
     const rest = w.kind === 'tire_wall' ? 0.52 : 0.25;
+    const wKind: 'tire' | 'concrete' = w.kind === 'tire_wall' ? 'tire' : 'concrete';
     for (let p = 0; p < 3; p++) {
       const px = probes[p][0];
       const pz = probes[p][1];
@@ -512,6 +522,7 @@ export function resolveTorKrzywaBarrierBounce(
           bestNz = dz / d;
           bestLever = probes[p][2];
           bestRestitution = rest;
+          bestKind = wKind;
         }
       }
     }
@@ -519,12 +530,12 @@ export function resolveTorKrzywaBarrierBounce(
 
   for (const b of layout.barrels) {
     if (Math.abs(car.x - b.x) > 5 || Math.abs(car.z - b.z) > 5) continue;
-    testCircle(b.x, b.z, b.radius, 0.42);
+    testCircle(b.x, b.z, b.radius, 0.42, 'barrel');
   }
 
   for (const s of layout.tireStacks) {
     if (Math.abs(car.x - s.x) > 5 || Math.abs(car.z - s.z) > 5) continue;
-    testCircle(s.x, s.z, s.radius, 0.54);
+    testCircle(s.x, s.z, s.radius, 0.54, 'tire');
   }
 
   if (deepestPen <= 0) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
@@ -564,6 +575,7 @@ export function resolveTorKrzywaBarrierBounce(
   const effectiveImpact = impactSpeed * 0.7;
   if (effectiveImpact > car.impactSpeed) {
     car.impactSpeed = effectiveImpact;
+    car.impactKind = bestKind;
   }
 
   return { hit: true, impactSpeed: effectiveImpact, nx: bestNx, nz: bestNz };
