@@ -55,8 +55,7 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     material: /redglass|clearglass/,
   },
   mazda_mx5_na: {
-    headParts: ['popup-headlights', 'popup-headlights'],
-    headRaised: -0.82,
+    headParts: ['popup_l', 'popup_r'],
     tail: [[0.45, 0.78, 0.52, 0.8, -2, -1.55]],
     reverse: [[0.3, 0.45, 0.4, 0.8, -2, -1.55]],
     stop: [[-0.12, 0.12, 0.5, 0.85, -2, -1.75]],
@@ -106,6 +105,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     tail: [[0.47, 1.0, 0.78, 0.94, -2.36, -2.1]],
     reverse: [[0.47, 0.66, 0.94, 1.01, -2.36, -2.2]],
     material: /^(glass_headlight|lamp_red|lamp_smoke)$/,
+  },
+  mazda_rx7_fc: {
+    headParts: ['popup_l', 'popup_r'],
+    tail: [[0.4, 0.84, 0.74, 0.82, -2.2, -1.8], [0.495, 0.71, 0.66, 0.74, -2.2, -1.8]],
+    reverse: [[0.4, 0.5, 0.66, 0.74, -2.2, -1.8]],
+    material: /^lamp_(white|red)$/,
   },
 };
 

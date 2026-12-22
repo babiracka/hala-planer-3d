@@ -14,7 +14,7 @@ import { fittedIntake, INTAKE, IntakeId, intakePull, takesBlowOff } from './inta
  * rev limiter, idle hunting, and start / stall sequences.
  */
 
-export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin';
+export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin' | 'rotary';
 export type GearboxKind = 'manual' | 'cvt';
 
 export interface EngineSpec {
@@ -22,7 +22,7 @@ export interface EngineSpec {
   name: string;
   layout: EngineLayout;
   cylinders: number;
-  /** 4-stroke fires every other revolution, 2-stroke every revolution */
+  /** 4-stroke fires every other revolution, 2-stroke every revolution (so does each rotor of a Wankel) */
   strokes: 2 | 4;
   idleRpm: number;
   redlineRpm: number;
@@ -154,6 +154,32 @@ const M51: EngineSpec = {
   clatter: 1,
 };
 
+/** Twin-rotor Wankel with a turbo: buzzes instead of growling, revs like nothing else, brap-brap at idle */
+const WANKEL: EngineSpec = {
+  ...BASE,
+  name: 'Mazda 13B-T',
+  layout: 'rotary',
+  cylinders: 2,
+  strokes: 2,
+  bodyHz: 320,
+  idleRpm: 900,
+  redlineRpm: 7600,
+  limiterRpm: 7900,
+  revRate: 11500,
+  lugBelow: 0.54,
+  shiftAt: 0.95,
+  crankTime: 1,
+  volume: 1,
+  rasp: 0.85,
+  brightness: 7,
+  uneven: 0.24,
+  rolloff: 0.52,
+  burble: 0.08,
+  breath: 0.6,
+  popChance: 0.9,
+  turbo: 0.75,
+};
+
 /** Factory engines */
 export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 1.8 BP-ZE: eager, bright, a bit of induction rasp, likes to pop on lift-off
@@ -280,6 +306,7 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
   bmw_f11_laweta: BOGDAN_DIESEL,
   range_rover_p38: M51,
+  mazda_rx7_fc: WANKEL,
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -364,6 +391,7 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
   rover46: { ...V8, name: 'Rover 4.6 V8', bodyHz: 112, idleRpm: 680, redlineRpm: 5300, limiterRpm: 5500, revRate: 5900, volume: 1.2, rasp: 0.46, brightness: 3, burble: 0.38, popChance: 0.3 },
+  '13brew': { ...WANKEL, name: 'Mazda 13B-REW', bodyHz: 295, redlineRpm: 8000, limiterRpm: 8300, volume: 1.05, turbo: 1 },
   // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
   f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };

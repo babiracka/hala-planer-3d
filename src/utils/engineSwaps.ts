@@ -17,7 +17,8 @@ export type EngineSwapId =
   | 'n63'
   | 'rover40'
   | 'rover46'
-  | 'f136';
+  | 'f136'
+  | '13brew';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -82,6 +83,11 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.5 R6 D', hint: 'Fabryka, diesel BMW M51 136 KM', hp: 136, price: 0 },
     { id: 'rover40', label: '4.0 V8', hint: 'Fabryczna benzyna Rovera, 190 KM', hp: 190, price: 12000 },
     { id: 'rover46', label: '4.6 V8', hint: 'Topowa benzyna z HSE, 225 KM', hp: 225, price: 17500 },
+    F136,
+  ],
+  mazda_rx7_fc: [
+    { id: null, label: '1.3 Wankel T', hint: 'Fabryka 13B turbo, 200 KM', hp: 200, price: 0 },
+    { id: '13brew', label: '1.3 Wankel BT', hint: '13B-REW biturbo z RX-7 FD, 255 KM', hp: 255, price: 19000 },
     F136,
   ],
 };
