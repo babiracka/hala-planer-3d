@@ -1,6 +1,7 @@
 import type { ObjectKind, SceneObject } from '../types';
 import { applyTuningToDriftSpec, CarTuning } from './carTuning';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from './driftPhysics';
+import { EngineSwapId, fittedEngine } from './engineSwaps';
 
 /**
  * Engine RPM / gearbox model for car sounds (pure logic, no Web Audio).
@@ -12,7 +13,7 @@ import { CAR_DRIFT_SPECS, topSpeedOutside } from './driftPhysics';
  * rev limiter, idle hunting, and start / stall sequences.
  */
 
-export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'twoStrokeTwin';
+export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin';
 export type GearboxKind = 'manual' | 'cvt';
 
 export interface EngineSpec {
@@ -30,6 +31,12 @@ export interface EngineSpec {
   gearbox: GearboxKind;
   /** Free-rev climb rate at full throttle (rpm/s), light flywheels rev faster */
   revRate: number;
+  /** Share of the rev range below which the engine lugs (diesels and big V8s pull from low revs) */
+  lugBelow: number;
+  /** Full-throttle upshift point of the automatic (share of redline) */
+  shiftAt: number;
+  /** Length of the torque gap in a gear change (1 = ordinary gearbox) */
+  shiftTime: number;
   /** Starter cranking time before the engine catches (s) */
   crankTime: number;
   // ---- sound character ----
@@ -53,6 +60,8 @@ export interface EngineSpec {
   popChance: number;
   /** Turbo whistle amount (0 = none; tuning hook) */
   turbo: number;
+  /** Diesel combustion knock 0..1 (0 = petrol): loudest at idle and under load. No pops or blow-off either */
+  clatter: number;
 }
 
 const BASE: Omit<EngineSpec, 'name'> = {
@@ -65,6 +74,9 @@ const BASE: Omit<EngineSpec, 'name'> = {
   gears: 5,
   gearbox: 'manual',
   revRate: 7000,
+  lugBelow: 0.48,
+  shiftAt: 0.92,
+  shiftTime: 1,
   crankTime: 0.75,
   volume: 0.8,
   rasp: 0.4,
@@ -76,8 +88,36 @@ const BASE: Omit<EngineSpec, 'name'> = {
   breath: 0.35,
   popChance: 0.2,
   turbo: 0,
+  clatter: 0,
 };
 
+const BOGDAN_DIESEL: EngineSpec = {
+  ...BASE,
+  name: 'BMW N57 3.0 R6 diesel',
+  layout: 'inline6',
+  cylinders: 6,
+  bodyHz: 105,
+  idleRpm: 680,
+  redlineRpm: 4600,
+  limiterRpm: 4800,
+  gears: 8,
+  revRate: 3800,
+  lugBelow: 0.3,
+  shiftAt: 0.84,
+  shiftTime: 0.6,
+  crankTime: 0.95,
+  volume: 0.95,
+  rasp: 0.3,
+  brightness: 2.3,
+  uneven: 0.14,
+  rolloff: 1.35,
+  breath: 0.2,
+  popChance: 0,
+  turbo: 0.35,
+  clatter: 0.8,
+};
+
+/** Factory engines */
 export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 1.8 BP-ZE: eager, bright, a bit of induction rasp, likes to pop on lift-off
   mazda_mx5_nb: {
@@ -133,7 +173,7 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // EJ boxer with unequal-length headers: the lumpy "boxer rumble"
   subaru_forester_mk2: {
     ...BASE,
-    name: 'Subaru EJ25 boxer',
+    name: 'Subaru EJ20 boxer',
     bodyHz: 140,
     layout: 'boxer4',
     idleRpm: 750,
@@ -150,24 +190,22 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.35,
     popChance: 0.25,
   },
-  // Classic Mini 1.3 A-series: gruff, buzzy, 4-speed, straight-cut gear whine
+  // Cooper 1.6 (Tritec W10): small, eager and a little nasal
   mini_cooper_2000: {
     ...BASE,
-    name: 'Mini A-series 1.3',
+    name: 'Mini W10 1.6 I4',
     bodyHz: 300,
-    idleRpm: 900,
-    redlineRpm: 6000,
-    limiterRpm: 6200,
-    gears: 4,
-    revRate: 8000,
-    crankTime: 0.7,
-    volume: 0.85,
-    rasp: 0.65,
-    brightness: 4.4,
-    uneven: 0.22,
-    rolloff: 0.8,
-    burble: 0.08,
-    breath: 0.5,
+    idleRpm: 800,
+    redlineRpm: 6500,
+    limiterRpm: 6750,
+    revRate: 7800,
+    crankTime: 0.65,
+    volume: 0.8,
+    rasp: 0.5,
+    brightness: 4.6,
+    uneven: 0.14,
+    rolloff: 0.85,
+    breath: 0.45,
     popChance: 0.35,
   },
   // 1.4 with a CVT: muted, droning, rpm parks at one pitch while the car gathers speed
@@ -188,27 +226,8 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.2,
     popChance: 0,
   },
-  // BMW 530d / 535i F11 Touring towing rig ("Bogdan")
-  bmw_f11_laweta: {
-    ...BASE,
-    name: 'BMW F11 3.0 R6',
-    bodyHz: 150,
-    layout: 'inline6',
-    cylinders: 6,
-    idleRpm: 680,
-    redlineRpm: 5800,
-    limiterRpm: 6000,
-    gears: 6,
-    revRate: 5600,
-    crankTime: 0.85,
-    volume: 0.88,
-    rasp: 0.28,
-    brightness: 3.6,
-    uneven: 0.04,
-    rolloff: 1.15,
-    breath: 0.25,
-    popChance: 0.08,
-  },
+  // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
+  bmw_f11_laweta: BOGDAN_DIESEL,
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -234,6 +253,65 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   },
 };
 
+const M54: EngineSpec = {
+  ...BASE,
+  name: 'BMW M54 I6',
+  layout: 'inline6',
+  cylinders: 6,
+  bodyHz: 185,
+  idleRpm: 700,
+  redlineRpm: 6500,
+  limiterRpm: 6750,
+  crankTime: 0.8,
+  volume: 0.9,
+  rasp: 0.35,
+  brightness: 4.5,
+  uneven: 0.04,
+  rolloff: 1.05,
+  breath: 0.3,
+  popChance: 0.3,
+};
+
+/** Cross-plane V8: the burble comes from the uneven firing of each bank */
+const V8: EngineSpec = {
+  ...BASE,
+  name: 'V8',
+  layout: 'v8',
+  cylinders: 8,
+  bodyHz: 120,
+  idleRpm: 700,
+  redlineRpm: 6200,
+  limiterRpm: 6400,
+  revRate: 6500,
+  lugBelow: 0.36,
+  crankTime: 0.8,
+  volume: 1.25,
+  rasp: 0.5,
+  brightness: 3.2,
+  uneven: 0.2,
+  rolloff: 1.05,
+  burble: 0.3,
+  breath: 0.35,
+  popChance: 0.4,
+};
+
+/** Bigger engines from the workshop (names, power and prices: engineSwaps.ts) */
+const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
+  mzr25: { ...BASE, name: 'Mazda MZR 2.5 I4', bodyHz: 215, idleRpm: 800, redlineRpm: 6800, limiterRpm: 7000, revRate: 7800, volume: 0.88, rasp: 0.5, brightness: 4.3, breath: 0.42, popChance: 0.4 },
+  ls1: { ...V8, name: 'Chevrolet LS1 5.7 V8' },
+  m54b25: { ...M54, name: 'BMW M54B25 I6', bodyHz: 195 },
+  m54b30: { ...M54, name: 'BMW M54B30 I6', bodyHz: 165, volume: 0.95, rasp: 0.42 },
+  m62b44: { ...V8, name: 'BMW M62 4.4 V8', bodyHz: 135, redlineRpm: 6100, limiterRpm: 6300, volume: 1.1, rasp: 0.35, brightness: 3.5, burble: 0.2, popChance: 0.25 },
+  ej25t: { ...BASE, name: 'Subaru EJ25 turbo boxer', layout: 'boxer4', bodyHz: 125, idleRpm: 780, redlineRpm: 6500, limiterRpm: 6700, revRate: 7000, crankTime: 0.85, volume: 1, rasp: 0.6, brightness: 3.3, uneven: 0.5, rolloff: 1, burble: 0.42, breath: 0.42, popChance: 0.4, turbo: 0.8 },
+  ez30: { ...BASE, name: 'Subaru EZ30 boxer six', layout: 'boxer6', cylinders: 6, bodyHz: 160, idleRpm: 700, redlineRpm: 6800, limiterRpm: 7000, revRate: 7500, volume: 0.92, rasp: 0.4, brightness: 4, uneven: 0.12, rolloff: 1.05, burble: 0.14, breath: 0.35 },
+  w11: { ...BASE, name: 'Mini W11 1.6 supercharged', bodyHz: 280, idleRpm: 800, redlineRpm: 6950, limiterRpm: 7150, revRate: 8200, volume: 0.88, rasp: 0.58, brightness: 4.6, uneven: 0.14, rolloff: 0.85, breath: 0.5, popChance: 0.55, turbo: 0.6 },
+  b48: { ...BASE, name: 'Mini B48 2.0 turbo', bodyHz: 210, idleRpm: 780, redlineRpm: 6500, limiterRpm: 6700, revRate: 7500, lugBelow: 0.38, volume: 0.92, rasp: 0.5, brightness: 3.8, breath: 0.42, popChance: 0.6, turbo: 0.8 },
+  mr18: { ...BASE, name: 'Nissan MR18 + CVT', gearbox: 'cvt', bodyHz: 180, idleRpm: 700, redlineRpm: 6200, limiterRpm: 6400, revRate: 5600, volume: 0.68, rasp: 0.26, brightness: 3, uneven: 0.07, rolloff: 1.15, breath: 0.24, popChance: 0 },
+  sr20det: { ...BASE, name: 'Nissan SR20DET', bodyHz: 220, idleRpm: 850, redlineRpm: 7000, limiterRpm: 7200, revRate: 8200, volume: 0.92, rasp: 0.6, brightness: 4.2, uneven: 0.16, breath: 0.48, popChance: 0.5, turbo: 0.9 },
+  n57top: { ...BOGDAN_DIESEL, name: 'BMW N57 3.0 R6 biturbo diesel', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
+  n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
+};
+
 const FALLBACK_SPEC: EngineSpec = { ...BASE, name: 'Generic I4' };
 
 /** Workshop tuning fields (CarTuning in utils/carTuning), read defensively. */
@@ -241,21 +319,24 @@ interface TuningLike {
   engineStage?: number;
   /** legacy name */
   stage?: number;
+  engineSwap?: number;
   turbo?: boolean | number;
   /** 0 stock, 1 sport, 2 straight pipe */
   exhaust?: string | number | boolean;
 }
 
 /**
- * Sound parameters for a car, the place where workshop tuning plugs in:
+ * Engine of a car, the place where workshop tuning plugs in: a swap replaces the whole engine,
  * stage raises revs & rasp, turbo adds a whistle and blow-off, a sport exhaust is louder,
  * lower and pops more. Returns a cached object per (kind, tuning) so callers can hold it.
  */
 const paramsCache = new Map<string, EngineSpec>();
 export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: unknown }): EngineSpec {
-  const base = ENGINE_SPECS[car.kind] ?? FALLBACK_SPEC;
   const t = (car.tuning && typeof car.tuning === 'object' ? car.tuning : null) as TuningLike | null;
-  if (!t) return base;
+  const stock = ENGINE_SPECS[car.kind] ?? FALLBACK_SPEC;
+  if (!t) return stock;
+  const swapId = fittedEngine(car.kind, t.engineSwap)?.id;
+  const base = swapId ? SWAP_SPECS[swapId] : stock;
   const rawStage = typeof t.engineStage === 'number' ? t.engineStage : t.stage;
   const stage = typeof rawStage === 'number' && Number.isFinite(rawStage) ? Math.max(0, Math.min(3, rawStage)) : 0;
   const turbo = t.turbo === true ? 1 : typeof t.turbo === 'number' && Number.isFinite(t.turbo) ? Math.max(0, Math.min(1, t.turbo)) : 0;
@@ -263,20 +344,23 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
   // Straight pipe: louder and pops even more than a sport exhaust
   const straightPipe = t.exhaust === 2 || t.exhaust === 'straight';
   if (stage === 0 && turbo === 0 && !sportExhaust) return base;
-  const key = `${car.kind}|${stage}|${turbo}|${sportExhaust ? 1 : 0}|${straightPipe ? 1 : 0}`;
+  const key = `${car.kind}|${swapId ?? ''}|${stage}|${turbo}|${sportExhaust ? 1 : 0}|${straightPipe ? 1 : 0}`;
   let spec = paramsCache.get(key);
   if (!spec) {
+    const diesel = base.clatter > 0;
+    // A diesel gains torque from a remap, hardly any revs
+    const moreRevs = stage * (diesel ? 100 : 250);
     spec = {
       ...base,
-      redlineRpm: base.redlineRpm + stage * 250,
-      limiterRpm: base.limiterRpm + stage * 250,
+      redlineRpm: base.redlineRpm + moreRevs,
+      limiterRpm: base.limiterRpm + moreRevs,
       revRate: base.revRate * (1 + stage * 0.08),
       rasp: Math.min(1, base.rasp + stage * 0.08 + (sportExhaust ? 0.15 : 0)),
       volume: base.volume * (sportExhaust ? (straightPipe ? 1.5 : 1.3) : 1) * (1 + stage * 0.04),
       brightness: base.brightness * (sportExhaust ? 0.85 : 1), // louder and lower
       bodyHz: base.bodyHz * (sportExhaust ? 0.85 : 1),
       breath: base.breath + (sportExhaust ? 0.15 : 0),
-      popChance: Math.min(1, base.popChance + (sportExhaust ? (straightPipe ? 0.55 : 0.35) : 0) + stage * 0.05),
+      popChance: diesel ? 0 : Math.min(1, base.popChance + (sportExhaust ? (straightPipe ? 0.55 : 0.35) : 0) + stage * 0.05),
       turbo: Math.max(base.turbo, turbo),
     };
     paramsCache.set(key, spec);
@@ -296,7 +380,7 @@ export function gearTopSpeeds(kind: ObjectKind, spec: EngineSpec, out: number[],
   // Broken / zero-speed specs (Trabant) still get a sensible gearbox for when it is fixed
   const vTop = Math.max(topSpeedOutside(drift), 30) * 1.04;
   // A stronger engine or taller tyres stretch 1st gear just like the rest
-  const first = FIRST_GEAR_SPEED * (base.maxSpeedOutside > 0 ? drift.maxSpeedOutside / base.maxSpeedOutside : 1);
+  const first = FIRST_GEAR_SPEED * (spec.gears > 6 ? 0.85 : 1) * (base.maxSpeedOutside > 0 ? drift.maxSpeedOutside / base.maxSpeedOutside : 1);
   out.length = spec.gears;
   for (let i = 0; i < spec.gears; i++) {
     // Slightly wider steps at the bottom, closer ones at the top
@@ -434,10 +518,15 @@ function gearRatio(st: EngineState, vFwd: number): number {
   return wheelSpeed(st, vFwd) / (st.gear < 0 ? REVERSE_GEAR_SPEED : st.gearSpeeds[st.gear - 1]);
 }
 
+/** A diesel has no throttle plate, so nothing to vent when the driver lifts off */
+function blowsOff(spec: EngineSpec): boolean {
+  return spec.turbo > 0 && spec.clatter === 0;
+}
+
 function shiftUpEffects(st: EngineState, spec: EngineSpec): void {
   // Bang on hard upshifts for cars that like to pop
   if (st.load > 0.7 && Math.random() < spec.popChance * 0.5) st.pendingPops += 1;
-  if (st.boost > 0.5 && spec.turbo > 0) st.pendingBlowOff = 1;
+  if (st.boost > 0.5 && blowsOff(spec)) st.pendingBlowOff = 1;
 }
 
 function setGear(st: EngineState, gear: number, cut: number): void {
@@ -472,10 +561,10 @@ function shiftAutomatic(st: EngineState, spec: EngineSpec, input: EngineInput, c
   const gears = st.gearSpeeds;
   const r = gearRatio(st, v);
   // Never upshift with the foot off: the engine brakes in gear, and a tapped pedal can't make it hunt
-  const upAt = input.drifting ? 0.96 : 0.5 + 0.42 * st.demand;
+  const upAt = input.drifting ? 0.96 : 0.5 + (spec.shiftAt - 0.5) * st.demand;
   if (st.gear < gears.length && input.throttle > 0 && r > upAt && st.sinceShift > 0.45) {
     shiftUpEffects(st, spec);
-    setGear(st, st.gear + 1, 0.18);
+    setGear(st, st.gear + 1, 0.18 * spec.shiftTime);
     return;
   }
   if (st.gear === 1 || st.sinceShift < (input.drifting ? 1 : 0.35)) return;
@@ -520,9 +609,9 @@ function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput
     st.engineBrake = 1;
     return;
   }
-  // Below half the rev range the engine lugs, the more so the taller the gear; 1st and R slip the clutch
+  // At low revs the engine lugs, the more so the taller the gear; 1st and R slip the clutch
   const floor = st.gear <= 1 ? 1 : 0.6 / st.gear;
-  const revs = Math.min(1, r / 0.48);
+  const revs = Math.min(1, r / spec.lugBelow);
   const pull = floor + (1 - floor) * revs * Math.sqrt(revs);
   // Road speed at the limiter: no more pull until the next gear
   const limit = Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
@@ -679,10 +768,10 @@ function updateOverrun(st: EngineState, spec: EngineSpec, throttle: number, dt: 
   // Overrun (engine braking) & exhaust pops when lifting off high in the revs
   st.overrun = st.load < 0.15 && st.rpm > idle * 1.5;
   if (st.prevThrottle > 0.5 && throttle < 0.5 && st.rpm > redline * 0.55) {
-    if (Math.random() < spec.popChance + 0.1) {
+    if (spec.popChance > 0 && Math.random() < spec.popChance + 0.1) {
       st.pendingPops += 1 + Math.floor(Math.random() * (1 + spec.popChance * 4));
     }
-    if (st.boost > 0.4 && spec.turbo > 0) st.pendingBlowOff = 1;
+    if (st.boost > 0.4 && blowsOff(spec)) st.pendingBlowOff = 1;
   } else if (st.overrun && st.rpm > redline * 0.5 && Math.random() < spec.popChance * 1.2 * dt) {
     st.pendingPops += 1;
   }

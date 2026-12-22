@@ -96,7 +96,7 @@ import {
   trackPoznanPresence,
 } from '../utils/poznanTravel';
 import { PaintBayTracker } from './objects/PaintContainer';
-import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer';
+import { clampCameraToPaintBay, getPaintBayCarId, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
@@ -1097,7 +1097,10 @@ const WalkthroughController: React.FC<{
         else if (e.code === 'Escape') closeWheel(false);
       } else if (drivingCarIdRef.current && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.code === 'KeyQ') requestShift(1);
-        else if (e.code === 'KeyZ') requestShift(-1);
+        else if (e.code === 'KeyZ') {
+          // In the paint shop Z belongs to the colour panel
+          if (getPaintBayCarId() !== drivingCarIdRef.current) requestShift(-1);
+        }
         else if (e.code === 'KeyL') toggleManualGearbox();
       }
     };
