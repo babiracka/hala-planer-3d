@@ -220,3 +220,351 @@ export function getTorKrzywaKerbStrips(): readonly TorKrzywaKerbStrip[] {
   cachedKerbStrips = strips;
   return strips;
 }
+
+export interface TorKrzywaWallSegment {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  radius: number;
+  kind: 'tire_wall' | 'ad_wall';
+  withConcreteFront?: boolean;
+}
+
+export interface TorKrzywaBarrel {
+  x: number;
+  z: number;
+  radius: number;
+  color: '#1d4ed8' | '#dc2626' | '#e2e8f0';
+}
+
+export interface TorKrzywaTireStack {
+  x: number;
+  z: number;
+  radius: number;
+  stacks: number;
+}
+
+export interface TorKrzywaCone {
+  x: number;
+  z: number;
+}
+
+export interface TorKrzywaPropsLayout {
+  walls: TorKrzywaWallSegment[];
+  barrels: TorKrzywaBarrel[];
+  tireStacks: TorKrzywaTireStack[];
+  cones: TorKrzywaCone[];
+}
+
+let cachedPropsLayout: TorKrzywaPropsLayout | null = null;
+
+/**
+ * Single source of truth for all Tor Krzywa tire walls, ad walls (with open gap for RACE_TRACK_ACCESS!),
+ * barrels, tire stacks, and knockable cones — shared between 3D rendering and bouncy collision physics.
+ */
+export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
+  if (cachedPropsLayout) return cachedPropsLayout;
+
+  const walls: TorKrzywaWallSegment[] = [
+    // Continuous right-side runway tire wall
+    { x0: 131.5, z0: 265.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
+    // Far hairpin outer tire wall
+    { x0: 221.0, z0: -427.0, x1: 192.0, z1: -428.5, radius: 0.55, kind: 'tire_wall' },
+    // Paddock front barriers (leaving entry chute X = 90..99 wide open)
+    { x0: 85.4, z0: 265.2, x1: 89.8, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
+    { x0: 99.2, z0: 265.2, x1: 131.5, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
+    // Left-side ad-board wall SPLIT cleanly around RACE_TRACK_ACCESS (Z = 94..118) so hall->track drive-in is 100% open!
+    { x0: 49.0, z0: 248.0, x1: 68.0, z1: 118.0, radius: 0.35, kind: 'ad_wall' },
+    { x0: 71.5, z0: 94.0, x1: 83.0, z1: 15.0, radius: 0.35, kind: 'ad_wall' },
+  ];
+
+  const barrels: TorKrzywaBarrel[] = [];
+  const tireStacks: TorKrzywaTireStack[] = [];
+  const cones: TorKrzywaCone[] = [];
+
+  // 1. Corner barrels, apex cones & outer tire stacks along Pętla główna (strictly off asphalt)
+  const mainLoop = RACE_TRACK_LINES.find((l) => l.name === 'Pętla główna');
+  if (mainLoop) {
+    const pts = mainLoop.pts;
+    const halfW = mainLoop.width * 0.5;
+    let barrelIdx = 0;
+
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i - 1];
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const v1x = x1 - x0;
+      const v1z = z1 - z0;
+      const v2x = x2 - x1;
+      const v2z = z2 - z1;
+      const l1 = Math.hypot(v1x, v1z);
+      const l2 = Math.hypot(v2x, v2z);
+      if (l1 < 0.5 || l2 < 0.5) continue;
+
+      const cross = (v1x * v2z - v1z * v2x) / (l1 * l2);
+      const dot = (v1x * v2x + v1z * v2z) / (l1 * l2);
+      const turnDeg = Math.atan2(cross, dot) * (180 / Math.PI);
+      if (Math.abs(turnDeg) < 12.5) continue;
+
+      const tx = v1x / l1 + v2x / l2;
+      const tz = v1z / l1 + v2z / l2;
+      const tLen = Math.hypot(tx, tz) || 1;
+      const ux = tx / tLen;
+      const uz = tz / tLen;
+      const sign = turnDeg > 0 ? 1 : -1;
+      const nx = -uz * sign;
+      const nz = ux * sign;
+
+      const coneX = x1 + nx * (halfW + 1.55);
+      const coneZ = z1 + nz * (halfW + 1.55);
+      if (isClearOfTorKrzywaAsphalt(coneX, coneZ, 1.1)) {
+        cones.push({ x: coneX, z: coneZ });
+      }
+
+      const outerBarrelX = x1 - nx * (halfW + 2.3);
+      const outerBarrelZ = z1 - nz * (halfW + 2.3);
+      if (isClearOfTorKrzywaAsphalt(outerBarrelX, outerBarrelZ, 1.5)) {
+        barrels.push({
+          x: outerBarrelX,
+          z: outerBarrelZ,
+          radius: 0.34,
+          color: barrelIdx++ % 2 === 0 ? '#1d4ed8' : '#dc2626',
+        });
+      }
+
+      if (Math.abs(turnDeg) > 17.0) {
+        const bx = x1 - nx * (halfW + 3.4);
+        const bz = z1 - nz * (halfW + 3.4);
+        for (const along of [-1.2, 0, 1.2]) {
+          const txPos = bx + ux * along;
+          const tzPos = bz + uz * along;
+          if (isClearOfTorKrzywaAsphalt(txPos, tzPos, 2.0)) {
+            tireStacks.push({ x: txPos, z: tzPos, radius: 0.42, stacks: 2 });
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Shortcut mouth gates (barrels + knockable cones safely outside main loop asphalt)
+  for (const line of RACE_TRACK_LINES) {
+    if (!line.name.startsWith('Skrót')) continue;
+    const pts = line.pts;
+    if (pts.length < 4) continue;
+
+    const placeShortcutGate = (orderedPts: readonly [number, number][]) => {
+      for (let i = 0; i < orderedPts.length - 1; i++) {
+        const [ax, az] = orderedPts[i];
+        const [bx, bz] = orderedPts[i + 1];
+        const segLen = Math.hypot(bx - ax, bz - az);
+        const steps = Math.max(1, Math.ceil(segLen / 1.5));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const px = ax + (bx - ax) * t;
+          const pz = az + (bz - az) * t;
+          if (!isClearOfTorKrzywaAsphalt(px, pz, 2.6)) continue;
+
+          const dx = bx - ax;
+          const dz = bz - az;
+          const len = Math.hypot(dx, dz) || 1;
+          const nx = -dz / len;
+          const nz = dx / len;
+
+          const leftBx = px - nx * 2.4;
+          const leftBz = pz - nz * 2.4;
+          const rightBx = px + nx * 2.4;
+          const rightBz = pz + nz * 2.4;
+          if (isClearOfTorKrzywaAsphalt(leftBx, leftBz, 1.8)) {
+            barrels.push({ x: leftBx, z: leftBz, radius: 0.34, color: '#1d4ed8' });
+          }
+          if (isClearOfTorKrzywaAsphalt(rightBx, rightBz, 1.8)) {
+            barrels.push({ x: rightBx, z: rightBz, radius: 0.34, color: '#dc2626' });
+          }
+          for (const off of [-1.0, 0, 1.0]) {
+            const cxPos = px + nx * off;
+            const czPos = pz + nz * off;
+            if (isClearOfTorKrzywaAsphalt(cxPos, czPos, 1.8)) {
+              cones.push({ x: cxPos, z: czPos });
+            }
+          }
+          return;
+        }
+      }
+    };
+
+    placeShortcutGate(pts);
+    placeShortcutGate([...pts].reverse());
+  }
+
+  // 3. Right paddock curved tire chicane accent
+  for (let i = 0; i < 9; i++) {
+    tireStacks.push({ x: 117.0 + i * 0.95, z: 256.5 + Math.sin(i * 0.3) * 0.5, radius: 0.42, stacks: 1 });
+  }
+
+  // 4. Red-white cone entry chute leading from paddock to roundabout
+  const chute = TOR_KRZYWA_ENTRY_CHUTE;
+  const coneRows = 7;
+  for (let i = 0; i < coneRows; i++) {
+    const t = i / (coneRows - 1);
+    const czPos = chute.zNearRondo + (chute.zPaddock - chute.zNearRondo) * t;
+    const lx = chute.xCenter - chute.halfWidth;
+    const rx = chute.xCenter + chute.halfWidth;
+    if (isClearOfTorKrzywaAsphalt(lx, czPos, 0.5)) cones.push({ x: lx, z: czPos });
+    if (isClearOfTorKrzywaAsphalt(rx, czPos, 0.5)) cones.push({ x: rx, z: czPos });
+  }
+
+  cachedPropsLayout = { walls, barrels, tireStacks, cones };
+  return cachedPropsLayout;
+}
+
+export interface BarrierBounceResult {
+  hit: boolean;
+  impactSpeed: number;
+  nx: number;
+  nz: number;
+}
+
+/**
+ * Elastic rubber/plastic collision resolver against all Tor Krzywa tire walls, barrels & tire stacks.
+ * Tests 3 circles along the car's body so corners never clip through barriers and the car bounces
+ * realistically off tire walls and barrels with rubber restitution & angular spin kick.
+ */
+export function resolveTorKrzywaBarrierBounce(
+  car: {
+    x: number;
+    z: number;
+    rotY: number;
+    vx: number;
+    vz: number;
+    vFwd: number;
+    vLat: number;
+    yawRate: number;
+    colliding: boolean;
+    impactSpeed: number;
+  },
+  carWidth: number,
+  carLength: number
+): BarrierBounceResult {
+  // Fast AABB reject when car is nowhere near Tor Krzywa
+  if (car.x < 44) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
+
+  const layout = getTorKrzywaPropsLayout();
+  const sinR = Math.sin(car.rotY);
+  const cosR = Math.cos(car.rotY);
+  const carR = carWidth * 0.46;
+  const halfSpan = Math.max(0.2, carLength * 0.5 - carR * 0.9);
+  const probes: Array<[number, number, number]> = [
+    [car.x + sinR * halfSpan, car.z + cosR * halfSpan, halfSpan], // Front
+    [car.x, car.z, 0], // Center
+    [car.x - sinR * halfSpan, car.z - cosR * halfSpan, -halfSpan], // Rear
+  ];
+
+  let deepestPen = 0;
+  let bestNx = 0;
+  let bestNz = 0;
+  let bestLever = 0;
+  let bestRestitution = 0.46;
+
+  const testCircle = (cx: number, cz: number, obsR: number, restitution: number) => {
+    for (let p = 0; p < 3; p++) {
+      const px = probes[p][0];
+      const pz = probes[p][1];
+      const dx = px - cx;
+      const dz = pz - cz;
+      const minD = carR + obsR;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD && dSq > 1e-8) {
+        const d = Math.sqrt(dSq);
+        const pen = minD - d;
+        if (pen > deepestPen) {
+          deepestPen = pen;
+          bestNx = dx / d;
+          bestNz = dz / d;
+          bestLever = probes[p][2];
+          bestRestitution = restitution;
+        }
+      }
+    }
+  };
+
+  for (const w of layout.walls) {
+    const abx = w.x1 - w.x0;
+    const abz = w.z1 - w.z0;
+    const abLenSq = abx * abx + abz * abz || 1;
+    const rest = w.kind === 'tire_wall' ? 0.52 : 0.25;
+    for (let p = 0; p < 3; p++) {
+      const px = probes[p][0];
+      const pz = probes[p][1];
+      const t = Math.max(0, Math.min(1, ((px - w.x0) * abx + (pz - w.z0) * abz) / abLenSq));
+      const cx = w.x0 + abx * t;
+      const cz = w.z0 + abz * t;
+      const dx = px - cx;
+      const dz = pz - cz;
+      const minD = carR + w.radius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD && dSq > 1e-8) {
+        const d = Math.sqrt(dSq);
+        const pen = minD - d;
+        if (pen > deepestPen) {
+          deepestPen = pen;
+          bestNx = dx / d;
+          bestNz = dz / d;
+          bestLever = probes[p][2];
+          bestRestitution = rest;
+        }
+      }
+    }
+  }
+
+  for (const b of layout.barrels) {
+    if (Math.abs(car.x - b.x) > 5 || Math.abs(car.z - b.z) > 5) continue;
+    testCircle(b.x, b.z, b.radius, 0.42);
+  }
+
+  for (const s of layout.tireStacks) {
+    if (Math.abs(car.x - s.x) > 5 || Math.abs(car.z - s.z) > 5) continue;
+    testCircle(s.x, s.z, s.radius, 0.54);
+  }
+
+  if (deepestPen <= 0) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
+
+  // Push car cleanly outside the barrier
+  car.x += bestNx * (deepestPen + 0.02);
+  car.z += bestNz * (deepestPen + 0.02);
+
+  // Reflect inward velocity with rubber bounce restitution & slight tangential scrape damping
+  const vn = car.vx * bestNx + car.vz * bestNz;
+  let impactSpeed = 0;
+  if (vn < 0) {
+    impactSpeed = -vn;
+    const impulse = -(1 + bestRestitution) * vn;
+    car.vx += bestNx * impulse;
+    car.vz += bestNz * impulse;
+    // Slight tangential friction against rubber tires
+    const tx = -bestNz;
+    const tz = bestNx;
+    const vt = car.vx * tx + car.vz * tz;
+    car.vx -= tx * vt * 0.14;
+    car.vz -= tz * vt * 0.14;
+
+    // Recompute car-local forward/lateral velocity components
+    car.vFwd = car.vx * sinR + car.vz * cosR;
+    car.vLat = car.vx * cosR - car.vz * sinR;
+
+    // Off-center front/rear hit spins the car slightly off the tire wall
+    if (Math.abs(bestLever) > 0.1) {
+      const sideCross = sinR * bestNz - cosR * bestNx;
+      car.yawRate += Math.sign(bestLever) * sideCross * Math.min(3.5, impactSpeed * 0.28);
+    }
+  }
+
+  car.colliding = true;
+  // Soften damage impact slightly vs concrete because tire walls absorb energy
+  const effectiveImpact = impactSpeed * 0.7;
+  if (effectiveImpact > car.impactSpeed) {
+    car.impactSpeed = effectiveImpact;
+  }
+
+  return { hit: true, impactSpeed: effectiveImpact, nx: bestNx, nz: bestNz };
+}

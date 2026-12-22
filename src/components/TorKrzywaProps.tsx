@@ -1,30 +1,28 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { HALL_ELEVATION } from '../utils/geometry';
 import {
   getTorKrzywaKerbStrips,
-  isClearOfTorKrzywaAsphalt,
-  RACE_TRACK_LINES,
+  getTorKrzywaPropsLayout,
   TOR_KRZYWA_BUILDING,
-  TOR_KRZYWA_ENTRY_CHUTE,
   TOR_KRZYWA_FINISH_LINE,
 } from '../utils/raceTrack';
+import { getTrackTimerSnapshot } from '../utils/trackTimer';
+import { AvatarRig, PlayerAvatar } from './objects/PlayerAvatar';
 
-/**
- * Adds a crisp red-white striped traffic cone (black rubber base + alternating red/white frustums).
- */
-function addCone(b: MergedGeometryBuilder, x: number, y0: number, z: number): void {
-  b.addBox(0.36, 0.04, 0.36, x, y0 + 0.02, z, '#18181b');
-  b.addCylinder(0.11, 0.145, 0.17, 7, x, y0 + 0.125, z, '#ef4444');
-  b.addCylinder(0.075, 0.11, 0.15, 7, x, y0 + 0.285, z, '#f8fafc');
-  b.addCylinder(0.035, 0.075, 0.18, 7, x, y0 + 0.45, z, '#ef4444');
+/** Builds a single unit red-white cone geometry (pivot at base y=0) for InstancedMesh */
+function buildConeUnitGeometry(): THREE.BufferGeometry {
+  const b = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
+  b.addBox(0.36, 0.04, 0.36, 0, 0.02, 0, '#18181b');
+  b.addCylinder(0.11, 0.145, 0.17, 7, 0, 0.125, 0, '#ef4444');
+  b.addCylinder(0.075, 0.11, 0.15, 7, 0, 0.285, 0, '#f8fafc');
+  b.addCylinder(0.035, 0.075, 0.18, 7, 0, 0.45, 0, '#ef4444');
+  return b.build();
 }
 
-/**
- * Adds a 200L motorsport plastic/steel barrel (beczka) with white/red high-vis band,
- * matching the barrels lining Tor Krzywa's corners and closed shortcut mouths.
- */
+/** Adds a 200L motorsport plastic/steel barrel (beczka) with high-vis reflective band */
 function addBarrel(
   b: MergedGeometryBuilder,
   x: number,
@@ -33,15 +31,12 @@ function addBarrel(
   color: '#1d4ed8' | '#dc2626' | '#e2e8f0' = '#1d4ed8'
 ): void {
   b.addCylinder(0.3, 0.3, 0.88, 10, x, y0 + 0.44, z, color);
-  // Reflective center band & top/bottom rolling hoops
   b.addCylinder(0.312, 0.312, 0.14, 10, x, y0 + 0.46, z, color === '#e2e8f0' ? '#dc2626' : '#f8fafc');
   b.addCylinder(0.308, 0.308, 0.045, 10, x, y0 + 0.86, z, '#111827');
   b.addCylinder(0.308, 0.308, 0.045, 10, x, y0 + 0.03, z, '#111827');
 }
 
-/**
- * Adds a stacked pair of black motorsport tires at (x, y0, z).
- */
+/** Adds a stacked pair of black motorsport tires at (x, y0, z) */
 function addTireStack(b: MergedGeometryBuilder, x: number, y0: number, z: number, stacks = 2): void {
   for (let s = 0; s < stacks; s++) {
     const cy = y0 + 0.16 + s * 0.31;
@@ -49,12 +44,7 @@ function addTireStack(b: MergedGeometryBuilder, x: number, y0: number, z: number
   }
 }
 
-/**
- * Adds a realistic stepped/beveled FIA-style raised kerb block (tarka):
- * - Low sloped apron on the asphalt side (y + 0.035 m)
- * - Raised main rumble crown (y + 0.095 m, visibly elevated above the track surface)
- * - Subtle dark groove divider between alternating red & white blocks
- */
+/** Adds a realistic stepped/beveled FIA-style raised kerb block (tarka) */
 function addRealisticKerbBlock(
   b: MergedGeometryBuilder,
   cx: number,
@@ -67,17 +57,12 @@ function addRealisticKerbBlock(
 ): void {
   const mainCol = isRed ? '#d92626' : '#f1f5f9';
   const bevelCol = isRed ? '#b91c1c' : '#cbd5e1';
-  // Main raised concrete kerb body (protrudes ~9 cm above track asphalt)
   b.addBox(width * 0.72, 0.092, length * 0.94, cx, y0 + 0.046, cz, mainCol, 0, rotY, 0);
-  // Wider base skirt giving a beveled/sloped ramp edge on both sides
   b.addBox(width * 1.04, 0.042, length * 0.98, cx, y0 + 0.021, cz, bevelCol, 0, rotY, 0);
-  // Tactile sawtooth rib crest on top of each block
   b.addBox(width * 0.52, 0.024, length * 0.42, cx, y0 + 0.102, cz, mainCol, 0, rotY, 0);
 }
 
-/**
- * Adds a continuous segmented tire-wall barrier along a 2D line from (x0, z0) to (x1, z1).
- */
+/** Adds a continuous segmented tire-wall barrier along a 2D line */
 function addTireWallLine(
   b: MergedGeometryBuilder,
   x0: number,
@@ -112,21 +97,168 @@ function addTireWallLine(
   }
 }
 
+/** Adds a low concrete motorsport sponsor wall along a 2D line */
+function addAdWallLine(b: MergedGeometryBuilder, x0: number, z0: number, x1: number, z1: number, y0: number): void {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const len = Math.hypot(dx, dz);
+  if (len < 1) return;
+  const rotY = Math.atan2(dx, dz);
+  b.addBox(0.32, 1.35, len, (x0 + x1) * 0.5, y0 + 0.68, (z0 + z1) * 0.5, '#cbd5e1', 0, rotY, 0);
+  const panelCount = Math.max(2, Math.floor(len / 14));
+  for (let i = 0; i < panelCount; i++) {
+    const t = (i + 0.5) / panelCount;
+    const px = x0 + dx * t;
+    const pz = z0 + dz * t;
+    const col = i % 3 === 0 ? '#111827' : i % 3 === 1 ? '#dc2626' : '#1e3a5f';
+    b.addBox(0.36, 0.95, 7.5, px, y0 + 0.72, pz, col, 0, rotY, 0);
+  }
+}
+
+interface ConeRuntimeState {
+  x: number;
+  z: number;
+  knocked: boolean;
+  knockedAtMs: number;
+  knockedAtLap: number;
+  fallDirX: number;
+  fallDirZ: number;
+  fallProgress: number; // 0 = upright, 1 = lying flat
+  slideDist: number;
+}
+
+const MULTIPLAYER_CONE_RESET_MS = 180_000; // 3 minutes in multiplayer
+const SINGLEPLAYER_FALLBACK_RESET_MS = 180_000;
+
+const SPECTATOR_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7'] as const;
+
+interface TorKrzywaPropsInput {
+  carGroupRefs?: React.MutableRefObject<Record<string, THREE.Group | null>>;
+  inMultiplayer?: boolean;
+}
+
 /**
- * Tor Krzywa track infrastructure & props:
- * - Raised 3D beveled FIA kerbs (tarki) synced 1:1 with Surface.Kerb physics & rumble audio
- * - Motorsport barrels (beczki) & red-white cones (pachołki) strictly OFF the driving asphalt
- * - Continuous right-side runway tire wall, paddock tire/concrete barriers & outer corner tire stacks
- * - 2-storey black organizer building with checkered roof terrace + 5 tall Tor Krzywa flagpoles
- * - White slip plate (płyta poślizgowa) & red Start/Finish timing stripe across the roundabout
+ * 5 cheering spectators standing on the 2nd-floor balcony of the Tor Krzywa organizer building
+ * whenever a car is driving on the track (reuses the exact same PlayerAvatar figures as walkthrough).
  */
-export const TorKrzywaProps: React.FC = React.memo(() => {
-  const { solidGeom, flatGeom } = useMemo(() => {
+const TorKrzywaBalconyCrowd: React.FC<{
+  carGroupRefs?: React.MutableRefObject<Record<string, THREE.Group | null>>;
+}> = React.memo(({ carGroupRefs }) => {
+  const crowdRef = useRef<THREE.Group>(null);
+  const rigRefs = useRef<Array<AvatarRig | null>>([null, null, null, null, null]);
+  const prevCarPosRef = useRef<Record<string, { x: number; z: number }>>({});
+  const cheerHoldRef = useRef(0);
+  const phaseRef = useRef(0);
+
+  const bld = TOR_KRZYWA_BUILDING;
+  const balconyY = -HALL_ELEVATION - 0.05 + 2.9;
+  const balconyZ = bld.z - bld.depth / 2 + 0.65;
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const crowd = crowdRef.current;
+    if (!crowd) return;
+
+    // Detect if any car is currently driving on Tor Krzywa (x > 52 and moving, or lap timer running)
+    let carActiveOnTrack = getTrackTimerSnapshot().phase === 'running';
+    if (!carActiveOnTrack && carGroupRefs) {
+      const cars = carGroupRefs.current;
+      const prevMap = prevCarPosRef.current;
+      for (const id in cars) {
+        const grp = cars[id];
+        if (!grp) continue;
+        const cx = grp.position.x;
+        const cz = grp.position.z;
+        const prev = prevMap[id];
+        if (prev) {
+          const speed = dt > 0 ? Math.hypot(cx - prev.x, cz - prev.z) / dt : 0;
+          prev.x = cx;
+          prev.z = cz;
+          if (cx > 52 && speed > 0.8) {
+            carActiveOnTrack = true;
+          }
+        } else {
+          prevMap[id] = { x: cx, z: cz };
+        }
+      }
+    }
+
+    if (carActiveOnTrack) {
+      cheerHoldRef.current = 4.0; // Keep cheering for 4s after brief stops
+    } else if (cheerHoldRef.current > 0) {
+      cheerHoldRef.current = Math.max(0, cheerHoldRef.current - dt);
+    }
+
+    const visible = cheerHoldRef.current > 0;
+    if (crowd.visible !== visible) {
+      crowd.visible = visible;
+    }
+    if (!visible) return;
+
+    phaseRef.current += dt;
+    const t = phaseRef.current;
+
+    for (let i = 0; i < 5; i++) {
+      const rig = rigRefs.current[i];
+      if (!rig) continue;
+      const p = t * (5.2 + i * 0.45) + i * 1.35;
+      const jump = Math.max(0, Math.sin(p)) * 0.22;
+      const waveL = Math.sin(p * 1.5) * 0.35;
+      const waveR = Math.cos(p * 1.5 + 0.7) * 0.35;
+
+      rig.body.position.y = jump;
+      rig.body.rotation.z = Math.sin(p * 0.5) * 0.08;
+      // Both arms raised high overhead waving enthusiastically!
+      rig.armL.rotation.x = -2.65 + waveL;
+      rig.armR.rotation.x = -2.65 + waveR;
+      rig.armL.rotation.z = -0.35 - Math.abs(waveL) * 0.4;
+      rig.armR.rotation.z = 0.35 + Math.abs(waveR) * 0.4;
+      // Happy jump kick in legs
+      rig.legL.rotation.x = -jump * 1.4;
+      rig.legR.rotation.x = jump * 1.1;
+      rig.head.rotation.y = Math.sin(p * 0.4) * 0.25;
+      rig.head.rotation.x = -0.1 + Math.sin(p) * 0.1;
+    }
+  });
+
+  return (
+    <group ref={crowdRef} visible={false}>
+      {SPECTATOR_COLORS.map((color, i) => {
+        const sx = bld.x - 3.6 + i * 1.8;
+        return (
+          <group key={i} position={[sx, balconyY, balconyZ]} rotation={[0, Math.PI, 0]}>
+            <PlayerAvatar
+              ref={(el) => {
+                rigRefs.current[i] = el;
+              }}
+              color={color}
+            />
+          </group>
+        );
+      })}
+    </group>
+  );
+});
+
+/**
+ * Tor Krzywa track infrastructure & dynamic props:
+ * - Raised 3D beveled FIA kerbs (tarki) synced 1:1 with Surface.Kerb physics & rumble audio
+ * - Bouncy tire walls, barrels & ad walls (with open gap for RACE_TRACK_ACCESS)
+ * - Knockable red-white cones (InstancedMesh): fall over when hit, reset after 2 laps (or 3 min in MP)
+ * - 2-storey organizer building with checkered roof + 5 cheering balcony spectators + 5 flagpoles
+ */
+export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
+  carGroupRefs,
+  inMultiplayer = false,
+}) => {
+  const y0 = -HALL_ELEVATION - 0.05;
+  const layout = useMemo(() => getTorKrzywaPropsLayout(), []);
+
+  const { solidGeom, flatGeom, coneUnitGeom } = useMemo(() => {
     const b = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
     const flat = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
-    const y0 = -HALL_ELEVATION - 0.05; // Flush with Tor Krzywa track asphalt level
 
-    // 1. REALISTIC RAISED BEVELED FIA KERBS (TARKI) FROM SHARED SINGLE SOURCE OF TRUTH
+    // 1. REALISTIC RAISED BEVELED FIA KERBS (TARKI)
     const kerbStrips = getTorKrzywaKerbStrips();
     let stripeCounter = 0;
     const targetBlockLen = 1.55;
@@ -152,166 +284,22 @@ export const TorKrzywaProps: React.FC = React.memo(() => {
       }
     }
 
-    // 2. CORNER BARRELS (BECZKI), APEX CONES & OUTER TIRE STACKS — STRICTLY OFF THE DRIVING ASPHALT!
-    const mainLoop = RACE_TRACK_LINES.find((l) => l.name === 'Pętla główna');
-    if (mainLoop) {
-      const pts = mainLoop.pts;
-      const halfW = mainLoop.width * 0.5;
-      let barrelIdx = 0;
-
-      for (let i = 1; i < pts.length - 1; i++) {
-        const [x0, z0] = pts[i - 1];
-        const [x1, z1] = pts[i];
-        const [x2, z2] = pts[i + 1];
-        const v1x = x1 - x0;
-        const v1z = z1 - z0;
-        const v2x = x2 - x1;
-        const v2z = z2 - z1;
-        const l1 = Math.hypot(v1x, v1z);
-        const l2 = Math.hypot(v2x, v2z);
-        if (l1 < 0.5 || l2 < 0.5) continue;
-
-        const cross = (v1x * v2z - v1z * v2x) / (l1 * l2);
-        const dot = (v1x * v2x + v1z * v2z) / (l1 * l2);
-        const turnDeg = Math.atan2(cross, dot) * (180 / Math.PI);
-        if (Math.abs(turnDeg) < 12.5) continue;
-
-        const tx = v1x / l1 + v2x / l2;
-        const tz = v1z / l1 + v2z / l2;
-        const tLen = Math.hypot(tx, tz) || 1;
-        const ux = tx / tLen;
-        const uz = tz / tLen;
-        const sign = turnDeg > 0 ? 1 : -1;
-        const nx = -uz * sign;
-        const nz = ux * sign;
-
-        // Inside apex marker cone placed well OUTSIDE the kerb (never on asphalt!)
-        const coneX = x1 + nx * (halfW + 1.55);
-        const coneZ = z1 + nz * (halfW + 1.55);
-        if (isClearOfTorKrzywaAsphalt(coneX, coneZ, 1.1)) {
-          addCone(b, coneX, y0, coneZ);
-        }
-
-        // Outer corner visual barrel + tire barrier (just like PWR Racing Team Tor Krzywa onboard!)
-        const outerBarrelX = x1 - nx * (halfW + 2.3);
-        const outerBarrelZ = z1 - nz * (halfW + 2.3);
-        if (isClearOfTorKrzywaAsphalt(outerBarrelX, outerBarrelZ, 1.5)) {
-          const bCol = barrelIdx++ % 2 === 0 ? '#1d4ed8' : '#dc2626';
-          addBarrel(b, outerBarrelX, y0, outerBarrelZ, bCol);
-        }
-
-        if (Math.abs(turnDeg) > 17.0) {
-          const bx = x1 - nx * (halfW + 3.4);
-          const bz = z1 - nz * (halfW + 3.4);
-          for (const along of [-1.2, 0, 1.2]) {
-            const txPos = bx + ux * along;
-            const tzPos = bz + uz * along;
-            if (isClearOfTorKrzywaAsphalt(txPos, tzPos, 2.0)) {
-              addTireStack(b, txPos, y0, tzPos, 2);
-            }
-          }
-        }
+    // 2. TIRE WALLS, AD WALLS (WITH OPEN ACCESS GAP!), BARRELS & TIRE STACKS
+    for (const w of layout.walls) {
+      if (w.kind === 'tire_wall') {
+        addTireWallLine(b, w.x0, w.z0, w.x1, w.z1, y0, Boolean(w.withConcreteFront));
+      } else {
+        addAdWallLine(b, w.x0, w.z0, w.x1, w.z1, y0);
       }
     }
-
-    // 3. CLOSE UNUSED SHORTCUT MOUTHS WITH BARRELS & CONES STRICTLY OFF THE MAIN RACING LINE
-    for (const line of RACE_TRACK_LINES) {
-      if (!line.name.startsWith('Skrót')) continue;
-      const pts = line.pts;
-      if (pts.length < 4) continue;
-
-      const placeShortcutGate = (orderedPts: readonly [number, number][]) => {
-        // Walk along the shortcut until we are at least 2.6 m clear of Pętla główna's asphalt edge!
-        for (let i = 0; i < orderedPts.length - 1; i++) {
-          const [ax, az] = orderedPts[i];
-          const [bx, bz] = orderedPts[i + 1];
-          const segLen = Math.hypot(bx - ax, bz - az);
-          const steps = Math.max(1, Math.ceil(segLen / 1.5));
-          for (let s = 0; s <= steps; s++) {
-            const t = s / steps;
-            const px = ax + (bx - ax) * t;
-            const pz = az + (bz - az) * t;
-            if (!isClearOfTorKrzywaAsphalt(px, pz, 2.6)) continue;
-
-            const dx = bx - ax;
-            const dz = bz - az;
-            const len = Math.hypot(dx, dz) || 1;
-            const nx = -dz / len;
-            const nz = dx / len;
-
-            // Flanking barrels + center cones cleanly blocking the shortcut mouth
-            const leftBx = px - nx * 2.4;
-            const leftBz = pz - nz * 2.4;
-            const rightBx = px + nx * 2.4;
-            const rightBz = pz + nz * 2.4;
-            if (isClearOfTorKrzywaAsphalt(leftBx, leftBz, 1.8)) {
-              addBarrel(b, leftBx, y0, leftBz, '#1d4ed8');
-            }
-            if (isClearOfTorKrzywaAsphalt(rightBx, rightBz, 1.8)) {
-              addBarrel(b, rightBx, y0, rightBz, '#dc2626');
-            }
-            for (const off of [-1.0, 0, 1.0]) {
-              const cxPos = px + nx * off;
-              const czPos = pz + nz * off;
-              if (isClearOfTorKrzywaAsphalt(cxPos, czPos, 1.8)) {
-                addCone(b, cxPos, y0, czPos);
-              }
-            }
-            return;
-          }
-        }
-      };
-
-      placeShortcutGate(pts);
-      placeShortcutGate([...pts].reverse());
+    for (const barrel of layout.barrels) {
+      addBarrel(b, barrel.x, y0, barrel.z, barrel.color);
+    }
+    for (const stack of layout.tireStacks) {
+      addTireStack(b, stack.x, y0, stack.z, stack.stacks);
     }
 
-    // 4. CONTINUOUS RIGHT-SIDE RUNWAY TIRE WALL (matches the long black barrier on the right in Photo 1)
-    addTireWallLine(b, 131.5, 265.0, 224.2, -432.0, y0, false);
-
-    // Far hairpin outer tire wall (north/east turnaround at Z ~ -427)
-    addTireWallLine(b, 221.0, -427.0, 192.0, -428.5, y0, false);
-
-    // 5. PADDOCK FRONT BARRIER (concrete blocks + tire wall on both sides of the entry chute)
-    addTireWallLine(b, 85.4, 265.2, 89.8, 265.2, y0, true);
-    addTireWallLine(b, 99.2, 265.2, 131.5, 265.2, y0, true);
-
-    // Small curved tire chicane accent near the right paddock corner (visible in Photo 1)
-    for (let i = 0; i < 9; i++) {
-      addTireStack(b, 117.0 + i * 0.95, y0, 256.5 + Math.sin(i * 0.3) * 0.5, 1);
-    }
-
-    // Left-side low concrete ad-board wall along the grass next to the roundabout & straight (Photo 1)
-    const adWallX0 = 49.0;
-    const adWallZ0 = 248.0;
-    const adWallX1 = 83.0;
-    const adWallZ1 = 15.0;
-    const adDx = adWallX1 - adWallX0;
-    const adDz = adWallZ1 - adWallZ0;
-    const adLen = Math.hypot(adDx, adDz);
-    const adRotY = Math.atan2(adDx, adDz);
-    b.addBox(0.32, 1.35, adLen, (adWallX0 + adWallX1) * 0.5, y0 + 0.68, (adWallZ0 + adWallZ1) * 0.5, '#cbd5e1', 0, adRotY, 0);
-    for (let i = 0; i < 16; i++) {
-      const t = (i + 0.5) / 16;
-      const px = adWallX0 + adDx * t;
-      const pz = adWallZ0 + adDz * t;
-      const col = i % 3 === 0 ? '#111827' : i % 3 === 1 ? '#dc2626' : '#1e3a5f';
-      b.addBox(0.36, 0.95, 7.5, px, y0 + 0.72, pz, col, 0, adRotY, 0);
-    }
-
-    // 6. RED-WHITE CONE ENTRY CHUTE (wjazd na tor wyznaczony biało-czerwonymi pachołkami!)
-    const chute = TOR_KRZYWA_ENTRY_CHUTE;
-    const coneRows = 7;
-    for (let i = 0; i < coneRows; i++) {
-      const t = i / (coneRows - 1);
-      const czPos = chute.zNearRondo + (chute.zPaddock - chute.zNearRondo) * t;
-      const lx = chute.xCenter - chute.halfWidth;
-      const rx = chute.xCenter + chute.halfWidth;
-      if (isClearOfTorKrzywaAsphalt(lx, czPos, 0.5)) addCone(b, lx, y0, czPos);
-      if (isClearOfTorKrzywaAsphalt(rx, czPos, 0.5)) addCone(b, rx, y0, czPos);
-    }
-
-    // 7. ORGANIZER BUILDING (2-storey black pavilion with checkered roof terrace, bottom-left of Photo 1)
+    // 3. ORGANIZER BUILDING (2-storey black pavilion with checkered roof terrace)
     const bld = TOR_KRZYWA_BUILDING;
     b.addBox(bld.width, 2.7, bld.depth, bld.x, y0 + 1.35, bld.z, '#14171d');
     b.addBox(bld.width + 0.08, 0.34, bld.depth + 0.08, bld.x, y0 + 2.75, bld.z, '#1f242d');
@@ -342,7 +330,7 @@ export const TorKrzywaProps: React.FC = React.memo(() => {
       }
     }
 
-    // 8. 5 TALL WHITE FLAGPOLES WITH RACING FLAGS (Photo 1)
+    // 4. 5 TALL WHITE FLAGPOLES WITH RACING FLAGS
     for (let f = 0; f < 5; f++) {
       const fx = 100.5 + f * 7.2;
       const fz = 263.5;
@@ -357,7 +345,7 @@ export const TorKrzywaProps: React.FC = React.memo(() => {
       }
     }
 
-    // 9. FLAT GROUND MARKINGS: WHITE SLIP PLATE (płyta poślizgowa) + RED START/FINISH LINE ON ROUNDABOUT
+    // 5. FLAT MARKINGS: WHITE SLIP PLATE + RED START/FINISH LINE ON ROUNDABOUT
     flat.addBox(6.2, 0.02, 34.0, 111.5, y0 + 0.02, 146.0, '#e5e7eb', 0, 0.13, 0);
 
     const fl = TOR_KRZYWA_FINISH_LINE;
@@ -376,15 +364,147 @@ export const TorKrzywaProps: React.FC = React.memo(() => {
     return {
       solidGeom: b.build(),
       flatGeom: flat.build(),
+      coneUnitGeom: buildConeUnitGeometry(),
     };
-  }, []);
+  }, [layout, y0]);
 
   useEffect(() => {
     return () => {
       solidGeom.dispose();
       flatGeom.dispose();
+      coneUnitGeom.dispose();
     };
-  }, [solidGeom, flatGeom]);
+  }, [solidGeom, flatGeom, coneUnitGeom]);
+
+  // Knockable cones InstancedMesh + runtime states
+  const conesMeshRef = useRef<THREE.InstancedMesh>(null);
+  const coneStatesRef = useRef<ConeRuntimeState[]>([]);
+  const inMpRef = useRef(inMultiplayer);
+  inMpRef.current = inMultiplayer;
+
+  const scratchDummy = useMemo(() => new THREE.Object3D(), []);
+  const scratchAxis = useMemo(() => new THREE.Vector3(), []);
+  const scratchQuat = useMemo(() => new THREE.Quaternion(), []);
+
+  useEffect(() => {
+    const mesh = conesMeshRef.current;
+    if (!mesh) return;
+    coneStatesRef.current = layout.cones.map((c) => ({
+      x: c.x,
+      z: c.z,
+      knocked: false,
+      knockedAtMs: 0,
+      knockedAtLap: 0,
+      fallDirX: 1,
+      fallDirZ: 0,
+      fallProgress: 0,
+      slideDist: 0,
+    }));
+    for (let i = 0; i < layout.cones.length; i++) {
+      const c = layout.cones[i];
+      scratchDummy.position.set(c.x, y0, c.z);
+      scratchDummy.rotation.set(0, 0, 0);
+      scratchDummy.scale.set(1, 1, 1);
+      scratchDummy.updateMatrix();
+      mesh.setMatrixAt(i, scratchDummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [layout.cones, y0, scratchDummy]);
+
+  useFrame((_, delta) => {
+    const mesh = conesMeshRef.current;
+    if (!mesh || !carGroupRefs) return;
+    const states = coneStatesRef.current;
+    if (states.length === 0) return;
+
+    const dt = Math.min(delta, 0.05);
+    const nowMs = performance.now();
+    const timerSnap = getTrackTimerSnapshot();
+    const isMp = inMpRef.current;
+    const cars = carGroupRefs.current;
+
+    // Collect cars currently near Tor Krzywa (x > 44)
+    const activeCars: Array<{ x: number; z: number }> = [];
+    for (const id in cars) {
+      const grp = cars[id];
+      if (!grp) continue;
+      if (grp.position.x > 44) {
+        activeCars.push({ x: grp.position.x, z: grp.position.z });
+      }
+    }
+
+    let dirty = false;
+
+    for (let i = 0; i < states.length; i++) {
+      const st = states[i];
+
+      if (!st.knocked) {
+        // Check car hit against standing cone
+        for (let c = 0; c < activeCars.length; c++) {
+          const dx = st.x - activeCars[c].x;
+          const dz = st.z - activeCars[c].z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < 1.35 * 1.35) {
+            const d = Math.sqrt(dSq) || 1;
+            st.knocked = true;
+            st.knockedAtMs = nowMs;
+            st.knockedAtLap = timerSnap.lap;
+            st.fallDirX = dx / d;
+            st.fallDirZ = dz / d;
+            st.fallProgress = 0.01;
+            st.slideDist = 0;
+            dirty = true;
+            break;
+          }
+        }
+      } else {
+        // Check reset condition: 3 min in multiplayer, or 2 completed laps in single-player
+        const shouldReset = isMp
+          ? nowMs - st.knockedAtMs >= MULTIPLAYER_CONE_RESET_MS
+          : (timerSnap.phase === 'running' &&
+              st.knockedAtLap > 0 &&
+              timerSnap.lap - st.knockedAtLap >= 2) ||
+            nowMs - st.knockedAtMs >= SINGLEPLAYER_FALLBACK_RESET_MS;
+
+        if (shouldReset) {
+          st.knocked = false;
+          st.fallProgress = 0;
+          st.slideDist = 0;
+          scratchDummy.position.set(st.x, y0, st.z);
+          scratchDummy.quaternion.identity();
+          scratchDummy.scale.set(1, 1, 1);
+          scratchDummy.updateMatrix();
+          mesh.setMatrixAt(i, scratchDummy.matrix);
+          dirty = true;
+          continue;
+        }
+
+        // Smoothly animate knocked cone tipping 86° onto its side & sliding ~0.9 m
+        if (st.fallProgress < 1) {
+          st.fallProgress = Math.min(1, st.fallProgress + dt * 5.2);
+          st.slideDist = Math.sin(st.fallProgress * Math.PI * 0.5) * 0.95;
+          const tiltAngle = st.fallProgress * (Math.PI * 0.48);
+          // Rotation axis perpendicular to fall direction (in XZ plane)
+          scratchAxis.set(st.fallDirZ, 0, -st.fallDirX).normalize();
+          scratchQuat.setFromAxisAngle(scratchAxis, tiltAngle);
+          scratchDummy.position.set(
+            st.x + st.fallDirX * st.slideDist,
+            y0 + 0.14 * st.fallProgress,
+            st.z + st.fallDirZ * st.slideDist
+          );
+          scratchDummy.quaternion.copy(scratchQuat);
+          scratchDummy.scale.set(1, 1, 1);
+          scratchDummy.updateMatrix();
+          mesh.setMatrixAt(i, scratchDummy.matrix);
+          dirty = true;
+        }
+      }
+    }
+
+    if (dirty) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
 
   return (
     <group>
@@ -394,6 +514,16 @@ export const TorKrzywaProps: React.FC = React.memo(() => {
       <mesh geometry={flatGeom} receiveShadow>
         <meshStandardMaterial vertexColors roughness={0.45} metalness={0.04} />
       </mesh>
+      <instancedMesh
+        ref={conesMeshRef}
+        args={[coneUnitGeom, undefined, layout.cones.length]}
+        castShadow
+        receiveShadow
+        frustumCulled={false}
+      >
+        <meshStandardMaterial vertexColors roughness={0.62} metalness={0.04} />
+      </instancedMesh>
+      <TorKrzywaBalconyCrowd carGroupRefs={carGroupRefs} />
     </group>
   );
 });

@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HALL } from '../../types';
+import { DriftFxFrameData } from '../../utils/driftPhysics';
 import { clampWalkthroughPosition, getGroundY, HALL_ELEVATION } from '../../utils/geometry';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
@@ -540,7 +541,10 @@ const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStat
 interface PanJanekProps {
   gateOpen: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
+  driftFxRef?: React.MutableRefObject<DriftFxFrameData>;
 }
+
+const DRIFT_DODGE_QUOTE = 'kurła, drifterzy, co wyście narobili';
 
 const PAN_JANEK_RADIUS = 0.42;
 const clampScratch: [number, number] = [0, 0];
@@ -552,7 +556,7 @@ const clampScratch: [number, number] = [0, 0];
  * - Strictly clamped against all hall walls, closed gate, and exterior estate buildings every frame.
  * - Only dodges ACTUALLY MOVING cars (never gets stuck on parked cars in the hall).
  */
-export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGroupRefs }) => {
+export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGroupRefs, driftFxRef }) => {
   const rootRef = useRef<THREE.Group>(null);
   const bubbleSpriteRef = useRef<THREE.Sprite>(null);
 
@@ -611,6 +615,8 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     waypointIdx: 0,
     pauseTimer: 0.6,
     speechTimer: 0,
+    speechDuration: 10.0,
+    driftDodgeBubble: false,
     stuckTimer: 0,
     lastQuoteIdx: -1,
     dodging: false,
@@ -669,9 +675,26 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
     if (nearestMovingDistSq < 11.0 && !anim.makingCoffee) {
       // Step/run briskly out of the moving car's way (still clamped against all walls & buildings!)
+      const wasDodging = st.dodging;
       st.dodging = true;
-      st.speechTimer = 0;
       st.stuckTimer = 0;
+
+      // If a drifting car approaches Pan Janek, show his iconic drift reaction bubble while dodging!
+      const fx = driftFxRef?.current;
+      const latSpeed = fx ? Math.abs(fx.vx * Math.cos(fx.rotY) - fx.vz * Math.sin(fx.rotY)) : 0;
+      const isDriftingNear =
+        Boolean(fx && fx.active && (fx.rearWheelSlip > 0.2 || latSpeed > 1.2)) &&
+        Math.hypot(st.x - (fx?.carX ?? 9999), st.z - (fx?.carZ ?? 9999)) < 7.5;
+      if (isDriftingNear && (!st.driftDodgeBubble || !wasDodging)) {
+        st.driftDodgeBubble = true;
+        st.speechDuration = 4.8;
+        st.speechTimer = 4.8;
+        drawSpeechBubble(speechBubble.canvas, DRIFT_DODGE_QUOTE);
+        speechBubble.texture.needsUpdate = true;
+      } else if (!st.driftDodgeBubble) {
+        st.speechTimer = 0;
+      }
+
       moveSpeed = anim.hasCoffee ? 1.35 : 2.35;
       st.x += dodgeX * moveSpeed * dt;
       st.z += dodgeZ * moveSpeed * dt;
@@ -718,7 +741,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           const isRealStop = wp.pauseSec >= 1.0;
           if (isRealStop) {
             st.pauseTimer = 10.0;
+            st.speechDuration = 10.0;
             st.speechTimer = 10.0;
+            st.driftDodgeBubble = false;
             let qIdx = Math.floor(Math.random() * PAN_JANEK_QUOTES.length);
             if (qIdx === st.lastQuoteIdx) {
               qIdx = (qIdx + 1) % PAN_JANEK_QUOTES.length;
@@ -778,19 +803,22 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     root.position.set(st.x, groundY, st.z);
     root.rotation.y = st.rotY;
 
-    // 4. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
+    // 4. Speech bubble timer (10s while stopped, or 4.8s while dodging a drifting car!)
     if (st.speechTimer > 0) {
       st.speechTimer = Math.max(0, st.speechTimer - dt);
+      if (st.speechTimer <= 0) {
+        st.driftDodgeBubble = false;
+      }
     }
     if (bubbleSpriteRef.current) {
-      const showBubble = st.speechTimer > 0 && !isMoving;
+      const showBubble = st.speechTimer > 0 && (!isMoving || st.driftDodgeBubble);
       bubbleSpriteRef.current.visible = showBubble;
       if (showBubble) {
-        const elapsed = 10.0 - st.speechTimer;
+        const elapsed = st.speechDuration - st.speechTimer;
         const popIn = Math.min(1, elapsed / 0.22);
         const popOut = Math.min(1, st.speechTimer / 0.25);
         const s = popIn * popOut;
-        bubbleSpriteRef.current.scale.set(2.35 * s, 0.53 * s, 1);
+        bubbleSpriteRef.current.scale.set(2.55 * s, 0.56 * s, 1);
       }
     }
 

@@ -10,7 +10,8 @@ import {
   TransformMode,
 } from './types';
 import { createInitialLayout } from './data/initialLayout';
-import { findCarOnLift } from './utils/geometry';
+import { findCarOnLift, YARD } from './utils/geometry';
+import { getScreenCenterGround } from './utils/renderControl';
 import { tunedCarHeight } from './utils/carTuning';
 import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
@@ -346,12 +347,16 @@ export function App() {
     (kind: ObjectKind) => {
       const spec = CATALOG[kind];
       const count = objectsRef.current.filter((o) => o.kind === kind).length + 1;
+      // Spawn at the center of the user's current screen (clamped safely within site bounds)
+      const center = getScreenCenterGround();
+      const spawnX = Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20;
+      const spawnZ = Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20;
       const newObj: SceneObject = {
         id: `${kind}-${Date.now()}`,
         kind,
         label: `${spec.shortName} #${count}`,
-        x: 9.8 + ((count * 0.7) % 6),
-        z: 7.25,
+        x: spawnX,
+        z: spawnZ,
         rotationY: Math.PI / 2,
         color: spec.defaultColor,
       };

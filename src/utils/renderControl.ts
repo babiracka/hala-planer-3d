@@ -90,6 +90,20 @@ export function getLatestDrivingTelemetry(): DrivingTelemetryData {
   return latestTelemetry;
 }
 
+/** Live world-space ground position at the center of the user's current screen (updated by CameraRig) */
+const screenCenterGround = { x: 11.0, z: 7.25 };
+
+export function setScreenCenterGround(x: number, z: number): void {
+  if (Number.isFinite(x) && Number.isFinite(z)) {
+    screenCenterGround.x = x;
+    screenCenterGround.z = z;
+  }
+}
+
+export function getScreenCenterGround(): { x: number; z: number } {
+  return screenCenterGround;
+}
+
 export function subscribeDrivingTelemetry(listener: TelemetryListener): () => void {
   telemetryListeners.add(listener);
   return () => {

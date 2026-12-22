@@ -62,6 +62,8 @@ import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
+import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
+import { TorKrzywaProps } from './TorKrzywaProps';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -70,6 +72,7 @@ import {
   markReflectorDirty,
   publishDrivingTelemetry,
   requestShadowMapUpdate,
+  setScreenCenterGround,
 } from '../utils/renderControl';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -1051,6 +1054,9 @@ const WalkthroughController: React.FC<{
             )
         );
 
+        // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks
+        resolveTorKrzywaBarrierBounce(ds, spec.width, spec.length);
+
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
@@ -1341,6 +1347,12 @@ const WalkthroughController: React.FC<{
       camera.position.y = getGroundY(camera.position.x, camera.position.z) + 1.7;
     }
 
+    // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
+    setScreenCenterGround(
+      camera.position.x + forward.current.x * 4.0,
+      camera.position.z + forward.current.z * 4.0
+    );
+
     // Detect nearest car within 2.35 m (checked every 4th frame = ~15 Hz, zero noticeable lag)
     nearbyCheckFrame.current = (nearbyCheckFrame.current + 1) & 3;
     if (nearbyCheckFrame.current !== 0) return;
@@ -1474,6 +1486,13 @@ const CameraRig: React.FC<{
       }
     }
   }, [cameraMode, camera]);
+
+  // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes
+  useFrame(() => {
+    if (cameraMode !== 'walkthrough' && orbitRef.current) {
+      setScreenCenterGround(orbitRef.current.target.x, orbitRef.current.target.z);
+    }
+  });
 
   if (cameraMode === 'walkthrough') {
     return (
@@ -1666,7 +1685,12 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
 
-      <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
+
+      <TorKrzywaProps
+        carGroupRefs={carGroupRefs}
+        inMultiplayer={Boolean(playerAvatars && playerAvatars.players.length > 1)}
+      />
 
       <NightLights
         objects={objects}
