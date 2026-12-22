@@ -23,6 +23,7 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
+import { carLightFlags, localCarLights, publishLocalCarLights } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -33,6 +34,12 @@ import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { isUiModalOpen } from '../utils/uiModal';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
+import {
+  getTrailerHud, isOverDeck, placeBehind, poseBehind, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
+  takeTrailerAction, TRAILER_L, TRAILER_W, wrapAngle, type Pose2D, type TrailerPatch,
+} from '../utils/trailer';
+import { autopilotBlock, stepWithTrailer, towedSpec, updateTrailerHud } from '../utils/trailerDriving';
+import { TrailerRig } from './objects/TrailerRig';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
@@ -415,6 +422,10 @@ interface SceneProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  /** Change Bogdan's trailer, together with the cars that move with it (see withTrailer) */
+  onTrailerChange: (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => void;
+  /** We stopped driving a car: leave it here, or strap it onto the trailer (see parkCar) */
+  onParkCar: (carId: string, pose: Pose2D) => void;
   cameraMode: CameraMode;
   transformMode: TransformMode;
   showGrid: boolean;
@@ -670,6 +681,10 @@ const WalkthroughController: React.FC<{
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  /** Change Bogdan's trailer, together with the cars that move with it (see withTrailer) */
+  onTrailerChange: (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => void;
+  /** We stopped driving a car: leave it here, or strap it onto the trailer (see parkCar) */
+  onParkCar: (carId: string, pose: Pose2D) => void;
   sittingSofaId: string | null;
   kebabsRemaining?: number;
   eatKebabSeq?: number;
@@ -692,6 +707,8 @@ const WalkthroughController: React.FC<{
   driftFxRef,
   remoteCarStatesRef,
   onUpdateObject,
+  onTrailerChange,
+  onParkCar,
   sittingSofaId,
   kebabsRemaining = 3,
   eatKebabSeq = 0,
@@ -745,6 +762,10 @@ const WalkthroughController: React.FC<{
   toggleCamRef.current = onToggleDrivingCamera;
   const updateObjRef = useRef(onUpdateObject);
   updateObjRef.current = onUpdateObject;
+  const trailerChangeRef = useRef(onTrailerChange);
+  trailerChangeRef.current = onTrailerChange;
+  const parkCarRef = useRef(onParkCar);
+  parkCarRef.current = onParkCar;
   const localCarSampleRef = useRef(onLocalCarStateSample);
   localCarSampleRef.current = onLocalCarStateSample;
   const lastNetSendTime = useRef(0);
@@ -782,15 +803,38 @@ const WalkthroughController: React.FC<{
   /** First free place in the yard for a car (or a walker) coming home */
   const findHomeSpot = useCallback((car: SceneObject | null) => {
     const spec = CATALOG[car?.kind ?? 'bmw_e46_coupe'];
-    return POZNAN_RETURN_SPOTS.find((s) => !checkCarDrivingCollision(
-      car?.id ?? '', s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6,
-      objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
-    )) ?? POZNAN_RETURN_SPOTS[0];
+    const isFree = (x: number, z: number, rotY: number, width: number, length: number) => !checkCarDrivingCollision(
+      car?.id ?? '', x, z, rotY, width, length, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
+    );
+    const free = POZNAN_RETURN_SPOTS.filter((s) => isFree(s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6));
+    // The trailer comes along and needs room behind the car
+    const withRoom = car && rig.hitch === car.id
+      ? free.find((s) => {
+          const t = poseBehind(car.kind, s, 0);
+          return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+        })
+      : undefined;
+    return withRoom ?? free[0] ?? POZNAN_RETURN_SPOTS[0];
   }, [remoteCarStatesRef]);
 
-  /** Park a car in the yard. Its model is moved by hand too: React skips it when the spot is where it last parked */
+  /** Leave the car we were driving, or being driven in: Bogdan stays where his shuttle got to */
+  const leaveCar = useCallback((carId: string, ds: DriftCarState) => {
+    const b = bogdanRuntime;
+    let pose: Pose2D = { x: ds.x, z: ds.z, rotY: ds.rotY };
+    if (isBogdanCarryingPlayer() && b.playerCarId === carId && b.bogdanId) {
+      if (b.phase === 'loading') pose = { x: b.loadStartX, z: b.loadStartZ, rotY: b.loadStartRotY };
+      const at = b.phase === 'loading' ? objectsRef.current.find((o) => o.id === b.bogdanId) : null;
+      if (!at) trailerChangeRef.current({ angle: wrapAngle(rig.yaw - b.bRotY) }, [{ id: b.bogdanId, x: b.bx, z: b.bz, rotY: b.bRotY }]);
+    }
+    parkCarRef.current(carId, pose);
+    setTrailerHud(null, null);
+  }, []);
+
+  /** Park a car in the yard, a trailer hitched to it straight behind it. Its model is moved by hand too: React skips it when the spot is where it last parked */
   const parkCarAtHome = useCallback((car: SceneObject, spot: { x: number; z: number; rotY: number }) => {
-    updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+    if (resolveTrailer(objectsRef.current)?.hitch === car.id) {
+      trailerChangeRef.current({ angle: 0 }, [{ id: car.id, x: spot.x, z: spot.z, rotY: spot.rotY }]);
+    } else updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
     const grp = carGroupRefs.current[car.id];
     if (!grp) return;
     const spec = CATALOG[car.kind];
@@ -810,6 +854,7 @@ const WalkthroughController: React.FC<{
     const spot = findHomeSpot(car);
     if (car && driven) {
       driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
+      if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
       updateSurfaceContact(driveState.current, CATALOG[car.kind]);
       lookOffsetYaw.current = 0;
       lastTelemetryKey.current = '';
@@ -835,6 +880,9 @@ const WalkthroughController: React.FC<{
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
     if (!localCarSampleRef.current || now - lastNetSendTime.current < 0.05) return;
     lastNetSendTime.current = now;
+    const lights = localCarLights.carId === carId ? localCarLights.flags : 0;
+    const b = bogdanRuntime;
+    const shuttle = b.bogdanId && b.phase !== 'idle' && b.phase !== 'prompt';
     localCarSampleRef.current({
       carId,
       x: ds.x,
@@ -849,6 +897,10 @@ const WalkthroughController: React.FC<{
       vz,
       speed: Math.hypot(vx, vz),
       engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
+      ...(lights ? { lights } : null),
+      ...(shuttle
+        ? { rig: rigPacket(b.bogdanId!, b.bx, b.bz, b.bRotY) }
+        : rig.hitch === carId ? { rig: rigPacket(carId, ds.x, ds.z, ds.rotY) } : null),
     });
   };
 
@@ -871,7 +923,8 @@ const WalkthroughController: React.FC<{
     const spec = CATALOG[kind];
     const c = Math.cos(rotY);
     const s = Math.sin(rotY);
-    const reach = (spec.width / 2 + 0.72) * side;
+    // On the trailer: past the edge of its deck
+    const reach = (Math.max(spec.width, isOverDeck(x, z, rotY) ? TRAILER_W : 0) / 2 + 0.72) * side;
     const candidates: Array<[number, number]> = [
       [x + reach * c, z - reach * s],
       [x - reach * c, z + reach * s],
@@ -920,7 +973,7 @@ const WalkthroughController: React.FC<{
     if (drivingCameraViewRef.current === 'chase') {
       hideCockpit();
       stepChaseCamera(chaseCam.current, {
-        kind: car.kind, height: spec.height, x, groundY: y, z, rotY, vx: live?.vx ?? 0, vz: live?.vz ?? 0,
+        towing: rig.hitch === car.id, height: spec.height, x, groundY: y, z, rotY, vx: live?.vx ?? 0, vz: live?.vz ?? 0,
         lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(x, z),
       }, dt);
       camera.position.copy(chaseCam.current.pos);
@@ -981,11 +1034,7 @@ const WalkthroughController: React.FC<{
       const ds = driveState.current;
       const car = objectsRef.current.find((o) => o.id === prevId);
       // Not rounded: a car resting against a wall would round into it and be stuck on re-entry
-      updateObjRef.current(prevId, {
-        x: ds.x,
-        z: ds.z,
-        rotationY: ds.rotY,
-      });
+      leaveCar(prevId, ds);
 
       // Park the car on the same 4-wheel road pose parked cars use, and settle the sprung body
       const prevGroup = carGroupRefs.current[prevId];
@@ -1037,7 +1086,7 @@ const WalkthroughController: React.FC<{
         });
       }
     }
-  }, [drivingCarId, camera, carGroupRefs, driftFxRef]);
+  }, [drivingCarId, camera, carGroupRefs, driftFxRef, leaveCar]);
 
   // Getting in and out as a passenger. After the effect above: `drivingCarIdRef` is already up to date
   useEffect(() => {
@@ -1301,11 +1350,8 @@ const WalkthroughController: React.FC<{
           }
           resetSprungPose(grp);
         }
-        updateObjRef.current(activeId, {
-          x: Math.round(ds.x * 100) / 100,
-          z: Math.round(ds.z * 100) / 100,
-          rotationY: ds.rotY,
-        });
+        leaveCar(activeId, ds);
+        cancelBogdanShuttle();
       }
       // Leaving the walk outside the estate: nobody could fetch the car from there later
       const left = objectsRef.current.find((o) => o.id === awayCarId.current);
@@ -1335,7 +1381,7 @@ const WalkthroughController: React.FC<{
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
-  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, parkCarAtHome, remoteCarStatesRef]);
+  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, parkCarAtHome, remoteCarStatesRef, leaveCar]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -1363,11 +1409,7 @@ const WalkthroughController: React.FC<{
           bGrp.position.set(BOGDAN_HOME.x, getGroundY(BOGDAN_HOME.x, BOGDAN_HOME.z), BOGDAN_HOME.z);
           bGrp.rotation.set(0, BOGDAN_HOME.rotY, 0);
         }
-        updateObjRef.current(bogdanRuntime.bogdanId, {
-          x: BOGDAN_HOME.x,
-          z: BOGDAN_HOME.z,
-          rotationY: BOGDAN_HOME.rotY,
-        });
+        trailerChangeRef.current({ angle: 0 }, [{ id: bogdanRuntime.bogdanId, ...BOGDAN_HOME }]);
         bogdanRuntime.phase = 'idle';
         bogdanRuntime.dismissedNearTrailer = false;
         updateBogdanSnapshot('idle', 0);
@@ -1394,7 +1436,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
+      const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
       const ds = driveState.current;
       const isBrokenTrabant = car.kind === 'trabant';
       const prevCarX = ds.x;
@@ -1420,6 +1462,7 @@ const WalkthroughController: React.FC<{
 
       let crankShakeX = 0;
       let crankShakeY = 0;
+      publishLocalCarLights(activeCarId, 0);
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
@@ -1594,6 +1637,9 @@ const WalkthroughController: React.FC<{
 
       // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
       stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+      // The Trabant goes nowhere, but its brake pedal works
+      const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
+      publishLocalCarLights(activeCarId, lights);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -1613,6 +1659,7 @@ const WalkthroughController: React.FC<{
         const preVz = ds.vz;
         let stepX = ds.x;
         let stepZ = ds.z;
+        setLineSpeed(Math.hypot(ds.vx, ds.vz));
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
@@ -1660,6 +1707,8 @@ const WalkthroughController: React.FC<{
             return hit;
           }
         );
+
+        stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
 
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
@@ -1726,7 +1775,7 @@ const WalkthroughController: React.FC<{
         hideCockpit();
 
         stepChaseCamera(chaseCam.current, {
-          kind: car.kind, height: spec.height, x: ds.x, groundY: carGroundY, z: ds.z, rotY: ds.rotY, vx: ds.vx, vz: ds.vz,
+          towing: rig.hitch === car.id, height: spec.height, x: ds.x, groundY: carGroundY, z: ds.z, rotY: ds.rotY, vx: ds.vx, vz: ds.vz,
           lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(ds.x, ds.z),
         }, dt);
         camera.position.copy(chaseCam.current.pos);
@@ -1814,12 +1863,28 @@ const WalkthroughController: React.FC<{
       else stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 
       // Detect pulling up to Bogdan's trailer near the hall -> show "Jedź na Krzywą [G]" prompt
+      let autopilotReason: string | null = null;
       if (
         car.kind !== 'bmw_f11_laweta' &&
         (bogdanRuntime.phase === 'idle' || bogdanRuntime.phase === 'prompt')
       ) {
-        const bogdan = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
-        if (bogdan && bogdan.x < 10 && !isAway(bogdan.x, bogdan.z)) {
+        const found = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
+        const atHall = found && found.x < 10 && !isAway(found.x, found.z);
+        const block = atHall ? autopilotBlock(objectsRef.current, found, car, remoteCarStatesRef?.current) : null;
+        // Rolling up the ramps ourselves: Bogdan has nothing more to ask
+        const climbing = rig.guest === activeCarId || rig.hitch === activeCarId;
+        if (climbing) bogdanRuntime.dismissedNearTrailer = true;
+        if (bogdanRuntime.phase === 'prompt' && (block || climbing)) {
+          bogdanRuntime.phase = 'idle';
+          updateBogdanSnapshot('idle', 0);
+        }
+        // Say why where he would have asked: next to him or next to the trailer behind him
+        if (block && found && rig.hitch !== activeCarId && (
+          Math.hypot(ds.x - found.x, ds.z - found.z) < 7.5 ||
+          (rig.hitch === found.id && Math.hypot(ds.x - rig.x, ds.z - rig.z) < 7.2)
+        )) autopilotReason = block;
+        const bogdan = atHall && !block ? found : undefined;
+        if (bogdan) {
           // Use the live articulated trailer deck position for proximity detection
           const tx = bogdanRuntime.trailerDeckX;
           const tz = bogdanRuntime.trailerDeckZ;
@@ -1853,6 +1918,19 @@ const WalkthroughController: React.FC<{
           }
         }
       }
+
+      // Trailer: hint, and the one thing key K does here
+      const { action } = getTrailerHud();
+      if (takeTrailerAction() && action) {
+        if (action === 'strap') interactRef.current();
+        else if (action === 'unhitch') trailerChangeRef.current({ hitch: null, x: rig.x, z: rig.z, rotY: rig.yaw });
+        else {
+          trailerChangeRef.current(
+            { hitch: activeCarId, angle: wrapAngle(rig.yaw - ds.rotY) }, [{ id: activeCarId, x: ds.x, z: ds.z, rotY: ds.rotY }]
+          );
+        }
+      }
+      updateTrailerHud(ds, car, objectsRef.current, gateOpenRef.current, autopilotReason);
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {
@@ -2078,6 +2156,10 @@ const CameraRig: React.FC<{
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  /** Change Bogdan's trailer, together with the cars that move with it (see withTrailer) */
+  onTrailerChange: (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => void;
+  /** We stopped driving a car: leave it here, or strap it onto the trailer (see parkCar) */
+  onParkCar: (carId: string, pose: Pose2D) => void;
   onNearbyCarChange: (carId: string | null) => void;
   onNearbySofaChange: (sofaId: string | null) => void;
   onStandUpSofa: () => void;
@@ -2100,6 +2182,8 @@ const CameraRig: React.FC<{
   driftFxRef,
   remoteCarStatesRef,
   onUpdateObject,
+  onTrailerChange,
+  onParkCar,
   onNearbyCarChange,
   onNearbySofaChange,
   onStandUpSofa,
@@ -2163,6 +2247,8 @@ const CameraRig: React.FC<{
         driftFxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
+        onTrailerChange={onTrailerChange}
+        onParkCar={onParkCar}
         onNearbyCarChange={onNearbyCarChange}
         onNearbySofaChange={onNearbySofaChange}
         onStandUpSofa={onStandUpSofa}
@@ -2200,6 +2286,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   selectedId,
   onSelect,
   onUpdateObject,
+  onTrailerChange,
+  onParkCar,
   cameraMode,
   transformMode,
   showGrid,
@@ -2315,6 +2403,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         driftFxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
+        onTrailerChange={onTrailerChange}
+        onParkCar={onParkCar}
         onNearbyCarChange={onNearbyCarChange}
         onNearbySofaChange={onNearbySofaChange}
         onStandUpSofa={onStandUpSofa}
@@ -2416,6 +2506,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         carOccupants={carOccupants}
         carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
+        gateOpen={gateOpen}
       />
       <WeatherEffects cameraMode={cameraMode} />
 
@@ -2450,6 +2542,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carPassengers={carPassengers}
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
+      />
+      <TrailerRig
+        objects={objects}
+        drivingCarId={drivingCarId}
+        cameraMode={cameraMode}
+        carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
       />
       <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />

@@ -1,218 +1,30 @@
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
-import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, KIT_PARTS, kitFinishKey } from './bodyKit';
+import type { BodyScan } from './bodyScan';
+import { buildDriftFront, buildDriftRear, buildDriftSkirts, buildFenders } from './driftKitGeometry';
+import { buildNbFront, buildNbRear, buildNbSkirts } from './nbKitGeometry';
+import { clamp01, edgePoints, FINISH_MATTE, FINISH_PAINT, fullEdge, lipProfile, Mesher, mix, P2, PathPoint, taper, toPath, V3 } from './kitMesher';
+import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, DRIFT_VARIANT, fittedVariant, KIT_PARTS, kitFinishKey, KitPartId, NB_VARIANT } from './bodyKit';
 
 /**
  * Procedural body kit geometry: every fitted part of a car in one buffer, drawn with one shared
  * material. The finish lives in the vertices: UVs point at a band of the material atlas (carbon weave,
- * matte, gloss paint) and body-coloured parts carry the paint as vertex colour.
+ * matte, gloss paint) and body-coloured parts are drawn with the car's own paint material.
  */
 
-export const FINISH_MATTE = 0;
-export const FINISH_CARBON = 1;
-export const FINISH_PAINT = 2;
-
-/** Atlas layout: the weave tiles along u; v is split into bands */
-export const ATLAS = {
-  /** Metres covered by the full u range, and by the carbon band in v */
-  tileU: 0.24,
-  carbonV: 0.75,
-  carbonSpan: 0.36,
-  matteV: 0.8125,
-  paintV: 0.9375,
-} as const;
-
-const MATTE_COLOR = new THREE.Color('#17181a');
-/** Air inlets and other holes */
-const VOID_COLOR = new THREE.Color('#050506');
+/** Re-exported for the shared material */
+export { ATLAS } from './kitMesher';
 
 export interface BodyKitGeometry {
   position: Float32Array;
   normal: Float32Array;
   color: Float32Array;
+  /** Per vertex: 1 = drawn with the car's own paint material */
+  painted: Uint8Array;
   uv: Float32Array;
   index: Uint32Array;
   /** Per KIT_PARTS entry: [first index, index count] */
   ranges: Array<[number, number]>;
-}
-
-type P2 = readonly [number, number];
-type V3 = [number, number, number];
-
-/** A point of a sweep path with its horizontal outward normal and the arc length so far */
-interface PathPoint {
-  p: V3;
-  n: P2;
-  s: number;
-}
-
-class Mesher {
-  pos: number[] = [];
-  uv: number[] = [];
-  col: number[] = [];
-  idx: number[] = [];
-  private finish = FINISH_MATTE;
-  private tint = MATTE_COLOR;
-
-  constructor(private readonly paint: THREE.Color) {}
-
-  use(finish: number, voidPart = false): void {
-    this.finish = voidPart ? FINISH_MATTE : finish;
-    this.tint = voidPart ? VOID_COLOR : finish === FINISH_PAINT ? this.paint : finish === FINISH_CARBON ? WHITE : MATTE_COLOR;
-  }
-
-  /** `a`, `b`: metres along / across the surface, used by the weave only */
-  vertex(x: number, y: number, z: number, a: number, b: number): number {
-    this.pos.push(x, y, z);
-    const v =
-      this.finish === FINISH_CARBON
-        ? Math.min(0.98, Math.max(0.02, b / ATLAS.carbonSpan)) * ATLAS.carbonV
-        : this.finish === FINISH_PAINT
-          ? ATLAS.paintV
-          : ATLAS.matteV;
-    this.uv.push(a / ATLAS.tileU, v);
-    this.col.push(this.tint.r, this.tint.g, this.tint.b);
-    return this.pos.length / 3 - 1;
-  }
-
-  /** Turn a closed shell right side out (positive volume), whatever order its faces were built in */
-  orient(from: number): void {
-    const { pos, idx } = this;
-    // Relative to a vertex of the shell, so rounding stays small
-    const [ox, oy, oz] = [pos[idx[from] * 3], pos[idx[from] * 3 + 1], pos[idx[from] * 3 + 2]];
-    let vol = 0;
-    for (let i = from; i < idx.length; i += 3) {
-      const [a, b, c] = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3];
-      const ax = pos[a] - ox, ay = pos[a + 1] - oy, az = pos[a + 2] - oz;
-      const bx = pos[b] - ox, by = pos[b + 1] - oy, bz = pos[b + 2] - oz;
-      const cx = pos[c] - ox, cy = pos[c + 1] - oy, cz = pos[c + 2] - oz;
-      vol += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
-    }
-    if (vol < 0) this.flip(from);
-  }
-
-  flip(from: number): void {
-    for (let i = from; i < this.idx.length; i += 3) [this.idx[i + 1], this.idx[i + 2]] = [this.idx[i + 2], this.idx[i + 1]];
-  }
-
-  /**
-   * Closed profile (n = outwards, y = up, relative to the path) swept along a path. Every profile side
-   * has its own vertices: smooth along the path, crisp across it.
-   */
-  sweep(path: PathPoint[], profile: (s: number, i: number) => P2[]): void {
-    const from = this.idx.length;
-    const rings = path.map((pt, i) => profile(pt.s, i).map(([n, y]): V3 => [pt.p[0] + pt.n[0] * n, pt.p[1] + y, pt.p[2] + pt.n[1] * n]));
-    const sides = rings[0].length;
-    for (let k = 0; k < sides; k++) {
-      let prev = -1;
-      rings.forEach((ring, i) => {
-        const a = ring[k];
-        const b = ring[(k + 1) % sides];
-        const width = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-        const v = this.vertex(...a, path[i].s, 0);
-        this.vertex(...b, path[i].s, width);
-        if (prev >= 0) this.idx.push(prev, prev + 1, v, v, prev + 1, v + 1);
-        prev = v;
-      });
-    }
-    const cap = (i: number, reverse: boolean) => {
-      const flat = profile(path[i].s, i).map(([n, y]) => new THREE.Vector2(n, y));
-      const base = flat.map((q, k) => this.vertex(...rings[i][k], q.x + 0.12, q.y + 0.12));
-      for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(flat, [])) {
-        if (reverse) this.idx.push(base[a], base[c], base[b]);
-        else this.idx.push(base[a], base[b], base[c]);
-      }
-    };
-    // Caps must close the shell with the same orientation as the sides. Earcut always returns
-    // counter-clockwise triangles; `orient` then turns the whole shell right side out
-    const ccw = THREE.ShapeUtils.area(profile(path[0].s, 0).map(([n, y]) => new THREE.Vector2(n, y))) > 0;
-    cap(0, ccw);
-    cap(rings.length - 1, !ccw);
-    this.orient(from);
-  }
-
-  /** Flat plate: a (n, y) outline at one path point, `thick` wide along the path */
-  plate(at: PathPoint, outline: P2[], thick: number): void {
-    const t: P2 = [at.n[1], -at.n[0]];
-    const half = thick / 2;
-    const ends: PathPoint[] = [-half, half].map((d) => ({ p: [at.p[0] + t[0] * d, at.p[1], at.p[2] + t[1] * d], n: at.n, s: d + half }));
-    this.sweep(ends, () => outline);
-  }
-
-  /** Grid of rows; the winding follows `up` (which way the surface should face) */
-  sheet(rows: V3[][], up: V3): void {
-    const from = this.idx.length;
-    const cols = rows[0].length;
-    const base = this.pos.length / 3;
-    rows.forEach((row) => row.forEach((p) => this.vertex(...p, p[0], Math.abs(p[2] - rows[0][0][2]))));
-    for (let r = 0; r + 1 < rows.length; r++) {
-      for (let c = 0; c + 1 < cols; c++) {
-        const a = base + r * cols + c;
-        this.idx.push(a, a + 1, a + cols, a + cols, a + 1, a + cols + 1);
-      }
-    }
-    const e = new THREE.Vector3();
-    const f = new THREE.Vector3();
-    let facing = 0;
-    for (let i = from; i < this.idx.length; i += 3) {
-      const [a, b, c] = [this.idx[i] * 3, this.idx[i + 1] * 3, this.idx[i + 2] * 3];
-      e.set(this.pos[b] - this.pos[a], this.pos[b + 1] - this.pos[a + 1], this.pos[b + 2] - this.pos[a + 2]);
-      f.set(this.pos[c] - this.pos[a], this.pos[c + 1] - this.pos[a + 1], this.pos[c + 2] - this.pos[a + 2]);
-      e.cross(f);
-      facing += e.x * up[0] + e.y * up[1] + e.z * up[2];
-    }
-    if (facing < 0) this.flip(from);
-  }
-}
-
-const WHITE = new THREE.Color('#ffffff');
-
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
-
-/** Subdivide a polyline (so parts can bend with dents) and add outward normals; +90 deg of the direction of travel */
-function toPath(points: V3[], maxStep = 0.06): PathPoint[] {
-  const dense: V3[] = [points[0]];
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / maxStep));
-    for (let k = 1; k <= n; k++) dense.push([mix(a[0], b[0], k / n), mix(a[1], b[1], k / n), mix(a[2], b[2], k / n)]);
-  }
-  let s = 0;
-  return dense.map((p, i) => {
-    const a = dense[Math.max(0, i - 1)];
-    const b = dense[Math.min(dense.length - 1, i + 1)];
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-    if (i > 0) s += Math.hypot(p[0] - dense[i - 1][0], p[2] - dense[i - 1][2]);
-    return { p, n: [-(b[2] - a[2]) / len, (b[0] - a[0]) / len] as P2, s };
-  });
-}
-
-/** Mirror a half edge (centre line outwards) into a full path. `dir` +1: right to left (front), -1: left to right (rear) */
-function fullEdge(half: ReadonlyArray<V3>, dir: 1 | -1): PathPoint[] {
-  const right = half.slice(1).reverse().map(([x, y, z]): V3 => [-x, y, z]);
-  const all: V3[] = [...right, ...half.map((p): V3 => [...p])];
-  return toPath(dir > 0 ? all : all.reverse());
-}
-
-const edgePoints = (e: BodyKitMount['front']): V3[] => e.line.map(([x, z]) => [x, e.y, z]);
-
-/** Blade reach near the arches: parts taper into the body instead of ending with a square corner */
-const taper = (path: PathPoint[], len: number, min: number) => (s: number) => {
-  const total = path[path.length - 1].s;
-  return mix(min, 1, clamp01(Math.min(s, total - s) / len));
-};
-
-/** Lip: hugs the panel's lower edge (embedded `deep`), then a blade `out` wide at `drop` below it */
-function lipProfile(up: number, out: number, drop: number, thick: number, deep: number): P2[] {
-  return [
-    [-deep, up],
-    [0.004, up],
-    [0.007, -drop + thick + 0.006],
-    [out, -drop + thick],
-    [out + 0.002, -drop],
-    [-deep, -drop],
-  ];
 }
 
 const nearest = (path: PathPoint[], test: (p: V3) => number): PathPoint =>
@@ -437,16 +249,31 @@ function buildSpoiler(k: Mesher, m: BodyKitMount, variant: number, finish: numbe
   });
 }
 
-const BUILDERS = [buildFrontLip, buildRearLip, buildSkirts, buildScoop, buildWing, buildSpoiler];
+type Builder = (k: Mesher, m: BodyKitMount, variant: number, finish: number, scan: () => BodyScan, t: BodyKitFields) => void;
 
-/** Null when nothing is fitted (or the car has no mounts) */
-export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, paint: THREE.Color): BodyKitGeometry | null {
+/** Lips are bolted on; from DRIFT_VARIANT up the variant is a whole panel that replaces the factory one */
+const BUILDERS: Record<KitPartId, Builder> = {
+  frontLip: (k, m, v, f, scan) =>
+    v >= NB_VARIANT ? buildNbFront(k, scan(), m, v - NB_VARIANT, f) : v >= DRIFT_VARIANT ? buildDriftFront(k, scan(), m, v - DRIFT_VARIANT, f) : buildFrontLip(k, m, v, f),
+  rearLip: (k, m, v, f, scan) =>
+    v >= NB_VARIANT ? buildNbRear(k, scan(), m, f) : v >= DRIFT_VARIANT ? buildDriftRear(k, scan(), m, v - DRIFT_VARIANT, f) : buildRearLip(k, m, v, f),
+  sideSkirts: (k, m, v, f, scan, t) =>
+    v >= NB_VARIANT ? buildNbSkirts(k, scan(), m, v - NB_VARIANT, f, t.rearLip >= DRIFT_VARIANT) : v >= DRIFT_VARIANT ? buildDriftSkirts(k, scan(), m, v - DRIFT_VARIANT, f) : buildSkirts(k, m, v, f),
+  hoodScoop: buildScoop,
+  wing: buildWing,
+  spoiler: buildSpoiler,
+  fenders: (k, m, v, f, scan) => buildFenders(k, scan(), m, v, f),
+};
+
+/** Null when nothing is fitted (or the car has no mounts). `scan` is only read by parts laid on the body */
+export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, scan: () => BodyScan): BodyKitGeometry | null {
   const mount = BODY_KIT_MOUNTS[kind];
   if (!mount) return null;
-  const k = new Mesher(paint);
-  const ranges = KIT_PARTS.map((part, i): [number, number] => {
+  const k = new Mesher();
+  const ranges = KIT_PARTS.map((part): [number, number] => {
     const from = k.idx.length;
-    if (t[part.id] > 0) BUILDERS[i](k, mount, t[part.id], t[kitFinishKey(part.id)]);
+    const v = fittedVariant(kind, part, t);
+    if (v > 0) BUILDERS[part.id](k, mount, v, t[kitFinishKey(part.id)], scan, t);
     return [from, k.idx.length - from];
   });
   if (k.idx.length === 0) return null;
@@ -458,6 +285,7 @@ export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, paint: 
     position: g.getAttribute('position').array as Float32Array,
     normal: g.getAttribute('normal').array as Float32Array,
     color: new Float32Array(k.col),
+    painted: new Uint8Array(k.painted),
     uv: new Float32Array(k.uv),
     index: new Uint32Array(k.idx),
     ranges,

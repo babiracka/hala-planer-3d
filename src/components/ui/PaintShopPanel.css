@@ -91,6 +91,77 @@
   border-radius: 4px;
 }
 
+.paint-shop-finishes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.paint-shop-finish,
+.paint-shop-actions button {
+  padding: 4px 6px;
+  background: rgba(51, 65, 85, 0.7);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.paint-shop-finish.is-active {
+  border-color: #38bdf8;
+}
+
+.paint-shop-sample {
+  display: block;
+  height: 24px;
+  margin-bottom: 3px;
+  border-radius: 5px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.55), transparent 35%) var(--paint);
+}
+
+.paint-shop-sample.is-finish-1 {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.75) 0.6px, transparent 1px) 0 0 / 5px 4px,
+    radial-gradient(circle, rgba(255, 255, 255, 0.45) 0.6px, transparent 1px) 2px 3px / 7px 5px,
+    linear-gradient(100deg, rgba(0, 0, 0, 0.6), rgba(255, 255, 255, 0.35) 50%, rgba(0, 0, 0, 0.6)) var(--paint);
+}
+
+.paint-shop-sample.is-finish-2 {
+  background:
+    linear-gradient(110deg, rgba(120, 90, 255, 0.6), rgba(255, 120, 200, 0.35) 30%, transparent 50%, rgba(90, 240, 190, 0.5))
+    var(--paint);
+}
+
+.paint-shop-sample.is-finish-3 {
+  background:
+    repeating-linear-gradient(92deg, rgba(120, 116, 110, 0.6) 0 3px, transparent 4px 9px, rgba(0, 0, 0, 0.3) 10px 12px, transparent 13px 19px)
+    var(--paint);
+}
+
+.paint-shop-hint {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.paint-shop-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.paint-shop-actions .paint-shop-confirm {
+  flex: 1;
+  background: #0369a1;
+  font-weight: 600;
+}
+
+.paint-shop-actions .paint-shop-confirm:disabled {
+  background: rgba(51, 65, 85, 0.45);
+  color: #94a3b8;
+  cursor: default;
+}
+
 /* Touch: a compact strip under the top bar; the bottom corners belong to steering and pedals */
 .paint-shop.is-mobile {
   position: fixed;
@@ -126,6 +197,45 @@
 .paint-shop.is-mobile .paint-shop-custom input {
   width: 44px;
   height: 34px;
+}
+
+.paint-shop.is-mobile .paint-shop-finishes {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.paint-shop.is-mobile .paint-shop-finish {
+  padding: 3px 2px;
+  font-size: 11px;
+}
+
+.paint-shop.is-mobile .paint-shop-sample {
+  height: 16px;
+  margin-bottom: 1px;
+}
+
+.paint-shop.is-mobile .paint-shop-hint {
+  display: none;
+}
+
+.paint-shop.is-mobile .paint-shop-actions button {
+  min-height: 34px;
+}
+
+/* Phone held sideways: finishes and the confirm button share a row, clear of the pedals */
+@media (max-height: 480px) {
+  .paint-shop.is-mobile {
+    flex-flow: row wrap;
+  }
+
+  .paint-shop.is-mobile .paint-shop-head,
+  .paint-shop.is-mobile .paint-shop-swatches {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+
+  .paint-shop.is-mobile .paint-shop-finishes {
+    flex: 1;
+  }
 }
 
 .paint-shop-notice {
