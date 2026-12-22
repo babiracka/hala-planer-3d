@@ -9,6 +9,7 @@ import {
   startEngine,
   stepEngine,
 } from './engineModel';
+import { getPaintBayCarId } from './paintContainer';
 import { clearShiftRequests, isManualGearbox, takeShiftRequest } from './gearboxSettings';
 
 /**
@@ -33,6 +34,22 @@ const input: EngineInput = {
   shift: 0,
 };
 
+/**
+ * Paint shop: Z picks the colour there, and the container only opens at one end. So the manual gearbox
+ * shifts by itself (S backs out) until the car drives forward outside, or the player shifts on their own.
+ */
+let bayAssist: 'off' | 'on' | 'declined' = 'off';
+
+function assistInPaintBay(carId: string, gear: number, shift: number): boolean {
+  if (getPaintBayCarId() === carId) {
+    if (shift !== 0) bayAssist = 'declined';
+    else if (bayAssist === 'off') bayAssist = 'on';
+  } else if (bayAssist === 'declined' || gear > 0 || shift !== 0) {
+    bayAssist = 'off';
+  }
+  return bayAssist === 'on';
+}
+
 let boundCarId: string | null = null;
 let boundTuning: SceneObject['tuning'];
 
@@ -53,7 +70,7 @@ export function stepLocalDrivetrain(
 ): void {
   const st = localEngine;
   const spec = engineSoundParams(car);
-  const manual = isManualGearbox();
+  const manualChosen = isManualGearbox();
   const broken = car.kind === 'trabant';
   if (boundCarId !== car.id) {
     boundCarId = car.id;
@@ -63,15 +80,19 @@ export function stepLocalDrivetrain(
     clearShiftRequests();
     if (!broken) startEngine(st);
     // Ready to go: just press the gas
-    if (manual) st.gear = 1;
+    if (manualChosen) st.gear = 1;
   } else if (boundTuning !== car.tuning) {
     boundTuning = car.tuning;
     prepareEngine(st, car.kind, spec, car.tuning);
     st.gear = Math.min(st.gear, st.gearSpeeds.length);
   }
 
+  const shift = takeShiftRequest();
+  const manual = manualChosen && !assistInPaintBay(car.id, st.gear, shift);
+
   const rear = ds.rearWheelSlip;
-  const front = ds.frontWheelSlip;
+  // Front tyres also slide when the car pushes wide: only power wheelspin raises the revs
+  const front = Math.max(ds.wheelSpin[0], ds.wheelSpin[1]);
   input.vFwd = ds.vFwd;
   input.throttle = throttle;
   input.brake = brake;
@@ -86,7 +107,7 @@ export function stepLocalDrivetrain(
   // Held back by the hall speed limit: only a little gas is needed, so the engine settles down
   input.governor = ds.vFwd > driftSpec.maxSpeedInside * 0.95 && isPositionInsideHall(ds.x, ds.z) ? 0.3 : 1;
   input.manual = manual;
-  input.shift = takeShiftRequest();
+  input.shift = shift;
   // CarAudio empties these every frame; with the sound off nobody does
   st.pendingPops = 0;
   st.pendingCoughs = 0;

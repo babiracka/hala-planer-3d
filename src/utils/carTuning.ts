@@ -2,6 +2,9 @@ import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
 import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
+import { fittedEngine, swapPowerRatio } from './engineSwaps';
+import { DIFF_LOCK } from './tireModel';
+import type { DifferentialKind } from './tireModel';
 
 /**
  * Warsztat modyfikacji aut. Wszystkie wartości to ODCHYŁKI od stanu fabrycznego, dzięki czemu
@@ -30,6 +33,12 @@ export interface CarTuning extends BodyKitFields {
   engineStage: 0 | 1 | 2 | 3;
   turbo: boolean;
   exhaust: 0 | 1 | 2;
+  /** Inny silnik: pozycja na liście w engineSwaps.ts (0 = fabryczny) */
+  engineSwap: number;
+  /** Dyferencjał osi napędzanej (AWD: tylnej): 0 otwarty (fabryka), 1 szpera, 2 spaw */
+  differential: DifferentialKind;
+  /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
+  tireCompound: 0 | 1 | 2;
 }
 
 export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
@@ -48,6 +57,9 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   turbo: false,
   exhaust: 0,
   ...DEFAULT_BODY_KIT,
+  engineSwap: 0,
+  differential: 0,
+  tireCompound: 0,
 });
 
 type NumericKey = {
@@ -86,6 +98,9 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineStage: { min: 0, max: 3, step: 1 },
   exhaust: { min: 0, max: 2, step: 1 },
   ...BODY_KIT_LIMITS,
+  engineSwap: { min: 0, max: 2, step: 1 },
+  differential: { min: 0, max: 2, step: 1 },
+  tireCompound: { min: 0, max: 2, step: 1 },
 };
 
 /**
@@ -243,6 +258,9 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'wingFinish',
   'spoiler',
   'spoilerFinish',
+  'engineSwap',
+  'differential',
+  'tireCompound',
 ];
 
 export type TuningTuple = number[];
@@ -292,6 +310,25 @@ export const EXHAUST_OPTIONS = [
   { label: 'Prosta rura', hint: 'Sąsiedzi już dzwonią', price: 2400, accel: 1.06, vmax: 1.02 },
 ] as const;
 
+export const DIFFERENTIAL_OPTIONS = [
+  { label: 'Otwarty', hint: 'Fabryka: w poślizgu buksuje jedno koło', price: 0 },
+  { label: 'Szpera', hint: 'Trakcja na wyjściu, drift pod kontrolą', price: 4200 },
+  { label: 'Spaw', hint: 'Najłatwiejszy drift, ciasno skręca niechętnie', price: 350 },
+] as const;
+
+/** Same parts in the front axle: they pull the car out of a corner instead of pushing it sideways */
+export const FWD_DIFFERENTIAL_OPTIONS = [
+  DIFFERENTIAL_OPTIONS[0],
+  { ...DIFFERENTIAL_OPTIONS[1], hint: 'Wyciąga przodem z zakrętu' },
+  { ...DIFFERENTIAL_OPTIONS[2], hint: 'Ciągnie prosto, ciasno skręca niechętnie' },
+] as const;
+
+export const TIRE_COMPOUNDS = [
+  { label: 'Seryjna', hint: 'Fabryczna mieszanka', price: 0, front: 1, rear: 1, breakaway: 1 },
+  { label: 'Sport', hint: 'Półslick: trzyma się toru', price: 2200, front: 1.14, rear: 1.14, breakaway: 0.6 },
+  { label: 'Drift', hint: 'Przód trzyma, tył puszcza', price: 900, front: 1.05, rear: 0.88, breakaway: 1.15 },
+] as const;
+
 /** Approximate engine power (KM) for the stats bar */
 export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mazda_mx5_nb: 140,
@@ -304,23 +341,36 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mini_cooper_2000: 116,
 };
 
-export function engineMultipliers(t: CarTuning): { accel: number; vmax: number } {
-  const st = ENGINE_STAGES[t.engineStage];
-  const ex = EXHAUST_OPTIONS[t.exhaust];
+/** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */
+const FULL_TUNE_ACCEL = 1.66;
+
+function partsPower(t: CarTuning): number {
+  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * (t.turbo ? TURBO_OPTION.accel : 1);
+}
+
+/** Pull and top speed of the fitted engine with its parts, relative to the factory car */
+export function engineMultipliers(kind: ObjectKind, t: CarTuning): { accel: number; vmax: number } {
+  const swap = swapPowerRatio(kind, t.engineSwap);
+  const accel = partsPower(t) * Math.pow(swap, 0.6);
   return {
-    accel: st.accel * ex.accel * (t.turbo ? TURBO_OPTION.accel : 1),
-    vmax: st.vmax * ex.vmax * (t.turbo ? TURBO_OPTION.vmax : 1),
+    accel: accel > FULL_TUNE_ACCEL ? FULL_TUNE_ACCEL + (accel - FULL_TUNE_ACCEL) * 0.2 : accel,
+    vmax:
+      ENGINE_STAGES[t.engineStage].vmax *
+      EXHAUST_OPTIONS[t.exhaust].vmax *
+      (t.turbo ? TURBO_OPTION.vmax : 1) *
+      Math.pow(swap, 0.2),
   };
 }
 
 export function estimatePowerHp(kind: ObjectKind, t: CarTuning): number {
   const base = STOCK_POWER_HP[kind] ?? 120;
-  return Math.round(base * engineMultipliers(t).accel);
+  return Math.round(base * swapPowerRatio(kind, t.engineSwap) * partsPower(t));
 }
 
 /** Workshop bill in PLN (just for fun) */
-export function tuningPrice(t: CarTuning): number {
+export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   let p = ENGINE_STAGES[t.engineStage].price + EXHAUST_OPTIONS[t.exhaust].price;
+  p += fittedEngine(kind, t.engineSwap)?.price ?? 0;
   if (t.turbo) p += TURBO_OPTION.price;
   if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
   if (t.camberFrontDeg !== 0 || t.camberRearDeg !== 0) p += 450;
@@ -329,6 +379,7 @@ export function tuningPrice(t: CarTuning): number {
   if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
   if (t.tireStretch) p += 300;
   p += bodyKitPrice(t);
+  p += DIFFERENTIAL_OPTIONS[t.differential].price + TIRE_COMPOUNDS[t.tireCompound].price;
   return p;
 }
 
@@ -341,6 +392,19 @@ function camberGrip(deg: number): number {
   if (deg > 0) return 1 - 0.04 * deg;
   const neg = -deg;
   return 1 + 0.025 * Math.min(neg, 3) - 0.035 * Math.max(0, neg - 3.5);
+}
+
+/**
+ * What the build is good at, 0 = grip (racing) .. 1 = drift. Only a locked axle pushes it past the middle:
+ * without one no other part makes the car drift. Front-wheel drive always stays on the grip side.
+ */
+export function driftCharacter(base: CarDriftSpec, tuned: CarDriftSpec): number {
+  const lock = base.drivetrain === 'FWD' ? 0 : DIFF_LOCK[tuned.differential ?? 0];
+  const looseRear = tuned.frontGrip / tuned.rearGrip / (base.frontGrip / base.rearGrip) - 1;
+  const breakaway = tuned.throttleOversteer / Math.max(base.throttleOversteer, 0.01) - 1;
+  const grip = (tuned.frontGrip + tuned.rearGrip) / (base.frontGrip + base.rearGrip) - 1;
+  const score = 0.3 + 0.32 * lock + 0.9 * looseRear + 0.35 * breakaway - 0.5 * grip;
+  return clamp(score, 0.04, lock > 0 ? 0.97 : 0.42);
 }
 
 const driftSpecCache = new WeakMap<CarDriftSpec, Map<string, CarDriftSpec>>();
@@ -366,7 +430,7 @@ export function applyTuningToDriftSpec(
   if (hit) return hit;
 
   const t = tuning;
-  const eng = engineMultipliers(t);
+  const eng = engineMultipliers(kind, t);
   const aero = bodyKitAero(t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
@@ -379,6 +443,10 @@ export function applyTuningToDriftSpec(
   const spacerGrip = (mm: number) => 1 + mm * 0.0015;
   const heightScale = clamp(1 + t.rideHeightMm / 200, 0.5, 1.4);
   const trackScale = 1 - (t.spacerFrontMm + t.spacerRearMm) * 0.0015;
+  const compound = TIRE_COMPOUNDS[t.tireCompound];
+  const fwd = base.drivetrain === 'FWD';
+  // A tilted tyre stands on its edge: good in corners, worse at putting power down
+  const drivenCamber = Math.abs(fwd ? t.camberFrontDeg : t.camberRearDeg);
 
   const tuned: CarDriftSpec = {
     ...base,
@@ -389,15 +457,25 @@ export function applyTuningToDriftSpec(
     downforceFront: aero.frontDown,
     downforceRear: aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
-    frontGrip: base.frontGrip * widthGrip * stretchGrip * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
+    frontGrip: base.frontGrip * widthGrip * stretchGrip * compound.front * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
     // Rear toe-in calms the rear, toe-out makes it nervous
     rearGrip:
       base.rearGrip *
       widthGrip *
       stretchGrip *
+      compound.rear *
       camberGrip(t.camberRearDeg) *
       spacerGrip(t.spacerRearMm) *
       (1 + 0.02 * t.toeRearDeg),
+    differential: t.differential,
+    throttleOversteer: base.throttleOversteer * compound.breakaway,
+    traction: widthGrip * stretchGrip * (fwd ? compound.front : compound.rear) * (1 - 0.02 * Math.max(0, drivenCamber - 1.5)),
+    cgScale: (base.cgScale ?? 1) * clamp(1 + t.rideHeightMm / 500, 0.8, 1.15),
+    trackScale: 1 + (t.spacerFrontMm + t.spacerRearMm) * 0.0006,
+    // Wider front track clears the arches at full lock
+    maxSteerDrift: base.maxSteerDrift * (1 + 0.004 * t.spacerFrontMm),
+    // Every bit of brake force goes through the same rubber
+    brakeDecel: base.brakeDecel * widthGrip * stretchGrip * ((compound.front + compound.rear) / 2),
     frontStiffness: base.frontStiffness * stiff * stretchStiff,
     rearStiffness: base.rearStiffness * stiff * stretchStiff,
     // Front toe-out = sharper turn-in (lower yaw inertia)

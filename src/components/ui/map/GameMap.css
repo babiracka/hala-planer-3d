@@ -84,6 +84,11 @@
   }
 }
 
+/* On foot: left of the gesture / jump / crouch buttons */
+.viewport-wrap:has(> .onfoot-buttons) > .minimap.is-mobile {
+  right: calc(82px + env(safe-area-inset-right, 0px));
+}
+
 /* === BIG MAP === */
 .world-map {
   position: fixed;

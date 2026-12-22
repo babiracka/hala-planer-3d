@@ -6,10 +6,13 @@ import {
   applyTuningToDriftSpec,
   CarTuning,
   DEFAULT_TUNING,
+  DIFFERENTIAL_OPTIONS,
+  driftCharacter,
   ENGINE_STAGES,
   estimatePowerHp,
   EXHAUST_OPTIONS,
   formatTireSize,
+  FWD_DIFFERENTIAL_OPTIONS,
   getRideHeightRange,
   getStockTire,
   getTireSize,
@@ -18,11 +21,13 @@ import {
   NumericRange,
   patchTuning,
   resolveTuning,
+  TIRE_COMPOUNDS,
   TUNING_LIMITS,
   tuningPrice,
   TURBO_OPTION,
 } from '../../utils/carTuning';
 import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { engineOptions } from '../../utils/engineSwaps';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
@@ -44,7 +49,7 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | KitPartId | KitFinishKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey;
   label: string;
   /** Row does nothing until this body kit part is fitted */
   needs?: KitPartId;
@@ -54,8 +59,8 @@ type Row = NumRow | ToggleRow | ChoiceRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
-  { id: 'tires', label: 'Opony', sub: 'Rozmiar, profil, naciąg', icon: <Disc3 size={18} /> },
-  { id: 'engine', label: 'Silnik', sub: 'Stage, turbo, wydech', icon: <Gauge size={18} /> },
+  { id: 'tires', label: 'Opony', sub: 'Mieszanka, rozmiar, naciąg', icon: <Disc3 size={18} /> },
+  { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <Gauge size={18} /> },
   { id: 'lips', label: 'Dokładki', sub: 'Zderzaki i progi', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, spoiler, wlot', icon: <Wind size={18} /> },
 ];
@@ -66,6 +71,7 @@ const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
 const NEEDS_PART = 'Najpierw załóż część';
+const DIFF_ROW_LABEL = { RWD: 'Dyferencjał', AWD: 'Dyferencjał tył', FWD: 'Dyferencjał przód' } as const;
 
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
 
@@ -91,6 +97,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
   if (cat === 'tires') {
     const stock = getStockTire(kind);
     return [
+      { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: TIRE_COMPOUNDS },
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: TUNING_LIMITS.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: TUNING_LIMITS.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: TUNING_LIMITS.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
@@ -107,7 +114,16 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       ];
     });
   }
+  const drivetrain = CAR_DRIFT_SPECS[kind].drivetrain;
+  const engines = engineOptions(kind);
   return [
+    {
+      type: 'choice',
+      key: 'differential',
+      label: DIFF_ROW_LABEL[drivetrain],
+      options: drivetrain === 'FWD' ? FWD_DIFFERENTIAL_OPTIONS : DIFFERENTIAL_OPTIONS,
+    },
+    ...(engines.length > 0 ? [{ type: 'choice', key: 'engineSwap', label: 'Silnik', options: engines } as const] : []),
     { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
     { type: 'toggle', key: 'turbo', label: TURBO_OPTION.label, hint: `${TURBO_OPTION.price.toLocaleString('pl-PL')} zł` },
     { type: 'choice', key: 'exhaust', label: 'Wydech', options: EXHAUST_OPTIONS },
@@ -122,6 +138,8 @@ function rowRange(row: Row): NumericRange {
 
 function rowValue(row: Row, t: CarTuning): number {
   const v = t[row.key];
+  // An option this car doesn't have (its kind was changed) counts as the factory one
+  if (row.type === 'choice' && !row.options[Number(v)]) return 0;
   return typeof v === 'boolean' ? (v ? 1 : 0) : v;
 }
 
@@ -283,7 +301,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
     const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
     const hp = estimatePowerHp(car.kind, tuning);
     return [
-      { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 320, digits: 0 },
+      { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 600, digits: 0 },
       {
         label: 'Przyspieszenie',
         unit: '%',
@@ -297,8 +315,20 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
     ];
   }, [car.kind, car.tuning, tuning]);
 
+  const base = CAR_DRIFT_SPECS[car.kind];
+  const character = driftCharacter(base, applyTuningToDriftSpec(base, car.kind, car.tuning));
+  const characterNote =
+    base.drivetrain === 'FWD'
+      ? 'Przedni napęd: bok tylko z ręcznego'
+      : !tuning.differential
+        ? 'Otwarty dyferencjał nie utrzyma driftu'
+        : character > 0.6
+          ? 'Do driftu'
+          : character < 0.4
+            ? 'Na czas okrążenia'
+            : 'Uniwersalne';
   const tire = getTireSize(car.kind, car.tuning);
-  const price = tuningPrice(tuning);
+  const price = tuningPrice(car.kind, tuning);
   const isBroken = car.kind === 'trabant';
   const activeRow = Math.min(rowIdx, rows.length - 1);
 
@@ -444,6 +474,16 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
             </div>
           );
         })}
+        <div className="tw-stat tw-character">
+          <div className="tw-character-ends">
+            <span>Grip</span>
+            <em>{characterNote}</em>
+            <span>Drift</span>
+          </div>
+          <div className="tw-character-bar" role="img" aria-label={`Charakter auta: ${Math.round(character * 100)}% w stronę driftu`}>
+            <i style={{ left: `${character * 100}%` }} />
+          </div>
+        </div>
       </footer>
 
       <div className="tw-keys" aria-hidden>
