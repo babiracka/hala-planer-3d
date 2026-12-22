@@ -1,16 +1,28 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { CATALOG, ObjectKind, SceneObject } from '../types';
-import { HALL_ELEVATION } from '../utils/geometry';
+import { CATALOG, HALL, SceneObject } from '../types';
+import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
+import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
+import { CAR_LIGHTS, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
+import { isPositionInsideHall } from '../utils/driftPhysics';
+import { GroundGlow } from '../utils/groundGlow';
+import { HALINA } from '../utils/halina';
+import type { RemoteCarLiveState } from '../utils/multiplayer';
+import { isAway } from '../utils/s67';
+import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
+import { getSprungBody } from '../utils/sprungBody';
+import { checkWallDrivingCollision } from '../utils/turningPath';
+import { getCarDamageRig } from './objects/carDamageRig';
+import { CarLightRig } from './objects/carLightRig';
 
 /**
- * Night-time artificial light without adding real light sources (a new light would recompile every
- * material and cost fragment work all day long):
+ * Artificial light without adding real light sources (a new light would recompile every material and
+ * cost fragment work all day long):
  * - yard wall lamps: emissive heads + additive light pools on the ground,
- * - headlights / tail lights of cars that somebody drives: emissive bulbs + a headlight beam on the road.
- * Everything is hidden in daylight (ENV.palette.lamps = 0), so daytime cost is zero draw calls.
+ * - cars that somebody drives: glowing lamps (objects/carLightRig.ts), headlight beams and a brake glow
+ *   on the road. Brake and reverse lights work in daylight too, the rest only after dark.
  */
 
 const YARD_Y = -HALL_ELEVATION;
@@ -30,11 +42,11 @@ const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: n
 
 const MAX_CARS = 8;
 
-/** Lamp positions of cars that don't fit the usual ones: head and tail lamp [x, y, z] on the left side */
-const LAMP_SPOTS: Partial<Record<ObjectKind, { head: [number, number, number]; tail: [number, number, number] }>> = {
-  // High square nose, tail lamps wrapped around the corners
-  range_rover_p38: { head: [0.59, 0.89, 2.2], tail: [0.74, 0.87, -2.22] },
-};
+/** Headlight beam on the road (m) */
+const BEAM_LENGTH = 18;
+const BEAM_WIDTH = 5;
+/** Red / white patch behind a braking or reversing car */
+const REAR_GLOW = 3.4;
 
 /** Soft radial (pool) or forward-fading (beam) gradient, drawn once on a small canvas */
 export function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
@@ -91,51 +103,122 @@ export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMate
 }
 
 const _m = new THREE.Matrix4();
-const _local = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-/** Flat on the ground with texture v pointing along local +Z (the car's nose) */
-const _flatForward = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, Math.PI, 0, 'YXZ'));
+
+/** How far a beam gets before the first wall (m). No walls outside the estate, only open road */
+function beamReach(x: number, z: number, dx: number, dz: number, yaw: number, gateOpen: boolean): number {
+  if (isAway(x, z)) return BEAM_LENGTH;
+  const blocked = (d: number) => {
+    const px = x + dx * d;
+    const pz = z + dz * d;
+    return !isAway(px, pz) && checkWallDrivingCollision(px, pz, yaw, 0.2, 1.5, gateOpen);
+  };
+  for (let d = 0.75; d < BEAM_LENGTH; d += 1.5) {
+    if (!blocked(d)) continue;
+    // The probe is 1.5 m long: narrow it down to where its nose touches the wall
+    let lo = Math.max(0, d - 1.5);
+    let hi = d;
+    for (let k = 0; k < 4; k++) {
+      const mid = (lo + hi) / 2;
+      if (blocked(mid)) hi = mid;
+      else lo = mid;
+    }
+    return lo + 0.75;
+  }
+  return BEAM_LENGTH;
+}
+
+/** The beam is wider than the gate: what falls beside the opening stays on this side of the wall */
+let litInside = false;
+let litGate = false;
+function reachesPoint(x: number, z: number): boolean {
+  if (isPositionInsideHall(x, z) === litInside) return true;
+  if (!litGate) return false;
+  return (z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX) || (z > HALINA.GATE_Z_MIN && z < HALINA.GATE_Z_MAX);
+}
+
+/** Bogdan's autopilot has no pedals: it brakes on the last metres of its route (see stepBogdanAlongWaypoints) */
+function isBogdanBraking(): boolean {
+  const rt = bogdanRuntime;
+  const route =
+    rt.phase === 'driving_to_track' ? BOGDAN_TO_TRACK_WAYPOINTS : rt.phase === 'returning' ? BOGDAN_RETURN_WAYPOINTS : null;
+  if (!route || rt.wpIdx !== route.length - 1) return false;
+  const [x, z] = route[rt.wpIdx];
+  return Math.hypot(x - rt.bx, z - rt.bz) < 12;
+}
+
+/** Colours in linear RGB. Position lights stay well below full red, so braking stands out at night too */
+function showLights(rig: CarLightRig, flags: number, lamps: number): void {
+  const brake = (flags & LIGHT_BRAKE) !== 0;
+  const reverse = (flags & LIGHT_REVERSE) !== 0;
+  const night = lamps > 0.02 ? lamps : 0;
+  rig.set('head', 2.2 * night, 2.05 * night, 1.75 * night);
+  if (brake) rig.set('tail', 2, 0.1, 0.045);
+  else rig.set('tail', 0.27 * night, 0.008 * night, 0.004 * night);
+  rig.set('stop', brake ? 2 : 0, brake ? 0.1 : 0, brake ? 0.045 : 0);
+  rig.set('reverse', reverse ? 1.3 : 0, reverse ? 1.25 : 0, reverse ? 1.15 : 0);
+}
 
 interface NightLightsProps {
   objects: SceneObject[];
   drivingCarId: string | null;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
+  remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
+  gateOpen: boolean;
+}
+
+interface LitCar {
+  id: string;
+  group: THREE.Group;
+  rig: CarLightRig;
 }
 
 export const NightLights: React.FC<NightLightsProps> = React.memo(
-  ({ objects, drivingCarId, carOccupants, carGroupRefs }) => {
+  ({ objects, drivingCarId, carOccupants, carGroupRefs, remoteCarStatesRef, gateOpen }) => {
     const assets = useMemo(() => {
       const poolTex = makeGradientTexture('pool');
       const beamTex = makeGradientTexture('beam');
+      const beamMat = additive(beamTex, '#fff1d6');
+      beamMat.vertexColors = true;
+      const glowMat = additive(poolTex, '#ffffff');
+      glowMat.vertexColors = true;
       return {
         poolTex,
         beamTex,
         poolMat: additive(poolTex, '#ffc98a'),
-        beamMat: additive(beamTex, '#fff1d6'),
         headMat: new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false }),
-        bulbMat: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
-        tailMat: new THREE.MeshBasicMaterial({ color: '#ff2a1a', toneMapped: false }),
         plane: new THREE.PlaneGeometry(1, 1),
         box: new THREE.BoxGeometry(0.22, 0.12, 0.42),
-        sphere: new THREE.SphereGeometry(1, 10, 8),
+        beams: new GroundGlow(beamMat, MAX_CARS * 2, 10),
+        glows: new GroundGlow(glowMat, MAX_CARS + 1, 4),
       };
     }, []);
-    useEffect(
-      () => () => {
-        Object.values(assets).forEach((a) => (a as { dispose?: () => void }).dispose?.());
-      },
-      [assets]
-    );
+    // Rigs (and their materials) are reused, so getting into a car compiles nothing after the first time
+    const spareRigs = useRef<CarLightRig[]>([]);
+    const litRigs = useRef(new Map<string, LitCar>());
+    const trailerRig = useRef<CarLightRig | null>(null);
+    useEffect(() => {
+      const lit = litRigs.current;
+      return () => {
+        lit.forEach((c) => {
+          c.rig.dispose();
+          c.group.userData.headlightsOn = false;
+        });
+        lit.clear();
+        spareRigs.current.forEach((r) => r.dispose());
+        spareRigs.current = [];
+        trailerRig.current?.dispose();
+        trailerRig.current = null;
+        Object.values(assets).forEach((a) => a.dispose());
+      };
+    }, [assets]);
 
     const poolsRef = useRef<THREE.InstancedMesh>(null);
     const headsRef = useRef<THREE.InstancedMesh>(null);
-    const beamsRef = useRef<THREE.InstancedMesh>(null);
-    const bulbsRef = useRef<THREE.InstancedMesh>(null);
-    const tailsRef = useRef<THREE.InstancedMesh>(null);
 
     // Static yard lamp instances
     useEffect(() => {
@@ -152,14 +235,14 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       heads.instanceMatrix.needsUpdate = true;
     }, []);
 
-    // Cars with somebody inside get their lights on
-    const litCars = useMemo(() => {
+    // Cars with somebody inside get their lights on; our own car always has a slot. Bogdan's drives by itself
+    const cars = useMemo(() => {
       const ids = new Set<string>(Object.keys(carOccupants ?? {}));
       if (drivingCarId) ids.add(drivingCarId);
-      return objects
-        .filter((o) => ids.has(o.id) && CATALOG[o.kind]?.category === 'car')
-        .slice(0, MAX_CARS)
-        .map((o) => ({ id: o.id, width: CATALOG[o.kind].width, length: CATALOG[o.kind].length, spots: LAMP_SPOTS[o.kind] }));
+      const bogdan = objects.find((o) => o.kind === 'bmw_f11_laweta')?.id ?? null;
+      const list = objects.filter((o) => CATALOG[o.kind]?.category === 'car' && (ids.has(o.id) || o.id === bogdan));
+      list.sort((a, b) => Number(b.id === drivingCarId) - Number(a.id === drivingCarId));
+      return list.map((o) => ({ id: o.id, kind: o.kind, length: CATALOG[o.kind].length, occupied: ids.has(o.id) }));
     }, [objects, drivingCarId, carOccupants]);
 
     const lastLamps = useRef(-1);
@@ -168,61 +251,126 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       const on = lamps > 0.02;
       const pools = poolsRef.current;
       const heads = headsRef.current;
-      const beams = beamsRef.current;
-      const bulbs = bulbsRef.current;
-      const tails = tailsRef.current;
-      if (!pools || !heads || !beams || !bulbs || !tails) return;
+      if (!pools || !heads) return;
 
       pools.visible = on;
       heads.visible = on;
       if (Math.abs(lamps - lastLamps.current) > 0.01) {
         lastLamps.current = lamps;
         assets.poolMat.opacity = 0.55 * lamps;
-        assets.beamMat.opacity = 0.75 * lamps;
         assets.headMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.35 + 2.2 * lamps);
-        assets.bulbMat.color.setRGB(1, 0.97, 0.9).multiplyScalar(0.6 + 2.6 * lamps);
-        assets.tailMat.color.setRGB(1, 0.12, 0.06).multiplyScalar(0.5 + 1.6 * lamps);
       }
 
-      let n = 0;
-      if (on) {
-        for (const car of litCars) {
-          const g = carGroupRefs.current[car.id];
-          if (!g) continue;
-          g.updateWorldMatrix(true, false);
-          const hw = car.width * 0.36;
-          const front = car.length * 0.5 - 0.02;
-          const rear = -car.length * 0.5 + 0.02;
-          // Headlight beam on the ground ahead (group-local, follows ramp pitch/roll)
-          _local.compose(_p.set(0, 0.04, front + 6.5), _flatForward, _s.set(5.2, 13, 1));
-          beams.setMatrixAt(n, _m.multiplyMatrices(g.matrixWorld, _local));
-          for (let side = 0; side < 2; side++) {
-            const sx = side === 0 ? hw : -hw;
-            const flip = side === 0 ? 1 : -1;
-            const spots = car.spots;
-            if (spots) _p.set(spots.head[0] * flip, spots.head[1], spots.head[2]);
-            else _p.set(sx, 0.62, front);
-            _local.compose(_p, _q.identity(), _s.setScalar(0.075));
-            bulbs.setMatrixAt(n * 2 + side, _m.multiplyMatrices(g.matrixWorld, _local));
-            if (spots) _p.set(spots.tail[0] * flip, spots.tail[1], spots.tail[2]);
-            else _p.set(sx * 1.05, 0.78, rear);
-            _local.compose(_p, _q.identity(), _s.setScalar(0.06));
-            tails.setMatrixAt(n * 2 + side, _m.multiplyMatrices(g.matrixWorld, _local));
+      const { beams, glows } = assets;
+      beams.begin();
+      glows.begin();
+      const lit = litRigs.current;
+      const shuttle = bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt';
+      const towId = trailerRigState.exists ? trailerRigState.hitch : null;
+      let towFlags = 0;
+      let towLit = false;
+      let used = 0;
+
+      for (const car of cars) {
+        const g = carGroupRefs.current[car.id];
+        const autopilot = shuttle && car.id === bogdanRuntime.bogdanId;
+        const driven = car.occupied || autopilot || isOnRemoteAutopilot(car.id, car.occupied);
+        const spec = CAR_LIGHTS[car.kind];
+        const body = g && getSprungBody(g);
+        let entry = lit.get(car.id);
+        if (!driven || !spec || !g || !body || used >= MAX_CARS) {
+          if (entry) {
+            entry.rig.detach();
+            spareRigs.current.push(entry.rig);
+            lit.delete(car.id);
+            entry.group.userData.headlightsOn = false;
           }
-          n++;
+          continue;
+        }
+        used++;
+        if (!entry) {
+          entry = { id: car.id, group: g, rig: spareRigs.current.pop() ?? new CarLightRig() };
+          lit.set(car.id, entry);
+        }
+        const rig = entry.rig;
+        // Cut the lamps again once the damage rig has redrawn the car (crash or repair) or its model changed
+        const drawn = getCarDamageRig(g, performance.now())?.syncedVersion ?? 0;
+        if (rig.body !== body || rig.damageVersion !== drawn) rig.build(body, spec, drawn);
+
+        const flags = autopilot
+          ? isBogdanBraking() ? LIGHT_BRAKE : 0
+          : car.id === drivingCarId
+            ? localCarLights.carId === car.id ? localCarLights.flags : 0
+            : remoteCarStatesRef?.current.get(car.id)?.lights ?? 0;
+        showLights(rig, flags, lamps);
+        entry.group = g;
+        g.userData.headlightsOn = on;
+        if (car.id === towId) {
+          towFlags = flags;
+          towLit = true;
+        }
+        if (!on) continue;
+
+        body.updateWorldMatrix(true, false);
+        const e = g.matrixWorld.elements;
+        const l = Math.hypot(e[8], e[10]) || 1;
+        const dx = e[8] / l;
+        const dz = e[10] / l;
+        // On a trailer the car stands too high for its lamps to reach the road like this
+        if (e[13] - getGroundY(e[12], e[14]) > 0.35) continue;
+        litGate = gateOpen;
+        for (let i = 0; i < 2; i++) {
+          const lamp = rig.headlights[i];
+          const space = rig.headSpace[i];
+          if (!lamp || !space) continue;
+          let k = 0.5 * lamps;
+          if (space !== body) {
+            // A pop-up lamp throws its beam only once it is up and looks ahead
+            space.updateWorldMatrix(true, false);
+            _p.copy(rig.headAhead).transformDirection(space.matrixWorld);
+            const ahead = _p.x * e[8] + _p.y * e[9] + _p.z * e[10];
+            k *= THREE.MathUtils.smoothstep(ahead, 0.8, 0.98);
+            if (k <= 0) continue;
+          }
+          _p.copy(lamp).applyMatrix4(space.matrixWorld);
+          litInside = isPositionInsideHall(_p.x, _p.z);
+          const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
+          beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isAway(_p.x, _p.z) ? null : reachesPoint);
+        }
+        if (flags && !(car.id === towId && trailerRig.current?.body)) {
+          const back = car.length * 0.5 - 0.3;
+          litInside = isPositionInsideHall(e[12], e[14]);
+          rearGlow(glows, e[12] - dx * back, e[14] - dz * back, -dx, -dz, flags, lamps);
         }
       }
-      beams.count = n;
-      bulbs.count = n * 2;
-      tails.count = n * 2;
-      beams.visible = n > 0;
-      bulbs.visible = n > 0;
-      tails.visible = n > 0;
-      if (n > 0) {
-        beams.instanceMatrix.needsUpdate = true;
-        bulbs.instanceMatrix.needsUpdate = true;
-        tails.instanceMatrix.needsUpdate = true;
+      // Cars taken out of the layout
+      if (lit.size > used) {
+        lit.forEach((entry, id) => {
+          if (cars.some((c) => c.id === id)) return;
+          entry.rig.detach();
+          spareRigs.current.push(entry.rig);
+          lit.delete(id);
+          entry.group.userData.headlightsOn = false;
+        });
       }
+
+      // The trailer repeats the lights of the car that tows it
+      const model = trailerLights.model;
+      if (model && towLit) {
+        const rig = (trailerRig.current ??= new CarLightRig());
+        if (rig.body !== model) rig.build(model, TRAILER_LIGHTS, 0);
+        showLights(rig, towFlags, lamps);
+        if (on && towFlags) {
+          model.updateWorldMatrix(true, false);
+          const e = model.matrixWorld.elements;
+          litInside = isPositionInsideHall(e[12], e[14]);
+          rearGlow(glows, e[12] - e[8] * 2.5, e[14] - e[10] * 2.5, -e[8], -e[10], towFlags & LIGHT_BRAKE, lamps);
+        }
+      } else if (trailerRig.current?.body) {
+        trailerRig.current.detach();
+      }
+      beams.end();
+      glows.end();
     });
 
     return (
@@ -234,10 +382,19 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           renderOrder={2}
         />
         <instancedMesh ref={headsRef} args={[assets.box, assets.headMat, YARD_LAMPS.length]} frustumCulled={false} />
-        <instancedMesh ref={beamsRef} args={[assets.plane, assets.beamMat, MAX_CARS]} frustumCulled={false} renderOrder={2} />
-        <instancedMesh ref={bulbsRef} args={[assets.sphere, assets.bulbMat, MAX_CARS * 2]} frustumCulled={false} />
-        <instancedMesh ref={tailsRef} args={[assets.sphere, assets.tailMat, MAX_CARS * 2]} frustumCulled={false} />
+        <primitive object={assets.beams.mesh} />
+        <primitive object={assets.glows.mesh} />
       </>
     );
   }
 );
+
+function rearGlow(glows: GroundGlow, x: number, z: number, dx: number, dz: number, flags: number, lamps: number): void {
+  if (!flags) return;
+  const red = flags & LIGHT_BRAKE ? 0.42 * lamps : 0;
+  const white = flags & LIGHT_REVERSE ? 0.28 * lamps : 0;
+  glows.add(
+    x, z, dx, dz, REAR_GLOW, REAR_GLOW, REAR_GLOW,
+    red + white, red * 0.06 + white, red * 0.03 + white, isAway(x, z) ? null : reachesPoint
+  );
+}

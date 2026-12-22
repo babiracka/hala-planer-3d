@@ -442,8 +442,14 @@ export interface EngineState {
   overrun: boolean;
   /** Seconds of throttle cut left for the current gear change */
   shiftTimer: number;
-  /** Seconds of fuel cut left at the limiter */
-  limiterTimer: number;
+  /** Bouncing off the hard limiter */
+  onLimiter: boolean;
+  /** Position in the current bounce 0..1: ignition cut first, then the revs climb back */
+  limiterPhase: number;
+  /** Ignition cut at this very moment (the sound drops out) */
+  ignitionCut: boolean;
+  /** Seconds the automatic still keeps its gear after a slide */
+  driftHold: number;
   /** Seconds spent cranking in the current attempt */
   crankTimer: number;
   /** Broken engine: seconds it keeps running after catching (0 = healthy, runs forever) */
@@ -451,7 +457,7 @@ export interface EngineState {
   /** Rpm flare target right after the engine catches */
   flare: number;
   prevThrottle: number;
-  /** Exhaust pops / coughs queued for the audio layer to play */
+  /** Exhaust bangs of this step; exhaustPops.ts turns them into sound and fire */
   pendingPops: number;
   /** Two-stroke coughs while cranking (broken Trabant) */
   pendingCoughs: number;
@@ -484,7 +490,10 @@ export function createEngineState(): EngineState {
     load: 0,
     overrun: false,
     shiftTimer: 0,
-    limiterTimer: 0,
+    onLimiter: false,
+    limiterPhase: 0,
+    ignitionCut: false,
+    driftHold: 0,
     crankTimer: 0,
     runLeft: 0,
     flare: 0,
@@ -513,12 +522,16 @@ export interface EngineInput {
   brake: number;
   /** Drive-wheel slip 0..1 (burnout / drift wheelspin raises revs above road speed) */
   driveSlip: number;
+  /** Driven wheels spinning under power 0..1 (mean of the axle): takes the revs to the limiter in a drift */
+  wheelspin: number;
   clutchKick: number;
   /** Broken engine: only the starter turns while this is held (Trabant "W/S" cranking) */
   crankHeld: boolean;
   broken: boolean;
   /** Sideways: hold the gear, forward speed drops with the angle although the wheels keep spinning */
   drifting: boolean;
+  /** Angle between the nose and the way the car goes (deg) */
+  slideAngle: number;
   /** 0..1 share of the pedal the engine really needs (below 1 when a speed limit holds the car back) */
   governor: number;
   /** Player shifts the gears */
@@ -563,9 +576,14 @@ function blowsOff(spec: EngineSpec): boolean {
   return spec.turbo > 0 && spec.clatter === 0;
 }
 
+/** How readily it bangs, 0..1: squared, so a stock engine does it rarely and a sport exhaust often */
+function popRate(spec: EngineSpec): number {
+  return spec.popChance * spec.popChance;
+}
+
 function shiftUpEffects(st: EngineState, spec: EngineSpec): void {
   // Bang on hard upshifts for cars that like to pop
-  if (st.load > 0.7 && Math.random() < spec.popChance * 0.5) st.pendingPops += 1;
+  if (st.load > 0.7 && Math.random() < popRate(spec) * 0.7) st.pendingPops += 1;
   if (st.boost > 0.5 && blowsOff(spec)) st.pendingBlowOff = 1;
 }
 
@@ -574,6 +592,13 @@ function setGear(st: EngineState, gear: number, cut: number): void {
   st.shiftTimer = cut;
   st.sinceShift = 0;
 }
+
+/** Road speed (share of the gear's top speed) at which even a sliding automatic has to shift up */
+const DRIFT_OVERREV = 1.15;
+/** The slide flag blinks when the car swings from one side to the other: keep the gear this long (s) */
+const DRIFT_HOLD = 0.35;
+/** Angle that makes a slide a drift (deg). Tuned cars wag up to 14° on a straight launch and must shift as usual */
+const DRIFT_ANGLE = 16;
 
 function shiftAutomatic(st: EngineState, spec: EngineSpec, input: EngineInput, cvt: boolean): void {
   const v = input.vFwd;
@@ -600,11 +625,15 @@ function shiftAutomatic(st: EngineState, spec: EngineSpec, input: EngineInput, c
 
   const gears = st.gearSpeeds;
   const r = gearRatio(st, v);
+  // Sliding: keep the gear and hang on the limiter, until the road alone would over-rev the engine.
   // Never upshift with the foot off: the engine brakes in gear, and a tapped pedal can't make it hunt
-  const upAt = input.drifting ? 0.96 : 0.5 + (spec.shiftAt - 0.5) * st.demand;
+  const upAt = st.driftHold > 0 ? DRIFT_OVERREV : input.drifting ? 0.96 : 0.5 + (spec.shiftAt - 0.5) * st.demand;
   if (st.gear < gears.length && input.throttle > 0 && r > upAt && st.sinceShift > 0.45) {
     shiftUpEffects(st, spec);
-    setGear(st, st.gear + 1, 0.18 * spec.shiftTime);
+    // Straightened out after a long slide: one shift into the right gear, not one gear at a time
+    let g = st.gear + 1;
+    while (g < gears.length && v / gears[g - 1] > upAt) g++;
+    setGear(st, g, 0.18 * spec.shiftTime);
     return;
   }
   if (st.gear === 1 || st.sinceShift < (input.drifting ? 1 : 0.35)) return;
@@ -653,8 +682,10 @@ function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput
   const floor = st.gear <= 1 ? 1 : 0.6 / st.gear;
   const revs = Math.min(1, r / spec.lugBelow);
   const pull = floor + (1 - floor) * revs * Math.sqrt(revs);
-  // Road speed at the limiter: no more pull until the next gear
-  const limit = Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
+  // Road speed at the limiter: no more pull until the next gear. An automatic holding its gear in a slide
+  // keeps the pull it would have had in the next one, so hanging on the limiter doesn't end the drift
+  const holding = !input.manual && st.driftHold > 0;
+  const limit = holding ? 1 : Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
   st.driveForce = pull * limit * (st.shiftTimer > 0 ? 0.3 : 1);
   st.traction = Math.min(1, pull / 0.6);
   st.engineBrake = input.manual ? Math.min(1.6, 0.55 + r) : 1;
@@ -672,6 +703,7 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
 
   // ---------- OFF: spin down ----------
   if (st.mode === 'off') {
+    leaveLimiter(st);
     st.load = approach(st.load, 0, 10, dt);
     st.overrun = false;
     st.boost = approach(st.boost, 0, 3, dt);
@@ -680,6 +712,10 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
     if (input.broken && input.crankHeld) startEngine(st);
     return;
   }
+
+  // Once a drift, always one until the car straightens out
+  if (input.drifting && (st.driftHold > 0 || input.slideAngle > DRIFT_ANGLE)) st.driftHold = DRIFT_HOLD;
+  else st.driftHold = Math.max(0, st.driftHold - dt);
 
   // Gears work while the starter still turns: a player in a hurry drives off at once
   const cvt = spec.gearbox === 'cvt' && !input.manual;
@@ -734,15 +770,15 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
     }
   }
 
-  if (st.limiterTimer > 0) st.limiterTimer = Math.max(0, st.limiterTimer - dt);
-
   // In the automatic's reverse the brake pedal is the gas
   const throttle = input.manual || st.gear !== -1 ? input.throttle : input.brake;
   const wanted = throttle * input.governor;
   st.demand = approach(st.demand, wanted, wanted > st.demand ? 5 : 1.2, dt);
 
-  // Engine load: throttle cut during shifts and at the limiter
-  const effThrottle = st.shiftTimer > 0 || st.limiterTimer > 0 ? 0 : wanted;
+  // Engine load: throttle cut during shifts; a diesel's governor eases off at the top instead of cutting
+  const diesel = spec.clatter > 0;
+  const governed = diesel && st.rpm > spec.limiterRpm * 0.985 ? 0.6 : 1;
+  const effThrottle = st.shiftTimer > 0 ? 0 : wanted * governed;
   st.load = approach(st.load, effThrottle, effThrottle > st.load ? 14 : st.shiftTimer > 0 ? 22 : 7, dt);
 
   let target: number;
@@ -757,10 +793,15 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
     target = idle * 1.1 + st.load * (0.5 * redline - idle) + speedFrac * redline * (0.12 + 0.3 * st.load);
     engaged = speed > 1;
   } else {
-    const inGearRpm = Math.min(spec.limiterRpm + 50, gearRatio(st, input.vFwd) * redline);
+    const inGearRpm = Math.min(spec.limiterRpm * 1.03, gearRatio(st, input.vFwd) * redline);
     // Wheelspin / drift: drive wheels turn faster than the ground speed, eating into the rev headroom
     const spin = input.driveSlip * st.load * (0.35 + 0.25 * input.clutchKick);
-    const slipping = inGearRpm + spin * Math.max(0, redline - inGearRpm);
+    let slipping = inGearRpm + spin * Math.max(0, redline - inGearRpm);
+    // Power slide: the driven wheels run away from the road, up to the limiter if the gear is low enough
+    if (st.driftHold > 0 && wanted > 0.5 && st.gear > 0) {
+      const wheels = inGearRpm + input.wheelspin * (SPIN_GAIN * inGearRpm + SPIN_BASE * redline);
+      slipping = Math.max(slipping, Math.min(spec.limiterRpm * 1.03, wheels));
+    }
     // Clutch slips below the launch rpm (stand-still throttle, pulling away)
     const clutchRpm = idle + st.load * ((0.42 + 0.2 * input.clutchKick) * redline - idle);
     engaged = slipping >= clutchRpm;
@@ -779,8 +820,16 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
   const hunt = (Math.sin(st.huntPhase * 2.3) + Math.sin(st.huntPhase * 5.1) * 0.5) * idle * 0.012;
   target = Math.max(target, idle + hunt);
 
+  // Hard limiter: takes over the revs while the wheels (or the pedal in neutral) ask for more than it allows
+  const top = spec.limiterRpm;
+  st.onLimiter =
+    !diesel && st.shiftTimer === 0 && wanted > 0.3 &&
+    (st.onLimiter ? target > top * LIMITER_EXIT : target >= top * LIMITER_ENTER && st.rpm >= top * LIMITER_ENTER);
+
   // Rpm dynamics: in gear the crank follows the wheels tightly, free revs are limited by inertia
-  if (engaged && st.shiftTimer === 0) {
+  if (st.onLimiter) {
+    bounceOffLimiter(st, spec, dt);
+  } else if (engaged && st.shiftTimer === 0) {
     st.rpm = approach(st.rpm, target, 16, dt);
   } else {
     // Mid-shift: revs drop onto the next gear, or blip up for the lower one
@@ -791,13 +840,49 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
     st.rpm += d > 0 ? Math.min(d, up) : Math.max(d, -down);
   }
 
-  // Rev limiter: fuel cut bounces the needle
-  if (st.rpm >= spec.limiterRpm) {
-    st.rpm = spec.limiterRpm - 180;
-    st.limiterTimer = 0.07;
-  }
+  if (!st.onLimiter) leaveLimiter(st);
+  st.rpm = Math.min(st.rpm, top);
 
   updateOverrun(st, spec, throttle, dt);
+}
+
+/** Bounces per second */
+const LIMITER_HZ = 12.5;
+/** Depth of a bounce, share of the limiter rpm */
+const LIMITER_DEPTH = 0.075;
+/** Share of a bounce with the ignition cut */
+const LIMITER_CUT = 0.45;
+/** Wanted revs (share of the limiter) that start and end the bouncing */
+const LIMITER_ENTER = 0.985;
+const LIMITER_EXIT = 0.955;
+/** How far spinning wheels run ahead: share of the road speed, and of the redline on top */
+const SPIN_GAIN = 0.8;
+const SPIN_BASE = 0.35;
+
+/**
+ * Hard limiter: ignition cut, revs drop, spark comes back, revs hit the limit again. A plain wave in time,
+ * so it is just as fast at any frame rate, for our engine and for other players'. The physics never sees it:
+ * the average pull stays what it was.
+ */
+function bounceOffLimiter(st: EngineState, spec: EngineSpec, dt: number): void {
+  const before = st.limiterPhase;
+  st.limiterPhase += dt * LIMITER_HZ;
+  if (before === 0 || st.limiterPhase >= 1) {
+    st.limiterPhase %= 1;
+    // Unburnt fuel of this cut goes off in the hot exhaust
+    if (Math.random() < popRate(spec) * 0.45) st.pendingPops += 1;
+  }
+  const p = Math.max(st.limiterPhase, 1e-4);
+  st.limiterPhase = p;
+  st.ignitionCut = p < LIMITER_CUT;
+  const drop = st.ignitionCut ? p / LIMITER_CUT : 1 - (p - LIMITER_CUT) / (1 - LIMITER_CUT);
+  st.rpm = spec.limiterRpm * (1 - LIMITER_DEPTH * drop);
+}
+
+function leaveLimiter(st: EngineState): void {
+  st.onLimiter = false;
+  st.limiterPhase = 0;
+  st.ignitionCut = false;
 }
 
 /** Overrun crackle, lift-off pops and turbo: shared by our own engine and remote players' */
@@ -808,11 +893,12 @@ function updateOverrun(st: EngineState, spec: EngineSpec, throttle: number, dt: 
   // Overrun (engine braking) & exhaust pops when lifting off high in the revs
   st.overrun = st.load < 0.15 && st.rpm > idle * 1.5;
   if (st.prevThrottle > 0.5 && throttle < 0.5 && st.rpm > redline * 0.55) {
-    if (spec.popChance > 0 && Math.random() < spec.popChance + 0.1) {
-      st.pendingPops += 1 + Math.floor(Math.random() * (1 + spec.popChance * 4));
+    const rate = popRate(spec);
+    if (Math.random() < rate * 1.2) {
+      st.pendingPops += 1 + Math.floor(Math.random() * (1 + rate * 4));
     }
     if (st.boost > 0.4 && blowsOff(spec)) st.pendingBlowOff = 1;
-  } else if (st.overrun && st.rpm > redline * 0.5 && Math.random() < spec.popChance * 1.2 * dt) {
+  } else if (st.overrun && st.rpm > redline * 0.5 && Math.random() < popRate(spec) * 2 * dt) {
     st.pendingPops += 1;
   }
   st.prevThrottle = throttle;
@@ -829,10 +915,19 @@ export function prepareEngine(st: EngineState, kind: ObjectKind, spec: EngineSpe
 
 /**
  * Follow another player's engine from the gear, rpm and load in their packets (20 Hz): smooths the
- * revs in between and adds the local effects (pops, blow-off, turbo whistle).
+ * revs in between and adds the local effects (pops, blow-off, turbo whistle). Packets are too rare to
+ * carry the limiter's bounce, so they only say that it is on and the bounce is made here.
  */
-export function followEngine(st: EngineState, spec: EngineSpec, gear: number, rpm: number, load: number, dt: number): void {
-  st.rpm = approach(st.rpm, Math.min(spec.limiterRpm, Math.max(spec.idleRpm * 0.9, rpm)), 18, dt);
+export function followEngine(
+  st: EngineState, spec: EngineSpec, gear: number, rpm: number, load: number, limiter: boolean, dt: number
+): void {
+  if (limiter && spec.clatter === 0) {
+    st.onLimiter = true;
+    bounceOffLimiter(st, spec, dt);
+  } else {
+    leaveLimiter(st);
+    st.rpm = approach(st.rpm, Math.min(spec.limiterRpm, Math.max(spec.idleRpm * 0.9, rpm)), 18, dt);
+  }
   st.load = approach(st.load, load, 18, dt);
   st.flare = 0;
   if (gear !== st.gear) {

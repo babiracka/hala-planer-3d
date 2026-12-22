@@ -1,5 +1,6 @@
 import { SceneObject } from '../types';
 import { mergePreservingRefs } from './sanitizeLayout';
+import { keepNewerTrailer } from './trailer';
 
 export interface LayoutState {
   objects: SceneObject[];
@@ -50,7 +51,8 @@ export function rebaseLocalEdits(
   for (const o of incomingObjects) {
     if (localDeletes.has(o.id)) continue;
     seen.add(o.id);
-    objects.push(localEdits.get(o.id) ?? o);
+    const edited = localEdits.get(o.id);
+    objects.push(edited ? keepNewerTrailer(edited, o) : o);
   }
   for (const [id, o] of localEdits) {
     // Re-add only objects we created ourselves. An object the room deleted stays deleted even
@@ -115,7 +117,8 @@ export function applyLayoutEdit(state: LayoutState, edit: LayoutEdit): LayoutSta
   for (const o of state.objects) {
     if (removed.has(o.id)) continue;
     seen.add(o.id);
-    objects.push(changedById.get(o.id) ?? o);
+    const changed = changedById.get(o.id);
+    objects.push(changed ? keepNewerTrailer(changed, o) : o);
   }
   // Changes to objects that are gone (deleted by someone else) are dropped; only additions add
   for (const o of edit.added) {

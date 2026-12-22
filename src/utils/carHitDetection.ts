@@ -3,6 +3,7 @@ import { bogdanRuntime } from './bogdanShuttle';
 import type { DriftFxFrameData } from './driftPhysics';
 import { clampWalkthroughPosition } from './geometry';
 import type { RemoteCarLiveState } from './multiplayer';
+import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
 /**
  * Moving cars that can hit somebody on foot. Only cars that are really being driven count (ours,
@@ -92,9 +93,6 @@ function reportMeasured(id: string, width: number, length: number, x: number, z:
   report(id, width, length, x, z, r, vx, vz, delta);
 }
 
-export const TRAILER_W = 2.1;
-export const TRAILER_L = 5.4;
-
 /** Call once per frame. `delta` = real (unclamped) frame time */
 export function updateCarThreats(
   delta: number,
@@ -132,7 +130,9 @@ export function updateCarThreats(
   if (b.bogdanId && (b.phase === 'driving_to_track' || b.phase === 'returning')) {
     const spec = CATALOG.bmw_f11_laweta;
     reportMeasured(b.bogdanId, spec.width, spec.length, b.bx, b.bz, b.bRotY, delta);
-    reportMeasured('bogdan-trailer', TRAILER_W, TRAILER_L, b.trailerDeckX, b.trailerDeckZ, b.trailerWorldYaw, delta);
+  }
+  if (rig.exists && rig.stillFor === 0) {
+    report('trailer', TRAILER_W, TRAILER_L, rig.x, rig.z, rig.yaw, rig.vx, rig.vz, delta);
   }
   for (const t of threats.values()) if (t.frame !== frame) threats.delete(t.id);
 }
