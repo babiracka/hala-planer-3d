@@ -27,6 +27,7 @@ export interface RoomLayoutSnapshot {
 
 const SESSION_KEY = 'smardzow_room_session_v1';
 const LAYOUT_KEY = 'smardzow_room_layout_v1';
+const DAMAGE_KEY = 'smardzow_room_damage_v1';
 const CLIENT_ID_KEY = 'smardzow_client_id_v1';
 const VERSION_RELOAD_KEY = 'smardzow_version_reload_v1';
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
@@ -125,6 +126,7 @@ export function clearRoomSession(): void {
   try {
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(LAYOUT_KEY);
+    sessionStorage.removeItem(DAMAGE_KEY);
   } catch {
     // ignore
   }
@@ -147,6 +149,25 @@ export function loadRoomLayoutSnapshot(roomCode: string): RoomLayoutSnapshot | n
     const s = JSON.parse(raw) as Partial<RoomLayoutSnapshot>;
     if (!s || s.roomCode !== roomCode) return null;
     return { roomCode, objects: s.objects, liftHeight: s.liftHeight };
+  } catch {
+    return null;
+  }
+}
+
+/** Host: the room's car damage (damageSync.ts), so it survives the host's reload */
+export function saveRoomDamage(roomCode: string, damage: unknown): void {
+  try {
+    sessionStorage.setItem(DAMAGE_KEY, JSON.stringify({ roomCode, damage }));
+  } catch {
+    // ignore (quota / private mode)
+  }
+}
+
+/** Untrusted: sanitize the result before use */
+export function loadRoomDamage(roomCode: string): unknown {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(DAMAGE_KEY) ?? 'null') as { roomCode?: unknown; damage?: unknown } | null;
+    return s && s.roomCode === roomCode ? s.damage : null;
   } catch {
     return null;
   }
