@@ -1,5 +1,6 @@
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
+import type { LiftMotionPacket, LiftStatePacket } from './liftMotion';
 import type { PlayerPose } from './playerPresence';
 import type { KnockdownEvent } from './playerKnockdown';
 import {
@@ -156,6 +157,9 @@ type WireMessage =
     }
   | CarStatePacket
   | PlayerPosePacket
+  /** Lift buttons (liftMotion.ts owns both): the holder tells the host, the host tells everybody */
+  | LiftMotionPacket
+  | LiftStatePacket
   | PlayerKnockdownPacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
@@ -189,6 +193,9 @@ export interface MultiplayerCallbacks {
   onRemoteLayout: (layout: RemoteLayout, ackedEditSeq: number) => void;
   /** Host: a guest changed something. Apply it, then call `sendLayout` with the result. */
   onRemoteLayoutEdit: (edit: RemoteLayoutEdit) => void;
+  /** Host: a guest holds / released a button of the lift. Guest: the host's word on who moves it. */
+  onLiftMotion: (peerId: string, packet: LiftMotionPacket) => void;
+  onLiftState: (packet: LiftStatePacket) => void;
   /** Host only: current local layout, sent to every player who joins */
   getLocalLayout: () => RemoteLayout;
 }
@@ -532,6 +539,15 @@ export class MultiplayerManager {
     return this.editSeq;
   }
 
+  /** Guest: holding / releasing a lift button. Host: the room's lift state. */
+  public sendLift(packet: LiftMotionPacket | LiftStatePacket): void {
+    if (packet.type === 'lift_state') {
+      if (this.isRoomHost()) this.broadcastFromHost(packet);
+    } else if (!this.isHost && this.hostConn?.open) {
+      this.hostConn.send(packet);
+    }
+  }
+
   public isRoomHost(): boolean {
     return this.isHost && this.isInRoom();
   }
@@ -822,6 +838,8 @@ export class MultiplayerManager {
       const packet: PlayerPosePacket = { ...msg, peerId: senderId };
       this.poseHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'lift_motion') {
+      if (this.players.some((p) => p.peerId === senderId)) this.callbacks.onLiftMotion(senderId, msg);
     } else if (msg.type === 'player_knockdown') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
@@ -1079,6 +1097,8 @@ export class MultiplayerManager {
     } else if (msg.type === 'player_pose') {
       if (msg.peerId === this.localPeerId) return;
       this.poseHandler?.(msg);
+    } else if (msg.type === 'lift_state') {
+      this.callbacks.onLiftState(msg);
     } else if (msg.type === 'player_knockdown') {
       if (msg.peerId === this.localPeerId) return;
       this.knockdownHandler?.(msg);
