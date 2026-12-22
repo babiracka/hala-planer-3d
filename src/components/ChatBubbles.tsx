@@ -57,8 +57,9 @@ export const ChatBubbles: React.FC<ChatBubblesProps> = ({
       {players.map((p) => {
         const message = latest.get(p.peerId);
         // Our own car while we sit in it: the bubble would only block our view
+        const carId = p.carId ?? p.ride?.carId;
         if (!message || (p.peerId === localPeerId && (!p.carId || p.carId === drivingCarId))) return null;
-        const car = p.carId ? objects.find((o) => o.id === p.carId) : undefined;
+        const car = carId ? objects.find((o) => o.id === carId) : undefined;
         return (
           <Bubble
             key={message.id}
@@ -66,6 +67,7 @@ export const ChatBubbles: React.FC<ChatBubblesProps> = ({
             text={message.text}
             carGroup={car ? () => carGroupRefs.current[car.id] : null}
             carHeight={car ? CATALOG[car.kind].height : 0}
+            seat={p.ride?.seat ?? 0}
           />
         );
       })}
@@ -121,7 +123,9 @@ const Bubble: React.FC<{
   text: string;
   carGroup: (() => THREE.Group | null) | null;
   carHeight: number;
-}> = ({ peerId, text, carGroup, carHeight }) => {
+  /** 0 = the driver; passengers' bubbles go one above another */
+  seat: number;
+}> = ({ peerId, text, carGroup, carHeight, seat }) => {
   const sprite = useRef<THREE.Sprite>(null);
   const badge = useMemo(() => createBubble(text), [text]);
   useEffect(() => () => badge.texture.dispose(), [badge]);
@@ -133,7 +137,7 @@ const Bubble: React.FC<{
     const pose = remotePlayerPosesRef.current.get(peerId);
     if (group) {
       group.getWorldPosition(s.position);
-      s.position.y += carHeight + 1.15; // above the driver's nick badge
+      s.position.y += carHeight + 1.15 + seat * 0.42; // above the driver's nick badge
     } else if (!carGroup && pose && pose.mode === 'walk' && performance.now() - pose.lastUpdateMs < POSE_STALE_MS) {
       s.position.set(pose.x, getGroundY(pose.x, pose.z) + 2.38, pose.z);
     } else {
