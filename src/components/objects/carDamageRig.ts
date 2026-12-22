@@ -71,7 +71,7 @@ export class CarDamageRig {
   private deform: (DeformBuffers | null)[] = [];
   /** dentVersion last applied; -1 = undeformed */
   private appliedDentVersion = -1;
-  attachment: DamageAttachment | null = null;
+  readonly attachments: DamageAttachment[] = [];
 
   constructor(
     private readonly bodyParent: THREE.Object3D,
@@ -84,6 +84,24 @@ export class CarDamageRig {
     bodyParent.add(this.anchor);
   }
 
+  /** Factory materials of the merged body, before any swap */
+  private readonly stockMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private swaps: ReadonlyMap<THREE.Material, THREE.Material> = new Map();
+
+  /** Draw some of the model's own materials with others (window tint), on the whole car and on its loose parts */
+  setMaterialSwaps(swaps: ReadonlyMap<THREE.Material, THREE.Material>): void {
+    this.swaps = swaps;
+    for (const m of this.intactMeshes) {
+      const mesh = m as THREE.Mesh;
+      const stock = this.stockMaterials.get(mesh) ?? mesh.material;
+      this.stockMaterials.set(mesh, stock);
+      if (!Array.isArray(stock)) mesh.material = swaps.get(stock) ?? stock;
+    }
+    for (const { mesh, piece } of this.pieceMeshes) {
+      if (piece.paintIndex < 0 && piece.material) mesh.material = swaps.get(piece.material) ?? piece.material;
+    }
+  }
+
   private build(): void {
     if (this.rigGroup) return;
     const tSplit = performance.now();
@@ -92,7 +110,7 @@ export class CarDamageRig {
     const rig = new THREE.Group();
     rig.name = 'car-damage-split';
     const makeMesh = (piece: DamageSplitPiece) => {
-      const mat = piece.paintIndex >= 0 ? this.paintMaterials[piece.paintIndex] : piece.material;
+      const mat = piece.paintIndex >= 0 ? this.paintMaterials[piece.paintIndex] : piece.material && (this.swaps.get(piece.material) ?? piece.material);
       const mesh = new THREE.Mesh(piece.geometry, mat ?? undefined);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
@@ -233,7 +251,7 @@ export class CarDamageRig {
   /** Bring the drawn car in line with its damage state */
   sync(state: CarDamageState, nowSec: number): void {
     this.syncBody(state, nowSec);
-    this.attachment?.syncDamage(state, this.carrier);
+    for (const a of this.attachments) a.syncDamage(state, this.carrier);
   }
 
   private syncBody(state: CarDamageState, nowSec: number): void {
@@ -445,7 +463,7 @@ export class CarDamageRig {
     this.releaseDeform();
     this.setSplitVisible(false);
     this.syncedVersion = -1;
-    this.attachment?.syncDamage(null, this.carrier);
+    for (const a of this.attachments) a.syncDamage(null, this.carrier);
     // Geometries are shared with the cached split; materials belong to the car instance
   }
 }

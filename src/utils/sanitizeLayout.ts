@@ -6,6 +6,7 @@ import {
   ObjectKind,
   RACK_SPECS,
   SceneObject,
+  TrailerState,
   WIDTH_SPECS,
 } from '../types';
 import { YARD } from './geometry';
@@ -69,7 +70,36 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
   }
+  if (kind === 'bmw_f11_laweta') {
+    const trailer = sanitizeTrailer(o.trailer);
+    if (trailer) obj.trailer = trailer;
+  }
   return obj;
+}
+
+/** Whether the cars it names exist is checked when the state is read (resolveTrailer) */
+function sanitizeTrailer(raw: unknown): TrailerState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Record<string, unknown>;
+  const id = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
+  const pose = sanitizePose(t.x, t.z, t.rotY);
+  if (!pose) return null;
+  return {
+    hitch: id(t.hitch),
+    load: id(t.load),
+    flip: t.flip === true,
+    angle: normalizeAngle(finiteOr(t.angle, 0)),
+    ...pose,
+    rev: clamp(Math.round(finiteOr(t.rev, 1)), 1, 1e9),
+  };
+}
+
+function sameTrailer(a: TrailerState | undefined, b: TrailerState | undefined): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.rev === b.rev && a.hitch === b.hitch && a.load === b.load && a.flip === b.flip &&
+    a.angle === b.angle && a.x === b.x && a.z === b.z && a.rotY === b.rotY
+  );
 }
 
 /** Drops invalid entries and duplicate ids. */
@@ -134,7 +164,8 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customWidth === b.customWidth &&
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
-    tuningEquals(a.tuning, b.tuning)
+    tuningEquals(a.tuning, b.tuning) &&
+    sameTrailer(a.trailer, b.trailer)
   );
 }
 
