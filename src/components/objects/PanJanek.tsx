@@ -1,10 +1,25 @@
-import React, { useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HALL } from '../../types';
 import { getGroundY, HALL_ELEVATION } from '../../utils/geometry';
+import { IBL_HOLDER } from '../../utils/lighting';
+import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { SpriteLabel } from '../ui/SpriteLabel';
-import { CHAR_GEO } from './characterParts';
+import { GlbErrorBoundary } from './GlbCarModel';
+
+const PAN_JANEK_MODEL_URL = '/models/mechanic_kolory.glb';
+useGLTF.preload(PAN_JANEK_MODEL_URL);
+
+type PanJanekAnimClip = 'Idle' | 'Walk' | 'Run' | 'Wave';
+
+interface PanJanekAnimState {
+  clip: PanJanekAnimClip;
+  holdingCoffee: boolean;
+  idlePhase: number;
+}
 
 interface PatrolWaypoint {
   x: number;
@@ -138,7 +153,7 @@ function buildRandomizedRoute(): PatrolWaypoint[] {
       isCoffee: true,
       faceYaw: 0, // Faces +Z directly at the coffee machine
     },
-    // 2. Stroll through a random indoor corridor spot in red slippers with coffee
+    // 2. Stroll through a random indoor corridor spot with coffee
     indoor[0],
     // 3. Exit smoothly through the gate back onto the plaza
     { x: 1.15, z: 7.25, pauseSec: 0.2, requiresGateOpen: true },
@@ -250,6 +265,190 @@ const CoffeeStation: React.FC = React.memo(() => (
   </group>
 ));
 
+/** Builds the steaming ceramic coffee mug attached to Pan Janek's RightHand bone */
+function createCoffeeMug(): {
+  mugGroup: THREE.Group;
+  steamGroup: THREE.Group;
+  dispose: () => void;
+} {
+  const mugGroup = new THREE.Group();
+  mugGroup.position.set(0, 0.06, 0.035);
+  mugGroup.rotation.set(Math.PI / 2, 0, 0);
+  mugGroup.visible = false;
+
+  const mugCeramic = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3, metalness: 0.05 });
+  const coffeeLiquid = new THREE.MeshStandardMaterial({ color: '#3b1e0e', roughness: 0.22, metalness: 0.1 });
+  const steamMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.42 });
+
+  const bodyGeo = new THREE.CylinderGeometry(0.04, 0.036, 0.095, 16);
+  const handleGeo = new THREE.TorusGeometry(0.024, 0.007, 8, 14);
+  const liquidGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.008, 14);
+  const steamGeo1 = new THREE.SphereGeometry(0.014, 8, 8);
+  const steamGeo2 = new THREE.SphereGeometry(0.018, 8, 8);
+
+  const body = new THREE.Mesh(bodyGeo, mugCeramic);
+  body.castShadow = true;
+  mugGroup.add(body);
+
+  const handle = new THREE.Mesh(handleGeo, mugCeramic);
+  handle.position.set(0.042, 0, 0);
+  mugGroup.add(handle);
+
+  const liquid = new THREE.Mesh(liquidGeo, coffeeLiquid);
+  liquid.position.set(0, 0.042, 0);
+  mugGroup.add(liquid);
+
+  const steamGroup = new THREE.Group();
+  steamGroup.position.set(0, 0.07, 0);
+  const wisp1 = new THREE.Mesh(steamGeo1, steamMat);
+  wisp1.position.set(-0.01, 0, 0);
+  const wisp2 = new THREE.Mesh(steamGeo2, steamMat);
+  wisp2.position.set(0.012, 0.022, 0.005);
+  steamGroup.add(wisp1, wisp2);
+  mugGroup.add(steamGroup);
+
+  const dispose = () => {
+    bodyGeo.dispose();
+    handleGeo.dispose();
+    liquidGeo.dispose();
+    steamGeo1.dispose();
+    steamGeo2.dispose();
+    mugCeramic.dispose();
+    coffeeLiquid.dispose();
+    steamMat.dispose();
+  };
+
+  return { mugGroup, steamGroup, dispose };
+}
+
+interface PanJanekGlbModelProps {
+  animStateRef: React.MutableRefObject<PanJanekAnimState>;
+}
+
+/** Rigged & animated GLB character model for Pan Janek (/models/mechanic_kolory.glb) */
+const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStateRef }) => {
+  const { scene, animations } = useGLTF(PAN_JANEK_MODEL_URL);
+
+  const { clonedScene, mixer, actions, stdMaterials, mugGroup, steamGroup, disposeMug } = useMemo(() => {
+    const clone = cloneSkeleton(scene);
+    const mats: THREE.MeshStandardMaterial[] = [];
+
+    clone.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      // Prevent SkinnedMesh from disappearing near frustum edges during animation
+      mesh.frustumCulled = false;
+
+      const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of matList) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std && std.isMeshStandardMaterial) {
+          std.envMapIntensity = 0.45;
+          mats.push(std);
+        }
+      }
+    });
+
+    const animMixer = new THREE.AnimationMixer(clone);
+    const actionMap: Partial<Record<PanJanekAnimClip, THREE.AnimationAction>> = {};
+    for (const clip of animations) {
+      const name = clip.name as PanJanekAnimClip;
+      if (name === 'Idle' || name === 'Walk' || name === 'Run' || name === 'Wave') {
+        const action = animMixer.clipAction(clip);
+        action.loop = THREE.LoopRepeat;
+        if (name === 'Walk') action.timeScale = 1.05;
+        if (name === 'Run') action.timeScale = 1.1;
+        actionMap[name] = action;
+      }
+    }
+
+    // Attach steaming coffee mug to the RightHand bone
+    const mug = createCoffeeMug();
+    const rightHand = clone.getObjectByName('RightHand');
+    if (rightHand) {
+      rightHand.add(mug.mugGroup);
+    }
+
+    return {
+      clonedScene: clone,
+      mixer: animMixer,
+      actions: actionMap,
+      stdMaterials: mats,
+      mugGroup: mug.mugGroup,
+      steamGroup: mug.steamGroup,
+      disposeMug: mug.dispose,
+    };
+  }, [scene, animations]);
+
+  const activeClipRef = useRef<PanJanekAnimClip | null>(null);
+  const boundEnvRef = useRef<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    const initialClip = animStateRef.current.clip;
+    const initialAction = actions[initialClip] ?? actions.Idle;
+    if (initialAction) {
+      initialAction.reset().play();
+      activeClipRef.current = initialClip;
+    }
+    requestShadowMapUpdate(2);
+
+    return () => {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(clonedScene);
+      mugGroup.removeFromParent();
+      disposeMug();
+    };
+  }, [actions, mixer, clonedScene, mugGroup, disposeMug, animStateRef]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    if (dt <= 0) return;
+
+    // Bind baked IBL environment map when available so metallic parts reflect nicely
+    const env = IBL_HOLDER.environment;
+    if (env !== boundEnvRef.current) {
+      boundEnvRef.current = env;
+      for (const mat of stdMaterials) {
+        if (mat.envMap === env) continue;
+        const togglesDefine = (mat.envMap === null) !== (env === null);
+        mat.envMap = env;
+        if (togglesDefine) mat.needsUpdate = true;
+      }
+    }
+
+    // Crossfade smoothly between Idle / Walk / Run / Wave clips
+    const targetClip = animStateRef.current.clip;
+    if (targetClip !== activeClipRef.current) {
+      const prevAction = activeClipRef.current ? actions[activeClipRef.current] : undefined;
+      const nextAction = actions[targetClip] ?? actions.Idle;
+      if (nextAction) {
+        if (prevAction && prevAction !== nextAction) {
+          prevAction.fadeOut(0.22);
+        }
+        nextAction.reset().fadeIn(0.22).play();
+        activeClipRef.current = targetClip;
+      }
+    }
+
+    mixer.update(dt);
+
+    // Toggle coffee mug visibility & rising steam wisps
+    const holdingCoffee = animStateRef.current.holdingCoffee;
+    if (mugGroup.visible !== holdingCoffee) {
+      mugGroup.visible = holdingCoffee;
+    }
+    if (holdingCoffee) {
+      const phase = animStateRef.current.idlePhase;
+      steamGroup.position.y = 0.065 + ((phase * 0.08) % 0.045);
+      steamGroup.rotation.y = phase * 1.4;
+    }
+  });
+
+  return <primitive object={clonedScene} />;
+});
+
 interface PanJanekProps {
   gateOpen: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
@@ -257,28 +456,13 @@ interface PanJanekProps {
 
 /**
  * Autonomous NPC "Pan Janek":
- * - Smooth, rounded 3D character matching the reference sheet (black cap, thick mustache,
- *   silver side hair, dark long-sleeve shirt, denim overalls with brass buckles, wrench & rag).
- * - Swaps from black work boots to RED SLIPPERS ("czerwone kapcie") whenever inside the hall!
+ * - Rigged & animated 3D mechanic model (/models/mechanic_kolory.glb) with Idle, Walk, Run & Wave clips.
  * - Randomized patrol routes every session, always heading for coffee near the entrance early,
  *   then walking with a steaming coffee mug in hand for 30 seconds.
  * - Only dodges ACTUALLY MOVING cars (never gets stuck on parked cars in the hall).
  */
 export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGroupRefs }) => {
   const rootRef = useRef<THREE.Group>(null);
-  const bodyRef = useRef<THREE.Group>(null);
-  const headRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const rightArmRef = useRef<THREE.Group>(null);
-  const rightForearmRef = useRef<THREE.Group>(null);
-  const coffeeMugRef = useRef<THREE.Group>(null);
-  const steamRef = useRef<THREE.Group>(null);
-  const leftLegRef = useRef<THREE.Group>(null);
-  const rightLegRef = useRef<THREE.Group>(null);
-  const leftBootRef = useRef<THREE.Group>(null);
-  const rightBootRef = useRef<THREE.Group>(null);
-  const leftSlipperRef = useRef<THREE.Group>(null);
-  const rightSlipperRef = useRef<THREE.Group>(null);
   const bubbleSpriteRef = useRef<THREE.Sprite>(null);
 
   const gateOpenRef = useRef(gateOpen);
@@ -296,7 +480,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     return { canvas, texture };
   }, []);
 
-  React.useEffect(() => {
+  useEffect(() => {
     return () => {
       speechBubble.texture.dispose();
     };
@@ -316,6 +500,13 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   // Track previous car positions to distinguish MOVING cars from PARKED cars
   const prevCarPosRef = useRef<Record<string, { x: number; z: number }>>({});
 
+  // Shared animation state ref read by PanJanekGlbModel without React re-renders
+  const animStateRef = useRef<PanJanekAnimState>({
+    clip: 'Idle',
+    holdingCoffee: false,
+    idlePhase: 0,
+  });
+
   // Mutable 60 FPS AI state (zero React re-renders)
   const ai = useRef({
     x: initialSetup.startX,
@@ -326,41 +517,12 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     pauseTimer: 0.6,
     coffeeTimer: 0,
     speechTimer: 0,
+    waveTimer: 0,
     lastQuoteIdx: -1,
-    walkPhase: 0,
     idlePhase: 0,
     dodging: false,
-    inSlippers: false,
     pauseFaceYaw: null as number | null,
   });
-
-  // Shared materials
-  const mats = useMemo(() => {
-    return {
-      skin: new THREE.MeshStandardMaterial({ color: '#e5ae87', roughness: 0.68, metalness: 0.02 }),
-      skinBlush: new THREE.MeshStandardMaterial({ color: '#d99873', roughness: 0.72, metalness: 0.02 }),
-      cap: new THREE.MeshStandardMaterial({ color: '#1d2026', roughness: 0.76, metalness: 0.06 }),
-      hair: new THREE.MeshStandardMaterial({ color: '#c4cad2', roughness: 0.82, metalness: 0.02 }),
-      mustache: new THREE.MeshStandardMaterial({ color: '#3b3d42', roughness: 0.82, metalness: 0.02 }),
-      eyeWhite: new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3 }),
-      eyeIris: new THREE.MeshStandardMaterial({ color: '#14171c', roughness: 0.25 }),
-      shirt: new THREE.MeshStandardMaterial({ color: '#24282f', roughness: 0.82, metalness: 0.04 }),
-      denim: new THREE.MeshStandardMaterial({ color: '#3a5a85', roughness: 0.82, metalness: 0.04 }),
-      denimPocket: new THREE.MeshStandardMaterial({ color: '#314c72', roughness: 0.85, metalness: 0.04 }),
-      denimCuff: new THREE.MeshStandardMaterial({ color: '#6e89ad', roughness: 0.84, metalness: 0.03 }),
-      brass: new THREE.MeshStandardMaterial({ color: '#cfa34e', roughness: 0.3, metalness: 0.8 }),
-      boot: new THREE.MeshStandardMaterial({ color: '#22252a', roughness: 0.72, metalness: 0.08 }),
-      sole: new THREE.MeshStandardMaterial({ color: '#121417', roughness: 0.92 }),
-      slipperRed: new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.85, metalness: 0.02 }),
-      slipperTrim: new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.92 }),
-      slipperSole: new THREE.MeshStandardMaterial({ color: '#450a0a', roughness: 0.9 }),
-      wrench: new THREE.MeshStandardMaterial({ color: '#bcc6d0', roughness: 0.26, metalness: 0.84 }),
-      rag: new THREE.MeshStandardMaterial({ color: '#d4cab8', roughness: 0.92 }),
-      mugCeramic: new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3, metalness: 0.05 }),
-      coffeeLiquid: new THREE.MeshStandardMaterial({ color: '#3b1e0e', roughness: 0.22, metalness: 0.1 }),
-      steam: new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.42 }),
-    };
-  }, []);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -372,6 +534,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     st.idlePhase += dt;
     if (st.coffeeTimer > 0) {
       st.coffeeTimer = Math.max(0, st.coffeeTimer - dt);
+    }
+    if (st.waveTimer > 0) {
+      st.waveTimer = Math.max(0, st.waveTimer - dt);
     }
 
     // 1. Detect ONLY ACTUALLY MOVING cars (speed > 0.6 m/s) so parked cars in the hall never block Pan Janek!
@@ -414,9 +579,10 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     let moveSpeed = 1.45;
 
     if (nearestMovingDistSq < 11.0) {
-      // Step briskly out of the moving car's way
+      // Run briskly out of the moving car's way
       st.dodging = true;
       st.speechTimer = 0;
+      st.waveTimer = 0;
       moveSpeed = 2.45;
       const nx = st.x + dodgeX * moveSpeed * dt;
       const nz = st.z + dodgeZ * moveSpeed * dt;
@@ -460,6 +626,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
             // Stop for 10 seconds and show a random classic Pan Janek quote bubble!
             st.pauseTimer = 10.0;
             st.speechTimer = 10.0;
+            if (!wp.isCoffee) {
+              st.waveTimer = 2.5;
+            }
             let qIdx = Math.floor(Math.random() * PAN_JANEK_QUOTES.length);
             if (qIdx === st.lastQuoteIdx) {
               qIdx = (qIdx + 1) % PAN_JANEK_QUOTES.length;
@@ -498,27 +667,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     root.position.set(st.x, groundY, st.z);
     root.rotation.y = st.rotY;
 
-    // 3. Footwear swap: RED SLIPPERS inside the hall, BLACK WORK BOOTS outside!
-    const insideHall = st.x >= 0.0 && st.x <= HALL.LENGTH && st.z >= 0.0 && st.z <= HALL.WIDTH;
-    if (insideHall !== st.inSlippers) {
-      st.inSlippers = insideHall;
-      if (leftBootRef.current) leftBootRef.current.visible = !insideHall;
-      if (rightBootRef.current) rightBootRef.current.visible = !insideHall;
-      if (leftSlipperRef.current) leftSlipperRef.current.visible = insideHall;
-      if (rightSlipperRef.current) rightSlipperRef.current.visible = insideHall;
-    }
-
-    // 4. Coffee mug visibility & gentle rising steam animation
-    const holdingCoffee = st.coffeeTimer > 0;
-    if (coffeeMugRef.current) {
-      coffeeMugRef.current.visible = holdingCoffee;
-    }
-    if (steamRef.current && holdingCoffee) {
-      steamRef.current.position.y = 0.065 + ((st.idlePhase * 0.08) % 0.045);
-      steamRef.current.rotation.y = st.idlePhase * 1.4;
-    }
-
-    // 4b. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
+    // 3. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
     if (st.speechTimer > 0) {
       st.speechTimer = Math.max(0, st.speechTimer - dt);
     }
@@ -534,78 +683,16 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
       }
     }
 
-    // 5. Smooth articulated walk / idle / coffee-holding / dodge animation
-    if (isMoving) {
-      st.walkPhase += dt * (st.dodging ? 11.5 : 7.2);
-      const swing = Math.sin(st.walkPhase);
-      const bob = Math.abs(Math.cos(st.walkPhase)) * 0.028;
-
-      if (bodyRef.current) {
-        bodyRef.current.position.y = bob;
-        bodyRef.current.rotation.z = swing * 0.028;
-      }
-      if (leftLegRef.current) leftLegRef.current.rotation.x = swing * 0.5;
-      if (rightLegRef.current) rightLegRef.current.rotation.x = -swing * 0.5;
-
-      if (st.dodging) {
-        if (leftArmRef.current) {
-          leftArmRef.current.rotation.x = -0.75 + swing * 0.22;
-          leftArmRef.current.rotation.z = 0.38;
-        }
-        if (rightArmRef.current) {
-          rightArmRef.current.rotation.x = holdingCoffee ? -0.45 : -0.75 - swing * 0.22;
-          rightArmRef.current.rotation.z = holdingCoffee ? -0.14 : -0.38;
-        }
-      } else {
-        if (leftArmRef.current) {
-          leftArmRef.current.rotation.x = -swing * 0.4;
-          leftArmRef.current.rotation.z = 0.08;
-        }
-        if (rightArmRef.current) {
-          if (holdingCoffee) {
-            // Keep right arm steady & slightly raised so he doesn't spill his coffee!
-            rightArmRef.current.rotation.x = -0.32 + swing * 0.05;
-            rightArmRef.current.rotation.z = -0.06;
-          } else {
-            rightArmRef.current.rotation.x = swing * 0.4;
-            rightArmRef.current.rotation.z = -0.08;
-          }
-        }
-      }
-      if (rightForearmRef.current) {
-        const targetElbow = holdingCoffee ? -1.15 : -0.14;
-        rightForearmRef.current.rotation.x +=
-          (targetElbow - rightForearmRef.current.rotation.x) * Math.min(1, dt * 10);
-      }
-      if (headRef.current) {
-        headRef.current.rotation.y *= 0.88;
-      }
-    } else {
-      const relax = Math.min(1, dt * 8);
-      if (bodyRef.current) {
-        bodyRef.current.position.y = Math.sin(st.idlePhase * 2.1) * 0.007;
-        bodyRef.current.rotation.z *= 1 - relax;
-      }
-      if (leftLegRef.current) leftLegRef.current.rotation.x *= 1 - relax;
-      if (rightLegRef.current) rightLegRef.current.rotation.x *= 1 - relax;
-      if (leftArmRef.current) {
-        leftArmRef.current.rotation.x *= 1 - relax;
-        leftArmRef.current.rotation.z += (0.09 - leftArmRef.current.rotation.z) * relax;
-      }
-      if (rightArmRef.current) {
-        const targetX = holdingCoffee ? -0.38 : 0;
-        rightArmRef.current.rotation.x += (targetX - rightArmRef.current.rotation.x) * relax;
-        rightArmRef.current.rotation.z += (-0.08 - rightArmRef.current.rotation.z) * relax;
-      }
-      if (rightForearmRef.current) {
-        const targetElbow = holdingCoffee ? -1.18 : -0.12;
-        rightForearmRef.current.rotation.x += (targetElbow - rightForearmRef.current.rotation.x) * relax;
-      }
-      if (headRef.current) {
-        headRef.current.rotation.y =
-          st.pauseFaceYaw !== null ? Math.sin(st.idlePhase * 1.4) * 0.14 : Math.sin(st.idlePhase * 1.1) * 0.42;
-      }
-    }
+    // 4. Update GLB skeletal animation state
+    animStateRef.current.clip = isMoving
+      ? st.dodging
+        ? 'Run'
+        : 'Walk'
+      : st.waveTimer > 0
+        ? 'Wave'
+        : 'Idle';
+    animStateRef.current.holdingCoffee = st.coffeeTimer > 0;
+    animStateRef.current.idlePhase = st.idlePhase;
   });
 
   return (
@@ -622,237 +709,11 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           <spriteMaterial map={speechBubble.texture} transparent depthTest={false} />
         </sprite>
 
-        <group ref={bodyRef}>
-          {/* ==================== LEGS, WORK BOOTS & RED HALL SLIPPERS ==================== */}
-          {/* Left Leg (+X) */}
-          <group ref={leftLegRef} position={[0.122, 0.78, 0]}>
-            {/* Smooth rounded thigh & calf */}
-            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.thigh} />
-            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.calf} />
-            {/* Rounded rolled denim cuff */}
-            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffRing} />
-            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffBand} />
-
-            {/* Black Work Boot (visible outdoors) */}
-            <group ref={leftBootRef}>
-              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot} geometry={CHAR_GEO.bootShaft} />
-              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot} geometry={CHAR_GEO.bootToe} />
-              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole} geometry={CHAR_GEO.bootSole} />
-            </group>
-
-            {/* Red House Slipper / Czerwony Kapeć (visible inside the hall!) */}
-            <group ref={leftSlipperRef} visible={false}>
-              {/* Cozy red upper */}
-              <mesh position={[0, -0.735, 0.055]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.slipperRed}>
-                <capsuleGeometry args={[0.064, 0.12, 8, 14]} />
-              </mesh>
-              {/* Soft cream fluffy cuff rim */}
-              <mesh position={[0, -0.705, 0.005]} rotation={[Math.PI / 2, 0, 0]} material={mats.slipperTrim}>
-                <torusGeometry args={[0.062, 0.016, 8, 16]} />
-              </mesh>
-              {/* Flat dark-red slipper sole */}
-              <mesh position={[0, -0.77, 0.052]} rotation={[Math.PI / 2, 0, 0]} material={mats.slipperSole}>
-                <capsuleGeometry args={[0.066, 0.125, 6, 14]} />
-              </mesh>
-            </group>
-          </group>
-
-          {/* Right Leg (-X) */}
-          <group ref={rightLegRef} position={[-0.122, 0.78, 0]}>
-            <mesh position={[0, -0.18, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.thigh} />
-            <mesh position={[0, -0.46, 0]} castShadow material={mats.denim} geometry={CHAR_GEO.calf} />
-            <mesh position={[0, -0.635, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffRing} />
-            <mesh position={[0, -0.635, 0]} castShadow material={mats.denimCuff} geometry={CHAR_GEO.cuffBand} />
-
-            {/* Black Work Boot (visible outdoors) */}
-            <group ref={rightBootRef}>
-              <mesh position={[0, -0.71, 0.01]} castShadow material={mats.boot} geometry={CHAR_GEO.bootShaft} />
-              <mesh position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.boot} geometry={CHAR_GEO.bootToe} />
-              <mesh position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} material={mats.sole} geometry={CHAR_GEO.bootSole} />
-            </group>
-
-            {/* Red House Slipper / Czerwony Kapeć (visible inside the hall!) */}
-            <group ref={rightSlipperRef} visible={false}>
-              <mesh position={[0, -0.735, 0.055]} rotation={[Math.PI / 2, 0, 0]} castShadow material={mats.slipperRed}>
-                <capsuleGeometry args={[0.064, 0.12, 8, 14]} />
-              </mesh>
-              <mesh position={[0, -0.705, 0.005]} rotation={[Math.PI / 2, 0, 0]} material={mats.slipperTrim}>
-                <torusGeometry args={[0.062, 0.016, 8, 16]} />
-              </mesh>
-              <mesh position={[0, -0.77, 0.052]} rotation={[Math.PI / 2, 0, 0]} material={mats.slipperSole}>
-                <capsuleGeometry args={[0.066, 0.125, 6, 14]} />
-              </mesh>
-            </group>
-          </group>
-
-          {/* ==================== SMOOTH ORGANIC TORSO & DENIM OVERALLS ==================== */}
-          {/* Rounded denim hips / waist */}
-          <mesh position={[0, 0.86, 0]} scale={[1.18, 0.78, 0.85]} castShadow material={mats.denim} geometry={CHAR_GEO.hips} />
-          {/* Upper chest in dark charcoal long-sleeve shirt */}
-          <mesh position={[0, 1.18, -0.005]} scale={[1.12, 1.0, 0.82]} castShadow material={mats.shirt} geometry={CHAR_GEO.chest} />
-          {/* Friendly stout mechanic belly in denim overalls */}
-          <mesh position={[0, 1.02, 0.045]} scale={[1.08, 0.96, 0.88]} castShadow material={mats.denim} geometry={CHAR_GEO.belly} />
-          {/* Curved front denim bib */}
-          <mesh position={[0, 1.15, 0.125]} scale={[1.0, 1.05, 0.45]} castShadow material={mats.denim}>
-            <capsuleGeometry args={[0.145, 0.11, 8, 16]} />
-          </mesh>
-          {/* Chest bib pocket + brass button */}
-          <mesh position={[0, 1.16, 0.192]} material={mats.denimPocket}>
-            <boxGeometry args={[0.165, 0.115, 0.022]} />
-          </mesh>
-          <mesh position={[0, 1.205, 0.205]} rotation={[Math.PI / 2, 0, 0]} material={mats.brass}>
-            <cylinderGeometry args={[0.011, 0.011, 0.009, 12]} />
-          </mesh>
-
-          {/* Back overalls panel */}
-          <mesh position={[0, 1.05, -0.12]} scale={[1.05, 0.92, 0.45]} castShadow material={mats.denim}>
-            <capsuleGeometry args={[0.155, 0.08, 8, 16]} />
-          </mesh>
-          {/* Two back pockets */}
-          {[-0.095, 0.095].map((px, i) => (
-            <mesh key={i} position={[px, 0.88, -0.175]} material={mats.denimPocket}>
-              <boxGeometry args={[0.105, 0.11, 0.018]} />
-            </mesh>
-          ))}
-
-          {/* Overalls shoulder straps + brass buckles + Y-back */}
-          {[-0.12, 0.12].map((sx, idx) => (
-            <group key={idx}>
-              <mesh position={[sx, 1.32, 0.132]} rotation={[0.24, 0, 0]} material={mats.denim}>
-                <capsuleGeometry args={[0.026, 0.15, 6, 10]} />
-              </mesh>
-              <mesh position={[sx, 1.29, 0.154]} material={mats.brass}>
-                <boxGeometry args={[0.056, 0.038, 0.018]} />
-              </mesh>
-              <mesh position={[sx, 1.395, 0.0]} rotation={[Math.PI / 2, 0, 0]} material={mats.denim}>
-                <capsuleGeometry args={[0.026, 0.21, 6, 10]} />
-              </mesh>
-              <mesh
-                position={[sx * 0.65, 1.27, -0.15]}
-                rotation={[-0.18, 0, sx > 0 ? 0.3 : -0.3]}
-                material={mats.denim}
-              >
-                <capsuleGeometry args={[0.025, 0.2, 6, 10]} />
-              </mesh>
-            </group>
-          ))}
-
-          {/* Chrome open-end wrench sticking out of back-right pocket */}
-          <group position={[-0.125, 0.92, -0.19]} rotation={[0.15, 0.08, -0.22]}>
-            <mesh material={mats.wrench}>
-              <capsuleGeometry args={[0.011, 0.14, 6, 10]} />
-            </mesh>
-            <mesh position={[0, 0.095, 0]} material={mats.wrench}>
-              <torusGeometry args={[0.023, 0.0085, 8, 14, Math.PI * 1.45]} />
-            </mesh>
-          </group>
-
-          {/* Soft beige shop rag tucked in left hip pocket */}
-          <mesh position={[0.22, 0.82, -0.05]} rotation={[0.14, 0, -0.18]} scale={[0.55, 1.1, 0.9]} castShadow material={mats.rag}>
-            <capsuleGeometry args={[0.055, 0.12, 8, 12]} />
-          </mesh>
-
-          {/* ==================== SMOOTH ARTICULATED ARMS & HANDS ==================== */}
-          {/* Left Arm (+X) */}
-          <group ref={leftArmRef} position={[0.275, 1.32, 0]} rotation={[0, 0, 0.09]}>
-            {/* Rounded shoulder cap */}
-            <mesh castShadow material={mats.shirt} geometry={CHAR_GEO.shoulder} />
-            {/* Upper arm + forearm */}
-            <mesh position={[0.02, -0.14, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.upperArm} />
-            <mesh position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.forearm} />
-            {/* Rounded hand */}
-            <mesh position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin} geometry={CHAR_GEO.hand} />
-          </group>
-
-          {/* Right Arm (-X, bends smoothly to hold steaming coffee mug!) */}
-          <group ref={rightArmRef} position={[-0.275, 1.32, 0]} rotation={[0, 0, -0.09]}>
-            <mesh castShadow material={mats.shirt} geometry={CHAR_GEO.shoulder} />
-            <mesh position={[-0.02, -0.14, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.upperArm} />
-
-            {/* Articulated elbow / forearm pivot */}
-            <group ref={rightForearmRef} position={[-0.02, -0.25, 0]} rotation={[-0.12, 0, 0]}>
-              <mesh position={[0, -0.09, 0]} castShadow material={mats.shirt} geometry={CHAR_GEO.forearmShort} />
-              {/* Rounded hand */}
-              <mesh position={[0, -0.22, 0.01]} scale={[0.85, 1.15, 0.9]} castShadow material={mats.skin} geometry={CHAR_GEO.hand} />
-
-              {/* Steaming Ceramic Coffee Mug (visible for 30s after visiting coffee machine!) */}
-              <group ref={coffeeMugRef} position={[0, -0.24, 0.04]} rotation={[1.55, 0, 0]} visible={false}>
-                <mesh castShadow material={mats.mugCeramic}>
-                  <cylinderGeometry args={[0.04, 0.036, 0.095, 16]} />
-                </mesh>
-                {/* Mug handle */}
-                <mesh position={[0.042, 0, 0]} material={mats.mugCeramic}>
-                  <torusGeometry args={[0.024, 0.007, 8, 14]} />
-                </mesh>
-                {/* Hot dark coffee inside */}
-                <mesh position={[0, 0.042, 0]} material={mats.coffeeLiquid}>
-                  <cylinderGeometry args={[0.035, 0.035, 0.008, 14]} />
-                </mesh>
-                {/* Gentle rising steam wisps */}
-                <group ref={steamRef} position={[0, 0.07, 0]}>
-                  <mesh position={[-0.01, 0, 0]} material={mats.steam}>
-                    <sphereGeometry args={[0.014, 8, 8]} />
-                  </mesh>
-                  <mesh position={[0.012, 0.022, 0.005]} material={mats.steam}>
-                    <sphereGeometry args={[0.018, 8, 8]} />
-                  </mesh>
-                </group>
-              </group>
-            </group>
-          </group>
-
-          {/* ==================== EXPRESSIVE ROUNDED HEAD, MUSTACHE & CAP ==================== */}
-          <group ref={headRef} position={[0, 1.46, 0.02]}>
-            {/* Neck */}
-            <mesh position={[0, -0.02, 0]} material={mats.skin} geometry={CHAR_GEO.neck} />
-            {/* Smooth oval head */}
-            <mesh position={[0, 0.115, 0]} scale={[0.97, 1.07, 0.98]} castShadow material={mats.skin} geometry={CHAR_GEO.head} />
-            {/* Friendly cheeks & rounded chin */}
-            <mesh position={[0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush} geometry={CHAR_GEO.cheek} />
-            <mesh position={[-0.068, 0.09, 0.095]} scale={[0.9, 0.85, 0.75]} material={mats.skinBlush} geometry={CHAR_GEO.cheek} />
-            <mesh position={[0, 0.02, 0.065]} scale={[1.1, 0.8, 0.9]} material={mats.skin} geometry={CHAR_GEO.chin} />
-            {/* Ears */}
-            <mesh position={[0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin} geometry={CHAR_GEO.ear} />
-            <mesh position={[-0.132, 0.105, -0.008]} scale={[0.65, 1.15, 0.85]} material={mats.skin} geometry={CHAR_GEO.ear} />
-            {/* Silver-grey side & back hair */}
-            <mesh position={[0, 0.125, -0.045]} scale={[1.04, 0.92, 0.96]} material={mats.hair} geometry={CHAR_GEO.hairBack} />
-            <mesh position={[0.115, 0.135, 0.02]} material={mats.hair} geometry={CHAR_GEO.hairSide} />
-            <mesh position={[-0.115, 0.135, 0.02]} material={mats.hair} geometry={CHAR_GEO.hairSide} />
-
-            {/* Rounded nose */}
-            <mesh position={[0, 0.105, 0.135]} scale={[1.05, 0.92, 1.05]} material={mats.skinBlush} geometry={CHAR_GEO.nose} />
-            {/* Eyes (white sclera + dark pupils) */}
-            {[-0.044, 0.044].map((ex, i) => (
-              <group key={i} position={[ex, 0.136, 0.116]}>
-                <mesh scale={[1.1, 0.85, 0.7]} material={mats.eyeWhite} geometry={CHAR_GEO.eyeWhite} />
-                <mesh position={[0, 0, 0.009]} material={mats.eyeIris} geometry={CHAR_GEO.pupil} />
-              </group>
-            ))}
-            {/* Expressive arched grey eyebrows */}
-            <mesh position={[0.046, 0.164, 0.122]} rotation={[0, 0, -0.14]} material={mats.hair} geometry={CHAR_GEO.eyebrow} />
-            <mesh position={[-0.046, 0.164, 0.122]} rotation={[0, 0, 0.14]} material={mats.hair} geometry={CHAR_GEO.eyebrow} />
-
-            {/* Iconic thick curved handlebar mustache (smooth capsules, zero boxy edges!) */}
-            <mesh position={[0.026, 0.074, 0.132]} rotation={[0.12, 0.18, 1.32]} material={mats.mustache}>
-              <capsuleGeometry args={[0.017, 0.048, 8, 12]} />
-            </mesh>
-            <mesh position={[-0.026, 0.074, 0.132]} rotation={[0.12, -0.18, -1.32]} material={mats.mustache}>
-              <capsuleGeometry args={[0.017, 0.048, 8, 12]} />
-            </mesh>
-            <mesh position={[0, 0.078, 0.136]} material={mats.mustache}>
-              <sphereGeometry args={[0.018, 10, 10]} />
-            </mesh>
-
-            {/* Black baseball cap (smooth dome + curved visor + top button + back strap) */}
-            <mesh position={[0, 0.172, -0.005]} scale={[1.04, 0.88, 1.06]} castShadow material={mats.cap} geometry={CHAR_GEO.capDome} />
-            {/* Curved cap brim / visor */}
-            <mesh position={[0, 0.175, 0.145]} rotation={[0.18, 0, 0]} scale={[1.05, 0.18, 1.05]} castShadow material={mats.cap} geometry={CHAR_GEO.capBrim} />
-            {/* Cap top button */}
-            <mesh position={[0, 0.296, -0.005]} material={mats.cap} geometry={CHAR_GEO.capButton} />
-            {/* Back adjustment strap */}
-            <mesh position={[0, 0.175, -0.145]} material={mats.cap} geometry={CHAR_GEO.capStrap} />
-          </group>
-        </group>
+        <GlbErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <PanJanekGlbModel animStateRef={animStateRef} />
+          </Suspense>
+        </GlbErrorBoundary>
       </group>
     </>
   );
