@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CarFront, ChevronLeft, ChevronRight, Disc3, Gauge, RotateCcw, Wind, Wrench, X } from 'lucide-react';
+import { CarFront, ChevronLeft, ChevronRight, CircleDot, Disc3, Gauge, RotateCcw, Wind, Wrench, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
@@ -28,12 +28,14 @@ import {
   TURBO_OPTION,
 } from '../../utils/carTuning';
 import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
+import { fittedDesign, getStockRim, getWheelRanges, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
-export type TuningCategory = 'suspension' | 'tires' | 'engine' | 'lips' | 'aero';
+export type TuningCategory = 'suspension' | 'tires' | 'rims' | 'engine' | 'lips' | 'aero';
 
 interface NumRow {
   type: 'num';
@@ -51,10 +53,10 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey;
   label: string;
   /** Row does nothing until this body kit part is fitted */
-  needs?: KitPartId;
+  needs?: KitPartId | 'rimDesign';
   options: ReadonlyArray<{ label: string; hint: string; price: number }>;
 }
 type Row = NumRow | ToggleRow | ChoiceRow;
@@ -62,6 +64,7 @@ type Row = NumRow | ToggleRow | ChoiceRow;
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Mieszanka, rozmiar, naciąg', icon: <Disc3 size={18} /> },
+  { id: 'rims', label: 'Felgi', sub: 'Wzór, szerokość, ET, rant', icon: <CircleDot size={18} /> },
   { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <Gauge size={18} /> },
   { id: 'lips', label: 'Dokładki', sub: 'Zderzaki i progi', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, spoiler, wlot', icon: <Wind size={18} /> },
@@ -73,11 +76,64 @@ const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
 const NEEDS_PART = 'Najpierw załóż część';
+const RIM_OPTIONS = [{ label: 'Fabryczne', hint: 'Felgi z salonu', price: 0 }, ...RIM_DESIGNS];
 const DIFF_ROW_LABEL = { RWD: 'Dyferencjał', AWD: 'Dyferencjał tył', FWD: 'Dyferencjał przód' } as const;
 
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
 
-function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']): Row[] {
+function pokeText(fit: WheelFit | null): string {
+  if (!fit) return '';
+  if (fit.pokeMm === 0) return ' · równo z błotnikiem';
+  return fit.pokeMm > 0 ? ` · wystaje ${fit.pokeMm} mm` : ` · ${-fit.pokeMm} mm pod błotnikiem`;
+}
+
+function buildRimRows(kind: SceneObject['kind'], t: CarTuning, fits: Record<'front' | 'rear', WheelFit | null>): Row[] {
+  const ranges = getWheelRanges(kind, t);
+  const stock = getStockRim(kind);
+  const design = fittedDesign(t);
+  const tire = getTireSize(kind, t);
+  const axle = (front: boolean): Row[] => {
+    const name = front ? 'przód' : 'tył';
+    const widthKey = front ? 'rimWidthFrontIn' : 'rimWidthRearIn';
+    const etKey = front ? 'etFrontMm' : 'etRearMm';
+    const lipKey = front ? 'lipFrontMm' : 'lipRearMm';
+    const width = (v: number) => rimWidthIn(kind, getStockTire(kind), tire, { ...t, [widthKey]: v }, front);
+    return [
+      {
+        type: 'num',
+        key: widthKey,
+        label: `Szerokość ${name}`,
+        hint: `Fabryka ${stock.widthIn.toLocaleString('pl-PL')}J`,
+        range: ranges[widthKey],
+        format: (v) => `${(Math.round(width(v) * 2) / 2).toLocaleString('pl-PL')}J`,
+      },
+      {
+        type: 'num',
+        key: etKey,
+        label: `ET ${name}`,
+        hint: `Fabryka ${stock.etMm}${pokeText(fits[front ? 'front' : 'rear'])}`,
+        range: ranges[etKey],
+        format: (v) => `ET ${stock.etMm + v}`,
+      },
+      {
+        type: 'num',
+        key: lipKey,
+        label: `Rant ${name}`,
+        hint: ranges[lipKey].max > 0 ? 'Szersza felga i mniejsze ET dają więcej' : 'Brak miejsca: poszerz felgę albo zmniejsz ET',
+        range: ranges[lipKey],
+        format: (v) => (design ? `${design.lipMm + v} mm` : `${signed(v)} mm`),
+      },
+    ];
+  };
+  return [
+    { type: 'choice', key: 'rimDesign', label: 'Wzór', options: RIM_OPTIONS },
+    { type: 'choice', key: 'rimColor', label: 'Kolor', options: RIM_COLORS, needs: 'rimDesign' },
+    ...axle(true),
+    ...axle(false),
+  ];
+}
+
+function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind']): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -159,11 +215,20 @@ interface Props {
 /**
  * Car tuning workshop menu (car on the Ravaglioli lift). Changes apply live to the car object,
  * so they are saved, exported, shared by link and visible to other players.
- * Keyboard: ↑↓/W S row, ←→/A D value, 1–5 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
+ * Keyboard: ↑↓/W S row, ←→/A D value, 1–6 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
 export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
-  const rows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const fits = useMemo(() => {
+    const spec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
+    const at = (front: boolean) =>
+      wheelFit(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, spec.suspTravel);
+    return { front: at(true), rear: at(false) };
+  }, [car.kind, car.tuning, tuning]);
+  const rows = useMemo(
+    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind)),
+    [category, car.id, car.kind, tuning, fits]
+  );
   const padHints = usePadHints();
   const [rowIdx, setRowIdx] = useState(0);
   const [error, setError] = useState<{ msg: string; n: number } | null>(null);
@@ -284,6 +349,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         case 'Digit3':
         case 'Digit4':
         case 'Digit5':
+        case 'Digit6':
           selectCategory(order[Number(e.code.slice(-1)) - 1]);
           break;
         default:
@@ -450,6 +516,15 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
           <button type="button" className="tw-reset" onClick={resetCategory}>
             <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
           </button>
+          {(category === 'rims' || category === 'suspension' || category === 'tires') &&
+            (['front', 'rear'] as const).map(
+              (axle) =>
+                fits[axle]?.warning && (
+                  <p key={axle} className="tw-note">
+                    {axle === 'front' ? 'Przód' : 'Tył'}: {fits[axle].warning.toLowerCase()}.
+                  </p>
+                )
+            )}
           {isBroken && category === 'engine' && (
             <p className="tw-note">Trabant i tak nie odpala. Ale tuning zostanie na papierach.</p>
           )}
@@ -504,7 +579,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
           <>
             <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
             <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
-            <span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Tab</kbd> kategoria</span>
+            <span><kbd>1</kbd>–<kbd>6</kbd> / <kbd>Tab</kbd> kategoria</span>
             <span><kbd>⌫</kbd> fabryka</span>
             <span><kbd>Esc</kbd> zamknij</span>
           </>

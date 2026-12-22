@@ -5,13 +5,15 @@ import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_B
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
+import { RIM_COLORS } from './rimDesigns';
+import { DEFAULT_WHEEL_FIELDS, fittedDesign, tireStretchAmount, WHEEL_LIMITS, WheelFields, wheelTrackMm } from './wheelFitment';
 
 /**
  * Warsztat modyfikacji aut. Wszystkie wartości to ODCHYŁKI od stanu fabrycznego, dzięki czemu
  * tuning pozostaje poprawny także po zmianie rodzaju auta przy tym samym id (inne fabryczne opony).
  * Brak pola `tuning` w obiekcie = auto fabryczne.
  */
-export interface CarTuning extends BodyKitFields {
+export interface CarTuning extends BodyKitFields, WheelFields {
   /** Zmiana prześwitu (mm). Ujemna = obniżenie */
   rideHeightMm: number;
   /** Pochylenie kół (stopnie). Ujemne = góra koła do środka auta */
@@ -60,6 +62,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineSwap: 0,
   differential: 0,
   tireCompound: 0,
+  ...DEFAULT_WHEEL_FIELDS,
 });
 
 type NumericKey = {
@@ -101,6 +104,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
+  ...WHEEL_LIMITS,
 };
 
 /**
@@ -247,6 +251,10 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
   out.turbo = o.turbo === true;
   // A finish without its part would make an untouched car count as modified
   for (const p of KIT_PARTS) if (out[p.id] === 0) out[kitFinishKey(p.id)] = 0;
+  // A pattern from a newer version of the game is the factory rim, not the last one on the list
+  if (typeof o.rimDesign === 'number' && o.rimDesign > TUNING_LIMITS.rimDesign.max) out.rimDesign = 0;
+  if (typeof o.rimColor === 'number' && o.rimColor > TUNING_LIMITS.rimColor.max) out.rimColor = 0;
+  if (out.rimDesign === 0) out.rimColor = 0;
   return isStockTuning(out) ? undefined : out;
 }
 
@@ -281,6 +289,14 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'engineSwap',
   'differential',
   'tireCompound',
+  'rimWidthFrontIn',
+  'rimWidthRearIn',
+  'etFrontMm',
+  'etRearMm',
+  'lipFrontMm',
+  'lipRearMm',
+  'rimDesign',
+  'rimColor',
 ];
 
 export type TuningTuple = number[];
@@ -398,6 +414,10 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
   if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
   if (t.tireStretch) p += 300;
+  const design = fittedDesign(t);
+  if (design) p += design.price + RIM_COLORS[t.rimColor].price;
+  // Factory rims get widened and re-drilled
+  else if (t.rimWidthFrontIn || t.rimWidthRearIn || t.etFrontMm || t.etRearMm || t.lipFrontMm || t.lipRearMm) p += 1800;
   p += bodyKitPrice(t);
   p += DIFFERENTIAL_OPTIONS[t.differential].price + TIRE_COMPOUNDS[t.tireCompound].price;
   return p;
@@ -458,11 +478,16 @@ export function applyTuningToDriftSpec(
   const gearing = tireOuterDiameterMm(tire) / tireOuterDiameterMm(stock);
   const widthGrip = 1 + ((tire.widthMm - stock.widthMm) / 100) * 0.25;
   const stiff = 1 + ((stock.profile - tire.profile) / 100) * 0.6;
-  const stretchGrip = t.tireStretch ? 0.86 : 1;
-  const stretchStiff = t.tireStretch ? 1.08 : 1;
-  const spacerGrip = (mm: number) => 1 + mm * 0.0015;
+  const stretchFront = tireStretchAmount(kind, stock, tire, t, true);
+  const stretchRear = tireStretchAmount(kind, stock, tire, t, false);
+  const stretchGrip = (amount: number) => 1 - 0.14 * amount;
+  const stretchStiff = (amount: number) => 1 + 0.08 * amount;
+  // Spacers and a lower ET widen the track the same way
+  const trackFront = clamp(wheelTrackMm(t, true), -30, 70);
+  const trackRear = clamp(wheelTrackMm(t, false), -30, 70);
+  const trackGrip = (mm: number) => 1 + mm * 0.0015;
   const heightScale = clamp(1 + t.rideHeightMm / 200, 0.5, 1.4);
-  const trackScale = 1 - (t.spacerFrontMm + t.spacerRearMm) * 0.0015;
+  const trackScale = 1 - (trackFront + trackRear) * 0.0015;
   const compound = TIRE_COMPOUNDS[t.tireCompound];
   const fwd = base.drivetrain === 'FWD';
   // A tilted tyre stands on its edge: good in corners, worse at putting power down
@@ -477,27 +502,27 @@ export function applyTuningToDriftSpec(
     downforceFront: aero.frontDown,
     downforceRear: aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
-    frontGrip: base.frontGrip * widthGrip * stretchGrip * compound.front * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
+    frontGrip: base.frontGrip * widthGrip * stretchGrip(stretchFront) * compound.front * camberGrip(t.camberFrontDeg) * trackGrip(trackFront),
     // Rear toe-in calms the rear, toe-out makes it nervous
     rearGrip:
       base.rearGrip *
       widthGrip *
-      stretchGrip *
+      stretchGrip(stretchRear) *
       compound.rear *
       camberGrip(t.camberRearDeg) *
-      spacerGrip(t.spacerRearMm) *
+      trackGrip(trackRear) *
       (1 + 0.02 * t.toeRearDeg),
     differential: t.differential,
     throttleOversteer: base.throttleOversteer * compound.breakaway,
-    traction: widthGrip * stretchGrip * (fwd ? compound.front : compound.rear) * (1 - 0.02 * Math.max(0, drivenCamber - 1.5)),
+    traction: widthGrip * stretchGrip(fwd ? stretchFront : stretchRear) * (fwd ? compound.front : compound.rear) * (1 - 0.02 * Math.max(0, drivenCamber - 1.5)),
     cgScale: (base.cgScale ?? 1) * clamp(1 + t.rideHeightMm / 500, 0.8, 1.15),
-    trackScale: 1 + (t.spacerFrontMm + t.spacerRearMm) * 0.0006,
+    trackScale: 1 + (trackFront + trackRear) * 0.0006,
     // Wider front track clears the arches at full lock
-    maxSteerDrift: base.maxSteerDrift * (1 + 0.004 * t.spacerFrontMm),
+    maxSteerDrift: base.maxSteerDrift * (1 + 0.004 * trackFront),
     // Every bit of brake force goes through the same rubber
-    brakeDecel: base.brakeDecel * widthGrip * stretchGrip * ((compound.front + compound.rear) / 2),
-    frontStiffness: base.frontStiffness * stiff * stretchStiff,
-    rearStiffness: base.rearStiffness * stiff * stretchStiff,
+    brakeDecel: base.brakeDecel * widthGrip * stretchGrip((stretchFront + stretchRear) / 2) * ((compound.front + compound.rear) / 2),
+    frontStiffness: base.frontStiffness * stiff * stretchStiff(stretchFront),
+    rearStiffness: base.rearStiffness * stiff * stretchStiff(stretchRear),
     // Front toe-out = sharper turn-in (lower yaw inertia)
     inertiaFactor: base.inertiaFactor * clamp(1 + 0.03 * t.toeFrontDeg, 0.85, 1.15),
     rollFactor: base.rollFactor * heightScale * trackScale,
