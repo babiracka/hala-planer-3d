@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Flag, Home, Timer, TriangleAlert, Trophy } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import { formatLapTime } from '../../utils/trackTimer';
 import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../utils/poznanTimer';
 import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../utils/poznanTravel';
@@ -13,6 +14,7 @@ function isTyping(target: EventTarget | null): boolean {
 /** Everything on screen for Tor Poznań: lap clock, the short way home and its fade */
 export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.memo(({ active, driving }) => {
   const { atTrack, away, goingHome } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
+  const padHints = usePadHints();
   const [timer, setTimer] = useState(getPoznanTimer);
   useEffect(() => subscribePoznanTimer(setTimer), []);
   useEffect(() => {
@@ -34,7 +36,7 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
   const homeButton = (
     <button className="btn-secondary small poznan-home-btn" onClick={requestTripHome} title="Wróć do hali na skróty (H)">
       <Home size={13} />
-      <span>Do hali</span>
+      <span>Do hali [{padHints ? 'View' : 'H'}]</span>
     </button>
   );
 
