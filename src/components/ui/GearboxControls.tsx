@@ -1,17 +1,17 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
-import { ObjectKind } from '../../types';
-import { ENGINE_SPECS } from '../../utils/engineModel';
+import type { SceneObject } from '../../types';
+import { engineSoundParams } from '../../utils/engineModel';
 import { requestShift, toggleManualGearbox, useManualGearbox } from '../../utils/gearboxSettings';
 import { usePadHints } from '../../utils/gamepad';
 import type { DrivingTelemetryData } from '../../utils/renderControl';
 import './GearboxControls.css';
 
-/** Current gear: R / N / 1..6 in manual, R / N / D1..D6 in automatic, plain D for a CVT */
-export const GearBadge: React.FC<{ kind: ObjectKind; telemetry: DrivingTelemetryData }> = ({ kind, telemetry }) => {
+/** Current gear: R / N / 1..8 in manual, R / N / D1..D8 in automatic, plain D for a CVT */
+export const GearBadge: React.FC<{ car: SceneObject; telemetry: DrivingTelemetryData }> = ({ car, telemetry }) => {
   const manual = useManualGearbox();
   const { gear, revsHigh, shiftDenied } = telemetry;
-  const cvt = !manual && ENGINE_SPECS[kind]?.gearbox === 'cvt';
+  const cvt = !manual && engineSoundParams(car).gearbox === 'cvt';
   const text = gear < 0 ? 'R' : gear === 0 ? 'N' : manual ? String(gear) : cvt ? 'D' : `D${gear}`;
   const tone = gear < 0 ? 'gear-r' : gear === 0 ? 'gear-n' : 'gear-d';
   const alert = shiftDenied ? 'gear-denied' : manual && revsHigh ? 'gear-shift-up' : '';

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { isCarDamaged, repairCar } from './carDamage';
-import { clearShiftRequests, requestShift } from './gearboxSettings';
+import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
@@ -224,8 +224,6 @@ function press(b: number, c: PadContext): void {
   if (!code) return;
   heldKey[b] = code;
   sendKey('keydown', code);
-  // In the paint bay Z picks a colour; as a key it would also change down
-  if (code === 'KeyZ') clearShiftRequests();
 }
 
 function poll(): void {

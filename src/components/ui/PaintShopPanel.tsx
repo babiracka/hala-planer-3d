@@ -7,6 +7,7 @@ import {
   subscribePaintBay,
 } from '../../utils/paintContainer';
 import { usePadHints } from '../../utils/gamepad';
+import { useManualGearbox } from '../../utils/gearboxSettings';
 import { isUiModalOpen } from '../../utils/uiModal';
 import './PaintShopPanel.css';
 
@@ -42,6 +43,7 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
   const repaired = useSyncExternalStore(subscribePaintBay, getPaintBayRepairedCarId) === car.id;
   const current = car.color ?? CATALOG[car.kind].defaultColor;
   const padHints = usePadHints();
+  const manualGearbox = useManualGearbox();
   const pickerRef = useRef<HTMLInputElement>(null);
 
   const paint = useCallback(
@@ -125,10 +127,20 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
             {padHints ? (
               <>
                 <kbd>✚←</kbd>/<kbd>✚→</kbd> poprzedni / następny kolor
+                {manualGearbox && (
+                  <>
+                    {' '}· <kbd>LT</kbd> wyjazd tyłem
+                  </>
+                )}
               </>
             ) : (
               <>
                 <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+                {manualGearbox && (
+                  <>
+                    {' '}· <kbd>S</kbd> wyjazd tyłem
+                  </>
+                )}
               </>
             )}
           </div>

@@ -97,7 +97,7 @@ import {
   trackPoznanPresence,
 } from '../utils/poznanTravel';
 import { PaintBayTracker } from './objects/PaintContainer';
-import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer';
+import { clampCameraToPaintBay, getPaintBayCarId, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
@@ -1087,7 +1087,10 @@ const WalkthroughController: React.FC<{
         else if (e.code === 'Escape') closeWheel(false);
       } else if (drivingCarIdRef.current && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.code === 'KeyQ') requestShift(1);
-        else if (e.code === 'KeyZ') requestShift(-1);
+        else if (e.code === 'KeyZ') {
+          // In the paint shop Z belongs to the colour panel
+          if (getPaintBayCarId() !== drivingCarIdRef.current) requestShift(-1);
+        }
         else if (e.code === 'KeyL') toggleManualGearbox();
       }
     };
@@ -1496,6 +1499,7 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.speed = speedMag;
         driftFxRef.current.rearWheelSlip = ds.rearWheelSlip;
         driftFxRef.current.frontWheelSlip = ds.frontWheelSlip;
+        driftFxRef.current.wheelSlip = ds.wheelSlip;
         driftFxRef.current.carWidth = spec.width;
         driftFxRef.current.carLength = spec.length;
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
@@ -1674,6 +1678,7 @@ const WalkthroughController: React.FC<{
           isDrifting: ds.isDrifting,
           rearWheelSlip: ds.rearWheelSlip,
           frontWheelSlip: ds.frontWheelSlip,
+          wheelSlip: ds.wheelSlip,
           vx: ds.vx,
           vz: ds.vz,
           speed: speedMag,
@@ -2103,6 +2108,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
     speed: 0,
     rearWheelSlip: 0,
     frontWheelSlip: 0,
+    wheelSlip: [0, 0, 0, 0],
     carWidth: 1.7,
     carLength: 4.2,
     drivetrain: 'RWD',
