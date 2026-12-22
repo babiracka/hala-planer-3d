@@ -11,10 +11,12 @@
  * Cleanup: poses of players who left the roster are dropped; leaving the room clears all.
  */
 
+import { sanitizeMoves, writeMoves, type MovesOnWire } from './playerMoves';
+
 export type PlayerMode = 'walk' | 'drive' | 'plan';
 
 /** One player's pose as sent over the wire (`type: 'player_pose'` is added by the manager) */
-export interface PlayerPose {
+export interface PlayerPose extends MovesOnWire {
   peerId: string;
   /** World position of the player's head / camera (m) */
   x: number;
@@ -109,7 +111,7 @@ export function buildLocalPose(peerId: string): Omit<PlayerPose, 'peerId'> | nul
   if (!p.valid || !peerId) return null;
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
-  return {
+  const pose: Omit<PlayerPose, 'peerId'> = {
     x: r2(p.x),
     y: r2(p.y),
     z: r2(p.z),
@@ -119,6 +121,8 @@ export function buildLocalPose(peerId: string): Omit<PlayerPose, 'peerId'> | nul
     speed: r2(p.speed),
     t: Math.round(performance.now()),
   };
+  if (p.mode === 'walk') writeMoves(pose);
+  return pose;
 }
 
 function finite(n: unknown): n is number {
@@ -133,7 +137,7 @@ export function sanitizePlayerPose(raw: unknown, peerId: string): PlayerPose | n
   const m = raw as Record<string, unknown>;
   if (!finite(m.x) || !finite(m.z)) return null;
   const mode = MODES.includes(m.mode as PlayerMode) ? (m.mode as PlayerMode) : 'walk';
-  return {
+  const pose: PlayerPose = {
     peerId,
     x: m.x,
     y: finite(m.y) ? m.y : undefined,
@@ -144,6 +148,8 @@ export function sanitizePlayerPose(raw: unknown, peerId: string): PlayerPose | n
     speed: finite(m.speed) ? Math.max(0, m.speed) : undefined,
     t: finite(m.t) ? m.t : 0,
   };
+  sanitizeMoves(m, pose);
+  return pose;
 }
 
 /** Store a received pose (out-of-order packets from the same sender are dropped) */
