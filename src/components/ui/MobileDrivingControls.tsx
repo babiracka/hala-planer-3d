@@ -7,6 +7,7 @@ import {
   DoorOpen,
   Flame,
   Gauge,
+  Lightbulb,
   LogOut,
   Maximize2,
   Minimize2,
@@ -14,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { SceneObject } from '../../types';
+import { hasPopups, toggleLocalPopups } from '../../utils/carLights';
 import { DrivingCameraView } from '../../utils/driftPhysics';
 import { mobileDriveInput, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
 import {
@@ -286,6 +288,11 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
             </button>
           )}
           {!isBrokenTrabant && <GearboxToggle mobile />}
+          {hasPopups(drivingCar.kind) && (
+            <button type="button" className="mobile-hud-btn" onClick={toggleLocalPopups} title="Podnieś / schowaj lampy">
+              <Lightbulb size={16} />
+            </button>
+          )}
           <button
             type="button"
             className={`mobile-hud-btn ${gateOpen ? 'active' : ''}`}

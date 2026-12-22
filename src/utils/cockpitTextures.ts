@@ -23,7 +23,7 @@ export interface CockpitArt {
   redFrom?: number;
   radio: { face: string; lcd: string; text: string; lines: [string, string] };
   climate: { face: string; ink: string };
-  badge: 'mazda' | 'bmw' | 'subaru' | 'nissan' | 'trabant' | 'mini' | 'landrover';
+  badge: 'mazda' | 'bmw' | 'subaru' | 'nissan' | 'trabant' | 'mini' | 'landrover' | 'lexus';
   /** Large centre display (F11) */
   screen?: { bg: string; ink: string; text: string };
 }
@@ -158,6 +158,16 @@ function drawBadge(ctx: Ctx, badge: CockpitArt['badge']): void {
     circle(r * 0.56, '#d5d9de');
     circle(r * 0.48, '#111214');
     word('MINI', 44, '#f1f3f5');
+  } else if (badge === 'lexus') {
+    circle(r, '#1a1b1e');
+    ctx.strokeStyle = '#dfe3e7';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.9, r * 0.66, 0, 0, Math.PI * 2);
+    ctx.moveTo(r * 0.12, -r * 0.56);
+    ctx.lineTo(-r * 0.36, r * 0.3);
+    ctx.lineTo(r * 0.68, r * 0.3);
+    ctx.stroke();
   } else if (badge === 'landrover') {
     circle(r, '#1a1b1e');
     ctx.beginPath();

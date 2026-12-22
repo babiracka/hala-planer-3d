@@ -83,7 +83,7 @@ import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
-import { sanitizeCarLights } from './utils/carLights';
+import { sanitizeCarLights, sanitizePopups } from './utils/carLights';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -1049,6 +1049,7 @@ export function App() {
           existing.speed = packet.speed;
           existing.engine = sanitizeRemoteEngine(packet.engine);
           existing.lights = sanitizeCarLights(packet.lights);
+          existing.popups = sanitizePopups(packet.popups);
           existing.lastUpdateMs = now;
         } else {
           map.set(packet.carId, {
@@ -1072,6 +1073,7 @@ export function App() {
             speed: packet.speed,
             engine: sanitizeRemoteEngine(packet.engine),
             lights: sanitizeCarLights(packet.lights),
+            popups: sanitizePopups(packet.popups),
             lastUpdateMs: now,
           });
         }

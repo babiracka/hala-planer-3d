@@ -21,7 +21,11 @@ export type EngineSwapId =
   | '13brew'
   | 'rb26dett'
   | '13bt'
-  | 'f2t';
+  | 'f2t'
+  | 'jz2ge'
+  | 'jz2gte'
+  | 'bp18'
+  | 'bp18t';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -44,6 +48,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '1.8 R4', hint: 'Fabryka, 140 KM', hp: 140, price: 0 },
     { id: 'mzr25', label: '2.5 R4', hint: 'Mazda MZR, 190 KM', hp: 190, price: 14000 },
     { id: 'ls1', label: '5.7 V8', hint: 'Chevrolet LS1, 350 KM', hp: 350, price: 48000 },
+    F136,
+  ],
+  mazda_mx5_na: [
+    { id: null, label: '1.6 R4', hint: 'Fabryka, B6ZE 115 KM', hp: 115, price: 0 },
+    { id: 'bp18', label: '1.8 R4', hint: 'Mazda BP z późniejszej NA, 131 KM', hp: 131, price: 6000 },
+    { id: 'bp18t', label: '1.8 R4 T', hint: 'Mazda BP z turbo, 220 KM', hp: 220, price: 21000 },
     F136,
   ],
   bmw_e46_coupe: [
@@ -102,6 +112,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.0i R4', hint: 'Fabryka 2.0i, 120 KM', hp: 120, price: 0 },
     { id: 'f2t', label: '2.2 R4 T', hint: 'F2T z Mazdy 626 GT, 147 KM', hp: 147, price: 5000 },
     { id: '13bt', label: '13B turbo', hint: 'Wankel z RX-7 FC, 200 KM', hp: 200, price: 14000 },
+    F136,
+  ],
+  lexus_is200: [
+    { id: null, label: '2.0 R6', hint: 'Fabryka, 1G-FE 155 KM', hp: 155, price: 0 },
+    { id: 'jz2ge', label: '3.0 R6', hint: 'Toyota 2JZ-GE z IS300, 214 KM', hp: 214, price: 11000 },
+    { id: 'jz2gte', label: '3.0 R6 BT', hint: 'Toyota 2JZ-GTE biturbo z Supry, 330 KM', hp: 330, price: 39000 },
     F136,
   ],
 };

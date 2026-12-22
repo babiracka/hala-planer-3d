@@ -150,17 +150,17 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   mazda_mx5_na: {
     drivetrain: 'RWD',
     maxSpeedOutside: 17.6,
-    aeroDrag: 0.000418, // -> ~192 km/h
+    aeroDrag: 0.000418, // -> ~188 km/h
     maxSpeedInside: 7.2,
     maxReverseSpeed: 4.0,
-    engineAccel: 8.4,
+    engineAccel: 7.9,
     brakeDecel: 13.6,
     maxSteerNormal: 0.63,
     maxSteerDrift: 0.87,
     frontStiffness: 5.9,
     rearStiffness: 4.5,
-    frontGrip: 1.23,
-    rearGrip: 0.89,
+    frontGrip: 1.21,
+    rearGrip: 1.2,
     throttleOversteer: 0.56,
     inertiaFactor: 0.76,
     rollFactor: 0.0052,
@@ -352,6 +352,29 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspFreqHz: 1.45,
     suspZeta: 0.36,
     suspTravel: 0.085,
+  },
+  // Nimble rear-drive saloon: neutral and grippy as sold, slides willingly once the diff is locked
+  lexus_is200: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 18.0,
+    aeroDrag: 0.000335, // -> ~215 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.0,
+    brakeDecel: 13.2,
+    maxSteerNormal: 0.6,
+    maxSteerDrift: 0.85,
+    frontStiffness: 5.6,
+    rearStiffness: 4.7,
+    frontGrip: 1.19,
+    rearGrip: 1.24,
+    throttleOversteer: 0.52,
+    inertiaFactor: 0.9,
+    rollFactor: 0.006,
+    pitchFactor: 0.0046,
+    suspFreqHz: 2.05,
+    suspZeta: 0.44,
+    suspTravel: 0.055,
   },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {

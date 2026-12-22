@@ -301,6 +301,68 @@ const MAZDA: CockpitSpec = {
   },
 };
 
+/** The older roadster: thin-rimmed wheel, plain black dials in chrome rings, one block of a dash */
+const MAZDA_NA: CockpitSpec = {
+  ...MAZDA,
+  wheel: {
+    ...MAZDA.wheel,
+    radius: 0.182, tube: 0.0135, spokes: [[0, 0.032, 0.026], [180, 0.032, 0.026], [-90, 0.034, 0.028]], spokeColor: '#1a1b1d',
+    hub: { w: 0.1, h: 0.1, r: 0.048, color: '#1a1b1d' }, badgeR: 0.022,
+  },
+  art: {
+    ...MAZDA.art,
+    dial: { face: '#0e0f11', ink: '#eceae2', red: '#e0452c' },
+    maxSpeed: 220,
+    radio: { face: '#141517', lcd: '#0a1410', text: '#7fe07a', lines: ['AM 819', 'TAPE'] },
+  },
+  shell: {
+    ...MAZDA.shell,
+    // The windscreen pane goes with its frame: this model has it in an ordinary material
+    cut: [...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72]],
+    cutPaint: [
+      [-0.74, 0.74, 0.93, 1.4, -1.5, 0.36],
+      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+    ],
+  },
+  needle: '#f0642c',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.31, -0.25, { w: 0.22, y: 0.56, color: '#1a1b1e' }, '#111214');
+    column(k, s.wheel, DARK);
+    // Two big dials, the small ones in the corner between them and beside
+    k.at([0.34, 0.782, 0.295], [0.36, 0, 0], () => {
+      k.slab(0.31, 0.135, 0.01, 0.03, [0, 0, 0.006], '#0a0b0c');
+      dials.dial('rpm', 0.066, 0.002, 0.055, '#d3d7dc');
+      dials.dial('speed', -0.054, 0.002, 0.055, '#d3d7dc');
+      dials.dial('auxB', 0.006, 0.043, 0.018, '#d3d7dc');
+      dials.dial('auxA', -0.13, -0.01, 0.02, '#d3d7dc');
+      k.hood(0.32, 0.13, 0.13, 0.016, BLACK);
+    });
+    // Eyeball vents in chrome rings straight in the dash
+    for (const x of [0.052, -0.052, 0.57, -0.56]) {
+      k.onDash(s.dash, x, 0.745, 0, () => k.at([0, 0, -0.008], [0, 0, 0], () => k.roundVent(0.04, '#d3d7dc')));
+    }
+    k.at([0, 0.61, 0.262], [0.34, 0, 0], () => {
+      k.slab(0.2, 0.2, 0.09, 0.01, [0, 0, 0.04], '#1c1d20');
+      k.at([0, 0, -0.006], [0, 0, 0], () => radioAndClimate(k, 0.175, 0.078, '#1a1b1e', undefined));
+    });
+    // Glovebox lid with its lock
+    k.onDash(s.dash, -0.34, 0.71, 0, () => {
+      k.slab(0.28, 0.1, 0.008, 0.008, [0, 0, 0], '#202124');
+      k.disc(0.009, 0.006, [0, 0.03, -0.007], '#b9bec5', true);
+    });
+    k.at([0, 0.56, 0.02], [0, 0, 0], () => k.shifter(0.1, '#1a1b1e', false));
+    k.at([0.075, 0.57, -0.12], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
+    // Open roof: windscreen frame with its two latches
+    trimTube(k, [
+      [0.585, 1.15, 0.07], [0.5, 1.185, 0.07], [0.28, 1.205, 0.08], [0, 1.21, 0.085],
+      [-0.28, 1.205, 0.08], [-0.5, 1.185, 0.07], [-0.585, 1.15, 0.07],
+    ], 0.021, '#26272a');
+    trimTube(k, [[0.7, 0.83, 0.43], [0.645, 1.0, 0.24], [0.585, 1.15, 0.07]], 0.021, '#26272a', true);
+    for (const x of [0.4, -0.4]) k.slab(0.05, 0.022, 0.03, 0.006, [x, 1.17, 0.05], '#17181a');
+    doors(k, 0.64, 0.66, 0.02, '#1c1d20', '#d3d7dc');
+  },
+};
+
 const E46: CockpitSpec = {
   eye: [0.36, 1.12, -0.36],
   scale: [1, 1, 1],
@@ -1171,10 +1233,89 @@ const HB929: CockpitSpec = {
     doors(k, 0.745, 0.7, 0, '#3a2e27', '#a59c8c', true);
   },
 };
+/** Low saloon with a chronograph for a speedometer and a bare metal gear knob; the cabin is our own model (scripts/build-lexus-is200.mjs) */
+const IS200: CockpitSpec = {
+  eye: [0.36, 1.14, -0.24],
+  scale: [1, 1, 1],
+  wheel: {
+    pos: [0.36, 0.835, 0.27], tilt: 0.36, radius: 0.184, tube: 0.0175, rim: '#17181a',
+    spokes: [[8, 0.05, 0.04], [172, 0.05, 0.04], [-90, 0.05, 0.045]], spokeColor: '#222327',
+    hub: { w: 0.15, h: 0.13, r: 0.055, color: '#1c1d20' }, badgeR: 0.03,
+  },
+  dash: {
+    halfWidth: 0.775, faceFrom: 3, cowlBend: 0.14, faceBend: 0.05,
+    points: [
+      { z: 0.95, y: 0.93, color: BLACK },
+      { z: 0.78, y: 0.95, color: BLACK },
+      { z: 0.6, y: 0.94, color: BLACK },
+      { z: 0.545, y: 0.91, color: '#222327' },
+      { z: 0.53, y: 0.83, color: '#222327' },
+      { z: 0.525, y: 0.74, color: '#1b1c1f' },
+      { z: 0.54, y: 0.66, color: '#1b1c1f' },
+      { z: 0.62, y: 0.54, color: '#1b1c1f' },
+    ],
+  },
+  scuttle: { z: 1.07, y: 0.945, dz: 0.15, dy: 0.015 },
+  art: {
+    dial: { face: '#d5d9de', ink: '#15171a', accent: '#8d949c', red: '#d3261c' },
+    maxSpeed: 240, speedStep: 20, maxRpm: 8, redFrom: 6.6,
+    radio: { face: '#1a1b1e', lcd: '#1b0d05', text: '#ff9a3c', lines: ['CD  TRACK 07', 'FM 107.9'] },
+    climate: { face: '#1c1d20', ink: '#e8eaed' },
+    badge: 'lexus',
+  },
+  shell: {
+    // Only the simple dash, wheel and tunnel seen from outside
+    cut: [
+      [-0.76, 0.76, 0.54, 0.94, 0.4, 0.86],
+      [0.16, 0.56, 0.66, 1.07, 0.24, 0.6],
+      [-0.12, 0.12, 0.23, 0.52, -0.62, 0.67],
+    ],
+    doorMirror: [0.82, 1.1, 0.935, 1.1, 0.48, 0.66],
+    trim: /^interior/i,
+    beltY: 0.95, floorY: 0.27, liner: '#8d9095', door: '#26272b', doorInsert: '#34363b', carpet: '#141517',
+    seatX: 0.64, seat: '#1f2023', seatInsert: '#2f3136',
+  },
+  mirrors: {
+    center: { pos: [0.0, 1.265, 0.3], w: 0.22, h: 0.06, yaw: -0.3 },
+    left: { pos: [0.915, 1.0, 0.53], w: 0.165, h: 0.1, yaw: 0.3 },
+    right: { pos: [-0.915, 1.0, 0.56], w: 0.165, h: 0.1, yaw: -0.4 },
+    color: '#17181a',
+  },
+  needle: '#e0301c',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.265, -0.1, { w: 0.23, y: 0.53, color: '#1a1b1e' }, '#141517');
+    column(k, s.wheel, DARK);
+    // The chronograph: one large watch face with small gauges set into it, rev counter beside it
+    k.at([0.36, 0.89, 0.47], [0.32, 0, 0], () => {
+      k.slab(0.32, 0.15, 0.01, 0.06, [0, 0, 0.006], '#0c0d0f');
+      dials.dial('speed', 0.035, 0.002, 0.066, '#c9ced4');
+      dials.dial('rpm', -0.085, -0.008, 0.046, '#c9ced4');
+      k.at([0, 0, -0.0015], [0, 0, 0], () => {
+        dials.dial('auxA', 0.055, -0.03, 0.015, '#8d949c');
+        dials.dial('auxB', 0.015, -0.03, 0.015, '#8d949c');
+      });
+      k.hood(0.33, 0.14, 0.15, 0.015, BLACK);
+    });
+    // Upright stack: lidded box on top, vents, radio, three big round knobs
+    k.at([0, 0.82, 0.5], [0.14, 0, 0], () => {
+      k.slab(0.25, 0.28, 0.1, 0.02, [0, 0, 0.045], '#202125');
+      for (const x of [0.058, -0.058]) k.at([x, 0.095, -0.01], [0, 0, 0], () => k.slotVent(0.1, 0.055, '#17181a'));
+      k.at([0, 0, -0.008], [0, 0, 0], () => radioAndClimate(k, 0.215, 0.055, '#1a1b1e', '#c9ced4', 0.012, 0.024));
+    });
+    for (const x of [0.66, -0.66]) k.onDash(s.dash, x, 0.87, 0, () => k.at([0, 0, -0.008], [0, 0, 0], () => k.roundVent(0.036, '#aeb4bb')));
+    k.onDash(s.dash, -0.38, 0.71, 0, () => k.slab(0.38, 0.1, 0.008, 0.014, [0, 0, 0], '#25262a'));
+    // Drilled metal pedals and the famous metal ball of a gear knob
+    for (const [px, pw] of [[0.38, 0.05], [0.27, 0.07], [0.49, 0.06]]) k.slab(pw, 0.075, 0.006, 0.008, [px, 0.445, 0.67], '#b9bfc6', [0.5, 0, 0], true);
+    k.ring(0.052, 0.006, [0, 0.535, 0.24], '#b9bfc6');
+    k.at([0, 0.53, 0.24], [0, 0, 0], () => k.shifter(0.13, '#d2d7dc', true));
+    k.at([0.07, 0.54, 0.06], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
+    doors(k, 0.79, 0.72, 0.1, '#1b1c1f', '#c3c8ce');
+  },
+};
 
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
-  mazda_mx5_na: MAZDA,
+  mazda_mx5_na: MAZDA_NA,
   bmw_e46_compact: E46,
   // Same GLB as the compact, stretched to the coupe's length and height (see GLB_CAR_CONFIGS)
   bmw_e46_coupe: { ...E46, scale: [4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26] },
@@ -1187,6 +1328,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_rx7_fc: RX7_FC,
   nissan_300zx: Z32,
   mazda_929_hb: HB929,
+  lexus_is200: IS200,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

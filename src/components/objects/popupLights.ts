@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { CarDamageState, DAMAGE_PART_IDS, PartStatus } from '../../utils/carDamage';
-import { areHeadlightsOn } from '../../utils/carLights';
-import { isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
+import { arePopupsUp } from '../../utils/carLights';
+import { requestShadowMapUpdate } from '../../utils/renderControl';
 import type { DamageAttachment } from './carDamageRig';
 
 /**
  * Pop-up headlights, shared by every car that has them: `popup` in GLB_CAR_CONFIGS names the lamp meshes
- * and the hinge. They rise when the car's lights go on (`carGroup.userData.headlightsOn`, set by
- * NightLights on every client, so other players' cars need no packet) or with the "1" key.
+ * and the hinge. They rise with the car's lights or when its driver presses "1" (arePopupsUp in carLights.ts).
  */
 export interface PopupConfig {
   /** Lowercase start of the mesh names that belong to the lamps */
@@ -54,13 +53,18 @@ export function addPopupGeometry(t: PopupTemplate, config: PopupConfig, baked: T
 
 /** Seconds for the whole way: about as long as the real motors take */
 const TRAVEL_TIME = 0.75;
+/** Health of a headlight below which its motor jams, and where the lamp then stays */
+const JAM_BELOW = 0.5;
+const JAMMED_AT = 0.45;
 const HOOD = DAMAGE_PART_IDS.indexOf('hood');
 const HEADLIGHTS = [DAMAGE_PART_IDS.indexOf('headlightL'), DAMAGE_PART_IDS.indexOf('headlightR')];
 
 export class PopupLights implements DamageAttachment {
   private readonly nodes: THREE.Group[];
-  /** 0 = closed, 1 = raised */
-  private travel = 0;
+  /** Per lamp: 0 = closed, 1 = raised */
+  private readonly travel = [0, 0];
+  /** Lamp whose motor gave up after a hard hit, -1 = none */
+  private jammed = -1;
 
   constructor(private readonly body: THREE.Object3D, private readonly template: PopupTemplate, paint: THREE.Material) {
     this.nodes = POPUP_NODES.map((name) => {
@@ -75,16 +79,21 @@ export class PopupLights implements DamageAttachment {
       mesh.receiveShadow = true;
       this.nodes[part.side].add(mesh);
     }
-    this.pose();
+    for (const i of [0, 1]) this.pose(i);
   }
 
   /** Every frame; `model` = any object inside the car's group */
   update(dt: number, model: THREE.Object3D): void {
-    const target = areHeadlightsOn(model) || isPopupHeadlightsOpen() ? 1 : 0;
-    if (this.travel === target) return;
+    const up = arePopupsUp(model) ? 1 : 0;
     const step = Math.min(dt, 0.1) / TRAVEL_TIME;
-    this.travel = target > this.travel ? Math.min(1, this.travel + step) : Math.max(0, this.travel - step);
-    this.pose();
+    for (let i = 0; i < 2; i++) {
+      const target = i === this.jammed ? JAMMED_AT : up;
+      const now = this.travel[i];
+      if (now === target) continue;
+      this.travel[i] = target > now ? Math.min(target, now + step) : Math.max(target, now - step);
+      this.pose(i);
+      requestShadowMapUpdate(1);
+    }
   }
 
   /** The lamps sit in the bonnet: they lean and fly off with it, and are gone with a broken headlight */
@@ -94,11 +103,13 @@ export class PopupLights implements DamageAttachment {
       if (node.parent !== parent) parent.add(node);
       node.visible = !state || state.status[HEADLIGHTS[i]] !== PartStatus.Detached;
     });
+    // Everybody sees the same damage, so everybody sees the same lamp stuck
+    const [l, r] = HEADLIGHTS.map((part) => (state ? state.health[part] : 1));
+    this.jammed = Math.min(l, r) < JAM_BELOW ? (l <= r ? 0 : 1) : -1;
   }
 
-  private pose(): void {
-    const t = this.travel;
-    const angle = this.template.angle * (1 - t * t * (3 - 2 * t));
-    for (const node of this.nodes) node.rotation.x = angle;
+  private pose(i: number): void {
+    const t = this.travel[i];
+    this.nodes[i].rotation.x = this.template.angle * (1 - t * t * (3 - 2 * t));
   }
 }

@@ -84,6 +84,7 @@ for (let i = 0; i + 1 < knots.length; i++) for (let k = 0; k < 5; k++) { // Catm
   const [a, b, c, d] = [knots[Math.max(0, i - 1)][1], knots[i][1], knots[i + 1][1], knots[Math.min(knots.length - 1, i + 2)][1]], t = k / 5;
   curve.push([knots[i][0] - STEP * t, 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)]);
 }
+while (curve.at(-1)[0] <= END_X) curve.pop(); // the curve overshoots the end: do not double back to it
 curve.push([END_X, END_Z]);
 const all = [...start(bend, r).slice(0, -1), ...curve].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1).map((p) => p.map((v) => +v.toFixed(1)));
 fs.writeFileSync(new URL('./s67-line.json', import.meta.url), `[\n${all.map((p) => JSON.stringify(p)).join(',\n')}\n]\n`);
