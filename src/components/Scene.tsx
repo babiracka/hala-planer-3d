@@ -1247,6 +1247,10 @@ const WalkthroughController: React.FC<{
       const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : pad.brake;
       const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft ? 1 : Math.max(0, -pad.steer);
       const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight ? 1 : Math.max(0, pad.steer);
+      const steerKeys = Boolean(
+        keys.current['KeyA'] || keys.current['ArrowLeft'] || keys.current['KeyD'] || keys.current['ArrowRight'] ||
+        mobileDriveInput.steerLeft || mobileDriveInput.steerRight
+      );
       const handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake ? 1 : 0;
       const clutchKick =
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick ? 1 : 0;
@@ -1447,7 +1451,7 @@ const WalkthroughController: React.FC<{
         let stepZ = ds.z;
         stepDriftPhysics(
           ds,
-          { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick, drive: localDrive },
+          { throttle, brakeRev, steerLeft, steerRight, steerKeys, handbrake, clutchKick, drive: localDrive },
           spec,
           driftSpec,
           dt,
