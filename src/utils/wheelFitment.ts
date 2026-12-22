@@ -150,6 +150,7 @@ const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [numbe
   bmw_f11_laweta: { front: [11, 62], rear: [17, 42] },
   trabant: { front: [62, 31], rear: [62, -14] },
   mini_cooper_2000: { front: [4, 13], rear: [10, -17] },
+  lexus_is200: { front: [7, 39], rear: [13, 39] },
 };
 
 export interface WheelFit {
