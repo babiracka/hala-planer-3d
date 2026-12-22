@@ -64,10 +64,25 @@ function inBox(b: LampBox, sign: number, x: number, y: number, z: number): boole
   return sx >= b[0] && sx <= b[1] && y >= b[2] && y <= b[3] && z >= b[4] && z <= b[5];
 }
 
+function setGeometry(mesh: THREE.Mesh, pos: number[], uv: number[], col: number[]): void {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (pos.length) g.computeBoundingSphere();
+  mesh.geometry.dispose();
+  mesh.geometry = g;
+  mesh.visible = false;
+}
+
 export class CarLightRig {
   private readonly group = new THREE.Group();
   private readonly meshes = {} as Record<LampGroup, THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>;
-  /** Lamp centres in body space, only of those still in one piece: left / right headlight */
+  /** Pop-up headlights: hung in the moving nodes, sharing the material of `head` */
+  private readonly partMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** What each headlight centre is relative to: the body, or the moving node of a pop-up lamp */
+  readonly headSpace: [THREE.Object3D | null, THREE.Object3D | null] = [null, null];
+  /** Lamp centres in headSpace, only of those still in one piece: left / right headlight */
   readonly headlights: [THREE.Vector3 | null, THREE.Vector3 | null] = [null, null];
   /** What the lamps were cut from */
   body: THREE.Object3D | null = null;
@@ -84,6 +99,14 @@ export class CarLightRig {
       this.group.add(mesh);
       this.meshes[key] = mesh;
     }
+    for (let i = 0; i < 2; i++) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.meshes.head.material);
+      mesh.name = CAR_LIGHTS_NAME;
+      mesh.renderOrder = 3;
+      mesh.visible = false;
+      mesh.raycast = () => undefined;
+      this.partMeshes.push(mesh);
+    }
   }
 
   /**
@@ -93,8 +116,7 @@ export class CarLightRig {
   build(body: THREE.Object3D, spec: CarLightSpec, damageVersion: number): boolean {
     this.detach();
     body.updateWorldMatrix(true, true);
-    _inv.copy(body.matrixWorld).invert();
-    const sources: THREE.Mesh[] = [];
+    let sources: THREE.Mesh[] = [];
     const visit = (o: THREE.Object3D) => {
       if (!o.visible) return;
       const mesh = o as THREE.Mesh;
@@ -103,8 +125,11 @@ export class CarLightRig {
       for (const c of o.children) visit(c);
     };
     visit(body);
+    const found = sources.length > 0;
 
+    _inv.copy(body.matrixWorld).invert();
     this.headlights[0] = this.headlights[1] = null;
+    this.headSpace[0] = this.headSpace[1] = body;
     for (const key of GROUPS) {
       const pos: number[] = [];
       const uv: number[] = [];
@@ -116,25 +141,32 @@ export class CarLightRig {
           if (centre && key === 'head') this.headlights[sign > 0 ? 0 : 1] = centre;
         }
       }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      if (pos.length) g.computeBoundingSphere();
-      const mesh = this.meshes[key];
-      mesh.geometry.dispose();
-      mesh.geometry = g;
-      mesh.visible = false;
+      setGeometry(this.meshes[key], pos, uv, col);
+    }
+    for (let i = 0; i < 2; i++) {
+      const part = spec.headParts && body.getObjectByName(spec.headParts[i]);
+      const pos: number[] = [];
+      const uv: number[] = [];
+      const col: number[] = [];
+      if (part) {
+        sources = [];
+        visit(part);
+        _inv.copy(part.matrixWorld).invert();
+        this.headlights[i] = this.cutLamp(sources, null, 1, pos, uv, col);
+        this.headSpace[i] = part;
+        part.add(this.partMeshes[i]);
+      }
+      setGeometry(this.partMeshes[i], pos, uv, col);
     }
     body.add(this.group);
     this.body = body;
     this.damageVersion = damageVersion;
-    return sources.length > 0;
+    return found;
   }
 
   private cutLamp(
     sources: THREE.Mesh[],
-    box: LampBox,
+    box: LampBox | null,
     sign: number,
     pos: number[],
     uv: number[],
@@ -151,7 +183,7 @@ export class CarLightRig {
       for (let i = 0; i + 2 < count; i += 3) {
         for (let k = 0; k < 3; k++) _v[k].fromBufferAttribute(p, index ? index.getX(i + k) : i + k);
         const [a, b, c] = _v;
-        if (!inBox(box, sign, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3)) continue;
+        if (box && !inBox(box, sign, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3)) continue;
         for (const v of _v) {
           v.applyMatrix4(_rel);
           bounds.expandByPoint(v);
@@ -165,7 +197,7 @@ export class CarLightRig {
     if (tris < MIN_TRIANGLES) return null;
 
     // Halo: an upright quad just outside the glass
-    const front = box[5] > 0;
+    const front = !box || box[5] > 0;
     const centre = bounds.getCenter(new THREE.Vector3());
     const hw = (bounds.max.x - bounds.min.x) * 0.5 + 0.17;
     const hh = (bounds.max.y - bounds.min.y) * 0.5 + 0.17;
@@ -184,11 +216,14 @@ export class CarLightRig {
     const mesh = this.meshes[key];
     mesh.visible = r > 0 && mesh.geometry.getAttribute('position')?.count > 0;
     mesh.material.color.setRGB(r, g, b);
+    if (key !== 'head') return;
+    for (const part of this.partMeshes) part.visible = r > 0 && part.geometry.getAttribute('position')?.count > 0;
   }
 
   /** Take the lamps off the car; the rig (with its materials) can be used for another one */
   detach(): void {
     this.group.removeFromParent();
+    for (const part of this.partMeshes) part.removeFromParent();
     this.body = null;
   }
 
@@ -198,5 +233,6 @@ export class CarLightRig {
       this.meshes[key].geometry.dispose();
       this.meshes[key].material.dispose();
     }
+    for (const part of this.partMeshes) part.geometry.dispose();
   }
 }

@@ -14,6 +14,12 @@ export type LampBox = readonly [number, number, number, number, number, number];
 export interface CarLightSpec {
   /** Lamps on the left side; the right one is mirrored. A box across the centre line stays single */
   head?: LampBox[];
+  /**
+   * Pop-up headlights instead of `head`: names of the moving nodes in the car body, [left, right]. The
+   * whole lamp glass inside them glows and moves along. Node with no rotation of its own = lamp raised,
+   * facing +Z. Whoever animates the nodes asks areHeadlightsOn(carGroup).
+   */
+  headParts?: readonly [string, string];
   /** Position light at night, brake light when braking */
   tail: LampBox[];
   /** Lit only when braking (third brake light): leave out if the real car has none */
@@ -118,6 +124,14 @@ export function carLightFlags(throttle: number, brake: number, vFwd: number, gea
   let braking = gas && (manual && reverse ? vFwd > ROLLING : vFwd < -ROLLING);
   if (pedal) braking ||= manual || vFwd > ROLLING || (!reverse && vFwd < -ROLLING);
   return (braking ? LIGHT_BRAKE : 0) | (reverse && (manual || !braking) ? LIGHT_REVERSE : 0);
+}
+
+/**
+ * Are the headlights of this car (its group, own or remote) on right now? NightLights keeps the flag up
+ * to date; pop-up headlights read it every frame.
+ */
+export function areHeadlightsOn(carGroup: THREE.Object3D): boolean {
+  return carGroup.userData.headlightsOn === true;
 }
 
 /** Lights of the car driven on this device, written by the driving loop */

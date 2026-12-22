@@ -169,6 +169,7 @@ interface NightLightsProps {
 
 interface LitCar {
   id: string;
+  group: THREE.Group;
   rig: CarLightRig;
 }
 
@@ -199,7 +200,10 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
     useEffect(() => {
       const lit = litRigs.current;
       return () => {
-        lit.forEach((c) => c.rig.dispose());
+        lit.forEach((c) => {
+          c.rig.dispose();
+          c.group.userData.headlightsOn = false;
+        });
         lit.clear();
         spareRigs.current.forEach((r) => r.dispose());
         spareRigs.current = [];
@@ -277,12 +281,13 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             entry.rig.detach();
             spareRigs.current.push(entry.rig);
             lit.delete(car.id);
+            entry.group.userData.headlightsOn = false;
           }
           continue;
         }
         used++;
         if (!entry) {
-          entry = { id: car.id, rig: spareRigs.current.pop() ?? new CarLightRig() };
+          entry = { id: car.id, group: g, rig: spareRigs.current.pop() ?? new CarLightRig() };
           lit.set(car.id, entry);
         }
         const rig = entry.rig;
@@ -296,6 +301,8 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             ? localCarLights.carId === car.id ? localCarLights.flags : 0
             : remoteCarStatesRef?.current.get(car.id)?.lights ?? 0;
         showLights(rig, flags, lamps);
+        entry.group = g;
+        g.userData.headlightsOn = on;
         if (car.id === towId) {
           towFlags = flags;
           towLit = true;
@@ -310,12 +317,22 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         // On a trailer the car stands too high for its lamps to reach the road like this
         if (e[13] - getGroundY(e[12], e[14]) > 0.35) continue;
         litGate = gateOpen;
-        for (const lamp of rig.headlights) {
-          if (!lamp) continue;
-          _p.copy(lamp).applyMatrix4(body.matrixWorld);
+        for (let i = 0; i < 2; i++) {
+          const lamp = rig.headlights[i];
+          const space = rig.headSpace[i];
+          if (!lamp || !space) continue;
+          let k = 0.5 * lamps;
+          if (space !== body) {
+            // A pop-up lamp throws its beam only once it is up and looks ahead
+            space.updateWorldMatrix(true, false);
+            const p = space.matrixWorld.elements;
+            const ahead = (p[8] * e[8] + p[9] * e[9] + p[10] * e[10]) / (Math.hypot(p[8], p[9], p[10]) || 1);
+            k *= THREE.MathUtils.smoothstep(ahead, 0.8, 0.98);
+            if (k <= 0) continue;
+          }
+          _p.copy(lamp).applyMatrix4(space.matrixWorld);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
-          const k = 0.5 * lamps;
           beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isAway(_p.x, _p.z) ? null : reachesPoint);
         }
         if (flags && !(car.id === towId && trailerRig.current?.body)) {
@@ -331,6 +348,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           entry.rig.detach();
           spareRigs.current.push(entry.rig);
           lit.delete(id);
+          entry.group.userData.headlightsOn = false;
         });
       }
 
