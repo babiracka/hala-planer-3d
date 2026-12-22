@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
+import { ArticulatedTrailer } from './ArticulatedTrailer';
 import type { CarTuning } from '../../utils/carTuning';
 
 const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
@@ -393,6 +394,15 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
         </GlbErrorBoundary>
       ) : (
         fallbackMesh
+      )}
+
+      {/* Articulated car trailer ("laweta") pivoting on Bogdan's BMW F11 rear tow hitch */}
+      {kind === 'bmw_f11_laweta' && (
+        <GlbErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <ArticulatedTrailer />
+          </Suspense>
+        </GlbErrorBoundary>
       )}
 
       {/* === INTERACTIVE SWUNG-OPEN DRIVER DOOR (during walkthrough) === */}

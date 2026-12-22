@@ -1057,15 +1057,14 @@ const WalkthroughController: React.FC<{
           rt.phaseTime += dt;
           const u = Math.min(1, rt.phaseTime / 1.9);
           const ease = u * u * (3 - 2 * u);
-          const sinB = Math.sin(rt.bRotY);
-          const cosB = Math.cos(rt.bRotY);
-          const deckX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
-          const deckZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
-          const deckY = getGroundY(rt.bx, rt.bz) + TRAILER_DECK_LOCAL_Y;
+          const deckX = rt.trailerDeckX;
+          const deckZ = rt.trailerDeckZ;
+          const deckY = getGroundY(deckX, deckZ) + TRAILER_DECK_LOCAL_Y;
+          const deckYaw = rt.trailerWorldYaw;
           const cx = rt.loadStartX + (deckX - rt.loadStartX) * ease;
           const cz = rt.loadStartZ + (deckZ - rt.loadStartZ) * ease;
           const cy = rt.loadStartY + (deckY - rt.loadStartY) * ease;
-          const dYaw = Math.atan2(Math.sin(rt.bRotY - rt.loadStartRotY), Math.cos(rt.bRotY - rt.loadStartRotY));
+          const dYaw = Math.atan2(Math.sin(deckYaw - rt.loadStartRotY), Math.cos(deckYaw - rt.loadStartRotY));
           const cRot = rt.loadStartRotY + dYaw * ease;
           ds.x = cx;
           ds.z = cz;
@@ -1089,18 +1088,18 @@ const WalkthroughController: React.FC<{
             bGrp.rotation.order = 'YXZ';
             bGrp.rotation.set(0, rt.bRotY, 0);
           }
-          const sinB = Math.sin(rt.bRotY);
-          const cosB = Math.cos(rt.bRotY);
-          const deckX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
-          const deckZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
-          const deckY = bGroundY + TRAILER_DECK_LOCAL_Y;
+          // Lock carried car onto the ARTICULATED trailer deck pose!
+          const deckX = rt.trailerDeckX;
+          const deckZ = rt.trailerDeckZ;
+          const deckY = getGroundY(deckX, deckZ) + TRAILER_DECK_LOCAL_Y;
+          const deckYaw = rt.trailerWorldYaw;
           ds.x = deckX;
           ds.z = deckZ;
-          ds.rotY = rt.bRotY;
+          ds.rotY = deckYaw;
           if (carGroup) {
             carGroup.position.set(deckX, deckY, deckZ);
             carGroup.rotation.order = 'YXZ';
-            carGroup.rotation.set(0, rt.bRotY, 0);
+            carGroup.rotation.set(0, deckYaw, 0);
           }
           updateBogdanSnapshot(
             'driving_to_track',
@@ -1117,12 +1116,9 @@ const WalkthroughController: React.FC<{
           rt.phaseTime += dt;
           const u = Math.min(1, rt.phaseTime / 1.7);
           const ease = u * u * (3 - 2 * u);
-          const bGroundY = getGroundY(rt.bx, rt.bz);
-          const sinB = Math.sin(rt.bRotY);
-          const cosB = Math.cos(rt.bRotY);
-          const startX = rt.bx + sinB * TRAILER_DECK_LOCAL_Z;
-          const startZ = rt.bz + cosB * TRAILER_DECK_LOCAL_Z;
-          const startY = bGroundY + TRAILER_DECK_LOCAL_Y;
+          const startX = rt.trailerDeckX;
+          const startZ = rt.trailerDeckZ;
+          const startY = getGroundY(startX, startZ) + TRAILER_DECK_LOCAL_Y;
           // Roll straight off into the Tor Krzywa red-white cone entry chute (triggers lap timer prompt!)
           const endX = 94.5;
           const endZ = 264.8;
@@ -1298,8 +1294,8 @@ const WalkthroughController: React.FC<{
         }
         chaseYaw += lookOffsetYaw.current;
 
-        const camDist = car.kind === 'bmw_f11_laweta' ? 11.4 : insideHall ? 4.35 : 5.65;
-        const camHeight = carGroundY + (car.kind === 'bmw_f11_laweta' ? 3.2 : insideHall ? 1.95 : 2.35);
+        const camDist = car.kind === 'bmw_f11_laweta' ? 10.6 : insideHall ? 4.35 : 5.65;
+        const camHeight = carGroundY + (car.kind === 'bmw_f11_laweta' ? 3.0 : insideHall ? 1.95 : 2.35);
         const desiredCamX = ds.x - Math.sin(chaseYaw) * camDist;
         const desiredCamZ = ds.z - Math.cos(chaseYaw) * camDist;
         const desiredLookX = ds.x + sinR * 1.4;
@@ -1334,7 +1330,7 @@ const WalkthroughController: React.FC<{
         // Driver sits authentically on the LEFT side (LHD) of the full-width cabin
         const driverLocalX = COCKPIT_DRIVER_X;
         const driverLocalY = Math.max(1.04, spec.height * 0.79);
-        const driverLocalZ = car.kind === 'bmw_f11_laweta' ? 3.65 : spec.length * 0.14; // Clear view over hood & out windshield
+        const driverLocalZ = spec.length * 0.14; // Clear view over hood & out windshield
 
         const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
         const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
@@ -1422,11 +1418,9 @@ const WalkthroughController: React.FC<{
       ) {
         const bogdan = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
         if (bogdan && bogdan.x < 10) {
-          const sinB = Math.sin(bogdan.rotationY);
-          const cosB = Math.cos(bogdan.rotationY);
-          // Trailer rear/deck center world position
-          const tx = bogdan.x + sinB * -4.2;
-          const tz = bogdan.z + cosB * -4.2;
+          // Use the live articulated trailer deck position for proximity detection
+          const tx = bogdanRuntime.trailerDeckX;
+          const tz = bogdanRuntime.trailerDeckZ;
           const distToTrailer = Math.hypot(ds.x - tx, ds.z - tz);
           if (distToTrailer < 7.2) {
             if (bogdanRuntime.phase === 'idle' && !bogdanRuntime.dismissedNearTrailer) {

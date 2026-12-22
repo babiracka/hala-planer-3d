@@ -69,10 +69,10 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     keepMirrorWidth: true,
   },
   bmw_f11_laweta: {
-    url: '/models/bogdan_bmw_laweta.glb',
+    url: '/models/bmw_f11_bogdan.glb',
     yawOffset: 0,
     paintKeywords: ['bmw_carpaint'],
-    uniformScale: true,
+    keepMirrorWidth: true,
   },
   trabant: {
     url: '/models/trans_trabant.glb',
@@ -104,7 +104,7 @@ useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/trans_trabant.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/bogdan_bmw_laweta.glb');
+useGLTF.preload('/models/bmw_f11_bogdan.glb');
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
 interface WheelPlacement {

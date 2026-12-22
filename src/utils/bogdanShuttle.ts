@@ -29,8 +29,8 @@ export const BOGDAN_HOME = {
   rotY: 0,
 } as const;
 
-/** Local offset of a carried car resting on Bogdan's trailer deck */
-export const TRAILER_DECK_LOCAL_Z = -3.17;
+/** Local offset of a carried car resting on Bogdan's articulated trailer deck */
+export const TRAILER_DECK_LOCAL_Z = -6.67;
 export const TRAILER_DECK_LOCAL_Y = 0.58;
 
 /** Verified obstacle-free route from the hall entrance yard to Tor Krzywa entry chute */
@@ -66,10 +66,14 @@ export interface BogdanShuttleRuntime {
   phase: BogdanShuttlePhase;
   bogdanId: string | null;
   playerCarId: string | null;
-  /** Live world pose of Bogdan's BMW F11 + trailer during autonomous movement */
+  /** Live world pose of Bogdan's BMW F11 during autonomous movement */
   bx: number;
   bz: number;
   bRotY: number;
+  /** Live world pose of the articulated trailer deck (updated at 60 FPS by ArticulatedTrailer) */
+  trailerDeckX: number;
+  trailerDeckZ: number;
+  trailerWorldYaw: number;
   /** Saved player car start pose during loading / unloading interpolation */
   loadStartX: number;
   loadStartZ: number;
@@ -89,6 +93,9 @@ export const bogdanRuntime: BogdanShuttleRuntime = {
   bx: BOGDAN_HOME.x,
   bz: BOGDAN_HOME.z,
   bRotY: BOGDAN_HOME.rotY,
+  trailerDeckX: BOGDAN_HOME.x,
+  trailerDeckZ: BOGDAN_HOME.z - 6.67,
+  trailerWorldYaw: BOGDAN_HOME.rotY,
   loadStartX: 0,
   loadStartZ: 0,
   loadStartY: 0,
