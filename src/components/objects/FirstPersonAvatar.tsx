@@ -2,8 +2,79 @@ import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { SceneObject } from '../../types';
+import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
+
+/** Synthesizes a playful Minecraft-style crunchy chomp sound via Web Audio API */
+let crunchNoiseBuf: AudioBuffer | null = null;
+function playKebabChomp(isFinishGulp = false): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  resumeOnGesture();
+  const t = ctx.currentTime;
+
+  if (isFinishGulp) {
+    // Classic tiny satisfied finishing "gulp / burp" pitch glide
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, t);
+    osc.frequency.exponentialRampToValueAtTime(92, t + 0.16);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.19);
+    return;
+  }
+
+  // Create short crisp noise buffer once
+  if (!crunchNoiseBuf || crunchNoiseBuf.sampleRate !== ctx.sampleRate) {
+    const len = Math.floor(ctx.sampleRate * 0.12);
+    crunchNoiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = crunchNoiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      // Granular crunchy envelope (Minecraft-like bite crackle!)
+      const env = Math.sin((i / len) * Math.PI);
+      const grain = i % 37 < 14 ? 1.0 : 0.35;
+      ch[i] = (Math.random() * 2 - 1) * env * grain;
+    }
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = crunchNoiseBuf;
+  src.playbackRate.value = 0.85 + Math.random() * 0.38;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1350 + Math.random() * 900;
+  bp.Q.value = 1.3;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.28, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+  src.connect(bp);
+  bp.connect(g);
+  g.connect(ctx.destination);
+  src.start(t);
+
+  // Crisp low pop/snap of the bite
+  const pop = ctx.createOscillator();
+  pop.type = 'triangle';
+  pop.frequency.setValueAtTime(240 + Math.random() * 90, t);
+  pop.frequency.exponentialRampToValueAtTime(78, t + 0.05);
+  const pg = ctx.createGain();
+  pg.gain.setValueAtTime(0.18, t);
+  pg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+  pop.connect(pg);
+  pg.connect(ctx.destination);
+  pop.start(t);
+  pop.stop(t + 0.06);
+}
 
 /** Shared materials for the first-person avatar body & 3D kebabs */
 const FP_MATS = {
@@ -148,6 +219,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     idleT: 0,
     lastEatSeq: 0,
     eatTimer: 0,
+    lastChompStep: -1,
+    playedFinishGulp: false,
   });
 
   const forwardVec = useMemo(() => new THREE.Vector3(), []);
@@ -174,6 +247,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
       st.lastEatSeq = eatKebabSeq;
       if (eatKebabSeq > 0) {
         st.eatTimer = EAT_DURATION_SEC;
+        st.lastChompStep = -1;
+        st.playedFinishGulp = false;
       }
     }
     if (st.eatTimer > 0) {
@@ -232,10 +307,21 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
             bitePull = Math.sin(localBite * Math.PI);
             const remaining = Math.max(0, 1 - (biteIdx + (localBite > 0.55 ? 1 : 0)) / 3);
             kebabScaleY = remaining;
+
+            // Play 9 rhythmic Minecraft-style crunchy chomps across the 3 bites!
+            const chompStep = Math.floor(((u - 0.18) / 0.67) * 9);
+            if (chompStep !== st.lastChompStep && chompStep >= 0 && chompStep < 9) {
+              st.lastChompStep = chompStep;
+              playKebabChomp(false);
+            }
           } else {
             const p = (u - 0.85) / 0.15;
             lift = 1 - p * p * (3 - 2 * p);
             kebabScaleY = 0;
+            if (!st.playedFinishGulp) {
+              st.playedFinishGulp = true;
+              playKebabChomp(true);
+            }
           }
 
           // Place hand + kebab right in front of the player's eyes/mouth in camera space!
