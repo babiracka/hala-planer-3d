@@ -260,7 +260,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   mazda_rx7_fc: {
     drivetrain: 'RWD',
     maxSpeedOutside: 19.0,
-    aeroDrag: 0.00031,
+    aeroDrag: 0.00025,
     maxSpeedInside: 7.4,
     maxReverseSpeed: 4.0,
     engineAccel: 8.9,
