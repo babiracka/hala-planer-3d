@@ -15,6 +15,7 @@ import {
   FWD_DIFFERENTIAL_OPTIONS,
   getRideHeightRange,
   getStockTire,
+  getTireRanges,
   getTireSize,
   isLowerOnlyCar,
   LOWER_ONLY_ERROR,
@@ -96,11 +97,12 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
   }
   if (cat === 'tires') {
     const stock = getStockTire(kind);
+    const ranges = getTireRanges(kind);
     return [
       { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: TIRE_COMPOUNDS },
-      { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: TUNING_LIMITS.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
-      { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: TUNING_LIMITS.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
-      { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: TUNING_LIMITS.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
+      { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: ranges.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
+      { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: ranges.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
+      { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: ranges.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
       { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Im węższa opona, tym mocniejszy' },
     ];
   }
@@ -140,6 +142,8 @@ function rowValue(row: Row, t: CarTuning): number {
   const v = t[row.key];
   // An option this car doesn't have (its kind was changed) counts as the factory one
   if (row.type === 'choice' && !row.options[Number(v)]) return 0;
+  // A saved value past this car's range shows as the size that is really fitted
+  if (row.type === 'num') return Math.max(row.range.min, Math.min(row.range.max, Number(v)));
   return typeof v === 'boolean' ? (v ? 1 : 0) : v;
 }
 
