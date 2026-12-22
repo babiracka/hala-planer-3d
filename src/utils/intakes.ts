@@ -47,6 +47,8 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
     case 'n63':
     case '13brew':
     case 'rb26dett':
+    case '13bt':
+    case 'f2t':
       return 'turbo';
     case 'w11':
       return 'compressor';
