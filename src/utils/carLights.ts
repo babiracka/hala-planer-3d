@@ -101,6 +101,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.53, 0.72, 0.6, 0.67, -1.71, -1.55]],
     material: /matte__6eff1|m_0021_darkred|vehiclelights2|translucent_glass/,
   },
+  range_rover_p38: {
+    head: [[0.4, 0.8, 0.77, 1.0, 1.9, 2.36]],
+    tail: [[0.47, 1.0, 0.78, 0.94, -2.36, -2.1]],
+    reverse: [[0.47, 0.66, 0.94, 1.01, -2.36, -2.2]],
+    material: /^(glass_headlight|lamp_red|lamp_smoke)$/,
+  },
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

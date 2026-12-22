@@ -2,7 +2,7 @@ import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
 import type { CarCollisionHit } from './turningPath';
-import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
+import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
 import { DIFF_LOCK, Differential, DifferentialKind, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
@@ -75,6 +75,8 @@ export interface CarDriftSpec {
   suspZeta: number;
   /** Bump-stop compression travel (m) */
   suspTravel: number;
+  /** 0..1: how much of the grip loss and drag of gravel and grass this car shrugs off (missing = none) */
+  offroad?: number;
 }
 
 export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
@@ -257,6 +259,30 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspFreqHz: 1.55,
     suspZeta: 0.42,
     suspTravel: 0.055,
+  },
+  // Two tonnes on soft air springs, permanent 4x4: slow, leans a lot, doesn't care about grass
+  range_rover_p38: {
+    drivetrain: 'AWD',
+    maxSpeedOutside: 14.0,
+    aeroDrag: 0.00035, // -> ~163 km/h
+    maxSpeedInside: 6.2,
+    maxReverseSpeed: 3.4,
+    engineAccel: 5.6,
+    brakeDecel: 10.4,
+    maxSteerNormal: 0.55,
+    maxSteerDrift: 0.7,
+    frontStiffness: 4.3,
+    rearStiffness: 4.3,
+    frontGrip: 1.02,
+    rearGrip: 1.2,
+    throttleOversteer: 0.3,
+    inertiaFactor: 1.3,
+    rollFactor: 0.0135,
+    pitchFactor: 0.0085,
+    suspFreqHz: 1.05,
+    suspZeta: 0.24,
+    suspTravel: 0.11,
+    offroad: 0.6,
   },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
@@ -619,14 +645,41 @@ const SURF: SurfaceContact = {
 };
 const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0, 0];
 
+const offroadCache = new Map<number, readonly SurfaceParams[]>();
+
+/** Surface table as this car feels it: loose ground is nearer to concrete for a real off-roader */
+function surfacesFor(offroad = 0): readonly SurfaceParams[] {
+  if (!(offroad > 0)) return SURFACE_PARAMS;
+  let table = offroadCache.get(offroad);
+  if (!table) {
+    const up = (k: number) => k + Math.max(0, 1 - k) * offroad;
+    table = SURFACE_PARAMS.map((p, i) =>
+      i === Surface.Gravel || i === Surface.Grass
+        ? {
+            ...p,
+            longGrip: up(p.longGrip),
+            latGrip: up(p.latGrip),
+            stiffness: up(p.stiffness),
+            topSpeed: up(p.topSpeed),
+            rollRes: p.rollRes * (1 - offroad),
+            rollDrag: p.rollDrag * (1 - offroad),
+          }
+        : p
+    );
+    offroadCache.set(offroad, table);
+  }
+  return table;
+}
+
 /** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
 export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
   const ws = ds.wheelSurfaces;
   sampleWheelSurfaces(ds.x, ds.z, ds.rotY, carSpec.width, carSpec.length, ws);
-  const fl = SURFACE_PARAMS[ws[0]] ?? SURFACE_PARAMS[Surface.Concrete];
-  const fr = SURFACE_PARAMS[ws[1]] ?? SURFACE_PARAMS[Surface.Concrete];
-  const rl = SURFACE_PARAMS[ws[2]] ?? SURFACE_PARAMS[Surface.Concrete];
-  const rr = SURFACE_PARAMS[ws[3]] ?? SURFACE_PARAMS[Surface.Concrete];
+  const params = surfacesFor(CAR_DRIFT_SPECS[carSpec.kind]?.offroad);
+  const fl = params[ws[0]] ?? SURFACE_PARAMS[Surface.Concrete];
+  const fr = params[ws[1]] ?? SURFACE_PARAMS[Surface.Concrete];
+  const rl = params[ws[2]] ?? SURFACE_PARAMS[Surface.Concrete];
+  const rr = params[ws[3]] ?? SURFACE_PARAMS[Surface.Concrete];
   // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
   const flLong = fl.longGrip * (WEATHER_GRIP_LONG[ws[0]] ?? 1);
   const frLong = fr.longGrip * (WEATHER_GRIP_LONG[ws[1]] ?? 1);

@@ -17,6 +17,7 @@ import { isAway } from './s67';
 export const TOW_HOOKS: Partial<Record<ObjectKind, number>> = {
   bmw_f11_laweta: -2.52,
   subaru_forester_mk2: -2.3,
+  range_rover_p38: -2.33,
 };
 
 /** Coupler to axles (m): also where the coupler is in the model */
