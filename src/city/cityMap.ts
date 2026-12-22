@@ -1,7 +1,6 @@
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
-import { registerMapLayer, registerMapPlace, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
+import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { CITY_BOUNDS } from './bounds';
-import { lonLatToHall } from './geo';
 
 /** The city on the minimap and the big map: outlines read from the same tiles the 3D city is built from */
 
@@ -65,6 +64,3 @@ export function registerCityMap(): void {
   };
   overview();
 }
-
-const [x, z] = lonLatToHall(17.0322, 51.1097);
-registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
