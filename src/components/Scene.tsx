@@ -1040,9 +1040,10 @@ const WalkthroughController: React.FC<{
       let crankShakeY = 0;
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
-      if (isBogdanCarryingPlayer() && bogdanRuntime.playerCarId === activeCarId && bogdanRuntime.bogdanId) {
+      const activeBogdanId = bogdanRuntime.bogdanId;
+      if (isBogdanCarryingPlayer() && bogdanRuntime.playerCarId === activeCarId && activeBogdanId) {
         const rt = bogdanRuntime;
-        const bGrp = carGroupRefs.current[rt.bogdanId];
+        const bGrp = carGroupRefs.current[activeBogdanId];
         ds.vx = 0;
         ds.vz = 0;
         ds.vFwd = 0;

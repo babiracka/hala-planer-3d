@@ -182,7 +182,7 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   bmw_f11_laweta: {
     ...BASE,
     name: 'BMW F11 3.0 R6',
-    layout: 'i6',
+    layout: 'inline6',
     cylinders: 6,
     idleRpm: 680,
     redlineRpm: 5800,
