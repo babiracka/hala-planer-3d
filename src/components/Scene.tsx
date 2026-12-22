@@ -689,9 +689,10 @@ const WalkthroughController: React.FC<{
     if (prevId && prevId !== drivingCarId && driveState.current.carId === prevId) {
       const ds = driveState.current;
       const car = objectsRef.current.find((o) => o.id === prevId);
+      // Not rounded: a car resting against a wall would round into it and be stuck on re-entry
       updateObjRef.current(prevId, {
-        x: Math.round(ds.x * 100) / 100,
-        z: Math.round(ds.z * 100) / 100,
+        x: ds.x,
+        z: ds.z,
         rotationY: ds.rotY,
       });
 
