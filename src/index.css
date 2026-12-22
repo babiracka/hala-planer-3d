@@ -2409,7 +2409,9 @@ a.mobile-menu-item {
   z-index: 45;
   pointer-events: none;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   max-width: calc(100vw - 24px);
 }
 
@@ -2417,6 +2419,61 @@ a.mobile-menu-item {
 .track-timer-overlay.trailer-hud {
   top: 118px;
   z-index: 44;
+}
+
+/* Room for the sectors under the lap clock */
+@media (min-width: 601px), (orientation: landscape) {
+  body:has(.lap-splits) .track-timer-overlay.trailer-hud {
+    top: 146px;
+  }
+}
+
+.lap-splits {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: #94a3b8;
+}
+
+.lap-sector {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.lap-sector.purple strong,
+.f1-sectors .fastest {
+  color: #d8b4fe;
+}
+
+.lap-sector.green strong {
+  color: #4ade80;
+}
+
+.lap-sector.yellow strong {
+  color: #fde047;
+}
+
+.lap-delta {
+  min-width: 52px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 14px;
+  text-align: right;
+}
+
+.lap-delta.faster {
+  color: #4ade80;
+}
+
+.lap-delta.slower {
+  color: #f87171;
 }
 
 /* Upright phone: the standings take the top, so sit just above the driving buttons */
@@ -2611,6 +2668,19 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
   }
 }
 
+/* ...and on both tracks under the sectors while a lap is running (on a wide screen they fit beside it) */
+@media (max-width: 640px) {
+  body:has(.lap-splits) .f1-tower.f1-tower.mobile {
+    top: 170px;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 481px) {
+  body:has(.lap-splits) .viewport-wrap > .minimap.is-mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 170px);
+  }
+}
+
 .f1-tower-header {
   display: flex;
   align-items: center;
@@ -2721,12 +2791,25 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
 
 .f1-tower-row {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 0;
   align-items: center;
   gap: 7px;
   padding: 5px 10px 5px 7px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 12px;
   color: #e2e8f0;
+}
+
+.f1-sectors {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 12px;
+  color: #94a3b8;
 }
 
 .f1-tower-row:last-child {
@@ -2858,7 +2941,8 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
 
 @media (max-width: 640px) {
   /* The way back must stay on screen: a full bar breaks into two rows */
-  .poznan-bar {
+  .poznan-bar,
+  .track-timer-bar.running {
     width: max-content;
     max-width: calc(100vw - 24px);
     flex-shrink: 0;

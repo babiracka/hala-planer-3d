@@ -61,6 +61,7 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   bmw_f11_laweta: { widthIn: 8, etMm: 30 },
   trabant: { widthIn: 4, etMm: 30 },
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
+  range_rover_p38: { widthIn: 7, etMm: 57 },
   mazda_rx7_fc: { widthIn: 7, etMm: 40 },
   nissan_300zx: { widthIn: 7.5, etMm: 45 },
 };

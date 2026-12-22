@@ -361,7 +361,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
         ) : (
           <>
             {/* === LIFT BUTTON UNDER THE CROSSHAIR (goes before a car or sofa nearby, like the E key) === */}
-            {liftAim && <LiftHint button={liftAim.button} />}
+            {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
             {/* === NEARBY CAR INTERACTION PROMPT === */}
             {!liftAim && nearbyCar && (
