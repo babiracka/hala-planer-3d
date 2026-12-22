@@ -137,7 +137,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 
-function findMirrorBoxes(sources: DamageSplitSource[]): MirrorBoxes {
+/** Boxes around the two door mirrors; the interior mirror (same material, near the centre line) is ignored */
+function findMirrorBoxes(sources: DamageSplitSource[], cx: number, halfW: number): MirrorBoxes {
   const left = new THREE.Box3();
   const right = new THREE.Box3();
   for (const src of sources) {
@@ -145,7 +146,8 @@ function findMirrorBoxes(sources: DamageSplitSource[]): MirrorBoxes {
     const pos = src.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
       _p.fromBufferAttribute(pos, i);
-      (_p.x >= 0 ? left : right).expandByPoint(_p);
+      if (Math.abs(_p.x - cx) < halfW * 0.5) continue;
+      (_p.x >= cx ? left : right).expandByPoint(_p);
     }
   }
   const grow = (b: THREE.Box3): THREE.Box3 | null => {
@@ -242,7 +244,7 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
   const height = Math.max(0.01, carBox.max.y - carBox.min.y);
   const minY = carBox.min.y;
 
-  const mirrors = findMirrorBoxes(sources);
+  const mirrors = findMirrorBoxes(sources, cx, halfW);
   const mirrorFromMaterial = Boolean(mirrors.left && mirrors.right);
 
   const body: DamageSplitPiece[] = [];
