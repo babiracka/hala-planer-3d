@@ -48,7 +48,7 @@ export interface GlbCarConfig {
   uniformScale?: boolean;
   /** Upright tailgate: the default cut would take the rear corners and a piece of the roof too */
   tailgate?: TailgateLimits;
-  /** Pop-up headlights: raised with the lights or key '1' */
+  /** Pop-up headlights: raised with the lights or by the driver */
   popup?: PopupConfig;
   /** Upper edge of the front doors as a share of the car's height, when the default cuts below the window */
   doorTop?: number;

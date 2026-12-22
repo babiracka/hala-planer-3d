@@ -17,7 +17,7 @@ export interface CarLightSpec {
   /**
    * Pop-up headlights instead of `head`: names of the moving nodes in the car body, [left, right] (one
    * node carrying both lamps: the same name twice). All the lamp glass inside them glows and moves
-   * along. Whoever animates the nodes asks areHeadlightsOn(any object of the car).
+   * along. Whoever animates the nodes asks arePopupsUp(any object of the car).
    */
   headParts?: readonly [string, string];
   /** The moving nodes' rotation.x with the lamps up and facing +Z */
@@ -54,12 +54,18 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.4, 0.53, 0.62, 0.78, -1.9, -1.82]],
     material: /redglass|clearglass/,
   },
+  // Tail boxes leave out the amber indicator and the white reverse lamp in the middle
   mazda_mx5_na: {
     headParts: ['popup_l', 'popup_r'],
-    tail: [[0.45, 0.78, 0.52, 0.8, -2, -1.55]],
-    reverse: [[0.3, 0.45, 0.4, 0.8, -2, -1.55]],
-    stop: [[-0.12, 0.12, 0.5, 0.85, -2, -1.75]],
-    material: /^material\.0(08|09|12)$/,
+    tail: [
+      [0.3, 0.72, 0.55, 0.61, -1.95, -1.6],
+      [0.3, 0.72, 0.44, 0.49, -1.95, -1.6],
+      [0.46, 0.53, 0.49, 0.55, -1.95, -1.6],
+      [0.3, 0.38, 0.49, 0.55, -1.95, -1.6],
+    ],
+    reverse: [[0.38, 0.46, 0.49, 0.55, -1.95, -1.6]],
+    stop: [[-0.12, 0.12, 0.58, 0.65, -1.95, -1.75]],
+    material: /^(headlight_lens|bulb|lamps)$/,
   },
   bmw_e46_compact: E46,
   bmw_e46_coupe: scaled(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),
@@ -159,21 +165,48 @@ export function carLightFlags(throttle: number, brake: number, vFwd: number, gea
   return (braking ? LIGHT_BRAKE : 0) | (reverse && (manual || !braking) ? LIGHT_REVERSE : 0);
 }
 
-/**
- * Are the headlights on right now? Takes the group of a car (own or remote) or anything inside it.
- * NightLights keeps `userData.headlightsOn` of the group up to date; pop-up headlights ask every frame.
- */
-export function areHeadlightsOn(part: THREE.Object3D): boolean {
+/** What the driver did with the pop-up headlights: nothing (they follow the lights), raised or closed by hand */
+export const POPUP_AUTO = 0;
+export const POPUP_UP = 1;
+export const POPUP_DOWN = 2;
+
+export function hasPopups(kind: ObjectKind): boolean {
+  return CAR_LIGHTS[kind]?.headParts !== undefined;
+}
+
+/** Should the pop-up headlights of this car be up? NightLights keeps `userData` of the car's group up to date */
+export function arePopupsUp(part: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = part; o; o = o.parent) {
-    if (o.userData.headlightsOn !== undefined) return o.userData.headlightsOn === true;
+    if (o.userData.headlightsOn === undefined) continue;
+    return o.userData.popups ? o.userData.popups === POPUP_UP : o.userData.headlightsOn === true;
   }
   return false;
 }
 
 /** Lights of the car driven on this device, written by the driving loop */
-export const localCarLights = { carId: null as string | null, flags: 0 };
+export const localCarLights = { carId: null as string | null, flags: 0, popups: POPUP_AUTO, headlightsOn: false };
+
+/** The driver's switch: raise the pop-ups by hand, or close them, until the lights next go on or off */
+export function toggleLocalPopups(): void {
+  const { popups, headlightsOn } = localCarLights;
+  const up = popups === POPUP_AUTO ? headlightsOn : popups === POPUP_UP;
+  localCarLights.popups = up === headlightsOn ? (up ? POPUP_DOWN : POPUP_UP) : POPUP_AUTO;
+}
+
+/** NightLights tells whether the driven car has its headlights on */
+export function publishLocalHeadlights(on: boolean): void {
+  if (localCarLights.headlightsOn === on) return;
+  localCarLights.headlightsOn = on;
+  localCarLights.popups = POPUP_AUTO;
+}
+
+/** Untrusted `popups` field of a car_state packet; missing (older build) or odd values = follow the lights */
+export function sanitizePopups(raw: unknown): number {
+  return raw === POPUP_UP || raw === POPUP_DOWN ? raw : POPUP_AUTO;
+}
 
 export function publishLocalCarLights(carId: string, flags: number): void {
+  if (localCarLights.carId !== carId) localCarLights.popups = POPUP_AUTO;
   localCarLights.carId = carId;
   localCarLights.flags = flags;
 }

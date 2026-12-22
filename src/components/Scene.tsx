@@ -23,7 +23,7 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
-import { carLightFlags, localCarLights, publishLocalCarLights } from '../utils/carLights';
+import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -880,6 +880,7 @@ const WalkthroughController: React.FC<{
     if (!localCarSampleRef.current || now - lastNetSendTime.current < 0.05) return;
     lastNetSendTime.current = now;
     const lights = localCarLights.carId === carId ? localCarLights.flags : 0;
+    const popups = localCarLights.carId === carId ? localCarLights.popups : 0;
     const b = bogdanRuntime;
     const shuttle = b.bogdanId && b.phase !== 'idle' && b.phase !== 'prompt';
     localCarSampleRef.current({
@@ -903,6 +904,7 @@ const WalkthroughController: React.FC<{
         localPopCounter(),
       ],
       ...(lights ? { lights } : null),
+      ...(popups ? { popups } : null),
       ...(shuttle
         ? { rig: rigPacket(b.bogdanId!, b.bx, b.bz, b.bRotY) }
         : rig.hitch === carId ? { rig: rigPacket(carId, ds.x, ds.z, ds.rotY) } : null),
@@ -1313,6 +1315,8 @@ const WalkthroughController: React.FC<{
           if (getPaintBayCarId() !== drivingCarIdRef.current) requestShift(-1);
         }
         else if (e.code === 'KeyL') toggleManualGearbox();
+        // In the paint shop digits pick a colour
+        else if (e.code === 'Digit1' && getPaintBayCarId() !== drivingCarIdRef.current) toggleLocalPopups();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {

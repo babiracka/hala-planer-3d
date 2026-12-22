@@ -112,6 +112,8 @@ export interface CarStatePacket {
   engine?: RemoteEngineTuple;
   /** Bits: 1 brake, 2 reverse. Left out when both are off; see sanitizeCarLights */
   lights?: number;
+  /** Pop-up headlights moved by hand: 1 up, 2 closed. Left out otherwise; see sanitizePopups */
+  popups?: number;
   /** Trailer towed by this player (or by his shuttle). Untrusted: read by receiveRig in trailer.ts */
   rig?: RigPacket;
 }
@@ -189,6 +191,8 @@ export interface RemoteCarLiveState {
   popsSeen?: number;
   /** Brake / reverse light bits (carLights.ts), 0 from older builds */
   lights: number;
+  /** Pop-up headlights moved by hand (carLights.ts), 0 from older builds */
+  popups: number;
   lastUpdateMs: number;
 }
 

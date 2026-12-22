@@ -167,7 +167,7 @@ export function addMirrors(mesh, { x, y, z, w = 0.2, h = 0.125, mat = 'plastic_b
 
 export function addPlate(mesh, z, y, dir, tilt = 0) {
   mesh.addGeometry('plate_white', at(box(0.52, 0.112, 0.008).rotateX(tilt), 0, y, z));
-  mesh.addGeometry('plate_blue', at(box(0.042, 0.11, 0.009).rotateX(tilt), dir * 0.238, y, z + dir * 0.0006));
+  mesh.addGeometry('plate_blue', at(box(0.042, 0.11, 0.009).rotateX(tilt), -dir * 0.238, y, z + dir * 0.0006));
 }
 
 export { lerp, strip };
