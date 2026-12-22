@@ -1,0 +1,127 @@
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrowUp, ChevronsDown, Hand } from 'lucide-react';
+import { closeWheel, getWheel, openWheel, pointWheel, subscribeWheel } from '../../utils/gestureWheel';
+import { askJump, GESTURES, localMoves } from '../../utils/playerMoves';
+import './OnFootControls.css';
+
+const R_OUT = 178;
+const R_IN = 66;
+const R_ICON = 124;
+const STEP = (Math.PI * 2) / GESTURES.length;
+/** Finger travel (px) that turns a tap on the button into "hold and slide" */
+const SLIDE = 14;
+
+const at = (r: number, a: number): string => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
+
+const SEGMENTS = GESTURES.map((_, i) => {
+  const a0 = (i - 0.5) * STEP + 0.015;
+  const a1 = (i + 0.5) * STEP - 0.015;
+  return `M${at(R_IN, a0)} L${at(R_OUT, a0)} A${R_OUT} ${R_OUT} 0 0 1 ${at(R_OUT, a1)} L${at(R_IN, a1)} A${R_IN} ${R_IN} 0 0 0 ${at(R_IN, a0)}Z`;
+});
+
+const GestureWheel: React.FC = () => {
+  const { open, touch, selected } = useSyncExternalStore(subscribeWheel, getWheel);
+  if (!open) return null;
+  const chosen = selected >= 0 ? GESTURES[selected] : null;
+  return (
+    <div
+      className={`gesture-wheel ${touch ? 'touch' : ''}`}
+      role="menu"
+      aria-label="Gesty"
+      onPointerDown={(e) => pointWheel(e.clientX, e.clientY)}
+      onPointerMove={(e) => touch && pointWheel(e.clientX, e.clientY)}
+      onPointerUp={() => touch && closeWheel(true)}
+      onPointerCancel={() => closeWheel(false)}
+    >
+      <svg viewBox="-190 -190 380 380">
+        <circle className="hub" r={R_IN - 5} />
+        {GESTURES.map((g, i) => {
+          const a = i * STEP;
+          return (
+            <g key={g.id} className={i === selected ? 'segment selected' : 'segment'}>
+              <path d={SEGMENTS[i]} />
+              <text x={Math.sin(a) * R_ICON} y={-Math.cos(a) * R_ICON} textAnchor="middle" dominantBaseline="central">
+                {g.icon}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="gesture-wheel-name">
+        {chosen ? (
+          <strong>{chosen.label}</strong>
+        ) : (
+          <span>{touch ? 'Wybierz gest' : 'Przesuń mysz'}</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** Gesture wheel, plus gesture / jump / crouch buttons on touch screens. Mounted only while on foot */
+export const OnFootControls: React.FC<{ isMobile: boolean }> = React.memo(({ isMobile }) => {
+  const [crouched, setCrouched] = useState(false);
+  const start = useRef<{ x: number; y: number; slid: boolean } | null>(null);
+
+  useEffect(() => {
+    localMoves.touchCrouch = isMobile && crouched;
+  }, [isMobile, crouched]);
+  useEffect(
+    () => () => {
+      localMoves.touchCrouch = false;
+      closeWheel(false);
+    },
+    []
+  );
+
+  return (
+    <>
+      <GestureWheel />
+      {isMobile && (
+        <div className="onfoot-buttons" onContextMenu={(e) => e.preventDefault()}>
+          <button
+            type="button"
+            aria-label="Gesty"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              start.current = { x: e.clientX, y: e.clientY, slid: false };
+              openWheel(true);
+            }}
+            onPointerMove={(e) => {
+              const s = start.current;
+              if (!s) return;
+              s.slid ||= Math.hypot(e.clientX - s.x, e.clientY - s.y) > SLIDE;
+              if (s.slid) pointWheel(e.clientX, e.clientY);
+            }}
+            onPointerUp={() => {
+              // A tap leaves the wheel open for a second tap
+              if (start.current?.slid) closeWheel(true);
+              start.current = null;
+            }}
+            onPointerCancel={() => {
+              start.current = null;
+              closeWheel(false);
+            }}
+          >
+            <Hand size={20} />
+            <span>Gest</span>
+          </button>
+          <button type="button" aria-label="Skok" onPointerDown={askJump}>
+            <ArrowUp size={20} />
+            <span>Skok</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Kucanie"
+            aria-pressed={crouched}
+            className={crouched ? 'active' : ''}
+            onClick={() => setCrouched((v) => !v)}
+          >
+            <ChevronsDown size={20} />
+            <span>{crouched ? 'Wstań' : 'Kucnij'}</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
+});

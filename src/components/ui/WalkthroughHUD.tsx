@@ -368,6 +368,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>D</kbd>
                   </span>{' '}
                   ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> szybciej
+                  <span className="hint-moves">
+                    {' '}• <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • przytrzymaj <kbd>G</kbd> – gesty
+                  </span>
                 </span>
                 <CarAudioControls />
                 <button className="btn-secondary small" onClick={onExitWalkthrough}>
@@ -377,7 +380,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             ) : (
               <div className="walkthrough-mini">
-                Wys. oczu: 1,70 m • <kbd>WASD</kbd> chodzenie • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+                <span>
+                  <kbd>WASD</kbd> chodzenie • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+                </span>
               </div>
             )}
           </>
