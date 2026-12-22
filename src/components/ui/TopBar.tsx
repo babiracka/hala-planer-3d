@@ -4,6 +4,7 @@ import {
   DoorOpen,
   Download,
   Footprints,
+  Github,
   Grid,
   Map,
   Maximize2,
@@ -19,6 +20,9 @@ import {
 } from 'lucide-react';
 import { CameraMode, TransformMode } from '../../types';
 import { useFullscreen, useIsMobile, usePwaInstall } from '../../utils/mobileControls';
+
+const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
+const GITHUB_HINT = 'Kod gry na GitHubie';
 
 interface TopBarProps {
   cameraMode: CameraMode;
@@ -243,6 +247,20 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   <span>Zainstaluj aplikację</span>
                 </button>
               )}
+
+              {/* A new tab: following it must not drop the room or the game */}
+              <a
+                className="mobile-menu-item"
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={GITHUB_HINT}
+                aria-label={GITHUB_HINT}
+                onClick={() => setMenuOpen(false)}
+              >
+                <Github size={15} />
+                <span>GitHub</span>
+              </a>
             </div>
           </>
         )}
@@ -359,6 +377,16 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           <Users size={14} />
           <span>{mpConnected ? `Multiplayer (${mpPlayerCount}/8)` : 'Multiplayer'}</span>
         </button>
+        <a
+          className="toggle-btn github-btn"
+          href={GITHUB_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={GITHUB_HINT}
+          aria-label={GITHUB_HINT}
+        >
+          <Github size={14} />
+        </a>
       </div>
     </header>
   );
