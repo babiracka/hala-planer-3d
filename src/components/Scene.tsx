@@ -77,6 +77,8 @@ import {
 } from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
+import { PaintBayTracker } from './objects/PaintContainer';
+import { clampCameraToPaintBay } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -1370,6 +1372,7 @@ const WalkthroughController: React.FC<{
         }
 
         camera.position.copy(chaseCamPos.current);
+        clampCameraToPaintBay(ds.x, ds.z, camera.position);
         camera.lookAt(chaseCamLook.current);
       } else {
         // === 1ST-PERSON COCKPIT VIEW (with look-into-drift & suspension feel) ===
@@ -1945,6 +1948,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
+
+      <PaintBayTracker drivingCarId={drivingCarId} carGroupRefs={carGroupRefs} />
 
       {/* First-person local player avatar body (on foot + seated on sofa with kebab eating) */}
       {(() => {

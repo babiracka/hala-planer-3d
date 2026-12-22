@@ -48,6 +48,7 @@ import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
+import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -1324,6 +1325,10 @@ export function App() {
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
+
+        {cameraMode === 'walkthrough' && drivingCar && (
+          <PaintShopPanel car={drivingCar} isMobile={isMobile} onUpdateObject={handleUpdateObject} />
+        )}
 
         {mpStatus === 'connected' && mpRoomCode !== null && (
           <F1LeaderboardHUD

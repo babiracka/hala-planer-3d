@@ -1,4 +1,5 @@
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
+import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -60,6 +61,7 @@ export const EXTERIOR_OBSTACLES: WallBox2D[] = [
   // Eastern continuation of our own long dark-grey hall (attached seamlessly to our Z = 0 east wall)
   { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
   ...SITE_OBSTACLES,
+  ...PAINT_CONTAINER_OBSTACLES,
 ];
 
 /**
