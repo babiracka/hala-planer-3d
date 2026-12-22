@@ -106,7 +106,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineStage: { min: 0, max: 3, step: 1 },
   exhaust: { min: 0, max: 2, step: 1 },
   ...BODY_KIT_LIMITS,
-  engineSwap: { min: 0, max: 2, step: 1 },
+  engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
   ...STYLE_LIMITS,

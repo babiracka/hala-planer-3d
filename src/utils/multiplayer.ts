@@ -20,6 +20,7 @@ import {
   sanitizeRoomCode,
   saveCustomRoomCode,
 } from './roomCode';
+import { createRateLimiter, sanitizeChatText } from './chat';
 
 export { sanitizeRoomCode };
 
@@ -125,6 +126,15 @@ export type PlayerPosePacket = { type: 'player_pose' } & PlayerPose;
 /** A player on foot was hit by a car (see playerKnockdown.ts). Untrusted on receipt. */
 export type PlayerKnockdownPacket = { type: 'player_knockdown'; peerId: string } & KnockdownEvent;
 
+/** One chat line. Untrusted on receipt. */
+export interface ChatPacket {
+  peerId: string;
+  nickname: string;
+  text: string;
+}
+
+export type ChatSendResult = 'sent' | 'rate_limited' | 'offline';
+
 export interface RemoteCarLiveState {
   peerId: string;
   carId: string;
@@ -199,7 +209,9 @@ type WireMessage =
   /** Lift buttons (liftMotion.ts owns both): the holder tells the host, the host tells everybody */
   | LiftMotionPacket
   | LiftStatePacket
-  | PlayerKnockdownPacket;
+  | PlayerKnockdownPacket
+  /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
+  | { type: 'chat'; text: string; peerId?: string; nickname?: string };
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -328,6 +340,11 @@ export class MultiplayerManager {
   /** Knockdowns: a player was hit by a car (raw; sanitize before use) */
   private knockdownHandler: ((packet: PlayerKnockdownPacket) => void) | null = null;
 
+  private chatHandler: ((packet: ChatPacket) => void) | null = null;
+  /** Our own lines; the host checks each guest a bit more loosely, as the network bunches packets */
+  private ownChatLimit = createRateLimiter(5, 5000);
+  private guestChatLimit = createRateLimiter(8, 5000);
+
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
   }
@@ -407,6 +424,29 @@ export class MultiplayerManager {
 
   public setKnockdownHandler(handler: ((packet: PlayerKnockdownPacket) => void) | null): void {
     this.knockdownHandler = handler;
+  }
+
+  public setChatHandler(handler: ((packet: ChatPacket) => void) | null): void {
+    this.chatHandler = handler;
+  }
+
+  /** Our line comes back through the handler once the host has passed it on */
+  public sendChat(rawText: string): ChatSendResult {
+    const text = sanitizeChatText(rawText);
+    if (!text || !this.localPeerId || !this.roomCode || !(this.isHost || this.hostConn?.open)) return 'offline';
+    if (!this.ownChatLimit.allow(this.localPeerId)) return 'rate_limited';
+    if (this.isHost) this.hostRelayChat(this.localPeerId, text);
+    else this.hostConn?.send({ type: 'chat', text } satisfies WireMessage);
+    return 'sent';
+  }
+
+  private hostRelayChat(senderId: string, rawText: unknown): void {
+    const player = this.players.find((p) => p.peerId === senderId);
+    const text = sanitizeChatText(rawText);
+    if (!player || !text) return;
+    const packet: ChatPacket = { peerId: senderId, nickname: player.nickname, text };
+    this.broadcastFromHost({ type: 'chat', ...packet });
+    this.chatHandler?.(packet);
   }
 
   private listenForCalls(peer: Peer): void {
@@ -678,6 +718,8 @@ export class MultiplayerManager {
     this.editSeq = 0;
     this.editAcks = {};
     this.guestClientIds.clear();
+    this.ownChatLimit.clear();
+    this.guestChatLimit.clear();
     this.reconnectDeadline = 0;
     this.retryAttempt = 0;
     this.callbacks.onRosterChange([], null, null);
@@ -964,6 +1006,8 @@ export class MultiplayerManager {
       const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
       this.knockdownHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'chat') {
+      if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
     } else if (msg.type === 'lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
@@ -1034,6 +1078,7 @@ export class MultiplayerManager {
     if (conn && current && current !== conn) return;
     this.guestConns.delete(peerId);
     this.guestClientIds.delete(peerId);
+    this.guestChatLimit.forget(peerId);
     delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
     if (idx === -1) return;
@@ -1231,6 +1276,10 @@ export class MultiplayerManager {
       this.poseHandler?.(msg);
     } else if (msg.type === 'lift_state') {
       this.callbacks.onLiftState(msg);
+    } else if (msg.type === 'chat') {
+      const text = sanitizeChatText(msg.text);
+      if (!text || typeof msg.peerId !== 'string') return;
+      this.chatHandler?.({ peerId: msg.peerId, nickname: String(msg.nickname ?? 'Gracz').slice(0, 20), text });
     } else if (msg.type === 'player_knockdown') {
       if (msg.peerId === this.localPeerId) return;
       this.knockdownHandler?.(msg);
