@@ -698,6 +698,10 @@
     width: auto;
     max-height: 72vh;
   }
+  .tw-header-tag,
+  .tw-car-model {
+    display: none;
+  }
   .tw-body {
     grid-template-columns: 1fr;
   }
