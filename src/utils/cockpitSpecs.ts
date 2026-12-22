@@ -843,8 +843,8 @@ const F11: CockpitSpec = {
   },
 };
 
-/** Sits high over a flat, upright dash; the cabin around it is our own model (scripts/build-discovery.mjs) */
-const DISCOVERY: CockpitSpec = {
+/** Sits high over a wide, straight dash with a walnut strip; the cabin around it is our own model (scripts/build-range-rover-p38.mjs) */
+const P38: CockpitSpec = {
   eye: [0.39, 1.5, -0.08],
   scale: [1, 1, 1],
   wheel: {
@@ -855,20 +855,20 @@ const DISCOVERY: CockpitSpec = {
   dash: {
     halfWidth: 0.84, faceFrom: 3, cowlBend: 0.07, faceBend: 0.02,
     points: [
-      { z: 0.86, y: 1.14, color: '#26272a' },
-      { z: 0.78, y: 1.165, color: '#26272a' },
-      { z: 0.64, y: 1.165, color: '#26272a' },
-      { z: 0.6, y: 1.135, color: '#2b2c30' },
-      { z: 0.595, y: 1.07, color: '#2b2c30' },
-      { z: 0.57, y: 1.0, color: '#313236' },
-      { z: 0.58, y: 0.9, color: '#313236' },
-      { z: 0.64, y: 0.78, color: '#2b2c30' },
+      { z: 0.9, y: 1.13, color: '#2a2928' },
+      { z: 0.8, y: 1.16, color: '#2a2928' },
+      { z: 0.64, y: 1.16, color: '#2a2928' },
+      { z: 0.6, y: 1.13, color: '#2f2e2d' },
+      { z: 0.595, y: 1.07, color: '#2f2e2d' },
+      { z: 0.57, y: 1.0, color: '#a39779' },
+      { z: 0.58, y: 0.9, color: '#a39779' },
+      { z: 0.64, y: 0.78, color: '#8d8268' },
     ],
   },
-  scuttle: { z: 0.93, y: 1.15, dz: 0.07, dy: 0.02 },
+  scuttle: { z: 0.97, y: 1.145, dz: 0.08, dy: 0.02 },
   art: {
     dial: { face: '#0e0f11', ink: '#eef0ee', red: '#e2402c' },
-    maxSpeed: 200, speedStep: 20, maxRpm: 6, redFrom: 4.5,
+    maxSpeed: 220, speedStep: 20, maxRpm: 6, redFrom: 4.8,
     radio: { face: '#1b1c1f', lcd: '#10200f', text: '#8dff7a', lines: ['FM 98.8', 'RDS  TAPE'] },
     climate: { face: '#1d1e21', ink: '#dfe6df' },
     badge: 'landrover',
@@ -882,8 +882,8 @@ const DISCOVERY: CockpitSpec = {
     ],
     doorMirror: [0.84, 1.12, 1.1, 1.36, 0.55, 0.76],
     trim: /^interior/i,
-    beltY: 1.16, floorY: 0.63, liner: '#c9c4b7', door: '#8d877a', doorInsert: '#5b574f', carpet: '#232426',
-    seatX: 0.7, seat: '#4d4a44', seatInsert: '#5b574f',
+    beltY: 1.16, floorY: 0.63, liner: '#d3cbb8', door: '#b8ad98', doorInsert: '#9c9075', carpet: '#232426',
+    seatX: 0.7, seat: '#c2b498', seatInsert: '#b5a688',
   },
   mirrors: {
     center: { pos: [0.0, 1.62, 0.36], w: 0.23, h: 0.065, yaw: -0.3 },
@@ -895,6 +895,9 @@ const DISCOVERY: CockpitSpec = {
   build: (k, dials, s) => {
     footwell(k, s.dash, 0.62, 0.1, { w: 0.26, y: 0.86, color: '#2b2c30' }, '#232426');
     column(k, s.wheel, '#222326');
+    // Walnut strip across the passenger side and around the lever
+    k.onDash(s.dash, -0.48, 1.035, 0, () => k.slab(0.62, 0.034, 0.012, 0.012, [0, 0, -0.002], '#5b3219'));
+    k.at([0.01, 0.862, 0.2], [0, 0, 0], () => k.slab(0.2, 0.012, 0.36, 0.005, [0, 0, 0], '#5b3219'));
     // Square binnacle: speed and revs side by side, fuel and temperature between the doors
     k.at([0.39, 1.165, 0.575], [0.3, 0, 0], () => {
       k.slab(0.38, 0.135, 0.01, 0.02, [0, 0, 0.006], '#0e0f11');
@@ -925,8 +928,8 @@ const DISCOVERY: CockpitSpec = {
     k.at([0.07, 0.86, 0.16], [0, 0, 0], () => k.shifter(0.09, '#1c1d1f', false));
     k.at([-0.06, 0.86, 0.04], [0, 0, 0], () => k.handbrake(0.2, '#26272a'));
     // Round off the joint between windscreen and door lining
-    trimTube(k, [[0.85, 1.1, 0.85], [0.7, 1.76, 0.35]], 0.02, '#c9c4b7', true);
-    doors(k, 0.86, 1.0, 0.25, '#6f6a5f', '#c3c8ce');
+    trimTube(k, [[0.86, 1.09, 0.88], [0.71, 1.75, 0.27]], 0.02, '#d3cbb8', true);
+    doors(k, 0.86, 1.0, 0.25, '#5b3219', '#c3c8ce');
   },
 };
 
@@ -940,7 +943,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   bmw_f11_laweta: F11,
   trabant: TRABANT,
   mini_cooper_2000: MINI,
-  land_rover_discovery_2: DISCOVERY,
+  range_rover_p38: P38,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

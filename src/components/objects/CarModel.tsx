@@ -38,7 +38,7 @@ const ProceduralCarBody: React.FC<{
   const isRoadster = kind === 'mazda_mx5_nb';
   const isCoupe = kind === 'bmw_e46_coupe';
   const isCompact = kind === 'bmw_e46_compact';
-  const isSuv = kind === 'subaru_forester_mk2' || kind === 'land_rover_discovery_2';
+  const isSuv = kind === 'subaru_forester_mk2' || kind === 'range_rover_p38';
   const isCube = kind === 'nissan_cube';
   const isMini = kind === 'mini_cooper_2000';
 
@@ -341,7 +341,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
 
   const isRoadster = kind === 'mazda_mx5_nb';
   const isCoupe = kind === 'bmw_e46_coupe';
-  const isSuv = kind === 'subaru_forester_mk2' || kind === 'land_rover_discovery_2';
+  const isSuv = kind === 'subaru_forester_mk2' || kind === 'range_rover_p38';
   const isCube = kind === 'nissan_cube';
 
   const groundClearance = isSuv ? 0.2 : isRoadster ? 0.12 : 0.14;

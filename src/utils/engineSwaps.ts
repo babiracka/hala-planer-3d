@@ -15,8 +15,8 @@ export type EngineSwapId =
   | 'sr20det'
   | 'n57top'
   | 'n63'
-  | 'td5tuned'
   | 'rover40'
+  | 'rover46'
   | 'f136';
 
 export interface EngineSwap {
@@ -78,10 +78,10 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: 'n63', label: '4.4 V8 T', hint: 'Benzyna z 550i, 450 KM', hp: 450, price: 42000 },
     F136,
   ],
-  land_rover_discovery_2: [
-    { id: null, label: '2.5 R5 D', hint: 'Fabryka, diesel Td5 138 KM', hp: 138, price: 0 },
-    { id: 'td5tuned', label: '2.5 R5 D+', hint: 'Td5 z większą turbiną, 180 KM', hp: 180, price: 8500 },
-    { id: 'rover40', label: '4.0 V8', hint: 'Benzyna Rovera z V8i, 185 KM', hp: 185, price: 16000 },
+  range_rover_p38: [
+    { id: null, label: '2.5 R6 D', hint: 'Fabryka, diesel BMW M51 136 KM', hp: 136, price: 0 },
+    { id: 'rover40', label: '4.0 V8', hint: 'Fabryczna benzyna Rovera, 190 KM', hp: 190, price: 12000 },
+    { id: 'rover46', label: '4.6 V8', hint: 'Topowa benzyna z HSE, 225 KM', hp: 225, price: 17500 },
     F136,
   ],
 };

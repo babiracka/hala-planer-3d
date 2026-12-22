@@ -224,11 +224,11 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.42,
     suspTravel: 0.055,
   },
-  // Two tonnes on long soft springs, permanent 4x4: slow, leans a lot, doesn't care about grass
-  land_rover_discovery_2: {
+  // Two tonnes on soft air springs, permanent 4x4: slow, leans a lot, doesn't care about grass
+  range_rover_p38: {
     drivetrain: 'AWD',
     maxSpeedOutside: 14.0,
-    aeroDrag: 0.00038, // -> ~157 km/h
+    aeroDrag: 0.00035, // -> ~163 km/h
     maxSpeedInside: 6.2,
     maxReverseSpeed: 3.4,
     engineAccel: 5.6,
@@ -238,7 +238,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     frontStiffness: 4.3,
     rearStiffness: 4.3,
     frontGrip: 1.02,
-    rearGrip: 1.16,
+    rearGrip: 1.2,
     throttleOversteer: 0.3,
     inertiaFactor: 1.3,
     rollFactor: 0.0135,

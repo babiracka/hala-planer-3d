@@ -16,7 +16,7 @@ export type ObjectKind =
   | 'bmw_f11_laweta'
   | 'trabant'
   | 'mini_cooper_2000'
-  | 'land_rover_discovery_2'
+  | 'range_rover_p38'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -257,17 +257,17 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     doorSwing: 0.8,
     description: '3,63 × 1,69 × 1,42 m • Czarne Mini Cooper • Drzwi +0,8 m/str.',
   },
-  land_rover_discovery_2: {
-    kind: 'land_rover_discovery_2',
-    name: 'Land Rover Discovery II Td5',
-    shortName: 'Discovery',
+  range_rover_p38: {
+    kind: 'range_rover_p38',
+    name: 'Range Rover P38 2.5 TDS',
+    shortName: 'P38',
     category: 'car',
     width: 1.89,
-    length: 4.705,
-    height: 1.94,
-    defaultColor: '#1f4a3a',
+    length: 4.713,
+    height: 1.817,
+    defaultColor: '#17465f',
     doorSwing: 0.9,
-    description: '4,71 × 1,89 × 1,94 m • Zielony • Drzwi +0,9 m/str.',
+    description: '4,71 × 1,89 × 1,82 m • Niebieski • Drzwi +0,9 m/str.',
   },
   workbench: {
     kind: 'workbench',

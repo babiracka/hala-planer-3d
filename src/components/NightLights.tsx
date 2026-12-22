@@ -32,8 +32,8 @@ const MAX_CARS = 8;
 
 /** Lamp positions of cars that don't fit the usual ones: head and tail lamp [x, y, z] on the left side */
 const LAMP_SPOTS: Partial<Record<ObjectKind, { head: [number, number, number]; tail: [number, number, number] }>> = {
-  // Upright tail lamps in the corners, the spare wheel makes the car longer than its body
-  land_rover_discovery_2: { head: [0.6, 0.89, 2.17], tail: [0.83, 1.3, -2.08] },
+  // High square nose, tail lamps wrapped around the corners
+  range_rover_p38: { head: [0.59, 0.89, 2.2], tail: [0.74, 0.87, -2.22] },
 };
 
 /** Soft radial (pool) or forward-fading (beam) gradient, drawn once on a small canvas */

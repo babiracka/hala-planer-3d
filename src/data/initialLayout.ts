@@ -338,13 +338,13 @@ export function createInitialLayout(): SceneObject[] {
     },
     // Terenówka na miejscu parkingowym za Miatą, przodem na plac: przejazd i pas przed bramą zostają wolne
     {
-      id: 'car-discovery',
-      kind: 'land_rover_discovery_2',
-      label: 'Discovery',
+      id: 'car-p38',
+      kind: 'range_rover_p38',
+      label: 'Range Rover',
       x: -5.55,
       z: -3.5,
       rotationY: -Math.PI / 2,
-      color: '#1f4a3a',
+      color: '#17465f',
     },
 
     // === DEKORACJE I KLIMAT (COZY) ===
