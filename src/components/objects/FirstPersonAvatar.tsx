@@ -4,7 +4,10 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { SceneObject } from '../../types';
 import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
+import { getGestureEye } from '../../utils/gestureView';
 import { isLocalKnockedDown } from '../../utils/playerKnockdown';
+import { landingDip, localMoves } from '../../utils/playerMoves';
+import { bendLeg } from './avatarMoves';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
 
 /** Synthesizes a playful Minecraft-style crunchy chomp sound via Web Audio API */
@@ -191,6 +194,29 @@ interface FirstPersonAvatarProps {
 
 const EAT_DURATION_SEC = 3.8;
 
+const { kneeDrop: KNEE, ankleDrop: ANKLE } = CHAR_RIG;
+
+/** One leg with a knee and an ankle (bent only when crouching or jumping) */
+const FpLeg: React.FC<{ x: number; legRef: React.RefObject<THREE.Group>; shinRef: React.RefObject<THREE.Group>; footRef: React.RefObject<THREE.Group> }> = ({
+  x, legRef, shinRef, footRef,
+}) => (
+  <group ref={legRef} position={[x, CHAR_RIG.hipY, 0]}>
+    <mesh geometry={CHAR_GEO.thigh} material={FP_MATS.trousers} position={[0, -0.18, 0]} />
+    <group ref={shinRef} position={[0, -KNEE, 0]}>
+      <mesh geometry={CHAR_GEO.calf} material={FP_MATS.trousers} position={[0, KNEE - 0.46, 0]} />
+      <mesh geometry={CHAR_GEO.cuffBand} material={FP_MATS.trouserCuff} position={[0, KNEE - 0.635, 0]} />
+      <group ref={footRef} position={[0, -ANKLE, 0]}>
+        <mesh geometry={CHAR_GEO.bootShaft} material={FP_MATS.boot} position={[0, -0.01, 0.01]} />
+        <mesh geometry={CHAR_GEO.bootToe} material={FP_MATS.boot} position={[0, -0.025, 0.068]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={CHAR_GEO.bootSole} material={FP_MATS.sole} position={[0, -0.068, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
+      </group>
+    </group>
+  </group>
+);
+
+/** Scratch for `bendLeg` */
+const bones = { leg: null! as THREE.Object3D, shin: null! as THREE.Object3D, foot: null! as THREE.Object3D };
+
 /**
  * First-person local player avatar body (headless so it never blocks the camera):
  * - Walking: lets you see your own jacket, swinging arms/hands, trousers & stepping boots when looking down.
@@ -206,6 +232,10 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   const bodyRef = useRef<THREE.Group>(null);
   const legLRef = useRef<THREE.Group>(null);
   const legRRef = useRef<THREE.Group>(null);
+  const shinLRef = useRef<THREE.Group>(null);
+  const shinRRef = useRef<THREE.Group>(null);
+  const footLRef = useRef<THREE.Group>(null);
+  const footRRef = useRef<THREE.Group>(null);
   const armLRef = useRef<THREE.Group>(null);
   const armRRef = useRef<THREE.Group>(null);
   const fpEatGroupRef = useRef<THREE.Group>(null);
@@ -232,8 +262,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   useFrame((_, delta) => {
     const root = rootRef.current;
     if (!root) return;
-    // Knocked down: KnockdownDirector shows the whole body from outside instead
-    if (!visible || isLocalKnockedDown()) {
+    // Knocked down or making a gesture: the whole body is shown from outside instead
+    if (!visible || isLocalKnockedDown() || getGestureEye()) {
       root.visible = false;
       if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;
@@ -279,6 +309,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
       // Legs bent forward on the sofa seat
       if (legLRef.current) legLRef.current.rotation.set(-1.38, 0.06, 0);
       if (legRRef.current) legRRef.current.rotation.set(-1.38, -0.06, 0);
+      for (const j of [shinLRef, shinRRef, footLRef, footRRef]) j.current?.rotation.set(0, 0, 0);
 
       // Left arm rests relaxed beside the hip
       if (armLRef.current) {
@@ -372,7 +403,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
 
     const groundY = getGroundY(px, pz);
     // Offset slightly behind camera so looking forward is unobstructed while looking down shows your body & feet
-    root.position.set(px - forwardVec.x * 0.2, groundY - 0.04, pz - forwardVec.z * 0.2);
+    root.position.set(px - forwardVec.x * 0.2, groundY - 0.04 + localMoves.jump.h, pz - forwardVec.z * 0.2);
     root.rotation.set(0, lookYaw, 0);
 
     const gait = Math.min(1, st.smoothSpeed / 1.6);
@@ -389,31 +420,41 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     if (armLRef.current) armLRef.current.rotation.set(-sw * 0.45 * gait, 0, -0.11 - run * 0.06);
     if (armRRef.current) armRRef.current.rotation.set(sw * 0.45 * gait, 0, 0.11 + run * 0.06);
     if (handKebabRef.current) handKebabRef.current.visible = false;
+
+    // Crouching, landing and jumping: hips down, knees bent, the feet stay on the ground
+    const { crouch, jump } = localMoves;
+    const drop = Math.max(0.5 * crouch, 0.08 * landingDip(jump));
+    if (bodyRef.current) bodyRef.current.position.y -= drop;
+    const step = sw * 0.15 * gait * crouch;
+    const bend = Math.min(1, crouch * 2 + landingDip(jump));
+    const tuck = jump.airborne ? Math.min(1, jump.h * 5) : 0;
+    for (const side of [1, -1]) {
+      const leg = (side > 0 ? legLRef : legRRef).current;
+      const shin = (side > 0 ? shinLRef : shinRRef).current;
+      const foot = (side > 0 ? footLRef : footRRef).current;
+      if (!leg || !shin || !foot) continue;
+      shin.rotation.x = 0.9 * tuck;
+      foot.rotation.x = 0;
+      leg.rotation.x -= 0.6 * tuck;
+      if (bend > 0) {
+        bones.leg = leg;
+        bones.shin = shin;
+        bones.foot = foot;
+        bendLeg(bones, drop, 0.12 * crouch - side * step, 0, bend);
+      }
+    }
+    // Arms in front of the knees
+    if (armLRef.current) armLRef.current.rotation.x -= 0.6 * crouch + 0.5 * tuck;
+    if (armRRef.current) armRRef.current.rotation.x -= 0.6 * crouch + 0.5 * tuck;
   });
 
   return (
     <>
       <group ref={rootRef} visible={false}>
       <group ref={bodyRef}>
-        {/* Left Leg (+X) */}
-        <group ref={legLRef} position={[CHAR_RIG.hipX, CHAR_RIG.hipY, 0]}>
-          <mesh geometry={CHAR_GEO.thigh} material={FP_MATS.trousers} position={[0, -0.18, 0]} />
-          <mesh geometry={CHAR_GEO.calf} material={FP_MATS.trousers} position={[0, -0.46, 0]} />
-          <mesh geometry={CHAR_GEO.cuffBand} material={FP_MATS.trouserCuff} position={[0, -0.635, 0]} />
-          <mesh geometry={CHAR_GEO.bootShaft} material={FP_MATS.boot} position={[0, -0.71, 0.01]} />
-          <mesh geometry={CHAR_GEO.bootToe} material={FP_MATS.boot} position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} />
-          <mesh geometry={CHAR_GEO.bootSole} material={FP_MATS.sole} position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
-        </group>
-
-        {/* Right Leg (-X) */}
-        <group ref={legRRef} position={[-CHAR_RIG.hipX, CHAR_RIG.hipY, 0]}>
-          <mesh geometry={CHAR_GEO.thigh} material={FP_MATS.trousers} position={[0, -0.18, 0]} />
-          <mesh geometry={CHAR_GEO.calf} material={FP_MATS.trousers} position={[0, -0.46, 0]} />
-          <mesh geometry={CHAR_GEO.cuffBand} material={FP_MATS.trouserCuff} position={[0, -0.635, 0]} />
-          <mesh geometry={CHAR_GEO.bootShaft} material={FP_MATS.boot} position={[0, -0.71, 0.01]} />
-          <mesh geometry={CHAR_GEO.bootToe} material={FP_MATS.boot} position={[0, -0.725, 0.068]} rotation={[Math.PI / 2, 0, 0]} />
-          <mesh geometry={CHAR_GEO.bootSole} material={FP_MATS.sole} position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
-        </group>
+        {/* Left leg (+X), right leg (-X) */}
+        <FpLeg x={CHAR_RIG.hipX} legRef={legLRef} shinRef={shinLRef} footRef={footLRef} />
+        <FpLeg x={-CHAR_RIG.hipX} legRef={legRRef} shinRef={shinRRef} footRef={footRRef} />
 
         {/* Torso & work jacket (headless & collarless so camera never clips inside hollow neck!) */}
         <mesh geometry={CHAR_GEO.hips} material={FP_MATS.trousers} position={[0, 0.86, 0]} scale={[1.12, 0.78, 0.82]} />

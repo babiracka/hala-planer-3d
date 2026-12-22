@@ -99,6 +99,22 @@ export interface CarStatePacket {
   vx: number;
   vz: number;
   speed: number;
+  /** [gear, rpm, load 0..1] for the engine sound. Missing from older builds; see sanitizeRemoteEngine */
+  engine?: RemoteEngineTuple;
+}
+
+export type RemoteEngineTuple = [gear: number, rpm: number, load: number];
+
+/** Untrusted `engine` field of a car_state packet -> clean values, or null (then the sound guesses) */
+export function sanitizeRemoteEngine(raw: unknown): RemoteEngineTuple | null {
+  if (!Array.isArray(raw) || raw.length < 3) return null;
+  const [gear, rpm, load] = raw as unknown[];
+  if (![gear, rpm, load].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  return [
+    Math.max(-1, Math.min(8, Math.round(gear as number))),
+    Math.max(0, Math.min(12000, rpm as number)),
+    Math.max(0, Math.min(1, load as number)),
+  ];
 }
 
 /** Where a player is (see playerPresence.ts, which owns this message). Untrusted on receipt. */
@@ -124,6 +140,8 @@ export interface RemoteCarLiveState {
   vx: number;
   vz: number;
   speed: number;
+  /** Sender's gear, rpm and load; null from older builds */
+  engine: RemoteEngineTuple | null;
   lastUpdateMs: number;
 }
 

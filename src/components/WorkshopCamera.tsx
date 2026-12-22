@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
+import { HALL } from '../types';
 import { HALL_WALL_BOXES, WallBox2D } from '../utils/geometry';
 
 /** Where the workshop camera looks: a car on the lift and the view preset of the open category */
@@ -12,7 +13,7 @@ export interface WorkshopFocus {
   y: number;
   /** Car length, so presets frame any car */
   length: number;
-  view: 'overview' | 'wheel' | 'front';
+  view: 'overview' | 'wheel' | 'front' | 'rear' | 'side';
 }
 
 /** Camera offsets in car-local space (+Z = front, +X = side) */
@@ -21,6 +22,9 @@ const PRESETS: Record<WorkshopFocus['view'], { eye: [number, number, number]; lo
   overview: { eye: [2.1, 1.6, 5.0], look: [0, -0.15, 0.2] },
   wheel: { eye: [1.9, 0.5, 2.9], look: [0.6, -0.35, 1.15] },
   front: { eye: [0.9, 1.5, 5.4], look: [0, -0.1, 0.6] },
+  // High enough to look over the racks behind the lift
+  rear: { eye: [1.5, 2.1, -4.6], look: [0, 0, -1.0] },
+  side: { eye: [1.95, 0.05, 2.1], look: [0.8, -0.5, 0.3] },
 };
 
 /** 2D segment vs. wall box (slab test), boxes slightly inflated so the lens never touches a wall */
@@ -74,21 +78,24 @@ export const WorkshopCamera: React.FC<{ focus: WorkshopFocus | null }> = ({ focu
     }
     const preset = PRESETS[focus.view];
     const scale = Math.max(0.85, focus.length / 4.2);
-    const toWorld = (v: [number, number, number], s: number, mx: number, mz: number) =>
-      new THREE.Vector3(v[0] * s * mx, v[1], v[2] * s * mz)
+    const toWorld = (v: [number, number, number], s: number, mx: number, mz: number, near = 1) =>
+      new THREE.Vector3(v[0] * s * mx, v[1], v[2] * s * mz * near)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.rotY)
         .add(new THREE.Vector3(focus.x, focus.y, focus.z));
+    // On a raised lift the lens stops under the ceiling and aims higher instead
+    const eyeTop = HALL.HEIGHT - 0.3;
+    const aimUp = Math.min(0.5, Math.max(0, focus.y + preset.eye[1] - eyeTop) * 0.5);
     // Try the preset, then mirrored to the other side / the other end of the car, so the
     // camera never ends up behind a bay wall (e.g. a car reversed onto the lift)
     const candidates: Array<{ eye: THREE.Vector3; look: THREE.Vector3 }> = [];
-    for (const [mx, mz] of [
-      [1, 1],
-      [-1, 1],
-      [1, -1],
-      [-1, -1],
-    ]) {
-      const eye = toWorld(preset.eye, scale, mx, mz);
+    // The rear view shows parts the other end does not have: it moves closer before it changes ends
+    const steps = focus.view === 'rear' ? [1, 0.85, 0.7] : [1];
+    const ends = [1, -1].flatMap((mz) => steps.flatMap((near) => [1, -1].map((mx) => [mx, mz, near])));
+    for (const [mx, mz, near] of ends) {
+      const eye = toWorld(preset.eye, scale, mx, mz, near);
+      eye.y = Math.min(eye.y, eyeTop);
       const look = toWorld(preset.look, scale, mx, mz);
+      look.y += aimUp;
       // The menu covers the left part of the screen: slide the view left so the car sits right of it
       const viewDir = look.clone().sub(eye).setY(0).normalize();
       const screenLeft = new THREE.Vector3(viewDir.z, 0, -viewDir.x);

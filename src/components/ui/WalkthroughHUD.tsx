@@ -23,6 +23,8 @@ import {
 } from '../../utils/renderControl';
 import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { CarAudioControls } from './CarAudioControls';
+import { GearBadge, GearboxToggle } from './GearboxControls';
+import { useManualGearbox } from '../../utils/gearboxSettings';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
@@ -94,6 +96,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   }, [sittingSofa, onEatKebab]);
 
   const liftAim = useLiftAim();
+  const manualGearbox = useManualGearbox();
 
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
 
@@ -155,9 +158,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 </div>
 
                 <div className="drive-telemetry">
-                  <span className={`drive-gear gear-${drivingTelemetry.gear.toLowerCase()}`}>
-                    {drivingTelemetry.gear}
-                  </span>
+                  <GearBadge kind={drivingCar.kind} telemetry={drivingTelemetry} />
                   <span className="drive-speed-pill">
                     <Gauge size={14} />
                     <strong>{drivingTelemetry.speedKmh}</strong> km/h
@@ -216,9 +217,20 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>A</kbd>
                     <kbd>D</kbd>
                   </span>{' '}
-                  skręt / kontra • <kbd>Spacja</kbd> ręczny (drift) • <kbd>Shift</kbd> kopnięcie sprzęgła • <kbd>C</kbd> kamera • <kbd>B</kbd> brama
+                  skręt / kontra • <kbd>Spacja</kbd> ręczny (drift) • <kbd>Shift</kbd> kopnięcie sprzęgła •{' '}
+                  {manualGearbox && (
+                    <>
+                      <span className="key-group">
+                        <kbd>Q</kbd>
+                        <kbd>Z</kbd>
+                      </span>{' '}
+                      bieg w górę / w dół (R, N, 1…) •{' '}
+                    </>
+                  )}
+                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama
                 </span>
                 <div className="car-interact-actions">
+                  <GearboxToggle />
                   <CarAudioControls />
                   <button
                     className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
@@ -356,6 +368,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>D</kbd>
                   </span>{' '}
                   ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> szybciej
+                  <span className="hint-moves">
+                    {' '}• <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • przytrzymaj <kbd>G</kbd> – gesty
+                  </span>
                 </span>
                 <CarAudioControls />
                 <button className="btn-secondary small" onClick={onExitWalkthrough}>
@@ -365,7 +380,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             ) : (
               <div className="walkthrough-mini">
-                Wys. oczu: 1,70 m • <kbd>WASD</kbd> chodzenie • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+                <span>
+                  <kbd>WASD</kbd> chodzenie • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+                </span>
               </div>
             )}
           </>

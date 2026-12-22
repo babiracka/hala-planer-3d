@@ -26,7 +26,9 @@ import {
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
-import { engineSoundParams, gearTopSpeeds, tachoRpm } from '../utils/engineModel';
+import { engineSoundParams } from '../utils/engineModel';
+import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
+import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { isUiModalOpen } from '../utils/uiModal';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
@@ -99,6 +101,12 @@ import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
 import { pickFreeExit, stepWalker } from '../utils/walkCollision';
+import { applyGestureCamera, endGestureView, getGestureEye, restoreEye } from '../utils/gestureView';
+import { closeWheel, getWheel, nudgeWheel, openWheel, pointWheel } from '../utils/gestureWheel';
+import {
+  askJump, CROUCH_SPEED, isLow, localEyeHeight, localMoves, resetLocalMoves, stepLocalMoves,
+} from '../utils/playerMoves';
+import { GestureDirector } from './GestureDirector';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -737,7 +745,7 @@ const WalkthroughController: React.FC<{
   const rimRef = useRef<THREE.Group>(null);
   const speedNeedleRef = useRef<THREE.Group>(null);
   const rpmNeedleRef = useRef<THREE.Group>(null);
-  const tachoRef = useRef({ carId: '', tuning: undefined as SceneObject['tuning'], gears: [] as number[], frac: 0 });
+  const tachoFracRef = useRef(0);
   const driverEye = useRef(new THREE.Vector3());
   const mirrorRig = useMemo(() => createMirrorRenderRig(), []);
   const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
@@ -774,6 +782,8 @@ const WalkthroughController: React.FC<{
     } else {
       if (car) updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
       const [x, z] = clampWalkthroughPosition(spot.x + 2.4, spot.z, 0.35, gateOpenRef.current);
+      // Else the outside camera would put us back where the gesture started
+      endGestureView(camera);
       camera.position.set(x, getGroundY(x, z) + 1.7, z);
       yaw.current = 0;
     }
@@ -800,6 +810,9 @@ const WalkthroughController: React.FC<{
 
   // Sync enter / exit car transitions
   useEffect(() => {
+    // Whatever we were doing on foot is over, and the camera is back in the eyes
+    endGestureView(camera);
+    resetLocalMoves();
     const prevId = drivingCarIdRef.current;
     drivingCarIdRef.current = drivingCarId;
 
@@ -844,6 +857,7 @@ const WalkthroughController: React.FC<{
       }
 
       driveState.current = createInitialDriftState();
+      resetLocalDrivetrain();
       activeCarRef.current = null;
       driftFxRef.current.active = false;
       chaseCamInitialized.current = false;
@@ -881,6 +895,8 @@ const WalkthroughController: React.FC<{
 
   // Sync sit on sofa / stand up transitions (aims camera at the 65" TV when seated)
   useEffect(() => {
+    endGestureView(camera);
+    resetLocalMoves();
     const prevSofaId = sittingSofaIdRef.current;
     sittingSofaIdRef.current = sittingSofaId;
 
@@ -956,11 +972,13 @@ const WalkthroughController: React.FC<{
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement === dom;
       isLocked.current = locked;
+      // Esc with a captured cursor only reaches us this way
+      if (!locked) closeWheel(false);
       onPointerLockChange(locked);
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || getWheel().open) return;
       // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
       if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
@@ -995,6 +1013,14 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+      // The mouse picks a gesture; while one plays, the view we come back to must not turn
+      if (getWheel().open || getGestureEye()) {
+        lastMouse.current = { x: e.clientX, y: e.clientY };
+        if (!getWheel().open || getWheel().touch) return;
+        if (isLocked.current) nudgeWheel(e.movementX, e.movementY);
+        else pointWheel(e.clientX, e.clientY);
+        return;
+      }
       let dx = 0;
       let dy = 0;
       if (isLocked.current) {
@@ -1025,6 +1051,7 @@ const WalkthroughController: React.FC<{
     // Release all held keys when focus leaves the page (Alt-Tab, switching tabs) so the car doesn't keep going
     const releaseAllKeys = () => {
       for (const code of Object.keys(keys.current)) keys.current[code] = false;
+      closeWheel(false);
     };
     const onVisibilityChange = () => {
       if (document.hidden) releaseAllKeys();
@@ -1035,6 +1062,11 @@ const WalkthroughController: React.FC<{
       if (isUiModalOpen()) return;
       // Typing a nickname / room code must not drive, open doors or toggle the gate
       if (isTypingTarget(e.target)) return;
+      const onFoot = !drivingCarIdRef.current && !sittingSofaIdRef.current;
+      // Space must not press the HUD button clicked last
+      if (onFoot && e.code === 'Space') e.preventDefault();
+      // Cmd+C / Ctrl+G: not ours, and macOS never reports the key going up
+      if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyG')) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
@@ -1047,10 +1079,21 @@ const WalkthroughController: React.FC<{
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
         toggleCamRef.current();
+      } else if (onFoot && !isLocalKnockedDown()) {
+        if (e.code === 'Space') askJump();
+        else if (e.code === 'KeyG') openWheel();
+        else if (e.code === 'Escape') closeWheel(false);
+      } else if (drivingCarIdRef.current && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyQ') requestShift(1);
+        else if (e.code === 'KeyZ') requestShift(-1);
+        else if (e.code === 'KeyL') toggleManualGearbox();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.current[e.code] = false;
+      if (e.code === 'KeyG' && !getWheel().touch) closeWheel(true);
+      // Firefox presses a focused button on keyup
+      if (e.code === 'Space' && !drivingCarIdRef.current && !isUiModalOpen() && !isTypingTarget(e.target)) e.preventDefault();
     };
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
@@ -1096,6 +1139,9 @@ const WalkthroughController: React.FC<{
         updateObjRef.current(left.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
       }
       driftFxRef.current.active = false;
+      closeWheel(false);
+      endGestureView(camera);
+      resetLocalMoves();
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       dom.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
@@ -1205,6 +1251,8 @@ const WalkthroughController: React.FC<{
         ds.colliding = false;
         driftFxRef.current.active = false;
         hideCockpit();
+        // On the trailer: engine idles whatever the pedals do
+        stepLocalDrivetrain(car, ds, driftSpec, 0, 0, 0, 0, dt);
 
         if (rt.phase === 'loading') {
           rt.phaseTime += dt;
@@ -1358,6 +1406,9 @@ const WalkthroughController: React.FC<{
         return;
       }
 
+      // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
+      stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
         ds.vx = 0;
@@ -1378,7 +1429,7 @@ const WalkthroughController: React.FC<{
         let stepZ = ds.z;
         stepDriftPhysics(
           ds,
-          { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick },
+          { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick, drive: localDrive },
           spec,
           driftSpec,
           dt,
@@ -1448,7 +1499,7 @@ const WalkthroughController: React.FC<{
       }
 
       // Engine & tire sounds read this frame's inputs (CarAudio)
-      publishLocalDriveAudio(ds, car.kind, throttle, brakeRev, handbrake, clutchKick, isBrokenTrabant);
+      publishLocalDriveAudio(ds, car.kind, localEngine);
 
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
@@ -1461,7 +1512,7 @@ const WalkthroughController: React.FC<{
         carGroup.rotation.order = 'YXZ';
         carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
         applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
-        updateDrivenCarWheels(carGroup, ds, { throttle, handbrake, clutchKick }, driftSpec.drivetrain, dt);
+        updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
       }
 
       // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
@@ -1584,17 +1635,9 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const tacho = tachoRef.current;
-            if (tacho.carId !== activeCarId || tacho.tuning !== car.tuning) {
-              tacho.carId = activeCarId;
-              tacho.tuning = car.tuning;
-              gearTopSpeeds(car.kind, engineSoundParams(car), tacho.gears, car.tuning);
-            }
-            const rpm = tachoRpm(engineSoundParams(car), tacho.gears, Math.abs(ds.vFwd), throttle);
-            const spin = 1 + (ds.isDrifting && throttle > 0 ? 0.2 * ds.rearWheelSlip : 0);
-            const rpmFrac = Math.min(0.96, (rpm * spin) / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
-            tacho.frac += (rpmFrac - tacho.frac) * (1 - Math.exp(-14 * dt));
-            rpmNeedleRef.current.rotation.z = -2.35 + tacho.frac * 4.7;
+            const rpmFrac = Math.min(0.96, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
+            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp(-20 * dt));
+            rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
           }
 
           // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
@@ -1631,6 +1674,7 @@ const WalkthroughController: React.FC<{
           vx: ds.vx,
           vz: ds.vz,
           speed: speedMag,
+          engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
         });
       }
 
@@ -1684,17 +1728,22 @@ const WalkthroughController: React.FC<{
         lastTelemetryTime.current = now;
         const speedMag = Math.hypot(ds.vx, ds.vz);
         const kmh = Math.round(speedMag * 3.6);
-        const gear: 'N' | 'D' | 'R' =
-          ds.vFwd > 0.08 ? 'D' : ds.vFwd < -0.08 ? 'R' : 'N';
+        const gear = localEngine.gear;
+        const { redlineRpm } = engineSoundParams(car);
+        // Shift light: time for the next gear
+        const revsHigh = gear > 0 && localEngine.rpm > redlineRpm * 0.9;
+        const shiftDenied = localEngine.denied > 0;
         const slipDeg = Math.round(ds.slipAngleDeg);
         const hb = Boolean(handbrake);
         const ck = Boolean(clutchKick && throttle);
-        const tKey = `${kmh}|${gear}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
+        const tKey = `${kmh}|${gear}|${revsHigh}|${shiftDenied}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
         if (tKey !== lastTelemetryKey.current) {
           lastTelemetryKey.current = tKey;
           publishDrivingTelemetry({
             speedKmh: kmh,
             gear,
+            revsHigh,
+            shiftDenied,
             steerNorm: ds.steer / driftSpec.maxSteerDrift,
             colliding: ds.colliding,
             slipAngleDeg: slipDeg,
@@ -1744,13 +1793,20 @@ const WalkthroughController: React.FC<{
     hideCockpit();
 
     // Hit by a car: no walking or interacting, the camera watches our body fly
+    if (isLocalKnockedDown()) {
+      closeWheel(false);
+      endGestureView(camera);
+      resetLocalMoves();
+    }
+    restoreEye(camera);
     if (stepKnockdownCamera(camera, dt, yaw, pitch)) {
       if (lastNearbyId.current) onNearbyCarChange((lastNearbyId.current = null));
       if (lastNearbySofaId.current) onNearbySofaChange((lastNearbySofaId.current = null));
       return;
     }
 
-    const speed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 6.2 : 3.4;
+    const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 6.2 : 3.4;
+    const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
 
     if (keys.current['KeyQ']) yaw.current += 1.8 * dt;
     if (keys.current['KeyE']) {
@@ -1773,21 +1829,25 @@ const WalkthroughController: React.FC<{
     if (keys.current['KeyD'] || keys.current['ArrowRight']) move.current.add(right.current);
     if (keys.current['KeyA'] || keys.current['ArrowLeft']) move.current.sub(right.current);
 
-    if (move.current.lengthSq() > 0) {
-      move.current.normalize().multiplyScalar(speed * dt);
-    }
+    const moving = move.current.lengthSq() > 0;
+    if (moving) move.current.normalize().multiplyScalar(speed * dt);
+    stepLocalMoves(
+      dt, Boolean(keys.current['KeyC']), moving || Boolean(keys.current['KeyQ']), camera.position.x, camera.position.z
+    );
     // Also when standing still: a car or a moved piece of furniture may push us
     const at = walkPos.current;
     stepWalker(
-      camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at
+      camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
     );
-    camera.position.set(at[0], getGroundY(at[0], at[1]) + 1.7, at[1]);
+    camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
     setScreenCenterGround(
       camera.position.x + forward.current.x * 4.0,
       camera.position.z + forward.current.z * 4.0
     );
+
+    applyGestureCamera(camera, dt, yaw.current, gateOpenRef.current);
 
     // Detect nearest car within 2.35 m (checked every 4th frame = ~15 Hz, zero noticeable lag)
     nearbyCheckFrame.current = (nearbyCheckFrame.current + 1) & 3;
@@ -1797,8 +1857,8 @@ const WalkthroughController: React.FC<{
     let closestEdgeDist = 2.35;
     let closestSofaId: string | null = null;
     let closestSofaDist = 1.95;
-    const px = camera.position.x;
-    const pz = camera.position.z;
+    const px = at[0];
+    const pz = at[1];
 
     for (const obj of objectsRef.current) {
       const spec = CATALOG[obj.kind];
@@ -2125,6 +2185,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         driftFxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+      />
+      <GestureDirector
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />

@@ -49,6 +49,7 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { OnFootControls } from './components/ui/OnFootControls';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
 import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
@@ -70,6 +71,7 @@ import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
   buildRoomShareUrl,
   CarStatePacket,
+  sanitizeRemoteEngine,
   getRoomCodeFromUrl,
   MultiplayerManager,
   MultiplayerPlayer,
@@ -816,6 +818,7 @@ export function App() {
           existing.vx = packet.vx;
           existing.vz = packet.vz;
           existing.speed = packet.speed;
+          existing.engine = sanitizeRemoteEngine(packet.engine);
           existing.lastUpdateMs = now;
         } else {
           map.set(packet.carId, {
@@ -835,6 +838,7 @@ export function App() {
             vx: packet.vx,
             vz: packet.vz,
             speed: packet.speed,
+            engine: sanitizeRemoteEngine(packet.engine),
             lastUpdateMs: now,
           });
         }
@@ -1483,6 +1487,8 @@ export function App() {
             onExitCar={handleExitCar}
           />
         )}
+
+        {cameraMode === 'walkthrough' && !drivingCar && !sittingSofa && <OnFootControls isMobile={isMobile} />}
 
         {cameraMode === 'walkthrough' && !isMobileDriving && (
           <WalkthroughHUD
