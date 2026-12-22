@@ -200,9 +200,10 @@ function buildBarriers(): THREE.BufferGeometry[] {
   return chunks.map((c) => c.build());
 }
 
+const STRAIGHT_LAMPS = 9;
 /** Lamp masts: along the start straight, the paddock and next to every corner sign */
 const LAMPS: ReadonlyArray<P2> = [
-  ...Array.from({ length: 9 }, (_, i): P2 => [POZNAN_START.x - 27, POZNAN_START.z - 200 + i * 50]),
+  ...Array.from({ length: STRAIGHT_LAMPS }, (_, i): P2 => [POZNAN_START.x - 27, POZNAN_START.z - 200 + i * 50]),
   ...Array.from({ length: 5 }, (_, i): P2 => [POZNAN_PADDOCK.xMax - 14, POZNAN_START.z - 100 + i * 50]),
   ...POZNAN_CORNER_SIGNS.map((s): P2 => [s.x, s.z]),
 ];
@@ -422,7 +423,9 @@ const Circuit: React.FC = () => {
     const m = new THREE.Matrix4();
     const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     LAMPS.forEach(([x, z], i) => {
-      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x - OX, 0.03, z), flat, new THREE.Vector3(46, 46, 1)));
+      // Along the start straight the light has to reach across the track
+      const size = i < STRAIGHT_LAMPS ? 72 : 46;
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x - OX, 0.03, z), flat, new THREE.Vector3(size, size, 1)));
       heads.setMatrixAt(i, m.makeTranslation(x - OX, LAMP_H - 0.2, z));
     });
     pools.computeBoundingSphere();

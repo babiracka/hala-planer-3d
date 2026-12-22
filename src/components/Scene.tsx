@@ -746,6 +746,16 @@ const WalkthroughController: React.FC<{
   /** Car last driven at Tor Poznań: comes back to the hall together with its driver on foot */
   const poznanCarId = useRef<string | null>(null);
 
+  /** First free place for a car (or a walker) on arrival at the track / in the yard */
+  const findTripSpot = useCallback((trip: PoznanTrip, car: SceneObject | null) => {
+    const spots = trip === 'track' ? POZNAN_ARRIVALS : POZNAN_RETURN_SPOTS;
+    const spec = CATALOG[car?.kind ?? 'bmw_e46_coupe'];
+    return spots.find((s) => !checkCarDrivingCollision(
+      car?.id ?? '', s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6,
+      objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
+    )) ?? spots[0];
+  }, [remoteCarStatesRef]);
+
   /** Carry out a transfer to / from Tor Poznań: the driven car (or the walker) turns up at a free spot there */
   const carryOutTrip = useCallback((trip: PoznanTrip) => {
     const driven = drivingCarIdRef.current;
@@ -753,14 +763,10 @@ const WalkthroughController: React.FC<{
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
     const own = objectsRef.current.find((o) => o.id === (driven ?? poznanCarId.current));
     const car = own && (driven || (trip === 'hall' && isPoznanSide(own.x) && !live?.has(own.id))) ? own : null;
-    const spots = trip === 'track' ? POZNAN_ARRIVALS : POZNAN_RETURN_SPOTS;
-    const spec = car ? CATALOG[car.kind] : CATALOG.bmw_e46_coupe;
-    const spot = spots.find((s) => !checkCarDrivingCollision(
-      car?.id ?? '', s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6, objectsRef.current, gateOpenRef.current, live
-    )) ?? spots[0];
+    const spot = findTripSpot(trip, car);
     if (car && driven) {
       driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
-      updateSurfaceContact(driveState.current, spec);
+      updateSurfaceContact(driveState.current, CATALOG[car.kind]);
       lookOffsetYaw.current = 0;
       lastTelemetryKey.current = '';
       lastNetSendTime.current = 0;
@@ -777,7 +783,7 @@ const WalkthroughController: React.FC<{
     stopPoznanTimer();
     requestShadowMapUpdate(3);
     finishPoznanTrip();
-  }, [camera, remoteCarStatesRef]);
+  }, [camera, remoteCarStatesRef, findTripSpot]);
 
   /** Leave the first-person cabin: hide it, restore the car's own model and the normal lens */
   const hideCockpit = useCallback(() => {
@@ -1084,6 +1090,12 @@ const WalkthroughController: React.FC<{
           rotationY: ds.rotY,
         });
       }
+      // Leaving the walk at Tor Poznań: nobody could fetch the car from there later
+      const left = objectsRef.current.find((o) => o.id === poznanCarId.current);
+      if (left && (left.id === activeId || (isPoznanSide(left.x) && !remoteCarStatesRef?.current?.has(left.id)))) {
+        const spot = findTripSpot('hall', left);
+        updateObjRef.current(left.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+      }
       driftFxRef.current.active = false;
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       dom.removeEventListener('mousedown', handleMouseDown);
@@ -1103,7 +1115,7 @@ const WalkthroughController: React.FC<{
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
-  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange]);
+  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findTripSpot, remoteCarStatesRef]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
