@@ -1,5 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { Wrench } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import {
   carConditionPercent,
   getCarDamageVersion,
@@ -19,6 +20,7 @@ interface CarRepairButtonProps {
 /** Shows the car's condition and a repair button; renders nothing while the car is intact */
 export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact = false, onRepaired }) => {
   useSyncExternalStore(subscribeCarDamage, getCarDamageVersion);
+  const padHints = usePadHints();
   if (!isCarDamaged(carId)) return null;
   const condition = carConditionPercent(carId);
   const repair = () => {
@@ -39,7 +41,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
         title={`Stan auta: ${condition}% — napraw i przykręć wszystkie części`}
       >
         <Wrench size={13} />
-        <span>Napraw ({condition}%)</span>
+        <span>Napraw ({condition}%){padHints ? ' [✚↓]' : ''}</span>
       </button>
     );
   }

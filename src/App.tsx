@@ -9,7 +9,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createInitialLayout } from './data/initialLayout';
+import { createHalinaInitialObjects, createInitialLayout } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -48,6 +48,7 @@ import { DrivingCameraView } from './utils/driftPhysics';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
+import { GameMap } from './components/ui/map/GameMap';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -66,9 +67,11 @@ import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
+import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
+import { useGamepad, usePadHints } from './utils/gamepad';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -132,9 +135,10 @@ function loadSavedInitialState(): {
     if (raw) {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (saved && saved.objects.length > 0) {
-        // Ensure Bogdan's BMW F11 + trailer is present outside the hall even on older saved layouts
+        // Ensure Bogdan's BMW F11 + trailer and Halina's default objects exist even on older saved layouts
         const hasBogdan = saved.objects.some((o) => o.kind === 'bmw_f11_laweta');
-        const objs = hasBogdan
+        const hasHalina = saved.objects.some((o) => o.id.startsWith('halina-'));
+        let objs = hasBogdan
           ? saved.objects
           : [
               {
@@ -148,6 +152,9 @@ function loadSavedInitialState(): {
               },
               ...saved.objects,
             ];
+        if (!hasHalina) {
+          objs = [...objs, ...createHalinaInitialObjects()];
+        }
         return { ...saved, objects: parkAwayCarsAtHome(objs), fromUrl: false };
       }
     }
@@ -179,6 +186,7 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const [mapOpen, setMapOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
@@ -1304,6 +1312,24 @@ export function App() {
     showToast,
   });
 
+  const padHints = usePadHints();
+  useGamepad({
+    walkthrough: cameraMode === 'walkthrough',
+    drivingCarId,
+    sitting: Boolean(sittingSofaId),
+    enterWalkthrough: () => handleCameraModeChange('walkthrough'),
+    onConnected: (device) =>
+      showToast(
+        device === 'wheel'
+          ? 'Kierownica podłączona'
+          : device === 'new-wheel'
+            ? 'Wykryto kierownicę lub inny kontroler. Ustaw go przyciskiem „Kierownica”'
+            : cameraMode === 'walkthrough'
+              ? 'Pad podłączony'
+              : 'Pad podłączony. Przycisk Menu: spacer po hali'
+      ),
+  });
+
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
   const workshopOpen = Boolean(workshop.car);
   useEffect(() => {
@@ -1373,7 +1399,7 @@ export function App() {
             <span>
               Warsztat: <strong>{workshop.liftCar.label}</strong>
             </span>
-            <kbd>U</kbd>
+            <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>
           </button>
         )}
 
@@ -1442,6 +1468,8 @@ export function App() {
           playerAvatars={playerAvatars}
         />
 
+        <WheelPanel />
+
         <MultiplayerPanel
           open={mpOpen}
           isMobile={isMobile}
@@ -1491,7 +1519,20 @@ export function App() {
           />
         )}
 
-        {isMobileDriving && drivingCar && (
+        <GameMap
+          showMinimap={cameraMode === 'walkthrough'}
+          isMobile={isMobile}
+          open={mapOpen}
+          onOpenChange={setMapOpen}
+          objects={objects}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
+
+        {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
+        {isMobileDriving && drivingCar && !mapOpen && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}

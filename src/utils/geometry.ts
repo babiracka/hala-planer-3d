@@ -1,6 +1,12 @@
 import { CITY_BOUNDS, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
+import {
+  HALINA,
+  HALINA_WALL_BOXES_CLOSED,
+  HALINA_WALL_BOXES_OPEN,
+  isOnHalinaChillPlatform,
+} from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
 import { clampAwayWalker, isAwayOpen } from './s67';
@@ -47,6 +53,9 @@ export function getGroundY(x: number, z: number, nearY?: number): number {
   if (x >= -RAMP_LENGTH && x < 0 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
     const t = (x + RAMP_LENGTH) / RAMP_LENGTH; // 0 at yard (-5.8), 1 at hall threshold (0)
     return -HALL_ELEVATION * (1 - t);
+  }
+  if (isOnHalinaChillPlatform(x, z)) {
+    return -HALL_ELEVATION + HALINA.CHILL_ELEVATION;
   }
   return -HALL_ELEVATION;
 }
@@ -288,6 +297,11 @@ export function clampWalkthroughPosition(
 
   for (const obs of EXTERIOR_OBSTACLES) {
     resolveClampWall(obs);
+  }
+
+  const halinaWalls = gateOpen ? HALINA_WALL_BOXES_OPEN : HALINA_WALL_BOXES_CLOSED;
+  for (const wall of halinaWalls) {
+    resolveClampWall(wall);
   }
 
   out[0] = clampX;

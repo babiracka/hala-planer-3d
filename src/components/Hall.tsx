@@ -15,6 +15,7 @@ import {
 } from '../utils/bannerTextures';
 import { HALL_INTERIOR_GROUP } from './InteriorCulling';
 import { ExteriorYard } from './ExteriorYard';
+import { HalinaHall } from './HalinaHall';
 import { PopeClock } from './PopeClock';
 import { SmartReflectorFloor } from './SmartReflectorFloor';
 import { SpriteLabel } from './ui/SpriteLabel';
@@ -26,6 +27,7 @@ interface HallProps {
   rayTracing: boolean;
   cameraMode: CameraMode;
   onBackgroundClick: () => void;
+  onToggleGate: () => void;
 }
 
 
@@ -169,6 +171,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
   rayTracing,
   cameraMode,
   onBackgroundClick,
+  onToggleGate,
 }) => {
   const floorMeshRef = useRef<THREE.Mesh>(null);
   const extT = 0.25;
@@ -566,6 +569,16 @@ export const Hall: React.FC<HallProps> = React.memo(({
         showLabels={showLabels}
         cameraMode={cameraMode}
         onBackgroundClick={onBackgroundClick}
+      />
+
+      {/* Second workshop building: old hall "Halina" on the shared yard */}
+      <HalinaHall
+        showLabels={showLabels}
+        gateOpen={gateOpen}
+        rayTracing={rayTracing}
+        cameraMode={cameraMode}
+        onBackgroundClick={onBackgroundClick}
+        onToggleGate={onToggleGate}
       />
 
       {/* Corridor safety boundary lines */}
