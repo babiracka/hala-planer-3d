@@ -46,10 +46,21 @@ export interface CarDriftSpec {
   differential?: DifferentialKind;
   /** Drift compound fitted */
   driftTyres?: boolean;
-  /** Tuning multipliers (missing = 1): driven-axle traction, centre of gravity height, track width */
+  /** Tuning multipliers (missing = 1): driven-axle traction, centre of gravity height */
   traction?: number;
   cgScale?: number;
-  trackScale?: number;
+  /** Suspension setup (missing = 1): load each axle moves to its outer wheel, how fast the car leans onto it, steering speed */
+  rollFront?: number;
+  rollRear?: number;
+  loadRate?: number;
+  steerRate?: number;
+  /** Cornering grip each axle gains (+) or loses (-) in hard cornering because of its load transfer (missing = 0) */
+  loadGripFront?: number;
+  loadGripRear?: number;
+  /** Share of grip lost on ruts, grass and gravel; negative = better than the factory car (missing = 0) */
+  roughLoss?: number;
+  /** Rolling resistance of wheels that do not point straight ahead (m/s^2, missing = 0) */
+  toeDrag?: number;
   /** How much cornering grip a rear tyre loses while it spins under power (0..1) */
   throttleOversteer: number;
   /** Rotational inertia factor (lower = snappier yaw initiation) */
@@ -326,8 +337,12 @@ export interface DriftInput {
   brakeRev: number; // S / ArrowDown
   steerLeft: number; // A / ArrowLeft
   steerRight: number; // D / ArrowRight
-  /** Steering comes from keys or touch buttons (all or nothing), not from a stick: allows the steering assist */
-  steerKeys?: boolean;
+  /** steerLeft / steerRight come from a stick, not from keys: they ask for an angle, also at full deflection.
+   *  Aids meant for the keyboard belong where neither this nor `steerDirect` is set */
+  steerAnalog?: boolean;
+  /** Steering wheel: its position is the position of the front wheels, +1 full left .. -1 full right.
+   *  Replaces steerLeft / steerRight together with their smoothing, speed limit and self-aligning */
+  steerDirect?: number | null;
   handbrake: number; // 0 or 1 (Space)
   clutchKick: number; // 0 or 1 (Shift)
   /** Gearbox output for this frame; without it the car always pulls as if in the right gear */
@@ -532,7 +547,7 @@ export function drivenAxleAccel(
 /** Natural top speed (m/s) on the concrete yard: where full throttle balances air + rolling drag */
 export function topSpeedOutside(spec: CarDriftSpec): number {
   if (!(spec.engineAccel > 0 && spec.maxSpeedOutside > 0)) return 0;
-  const roll = SURFACE_PARAMS[Surface.Concrete].rollRes;
+  const roll = SURFACE_PARAMS[Surface.Concrete].rollRes + (spec.toeDrag ?? 0);
   let lo = 0;
   let hi = 200;
   for (let i = 0; i < 30; i++) {
@@ -542,6 +557,9 @@ export function topSpeedOutside(spec: CarDriftSpec): number {
   }
   return lo;
 }
+
+/** rad/s of the front wheels under a steering wheel: faster than any hands */
+const DIRECT_STEER_RATE = 12;
 
 /** Below this speed (m/s, ~61 km/h) handling is untouched; above it steering and yaw get calmer */
 const HIGH_SPEED_FROM = 17;
@@ -648,6 +666,22 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   return SURF;
 }
 
+/** Roughness of brushed concrete: up to here the suspension setup does not matter, from ruts (grass) on it matters fully */
+const SMOOTH_ROUGHNESS = 0.04;
+const RUTS_ROUGHNESS = 0.8;
+
+/** Low, stiff cars skip over bumps and lose contact, high and soft ones keep their wheels on the ground */
+function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
+  const rough = clamp((sc.roughness - SMOOTH_ROUGHNESS) / (RUTS_ROUGHNESS - SMOOTH_ROUGHNESS), 0, 1);
+  if (rough === 0) return;
+  const k = 1 - roughLoss * rough;
+  sc.frontLat *= k;
+  sc.rearLat *= k;
+  sc.frontLong *= k;
+  sc.rearLong *= k;
+  for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
+}
+
 /**
  * Rolling resistance + uneven-ground side pull. Returns the extra longitudinal deceleration
  * magnitude; writes the yaw acceleration from left/right drag imbalance into `SURF_PULL.yaw`.
@@ -741,6 +775,7 @@ export function stepDriftPhysics(
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec);
+  if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
   const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : DIFF_LOCK[driftSpec.differential ?? 0];
@@ -767,24 +802,37 @@ export function stepDriftPhysics(
 
   // Update steering angle with natural front-wheel caster self-alignment during powered drifts
   const velSlipAngle = totalSpeed > 1.2 ? velSlip(ds.vLat, ds.vFwd) : 0;
-  // 0..1: off when parking, on the handbrake and when steering into a slide
+  // Keyboard assist 0..1: off when parking, on the handbrake and when steering into a slide
   let assist = 0;
   if (
-    input.steerKeys && Math.abs(steerInput) === 1 && !input.handbrake && ds.vFwd > 0 &&
+    input.steerDirect == null && !input.steerAnalog && steerInput !== 0 && !input.handbrake && ds.vFwd > 0 &&
     hasSteerAssist(driftSpec.drivetrain, driftSpec.differential ?? 0, driftSpec.driftTyres ?? false)
   ) {
     assist = clamp((ds.vFwd - 4) / 4, 0, 1) * (1 - clamp((velSlipAngle * steerInput - 0.1) / 0.1, 0, 1));
   }
-  if (steerInput !== 0) {
+  if (input.steerDirect != null) {
+    // One lock at all speeds, so the ratio never changes in the hands. The rate only hides the jump
+    // when the wheel takes over from the keyboard
+    const diff = clamp(input.steerDirect, -1, 1) * driftSpec.maxSteerDrift - ds.steer;
+    ds.steer += clamp(diff, -DIRECT_STEER_RATE * dt, DIRECT_STEER_RATE * dt);
+  } else if (steerInput !== 0) {
     // Faster steering response when counter-steering into a slide
     const isCounterSteering =
       Math.abs(ds.vLat) > 0.6 && Math.sign(steerInput) === Math.sign(ds.vLat);
-    const steerRate = isCounterSteering ? 4.8 : 3.0 * steerCalm;
+    const steerRate = isCounterSteering ? 4.8 : 3.0 * steerCalm * (driftSpec.steerRate ?? 1);
     // At high speed the lock is measured from the direction of travel, so counter-steer keeps its range
     const lock = maxSteer * steerCalm;
     const steerMin = Math.max(-maxSteer, Math.min(0, velSlipAngle) - lock);
     const steerMax = Math.min(maxSteer, Math.max(0, velSlipAngle) + lock);
-    if (assist > 0) {
+    if (input.steerAnalog) {
+      // Stick part of the way: the wheels go to that angle and stay there. Near the centre the
+      // target meets the self-aligning one below, so letting go gives no jerk
+      const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
+      const full = steerInput > 0 ? steerMax : steerMin;
+      const diff = caster + (full - caster) * Math.abs(steerInput) - ds.steer;
+      const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : Math.max(steerRate, 3.2);
+      ds.steer += clamp(diff, -rate * dt, rate * dt);
+    } else if (assist > 0) {
       // Best tyre angle, measured from where the front axle is really heading
       const heading = Math.atan2(ds.vLat + ds.yawRate * lf, Math.max(ds.vFwd, 2));
       const best = clamp(
@@ -797,14 +845,6 @@ export function stepDriftPhysics(
       const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : 3.2;
       // Eases in over the last few degrees, so the wheels do not tremble at the limit
       ds.steer += clamp(diff * (1 - Math.exp(-18 * dt)), -rate * dt, rate * dt);
-    } else if (Math.abs(steerInput) < 1) {
-      // Stick part of the way: the wheels go to that angle and stay there. Near the centre the
-      // target meets the self-aligning one below, so letting go gives no jerk
-      const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
-      const full = steerInput > 0 ? steerMax : steerMin;
-      const diff = caster + (full - caster) * Math.abs(steerInput) - ds.steer;
-      const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : Math.max(steerRate, 3.2);
-      ds.steer += clamp(diff, -rate * dt, rate * dt);
     } else {
       ds.steer = clamp(ds.steer + steerInput * steerRate * dt, steerMin, steerMax);
     }
@@ -905,7 +945,7 @@ export function stepDriftPhysics(
     if (pull > 0) aFwd = tires.thrust;
 
     // Surface rolling resistance (soft grass / gravel bog the car down) + left/right drag imbalance
-    const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack);
+    const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack) + (driftSpec.toeDrag ?? 0);
     if (Math.abs(vFwd) > 0.05) {
       aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
     }
@@ -1084,7 +1124,7 @@ export function stepDriftPhysics(
       }
     }
 
-    settleLoads(ds, aFwd, aLat, subDt);
+    settleLoads(ds, driftSpec, aFwd, aLat, subDt);
 
     // Air drag along the direction of travel: the only thing that bounds the speed outside
     const air = Math.max(0, 1 - driftSpec.aeroDrag * speedMag * subDt);
