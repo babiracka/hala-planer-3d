@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
   CameraMode,
@@ -59,7 +59,7 @@ import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
-import { getPoznanTravel, POZNAN_RETURN_SPOTS, subscribePoznanTravel } from './utils/poznanTravel';
+import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { isAway } from './utils/s67';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
@@ -82,6 +82,7 @@ import {
   MultiplayerPlayer,
   MultiplayerStatus,
   RemoteCarLiveState,
+  LapStats,
 } from './utils/multiplayer';
 import { clearAllCarDamage } from './utils/carDamage';
 import { attachDamageSync } from './utils/damageSync';
@@ -1274,10 +1275,12 @@ export function App() {
   }, [mpStatus, mpRoomCode]);
 
   // The same for Tor Poznań, whose times are ranked separately
-  const atPoznan = useSyncExternalStore(subscribePoznanTravel, () => getPoznanTravel().atTrack);
+  // Kept per room, not per connection: a host reload or a dropped link must not wipe them
+  const mpPoznanLapRef = useRef<LapStats>({ bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false });
   useEffect(() => {
-    if (mpStatus !== 'connected' || !mpRoomCode) return;
-    const s = { bestLapMs: null as number | null, lastLapMs: null as number | null, lapsCompleted: 0, timingActive: false };
+    if (!mpRoomCode) return;
+    const s: LapStats = { bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false };
+    mpPoznanLapRef.current = s;
     let seenLap = getPoznanTimer().lastLapMs;
     return subscribePoznanTimer((t) => {
       const timingActive = t.phase === 'running';
@@ -1292,6 +1295,12 @@ export function App() {
       }
       mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
     });
+  }, [mpRoomCode]);
+  // Back in the room after a reconnect: the host may no longer know our times
+  useEffect(() => {
+    const s = mpPoznanLapRef.current;
+    if (mpStatus !== 'connected' || !mpRoomCode || (!s.lapsCompleted && !s.timingActive)) return;
+    mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
@@ -1513,7 +1522,6 @@ export function App() {
             localPeerId={mpLocalPeerId}
             objects={objects}
             isMobile={isMobile}
-            track={atPoznan ? 'poznan' : 'krzywa'}
           />
         )}
 
