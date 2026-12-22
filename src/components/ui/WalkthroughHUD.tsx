@@ -14,6 +14,7 @@ import {
   Utensils,
   Wrench,
 } from 'lucide-react';
+import { hasPopups } from '../../utils/carLights';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
 import {
@@ -61,7 +62,7 @@ interface WalkthroughHUDProps {
   onExitWalkthrough: () => void;
 }
 
-const PadDrivingHint: React.FC<{ manual: boolean }> = ({ manual }) => (
+const PadDrivingHint: React.FC<{ manual: boolean; popups: boolean }> = ({ manual, popups }) => (
   <span>
     <kbd>RT</kbd> gaz • <kbd>LT</kbd> hamulec • <kbd>L</kbd> skręt • <kbd>A</kbd> ręczny (drift) • <kbd>B</kbd> kopnięcie
     sprzęgła •{' '}
@@ -72,6 +73,7 @@ const PadDrivingHint: React.FC<{ manual: boolean }> = ({ manual }) => (
       </>
     )}
     <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera • <kbd>✚↑</kbd> brama
+    {popups && <> • <kbd>✚→</kbd> lampy</>}
   </span>
 );
 
@@ -246,7 +248,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
 
               <div className="driving-controls-hint">
-                {padHints ? <PadDrivingHint manual={manualGearbox} /> : <span>
+                {padHints ? <PadDrivingHint manual={manualGearbox} popups={hasPopups(drivingCar.kind)} /> : <span>
                   <span className="key-group">
                     <kbd>W</kbd>
                     <kbd>S</kbd>
@@ -267,6 +269,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     </>
                   )}
                   <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa
+                  {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>}
                 </span>}
                 <div className="car-interact-actions">
                   <GearboxToggle />

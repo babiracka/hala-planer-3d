@@ -5,7 +5,7 @@ import { CATALOG, HALL, SceneObject } from '../types';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
-import { CAR_LIGHTS, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
+import { CAR_LIGHTS, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA } from '../utils/halina';
@@ -207,6 +207,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         lit.forEach((c) => {
           c.rig.dispose();
           c.group.userData.headlightsOn = false;
+          c.group.userData.popups = POPUP_AUTO;
         });
         lit.clear();
         spareRigs.current.forEach((r) => r.dispose());
@@ -284,6 +285,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             spareRigs.current.push(entry.rig);
             lit.delete(car.id);
             entry.group.userData.headlightsOn = false;
+            entry.group.userData.popups = POPUP_AUTO;
           }
           continue;
         }
@@ -305,6 +307,10 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         showLights(rig, flags, lamps);
         entry.group = g;
         g.userData.headlightsOn = on;
+        if (car.id === drivingCarId) publishLocalHeadlights(on);
+        g.userData.popups = car.id !== drivingCarId
+          ? remoteCarStatesRef?.current.get(car.id)?.popups ?? POPUP_AUTO
+          : localCarLights.carId === car.id ? localCarLights.popups : POPUP_AUTO;
         if (car.id === towId) {
           towFlags = flags;
           towLit = true;
@@ -351,6 +357,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           spareRigs.current.push(entry.rig);
           lit.delete(id);
           entry.group.userData.headlightsOn = false;
+          entry.group.userData.popups = POPUP_AUTO;
         });
       }
 
