@@ -603,7 +603,9 @@ const sill = [[0, 0.5], [0.014, 0.49], [0.014, 0.44], [-0.02, 0.41], [-0.1, 0.41
 sweep('plastic_black', range(AXLE_R + 0.45, AXLE_F - 0.45, 12), () => sill);
 const rub = [[0, 0.865], [0.014, 0.855], [0.016, 0.83], [0.014, 0.805], [0, 0.795]];
 sweep('plastic_black', range(DOOR_M + 0.012, DOOR_F - 0.012, 8), () => rub);
-sweep('plastic_black', range(DOOR_R + 0.075, DOOR_M - 0.012, 6), () => rub);
+// Split where the damage code saws the front door off, or the whole strip hangs from it
+sweep('plastic_black', range(DOOR_R + 0.075, -0.517, 3), () => rub);
+sweep('plastic_black', range(-0.517, DOOR_M - 0.012, 3), () => rub);
 // Arch lips: painted flare with a black edge
 for (const z of [AXLE_F, AXLE_R]) {
   const a0 = degAtY(z === AXLE_F ? 0.6 : 0.5);

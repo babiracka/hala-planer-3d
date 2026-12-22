@@ -340,6 +340,8 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   td5tuned: { ...TD5, name: 'Land Rover Td5 2.5 R5, big turbo', redlineRpm: 4700, limiterRpm: 5000, revRate: 4000, volume: 1.05, rasp: 0.55, breath: 0.4, turbo: 0.75 },
   rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
+  // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
+  f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };
 
 const FALLBACK_SPEC: EngineSpec = { ...BASE, name: 'Generic I4' };

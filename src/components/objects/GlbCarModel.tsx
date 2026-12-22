@@ -7,7 +7,7 @@ import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
-import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
+import { buildDamageSplit, DamageSplit, DamageSplitSource, TailgateLimits } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
@@ -37,8 +37,8 @@ export interface GlbCarConfig {
   keepMirrorWidth?: boolean;
   /** Scale all 3 axes uniformly by targetLength / rawLength (useful for cars with roof racks) */
   uniformScale?: boolean;
-  /** Tailgate half width as a share of the half width incl. mirrors, when the default would take the rear corners too */
-  trunkMaxU?: number;
+  /** Upright tailgate: the default cut would take the rear corners and a piece of the roof too */
+  tailgate?: TailgateLimits;
 }
 
 export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
@@ -103,7 +103,7 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     yawOffset: 0,
     paintKeywords: ['carpaint'],
     keepMirrorWidth: true,
-    trunkMaxU: 0.695,
+    tailgate: { u: 0.695, w: -0.84 },
   },
 };
 
@@ -146,6 +146,7 @@ interface CarModelTemplate {
   shadowProxyGeometry: THREE.BufferGeometry;
   /** 4 road wheels, or [] when the model's wheels can't be split (then nothing rolls) */
   wheelZones: WheelZone[];
+  tailgate?: TailgateLimits;
 }
 
 // Shared invisible depth-only material for 24-triangle car shadow proxies (3,875x fewer shadow triangles!)
@@ -508,6 +509,7 @@ function getOrBuildCarTemplate(
     staticParts,
     shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
     wheelZones,
+    tailgate: config.tailgate,
   };
 
   templateCache.set(cacheKey, template);
@@ -529,7 +531,7 @@ function getOrBuildDamageSplit(template: CarModelTemplate): DamageSplit {
     for (const p of template.staticParts) {
       if (!p.wheel) sources.push({ geometry: p.geometry, paintIndex: -1, material: p.material });
     }
-    split = buildDamageSplit(sources);
+    split = buildDamageSplit(sources, template.tailgate);
     damageSplitCache.set(template, split);
   }
   return split;

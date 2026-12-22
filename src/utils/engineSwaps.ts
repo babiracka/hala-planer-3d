@@ -16,7 +16,8 @@ export type EngineSwapId =
   | 'n57top'
   | 'n63'
   | 'td5tuned'
-  | 'rover40';
+  | 'rover40'
+  | 'f136';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -27,6 +28,9 @@ export interface EngineSwap {
   price: number;
 }
 
+/** Naturally aspirated Maserati V8, the same crate engine for every car */
+const F136: EngineSwap = { id: 'f136', label: '4.2 V8', hint: 'Maserati F136, 400 KM', hp: 400, price: 72000 };
+
 /**
  * First entry = factory engine (`engineSwap: 0`), then the bigger ones.
  * Saves and links hold the position, so append only, never reorder.
@@ -36,41 +40,49 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '1.8 R4', hint: 'Fabryka, 140 KM', hp: 140, price: 0 },
     { id: 'mzr25', label: '2.5 R4', hint: 'Mazda MZR, 190 KM', hp: 190, price: 14000 },
     { id: 'ls1', label: '5.7 V8', hint: 'Chevrolet LS1, 350 KM', hp: 350, price: 48000 },
+    F136,
   ],
   bmw_e46_coupe: [
     { id: null, label: '2.2 R6', hint: 'Fabryka, 170 KM', hp: 170, price: 0 },
     { id: 'm54b30', label: '3.0 R6', hint: 'BMW M54B30, 231 KM', hp: 231, price: 9000 },
     { id: 'm62b44', label: '4.4 V8', hint: 'BMW M62, 286 KM', hp: 286, price: 22000 },
+    F136,
   ],
   bmw_e46_compact: [
     { id: null, label: '1.8 R4', hint: 'Fabryka, 143 KM', hp: 143, price: 0 },
     { id: 'm54b25', label: '2.5 R6', hint: 'BMW M54 z 325ti, 192 KM', hp: 192, price: 7500 },
     { id: 'm54b30', label: '3.0 R6', hint: 'BMW M54B30, 231 KM', hp: 231, price: 10000 },
+    F136,
   ],
   subaru_forester_mk2: [
     { id: null, label: '2.0 B4', hint: 'Fabryka, bokser 125 KM', hp: 125, price: 0 },
     { id: 'ej25t', label: '2.5 B4 T', hint: 'Bokser turbo z XT, 230 KM', hp: 230, price: 18000 },
     { id: 'ez30', label: '3.0 B6', hint: 'Bokser 6 cyl. EZ30, 245 KM', hp: 245, price: 16000 },
+    F136,
   ],
   mini_cooper_2000: [
     { id: null, label: '1.6 R4', hint: 'Fabryka, 116 KM', hp: 116, price: 0 },
     { id: 'w11', label: '1.6 R4 S', hint: 'Kompresor z Coopera S, 170 KM', hp: 170, price: 9500 },
     { id: 'b48', label: '2.0 R4 T', hint: 'Turbo z JCW, 231 KM', hp: 231, price: 24000 },
+    F136,
   ],
   nissan_cube: [
     { id: null, label: '1.4 R4', hint: 'Fabryka z CVT, 110 KM', hp: 110, price: 0 },
     { id: 'mr18', label: '1.8 R4', hint: 'Nissan MR18 z CVT, 140 KM', hp: 140, price: 6500 },
     { id: 'sr20det', label: '2.0 R4 T', hint: 'SR20DET z 5 biegami, 205 KM', hp: 205, price: 19000 },
+    F136,
   ],
   bmw_f11_laweta: [
     { id: null, label: '3.0 R6 D', hint: 'Fabryka, diesel 258 KM', hp: 258, price: 0 },
     { id: 'n57top', label: '3.0 R6 D BT', hint: 'Diesel biturbo z 535d, 313 KM', hp: 313, price: 15000 },
     { id: 'n63', label: '4.4 V8 T', hint: 'Benzyna z 550i, 450 KM', hp: 450, price: 42000 },
+    F136,
   ],
   land_rover_discovery_2: [
     { id: null, label: '2.5 R5 D', hint: 'Fabryka, diesel Td5 138 KM', hp: 138, price: 0 },
     { id: 'td5tuned', label: '2.5 R5 D+', hint: 'Td5 z większą turbiną, 180 KM', hp: 180, price: 8500 },
     { id: 'rover40', label: '4.0 V8', hint: 'Benzyna Rovera z V8i, 185 KM', hp: 185, price: 16000 },
+    F136,
   ],
 };
 
