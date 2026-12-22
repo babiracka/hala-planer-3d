@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CarFront, ChevronLeft, ChevronRight, Disc3, Gauge, RotateCcw, Wind, Wrench, X } from 'lucide-react';
+import { CarFront, ChevronLeft, ChevronRight, CircleGauge, Disc3, LifeBuoy, RotateCcw, Sticker, Wind, Wrench, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
@@ -26,12 +26,21 @@ import {
   tuningPrice,
   TURBO_OPTION,
 } from '../../utils/carTuning';
-import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { DRIFT_VARIANT, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import {
+  BANNER_TEXT_MAX,
+  calipersVisible,
+  cleanBannerText,
+  OWN_TEXT,
+  STYLE_OPTIONS,
+  StyleChoiceKey,
+  styleSupported,
+} from '../../utils/carStyle';
 import { engineOptions } from '../../utils/engineSwaps';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
-export type TuningCategory = 'suspension' | 'tires' | 'engine' | 'lips' | 'aero';
+export type TuningCategory = 'suspension' | 'tires' | 'engine' | 'lips' | 'aero' | 'wheels' | 'glass';
 
 interface NumRow {
   type: 'num';
@@ -49,28 +58,51 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey | StyleChoiceKey;
   label: string;
-  /** Row does nothing until this body kit part is fitted */
-  needs?: KitPartId;
-  options: ReadonlyArray<{ label: string; hint: string; price: number }>;
+  /** Why the row does nothing now (e.g. its part is not fitted), or null */
+  locked?: (t: CarTuning) => string | null;
+  options: ReadonlyArray<{ label: string; hint: string; price: number; color?: string }>;
 }
-type Row = NumRow | ToggleRow | ChoiceRow;
+interface TextRow {
+  type: 'text';
+  key: 'bannerText';
+  label: string;
+}
+type Row = NumRow | ToggleRow | ChoiceRow | TextRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Mieszanka, rozmiar, naciąg', icon: <Disc3 size={18} /> },
-  { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <Gauge size={18} /> },
-  { id: 'lips', label: 'Dokładki', sub: 'Zderzaki i progi', icon: <CarFront size={18} /> },
+  { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <CircleGauge size={18} /> },
+  { id: 'lips', label: 'Zderzaki', sub: 'Dokładki, progi, nadkola', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, spoiler, wlot', icon: <Wind size={18} /> },
+  { id: 'wheels', label: 'Felgi', sub: 'Wzór, zaciski, neon', icon: <LifeBuoy size={18} /> },
+  { id: 'glass', label: 'Szyby', sub: 'Naklejki, własny napis, folia', icon: <Sticker size={18} /> },
 ];
 
 /** Universal body kit parts of each category, in menu order */
 const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
-  lips: ['frontLip', 'rearLip', 'sideSkirts'],
+  lips: ['frontLip', 'rearLip', 'sideSkirts', 'fenders'],
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
 const NEEDS_PART = 'Najpierw załóż część';
+/** Looks-only rows (carStyle.ts), in menu order */
+const STYLE_ROWS: Partial<Record<TuningCategory, Array<[StyleChoiceKey, string]>>> = {
+  wheels: [
+    ['rimStyle', 'Wzór felg'],
+    ['rimColor', 'Kolor felg'],
+    ['caliper', 'Zaciski'],
+    ['neon', 'Neon'],
+  ],
+  glass: [
+    ['banner', 'Pasek na przodzie'],
+    ['bannerColor', 'Kolor paska'],
+    ['sideDecal', 'Boczne szyby'],
+    ['rearDecal', 'Tylna szyba'],
+    ['windowTint', 'Przyciemnienie'],
+  ],
+};
 const DIFF_ROW_LABEL = { RWD: 'Dyferencjał', AWD: 'Dyferencjał tył', FWD: 'Dyferencjał przód' } as const;
 
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
@@ -110,9 +142,20 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       const part = KIT_PARTS.find((p) => p.id === id)!;
       return [
         { type: 'choice', key: id, label: part.label, options: part.variants },
-        { type: 'choice', key: kitFinishKey(id), label: 'Wykończenie', options: KIT_FINISHES, needs: id },
+        { type: 'choice', key: kitFinishKey(id), label: 'Wykończenie', options: KIT_FINISHES, locked: (t) => (t[id] ? null : NEEDS_PART) },
       ];
     });
+  }
+  const styleRows = STYLE_ROWS[cat];
+  if (styleRows) {
+    return styleRows
+      .filter(([key]) => styleSupported(kind, key))
+      .flatMap(([key, label]): Row[] => {
+        const row: ChoiceRow = { type: 'choice', key, label, options: STYLE_OPTIONS[key] };
+        if (key === 'caliper') row.locked = (t) => (calipersVisible(kind, t.rimStyle) ? null : 'Widać dopiero przez inne felgi');
+        if (key === 'bannerColor') row.locked = (t) => (t.banner ? null : 'Najpierw wybierz pasek');
+        return key === 'banner' ? [row, { type: 'text', key: 'bannerText', label: 'Twój napis' }] : [row];
+      });
   }
   const drivetrain = CAR_DRIFT_SPECS[kind].drivetrain;
   const engines = engineOptions(kind);
@@ -136,12 +179,50 @@ function rowRange(row: Row): NumericRange {
   return { min: 0, max: 1, step: 1 };
 }
 
+const lockReason = (row: Row, t: CarTuning): string | null => (row.type === 'choice' && row.locked?.(t)) || null;
+
 function rowValue(row: Row, t: CarTuning): number {
+  if (row.type === 'text') return 0;
   const v = t[row.key];
   // An option this car doesn't have (its kind was changed) counts as the factory one
   if (row.type === 'choice' && !row.options[Number(v)]) return 0;
   return typeof v === 'boolean' ? (v ? 1 : 0) : v;
 }
+
+/** Own text for the windscreen strip. Written to the car on Enter or when the field loses focus. */
+const BannerTextInput: React.FC<{ value: string; onCommit: (text: string) => void }> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const cancelled = useRef(false);
+  return (
+    <input
+      className="tw-text"
+      type="text"
+      value={draft}
+      maxLength={BANNER_TEXT_MAX}
+      placeholder="np. BOKIEM"
+      aria-label="Napis na pasku"
+      autoComplete="off"
+      spellCheck={false}
+      enterKeyHint="done"
+      onChange={(e) => setDraft(cleanBannerText(e.target.value, true))}
+      onFocus={() => {
+        cancelled.current = false;
+      }}
+      onBlur={() => {
+        if (cancelled.current) setDraft(value);
+        else if (cleanBannerText(draft) !== value) onCommit(cleanBannerText(draft));
+      }}
+      onKeyDown={(e) => {
+        // Nothing underneath may react to typing
+        e.nativeEvent.stopImmediatePropagation();
+        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        cancelled.current = e.key === 'Escape';
+        e.currentTarget.blur();
+      }}
+    />
+  );
+};
 
 interface Props {
   car: SceneObject;
@@ -154,11 +235,18 @@ interface Props {
 /**
  * Car tuning workshop menu (car on the Ravaglioli lift). Changes apply live to the car object,
  * so they are saved, exported, shared by link and visible to other players.
- * Keyboard: ↑↓/W S row, ←→/A D value, 1–5 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
+ * Keyboard: ↑↓/W S row, ←→/A D value, 1–7 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
 export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
-  const rows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const ownText = tuning.banner === OWN_TEXT;
+  const rows = useMemo(
+    () => buildRows(category, car.id, car.kind).filter((row) => row.type !== 'text' || ownText),
+    [category, car.id, car.kind, ownText]
+  );
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** Set by the keyboard only: hovering must not scroll the list */
+  const revealRow = useRef(false);
   const [rowIdx, setRowIdx] = useState(0);
   const [error, setError] = useState<{ msg: string; n: number } | null>(null);
   const [shakeRow, setShakeRow] = useState<{ key: string; n: number } | null>(null);
@@ -172,6 +260,14 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
     },
     [onCategoryChange]
   );
+  // Phone: tabs scroll sideways
+  useEffect(() => {
+    rootRef.current?.querySelector('.tw-cat.is-active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [category]);
+  useEffect(() => {
+    if (revealRow.current) rootRef.current?.querySelector('.tw-row.is-active')?.scrollIntoView({ block: 'nearest' });
+    revealRow.current = false;
+  }, [rowIdx]);
   // Workshop owns the keyboard while open
   useEffect(() => acquireUiModal(), []);
   useEffect(() => () => {
@@ -195,19 +291,27 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         return;
       }
       if (clamped === rowValue(row, tuning)) return;
-      if (row.type === 'choice' && row.needs && !tuning[row.needs]) {
-        showError(NEEDS_PART, row.key);
+      const reason = lockReason(row, tuning);
+      if (reason) {
+        showError(reason, row.key);
         return;
       }
       const patch: Partial<CarTuning> =
         row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: clamped };
+      // Drift bumpers and overfenders come painted like the body; any finish can be picked later
+      const part = KIT_PARTS.find((p) => p.id === row.key)?.id;
+      const painted = (v: number) => (part === 'fenders' ? v > 0 : v >= DRIFT_VARIANT);
+      if (part && painted(clamped) && !painted(tuning[part])) patch[kitFinishKey(part)] = 2;
+      // Something to look at right away; the owner types over it
+      if (row.key === 'banner' && clamped === OWN_TEXT) patch.bannerText = cleanBannerText(car.label) || 'BOKIEM';
       onChange(patchTuning(car.tuning, patch, car.id));
     },
-    [car.id, car.tuning, onChange, showError, tuning]
+    [car.id, car.label, car.tuning, onChange, showError, tuning]
   );
 
   const step = useCallback(
     (row: Row, dir: 1 | -1) => {
+      if (row.type === 'text') return;
       if (row.type === 'toggle') {
         setValue(row, dir > 0 ? 1 : 0);
         return;
@@ -232,7 +336,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const row = rows[Math.min(rowIdx, rows.length - 1)];
+      const activeRow = Math.min(rowIdx, rows.length - 1);
+      const row = rows[activeRow];
       const ci = order.indexOf(category);
       let handled = true;
       switch (e.code) {
@@ -241,11 +346,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
           break;
         case 'ArrowUp':
         case 'KeyW':
-          setRowIdx((i) => (i - 1 + rows.length) % rows.length);
+          revealRow.current = true;
+          setRowIdx((activeRow - 1 + rows.length) % rows.length);
           break;
         case 'ArrowDown':
         case 'KeyS':
-          setRowIdx((i) => (i + 1) % rows.length);
+          revealRow.current = true;
+          setRowIdx((activeRow + 1) % rows.length);
           break;
         case 'ArrowLeft':
         case 'KeyA':
@@ -259,6 +366,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         case 'Space':
           if (row?.type === 'toggle') setValue(row, rowValue(row, tuning) ? 0 : 1);
           else if (row?.type === 'choice') setValue(row, (rowValue(row, tuning) + 1) % row.options.length);
+          else if (row?.type === 'text') rootRef.current?.querySelector<HTMLInputElement>('.tw-text')?.focus();
           break;
         case 'Backspace':
         case 'Delete':
@@ -278,6 +386,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         case 'Digit3':
         case 'Digit4':
         case 'Digit5':
+        case 'Digit6':
+        case 'Digit7':
           selectCategory(order[Number(e.code.slice(-1)) - 1]);
           break;
         default:
@@ -333,7 +443,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
   const activeRow = Math.min(rowIdx, rows.length - 1);
 
   return (
-    <div className="tw-root" role="dialog" aria-label={`Warsztat: ${car.label}`}>
+    <div ref={rootRef} className="tw-root" role="dialog" aria-label={`Warsztat: ${car.label}`}>
       <header className="tw-header">
         <div className="tw-header-tag">Warsztat · podnośnik KPS32</div>
         <div className="tw-header-title">
@@ -381,7 +491,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
             const frac = (value - r.min) / (r.max - r.min || 1);
             const stockFrac = (stockValue - r.min) / (r.max - r.min || 1);
             const changed = value !== stockValue;
-            const locked = row.type === 'choice' && row.needs !== undefined && !tuning[row.needs];
+            const locked = lockReason(row, tuning);
+            const color = row.type === 'choice' && !locked ? row.options[value].color : undefined;
             const shaking = shakeRow && shakeRow.key === row.key;
             let display: string;
             let hint: string;
@@ -391,10 +502,23 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
             } else if (row.type === 'toggle') {
               display = value ? 'TAK' : 'NIE';
               hint = row.hint;
+            } else if (row.type === 'text') {
+              return (
+                <div key={row.key} className={`tw-row ${i === activeRow ? 'is-active' : ''}`} onMouseEnter={() => setRowIdx(i)}>
+                  <div className="tw-row-head">
+                    <span className="tw-row-label">{row.label}</span>
+                    <span className="tw-row-hint">Enter zapisuje, do {BANNER_TEXT_MAX} znaków</span>
+                  </div>
+                  <BannerTextInput
+                    value={tuning.bannerText}
+                    onCommit={(bannerText) => onChange(patchTuning(car.tuning, { bannerText }, car.id))}
+                  />
+                </div>
+              );
             } else {
               const opt = row.options[value];
               display = locked ? '—' : opt.label;
-              hint = locked ? NEEDS_PART : `${opt.hint}${opt.price ? ` · ${opt.price.toLocaleString('pl-PL')} zł` : ''}`;
+              hint = locked ? locked : `${opt.hint}${opt.price ? ` · ${opt.price.toLocaleString('pl-PL')} zł` : ''}`;
             }
             return (
               <div
@@ -436,7 +560,10 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
                   <button type="button" className="tw-step" onClick={() => step(row, 1)} aria-label={`${row.label}: więcej`}>
                     <ChevronRight size={16} />
                   </button>
-                  <span className={`tw-row-value ${display.length > 9 ? 'is-text' : ''}`}>{display}</span>
+                  <span className={`tw-row-value ${display.length > 9 || color ? 'is-text' : ''}`}>
+                    {color && <i className="tw-swatch" style={{ background: color }} />}
+                    {display}
+                  </span>
                 </div>
               </div>
             );
@@ -489,7 +616,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
       <div className="tw-keys" aria-hidden>
         <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
         <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
-        <span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Tab</kbd> kategoria</span>
+        <span><kbd>1</kbd>–<kbd>{CATEGORIES.length}</kbd> / <kbd>Tab</kbd> kategoria</span>
         <span><kbd>⌫</kbd> fabryka</span>
         <span><kbd>Esc</kbd> zamknij</span>
       </div>

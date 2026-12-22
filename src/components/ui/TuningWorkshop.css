@@ -119,6 +119,7 @@
   padding: 12px 10px;
   border-right: 1px solid var(--tw-line);
   background: rgba(0, 0, 0, 0.18);
+  overflow-y: auto;
 }
 
 .tw-cat {
@@ -127,7 +128,8 @@
   grid-template-columns: 10px 20px 1fr;
   align-items: center;
   gap: 7px;
-  padding: 11px 8px;
+  flex-shrink: 0;
+  padding: 9px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -363,6 +365,42 @@
   font-size: 13px;
   line-height: 1.15;
   white-space: normal;
+}
+
+.tw-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 5px;
+  border-radius: 50%;
+  border: 1px solid rgba(241, 245, 249, 0.55);
+  vertical-align: -1px;
+}
+
+.tw-text {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-main);
+  font-family: inherit;
+  /* Below 16px phones zoom the page in on focus */
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  user-select: text;
+}
+
+.tw-text::placeholder {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.tw-text:focus-visible {
+  outline: 2px solid var(--tw-accent);
+  outline-offset: 1px;
 }
 
 .tw-row.is-locked {
@@ -662,7 +700,7 @@
   }
   .tw-cats {
     flex-direction: row;
-    overflow-x: auto;
+    overflow: auto hidden;
     border-right: none;
     border-bottom: 1px solid var(--tw-line);
   }

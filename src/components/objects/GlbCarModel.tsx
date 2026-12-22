@@ -11,6 +11,7 @@ import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/ca
 import { CarDamageRig } from './carDamageRig';
 import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
+import { CarStyleRig, carStyleMaterials } from './carStyleRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { releaseTireStretch } from '../../utils/tireStretch';
@@ -483,13 +484,13 @@ function getOrBuildCarTemplate(
   for (const bucket of staticBuckets.values()) {
     const mergedList = safeMergeGeometries(bucket.geoms);
     for (const g of mergedList) {
-      staticParts.push({
-        geometry: g,
-        wheel: bucket.wheel,
-        wheelIndex: bucket.wheelIndex,
-        wheelPart: bucket.wheelPart,
-        material: bucket.material,
-      });
+      const { wheel, wheelIndex, wheelPart, material } = bucket;
+      const lamps = !wheel && isWindow(material) ? splitHeadlights(g, spec.length, spec.height) : null;
+      staticParts.push({ geometry: g, wheel, wheelIndex, wheelPart, material });
+      if (!lamps) continue;
+      const lampGlass = material.clone();
+      lampGlass.name = 'headlight_glass';
+      staticParts.push({ geometry: lamps, wheel, wheelIndex, wheelPart, material: lampGlass });
     }
   }
 
@@ -504,7 +505,31 @@ function getOrBuildCarTemplate(
   return template;
 }
 
+/**
+ * Some models (Mini) use one glass for windows and headlights. Takes the headlights out of the geometry, so
+ * tinting the windows leaves them clear; null when there are none.
+ */
+function splitHeadlights(g: THREE.BufferGeometry, length: number, height: number): THREE.BufferGeometry | null {
+  const pos = g.getAttribute('position');
+  const count = g.index ? g.index.count : pos.count;
+  const at = (i: number) => (g.index ? g.index.getX(i) : i);
+  const windows: number[] = [];
+  const lamps: number[] = [];
+  for (let i = 0; i + 2 < count; i += 3) {
+    const tri = [at(i), at(i + 1), at(i + 2)];
+    const y = (pos.getY(tri[0]) + pos.getY(tri[1]) + pos.getY(tri[2])) / 3;
+    const z = (pos.getZ(tri[0]) + pos.getZ(tri[1]) + pos.getZ(tri[2])) / 3;
+    (z > length * 0.33 && y < height * 0.62 ? lamps : windows).push(...tri);
+  }
+  if (lamps.length === 0 || windows.length === 0) return null;
+  const out = g.clone();
+  out.setIndex(lamps);
+  g.setIndex(windows);
+  return out;
+}
+
 const WINDOW_GLASS_RE = /window|vitres|translucent_glass/;
+const isWindow = (m: THREE.Material) => m.transparent && WINDOW_GLASS_RE.test(m.name.toLowerCase());
 const scanCache = new WeakMap<CarModelTemplate, BodyScan>();
 
 /** Lazily slice a template's body (first fitted part that is laid on the skin of any car of this kind) */
@@ -515,7 +540,7 @@ function getOrBuildScan(template: CarModelTemplate, height: number): BodyScan {
       ...template.paintParts.filter((p) => !p.wheel).map((p) => ({ geometry: p.geometry, window: false })),
       ...template.staticParts
         .filter((p) => !p.wheel)
-        .map((p) => ({ geometry: p.geometry, window: p.material.transparent && WINDOW_GLASS_RE.test(p.material.name.toLowerCase()) })),
+        .map((p) => ({ geometry: p.geometry, window: isWindow(p.material) })),
     ];
     scan = new BodyScan(sources, template.wheelZones, height + 0.1);
     scanCache.set(template, scan);
@@ -552,6 +577,8 @@ interface GlbCarMeshProps {
   ceilingWarning: boolean;
   /** Workshop modifications, posed through the wheel rig (see carTuningPose) */
   tuning?: CarTuning;
+  /** Height of the car above the floor on a lift: light from under the car stays on the floor */
+  liftElevation?: number;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -561,6 +588,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   selected,
   ceilingWarning,
   tuning,
+  liftElevation = 0,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
 
@@ -571,7 +599,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials, damageRig, bodyKit } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig, bodyKit, carStyle } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
@@ -638,9 +666,18 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     const kitPaint = new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0.2, envMapIntensity: 0.45 });
     paintMats.push(kitPaint);
     const kit = new BodyKitRig(sprung, kitPaint, () => getOrBuildScan(template, CATALOG[kind].height));
-    rig.attachment = kit;
+    const glass = template.staticParts.filter((p) => !p.wheel && isWindow(p.material)).map((p) => p.material as THREE.MeshStandardMaterial);
+    const style = new CarStyleRig({
+      root,
+      sprung,
+      wheels: wheelRig,
+      damage: rig,
+      glass,
+      scan: () => getOrBuildScan(template, CATALOG[kind].height),
+    });
+    rig.attachments.push(kit, style);
 
-    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit };
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, carStyle: style };
   }, [template, kind]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
@@ -697,6 +734,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
     apply(getBodyKitMaterial());
+    for (const mat of carStyleMaterials()) apply(mat);
   });
 
   // Universal body kit (workshop): one extra mesh, none when nothing is fitted
@@ -704,6 +742,12 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     if (bodyKit.update(kind, tuning)) requestShadowMapUpdate(2);
   }, [bodyKit, kind, tuning]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
+
+  // Stickers, tint, rims, calipers, underglow. Before the pose effect: it measures the factory tyres
+  useEffect(() => {
+    if (carStyle.update(kind, tuning)) requestShadowMapUpdate(2);
+  }, [carStyle, kind, tuning]);
+  useEffect(() => () => carStyle.dispose(), [carStyle]);
 
   // Free this car's stretched tyres on unmount (declared before the pose effect, which rebuilds them)
   useEffect(() => {
@@ -718,6 +762,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     applyTuningPose(wrapper, (wrapper.userData.wheelRig as WheelRig | undefined) ?? null, kind, tuning);
     requestShadowMapUpdate(2);
   }, [wrapper, kind, tuning]);
+
+  // After the pose: the floor is below the car by its ride height and the lift
+  useEffect(() => carStyle.place(liftElevation), [carStyle, liftElevation, tuning]);
 
   return <primitive object={wrapper} />;
 });

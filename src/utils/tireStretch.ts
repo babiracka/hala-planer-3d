@@ -162,6 +162,14 @@ function buildStretchedGeometry(
   return out;
 }
 
+/** The rim's lip on one side: distance from the hub along the axle and radius */
+export type RimLip = Pick<SideProfile, 'lipX' | 'lipR'>;
+
+/** Factory rim lips [-X, +X], or null when the model has no separate rim. Call with stock tyres on. */
+export function measureRim(wheel: RigWheel): [RimLip, RimLip] | null {
+  return measureWheel(wheel)?.sides ?? null;
+}
+
 interface StretchState {
   key: string;
   /** Meshes with a swapped geometry and the shared template geometry to put back */

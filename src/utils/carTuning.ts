@@ -2,6 +2,7 @@ import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
 import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
+import { carStylePrice, CarStyleFields, cleanBannerText, DEFAULT_STYLE, OWN_TEXT, STYLE_KEYS, STYLE_OPTIONS, StyleChoiceKey } from './carStyle';
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
@@ -11,7 +12,7 @@ import type { DifferentialKind } from './tireModel';
  * tuning pozostaje poprawny także po zmianie rodzaju auta przy tym samym id (inne fabryczne opony).
  * Brak pola `tuning` w obiekcie = auto fabryczne.
  */
-export interface CarTuning extends BodyKitFields {
+export interface CarTuning extends BodyKitFields, CarStyleFields {
   /** Zmiana prześwitu (mm). Ujemna = obniżenie */
   rideHeightMm: number;
   /** Pochylenie kół (stopnie). Ujemne = góra koła do środka auta */
@@ -60,6 +61,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineSwap: 0,
   differential: 0,
   tireCompound: 0,
+  ...DEFAULT_STYLE,
 });
 
 type NumericKey = {
@@ -82,6 +84,12 @@ const BODY_KIT_LIMITS = Object.fromEntries(
   ])
 ) as Record<keyof BodyKitFields, NumericRange>;
 
+/** Every looks-only choice: 0..n-1 */
+const STYLE_LIMITS = Object.fromEntries(STYLE_KEYS.map((k) => [k, variantRange(STYLE_OPTIONS[k].length)])) as Record<
+  StyleChoiceKey,
+  NumericRange
+>;
+
 /** Twarde limity (walidacja importu / linku / multiplayera i suwaki w menu) */
 export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   rideHeightMm: { min: -80, max: 60, step: 5 },
@@ -101,6 +109,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineSwap: { min: 0, max: 2, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
+  ...STYLE_LIMITS,
 };
 
 /**
@@ -227,6 +236,8 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
   out.turbo = o.turbo === true;
   // A finish without its part would make an untouched car count as modified
   for (const p of KIT_PARTS) if (out[p.id] === 0) out[kitFinishKey(p.id)] = 0;
+  if (out.banner === 0) out.bannerColor = 0;
+  out.bannerText = out.banner === OWN_TEXT ? cleanBannerText(o.bannerText) : '';
   return isStockTuning(out) ? undefined : out;
 }
 
@@ -263,9 +274,19 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'tireCompound',
   'fenders',
   'fendersFinish',
+  'banner',
+  'bannerColor',
+  'sideDecal',
+  'rearDecal',
+  'windowTint',
+  'rimStyle',
+  'rimColor',
+  'caliper',
+  'neon',
+  'bannerText',
 ];
 
-export type TuningTuple = number[];
+export type TuningTuple = Array<number | string>;
 
 export function encodeTuningTuple(t: CarTuning): TuningTuple {
   return TUPLE_KEYS.map((k) => {
@@ -380,7 +401,7 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
   if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
   if (t.tireStretch) p += 300;
-  p += bodyKitPrice(t);
+  p += bodyKitPrice(t) + carStylePrice(t);
   p += DIFFERENTIAL_OPTIONS[t.differential].price + TIRE_COMPOUNDS[t.tireCompound].price;
   return p;
 }
@@ -409,6 +430,9 @@ export function driftCharacter(base: CarDriftSpec, tuned: CarDriftSpec): number 
   return clamp(score, 0.04, lock > 0 ? 0.97 : 0.42);
 }
 
+/** Fields that change how the car drives: a sticker does not make a new entry in the spec cache */
+const DRIVING_KEYS = TUPLE_KEYS.filter((k) => !(k in DEFAULT_STYLE));
+
 const driftSpecCache = new WeakMap<CarDriftSpec, Map<string, CarDriftSpec>>();
 
 /**
@@ -422,7 +446,7 @@ export function applyTuningToDriftSpec(
   tuning: CarTuning | undefined
 ): CarDriftSpec {
   if (!tuning) return base;
-  const key = `${kind}|${JSON.stringify(tuning)}`;
+  const key = `${kind}|${DRIVING_KEYS.map((k) => Number(tuning[k])).join()}`;
   let perBase = driftSpecCache.get(base);
   if (!perBase) {
     perBase = new Map();
