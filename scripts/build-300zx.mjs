@@ -124,4 +124,4 @@ buildCabin(mesh, {
 });
 
 mesh.write(new URL('../public/models/nissan_300zx.glb', import.meta.url), 'hala-planer-3d/scripts/build-300zx.mjs');
-printKitNumbers(body, { yFront: 0.23, yRear: 0.29, ySill: 0.19, hoodZ: [1.0, 1.7], tailZ: -2.0 });
+printKitNumbers(body, { halfTrack: 0.755, tireW: 0.225, yFront: 0.23, yRear: 0.29, ySill: 0.19, hoodZ: [1.0, 1.7], tailZ: -2.0 });

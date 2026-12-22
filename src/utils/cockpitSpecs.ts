@@ -925,6 +925,87 @@ const RX7_FC: CockpitSpec = {
   },
 };
 
+/** Wide, low cabin of the Z32: the dash flows into the doors, switch pods stand on both sides of the dials */
+const Z32: CockpitSpec = {
+  eye: [0.385, 1.045, -0.24],
+  scale: [1, 1, 1],
+  wheel: {
+    pos: [0.385, 0.755, 0.2], tilt: 0.36, radius: 0.184, tube: 0.017, rim: '#17181b',
+    spokes: [[2, 0.05, 0.045], [178, 0.05, 0.045], [-62, 0.05, 0.034], [-118, 0.05, 0.034]], spokeColor: '#1d1e22',
+    hub: { w: 0.17, h: 0.12, r: 0.045, color: '#202125' }, badgeR: 0.02,
+  },
+  dash: {
+    halfWidth: 0.76, faceFrom: 3, cowlBend: 0.17, faceBend: 0.09,
+    points: [
+      { z: 0.78, y: 0.83, color: BLACK },
+      { z: 0.6, y: 0.85, color: BLACK },
+      { z: 0.45, y: 0.835, color: BLACK },
+      { z: 0.385, y: 0.795, color: '#26272b' },
+      { z: 0.37, y: 0.7, color: '#2b2c31' },
+      { z: 0.35, y: 0.63, color: '#2b2c31' },
+      { z: 0.39, y: 0.53, color: DARK },
+      { z: 0.46, y: 0.44, color: DARK },
+    ],
+  },
+  scuttle: { z: 0.88, y: 0.868, dz: 0.16, dy: 0.02 },
+  art: {
+    dial: { face: '#0b0c0e', ink: '#f2f3f4', red: '#e2362c' },
+    maxSpeed: 280, speedStep: 20, maxRpm: 9, redFrom: 7,
+    radio: { face: '#17181b', lcd: '#1b0f05', text: '#ffb04a', lines: ['BOSE FM', '101.4'] },
+    climate: { face: '#1a1b1e', ink: '#e8eaed' },
+    badge: 'nissan',
+  },
+  shell: {
+    cut: [
+      [-0.72, 0.72, 0.4, 0.86, 0.17, 0.8],
+      [0.16, 0.61, 0.5, 0.95, 0.15, 0.52],
+      [-0.125, 0.125, 0.25, 0.62, -0.52, 0.54],
+    ],
+    doorMirror: [0.8, 1.06, 0.85, 1.02, 0.38, 0.55],
+    trim: /^interior/i,
+    beltY: 0.86, floorY: 0.25, liner: '#3a3b41', door: '#222327', doorInsert: '#3a3b42', carpet: '#121315',
+    seatX: 0.66, seat: '#222327', seatInsert: '#3b3c43',
+  },
+  mirrors: {
+    center: { pos: [0, 1.11, 0.12], w: 0.21, h: 0.055, yaw: -0.3 },
+    left: { pos: [0.93, 0.925, 0.43], w: 0.155, h: 0.09, yaw: 0.3 },
+    right: { pos: [-0.91, 0.925, 0.5], w: 0.155, h: 0.09, yaw: -0.4 },
+    color: '#1a1b1d',
+  },
+  needle: '#ff7a2a',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.25, -0.2, { w: 0.24, y: 0.52, color: '#1d1e22' }, '#121315');
+    column(k, s.wheel, DARK);
+    // Oval binnacle: two equal dials, small gauges outside, the famous switch pods beside it
+    k.at([0.385, 0.828, 0.36], [0.32, 0, 0], () => {
+      k.slab(0.36, 0.13, 0.01, 0.045, [0, 0, 0.006], '#0d0e10');
+      dials.dial('speed', 0.06, 0.004, 0.056, '#4c5157');
+      dials.dial('rpm', -0.06, 0.004, 0.056, '#4c5157');
+      dials.dial('auxA', 0.147, 0.002, 0.026, '#4c5157');
+      dials.dial('auxB', -0.147, 0.002, 0.026, '#4c5157');
+      k.hood(0.38, 0.125, 0.13, 0.05, BLACK);
+      for (const x of [0.222, -0.222]) {
+        k.slab(0.055, 0.085, 0.1, 0.018, [x, -0.02, -0.01], '#2b2c31');
+        for (const y of [0.002, -0.022, -0.046]) k.slab(0.036, 0.014, 0.008, 0.004, [x, y, -0.064], '#17181b');
+      }
+    });
+    // Centre console leans to the driver: vents on top, climate, radio
+    k.at([0, 0.685, 0.33], [0.2, 0, 0], () => {
+      k.slab(0.25, 0.31, 0.09, 0.03, [0, -0.02, 0.045], '#1f2024');
+      for (const x of [0.057, -0.057]) k.at([x, 0.09, -0.006], [0, 0, 0], () => k.slotVent(0.1, 0.045, '#26272b'));
+      k.at([0, 0, -0.006], [0, 0, 0], () => radioAndClimate(k, 0.205, 0.05, '#1b1c20', undefined, 0.008, 0.02));
+    });
+    for (const x of [0.67, -0.67]) k.onDash(s.dash, x, 0.755, 0, () => k.slotVent(0.1, 0.045, '#26272b'));
+    k.onDash(s.dash, -0.42, 0.6, 0, () => {
+      k.slab(0.42, 0.09, 0.01, 0.02, [0, 0, 0], '#303137');
+      k.slab(0.08, 0.018, 0.012, 0.006, [0, 0.026, -0.006], '#141517');
+    });
+    k.at([0, 0.53, 0.1], [0, 0, 0], () => k.shifter(0.12, '#1a1b1e', false));
+    k.at([0.07, 0.54, -0.1], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
+    doors(k, 0.785, 0.67, 0, '#2b2c31', '#8f959c', false);
+  },
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA,
@@ -937,6 +1018,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   trabant: TRABANT,
   mini_cooper_2000: MINI,
   mazda_rx7_fc: RX7_FC,
+  nissan_300zx: Z32,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

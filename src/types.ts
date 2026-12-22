@@ -18,6 +18,7 @@ export type ObjectKind =
   | 'trabant'
   | 'mini_cooper_2000'
   | 'mazda_rx7_fc'
+  | 'nissan_300zx'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -289,6 +290,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#a3161c',
     doorSwing: 0.9,
     description: '4,31 × 1,69 × 1,26 m • Czerwona, Wankel 13B turbo, podnoszone lampy • Drzwi +0,9 m/str.',
+  },
+  nissan_300zx: {
+    kind: 'nissan_300zx',
+    name: 'Nissan 300ZX Twin Turbo (Z32)',
+    shortName: '300ZX Z32',
+    category: 'car',
+    width: 1.79,
+    length: 4.31,
+    height: 1.25,
+    defaultColor: '#d9a514',
+    doorSwing: 0.95,
+    description: '4,31 × 1,79 × 1,25 m • Żółta perła, V6 biturbo • Drzwi +0,95 m/str.',
   },
   workbench: {
     kind: 'workbench',

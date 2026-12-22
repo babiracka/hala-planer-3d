@@ -13,7 +13,7 @@ import { EngineSwapId, fittedEngine } from './engineSwaps';
  * rev limiter, idle hunting, and start / stall sequences.
  */
 
-export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin' | 'rotary';
+export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v6' | 'v8' | 'twoStrokeTwin' | 'rotary';
 export type GearboxKind = 'manual' | 'cvt';
 
 export interface EngineSpec {
@@ -269,6 +269,8 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
   bmw_f11_laweta: BOGDAN_DIESEL,
   mazda_rx7_fc: WANKEL,
+  // Twin-cam V6 with a small turbo on each bank: deep, smooth, a bit nasal when it pulls
+  nissan_300zx: { ...BASE, name: 'Nissan VG30DETT', layout: 'v6', cylinders: 6, bodyHz: 155, idleRpm: 750, redlineRpm: 7000, limiterRpm: 7200, revRate: 7800, lugBelow: 0.42, crankTime: 0.8, volume: 0.95, rasp: 0.46, brightness: 3.8, uneven: 0.1, rolloff: 0.95, burble: 0.12, breath: 0.42, popChance: 0.45, turbo: 0.75 },
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -352,6 +354,8 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   n57top: { ...BOGDAN_DIESEL, name: 'BMW N57 3.0 R6 biturbo diesel', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   '13brew': { ...WANKEL, name: 'Mazda 13B-REW', bodyHz: 295, redlineRpm: 8000, limiterRpm: 8300, volume: 1.05, turbo: 1 },
+  // Straight six of the GT-R: individual throttles, a hard howl up to eight thousand
+  rb26dett: { ...M54, name: 'Nissan RB26DETT', bodyHz: 190, idleRpm: 950, redlineRpm: 8000, limiterRpm: 8200, revRate: 9200, volume: 1.05, rasp: 0.62, brightness: 5.4, uneven: 0.12, rolloff: 0.75, breath: 0.5, popChance: 0.6, turbo: 1 },
   // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
   f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };

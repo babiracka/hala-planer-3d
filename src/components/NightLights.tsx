@@ -33,6 +33,7 @@ const MAX_CARS = 8;
 /** Lamp positions of cars that don't fit the usual ones: head and tail lamp [x, y, z] on the left side */
 const LAMP_SPOTS: Partial<Record<ObjectKind, { head: [number, number, number]; tail: [number, number, number] }>> = {
   mazda_rx7_fc: { head: [0.48, 0.7, 1.93], tail: [0.6, 0.78, -2.06] },
+  nissan_300zx: { head: [0.55, 0.63, 1.88], tail: [0.6, 0.75, -2.07] },
 };
 
 /** Soft radial (pool) or forward-fading (beam) gradient, drawn once on a small canvas */
