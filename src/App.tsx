@@ -83,6 +83,7 @@ import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
+import { Playback } from './utils/netPlayback';
 import { sanitizeCarLights, sanitizePopups } from './utils/carLights';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
@@ -100,7 +101,6 @@ import {
   buildRoomShareUrl,
   CarStatePacket,
   sanitizeRemoteEngine,
-  stepYawRate,
   getRoomCodeFromUrl,
   MultiplayerManager,
   MultiplayerPlayer,
@@ -257,7 +257,7 @@ export function App() {
     detectMobileDevice() ? 'chase' : 'cockpit'
   );
 
-  // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
+  // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 16 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
   // Room this tab was in before a reload: rejoined automatically (an invite to another room wins)
   const resumeRoomSessionRef = useRef<RoomSession | null | undefined>(undefined);
@@ -291,7 +291,7 @@ export function App() {
   });
   const mpManagerRef = useRef<MultiplayerManager | null>(null);
   const remoteCarStatesRef = useRef<Map<string, RemoteCarLiveState>>(new Map());
-  // Pose of the car we are driving (20 Hz sample from Scene). Kept after getting out until the
+  // Pose of the car we are driving (30 Hz sample from Scene). Kept after getting out until the
   // exit pose is committed to `objects`, so the car never flashes back to where it was entered.
   const localCarPoseRef = useRef<({ carId: string } & CarPose) | null>(null);
   const getLiveCarPose = useCallback((carId: string): CarPose | null => {
@@ -1027,15 +1027,17 @@ export function App() {
           if (pose) settleReleasedCar(cid, pose);
         }
       },
-      onRemoteCarState: (packet: CarStatePacket) => {
+      onRemoteCarState: (packet: CarStatePacket, timing) => {
         const map = remoteCarStatesRef.current;
-        const existing = map.get(packet.carId);
+        const known = map.get(packet.carId);
+        const existing = known?.peerId === packet.peerId ? known : undefined;
         const now = performance.now();
+        const playback = existing?.playback ?? new Playback();
+        const motion = { x: packet.x, y: 0, z: packet.z, rotY: packet.rotY, aux: packet.steer, vx: packet.vx, vz: packet.vz };
+        if (!playback.push(motion, timing, now, true)) return; // overtaken by a newer one
         if (packet.rig) receiveRig(packet.rig);
         noteCarLevel(packet.carId, packet.y);
         if (existing) {
-          existing.peerId = packet.peerId;
-          existing.yawRate = stepYawRate(existing.yawRate, existing.targetRotY, packet.rotY, now - existing.lastUpdateMs);
           existing.targetX = packet.x;
           existing.targetZ = packet.z;
           existing.targetRotY = packet.rotY;
@@ -1059,6 +1061,7 @@ export function App() {
             targetZ: packet.z,
             targetRotY: packet.rotY,
             targetSteer: packet.steer,
+            playback,
             interpX: packet.x,
             interpZ: packet.z,
             interpRotY: packet.rotY,
@@ -1069,7 +1072,6 @@ export function App() {
             wheelSlip: packet.wheelSlip,
             vx: packet.vx,
             vz: packet.vz,
-            yawRate: 0,
             speed: packet.speed,
             engine: sanitizeRemoteEngine(packet.engine),
             lights: sanitizeCarLights(packet.lights),
@@ -1240,7 +1242,7 @@ export function App() {
     status: mpStatus,
   });
 
-  // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
+  // Remote drivers send their pose 30x/s while seated, at least 2 of them get here. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
   // instead of leaving a frozen, half-interpolated ghost.
   useEffect(() => {

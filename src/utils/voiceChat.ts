@@ -7,9 +7,10 @@ import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPr
 /**
  * Proximity voice chat over PeerJS media calls.
  *
- * Topology: full mesh (every player calls every other, max 8 → 28 calls), on the same Peer as
- * the data channel. Of each pair, the player with the lower peer id places the call, so the two
- * never call each other at once. Every call always carries an audio track from the first moment
+ * Topology: direct calls between players who are close to each other, on the same Peer as the data channel.
+ * Of each pair, the player with the lower peer id places the call and hangs up when they part, so the two
+ * never disagree or call each other at once. Somebody in the planner is heard by everybody like on a radio
+ * and is therefore connected to everybody. Every call always carries an audio track from the first moment
  * (silence until the mic is on), so turning the mic on is a `replaceTrack` with no renegotiation
  * and listening works without a mic.
  *
@@ -26,6 +27,11 @@ const FULL_VOLUME_DIST = 3;
 const SILENT_DIST = 30;
 /** The inverse falloff fades to zero over the last stretch before SILENT_DIST */
 const FADE_START_DIST = 20;
+/** Connected from this distance on and until that one (m): well before anything can be heard, a call takes a second */
+const LINK_DIST = 100;
+const UNLINK_DIST = 150;
+/** A player who has just joined: wait this long for word of where they are before calling (ms) */
+const POSITION_WAIT_MS = 3000;
 /** Gain for players who aren't both standing in the world (planner view): heard like a radio */
 const NON_SPATIAL_GAIN = 0.6;
 /** One player in the hall, the other outside: muffled and a bit quieter */
@@ -37,8 +43,10 @@ const SPEAKING_HOLD_MS = 350;
 const TICK_MS = 66;
 /** A call to a peer that isn't (yet) in our roster is kept this long before being dropped */
 const UNKNOWN_PEER_GRACE_MS = 5000;
-/** How often the mesh is checked against the roster (missed calls, dead calls) */
-const RECONCILE_MS = 2000;
+/** How often the calls are checked against the roster and the distances (missed calls, dead calls) */
+const RECONCILE_MS = 500;
+/** The same player is not dialled more often than this */
+const REDIAL_MS = 2000;
 /** Our outgoing call still has no audio after this long: hang up and dial again */
 const CALL_RETRY_MS = 8000;
 
@@ -134,6 +142,9 @@ export class VoiceChat {
   private getPeer: () => Peer | null = () => null;
   private localPeerId: string | null = null;
   private rosterIds = new Set<string>();
+  /** When each player appeared in the roster, and when we last called them */
+  private joinedAt = new Map<string, number>();
+  private dialledAt = new Map<string, number>();
   private peers = new Map<string, RemotePeer>();
   private positionOverride: PositionOverride = () => null;
 
@@ -184,7 +195,7 @@ export class VoiceChat {
     this.getPeer = getPeer;
   }
 
-  /** Remote drivers: their car's interpolated position is smoother than the 5 Hz pose */
+  /** Remote drivers: their car's position is newer than that of the player inside */
   public setPositionOverride(fn: PositionOverride): void {
     this.positionOverride = fn;
   }
@@ -210,6 +221,12 @@ export class VoiceChat {
       this.localPeerId = localPeerId;
     }
     this.rosterIds = new Set(remotePeerIds.filter((id) => id !== localPeerId));
+    for (const id of this.joinedAt.keys()) {
+      if (this.rosterIds.has(id)) continue;
+      this.joinedAt.delete(id);
+      this.dialledAt.delete(id);
+    }
+    for (const id of this.rosterIds) if (!this.joinedAt.has(id)) this.joinedAt.set(id, performance.now());
     this.ensureContext();
     this.startTicker();
     this.reconcile();
@@ -217,7 +234,7 @@ export class VoiceChat {
 
   /**
    * Mesh self-healing, run on roster changes and every RECONCILE_MS: drop calls to players who
-   * left, dial players we should call but haven't, redial our calls that never got audio.
+   * left or are far away, dial players we should call but haven't, redial our calls that never got audio.
    */
   private reconcile(): void {
     const localId = this.localPeerId;
@@ -228,13 +245,33 @@ export class VoiceChat {
       const age = now - entry.createdAt;
       if (!this.rosterIds.has(id)) {
         if (age > UNKNOWN_PEER_GRACE_MS) this.closePeer(id);
-      } else if (localId < id && !entry.stream && age > CALL_RETRY_MS) {
+      } else if (localId < id && ((!entry.stream && age > CALL_RETRY_MS) || !this.wantsLink(id, true))) {
         this.closePeer(id);
       }
     }
     for (const id of this.rosterIds) {
-      if (!this.peers.has(id) && localId < id) this.placeCall(id);
+      if (this.peers.has(id) || localId > id || now - (this.dialledAt.get(id) ?? -Infinity) < REDIAL_MS) continue;
+      if (!this.wantsLink(id, false)) continue;
+      this.dialledAt.set(id, now);
+      this.placeCall(id);
     }
+  }
+
+  private wantsLink(id: string, linked: boolean): boolean {
+    const known = remotePlayerPosesRef.current.has(id);
+    if (!known && performance.now() - (this.joinedAt.get(id) ?? 0) < POSITION_WAIT_MS) return linked;
+    const at = this.locate(id);
+    return !at || at.distance < (linked ? UNLINK_DIST : LINK_DIST);
+  }
+
+  /** Where a player is and how far from us; null when we are not both in the world (planner, gone silent) */
+  private locate(id: string): { x: number; y: number; z: number; distance: number } | null {
+    const me = localPlayerPose;
+    const pose = remotePlayerPosesRef.current.get(id);
+    if (!pose || pose.mode === 'plan' || !me.valid || me.mode === 'plan') return null;
+    if (performance.now() - pose.lastUpdateMs >= POSE_STALE_MS) return null;
+    const { x, z } = this.positionOverride(id) ?? pose;
+    return { x, y: pose.y, z, distance: Math.hypot(x - me.x, pose.y - me.y, z - me.z) };
   }
 
   public handleIncomingCall(call: MediaConnection): void {
@@ -527,6 +564,8 @@ export class VoiceChat {
   private teardownRoom(): void {
     this.closeAllPeers();
     this.rosterIds.clear();
+    this.joinedAt.clear();
+    this.dialledAt.clear();
     this.localPeerId = null;
     if (this.state.mic !== 'off') this.disableMic();
     this.stopTicker();
@@ -583,23 +622,17 @@ export class VoiceChat {
     const { panner, filter, gain } = entry;
     if (!ctx || !panner || !filter || !gain) return;
     const me = localPlayerPose;
-    const pose = remotePlayerPosesRef.current.get(entry.peerId);
-    const fresh = Boolean(pose && performance.now() - pose.lastUpdateMs < POSE_STALE_MS);
-    const spatial = Boolean(pose && fresh && pose.mode !== 'plan' && me.valid && me.mode !== 'plan');
+    const at = this.locate(entry.peerId);
 
     let x: number;
     let y: number;
     let z: number;
     let target: number;
     let muffled = false;
-    if (spatial && pose) {
-      const override = this.positionOverride(entry.peerId);
-      x = override ? override.x : pose.x;
-      z = override ? override.z : pose.z;
-      y = pose.y;
-      const d = Math.hypot(x - me.x, y - me.y, z - me.z);
-      entry.lastDistance = d;
-      target = distanceGain(d);
+    if (at) {
+      ({ x, y, z } = at);
+      entry.lastDistance = at.distance;
+      target = distanceGain(at.distance);
       muffled = isPositionInsideHall(x, z) !== isPositionInsideHall(me.x, me.z);
       if (muffled) target *= WALL_GAIN;
     } else {
@@ -610,7 +643,7 @@ export class VoiceChat {
       entry.lastDistance = null;
       target = NON_SPATIAL_GAIN;
     }
-    entry.spatial = spatial;
+    entry.spatial = at !== null;
     entry.muffled = muffled;
     entry.lastGain = target;
 

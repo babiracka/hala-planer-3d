@@ -5,12 +5,15 @@
  *   - `localPlayerPose`         – our own pose, written every frame by <PlayerPresenceProbe>
  *   - `remotePlayerPosesRef`    – peerId → latest pose + smoothed (interpolated) pose
  *
- * Sending: ~10 Hz while walking or driving. When the local player switches to the planner
- * ('plan') one last packet with mode 'plan' goes out, then nothing until they're back.
+ * Sending: 30 Hz while walking, less while sitting in a car (SEND_HZ in netTiers.ts); the host passes it on
+ * less often to whoever is far away. When the local player switches to the planner ('plan') a few last packets
+ * say so, then nothing until they're back.
  * Interpolation runs every frame from the probe (`stepRemotePlayerPoses`).
  * Cleanup: poses of players who left the roster are dropped; leaving the room clears all.
  */
 
+import type { SampleTiming } from './netCodec';
+import { Playback } from './netPlayback';
 import { sanitizeMoves, writeMoves, type MovesOnWire } from './playerMoves';
 
 export type PlayerMode = 'walk' | 'drive' | 'plan';
@@ -38,6 +41,7 @@ export interface RemotePlayerPoseState {
   peerId: string;
   /** Latest pose received */
   target: PlayerPose;
+  playback: Playback;
   /** Smoothed values, updated every frame: use these for rendering */
   x: number;
   y: number;
@@ -73,7 +77,6 @@ export interface LocalPlayerPose {
 }
 
 export const DEFAULT_EYE_HEIGHT = 1.7;
-export const POSE_SEND_HZ = 10;
 /** Silent for this long (crashed tab, lost link): consumers may treat the pose as stale */
 export const POSE_STALE_MS = 3000;
 
@@ -152,22 +155,18 @@ export function sanitizePlayerPose(raw: unknown, peerId: string): PlayerPose | n
   return pose;
 }
 
-/** Store a received pose (out-of-order packets from the same sender are dropped) */
-export function applyRemotePlayerPose(pose: PlayerPose): void {
+/** Store a received pose; packets overtaken by a newer one from the same sender are dropped */
+export function applyRemotePlayerPose(
+  pose: PlayerPose, timing: SampleTiming = { t: Math.round(pose.t) & 0xffff, jump: 0, tier: 0 }
+): void {
   const map = remotePlayerPosesRef.current;
   const existing = map.get(pose.peerId);
   const now = performance.now();
   const y = pose.y ?? DEFAULT_EYE_HEIGHT;
+  const playback = existing?.playback ?? new Playback();
+  const motion = { x: pose.x, y, z: pose.z, rotY: pose.rotY, aux: pose.pitch ?? 0, vx: 0, vz: 0 };
+  if (!playback.push(motion, timing, now, false)) return;
   if (existing) {
-    // Sender restarted its clock (reload) if t jumps far back: accept
-    if (pose.t < existing.target.t && existing.target.t - pose.t < 60_000) return;
-    // Teleport instead of gliding when the jump is big (entered a car far away, respawn)
-    if (Math.hypot(pose.x - existing.x, pose.z - existing.z) > 15) {
-      existing.x = pose.x;
-      existing.y = y;
-      existing.z = pose.z;
-      existing.rotY = pose.rotY;
-    }
     existing.target = pose;
     existing.mode = pose.mode;
     existing.speed = pose.speed ?? 0;
@@ -176,6 +175,7 @@ export function applyRemotePlayerPose(pose: PlayerPose): void {
     map.set(pose.peerId, {
       peerId: pose.peerId,
       target: pose,
+      playback,
       x: pose.x,
       y,
       z: pose.z,
@@ -188,23 +188,17 @@ export function applyRemotePlayerPose(pose: PlayerPose): void {
   }
 }
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let d = (b - a) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
-}
-
-/** Smooth every remote pose towards its latest target (called once per frame) */
+/** Move every remote pose on (called once per frame) */
 export function stepRemotePlayerPoses(deltaSec: number): void {
-  const k = 1 - Math.exp(-Math.min(deltaSec, 0.25) * 12);
+  const now = performance.now();
   for (const s of remotePlayerPosesRef.current.values()) {
-    const t = s.target;
-    s.x += (t.x - s.x) * k;
-    s.y += ((t.y ?? DEFAULT_EYE_HEIGHT) - s.y) * k;
-    s.z += (t.z - s.z) * k;
-    s.rotY = lerpAngle(s.rotY, t.rotY, k);
-    s.pitch += ((t.pitch ?? 0) - s.pitch) * k;
+    s.playback.step(now, deltaSec);
+    const { x, y, z, rotY, aux } = s.playback.out;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.rotY = rotY;
+    s.pitch = aux;
   }
 }
 

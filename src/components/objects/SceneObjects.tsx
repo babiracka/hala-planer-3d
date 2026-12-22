@@ -278,18 +278,12 @@ const SingleSceneObject: React.FC<{
           />
         )}
 
-        {/* Multiplayer player nickname badge above occupied car (visible in 3D, 2D AND walkthrough) */}
-        {(passengers || (occupant && !(occupant.isLocal && isDrivingThisCar))) && (
+        {/* Multiplayer nickname badge above an occupied car (3D, 2D and walkthrough); whoever drives it does not see it */}
+        {!isDrivingThisCar && (occupant || passengers) && (
           <SpriteLabel
             position={[0, labelY + 0.36, 0]}
-            text={occupant && !(occupant.isLocal && isDrivingThisCar) ? occupant.nickname : passengers!}
-            subtext={
-              !passengers
-                ? obj.label
-                : occupant && !(occupant.isLocal && isDrivingThisCar)
-                  ? `z pasażerem: ${passengers}`
-                  : 'pasażer'
-            }
+            text={occupant ? occupant.nickname : passengers!}
+            subtext={!passengers ? obj.label : occupant ? `z pasażerem: ${passengers}` : 'pasażer'}
             variant="object-selected"
             height={0.48}
           />
