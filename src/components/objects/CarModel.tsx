@@ -1,10 +1,12 @@
-import React, { Suspense, useMemo } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
 import { ArticulatedTrailer } from './ArticulatedTrailer';
 import type { CarTuning } from '../../utils/carTuning';
+import type { PaintFinish } from '../../utils/paintFinish';
+import { applyCarPaint } from './carPaint';
 
 const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
 
@@ -56,7 +58,17 @@ interface CarModelProps {
   ceilingWarning?: boolean;
   /** Workshop modifications (GLB models only; the procedural fallback stays stock) */
   tuning?: CarTuning;
+  /** Overrides the saved finish while the paint shop previews another one */
+  paintFinish?: PaintFinish;
 }
+
+/** Procedural part in the car's paint */
+const CarPaintMaterial: React.FC<{ color: string; finish: PaintFinish }> = ({ color, finish }) => {
+  const material = useMemo(() => new THREE.MeshStandardMaterial(), []);
+  useLayoutEffect(() => applyCarPaint(material, new THREE.Color(color), finish), [material, color, finish]);
+  useEffect(() => () => material.dispose(), [material]);
+  return <primitive object={material} attach="material" />;
+};
 
 /** Procedural fallback / Nissan Cube stylized 1:1 car mesh */
 const ProceduralCarBody: React.FC<{
@@ -571,6 +583,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
   liftElevation = 0,
   ceilingWarning = false,
   tuning,
+  paintFinish = tuning?.paintFinish ?? 0,
 }) => {
   const spec = CATALOG[kind];
   const W = spec.width;
@@ -633,6 +646,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
               selected={selected}
               ceilingWarning={ceilingWarning}
               tuning={tuning}
+              paintFinish={paintFinish}
             />
           </Suspense>
         </GlbErrorBoundary>
@@ -658,7 +672,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
           {/* Painted steel lower door skin */}
           <mesh position={[0, groundClearance + (beltlineY - groundClearance) / 2, -doorLen / 2]} castShadow>
             <boxGeometry args={[0.075, Math.max(0.42, beltlineY - groundClearance), doorLen]} />
-            <meshStandardMaterial color={bodyColor} metalness={0.35} roughness={0.28} />
+            <CarPaintMaterial color={bodyColor} finish={paintFinish} />
           </mesh>
           {/* Interior dark door card */}
           <mesh position={[-0.036, groundClearance + (beltlineY - groundClearance) / 2, -doorLen / 2]}>

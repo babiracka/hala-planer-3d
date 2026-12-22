@@ -196,11 +196,13 @@ function keyFor(b: number, c: PadContext): string | null {
       case LB: requestShift(-1); return null;
       case UP:
         if (asked) return 'Enter';
+        if (inPaintBay) return 'KeyI';
         if (bogdan !== 'driving_to_track') return 'KeyB';
         skipBogdanDriveToTrack();
         return null;
       case DOWN:
         if (asked) return 'KeyN';
+        if (inPaintBay) return 'Enter';
         if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
         return null;
       case LEFT: return inPaintBay ? 'KeyZ' : null;

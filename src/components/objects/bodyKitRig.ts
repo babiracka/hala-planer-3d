@@ -11,6 +11,8 @@ import type { DamageAttachment } from './carDamageRig';
 const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk'];
 const CARRIER_INDEX = CARRIERS.map((id) => (id ? DAMAGE_PART_IDS.indexOf(id) : -1));
 
+const WHITE = new THREE.Color('#ffffff');
+
 let material: THREE.MeshStandardMaterial | null = null;
 
 /** Shared by all cars: weave / matte / paint bands in one small atlas (see ATLAS), colours in the vertices */
@@ -82,16 +84,20 @@ export class BodyKitRig implements DamageAttachment {
   private state: CarDamageState | null = null;
   private carrier: (partIndex: number) => THREE.Object3D | null = () => null;
 
-  constructor(private readonly parent: THREE.Object3D) {}
+  constructor(
+    private readonly parent: THREE.Object3D,
+    /** The car's own paint: body-coloured parts match its colour and finish and follow every repaint */
+    private readonly paint: THREE.Material
+  ) {}
 
-  /** Returns true when the fitted parts (or their colour) changed */
-  update(kind: ObjectKind, tuningIn: CarTuning | undefined, bodyColor: string): boolean {
+  /** Returns true when the fitted parts changed */
+  update(kind: ObjectKind, tuningIn: CarTuning | undefined): boolean {
     const t = resolveTuning(tuningIn);
-    const key = hasBodyKit(t) ? `${kind}|${bodyColor}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
+    const key = hasBodyKit(t) ? `${kind}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
     if (key === this.key) return false;
     this.clear();
     this.key = key;
-    this.data = key ? buildBodyKitGeometry(kind, t, new THREE.Color(bodyColor)) : null;
+    this.data = key ? buildBodyKitGeometry(kind, t, WHITE) : null;
     this.apply();
     return true;
   }
@@ -132,8 +138,19 @@ export class BodyKitRig implements DamageAttachment {
     g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     g.setAttribute('color', new THREE.BufferAttribute(d.color, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.Mesh(g, getBodyKitMaterial());
+    // Body-coloured triangles last, in a group of their own drawn with the car's paint
+    const painted = (i: number) => Math.abs(d.uv[i * 2 + 1] - ATLAS.paintV) < 1e-3;
+    const sorted = new Uint32Array(index.length);
+    let split = 0;
+    let end = index.length;
+    for (let i = 0; i < index.length; i += 3) {
+      const at = painted(index[i]) ? (end -= 3) : (split += 3) - 3;
+      for (let k = 0; k < 3; k++) sorted[at + k] = index[i + k];
+    }
+    g.setIndex(new THREE.BufferAttribute(sorted, 1));
+    if (split > 0) g.addGroup(0, split, 0);
+    if (split < sorted.length) g.addGroup(split, sorted.length - split, 1);
+    const mesh = new THREE.Mesh(g, [getBodyKitMaterial(), this.paint]);
     mesh.name = BODY_KIT_MESH_NAME;
     // The car's shadow comes from its shadow proxy
     mesh.castShadow = false;
