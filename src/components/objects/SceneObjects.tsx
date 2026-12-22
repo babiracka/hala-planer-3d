@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { Html, Line, TransformControls } from '@react-three/drei';
 import {
@@ -20,6 +20,7 @@ import { TurnDirection } from '../../utils/turningPath';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { useLiftHeight } from '../../utils/liftMotion';
+import { getPaintPreview, subscribePaintBay } from '../../utils/paintContainer';
 import { useLiftSmoothing } from './useLiftSmoothing';
 import type { LiftOccupancy } from '../../utils/liftOccupancy';
 
@@ -89,6 +90,11 @@ const SingleSceneObject: React.FC<{
   const spec = CATALOG[obj.kind];
   // Only the car standing on a lift follows its height (and re-renders with it)
   const carElevation = useLiftHeight(isCarOnLift);
+  // Paint being tried on in the paint shop; other cars get null and don't re-render
+  const preview = useSyncExternalStore(subscribePaintBay, () => {
+    const p = getPaintPreview();
+    return p?.carId === obj.id ? p : null;
+  });
   const carSmoothRef = useLiftSmoothing<THREE.Group>(carElevation, isCarOnLift);
   const carCeilingWarning =
     isCarOnLift &&
@@ -241,7 +247,8 @@ const SingleSceneObject: React.FC<{
           <group ref={carSmoothRef}>
             <CarModel
               kind={obj.kind}
-              color={obj.color}
+              color={preview?.color ?? obj.color}
+              paintFinish={preview?.finish}
               showOpenDoors={showOpenDoors}
               driverDoorOpen={driverDoorOpen}
               selected={selected}
