@@ -9,6 +9,9 @@ import { POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 
 const BUBBLE_MS = 6000;
 const MAX_DISTANCE = 28;
+/** Closer than this the bubble shrinks with the distance, or it would fill a phone screen */
+const FULL_SIZE_DISTANCE = 6;
+const MIN_SCALE = 0.35;
 const LINE_CHARS = 28;
 const MAX_LINES = 3;
 const LINE_HEIGHT_PX = 32;
@@ -137,10 +140,12 @@ const Bubble: React.FC<{
       s.visible = false;
       return;
     }
-    // The planner looks from far above: show it there at any distance
-    s.visible =
-      (camera as THREE.OrthographicCamera).isOrthographicCamera ||
-      camera.position.distanceToSquared(s.position) < MAX_DISTANCE * MAX_DISTANCE;
+    // The planner looks from far above: show it there at any distance, full size
+    const flat = (camera as THREE.OrthographicCamera).isOrthographicCamera;
+    const distance = camera.position.distanceTo(s.position);
+    const k = flat ? 1 : Math.min(1, Math.max(MIN_SCALE, distance / FULL_SIZE_DISTANCE));
+    s.scale.set(badge.width * k, badge.height * k, 1);
+    s.visible = flat || distance < MAX_DISTANCE;
   });
 
   return (
@@ -150,7 +155,6 @@ const Bubble: React.FC<{
       visible={false}
       center-x={0.5}
       center-y={0}
-      scale={[badge.width, badge.height, 1]}
       renderOrder={21}
       raycast={ignoreRaycast}
     >

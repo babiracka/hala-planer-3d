@@ -141,18 +141,18 @@
   position: fixed;
   bottom: calc(env(safe-area-inset-bottom) + 270px);
   left: calc(env(safe-area-inset-left) + 8px);
-  z-index: 65; /* above the driving overlay (60) */
   width: min(260px, 62vw);
 }
 
 .mobile-driving .chat-panel.mobile {
+  z-index: 65; /* above the driving overlay (60) */
   bottom: calc(env(safe-area-inset-bottom) + 138px); /* just above the steering pad */
 }
 
 /* Landscape phone: the walking HUD is in the middle, the strip beside it is free */
 @media (max-height: 500px) {
   .chat-panel.mobile {
-    bottom: calc(env(safe-area-inset-bottom) + 52px);
+    bottom: calc(env(safe-area-inset-bottom) + 84px); /* clear of the voice chip */
     width: min(190px, 30vw);
   }
 }
@@ -166,6 +166,7 @@
 /* Writing: at the very top, so the on-screen keyboard can't cover the field, and the pedals stay free */
 .chat-panel.mobile.open,
 .mobile-driving .chat-panel.mobile.open {
+  z-index: 65;
   top: calc(env(safe-area-inset-top) + 8px);
   bottom: auto;
   right: calc(env(safe-area-inset-right) + 8px);

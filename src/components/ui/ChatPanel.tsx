@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { MessageSquare, Send } from 'lucide-react';
 import { CHAT_MAX_LENGTH, ChatMessage, getChatMessages, sanitizeChatText, subscribeChat } from '../../utils/chat';
@@ -20,9 +20,12 @@ interface ChatPanelProps {
 
 const Line: React.FC<{ message: ChatMessage; mine: boolean; fade: boolean }> = ({ message, mine, fade }) => {
   // Negative delay: a line shown again (chat closed) doesn't start its life over
-  const [style] = useState(() => ({ animationDelay: `${SHOW_MS - (Date.now() - message.at)}ms` }));
+  const style = useMemo(
+    () => (fade ? { animationDelay: `${SHOW_MS - (Date.now() - message.at)}ms` } : undefined),
+    [fade, message.at]
+  );
   return (
-    <div className={`chat-line ${message.peerId === null ? 'notice' : ''} ${fade ? 'fading' : ''}`} style={fade ? style : undefined}>
+    <div className={`chat-line ${message.peerId === null ? 'notice' : ''} ${fade ? 'fading' : ''}`} style={style}>
       <span className="chat-nick" style={message.color ? ({ '--chat-color': message.color } as React.CSSProperties) : undefined}>
         {message.nickname}
         {mine ? ' (Ty)' : ''}
