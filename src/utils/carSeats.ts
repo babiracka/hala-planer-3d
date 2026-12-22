@@ -63,6 +63,12 @@ const CARS: Partial<Record<ObjectKind, CarSeats>> = {
     driver: { hip: [0.4, 0.89, -0.1], scale: 0.74, recline: 0.1 },
     rear: { x: [-0.42, 0.42, 0], y: 0.95, z: -0.96, scale: 0.7, recline: 0.12 },
   },
+  mazda_rx7_fc: { driver: { hip: [0.37, 0.43, -0.2], scale: 0.74, recline: 0.2, wheel: [0.37, 0.755, 0.27] } },
+  nissan_300zx: { driver: { hip: [0.385, 0.42, -0.19], scale: 0.73, recline: 0.2, wheel: [0.385, 0.745, 0.29] } },
+  mazda_929_hb: {
+    driver: { hip: [0.37, 0.5, -0.13], scale: 0.79, recline: 0.14, wheel: [0.37, 0.8, 0.36] },
+    rear: { x: [-0.32, 0.32], y: 0.51, z: -0.88, scale: 0.68, recline: 0.12 },
+  },
   lexus_is200: {
     driver: { hip: [0.36, 0.5, -0.15], scale: 0.81, recline: 0.1, wheel: [0.36, 0.86, 0.4] },
     rear: { x: [-0.36, 0.36, 0], y: 0.55, z: -0.92, scale: 0.68, recline: 0.12 },

@@ -62,6 +62,9 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   trabant: { widthIn: 4, etMm: 30 },
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
   range_rover_p38: { widthIn: 7, etMm: 57 },
+  mazda_rx7_fc: { widthIn: 7, etMm: 40 },
+  nissan_300zx: { widthIn: 7.5, etMm: 45 },
+  mazda_929_hb: { widthIn: 5.5, etMm: 35 },
   lexus_is200: { widthIn: 7, etMm: 50 },
 };
 const MAX_RIM_IN = 12;
@@ -151,6 +154,9 @@ const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [numbe
   bmw_f11_laweta: { front: [11, 62], rear: [17, 42] },
   trabant: { front: [62, 31], rear: [62, -14] },
   mini_cooper_2000: { front: [4, 13], rear: [10, -17] },
+  mazda_rx7_fc: { front: [4, 36], rear: [19, 36] },
+  nissan_300zx: { front: [0, 37], rear: [19, 37] },
+  mazda_929_hb: { front: [19, 45], rear: [28, 45] },
   lexus_is200: { front: [7, 39], rear: [13, 39] },
 };
 
