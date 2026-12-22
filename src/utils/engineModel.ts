@@ -198,19 +198,22 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.45,
     popChance: 0.45,
   },
+  // 1.6 B6ZE: smaller and buzzier than the later 1.8, always wants more revs
   mazda_mx5_na: {
     ...BASE,
-    name: 'Mazda 1.8 BP NA I4',
-    idleRpm: 880,
-    redlineRpm: 7200,
-    limiterRpm: 7400,
-    revRate: 9400,
-    crankTime: 0.58,
-    rasp: 0.62,
+    name: 'Mazda 1.6 B6ZE I4',
+    bodyHz: 290,
+    idleRpm: 850,
+    redlineRpm: 7000,
+    limiterRpm: 7200,
+    revRate: 9600,
+    crankTime: 0.55,
+    volume: 0.88,
+    rasp: 0.6,
     brightness: 5.4,
     uneven: 0.12,
     breath: 0.5,
-    popChance: 0.55,
+    popChance: 0.5,
   },
   // M54 inline six: silky 3rd-order wail, deeper and smoother
   bmw_e46_coupe: {
@@ -401,6 +404,8 @@ const V8: EngineSpec = {
 
 /** Bigger engines from the workshop (names, power and prices: engineSwaps.ts) */
 const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
+  bp18: { ...BASE, name: 'Mazda 1.8 BP NA I4', idleRpm: 880, redlineRpm: 7200, limiterRpm: 7400, revRate: 9400, crankTime: 0.58, rasp: 0.62, brightness: 5.4, uneven: 0.12, breath: 0.5, popChance: 0.55 },
+  bp18t: { ...BASE, name: 'Mazda 1.8 BP turbo I4', bodyHz: 235, idleRpm: 880, redlineRpm: 7000, limiterRpm: 7200, revRate: 8600, crankTime: 0.62, volume: 1, rasp: 0.6, brightness: 4.4, uneven: 0.14, breath: 0.48, popChance: 0.6, turbo: 0.85 },
   mzr25: { ...BASE, name: 'Mazda MZR 2.5 I4', bodyHz: 215, idleRpm: 800, redlineRpm: 6800, limiterRpm: 7000, revRate: 7800, volume: 0.88, rasp: 0.5, brightness: 4.3, breath: 0.42, popChance: 0.4 },
   ls1: { ...V8, name: 'Chevrolet LS1 5.7 V8' },
   m54b25: { ...M54, name: 'BMW M54B25 I6', bodyHz: 195 },
