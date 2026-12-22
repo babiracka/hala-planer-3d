@@ -1,0 +1,345 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { ObjectKind } from '../../types';
+import { CockpitKit } from '../../utils/cockpitKit';
+import { getCockpitSpec } from '../../utils/cockpitSpecs';
+import { CHAR_RIG } from './characterParts';
+import type { AvatarRig } from './PlayerAvatar';
+
+/**
+ * The player avatar sitting at the wheel.
+ *
+ * The figure is baked from a mounted <PlayerAvatar> at rest, so it always looks like the one on foot,
+ * whatever that component is made of. ~45 meshes become 7 with one shared material: legs (posed once
+ * per car model), upper body, head, and two arms of two segments that follow the steering wheel.
+ *
+ * Car space as in cockpitSpecs.ts: +X = driver side, +Z = front, Y = 0 on the ground.
+ */
+
+type Vec3 = [number, number, number];
+
+interface SeatSpec {
+  /** Hip joints' centre (m). It sinks a little into the cushion, which hides the gap between the two */
+  hip: Vec3;
+  /** Size of the figure: the roof decides */
+  scale: number;
+  /** Backwards lean of the torso (rad) */
+  recline: number;
+  /** Steering wheel centre as modelled in the GLB, when it is not where the cockpit view has its own */
+  wheel?: Vec3;
+  /** The model has no seats: bring one along */
+  seat?: boolean;
+}
+
+/** Measured on each GLB: cushion, backrest, roof above the head, wheel */
+const SEATS: Partial<Record<ObjectKind, SeatSpec>> = {
+  mazda_mx5_nb: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline: 0.12 },
+  bmw_e46_compact: { hip: [0.36, 0.5, -0.17], scale: 0.82, recline: 0.08, wheel: [0.36, 0.81, 0.33] },
+  bmw_e46_coupe: { hip: [0.38, 0.47, -0.18], scale: 0.81, recline: 0.08, wheel: [0.38, 0.785, 0.35] },
+  subaru_forester_mk2: { hip: [0.36, 0.73, 0.07], scale: 0.71, recline: 0.12 },
+  nissan_cube: { hip: [0.36, 0.56, 0.05], scale: 0.86, recline: 0.14 },
+  bmw_f11_laweta: { hip: [0.38, 0.51, -0.08], scale: 0.86, recline: 0.14, seat: true },
+  trabant: { hip: [0.32, 0.48, -0.14], scale: 0.77, recline: 0.12, seat: true },
+  mini_cooper_2000: { hip: [0.35, 0.43, -0.11], scale: 0.85, recline: 0.1, wheel: [0.35, 0.82, 0.35] },
+};
+
+/** Colour the template avatar is mounted with; tells the player's garments from the rest */
+export const TEMPLATE_COLOR = '#ff00ff';
+
+const { hipY, hipX, shoulderY, shoulderX, headY, headZ } = CHAR_RIG;
+/** Joints the walking avatar bends at (below the hip / the knee / the shoulder / the elbow) */
+const THIGH = 0.32;
+const SHIN = 0.38;
+const UPPER_ARM = 0.235;
+const FOREARM = 0.23;
+/** The avatar's arms are short for its height; sitting at a wheel they are drawn at natural length */
+const ARM_LENGTH = 1.25;
+const MAX_ARM_STRETCH = 1.6;
+/** How far the hands go round with the wheel (rad) and at which steering angle (rad) */
+const HAND_TURN = 0.85;
+const FULL_STEER = 0.6;
+
+const DRIVER_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.03 });
+
+interface Baked {
+  geometry: THREE.BufferGeometry;
+  /** Per vertex: 0 = colour is final, else share of the player's colour */
+  tint: Float32Array;
+}
+
+interface Figure {
+  thigh: [Baked, Baked];
+  shin: [Baked, Baked];
+  foot: [Baked, Baked];
+  torso: Baked;
+  head: Baked;
+  upperArm: [Baked, Baked];
+  forearm: [Baked, Baked];
+}
+
+/** Sides are indexed 0 = -X (the driver's right), 1 = +X */
+const SIDES: readonly number[] = [-1, 1];
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+let figure: Figure | null = null;
+
+export function isFigureBaked(): boolean {
+  return figure !== null;
+}
+
+/** Merge the avatar's meshes per body segment, each relative to its joint */
+export function bakeFigure(rig: AvatarRig): void {
+  if (figure) return;
+  rig.root.updateWorldMatrix(true, true);
+  const toRoot = rig.root.matrixWorld.clone().invert();
+  const parts = new Map<string, { geometries: THREE.BufferGeometry[]; tints: number[] }>();
+  const color = new THREE.Color();
+  const center = new THREE.Vector3();
+
+  rig.body.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const g = mesh.geometry.clone();
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    }
+    g.applyMatrix4(mesh.matrixWorld.clone().premultiply(toRoot));
+    g.computeBoundingBox();
+    g.boundingBox!.getCenter(center);
+
+    let key = 'torso';
+    let joint: Vec3 = [0, hipY, 0];
+    for (let p: THREE.Object3D | null = mesh; p && p !== rig.body; p = p.parent) {
+      const leg = p === rig.legL ? 0 : p === rig.legR ? 1 : -1;
+      const arm = p === rig.armL ? 0 : p === rig.armR ? 1 : -1;
+      if (p === rig.head) {
+        key = 'head';
+        joint = [0, headY, headZ];
+      } else if (leg >= 0) {
+        const x = SIDES[leg] * hipX;
+        const drop = hipY - center.y;
+        if (drop < THIGH) [key, joint] = [`thigh${leg}`, [x, hipY, 0]];
+        else if (drop < THIGH + SHIN - 0.03) [key, joint] = [`shin${leg}`, [x, hipY - THIGH, 0]];
+        else [key, joint] = [`foot${leg}`, [x, hipY - THIGH - SHIN, 0]];
+      } else if (arm >= 0) {
+        const x = SIDES[arm] * shoulderX;
+        // The forearm's offsets put the hand in line with the elbow
+        if (shoulderY - center.y < UPPER_ARM) [key, joint] = [`upperArm${arm}`, [x, shoulderY, 0]];
+        else [key, joint] = [`forearm${arm}`, [x + SIDES[arm] * 0.025, shoulderY - UPPER_ARM, 0.035]];
+      }
+    }
+    g.translate(-joint[0], -joint[1], -joint[2]);
+
+    color.copy((mesh.material as THREE.MeshStandardMaterial).color);
+    // Shades of the template colour (magenta) belong to the player
+    const tint = color.g === 0 && color.r > 0 && Math.abs(color.r - color.b) < 1e-3 ? color.r : 0;
+    const n = g.getAttribute('position').count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) color.toArray(colors, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    let part = parts.get(key);
+    if (!part) parts.set(key, (part = { geometries: [], tints: [] }));
+    part.geometries.push(g);
+    for (let i = 0; i < n; i++) part.tints.push(tint);
+  });
+
+  const take = (key: string): Baked => {
+    const part = parts.get(key);
+    const geometry = (part && mergeGeometries(part.geometries, false)) || new THREE.BufferGeometry();
+    part?.geometries.forEach((g) => g.dispose());
+    if (part) geometry.computeBoundingSphere();
+    return { geometry, tint: new Float32Array(part?.tints ?? []) };
+  };
+  const pair = (key: string): [Baked, Baked] => [take(`${key}0`), take(`${key}1`)];
+  figure = {
+    thigh: pair('thigh'), shin: pair('shin'), foot: pair('foot'),
+    torso: take('torso'), head: take('head'),
+    upperArm: pair('upperArm'), forearm: pair('forearm'),
+  };
+}
+
+interface TintedParts {
+  torso: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  upperArm: THREE.BufferGeometry[];
+  forearm: THREE.BufferGeometry[];
+}
+
+/** One set per palette colour: only the colour attribute is new, the rest is shared */
+const tintedCache = new Map<string, TintedParts>();
+
+function getTinted(f: Figure, hex: string): TintedParts {
+  let entry = tintedCache.get(hex);
+  if (entry) return entry;
+  const c = new THREE.Color(hex);
+  const tinted = ({ geometry, tint }: Baked) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', geometry.getAttribute('position'));
+    g.setAttribute('normal', geometry.getAttribute('normal'));
+    const colors = (geometry.getAttribute('color') as THREE.BufferAttribute).clone();
+    tint.forEach((t, i) => {
+      if (t > 0) colors.setXYZ(i, c.r * t, c.g * t, c.b * t);
+    });
+    g.setAttribute('color', colors);
+    g.setIndex(geometry.index);
+    g.boundingSphere = geometry.boundingSphere;
+    return g;
+  };
+  entry = {
+    torso: tinted(f.torso), head: tinted(f.head),
+    upperArm: f.upperArm.map(tinted), forearm: f.forearm.map(tinted),
+  };
+  tintedCache.set(hex, entry);
+  return entry;
+}
+
+const _dir = new THREE.Vector3();
+const _bend = new THREE.Vector3();
+
+/** Two-bone IK: middle joint between `from` and `to`, bent towards `hint` */
+function middleJoint(from: THREE.Vector3, to: THREE.Vector3, a: number, b: number, hint: THREE.Vector3, out: THREE.Vector3): void {
+  _dir.subVectors(to, from);
+  const d = Math.min(_dir.length(), (a + b) * 0.999);
+  _dir.normalize();
+  const along = (a * a - b * b + d * d) / (2 * d);
+  _bend.copy(hint).addScaledVector(_dir, -hint.dot(_dir)).normalize();
+  out.copy(from).addScaledVector(_dir, along).addScaledVector(_bend, Math.sqrt(Math.max(0, a * a - along * along)));
+}
+
+const legsCache = new Map<SeatSpec, THREE.BufferGeometry>();
+
+/** Legs down to the pedals (and the seat, if the car has none), in car space. They never move. */
+function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind): THREE.BufferGeometry {
+  let legs = legsCache.get(seat);
+  if (legs) return legs;
+  const { shell, scale } = getCockpitSpec(kind);
+  const s = seat.scale;
+  const list: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const size = new THREE.Vector3(s, s, s);
+  const hint = new THREE.Vector3(0, 1, 0.25);
+  const add = (part: Baked, at: THREE.Vector3, dir: THREE.Vector3) => {
+    q.setFromUnitVectors(DOWN, dir);
+    list.push(part.geometry.clone().applyMatrix4(m.compose(at, q, size)));
+  };
+  const reach = (THIGH + SHIN) * s;
+  SIDES.forEach((side, i) => {
+    const hip = new THREE.Vector3(seat.hip[0] + side * hipX * s, seat.hip[1], seat.hip[2]);
+    const ankleY = shell.floorY * scale[1] + 0.1 * s;
+    const drop = hip.y - ankleY;
+    const ankle = new THREE.Vector3(hip.x, ankleY, hip.z + Math.sqrt(Math.max(0.01, (reach * 0.93) ** 2 - drop * drop)));
+    const knee = new THREE.Vector3();
+    middleJoint(hip, ankle, THIGH * s, SHIN * s, hint, knee);
+    add(f.thigh[i], hip, new THREE.Vector3().subVectors(knee, hip).normalize());
+    add(f.shin[i], knee, new THREE.Vector3().subVectors(ankle, knee).normalize());
+    // Sole resting on a pedal
+    add(f.foot[i], ankle, new THREE.Vector3(0, -0.88, 0.48).normalize());
+  });
+  if (seat.seat) {
+    const k = new CockpitKit();
+    k.at([seat.hip[0], seat.hip[1] - 0.15, seat.hip[2] + 0.02], [0, 0, 0], () => k.seat(0.5, shell.seat, shell.seatInsert));
+    const { matte } = k.bake();
+    if (matte) list.push(matte);
+  }
+  // The kit's parts have no index
+  const flat = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  legs = mergeGeometries(flat, false) ?? new THREE.BufferGeometry();
+  for (const g of [...list, ...flat]) g.dispose();
+  legs.computeBoundingSphere();
+  legsCache.set(seat, legs);
+  return legs;
+}
+
+const _s = new THREE.Vector3();
+const _g = new THREE.Vector3();
+const _e = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _hint = new THREE.Vector3();
+
+/** One seated driver. `root` lives in the space of the car's sprung body. */
+export class SeatedDriver {
+  readonly root = new THREE.Group();
+  /** Between the eyes, in car space */
+  readonly eye = new THREE.Vector3();
+  private readonly seat: SeatSpec;
+  /** Hip-centred, avatar units */
+  private readonly figure = new THREE.Group();
+  private readonly torso: THREE.Mesh;
+  private readonly head: THREE.Mesh;
+  private readonly upperArms: THREE.Mesh[];
+  private readonly forearms: THREE.Mesh[];
+  /** Steering wheel in the figure's space */
+  private readonly wheel = new THREE.Vector3();
+  private readonly wheelRadius: number;
+  private readonly wheelTilt: number;
+  private posedSteer = NaN;
+  private posedLean = NaN;
+
+  constructor(kind: ObjectKind, color: string) {
+    const f = figure!;
+    const spec = getCockpitSpec(kind);
+    const seat = SEATS[kind] ?? SEATS.bmw_e46_compact!;
+    this.seat = seat;
+    const parts = getTinted(f, color);
+    const mesh = (g: THREE.BufferGeometry) => new THREE.Mesh(g, DRIVER_MATERIAL);
+    this.torso = mesh(parts.torso);
+    this.head = mesh(parts.head);
+    this.head.position.set(0, headY - hipY, headZ);
+    this.torso.add(this.head);
+    this.upperArms = parts.upperArm.map(mesh);
+    this.forearms = parts.forearm.map(mesh);
+    this.figure.position.set(...seat.hip);
+    this.figure.scale.setScalar(seat.scale);
+    this.figure.add(this.torso, ...this.upperArms, ...this.forearms);
+    this.root.add(mesh(getLegs(f, seat, kind)), this.figure);
+    this.root.matrixAutoUpdate = false;
+    this.root.visible = false;
+
+    const [wx, wy, wz] = seat.wheel ?? [0, 1, 2].map((i) => spec.wheel.pos[i] * spec.scale[i]);
+    this.wheel.set(wx, wy, wz).sub(this.figure.position).divideScalar(seat.scale);
+    this.wheelRadius = spec.wheel.radius / seat.scale;
+    this.wheelTilt = spec.wheel.tilt;
+    this.pose(0, 0);
+    this.eye.set(0, headY - hipY + 0.136, headZ + 0.116).applyEuler(this.torso.rotation)
+      .multiplyScalar(seat.scale).add(this.figure.position);
+  }
+
+  /** `steer`: front wheels (rad, + = left). `lean`: sideways tilt of the torso (rad). No allocation. */
+  pose(steer: number, lean: number): void {
+    if (Math.abs(steer - this.posedSteer) < 0.002 && Math.abs(lean - this.posedLean) < 0.001) return;
+    this.posedSteer = steer;
+    this.posedLean = lean;
+    const turn = Math.max(-1, Math.min(1, steer / FULL_STEER));
+    this.torso.rotation.set(-this.seat.recline, 0, lean);
+    // Eyes stay level and look into the bend
+    this.head.rotation.set(this.seat.recline, turn * 0.35, -lean * 0.7);
+    this.torso.updateMatrix();
+    const phi = -turn * HAND_TURN;
+    for (let i = 0; i < 2; i++) {
+      const side = SIDES[i];
+      _s.set(side * shoulderX, shoulderY - hipY, 0).applyMatrix4(this.torso.matrix);
+      // Hands at a quarter to three, a touch lower
+      const a = phi + (side > 0 ? -0.12 : Math.PI + 0.12);
+      _g.set(Math.cos(a) * this.wheelRadius, Math.sin(a) * this.wheelRadius, -0.02)
+        .applyAxisAngle(X_AXIS, this.wheelTilt).add(this.wheel);
+      const stretch = Math.max(
+        ARM_LENGTH,
+        Math.min(MAX_ARM_STRETCH, _s.distanceTo(_g) / ((UPPER_ARM + FOREARM) * 0.985))
+      );
+      _hint.set(side * 0.35, -1, -0.1);
+      middleJoint(_s, _g, UPPER_ARM * stretch, FOREARM * stretch, _hint, _e);
+      const upper = this.upperArms[i];
+      upper.position.copy(_s);
+      upper.quaternion.setFromUnitVectors(DOWN, _d.subVectors(_e, _s).normalize());
+      upper.scale.y = stretch;
+      const fore = this.forearms[i];
+      fore.position.copy(_e);
+      fore.quaternion.setFromUnitVectors(DOWN, _d.subVectors(_g, _e).normalize());
+      fore.scale.y = stretch;
+    }
+  }
+}
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);

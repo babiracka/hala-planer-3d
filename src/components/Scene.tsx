@@ -98,6 +98,7 @@ import {
 import { PaintBayTracker } from './objects/PaintContainer';
 import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
+import { CarDrivers } from './CarDrivers';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
 import { pickFreeExit, stepWalker } from '../utils/walkCollision';
@@ -2119,6 +2120,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carGroupRefs={carGroupRefs}
         drivingCarId={drivingCarId}
         objects={objects}
+      />
+      <CarDrivers
+        objects={objects}
+        drivingCarId={drivingCarId}
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+        carGroupRefs={carGroupRefs}
       />
 
       {playerAvatars && (
