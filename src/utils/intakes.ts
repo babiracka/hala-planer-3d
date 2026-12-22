@@ -37,7 +37,7 @@ const FITS: Record<FactoryAir, readonly IntakeId[]> = {
 };
 
 /** Petrol cars that leave the factory with a turbo */
-const FACTORY_TURBO: readonly ObjectKind[] = ['mazda_rx7_fc'];
+const FACTORY_TURBO: readonly ObjectKind[] = ['mazda_rx7_fc', 'nissan_300zx'];
 
 function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
   switch (fittedEngine(kind, swap)?.id) {
@@ -46,6 +46,7 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
     case 'sr20det':
     case 'n63':
     case '13brew':
+    case 'rb26dett':
       return 'turbo';
     case 'w11':
       return 'compressor';
