@@ -187,6 +187,9 @@ export function bakeFlight(p: KnockdownParams): BakedFlight {
     // Too high for the gate opening: the wall above it is solid
     const throughGate = p.gate && y < HALL.GATE_HEIGHT - 0.5;
     clampWalkthroughPosition(wantX, wantZ, BODY_R, throughGate, wall);
+    // Same for the edge of a roof reached from outside: bounce off it instead of snapping under it
+    // (both openings, the gate and the paint container's mouth, face along X)
+    if (ceilingFor(x, z) === Infinity && y > ceilingFor(wall[0], wall[1]) + 0.1) wall[0] = x;
     x = wall[0];
     z = wall[1];
     const px = x - wantX;
