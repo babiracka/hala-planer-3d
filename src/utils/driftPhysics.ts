@@ -44,10 +44,21 @@ export interface CarDriftSpec {
   rearGrip: number;
   /** Differential of the driven (AWD: rear) axle, see tireModel.ts. Missing = open, like every factory car here */
   differential?: DifferentialKind;
-  /** Tuning multipliers (missing = 1): driven-axle traction, centre of gravity height, track width */
+  /** Tuning multipliers (missing = 1): driven-axle traction, centre of gravity height */
   traction?: number;
   cgScale?: number;
-  trackScale?: number;
+  /** Suspension setup (missing = 1): load each axle moves to its outer wheel, how fast the car leans onto it, steering speed */
+  rollFront?: number;
+  rollRear?: number;
+  loadRate?: number;
+  steerRate?: number;
+  /** Cornering grip each axle gains (+) or loses (-) in hard cornering because of its load transfer (missing = 0) */
+  loadGripFront?: number;
+  loadGripRear?: number;
+  /** Share of grip lost on ruts, grass and gravel; negative = better than the factory car (missing = 0) */
+  roughLoss?: number;
+  /** Rolling resistance of wheels that do not point straight ahead (m/s^2, missing = 0) */
+  toeDrag?: number;
   /** How much cornering grip a rear tyre loses while it spins under power (0..1) */
   throttleOversteer: number;
   /** Rotational inertia factor (lower = snappier yaw initiation) */
@@ -534,7 +545,7 @@ export function drivenAxleAccel(
 /** Natural top speed (m/s) on the concrete yard: where full throttle balances air + rolling drag */
 export function topSpeedOutside(spec: CarDriftSpec): number {
   if (!(spec.engineAccel > 0 && spec.maxSpeedOutside > 0)) return 0;
-  const roll = SURFACE_PARAMS[Surface.Concrete].rollRes;
+  const roll = SURFACE_PARAMS[Surface.Concrete].rollRes + (spec.toeDrag ?? 0);
   let lo = 0;
   let hi = 200;
   for (let i = 0; i < 30; i++) {
@@ -653,6 +664,22 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   return SURF;
 }
 
+/** Roughness of brushed concrete: up to here the suspension setup does not matter, from ruts (grass) on it matters fully */
+const SMOOTH_ROUGHNESS = 0.04;
+const RUTS_ROUGHNESS = 0.8;
+
+/** Low, stiff cars skip over bumps and lose contact, high and soft ones keep their wheels on the ground */
+function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
+  const rough = clamp((sc.roughness - SMOOTH_ROUGHNESS) / (RUTS_ROUGHNESS - SMOOTH_ROUGHNESS), 0, 1);
+  if (rough === 0) return;
+  const k = 1 - roughLoss * rough;
+  sc.frontLat *= k;
+  sc.rearLat *= k;
+  sc.frontLong *= k;
+  sc.rearLong *= k;
+  for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
+}
+
 /**
  * Rolling resistance + uneven-ground side pull. Returns the extra longitudinal deceleration
  * magnitude; writes the yaw acceleration from left/right drag imbalance into `SURF_PULL.yaw`.
@@ -735,6 +762,7 @@ export function stepDriftPhysics(
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec);
+  if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
   const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : DIFF_LOCK[driftSpec.differential ?? 0];
@@ -770,7 +798,7 @@ export function stepDriftPhysics(
     // Faster steering response when counter-steering into a slide
     const isCounterSteering =
       Math.abs(ds.vLat) > 0.6 && Math.sign(steerInput) === Math.sign(ds.vLat);
-    const steerRate = isCounterSteering ? 4.8 : 3.0 * steerCalm;
+    const steerRate = isCounterSteering ? 4.8 : 3.0 * steerCalm * (driftSpec.steerRate ?? 1);
     // At high speed the lock is measured from the direction of travel, so counter-steer keeps its range
     const lock = maxSteer * steerCalm;
     const steerMin = Math.max(-maxSteer, Math.min(0, velSlipAngle) - lock);
@@ -883,7 +911,7 @@ export function stepDriftPhysics(
     if (pull > 0) aFwd = tires.thrust;
 
     // Surface rolling resistance (soft grass / gravel bog the car down) + left/right drag imbalance
-    const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack);
+    const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack) + (driftSpec.toeDrag ?? 0);
     if (Math.abs(vFwd) > 0.05) {
       aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
     }
@@ -1060,7 +1088,7 @@ export function stepDriftPhysics(
       }
     }
 
-    settleLoads(ds, aFwd, aLat, subDt);
+    settleLoads(ds, driftSpec, aFwd, aLat, subDt);
 
     // Air drag along the direction of travel: the only thing that bounds the speed outside
     const air = Math.max(0, 1 - driftSpec.aeroDrag * speedMag * subDt);
