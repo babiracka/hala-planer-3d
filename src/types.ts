@@ -18,6 +18,9 @@ export type ObjectKind =
   | 'trabant'
   | 'mini_cooper_2000'
   | 'range_rover_p38'
+  | 'mazda_rx7_fc'
+  | 'nissan_300zx'
+  | 'mazda_929_hb'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -312,6 +315,42 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#17465f',
     doorSwing: 0.9,
     description: '4,71 × 1,89 × 1,82 m • Niebieski • Drzwi +0,9 m/str.',
+  },
+  mazda_rx7_fc: {
+    kind: 'mazda_rx7_fc',
+    name: 'Mazda RX-7 FC Turbo II',
+    shortName: 'RX-7 FC',
+    category: 'car',
+    width: 1.69,
+    length: 4.31,
+    height: 1.26,
+    defaultColor: '#a3161c',
+    doorSwing: 0.9,
+    description: '4,31 × 1,69 × 1,26 m • Czerwona, Wankel 13B turbo, podnoszone lampy • Drzwi +0,9 m/str.',
+  },
+  nissan_300zx: {
+    kind: 'nissan_300zx',
+    name: 'Nissan 300ZX Twin Turbo (Z32)',
+    shortName: '300ZX Z32',
+    category: 'car',
+    width: 1.79,
+    length: 4.31,
+    height: 1.25,
+    defaultColor: '#d9a514',
+    doorSwing: 0.95,
+    description: '4,31 × 1,79 × 1,25 m • Żółta perła, V6 biturbo • Drzwi +0,95 m/str.',
+  },
+  mazda_929_hb: {
+    kind: 'mazda_929_hb',
+    name: 'Mazda 929 Coupe 2.0i (HB)',
+    shortName: '929 HB Coupe',
+    category: 'car',
+    width: 1.69,
+    length: 4.64,
+    height: 1.355,
+    defaultColor: '#dcdad2',
+    doorSwing: 0.95,
+    description: '4,64 × 1,69 × 1,36 m • Kremowa biel, wysuwane lampy • Drzwi +0,95 m/str.',
   },
   workbench: {
     kind: 'workbench',
