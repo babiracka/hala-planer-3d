@@ -9,6 +9,7 @@ export type ObjectCategory = 'lift' | 'car' | 'equipment';
 export type ObjectKind =
   | 'ravaglioli_kps32'
   | 'mazda_mx5_nb'
+  | 'mazda_mx5_na'
   | 'bmw_e46_coupe'
   | 'bmw_e46_compact'
   | 'subaru_forester_mk2'
@@ -25,6 +26,14 @@ export type ObjectKind =
   | 'rubber_mat'
   | 'office_desk'
   | 'sofa'
+  | 'armchair'
+  | 'wheel_coffee_table'
+  | 'engine_crane'
+  | 'engine_stand'
+  | 'workshop_heater'
+  | 'halina_tv_station'
+  | 'wheel_wall_display'
+  | 'halina_banner'
   | 'bhp_lockers'
   | 'milling_machine'
   | 'jdm_poster'
@@ -171,6 +180,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#c4ccd4',
     doorSwing: 0.8,
     description: '3,95 × 1,68 × 1,23 m • Srebrna / Mach Green • Drzwi +0,8 m/str.',
+  },
+  mazda_mx5_na: {
+    kind: 'mazda_mx5_na',
+    name: 'Mazda MX-5 NA (Bomex)',
+    shortName: 'MX-5 NA Bomex',
+    category: 'car',
+    width: 1.68,
+    length: 3.97,
+    height: 1.23,
+    defaultColor: '#14161b',
+    doorSwing: 0.8,
+    description: '3,97 × 1,68 × 1,23 m • Czarna, pakiet Bomex, chromowane おもしろい, koła Advan SA3R',
   },
   bmw_e46_coupe: {
     kind: 'bmw_e46_coupe',
@@ -409,5 +430,93 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 1.55,
     defaultColor: '#ff6b35',
     description: '0,38 × 0,38 × 1,55 m • Narożna lampa podłogowa LED z regulacją koloru światła',
+  },
+  armchair: {
+    kind: 'armchair',
+    name: 'Fotel (strefa chill)',
+    shortName: 'Fotel',
+    category: 'equipment',
+    width: 0.92,
+    length: 0.88,
+    height: 0.84,
+    defaultColor: '#2563eb',
+    description: '0,92 × 0,88 × 0,84 m • Wygodny fotel tapicerowany do strefy chill',
+  },
+  wheel_coffee_table: {
+    kind: 'wheel_coffee_table',
+    name: 'Stolik kawowy z felg',
+    shortName: 'Stolik z felg',
+    category: 'equipment',
+    width: 0.78,
+    length: 0.78,
+    height: 0.52,
+    defaultColor: '#cbd5e1',
+    description: '0,78 × 0,78 × 0,52 m • Stos felg aluminiowych ze szklanym blatem',
+  },
+  engine_crane: {
+    kind: 'engine_crane',
+    name: 'Żuraw hydrauliczny do silnika',
+    shortName: 'Żuraw silnika',
+    category: 'equipment',
+    width: 1.02,
+    length: 1.62,
+    height: 1.85,
+    defaultColor: '#ea580c',
+    description: '1,02 × 1,62 × 1,85 m • Pomarańczowy żuraw warsztatowy 2T na kółkach',
+  },
+  engine_stand: {
+    kind: 'engine_stand',
+    name: 'Stojak z silnikiem',
+    shortName: 'Stojak z siln.',
+    category: 'equipment',
+    width: 0.82,
+    length: 0.95,
+    height: 1.15,
+    defaultColor: '#eab308',
+    description: '0,82 × 0,95 × 1,15 m • Żółty stojak montażowy z zawieszonym silnikiem',
+  },
+  workshop_heater: {
+    kind: 'workshop_heater',
+    name: 'Nagrzewnica warsztatowa z kominem',
+    shortName: 'Nagrzewnica',
+    category: 'equipment',
+    width: 0.72,
+    length: 0.85,
+    height: 3.1,
+    defaultColor: '#475569',
+    description: '0,72 × 0,85 × 3,10 m • Piec/nagrzewnica warsztatowa z rurą kominową',
+  },
+  halina_tv_station: {
+    kind: 'halina_tv_station',
+    name: 'Stacja TV + mikrofalówka (chill)',
+    shortName: 'TV + mikrof.',
+    category: 'equipment',
+    width: 1.35,
+    length: 0.55,
+    height: 2.05,
+    defaultColor: '#1e293b',
+    description: '1,35 × 0,55 × 2,05 m • Szafka z mikrofalówką, TV na ścianie i gaśnice',
+  },
+  wheel_wall_display: {
+    kind: 'wheel_wall_display',
+    name: 'Ścianka felg + półka z pucharami',
+    shortName: 'Felgi + puchary',
+    category: 'equipment',
+    width: 2.6,
+    length: 0.38,
+    height: 2.35,
+    defaultColor: '#cbd5e1',
+    description: '2,60 × 0,38 × 2,35 m • Rząd 5 felg aluminiowych i półka z pucharami i kierownicą',
+  },
+  halina_banner: {
+    kind: 'halina_banner',
+    name: 'Flaga / baner JDM pionowy',
+    shortName: 'Baner JDM',
+    category: 'equipment',
+    width: 0.85,
+    length: 0.06,
+    height: 2.55,
+    defaultColor: '#ef4444',
+    description: '0,85 × 0,06 × 2,55 m • Pionowa flaga motoryzacyjna (Option / Ebisu / Japfest / HKS)',
   },
 };
