@@ -63,7 +63,8 @@ const SingleSceneObject: React.FC<{
   /** Nicks of the other players riding along */
   passengers?: string;
   showLabels: boolean;
-  isCarOnLift: boolean;
+  /** Cars: the lift this one stands on */
+  onLiftId: string | null;
   carOnLiftHeight: number | null;
   carOnLiftName: string | null;
   cameraMode: CameraMode;
@@ -83,7 +84,7 @@ const SingleSceneObject: React.FC<{
   occupant,
   passengers,
   showLabels,
-  isCarOnLift,
+  onLiftId,
   carOnLiftHeight,
   carOnLiftName,
   cameraMode,
@@ -94,15 +95,15 @@ const SingleSceneObject: React.FC<{
   const controlsRef = useRef<any>(null);
   const spec = CATALOG[obj.kind];
   // Only the car standing on a lift follows its height (and re-renders with it)
-  const carElevation = useLiftHeight(isCarOnLift);
+  const carElevation = useLiftHeight(onLiftId);
   // Paint being tried on in the paint shop; other cars get null and don't re-render
   const preview = useSyncExternalStore(subscribePaintBay, () => {
     const p = getPaintPreview();
     return p?.carId === obj.id ? p : null;
   });
-  const carSmoothRef = useLiftSmoothing<THREE.Group>(carElevation, isCarOnLift);
+  const carSmoothRef = useLiftSmoothing<THREE.Group>(carElevation, onLiftId);
   const carCeilingWarning =
-    isCarOnLift &&
+    onLiftId !== null &&
     HALL.HEIGHT - carElevation - tunedCarHeight(obj.kind, obj.tuning) < LIFT_SPECS.SAFE_CEILING_MARGIN;
   const handleLiftHoldChange = React.useCallback((held: boolean) => {
     if (controlsRef.current) controlsRef.current.enabled = !held;
@@ -294,7 +295,7 @@ const SingleSceneObject: React.FC<{
         {/* Zero-DOM GPU floating object label */}
         {showLabels &&
           cameraMode !== 'walkthrough' &&
-          !isCarOnLift &&
+          onLiftId === null &&
           !occupant &&
           !passengers &&
           ((!obj.id.startsWith('bay-') &&
@@ -412,16 +413,16 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
 }) => {
   // Determine which cars are positioned on which lifts
   const liftMap = useMemo(() => {
-    const carsOnLifts = new Set<string>();
+    const carToLift = new Map<string, string>();
     const liftToCar = new Map<string, SceneObject>();
 
     for (const [liftId, carId] of liftCars) {
       const car = objects.find((o) => o.id === carId);
       if (!car) continue;
       liftToCar.set(liftId, car);
-      carsOnLifts.add(car.id);
+      carToLift.set(car.id, liftId);
     }
-    return { carsOnLifts, liftToCar };
+    return { carToLift, liftToCar };
   }, [objects, liftCars]);
 
   const selectedObj = useMemo(
@@ -450,7 +451,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             occupant={carOccupants?.[obj.id]}
             passengers={carPassengers?.[obj.id]}
             showLabels={showLabels}
-            isCarOnLift={liftMap.carsOnLifts.has(obj.id)}
+            onLiftId={liftMap.carToLift.get(obj.id) ?? null}
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}
             cameraMode={cameraMode}

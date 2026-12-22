@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CameraMode, CATALOG, SceneObject } from '../../types';
-import type { LiftOccupancy, LiveCarPoseLookup } from '../../utils/liftOccupancy';
+import { liftOfCar, type LiftOccupancy, type LiveCarPoseLookup } from '../../utils/liftOccupancy';
+import { getGroundY } from '../../utils/geometry';
+import { localPlayerPose } from '../../utils/playerPresence';
 import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { isUiModalOpen } from '../../utils/uiModal';
@@ -9,7 +11,8 @@ import type { TuningCategory } from './TuningWorkshop';
 
 interface Options {
   objects: SceneObject[];
-  liftHeight: number;
+  /** Planner: the workshop opens for the selected car, or the car on the selected lift */
+  selectedId: string | null;
   /** Which car is on which lift (see liftOccupancy.ts) */
   liftCars: LiftOccupancy;
   getLiveCarPose: LiveCarPoseLookup;
@@ -41,14 +44,19 @@ const KIT_VIEW: Record<KitPartId, View> = {
   spoiler: 'rear',
 };
 
-/** The first car standing on any lift, or null */
-function findAnyCarOnLift(objects: SceneObject[], liftCars: LiftOccupancy): SceneObject | null {
-  const [carId] = liftCars.values();
-  return objects.find((o) => o.id === carId) ?? null;
+/** How often the nearest lift is looked up while walking (ms) */
+const NEAREST_POLL_MS = 250;
+
+interface LiftedCar {
+  lift: SceneObject;
+  car: SceneObject;
 }
 
-function isOnAnyLift(carId: string, liftCars: LiftOccupancy): boolean {
-  return Array.from(liftCars.values()).includes(carId);
+/** The lift the player on foot is closest to */
+function nearestToPlayer(lifted: LiftedCar[]): LiftedCar | null {
+  const { x, z } = localPlayerPose;
+  const dist = ({ lift }: LiftedCar) => Math.hypot(lift.x - x, lift.z - z);
+  return lifted.reduce<LiftedCar | null>((best, l) => (!best || dist(l) < dist(best) ? l : best), null);
 }
 
 /**
@@ -57,7 +65,7 @@ function isOnAnyLift(carId: string, liftCars: LiftOccupancy): boolean {
  */
 export function useTuningWorkshop({
   objects,
-  liftHeight,
+  selectedId,
   liftCars,
   getLiveCarPose,
   drivingCarId,
@@ -75,18 +83,53 @@ export function useTuningWorkshop({
     setView(CATEGORY_VIEW[c]);
   }, []);
 
-  const liftCar = useMemo(() => findAnyCarOnLift(objects, liftCars), [objects, liftCars]);
+  const lifted = useMemo(
+    () =>
+      objects.flatMap((lift): LiftedCar[] => {
+        const on = liftCars.get(lift.id);
+        const car = on ? objects.find((o) => o.id === on) : undefined;
+        return car ? [{ lift, car }] : [];
+      }),
+    [objects, liftCars]
+  );
+  const cars = useMemo(() => lifted.map((l) => l.car), [lifted]);
+  /** Closing the workshop leaves nothing selected: opening it again returns to the same car */
+  const lastCarId = useRef<string | null>(null);
+  const pickCar = useCallback((): SceneObject | null => {
+    const picked =
+      cameraMode === 'walkthrough'
+        ? nearestToPlayer(lifted)
+        : lifted.find((l) => l.car.id === selectedId || l.lift.id === selectedId) ??
+          lifted.find((l) => l.car.id === lastCarId.current) ??
+          lifted[0];
+    return picked?.car ?? null;
+  }, [lifted, cameraMode, selectedId]);
+  // The player walks without React knowing: re-render only when another lift becomes the nearest
+  const [, setNearestId] = useState<string | null>(null);
+  useEffect(() => {
+    if (cameraMode !== 'walkthrough' || lifted.length < 2) return;
+    const timer = window.setInterval(() => setNearestId(nearestToPlayer(lifted)?.car.id ?? null), NEAREST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [cameraMode, lifted]);
+  const liftCar = pickCar();
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
   // Not while driving any car: switching to the 3D view would pull the player out of it
   const canOpen = Boolean(liftCar && !drivingCarId);
 
+  const switchTo = useCallback((id: string) => {
+    lastCarId.current = id;
+    setCarId(id);
+  }, []);
+
   const open = useCallback(() => {
-    if (!liftCar || drivingCarId) return;
+    // Before the view changes: afterwards there is no player and no selection to go by
+    const target = pickCar();
+    if (!target || drivingCarId) return;
     if (document.pointerLockElement) document.exitPointerLock?.();
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
-    setCarId(liftCar.id);
-  }, [liftCar, drivingCarId, cameraMode, onSwitchTo3d, onOpen]);
+    switchTo(target.id);
+  }, [pickCar, switchTo, drivingCarId, cameraMode, onSwitchTo3d, onOpen]);
 
   const close = useCallback(() => setCarId(null), []);
 
@@ -97,7 +140,7 @@ export function useTuningWorkshop({
     if (!car) reason = 'Auto usunięte — zamknięto warsztat';
     else if (CATALOG[car.kind]?.category !== 'car') reason = 'To już nie jest auto — zamknięto warsztat';
     else if (drivingCarId) reason = 'Za kierownicą — zamknięto warsztat';
-    else if (!isOnAnyLift(carId, liftCars)) reason = 'Auto zjechało z podnośnika — zamknięto warsztat';
+    else if (liftOfCar(liftCars, carId) === null) reason = 'Auto zjechało z podnośnika — zamknięto warsztat';
     if (reason) {
       setCarId(null);
       showToast(reason);
@@ -135,20 +178,27 @@ export function useTuningWorkshop({
     const spec = CATALOG[car.kind];
     // Its driver may still be seated: then the pose in `objects` is where they got in
     const live = getLiveCarPose(car.id);
+    const x = live?.x ?? car.x;
+    const z = live?.z ?? car.z;
+    const liftHeight = lifted.find((l) => l.car.id === car.id)?.lift.liftHeight ?? 0;
     return {
-      x: live?.x ?? car.x,
-      z: live?.z ?? car.z,
+      x,
+      z,
       rotY: live?.rotY ?? car.rotationY,
-      y: liftHeight + spec.height * 0.45,
+      y: getGroundY(x, z) + liftHeight + spec.height * 0.45,
       length: spec.length,
       view,
     };
-  }, [car, liftHeight, view, getLiveCarPose]);
+  }, [car, lifted, view, getLiveCarPose]);
 
   return {
     /** Car shown in the open menu (null = closed) */
     car,
+    /** Car the workshop would open for now */
     liftCar,
+    /** All cars on lifts, to switch between them in the open menu */
+    cars,
+    switchTo,
     canOpen,
     category,
     setCategory,

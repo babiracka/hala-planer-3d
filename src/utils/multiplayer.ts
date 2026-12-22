@@ -239,7 +239,8 @@ type WireMessage =
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
   objects: unknown;
-  liftHeight: unknown;
+  /** One height for all lifts: only from older versions, now each lift carries its own */
+  liftHeight?: unknown;
 }
 
 /** A guest's layout change as sent over the wire. Untrusted: sanitize before use. */
@@ -697,7 +698,7 @@ export class MultiplayerManager {
       rev: this.layoutRev,
       acks: { ...this.editAcks },
       objects: layout.objects,
-      liftHeight: layout.liftHeight,
+      liftHeight: 0,
     });
   }
 
@@ -714,7 +715,6 @@ export class MultiplayerManager {
       changed: edit.changed,
       added: edit.added,
       removed: edit.removed,
-      ...(edit.liftHeight !== undefined ? { liftHeight: edit.liftHeight } : {}),
     } satisfies WireMessage);
     return this.editSeq;
   }
@@ -932,7 +932,7 @@ export class MultiplayerManager {
   /** Host: remember what the room was last told, so a reload brings the same hall back */
   private persistHostLayout(layout: RemoteLayout): void {
     if (!this.roomCode) return;
-    saveRoomLayoutSnapshot({ roomCode: this.roomCode, objects: layout.objects, liftHeight: layout.liftHeight });
+    saveRoomLayoutSnapshot({ roomCode: this.roomCode, objects: layout.objects, liftHeight: 0 });
     touchRoomSession(this.roomCode, this.layoutRev);
   }
 
@@ -996,7 +996,7 @@ export class MultiplayerManager {
         rev: this.layoutRev,
         acks: { ...this.editAcks },
         objects: layout.objects,
-        liftHeight: layout.liftHeight,
+        liftHeight: 0,
       } satisfies WireMessage);
       conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
       if (this.damageHandler) {

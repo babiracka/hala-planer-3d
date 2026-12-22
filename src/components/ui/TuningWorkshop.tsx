@@ -214,6 +214,9 @@ interface Props {
   onCategoryChange: (c: TuningCategory) => void;
   onChange: (tuning: CarTuning | undefined) => void;
   onClose: () => void;
+  /** All cars standing on lifts: more than one can be switched between */
+  cars: SceneObject[];
+  onSwitchCar: (carId: string) => void;
 }
 
 /**
@@ -221,7 +224,7 @@ interface Props {
  * so they are saved, exported, shared by link and visible to other players.
  * Keyboard: ↑↓/W S row, ←→/A D value, 1–6 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
-export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
+export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose, cars, onSwitchCar }) => {
   const tuning = resolveTuning(car.tuning);
   const fits = useMemo(() => {
     const spec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
@@ -426,6 +429,24 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         <button type="button" className="tw-close" onClick={onClose} title="Zamknij (Esc)">
           <X size={18} />
         </button>
+        {cars.length > 1 && (
+          <div className="tw-lifts" role="group" aria-label="Auta na podnośnikach">
+            {cars.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`tw-lift ${c.id === car.id ? 'is-active' : ''}`}
+                aria-pressed={c.id === car.id}
+                onClick={(e) => {
+                  e.currentTarget.blur(); // Enter and arrows belong to the menu
+                  onSwitchCar(c.id);
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       <div className="tw-body">

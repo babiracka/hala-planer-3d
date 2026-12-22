@@ -117,7 +117,7 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   controlMode,
   onHoldChange,
 }) => {
-  const liftHeight = useLiftHeight();
+  const liftHeight = useLiftHeight(liftId);
   const warnMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const liftGeoms = useMemo(() => getLiftGeoms(), []);
 
@@ -130,7 +130,7 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   const isWarning = carOnLiftHeight !== null && distToCeiling < LIFT_SPECS.SAFE_CEILING_MARGIN;
   const isCollision = carOnLiftHeight !== null && distToCeiling <= 0;
 
-  const smoothRef = useLiftSmoothing<THREE.Group>(liftHeight, true);
+  const smoothRef = useLiftSmoothing<THREE.Group>(liftHeight, liftId);
 
   // Pulse warning plane ONLY when warning is active (zero work in normal state)
   useFrame(({ clock }) => {

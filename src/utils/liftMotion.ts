@@ -1,16 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import { LIFT_SPECS } from '../types';
+import { LIFT_SPECS, type SceneObject } from '../types';
 import { isUiModalOpen } from './uiModal';
 
 /**
  * Moving the lift with the buttons on its column (dead-man control: it only moves while held).
  *
- * React's `liftHeight` is the height at rest. While the lift moves its height lives here, outside
- * React, and is committed once when it stops: read it with getLiftHeight() / useLiftHeight().
+ * Every lift has its own height and moves on its own. `SceneObject.liftHeight` is the height at rest.
+ * While a lift moves its height lives here, outside React, and is committed once when it stops: read
+ * it with getLiftHeight(liftId) / useLiftHeight(liftId).
  *
  * Multiplayer: whoever holds a button runs the motion and sends its height ~8x/s (`lift_motion`).
  * The host decides who that is and tells everybody (`lift_state`); the others move the lift
- * at the same speed between packets. First come, first served; the red button works for anyone.
+ * at the same speed between packets. First come, first served, for each lift separately; the red
+ * button works for anyone.
  * A hold can only take the lift over with its first packet (`start`), so somebody who was refused
  * or stopped has to release the button and press it again.
  */
@@ -59,12 +61,13 @@ export interface LiftMotionHost {
   selfId: () => string;
   sendToHost: (packet: LiftMotionPacket) => void;
   broadcast: (packet: LiftStatePacket) => void;
-  /** Highest safe height for the cars standing on lifts now */
-  maxHeight: () => number;
+  isLift: (liftId: string) => boolean;
+  /** Highest safe height for the car standing on this lift now */
+  maxHeight: (liftId: string) => number;
   /** The lift stopped: put the height into the layout */
-  commit: (height: number) => void;
+  commit: (liftId: string, height: number) => void;
   onBusy: (ownerId: string) => void;
-  onCeiling: () => void;
+  onCeiling: (liftId: string) => void;
 }
 
 interface Motion {
@@ -79,6 +82,17 @@ interface Motion {
   sentAt: number;
 }
 
+interface Lift {
+  id: string;
+  rest: number;
+  motion: Motion | null;
+  /** Leftover difference after a correction from the network, faded out instead of jumping */
+  offset: number;
+  offsetAt: number;
+  /** Height rounded down to a centimetre: what React renders. The rest is applied per frame. */
+  step: number;
+}
+
 type HoldSource = 'pointer' | 'key';
 interface Hold {
   liftId: string;
@@ -90,44 +104,57 @@ const clampHeight = (h: number) => Math.max(0, Math.min(LIFT_SPECS.MAX_LIFT_HEIG
 const roundCm = (h: number) => Math.round(h * 100) / 100;
 
 let app: LiftMotionHost | null = null;
-let rest = 0;
-let motion: Motion | null = null;
+const lifts = new Map<string, Lift>();
+/** One player holds one button, so at most one of the motions is ours */
 let hold: Hold | null = null;
 let holdSeq = 0;
 /** The pointer gesture in progress pressed a button: the click it ends with is nobody else's */
 let swallowClick = false;
-/** Leftover difference after a correction from the network, faded out instead of jumping */
-let offset = 0;
-let offsetAt = 0;
 let timer: number | null = null;
 const listeners = new Set<() => void>();
 const releaseListeners = new Set<() => void>();
 
-/** Height rounded down to a centimetre: what React renders. The rest is applied per frame. */
-let step = 0;
+function liftOf(id: string): Lift {
+  let lift = lifts.get(id);
+  if (!lift) {
+    lift = { id, rest: 0, motion: null, offset: 0, offsetAt: 0, step: 0 };
+    lifts.set(id, lift);
+  }
+  return lift;
+}
+
+function ownLift(): Lift | null {
+  for (const lift of lifts.values()) if (lift.motion?.own) return lift;
+  return null;
+}
 
 function notify(): void {
-  step = Math.floor(getLiftHeight() * 100 + 1e-6) / 100;
+  for (const lift of lifts.values()) lift.step = Math.floor(liveHeight(lift) * 100 + 1e-6) / 100;
   listeners.forEach((fn) => fn());
 }
 
 function upperLimit(m: Motion): number {
   // Already above the limit (taller car or an old save): can't go up, but isn't pulled down either
-  return Math.max(m.height, app?.maxHeight() ?? LIFT_SPECS.MAX_LIFT_HEIGHT);
+  return Math.max(m.height, app?.maxHeight(m.liftId) ?? LIFT_SPECS.MAX_LIFT_HEIGHT);
 }
 
-function logicalHeight(now: number): number {
+function logicalHeight({ motion, rest }: Lift, now: number): number {
   if (!motion) return rest;
   const elapsed = Math.min(now - motion.at, motion.own ? Infinity : EXTRAPOLATE_MS);
   const h = motion.height + (motion.dir * LIFT_SPEED * Math.max(0, elapsed)) / 1000;
   return clampHeight(motion.dir > 0 ? Math.min(h, upperLimit(motion)) : h);
 }
 
-/** Current height, also while the lift is moving (m) */
-export function getLiftHeight(): number {
+function liveHeight(lift: Lift): number {
   const now = performance.now();
-  const h = logicalHeight(now);
-  return offset === 0 ? h : clampHeight(h + offset * Math.exp(-(now - offsetAt) / SMOOTH_MS));
+  const h = logicalHeight(lift, now);
+  return lift.offset === 0 ? h : clampHeight(h + lift.offset * Math.exp(-(now - lift.offsetAt) / SMOOTH_MS));
+}
+
+/** Current height of a lift, also while it is moving (m) */
+export function getLiftHeight(liftId: string): number {
+  const lift = lifts.get(liftId);
+  return lift ? liveHeight(lift) : 0;
 }
 
 const subscribe = (fn: () => void) => {
@@ -136,21 +163,22 @@ const subscribe = (fn: () => void) => {
     listeners.delete(fn);
   };
 };
-const getStep = () => step;
-const zero = () => 0;
 
-/** Live height in whole centimetres; `active: false` never re-renders */
-export function useLiftHeight(active = true): number {
-  return useSyncExternalStore(subscribe, active ? getStep : zero);
+/** Live height in whole centimetres; `null` (not on a lift) is 0 and never re-renders */
+export function useLiftHeight(liftId: string | null): number {
+  return useSyncExternalStore(subscribe, () => (liftId === null ? 0 : lifts.get(liftId)?.step ?? 0));
 }
 
-export function getLiftMotion(): Readonly<Pick<Motion, 'liftId' | 'dir' | 'ownerId' | 'own'>> | null {
-  return motion;
+export function getLiftMotion(liftId: string): Readonly<Pick<Motion, 'dir' | 'ownerId' | 'own'>> | null {
+  return lifts.get(liftId)?.motion ?? null;
 }
 
-/** Player moving the lift now, if it is somebody else */
-export function useLiftBusyWith(): string | null {
-  return useSyncExternalStore(subscribe, () => (motion && !motion.own ? motion.ownerId : null));
+/** Player moving this lift now, if it is somebody else */
+export function useLiftBusyWith(liftId: string): string | null {
+  return useSyncExternalStore(subscribe, () => {
+    const motion = lifts.get(liftId)?.motion;
+    return motion && !motion.own ? motion.ownerId : null;
+  });
 }
 
 export function getLiftHold(): Readonly<Hold> | null {
@@ -165,13 +193,13 @@ export function onLiftRelease(fn: () => void): () => void {
 }
 
 /** Runs `change` and fades out whatever jump in the visible height it causes */
-function withoutJump(change: () => void): void {
-  const before = getLiftHeight();
+function withoutJump(lift: Lift, change: () => void): void {
+  const before = liveHeight(lift);
   change();
   const now = performance.now();
-  offset = before - logicalHeight(now);
-  offsetAt = now;
-  if (Math.abs(offset) < 1e-4) offset = 0;
+  lift.offset = before - logicalHeight(lift, now);
+  lift.offsetAt = now;
+  if (Math.abs(lift.offset) < 1e-4) lift.offset = 0;
   startTimer();
   notify();
 }
@@ -184,26 +212,31 @@ function tick(): void {
   const now = performance.now();
   if (hold && isUiModalOpen()) releaseLiftButton();
 
-  if (motion?.own) {
-    const h = logicalHeight(now);
-    const atTop = motion.dir > 0 && h >= upperLimit(motion) - 1e-6;
-    if (atTop || (motion.dir < 0 && h <= 0)) {
-      endOwnMotion();
-      if (atTop && h < LIFT_SPECS.MAX_LIFT_HEIGHT - 1e-6) app?.onCeiling();
-    } else if (now - motion.sentAt >= SEND_MS) {
-      motion.sentAt = now;
-      publish('move', motion, h);
+  let idle = true;
+  for (const lift of lifts.values()) {
+    const { motion } = lift;
+    if (motion?.own) {
+      const h = logicalHeight(lift, now);
+      const atTop = motion.dir > 0 && h >= upperLimit(motion) - 1e-6;
+      if (atTop || (motion.dir < 0 && h <= 0)) {
+        endOwnMotion();
+        if (atTop && h < LIFT_SPECS.MAX_LIFT_HEIGHT - 1e-6) app?.onCeiling(lift.id);
+      } else if (now - motion.sentAt >= SEND_MS) {
+        motion.sentAt = now;
+        publish('move', motion, h);
+      }
+    } else if (motion) {
+      const silence = now - motion.at;
+      if (app?.role() === 'host' ? silence > OWNER_SILENT_MS : silence > HOST_SILENT_MS) {
+        finish(lift, logicalHeight(lift, now));
+      }
     }
-  } else if (motion) {
-    const silence = now - motion.at;
-    if (app?.role() === 'host' ? silence > OWNER_SILENT_MS : silence > HOST_SILENT_MS) {
-      finish(logicalHeight(now));
-    }
+    if (lift.offset !== 0 && now - lift.offsetAt > SMOOTH_MS * 4) lift.offset = 0;
+    if (lift.motion || lift.offset !== 0) idle = false;
   }
 
-  if (offset !== 0 && now - offsetAt > SMOOTH_MS * 4) offset = 0;
   notify();
-  if (!motion && !hold && offset === 0 && timer !== null) {
+  if (idle && !hold && timer !== null) {
     window.clearInterval(timer);
     timer = null;
   }
@@ -230,25 +263,25 @@ function publish(action: LiftMotionPacket['action'], m: Motion, height: number):
   }
 }
 
-/** Ends the current motion at `height` and stores it; the host also tells everybody */
-function finish(height: number): void {
-  const ended = motion;
+/** Ends the lift's current motion at `height` and stores it; the host also tells everybody */
+function finish(lift: Lift, height: number): void {
+  const ended = lift.motion;
   if (!ended) return;
   const final = roundCm(clampHeight(height));
-  withoutJump(() => {
-    motion = null;
-    rest = final;
+  withoutJump(lift, () => {
+    lift.motion = null;
+    lift.rest = final;
   });
   if (app?.role() === 'host') app.broadcast(state(ended, final, true));
-  app?.commit(final);
+  app?.commit(lift.id, final);
 }
 
 function endOwnMotion(): void {
-  const m = motion;
-  if (!m?.own) return;
-  const final = roundCm(logicalHeight(performance.now()));
-  if (app?.role() === 'guest') publish('end', m, final);
-  finish(final);
+  const lift = ownLift();
+  if (!lift?.motion) return;
+  const final = roundCm(logicalHeight(lift, performance.now()));
+  if (app?.role() === 'guest') publish('end', lift.motion, final);
+  finish(lift, final);
 }
 
 /** A button is pressed; it stays pressed until releaseLiftButton() or one of the global stops */
@@ -260,11 +293,13 @@ export function pressLiftButton(liftId: string, button: LiftButton, source: Hold
   notify();
   if (app.role() === 'wait') return true;
 
+  const lift = liftOf(liftId);
+  const { motion } = lift;
   if (button === 'stop') {
     if (motion?.own) endOwnMotion();
     else if (motion) {
-      if (app.role() === 'guest') publish('stop', motion, getLiftHeight());
-      else finish(getLiftHeight());
+      if (app.role() === 'guest') publish('stop', motion, liveHeight(lift));
+      else finish(lift, liveHeight(lift));
     }
     return true;
   }
@@ -274,18 +309,18 @@ export function pressLiftButton(liftId: string, button: LiftButton, source: Hold
     return true;
   }
   const dir: LiftDir = button === 'up' ? 1 : -1;
-  const height = getLiftHeight();
-  if (dir > 0 && height >= Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, app.maxHeight()) - 1e-6) {
-    if (height < LIFT_SPECS.MAX_LIFT_HEIGHT - 1e-6) app.onCeiling();
+  const height = liveHeight(lift);
+  if (dir > 0 && height >= Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, app.maxHeight(liftId)) - 1e-6) {
+    if (height < LIFT_SPECS.MAX_LIFT_HEIGHT - 1e-6) app.onCeiling(liftId);
     return true;
   }
   if (dir < 0 && height <= 0) return true;
 
   const now = performance.now();
   holdSeq += 1;
-  offset = 0;
-  motion = { own: true, ownerId: app.selfId(), holdId: holdSeq, liftId, dir, height, at: now, sentAt: now };
-  publish('start', motion, height);
+  lift.offset = 0;
+  lift.motion = { own: true, ownerId: app.selfId(), holdId: holdSeq, liftId, dir, height, at: now, sentAt: now };
+  publish('start', lift.motion, height);
   notify();
   return true;
 }
@@ -298,25 +333,39 @@ export function releaseLiftButton(): void {
   notify();
 }
 
-/** Load / import / reset / a layout from the room with another height: the lift is simply there */
-export function setLiftRestHeight(height: number): void {
-  const ended = motion;
-  motion = null;
-  rest = clampHeight(height);
-  offset = 0;
-  if (ended && app?.role() === 'host') app.broadcast(state(ended, rest, true));
+/** A layout from the room with another height: the lift is simply there */
+export function setLiftRestHeight(liftId: string, height: number): void {
+  const lift = liftOf(liftId);
+  const ended = lift.motion;
+  lift.motion = null;
+  lift.rest = clampHeight(height);
+  lift.offset = 0;
+  if (ended && app?.role() === 'host') app.broadcast(state(ended, lift.rest, true));
   notify();
+}
+
+/** Load / import / reset: every lift is simply where the layout says */
+export function setAllLiftRestHeights(objects: SceneObject[]): void {
+  for (const o of objects) if (o.kind === 'ravaglioli_kps32') setLiftRestHeight(o.id, o.liftHeight ?? 0);
+}
+
+/** The layout with the lifts where they are this moment, also the moving ones (to save or share) */
+export function withLiveLiftHeights(objects: SceneObject[]): SceneObject[] {
+  return objects.map((o) => (o.kind === 'ravaglioli_kps32' ? { ...o, liftHeight: getLiftHeight(o.id) } : o));
 }
 
 /** We entered or left a room, or lost it: whatever was moving stops here */
 export function resetLiftMotion(): void {
   releaseLiftButton();
-  finish(getLiftHeight());
+  for (const lift of lifts.values()) finish(lift, liveHeight(lift));
 }
 
 /** Host: these are the players in the room; a motion of somebody who left ends */
 export function dropLiftOwnerNotIn(peerIds: string[]): void {
-  if (motion && !motion.own && !peerIds.includes(motion.ownerId)) finish(getLiftHeight());
+  for (const lift of lifts.values()) {
+    const { motion } = lift;
+    if (motion && !motion.own && !peerIds.includes(motion.ownerId)) finish(lift, liveHeight(lift));
+  }
 }
 
 const isDir = (v: unknown): v is LiftDir => v === 1 || v === -1;
@@ -324,42 +373,45 @@ const isDir = (v: unknown): v is LiftDir => v === 1 || v === -1;
 /** Host: a guest holds, released or stopped */
 export function receiveLiftMotion(peerId: string, p: LiftMotionPacket): void {
   if (!app || typeof p.height !== 'number' || !Number.isFinite(p.height) || !isDir(p.dir)) return;
+  if (!app.isLift(p.liftId)) return;
+  const lift = liftOf(p.liftId);
   const height = clampHeight(p.height);
   const now = performance.now();
 
   if (p.action === 'stop') {
     // An own motion ends but its button may still be down: it needs a new press to go on
-    finish(getLiftHeight());
+    finish(lift, liveHeight(lift));
     return;
   }
   if (p.action === 'start') {
-    if (motion) {
+    if (lift.motion) {
       // Taken. Tell the room again who has it, so the late one lets go.
-      app.broadcast(state(motion, logicalHeight(now), false));
+      app.broadcast(state(lift.motion, logicalHeight(lift, now), false));
       return;
     }
-    withoutJump(() => {
-      motion = {
-        own: false,
-        ownerId: peerId,
-        holdId: Number(p.holdId) || 0,
-        liftId: String(p.liftId),
-        dir: p.dir,
-        height,
-        at: now,
-        sentAt: now,
-      };
+    const started: Motion = {
+      own: false,
+      ownerId: peerId,
+      holdId: Number(p.holdId) || 0,
+      liftId: lift.id,
+      dir: p.dir,
+      height,
+      at: now,
+      sentAt: now,
+    };
+    withoutJump(lift, () => {
+      lift.motion = started;
     });
-    app.broadcast(state(motion!, height, false));
+    app.broadcast(state(started, height, false));
     return;
   }
-  const m = motion;
+  const m = lift.motion;
   if (!m || m.own || m.ownerId !== peerId || m.holdId !== p.holdId) return;
   if (p.action === 'end') {
-    finish(height);
+    finish(lift, height);
     return;
   }
-  withoutJump(() => {
+  withoutJump(lift, () => {
     m.height = height;
     m.at = now;
   });
@@ -369,28 +421,30 @@ export function receiveLiftMotion(peerId: string, p: LiftMotionPacket): void {
 /** Guest: the host says who moves the lift, or where it stopped */
 export function receiveLiftState(p: LiftStatePacket): void {
   if (!app || typeof p.height !== 'number' || !Number.isFinite(p.height) || !isDir(p.dir)) return;
+  if (!app.isLift(p.liftId)) return;
+  const lift = liftOf(p.liftId);
   const height = clampHeight(p.height);
   const mine = p.ownerId === app.selfId();
 
   if (p.ended) {
     // Ours: only the hold it is about (we may have pressed again since). Others': never while we hold.
-    if (motion?.own && !(mine && motion.holdId === p.holdId)) return;
-    withoutJump(() => {
-      motion = null;
-      rest = height;
+    if (lift.motion?.own && !(mine && lift.motion.holdId === p.holdId)) return;
+    withoutJump(lift, () => {
+      lift.motion = null;
+      lift.rest = height;
     });
-    app.commit(height);
+    app.commit(lift.id, height);
     return;
   }
   if (mine) return;
-  if (motion?.own) app.onBusy(p.ownerId);
+  if (lift.motion?.own) app.onBusy(p.ownerId);
   const now = performance.now();
-  withoutJump(() => {
-    motion = {
+  withoutJump(lift, () => {
+    lift.motion = {
       own: false,
       ownerId: String(p.ownerId),
       holdId: p.holdId,
-      liftId: String(p.liftId),
+      liftId: lift.id,
       dir: p.dir,
       height,
       at: now,

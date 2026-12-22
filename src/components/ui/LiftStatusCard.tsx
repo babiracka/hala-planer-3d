@@ -5,27 +5,40 @@ import { tunedCarHeight } from '../../utils/carTuning';
 import { useLiftHeight } from '../../utils/liftMotion';
 
 interface LiftStatusCardProps {
+  /** The lift this card is about; null when there is none */
+  lift: SceneObject | null;
   carOnLift: SceneObject | null;
-  /** Offer to put a car on the empty lift; null when there is no lift */
+  /** Offer to put a car on a free lift; null = nothing to offer */
   placeCar: { carId: string | null; label: string } | null;
   onPlaceCarOnLift: (carId: string) => void;
 }
 
 /** Read-only lift status. The lift is operated with the buttons on its column (LiftControlBox). */
 export const LiftStatusCard: React.FC<LiftStatusCardProps> = React.memo(
-  ({ carOnLift, placeCar, onPlaceCarOnLift }) => {
-    const liftHeight = useLiftHeight();
+  ({ lift, carOnLift, placeCar, onPlaceCarOnLift }) => {
+    const liftHeight = useLiftHeight(lift?.id ?? null);
     const carHeight = carOnLift ? tunedCarHeight(carOnLift.kind, carOnLift.tuning) : 0;
     const distToCeiling = HALL.HEIGHT - liftHeight - carHeight;
     const isCeilingWarning = carOnLift !== null && distToCeiling < LIFT_SPECS.SAFE_CEILING_MARGIN;
     const distCm = Math.round(distToCeiling * 100);
+
+    const placeButton = placeCar && (
+      <button
+        className="btn-secondary small"
+        onClick={() => placeCar.carId && onPlaceCarOnLift(placeCar.carId)}
+        disabled={!placeCar.carId}
+      >
+        <Car size={13} />
+        <span>{placeCar.label}</span>
+      </button>
+    );
 
     return (
       <section className={`panel-card ${isCeilingWarning ? 'card-danger' : ''}`}>
         <div className="card-header">
           <div className="card-title">
             <ArrowUpDown size={15} />
-            <span>Podnośnik Ravaglioli KPS32</span>
+            <span>{lift?.label ?? 'Podnośnik Ravaglioli KPS32'}</span>
           </div>
           <span className="pill-value">{liftHeight.toFixed(2)} m</span>
         </div>
@@ -59,18 +72,10 @@ export const LiftStatusCard: React.FC<LiftStatusCardProps> = React.memo(
         ) : (
           <div className="clearance-empty">
             <span>Brak auta między kolumnami podnośnika.</span>
-            {placeCar && (
-              <button
-                className="btn-secondary small"
-                onClick={() => placeCar.carId && onPlaceCarOnLift(placeCar.carId)}
-                disabled={!placeCar.carId}
-              >
-                <Car size={13} />
-                <span>{placeCar.label}</span>
-              </button>
-            )}
+            {placeButton}
           </div>
         )}
+        {carOnLift && placeButton}
       </section>
     );
   }
