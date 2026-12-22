@@ -12,7 +12,9 @@ import { CarDamageRig } from './carDamageRig';
 import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import { CarStyleRig, carStyleMaterials } from './carStyleRig';
+import { applyCarPaint } from './carPaint';
 import type { CarTuning } from '../../utils/carTuning';
+import type { PaintFinish } from '../../utils/paintFinish';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
@@ -662,6 +664,7 @@ interface GlbCarMeshProps {
   tuning?: CarTuning;
   /** Height of the car above the floor on a lift: light from under the car stays on the floor */
   liftElevation?: number;
+  paintFinish: PaintFinish;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -672,6 +675,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   ceilingWarning,
   tuning,
   liftElevation = 0,
+  paintFinish,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
 
@@ -775,7 +779,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
     // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
-    const kitPaint = new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0.2, envMapIntensity: 0.45 });
+    const kitPaint = new THREE.MeshStandardMaterial();
     paintMats.push(kitPaint);
     const kit = new BodyKitRig(sprung, kitPaint, () => getOrBuildScan(template, CATALOG[kind].height));
     const glass = template.staticParts.filter((p) => !p.wheel && isWindow(p.material)).map((p) => p.material as THREE.MeshStandardMaterial);
@@ -807,20 +811,15 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   // Update body paint color & selection/ceiling emissive in-place (zero rebuilds!)
   useEffect(() => {
     const paintCol = new THREE.Color(bodyColor);
-    const luminance = paintCol.r * 0.3 + paintCol.g * 0.59 + paintCol.b * 0.11;
-    const isLightPaint = luminance > 0.55;
     const emissiveHex = ceilingWarning ? '#dc2626' : selected ? '#2563eb' : '#000000';
     const intensity = ceilingWarning ? 0.45 : selected ? 0.16 : 0;
 
     for (const mat of paintMaterials) {
-      mat.color.copy(paintCol);
-      mat.roughness = isLightPaint ? 0.44 : 0.34;
-      mat.metalness = isLightPaint ? 0.14 : 0.26;
-      mat.envMapIntensity = isLightPaint ? 0.55 : 0.7;
+      applyCarPaint(mat, paintCol, paintFinish);
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
-  }, [paintMaterials, bodyColor, selected, ceilingWarning]);
+  }, [paintMaterials, bodyColor, paintFinish, selected, ceilingWarning]);
 
   // Pin the baked IBL cube map (see SceneEnvironment) onto the car's own materials, so paint,
   // glass and trim reflect in every mode without making the whole scene sample the env map.

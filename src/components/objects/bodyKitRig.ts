@@ -85,7 +85,7 @@ export class BodyKitRig implements DamageAttachment {
 
   constructor(
     private readonly parent: THREE.Object3D,
-    /** The car's own paint: body-coloured parts match it exactly and follow every repaint */
+    /** The car's own paint: body-coloured parts match its colour and finish and follow every repaint */
     private readonly paint: THREE.Material,
     private readonly scan: () => BodyScan
   ) {}
