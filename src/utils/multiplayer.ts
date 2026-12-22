@@ -108,13 +108,19 @@ export interface CarStatePacket {
   vx: number;
   vz: number;
   speed: number;
-  /** [gear, rpm, load 0..1] for the engine sound. Missing from older builds; see sanitizeRemoteEngine */
+  /** [gear, rpm, load 0..1, on the limiter, exhaust bangs] for sound and fire. Missing from older builds; see sanitizeRemoteEngine */
   engine?: RemoteEngineTuple;
+  /** Bits: 1 brake, 2 reverse. Left out when both are off; see sanitizeCarLights */
+  lights?: number;
   /** Trailer towed by this player (or by his shuttle). Untrusted: read by receiveRig in trailer.ts */
   rig?: RigPacket;
 }
 
-export type RemoteEngineTuple = [gear: number, rpm: number, load: number];
+/**
+ * `limiter`: 1 while bouncing off the rev limiter (far too quick for 20 packets a second).
+ * `pops`: running count of exhaust bangs modulo 256. Older builds send only the first three.
+ */
+export type RemoteEngineTuple = [gear: number, rpm: number, load: number, limiter?: 0 | 1, pops?: number];
 
 /**
  * Turning speed after a car_state packet (rad/s). Not on the wire: heading change over the packets' nominal
@@ -136,6 +142,8 @@ export function sanitizeRemoteEngine(raw: unknown): RemoteEngineTuple | null {
     Math.max(-1, Math.min(8, Math.round(gear as number))),
     Math.max(0, Math.min(12000, rpm as number)),
     Math.max(0, Math.min(1, load as number)),
+    raw[3] === 1 ? 1 : 0,
+    Number.isInteger(raw[4]) && raw[4] >= 0 && raw[4] <= 255 ? raw[4] : undefined,
   ];
 }
 
@@ -177,6 +185,10 @@ export interface RemoteCarLiveState {
   speed: number;
   /** Sender's gear, rpm and load; null from older builds */
   engine: RemoteEngineTuple | null;
+  /** Bangs of that car already played here (exhaustPops.ts) */
+  popsSeen?: number;
+  /** Brake / reverse light bits (carLights.ts), 0 from older builds */
+  lights: number;
   lastUpdateMs: number;
 }
 

@@ -61,6 +61,7 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   bmw_f11_laweta: { widthIn: 8, etMm: 30 },
   trabant: { widthIn: 4, etMm: 30 },
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
+  range_rover_p38: { widthIn: 7, etMm: 57 },
 };
 const MAX_RIM_IN = 12;
 
@@ -141,6 +142,7 @@ export function getWheelRanges(kind: ObjectKind, t: WheelFields): Record<keyof W
  */
 const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [number, number] }>> = {
   mazda_mx5_nb: { front: [50, 60], rear: [32, 95] },
+  mazda_mx5_na: { front: [14, 26], rear: [13, 26] },
   bmw_e46_coupe: { front: [-27, 31], rear: [-8, 11] },
   bmw_e46_compact: { front: [-26, 33], rear: [-7, 8] },
   subaru_forester_mk2: { front: [-2, 74], rear: [-2, 89] },
