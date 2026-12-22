@@ -202,7 +202,7 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
   },
   mazda_mx5_na: {
     kind: 'mazda_mx5_na',
-    name: 'Mazda MX-5 NA (Bomex)',
+    name: 'Mazda MX-5 NA (HKS / Bomex)',
     shortName: 'MX-5 NA Bomex',
     category: 'car',
     width: 1.68,
@@ -210,7 +210,7 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 1.23,
     defaultColor: '#14161b',
     doorSwing: 0.8,
-    description: '3,97 × 1,68 × 1,23 m • Czarna, pakiet Bomex, chromowane おもしろい, koła Advan SA3R',
+    description: '3,97 × 1,68 × 1,23 m • Czarna, zderzak HKS, progi Bomex, srebrne おもしろい, koła Advan SA3R • Klawisz 1: pop-upy',
   },
   bmw_e46_coupe: {
     kind: 'bmw_e46_coupe',
