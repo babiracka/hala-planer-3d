@@ -788,13 +788,6 @@ a.mobile-menu-item {
   cursor: pointer;
 }
 
-.slider-ticks {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
 .clearance-box {
   border-radius: 8px;
   padding: 8px 10px;
@@ -1413,6 +1406,24 @@ a.mobile-menu-item {
   font-size: 13px;
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.lift-hint {
+  text-align: center;
+}
+
+/* The browser must not pan or zoom under a finger held on a lift button. OrbitControls
+   leaves an inline "auto" behind when the planner view is left, hence !important. */
+.viewport-wrap canvas {
+  touch-action: none !important;
+}
+
+/* Phone: the instructions and the workshop button would cover the button the player is standing at */
+@media (max-height: 480px), (max-width: 720px) {
+  .walkthrough-hud:has(.lift-hint) .walkthrough-prompt,
+  .viewport-wrap:has(.lift-hint) .viewport-tuning-cta {
+    display: none;
+  }
 }
 
 .car-interact-label {

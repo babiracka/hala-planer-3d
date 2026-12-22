@@ -23,6 +23,8 @@ import {
 } from '../../utils/renderControl';
 import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { CarAudioControls } from './CarAudioControls';
+import { useLiftAim } from '../../utils/liftMotion';
+import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
 
 interface WalkthroughHUDProps {
@@ -91,11 +93,13 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sittingSofa, onEatKebab]);
 
+  const liftAim = useLiftAim();
+
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
 
   return (
     <>
-      {locked && !drivingCar && <div className="walkthrough-crosshair" />}
+      {(locked || liftAim) && !drivingCar && <div className="walkthrough-crosshair" />}
 
       {isBrokenTrabant && (
         <div className="trabant-broken-banner" role="alert">
@@ -277,8 +281,11 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
           </div>
         ) : (
           <>
+            {/* === LIFT BUTTON UNDER THE CROSSHAIR (goes before a car or sofa nearby, like the E key) === */}
+            {liftAim && <LiftHint button={liftAim.button} />}
+
             {/* === NEARBY CAR INTERACTION PROMPT === */}
-            {nearbyCar && (
+            {!liftAim && nearbyCar && (
               <div className="car-interact-banner">
                 <div className="car-interact-label">
                   <Car size={16} />
@@ -318,7 +325,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             )}
 
             {/* === NEARBY SOFA INTERACTION PROMPT === */}
-            {!nearbyCar && nearbySofa && (
+            {!liftAim && !nearbyCar && nearbySofa && (
               <div className="car-interact-banner">
                 <div className="car-interact-label">
                   <Tv size={16} />
@@ -348,7 +355,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>S</kbd>
                     <kbd>D</kbd>
                   </span>{' '}
-                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie • <kbd>Shift</kbd> szybciej
+                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> szybciej
                 </span>
                 <CarAudioControls />
                 <button className="btn-secondary small" onClick={onExitWalkthrough}>

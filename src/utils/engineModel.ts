@@ -1,12 +1,13 @@
 import type { ObjectKind, SceneObject } from '../types';
-import { CAR_DRIFT_SPECS } from './driftPhysics';
+import { applyTuningToDriftSpec, CarTuning } from './carTuning';
+import { CAR_DRIFT_SPECS, topSpeedOutside } from './driftPhysics';
 
 /**
  * Engine RPM / gearbox model for car sounds (pure logic, no Web Audio).
  *
  * The drift physics only knows speed and throttle, so this layer invents the rest:
- * pseudo gear ratios scaled to each car's game top speed (the yard tops out near 18 m/s, the
- * hall near 7 m/s, so the hall uses 1st-2nd and the yard all gears), an automatic shifter
+ * pseudo gear ratios scaled to each car's natural top speed (45-60 m/s stock; the hall limit near
+ * 7 m/s stays in 1st, the yard and the track use the rest), an automatic shifter
  * with a throttle cut, a slipping clutch at launch, wheelspin flare, a bouncing rev limiter,
  * idle hunting, and start / stall sequences.
  */
@@ -270,16 +271,16 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
   return spec;
 }
 
-/** Speed (m/s) at redline for each gear, derived from the car's game top speed. */
+/** Speed (m/s) at redline for each gear, derived from the car's (tuned) top speed. */
 const GEAR_SPREAD: Record<number, number[]> = {
   4: [0.3, 0.52, 0.76, 1.0],
   5: [0.25, 0.42, 0.6, 0.8, 1.0],
 };
 
-export function gearTopSpeeds(kind: ObjectKind, spec: EngineSpec, out: number[]): number[] {
-  const drift = CAR_DRIFT_SPECS[kind];
+export function gearTopSpeeds(kind: ObjectKind, spec: EngineSpec, out: number[], tuning?: CarTuning): number[] {
+  const drift = applyTuningToDriftSpec(CAR_DRIFT_SPECS[kind], kind, tuning);
   // Broken / zero-speed specs (Trabant) still get a sensible gearbox for when it is fixed
-  const vTop = Math.max(drift?.maxSpeedOutside ?? 0, 14) * 1.04;
+  const vTop = Math.max(topSpeedOutside(drift), 30) * 1.04;
   const spread = GEAR_SPREAD[spec.gears] ?? GEAR_SPREAD[5];
   out.length = spread.length;
   for (let i = 0; i < spread.length; i++) out[i] = vTop * spread[i];
@@ -554,8 +555,27 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
 }
 
 /** Prepare an engine state for a given car (fills the gear table). Call when the car changes. */
-export function prepareEngine(st: EngineState, kind: ObjectKind, spec: EngineSpec): void {
-  gearTopSpeeds(kind, spec, st.gearSpeeds);
+export function prepareEngine(st: EngineState, kind: ObjectKind, spec: EngineSpec, tuning?: CarTuning): void {
+  gearTopSpeeds(kind, spec, st.gearSpeeds, tuning);
+}
+
+/** Rev counter reading from road speed alone (works with sound off): same gears and shift points as `stepEngine` */
+export function tachoRpm(spec: EngineSpec, gearSpeeds: readonly number[], speed: number, throttle: number): number {
+  const idle = spec.idleRpm;
+  const n = gearSpeeds.length;
+  if (n === 0) return idle;
+  if (spec.gearbox === 'cvt') {
+    const frac = Math.min(1, speed / gearSpeeds[n - 1]);
+    return idle * 1.1 + throttle * (0.5 * spec.redlineRpm - idle) + frac * spec.redlineRpm * (0.12 + 0.3 * throttle);
+  }
+  const upAt = spec.redlineRpm * (0.5 + 0.42 * throttle);
+  let rpm = 0;
+  for (let i = 0; i < n; i++) {
+    rpm = (speed / gearSpeeds[i]) * spec.redlineRpm;
+    if (rpm <= upAt) break;
+  }
+  // Clutch slip while pulling away
+  return Math.min(spec.limiterRpm, Math.max(rpm, idle + throttle * (0.42 * spec.redlineRpm - idle)));
 }
 
 /**

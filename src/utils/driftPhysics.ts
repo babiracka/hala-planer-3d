@@ -9,8 +9,13 @@ export type DrivingCameraView = 'cockpit' | 'chase';
 
 export interface CarDriftSpec {
   drivetrain: DrivetrainType;
-  /** Top forward speed outside on the Smardzów yard (m/s) */
+  /**
+   * Outdoor reference speed (m/s): end of the torque curve. NOT a limit: beyond it the engine keeps
+   * pulling with constant power until air and rolling drag balance it (see `topSpeedOutside`)
+   */
   maxSpeedOutside: number;
+  /** Air drag: deceleration = aeroDrag * v^2 (1/m) */
+  aeroDrag: number;
   /** Top forward speed inside the hall (m/s) */
   maxSpeedInside: number;
   /** Max reverse speed (m/s, positive magnitude) */
@@ -51,7 +56,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   // RWD Drift Kings
   bmw_e46_coupe: {
     drivetrain: 'RWD',
-    maxSpeedOutside: 18.5, // ~67 km/h
+    maxSpeedOutside: 18.5,
+    aeroDrag: 0.000387, // -> ~200 km/h
     maxSpeedInside: 7.4,
     maxReverseSpeed: 4.2,
     engineAccel: 8.4,
@@ -72,7 +78,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   },
   bmw_e46_compact: {
     drivetrain: 'RWD',
-    maxSpeedOutside: 17.8, // ~64 km/h
+    maxSpeedOutside: 17.8,
+    aeroDrag: 0.000405, // -> ~192 km/h
     maxSpeedInside: 7.2,
     maxReverseSpeed: 4.0,
     engineAccel: 8.1,
@@ -93,7 +100,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   },
   mazda_mx5_nb: {
     drivetrain: 'RWD',
-    maxSpeedOutside: 17.5, // ~63 km/h
+    maxSpeedOutside: 17.5,
+    aeroDrag: 0.000421, // -> ~190 km/h
     maxSpeedInside: 7.2,
     maxReverseSpeed: 4.0,
     engineAccel: 8.3,
@@ -115,7 +123,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   // AWD Rally Powerslider
   subaru_forester_mk2: {
     drivetrain: 'AWD',
-    maxSpeedOutside: 18.0, // ~65 km/h
+    maxSpeedOutside: 18.0,
+    aeroDrag: 0.000542, // -> ~182 km/h
     maxSpeedInside: 7.2,
     maxReverseSpeed: 4.0,
     engineAccel: 9.0, // Strong AWD launch & pull out of drifts
@@ -137,7 +146,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   // FWD Handbrake Sliders
   mini_cooper_2000: {
     drivetrain: 'FWD',
-    maxSpeedOutside: 16.5, // ~59 km/h
+    maxSpeedOutside: 16.5,
+    aeroDrag: 0.000454, // -> ~176 km/h
     maxSpeedInside: 6.8,
     maxReverseSpeed: 3.8,
     engineAccel: 7.6,
@@ -158,7 +168,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   },
   nissan_cube: {
     drivetrain: 'FWD',
-    maxSpeedOutside: 14.8, // ~53 km/h
+    maxSpeedOutside: 14.8,
+    aeroDrag: 0.000454, // -> ~160 km/h
     maxSpeedInside: 6.4,
     maxReverseSpeed: 3.6,
     engineAccel: 6.5,
@@ -179,7 +190,8 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   },
   bmw_f11_laweta: {
     drivetrain: 'RWD',
-    maxSpeedOutside: 18.5, // ~67 km/h with trailer
+    maxSpeedOutside: 18.5,
+    aeroDrag: 0.000244, // -> ~215 km/h
     maxSpeedInside: 6.2,
     maxReverseSpeed: 3.4,
     engineAccel: 6.8,
@@ -202,6 +214,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   trabant: {
     drivetrain: 'FWD',
     maxSpeedOutside: 0,
+    aeroDrag: 0.0004,
     maxSpeedInside: 0,
     maxReverseSpeed: 0,
     engineAccel: 0,
@@ -241,6 +254,7 @@ function getDefaultDriftSpec(): CarDriftSpec {
   return {
     drivetrain: 'RWD',
     maxSpeedOutside: 16.0,
+    aeroDrag: 0.0004,
     maxSpeedInside: 6.8,
     maxReverseSpeed: 3.8,
     engineAccel: 7.5,
@@ -407,6 +421,38 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+/** Share of `engineAccel` left at the end of the torque curve (speed ratio 1) */
+const TORQUE_AT_REF = 0.47;
+
+/** Engine acceleration (m/s^2) outside: torque curve up to `ref`, constant power (~1/v) beyond it */
+function outdoorEngineAccel(engineAccel: number, ref: number, speed: number): number {
+  const ratio = speed / Math.max(ref, 0.1);
+  return engineAccel * (ratio <= 1 ? 1.22 - 0.75 * ratio * ratio : TORQUE_AT_REF / ratio);
+}
+
+/** Natural top speed (m/s) on the concrete yard: where full throttle balances air + rolling drag */
+export function topSpeedOutside(spec: CarDriftSpec): number {
+  if (!(spec.engineAccel > 0 && spec.maxSpeedOutside > 0)) return 0;
+  const roll = SURFACE_PARAMS[Surface.Concrete].rollRes;
+  let lo = 0;
+  let hi = 200;
+  for (let i = 0; i < 30; i++) {
+    const v = (lo + hi) * 0.5;
+    if (outdoorEngineAccel(spec.engineAccel, spec.maxSpeedOutside, v) > spec.aeroDrag * v * v + roll) lo = v;
+    else hi = v;
+  }
+  return lo;
+}
+
+/** Below this speed (m/s, ~61 km/h) handling is untouched; above it steering and yaw get calmer */
+const HIGH_SPEED_FROM = 17;
+/** Nose-into-the-wind stability gained towards very high speed (yaw rad/s^2 per rad of slip) */
+const HIGH_SPEED_ALIGN = 32;
+/** How fast a car that is over a speed limit (hall, reverse gear) is eased down to it (m/s^2) */
+const EASE_DECEL = 25;
+/** Longest distance the car may move between two collision tests (m) */
+const MAX_STEP_DIST = 0.25;
+
 /** Per-frame surface contact, aggregated per axle and per side (module scratch, zero allocation) */
 interface SurfaceContact {
   frontLat: number;
@@ -424,7 +470,7 @@ interface SurfaceContact {
   leftRollDrag: number;
   rightRollDrag: number;
   roughness: number;
-  /** Mean top-speed multiplier of the 4 wheels */
+  /** Mean torque-curve multiplier of the 4 wheels (not a speed limit) */
   topSpeed: number;
 }
 
@@ -516,6 +562,11 @@ function surfaceDrag(
   return (sc.leftRoll + sc.rightRoll) * 0.5 + (sc.leftRollDrag + sc.rightRollDrag) * 0.5 * absV;
 }
 
+/** Signed slip angle (rad): direction of travel relative to the nose, + = towards the car's left */
+function velSlip(vLat: number, vFwd: number): number {
+  return Math.atan2(vLat, Math.max(Math.abs(vFwd), 0.6));
+}
+
 /** Small random body shake on rough ground + raised-kerb roll lift & rumble kick. */
 function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number): void {
   const ws = ds.wheelSurfaces;
@@ -540,7 +591,7 @@ function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: numb
 }
 
 /**
- * Step 2D slip-angle drift physics with 4 substeps per frame for rock-solid stability.
+ * Step 2D slip-angle drift physics with 4 substeps per frame (more at high speed) for rock-solid stability.
  * Seamlessly blends crisp Ackermann parking kinematics at low speed with realistic
  * RWD/AWD/FWD oversteer, handbrake initiation, clutch-kick wheelspin, and caster
  * self-aligning counter-steer at driving speeds.
@@ -553,7 +604,9 @@ export function stepDriftPhysics(
   dt: number,
   checkCollision: (nx: number, nz: number, nRotY: number) => boolean,
   findCarOverlap?: (nx: number, nz: number, nRotY: number) => CarCollisionHit | null,
-  checkWallOnly?: (nx: number, nz: number, nRotY: number) => boolean
+  checkWallOnly?: (nx: number, nz: number, nRotY: number) => boolean,
+  /** Pushes the car out of round track barriers after every substep; returns true on contact */
+  resolveBarriers?: (ds: DriftCarState) => boolean
 ): void {
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
@@ -566,7 +619,9 @@ export function stepDriftPhysics(
         ? sc.frontLong
         : (sc.frontLong + sc.rearLong) * 0.5;
   let wheelspinExcess = 0;
-  const maxFwd = insideHall ? driftSpec.maxSpeedInside : driftSpec.maxSpeedOutside;
+  // Only the hall has a speed limit; outside `refFwd` just shapes the engine's torque curve
+  const refFwd = insideHall ? driftSpec.maxSpeedInside : driftSpec.maxSpeedOutside;
+  const maxFwd = insideHall ? driftSpec.maxSpeedInside : Infinity;
   const maxRev = insideHall ? Math.min(3.0, driftSpec.maxReverseSpeed) : driftSpec.maxReverseSpeed;
 
   const wheelbase = carSpec.length * 0.62;
@@ -581,14 +636,22 @@ export function stepDriftPhysics(
   const maxSteer =
     driftSpec.maxSteerNormal + (driftSpec.maxSteerDrift - driftSpec.maxSteerNormal) * driftBlend;
 
+  // 1 up to HIGH_SPEED_FROM, then falling: a key tap at 150 km/h must not throw the car sideways
+  const calm = Math.min(1, HIGH_SPEED_FROM / Math.max(totalSpeed, 0.1));
+  const steerCalm = calm * Math.sqrt(calm);
+
   // Update steering angle with natural front-wheel caster self-alignment during powered drifts
-  const velSlipAngle = totalSpeed > 1.2 ? Math.atan2(ds.vLat, Math.max(Math.abs(ds.vFwd), 0.6)) : 0;
+  const velSlipAngle = totalSpeed > 1.2 ? velSlip(ds.vLat, ds.vFwd) : 0;
   if (steerInput !== 0) {
     // Faster steering response when counter-steering into a slide
     const isCounterSteering =
       Math.abs(ds.vLat) > 0.6 && Math.sign(steerInput) === Math.sign(ds.vLat);
-    const steerRate = isCounterSteering ? 4.8 : 3.0;
-    ds.steer = clamp(ds.steer + steerInput * steerRate * dt, -maxSteer, maxSteer);
+    const steerRate = isCounterSteering ? 4.8 : 3.0 * steerCalm;
+    // At high speed the lock is measured from the direction of travel, so counter-steer keeps its range
+    const lock = maxSteer * steerCalm;
+    const steerMin = Math.max(-maxSteer, Math.min(0, velSlipAngle) - lock);
+    const steerMax = Math.min(maxSteer, Math.max(0, velSlipAngle) + lock);
+    ds.steer = clamp(ds.steer + steerInput * steerRate * dt, steerMin, steerMax);
   } else if (totalSpeed > 0.15) {
     // Caster self-aligning torque: while on throttle in a drift, front wheels gently track the slide;
     // when coasting off-throttle, wheels recenter toward 0 so the car straightens out cleanly!
@@ -602,7 +665,7 @@ export function stepDriftPhysics(
     else ds.steer += Math.sign(diff) * maxDelta;
   }
 
-  const SUBSTEPS = 4;
+  const SUBSTEPS = Math.max(4, Math.ceil((totalSpeed * dt) / MAX_STEP_DIST));
   const subDt = dt / SUBSTEPS;
 
   let hitAnyWall = false;
@@ -624,7 +687,9 @@ export function stepDriftPhysics(
     let aFwd = 0;
     let isBraking = false;
     const surfaceBrakeGrip = Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
-    const clutchBoost = input.clutchKick && input.throttle ? 1.35 : 1.0;
+    // The kick is a low-speed trick: fades out above the torque curve, so Shift is no permanent nitro
+    const kickFade = insideHall ? 1 : clamp(2 - speedMag / Math.max(refFwd, 0.1), 0, 1);
+    const clutchBoost = input.clutchKick && input.throttle ? 1 + 0.35 * kickFade : 1.0;
 
     if (input.throttle) {
       if (vFwd < -0.25) {
@@ -634,11 +699,16 @@ export function stepDriftPhysics(
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
         // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
-        const speedRatio = clamp(speedMag / Math.max(maxFwd * sc.topSpeed, 0.1), 0, 1.15);
-        const torqueScale = clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
-        aFwd = driftSpec.engineAccel * torqueScale * clutchBoost;
+        const curveEnd = refFwd * sc.topSpeed;
+        if (insideHall) {
+          const speedRatio = clamp(speedMag / Math.max(curveEnd, 0.1), 0, 1.15);
+          aFwd = driftSpec.engineAccel * clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
+        } else {
+          aFwd = outdoorEngineAccel(driftSpec.engineAccel, curveEnd, speedMag);
+        }
+        aFwd *= clutchBoost;
         // RWD/AWD keeps driving forward along the angled nose through a drift
-        if (ds.isDrifting && driftSpec.drivetrain !== 'FWD' && speedMag < maxFwd * 0.92) {
+        if (ds.isDrifting && driftSpec.drivetrain !== 'FWD' && speedMag < refFwd * 0.92) {
           aFwd *= 1.18;
         }
         // Traction limit: loose ground can't take full torque -> wheelspin instead of acceleration
@@ -670,12 +740,6 @@ export function stepDriftPhysics(
     if (Math.abs(vFwd) > 0.05) {
       aFwd -= Math.sign(vFwd) * Math.min(rollRes, Math.abs(vFwd) / subDt);
     }
-    // Over the surface's top speed (e.g. rolling from concrete onto grass) -> extra drag eases you down
-    const surfaceTop = maxFwd * sc.topSpeed;
-    if (sc.topSpeed < 0.999 && vFwd > surfaceTop) {
-      aFwd -= Math.min(4.0, (vFwd - surfaceTop) * 1.1);
-    }
-
     // Handbrake longitudinal drag: locks rear wheels (slows moderately at speed, stops cleanly when slow)
     let parkingHandbrakeStop = false;
     if (input.handbrake) {
@@ -726,9 +790,19 @@ export function stepDriftPhysics(
       }
       newVFwd = clamp(newVFwd, -maxRev, maxFwd);
       const newVLat = vLat * Math.max(0, 1 - 18 * subDt);
-      omega = kinematicOmega;
-      nextVx = newVFwd * fx + newVLat * lx;
-      nextVz = newVFwd * fz + newVLat * lz;
+      if (speedMag > maxRev + 0.5) {
+        // Spun round at speed: slide to a crawl instead of snapping to the reverse-gear limit
+        const target = clamp(kinematicOmega, -14 / speedMag, 14 / speedMag);
+        omega += (target - omega) * Math.min(1, 8 * subDt);
+      } else {
+        omega = kinematicOmega;
+      }
+      const dVx = newVFwd * fx + newVLat * lx - ds.vx;
+      const dVz = newVFwd * fz + newVLat * lz - ds.vz;
+      const dV = Math.hypot(dVx, dVz);
+      const ease = dV > EASE_DECEL * subDt ? (EASE_DECEL * subDt) / dV : 1;
+      nextVx = ds.vx + dVx * ease;
+      nextVz = ds.vz + dVz * ease;
     } else {
       // Full 2D Bicycle Slip-Angle Physics with exact world-frame velocity integration!
       const vDenom = Math.max(Math.abs(vFwd), 2.0);
@@ -826,6 +900,13 @@ export function stepDriftPhysics(
       const yawDamping = currentSlipAbs > 0.85 ? 5.0 : 1.85;
       yawAccel -= omega * yawDamping;
 
+      // High speed: the tail follows the nose like a dart, otherwise these oversteer-happy tyres
+      // spin the car on any key tap. The handbrake still breaks it loose.
+      const stab = (1 - calm) * (input.handbrake ? 0.25 : 1);
+      if (stab > 0) {
+        yawAccel += stab * (HIGH_SPEED_ALIGN * clamp(velSlip(vLat, vFwd), -0.35, 0.35) - 2 * omega);
+      }
+
       // Integrate world-frame velocity directly (exact Coriolis energy conservation!)
       const dynVx = ds.vx + (aFwd * fx + aLat * lx) * subDt;
       const dynVz = ds.vz + (aFwd * fz + aLat * lz) * subDt;
@@ -846,15 +927,23 @@ export function stepDriftPhysics(
         omega = dynOmega;
       }
 
-      // Enforce realistic total speed cap (prevents runaway energy under any drift maneuver)
-      const capSpeed = maxFwd * (input.clutchKick ? 1.08 : 1.0);
-      const nextMag = Math.hypot(nextVx, nextVz);
-      if (nextMag > capSpeed) {
-        const s = capSpeed / nextMag;
-        nextVx *= s;
-        nextVz *= s;
+      // Hall speed limit; a car that rushes in faster is eased down to it
+      if (insideHall) {
+        const limit = maxFwd * (input.clutchKick ? 1.08 : 1.0);
+        const capSpeed = Math.max(limit, speedMag - EASE_DECEL * subDt);
+        const nextMag = Math.hypot(nextVx, nextVz);
+        if (nextMag > capSpeed) {
+          const s = capSpeed / nextMag;
+          nextVx *= s;
+          nextVz *= s;
+        }
       }
     }
+
+    // Air drag along the direction of travel: the only thing that bounds the speed outside
+    const air = Math.max(0, 1 - driftSpec.aeroDrag * speedMag * subDt);
+    nextVx *= air;
+    nextVz *= air;
 
     // Propose next pose
     const nextRotY = ds.rotY + omega * subDt;
@@ -946,6 +1035,7 @@ export function stepDriftPhysics(
       ds.yawRate = omega;
     }
 
+    if (resolveBarriers?.(ds)) hitAnyWall = true;
   }
 
   // Recompute final car-frame velocity & telemetry metrics

@@ -27,6 +27,8 @@ import {
 } from '../utils/playerKnockdown';
 import { localHeading, localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
+import { getLiftHeight } from '../utils/liftMotion';
+import { updateWalkObstacles } from '../utils/walkCollision';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
 
 const HIT_RADIUS = 0.3;
@@ -75,6 +77,8 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   useFrame(({ camera }, delta) => {
     const remoteCars = remoteCarStatesRef?.current;
     updateCarThreats(delta, objects, drivingCarId, driftFxRef.current, remoteCars);
+    // The live height: React only knows where the lift last stood still
+    updateWalkObstacles(objects, remoteCars, getLiftHeight());
     if (import.meta.env.DEV) hitPoseBots(gateOpen);
 
     const me = localPlayerPose;
@@ -84,9 +88,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
         detectCarContact(p.x, p.z, me.x, me.z, HIT_RADIUS, contact);
         if (contact.kind === 'hit' && !isLocalImmune()) {
           startLocalKnockdown(
-            createKnockdownEvent(contact, me.x, me.z, localHeading() + Math.PI, gateOpen),
-            objects,
-            remoteCars
+            createKnockdownEvent(contact, me.x, me.z, localHeading() + Math.PI, gateOpen)
           );
         } else if (contact.kind === 'push' && !me.frozen) {
           clampWalkthroughPosition(
@@ -105,7 +107,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
 
     const r = rig.current;
     if (!r) return;
-    prepareStandSpot(objects, remoteCars);
+    prepareStandSpot();
     const flying = sampleLocalKnockdown(view.yaw + Math.PI, pose);
     if (flying) {
       applyFlightPose(r, pose);

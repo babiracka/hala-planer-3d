@@ -200,7 +200,7 @@ export const DriftEffects: React.FC<{
       if (skidMesh && skidSpawnTimer.current >= skidInterval) {
         skidSpawnTimer.current = 0;
         const velYaw = Math.atan2(fx.vx, fx.vz);
-        const segLen = Math.max(0.24, Math.min(0.68, fx.speed * skidInterval * 1.45));
+        const segLen = Math.max(0.24, Math.min(1.5, fx.speed * skidInterval * 1.45));
         stampSkid(rearLX, rearLZ, velYaw, segLen, fx.rearWheelSlip);
         stampSkid(rearRX, rearRZ, velYaw, segLen, fx.rearWheelSlip);
 
@@ -306,7 +306,7 @@ export const DriftEffects: React.FC<{
         if (skidMesh && timers.skid >= skidInterval) {
           timers.skid = 0;
           const velYaw = Math.hypot(rc.vx, rc.vz) > 0.4 ? Math.atan2(rc.vx, rc.vz) : rc.interpRotY;
-          const segLen = Math.max(0.24, Math.min(0.68, rc.speed * skidInterval * 1.45));
+          const segLen = Math.max(0.24, Math.min(1.5, rc.speed * skidInterval * 1.45));
           stampSkid(rearLX, rearLZ, velYaw, segLen, slip);
           stampSkid(rearRX, rearRZ, velYaw, segLen, slip);
           skidDirty = true;

@@ -3,14 +3,20 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { HALL, LIFT_SPECS } from '../../types';
+import { useLiftHeight } from '../../utils/liftMotion';
+import { LiftControlBox } from './LiftControlBox';
+import { useLiftSmoothing } from './useLiftSmoothing';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
 import { getBrushedMetalTextures } from '../../utils/textures';
 
 interface LiftModelProps {
-  liftHeight: number;
+  liftId: string;
   carOnLiftHeight: number | null;
   carOnLiftName: string | null;
   selected: boolean;
+  /** How the buttons are reached; null = not at all (2D plan, driving) */
+  controlMode: 'planner' | 'walkthrough' | null;
+  onHoldChange?: (held: boolean) => void;
 }
 
 interface LiftStaticGeoms {
@@ -40,7 +46,7 @@ function getLiftGeoms(): LiftStaticGeoms {
   cols.addBox(colW, colH, colDepth, -colCenterX, colH / 2, 0);
   cols.addBox(colW, colH, colDepth, colCenterX, colH / 2, 0);
 
-  // 2. Base H-frame, ramps, mounting plates, inner channels, caps, drive motor & control box (1 draw call!)
+  // 2. Base H-frame, ramps, mounting plates, inner channels, caps & drive motor (1 draw call!)
   const base = new MergedGeometryBuilder();
   base.addBox(totalW, 0.044, 0.42, 0, 0.022, 0, '#374151');
   base.addBox(LIFT_SPECS.COLUMN_CLEARANCE, 0.018, 0.12, 0, 0.012, 0.25, '#4b5563', 0.24, 0, 0);
@@ -50,13 +56,8 @@ function getLiftGeoms(): LiftStaticGeoms {
     base.addBox(0.04, colH - 0.12, 0.14, side * (colCenterX - side * (colW / 2 - 0.015)), colH / 2, 0, '#1e293b');
     base.addBox(colW + 0.03, 0.04, colDepth + 0.03, side * colCenterX, colH - 0.02, 0, '#1e293b');
   }
-  // Drive motor + control box + buttons
+  // Drive motor
   base.addCylinder(0.11, 0.11, 0.28, 12, -colCenterX - 0.16, colH - 0.26, 0, '#1e3a5f', 0, 0, Math.PI / 2);
-  const cbZ = colDepth / 2 + 0.06;
-  base.addBox(0.2, 0.3, 0.11, -colCenterX, 1.38, cbZ, '#e2e8f0');
-  base.addCylinder(0.016, 0.016, 0.02, 8, -colCenterX - 0.04, 1.43, cbZ + 0.06, '#16a34a');
-  base.addCylinder(0.016, 0.016, 0.02, 8, -colCenterX + 0.04, 1.43, cbZ + 0.06, '#2563eb');
-  base.addCylinder(0.026, 0.026, 0.03, 8, -colCenterX, 1.33, cbZ + 0.065, '#dc2626', Math.PI / 2, 0, 0);
 
   // 3. Moving carriages + 4 telescopic pivoting arms merged into ONE movable geometry (local Y = 0 is carriageY!)
   const arms = new MergedGeometryBuilder();
@@ -109,11 +110,14 @@ function getLiftGeoms(): LiftStaticGeoms {
 }
 
 export const LiftModel: React.FC<LiftModelProps> = React.memo(({
-  liftHeight,
+  liftId,
   carOnLiftHeight,
   carOnLiftName,
   selected,
+  controlMode,
+  onHoldChange,
 }) => {
+  const liftHeight = useLiftHeight();
   const warnMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const liftGeoms = useMemo(() => getLiftGeoms(), []);
 
@@ -125,6 +129,8 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   const distToCeiling = HALL.HEIGHT - roofY;
   const isWarning = carOnLiftHeight !== null && distToCeiling < LIFT_SPECS.SAFE_CEILING_MARGIN;
   const isCollision = carOnLiftHeight !== null && distToCeiling <= 0;
+
+  const smoothRef = useLiftSmoothing<THREE.Group>(liftHeight, true);
 
   // Pulse warning plane ONLY when warning is active (zero work in normal state)
   useFrame(({ clock }) => {
@@ -148,7 +154,7 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
         receiveShadow
       />
 
-      {/* Static H-frame, ramps, mounting plates, caps, motor & control box (1 draw call) */}
+      {/* Static H-frame, ramps, mounting plates, caps & motor (1 draw call) */}
       <mesh
         geometry={liftGeoms.staticSteelGeom}
         material={liftGeoms.matteVCMat}
@@ -157,12 +163,22 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
       />
 
       {/* Moving carriages + 4 telescopic arms (1 draw call, translates smoothly on Y!) */}
-      <mesh
-        geometry={liftGeoms.carriagesAndArmsGeom}
-        material={liftGeoms.matteVCMat}
-        position={[0, carriageY, 0]}
-        castShadow
-      />
+      <group ref={smoothRef}>
+        <mesh
+          geometry={liftGeoms.carriagesAndArmsGeom}
+          material={liftGeoms.matteVCMat}
+          position={[0, carriageY, 0]}
+          castShadow
+        />
+      </group>
+
+      {controlMode && (
+        <LiftControlBox
+          liftId={liftId}
+          walkthrough={controlMode === 'walkthrough'}
+          onHoldChange={onHoldChange}
+        />
+      )}
 
       {/* === CEILING CLEARANCE VISUALIZER & RED WARNING (< 20 cm to 3.7 m ceiling) === */}
       {(liftHeight > 0.02 || carOnLiftHeight !== null) && (

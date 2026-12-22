@@ -112,6 +112,24 @@ export interface CarDamageState {
     dirZ: number;
     severity: number;
   };
+  /**
+   * Multiplayer (damageSync.ts): how a part that came off on another player's screen should
+   * appear here. Consumed by the rig when it launches that part. null pose = drop it beside the car.
+   */
+  debrisHint?: (DebrisHint | null)[];
+  /** What the rig did when it launched a part here (sent to the other players) */
+  lastLaunch?: (DebrisLaunch | null)[];
+}
+
+/** Debris pose in the debris container's space: [px, py, pz, qx, qy, qz, qw, vx, vy, vz, ax, ay, az] */
+export const DEBRIS_POSE_LENGTH = 13;
+export interface DebrisHint {
+  pose: number[] | null;
+}
+export interface DebrisLaunch {
+  pose: number[];
+  /** performance.now() / 1000 of the launch */
+  time: number;
 }
 
 const states = new Map<string, CarDamageState>();
@@ -420,4 +438,107 @@ export function subscribeCarDamage(listener: () => void): () => void {
 
 export function getCarDamageVersion(): number {
   return globalVersion;
+}
+
+/** Complete, self-contained damage of one car (multiplayer sync / room snapshots) */
+export interface CarDamageSnapshot {
+  kind: ObjectKind;
+  /** Accumulated severity per zone [front, rear, left, right] */
+  zones: number[];
+  /** Per part, DAMAGE_PART_IDS order */
+  health: number[];
+  status: number[];
+  /** dentCount * DENT_STRIDE floats */
+  dents: number[];
+}
+
+/** The latest impact, relative to now, so a receiver can launch parts the same way */
+export interface CarImpactInfo {
+  /** Seconds since the impact */
+  age: number;
+  carVx: number;
+  carVz: number;
+  dirX: number;
+  dirZ: number;
+  severity: number;
+}
+
+export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
+  const s = states.get(carId);
+  if (!s) return null;
+  return {
+    kind: s.kind,
+    zones: Array.from(s.zoneDamage),
+    health: Array.from(s.health),
+    status: Array.from(s.status),
+    dents: Array.from(s.dents.subarray(0, s.dentCount * DENT_STRIDE)),
+  };
+}
+
+/**
+ * Overwrite a car's whole damage state with a (sanitized) snapshot from another player.
+ * Parts that come off here get `opts.debris[i]` as their launch / resting pose; without it they
+ * fly off like after `opts.impact`, or (no impact either) just drop beside the car.
+ * Returns true if anything changed.
+ */
+export function importCarDamageState(
+  carId: string,
+  snap: CarDamageSnapshot,
+  nowSec: number,
+  opts?: { impact?: CarImpactInfo | null; debris?: ReadonlyArray<DebrisHint | null> }
+): boolean {
+  const s = getCarDamage(carId, snap.kind);
+  let visible = false;
+  let any = false;
+  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+    const h = snap.health[i] ?? 1;
+    if (s.health[i] !== h) {
+      s.health[i] = h;
+      any = true;
+    }
+    const next = snap.status[i] ?? PartStatus.Attached;
+    const prev = s.status[i];
+    if (next === prev) continue;
+    s.status[i] = next;
+    visible = true;
+    const hints = (s.debrisHint ??= []);
+    if (next === PartStatus.Detached) {
+      const given = opts?.debris?.[i];
+      hints[i] = given ? given : opts?.impact ? null : { pose: null };
+    } else {
+      hints[i] = null;
+    }
+  }
+  for (let z = 0; z < DAMAGE_ZONE_COUNT; z++) {
+    const v = snap.zones[z] ?? 0;
+    if (s.zoneDamage[z] !== v) {
+      s.zoneDamage[z] = v;
+      any = true;
+    }
+  }
+  const count = Math.min(MAX_DENTS, Math.floor(snap.dents.length / DENT_STRIDE));
+  let dentsDiffer = count !== s.dentCount;
+  for (let k = 0; !dentsDiffer && k < count * DENT_STRIDE; k++) {
+    if (s.dents[k] !== Math.fround(snap.dents[k])) dentsDiffer = true;
+  }
+  if (dentsDiffer) {
+    s.dents.fill(0);
+    s.dents.set(snap.dents.slice(0, count * DENT_STRIDE));
+    s.dentCount = count;
+    s.dentVersion = ++dentSerial;
+    visible = true;
+  }
+  if (visible && opts?.impact) {
+    const li = s.lastImpact;
+    const im = opts.impact;
+    li.time = nowSec - im.age;
+    li.carVx = im.carVx;
+    li.carVz = im.carVz;
+    li.dirX = im.dirX;
+    li.dirZ = im.dirZ;
+    li.severity = im.severity;
+  }
+  if (visible) s.version++;
+  if (visible || any) notify();
+  return visible || any;
 }

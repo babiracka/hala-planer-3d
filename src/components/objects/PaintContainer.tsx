@@ -311,6 +311,9 @@ export const PaintBayTracker: React.FC<{
   /** Cars already served on their current visit: repair happens once per drive-in */
   const visitors = useRef(new Set<string>());
   const remoteCheckIn = useRef(0);
+  const drivenId = useRef<string | null>(null);
+  /** Was our car already damaged when it came in? null = not in the bay yet */
+  const arrivedDamaged = useRef<boolean | null>(null);
   const pointsRef = useRef<THREE.Points>(null);
   const lightRef = useRef<THREE.PointLight>(null);
   const mistAge = useRef(MIST_SECONDS);
@@ -367,16 +370,31 @@ export const PaintBayTracker: React.FC<{
 
     // A visit ends only when the car is seen outside, not when its driver gets out
     if (drivingCarId && car) {
-      if (!isCarInPaintBay(car.position.x, car.position.z, true)) {
+      const inShop = isCarInPaintBay(car.position.x, car.position.z, true);
+      if (drivenId.current !== drivingCarId) {
+        drivenId.current = drivingCarId;
+        arrivedDamaged.current = null;
+        // Getting into a car that already stands in the shop is not a drive-in
+        if (inShop) visitors.current.add(drivingCarId);
+      }
+      if (!inShop) {
         visitors.current.delete(drivingCarId);
-      } else if (inside.current && !visitors.current.has(drivingCarId)) {
-        visitors.current.add(drivingCarId);
-        if (isCarDamaged(drivingCarId)) {
-          repairCar(drivingCarId);
-          requestPaintMist('#e2e8f0');
-          announcePaintBayRepair(drivingCarId);
+        arrivedDamaged.current = null;
+      } else if (inBay && !visitors.current.has(drivingCarId)) {
+        // Judged on the way in, so hitting the back wall now waits for the next drive-in
+        arrivedDamaged.current ??= isCarDamaged(drivingCarId);
+        if (inside.current) {
+          visitors.current.add(drivingCarId);
+          if (arrivedDamaged.current) {
+            repairCar(drivingCarId);
+            requestPaintMist('#e2e8f0');
+            announcePaintBayRepair(drivingCarId);
+          }
+          arrivedDamaged.current = null;
         }
       }
+    } else {
+      drivenId.current = null;
     }
 
     remoteCheckIn.current -= delta;

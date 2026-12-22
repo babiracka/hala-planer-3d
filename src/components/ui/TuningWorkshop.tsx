@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Disc3, Gauge, RotateCcw, Wrench, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
-import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
   applyTuningToDriftSpec,
   CarTuning,
@@ -257,7 +257,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         max: 200,
         digits: 0,
       },
-      { label: 'V-max (plac)', unit: 'km/h', stock: base.maxSpeedOutside * 3.6, now: tuned.maxSpeedOutside * 3.6, max: 110, digits: 0 },
+      { label: 'V-max (plac)', unit: 'km/h', stock: topSpeedOutside(base) * 3.6, now: topSpeedOutside(tuned) * 3.6, max: 280, digits: 0 },
       { label: 'Przyczepność', unit: '%', stock: 100, now: (grip(tuned) / grip(base)) * 100, max: 140, digits: 0 },
     ];
   }, [car.kind, car.tuning, tuning]);
