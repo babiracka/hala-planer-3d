@@ -47,6 +47,8 @@ const LOCKED_FRONT_SHARE = 0.055;
 const SPIN_RATE = 14;
 /** How fast the body leans onto the loaded wheels (1/s) */
 const LOAD_RATE = 9;
+/** Cornering (m/s^2) at which the suspension setup shows its full effect on grip (`loadGripFront` / `loadGripRear`) */
+const FULL_LOAD_LAT = 10;
 
 /** Result of the last `stepTires` call (module scratch, valid until the next one) */
 export const TIRES = {
@@ -138,12 +140,14 @@ export function stepTires(
   const diff = spec.differential ?? Differential.Open;
   const cg = carHeight * CG_SHARE * (spec.cgScale ?? 1);
   const pitch = clamp((ds.loadLong * 2 * cg) / (G * wheelbase), -0.4, 0.4);
-  const roll = clamp((ds.loadLat * cg) / (G * halfTrack * (spec.trackScale ?? 1)), -0.92, 0.92);
+  const lean = (ds.loadLat * cg) / (G * halfTrack);
+  const rollF = clamp(lean * (spec.rollFront ?? 1), -0.92, 0.92);
+  const rollR = clamp(lean * (spec.rollRear ?? 1), -0.92, 0.92);
   // Turning left (+) leans the car onto its right wheels
-  load[0] = (1 - pitch) * (1 - roll);
-  load[1] = (1 - pitch) * (1 + roll);
-  load[2] = (1 + pitch) * (1 - roll);
-  load[3] = (1 + pitch) * (1 + roll);
+  load[0] = (1 - pitch) * (1 - rollF);
+  load[1] = (1 - pitch) * (1 + rollF);
+  load[2] = (1 + pitch) * (1 - rollR);
+  load[3] = (1 + pitch) * (1 + rollR);
 
   const useF = Math.tanh(spec.frontStiffness * slipFront);
   const useR = Math.tanh(spec.rearStiffness * slipRear);
@@ -179,6 +183,11 @@ export function stepTires(
   // The outer wheel does most of the cornering, so losing the inner one costs little
   TIRES.frontLat = ((load[0] * lat[0] + load[1] * lat[1]) / (load[0] + load[1])) * (1 - pitch * 0.35);
   TIRES.rearLat = ((load[2] * lat[2] + load[3] * lat[3]) / (load[2] + load[3])) * (1 + pitch * 0.35);
+  // An overloaded outer tyre gives back less than the inner one loses: moving less load than the factory car
+  // pays off in hard cornering, moving more costs grip on that axle
+  const hard = Math.min(1, (ds.loadLat / FULL_LOAD_LAT) ** 2);
+  TIRES.frontLat *= 1 + (spec.loadGripFront ?? 0) * hard;
+  TIRES.rearLat *= 1 + (spec.loadGripRear ?? 0) * hard;
   TIRES.rearSpin = Math.min(ds.wheelSpin[2], ds.wheelSpin[3]);
 
   // Tied wheels want to roll straight; once they spin or slide sideways there is nothing left to resist with
@@ -195,8 +204,8 @@ export function lowSpeedSteerShare(spec: CarDriftSpec, steer: number): number {
 }
 
 /** Lean the car on its wheels from the accelerations its tyres have just made (never from impacts) */
-export function settleLoads(ds: DriftCarState, aLong: number, aLat: number, dt: number): void {
-  const k = 1 - Math.exp(-LOAD_RATE * dt);
+export function settleLoads(ds: DriftCarState, spec: CarDriftSpec, aLong: number, aLat: number, dt: number): void {
+  const k = 1 - Math.exp(-LOAD_RATE * (spec.loadRate ?? 1) * dt);
   ds.loadLong += (clamp(aLong, -14, 14) - ds.loadLong) * k;
   ds.loadLat += (clamp(aLat, -16, 16) - ds.loadLat) * k;
 }
