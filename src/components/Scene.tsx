@@ -1665,7 +1665,13 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const rpmFrac = Math.min(1.03, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
+            const dialRpm = (getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000;
+            let rpmFrac = Math.min(1.03, localEngine.rpm / dialRpm);
+            if (localEngine.onLimiter) {
+              // A swapped engine may rev past the end of the dial: bounce there too instead of standing still
+              const limiterRpm = engineSoundParams(car).limiterRpm;
+              rpmFrac = Math.min(1.03, limiterRpm / dialRpm) * (localEngine.rpm / limiterRpm);
+            }
             // Quicker on the limiter, or the needle's own damping would swallow the bouncing
             tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp((localEngine.onLimiter ? -70 : -20) * dt));
             rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
