@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Flag, Play, Square, Timer, Trophy, X } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
+import { LapSplitsStrip } from './LapSplitsStrip';
 import {
   acceptTrackTimer,
   dismissTrackTimerPrompt,
@@ -117,10 +118,10 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           </div>
         )}
 
-        {state.bestLapMs !== null && (
+        {state.recordMs !== null && (
           <div className="track-timer-split best" title="Najlepsze okrążenie">
             <Trophy size={13} />
-            <strong>{formatLapTime(state.bestLapMs)}</strong>
+            <strong>{formatLapTime(state.recordMs)}</strong>
           </div>
         )}
 
@@ -132,6 +133,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           <Square size={12} />
         </button>
       </div>
+      <LapSplitsStrip splits={state.splits} deltaMs={state.deltaMs} />
     </div>
   );
 });
