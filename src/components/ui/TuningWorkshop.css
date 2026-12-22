@@ -498,6 +498,50 @@
   opacity: 0.85;
 }
 
+.tw-character {
+  grid-column: 1 / -1;
+}
+
+.tw-character-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tw-character-ends em {
+  font-size: 12px;
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: center;
+  color: var(--text-main, #f1f5f9);
+}
+
+.tw-character-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #38bdf8, rgba(148, 163, 184, 0.3) 50%, #f97316);
+}
+
+.tw-character-bar i {
+  position: absolute;
+  top: -4px;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+  transition: left 0.2s ease;
+}
+
 .tw-price {
   position: absolute;
   right: 58px;
