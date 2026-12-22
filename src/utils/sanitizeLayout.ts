@@ -9,7 +9,7 @@ import {
   WIDTH_SPECS,
 } from '../types';
 import { YARD } from './geometry';
-import { isInPoznan } from './poznanTrack';
+import { isAwayOpen } from './s67';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
 const MAX_LABEL_LENGTH = 60;
@@ -28,9 +28,9 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Keeps a position on the estate, or as it is at Tor Poznań (its own region far north) */
+/** Keeps a position on the estate, or as it is on the S67 and at Tor Poznań */
 function clampSite(x: number, z: number): { x: number; z: number } {
-  if (isInPoznan(x, z)) return { x, z };
+  if (isAwayOpen(x, z)) return { x, z };
   return { x: clamp(x, YARD.X_MIN, YARD.X_MAX), z: clamp(z, YARD.Z_MIN, YARD.Z_MAX) };
 }
 
