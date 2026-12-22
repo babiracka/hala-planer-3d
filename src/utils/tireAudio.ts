@@ -212,17 +212,19 @@ export class TireVoice {
     }
     pitch = hardWheels > 0 ? pitch / hardWheels : 1;
 
-    const speed = input.speed;
+    const speed = Number.isFinite(input.speed) ? Math.max(0, input.speed) : 0;
+    const rawSlip = Number.isFinite(input.slip) ? Math.max(0, input.slip) : 0;
+    const rawSlipAngle = Number.isFinite(input.slipAngleDeg) ? Math.max(0, input.slipAngleDeg) : 0;
     const speedF = Math.min(1, speed / 16);
     // Slide intensity: wheel slip, plus the slip angle itself while really sideways
     const slide = Math.max(
-      smoothstep(0.12, 0.75, input.slip),
-      input.isDrifting ? smoothstep(6, 25, input.slipAngleDeg) : 0
+      smoothstep(0.12, 0.75, rawSlip),
+      input.isDrifting ? smoothstep(6, 25, rawSlipAngle) : 0
     );
     const moving = smoothstep(0.4, 3, speed);
 
     // Squeal: needs grippy ground, slip and some speed (a burnout squeals at standstill too)
-    const squealAmt = squeal * slide * Math.max(moving, input.slip > 0.6 ? 0.6 : 0);
+    const squealAmt = squeal * slide * Math.max(moving, rawSlip > 0.6 ? 0.6 : 0);
     this.wobble += dt * (2 + slide * 5);
     const wob = Math.sin(this.wobble * 3.1) * 0.03 + Math.sin(this.wobble * 7.7) * 0.02;
     const squealFreq = (720 + slide * 380 + speedF * 160) * pitch * (1 + wob);

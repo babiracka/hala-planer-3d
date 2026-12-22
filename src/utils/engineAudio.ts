@@ -208,15 +208,17 @@ export class EngineVoice {
     const spec = this.spec;
     if (!spec) return;
     const t = this.ctx.currentTime;
-    const rpm = st.rpm;
-    const load = st.load;
-    const rpmFrac = Math.min(1, rpm / spec.redlineRpm);
+    if (!Number.isFinite(t)) return;
+    const rpm = Number.isFinite(st.rpm) ? Math.max(0, st.rpm) : 0;
+    const load = Number.isFinite(st.load) ? Math.max(0, Math.min(1, st.load)) : 0;
+    const boost = Number.isFinite(st.boost) ? Math.max(0, Math.min(1.5, st.boost)) : 0;
+    const rpmFrac = Math.min(1, rpm / Math.max(1, spec.redlineRpm));
     const cycle = Math.max(1, cycleHz(spec, rpm));
     const firing = Math.max(1, firingHz(spec, rpm));
     const cranking = st.mode === 'crank';
 
     // Running factor: fades the combustion sound in as the engine catches and out as it stops
-    const runF = st.mode === 'run' ? 1 : Math.min(1, Math.max(0, (rpm - 250) / (spec.idleRpm * 0.7)));
+    const runF = st.mode === 'run' ? 1 : Math.min(1, Math.max(0, (rpm - 250) / Math.max(1, spec.idleRpm * 0.7)));
     const overrunDip = st.overrun ? 0.72 : 1;
     const level =
       spec.volume * 0.32 * runF * overrunDip * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
@@ -227,6 +229,10 @@ export class EngineVoice {
       Math.max(380 + 500 * load, firing * spec.brightness * (0.5 + 0.9 * load + 0.25 * rpmFrac))
     );
     const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.25 : 0)) * (0.4 + 0.6 * rpmFrac);
+
+    if (!Number.isFinite(cycle) || !Number.isFinite(firing) || !Number.isFinite(level) || !Number.isFinite(cutoff)) {
+      return;
+    }
 
     this.osc.frequency.setTargetAtTime(cycle, t, 0.012);
     this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
@@ -246,9 +252,9 @@ export class EngineVoice {
     }
 
     // Turbo whistle rises with boost
-    const whistle = spec.turbo * st.boost * 0.045;
+    const whistle = spec.turbo * boost * 0.045;
     this.whistleGain.gain.setTargetAtTime(whistle, t, 0.05);
-    this.whistleOsc.frequency.setTargetAtTime(1800 + st.boost * 5200 + rpmFrac * 900, t, 0.08);
+    this.whistleOsc.frequency.setTargetAtTime(1800 + boost * 5200 + rpmFrac * 900, t, 0.08);
 
     const d = this.debug;
     d.level = level;

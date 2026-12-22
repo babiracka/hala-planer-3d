@@ -145,6 +145,7 @@ class CarVoice {
   }
 
   setPosition(x: number, y: number, z: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     this.x = x;
     this.y = y;
     this.z = z;
@@ -438,12 +439,13 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         stepEngine(v.st, spec, ein, dt);
         v.engine.update(v.st);
         v.tire.update(tin, dt);
-        if (v.st.rpm < 5) v.free();
+        if (!Number.isFinite(v.st.rpm) || v.st.rpm < 5) v.free();
         continue;
       }
 
       if (v.local && v === localVoice && lf.ds) {
         const ds = lf.ds;
+        if (!Number.isFinite(ds.vx) || !Number.isFinite(ds.vz) || !Number.isFinite(ds.vFwd)) continue;
         const drivetrain = CAR_DRIFT_SPECS[v.kind as ObjectKind]?.drivetrain ?? 'RWD';
         ein.vFwd = ds.vFwd;
         ein.throttle = lf.throttle;
