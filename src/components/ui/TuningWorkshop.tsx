@@ -27,7 +27,6 @@ import {
   TIRE_COMPOUNDS,
   TUNING_LIMITS,
   tuningPrice,
-  TURBO_OPTION,
 } from '../../utils/carTuning';
 import { BODY_KIT_MOUNTS, DRIFT_VARIANT, fittedVariant, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId, kitVariantsFor } from '../../utils/bodyKit';
 import {
@@ -43,6 +42,7 @@ import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
 import { fittedDesign, getStockRim, getWheelRanges, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
+import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, takesBlowOff } from '../../utils/intakes';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
@@ -58,19 +58,23 @@ interface NumRow {
 }
 interface ToggleRow {
   type: 'toggle';
-  key: 'tireStretch' | 'turbo';
+  key: 'tireStretch' | 'blowOff';
   label: string;
   hint: string;
+  /** Why the row does nothing now, or null */
+  locked?: (t: CarTuning) => string | null;
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey | StyleChoiceKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'intake' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey | StyleChoiceKey;
   label: string;
   /** Not shown now (e.g. finish of a part that is not fitted) */
   hidden?: (t: CarTuning) => boolean;
   /** Why the row does nothing now, or null */
   locked?: (t: CarTuning) => string | null;
   options: ReadonlyArray<{ label: string; hint: string; price: number; color?: string }>;
+  /** Saved number of each option (default: its position) */
+  values?: readonly number[];
 }
 interface TextRow {
   type: 'text';
@@ -84,7 +88,7 @@ const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: 
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Rozmiar, naciąg', icon: <Disc3 size={18} /> },
   { id: 'rims', label: 'Felgi', sub: 'Wzór, szerokość, ET', icon: <CircleDot size={18} /> },
-  { id: 'engine', label: 'Napęd', sub: 'Szpera, swap, turbo', icon: <CircleGauge size={18} /> },
+  { id: 'engine', label: 'Napęd', sub: 'Szpera, swap, dolot', icon: <CircleGauge size={18} /> },
   { id: 'lips', label: 'Zderzaki', sub: 'Progi, nadkola', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, wlot', icon: <Wind size={18} /> },
   { id: 'glass', label: 'Dodatki', sub: 'Naklejki, zaciski, neon', icon: <Sticker size={18} /> },
@@ -170,7 +174,7 @@ function buildRimRows(kind: SceneObject['kind'], t: CarTuning, fits: Record<'fro
   ];
 }
 
-function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind']): Row[] {
+function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind'], swap: number): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -225,6 +229,7 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
   }
   const drivetrain = CAR_DRIFT_SPECS[kind].drivetrain;
   const engines = engineOptions(kind);
+  const intakes = intakesFor(kind, swap);
   return [
     {
       type: 'choice',
@@ -234,7 +239,14 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
     },
     ...(engines.length > 0 ? [{ type: 'choice', key: 'engineSwap', label: 'Silnik', options: engines } as const] : []),
     { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
-    { type: 'toggle', key: 'turbo', label: TURBO_OPTION.label, hint: `${TURBO_OPTION.price.toLocaleString('pl-PL')} zł` },
+    { type: 'choice', key: 'intake', label: 'Dolot', options: intakes.map((i) => INTAKE_OPTIONS[i]), values: intakes },
+    {
+      type: 'toggle',
+      key: 'blowOff',
+      label: 'Blow off',
+      hint: `Z nim tsuuuu, bez niego stututu · ${BLOW_OFF_PRICE} zł`,
+      locked: (t) => (takesBlowOff(kind, t.engineSwap, t.intake) ? null : 'Tylko do benzyny z turbo'),
+    },
     { type: 'choice', key: 'exhaust', label: 'Wydech', options: EXHAUST_OPTIONS },
   ];
 }
@@ -245,11 +257,12 @@ function rowRange(row: Row): NumericRange {
   return { min: 0, max: 1, step: 1 };
 }
 
-const lockReason = (row: Row, t: CarTuning): string | null => (row.type === 'choice' && row.locked?.(t)) || null;
+const lockReason = (row: Row, t: CarTuning): string | null => ((row.type === 'choice' || row.type === 'toggle') && row.locked?.(t)) || null;
 
 function rowValue(row: Row, t: CarTuning): number {
   if (row.type === 'text') return 0;
   const v = t[row.key];
+  if (row.type === 'choice' && row.values) return Math.max(0, row.values.indexOf(Number(v)));
   // An option this car doesn't have (its kind was changed) counts as the factory one
   if (row.type === 'choice' && !row.options[Number(v)]) return 0;
   // A saved value past this car's range shows as the size that is really fitted
@@ -323,7 +336,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   // The tab left open on another car may not exist here
   const category = categories.some((c) => c.id === wanted) ? wanted : categories[0].id;
   const allRows = useMemo(
-    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind)),
+    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind, tuning.engineSwap)),
     [category, car.id, car.kind, tuning, fits]
   );
   const rows = allRows.filter((row) => !('hidden' in row && row.hidden?.(tuning)));
@@ -384,7 +397,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         return;
       }
       const patch: Partial<CarTuning> =
-        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: clamped };
+        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: (row.type === 'choice' && row.values?.[clamped]) || clamped };
       // Drift bumpers and overfenders come painted like the body; any finish can be picked later
       const part = KIT_PARTS.find((p) => p.id === row.key)?.id;
       const painted = (v: number) => (part === 'fenders' ? v > 0 : v >= DRIFT_VARIANT);
@@ -608,8 +621,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               display = row.format(value);
               hint = row.hint;
             } else if (row.type === 'toggle') {
-              display = value ? 'TAK' : 'NIE';
-              hint = row.hint;
+              display = locked ? '—' : value ? 'TAK' : 'NIE';
+              hint = locked ?? row.hint;
             } else if (row.type === 'text') {
               return (
                 <div key={row.key} className={`tw-row ${i === activeRow ? 'is-active' : ''}`} onMouseEnter={() => setRowIdx(i)}>
