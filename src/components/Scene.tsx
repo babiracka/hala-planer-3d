@@ -59,7 +59,9 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarAudio } from './CarAudio';
+import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { ChatBubbles } from './ChatBubbles';
@@ -1652,8 +1654,9 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const rpmFrac = Math.min(0.96, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
-            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp(-20 * dt));
+            const rpmFrac = Math.min(1.03, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
+            // Quicker on the limiter, or the needle's own damping would swallow the bouncing
+            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp((localEngine.onLimiter ? -70 : -20) * dt));
             rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
           }
 
@@ -1692,7 +1695,13 @@ const WalkthroughController: React.FC<{
           vx: ds.vx,
           vz: ds.vz,
           speed: speedMag,
-          engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
+          engine: [
+            localEngine.gear,
+            Math.round(localEngine.rpm),
+            Math.round(localEngine.load * 100) / 100,
+            localEngine.onLimiter ? 1 : 0,
+            localPopCounter(),
+          ],
         });
       }
 
@@ -2236,6 +2245,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
+      <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
 
