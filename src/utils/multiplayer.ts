@@ -55,6 +55,14 @@ export interface MultiplayerPlayer {
   nickname: string;
   carId: string | null;
   isHost: boolean;
+  /** Best full lap time on Tor Krzywa (ms) */
+  bestLapMs?: number | null;
+  /** Most recent completed full lap time (ms) */
+  lastLapMs?: number | null;
+  /** Total completed timed laps in this room */
+  lapsCompleted?: number;
+  /** Whether the player is currently on a timed lap */
+  timingActive?: boolean;
 }
 
 export interface CarStatePacket {
@@ -125,6 +133,14 @@ type WireMessage =
     }
   /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
   | { type: 'env_state'; env: unknown }
+  /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
+  | {
+      type: 'lap_update';
+      bestLapMs: number | null;
+      lastLapMs: number | null;
+      lapsCompleted: number;
+      timingActive: boolean;
+    }
   | CarStatePacket
   | PlayerPosePacket;
 
@@ -395,6 +411,30 @@ export class MultiplayerManager {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send(packet);
+    }
+  }
+
+  /** Publish local player's Tor Krzywa lap timing stats to the room leaderboard */
+  public sendLapUpdate(stats: {
+    bestLapMs: number | null;
+    lastLapMs: number | null;
+    lapsCompleted: number;
+    timingActive: boolean;
+  }): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      const me = this.players.find((p) => p.peerId === this.localPeerId);
+      if (!me) return;
+      me.bestLapMs = stats.bestLapMs;
+      me.lastLapMs = stats.lastLapMs;
+      me.lapsCompleted = stats.lapsCompleted;
+      me.timingActive = stats.timingActive;
+      this.broadcastRoster();
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({
+        type: 'lap_update',
+        ...stats,
+      } satisfies WireMessage);
     }
   }
 
@@ -716,6 +756,14 @@ export class MultiplayerManager {
       const packet: PlayerPosePacket = { ...msg, peerId: senderId };
       this.poseHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'lap_update') {
+      const player = this.players.find((p) => p.peerId === senderId);
+      if (!player) return;
+      player.bestLapMs = typeof msg.bestLapMs === 'number' && Number.isFinite(msg.bestLapMs) ? msg.bestLapMs : null;
+      player.lastLapMs = typeof msg.lastLapMs === 'number' && Number.isFinite(msg.lastLapMs) ? msg.lastLapMs : null;
+      player.lapsCompleted = typeof msg.lapsCompleted === 'number' && msg.lapsCompleted >= 0 ? Math.floor(msg.lapsCompleted) : 0;
+      player.timingActive = Boolean(msg.timingActive);
+      this.broadcastRoster();
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       if (typeof msg.seq === 'number') {

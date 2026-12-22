@@ -38,6 +38,8 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
+import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
+import { subscribeTrackTimer } from './utils/trackTimer';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -1065,6 +1067,53 @@ export function App() {
     return { ceilingWarning: false, ceilingDistCm: null };
   }, [objects, liftHeight]);
 
+  // Sync local Tor Krzywa lap times to multiplayer room leaderboard (only on lap completion or timing state toggle)
+  const mpSessionLapRef = useRef<{
+    bestLapMs: number | null;
+    lastLapMs: number | null;
+    lapsCompleted: number;
+    timingActive: boolean;
+    lastKey: string;
+  }>({ bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false, lastKey: '' });
+
+  useEffect(() => {
+    if (mpStatus !== 'connected' || !mpRoomCode) {
+      mpSessionLapRef.current = {
+        bestLapMs: null,
+        lastLapMs: null,
+        lapsCompleted: 0,
+        timingActive: false,
+        lastKey: '',
+      };
+      return;
+    }
+
+    const pushIfChanged = (snap: { phase: string; lap: number; bestLapMs: number | null; lastLapMs: number | null }) => {
+      const s = mpSessionLapRef.current;
+      const timingActive = snap.phase === 'running' || snap.phase === 'armed';
+      if (snap.bestLapMs !== null && (s.bestLapMs === null || snap.bestLapMs < s.bestLapMs)) {
+        s.bestLapMs = snap.bestLapMs;
+      }
+      if (snap.lastLapMs !== null && snap.lastLapMs !== s.lastLapMs) {
+        s.lastLapMs = snap.lastLapMs;
+        s.lapsCompleted += 1;
+      }
+      s.timingActive = timingActive;
+      const key = `${s.bestLapMs}|${s.lastLapMs}|${s.lapsCompleted}|${s.timingActive}`;
+      if (key !== s.lastKey) {
+        s.lastKey = key;
+        mpManagerRef.current?.sendLapUpdate({
+          bestLapMs: s.bestLapMs,
+          lastLapMs: s.lastLapMs,
+          lapsCompleted: s.lapsCompleted,
+          timingActive: s.timingActive,
+        });
+      }
+    };
+
+    return subscribeTrackTimer(pushIfChanged);
+  }, [mpStatus, mpRoomCode]);
+
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
@@ -1242,6 +1291,15 @@ export function App() {
         <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
+
+        {mpStatus === 'connected' && mpRoomCode !== null && (
+          <F1LeaderboardHUD
+            players={mpPlayers}
+            localPeerId={mpLocalPeerId}
+            objects={objects}
+            isMobile={isMobile}
+          />
+        )}
 
         {isMobileDriving && drivingCar && (
           <MobileDrivingControls
