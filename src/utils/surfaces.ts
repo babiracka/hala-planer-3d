@@ -1,7 +1,8 @@
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { PAINT_PAD_RECT } from './paintContainer';
-import { isPoznanSide, poznanGroundAt, type PoznanGround } from './poznanTrack';
+import type { PoznanGround } from './poznanTrack';
+import { awayGroundAt, isAway, S67 } from './s67';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -255,6 +256,7 @@ const poly = (pts: readonly Pt[], surface: Surface): Layer => ({ kind: 'poly', p
 const SITE_LAYERS: Layer[] = [
   line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
   line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
+  line(S67.slice(0, 10), SITE_ROAD_WIDTH, Surface.Asphalt), // first metres of the S67, still on the estate's raster
   poly(RACE_TRACK_RUNWAY, Surface.Concrete),
   ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
   line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
@@ -343,7 +345,7 @@ if (typeof window !== 'undefined') {
 
 /** Surface type under world point (x, z). Zero-allocation, safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
-  if (isPoznanSide(x)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
+  if (isAway(x, z)) return POZNAN_SURFACE[awayGroundAt(x, z)];
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];
     if (x >= zone.xMin && x <= zone.xMax && z >= zone.zMin && z <= zone.zMax) {
