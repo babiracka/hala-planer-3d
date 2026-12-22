@@ -11,6 +11,9 @@ const mesh = createMesh({
   carpaint: { color: '#a9b0b7', rough: 0.35, metal: 0.2 },
   lamp_smoke: { color: '#6f757a', rough: 0.3, metal: 0.4, double: true },
   badge_silver: { color: '#dfe3e6', rough: 0.3, metal: 0.5, double: true },
+  // Not the headlamp glass: only the round elements behind it light up (CAR_LIGHTS). The game merges
+  // materials that look the same, so it has to differ in more than the name
+  glass_taillight: { ...BASE_MATERIALS.glass_headlight, color: '#e9ecee', rough: 0.16 },
 });
 const { patch, sweep, seam, addGeometry, grid } = mesh;
 
@@ -122,7 +125,7 @@ disc('grille_black', 0.685, 0.81, 0.082, 0.003, 0.075);
 disc('lamp_red', 0.685, 0.81, 0.072, 0.007, 0.066);
 disc('lamp_orange', 0.755, 0.693, 0.03, 0.005);
 disc('lamp_white', 0.665, 0.69, 0.03, 0.005);
-patch('glass_headlight', tailLamp, offset(skin, 0.001));
+patch('glass_taillight', tailLamp, offset(skin, 0.001));
 // Second red pair in the boot lid
 disc('grille_black', 0.405, 0.785, 0.056, 0.003);
 disc('lamp_red', 0.405, 0.785, 0.047, 0.007);
