@@ -27,10 +27,11 @@ export interface WheelMotionInput {
   clutchKick: boolean;
   /** Throttle held but the car is pinned (wall, another car): pure burnout */
   blocked: boolean;
-  /** 0..1 slip intensities from the drift model */
-  rearSlip: number;
-  frontSlip: number;
+  /** 0..1 wheelspin per wheel from the drift model: FL, FR, RL, RR */
+  wheelSpin: ArrayLike<number>;
 }
+
+const NO_SPIN: ArrayLike<number> = [0, 0, 0, 0];
 
 export function createWheelMotionInput(): WheelMotionInput {
   return {
@@ -43,8 +44,7 @@ export function createWheelMotionInput(): WheelMotionInput {
     handbrake: false,
     clutchKick: false,
     blocked: false,
-    rearSlip: 0,
-    frontSlip: 0,
+    wheelSpin: NO_SPIN,
   };
 }
 
@@ -106,11 +106,12 @@ export function updateWheelRig(rig: WheelRig, input: WheelMotionInput, dt: numbe
       locked = true;
       target = 0;
     } else if (input.throttle > 0 && input.vFwd > -0.5 && isDriven(input.drivetrain, front)) {
-      const slip = front ? input.frontSlip : input.rearSlip;
+      const slip = input.wheelSpin[(front ? 0 : 2) + (w.sideSign > 0 ? 0 : 1)] || 0;
       const lowSpeed = 1 - Math.min(1, Math.abs(input.vFwd) / 12);
       let extra = WHEELSPIN_SURFACE_SPEED * slip;
       if (input.blocked) extra = Math.max(extra, BURNOUT_SURFACE_SPEED);
-      if (input.clutchKick) extra = Math.max(extra, BURNOUT_SURFACE_SPEED * lowSpeed);
+      // An open diff sends the kick to one wheel only
+      if (input.clutchKick && slip > 0.1) extra = Math.max(extra, BURNOUT_SURFACE_SPEED * lowSpeed);
       // FWD + handbrake = front-wheel burnout with the rear held
       if (front && input.handbrake) extra = Math.max(extra, BURNOUT_SURFACE_SPEED * lowSpeed);
       target = (Math.max(roll, 0) + extra * input.throttle) / radius;
@@ -146,14 +147,13 @@ export function updateDrivenCarWheels(
   scratch.handbrake = controls.handbrake > 0;
   scratch.clutchKick = controls.clutchKick > 0 && controls.throttle > 0;
   scratch.blocked = controls.throttle > 0 && ds.colliding && Math.abs(ds.vFwd) < 0.6;
-  scratch.rearSlip = ds.rearWheelSlip;
-  scratch.frontSlip = ds.frontWheelSlip;
+  scratch.wheelSpin = ds.wheelSpin;
   updateWheelRig(rig, scratch, dt);
 }
 
 /**
  * Wheels of a remote player's car from its interpolated pose. Steering comes from the `steer`
- * field of `car_state`; no pedals on the wire, so wheelspin is guessed from the rear slip while drifting.
+ * field of `car_state`; no pedals on the wire, so wheelspin is guessed from the slip of each wheel.
  */
 export function updateRemoteCarWheels(
   carGroup: THREE.Object3D | null | undefined,
@@ -172,11 +172,13 @@ export function updateRemoteCarWheels(
   scratch.yawRate = yawRate;
   scratch.steer = rc.interpSteer;
   scratch.drivetrain = drivetrain;
-  scratch.throttle = rc.isDrifting && signedSpeed > 0.5 ? 1 : 0;
+  // A sideways slide is the same for both wheels of an axle, so a difference means one of them spins
+  const slip = rc.wheelSlip ?? NO_SPIN;
+  const oneSpins = Math.abs(slip[2] - slip[3]) > 0.3 || Math.abs(slip[0] - slip[1]) > 0.3;
+  scratch.throttle = (rc.isDrifting || oneSpins) && signedSpeed > 0.5 ? 1 : 0;
   scratch.handbrake = false;
   scratch.clutchKick = false;
   scratch.blocked = false;
-  scratch.rearSlip = rc.rearWheelSlip;
-  scratch.frontSlip = rc.frontWheelSlip;
+  scratch.wheelSpin = slip;
   updateWheelRig(rig, scratch, dt);
 }
