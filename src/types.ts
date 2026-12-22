@@ -76,6 +76,25 @@ export interface SceneObject {
   shelfLevels?: number;
   /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */
   tuning?: CarTuning;
+  /** Bogdan's car only: where his trailer is and what it carries (absent = behind him, empty). See trailer.ts */
+  trailer?: TrailerState;
+}
+
+/** Shared state of the car trailer. Write it only through `withTrailer` */
+export interface TrailerState {
+  /** Car it is hitched to; null = standing on its own */
+  hitch: string | null;
+  /** Car strapped down on it */
+  load: string | null;
+  /** The load faces backwards */
+  flip: boolean;
+  /** Heading relative to the towing car (rad) */
+  angle: number;
+  x: number;
+  z: number;
+  rotY: number;
+  /** Grows with every change: the newest version wins when edits of two players meet */
+  rev: number;
 }
 
 export interface WallDistances {

@@ -51,7 +51,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
             <Truck size={18} className="track-timer-icon-amber" />
             <div>
               <div className="track-timer-title">Laweta Bogdana (BMW F11)</div>
-              <div className="track-timer-sub">Wjechać na lawetę i pojechać na Tor Krzywa?</div>
+              <div className="track-timer-sub">Zawieźć auto na Tor Krzywa? Możesz też sam wjechać po najazdach.</div>
             </div>
           </div>
           <div className="track-timer-prompt-actions">

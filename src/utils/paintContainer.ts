@@ -4,6 +4,7 @@
  * Imported by geometry.ts, so this module must only import types from it.
  */
 import type { WallBox2D } from './geometry';
+import type { PaintFinish } from './paintFinish';
 
 /** The mouth faces +X (towards the hall), the container runs back towards -X */
 export const PAINT_CONTAINER = {
@@ -85,6 +86,8 @@ export function getPaintBayCarId(): string | null {
 export function setPaintBayCarId(id: string | null): void {
   if (bayCarId === id) return;
   bayCarId = id;
+  // Driving out (or getting out) without confirming leaves the old paint
+  if (paintPreview?.carId !== id) paintPreview = null;
   listeners.forEach((fn) => fn());
 }
 
@@ -93,6 +96,24 @@ export function subscribePaintBay(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+// --- Paint being tried on: seen only here until confirmed, so it is neither saved nor sent to other players ---
+export interface PaintPreview {
+  carId: string;
+  color: string;
+  finish: PaintFinish;
+}
+let paintPreview: PaintPreview | null = null;
+
+export function getPaintPreview(): PaintPreview | null {
+  return paintPreview;
+}
+
+export function setPaintPreview(preview: PaintPreview | null): void {
+  if (paintPreview === preview) return;
+  paintPreview = preview;
+  listeners.forEach((fn) => fn());
 }
 
 /** One-way request from the HUD to the scene: puff of paint mist in the given colour */

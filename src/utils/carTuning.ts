@@ -5,6 +5,8 @@ import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_B
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
+import { PAINT_FINISHES, sanitizePaintFinish } from './paintFinish';
+import type { PaintFinish } from './paintFinish';
 import { RIM_COLORS } from './rimDesigns';
 import { DEFAULT_WHEEL_FIELDS, fittedDesign, tireStretchAmount, WHEEL_LIMITS, WheelFields, wheelTrackMm } from './wheelFitment';
 
@@ -41,6 +43,8 @@ export interface CarTuning extends BodyKitFields, WheelFields {
   differential: DifferentialKind;
   /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
   tireCompound: 0 | 1 | 2;
+  /** Rodzaj lakieru z lakierni (paintFinish.ts), 0 = akrylowy */
+  paintFinish: PaintFinish;
   /** Twardość sprężyn (% względem fabryki) */
   springRate: number;
   /** Balans stabilizatorów: dodatni = twardszy przód (podsterowność), ujemny = twardszy tył (nadsterowność) */
@@ -66,6 +70,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineSwap: 0,
   differential: 0,
   tireCompound: 0,
+  paintFinish: 0,
   springRate: 0,
   rollBalance: 0,
   ...DEFAULT_WHEEL_FIELDS,
@@ -110,6 +115,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
+  paintFinish: variantRange(PAINT_FINISHES.length),
   springRate: { min: -40, max: 80, step: 10 },
   rollBalance: { min: -5, max: 5, step: 1 },
   ...WHEEL_LIMITS,
@@ -260,6 +266,8 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
   }
   out.tireStretch = o.tireStretch === true;
   out.turbo = o.turbo === true;
+  // An unknown finish is acrylic, not the last one on the list
+  out.paintFinish = sanitizePaintFinish(o.paintFinish);
   // A finish without its part would make an untouched car count as modified
   for (const p of KIT_PARTS) if (out[p.id] === 0) out[kitFinishKey(p.id)] = 0;
   // A pattern from a newer version of the game is the factory rim, not the last one on the list
@@ -310,6 +318,7 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'lipRearMm',
   'rimDesign',
   'rimColor',
+  'paintFinish',
 ];
 
 export type TuningTuple = number[];
