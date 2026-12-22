@@ -1,4 +1,5 @@
 import { CarAudioBuffers, startLoop } from './carAudioBuffers';
+import type { ImpactMaterial } from './driftPhysics';
 import { Surface } from './surfaces';
 
 /**
@@ -285,19 +286,164 @@ export class TireVoice {
     this.debug.roll = 0;
   }
 
-  /** Collision thump, intensity 0..1. */
-  impact(intensity: number): void {
-    const src = this.ctx.createBufferSource();
+  /** Material-aware collision sound, intensity 0..1. */
+  impact(intensity: number, kind: ImpactMaterial = 'concrete'): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const mag = Math.min(1, Math.max(0.05, Number.isFinite(intensity) ? intensity : 0.3));
+    const gainLevel = 0.18 + 0.56 * mag;
+
+    if (kind === 'tire') {
+      // Dull, muffled rubbery thud (no metallic ring)
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(112 + Math.random() * 18, t);
+      osc.frequency.exponentialRampToValueAtTime(36, t + 0.16);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.001, t);
+      og.gain.linearRampToValueAtTime(gainLevel * 0.9, t + 0.01);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      osc.connect(og);
+      og.connect(this.out);
+      osc.start(t);
+      osc.stop(t + 0.21);
+      osc.onended = () => {
+        osc.disconnect();
+        og.disconnect();
+      };
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffers.impact;
+      src.playbackRate.value = 0.55 + Math.random() * 0.12;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 185;
+      lp.Q.value = 0.7;
+      const g = ctx.createGain();
+      g.gain.value = gainLevel * 0.65;
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.out);
+      src.onended = () => {
+        src.disconnect();
+        lp.disconnect();
+        g.disconnect();
+      };
+      src.start(t);
+      return;
+    }
+
+    if (kind === 'barrel') {
+      // Hollow resonant plastic/metal drum bonk
+      const baseFreq = 185 + Math.random() * 35;
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(baseFreq, t);
+      osc1.frequency.exponentialRampToValueAtTime(baseFreq * 0.68, t + 0.22);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(baseFreq * 1.72, t);
+      osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, t + 0.16);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 340;
+      bp.Q.value = 2.6;
+
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.001, t);
+      og.gain.linearRampToValueAtTime(gainLevel * 0.85, t + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+      osc1.connect(bp);
+      osc2.connect(bp);
+      bp.connect(og);
+      og.connect(this.out);
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + 0.26);
+      osc2.stop(t + 0.26);
+      osc1.onended = () => {
+        osc1.disconnect();
+        osc2.disconnect();
+        bp.disconnect();
+        og.disconnect();
+      };
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffers.impact;
+      src.playbackRate.value = 1.15 + Math.random() * 0.2;
+      const ng = ctx.createGain();
+      ng.gain.value = gainLevel * 0.32;
+      src.connect(ng);
+      ng.connect(this.out);
+      src.onended = () => {
+        src.disconnect();
+        ng.disconnect();
+      };
+      src.start(t);
+      return;
+    }
+
+    if (kind === 'concrete') {
+      // Heavy, dry concrete/building thud (damped highs, solid low punch)
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffers.impact;
+      src.playbackRate.value = 0.72 + Math.random() * 0.18;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 380 + mag * 180;
+      lp.Q.value = 0.9;
+      const g = ctx.createGain();
+      g.gain.value = gainLevel * 0.95;
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.out);
+      src.onended = () => {
+        src.disconnect();
+        lp.disconnect();
+        g.disconnect();
+      };
+      src.start(t);
+      return;
+    }
+
+    // 'metal': car-to-car sharp metallic crunch + sheet-metal clang
+    const src = ctx.createBufferSource();
     src.buffer = this.buffers.impact;
-    src.playbackRate.value = 0.85 + Math.random() * 0.3;
-    const g = this.ctx.createGain();
-    g.gain.value = 0.15 + 0.55 * Math.min(1, intensity);
+    src.playbackRate.value = 0.95 + Math.random() * 0.28;
+    const g = ctx.createGain();
+    g.gain.value = gainLevel * 0.85;
     src.connect(g);
     g.connect(this.out);
     src.onended = () => {
       src.disconnect();
       g.disconnect();
     };
-    src.start();
+    src.start(t);
+
+    const clang = ctx.createOscillator();
+    clang.type = 'sawtooth';
+    clang.frequency.setValueAtTime(780 + Math.random() * 140, t);
+    clang.frequency.exponentialRampToValueAtTime(340, t + 0.17);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1650;
+    bp.Q.value = 5.5;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.001, t);
+    cg.gain.linearRampToValueAtTime(gainLevel * 0.42, t + 0.004);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    clang.connect(bp);
+    bp.connect(cg);
+    cg.connect(this.out);
+    clang.start(t);
+    clang.stop(t + 0.2);
+    clang.onended = () => {
+      clang.disconnect();
+      bp.disconnect();
+      cg.disconnect();
+    };
   }
 }

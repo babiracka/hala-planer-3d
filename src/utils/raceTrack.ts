@@ -442,6 +442,7 @@ export function resolveTorKrzywaBarrierBounce(
     yawRate: number;
     colliding: boolean;
     impactSpeed: number;
+    impactKind?: 'metal' | 'concrete' | 'tire' | 'barrel';
   },
   carWidth: number,
   carLength: number
@@ -465,8 +466,15 @@ export function resolveTorKrzywaBarrierBounce(
   let bestNz = 0;
   let bestLever = 0;
   let bestRestitution = 0.46;
+  let bestKind: 'tire' | 'barrel' | 'concrete' = 'tire';
 
-  const testCircle = (cx: number, cz: number, obsR: number, restitution: number) => {
+  const testCircle = (
+    cx: number,
+    cz: number,
+    obsR: number,
+    restitution: number,
+    kind: 'tire' | 'barrel' | 'concrete'
+  ) => {
     for (let p = 0; p < 3; p++) {
       const px = probes[p][0];
       const pz = probes[p][1];
@@ -483,6 +491,7 @@ export function resolveTorKrzywaBarrierBounce(
           bestNz = dz / d;
           bestLever = probes[p][2];
           bestRestitution = restitution;
+          bestKind = kind;
         }
       }
     }
@@ -493,6 +502,7 @@ export function resolveTorKrzywaBarrierBounce(
     const abz = w.z1 - w.z0;
     const abLenSq = abx * abx + abz * abz || 1;
     const rest = w.kind === 'tire_wall' ? 0.52 : 0.25;
+    const wKind: 'tire' | 'concrete' = w.kind === 'tire_wall' ? 'tire' : 'concrete';
     for (let p = 0; p < 3; p++) {
       const px = probes[p][0];
       const pz = probes[p][1];
@@ -512,6 +522,7 @@ export function resolveTorKrzywaBarrierBounce(
           bestNz = dz / d;
           bestLever = probes[p][2];
           bestRestitution = rest;
+          bestKind = wKind;
         }
       }
     }
@@ -519,12 +530,12 @@ export function resolveTorKrzywaBarrierBounce(
 
   for (const b of layout.barrels) {
     if (Math.abs(car.x - b.x) > 5 || Math.abs(car.z - b.z) > 5) continue;
-    testCircle(b.x, b.z, b.radius, 0.42);
+    testCircle(b.x, b.z, b.radius, 0.42, 'barrel');
   }
 
   for (const s of layout.tireStacks) {
     if (Math.abs(car.x - s.x) > 5 || Math.abs(car.z - s.z) > 5) continue;
-    testCircle(s.x, s.z, s.radius, 0.54);
+    testCircle(s.x, s.z, s.radius, 0.54, 'tire');
   }
 
   if (deepestPen <= 0) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
@@ -564,6 +575,7 @@ export function resolveTorKrzywaBarrierBounce(
   const effectiveImpact = impactSpeed * 0.7;
   if (effectiveImpact > car.impactSpeed) {
     car.impactSpeed = effectiveImpact;
+    car.impactKind = bestKind;
   }
 
   return { hit: true, impactSpeed: effectiveImpact, nx: bestNx, nz: bestNz };

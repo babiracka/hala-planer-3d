@@ -80,7 +80,7 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { PaintBayTracker } from './objects/PaintContainer';
-import { clampCameraToPaintBay } from '../utils/paintContainer';
+import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -91,6 +91,7 @@ import {
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
+import type { LiftOccupancy } from '../utils/liftOccupancy';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const _carOrigin = new THREE.Vector3();
@@ -387,6 +388,7 @@ interface SceneProps {
   gateOpen: boolean;
   rayTracing: boolean;
   liftHeight: number;
+  liftCars: LiftOccupancy;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
   turnProgress: number;
@@ -740,9 +742,10 @@ const WalkthroughController: React.FC<{
           [ds.x - sideOffset * c, ds.z + sideOffset * s],
           [ds.x + (spec.length / 2 + 0.8) * s, ds.z + (spec.length / 2 + 0.8) * c],
         ];
+        const [sx, sz] = pickPaintBayExit(ds.x, ds.z, exitCandidates);
         const [ex, ez] = clampWalkthroughPosition(
-          exitCandidates[0][0],
-          exitCandidates[0][1],
+          sx,
+          sz,
           0.35,
           gateOpenRef.current
         );
@@ -1844,6 +1847,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   gateOpen,
   rayTracing,
   liftHeight,
+  liftCars,
   showTurningPath,
   turnDirection,
   turnProgress,
@@ -2032,6 +2036,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
         liftHeight={liftHeight}
+        liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}
