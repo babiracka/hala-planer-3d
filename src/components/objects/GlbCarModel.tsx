@@ -859,7 +859,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   }, [bodyKit, kind, tuning]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
-  // Stickers, tint, rims, calipers, underglow. Before the pose effect: it measures the factory tyres
+  // Stickers, tint, rims, calipers, underglow
   useEffect(() => {
     if (carStyle.update(kind, tuning)) requestShadowMapUpdate(2);
   }, [carStyle, kind, tuning]);

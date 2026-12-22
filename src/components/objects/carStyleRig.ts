@@ -9,7 +9,7 @@ import { CALIPERS, CarStyleFields, NEONS, RIM_COLORS, STYLE_KEYS, styleSupported
 import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { getCaliperGeometry, getRimGeometry } from '../../utils/rimGeometry';
-import { measureRim, RimLip } from '../../utils/tireStretch';
+import { getWheelProfiles, WheelProfile } from '../../utils/tireStretch';
 import type { RigWheel, WheelRig } from '../../utils/wheelRig';
 import { acquireDecalMaterial, buildDecals, DecalPatch, decalKey, releaseDecalMaterial } from '../../utils/windowDecals';
 import type { CarDamageRig, DamageAttachment } from './carDamageRig';
@@ -167,14 +167,8 @@ export class CarStyleRig implements DamageAttachment {
   private glow: THREE.Mesh | null = null;
   private state: CarDamageState | null = null;
   private carrier: (partIndex: number) => THREE.Object3D | null = () => null;
-  private lips: Array<[RimLip, RimLip] | null> | null = null;
 
   constructor(private readonly src: CarStyleSources) {}
-
-  /** Measures the factory rims: call before a stretched tyre replaces the factory one */
-  measure(): void {
-    this.lips ??= this.src.wheels?.wheels.map((w) => measureRim(w)) ?? [];
-  }
 
   /** Returns true when anything changed */
   update(kind: ObjectKind, tuning: CarTuning | undefined): boolean {
@@ -229,11 +223,11 @@ export class CarStyleRig implements DamageAttachment {
     });
     this.stockWheels.clear();
     if (!this.src.wheels || (!t.rimStyle && !t.rimColor && !t.caliper)) return;
-    this.measure();
-    this.src.wheels.wheels.forEach((wheel, i) => this.dressWheel(wheel, this.lips?.[i] ?? null, t));
+    const profiles = getWheelProfiles(this.src.wheels);
+    this.src.wheels.wheels.forEach((wheel) => this.dressWheel(wheel, profiles[wheel.index]?.sides ?? null, t));
   }
 
-  private dressWheel(wheel: RigWheel, lips: [RimLip, RimLip] | null, t: CarStyleFields): void {
+  private dressWheel(wheel: RigWheel, lips: WheelProfile['sides'] | null, t: CarStyleFields): void {
     const meshes = (g: THREE.Group) => g.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh);
     const rims = meshes(wheel.rim);
     const calipers = meshes(wheel.fixed).filter(isCaliper);
@@ -252,7 +246,7 @@ export class CarStyleRig implements DamageAttachment {
     const half = (minus.lipX + plus.lipX) / 2;
     const radius = Math.max(minus.lipR, plus.lipR);
     const add = (parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[]) => {
-      // In a group of their own: tyre stretch measures the direct children of the rim group
+      // In a group of their own: the wheel is measured from the direct children of the rim group
       const holder = new THREE.Group();
       holder.name = 'custom-wheel-part';
       const mesh = new THREE.Mesh(geometry, material);
