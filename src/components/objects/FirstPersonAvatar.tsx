@@ -32,7 +32,11 @@ const KebabMesh: React.FC<{
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number];
-}> = React.memo(({ position = [0, 0, 0], rotation = [0, 0, 0], scale = [1, 1, 1] }) => (
+}> = React.memo(({
+  position = [0, 0, 0] as [number, number, number],
+  rotation = [0, 0, 0] as [number, number, number],
+  scale = [1, 1, 1] as [number, number, number],
+}) => (
   <group position={position} rotation={rotation} scale={scale}>
     {/* Crinkled silver foil bottom half */}
     <mesh position={[0, -0.055, 0]} castShadow material={FP_MATS.foil}>
