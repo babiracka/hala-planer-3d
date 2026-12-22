@@ -230,7 +230,7 @@ function polygonArea(poly: Point2[]): number {
   return Math.abs(a) / 2;
 }
 
-export function distToPolyline(x: number, z: number, line: Point2[]): number {
+export function distToPolyline(x: number, z: number, line: ReadonlyArray<readonly [number, number]>): number {
   let best = Infinity;
   for (let i = 0; i < line.length - 1; i++) {
     const [ax, az] = line[i];

@@ -56,7 +56,7 @@ import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { getPoznanTravel, POZNAN_RETURN_SPOTS, subscribePoznanTravel } from './utils/poznanTravel';
-import { isPoznanSide } from './utils/poznanTrack';
+import { isAway } from './utils/s67';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -96,11 +96,11 @@ interface SavedPayload {
   objects: SceneObject[];
 }
 
-/** Cars left at Tor Poznań are back in the yard after a restart */
-function parkPoznanCarsAtHome(objects: SceneObject[]): SceneObject[] {
-  const taken = objects.filter((o) => !isPoznanSide(o.x));
+/** Cars left on the S67 or at Tor Poznań are back in the yard after a restart */
+function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
+  const taken = objects.filter((o) => !isAway(o.x, o.z));
   return objects.map((o) => {
-    if (!isPoznanSide(o.x)) return o;
+    if (!isAway(o.x, o.z)) return o;
     const spot =
       POZNAN_RETURN_SPOTS.find((s) => taken.every((t) => Math.hypot(t.x - s.x, t.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0];
     const home = { ...o, x: spot.x, z: spot.z, rotationY: spot.rotY };
@@ -118,7 +118,7 @@ function loadSavedInitialState(): {
   //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
   const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
-    return { ...fromUrl, objects: parkPoznanCarsAtHome(fromUrl.objects), fromUrl: true };
+    return { ...fromUrl, objects: parkAwayCarsAtHome(fromUrl.objects), fromUrl: true };
   }
 
   // 2. Fallback to localStorage
@@ -143,7 +143,7 @@ function loadSavedInitialState(): {
               },
               ...saved.objects,
             ];
-        return { ...saved, objects: parkPoznanCarsAtHome(objs), fromUrl: false };
+        return { ...saved, objects: parkAwayCarsAtHome(objs), fromUrl: false };
       }
     }
   } catch {

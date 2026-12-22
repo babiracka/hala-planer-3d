@@ -1,7 +1,7 @@
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
-import { clampPoznanWalker, isPoznanSide } from './poznanTrack';
 import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
+import { clampAwayWalker, isAwayOpen } from './s67';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -252,7 +252,8 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
-  if (isPoznanSide(x)) return clampPoznanWalker(x, z, radius, out);
+  // Also just short of the boundary, or nobody could walk across it onto the S67
+  if (isAwayOpen(x, z) || isAwayOpen(x, z + radius)) return clampAwayWalker(x, z, radius, out);
   clampR = radius;
   clampX = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
   clampZ = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
