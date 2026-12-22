@@ -1,5 +1,6 @@
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
+import { HALINA } from './halina';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
 import {
@@ -70,6 +71,10 @@ function registerSmardzow(): void {
         ...SITE_GREEN.map((g): MapArea => ({ kind: g.kind, pts: g.pts })),
         { kind: 'paved', pts: SITE_GATE_APRON },
         { kind: 'paved', pts: rect(PAINT_PAD_RECT) },
+        {
+          kind: 'gravel',
+          pts: rect({ xMin: HALINA.GRAVEL_X_MIN, xMax: HALINA.GRAVEL_X_MAX, zMin: HALINA.GRAVEL_Z_MIN, zMax: HALINA.GRAVEL_Z_MAX }),
+        },
       ],
       lines: [
         ...SITE_WALL_LINES.map((pts): MapLine => ({ kind: 'wall', width: WALL_THICKNESS, pts })),
@@ -85,6 +90,11 @@ function registerSmardzow(): void {
         { pts: rect({ ...bay, zMin: RAMP_Z_MIN, zMax: 0 }), height: 6 },
         { pts: rect({ ...bay, zMin: HALL.WIDTH, zMax: RAMP_Z_MAX }), height: 6 },
         { pts: rect({ ...bay, zMin: 0, zMax: HALL.WIDTH }), height: 6.5, style: 'home' },
+        {
+          pts: rect({ xMin: HALINA.X_MIN, xMax: HALINA.X_MAX, zMin: HALINA.Z_MIN, zMax: HALINA.Z_MAX }),
+          height: HALINA.HEIGHT,
+          style: 'special',
+        },
         {
           pts: rect({ ...PAINT_PAD_RECT, xMax: PAINT_CONTAINER.mouthX }),
           height: PAINT_CONTAINER.height,
@@ -193,6 +203,9 @@ export function registerBuiltInMapLayers(): void {
   registerTorPoznan();
   registerS67();
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
+  registerMapPlace({
+    id: 'halina', name: 'Halina', x: (HALINA.X_MIN + HALINA.X_MAX) / 2, z: (HALINA.Z_MIN + HALINA.Z_MAX) / 2, icon: 'pin',
+  });
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
