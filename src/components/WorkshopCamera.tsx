@@ -82,7 +82,9 @@ export const WorkshopCamera: React.FC<{ focus: WorkshopFocus | null }> = ({ focu
       new THREE.Vector3(v[0] * s * mx, v[1], v[2] * s * mz * near)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.rotY)
         .add(new THREE.Vector3(focus.x, focus.y, focus.z));
-    const underCeiling = (eye: THREE.Vector3) => eye.setY(Math.min(eye.y, HALL.HEIGHT - 0.3));
+    // On a raised lift the lens stops under the ceiling and aims higher instead
+    const eyeTop = HALL.HEIGHT - 0.3;
+    const aimUp = Math.min(0.5, Math.max(0, focus.y + preset.eye[1] - eyeTop) * 0.5);
     // Try the preset, then mirrored to the other side / the other end of the car, so the
     // camera never ends up behind a bay wall (e.g. a car reversed onto the lift)
     const candidates: Array<{ eye: THREE.Vector3; look: THREE.Vector3 }> = [];
@@ -90,8 +92,10 @@ export const WorkshopCamera: React.FC<{ focus: WorkshopFocus | null }> = ({ focu
     const steps = focus.view === 'rear' ? [1, 0.85, 0.7] : [1];
     const ends = [1, -1].flatMap((mz) => steps.flatMap((near) => [1, -1].map((mx) => [mx, mz, near])));
     for (const [mx, mz, near] of ends) {
-      const eye = underCeiling(toWorld(preset.eye, scale, mx, mz, near));
+      const eye = toWorld(preset.eye, scale, mx, mz, near);
+      eye.y = Math.min(eye.y, eyeTop);
       const look = toWorld(preset.look, scale, mx, mz);
+      look.y += aimUp;
       // The menu covers the left part of the screen: slide the view left so the car sits right of it
       const viewDir = look.clone().sub(eye).setY(0).normalize();
       const screenLeft = new THREE.Vector3(viewDir.z, 0, -viewDir.x);
