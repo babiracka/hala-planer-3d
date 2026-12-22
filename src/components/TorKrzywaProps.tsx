@@ -330,9 +330,9 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
       }
     }
 
-    // 4. 5 TALL WHITE FLAGPOLES WITH RACING FLAGS
+    // 4. 5 TALL WHITE FLAGPOLES WITH RACING FLAGS (spaced along X = 100.5..118.1, leaving X = 119..129 exit open!)
     for (let f = 0; f < 5; f++) {
-      const fx = 100.5 + f * 7.2;
+      const fx = 100.5 + f * 4.4;
       const fz = 263.5;
       b.addCylinder(0.06, 0.08, 8.2, 6, fx, y0 + 4.1, fz, '#f1f5f9');
       const isCheckered = f % 2 === 1;
