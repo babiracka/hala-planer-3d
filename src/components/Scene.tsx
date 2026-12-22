@@ -23,6 +23,7 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
+import { carLightFlags, localCarLights, publishLocalCarLights } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -71,7 +72,9 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarAudio } from './CarAudio';
+import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { ChatBubbles } from './ChatBubbles';
@@ -879,6 +882,7 @@ const WalkthroughController: React.FC<{
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
     if (!localCarSampleRef.current || now - lastNetSendTime.current < 0.05) return;
     lastNetSendTime.current = now;
+    const lights = localCarLights.carId === carId ? localCarLights.flags : 0;
     const b = bogdanRuntime;
     const shuttle = b.bogdanId && b.phase !== 'idle' && b.phase !== 'prompt';
     localCarSampleRef.current({
@@ -894,7 +898,14 @@ const WalkthroughController: React.FC<{
       vx,
       vz,
       speed: Math.hypot(vx, vz),
-      engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
+      engine: [
+        localEngine.gear,
+        Math.round(localEngine.rpm),
+        Math.round(localEngine.load * 100) / 100,
+        localEngine.onLimiter ? 1 : 0,
+        localPopCounter(),
+      ],
+      ...(lights ? { lights } : null),
       ...(shuttle
         ? { rig: rigPacket(b.bogdanId!, b.bx, b.bz, b.bRotY) }
         : rig.hitch === carId ? { rig: rigPacket(carId, ds.x, ds.z, ds.rotY) } : null),
@@ -1459,6 +1470,7 @@ const WalkthroughController: React.FC<{
 
       let crankShakeX = 0;
       let crankShakeY = 0;
+      publishLocalCarLights(activeCarId, 0);
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
@@ -1633,6 +1645,9 @@ const WalkthroughController: React.FC<{
 
       // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
       stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+      // The Trabant goes nowhere, but its brake pedal works
+      const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
+      publishLocalCarLights(activeCarId, lights);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -1826,8 +1841,15 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const rpmFrac = Math.min(0.96, localEngine.rpm / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
-            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp(-20 * dt));
+            const dialRpm = (getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000;
+            let rpmFrac = Math.min(1.03, localEngine.rpm / dialRpm);
+            if (localEngine.onLimiter) {
+              // A swapped engine may rev past the end of the dial: bounce there too instead of standing still
+              const limiterRpm = engineSoundParams(car).limiterRpm;
+              rpmFrac = Math.min(1.03, limiterRpm / dialRpm) * (localEngine.rpm / limiterRpm);
+            }
+            // Quicker on the limiter, or the needle's own damping would swallow the bouncing
+            tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp((localEngine.onLimiter ? -70 : -20) * dt));
             rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
           }
 
@@ -2463,6 +2485,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
+      <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
 
@@ -2499,6 +2522,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         carOccupants={carOccupants}
         carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
+        gateOpen={gateOpen}
       />
       <WeatherEffects cameraMode={cameraMode} />
 

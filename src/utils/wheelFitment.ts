@@ -143,6 +143,7 @@ export function getWheelRanges(kind: ObjectKind, t: WheelFields): Record<keyof W
  */
 const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [number, number] }>> = {
   mazda_mx5_nb: { front: [50, 60], rear: [32, 95] },
+  mazda_mx5_na: { front: [14, 26], rear: [13, 26] },
   bmw_e46_coupe: { front: [-27, 31], rear: [-8, 11] },
   bmw_e46_compact: { front: [-26, 33], rear: [-7, 8] },
   subaru_forester_mk2: { front: [-2, 74], rear: [-2, 89] },

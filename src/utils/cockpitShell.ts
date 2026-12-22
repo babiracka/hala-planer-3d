@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getSprungBody } from './sprungBody';
 import { BODY_KIT_MESH_NAME } from './bodyKit';
+import { CAR_LIGHTS_NAME } from './carLights';
 import type { CockpitSpec, CutBox, ShellSpec } from './cockpitSpecs';
 
 /**
@@ -116,7 +117,8 @@ export class CockpitShell {
   private collect(body: THREE.Object3D): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
     const visit = (o: THREE.Object3D) => {
-      if (!o.visible) return;
+      // The glowing lamps switch on and off all the time and are no part of the cabin
+      if (!o.visible || o.name === CAR_LIGHTS_NAME) return;
       const mesh = o as THREE.Mesh;
       // The invisible shadow proxy is the only body mesh that casts shadows; body kit parts sit outside
       // the cabin and stay as they are (a bonnet scoop is visible from the driver's seat)

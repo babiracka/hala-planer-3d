@@ -10,6 +10,7 @@ import {
   stepEngine,
 } from './engineModel';
 import { getPaintBayCarId } from './paintContainer';
+import { countLocalPops, flushPops } from './exhaustPops';
 import { clearShiftRequests, isManualGearbox, takeShiftRequest } from './gearboxSettings';
 
 /**
@@ -25,10 +26,12 @@ const input: EngineInput = {
   throttle: 0,
   brake: 0,
   driveSlip: 0,
+  wheelspin: 0,
   clutchKick: 0,
   crankHeld: false,
   broken: false,
   drifting: false,
+  slideAngle: 0,
   governor: 1,
   manual: false,
   shift: 0,
@@ -100,19 +103,25 @@ export function stepLocalDrivetrain(
     (driftSpec.drivetrain === 'RWD' ? rear : driftSpec.drivetrain === 'FWD' ? front : Math.max(rear, front)) *
     // Handbrake slides aren't wheelspin
     (handbrake ? 0.3 : 1);
+  const spin = ds.wheelSpin;
+  const spinFront = (spin[0] + spin[1]) / 2;
+  const spinRear = (spin[2] + spin[3]) / 2;
+  input.wheelspin =
+    driftSpec.drivetrain === 'RWD' ? spinRear : driftSpec.drivetrain === 'FWD' ? spinFront : Math.max(spinFront, spinRear);
   input.clutchKick = clutchKick;
   input.broken = broken;
   input.crankHeld = broken && (throttle > 0 || brake > 0);
   input.drifting = ds.isDrifting;
+  input.slideAngle = ds.slipAngleDeg;
   // Held back by the hall speed limit: only a little gas is needed, so the engine settles down
   input.governor = ds.vFwd > driftSpec.maxSpeedInside * 0.95 && isPositionInsideHall(ds.x, ds.z) ? 0.3 : 1;
   input.manual = manual;
   input.shift = shift;
   // CarAudio empties these every frame; with the sound off nobody does
-  st.pendingPops = 0;
   st.pendingCoughs = 0;
   st.pendingBlowOff = 0;
   stepEngine(st, spec, input, dt);
+  countLocalPops(flushPops(car.id, st, spec, performance.now()));
 
   localDrive.manual = manual;
   localDrive.gear = st.gear;

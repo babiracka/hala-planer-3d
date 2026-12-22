@@ -9,7 +9,9 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource, TailgateLimits } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
+import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
+import { CarStyleRig, carStyleMaterials } from './carStyleRig';
 import { applyCarPaint } from './carPaint';
 import type { CarTuning } from '../../utils/carTuning';
 import type { PaintFinish } from '../../utils/paintFinish';
@@ -17,7 +19,8 @@ import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
 import { releaseTireStretch } from '../../utils/tireStretch';
-import { attachMx5NaCustomKit, isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
+import { areHeadlightsOn } from '../../utils/carLights';
+import { isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
 import {
   FIXED_WHEEL_PART_RE,
   WheelPart,
@@ -67,13 +70,13 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     keepMirrorWidth: true,
   },
   mazda_mx5_na: {
-    url: '/models/mazda_miata_mx-5_na.glb',
+    url: '/models/miata_na_DW7LL88_lights_closed.glb',
     yawOffset: 0,
-    paintKeywords: ['material.002'],
+    paintKeywords: ['paint_glossblack'],
     keepMirrorWidth: true,
-    popupMeshPrefix: 'cube.007',
-    popupPivotNode: 'empty.005',
-    tireMaterial: 'material.014',
+    popupMeshPrefix: 'popup_',
+    popupPivotNode: 'popup_l',
+    tireMaterial: 'tyre_rubber',
     preciseBounds: true,
   },
   bmw_e46_compact: {
@@ -147,7 +150,7 @@ const DRACO_DECODER_PATH = '/draco/';
 
 // Preload all shared GLB assets immediately with self-hosted Draco decoder
 useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mazda_miata_mx-5_na.glb', DRACO_DECODER_PATH);
+useGLTF.preload('/models/miata_na_DW7LL88_lights_closed.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
@@ -412,16 +415,20 @@ function getOrBuildCarTemplate(
         popupPaintGeoms.push(baked);
       } else {
         const origStd = mat as THREE.MeshStandardMaterial;
-        const isLens = matName.includes('material.008') || matName.includes('material.009');
+        const isLens = matName.includes('lens');
+        const isBulb = matName.includes('bulb');
         const pMat = new THREE.MeshStandardMaterial({
-          color: isLens ? '#f8fafc' : origStd.color ? origStd.color.clone() : new THREE.Color('#181a1f'),
-          emissive: isLens ? new THREE.Color('#fff7d6') : new THREE.Color('#000000'),
-          emissiveIntensity: isLens ? 0.65 : 0,
-          roughness: isLens ? 0.14 : 0.55,
-          metalness: isLens ? 0.35 : 0.2,
-          transparent: matName.includes('material.008'),
-          opacity: matName.includes('material.008') ? 0.65 : 1,
+          color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
+          emissive: isBulb ? new THREE.Color('#fff5d6') : origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
+          emissiveIntensity: isBulb ? 1.4 : (origStd.emissiveIntensity ?? 0),
+          roughness: isLens ? 0.1 : Math.max(0.25, origStd.roughness ?? 0.5),
+          metalness: isLens ? 0.2 : Math.min(0.85, origStd.metalness ?? 0.2),
+          map: origStd.map ?? null,
+          transparent: isLens,
+          opacity: isLens ? 0.32 : 1,
+          depthWrite: !isLens,
         });
+        pMat.name = mat.name;
         popupStaticParts.push({ geometry: baked, material: pMat });
       }
       return;
@@ -499,7 +506,8 @@ function getOrBuildCarTemplate(
 
     const tempStd = new THREE.MeshStandardMaterial({
       color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
-      emissive: origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
+      // The E46's lamp glass glows by itself in the file; lamps are lit by carLightRig
+      emissive: origStd.emissive && matName !== 'light' ? origStd.emissive.clone() : new THREE.Color('#000000'),
       emissiveIntensity: origStd.emissiveIntensity ?? 1,
       roughness: isGlass ? 0.12 : Math.max(0.35, origStd.roughness ?? 0.55),
       metalness: isGlass ? 0.14 : Math.min(0.45, origStd.metalness ?? 0.15),
@@ -580,13 +588,13 @@ function getOrBuildCarTemplate(
   for (const bucket of staticBuckets.values()) {
     const mergedList = safeMergeGeometries(bucket.geoms);
     for (const g of mergedList) {
-      staticParts.push({
-        geometry: g,
-        wheel: bucket.wheel,
-        wheelIndex: bucket.wheelIndex,
-        wheelPart: bucket.wheelPart,
-        material: bucket.material,
-      });
+      const { wheel, wheelIndex, wheelPart, material } = bucket;
+      const lamps = !wheel && isWindow(material) ? splitHeadlights(g, spec.length, spec.height) : null;
+      staticParts.push({ geometry: g, wheel, wheelIndex, wheelPart, material });
+      if (!lamps) continue;
+      const lampGlass = material.clone();
+      lampGlass.name = 'headlight_glass';
+      staticParts.push({ geometry: lamps, wheel, wheelIndex, wheelPart, material: lampGlass });
     }
   }
 
@@ -607,6 +615,49 @@ function getOrBuildCarTemplate(
 
   templateCache.set(cacheKey, template);
   return template;
+}
+
+/**
+ * Some models (Mini) use one glass for windows and headlights. Takes the headlights out of the geometry, so
+ * tinting the windows leaves them clear; null when there are none.
+ */
+function splitHeadlights(g: THREE.BufferGeometry, length: number, height: number): THREE.BufferGeometry | null {
+  const pos = g.getAttribute('position');
+  const count = g.index ? g.index.count : pos.count;
+  const at = (i: number) => (g.index ? g.index.getX(i) : i);
+  const windows: number[] = [];
+  const lamps: number[] = [];
+  for (let i = 0; i + 2 < count; i += 3) {
+    const tri = [at(i), at(i + 1), at(i + 2)];
+    const y = (pos.getY(tri[0]) + pos.getY(tri[1]) + pos.getY(tri[2])) / 3;
+    const z = (pos.getZ(tri[0]) + pos.getZ(tri[1]) + pos.getZ(tri[2])) / 3;
+    (z > length * 0.33 && y < height * 0.62 ? lamps : windows).push(...tri);
+  }
+  if (lamps.length === 0 || windows.length === 0) return null;
+  const out = g.clone();
+  out.setIndex(lamps);
+  g.setIndex(windows);
+  return out;
+}
+
+const WINDOW_GLASS_RE = /window|vitres|translucent_glass/;
+const isWindow = (m: THREE.Material) => m.transparent && WINDOW_GLASS_RE.test(m.name.toLowerCase());
+const scanCache = new WeakMap<CarModelTemplate, BodyScan>();
+
+/** Lazily slice a template's body (first fitted part that is laid on the skin of any car of this kind) */
+function getOrBuildScan(template: CarModelTemplate, height: number): BodyScan {
+  let scan = scanCache.get(template);
+  if (!scan) {
+    const sources = [
+      ...template.paintParts.filter((p) => !p.wheel).map((p) => ({ geometry: p.geometry, window: false })),
+      ...template.staticParts
+        .filter((p) => !p.wheel)
+        .map((p) => ({ geometry: p.geometry, window: isWindow(p.material) })),
+    ];
+    scan = new BodyScan(sources, template.wheelZones, height + 0.1);
+    scanCache.set(template, scan);
+  }
+  return scan;
 }
 
 const damageSplitCache = new WeakMap<CarModelTemplate, DamageSplit>();
@@ -638,6 +689,8 @@ interface GlbCarMeshProps {
   ceilingWarning: boolean;
   /** Workshop modifications, posed through the wheel rig (see carTuningPose) */
   tuning?: CarTuning;
+  /** Height of the car above the floor on a lift: light from under the car stays on the floor */
+  liftElevation?: number;
   paintFinish: PaintFinish;
 }
 
@@ -648,6 +701,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   selected,
   ceilingWarning,
   tuning,
+  liftElevation = 0,
   paintFinish,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
@@ -659,7 +713,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials, damageRig, bodyKit, popupGroup } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig, bodyKit, carStyle, popupGroup } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
@@ -745,19 +799,23 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       sprung.add(popups);
     }
 
-    // Custom HKS front bumper + Bomex side skirts + chrome "おもしろい" + silver Advan SA3R rims for MX-5 NA
-    if (kind === 'mazda_mx5_na' && paintMats[0]) {
-      attachMx5NaCustomKit(sprung, paintMats[0], wheelRig);
-    }
-
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
     // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
     const kitPaint = new THREE.MeshStandardMaterial();
     paintMats.push(kitPaint);
-    const kit = new BodyKitRig(sprung, kitPaint);
-    rig.attachment = kit;
+    const kit = new BodyKitRig(sprung, kitPaint, () => getOrBuildScan(template, CATALOG[kind].height));
+    const glass = template.staticParts.filter((p) => !p.wheel && isWindow(p.material)).map((p) => p.material as THREE.MeshStandardMaterial);
+    const style = new CarStyleRig({
+      root,
+      sprung,
+      wheels: wheelRig,
+      damage: rig,
+      glass,
+      scan: () => getOrBuildScan(template, CATALOG[kind].height),
+    });
+    rig.attachments.push(kit, style);
 
-    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, popupGroup: popups };
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, carStyle: style, popupGroup: popups };
   }, [template, kind]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
@@ -793,9 +851,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
   const popupAngleRef = useRef(0);
   useFrame((_, delta) => {
-    // Smooth pop-up headlights animation on key '1' (click on -> -47°, click off -> 0° flush with hood)
+    // Smooth pop-up headlights animation: up with the lights on, or on key '1' (click on -> -48°, click off -> 0° flush with hood)
     if (popupGroup) {
-      const targetAngle = isPopupHeadlightsOpen() ? -0.82 : 0;
+      const targetAngle = isPopupHeadlightsOpen() || areHeadlightsOn(popupGroup) ? -0.838 : 0;
       if (Math.abs(popupAngleRef.current - targetAngle) > 0.001) {
         const step = 1 - Math.exp(-9 * Math.min(delta, 0.05));
         popupAngleRef.current += (targetAngle - popupAngleRef.current) * step;
@@ -824,6 +882,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
     apply(getBodyKitMaterial());
+    for (const mat of carStyleMaterials()) apply(mat);
     apply(getRimMaterial());
   });
 
@@ -832,6 +891,12 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     if (bodyKit.update(kind, tuning)) requestShadowMapUpdate(2);
   }, [bodyKit, kind, tuning]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
+
+  // Stickers, tint, calipers, underglow
+  useEffect(() => {
+    if (carStyle.update(kind, tuning)) requestShadowMapUpdate(2);
+  }, [carStyle, kind, tuning]);
+  useEffect(() => () => carStyle.dispose(), [carStyle]);
 
   // Free this car's reshaped tyres and rims on unmount (declared before the pose effect, which rebuilds them)
   useEffect(() => {
@@ -848,6 +913,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     applyTuningPose(wrapper, (wrapper.userData.wheelRig as WheelRig | undefined) ?? null, kind, tuning);
     requestShadowMapUpdate(2);
   }, [wrapper, kind, tuning]);
+
+  // After the pose: the floor is below the car by its ride height and the lift
+  useEffect(() => carStyle.place(liftElevation), [carStyle, liftElevation, tuning]);
 
   return <primitive object={wrapper} />;
 });
