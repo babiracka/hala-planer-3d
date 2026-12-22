@@ -358,6 +358,17 @@
   color: var(--amber);
 }
 
+/* Body kit names are longer than numbers: they wrap instead of leaving the panel */
+.tw-row-value.is-text {
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.tw-row.is-locked {
+  opacity: 0.45;
+}
+
 .tw-row.is-shaking {
   animation: tw-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
   border-color: rgba(239, 68, 68, 0.7);

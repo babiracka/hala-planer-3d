@@ -1,6 +1,7 @@
 import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
+import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
 
@@ -9,7 +10,7 @@ import type { DifferentialKind } from './tireModel';
  * tuning pozostaje poprawny także po zmianie rodzaju auta przy tym samym id (inne fabryczne opony).
  * Brak pola `tuning` w obiekcie = auto fabryczne.
  */
-export interface CarTuning {
+export interface CarTuning extends BodyKitFields {
   /** Zmiana prześwitu (mm). Ujemna = obniżenie */
   rideHeightMm: number;
   /** Pochylenie kół (stopnie). Ujemne = góra koła do środka auta */
@@ -52,6 +53,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineStage: 0,
   turbo: false,
   exhaust: 0,
+  ...DEFAULT_BODY_KIT,
   differential: 0,
   tireCompound: 0,
 });
@@ -65,6 +67,16 @@ export interface NumericRange {
   max: number;
   step: number;
 }
+
+const variantRange = (count: number): NumericRange => ({ min: 0, max: count - 1, step: 1 });
+
+/** Every kit part's variant and finish: 0..n-1 */
+const BODY_KIT_LIMITS = Object.fromEntries(
+  KIT_PARTS.flatMap((p) => [
+    [p.id, variantRange(p.variants.length)],
+    [kitFinishKey(p.id), variantRange(KIT_FINISHES.length)],
+  ])
+) as Record<keyof BodyKitFields, NumericRange>;
 
 /** Twarde limity (walidacja importu / linku / multiplayera i suwaki w menu) */
 export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
@@ -81,6 +93,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   rimDeltaIn: { min: -2, max: 4, step: 1 },
   engineStage: { min: 0, max: 3, step: 1 },
   exhaust: { min: 0, max: 2, step: 1 },
+  ...BODY_KIT_LIMITS,
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
 };
@@ -165,8 +178,10 @@ export function tireOuterDiameterMm(s: TireSize): number {
 export function tunedCarHeight(kind: ObjectKind, t: CarTuning | undefined): number {
   const base = CATALOG[kind].height;
   if (!t) return base;
+  // A wing or roof spoiler can stand higher than the roof
+  const kit = bodyKitExtraHeight(kind, base, t);
   const wheelRise = (tireOuterDiameterMm(getTireSize(kind, t)) - tireOuterDiameterMm(getStockTire(kind))) / 2000;
-  return base + t.rideHeightMm / 1000 + wheelRise;
+  return base + kit + t.rideHeightMm / 1000 + wheelRise;
 }
 
 export function formatTireSize(s: TireSize): string {
@@ -205,6 +220,8 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
   }
   out.tireStretch = o.tireStretch === true;
   out.turbo = o.turbo === true;
+  // A finish without its part would make an untouched car count as modified
+  for (const p of KIT_PARTS) if (out[p.id] === 0) out[kitFinishKey(p.id)] = 0;
   return isStockTuning(out) ? undefined : out;
 }
 
@@ -224,6 +241,18 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'engineStage',
   'turbo',
   'exhaust',
+  'frontLip',
+  'frontLipFinish',
+  'rearLip',
+  'rearLipFinish',
+  'sideSkirts',
+  'sideSkirtsFinish',
+  'hoodScoop',
+  'hoodScoopFinish',
+  'wing',
+  'wingFinish',
+  'spoiler',
+  'spoilerFinish',
   'differential',
   'tireCompound',
 ];
@@ -330,6 +359,7 @@ export function tuningPrice(t: CarTuning): number {
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
   if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
   if (t.tireStretch) p += 300;
+  p += bodyKitPrice(t);
   p += DIFFERENTIAL_OPTIONS[t.differential].price + TIRE_COMPOUNDS[t.tireCompound].price;
   return p;
 }
@@ -382,6 +412,7 @@ export function applyTuningToDriftSpec(
 
   const t = tuning;
   const eng = engineMultipliers(t);
+  const aero = bodyKitAero(t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
   // Bigger wheel = longer gearing: more top speed, less pull
@@ -403,7 +434,9 @@ export function applyTuningToDriftSpec(
     engineAccel: (base.engineAccel * eng.accel) / gearing,
     maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
     // Power alone sets the outdoor top speed, so the longer gearing pays off as a slightly higher V-max
-    aeroDrag: base.aeroDrag / gearing,
+    aeroDrag: (base.aeroDrag * aero.drag) / gearing,
+    downforceFront: aero.frontDown,
+    downforceRear: aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
     frontGrip: base.frontGrip * widthGrip * stretchGrip * compound.front * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
     // Rear toe-in calms the rear, toe-out makes it nervous

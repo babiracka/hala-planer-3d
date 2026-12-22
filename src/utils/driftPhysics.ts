@@ -1,3 +1,4 @@
+import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
@@ -17,6 +18,9 @@ export interface CarDriftSpec {
   maxSpeedOutside: number;
   /** Air drag: deceleration = aeroDrag * v^2 (1/m) */
   aeroDrag: number;
+  /** Downforce of fitted aero parts: grip gained per (m/s)^2 on each axle (see downforceGrip in bodyKit.ts) */
+  downforceFront?: number;
+  downforceRear?: number;
   /** Top forward speed inside the hall (m/s) */
   maxSpeedInside: number;
   /** Max reverse speed (m/s, positive magnitude) */
@@ -834,8 +838,8 @@ export function stepDriftPhysics(
       nextVz = ds.vz + dVz * ease;
     } else {
       // Full 2D Bicycle Slip-Angle Physics with exact world-frame velocity integration!
-      let rearGripMult = driftSpec.rearGrip * sc.rearLat;
-      let frontGripMult = driftSpec.frontGrip * sc.frontLat;
+      let rearGripMult = driftSpec.rearGrip * sc.rearLat * downforceGrip(driftSpec.downforceRear, speedMag);
+      let frontGripMult = driftSpec.frontGrip * sc.frontLat * downforceGrip(driftSpec.downforceFront, speedMag);
       // Load transfer, traction already used and wheelspin (tireModel.ts)
       rearGripMult *= tires.rearLat;
       frontGripMult *= tires.frontLat;
