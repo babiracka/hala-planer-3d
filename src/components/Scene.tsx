@@ -1660,8 +1660,9 @@ const WalkthroughController: React.FC<{
       }
     }
 
-    // Standing right at the sofa: E means the sofa, not the car parked behind us
-    if (closestSofaId && closestSofaDist < closestEdgeDist) closestCarId = null;
+    // Clearly closer to the sofa: E means the sofa, not the car parked behind us. Otherwise the car
+    // wins, so that one can always get back into the car one has just left
+    if (closestSofaId && closestSofaDist + 0.4 < closestEdgeDist) closestCarId = null;
 
     if (closestCarId !== lastNearbyId.current) {
       lastNearbyId.current = closestCarId;
