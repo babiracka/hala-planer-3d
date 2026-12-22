@@ -9,7 +9,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createInitialLayout } from './data/initialLayout';
+import { createHalinaInitialObjects, createInitialLayout } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -132,9 +132,10 @@ function loadSavedInitialState(): {
     if (raw) {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (saved && saved.objects.length > 0) {
-        // Ensure Bogdan's BMW F11 + trailer is present outside the hall even on older saved layouts
+        // Ensure Bogdan's BMW F11 + trailer and Halina's default objects exist even on older saved layouts
         const hasBogdan = saved.objects.some((o) => o.kind === 'bmw_f11_laweta');
-        const objs = hasBogdan
+        const hasHalina = saved.objects.some((o) => o.id.startsWith('halina-'));
+        let objs = hasBogdan
           ? saved.objects
           : [
               {
@@ -148,6 +149,9 @@ function loadSavedInitialState(): {
               },
               ...saved.objects,
             ];
+        if (!hasHalina) {
+          objs = [...objs, ...createHalinaInitialObjects()];
+        }
         return { ...saved, objects: parkAwayCarsAtHome(objs), fromUrl: false };
       }
     }
