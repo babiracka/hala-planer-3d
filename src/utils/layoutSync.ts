@@ -4,7 +4,6 @@ import { keepNewerTrailer } from './trailer';
 
 export interface LayoutState {
   objects: SceneObject[];
-  liftHeight: number;
 }
 
 /**
@@ -23,7 +22,7 @@ export function rebaseLocalEdits(
   incoming: LayoutState
 ): { result: LayoutState; baseline: LayoutState } {
   const incomingObjects = mergePreservingRefs(current.objects, incoming.objects);
-  const newBaseline: LayoutState = { objects: incomingObjects, liftHeight: incoming.liftHeight };
+  const newBaseline: LayoutState = { objects: incomingObjects };
   if (!baseline) {
     return { result: newBaseline, baseline: newBaseline };
   }
@@ -39,11 +38,8 @@ export function rebaseLocalEdits(
     if (!currentIds.has(id)) localDeletes.add(id);
   }
 
-  const liftHeight =
-    current.liftHeight !== baseline.liftHeight ? current.liftHeight : incoming.liftHeight;
-
   if (localEdits.size === 0 && localDeletes.size === 0) {
-    return { result: { objects: incomingObjects, liftHeight }, baseline: newBaseline };
+    return { result: { objects: incomingObjects }, baseline: newBaseline };
   }
 
   const seen = new Set<string>();
@@ -60,9 +56,16 @@ export function rebaseLocalEdits(
     if (!seen.has(id) && !baselineById.has(id)) objects.push(o);
   }
   return {
-    result: { objects: mergePreservingRefs(current.objects, objects), liftHeight },
+    result: { objects: mergePreservingRefs(current.objects, objects) },
     baseline: newBaseline,
   };
+}
+
+/** A lift changed by an older version doesn't say how high it is: it stays where it was */
+function keepLiftHeight(applied: SceneObject, known: SceneObject): SceneObject {
+  return applied.liftHeight === undefined && known.liftHeight !== undefined
+    ? { ...applied, liftHeight: known.liftHeight }
+    : applied;
 }
 
 /** Replaces one object in both the local state and the baseline with the same new object. */
@@ -83,28 +86,23 @@ export interface LayoutEdit {
   /** Objects created by this player */
   added: SceneObject[];
   removed: string[];
-  /** Present only when the lift height was changed */
-  liftHeight?: number;
 }
 
 export function diffLayout(current: LayoutState, baseline: LayoutState): LayoutEdit {
   const baselineById = new Map(baseline.objects.map((o) => [o.id, o]));
   const currentIds = new Set(current.objects.map((o) => o.id));
-  const edit: LayoutEdit = {
+  return {
     changed: current.objects.filter((o) => baselineById.has(o.id) && baselineById.get(o.id) !== o),
     added: current.objects.filter((o) => !baselineById.has(o.id)),
     removed: baseline.objects.filter((o) => !currentIds.has(o.id)).map((o) => o.id),
   };
-  if (current.liftHeight !== baseline.liftHeight) edit.liftHeight = current.liftHeight;
-  return edit;
 }
 
 export function isEmptyEdit(edit: LayoutEdit): boolean {
   return (
     edit.changed.length === 0 &&
     edit.added.length === 0 &&
-    edit.removed.length === 0 &&
-    edit.liftHeight === undefined
+    edit.removed.length === 0
   );
 }
 
@@ -118,7 +116,7 @@ export function applyLayoutEdit(state: LayoutState, edit: LayoutEdit): LayoutSta
     if (removed.has(o.id)) continue;
     seen.add(o.id);
     const changed = changedById.get(o.id);
-    objects.push(changed ? keepNewerTrailer(changed, o) : o);
+    objects.push(changed ? keepLiftHeight(keepNewerTrailer(changed, o), o) : o);
   }
   // Changes to objects that are gone (deleted by someone else) are dropped; only additions add
   for (const o of edit.added) {
@@ -126,5 +124,5 @@ export function applyLayoutEdit(state: LayoutState, edit: LayoutEdit): LayoutSta
     seen.add(o.id);
     objects.push(o);
   }
-  return { objects, liftHeight: edit.liftHeight ?? state.liftHeight };
+  return { objects };
 }

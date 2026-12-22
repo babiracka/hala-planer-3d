@@ -36,7 +36,7 @@ import {
 } from '../../types';
 import { computeWallDistances, YARD } from '../../utils/geometry';
 import type { AutosaveEntry } from '../../utils/autosave';
-import type { LiftOccupancy } from '../../utils/liftOccupancy';
+import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
@@ -62,7 +62,7 @@ interface SidebarProps {
   transformMode: TransformMode;
   onTransformModeChange: (mode: TransformMode) => void;
   liftCars: LiftOccupancy;
-  onPlaceCarOnLift: (carId: string) => void;
+  onPlaceCarOnLift: (carId: string, preferredLiftId?: string) => void;
   onDriveCar: (carId: string) => void;
   showTurningPath: boolean;
   onToggleTurningPath: () => void;
@@ -202,14 +202,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [selectedCarPath, turnProgress]
   );
 
-  const primaryLift = useMemo(
-    () => objects.find((o) => o.kind === 'ravaglioli_kps32') ?? null,
-    [objects]
-  );
+  // The selected lift, else the one under the selected car, else the first
+  const shownLift = useMemo(() => {
+    const lifts = objects.filter((o) => o.kind === 'ravaglioli_kps32');
+    const underCar = selectedId && liftOfCar(liftCars, selectedId);
+    return lifts.find((o) => o.id === selectedId) ?? lifts.find((o) => o.id === underCar) ?? lifts[0] ?? null;
+  }, [objects, liftCars, selectedId]);
 
   const carOnLift = useMemo(
-    () => (primaryLift && objects.find((o) => o.id === liftCars.get(primaryLift.id))) || null,
-    [primaryLift, objects, liftCars]
+    () => (shownLift && objects.find((o) => o.id === liftCars.get(shownLift.id))) || null,
+    [shownLift, objects, liftCars]
   );
 
   const cars = useMemo(
@@ -217,15 +219,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [objects]
   );
 
-  // Offered when the lift is empty: the selected car, else the tallest one (a ceiling test)
+  // Offered: the selected car (any free lift will do), else for an empty lift the tallest one (a ceiling test)
   const liftPlacement = useMemo(() => {
-    if (!primaryLift) return null;
+    if (!shownLift) return null;
     if (selectedObj && CATALOG[selectedObj.kind].category === 'car') {
+      if (liftOfCar(liftCars, selectedObj.id)) return null;
       return { carId: selectedObj.id, label: `Wstaw ${selectedObj.label} na podnośnik` };
     }
-    const tallest = [...cars].sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
+    if (carOnLift) return null;
+    const tallest = cars.filter((c) => !liftOfCar(liftCars, c.id)).sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
     return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik (test sufitu)' };
-  }, [primaryLift, selectedObj, cars]);
+  }, [shownLift, carOnLift, selectedObj, cars, liftCars]);
 
   const deg = selectedObj
     ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
@@ -310,9 +314,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             {tab === 'inspector' && (
               <>
                 <LiftStatusCard
+                  lift={shownLift}
                   carOnLift={carOnLift}
                   placeCar={liftPlacement}
-                  onPlaceCarOnLift={onPlaceCarOnLift}
+                  onPlaceCarOnLift={(carId) => onPlaceCarOnLift(carId, shownLift?.id)}
                 />
 
                 {/* Selected Object Inspector */}
