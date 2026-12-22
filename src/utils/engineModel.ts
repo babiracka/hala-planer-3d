@@ -14,7 +14,7 @@ import { fittedIntake, INTAKE, IntakeId, intakePull, takesBlowOff } from './inta
  * rev limiter, idle hunting, and start / stall sequences.
  */
 
-export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin';
+export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v6' | 'v8' | 'twoStrokeTwin' | 'rotary';
 export type GearboxKind = 'manual' | 'cvt';
 
 export interface EngineSpec {
@@ -22,7 +22,7 @@ export interface EngineSpec {
   name: string;
   layout: EngineLayout;
   cylinders: number;
-  /** 4-stroke fires every other revolution, 2-stroke every revolution */
+  /** 4-stroke fires every other revolution, 2-stroke every revolution (so does each rotor of a Wankel) */
   strokes: 2 | 4;
   idleRpm: number;
   redlineRpm: number;
@@ -154,6 +154,32 @@ const M51: EngineSpec = {
   clatter: 1,
 };
 
+/** Twin-rotor Wankel with a turbo: buzzes instead of growling, revs like nothing else, brap-brap at idle */
+const WANKEL: EngineSpec = {
+  ...BASE,
+  name: 'Mazda 13B-T',
+  layout: 'rotary',
+  cylinders: 2,
+  strokes: 2,
+  bodyHz: 320,
+  idleRpm: 900,
+  redlineRpm: 7600,
+  limiterRpm: 7900,
+  revRate: 11500,
+  lugBelow: 0.54,
+  shiftAt: 0.95,
+  crankTime: 1,
+  volume: 1,
+  rasp: 0.85,
+  brightness: 7,
+  uneven: 0.24,
+  rolloff: 0.52,
+  burble: 0.08,
+  breath: 0.6,
+  popChance: 0.9,
+  turbo: 0.75,
+};
+
 /** Factory engines */
 export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 1.8 BP-ZE: eager, bright, a bit of induction rasp, likes to pop on lift-off
@@ -280,6 +306,11 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
   bmw_f11_laweta: BOGDAN_DIESEL,
   range_rover_p38: M51,
+  mazda_rx7_fc: WANKEL,
+  // Twin-cam V6 with a small turbo on each bank: deep, smooth, a bit nasal when it pulls
+  nissan_300zx: { ...BASE, name: 'Nissan VG30DETT', layout: 'v6', cylinders: 6, bodyHz: 155, idleRpm: 750, redlineRpm: 7000, limiterRpm: 7200, revRate: 7800, lugBelow: 0.42, crankTime: 0.8, volume: 0.95, rasp: 0.46, brightness: 3.8, uneven: 0.1, rolloff: 0.95, burble: 0.12, breath: 0.42, popChance: 0.45, turbo: 0.75 },
+  // Old single-cam four: low, soft and unhurried
+  mazda_929_hb: { ...BASE, name: 'Mazda FE 2.0i', bodyHz: 195, idleRpm: 800, redlineRpm: 6000, limiterRpm: 6250, revRate: 6200, volume: 0.76, rasp: 0.34, brightness: 3.2, uneven: 0.14, rolloff: 1.05, breath: 0.32, popChance: 0.15 },
   // Small 2.0 six: short stroke per cylinder, revs freely, creamy and quiet until the last thousand
   lexus_is200: {
     ...BASE,
@@ -385,6 +416,11 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
   rover46: { ...V8, name: 'Rover 4.6 V8', bodyHz: 112, idleRpm: 680, redlineRpm: 5300, limiterRpm: 5500, revRate: 5900, volume: 1.2, rasp: 0.46, brightness: 3, burble: 0.38, popChance: 0.3 },
+  '13brew': { ...WANKEL, name: 'Mazda 13B-REW', bodyHz: 295, redlineRpm: 8000, limiterRpm: 8300, volume: 1.05, turbo: 1 },
+  // Straight six of the GT-R: individual throttles, a hard howl up to eight thousand
+  rb26dett: { ...M54, name: 'Nissan RB26DETT', bodyHz: 190, idleRpm: 950, redlineRpm: 8000, limiterRpm: 8200, revRate: 9200, volume: 1.05, rasp: 0.62, brightness: 5.4, uneven: 0.12, rolloff: 0.75, breath: 0.5, popChance: 0.6, turbo: 1 },
+  '13bt': WANKEL,
+  f2t: { ...BASE, name: 'Mazda F2T 2.2 turbo', bodyHz: 175, idleRpm: 800, redlineRpm: 6000, limiterRpm: 6200, revRate: 6800, lugBelow: 0.4, volume: 0.9, rasp: 0.5, brightness: 3.4, uneven: 0.16, breath: 0.42, popChance: 0.4, turbo: 0.85 },
   jz2ge: { ...M54, name: 'Toyota 2JZ-GE 3.0 I6', bodyHz: 160, redlineRpm: 6500, limiterRpm: 6700, gears: 5, volume: 0.95, rasp: 0.4 },
   // Iron-block twin turbo: deep six, loud whistle, blow-off on every lift
   jz2gte: { ...M54, name: 'Toyota 2JZ-GTE 3.0 I6 biturbo', bodyHz: 142, redlineRpm: 6800, limiterRpm: 7000, gears: 6, revRate: 7600, volume: 1.08, rasp: 0.55, brightness: 4, breath: 0.42, popChance: 0.6, turbo: 0.95 },

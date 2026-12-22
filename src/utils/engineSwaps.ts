@@ -17,9 +17,13 @@ export type EngineSwapId =
   | 'n63'
   | 'rover40'
   | 'rover46'
+  | 'f136'
+  | '13brew'
+  | 'rb26dett'
+  | '13bt'
+  | 'f2t'
   | 'jz2ge'
-  | 'jz2gte'
-  | 'f136';
+  | 'jz2gte';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -84,6 +88,22 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.5 R6 D', hint: 'Fabryka, diesel BMW M51 136 KM', hp: 136, price: 0 },
     { id: 'rover40', label: '4.0 V8', hint: 'Fabryczna benzyna Rovera, 190 KM', hp: 190, price: 12000 },
     { id: 'rover46', label: '4.6 V8', hint: 'Topowa benzyna z HSE, 225 KM', hp: 225, price: 17500 },
+    F136,
+  ],
+  mazda_rx7_fc: [
+    { id: null, label: '1.3 Wankel T', hint: 'Fabryka 13B turbo, 200 KM', hp: 200, price: 0 },
+    { id: '13brew', label: '1.3 Wankel BT', hint: '13B-REW biturbo z RX-7 FD, 255 KM', hp: 255, price: 19000 },
+    F136,
+  ],
+  nissan_300zx: [
+    { id: null, label: '3.0 V6 BT', hint: 'Fabryka VG30DETT, 283 KM', hp: 283, price: 0 },
+    { id: 'rb26dett', label: '2.6 R6 BT', hint: 'RB26DETT ze Skyline GT-R, 320 KM', hp: 320, price: 38000 },
+    F136,
+  ],
+  mazda_929_hb: [
+    { id: null, label: '2.0i R4', hint: 'Fabryka 2.0i, 120 KM', hp: 120, price: 0 },
+    { id: 'f2t', label: '2.2 R4 T', hint: 'F2T z Mazdy 626 GT, 147 KM', hp: 147, price: 5000 },
+    { id: '13bt', label: '13B turbo', hint: 'Wankel z RX-7 FC, 200 KM', hp: 200, price: 14000 },
     F136,
   ],
   lexus_is200: [

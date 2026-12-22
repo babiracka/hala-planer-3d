@@ -36,12 +36,19 @@ const FITS: Record<FactoryAir, readonly IntakeId[]> = {
   diesel: [INTAKE.stock, INTAKE.turbo],
 };
 
+/** Petrol cars that leave the factory with a turbo */
+const FACTORY_TURBO: readonly ObjectKind[] = ['mazda_rx7_fc', 'nissan_300zx'];
+
 function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
   switch (fittedEngine(kind, swap)?.id) {
     case 'ej25t':
     case 'b48':
     case 'sr20det':
     case 'n63':
+    case '13brew':
+    case 'rb26dett':
+    case '13bt':
+    case 'f2t':
     case 'jz2gte':
       return 'turbo';
     case 'w11':
@@ -49,6 +56,7 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
     case 'n57top':
       return 'diesel';
     case null:
+      if (FACTORY_TURBO.includes(kind)) return 'turbo';
       return kind === 'bmw_f11_laweta' || kind === 'range_rover_p38' ? 'diesel' : 'plain';
     default:
       return 'plain';

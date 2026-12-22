@@ -175,6 +175,9 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   trabant: { widthMm: 145, profile: 80, rimIn: 13 },
   mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
   range_rover_p38: { widthMm: 235, profile: 70, rimIn: 16 },
+  mazda_rx7_fc: { widthMm: 205, profile: 55, rimIn: 16 },
+  nissan_300zx: { widthMm: 225, profile: 50, rimIn: 16 },
+  mazda_929_hb: { widthMm: 185, profile: 70, rimIn: 14 },
   lexus_is200: { widthMm: 215, profile: 45, rimIn: 17 },
 };
 
@@ -442,6 +445,9 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   trabant: 26,
   mini_cooper_2000: 116,
   range_rover_p38: 136,
+  mazda_rx7_fc: 200,
+  nissan_300zx: 283,
+  mazda_929_hb: 120,
   lexus_is200: 155,
 };
 
