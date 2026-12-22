@@ -22,9 +22,11 @@ export interface BodyKitFields {
   wingFinish: number;
   spoiler: number;
   spoilerFinish: number;
+  fenders: number;
+  fendersFinish: number;
 }
 
-export type KitPartId = 'frontLip' | 'rearLip' | 'sideSkirts' | 'hoodScoop' | 'wing' | 'spoiler';
+export type KitPartId = 'frontLip' | 'rearLip' | 'sideSkirts' | 'hoodScoop' | 'wing' | 'spoiler' | 'fenders';
 export type KitFinishKey = `${KitPartId}Finish`;
 export const kitFinishKey = (id: KitPartId): KitFinishKey => `${id}Finish`;
 
@@ -41,6 +43,8 @@ export const DEFAULT_BODY_KIT: Readonly<BodyKitFields> = Object.freeze({
   wingFinish: 0,
   spoiler: 0,
   spoilerFinish: 0,
+  fenders: 0,
+  fendersFinish: 0,
 });
 
 /** Order of the finish values (append only: saved as numbers) */
@@ -60,6 +64,9 @@ export interface KitVariant {
   drag: number;
 }
 
+/** First variant of the bumpers and skirts that is a whole drift panel instead of a lip */
+export const DRIFT_VARIANT = 4;
+
 export interface KitPartDef {
   id: KitPartId;
   label: string;
@@ -73,32 +80,38 @@ const none = (hint: string): KitVariant => ({ label: 'Brak', hint, price: 0, fro
 export const KIT_PARTS: readonly KitPartDef[] = [
   {
     id: 'frontLip',
-    label: 'Dokładka przód',
+    label: 'Zderzak przód',
     variants: [
       none('Seryjny zderzak'),
       { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 1.5e-5, rearDown: 0, drag: 0 },
       { label: 'Splitter', hint: 'Płaska płyta z bokami', price: 900, frontDown: 4e-5, rearDown: 0, drag: 0.01 },
       { label: 'Splitter + canardy', hint: 'Płyta i lotki na rogach', price: 1500, frontDown: 6e-5, rearDown: 0, drag: 0.025 },
+      { label: 'Drift „Paszcza”', hint: 'Cały zderzak, trzy wloty', price: 2400, frontDown: 4e-5, rearDown: 0, drag: 0.02 },
+      { label: 'Drift „Rekin”', hint: 'Cały zderzak, szczeliny i lotki', price: 2700, frontDown: 5e-5, rearDown: 0, drag: 0.03 },
     ],
   },
   {
     id: 'rearLip',
-    label: 'Dokładka tył',
+    label: 'Zderzak tył',
     variants: [
       none('Seryjny zderzak'),
       { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 0, rearDown: 5e-6, drag: 0 },
       { label: 'Dyfuzor', hint: 'Pięć żeber', price: 950, frontDown: 0, rearDown: 1.5e-5, drag: 0 },
       { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01 },
+      { label: 'Drift „Paszcza”', hint: 'Cały zderzak, wycięcie i dyfuzor', price: 2300, frontDown: 0, rearDown: 2e-5, drag: 0.01 },
+      { label: 'Drift „Rekin”', hint: 'Cały zderzak, wloty na szerokość', price: 2500, frontDown: 0, rearDown: 2e-5, drag: 0.015 },
     ],
   },
   {
     id: 'sideSkirts',
-    label: 'Dokładki progów',
+    label: 'Progi',
     variants: [
       none('Seryjne progi'),
       { label: 'Listwy', hint: 'Dyskretne, pod próg', price: 500, frontDown: 0, rearDown: 0, drag: 0 },
       { label: 'Płetwy', hint: 'Szeroka płyta', price: 850, frontDown: 1e-5, rearDown: 1e-5, drag: 0 },
       { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
+      { label: 'Drift „Paszcza”', hint: 'Całe progi, szersze ku tyłowi', price: 1900, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
+      { label: 'Drift „Rekin”', hint: 'Całe progi ze skrzelami', price: 2100, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
     ],
   },
   {
@@ -129,6 +142,15 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Ducktail', hint: 'Zadarta krawędź', price: 600, frontDown: 0, rearDown: 1.5e-5, drag: 0.01 },
       { label: 'Lotka na klapę', hint: 'Mały płat na nóżkach', price: 750, frontDown: 0, rearDown: 2e-5, drag: 0.015 },
       { label: 'Duży ducktail', hint: 'Wysoki i długi', price: 950, frontDown: 0, rearDown: 2.5e-5, drag: 0.03 },
+    ],
+  },
+  {
+    id: 'fenders',
+    label: 'Nadkola',
+    variants: [
+      none('Seryjne błotniki'),
+      { label: 'Nitowane', hint: 'Poszerzenia na nitach', price: 1800, frontDown: 0, rearDown: 0, drag: 0.02 },
+      { label: 'Gładkie', hint: 'Szersze, bez nitów', price: 2600, frontDown: 0, rearDown: 0, drag: 0.02 },
     ],
   },
 ];
@@ -211,6 +233,13 @@ export interface BodyKitMount {
     /** x of the twin nostrils */
     nostrilX: number;
   };
+  /** Seam where a replacement bumper meets the body: [x from the centre line, y]. Default: 27 cm above the edge */
+  seamFront?: ReadonlyArray<readonly [number, number]>;
+  seamRear?: ReadonlyArray<readonly [number, number]>;
+  /** Side of the car the big exhaust of a drift bumper comes out on */
+  exhaustX?: number;
+  /** Half width of a tow bar in the middle of the rear bumper: drift bumpers let it stick out */
+  towBar?: number;
   /** Racing wing: strut foot (x, y, z), height of the blade above it, blade offset backwards, blade span */
   wing: { x: number; y: number; z: number; height: number; back: number; span: number };
 }
@@ -223,6 +252,9 @@ const E46: BodyKitMount = {
   tailDepth: 0.075,
   roof: false,
   hood: { z0: 1.475, fit: [0.8659, -0.1739, -0.076, -0.16, -0.109], z: 1.42, scoop: [0.2, 0.4, 0.07], nostrilX: 0.32 },
+  seamFront: [[0, 0.5]],
+  seamRear: [[0, 0.6]],
+  exhaustX: 0.45,
   wing: { x: 0.42, y: 1.02, z: -1.955, height: 0.27, back: 0.08, span: 1.42 },
 };
 
@@ -237,6 +269,10 @@ function scaleMount(m: BodyKitMount, sx: number, sy: number, sz: number): BodyKi
     tail: m.tail.map(([x, y, z, f]) => [x * sx, y * sy, z * sz, f * sy] as const),
     tailDepth: m.tailDepth * sz,
     roof: m.roof,
+    seamFront: m.seamFront?.map(([x, y]) => [x * sx, y * sy] as const),
+    seamRear: m.seamRear?.map(([x, y]) => [x * sx, y * sy] as const),
+    exhaustX: m.exhaustX === undefined ? undefined : m.exhaustX * sx,
+    towBar: m.towBar === undefined ? undefined : m.towBar * sx,
     hood: {
       ...m.hood,
       z0: m.hood.z0 * sz,
@@ -256,6 +292,9 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     tailDepth: 0.13,
     roof: false,
     hood: { z0: 1.375, fit: [0.7842, -0.2131, -0.2588, -0.0655, 0.0042], z: 1.3, scoop: [0.19, 0.38, 0.065], nostrilX: 0.33 },
+    seamFront: [[0, 0.505]],
+    seamRear: [[0, 0.565]],
+    exhaustX: -0.47,
     wing: { x: 0.38, y: 0.862, z: -1.62, height: 0.3, back: 0.14, span: 1.36 },
   },
   bmw_e46_compact: E46,
@@ -269,6 +308,9 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     roof: true,
     // Bigger scoop than elsewhere: it covers the factory one
     hood: { z0: 1.5, fit: [1.0018, -0.1493, -0.0082, -0.1349, -0.0037], z: 1.3, scoop: [0.36, 0.56, 0.1], nostrilX: 0.5 },
+    seamFront: [[0, 0.62], [0.45, 0.62], [0.7, 0.66]],
+    seamRear: [[0, 0.6], [0.45, 0.6], [0.65, 0.66]],
+    exhaustX: 0.4,
     wing: { x: 0.36, y: 1.556, z: -1.7, height: 0.16, back: 0.12, span: 1.4 },
   },
   nissan_cube: {
@@ -279,6 +321,9 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     tailDepth: 0.13,
     roof: true,
     hood: { z0: 1.435, fit: [1.0438, -0.1723, -0.0668, -0.0675, -0.0594], z: 1.42, scoop: [0.22, 0.36, 0.065], nostrilX: 0.36 },
+    seamFront: [[0, 0.66]],
+    seamRear: [[0, 0.585]],
+    exhaustX: -0.42,
     wing: { x: 0.36, y: 1.644, z: -1.58, height: 0.16, back: 0.12, span: 1.36 },
   },
   bmw_f11_laweta: {
@@ -289,6 +334,9 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     tailDepth: 0.13,
     roof: true,
     hood: { z0: 1.66, fit: [0.9831, -0.1434, -0.0732, -0.0648, -0.0066], z: 1.6, scoop: [0.22, 0.44, 0.07], nostrilX: 0.38 },
+    seamFront: [[0, 0.565], [0.45, 0.565], [0.7, 0.62]],
+    seamRear: [[0, 0.605]],
+    exhaustX: 0.56,
     wing: { x: 0.36, y: 1.422, z: -1.8, height: 0.17, back: 0.14, span: 1.46 },
   },
   trabant: {
@@ -300,6 +348,10 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     tailDepth: 0.13,
     roof: true,
     hood: { z0: 1.2, fit: [0.8653, -0.1795, -0.1969, -0.1673, 0.0681], z: 1.2, scoop: [0.18, 0.36, 0.06], nostrilX: 0.28 },
+    seamFront: [[0, 0.375]],
+    seamRear: [[0, 0.43]],
+    exhaustX: -0.4,
+    towBar: 0.1,
     wing: { x: 0.34, y: 1.276, z: -1.27, height: 0.17, back: 0.14, span: 1.24 },
   },
   mini_cooper_2000: {
@@ -310,6 +362,9 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     tailDepth: 0.13,
     roof: true,
     hood: { z0: 1.25, fit: [0.8423, -0.1798, -0.1164, -0.1504, -0.128], z: 1.24, scoop: [0.18, 0.34, 0.065], nostrilX: 0.29 },
+    seamFront: [[0, 0.455], [0.4, 0.455], [0.65, 0.5]],
+    seamRear: [[0, 0.51]],
+    exhaustX: 0,
     wing: { x: 0.32, y: 1.336, z: -1.33, height: 0.16, back: 0.12, span: 1.28 },
   },
 };

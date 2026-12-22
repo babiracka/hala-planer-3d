@@ -38,6 +38,7 @@ const KIT_VIEW: Record<KitPartId, View> = {
   hoodScoop: 'front',
   wing: 'rear',
   spoiler: 'rear',
+  fenders: 'side',
 };
 
 /** The first car standing on any lift, or null */

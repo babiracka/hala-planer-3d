@@ -9,6 +9,7 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
+import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
@@ -503,6 +504,25 @@ function getOrBuildCarTemplate(
   return template;
 }
 
+const WINDOW_GLASS_RE = /window|vitres|translucent_glass/;
+const scanCache = new WeakMap<CarModelTemplate, BodyScan>();
+
+/** Lazily slice a template's body (first fitted part that is laid on the skin of any car of this kind) */
+function getOrBuildScan(template: CarModelTemplate, height: number): BodyScan {
+  let scan = scanCache.get(template);
+  if (!scan) {
+    const sources = [
+      ...template.paintParts.filter((p) => !p.wheel).map((p) => ({ geometry: p.geometry, window: false })),
+      ...template.staticParts
+        .filter((p) => !p.wheel)
+        .map((p) => ({ geometry: p.geometry, window: p.material.transparent && WINDOW_GLASS_RE.test(p.material.name.toLowerCase()) })),
+    ];
+    scan = new BodyScan(sources, template.wheelZones, height + 0.1);
+    scanCache.set(template, scan);
+  }
+  return scan;
+}
+
 const damageSplitCache = new WeakMap<CarModelTemplate, DamageSplit>();
 
 /** Lazily split a template into detachable parts (first damage of any car of this kind) */
@@ -614,11 +634,14 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     sprung.add(shadowProxy);
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
-    const kit = new BodyKitRig(sprung);
+    // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
+    const kitPaint = new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0.2, envMapIntensity: 0.45 });
+    paintMats.push(kitPaint);
+    const kit = new BodyKitRig(sprung, kitPaint, () => getOrBuildScan(template, CATALOG[kind].height));
     rig.attachment = kit;
 
     return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit };
-  }, [template]);
+  }, [template, kind]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
   useEffect(() => {
@@ -678,8 +701,8 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
   // Universal body kit (workshop): one extra mesh, none when nothing is fitted
   useEffect(() => {
-    if (bodyKit.update(kind, tuning, bodyColor)) requestShadowMapUpdate(2);
-  }, [bodyKit, kind, tuning, bodyColor]);
+    if (bodyKit.update(kind, tuning)) requestShadowMapUpdate(2);
+  }, [bodyKit, kind, tuning]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
   // Free this car's stretched tyres on unmount (declared before the pose effect, which rebuilds them)

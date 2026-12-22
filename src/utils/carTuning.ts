@@ -261,6 +261,8 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'engineSwap',
   'differential',
   'tireCompound',
+  'fenders',
+  'fendersFinish',
 ];
 
 export type TuningTuple = number[];
