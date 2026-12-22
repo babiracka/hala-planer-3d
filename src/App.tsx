@@ -49,6 +49,8 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { ChatPanel } from './components/ui/ChatPanel';
+import { useRoomChat } from './utils/useRoomChat';
 import { OnFootControls } from './components/ui/OnFootControls';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
@@ -984,6 +986,14 @@ export function App() {
     remoteCarStatesRef,
   });
 
+  const sendChat = useRoomChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    status: mpStatus,
+  });
+
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
   // dropped connection the host hasn't noticed yet), park their car where it was last seen
   // instead of leaving a frozen, half-interpolated ghost.
@@ -1457,6 +1467,9 @@ export function App() {
           speakingPeerIds={voice.speaking}
         />
         <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
+        {(mpStatus === 'connected' || mpStatus === 'reconnecting') && mpRoomCode !== null && !workshop.car && (
+          <ChatPanel isMobile={isMobile} localPeerId={mpLocalPeerId} onSend={sendChat} />
+        )}
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
