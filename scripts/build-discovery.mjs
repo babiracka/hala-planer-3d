@@ -553,6 +553,8 @@ patch('interior_shell', [
 patch('interior_shell', rect(0.88, 0.985, 0, 1), screen(-0.026), { flip: true });
 patch('interior_shell', rect(0, 0.88, 0.93, 1), screen(-0.026), { flip: true });
 
+// Inner skin of the front door, a separate piece: it swings and falls off together with the painted outside
+patch('underbody', strip(-0.5, 0.69, 0.47, BELT - 0.01), skin(-0.03), { flip: true, max: 0.3 });
 // Window reveals: close the edge between the lining and the rubber, or the paint's back side opens a gap from inside
 const reveal = (poly, fn, open = false, mirror = true) => {
   const pts = [];
