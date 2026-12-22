@@ -6,6 +6,7 @@ import {
   requestPaintMist,
   subscribePaintBay,
 } from '../../utils/paintContainer';
+import { usePadHints } from '../../utils/gamepad';
 import { isUiModalOpen } from '../../utils/uiModal';
 import './PaintShopPanel.css';
 
@@ -40,6 +41,7 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
   const open = bayCarId === car.id;
   const repaired = useSyncExternalStore(subscribePaintBay, getPaintBayRepairedCarId) === car.id;
   const current = car.color ?? CATALOG[car.kind].defaultColor;
+  const padHints = usePadHints();
   const pickerRef = useRef<HTMLInputElement>(null);
 
   const paint = useCallback(
@@ -120,7 +122,15 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
         </div>
         {!isMobile && (
           <div className="paint-shop-keys">
-            <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+            {padHints ? (
+              <>
+                <kbd>✚←</kbd>/<kbd>✚→</kbd> poprzedni / następny kolor
+              </>
+            ) : (
+              <>
+                <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+              </>
+            )}
           </div>
         )}
       </div>

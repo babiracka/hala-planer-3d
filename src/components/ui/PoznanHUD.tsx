@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Flag, Home, Timer, TriangleAlert, Trophy, X } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import { formatLapTime } from '../../utils/trackTimer';
 import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../utils/poznanTimer';
 import {
@@ -18,6 +19,7 @@ function isTyping(target: EventTarget | null): boolean {
 /** Everything on screen for Tor Poznań: road prompt, lap clock, way back to the hall, transfer fade */
 export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.memo(({ active, driving }) => {
   const { atTrack, trip, roadPrompt } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
+  const padHints = usePadHints();
   const [timer, setTimer] = useState(getPoznanTimer);
   useEffect(() => subscribePoznanTimer(setTimer), []);
   useEffect(() => {
@@ -53,11 +55,11 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
             <div className="track-timer-prompt-actions">
               <button className="btn-emerald small" onClick={() => requestPoznanTrip('track')}>
                 <Flag size={13} />
-                <span>Jedź na Tor Poznań [P]</span>
+                <span>Jedź na Tor Poznań [{padHints ? '✚↑' : 'P'}]</span>
               </button>
               <button className="btn-secondary small" onClick={dismissPoznanRoadPrompt}>
                 <X size={13} />
-                <span>Nie [N]</span>
+                <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
               </button>
             </div>
           </div>
@@ -106,7 +108,7 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
             )}
             <button className="btn-secondary small poznan-home-btn" onClick={() => requestPoznanTrip('hall')} title="Wróć do hali (H)">
               <Home size={13} />
-              <span>Do hali</span>
+              <span>Do hali [{padHints ? 'View' : 'H'}]</span>
             </button>
           </div>
         </div>

@@ -23,6 +23,7 @@ import {
   TURBO_OPTION,
 } from '../../utils/carTuning';
 import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { usePadHints } from '../../utils/gamepad';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
@@ -141,6 +142,7 @@ interface Props {
 export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
   const rows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const padHints = usePadHints();
   const [rowIdx, setRowIdx] = useState(0);
   const [error, setError] = useState<{ msg: string; n: number } | null>(null);
   const [shakeRow, setShakeRow] = useState<{ key: string; n: number } | null>(null);
@@ -447,11 +449,22 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
       </footer>
 
       <div className="tw-keys" aria-hidden>
-        <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
-        <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
-        <span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Tab</kbd> kategoria</span>
-        <span><kbd>⌫</kbd> fabryka</span>
-        <span><kbd>Esc</kbd> zamknij</span>
+        {padHints ? (
+          <>
+            <span><kbd>✚</kbd> opcja / zmiana</span>
+            <span><kbd>LB</kbd><kbd>RB</kbd> kategoria</span>
+            <span><kbd>X</kbd> fabryka</span>
+            <span><kbd>B</kbd> zamknij</span>
+          </>
+        ) : (
+          <>
+            <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
+            <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
+            <span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Tab</kbd> kategoria</span>
+            <span><kbd>⌫</kbd> fabryka</span>
+            <span><kbd>Esc</kbd> zamknij</span>
+          </>
+        )}
       </div>
 
       {error && (
