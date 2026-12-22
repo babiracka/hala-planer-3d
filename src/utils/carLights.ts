@@ -1,0 +1,164 @@
+import type * as THREE from 'three';
+import type { ObjectKind } from '../types';
+
+/**
+ * Car lights: where every model has its lamps, and which of them are on.
+ *
+ * A new car needs one entry in CAR_LIGHTS. The boxes only say where to look: the glowing surface is
+ * cut from the model's own lamp triangles (see objects/carLightRig.ts), so it always fits.
+ */
+
+/** [x0, x1, y0, y1, z0, z1] in car space: +X left, y up from the ground, +Z front (m) */
+export type LampBox = readonly [number, number, number, number, number, number];
+
+export interface CarLightSpec {
+  /** Lamps on the left side; the right one is mirrored. A box across the centre line stays single */
+  head?: LampBox[];
+  /**
+   * Pop-up headlights instead of `head`: names of the moving nodes in the car body, [left, right] (one
+   * node carrying both lamps: the same name twice). All the lamp glass inside them glows and moves
+   * along. Whoever animates the nodes asks areHeadlightsOn(any object of the car).
+   */
+  headParts?: readonly [string, string];
+  /** The moving nodes' rotation.x with the lamps up and facing +Z */
+  headRaised?: number;
+  /** Position light at night, brake light when braking */
+  tail: LampBox[];
+  /** Lit only when braking (third brake light): leave out if the real car has none */
+  stop?: LampBox[];
+  reverse?: LampBox[];
+  /** Names of the model's lamp materials (lowercase); keeps bodywork inside a box dark */
+  material: RegExp;
+}
+
+const E46: CarLightSpec = {
+  head: [[0.33, 0.7, 0.54, 0.71, 1.8, 2.03]],
+  tail: [[0.54, 0.82, 0.74, 0.87, -2, -1.74]],
+  stop: [[-0.16, 0.16, 1.28, 1.32, -1.4, -1.32]],
+  reverse: [[0.54, 0.82, 0.68, 0.74, -2, -1.74]],
+  material: /^(glass_head_light|glass_back_light|back_light_stop_light|light|stop)$/,
+};
+
+/** The coupe is the same model stretched to its own catalogue size */
+function scaled(spec: CarLightSpec, sx: number, sy: number, sz: number): CarLightSpec {
+  const f = (list?: LampBox[]) =>
+    list?.map((b): LampBox => [b[0] * sx, b[1] * sx, b[2] * sy, b[3] * sy, b[4] * sz, b[5] * sz]);
+  return { ...spec, head: f(spec.head), tail: f(spec.tail)!, stop: f(spec.stop), reverse: f(spec.reverse) };
+}
+
+export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
+  mazda_mx5_nb: {
+    head: [[0.34, 0.75, 0.53, 0.71, 1.56, 1.87]],
+    tail: [[0.37, 0.76, 0.59, 0.81, -1.9, -1.63]],
+    stop: [[-0.1, 0.1, 0.8, 0.87, -1.9, -1.85]],
+    reverse: [[0.4, 0.53, 0.62, 0.78, -1.9, -1.82]],
+    material: /redglass|clearglass/,
+  },
+  mazda_mx5_na: {
+    headParts: ['popup-headlights', 'popup-headlights'],
+    headRaised: -0.82,
+    tail: [[0.45, 0.78, 0.52, 0.8, -2, -1.55]],
+    reverse: [[0.3, 0.45, 0.4, 0.8, -2, -1.55]],
+    stop: [[-0.12, 0.12, 0.5, 0.85, -2, -1.75]],
+    material: /^material\.0(08|09|12)$/,
+  },
+  bmw_e46_compact: E46,
+  bmw_e46_coupe: scaled(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),
+  subaru_forester_mk2: {
+    head: [[0.37, 0.82, 0.69, 0.89, 1.74, 2.14]],
+    tail: [
+      [0.56, 0.84, 0.72, 0.83, -2.07, -1.84],
+      [0.63, 0.76, 0.94, 1.09, -2.03, -1.91],
+    ],
+    stop: [[-0.2, 0.2, 1.44, 1.51, -1.86, -1.8]],
+    reverse: [[0.62, 0.8, 0.83, 0.94, -2.03, -1.91]],
+    material: /redglass|clearglass/,
+  },
+  nissan_cube: {
+    head: [[0.33, 0.77, 0.67, 0.88, 1.62, 1.87]],
+    tail: [[0.12, 0.7, 0.58, 0.73, -1.94, -1.77]],
+    stop: [[-0.17, 0.17, 1.52, 1.64, -1.73, -1.67]],
+    reverse: [[0.18, 0.45, 0.6, 0.72, -1.93, -1.86]],
+    material: /redglass|clearglass/,
+  },
+  bmw_f11_laweta: {
+    head: [[0.44, 0.89, 0.63, 0.84, 1.9, 2.36]],
+    tail: [[0.37, 0.83, 0.78, 1.01, -2.39, -1.98]],
+    stop: [[-0.3, 0.3, 1.38, 1.44, -1.96, -1.9]],
+    reverse: [[0.4, 0.63, 0.83, 0.88, -2.38, -2.26]],
+    material: /redglass|clearglass/,
+  },
+  trabant: {
+    head: [[0.44, 0.7, 0.54, 0.82, 1.55, 1.65]],
+    tail: [[0.55, 0.68, 0.53, 0.82, -1.64, -1.52]],
+    reverse: [[0.55, 0.69, 0.44, 0.525, -1.57, -1.51]],
+    material: /pracovni/,
+  },
+  mini_cooper_2000: {
+    head: [[0.49, 0.73, 0.54, 0.8, 1.46, 1.69]],
+    tail: [[0.53, 0.72, 0.67, 0.88, -1.71, -1.55]],
+    stop: [[-0.19, 0.19, 1.28, 1.34, -1.41, -1.34]],
+    reverse: [[0.53, 0.72, 0.6, 0.67, -1.71, -1.55]],
+    material: /matte__6eff1|m_0021_darkred|vehiclelights2|translucent_glass/,
+  },
+};
+
+/** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */
+export const TRAILER_LIGHTS: CarLightSpec = {
+  tail: [[0.4, 1.4, 0.3, 0.8, -2.7, -2.5]],
+  material: /lens_red/,
+};
+
+/** The trailer model on screen; which car tows it is in utils/trailer.ts */
+export const trailerLights: { model: THREE.Object3D | null } = { model: null };
+
+// --- Which lamps are on -----------------------------------------------------------------------------
+
+export const LIGHT_BRAKE = 1;
+export const LIGHT_REVERSE = 2;
+
+/** Pedal travel that counts as pressed (gamepad triggers are analog) */
+const PEDAL_ON = 0.04;
+/** Below this speed (m/s) the brake pedal selects reverse in an automatic: same limit as the physics */
+const ROLLING = 0.25;
+
+/**
+ * Brake and reverse lights from the pedals. The handbrake and lifting off the gas light nothing.
+ * In an automatic S / the left trigger is both the brake and reverse, so the direction decides.
+ */
+export function carLightFlags(throttle: number, brake: number, vFwd: number, gear: number, manual: boolean): number {
+  const gas = throttle > PEDAL_ON;
+  const pedal = brake > PEDAL_ON;
+  const reverse = gear === -1;
+  // The gas also brakes while the car still rolls against the chosen direction
+  let braking = gas && (manual && reverse ? vFwd > ROLLING : vFwd < -ROLLING);
+  if (pedal) braking ||= manual || vFwd > ROLLING || (!reverse && vFwd < -ROLLING);
+  return (braking ? LIGHT_BRAKE : 0) | (reverse && (manual || !braking) ? LIGHT_REVERSE : 0);
+}
+
+/**
+ * Are the headlights on right now? Takes the group of a car (own or remote) or anything inside it.
+ * NightLights keeps `userData.headlightsOn` of the group up to date; pop-up headlights ask every frame.
+ */
+export function areHeadlightsOn(part: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = part; o; o = o.parent) {
+    if (o.userData.headlightsOn !== undefined) return o.userData.headlightsOn === true;
+  }
+  return false;
+}
+
+/** Lights of the car driven on this device, written by the driving loop */
+export const localCarLights = { carId: null as string | null, flags: 0 };
+
+export function publishLocalCarLights(carId: string, flags: number): void {
+  localCarLights.carId = carId;
+  localCarLights.flags = flags;
+}
+
+/** Untrusted `lights` field of a car_state packet; missing (older build) or odd values = all off */
+export function sanitizeCarLights(raw: unknown): number {
+  return raw === 1 || raw === 2 || raw === 3 ? raw : 0;
+}
+
+/** Name of the lamp group inside a car body: the cockpit's cabin copy skips it */
+export const CAR_LIGHTS_NAME = 'car-lights';

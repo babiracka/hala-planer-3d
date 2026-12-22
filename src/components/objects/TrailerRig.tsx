@@ -1,9 +1,10 @@
-import React, { Suspense, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { CATALOG, type CameraMode, type SceneObject } from '../../types';
 import { IBL_HOLDER } from '../../utils/lighting';
+import { trailerLights } from '../../utils/carLights';
 import { bogdanRuntime } from '../../utils/bogdanShuttle';
 import { getGroundY } from '../../utils/geometry';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
@@ -54,6 +55,14 @@ const TrailerModel: React.FC = () => {
     });
     return { clone, mats };
   }, [scene]);
+
+  // Tail lights: repeated from the towing car by NightLights
+  useEffect(() => {
+    trailerLights.model = clone;
+    return () => {
+      if (trailerLights.model === clone) trailerLights.model = null;
+    };
+  }, [clone]);
 
   // Scene environment map for the zinc and aluminium reflections
   const boundEnv = useRef<THREE.Texture | null>(null);
