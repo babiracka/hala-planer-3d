@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../../types';
 import { isBogdanCarryingPlayer } from '../../utils/bogdanShuttle';
+import { ENV } from '../../utils/envState';
 import { HALL_ELEVATION } from '../../utils/geometry';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
 import {
@@ -281,6 +282,8 @@ export const PaintContainerModel: React.FC<{ cameraMode: CameraMode }> = React.m
 
 const MIST_COUNT = 260;
 const MIST_SECONDS = 1.4;
+/** Night-time intensity of the single bay light, without it paint looks black after dusk */
+const BAY_LIGHT_INTENSITY = 16;
 
 /** Tracks whether the locally driven car stands in the bay and draws the paint mist around it */
 export const PaintBayTracker: React.FC<{
@@ -289,6 +292,7 @@ export const PaintBayTracker: React.FC<{
 }> = ({ drivingCarId, carGroupRefs }) => {
   const inside = useRef(false);
   const pointsRef = useRef<THREE.Points>(null);
+  const lightRef = useRef<THREE.PointLight>(null);
   const mistAge = useRef(MIST_SECONDS);
   const mistSeq = useRef(paintMistRequest.seq);
 
@@ -340,6 +344,8 @@ export const PaintBayTracker: React.FC<{
       inside.current = true;
     }
     setPaintBayCarId(inside.current ? drivingCarId : null);
+    // Only the intensity changes: hiding the light would recompile every material
+    if (lightRef.current) lightRef.current.intensity = BAY_LIGHT_INTENSITY * ENV.palette.lamps;
 
     const points = pointsRef.current;
     if (!points) return;
@@ -366,8 +372,18 @@ export const PaintBayTracker: React.FC<{
   });
 
   return (
-    <points ref={pointsRef} geometry={geometry} visible={false} frustumCulled={false}>
-      <pointsMaterial map={sprite} size={0.34} transparent opacity={0} depthWrite={false} />
-    </points>
+    <>
+      {/* Lives outside `exterior-yard`, which the floor mirror pass hides. No shadows. */}
+      <pointLight
+        ref={lightRef}
+        position={[PAINT_CONTAINER.mouthX - HALF_L, H - 0.35 - HALL_ELEVATION, PAINT_CONTAINER.centerZ]}
+        intensity={0}
+        distance={7}
+        decay={2}
+      />
+      <points ref={pointsRef} geometry={geometry} visible={false} frustumCulled={false}>
+        <pointsMaterial map={sprite} size={0.34} transparent opacity={0} depthWrite={false} />
+      </points>
+    </>
   );
 };
