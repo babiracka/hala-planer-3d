@@ -130,6 +130,7 @@ export interface TireSize {
 /** Fabryczne rozmiary opon */
 export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   mazda_mx5_nb: { widthMm: 195, profile: 50, rimIn: 15 },
+  mazda_mx5_na: { widthMm: 195, profile: 50, rimIn: 15 },
   bmw_e46_coupe: { widthMm: 205, profile: 55, rimIn: 16 },
   bmw_e46_compact: { widthMm: 205, profile: 55, rimIn: 16 },
   subaru_forester_mk2: { widthMm: 215, profile: 60, rimIn: 16 },
@@ -332,6 +333,7 @@ export const TIRE_COMPOUNDS = [
 /** Approximate engine power (KM) for the stats bar */
 export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mazda_mx5_nb: 140,
+  mazda_mx5_na: 131,
   bmw_e46_coupe: 170,
   bmw_e46_compact: 143,
   subaru_forester_mk2: 125,

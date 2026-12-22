@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, isRackKind, isWidthConfigurableKind, ObjectKind, RACK_SPECS, WIDTH_SPECS } from '../../types';
+import { BannerId, createPitboxBannerTexture } from '../../utils/bannerTextures';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
 import {
   getBrushedMetalTextures,
@@ -109,11 +110,17 @@ function getFurnitureBundle(
       )
     : RACK_SPECS.DEFAULT_LEVELS;
   const accentHex = color ?? CATALOG[kind].defaultColor;
+  const colorKeyed =
+    kind === 'jdm_poster' ||
+    kind === 'halina_banner' ||
+    kind === 'sofa' ||
+    kind === 'armchair' ||
+    kind === 'compressor';
   const cacheKey = isRack
     ? `${kind}:${effW.toFixed(2)}:${rackH.toFixed(2)}:${rackLevels}`
     : hasCustomW
       ? `${kind}:${effW.toFixed(2)}`
-      : kind === 'jdm_poster'
+      : colorKeyed
         ? `${kind}:${accentHex}`
         : kind;
 
@@ -303,13 +310,16 @@ function getFurnitureBundle(
     const L = spec.length;
     const fabricTex = getFabricTextures(5, 5);
     const woodTex = getWoodGrainTextures(2, 1);
+    const useCustomColor = Boolean(color && color !== CATALOG.sofa.defaultColor);
+    const seatCol = useCustomColor ? accentHex : '#94a3b8';
+    const backCol = useCustomColor ? accentHex : '#73839a';
 
     const fabric = new MergedGeometryBuilder({ vertexColors: true, keepUv: true });
-    fabric.addBox(0.9, 0.44, L, -W / 2 + 0.45, 0.22, 0, '#94a3b8');
-    fabric.addBox(0.24, 0.44, L, -W / 2 + 0.12, 0.62, 0, '#73839a');
-    fabric.addBox(W - 0.9, 0.44, 0.9, 0.45, 0.22, -L / 2 + 0.45, '#94a3b8');
-    fabric.addBox(W - 0.9, 0.44, 0.24, 0.45, 0.62, -L / 2 + 0.12, '#73839a');
-    fabric.addBox(0.88, 0.24, 0.2, -W / 2 + 0.45, 0.48, L / 2 - 0.1, '#73839a');
+    fabric.addBox(0.9, 0.44, L, -W / 2 + 0.45, 0.22, 0, seatCol);
+    fabric.addBox(0.24, 0.44, L, -W / 2 + 0.12, 0.62, 0, backCol);
+    fabric.addBox(W - 0.9, 0.44, 0.9, 0.45, 0.22, -L / 2 + 0.45, seatCol);
+    fabric.addBox(W - 0.9, 0.44, 0.24, 0.45, 0.62, -L / 2 + 0.12, backCol);
+    fabric.addBox(0.88, 0.24, 0.2, -W / 2 + 0.45, 0.48, L / 2 - 0.1, backCol);
 
     const wood = new MergedGeometryBuilder({ vertexColors: false, keepUv: true })
       .addBox(0.68, 0.05, 1.1, 0.42, 0.4, 0.42)
@@ -768,16 +778,264 @@ function getFurnitureBundle(
       castShadow: true,
       highlightOnSelect: true,
     });
+  } else if (kind === 'armchair') {
+    const fabricTex = getFabricTextures(2, 2);
+    const fabric = new MergedGeometryBuilder({ vertexColors: true, keepUv: true });
+    fabric.addBox(0.76, 0.38, 0.76, 0, 0.23, 0.04, accentHex);
+    fabric.addBox(0.76, 0.48, 0.2, 0, 0.6, -0.32, accentHex);
+    fabric.addBox(0.14, 0.34, 0.78, -0.39, 0.44, 0.02, accentHex);
+    fabric.addBox(0.14, 0.34, 0.78, 0.39, 0.44, 0.02, accentHex);
+
+    const legs = new MergedGeometryBuilder();
+    for (const [lx, lz] of [[-0.36, -0.34], [0.36, -0.34], [-0.36, 0.34], [0.36, 0.34]]) {
+      legs.addBox(0.05, 0.08, 0.05, lx, 0.04, lz, '#1e293b');
+    }
+    parts.push(
+      {
+        geometry: fabric.build(),
+        material: new THREE.MeshStandardMaterial({
+          map: fabricTex.map,
+          normalMap: fabricTex.normalMap,
+          normalScale: NORMAL_SCALES.fabric,
+          roughnessMap: fabricTex.roughnessMap,
+          color: '#ffffff',
+          vertexColors: true,
+          roughness: 0.94,
+        }),
+        castShadow: true,
+        receiveShadow: true,
+        highlightOnSelect: true,
+      },
+      { geometry: legs.build(), material: mats.matteVC, castShadow: true }
+    );
+  } else if (kind === 'wheel_coffee_table') {
+    // Stack of 2 wide alloy wheels/tires with smoked glass tabletop
+    const wheelStack = new MergedGeometryBuilder();
+    for (const wy of [0.12, 0.36]) {
+      wheelStack.addCylinder(0.32, 0.32, 0.22, 20, 0, wy, 0, '#181a1f');
+      wheelStack.addCylinder(0.22, 0.22, 0.23, 18, 0, wy, 0, '#d6dde6');
+      wheelStack.addCylinder(0.16, 0.16, 0.235, 16, 0, wy, 0, '#334155');
+      // 5 alloy spokes
+      for (let s = 0; s < 5; s++) {
+        const a = (s * Math.PI * 2) / 5;
+        wheelStack.addBox(0.04, 0.238, 0.18, Math.sin(a) * 0.09, wy, Math.cos(a) * 0.09, '#e2e8f0', 0, a, 0);
+      }
+    }
+    const glassTop = new MergedGeometryBuilder({ vertexColors: false, keepUv: false })
+      .addCylinder(0.39, 0.39, 0.018, 24, 0, 0.5, 0)
+      .build();
+    parts.push(
+      { geometry: wheelStack.build(), material: mats.metalVC, castShadow: true, receiveShadow: true, highlightOnSelect: true },
+      {
+        geometry: glassTop,
+        material: new THREE.MeshPhysicalMaterial({
+          color: '#c8e0ee',
+          transparent: true,
+          opacity: 0.42,
+          roughness: 0.08,
+          metalness: 0.12,
+        }),
+        receiveShadow: true,
+      }
+    );
+  } else if (kind === 'engine_crane') {
+    // Orange 2T hydraulic engine crane on casters
+    const crane = new MergedGeometryBuilder();
+    const orange = '#ea580c';
+    const dark = '#1f2937';
+    // Two long angled base legs + crossbeam
+    crane.addBox(0.08, 0.08, 1.56, -0.34, 0.11, 0, orange, 0, -0.08, 0);
+    crane.addBox(0.08, 0.08, 1.56, 0.34, 0.11, 0, orange, 0, 0.08, 0);
+    crane.addBox(0.88, 0.09, 0.1, 0, 0.11, -0.72, orange);
+    // 4 casters
+    for (const [wx, wz] of [[-0.4, -0.72], [0.4, -0.72], [-0.28, 0.72], [0.28, 0.72]]) {
+      crane.addCylinder(0.045, 0.045, 0.04, 10, wx, 0.045, wz, dark, 0, 0, Math.PI / 2);
+    }
+    // Upright mast + rear brace
+    crane.addBox(0.09, 1.48, 0.09, 0, 0.85, -0.66, orange);
+    crane.addBox(0.06, 0.9, 0.06, -0.22, 0.54, -0.66, orange, 0, 0, -0.42);
+    crane.addBox(0.06, 0.9, 0.06, 0.22, 0.54, -0.66, orange, 0, 0, 0.42);
+    // Main angled boom + extension
+    crane.addBox(0.08, 0.09, 1.48, 0, 1.66, -0.02, orange, -0.18, 0, 0);
+    // Hydraulic ram cylinder
+    crane.addCylinder(0.042, 0.042, 0.68, 10, 0, 1.1, -0.44, '#c2410c', 0.42, 0, 0);
+    crane.addCylinder(0.02, 0.02, 0.42, 8, 0, 1.42, -0.28, '#e2e8f0', 0.42, 0, 0);
+    // Hanging chain + hook at boom tip
+    crane.addCylinder(0.012, 0.012, 0.38, 6, 0, 1.56, 0.66, '#94a3b8');
+    crane.addBox(0.06, 0.08, 0.03, 0, 1.35, 0.66, '#cbd5e1');
+
+    parts.push({
+      geometry: crane.build(),
+      material: mats.matteVC,
+      castShadow: true,
+      receiveShadow: true,
+      highlightOnSelect: true,
+    });
+  } else if (kind === 'engine_stand') {
+    // Yellow engine stand with mounted inline-4 engine block
+    const stand = new MergedGeometryBuilder();
+    const yellow = '#eab308';
+    const dark = '#1e293b';
+    // T-frame base + casters
+    stand.addBox(0.76, 0.06, 0.07, 0, 0.09, -0.34, yellow);
+    stand.addBox(0.07, 0.06, 0.84, 0, 0.09, 0.04, yellow);
+    stand.addBox(0.62, 0.06, 0.07, 0, 0.09, 0.42, yellow);
+    for (const [wx, wz] of [[-0.34, -0.34], [0.34, -0.34], [-0.28, 0.42], [0.28, 0.42]]) {
+      stand.addCylinder(0.04, 0.04, 0.035, 8, wx, 0.04, wz, dark, 0, 0, Math.PI / 2);
+    }
+    // Upright post + mounting head
+    stand.addBox(0.07, 0.78, 0.07, 0, 0.48, -0.3, yellow, 0.08, 0, 0);
+    stand.addCylinder(0.045, 0.045, 0.2, 10, 0, 0.84, -0.22, dark, Math.PI / 2, 0, 0);
+    // Mounted engine block (grey iron block + aluminum head + red valve cover + black oil pan + intake)
+    stand.addBox(0.32, 0.32, 0.52, 0, 0.82, 0.12, '#64748b');
+    stand.addBox(0.3, 0.14, 0.5, 0, 1.04, 0.12, '#cbd5e1');
+    stand.addBox(0.24, 0.08, 0.46, 0, 1.13, 0.12, '#b91c1c');
+    stand.addBox(0.28, 0.14, 0.46, 0, 0.6, 0.12, '#181a1f');
+    stand.addCylinder(0.055, 0.055, 0.42, 8, 0.22, 0.96, 0.12, '#94a3b8', Math.PI / 2, 0, 0);
+
+    parts.push({
+      geometry: stand.build(),
+      material: mats.matteVC,
+      castShadow: true,
+      receiveShadow: true,
+      highlightOnSelect: true,
+    });
+  } else if (kind === 'workshop_heater') {
+    // Workshop heater stove + galvanized chimney pipe rising to ceiling
+    const heater = new MergedGeometryBuilder();
+    // Main steel combustion drum/box
+    heater.addBox(0.62, 0.95, 0.68, 0, 0.55, 0, '#374151');
+    heater.addBox(0.66, 0.06, 0.72, 0, 0.08, 0, '#1f2937');
+    heater.addBox(0.66, 0.06, 0.72, 0, 1.04, 0, '#1f2937');
+    // Front door & glowing louver vent
+    heater.addBox(0.36, 0.32, 0.03, 0, 0.42, 0.35, '#1e293b');
+    heater.addBox(0.42, 0.22, 0.03, 0, 0.78, 0.35, '#ea580c');
+    // Galvanized flue chimney pipe rising up
+    heater.addCylinder(0.085, 0.085, 2.05, 12, 0, 2.06, -0.14, '#9ca3af');
+    heater.addCylinder(0.105, 0.105, 0.06, 12, 0, 1.15, -0.14, '#6b7280');
+    heater.addCylinder(0.105, 0.105, 0.06, 12, 0, 2.2, -0.14, '#6b7280');
+
+    parts.push({
+      geometry: heater.build(),
+      material: mats.metalVC,
+      castShadow: true,
+      receiveShadow: true,
+      highlightOnSelect: true,
+    });
+  } else if (kind === 'halina_tv_station') {
+    // Cabinet + microwave + wall-mounted TV + 2 red fire extinguishers
+    const tvTex = getTvScreenTexture();
+    const body = new MergedGeometryBuilder();
+    // Base wooden/metal cabinet
+    body.addBox(0.95, 0.74, 0.48, -0.16, 0.37, 0, '#334155');
+    body.addBox(0.98, 0.04, 0.52, -0.16, 0.76, 0, '#94a3b8');
+    // Microwave oven on cabinet
+    body.addBox(0.48, 0.28, 0.34, -0.18, 0.92, 0.02, '#e2e8f0');
+    body.addBox(0.3, 0.19, 0.02, -0.24, 0.92, 0.195, '#111827');
+    body.addBox(0.08, 0.19, 0.02, -0.02, 0.92, 0.195, '#94a3b8');
+    // Flat-screen TV frame mounted above on OSB wall
+    body.addBox(1.12, 0.66, 0.05, -0.16, 1.68, -0.2, '#0f172a');
+    // 2 Red fire extinguishers standing to the right
+    for (const fx of [0.46, 0.62]) {
+      body.addCylinder(0.065, 0.065, 0.46, 10, fx, 0.23, 0.04, '#dc2626');
+      body.addSphere(0.065, 10, 6, fx, 0.46, 0.04, '#dc2626');
+      body.addCylinder(0.018, 0.018, 0.07, 6, fx, 0.54, 0.04, '#111827');
+    }
+
+    const screen = new MergedGeometryBuilder({ vertexColors: false, keepUv: true })
+      .addPlane(1.04, 0.58, -0.16, 1.68, -0.172)
+      .build();
+
+    parts.push(
+      { geometry: body.build(), material: mats.matteVC, castShadow: true, receiveShadow: true, highlightOnSelect: true },
+      {
+        geometry: screen,
+        material: new THREE.MeshStandardMaterial({
+          map: tvTex,
+          emissiveMap: tvTex,
+          emissive: '#ffffff',
+          emissiveIntensity: 0.55,
+          roughness: 0.25,
+        }),
+      }
+    );
+  } else if (kind === 'wheel_wall_display') {
+    // Row of 5 silver alloy wheels mounted horizontally on OSB wall + wooden shelf above with trophies & steering wheel
+    const display = new MergedGeometryBuilder();
+    // 5 alloy wheels at Y = 1.48
+    for (let i = 0; i < 5; i++) {
+      const wx = -1.04 + i * 0.52;
+      display.addCylinder(0.21, 0.21, 0.16, 16, wx, 1.48, 0.09, '#d8dee6', Math.PI / 2, 0, 0);
+      display.addCylinder(0.15, 0.15, 0.168, 14, wx, 1.48, 0.09, '#475569', Math.PI / 2, 0, 0);
+      for (let s = 0; s < 5; s++) {
+        const a = (s * Math.PI * 2) / 5;
+        display.addBox(0.032, 0.16, 0.172, wx + Math.cos(a) * 0.07, 1.48 + Math.sin(a) * 0.07, 0.09, '#f1f5f9', 0, 0, a);
+      }
+    }
+    // Wooden shelf above wheels (Y = 1.94)
+    display.addBox(2.5, 0.04, 0.28, 0, 1.94, 0.14, '#a17648');
+    for (const bx of [-1.05, 0, 1.05]) {
+      display.addBox(0.035, 0.18, 0.24, bx, 1.84, 0.13, '#334155');
+    }
+    // 3 golden trophies on shelf
+    for (const [tx, th] of [[-0.82, 0.28], [-0.42, 0.34], [-0.04, 0.24]]) {
+      display.addBox(0.09, 0.06, 0.09, tx, 1.99, 0.14, '#1e293b');
+      display.addCylinder(0.065, 0.03, th, 10, tx, 2.02 + th / 2, 0.14, '#eab308');
+    }
+    // Racing steering wheel displayed on shelf
+    display.addCylinder(0.16, 0.16, 0.035, 16, 0.72, 2.12, 0.14, '#181a1f', Math.PI / 2, 0, 0);
+    display.addBox(0.28, 0.035, 0.04, 0.72, 2.12, 0.14, '#cbd5e1');
+    display.addBox(0.035, 0.14, 0.04, 0.72, 2.05, 0.14, '#cbd5e1');
+
+    parts.push({
+      geometry: display.build(),
+      material: mats.metalVC,
+      castShadow: true,
+      receiveShadow: true,
+      highlightOnSelect: true,
+    });
+  } else if (kind === 'halina_banner') {
+    // Vertical JDM automotive flag/banner (Option / Ebisu / Japfest / HKS mapped by accent color)
+    const bannerMap: Record<string, BannerId> = {
+      '#ef4444': 'option',
+      '#2563eb': 'ebisu',
+      '#f59e0b': 'japfest',
+      '#a855f7': 'hks',
+    };
+    const bannerId: BannerId = bannerMap[accentHex.toLowerCase()] ?? 'option';
+    const bannerTex = createPitboxBannerTexture(bannerId);
+
+    const rod = new MergedGeometryBuilder();
+    rod.addCylinder(0.015, 0.015, 0.92, 8, 0, 2.52, 0.015, '#334155', 0, 0, Math.PI / 2);
+
+    const fabric = new MergedGeometryBuilder({ vertexColors: false, keepUv: true })
+      .addPlane(0.84, 1.48, 0, 1.76, 0.02)
+      .build();
+
+    parts.push(
+      { geometry: rod.build(), material: mats.matteVC },
+      {
+        geometry: fabric,
+        material: new THREE.MeshStandardMaterial({
+          map: bannerTex,
+          roughness: 0.88,
+          metalness: 0.04,
+          side: THREE.DoubleSide,
+        }),
+        highlightOnSelect: true,
+      }
+    );
   } else {
-    // Compressor
+    // Compressor (respects custom color, e.g. green '#1e7e34' in Halina!)
+    const tankColor = color || '#1d5fa7';
     const metalTex = getBrushedMetalTextures(2, 2);
     const tank = new MergedGeometryBuilder({ vertexColors: false, keepUv: true })
       .addCylinder(0.21, 0.21, 0.94, 16, 0, 0.36, 0, undefined, 0, 0, Math.PI / 2)
       .build();
 
     const body = new MergedGeometryBuilder();
-    body.addSphere(0.21, 12, 8, -0.47, 0.36, 0, '#1d5fa7');
-    body.addSphere(0.21, 12, 8, 0.47, 0.36, 0, '#1d5fa7');
+    body.addSphere(0.21, 12, 8, -0.47, 0.36, 0, tankColor);
+    body.addSphere(0.21, 12, 8, 0.47, 0.36, 0, tankColor);
     body.addCylinder(0.13, 0.13, 0.32, 12, -0.18, 0.7, 0, '#1e293b', 0, 0, Math.PI / 2);
     body.addBox(0.24, 0.32, 0.24, 0.2, 0.74, 0, '#475569');
     body.addBox(0.52, 0.26, 0.05, 0.02, 0.72, 0.15, '#eab308');
@@ -795,7 +1053,7 @@ function getFurnitureBundle(
           normalMap: metalTex.normalMap,
           normalScale: NORMAL_SCALES.metal,
           roughnessMap: metalTex.roughnessMap,
-          color: '#1d5fa7',
+          color: tankColor,
           metalness: 0.44,
           roughness: 0.62,
         }),
