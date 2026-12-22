@@ -399,10 +399,27 @@ textarea {
 
 .mp-join-row input {
   flex: 1;
+  min-width: 0;
   font-family: monospace;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.mp-field input.mp-code-input {
+  font-family: monospace;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.mp-code-hint {
+  font-size: 11px;
+  color: #fca5a5;
+}
+
+.mp-error-action {
+  margin-top: 7px;
+  overflow-wrap: anywhere;
 }
 
 .mp-hint {
@@ -422,6 +439,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* A 16-char code pushes the buttons to their own line */
+  flex-wrap: wrap;
   gap: 8px;
   background: rgba(30, 41, 59, 0.8);
   border: 1px solid rgba(148, 163, 184, 0.2);
@@ -442,6 +461,7 @@ textarea {
   font-weight: 800;
   letter-spacing: 0.12em;
   color: #6ee7b7;
+  overflow-wrap: anywhere;
 }
 
 .mp-room-actions {
@@ -1775,6 +1795,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   padding: 10px 12px;
   border-radius: 9px;
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.25), rgba(14, 165, 233, 0.18));
