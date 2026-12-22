@@ -15,7 +15,8 @@ export type EngineSwapId =
   | 'sr20det'
   | 'n57top'
   | 'n63'
-  | 'f136';
+  | 'f136'
+  | '13brew';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -74,6 +75,11 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '3.0 R6 D', hint: 'Fabryka, diesel 258 KM', hp: 258, price: 0 },
     { id: 'n57top', label: '3.0 R6 D BT', hint: 'Diesel biturbo z 535d, 313 KM', hp: 313, price: 15000 },
     { id: 'n63', label: '4.4 V8 T', hint: 'Benzyna z 550i, 450 KM', hp: 450, price: 42000 },
+    F136,
+  ],
+  mazda_rx7_fc: [
+    { id: null, label: '1.3 Wankel T', hint: 'Fabryka 13B turbo, 200 KM', hp: 200, price: 0 },
+    { id: '13brew', label: '1.3 Wankel BT', hint: '13B-REW biturbo z RX-7 FD, 255 KM', hp: 255, price: 19000 },
     F136,
   ],
 };

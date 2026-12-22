@@ -138,6 +138,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   bmw_f11_laweta: { widthMm: 245, profile: 45, rimIn: 18 },
   trabant: { widthMm: 145, profile: 80, rimIn: 13 },
   mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
+  mazda_rx7_fc: { widthMm: 205, profile: 55, rimIn: 16 },
 };
 
 const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
@@ -341,6 +342,7 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   bmw_f11_laweta: 258,
   trabant: 26,
   mini_cooper_2000: 116,
+  mazda_rx7_fc: 200,
 };
 
 /** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */

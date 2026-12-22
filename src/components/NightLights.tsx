@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { CATALOG, SceneObject } from '../types';
+import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 
@@ -29,6 +29,11 @@ const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: n
 ];
 
 const MAX_CARS = 8;
+
+/** Lamp positions of cars that don't fit the usual ones: head and tail lamp [x, y, z] on the left side */
+const LAMP_SPOTS: Partial<Record<ObjectKind, { head: [number, number, number]; tail: [number, number, number] }>> = {
+  mazda_rx7_fc: { head: [0.48, 0.7, 1.93], tail: [0.6, 0.78, -2.06] },
+};
 
 /** Soft radial (pool) or forward-fading (beam) gradient, drawn once on a small canvas */
 export function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
@@ -153,10 +158,13 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       return objects
         .filter((o) => ids.has(o.id) && CATALOG[o.kind]?.category === 'car')
         .slice(0, MAX_CARS)
-        .map((o) => ({ id: o.id, width: CATALOG[o.kind].width, length: CATALOG[o.kind].length }));
+        .map((o) => ({ id: o.id, width: CATALOG[o.kind].width, length: CATALOG[o.kind].length, spots: LAMP_SPOTS[o.kind] }));
     }, [objects, drivingCarId, carOccupants]);
 
     const lastLamps = useRef(-1);
+    /** Groups flagged with `userData.headlightsOn`: pop-up headlights follow it (objects/popupLights.ts) */
+    const flagged = useRef(new Set<THREE.Object3D>());
+    const lit = useRef(new Set<THREE.Object3D>());
     useFrame(() => {
       const lamps = ENV.palette.lamps;
       const on = lamps > 0.02;
@@ -179,11 +187,16 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       }
 
       let n = 0;
+      lit.current.clear();
       if (on) {
         for (const car of litCars) {
           const g = carGroupRefs.current[car.id];
           if (!g) continue;
           g.updateWorldMatrix(true, false);
+          g.userData.headlightsOn = true;
+          lit.current.add(g);
+          flagged.current.add(g);
+          const spots = car.spots;
           const hw = car.width * 0.36;
           const front = car.length * 0.5 - 0.02;
           const rear = -car.length * 0.5 + 0.02;
@@ -192,14 +205,24 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           beams.setMatrixAt(n, _m.multiplyMatrices(g.matrixWorld, _local));
           for (let side = 0; side < 2; side++) {
             const sx = side === 0 ? hw : -hw;
-            _local.compose(_p.set(sx, 0.62, front), _q.identity(), _s.setScalar(0.075));
+            const flip = side === 0 ? 1 : -1;
+            if (spots) _p.set(spots.head[0] * flip, spots.head[1], spots.head[2]);
+            else _p.set(sx, 0.62, front);
+            _local.compose(_p, _q.identity(), _s.setScalar(0.075));
             bulbs.setMatrixAt(n * 2 + side, _m.multiplyMatrices(g.matrixWorld, _local));
-            _local.compose(_p.set(sx * 1.05, 0.78, rear), _q.identity(), _s.setScalar(0.06));
+            if (spots) _p.set(spots.tail[0] * flip, spots.tail[1], spots.tail[2]);
+            else _p.set(sx * 1.05, 0.78, rear);
+            _local.compose(_p, _q.identity(), _s.setScalar(0.06));
             tails.setMatrixAt(n * 2 + side, _m.multiplyMatrices(g.matrixWorld, _local));
           }
           n++;
         }
       }
+      flagged.current.forEach((g) => {
+        if (lit.current.has(g)) return;
+        g.userData.headlightsOn = false;
+        flagged.current.delete(g);
+      });
       beams.count = n;
       bulbs.count = n * 2;
       tails.count = n * 2;

@@ -843,6 +843,88 @@ const F11: CockpitSpec = {
   },
 };
 
+/** Square-cut black dash of the FC: rev counter in the middle, everything turned to the driver */
+const RX7_FC: CockpitSpec = {
+  eye: [0.37, 1.06, -0.25],
+  scale: [1, 1, 1],
+  wheel: {
+    pos: [0.37, 0.765, 0.18], tilt: 0.34, radius: 0.182, tube: 0.0165, rim: '#151618',
+    spokes: [[-14, 0.05, 0.042], [194, 0.05, 0.042], [-90, 0.05, 0.045]], spokeColor: '#1b1c1f',
+    hub: { w: 0.15, h: 0.11, r: 0.03, color: '#1d1e21' }, badgeR: 0.022,
+  },
+  dash: {
+    halfWidth: 0.73, faceFrom: 3, cowlBend: 0.14, faceBend: 0.03,
+    points: [
+      { z: 0.7, y: 0.85, color: BLACK },
+      { z: 0.54, y: 0.868, color: BLACK },
+      { z: 0.4, y: 0.862, color: BLACK },
+      { z: 0.36, y: 0.838, color: '#232428' },
+      { z: 0.37, y: 0.72, color: DARK },
+      { z: 0.33, y: 0.67, color: '#26272b' },
+      { z: 0.36, y: 0.56, color: DARK },
+      { z: 0.42, y: 0.46, color: DARK },
+    ],
+  },
+  scuttle: { z: 0.8, y: 0.885, dz: 0.13, dy: 0.02 },
+  art: {
+    dial: { face: '#0c0d0f', ink: '#f0ede2', red: '#e23a2a' },
+    maxSpeed: 260, speedStep: 20, maxRpm: 9, redFrom: 7.5,
+    radio: { face: '#17181a', lcd: '#0b1a12', text: '#7dffb0', lines: ['FM 91.0', 'TAPE  EQ'] },
+    climate: { face: '#191a1d', ink: '#e8eaed' },
+    badge: 'mazda',
+  },
+  shell: {
+    cut: [
+      [-0.735, 0.735, 0.42, 0.86, 0.13, 0.76],
+      [0.15, 0.6, 0.5, 0.96, 0.13, 0.5],
+      [-0.125, 0.125, 0.25, 0.6, -0.52, 0.52],
+    ],
+    doorMirror: [0.76, 1.03, 0.86, 1.03, 0.33, 0.5],
+    trim: /^interior/i,
+    beltY: 0.88, floorY: 0.25, liner: '#33343a', door: '#1f2023', doorInsert: '#2d2e33', carpet: '#111214',
+    seatX: 0.64, seat: '#1f2023', seatInsert: '#33353b',
+  },
+  mirrors: {
+    center: { pos: [0, 1.125, 0.1], w: 0.21, h: 0.055, yaw: -0.3 },
+    left: { pos: [0.89, 0.935, 0.38], w: 0.16, h: 0.095, yaw: 0.3 },
+    right: { pos: [-0.87, 0.935, 0.46], w: 0.16, h: 0.095, yaw: -0.4 },
+    color: '#1a1b1d',
+  },
+  needle: '#ff5a2a',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.25, -0.2, { w: 0.24, y: 0.52, color: '#1c1d20' }, '#111214');
+    column(k, s.wheel, DARK);
+    // Boxy binnacle: large rev counter in the centre, speed beside it, small gauges on the other side
+    k.at([0.37, 0.845, 0.345], [0.3, 0, 0], () => {
+      k.slab(0.37, 0.14, 0.01, 0.02, [0, 0, 0.006], '#0e0f11');
+      dials.dial('rpm', 0, 0.006, 0.06, '#5e646b');
+      dials.dial('speed', -0.112, 0.002, 0.048, '#5e646b');
+      dials.dial('auxA', 0.094, 0.028, 0.025, '#5e646b');
+      dials.dial('auxB', 0.1, -0.03, 0.025, '#5e646b');
+      dials.dial('auxB', 0.152, 0.004, 0.022, '#5e646b');
+      k.hood(0.38, 0.125, 0.14, 0.02, BLACK);
+      // Switch pods on both sides of the binnacle
+      for (const x of [0.215, -0.215]) k.slab(0.045, 0.075, 0.09, 0.012, [x, -0.012, 0.01], '#26272b');
+    });
+    // Upright centre stack: two square vents, clock, radio and climate
+    k.at([0, 0.7, 0.325], [0.12, 0, 0], () => {
+      k.slab(0.24, 0.3, 0.09, 0.012, [0, -0.02, 0.04], '#1d1e21');
+      for (const x of [0.055, -0.055]) k.at([x, 0.094, -0.008], [0, 0, 0], () => k.slotVent(0.095, 0.05, '#26272b'));
+      k.at([0, 0, -0.008], [0, 0, 0], () => radioAndClimate(k, 0.205, 0.052, '#1a1b1e', undefined, 0.01, 0.018));
+    });
+    for (const x of [0.655, -0.655]) k.onDash(s.dash, x, 0.785, 0, () => k.slotVent(0.09, 0.05, '#26272b'));
+    // Glovebox and the seam above it
+    k.onDash(s.dash, -0.4, 0.62, 0, () => {
+      k.slab(0.42, 0.1, 0.01, 0.012, [0, 0, 0], '#2b2c30');
+      k.slab(0.09, 0.02, 0.012, 0.006, [0, 0.03, -0.006], '#141517');
+    });
+    k.onDash(s.dash, -0.4, 0.79, 0, () => k.box([0.44, 0.006, 0.01], [0, 0, 0], '#141517'));
+    k.at([0, 0.52, 0.1], [0, 0, 0], () => k.shifter(0.13, '#1a1b1e', false));
+    k.at([0.07, 0.53, -0.08], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
+    doors(k, 0.755, 0.68, 0, '#26272b', '#8f959c', false);
+  },
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA,
@@ -854,6 +936,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   bmw_f11_laweta: F11,
   trabant: TRABANT,
   mini_cooper_2000: MINI,
+  mazda_rx7_fc: RX7_FC,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

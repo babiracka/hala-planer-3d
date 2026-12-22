@@ -17,6 +17,7 @@ export type ObjectKind =
   | 'bmw_f11_laweta'
   | 'trabant'
   | 'mini_cooper_2000'
+  | 'mazda_rx7_fc'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -276,6 +277,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#16181d',
     doorSwing: 0.8,
     description: '3,63 × 1,69 × 1,42 m • Czarne Mini Cooper • Drzwi +0,8 m/str.',
+  },
+  mazda_rx7_fc: {
+    kind: 'mazda_rx7_fc',
+    name: 'Mazda RX-7 FC Turbo II',
+    shortName: 'RX-7 FC',
+    category: 'car',
+    width: 1.69,
+    length: 4.31,
+    height: 1.26,
+    defaultColor: '#a3161c',
+    doorSwing: 0.9,
+    description: '4,31 × 1,69 × 1,26 m • Czerwona, Wankel 13B turbo, podnoszone lampy • Drzwi +0,9 m/str.',
   },
   workbench: {
     kind: 'workbench',

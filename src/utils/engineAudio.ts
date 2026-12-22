@@ -54,6 +54,11 @@ function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
       // Two banks of three with separate headers: a hollow beat below the six-cylinder note
       a += 0.38 / Math.pow(m + 0.4, spec.rolloff);
     }
+    if (spec.layout === 'rotary') {
+      // Ports open abruptly: hard-edged pulses with loud overtones, plus a rasp between them
+      if (k % F !== 0) a += 0.16 / Math.pow(m + 0.4, spec.rolloff);
+      else if (m >= 3) a *= 1.4;
+    }
     if (spec.layout === 'twoStrokeTwin' && k % F === 0 && (k / F) % 2 === 1) {
       // Ring-ding: odd multiples of the firing order stay loud (thin, buzzy pulse)
       a *= 1.5;
@@ -331,12 +336,14 @@ export class EngineVoice {
     }
 
     this.osc.frequency.setTargetAtTime(cycle, t, 0.012);
-    this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
+    // Wankel at idle: exhaust gas left in the chamber spoils every few combustions ("brap ... brap")
+    const lope = spec.layout === 'rotary' ? Math.max(0, 1 - Math.max(0, rpm - spec.idleRpm) / 1600) * (1 - 0.7 * load) * runF : 0;
+    this.burbleOsc.frequency.setTargetAtTime(firing * (lope > 0 ? 0.14 : 0.5), t, 0.02);
     this.noiseAmOsc.frequency.setTargetAtTime(firing, t, 0.012);
     this.noiseBp.frequency.setTargetAtTime(Math.min(6000, firing * 3.2 + 180), t, TAU);
     // Closed throttle: uneven, burbling pulses; idle hunts more than a spinning engine
-    this.burbleDepth.gain.setTargetAtTime(spec.burble * 0.5 + (st.overrun ? 0.18 : 0), t, 0.05);
-    this.jitterDepth.gain.setTargetAtTime((1 - 0.65 * rpmFrac) * (90 + 160 * spec.uneven), t, 0.1);
+    this.burbleDepth.gain.setTargetAtTime(spec.burble * 0.5 + (st.overrun ? 0.18 : 0) + lope * 0.6, t, 0.05);
+    this.jitterDepth.gain.setTargetAtTime((1 - 0.65 * rpmFrac) * (90 + 160 * spec.uneven + 260 * lope), t, 0.1);
     this.drive.gain.setTargetAtTime(drive, t, TAU);
     this.lp.frequency.setTargetAtTime(cutoff, t, TAU);
     this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);
