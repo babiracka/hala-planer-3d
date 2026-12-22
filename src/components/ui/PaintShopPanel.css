@@ -221,6 +221,23 @@
   min-height: 34px;
 }
 
+/* Phone held sideways: finishes and the confirm button share a row, clear of the pedals */
+@media (max-height: 480px) {
+  .paint-shop.is-mobile {
+    flex-flow: row wrap;
+  }
+
+  .paint-shop.is-mobile .paint-shop-head,
+  .paint-shop.is-mobile .paint-shop-swatches {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+
+  .paint-shop.is-mobile .paint-shop-finishes {
+    flex: 1;
+  }
+}
+
 .paint-shop-notice {
   position: fixed;
   left: 50%;

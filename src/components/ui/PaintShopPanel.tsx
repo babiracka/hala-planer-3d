@@ -184,7 +184,8 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
         {!isMobile && (
           <div className="paint-shop-keys">
             <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>I</kbd> rodzaj lakieru ·{' '}
-            <kbd>Enter</kbd> lakieruj · <kbd>Esc</kbd> mysz
+            <kbd>Enter</kbd> lakieruj · <kbd>C</kbd> kamera ·{' '}
+            <kbd>Esc</kbd> mysz
             {manualGearbox && (
               <>
                 {' '}· <kbd>S</kbd> wyjazd tyłem
