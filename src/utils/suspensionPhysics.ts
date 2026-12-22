@@ -1,4 +1,5 @@
 import { getGroundY } from './geometry';
+import { isOverDeck, trailerSurfaceY } from './trailer';
 
 /**
  * Sprung-body state of one car: heave / pitch / roll deviations from the road pose,
@@ -102,6 +103,10 @@ export interface CarRoadPose {
   roll: number;
 }
 
+function roadOrDeckY(x: number, z: number, nearY?: number): number {
+  return Math.max(getGroundY(x, z, nearY), trailerSurfaceY(x, z));
+}
+
 /** Effective wheelbase / track used for contact-patch sampling */
 export function carWheelbase(carLength: number): number {
   return carLength * 0.62;
@@ -134,10 +139,12 @@ export function computeCarRoadPose(
   const hw = wheelbase * 0.5;
   const ht = track * 0.5;
 
-  const yFL = getGroundY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY);
-  const yFR = getGroundY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY);
-  const yRL = getGroundY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY);
-  const yRR = getGroundY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY);
+  // On Bogdan's trailer the wheels roll on its ramps and deck
+  const surfaceY = isOverDeck(x, z, rotY) ? roadOrDeckY : getGroundY;
+  const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY);
+  const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY);
+  const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY);
+  const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY);
 
   out.y = (yFL + yFR + yRL + yRR) * 0.25;
   // Positive pitch = nose down (front lower than rear)

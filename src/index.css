@@ -2413,6 +2413,21 @@ a.mobile-menu-item {
   max-width: calc(100vw - 24px);
 }
 
+/* Below the lap timer, which may be running while the trailer is in use */
+.track-timer-overlay.trailer-hud {
+  top: 118px;
+  z-index: 44;
+}
+
+/* Upright phone: the standings take the top, so sit just above the driving buttons */
+@media (max-width: 600px) and (orientation: portrait) {
+  .track-timer-overlay.trailer-hud {
+    top: auto;
+    bottom: 184px;
+    width: max-content;
+  }
+}
+
 .track-timer-prompt,
 .track-timer-bar {
   pointer-events: auto;
@@ -2585,18 +2600,24 @@ a.mobile-menu-item {
   left: 8px;
 }
 
+/* Away from the hall: stay under the bar with "Do hali" (two rows on a narrow screen, one on a wide one) */
+body:has(.poznan-home-btn) .f1-tower.mobile {
+  top: 118px;
+}
+
+@media (max-width: 640px) {
+  body:has(.poznan-home-btn) .f1-tower.mobile {
+    top: 142px;
+  }
+}
+
 .f1-tower-header {
-  width: 100%;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 10px 7px 0;
   background: linear-gradient(90deg, rgba(225, 6, 0, 0.22) 0%, rgba(15, 23, 42, 0.95) 55%);
-  border: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   color: #f8fafc;
-  cursor: pointer;
-  text-align: left;
 }
 
 .f1-tower.collapsed .f1-tower-header {
@@ -2616,11 +2637,56 @@ a.mobile-menu-item {
   flex-shrink: 0;
 }
 
-.f1-tower-brand {
+.f1-tower-switch {
+  display: flex;
+  gap: 2px;
+  margin: 4px 0;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.6);
+}
+
+.f1-tower-track {
+  min-height: 26px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
   font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #ffffff;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.f1-tower-track.active {
+  background: #f8fafc;
+  color: #0b0e16;
+}
+
+.f1-tower-collapse {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 0 8px 0 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.f1-tower-track:focus-visible,
+.f1-tower-collapse:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+}
+
+/* The narrow tower has no room for the badge next to the switch */
+.f1-tower.mobile .f1-tower-live {
+  display: none;
 }
 
 .f1-tower-live {
@@ -2633,8 +2699,16 @@ a.mobile-menu-item {
   color: #ffffff;
 }
 
+/* Taller touch targets; the header stays as high */
+.f1-tower.mobile .f1-tower-switch {
+  margin: 0;
+}
+
+.f1-tower.mobile .f1-tower-track {
+  min-height: 34px;
+}
+
 .f1-tower-chevron {
-  margin-left: auto;
   color: #94a3b8;
   display: inline-flex;
   align-items: center;

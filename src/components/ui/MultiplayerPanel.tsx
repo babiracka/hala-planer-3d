@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Car, Check, Crown, Link2, Loader2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import { passengerSeatCount } from '../../utils/carSeats';
 import { assignPlayerColors } from '../../utils/playerColors';
 import {
   MAX_MULTIPLAYER_PLAYERS,
@@ -42,6 +43,8 @@ interface MultiplayerPanelProps {
   onLeaveRoom: () => void;
   onCopyRoomLink: () => void;
   onSelectCarToDrive: (carId: string) => void;
+  /** Get in as a passenger */
+  onRideCar: (carId: string) => void;
   onExitCar: () => void;
   /** Voice chat controls, shown while in a room */
   voiceSlot?: React.ReactNode;
@@ -71,6 +74,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onLeaveRoom,
   onCopyRoomLink,
   onSelectCarToDrive,
+  onRideCar,
   onExitCar,
   voiceSlot,
   speakingPeerIds,
@@ -300,7 +304,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           </div>
           <div className="mp-players-list">
             {players.map((p) => {
-              const car = p.carId ? cars.find((c) => c.id === p.carId) : null;
+              const carId = p.carId ?? p.ride?.carId;
+              const car = carId ? cars.find((c) => c.id === carId) : null;
               const isMe = p.peerId === localPeerId;
               const speaking = Boolean(speakingPeerIds?.has(p.peerId));
               return (
@@ -319,7 +324,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                     {speaking && <Volume2 size={12} className="mp-speaking-icon" aria-label="mówi" />}
                     {isMe && <em className="mp-me-tag">(Ty)</em>}
                   </span>
-                  <span className="mp-player-car">{car ? car.label : 'pieszo'}</span>
+                  <span className="mp-player-car">{car ? `${car.label}${p.ride ? ' (pasażer)' : ''}` : 'pieszo'}</span>
                 </div>
               );
             })}
@@ -338,14 +343,17 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           <div className="mp-car-list">
             {cars.map((car) => {
               const occupant = players.find((p) => p.carId === car.id);
-              const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId;
+              const riders = players.filter((p) => p.ride?.carId === car.id);
+              const isRiding = riders.some((p) => p.peerId === localPeerId);
+              const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId || isRiding;
               const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
+              const canRide = isTakenByOther && riders.length < passengerSeatCount(car.kind);
               const isBroken = car.kind === 'trabant';
               const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
               return (
                 <div
                   key={car.id}
-                  className={`mp-car-row ${isMine ? 'mine' : ''} ${isTakenByOther ? 'taken' : ''}`}
+                  className={`mp-car-row ${isMine ? 'mine' : ''} ${isTakenByOther && !canRide && !isRiding ? 'taken' : ''}`}
                   onClick={() => {
                     if (isMobile && !isMine && !isTakenByOther) {
                       onSelectCarToDrive(car.id);
@@ -367,10 +375,10 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                         )}
                       </div>
                       <div className="mp-car-sub">
-                        {isTakenByOther
+                        {isTakenByOther && !isRiding
                           ? `Zajęte: ${occupant!.nickname}`
                           : isMine
-                            ? 'Twoje aktywne auto'
+                            ? isRiding ? 'Jedziesz jako pasażer' : 'Twoje aktywne auto'
                             : isBroken
                               ? 'Nie odpala (statyczny)'
                               : CATALOG[car.kind].shortName}
@@ -384,11 +392,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                   ) : (
                     <button
                       className="btn-primary mp-car-btn"
-                      disabled={isTakenByOther}
-                      onClick={() => onSelectCarToDrive(car.id)}
+                      disabled={isTakenByOther && !canRide}
+                      onClick={() => (canRide ? onRideCar : onSelectCarToDrive)(car.id)}
                     >
                       <Car size={12} />
-                      <span>{isTakenByOther ? 'Zajęte' : 'Jedź'}</span>
+                      <span>{canRide ? 'Jako pasażer' : isTakenByOther ? 'Zajęte' : 'Jedź'}</span>
                     </button>
                   )}
                 </div>

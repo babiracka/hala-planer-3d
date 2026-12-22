@@ -5,6 +5,7 @@ import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
 import { POZNAN_BOXES } from './poznanTrack';
 import { isAway, isAwayOpen } from './s67';
+import { rig, TRAILER_L, TRAILER_W, trailerObstacleFor } from './trailer';
 import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
@@ -531,7 +532,8 @@ export function findCarToCarOverlap(
 
   for (let i = 0; i < allObjects.length; i++) {
     const obj = allObjects[i];
-    if (obj.id === carId) continue;
+    // The car strapped onto the trailer is covered by the trailer itself
+    if (obj.id === carId || obj.id === rig.load) continue;
     const spec = CATALOG[obj.kind];
     if (spec.category !== 'car') continue;
 
@@ -560,6 +562,17 @@ export function findCarToCarOverlap(
         otherX: ox,
         otherZ: oz,
         otherId: obj.id,
+      };
+    }
+  }
+
+  const trailer = trailerObstacleFor(carId, x, z, rotY, width, length);
+  if (trailer) {
+    fillRectCorners(_carB, trailer.x, trailer.z, Math.cos(trailer.yaw), Math.sin(trailer.yaw), TRAILER_W / 2, TRAILER_L / 2);
+    const mtv = obbOverlapMTV(_carA, x, z, _carB, trailer.x, trailer.z);
+    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
+      deepest = {
+        ...mtv, otherVx: trailer.vx, otherVz: trailer.vz, otherX: trailer.x, otherZ: trailer.z, otherId: 'trailer',
       };
     }
   }
@@ -593,7 +606,8 @@ export function checkCarDrivingCollision(
   const carRadius = Math.sqrt(hw * hw + hl * hl);
   for (let i = 0; i < allObjects.length; i++) {
     const obj = allObjects[i];
-    if (obj.id === carId) continue;
+    // The car strapped onto the trailer is covered by the trailer itself
+    if (obj.id === carId || obj.id === rig.load) continue;
     const spec = CATALOG[obj.kind];
     if (spec.category !== 'car') continue;
 
@@ -615,5 +629,8 @@ export function checkCarDrivingCollision(
     }
   }
 
-  return false;
+  const trailer = trailerObstacleFor(carId, x, z, rotY, width, length);
+  if (!trailer) return false;
+  fillRectCorners(_carB, trailer.x, trailer.z, Math.cos(trailer.yaw), Math.sin(trailer.yaw), TRAILER_W / 2, TRAILER_L / 2);
+  return obbOverlapsObb(_carA, _carB);
 }

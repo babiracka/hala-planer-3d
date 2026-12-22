@@ -12,7 +12,7 @@ import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engin
  *   slow noise -> osc detune (no two combustion cycles are alike, so a held note never sounds static)
  *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
  *   turbo whistle (sine) ----------------------------------------------------------> out
- *   one-shots: exhaust pops, two-stroke coughs, blow-off ---------------------------> out
+ *   one-shots: exhaust bangs (from exhaustPops.ts), two-stroke coughs, blow-off ---------------------------> out
  *
  * `update()` only schedules AudioParam ramps (setTargetAtTime): no allocation per frame.
  */
@@ -138,7 +138,7 @@ export class EngineVoice {
   private readonly starterAm: GainNode;
   private readonly starterAmOsc: OscillatorNode;
   private readonly starterGain: GainNode;
-  private readonly whistleOsc: OscillatorNode;
+  private readonly whistleBp: BiquadFilterNode;
   private readonly whistleGain: GainNode;
   /** Diesel knock, built only when a diesel plays on this voice */
   private knockOsc: OscillatorNode | null = null;
@@ -246,13 +246,15 @@ export class EngineVoice {
     this.starterAm.connect(this.starterGain);
     this.starterGain.connect(this.out);
 
-    // Turbo whistle (silent unless the tuning adds a turbo)
-    this.whistleOsc = ctx.createOscillator();
-    this.whistleOsc.type = 'sine';
-    this.whistleOsc.frequency.value = 3000;
+    // Turbo: air rushing through the compressor (silent unless the engine has one)
+    this.whistleBp = ctx.createBiquadFilter();
+    this.whistleBp.type = 'bandpass';
+    this.whistleBp.frequency.value = 700;
+    this.whistleBp.Q.value = 2.2;
     this.whistleGain = ctx.createGain();
     this.whistleGain.gain.value = 0;
-    this.whistleOsc.connect(this.whistleGain);
+    noise.connect(this.whistleBp);
+    this.whistleBp.connect(this.whistleGain);
     this.whistleGain.connect(this.out);
 
     const t = ctx.currentTime;
@@ -261,7 +263,6 @@ export class EngineVoice {
     this.noiseAmOsc.start(t);
     this.starterOsc.start(t);
     this.starterAmOsc.start(t);
-    this.whistleOsc.start(t);
   }
 
   /** Switch engine character (on car change). */
@@ -317,19 +318,21 @@ export class EngineVoice {
     // Engine braking: quieter than on the gas, but clearly there
     const overrunGain = st.overrun ? 1.35 : 1;
     const level =
-      spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
+      (st.ignitionCut ? 0.12 : 1) * spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
     const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0);
     const cutoff = Math.min(
       9500,
       // Floor keeps the idle audible on small speakers (fundamental is often < 40 Hz)
       Math.max(380 + 500 * load, firing * spec.brightness * (0.4 + 1.0 * load + 0.25 * rpmFrac))
     );
-    const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
+    const noise = (st.ignitionCut ? 0.25 : 1) * spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
 
     if (!Number.isFinite(cycle) || !Number.isFinite(firing) || !Number.isFinite(level) || !Number.isFinite(cutoff)) {
       return;
     }
 
+    // Hard limiter: the cuts are only ~35 ms long, so the note has to stop and start at once
+    const gate = st.onLimiter ? 0.004 : TAU;
     this.osc.frequency.setTargetAtTime(cycle, t, 0.012);
     this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
     this.noiseAmOsc.frequency.setTargetAtTime(firing, t, 0.012);
@@ -339,8 +342,8 @@ export class EngineVoice {
     this.jitterDepth.gain.setTargetAtTime((1 - 0.65 * rpmFrac) * (90 + 160 * spec.uneven), t, 0.1);
     this.drive.gain.setTargetAtTime(drive, t, TAU);
     this.lp.frequency.setTargetAtTime(cutoff, t, TAU);
-    this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);
-    this.noiseGain.gain.setTargetAtTime(noise, t, TAU);
+    this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : gate);
+    this.noiseGain.gain.setTargetAtTime(noise, t, gate);
 
     // Diesel knock: rattles at idle, hardens under load, gone when the injection cuts on overrun
     const knock =
@@ -358,10 +361,10 @@ export class EngineVoice {
       this.starterAmOsc.frequency.setTargetAtTime((rpm / 60) * (spec.cylinders / (spec.strokes === 4 ? 2 : 1)), t, 0.05);
     }
 
-    // Turbo whistle rises with boost
-    const whistle = spec.turbo * boost * 0.045;
-    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.05);
-    this.whistleOsc.frequency.setTargetAtTime(1800 + boost * 5200 + rpmFrac * 900, t, 0.08);
+    // Turbo rush rises with boost, only on the gas. Low pitch and a hard cap: a high, steady tone hurts the ears
+    const whistle = Math.min(0.13, spec.turbo * boost * load * 0.13);
+    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.06);
+    this.whistleBp.frequency.setTargetAtTime(Math.min(1700, 650 + boost * 850 + rpmFrac * 200), t, 0.1);
 
     const d = this.debug;
     d.level = level;
@@ -375,13 +378,6 @@ export class EngineVoice {
     d.knock = knock;
 
     // One-shots queued by the model
-    if (st.pendingPops > 0) {
-      const n = Math.min(st.pendingPops, 5);
-      for (let i = 0; i < n; i++) {
-        this.oneShot(this.buffers.pop, t + i * (0.04 + Math.random() * 0.09), (0.25 + Math.random() * 0.25) * spec.volume, 0.75 + Math.random() * 0.5);
-      }
-      st.pendingPops = 0;
-    }
     if (st.pendingCoughs > 0) {
       const n = Math.min(st.pendingCoughs, 3);
       for (let i = 0; i < n; i++) {
@@ -393,6 +389,11 @@ export class EngineVoice {
       this.oneShot(this.buffers.blowOff, t, 0.25 * spec.turbo, 0.9 + Math.random() * 0.2);
       st.pendingBlowOff = 0;
     }
+  }
+
+  /** Exhaust bang `delay` seconds from now */
+  pop(delay: number, strength: number, rate: number): void {
+    if (this.spec) this.oneShot(this.buffers.pop, this.ctx.currentTime + delay, 0.6 * strength * this.spec.volume, rate);
   }
 
   /** Rare event sound (pop, cough, blow-off): the only nodes created after construction. */

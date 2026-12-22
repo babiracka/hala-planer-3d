@@ -54,6 +54,8 @@ export const pad = {
 interface PadContext {
   walkthrough: boolean;
   drivingCarId: string | null;
+  /** Sitting in a car as a passenger */
+  riding: boolean;
   sitting: boolean;
   enterWalkthrough: () => void;
   onConnected: (device: 'pad' | 'wheel' | 'new-wheel') => void;
@@ -194,18 +196,22 @@ function keyFor(b: number, c: PadContext): string | null {
       case LB: requestShift(-1); return null;
       case UP:
         if (asked) return 'Enter';
+        if (inPaintBay) return 'KeyI';
         if (bogdan !== 'driving_to_track') return 'KeyB';
         skipBogdanDriveToTrack();
         return null;
       case DOWN:
         if (asked) return 'KeyN';
+        if (inPaintBay) return 'Enter';
         if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
         return null;
-      case LEFT: return inPaintBay ? 'KeyZ' : null;
+      case LEFT: return inPaintBay ? 'KeyZ' : 'KeyK'; // trailer: hitch, unhitch, strap
       case RIGHT: return inPaintBay ? 'KeyX' : null;
       default: return null;
     }
   }
+
+  if (c.riding) return b === X ? 'KeyC' : b === A ? 'KeyR' : null;
 
   switch (b) {
     case A: return 'Space';

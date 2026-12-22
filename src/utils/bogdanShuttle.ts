@@ -9,6 +9,8 @@
  *  - 'returning' (player regains full control immediately; Bogdan autonomously drives back to park by the hall)
  */
 
+import { DECK_Y } from './trailer';
+
 export type BogdanShuttlePhase =
   | 'idle'
   | 'prompt'
@@ -30,8 +32,8 @@ export const BOGDAN_HOME = {
 } as const;
 
 /** Local offset of a carried car resting on Bogdan's articulated trailer deck */
-export const TRAILER_DECK_LOCAL_Z = -6.67;
-export const TRAILER_DECK_LOCAL_Y = 0.58;
+export const TRAILER_DECK_LOCAL_Z = -6.72;
+export const TRAILER_DECK_LOCAL_Y = DECK_Y;
 
 /** Verified obstacle-free route from the hall entrance yard cleanly THROUGH the open Tor Krzywa entry chute gap (X=94.5) into the paddock */
 export const BOGDAN_TO_TRACK_WAYPOINTS: ReadonlyArray<[number, number]> = [
@@ -75,7 +77,7 @@ export interface BogdanShuttleRuntime {
   bx: number;
   bz: number;
   bRotY: number;
-  /** Live world pose of the articulated trailer deck (updated at 60 FPS by ArticulatedTrailer) */
+  /** Live world pose of the articulated trailer deck (updated every frame by TrailerRig) */
   trailerDeckX: number;
   trailerDeckZ: number;
   trailerWorldYaw: number;
@@ -99,7 +101,7 @@ export const bogdanRuntime: BogdanShuttleRuntime = {
   bz: BOGDAN_HOME.z,
   bRotY: BOGDAN_HOME.rotY,
   trailerDeckX: BOGDAN_HOME.x,
-  trailerDeckZ: BOGDAN_HOME.z - 6.67,
+  trailerDeckZ: BOGDAN_HOME.z - 6.72,
   trailerWorldYaw: BOGDAN_HOME.rotY,
   loadStartX: 0,
   loadStartZ: 0,

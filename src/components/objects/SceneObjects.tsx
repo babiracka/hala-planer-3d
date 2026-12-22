@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { Html, Line, TransformControls } from '@react-three/drei';
 import {
@@ -20,6 +20,7 @@ import { TurnDirection } from '../../utils/turningPath';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { useLiftHeight } from '../../utils/liftMotion';
+import { getPaintPreview, subscribePaintBay } from '../../utils/paintContainer';
 import { useLiftSmoothing } from './useLiftSmoothing';
 import type { LiftOccupancy } from '../../utils/liftOccupancy';
 
@@ -41,6 +42,8 @@ interface SceneObjectsProps {
   openDoorCarIds: Record<string, boolean>;
   drivingCarId: string | null;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
+  /** Nicks of the other players riding in a car, by car */
+  carPassengers?: Record<string, string>;
   onWalkthroughCarClick: (carId: string) => void;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }
@@ -57,6 +60,8 @@ const SingleSceneObject: React.FC<{
   driverDoorOpen: boolean;
   isDrivingThisCar: boolean;
   occupant?: { nickname: string; isLocal: boolean };
+  /** Nicks of the other players riding along */
+  passengers?: string;
   showLabels: boolean;
   isCarOnLift: boolean;
   carOnLiftHeight: number | null;
@@ -76,6 +81,7 @@ const SingleSceneObject: React.FC<{
   driverDoorOpen,
   isDrivingThisCar,
   occupant,
+  passengers,
   showLabels,
   isCarOnLift,
   carOnLiftHeight,
@@ -89,6 +95,11 @@ const SingleSceneObject: React.FC<{
   const spec = CATALOG[obj.kind];
   // Only the car standing on a lift follows its height (and re-renders with it)
   const carElevation = useLiftHeight(isCarOnLift);
+  // Paint being tried on in the paint shop; other cars get null and don't re-render
+  const preview = useSyncExternalStore(subscribePaintBay, () => {
+    const p = getPaintPreview();
+    return p?.carId === obj.id ? p : null;
+  });
   const carSmoothRef = useLiftSmoothing<THREE.Group>(carElevation, isCarOnLift);
   const carCeilingWarning =
     isCarOnLift &&
@@ -241,7 +252,8 @@ const SingleSceneObject: React.FC<{
           <group ref={carSmoothRef}>
             <CarModel
               kind={obj.kind}
-              color={obj.color}
+              color={preview?.color ?? obj.color}
+              paintFinish={preview?.finish}
               showOpenDoors={showOpenDoors}
               driverDoorOpen={driverDoorOpen}
               selected={selected}
@@ -263,11 +275,17 @@ const SingleSceneObject: React.FC<{
         )}
 
         {/* Multiplayer player nickname badge above occupied car (visible in 3D, 2D AND walkthrough) */}
-        {occupant && !(occupant.isLocal && isDrivingThisCar) && (
+        {(passengers || (occupant && !(occupant.isLocal && isDrivingThisCar))) && (
           <SpriteLabel
             position={[0, labelY + 0.36, 0]}
-            text={occupant.nickname}
-            subtext={obj.label}
+            text={occupant && !(occupant.isLocal && isDrivingThisCar) ? occupant.nickname : passengers!}
+            subtext={
+              !passengers
+                ? obj.label
+                : occupant && !(occupant.isLocal && isDrivingThisCar)
+                  ? `z pasażerem: ${passengers}`
+                  : 'pasażer'
+            }
             variant="object-selected"
             height={0.48}
           />
@@ -278,6 +296,7 @@ const SingleSceneObject: React.FC<{
           cameraMode !== 'walkthrough' &&
           !isCarOnLift &&
           !occupant &&
+          !passengers &&
           ((!obj.id.startsWith('bay-') &&
             !obj.id.startsWith('office-desk-') &&
             !obj.id.startsWith('halina-eq-') &&
@@ -387,6 +406,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   openDoorCarIds,
   drivingCarId,
   carOccupants,
+  carPassengers,
   onWalkthroughCarClick,
   carGroupRefs,
 }) => {
@@ -428,6 +448,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             driverDoorOpen={Boolean(openDoorCarIds[obj.id])}
             isDrivingThisCar={drivingCarId === obj.id}
             occupant={carOccupants?.[obj.id]}
+            passengers={carPassengers?.[obj.id]}
             showLabels={showLabels}
             isCarOnLift={liftMap.carsOnLifts.has(obj.id)}
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}

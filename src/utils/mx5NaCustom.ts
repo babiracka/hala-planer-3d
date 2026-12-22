@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MergedGeometryBuilder } from './meshMerge';
 import { requestShadowMapUpdate } from './renderControl';
+import type { WheelRig } from './wheelRig';
 
 // === GLOBAL POP-UP HEADLIGHTS STATE (TOGGLED BY KEY '1': CLICK ON, CLICK OFF) ===
 let popupHeadlightsOpen = false;
@@ -81,7 +82,8 @@ function getOmoshiroiSilverTexture(): THREE.CanvasTexture {
  */
 export function attachMx5NaCustomKit(
   sprung: THREE.Group,
-  paintMat: THREE.MeshStandardMaterial
+  paintMat: THREE.MeshStandardMaterial,
+  wheelRig: WheelRig | null
 ): void {
   const kitGroup = new THREE.Group();
   kitGroup.name = 'mx5-na-bomex-hks-kit';
@@ -172,23 +174,32 @@ export function attachMx5NaCustomKit(
     kitGroup.add(decal);
   }
 
-  // === 4. SILVER ADVAN SA3R SPLIT 3-SPOKE WHEEL FACES (mounted at all 4 wheel hubs) ===
-  const sa3r = new MergedGeometryBuilder();
-  const hubX = 0.775;
-  const hubY = 0.275;
-  const wheelCoords: Array<[number, number]> = [
-    [-hubX, 1.18],
-    [hubX, 1.18],
-    [-hubX, -1.13],
-    [hubX, -1.13],
-  ];
-  for (const [wx, wz] of wheelCoords) {
-    const outDir = wx > 0 ? 1 : -1;
-    const faceX = wx + outDir * 0.04;
+  sprung.add(kitGroup);
+  if (wheelRig) attachSa3rFaces(wheelRig);
+}
+
+/** Distance of the spoke face from the middle of the wheel (m) */
+const SA3R_FACE_X = 0.095;
+
+/**
+ * Silver Advan SA3R split 3-spoke faces. They sit in the rim groups, so they roll, steer and follow
+ * the rim size. Geometry is baked in wheel space (hub at the origin), as the tuning code reads vertices.
+ */
+function attachSa3rFaces(rig: WheelRig): void {
+  const material = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    vertexColors: true,
+    metalness: 0.9,
+    roughness: 0.16,
+  });
+  for (const wheel of rig.wheels) {
+    const outDir = wheel.sideSign;
+    const faceX = outDir * SA3R_FACE_X;
+    const sa3r = new MergedGeometryBuilder();
     // Bright silver outer rim lip ring
-    sa3r.addCylinder(0.205, 0.205, 0.022, 20, faceX, hubY, wz, '#e2e8f0', 0, 0, Math.PI / 2);
+    sa3r.addCylinder(0.205, 0.205, 0.022, 20, faceX, 0, 0, '#e2e8f0', 0, 0, Math.PI / 2);
     // Dark recessed inner barrel behind spokes
-    sa3r.addCylinder(0.18, 0.18, 0.026, 18, faceX - outDir * 0.004, hubY, wz, '#1e242c', 0, 0, Math.PI / 2);
+    sa3r.addCylinder(0.18, 0.18, 0.026, 18, faceX - outDir * 0.004, 0, 0, '#1e242c', 0, 0, Math.PI / 2);
     // Iconic Advan SA3R split 3-spoke star (3 pairs of silver spokes at 120°)
     for (let sp = 0; sp < 3; sp++) {
       const a = (sp * Math.PI * 2) / 3 + 0.25;
@@ -197,22 +208,12 @@ export function attachMx5NaCustomKit(
       const rMid = 0.092;
       const perpY = -sinA * 0.022;
       const perpZ = cosA * 0.022;
-      sa3r.addBox(0.018, 0.17, 0.024, faceX + outDir * 0.008, hubY + cosA * rMid + perpY, wz + sinA * rMid + perpZ, '#eef2f7', a, 0, 0);
-      sa3r.addBox(0.018, 0.17, 0.024, faceX + outDir * 0.008, hubY + cosA * rMid - perpY, wz + sinA * rMid - perpZ, '#eef2f7', a, 0, 0);
+      const x = faceX + outDir * 0.008;
+      sa3r.addBox(0.018, 0.17, 0.024, x, cosA * rMid + perpY, sinA * rMid + perpZ, '#eef2f7', a, 0, 0);
+      sa3r.addBox(0.018, 0.17, 0.024, x, cosA * rMid - perpY, sinA * rMid - perpZ, '#eef2f7', a, 0, 0);
     }
     // Silver center cap
-    sa3r.addCylinder(0.042, 0.042, 0.028, 12, faceX + outDir * 0.01, hubY, wz, '#cbd5e1', 0, 0, Math.PI / 2);
+    sa3r.addCylinder(0.042, 0.042, 0.028, 12, faceX + outDir * 0.01, 0, 0, '#cbd5e1', 0, 0, Math.PI / 2);
+    wheel.rim.add(new THREE.Mesh(sa3r.build(), material));
   }
-  const sa3rMesh = new THREE.Mesh(
-    sa3r.build(),
-    new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      metalness: 0.9,
-      roughness: 0.16,
-    })
-  );
-  kitGroup.add(sa3rMesh);
-
-  sprung.add(kitGroup);
 }
