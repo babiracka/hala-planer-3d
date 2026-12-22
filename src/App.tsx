@@ -45,6 +45,8 @@ import {
   replaceById,
 } from './utils/layoutSync';
 import { DrivingCameraView } from './utils/driftPhysics';
+import { passengerSeatCount, type Ride } from './utils/carSeats';
+import { HIT_MIN_SPEED } from './utils/carHitDetection';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
@@ -75,6 +77,7 @@ import {
   buildRoomShareUrl,
   CarStatePacket,
   sanitizeRemoteEngine,
+  stepYawRate,
   getRoomCodeFromUrl,
   MultiplayerManager,
   MultiplayerPlayer,
@@ -195,7 +198,7 @@ export function App() {
       setSelectedId(null);
     } else {
       setDrivingCarId(null);
-      mpManagerRef.current?.claimCar(null);
+      mpManagerRef.current?.claimCar(null); // also a passenger's seat
       setNearbyCarId(null);
       setOpenDoorCarIds({});
     }
@@ -227,13 +230,6 @@ export function App() {
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
     detectMobileDevice() ? 'chase' : 'cockpit'
   );
-
-  useEffect(() => {
-    if (cameraMode !== 'walkthrough' || drivingCarId) {
-      setSittingSofaId(null);
-      setNearbySofaId(null);
-    }
-  }, [cameraMode, drivingCarId]);
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
@@ -281,6 +277,32 @@ export function App() {
   const liftCars = useLiftOccupancy(objects, getLiveCarPose);
   const liftCarsRef = useRef(liftCars);
   liftCarsRef.current = liftCars;
+  // Our seat as a passenger is whatever the host says in the roster. Not while the room is being rejoined:
+  // a reloaded host has forgotten it. Same object until the seat changes (laps also update the roster).
+  const rosterRide = mpStatus === 'connected' ? mpPlayers.find((p) => p.peerId === mpLocalPeerId)?.ride : null;
+  const rideCarId = rosterRide && objects.some((o) => o.id === rosterRide.carId) ? rosterRide.carId : null;
+  const rideSeat = rosterRide?.seat ?? 0;
+  const ride = useMemo<Ride | null>(
+    () => (rideCarId ? { carId: rideCarId, seat: rideSeat } : null),
+    [rideCarId, rideSeat]
+  );
+  const rideCarIdRef = useRef(rideCarId);
+  rideCarIdRef.current = rideCarId;
+  const seatedCarId = drivingCarId ?? rideCarId;
+  // Got in from the planner or the multiplayer panel
+  useEffect(() => {
+    if (!ride) return;
+    setSelectedId(null);
+    setNearbyCarId(null);
+    setCameraMode('walkthrough');
+  }, [ride]);
+  // Somebody removed the car we ride in: the host must not keep the seat for us
+  const rosterRideCarId = rosterRide?.carId ?? null;
+  useEffect(() => {
+    if (!rosterRideCarId || rideCarId || awaitingRoomLayoutRef.current) return;
+    mpManagerRef.current?.claimCar(null);
+    setStatusMessage('Auto, którym jechałeś, zostało usunięte z hali');
+  }, [rosterRideCarId, rideCarId]);
   const mpPlayersRef = useRef<MultiplayerPlayer[]>(mpPlayers);
   mpPlayersRef.current = mpPlayers;
   const mpLocalPeerIdRef = useRef<string | null>(mpLocalPeerId);
@@ -317,6 +339,8 @@ export function App() {
     awaitingRoomLayoutRef.current = true;
     pendingEditsRef.current = [];
     unsentSinceRef.current = null;
+    // Out of the passenger's seat too, for the same reason as below
+    setMpPlayers((prev) => (prev.some((p) => p.ride) ? prev.map((p) => ({ ...p, ride: null })) : prev));
     if (drivingCarIdRef.current) {
       // The host forgets who drives what when it reloads: step out. Our exit pose stays local
       // (nothing is sent while awaiting the room's layout), then the room's pose wins.
@@ -605,6 +629,44 @@ export function App() {
     });
   }, []);
 
+  /** Is the car up on the lift, or the lift moving under it? Then nobody gets in */
+  const isOnRaisedLift = useCallback((carId: string) => (
+    (getLiftHeight() > LIFT_LOWERED_MAX || getLiftMotion() !== null) &&
+    Array.from(liftCarsRef.current.values()).includes(carId)
+  ), []);
+
+  /** Rolling too fast to get in or out: whoever steps out would be hit by it at once */
+  const isCarMoving = useCallback((carId: string) => {
+    const rc = remoteCarStatesRef.current.get(carId);
+    return Boolean(rc && rc.speed > HIT_MIN_SPEED && performance.now() - rc.lastUpdateMs < 1000);
+  }, []);
+
+  const handleRideCar = useCallback((carId: string) => {
+    if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
+      showToast('Poczekaj, aż połączysz się z pokojem');
+    } else if (isOnRaisedLift(carId)) {
+      showToast('Opuść podnośnik do 0 m, aby wsiąść');
+    } else if (isCarMoving(carId)) {
+      showToast('Poczekaj, aż auto się zatrzyma');
+    } else {
+      if (drivingCarIdRef.current) {
+        drivingCarIdRef.current = null;
+        setDrivingCarId(null);
+      }
+      mpManagerRef.current?.claimSeat(carId); // the host's roster brings the seat
+    }
+  }, [showToast, isOnRaisedLift, isCarMoving]);
+
+  const handleLeaveRide = useCallback(() => {
+    const carId = rideCarIdRef.current;
+    if (!carId) return;
+    if (isCarMoving(carId)) {
+      showToast('Auto jedzie: wysiądziesz, gdy zwolni');
+      return;
+    }
+    mpManagerRef.current?.claimCar(null);
+  }, [showToast, isCarMoving]);
+
   const handleEnterCar = useCallback(
     (carId: string): boolean => {
       // Joining a room: the room's hall (and who drives what) isn't known yet
@@ -620,10 +682,7 @@ export function App() {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
         return false;
       }
-      if (
-        (getLiftHeight() > LIFT_LOWERED_MAX || getLiftMotion() !== null) &&
-        Array.from(liftCarsRef.current.values()).includes(carId)
-      ) {
+      if (isOnRaisedLift(carId)) {
         showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
         return false;
       }
@@ -636,8 +695,13 @@ export function App() {
       mpManagerRef.current?.claimCar(carId);
       return true;
     },
-    [showToast]
+    [showToast, isOnRaisedLift]
   );
+
+  /** A passenger moves over to the empty driver's seat */
+  const handleTakeWheel = useCallback(() => {
+    if (rideCarIdRef.current) handleEnterCar(rideCarIdRef.current);
+  }, [handleEnterCar]);
 
   // Enter a car directly from the 3D / 2D planner or Multiplayer panel
   const handleDriveSelectedCar = useCallback(
@@ -746,7 +810,13 @@ export function App() {
     [showToast]
   );
   // Changing the view, getting into a car or sitting down lets go of the button
-  useEffect(() => releaseLiftButton, [cameraMode, drivingCarId, sittingSofaId]);
+  useEffect(() => releaseLiftButton, [cameraMode, seatedCarId, sittingSofaId]);
+  useEffect(() => {
+    if (cameraMode !== 'walkthrough' || seatedCarId) {
+      setSittingSofaId(null);
+      setNearbySofaId(null);
+    }
+  }, [cameraMode, seatedCarId]);
 
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
@@ -811,6 +881,7 @@ export function App() {
         const now = performance.now();
         if (existing) {
           existing.peerId = packet.peerId;
+          existing.yawRate = stepYawRate(existing.yawRate, existing.targetRotY, packet.rotY, now - existing.lastUpdateMs);
           existing.targetX = packet.x;
           existing.targetZ = packet.z;
           existing.targetRotY = packet.rotY;
@@ -842,6 +913,7 @@ export function App() {
             wheelSlip: packet.wheelSlip,
             vx: packet.vx,
             vz: packet.vz,
+            yawRate: 0,
             speed: packet.speed,
             engine: sanitizeRemoteEngine(packet.engine),
             lastUpdateMs: now,
@@ -856,6 +928,11 @@ export function App() {
       onClaimRejected: (carId, ownerNickname) => {
         setDrivingCarId((prev) => (prev === carId ? null : prev));
         showToast(`Auto jest już zajęte przez: ${ownerNickname}`);
+      },
+      onSeatRejected: () => showToast('Brak wolnych miejsc w tym aucie'),
+      getPassengerSeats: (carId) => {
+        const car = objectsRef.current.find((o) => o.id === carId);
+        return car && CATALOG[car.kind].category === 'car' ? passengerSeatCount(car.kind) : 0;
       },
       onRemoteLayout: (layout, ackedEditSeq) => {
         const sanitized = sanitizeLayoutPayload(layout);
@@ -979,12 +1056,19 @@ export function App() {
     localPeerId: mpLocalPeerId,
     roomCode: mpRoomCode,
   });
+  const getCarPosition = useCallback((carId: string) => {
+    const rc = remoteCarStatesRef.current.get(carId);
+    if (rc) return { x: rc.interpX, z: rc.interpZ };
+    const local = localCarPoseRef.current;
+    return local?.carId === carId ? local : objectsRef.current.find((o) => o.id === carId) ?? null;
+  }, []);
   const voice = useVoiceChat({
     managerRef: mpManagerRef,
     players: mpPlayers,
     localPeerId: mpLocalPeerId,
     roomCode: mpRoomCode,
     remoteCarStatesRef,
+    getCarPosition,
   });
 
   const sendChat = useRoomChat({
@@ -1132,16 +1216,35 @@ export function App() {
     return map;
   }, [mpPlayers, mpLocalPeerId]);
 
+  // The other players riding in each car, for the badge above it
+  const carPassengers = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of mpPlayers) {
+      if (!p.ride || p.peerId === mpLocalPeerId) continue;
+      const { carId } = p.ride;
+      map[carId] = map[carId] ? `${map[carId]}, ${p.nickname}` : p.nickname;
+    }
+    return map;
+  }, [mpPlayers, mpLocalPeerId]);
+
+  /** Somebody else is at the wheel: how many passengers still fit in; null = the driver's seat is free */
+  const getFreeSeats = useCallback((car: SceneObject | null): number | null => {
+    if (!car || !mpPlayers.some((p) => p.carId === car.id && p.peerId !== mpLocalPeerId)) return null;
+    return passengerSeatCount(car.kind) - mpPlayers.filter((p) => p.ride?.carId === car.id).length;
+  }, [mpPlayers, mpLocalPeerId]);
+
   const handleWalkthroughCarClick = useCallback(
     (carId: string) => {
-      if (drivingCarId || nearbyCarId !== carId) return;
-      if (openDoorCarIds[carId]) {
+      if (seatedCarId || nearbyCarId !== carId) return;
+      if (carOccupants[carId] && !carOccupants[carId].isLocal) {
+        handleRideCar(carId);
+      } else if (openDoorCarIds[carId]) {
         handleEnterCar(carId);
       } else {
         handleOpenCarDoor(carId);
       }
     },
-    [drivingCarId, nearbyCarId, openDoorCarIds, handleEnterCar, handleOpenCarDoor]
+    [seatedCarId, nearbyCarId, openDoorCarIds, carOccupants, handleRideCar, handleEnterCar, handleOpenCarDoor]
   );
 
   const handleSitSofa = useCallback((sofaId: string) => {
@@ -1166,6 +1269,8 @@ export function App() {
   const handleWalkthroughInteractKey = useCallback(() => {
     if (drivingCarId) {
       handleExitCar();
+    } else if (rideCarId) {
+      handleLeaveRide();
     } else if (sittingSofaId) {
       handleStandUpSofa();
     } else if (nearbyCarId) {
@@ -1175,10 +1280,12 @@ export function App() {
     }
   }, [
     drivingCarId,
+    rideCarId,
     sittingSofaId,
     nearbyCarId,
     nearbySofaId,
     handleExitCar,
+    handleLeaveRide,
     handleStandUpSofa,
     handleWalkthroughCarClick,
     handleSitSofa,
@@ -1191,6 +1298,10 @@ export function App() {
   const drivingCar = useMemo(
     () => (drivingCarId ? objects.find((o) => o.id === drivingCarId) ?? null : null),
     [drivingCarId, objects]
+  );
+  const ridingCar = useMemo(
+    () => (!drivingCarId && ride ? objects.find((o) => o.id === ride.carId) ?? null : null),
+    [drivingCarId, ride, objects]
   );
   const nearbySofa = useMemo(
     () => (nearbySofaId ? objects.find((o) => o.id === nearbySofaId) ?? null : null),
@@ -1308,6 +1419,7 @@ export function App() {
   useGamepad({
     walkthrough: cameraMode === 'walkthrough',
     drivingCarId,
+    riding: Boolean(ridingCar),
     sitting: Boolean(sittingSofaId),
     enterWalkthrough: () => handleCameraModeChange('walkthrough'),
     onConnected: () => showToast(cameraMode === 'walkthrough' ? 'Pad podłączony' : 'Pad podłączony. Przycisk Menu: spacer po hali'),
@@ -1430,6 +1542,7 @@ export function App() {
           turnStraightDist={turnStraightDist}
           openDoorCarIds={openDoorCarIds}
           drivingCarId={drivingCarId}
+          ride={ride}
           drivingCameraView={drivingCameraView}
           sittingSofaId={sittingSofaId}
           kebabsRemaining={kebabsRemaining}
@@ -1439,12 +1552,14 @@ export function App() {
           onStandUpSofa={handleStandUpSofa}
           onWalkthroughCarClick={handleWalkthroughCarClick}
           onInteractKey={handleWalkthroughInteractKey}
+          onTakeWheel={handleTakeWheel}
           onToggleGate={handleToggleGate}
           onToggleDrivingCamera={handleToggleDrivingCamera}
           onPointerLockChange={setPointerLocked}
           fpsRef={fpsRef}
           remoteCarStatesRef={remoteCarStatesRef}
           carOccupants={carOccupants}
+          carPassengers={carPassengers}
           onLocalCarStateSample={handleLocalCarStateSample}
           workshopFocus={workshop.focus}
           playerAvatars={playerAvatars}
@@ -1472,7 +1587,8 @@ export function App() {
           onLeaveRoom={handleMpLeaveRoom}
           onCopyRoomLink={handleMpCopyRoomLink}
           onSelectCarToDrive={handleDriveSelectedCar}
-          onExitCar={handleExitCar}
+          onRideCar={handleRideCar}
+          onExitCar={drivingCarId ? handleExitCar : handleLeaveRide}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
           speakingPeerIds={voice.speaking}
         />
@@ -1483,7 +1599,7 @@ export function App() {
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
-        <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} />
+        <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} passenger={Boolean(ridingCar)} />
 
         {cameraMode === 'walkthrough' && drivingCar && (
           <PaintShopPanel car={drivingCar} isMobile={isMobile} onUpdateObject={handleUpdateObject} />
@@ -1513,7 +1629,7 @@ export function App() {
           />
         )}
 
-        {cameraMode === 'walkthrough' && !drivingCar && !sittingSofa && <OnFootControls isMobile={isMobile} />}
+        {cameraMode === 'walkthrough' && !drivingCar && !ridingCar && !sittingSofa && <OnFootControls isMobile={isMobile} />}
 
         {cameraMode === 'walkthrough' && !isMobileDriving && (
           <WalkthroughHUD
@@ -1524,7 +1640,13 @@ export function App() {
             onToggleDrivingCamera={handleToggleDrivingCamera}
             nearbyCar={nearbyCar}
             isNearbyDoorOpen={Boolean(nearbyCar && openDoorCarIds[nearbyCar.id])}
+            nearbyFreeSeats={getFreeSeats(nearbyCar)}
             drivingCar={drivingCar}
+            ridingCar={ridingCar}
+            wheelFree={Boolean(ridingCar && !carOccupants[ridingCar.id])}
+            onRideCar={handleRideCar}
+            onLeaveRide={handleLeaveRide}
+            onTakeWheel={handleTakeWheel}
             nearbySofa={nearbySofa}
             sittingSofa={sittingSofa}
             kebabsRemaining={kebabsRemaining}

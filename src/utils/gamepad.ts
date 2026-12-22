@@ -53,6 +53,8 @@ export const pad = {
 interface PadContext {
   walkthrough: boolean;
   drivingCarId: string | null;
+  /** Sitting in a car as a passenger */
+  riding: boolean;
   sitting: boolean;
   enterWalkthrough: () => void;
   onConnected: () => void;
@@ -202,6 +204,8 @@ function keyFor(b: number, c: PadContext): string | null {
       default: return null;
     }
   }
+
+  if (c.riding) return b === X ? 'KeyC' : b === A ? 'KeyR' : null;
 
   switch (b) {
     case A: return 'Space';
