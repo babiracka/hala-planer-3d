@@ -6,7 +6,7 @@ import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { POSE_STALE_MS, remotePlayerPosesRef, type PlayerMode } from '../utils/playerPresence';
 import { assignPlayerColors } from '../utils/playerColors';
-import { startPoseBots, startWalkBot, type PoseBot } from '../utils/avatarDevBots';
+import { startGestureBots, startPoseBots, startWalkBot, type PoseBot } from '../utils/avatarDevBots';
 import {
   applyFlightPose,
   createFlightPose,
@@ -15,6 +15,13 @@ import {
   sampleRemoteKnockdown,
 } from '../utils/playerKnockdown';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
+import {
+  applyMoves,
+  createAvatarMoves,
+  followRemoteMoves,
+  relaxMoves,
+  resetAvatarMoves,
+} from './objects/avatarMoves';
 import { SpriteLabel } from './ui/SpriteLabel';
 import {
   animateAvatar,
@@ -101,6 +108,7 @@ const RemotePlayerAvatar: React.FC<{
   const rig = useRef<AvatarRig>(null);
   const label = useRef<THREE.Group>(null);
   const anim = useMemo(() => createAvatarAnimState(), []);
+  const moves = useMemo(createAvatarMoves, []);
   const st = useRef({ ready: false, x: 0, z: 0, bodyYaw: 0, flying: false });
   const playerRef = useRef(player);
   playerRef.current = player;
@@ -122,6 +130,7 @@ const RemotePlayerAvatar: React.FC<{
     r.root.visible = visible;
     if (!visible || !pose) {
       s.ready = false;
+      resetAvatarMoves(moves);
       dropRemoteKnockdown(player.peerId);
       if (s.flying) {
         s.flying = false;
@@ -134,6 +143,8 @@ const RemotePlayerAvatar: React.FC<{
     if (sampleRemoteKnockdown(player.peerId, pose.x, pose.z, pose.rotY + Math.PI, flight)) {
       s.flying = true;
       s.ready = false;
+      resetAvatarMoves(moves);
+      relaxMoves(r);
       applyFlightPose(r, flight);
       if (now / 1000 - lastShadowTick > 0.05) {
         lastShadowTick = now / 1000;
@@ -183,6 +194,9 @@ const RemotePlayerAvatar: React.FC<{
     r.root.position.set(s.x, getGroundY(s.x, s.z), s.z);
     r.root.rotation.y = s.bodyYaw;
     animateAvatar(r, anim, groundSpeed, headYaw, dt);
+    const busy = followRemoteMoves(moves, pose.target, pose.lastUpdateMs, s.x, s.z, dt);
+    applyMoves(r, moves, anim, pose.pitch, dt);
+    r.root.position.y += moves.jump.h;
 
     if (label.current) {
       camPos.copy(camera.position);
@@ -190,7 +204,7 @@ const RemotePlayerAvatar: React.FC<{
         camPos.distanceToSquared(r.root.position) < LABEL_MAX_DISTANCE * LABEL_MAX_DISTANCE;
     }
 
-    if (frameSpeed > 0.05) {
+    if (frameSpeed > 0.05 || busy) {
       const t = now / 1000;
       if (t - lastShadowTick > 0.05) {
         lastShadowTick = t;
@@ -220,13 +234,14 @@ function devFlag(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
-/** Dev only: `?poseBot=N` adds N fake walking players */
+/** Dev only: `?poseBot=N` adds N fake walking players, `?gestureBots=1` one per gesture */
 function usePoseBots(): PoseBot[] {
   const [bots, setBots] = useState<PoseBot[]>([]);
   useEffect(() => {
     const n = Number(devFlag('poseBot'));
-    if (!Number.isFinite(n) || n <= 0) return;
-    const started = startPoseBots(n);
+    const gestures = devFlag('gestureBots') === '1';
+    if (!gestures && (!Number.isFinite(n) || n <= 0)) return;
+    const started = gestures ? startGestureBots() : startPoseBots(n);
     setBots(started);
     return () => started.forEach((b) => b.stop());
   }, []);

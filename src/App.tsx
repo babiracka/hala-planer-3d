@@ -49,6 +49,7 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { OnFootControls } from './components/ui/OnFootControls';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
 import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
@@ -1443,6 +1444,8 @@ export function App() {
             onExitCar={handleExitCar}
           />
         )}
+
+        {cameraMode === 'walkthrough' && !drivingCar && !sittingSofa && <OnFootControls isMobile={isMobile} />}
 
         {cameraMode === 'walkthrough' && !isMobileDriving && (
           <WalkthroughHUD

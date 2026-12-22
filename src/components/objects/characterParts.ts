@@ -56,4 +56,8 @@ export const CHAR_RIG = {
   shoulderX: 0.275,
   headY: 1.46,
   headZ: 0.02,
+  /** Joints of the player avatar: knee below the hip, ankle below the knee, elbow below the shoulder */
+  kneeDrop: 0.32,
+  ankleDrop: 0.38,
+  elbowDrop: 0.235,
 } as const;
