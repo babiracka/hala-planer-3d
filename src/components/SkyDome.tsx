@@ -8,7 +8,7 @@ import { BRIGHT_STARS, GALACTIC_CENTER, GALACTIC_EAST, GALACTIC_POLE, raDecToVec
 import { CloudRenderer } from '../utils/cloudRenderer';
 import { ENV } from '../utils/envState';
 import { SKY_UNIFORMS } from '../utils/skyUniforms';
-import { SKY_TIERS, SkyLoadWatch, SkyTier, lowerTier, pickSkyTier } from '../utils/skyQuality';
+import { SKY_TIERS, SkyLoadWatch, SkyTier, forcedSkyTier, lowerTier, pickSkyTier } from '../utils/skyQuality';
 import { FULLSCREEN_VERTEX, MILKY_WAY_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from '../utils/skyShaders';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
@@ -130,7 +130,7 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
   const starsRef = useRef<THREE.Points>(null);
   const [tier, setTier] = useState<SkyTier>(() => pickSkyTier(gl));
   const config = SKY_TIERS[tier];
-  const watch = useMemo(() => new SkyLoadWatch(), []);
+  const watch = useMemo(() => (forcedSkyTier() ? null : new SkyLoadWatch()), []);
   useEffect(() => onTier(tier), [tier, onTier]);
 
   const cloudsRef = useRef<CloudRenderer | null>(null);
@@ -199,7 +199,7 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     if (domeRef.current) domeRef.current.visible = !show2D;
     if (starsRef.current) starsRef.current.visible = !show2D && ENV.palette.stars > 0.01 && ENV.palette.fogGrey < 0.97;
 
-    if (watch.tick(dt, gl.getPixelRatio(), rayTracing)) {
+    if (watch?.tick(dt, gl.getPixelRatio(), rayTracing)) {
       const next = lowerTier(tier);
       if (next) setTier(next);
     }

@@ -49,9 +49,15 @@ export function hasFloatTargets(gl: THREE.WebGLRenderer): boolean {
   return gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
 }
 
+/** Tier pinned by `?sky=`: no automatic pick and no stepping down */
+export function forcedSkyTier(): SkyTier | null {
+  const t = new URLSearchParams(window.location.search).get('sky');
+  return t === 'low' || t === 'medium' || t === 'high' ? t : null;
+}
+
 export function pickSkyTier(gl: THREE.WebGLRenderer): SkyTier {
-  const forced = new URLSearchParams(window.location.search).get('sky');
-  if (forced === 'low' || forced === 'medium' || forced === 'high') return forced;
+  const forced = forcedSkyTier();
+  if (forced) return forced;
   if (!hasFloatTargets(gl) || gl.capabilities.maxTextureSize < 4096) return 'low';
   const nav = navigator as Navigator & { deviceMemory?: number };
   const touch = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(nav.userAgent);
