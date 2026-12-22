@@ -3,6 +3,8 @@ import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
 import {
+  POZNAN_ACCESS,
+  POZNAN_ACCESS_HALF_WIDTH,
   POZNAN_BOUNDS,
   POZNAN_GRAVEL,
   POZNAN_GRAVEL_FROM,
@@ -26,6 +28,7 @@ import {
   TOR_KRZYWA_BUILDING,
   TOR_KRZYWA_RONDO,
 } from './raceTrack';
+import { S67, S67_LINKS, s67Offset, s67Section } from './s67';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -145,6 +148,7 @@ function registerTorPoznan(): void {
       ],
       lines: [
         { kind: 'road', width: POZNAN_PIT_WIDTH, pts: POZNAN_PIT_LANE },
+        { kind: 'road', width: POZNAN_ACCESS_HALF_WIDTH * 2, pts: POZNAN_ACCESS },
         {
           kind: 'track',
           width: POZNAN_HALF_WIDTH * 2,
@@ -161,6 +165,25 @@ function registerTorPoznan(): void {
   });
 }
 
+/** Both carriageways plus the slip roads. Near Reja they widen and part, so the lines are cut where the width changes */
+function registerS67(): void {
+  const lines: MapLine[] = S67_LINKS.map((l) => ({ kind: 'road', width: l.half * 2, pts: l.pts }));
+  for (const side of [1, -1]) {
+    let run: { width: number; pts: MapPoint[] } | null = null;
+    for (let i = 0; i < S67.length; i++) {
+      const { inner, outer } = s67Section(i);
+      const width = outer - inner;
+      const p = s67Offset(i, (side * (inner + outer)) / 2);
+      run?.pts.push(p);
+      if (!run || Math.abs(run.width - width) > 0.05) {
+        run = { width, pts: [p] };
+        lines.push({ kind: 'road', ...run });
+      }
+    }
+  }
+  registerMapLayer({ id: 's67', features: { lines: lines.filter((l) => l.pts.length > 1) } });
+}
+
 let done = false;
 export function registerBuiltInMapLayers(): void {
   if (done) return;
@@ -168,6 +191,7 @@ export function registerBuiltInMapLayers(): void {
   registerSmardzow();
   registerTorKrzywa();
   registerTorPoznan();
+  registerS67();
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
