@@ -102,3 +102,22 @@ export function requestPaintMist(color: string): void {
   paintMistRequest.seq += 1;
   paintMistRequest.color = color;
 }
+
+// --- "Auto naprawione": a short notice for the driver whose car the paint shop just repaired ---
+const REPAIR_NOTICE_MS = 3000;
+let repairedCarId: string | null = null;
+let repairTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function getPaintBayRepairedCarId(): string | null {
+  return repairedCarId;
+}
+
+export function announcePaintBayRepair(carId: string): void {
+  clearTimeout(repairTimer);
+  repairedCarId = carId;
+  listeners.forEach((fn) => fn());
+  repairTimer = setTimeout(() => {
+    repairedCarId = null;
+    listeners.forEach((fn) => fn());
+  }, REPAIR_NOTICE_MS);
+}

@@ -1996,7 +1996,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
 
-      <PaintBayTracker drivingCarId={drivingCarId} carGroupRefs={carGroupRefs} />
+      <PaintBayTracker
+        drivingCarId={drivingCarId}
+        carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
+      />
 
       {/* First-person local player avatar body (on foot + seated on sofa with kebab eating) */}
       {(() => {
