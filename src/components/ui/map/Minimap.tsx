@@ -67,7 +67,11 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, 
       ref={buttonRef}
       type="button"
       className={`minimap ${isMobile ? 'is-mobile' : ''}`}
-      onClick={onOpen}
+      onClick={(e) => {
+        // Keeps no focus: Space (jump, handbrake) would press the button again
+        e.currentTarget.blur();
+        onOpen();
+      }}
       onPointerUp={(e) => {
         // A second finger (the first one on the pedal) never gets a click event
         if (!e.isPrimary) onOpen();
