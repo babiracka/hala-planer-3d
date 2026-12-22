@@ -2758,7 +2758,19 @@ a.mobile-menu-item {
   opacity: 1;
 }
 
-.track-timer-bar .btn-secondary {
+.poznan-home-btn {
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  /* The way back must stay on screen: a full bar breaks into two rows */
+  .poznan-bar {
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+  }
 }

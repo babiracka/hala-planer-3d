@@ -66,7 +66,7 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
 
       {atTrack && (
         <div className="track-timer-overlay">
-          <div className={`track-timer-bar ${timer.phase === 'running' ? 'running' : 'armed'}`}>
+          <div className={`track-timer-bar poznan-bar ${timer.phase === 'running' ? 'running' : 'armed'}`}>
             {timer.phase === 'idle' ? (
               <>
                 <Flag size={16} className="track-timer-icon-amber" />
@@ -104,7 +104,7 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
                 <strong>{formatLapTime(timer.recordMs)}</strong>
               </div>
             )}
-            <button className="btn-secondary small" onClick={() => requestPoznanTrip('hall')} title="Wróć do hali (H)">
+            <button className="btn-secondary small poznan-home-btn" onClick={() => requestPoznanTrip('hall')} title="Wróć do hali (H)">
               <Home size={13} />
               <span>Do hali</span>
             </button>
