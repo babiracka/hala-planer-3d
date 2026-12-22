@@ -11,7 +11,7 @@ import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engin
  *   diesel only: noise -> bandpass (block ring) -> AM by sharp firing pulses (combustion knock) --> out
  *   slow noise -> osc detune (no two combustion cycles are alike, so a held note never sounds static)
  *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
- *   noise -> bandpass (turbo: a rush of air, never a pure tone) -------------------> out
+ *   turbo whistle (sine) ----------------------------------------------------------> out
  *   one-shots: exhaust pops, two-stroke coughs, blow-off ---------------------------> out
  *
  * `update()` only schedules AudioParam ramps (setTargetAtTime): no allocation per frame.
