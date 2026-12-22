@@ -205,7 +205,7 @@ function keyFor(b: number, c: PadContext): string | null {
         if (inPaintBay) return 'Enter';
         if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
         return null;
-      case LEFT: return inPaintBay ? 'KeyZ' : null;
+      case LEFT: return inPaintBay ? 'KeyZ' : 'KeyK'; // trailer: hitch, unhitch, strap
       case RIGHT: return inPaintBay ? 'KeyX' : null;
       default: return null;
     }

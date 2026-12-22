@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
-import { ArticulatedTrailer } from './ArticulatedTrailer';
+import { TOW_HOOKS } from '../../utils/trailer';
 import type { CarTuning } from '../../utils/carTuning';
 import type { PaintFinish } from '../../utils/paintFinish';
 import { applyCarPaint } from './carPaint';
@@ -654,13 +654,18 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
         fallbackMesh
       )}
 
-      {/* Articulated car trailer ("laweta") pivoting on Bogdan's BMW F11 rear tow hitch */}
-      {kind === 'bmw_f11_laweta' && (
-        <GlbErrorBoundary fallback={null}>
-          <Suspense fallback={null}>
-            <ArticulatedTrailer />
-          </Suspense>
-        </GlbErrorBoundary>
+      {/* Tow ball for Bogdan's trailer */}
+      {TOW_HOOKS[kind] !== undefined && (
+        <group position={[0, 0.44, TOW_HOOKS[kind]!]}>
+          <mesh position={[0, 0.07, 0]}>
+            <sphereGeometry args={[0.032, 12, 8]} />
+            <meshStandardMaterial color="#c9ced4" metalness={0.9} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, -0.01, 0.15]}>
+            <boxGeometry args={[0.05, 0.05, 0.34]} />
+            <meshStandardMaterial color="#1b1d20" metalness={0.5} roughness={0.6} />
+          </mesh>
+        </group>
       )}
 
       {/* === INTERACTIVE SWUNG-OPEN DRIVER DOOR (during walkthrough) === */}
