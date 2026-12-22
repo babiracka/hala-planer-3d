@@ -1609,6 +1609,7 @@ a.mobile-menu-item {
 
 .driving-controls-hint {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1616,6 +1617,11 @@ a.mobile-menu-item {
   color: #cbd5e1;
   border-top: 1px solid var(--border);
   padding-top: 7px;
+}
+
+/* Narrow window: buttons drop below the key list instead of squeezing it into a tall column */
+.driving-controls-hint > span {
+  flex: 1 1 340px;
 }
 
 .key-group {
@@ -1955,6 +1961,16 @@ a.mobile-menu-item {
   backdrop-filter: blur(8px);
   cursor: pointer;
   touch-action: manipulation;
+}
+
+/* Portrait phone: six buttons must leave room for gear and speed */
+@media (max-width: 420px) {
+  .mobile-hud-btn {
+    width: 33px;
+  }
+  .mobile-drive-actions {
+    gap: 5px;
+  }
 }
 
 .mobile-hud-btn.active {

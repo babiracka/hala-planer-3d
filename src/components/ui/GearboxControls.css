@@ -1,0 +1,42 @@
+.drive-gear {
+  width: auto;
+  min-width: 30px;
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-gear.gear-shift-up {
+  background: #f97316;
+  border-color: #fed7aa;
+  color: #ffffff;
+}
+
+.drive-gear.gear-denied {
+  background: #dc2626;
+  border-color: #fecaca;
+  color: #ffffff;
+}
+
+.gearbox-mode-btn {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mobile-shift-row {
+  display: flex;
+  gap: 8px;
+}
+
+.mobile-ctrl-btn.shift {
+  width: clamp(74px, 21vw, 92px);
+  height: 44px;
+  border-radius: 13px;
+  font-size: 12px;
+  background: rgba(30, 64, 175, 0.78);
+  border-color: rgba(147, 197, 253, 0.8);
+}
+
+.mobile-ctrl-btn.shift:active {
+  transform: scale(0.94);
+  background: rgba(37, 99, 235, 0.96);
+}

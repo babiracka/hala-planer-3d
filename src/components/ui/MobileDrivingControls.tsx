@@ -21,6 +21,8 @@ import {
   getLatestDrivingTelemetry,
   subscribeDrivingTelemetry,
 } from '../../utils/renderControl';
+import { useManualGearbox } from '../../utils/gearboxSettings';
+import { GearBadge, GearboxToggle, MobileShiftButtons } from './GearboxControls';
 
 interface MobileDrivingControlsProps {
   drivingCar: SceneObject;
@@ -56,6 +58,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
 }) => {
   const [telemetry, setTelemetry] = useState<DrivingTelemetryData>(getLatestDrivingTelemetry);
   const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
+  const manualGearbox = useManualGearbox();
   const [autoGas, setAutoGas] = useState<boolean>(false);
   const autoGasRef = useRef<boolean>(false);
   autoGasRef.current = autoGas;
@@ -246,9 +249,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
       {/* Compact Top HUD */}
       <div className="mobile-drive-topbar">
         <div className={`mobile-drive-telemetry ${telemetry.isDrifting ? 'drifting' : ''}`}>
-          <span className={`drive-gear gear-${telemetry.gear.toLowerCase()}`}>
-            {telemetry.gear}
-          </span>
+          {!isBrokenTrabant && <GearBadge kind={drivingCar.kind} telemetry={telemetry} />}
           <span className="mobile-drive-speed">
             <Gauge size={13} />
             <strong>{telemetry.speedKmh}</strong>
@@ -284,6 +285,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
               <Camera size={16} />
             </button>
           )}
+          {!isBrokenTrabant && <GearboxToggle mobile />}
           <button
             type="button"
             className={`mobile-hud-btn ${gateOpen ? 'active' : ''}`}
@@ -344,6 +346,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
 
           {/* Right Thumb: Auto-Gas + Drift + Brake/Rev + Gas */}
           <div className="mobile-pedal-pad">
+            <MobileShiftButtons />
             <div className="mobile-top-pedal-row">
               <button
                 type="button"
@@ -371,7 +374,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
                 aria-label="Hamulec / Wsteczny"
                 {...bindPedal('brakeRev')}
               >
-                <span>HAM / R</span>
+                <span>{manualGearbox ? 'HAMULEC' : 'HAM / R'}</span>
               </button>
               <button
                 type="button"
