@@ -173,6 +173,26 @@ export function getTireSize(kind: ObjectKind, t: CarTuning | undefined): TireSiz
   };
 }
 
+/**
+ * Slider ranges of the tyre rows for this car: only steps that really change the wheel (`getTireSize`
+ * stops at TIRE_ABS). Saves and links keep using TUNING_LIMITS, so older values still load.
+ */
+export function getTireRanges(
+  kind: ObjectKind
+): Record<'tireWidthDeltaMm' | 'tireProfileDelta' | 'rimDeltaIn', NumericRange> {
+  const stock = getStockTire(kind);
+  const fit = (r: NumericRange, abs: { min: number; max: number }, value: number): NumericRange => ({
+    ...r,
+    min: Math.max(r.min, abs.min - value),
+    max: Math.min(r.max, abs.max - value),
+  });
+  return {
+    tireWidthDeltaMm: fit(TUNING_LIMITS.tireWidthDeltaMm, TIRE_ABS.widthMm, stock.widthMm),
+    tireProfileDelta: fit(TUNING_LIMITS.tireProfileDelta, TIRE_ABS.profile, stock.profile),
+    rimDeltaIn: fit(TUNING_LIMITS.rimDeltaIn, TIRE_ABS.rimIn, stock.rimIn),
+  };
+}
+
 export function tireOuterDiameterMm(s: TireSize): number {
   return s.rimIn * 25.4 + (2 * s.widthMm * s.profile) / 100;
 }
