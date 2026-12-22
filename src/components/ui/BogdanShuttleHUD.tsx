@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FastForward, Flag, Truck, X } from 'lucide-react';
-import { requestPoznanTrip } from '../../utils/poznanTravel';
+import { usePadHints } from '../../utils/gamepad';
 import {
   BogdanShuttleSnapshot,
   dismissBogdanPrompt,
@@ -9,11 +9,6 @@ import {
   startBogdanShuttle,
   subscribeBogdanShuttle,
 } from '../../utils/bogdanShuttle';
-
-function goToPoznan(): void {
-  dismissBogdanPrompt();
-  requestPoznanTrip('track');
-}
 
 interface BogdanShuttleHUDProps {
   active: boolean;
@@ -24,6 +19,7 @@ interface BogdanShuttleHUDProps {
  */
 export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ active }) => {
   const [state, setState] = useState<BogdanShuttleSnapshot>(getBogdanShuttleSnapshot);
+  const padHints = usePadHints();
 
   useEffect(() => {
     setState(getBogdanShuttleSnapshot());
@@ -37,8 +33,6 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
       if (e.code === 'KeyG' || e.code === 'Enter') {
         e.preventDefault();
         startBogdanShuttle();
-      } else if (e.code === 'KeyP') {
-        goToPoznan();
       } else if (e.code === 'KeyN' || e.code === 'Escape') {
         dismissBogdanPrompt();
       }
@@ -57,21 +51,17 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
             <Truck size={18} className="track-timer-icon-amber" />
             <div>
               <div className="track-timer-title">Laweta Bogdana (BMW F11)</div>
-              <div className="track-timer-sub">Na który tor jedziemy? Możesz też sam wjechać po najazdach.</div>
+              <div className="track-timer-sub">Zawieźć auto na Tor Krzywa? Możesz też sam wjechać po najazdach.</div>
             </div>
           </div>
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={startBogdanShuttle}>
               <Flag size={13} />
-              <span>Jedź na Krzywą [G]</span>
-            </button>
-            <button className="btn-emerald small" onClick={goToPoznan}>
-              <Flag size={13} />
-              <span>Tor Poznań [P]</span>
+              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'G'}]</span>
             </button>
             <button className="btn-secondary small" onClick={dismissBogdanPrompt}>
               <X size={13} />
-              <span>Nie [N]</span>
+              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
             </button>
           </div>
         </div>
@@ -100,7 +90,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
             title="Przeskocz od razu pod wjazd na Tor Krzywa"
           >
             <FastForward size={13} />
-            <span>Pomiń</span>
+            <span>Pomiń{padHints ? ' [✚↑]' : ''}</span>
           </button>
         )}
       </div>

@@ -1,29 +1,33 @@
 /**
  * Tor Poznań (Przeźmierowo): the 4,083 km car circuit at 1:1 scale, in its own region far north of the
- * estate (beyond the camera's far plane), reached by a transfer (poznanTravel.ts).
+ * estate (beyond the camera's far plane), reached by driving the S67 (s67.ts).
  *
  * The centreline is our own hand-placed point list, eyeballed from a public map view (corner order, names,
  * gravel traps and pit side as on OpenStreetMap, © OpenStreetMap contributors), smoothed and scaled to the
  * published lap length. Published data: 4083 m, 12 m wide, driven clockwise.
  * Compass as in the rest of the world (-X = North, -Z = East), turned by 2° so the start straight is parallel to Z.
  *
- * Everything (surface, barriers, lap gates, meshes) is derived from the centreline. Leaf module: no imports
+ * Everything (surface, barriers, lap gates, meshes) is derived from the centreline. No imports
  * from geometry / surfaces, which call into this one.
  */
+import { barrierAlong, LineIndex, makeBarrierSet, pushOutOfBarriers, resample, SegmentGrid, type SegmentBarrier } from './segmentBarriers';
 
 export const POZNAN_LAP_LENGTH = 4083;
 export const POZNAN_HALF_WIDTH = 6;
 
-/** Drivable region (world X/Z). A car cannot leave it other than by the transfer */
-export const POZNAN_BOUNDS = { X_MIN: -1940, X_MAX: -1030, Z_MIN: -640, Z_MAX: 640 } as const;
+/**
+ * Where the circuit stands: the middle of the start straight. The only position in this file: moving it moves
+ * the circuit with its surfaces, collisions, lights, timing and signs, and the far end of the S67 (s67.ts).
+ */
+export const POZNAN_ORIGIN = { x: -1838, z: 0 } as const;
+
+/** Drivable region (world X/Z) */
+export const POZNAN_BOUNDS = {
+  X_MIN: POZNAN_ORIGIN.x - 150, X_MAX: POZNAN_ORIGIN.x + 808, Z_MIN: POZNAN_ORIGIN.z - 640, Z_MAX: POZNAN_ORIGIN.z + 640,
+} as const;
 
 export function isInPoznan(x: number, z: number): boolean {
   return x >= POZNAN_BOUNDS.X_MIN && x <= POZNAN_BOUNDS.X_MAX && z >= POZNAN_BOUNDS.Z_MIN && z <= POZNAN_BOUNDS.Z_MAX;
-}
-
-/** Anything this far north belongs to the Poznań region (nothing else is out there) */
-export function isPoznanSide(x: number): boolean {
-  return x < -600;
 }
 
 /** Hand-placed points [east, south] in sketch units, in driving order from the start straight */
@@ -56,8 +60,8 @@ const SKETCH: ReadonlyArray<readonly [number, number]> = [
 ];
 const SKETCH_ORIGIN = [670, 247] as const;
 const SKETCH_TURN = -Math.atan2(16, 450);
-const ORIGIN_X = -1838;
-const ORIGIN_Z = 0;
+const ORIGIN_X = POZNAN_ORIGIN.x;
+const ORIGIN_Z = POZNAN_ORIGIN.z;
 
 /** Centreline samples (~6 m apart) */
 export const POZNAN_N = 680;
@@ -191,33 +195,10 @@ function sampleAt(east: number, south: number): number {
 // Spatial grid + projection onto the centreline
 // ---------------------------------------------------------------------------
 
-const CELL = 40;
-const GX = Math.ceil((POZNAN_BOUNDS.X_MAX - POZNAN_BOUNDS.X_MIN) / CELL);
-const GZ = Math.ceil((POZNAN_BOUNDS.Z_MAX - POZNAN_BOUNDS.Z_MIN) / CELL);
 /** Projection reach: further away than this from the centreline is just meadow */
 const REACH = 45;
 
-function buildGrid(count: number, seg: (i: number) => readonly [number, number, number, number], pad: number): Int32Array[] {
-  const cells: number[][] = Array.from({ length: GX * GZ }, () => []);
-  for (let i = 0; i < count; i++) {
-    const [ax, az, bx, bz] = seg(i);
-    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - pad - POZNAN_BOUNDS.X_MIN) / CELL));
-    const x1 = Math.min(GX - 1, Math.floor((Math.max(ax, bx) + pad - POZNAN_BOUNDS.X_MIN) / CELL));
-    const z0 = Math.max(0, Math.floor((Math.min(az, bz) - pad - POZNAN_BOUNDS.Z_MIN) / CELL));
-    const z1 = Math.min(GZ - 1, Math.floor((Math.max(az, bz) + pad - POZNAN_BOUNDS.Z_MIN) / CELL));
-    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) cells[gx * GZ + gz].push(i);
-  }
-  return cells.map((c) => Int32Array.from(c));
-}
-const NO_ITEMS = new Int32Array(0);
-function cellItems(grid: Int32Array[], x: number, z: number): Int32Array {
-  if (!isInPoznan(x, z)) return NO_ITEMS;
-  const gx = Math.min(GX - 1, Math.floor((x - POZNAN_BOUNDS.X_MIN) / CELL));
-  const gz = Math.min(GZ - 1, Math.floor((z - POZNAN_BOUNDS.Z_MIN) / CELL));
-  return grid[gx * GZ + gz];
-}
-
-const lineGrid = buildGrid(POZNAN_N, (i) => [L.x[i], L.z[i], L.x[wrap(i + 1)], L.z[wrap(i + 1)]], REACH);
+const lineGrid = new SegmentGrid(POZNAN_N, (i) => [L.x[i], L.z[i], L.x[wrap(i + 1)], L.z[wrap(i + 1)]], REACH);
 
 export interface PoznanProjection {
   /** Distance along the lap (m) from sample 0 */
@@ -232,7 +213,7 @@ export function projectPoznan(x: number, z: number, out: PoznanProjection): Pozn
   let best = Infinity;
   out.d = Infinity;
   out.i = -1;
-  const items = cellItems(lineGrid, x, z);
+  const items = lineGrid.at(x, z);
   for (let n = 0; n < items.length; n++) {
     const i = items[n];
     const j = i + 1 === POZNAN_N ? 0 : i + 1;
@@ -296,10 +277,30 @@ export const POZNAN_BOXES: readonly PoznanBox[] = [
   POZNAN_PIT_BUILDING, POZNAN_TOWER, POZNAN_STAND, POZNAN_BOARD, ...POZNAN_GANTRY,
 ];
 
-/** Where cars arrive: the pit lane, nose towards the pit exit (first free one is used) */
-export const POZNAN_ARRIVALS: ReadonlyArray<{ x: number; z: number; rotY: number }> = Array.from({ length: 14 }, (_, i) => ({
-  x: PIT_X, z: SZ + 20 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 9, rotY: Math.PI,
-}));
+/**
+ * Way in from the S67: through a gap in the outer rail, level across the start straight behind the grid and
+ * into the paddock (the garages stand inside the lap and the world is flat). Ends at the edge of the region.
+ */
+export const POZNAN_ACCESS_HALF_WIDTH = 4;
+const ACCESS_Z = SZ + 190;
+/** The long leg beside the woods runs along Z at this X */
+export const POZNAN_ACCESS_X = SX - 104;
+export const POZNAN_ACCESS: ReadonlyArray<readonly [number, number]> = [
+  [SX + 48, SZ + 118], [SX + 48, ACCESS_Z - 30], ...arcPoints(SX + 18, ACCESS_Z - 30, 30, 0, 90),
+  ...arcPoints(POZNAN_ACCESS_X + 45, ACCESS_Z + 45, 45, -90, -180), [POZNAN_ACCESS_X, ORIGIN_Z + 640],
+];
+/** Points of an arc: centre, radius, angles in degrees (0 = +X, 90 = +Z) */
+function arcPoints(cx: number, cz: number, r: number, from: number, to: number): [number, number][] {
+  return Array.from({ length: 10 }, (_, i) => {
+    const a = ((from + ((to - from) * i) / 9) * Math.PI) / 180;
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  });
+}
+const accessIndex = new LineIndex(resample(POZNAN_ACCESS, 12));
+/** Distance from the middle of the access road (Infinity when nowhere near) */
+export function poznanAccessDistance(x: number, z: number): number {
+  return accessIndex.distance(x, z);
+}
 
 /** Painted starting grid: right / left of the centreline, metres behind the line */
 export const POZNAN_GRID_SLOTS = Array.from({ length: 16 }, (_, i) => ({ d: i % 2 ? -3 : 3, back: 8 + i * 8 }));
@@ -343,22 +344,9 @@ for (const [from, to, side, reach] of TRAPS) {
   }
 }
 
-export type PoznanBarrierKind = 'rail' | 'tire' | 'wall';
-export interface PoznanBarrier {
-  x0: number;
-  z0: number;
-  x1: number;
-  z1: number;
-  /** Half thickness (m) */
-  r: number;
-  kind: PoznanBarrierKind;
-  /** Lap sample next to it (render chunks) */
-  i: number;
-}
-
 const RAIL_OFFSET = 24;
-function buildBarriers(): PoznanBarrier[] {
-  const out: PoznanBarrier[] = [];
+function buildBarriers(): SegmentBarrier[] {
+  const out: SegmentBarrier[] = [];
   const proj: PoznanProjection = { s: 0, d: 0, i: 0 };
   const inBox = (x: number, z: number, b: PoznanBox, m: number) =>
     x > b.xMin - m && x < b.xMax + m && z > b.zMin - m && z < b.zMax + m;
@@ -374,6 +362,7 @@ function buildBarriers(): PoznanBarrier[] {
       if (Math.abs(proj.d) < o - 1.2) return null;
       // The paddock side of the start straight stays open
       if (sign > 0 && x < SX + 40 && Math.abs(z - SZ) < 262) return null;
+      if (poznanAccessDistance(x, z) < POZNAN_ACCESS_HALF_WIDTH + 1.5) return null;
       return POZNAN_BOXES.some((b) => inBox(x, z, b, 1)) ? null : [x, z];
     });
     for (let i = 0; i < POZNAN_N; i++) {
@@ -388,9 +377,15 @@ function buildBarriers(): PoznanBarrier[] {
   for (let z = -120; z < 120; z += 12) {
     out.push({ x0: SX + 10.5, z0: SZ + z, x1: SX + 10.5, z1: SZ + z + 12, r: 0.25, kind: 'wall', i: wrap(POZNAN_START_I - Math.round(z / POZNAN_STEP)) });
   }
+  // Rails along the access road, from the gap in the outer rail to the edge of the region
+  const access = resample(POZNAN_ACCESS, 8);
+  for (const d of [1, -1]) {
+    out.push(...barrierAlong(access, d * (POZNAN_ACCESS_HALF_WIDTH + 1.2), 0.2, 'rail', POZNAN_START_I, (x, z) =>
+      x > SX || Math.abs(projectPoznan(x, z, proj).d) < RAIL_OFFSET - 1));
+  }
   return out;
 }
-export const POZNAN_BARRIERS: readonly PoznanBarrier[] = buildBarriers();
+export const POZNAN_BARRIERS: readonly SegmentBarrier[] = buildBarriers();
 
 /** Numbered boards at the 14 corners: outside of the entry, facing oncoming cars */
 export const POZNAN_CORNER_SIGNS: ReadonlyArray<{ x: number; z: number; rotY: number; corner: number }> = (
@@ -437,6 +432,7 @@ function buildTrees(): PoznanTree[] {
       const tree = { x, z, scale: 1.3 + rand() * 1.3, tone: rand() };
       const pad = POZNAN_PADDOCK;
       const nearPaddock = x > pad.xMin - 60 && x < pad.xMax + 8 && z > pad.zMin - 12 && z < pad.zMax + 12;
+      if (poznanAccessDistance(x, z) < 11 + tree.scale) continue;
       if (nearPaddock || Math.abs(projectPoznan(x, z, proj).d) < 34) continue;
       if (POZNAN_BOXES.some((b) => x > b.xMin - 8 && x < b.xMax + 8 && z > b.zMin - 8 && z < b.zMax + 8)) continue;
       if (out.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) continue;
@@ -448,16 +444,13 @@ function buildTrees(): PoznanTree[] {
 export const POZNAN_TREES: readonly PoznanTree[] = buildTrees();
 
 /** Everything a car or a walker bumps into besides the buildings: barriers and tree trunks */
-const COLLIDERS: readonly PoznanBarrier[] = [
+const COLLIDERS: readonly SegmentBarrier[] = [
   ...POZNAN_BARRIERS,
-  ...POZNAN_TREES.map((t): PoznanBarrier => ({
+  ...POZNAN_TREES.map((t): SegmentBarrier => ({
     x0: t.x - 0.1, z0: t.z, x1: t.x + 0.1, z1: t.z, r: 0.2 * t.scale, kind: 'wall', i: 0,
   })),
 ];
-const barrierGrid = buildGrid(COLLIDERS.length, (i) => {
-  const b = COLLIDERS[i];
-  return [b.x0, b.z0, b.x1, b.z1];
-}, 8);
+export const POZNAN_COLLIDERS = makeBarrierSet(COLLIDERS);
 
 // ---------------------------------------------------------------------------
 // Surface
@@ -486,7 +479,7 @@ export function poznanGroundAt(x: number, z: number): PoznanGround {
   const a = Math.abs(p.d);
   if (a <= POZNAN_HALF_WIDTH) return 'asphalt';
   if (a <= POZNAN_HALF_WIDTH + POZNAN_KERB_WIDTH && POZNAN_KERBS[p.i] & (p.d > 0 ? 1 : 2)) return 'kerb';
-  if (onPitLane(x, z)) return 'asphalt';
+  if (onPitLane(x, z) || poznanAccessDistance(x, z) <= POZNAN_ACCESS_HALF_WIDTH) return 'asphalt';
   const pad = POZNAN_PADDOCK;
   if (x > pad.xMin && x < pad.xMax && z > pad.zMin && z < pad.zMax) return 'concrete';
   if (a > POZNAN_GRAVEL_FROM && p.i >= 0 && a <= (p.d > 0 ? POZNAN_GRAVEL.right : POZNAN_GRAVEL.left)[p.i]) return 'gravel';
@@ -497,26 +490,12 @@ export function poznanGroundAt(x: number, z: number): PoznanGround {
 // Collisions
 // ---------------------------------------------------------------------------
 
-/** Push a circle (somebody on foot) out of buildings and barriers and keep it in the region */
+/** Push a circle (somebody on foot) out of buildings and barriers */
 export function clampPoznanWalker(x: number, z: number, radius: number, out: [number, number]): [number, number] {
-  const B = POZNAN_BOUNDS;
-  let px = Math.max(B.X_MIN + radius, Math.min(B.X_MAX - radius, x));
-  let pz = Math.max(B.Z_MIN + radius, Math.min(B.Z_MAX - radius, z));
-  const items = cellItems(barrierGrid, px, pz);
-  for (let n = 0; n < items.length; n++) {
-    const b = COLLIDERS[items[n]];
-    const dx = b.x1 - b.x0;
-    const dz = b.z1 - b.z0;
-    const t = Math.max(0, Math.min(1, ((px - b.x0) * dx + (pz - b.z0) * dz) / (dx * dx + dz * dz)));
-    const ex = px - b.x0 - dx * t;
-    const ez = pz - b.z0 - dz * t;
-    const d = Math.hypot(ex, ez);
-    const min = radius + b.r;
-    if (d < min && d > 1e-6) {
-      px += (ex / d) * (min - d);
-      pz += (ez / d) * (min - d);
-    }
-  }
+  out[0] = x;
+  out[1] = z;
+  pushOutOfBarriers(POZNAN_COLLIDERS, radius, out);
+  let [px, pz] = out;
   for (const b of POZNAN_BOXES) {
     const cx = Math.max(b.xMin, Math.min(px, b.xMax));
     const cz = Math.max(b.zMin, Math.min(pz, b.zMax));
@@ -540,116 +519,4 @@ export function clampPoznanWalker(x: number, z: number, radius: number, out: [nu
   out[0] = px;
   out[1] = pz;
   return out;
-}
-
-/** Fields of DriftCarState the barrier response touches */
-interface BarrierCar {
-  x: number;
-  z: number;
-  rotY: number;
-  vx: number;
-  vz: number;
-  vFwd: number;
-  vLat: number;
-  yawRate: number;
-  colliding: boolean;
-  impactSpeed: number;
-  impactDirX: number;
-  impactDirZ: number;
-  impactOtherId: string | null;
-  impactKind: 'metal' | 'concrete' | 'tire' | 'barrel';
-}
-
-/**
- * Car against rails, tire walls and the pit wall. The way travelled since the last call is swept, so a
- * fast car cannot jump through a thin rail. Returns true on contact.
- */
-export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): boolean {
-  const items = cellItems(barrierGrid, car.x, car.z);
-  if (items.length === 0) return false;
-  const sin = Math.sin(car.rotY);
-  const cos = Math.cos(car.rotY);
-  const carR = width * 0.46;
-  const half = Math.max(0.2, length * 0.5 - carR * 0.9);
-  let pen = 0;
-  let nx = 0;
-  let nz = 0;
-  let lever = 0;
-  let kind: PoznanBarrierKind = 'rail';
-  for (let n = 0; n < items.length; n++) {
-    const b = COLLIDERS[items[n]];
-    const dx = b.x1 - b.x0;
-    const dz = b.z1 - b.z0;
-    const len = Math.hypot(dx, dz);
-    // Unit normal on the side the car came from
-    let wx = -dz / len;
-    let wz = dx / len;
-    let before = (prevX - b.x0) * wx + (prevZ - b.z0) * wz;
-    if (before < 0) {
-      wx = -wx;
-      wz = -wz;
-      before = -before;
-    }
-    const after = (car.x - b.x0) * wx + (car.z - b.z0) * wz;
-    const crossT = after < 0 ? before / (before - after) : -1;
-    const min = carR + b.r;
-    if (crossT >= 0) {
-      const hx = prevX + (car.x - prevX) * crossT;
-      const hz = prevZ + (car.z - prevZ) * crossT;
-      const u = ((hx - b.x0) * dx + (hz - b.z0) * dz) / (len * len);
-      if (u >= 0 && u <= 1 && min - after > pen) {
-        pen = min - after;
-        nx = wx;
-        nz = wz;
-        lever = 0;
-        kind = b.kind;
-      }
-    }
-    for (let p = -1; p <= 1; p++) {
-      const px = car.x + sin * half * p;
-      const pz = car.z + cos * half * p;
-      const t = Math.max(0, Math.min(1, ((px - b.x0) * dx + (pz - b.z0) * dz) / (len * len)));
-      const ex = px - b.x0 - dx * t;
-      const ez = pz - b.z0 - dz * t;
-      const d = Math.hypot(ex, ez);
-      if (d < 1e-4) continue;
-      // The nose may already be through the rail while the middle of the car is not
-      const through = t > 0 && t < 1 && ex * wx + ez * wz < 0;
-      const depth = through ? min + d : min - d;
-      if (depth > pen && depth < min + half + 1) {
-        pen = depth;
-        nx = through ? wx : ex / d;
-        nz = through ? wz : ez / d;
-        lever = p;
-        kind = b.kind;
-      }
-    }
-  }
-  if (pen <= 0) return false;
-
-  car.x += nx * (pen + 0.02);
-  car.z += nz * (pen + 0.02);
-  car.colliding = true;
-  const vn = car.vx * nx + car.vz * nz;
-  if (vn >= 0) return true;
-  const soft = kind === 'tire';
-  const j = -(1 + (soft ? 0.45 : 0.22)) * vn;
-  car.vx += nx * j;
-  car.vz += nz * j;
-  // Scrape along the barrier
-  const vt = car.vx * -nz + car.vz * nx;
-  car.vx -= -nz * vt * 0.06;
-  car.vz -= nx * vt * 0.06;
-  car.vFwd = car.vx * sin + car.vz * cos;
-  car.vLat = car.vx * cos - car.vz * sin;
-  if (lever !== 0) car.yawRate += lever * (sin * nz - cos * nx) * -Math.min(2.5, -vn * 0.2);
-  const impact = -vn * (soft ? 0.6 : 0.9);
-  if (impact > car.impactSpeed) {
-    car.impactSpeed = impact;
-    car.impactDirX = -nx;
-    car.impactDirZ = -nz;
-    car.impactOtherId = null;
-    car.impactKind = soft ? 'tire' : kind === 'wall' ? 'concrete' : 'metal';
-  }
-  return true;
 }

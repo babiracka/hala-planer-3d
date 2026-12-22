@@ -1,6 +1,6 @@
 import { CATALOG, type ObjectKind, type SceneObject, type TrailerState } from '../types';
 import { getGroundY } from './geometry';
-import { isPoznanSide } from './poznanTrack';
+import { isAway } from './s67';
 
 /**
  * Bogdan's car trailer ("laweta"): one per hall, hitched to any car with a tow hook or standing on
@@ -179,10 +179,10 @@ export function supersedeTrailer(next: SceneObject[], prev: SceneObject[]): Scen
   );
 }
 
-/** After a restart nobody is at Tor Poznań: a trailer left there on its own is back behind Bogdan */
+/** After a restart nobody is outside the estate: a trailer left there on its own is back behind Bogdan */
 export function bringTrailerHome(objects: SceneObject[]): SceneObject[] {
   const t = resolveTrailer(objects);
-  if (!t || t.hitch || !isPoznanSide(t.x)) return objects;
+  if (!t || t.hitch || !isAway(t.x, t.z)) return objects;
   return withTrailer(objects, { hitch: t.ownerId, angle: 0 });
 }
 

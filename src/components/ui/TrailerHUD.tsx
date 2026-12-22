@@ -1,5 +1,6 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { Link2, Link2Off, Lock, Truck } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import { isUiModalOpen } from '../../utils/uiModal';
 import { getTrailerHud, requestTrailerAction, subscribeTrailerHud, type TrailerAction } from '../../utils/trailer';
 import { getBogdanShuttleSnapshot, subscribeBogdanShuttle } from '../../utils/bogdanShuttle';
@@ -13,6 +14,7 @@ const ACTIONS: Record<TrailerAction, { label: string; icon: React.ReactNode }> =
 /** Trailer hints and its one context action: key K or this button (the same on a phone) */
 export const TrailerHUD: React.FC<{ active: boolean }> = React.memo(({ active }) => {
   const { action, hint } = useSyncExternalStore(subscribeTrailerHud, getTrailerHud);
+  const padHints = usePadHints();
   const shuttle = useSyncExternalStore(subscribeBogdanShuttle, getBogdanShuttleSnapshot).phase;
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export const TrailerHUD: React.FC<{ active: boolean }> = React.memo(({ active })
         {action && (
           <button className="btn-emerald small" onClick={requestTrailerAction}>
             {ACTIONS[action].icon}
-            <span>{ACTIONS[action].label} [K]</span>
+            <span>{ACTIONS[action].label} [{padHints ? '✚←' : 'K'}]</span>
           </button>
         )}
       </div>

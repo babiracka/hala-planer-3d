@@ -2762,7 +2762,7 @@ a.mobile-menu-item {
   font-weight: 700;
 }
 
-/* Tor Poznań: fade while the player is moved to / from the circuit */
+/* S67 and Tor Poznań: fade while the player is moved back to the hall */
 .poznan-fade {
   position: fixed;
   inset: 0;
