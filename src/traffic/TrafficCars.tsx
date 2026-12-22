@@ -1,4 +1,4 @@
-import React, { MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import React, { MutableRefObject, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { SceneObject } from '../types';
@@ -12,7 +12,7 @@ import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { loadRoutes, routes } from './routes';
 import { bodyGeometry, COLORS, lampGeometry, MODELS } from './trafficModels';
 import { cars, clearTraffic, stepTraffic, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
-import { isTrafficOn } from './trafficSettings';
+import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 
 /**
  * Draws the traffic: one InstancedMesh per body, and one each for headlights, tail lights, the shadow under the car
@@ -106,7 +106,10 @@ interface Props {
   remoteCarStatesRef?: MutableRefObject<Map<string, RemoteCarLiveState>>;
 }
 
-export const TrafficCars: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCarStatesRef }) => {
+/** Switched off, nothing of it is mounted: no cars, no collisions, no work per frame */
+export const TrafficCars: React.FC<Props> = (props) => (useSyncExternalStore(subscribeTraffic, isTrafficOn) ? <Traffic {...props} /> : null);
+
+const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCarStatesRef }) => {
   const root = useRef<THREE.Group>(null);
   const meshes = useRef<Meshes | null>(null);
   const limit = useMemo(() => (detectMobileDevice() ? LIMIT_MOBILE : LIMIT), []);
@@ -117,7 +120,7 @@ export const TrafficCars: React.FC<Props> = ({ objects, drivingCarId, driftFxRef
 
   useFrame(({ camera }) => {
     if (!root.current) return;
-    if (!cityState.awake || !isTrafficOn()) {
+    if (!cityState.awake) {
       if (cars.size) clearTraffic();
       meshes.current?.all.forEach((m) => { m.count = 0; });
       return;

@@ -10,7 +10,7 @@ import {
   subscribeEnv,
 } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
-import { isTrafficOffByHost, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
+import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import './EnvironmentPanel.css';
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
@@ -51,7 +51,7 @@ export const EnvironmentPanel: React.FC = () => {
   const env = useSyncExternalStore(subscribeEnv, getEnvUiSnapshot);
   const locked = env.hostControlled;
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
-  const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficOffByHost);
+  const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
   const isNight = env.sunAltDeg < -4;
   const WeatherIcon = WEATHER_ICON[env.weather];
   const TimeIcon = isNight ? Moon : env.sunAltDeg < 8 ? Sunrise : Sun;
@@ -172,12 +172,13 @@ export const EnvironmentPanel: React.FC = () => {
                 className={traffic === on ? 'active' : ''}
                 disabled={trafficLocked}
                 onClick={() => setTrafficOn(on)}
-                title={trafficLocked ? 'Host pokoju wyłączył ruch' : undefined}
+                title={trafficLocked ? 'W pokoju ruch włącza i wyłącza host' : undefined}
               >
                 {on ? 'Włączony' : 'Wyłączony'}
               </button>
             ))}
           </div>
+          {trafficLocked && <p className="env-hint">Ruch włącza i wyłącza host pokoju.</p>}
         </div>
       )}
     </>
