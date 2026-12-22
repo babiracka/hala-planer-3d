@@ -290,7 +290,11 @@ const SingleSceneObject: React.FC<{
           !isCarOnLift &&
           !occupant &&
           !passengers &&
-          ((!obj.id.startsWith('bay-') && !obj.id.startsWith('office-desk-')) || selected) && (
+          ((!obj.id.startsWith('bay-') &&
+            !obj.id.startsWith('office-desk-') &&
+            !obj.id.startsWith('halina-eq-') &&
+            !obj.id.startsWith('halina-banner-')) ||
+            selected) && (
           <SpriteLabel
             position={[0, labelY + 0.14, 0]}
             text={obj.label}

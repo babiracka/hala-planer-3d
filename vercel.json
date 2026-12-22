@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "**": false,
+      "claude/**": true,
       "main": true
     }
   }

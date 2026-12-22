@@ -85,6 +85,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
     title: 'Samochody (skala 1:1)',
     kinds: [
       'mazda_mx5_nb',
+      'mazda_mx5_na',
       'bmw_e46_coupe',
       'bmw_e46_compact',
       'subaru_forester_mk2',
@@ -100,7 +101,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
   },
   {
     title: 'Dekoracje i klimat (Cozy)',
-    kinds: ['jdm_poster', 'potted_plant', 'corner_led_lamp'],
+    kinds: ['jdm_poster', 'halina_banner', 'wheel_wall_display', 'potted_plant', 'corner_led_lamp'],
   },
   {
     title: 'Wyposażenie warsztatowe i biurowe',
@@ -109,8 +110,14 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'office_desk',
       'bhp_lockers',
       'sofa',
+      'armchair',
+      'wheel_coffee_table',
+      'halina_tv_station',
       'workbench',
       'tool_cabinet',
+      'engine_crane',
+      'engine_stand',
+      'workshop_heater',
       'tire_rack',
       'tire_rack_tv',
       'parts_rack_bay',

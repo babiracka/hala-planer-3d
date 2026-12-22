@@ -7,13 +7,14 @@ import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
+import { isWheelDevice, looksLikeWheel, refresh, releaseWheel, stepWheels, type WheelPress } from './wheel';
 
 /**
  * Xbox pad (Gamepad API, `standard` mapping).
  *
  * Sticks and triggers land in `pad`, which the walkthrough controller reads every frame. Buttons press
  * the same keys the game already listens to, so every prompt works with them. The polling loop only
- * runs while a pad is connected.
+ * runs while a pad or a calibrated steering wheel (wheel.ts) is connected; each is read on its own.
  */
 
 const A = 0;
@@ -57,7 +58,7 @@ interface PadContext {
   riding: boolean;
   sitting: boolean;
   enterWalkthrough: () => void;
-  onConnected: () => void;
+  onConnected: (device: 'pad' | 'wheel' | 'new-wheel') => void;
 }
 
 let ctx: PadContext | null = null;
@@ -117,13 +118,16 @@ const down: boolean[] = new Array(BUTTON_COUNT).fill(false);
 const heldKey: (string | null)[] = new Array(BUTTON_COUNT).fill(null);
 let repeatAt = 0;
 
-function findPad(): Gamepad | null {
-  const pads = navigator.getGamepads();
+/** A device calibrated as a wheel is no longer a pad, whatever its mapping says */
+const isPad = (gp: Gamepad | null | undefined): gp is Gamepad =>
+  Boolean(gp?.connected && gp.mapping === 'standard' && !isWheelDevice(gp.id));
+
+function findPad(pads: readonly (Gamepad | null)[]): Gamepad | null {
   const current = index >= 0 ? pads[index] : null;
-  if (current?.connected && current.mapping === 'standard') return current;
+  if (isPad(current)) return current;
   for (let i = 0; i < pads.length; i++) {
     const p = pads[i];
-    if (p?.connected && p.mapping === 'standard') return p;
+    if (isPad(p)) return p;
   }
   return null;
 }
@@ -229,18 +233,49 @@ function press(b: number, c: PadContext): void {
   sendKey('keydown', code);
 }
 
+function onWheelPress(control: WheelPress): void {
+  const driving = Boolean(ctx?.drivingCarId);
+  switch (control) {
+    case 'shiftUp': requestShift(1); return;
+    case 'shiftDown': requestShift(-1); return;
+    case 'exit': tapKey('KeyE'); return;
+    // On foot the same key crouches
+    case 'camera': if (driving) tapKey('KeyC'); return;
+  }
+}
+
+function tapKey(code: string): void {
+  sendKey('keydown', code);
+  sendKey('keyup', code);
+}
+
+let capturing = false;
+/** While a wheel is being calibrated, no button may act on the interface */
+export function setCalibrating(on: boolean): void {
+  capturing = on;
+}
+
 function poll(): void {
   raf = requestAnimationFrame(poll);
-  const gp = findPad();
-  if (!gp) {
-    stop();
-    return;
+  const pads = navigator.getGamepads();
+  const c = ctx;
+  const mute = !c || capturing || blurred || document.hidden || isTyping();
+  const hasWheel = stepWheels(pads, Boolean(c?.drivingCarId), mute || !c?.walkthrough || isUiModalOpen(), onWheelPress);
+  const gp = findPad(pads);
+  if (gp) pollPad(gp, c, mute);
+  else if (!hasWheel) stop();
+  else if (index >= 0) {
+    // The pad is gone, the wheel stays
+    index = -1;
+    releaseAll();
+    setHintsForPad(false);
   }
+}
+
+function pollPad(gp: Gamepad, c: PadContext | null, mute: boolean): void {
   // Another pad: what it holds already is not a new press
   const switched = gp.index !== index;
   index = gp.index;
-  const c = ctx;
-  const mute = !c || blurred || document.hidden || isTyping();
   if ((mute && !muted) || switched) releaseAll();
   muted = mute;
 
@@ -381,21 +416,24 @@ export function padDriveRumble(impact: number, slip: number, speed: number): voi
 const onBlur = () => {
   blurred = true;
   releaseAll();
+  releaseWheel();
 };
 const onFocus = () => {
   blurred = false;
 };
 const onHidden = () => {
-  if (document.hidden) releaseAll();
+  if (!document.hidden) return;
+  releaseAll();
+  releaseWheel();
 };
 
-function start(): void {
+/** Starts polling if there is something to poll (also after a calibration) */
+export function startPolling(): void {
   if (raf || !ctx) return;
-  const gp = findPad();
-  if (!gp) return;
-  index = gp.index;
-  // The press that woke the pad up is not a command
-  for (let b = 0; b < BUTTON_COUNT; b++) down[b] = gp.buttons[b]?.pressed ?? false;
+  const pads = navigator.getGamepads();
+  if (!findPad(pads) && !pads.some((gp) => gp?.connected && isWheelDevice(gp.id))) return;
+  // The first poll sees a new pad and takes what it already holds (the press that woke it up) as no command
+  index = -1;
   blurred = false;
   muted = false;
   window.addEventListener('blur', onBlur);
@@ -405,8 +443,11 @@ function start(): void {
   window.addEventListener('pointerdown', onPointerUsed, true);
   window.addEventListener('mousemove', onMouseMoved);
   raf = requestAnimationFrame(poll);
-  setHintsForPad(true);
-  ctx.onConnected();
+}
+
+function welcome(gp: Gamepad): void {
+  if (isPad(gp)) setHintsForPad(true);
+  ctx?.onConnected(isWheelDevice(gp.id) ? 'wheel' : looksLikeWheel(gp) ? 'new-wheel' : 'pad');
 }
 
 function stop(): void {
@@ -421,25 +462,39 @@ function stop(): void {
   window.removeEventListener('pointerdown', onPointerUsed, true);
   window.removeEventListener('mousemove', onMouseMoved);
   releaseAll();
+  releaseWheel();
   setHintsForPad(false);
 }
 
-const onDisconnected = () => {
-  if (raf && !findPad()) stop();
+const onConnected = (e: GamepadEvent) => {
+  refresh();
+  startPolling();
+  if (e.gamepad) welcome(e.gamepad);
 };
 
-/** Turns the pad on for the whole app: plug it in (or press a button) and play */
+const onDisconnected = () => {
+  refresh();
+  // The loop notices what is missing and stops by itself when nothing is left
+  if (raf) {
+    cancelAnimationFrame(raf);
+    poll();
+  }
+};
+
+/** Turns pads and wheels on for the whole app: plug it in (or press a button) and play */
 export function useGamepad(context: PadContext): void {
   const latest = useRef(context);
   latest.current = context;
   if (ctx) ctx = context;
   useEffect(() => {
     ctx = latest.current;
-    window.addEventListener('gamepadconnected', start);
+    window.addEventListener('gamepadconnected', onConnected);
     window.addEventListener('gamepaddisconnected', onDisconnected);
-    start();
+    refresh();
+    startPolling();
+    for (const gp of navigator.getGamepads()) if (gp?.connected) welcome(gp);
     return () => {
-      window.removeEventListener('gamepadconnected', start);
+      window.removeEventListener('gamepadconnected', onConnected);
       window.removeEventListener('gamepaddisconnected', onDisconnected);
       stop();
       ctx = null;

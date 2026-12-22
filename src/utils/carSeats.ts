@@ -26,9 +26,11 @@ interface CarSeats {
   rear?: { x: number[]; y: number; z: number; scale: number; recline: number };
 }
 
+const MX5: CarSeats = { driver: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline: 0.12 } };
 /** Measured on each GLB: cushion, backrest, roof above the head, wheel */
 const CARS: Partial<Record<ObjectKind, CarSeats>> = {
-  mazda_mx5_nb: { driver: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline: 0.12 } },
+  mazda_mx5_na: MX5,
+  mazda_mx5_nb: MX5,
   bmw_e46_compact: {
     driver: { hip: [0.36, 0.5, -0.17], scale: 0.82, recline: 0.08, wheel: [0.36, 0.81, 0.33] },
     rear: { x: [-0.37, 0.37, 0], y: 0.59, z: -0.93, scale: 0.69, recline: 0.1 },

@@ -1,0 +1,209 @@
+import { CATALOG, type SceneObject } from '../types';
+import { bogdanRuntime } from './bogdanShuttle';
+import type { MultiplayerPlayer } from './multiplayer';
+import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
+import type { MapPlace } from './mapLayers';
+
+/** Who and what is where on the map right now. Read a few dozen times a second, never through React state */
+
+export interface MapSources {
+  objects: readonly SceneObject[];
+  players: readonly MultiplayerPlayer[];
+  localPeerId: string | null;
+  /** The car we sit in, a passenger too */
+  drivingCarId: string | null;
+  /** Where a car really is while somebody drives it (`objects` only has its last parked pose) */
+  getLiveCarPose: (carId: string) => { x: number; z: number; rotY: number } | null;
+}
+
+/** Position plus unit heading in the world */
+export interface MapMarker {
+  id: string;
+  x: number;
+  z: number;
+  fx: number;
+  fz: number;
+  color: string;
+  name: string;
+}
+
+export interface MapPlayer {
+  x: number;
+  z: number;
+  /** Where the player (or their car) faces */
+  fx: number;
+  fz: number;
+  /** Where the camera looks: up on the minimap */
+  viewX: number;
+  viewZ: number;
+  /** m/s */
+  speed: number;
+}
+
+/** Behind a car the camera trails it: remember how far, so that the dot stays on the car between two samples */
+const trail = { carId: null as string | null, x: 0, z: 0 };
+
+/** The local player, or null in the planner (nobody walks around then) */
+export function readMapPlayer(src: MapSources): MapPlayer | null {
+  const p = localPlayerPose;
+  if (!p.valid || p.mode === 'plan') return null;
+  const l = Math.hypot(p.fx, p.fz) || 1;
+  const me: MapPlayer = { x: p.x, z: p.z, fx: p.fx / l, fz: p.fz / l, viewX: p.fx / l, viewZ: p.fz / l, speed: p.speed };
+  const car = src.drivingCarId ? src.getLiveCarPose(src.drivingCarId) : null;
+  if (!car) {
+    trail.carId = null;
+    return me;
+  }
+  const dx = car.x - p.x;
+  const dz = car.z - p.z;
+  // Snap after getting in and after a transfer
+  const k = trail.carId === src.drivingCarId && Math.hypot(dx - trail.x, dz - trail.z) < 12 ? 0.25 : 1;
+  trail.carId = src.drivingCarId;
+  trail.x += (dx - trail.x) * k;
+  trail.z += (dz - trail.z) * k;
+  me.x += trail.x;
+  me.z += trail.z;
+  // A car model faces +Z at rotation 0
+  me.fx = Math.sin(car.rotY);
+  me.fz = Math.cos(car.rotY);
+  return me;
+}
+
+/** One bright colour: body colours can be as dark as our own arrow */
+export const OTHER_PLAYER_COLOR = '#38bdf8';
+
+export function readMapPlayers(src: MapSources): MapMarker[] {
+  const out: MapMarker[] = [];
+  const poses = remotePlayerPosesRef.current;
+  if (!poses.size) return out;
+  const now = performance.now();
+  for (const [id, pose] of poses) {
+    if (id === src.localPeerId || pose.mode === 'plan' || now - pose.lastUpdateMs > POSE_STALE_MS) continue;
+    const player = src.players.find((p) => p.peerId === id);
+    const carId = player?.carId ?? player?.ride?.carId;
+    const car = carId ? src.getLiveCarPose(carId) : null;
+    out.push({
+      id,
+      x: car?.x ?? pose.x,
+      z: car?.z ?? pose.z,
+      // Player poses face -Z at rotation 0, cars +Z
+      fx: car ? Math.sin(car.rotY) : -Math.sin(pose.rotY),
+      fz: car ? Math.cos(car.rotY) : -Math.cos(pose.rotY),
+      color: OTHER_PLAYER_COLOR,
+      name: player?.nickname ?? 'Gracz',
+    });
+  }
+  return out;
+}
+
+/** Cars nobody sits in */
+export function readMapCars(src: MapSources): MapMarker[] {
+  const out: MapMarker[] = [];
+  for (const o of src.objects) {
+    if (CATALOG[o.kind].category !== 'car' || o.id === src.drivingCarId) continue;
+    if (src.players.some((p) => p.carId === o.id)) continue;
+    const b = bogdanRuntime;
+    const away = b.bogdanId === o.id && b.phase !== 'idle' && b.phase !== 'prompt';
+    const at = away ? { x: b.bx, z: b.bz, rotY: b.bRotY } : (src.getLiveCarPose(o.id) ?? { x: o.x, z: o.z, rotY: o.rotationY });
+    out.push({
+      id: o.id,
+      x: at.x,
+      z: at.z,
+      fx: Math.sin(at.rotY),
+      fz: Math.cos(at.rotY),
+      color: o.color ?? '#e2e8f0',
+      name: o.label,
+    });
+  }
+  return out;
+}
+
+// --- Symbols, shared by both maps (own drawings) ------------------------------------------------
+
+const INK = '#14161b';
+
+/** Black disc with a white arrowhead; `angle` clockwise from up */
+export function drawArrow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, angle: number, disc: string = INK): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = disc;
+  ctx.fill();
+  ctx.lineWidth = r * 0.16;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.stroke();
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.62);
+  ctx.lineTo(r * 0.5, r * 0.46);
+  ctx.lineTo(0, r * 0.2);
+  ctx.lineTo(-r * 0.5, r * 0.46);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawNorth(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 ${r * 1.3}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('N', x, y + r * 0.08);
+}
+
+/** Small car seen from above in its own colour */
+export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, angle: number, color: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.roundRect(-len * 0.26, -len / 2, len * 0.52, len, len * 0.16);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, len * 0.09);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(15, 18, 24, 0.75)';
+  ctx.fillRect(-len * 0.17, -len * 0.2, len * 0.34, len * 0.15);
+  ctx.restore();
+}
+
+export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon']): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.scale(r, r);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  if (icon === 'home') {
+    ctx.moveTo(0, -0.58);
+    ctx.lineTo(0.6, -0.02);
+    ctx.lineTo(0.4, -0.02);
+    ctx.lineTo(0.4, 0.5);
+    ctx.lineTo(-0.4, 0.5);
+    ctx.lineTo(-0.4, -0.02);
+    ctx.lineTo(-0.6, -0.02);
+  } else if (icon === 'flag') {
+    ctx.rect(-0.42, -0.6, 0.13, 1.2);
+    ctx.rect(-0.29, -0.55, 0.38, 0.3);
+    ctx.rect(0.09, -0.25, 0.38, 0.3);
+  } else if (icon === 'paint') {
+    ctx.moveTo(0, -0.62);
+    ctx.quadraticCurveTo(0.45, -0.02, 0.4, 0.2);
+    ctx.arc(0, 0.18, 0.4, 0, Math.PI);
+    ctx.quadraticCurveTo(-0.45, -0.02, 0, -0.62);
+  } else {
+    ctx.arc(0, 0, 0.36, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
