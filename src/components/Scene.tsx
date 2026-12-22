@@ -1025,7 +1025,7 @@ const WalkthroughController: React.FC<{
       keys.current[e.code] = false;
       if (e.code === 'KeyG' && !getWheel().touch) closeWheel(true);
       // Firefox presses a focused button on keyup
-      if (e.code === 'Space' && !drivingCarIdRef.current && !isTypingTarget(e.target)) e.preventDefault();
+      if (e.code === 'Space' && !drivingCarIdRef.current && !isUiModalOpen() && !isTypingTarget(e.target)) e.preventDefault();
     };
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
