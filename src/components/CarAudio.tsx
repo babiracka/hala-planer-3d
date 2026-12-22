@@ -453,6 +453,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         const ds = lf.ds;
         if (!Number.isFinite(ds.vx) || !Number.isFinite(ds.vz) || !Number.isFinite(ds.vFwd)) continue;
         const drivetrain = CAR_DRIFT_SPECS[v.kind as ObjectKind]?.drivetrain ?? 'RWD';
+        const frontSpin = Math.max(ds.wheelSpin[0], ds.wheelSpin[1]);
         ein.vFwd = ds.vFwd;
         ein.throttle = lf.throttle;
         ein.brake = lf.brake;
@@ -460,8 +461,8 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
           drivetrain === 'RWD'
             ? ds.rearWheelSlip
             : drivetrain === 'FWD'
-              ? ds.frontWheelSlip
-              : Math.max(ds.rearWheelSlip, ds.frontWheelSlip);
+              ? frontSpin
+              : Math.max(ds.rearWheelSlip, frontSpin);
         // Handbrake slides aren't wheelspin
         if (lf.handbrake) ein.driveSlip *= 0.3;
         ein.clutchKick = lf.clutchKick;

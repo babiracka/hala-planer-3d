@@ -87,6 +87,8 @@ export interface CarStatePacket {
   isDrifting: boolean;
   rearWheelSlip: number;
   frontWheelSlip: number;
+  /** Slip per wheel 0..1: FL, FR, RL, RR */
+  wheelSlip?: number[];
   vx: number;
   vz: number;
   speed: number;
@@ -112,6 +114,8 @@ export interface RemoteCarLiveState {
   isDrifting: boolean;
   rearWheelSlip: number;
   frontWheelSlip: number;
+  /** Slip per wheel 0..1: FL, FR, RL, RR */
+  wheelSlip?: number[];
   vx: number;
   vz: number;
   speed: number;
