@@ -2413,6 +2413,12 @@ a.mobile-menu-item {
   max-width: calc(100vw - 24px);
 }
 
+/* Below the lap timer, which may be running while the trailer is in use */
+.track-timer-overlay.trailer-hud {
+  top: 118px;
+  z-index: 44;
+}
+
 .track-timer-prompt,
 .track-timer-bar {
   pointer-events: auto;
