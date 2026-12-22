@@ -34,7 +34,7 @@ export const SITE_BOUNDS = {
   X_MIN: -215.0,
   X_MAX: 235.0,
   Z_MIN: -450.0,
-  Z_MAX: 295.0,
+  Z_MAX: 318.0,
 } as const;
 
 /** Neighbouring buildings at yard level (our own long hall is modelled separately in ExteriorYard / geometry) */

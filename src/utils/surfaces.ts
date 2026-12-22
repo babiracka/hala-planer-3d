@@ -1,5 +1,6 @@
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
+import { PAINT_PAD_RECT } from './paintContainer';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -229,6 +230,8 @@ export const SURFACE_ZONES: readonly SurfaceZone[] = [
   { xMin: 0, xMax: HALL.LENGTH, zMin: 0, zMax: HALL.WIDTH, surface: Surface.HallFloor, name: 'Posadzka hali' },
   // ExteriorYard.tsx — 3 m concrete ramp along the whole north facade of our long building
   { xMin: -RAMP_LENGTH, xMax: 0.0, zMin: RAMP_Z_MIN, zMax: RAMP_Z_MAX, surface: Surface.Concrete, name: 'Rampa' },
+  // PaintContainer.tsx — paved driveway and floor of the paint shop on the lawn
+  { ...PAINT_PAD_RECT, surface: Surface.Concrete, name: 'Podjazd do lakierni' },
 ];
 
 const ZONE_COUNT = SURFACE_ZONES.length;

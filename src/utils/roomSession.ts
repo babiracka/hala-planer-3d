@@ -6,6 +6,8 @@
  * against browsers that restore sessionStorage with a tab days later.
  */
 
+import { isValidRoomCode } from './roomCode';
+
 export type RoomRole = 'host' | 'guest';
 
 export interface RoomSession {
@@ -84,7 +86,7 @@ export function loadRoomSession(): RoomSession | null {
     if (
       !s ||
       typeof s.roomCode !== 'string' ||
-      s.roomCode.length < 4 ||
+      !isValidRoomCode(s.roomCode) ||
       (s.role !== 'host' && s.role !== 'guest') ||
       typeof s.savedAt !== 'number' ||
       Date.now() - s.savedAt > SESSION_TTL_MS
