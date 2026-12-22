@@ -1766,7 +1766,11 @@ const WalkthroughController: React.FC<{
           bogdanRuntime.phase = 'idle';
           updateBogdanSnapshot('idle', 0);
         }
-        if (block && found && rig.hitch !== activeCarId && Math.hypot(ds.x - found.x, ds.z - found.z) < 7.5) autopilotReason = block;
+        // Say why where he would have asked: next to him or next to the trailer behind him
+        if (block && found && rig.hitch !== activeCarId && (
+          Math.hypot(ds.x - found.x, ds.z - found.z) < 7.5 ||
+          (rig.hitch === found.id && Math.hypot(ds.x - rig.x, ds.z - rig.z) < 7.2)
+        )) autopilotReason = block;
         const bogdan = atHall && !block ? found : undefined;
         if (bogdan) {
           // Use the live articulated trailer deck position for proximity detection
