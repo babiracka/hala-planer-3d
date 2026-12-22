@@ -1,0 +1,87 @@
+import type { ObjectKind } from '../types';
+
+/** Workshop engine swaps: labels, power and price. The sound and rev range of each id live in engineModel.ts. */
+export type EngineSwapId =
+  | 'mzr25'
+  | 'ls1'
+  | 'm54b25'
+  | 'm54b30'
+  | 'm62b44'
+  | 'ej25t'
+  | 'ez30'
+  | 'w11'
+  | 'b48'
+  | 'mr18'
+  | 'sr20det'
+  | 'n57top'
+  | 'n63';
+
+export interface EngineSwap {
+  id: EngineSwapId | null;
+  label: string;
+  hint: string;
+  /** Power (KM) */
+  hp: number;
+  price: number;
+}
+
+/**
+ * First entry = factory engine (`engineSwap: 0`), then the bigger ones.
+ * Saves and links hold the position, so append only, never reorder.
+ */
+const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
+  mazda_mx5_nb: [
+    { id: null, label: '1.8 R4', hint: 'Fabryka, 140 KM', hp: 140, price: 0 },
+    { id: 'mzr25', label: '2.5 R4', hint: 'Mazda MZR, 190 KM', hp: 190, price: 14000 },
+    { id: 'ls1', label: '5.7 V8', hint: 'Chevrolet LS1, 350 KM', hp: 350, price: 48000 },
+  ],
+  bmw_e46_coupe: [
+    { id: null, label: '2.2 R6', hint: 'Fabryka, 170 KM', hp: 170, price: 0 },
+    { id: 'm54b30', label: '3.0 R6', hint: 'BMW M54B30, 231 KM', hp: 231, price: 9000 },
+    { id: 'm62b44', label: '4.4 V8', hint: 'BMW M62, 286 KM', hp: 286, price: 22000 },
+  ],
+  bmw_e46_compact: [
+    { id: null, label: '1.8 R4', hint: 'Fabryka, 143 KM', hp: 143, price: 0 },
+    { id: 'm54b25', label: '2.5 R6', hint: 'BMW M54 z 325ti, 192 KM', hp: 192, price: 7500 },
+    { id: 'm54b30', label: '3.0 R6', hint: 'BMW M54B30, 231 KM', hp: 231, price: 10000 },
+  ],
+  subaru_forester_mk2: [
+    { id: null, label: '2.0 B4', hint: 'Fabryka, bokser 125 KM', hp: 125, price: 0 },
+    { id: 'ej25t', label: '2.5 B4 T', hint: 'Bokser turbo z XT, 230 KM', hp: 230, price: 18000 },
+    { id: 'ez30', label: '3.0 B6', hint: 'Bokser 6 cyl. EZ30, 245 KM', hp: 245, price: 16000 },
+  ],
+  mini_cooper_2000: [
+    { id: null, label: '1.6 R4', hint: 'Fabryka, 116 KM', hp: 116, price: 0 },
+    { id: 'w11', label: '1.6 R4 S', hint: 'Kompresor z Coopera S, 170 KM', hp: 170, price: 9500 },
+    { id: 'b48', label: '2.0 R4 T', hint: 'Turbo z JCW, 231 KM', hp: 231, price: 24000 },
+  ],
+  nissan_cube: [
+    { id: null, label: '1.4 R4', hint: 'Fabryka z CVT, 110 KM', hp: 110, price: 0 },
+    { id: 'mr18', label: '1.8 R4', hint: 'Nissan MR18 z CVT, 140 KM', hp: 140, price: 6500 },
+    { id: 'sr20det', label: '2.0 R4 T', hint: 'SR20DET z 5 biegami, 205 KM', hp: 205, price: 19000 },
+  ],
+  bmw_f11_laweta: [
+    { id: null, label: '3.0 R6 D', hint: 'Fabryka, diesel 258 KM', hp: 258, price: 0 },
+    { id: 'n57top', label: '3.0 R6 D BT', hint: 'Diesel biturbo z 535d, 313 KM', hp: 313, price: 15000 },
+    { id: 'n63', label: '4.4 V8 T', hint: 'Benzyna z 550i, 450 KM', hp: 450, price: 42000 },
+  ],
+};
+
+const NO_OPTIONS: readonly EngineSwap[] = [];
+
+/** Engines to choose from (empty = this car has no swaps) */
+export function engineOptions(kind: ObjectKind): readonly EngineSwap[] {
+  return ENGINE_OPTIONS[kind] ?? NO_OPTIONS;
+}
+
+/** Fitted engine; a number this car doesn't have (the car kind was changed) means the factory one */
+export function fittedEngine(kind: ObjectKind, swap: number | undefined): EngineSwap | undefined {
+  const options = engineOptions(kind);
+  return options[swap ?? 0] ?? options[0];
+}
+
+/** Power of the fitted engine relative to the factory one */
+export function swapPowerRatio(kind: ObjectKind, swap: number | undefined): number {
+  const options = engineOptions(kind);
+  return options.length > 0 ? (fittedEngine(kind, swap) as EngineSwap).hp / options[0].hp : 1;
+}
