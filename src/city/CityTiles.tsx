@@ -5,9 +5,11 @@ import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
+import { isPoznanSide } from '../utils/poznanTrack';
 import { isOnSite } from './bounds';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
+import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
@@ -201,7 +203,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
 
   useEffect(() => () => { loader.current?.sleep(); loader.current = null; }, []);
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, scene }, delta) => {
     const { x, z } = camera.position;
     const l = last.current;
     if (Number.isFinite(l.x) && delta > 0 && Math.hypot(x - l.x, z - l.z) < 20) {
@@ -213,15 +215,16 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     l.z = z;
 
     const awake = loader.current?.awake ?? false;
-    const outside = !isOnSite(x, z);
+    const outside = !isOnSite(x, z) && !isPoznanSide(x, z);
     const near = exitDistance(x, z);
     // The race track (x > 60) lies next to an exit, but one leaves only along the street
     const wanted = cameraMode === 'walkthrough' && (outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
     if (!wanted) {
-      if (awake) loader.current!.sleep();
+      if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
       return;
     }
     if (!root.current) return;
+    if (!awake) cropSiteMeadow(scene, true);
     loader.current ??= new CityLoader(root.current);
     loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD);
     // Lit windows from dusk to dawn

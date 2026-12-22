@@ -1,5 +1,5 @@
 import { TILE_SIZE } from './tileFormat';
-import { DECK_SIZE, deckHeight, R_BUILDING, R_DECK, R_GRASS, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -54,13 +54,20 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   if (!t) return near === near ? near : 0;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
-  let h = terrainAt(t.heights, lx, lz);
+  const ground = terrainAt(t.heights, lx, lz);
+  let h = ground;
+  let off = 1;
   if (!(t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)] & R_DECK)) return h;
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
     const y = deckHeight(t.decks, o, lx, lz, 0.4);
-    if (y > h && !(y > near + STEP_UP)) { h = y; onDeck = t.decks[o + 7]; }
+    if (!(y > h - 0.4) || y > near + STEP_UP || y < ground) continue;
+    // Of decks that touch (lanes, a joining street) the one whose axis is nearer: no steps while following it
+    if (onDeck >= 0 && y < h + 0.4 && deckOffset >= off) continue;
+    h = y;
+    off = deckOffset;
+    onDeck = t.decks[o + 7];
   }
   return h;
 }

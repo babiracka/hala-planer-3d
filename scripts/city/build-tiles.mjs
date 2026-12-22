@@ -308,7 +308,7 @@ for (const w of roadWays) {
     for (let k = 1; k <= n; k++) { q.push(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n); h.push(y[i - 1] + ((y[i] - y[i - 1]) * k) / n); }
   }
   const over = h.map((v, i) => { const g = relief.at(q[i * 2], q[i * 2 + 1]); h[i] = Math.max(v, g + 0.02); return v - g; });
-  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.1 || over[i] > 0.1) && !isOnSite((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
+  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.03 || over[i] > 0.03) && !isOnSite((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
   for (let i = 1; i < h.length;) {
     const deck = up(i), from = i - 1;
     while (i < h.length && up(i) === deck) i++;
@@ -418,8 +418,8 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
     };
     const granite = rgb565('#a08f7c'), steel = rgb565('#5b6f78'), side = 11.2;
     for (const end of [2, L - 2]) { for (const s of [-1, 1]) box(end, s * side, 5, 4.4, 20.5, 0, granite); box(end, 0, 4.4, side * 2 - 4.4, 20.5, 13.5, granite); }
-    const N = 22;
-    for (let i = 0; i < N; i++) { const u = (i + 0.5) / N, y = 3.2 + 14 * (2 * u - 1) ** 2; for (const s of [-1, 1]) { box(4.5 + (L - 9) * u, s * (side - 1), (L - 9) / N + 0.05, 0.5, y + 1.3, y, steel); if (i % 2) box(4.5 + (L - 9) * u, s * (side - 1), 0.18, 0.18, y, 0.3, steel); } }
+    const N = 40;
+    for (let i = 0; i < N; i++) { const u = (i + 0.5) / N, y = 3.2 + 14 * (2 * u - 1) ** 2; for (const s of [-1, 1]) { box(4.5 + (L - 9) * u, s * (side - 1), (L - 9) / N + 0.05, 0.5, y + 1.3, y, steel); if (i % 3 === 1) box(4.5 + (L - 9) * u, s * (side - 1), 0.18, 0.18, y, 0.3, steel); } }
   }
 }
 

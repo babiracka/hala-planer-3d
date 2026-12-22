@@ -114,7 +114,7 @@ function sanitizePose(raw: unknown): number[] | null {
   if (!Array.isArray(raw) || (raw.length !== 7 && raw.length !== DEBRIS_POSE_LENGTH)) return null;
   const out = new Array<number>(DEBRIS_POSE_LENGTH).fill(0);
   for (let k = 0; k < raw.length; k++) {
-    const lim = k < 3 ? 5000 : k < 7 ? 1 : 80;
+    const lim = k < 3 ? 40000 : k < 7 ? 1 : 80;
     if (typeof raw[k] !== 'number' || !Number.isFinite(raw[k])) return null;
     out[k] = num(raw[k], -lim, lim);
   }

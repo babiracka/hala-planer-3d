@@ -86,15 +86,22 @@ export function siteWeight(x, z) {
 export function buildGrid(terrain, isWater, isStreet) {
   const S = HEIGHT_STEP, x0 = Math.floor(CITY_BOUNDS.X_MIN / 500) * 500, z0 = Math.floor(CITY_BOUNDS.Z_MIN / 500) * 500;
   const nx = (Math.ceil(CITY_BOUNDS.X_MAX / 500) * 500 - x0) / S + 1, nz = (Math.ceil(CITY_BOUNDS.Z_MAX / 500) * 500 - z0) / S + 1;
-  const h = new Float32Array(nx * nz);
+  const h = new Float32Array(nx * nz), isWet = new Uint8Array(nx * nz);
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     const x = x0 + i * S, z = z0 + j * S;
     let sum = 0, w = 0, wet = Infinity;
-    for (let p = -10; p <= 10; p += 5) for (let q = -10; q <= 10; q += 5) {
+    for (let p = -15; p <= 15; p += 5) for (let q = -15; q <= 15; q += 5) {
       const v = terrain.fine(x + p, z + q), k = 1 / (1 + (p * p + q * q) / 60);
       if (isWater(x + p, z + q)) wet = Math.min(wet, v); else { sum += v * k; w += k; }
     }
-    h[i * nz + j] = wet < Infinity && !(isStreet(x, z) && !isWater(x, z)) ? wet : sum / w;
+    const under = wet < Infinity && !(isStreet(x, z) && !isWater(x, z));
+    h[i * nz + j] = under ? wet : sum / w;
+    isWet[i * nz + j] = under ? 1 : 0;
+  }
+  // The model's water is uneven by a few decimetres: take the lowest within 100 m (rows, then columns)
+  for (const [step, n, m, across] of [[1, nz, nx, nz], [nz, nx, nz, 1]]) for (let k = 0; k < m; k++) {
+    const row = Float32Array.from({ length: n }, (_, i) => (isWet[k * across + i * step] ? h[k * across + i * step] : Infinity));
+    for (let i = 0; i < n; i++) if (row[i] < Infinity) { let v = row[i]; for (let q = Math.max(0, i - 5); q <= Math.min(n - 1, i + 5); q++) if (row[q] > row[i] - 1.2) v = Math.min(v, row[q]); h[k * across + i * step] = v; }
   }
   const node = (i, j) => h[Math.max(0, Math.min(nx - 1, i)) * nz + Math.max(0, Math.min(nz - 1, j))];
   /** The same triangles the game draws and drives on */

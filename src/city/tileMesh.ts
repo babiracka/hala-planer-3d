@@ -84,7 +84,13 @@ export function terrainAt(h: Float32Array, x: number, z: number): number {
 
 type RGB = readonly [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-const rgb565 = (v: number): RGB => [((v >> 11) & 31) * 8.2, ((v >> 5) & 63) * 4.05, (v & 31) * 8.2];
+/** Colour from the map, toned down: mappers pick pure hues, real plaster is paler */
+const rgb565 = (v: number): RGB => {
+  const c = [((v >> 11) & 31) * 8.2, ((v >> 5) & 63) * 4.05, (v & 31) * 8.2];
+  const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  const level = Math.max(95, Math.min(215, grey));
+  return [0, 1, 2].map((i) => Math.max(0, Math.min(235, level + (c[i] - grey) * 0.5))) as unknown as RGB;
+};
 
 /** sRGB colours, matched by eye to aerial photos of Wrocław */
 const GROUND = '6f7a4e';
@@ -559,8 +565,11 @@ const SLAB = 0.9;
 const DROP = 0.4;
 
 const lineColor = (l: TileLine): RGB =>
-  l.kind === LINE.rail || l.kind === LINE.tram ? BALLAST
+  l.kind === LINE.rail ? BALLAST : l.kind === LINE.tram ? MAIN_ROAD
     : l.kind === LINE.cycleway ? CYCLEWAY : l.kind === LINE.footway ? FOOTWAY : l.kind >= LINE.tertiary && l.pave === PAVE.asphalt ? MAIN_ROAD : PAVE_COLOR[l.pave];
+
+/** How far off its axis the last `deckHeight` hit was, 0..1 of the half width */
+export let deckOffset = 0;
 
 /** Height of the deck stretch at `i` under a point widened by `pad`, or NaN if the point is not on it */
 export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad: number): number {
@@ -572,7 +581,10 @@ export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad
   const ex = x - ax - t * dx;
   const ez = z - az - t * dz;
   const r = d[i + 6] + pad;
-  return ex * ex + ez * ez > r * r ? NaN : d[i + 4] + (d[i + 5] - d[i + 4]) * t;
+  const e2 = ex * ex + ez * ez;
+  if (e2 > r * r) return NaN;
+  deckOffset = Math.sqrt(e2) / r;
+  return d[i + 4] + (d[i + 5] - d[i + 4]) * t;
 }
 
 /** Lists boxes (4 numbers of every `size`) in the cells of a WALL_CELLS grid they touch */

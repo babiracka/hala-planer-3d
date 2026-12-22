@@ -9,7 +9,7 @@ import { L_BRIDGE, LINE } from '../../src/city/tileFormat.ts';
 
 const slopeOf = (kind) => (kind === LINE.rail ? 0.03 : kind <= LINE.cycleway && kind >= LINE.path ? 0.16 : kind === LINE.tram ? 0.055 : 0.055);
 const clearance = (kind) => (kind === LINE.rail ? 5.8 : kind === LINE.tram ? 5 : kind >= LINE.service ? 4.8 : 2.8);
-const RAISED = 0.15;
+const RAISED = 0.06;
 
 /** `ways`: [{ pts, kind, flags, layer, width }] in hall metres. Adds `y` (same length / 2) to the raised ones */
 export function raiseBridges(ways, ground, fine, waterLevel) {

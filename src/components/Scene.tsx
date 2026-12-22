@@ -85,6 +85,13 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { TorPoznan } from './TorPoznan';
+import { CityTiles } from '../city/CityTiles';
+import { isOnSite } from '../city/bounds';
+import { trackCityLevel } from '../city/cityWorld';
+import { getSurfaceAt } from '../utils/surfaces';
+import { showCityNotice } from '../city/cityNotice';
+import { stepRoadRescue } from '../city/roadRescue';
+import { applySlope } from '../city/slope';
 import { isPoznanSide, POZNAN_ARRIVALS, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
@@ -751,7 +758,7 @@ const WalkthroughController: React.FC<{
   const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
   const drivingKind = objects.find((o) => o.id === drivingCarId)?.kind ?? null;
 
-  /** Car last driven at Tor Poznań: comes back to the hall together with its driver on foot */
+  /** Car last driven at Tor Poznań or in the city: comes back to the hall together with its driver on foot */
   const poznanCarId = useRef<string | null>(null);
 
   /** First free place for a car (or a walker) on arrival at the track / in the yard */
@@ -1136,9 +1143,9 @@ const WalkthroughController: React.FC<{
           rotationY: ds.rotY,
         });
       }
-      // Leaving the walk at Tor Poznań: nobody could fetch the car from there later
+      // Leaving the walk at Tor Poznań or in the city: nobody could fetch the car from there later
       const left = objectsRef.current.find((o) => o.id === poznanCarId.current);
-      if (left && (left.id === activeId || (isPoznanSide(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
+      if (left && (left.id === activeId || (!isOnSite(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
         const spot = findTripSpot('hall', left);
         updateObjRef.current(left.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
       }
@@ -1209,7 +1216,7 @@ const WalkthroughController: React.FC<{
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
-      if (isPoznanSide(driveState.current.x, driveState.current.z)) poznanCarId.current = drivenId;
+      if (!isOnSite(driveState.current.x, driveState.current.z)) poznanCarId.current = drivenId;
     } else {
       trackPoznanPresence(camera.position.x, camera.position.z, false);
     }
@@ -1503,6 +1510,19 @@ const WalkthroughController: React.FC<{
 
       // Engine & tire sounds read this frame's inputs (CarAudio)
       publishLocalDriveAudio(ds, car.kind, localEngine);
+
+      // The city: hills, bridges, and back to the street out of a river
+      trackCityLevel(ds.x, ds.z);
+      applySlope(ds, throttle, dt);
+      const rescue = stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
+      if (rescue) {
+        driveState.current = createInitialDriftState(activeCarId, rescue.x, rescue.z, rescue.rotY);
+        updateSurfaceContact(driveState.current, spec);
+        trackCityLevel(rescue.x, rescue.z);
+        chaseCamInitialized.current = false;
+        showCityNotice(rescue.reason === 'water' ? 'Auto wyłowione z wody' : 'Auto wraca na drogę');
+        return;
+      }
 
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
@@ -1842,6 +1862,7 @@ const WalkthroughController: React.FC<{
     stepWalker(
       camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
     );
+    trackCityLevel(at[0], at[1]);
     camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
@@ -2234,6 +2255,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <TorPoznan cameraMode={cameraMode} />
+      <CityTiles cameraMode={cameraMode} />
 
       <NightLights
         objects={objects}
