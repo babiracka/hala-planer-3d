@@ -1,5 +1,6 @@
 import { HALL } from '../types';
 import { clampWalkthroughPosition, getGroundY } from './geometry';
+import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
 
 /**
  * Comic "hit by a car" flight of a walking figure. No physics engine: the whole flight is baked
@@ -90,8 +91,10 @@ function restHeight(tumble: number): number {
   return BODY_CENTER * Math.abs(Math.cos(tumble)) + LYING_CENTER * Math.abs(Math.sin(tumble));
 }
 
-/** Highest allowed body centre: the hall ceiling, lower in the gate opening, sky elsewhere */
+/** Highest allowed body centre: the hall ceiling, lower in the gate opening and the paint container, sky elsewhere */
 function ceilingFor(x: number, z: number): number {
+  const pad = PAINT_PAD_RECT;
+  if (x > pad.xMin && x < PAINT_CONTAINER.mouthX && z > pad.zMin && z < pad.zMax) return PAINT_CONTAINER.height - 0.65;
   if (x < -0.35 || x > HALL.LENGTH || z < 0 || z > HALL.WIDTH) return Infinity;
   return (x < 0.4 ? HALL.GATE_HEIGHT : HALL.HEIGHT) - 0.65;
 }
