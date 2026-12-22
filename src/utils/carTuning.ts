@@ -39,6 +39,10 @@ export interface CarTuning extends BodyKitFields {
   differential: DifferentialKind;
   /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
   tireCompound: 0 | 1 | 2;
+  /** Twardość sprężyn (% względem fabryki) */
+  springRate: number;
+  /** Balans stabilizatorów: dodatni = twardszy przód (podsterowność), ujemny = twardszy tył (nadsterowność) */
+  rollBalance: number;
 }
 
 export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
@@ -60,6 +64,8 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineSwap: 0,
   differential: 0,
   tireCompound: 0,
+  springRate: 0,
+  rollBalance: 0,
 });
 
 type NumericKey = {
@@ -101,6 +107,8 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
+  springRate: { min: -40, max: 80, step: 10 },
+  rollBalance: { min: -5, max: 5, step: 1 },
 };
 
 /**
@@ -282,6 +290,8 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'engineSwap',
   'differential',
   'tireCompound',
+  'springRate',
+  'rollBalance',
 ];
 
 export type TuningTuple = number[];
@@ -395,6 +405,8 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   p += fittedEngine(kind, t.engineSwap)?.price ?? 0;
   if (t.turbo) p += TURBO_OPTION.price;
   if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
+  if (t.springRate !== 0) p += 900;
+  if (t.rollBalance !== 0) p += 750;
   if (t.camberFrontDeg !== 0 || t.camberRearDeg !== 0) p += 450;
   if (t.toeFrontDeg !== 0 || t.toeRearDeg !== 0) p += 200;
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
@@ -409,11 +421,87 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
 // Physics
 // ---------------------------------------------------------------------------
 
-/** Lateral grip effect of static camber (negative camber helps up to ~-3°, beyond that hurts) */
+/** Cornering grip from static camber: best at -3°, less and less beyond it, positive camber always hurts */
 function camberGrip(deg: number): number {
-  if (deg > 0) return 1 - 0.04 * deg;
-  const neg = -deg;
-  return 1 + 0.025 * Math.min(neg, 3) - 0.035 * Math.max(0, neg - 3.5);
+  if (deg > 0) return 1 - 0.05 * deg;
+  return 1.1 - (0.1 / 9) * (deg + 3) ** 2;
+}
+
+/** Braking and pulling away use the whole tread, a tilted tyre stands on its edge: share of grip lost */
+function camberEdgeLoss(deg: number): number {
+  const a = Math.abs(deg);
+  return 0.012 * a + 0.003 * a * a;
+}
+
+/** Cornering grip per unit of load transfer saved or added (transfer relative to the factory car, squared) */
+const LOAD_SENSITIVITY = 0.2;
+/** Lowest rear : front cornering grip the suspension may set up without a locked axle (no drift on the gas, ever) */
+const OPEN_DIFF_BALANCE = 0.92;
+/** ...and the least cornering grip it may leave the rear axle */
+const OPEN_DIFF_REAR = 0.92;
+/** Same for how quickly the rear tyres build up their grip: a lazy rear axle slides on for ever */
+const OPEN_DIFF_STIFFNESS = 1;
+
+/** Everything the suspension tab does to the car. All factors are exactly 1 (or 0) for the factory setup. */
+function suspensionSetup(t: CarTuning, holdsDrift: boolean, tyres: { front: number; rear: number }) {
+  const low = -t.rideHeightMm;
+  const spring = t.springRate / 100;
+  // 0..1.5: too low for its springs, the car rides on the bump stops
+  const bottoming = Math.max(0, low - 50 - 25 * spring) / 30;
+  const cg = 1 - low / 280;
+  const rollFront = (1 + 0.05 * t.rollBalance) / (1 + 0.004 * t.spacerFrontMm);
+  const rollRear = (1 - 0.05 * t.rollBalance) / (1 + 0.004 * t.spacerRearMm);
+  const loadGrip = (roll: number) => LOAD_SENSITIVITY * (1 - (cg * roll * (1 - 0.08 * spring)) ** 2);
+  const loadGripFront = loadGrip(rollFront);
+  const loadGripRear = loadGrip(rollRear);
+  const contact = 1 - 0.09 * bottoming;
+  const toeF = t.toeFrontDeg;
+  const toeR = t.toeRearDeg;
+  let front = contact * camberGrip(t.camberFrontDeg) * (1 - 0.004 * toeF * toeF);
+  // Rear toe-in calms the rear, toe-out makes it nervous
+  let rear = contact * camberGrip(t.camberRearDeg) * (1 + 0.03 * toeR - 0.004 * toeR * toeR);
+  const stiffFront = clamp(1 + low * 0.001 + 0.1 * spring - 0.05 * toeF, 0.7, 1.35);
+  let stiffRear = clamp(1 + low * 0.001 + 0.1 * spring + 0.06 * toeR, 0.7, 1.4);
+  if (!holdsDrift) {
+    // Tyres that already let the tail go leave less room for the suspension
+    stiffRear = Math.max(stiffRear, stiffFront * OPEN_DIFF_STIFFNESS);
+    rear = Math.max(rear, Math.min(1, OPEN_DIFF_REAR / tyres.rear) / (1 + loadGripRear));
+    const balance = (rear * (1 + loadGripRear)) / (front * (1 + loadGripFront));
+    front *= Math.min(1, balance / Math.min(1, (OPEN_DIFF_BALANCE * tyres.front) / tyres.rear));
+  }
+  return {
+    front,
+    rear,
+    rollFront,
+    rollRear,
+    loadGripFront,
+    loadGripRear,
+    cg,
+    // Short, stiff springs: the car takes a set at once
+    loadRate: clamp(1 + low * 0.004 + 0.5 * spring, 0.6, 1.8),
+    // Front toe-out = sharper turn-in
+    steerRate: clamp(1 + low * 0.002 + 0.2 * spring - 0.07 * toeF, 0.65, 1.45),
+    inertia: clamp(1 - low * 0.0008 - 0.08 * spring + 0.045 * toeF, 0.78, 1.25),
+    stiffFront,
+    stiffRear,
+    roughLoss: clamp(low * 0.004 + 0.2 * spring + 0.08 * bottoming, -0.25, 0.5),
+    toeDrag: 0.02 * (toeF * toeF + toeR * toeR),
+    brake:
+      contact *
+      (1 - 0.004 * (toeF * toeF + toeR * toeR)) *
+      (1 + Math.min(low, 50) * 0.0006) *
+      (1 - 0.65 * camberEdgeLoss(t.camberFrontDeg) - 0.35 * camberEdgeLoss(t.camberRearDeg)),
+    // Stiff springs do not let the driven axle squat
+    traction: contact * (1 - 0.06 * spring),
+    // What the eye sees: the same springs and height that move the load
+    lean: clamp((1 - low / 200) / (1 + 0.8 * spring), 0.35, 1.7),
+    freq: clamp(1 + low / 300, 0.85, 1.3) * Math.sqrt(1 + spring),
+  };
+}
+
+/** Grip of both axles in hard cornering, load transfer included */
+export function corneringGrip(s: CarDriftSpec): { front: number; rear: number } {
+  return { front: s.frontGrip * (1 + (s.loadGripFront ?? 0)), rear: s.rearGrip * (1 + (s.loadGripRear ?? 0)) };
 }
 
 /**
@@ -422,9 +510,10 @@ function camberGrip(deg: number): number {
  */
 export function driftCharacter(base: CarDriftSpec, tuned: CarDriftSpec): number {
   const lock = base.drivetrain === 'FWD' ? 0 : DIFF_LOCK[tuned.differential ?? 0];
-  const looseRear = tuned.frontGrip / tuned.rearGrip / (base.frontGrip / base.rearGrip) - 1;
+  const now = corneringGrip(tuned);
+  const looseRear = now.front / now.rear / (base.frontGrip / base.rearGrip) - 1;
   const breakaway = tuned.throttleOversteer / Math.max(base.throttleOversteer, 0.01) - 1;
-  const grip = (tuned.frontGrip + tuned.rearGrip) / (base.frontGrip + base.rearGrip) - 1;
+  const grip = (now.front + now.rear) / (base.frontGrip + base.rearGrip) - 1;
   const score = 0.3 + 0.32 * lock + 0.9 * looseRear + 0.35 * breakaway - 0.5 * grip;
   return clamp(score, 0.04, lock > 0 ? 0.97 : 0.42);
 }
@@ -434,7 +523,7 @@ const driftSpecCache = new WeakMap<CarDriftSpec, Map<string, CarDriftSpec>>();
 /**
  * Factory drift spec + tuning -> tuned drift spec (cheap; cached per tuning value).
  * Engine: acceleration & top speed. Tyres: grip & cornering stiffness, overall diameter = gearing.
- * Suspension: camber/toe/spacers -> grip & yaw response, ride height -> body roll & pitch.
+ * Suspension: see `suspensionSetup`.
  */
 export function applyTuningToDriftSpec(
   base: CarDriftSpec,
@@ -462,13 +551,10 @@ export function applyTuningToDriftSpec(
   const stiff = 1 + ((stock.profile - tire.profile) / 100) * 0.6;
   const stretchGrip = t.tireStretch ? 0.86 : 1;
   const stretchStiff = t.tireStretch ? 1.08 : 1;
-  const spacerGrip = (mm: number) => 1 + mm * 0.0015;
-  const heightScale = clamp(1 + t.rideHeightMm / 200, 0.5, 1.4);
-  const trackScale = 1 - (t.spacerFrontMm + t.spacerRearMm) * 0.0015;
   const compound = TIRE_COMPOUNDS[t.tireCompound];
   const fwd = base.drivetrain === 'FWD';
-  // A tilted tyre stands on its edge: good in corners, worse at putting power down
-  const drivenCamber = Math.abs(fwd ? t.camberFrontDeg : t.camberRearDeg);
+  const susp = suspensionSetup(t, !fwd && t.differential !== 0, compound);
+  const trackLean = 1 - (t.spacerFrontMm + t.spacerRearMm) * 0.002;
 
   const tuned: CarDriftSpec = {
     ...base,
@@ -479,33 +565,31 @@ export function applyTuningToDriftSpec(
     downforceFront: aero.frontDown,
     downforceRear: aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
-    frontGrip: base.frontGrip * widthGrip * stretchGrip * compound.front * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
-    // Rear toe-in calms the rear, toe-out makes it nervous
-    rearGrip:
-      base.rearGrip *
-      widthGrip *
-      stretchGrip *
-      compound.rear *
-      camberGrip(t.camberRearDeg) *
-      spacerGrip(t.spacerRearMm) *
-      (1 + 0.02 * t.toeRearDeg),
+    frontGrip: base.frontGrip * widthGrip * stretchGrip * compound.front * susp.front,
+    rearGrip: base.rearGrip * widthGrip * stretchGrip * compound.rear * susp.rear,
+    rollFront: susp.rollFront,
+    rollRear: susp.rollRear,
+    loadGripFront: susp.loadGripFront,
+    loadGripRear: susp.loadGripRear,
+    loadRate: susp.loadRate,
+    steerRate: susp.steerRate,
+    roughLoss: susp.roughLoss,
+    toeDrag: susp.toeDrag,
     differential: t.differential,
     throttleOversteer: base.throttleOversteer * compound.breakaway,
-    traction: widthGrip * stretchGrip * (fwd ? compound.front : compound.rear) * (1 - 0.02 * Math.max(0, drivenCamber - 1.5)),
-    cgScale: (base.cgScale ?? 1) * clamp(1 + t.rideHeightMm / 500, 0.8, 1.15),
-    trackScale: 1 + (t.spacerFrontMm + t.spacerRearMm) * 0.0006,
+    traction: widthGrip * stretchGrip * (fwd ? compound.front : compound.rear) * susp.traction * (1 - camberEdgeLoss(fwd ? t.camberFrontDeg : t.camberRearDeg)),
+    cgScale: (base.cgScale ?? 1) * susp.cg,
     // Wider front track clears the arches at full lock
     maxSteerDrift: base.maxSteerDrift * (1 + 0.004 * t.spacerFrontMm),
     // Every bit of brake force goes through the same rubber
-    brakeDecel: base.brakeDecel * widthGrip * stretchGrip * ((compound.front + compound.rear) / 2),
-    frontStiffness: base.frontStiffness * stiff * stretchStiff,
-    rearStiffness: base.rearStiffness * stiff * stretchStiff,
-    // Front toe-out = sharper turn-in (lower yaw inertia)
-    inertiaFactor: base.inertiaFactor * clamp(1 + 0.03 * t.toeFrontDeg, 0.85, 1.15),
-    rollFactor: base.rollFactor * heightScale * trackScale,
-    pitchFactor: base.pitchFactor * heightScale,
-    // Coilovers: a lowered car rides on stiffer, shorter springs (bump stops come sooner)
-    suspFreqHz: base.suspFreqHz * clamp(1 - t.rideHeightMm / 300, 0.85, 1.3),
+    brakeDecel: base.brakeDecel * widthGrip * stretchGrip * ((compound.front + compound.rear) / 2) * susp.brake,
+    frontStiffness: base.frontStiffness * stiff * stretchStiff * susp.stiffFront,
+    rearStiffness: base.rearStiffness * stiff * stretchStiff * susp.stiffRear,
+    inertiaFactor: base.inertiaFactor * susp.inertia,
+    rollFactor: base.rollFactor * susp.lean * trackLean,
+    pitchFactor: base.pitchFactor * susp.lean,
+    // A lowered car rides on shorter springs (bump stops come sooner)
+    suspFreqHz: base.suspFreqHz * susp.freq,
     suspTravel: base.suspTravel * clamp(1 + t.rideHeightMm / 200, 0.6, 1.3),
   };
   perBase.set(key, tuned);
