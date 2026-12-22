@@ -1246,8 +1246,11 @@ const WalkthroughController: React.FC<{
 
       const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
       const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
-      const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft ? 1 : Math.max(0, -pad.steer);
-      const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight ? 1 : Math.max(0, pad.steer);
+      const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft;
+      const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight;
+      const steerAnalog = !keyLeft && !keyRight && pad.steer !== 0;
+      const steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
+      const steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
       const steerDirect = wheelAt === null ? null : -wheelAt;
       const handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
@@ -1452,7 +1455,7 @@ const WalkthroughController: React.FC<{
         let stepZ = ds.z;
         stepDriftPhysics(
           ds,
-          { throttle, brakeRev, steerLeft, steerRight, steerDirect, handbrake, clutchKick, drive: localDrive },
+          { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
           spec,
           driftSpec,
           dt,

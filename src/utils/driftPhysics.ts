@@ -293,6 +293,9 @@ export interface DriftInput {
   brakeRev: number; // S / ArrowDown
   steerLeft: number; // A / ArrowLeft
   steerRight: number; // D / ArrowRight
+  /** steerLeft / steerRight come from a stick, not from keys: they ask for an angle, also at full deflection.
+   *  Aids meant for the keyboard belong where neither this nor `steerDirect` is set */
+  steerAnalog?: boolean;
   /** Steering wheel: its position is the position of the front wheels, +1 full left .. -1 full right.
    *  Replaces steerLeft / steerRight together with their smoothing, speed limit and self-aligning */
   steerDirect?: number | null;
@@ -738,7 +741,7 @@ export function stepDriftPhysics(
     const lock = maxSteer * steerCalm;
     const steerMin = Math.max(-maxSteer, Math.min(0, velSlipAngle) - lock);
     const steerMax = Math.min(maxSteer, Math.max(0, velSlipAngle) + lock);
-    if (Math.abs(steerInput) < 1) {
+    if (input.steerAnalog) {
       // Stick part of the way: the wheels go to that angle and stay there. Near the centre the
       // target meets the self-aligning one below, so letting go gives no jerk
       const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
