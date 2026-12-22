@@ -190,37 +190,6 @@ export function computeWallDistances(obj: SceneObject): WallDistances {
   };
 }
 
-/**
- * Determine which car (if any) is currently positioned over a given Ravaglioli KPS32 lift.
- */
-export function findCarOnLift(
-  lift: SceneObject,
-  objects: SceneObject[]
-): SceneObject | null {
-  const cos = Math.cos(-lift.rotationY);
-  const sin = Math.sin(-lift.rotationY);
-
-  let bestCar: SceneObject | null = null;
-  let bestDist = Infinity;
-
-  for (const obj of objects) {
-    if (CATALOG[obj.kind].category !== 'car') continue;
-    const dx = obj.x - lift.x;
-    const dz = obj.z - lift.z;
-    const localX = dx * cos - dz * sin;
-    const localZ = dx * sin + dz * cos;
-
-    if (Math.abs(localX) <= 0.85 && Math.abs(localZ) <= 1.5) {
-      const dist = Math.hypot(localX, localZ);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestCar = obj;
-      }
-    }
-  }
-  return bestCar;
-}
-
 // Gate-open halves of the left wall (module constants: the clamp runs every frame per walker)
 const LEFT_WALL_ABOVE_GATE: WallBox2D = {
   xMin: -0.3,
