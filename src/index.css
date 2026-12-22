@@ -2714,3 +2714,29 @@ a.mobile-menu-item {
   color: #4ade80;
   font-weight: 700;
 }
+
+/* Tor Poznań: fade while the player is moved to / from the circuit */
+.poznan-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05070b;
+  color: #e2e8f0;
+  font-size: 18px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.poznan-fade.on {
+  opacity: 1;
+}
+
+.track-timer-bar .btn-secondary {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
