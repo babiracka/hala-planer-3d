@@ -17,6 +17,9 @@ const TRAILER_DRAWBAR_LEN = 4.15;
 /** Max realistic articulation angle before jackknife stop (rad, ~68 deg) */
 const MAX_HITCH_ANGLE = 1.18;
 
+/** Thin parts whose shadow falls onto the trailer itself or is narrower than a shadow-map texel (~7 cm) */
+const NO_SHADOW_PARTS = /^(Wiring|Safety_Chain|TieDowns|Hardware|Jack_Crank|Lights)/;
+
 const _hitchWorld = new THREE.Vector3();
 const _carWorldQuat = new THREE.Quaternion();
 const _carForward = new THREE.Vector3();
@@ -40,7 +43,7 @@ export const ArticulatedTrailer: React.FC = React.memo(() => {
     clone.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = true;
+      mesh.castShadow = !NO_SHADOW_PARTS.test(mesh.name) && !NO_SHADOW_PARTS.test(mesh.parent?.name ?? '');
       mesh.receiveShadow = true;
       const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of list) {
