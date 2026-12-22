@@ -21,6 +21,7 @@ const HALF_W = PAINT_CONTAINER.innerWidth / 2;
 const HALF_L = PAINT_CONTAINER.length / 2;
 const H = PAINT_CONTAINER.height;
 const SHELL = 0.12;
+const DRIVEWAY = PAINT_CONTAINER.drivewayX - PAINT_CONTAINER.mouthX;
 
 const BODY = '#1f6f8b';
 const RIB = '#278aab';
@@ -243,10 +244,15 @@ export const PaintContainerModel: React.FC<{ cameraMode: CameraMode }> = React.m
         <meshBasicMaterial color="#ffffff" toneMapped={false} />
       </mesh>
 
-      {/* A thin decal: the physics ground stays at yard level */}
+      {/* Thin decals: the physics ground stays at yard level. Offset so they never flicker with the lawn */}
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[PAINT_CONTAINER.innerWidth, PAINT_CONTAINER.length]} />
-        <meshStandardMaterial map={tex.floor} roughness={0.7} />
+        <meshStandardMaterial map={tex.floor} roughness={0.7} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
+      </mesh>
+      {/* Paved driveway from the concrete lane to the mouth (local +Z = towards the hall) */}
+      <mesh position={[0, 0.008, HALF_L + DRIVEWAY / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[PAINT_CONTAINER.innerWidth + SHELL * 2 + 0.26, DRIVEWAY]} />
+        <meshStandardMaterial color="#8b9097" roughness={0.9} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
       </mesh>
 
       {/* Foil lining: single-sided, facing into the bay */}

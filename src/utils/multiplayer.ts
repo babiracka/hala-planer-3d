@@ -11,6 +11,15 @@ import {
   saveRoomSession,
   touchRoomSession,
 } from './roomSession';
+import {
+  isValidRoomCode,
+  ROOM_CODE_TOO_SHORT,
+  roomCodeTakenMessage,
+  sanitizeRoomCode,
+  saveCustomRoomCode,
+} from './roomCode';
+
+export { sanitizeRoomCode };
 
 export const MAX_MULTIPLAYER_PLAYERS = 8;
 // Bump on every incompatible wire change so old and new builds never share a room.
@@ -159,8 +168,11 @@ export interface RemoteLayoutEdit {
 }
 
 export interface MultiplayerCallbacks {
-  /** `message`: error text for `error`, progress notice for `reconnecting` */
-  onStatusChange: (status: MultiplayerStatus, message?: string | null) => void;
+  /**
+   * `message`: error text for `error`, progress notice for `reconnecting`.
+   * `takenCode`: the error is "this code already has a host", which the player can join instead.
+   */
+  onStatusChange: (status: MultiplayerStatus, message?: string | null, takenCode?: string) => void;
   onRosterChange: (players: MultiplayerPlayer[], localPeerId: string | null, roomCode: string | null) => void;
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
@@ -184,17 +196,13 @@ export function generateRoomCode(length = 6): string {
   return code;
 }
 
-export function sanitizeRoomCode(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
-}
-
 export function getRoomCodeFromUrl(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const raw = params.get('room');
     if (!raw) return null;
     const clean = sanitizeRoomCode(raw);
-    return clean.length >= 4 ? clean : null;
+    return isValidRoomCode(clean) ? clean : null;
   } catch {
     return null;
   }
@@ -217,6 +225,10 @@ export class MultiplayerManager {
   private peer: Peer | null = null;
   private isHost = false;
   private roomCode: string | null = null;
+  /** Host: the player picked this room's code (remembered once the room opens) */
+  private usesCustomCode = false;
+  /** Until when a left room's peer is kept alive (see leaveRoom) and still holds its id */
+  private closingUntil = 0;
   private localPeerId: string | null = null;
   private localNickname = 'Kierowca';
   private hostConn: DataConnection | null = null;
@@ -306,13 +318,25 @@ export class MultiplayerManager {
   /**
    * Host a room. `resume`: come back to a room this tab hosted before a reload, under the same
    * code, continuing its layout revisions.
+   * `customCode`: the player's own code; empty / missing means a random one.
    */
-  public createRoom(nickname: string, resume?: { roomCode: string; layoutRev: number }): void {
+  public createRoom(
+    nickname: string,
+    resume?: { roomCode: string; layoutRev: number },
+    customCode?: string
+  ): void {
+    const custom = !resume && customCode ? sanitizeRoomCode(customCode) : '';
+    // Never swap a rejected own code for a random one
+    if (!resume && customCode && !isValidRoomCode(custom)) {
+      this.callbacks.onStatusChange('error', ROOM_CODE_TOO_SHORT);
+      return;
+    }
     this.disconnect();
     if (!resume) clearRoomSession();
     this.isHost = true;
     this.localNickname = nickname.trim() || 'Host';
-    const code = resume ? sanitizeRoomCode(resume.roomCode) : generateRoomCode(6);
+    const code = resume ? sanitizeRoomCode(resume.roomCode) : custom || generateRoomCode(6);
+    this.usesCustomCode = Boolean(custom);
     this.roomCode = code;
     this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
     if (resume) {
@@ -321,7 +345,16 @@ export class MultiplayerManager {
     } else {
       this.callbacks.onStatusChange('connecting', null);
     }
-    this.openHostPeer();
+    // Re-creating right after leaving: our own old peer may still hold this very code
+    const closingMs = this.closingUntil - Date.now();
+    if (closingMs > 0) {
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        this.openHostPeer();
+      }, closingMs + 300);
+    } else {
+      this.openHostPeer();
+    }
   }
 
   /**
@@ -330,8 +363,8 @@ export class MultiplayerManager {
    */
   public joinRoom(rawCode: string, nickname: string, opts?: { resume?: boolean }): void {
     const code = sanitizeRoomCode(rawCode);
-    if (code.length < 4) {
-      this.callbacks.onStatusChange('error', 'Podaj poprawny kod pokoju');
+    if (!isValidRoomCode(code)) {
+      this.callbacks.onStatusChange('error', ROOM_CODE_TOO_SHORT);
       return;
     }
 
@@ -356,6 +389,7 @@ export class MultiplayerManager {
     if (this.isHost && this.localPeerId) {
       this.broadcastFromHost({ type: 'room_closed' });
       // Give the reliable channels a moment to deliver it before the peer goes away
+      this.closingUntil = Date.now() + 400;
       this.disconnect(400);
     } else {
       this.disconnect();
@@ -584,6 +618,7 @@ export class MultiplayerManager {
       this.reconnectDeadline = 0;
       this.retryAttempt = 0;
       this.localPeerId = id;
+      if (this.usesCustomCode) saveCustomRoomCode(code);
       this.players = [
         {
           peerId: id,
@@ -643,6 +678,12 @@ export class MultiplayerManager {
       if (err?.type === 'peer-unavailable') return;
       if (this.reconnectDeadline > 0 && HOST_RETRYABLE_ERRORS.has(String(err?.type))) {
         this.scheduleHostRetry();
+        return;
+      }
+      // Only while opening: a running room that loses the signaling server must not be torn down
+      if (err?.type === 'unavailable-id' && !this.localPeerId) {
+        this.disconnect();
+        this.callbacks.onStatusChange('error', roomCodeTakenMessage(code), code);
         return;
       }
       this.callbacks.onStatusChange('error', err?.message || 'Błąd połączenia P2P');

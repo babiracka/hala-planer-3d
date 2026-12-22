@@ -1,5 +1,5 @@
 /**
- * "Lakiernia": a paint shop built in a shipping container on the yard, north-east of the gate.
+ * "Lakiernia": a paint shop built in a shipping container on the lawn across the concrete lane from the gate.
  * Holds its placement, collision walls and the small store shared by the 3D scene and the HUD.
  * Imported by geometry.ts, so this module must only import types from it.
  */
@@ -7,8 +7,10 @@ import type { WallBox2D } from './geometry';
 
 /** The mouth faces +X (towards the hall), the container runs back towards -X */
 export const PAINT_CONTAINER = {
-  mouthX: -15.5,
-  centerZ: -2.5,
+  mouthX: -20.0,
+  centerZ: 7.25,
+  /** East edge of the lawn ("Trawnik przy magazynie wschodnim"): the paved driveway runs from here to the mouth */
+  drivewayX: -18.0,
   length: 9.0,
   /** Clear width: widest car (~2.1 m with mirrors) plus about 1 m on each side */
   innerWidth: 4.0,
@@ -25,6 +27,35 @@ export const PAINT_CONTAINER_OBSTACLES: WallBox2D[] = [
   { xMin: BACK_X, xMax: PAINT_CONTAINER.mouthX, zMin: PAINT_CONTAINER.centerZ - HALF_W - WALL, zMax: PAINT_CONTAINER.centerZ - HALF_W, name: 'Lakiernia (ściana wschodnia)' },
   { xMin: BACK_X, xMax: PAINT_CONTAINER.mouthX, zMin: PAINT_CONTAINER.centerZ + HALF_W, zMax: PAINT_CONTAINER.centerZ + HALF_W + WALL, name: 'Lakiernia (ściana zachodnia)' },
 ];
+
+/** Everything paved on the lawn: the driveway and the container floor */
+export const PAINT_PAD_RECT = {
+  xMin: BACK_X,
+  xMax: PAINT_CONTAINER.drivewayX,
+  zMin: PAINT_CONTAINER.centerZ - HALF_W - WALL,
+  zMax: PAINT_CONTAINER.centerZ + HALF_W + WALL,
+} as const;
+
+/**
+ * Where the driver steps out: the first candidate that doesn't end up behind a container wall
+ * (the generic collision push would otherwise move it to the outer side).
+ */
+export function pickPaintBayExit(
+  carX: number,
+  carZ: number,
+  candidates: ReadonlyArray<[number, number]>
+): [number, number] {
+  if (carX <= BACK_X || carX >= PAINT_CONTAINER.mouthX || Math.abs(carZ - PAINT_CONTAINER.centerZ) >= HALF_W) {
+    return candidates[0];
+  }
+  const margin = 0.2;
+  const zMin = PAINT_CONTAINER.centerZ - HALF_W + margin;
+  const zMax = PAINT_CONTAINER.centerZ + HALF_W - margin;
+  const free = candidates.find(([x, z]) => x >= BACK_X + margin && z >= zMin && z <= zMax);
+  if (free) return free;
+  const [x, z] = candidates[0];
+  return [Math.max(BACK_X + margin, x), Math.max(zMin, Math.min(zMax, z))];
+}
 
 /**
  * Is a car centred at (x, z) parked in the bay? `inside` = already counted as inside,
