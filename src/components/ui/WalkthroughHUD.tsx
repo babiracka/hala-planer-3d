@@ -10,6 +10,7 @@ import {
   Gauge,
   LogOut,
   MousePointerClick,
+  Tv,
   Wrench,
 } from 'lucide-react';
 import { SceneObject } from '../../types';
@@ -32,6 +33,10 @@ interface WalkthroughHUDProps {
   nearbyCar: SceneObject | null;
   isNearbyDoorOpen: boolean;
   drivingCar: SceneObject | null;
+  nearbySofa: SceneObject | null;
+  sittingSofa: SceneObject | null;
+  onSitSofa: (sofaId: string) => void;
+  onStandUpSofa: () => void;
   onOpenDoor: (carId: string) => void;
   onCloseDoor: (carId: string) => void;
   onEnterCar: (carId: string) => void;
@@ -48,6 +53,10 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   nearbyCar,
   isNearbyDoorOpen,
   drivingCar,
+  nearbySofa,
+  sittingSofa,
+  onSitSofa,
+  onStandUpSofa,
   onOpenDoor,
   onCloseDoor,
   onEnterCar,
@@ -214,6 +223,27 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             </div>
           )
+        ) : sittingSofa ? (
+          <div className="driving-hud trabant-hud">
+            <div className="car-interact-label">
+              <Tv size={16} />
+              <span>
+                <strong>Na kanapie</strong> — Ebisu Drift TV
+              </span>
+            </div>
+            <button
+              className="btn-exit-car"
+              onClick={onStandUpSofa}
+              title="Wstań z kanapy (skrót: E, F lub WASD)"
+            >
+              <LogOut size={14} />
+              <span>Wstań z kanapy [E]</span>
+            </button>
+            <button className="btn-secondary small" onClick={onExitWalkthrough}>
+              <Box size={13} />
+              <span>Wróć do 3D</span>
+            </button>
+          </div>
         ) : (
           <>
             {/* === NEARBY CAR INTERACTION PROMPT === */}
@@ -253,6 +283,25 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* === NEARBY SOFA INTERACTION PROMPT === */}
+            {!nearbyCar && nearbySofa && (
+              <div className="car-interact-banner">
+                <div className="car-interact-label">
+                  <Tv size={16} />
+                  <span>
+                    <strong>{nearbySofa.label}</strong> — Ebisu Drift TV
+                  </span>
+                </div>
+                <button
+                  className="btn-primary small"
+                  onClick={() => onSitSofa(nearbySofa.id)}
+                >
+                  <Tv size={14} />
+                  <span>Usiądź na kanapie [E]</span>
+                </button>
               </div>
             )}
 

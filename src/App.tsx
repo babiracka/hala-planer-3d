@@ -159,9 +159,18 @@ export function App() {
   const [openDoorCarIds, setOpenDoorCarIds] = useState<Record<string, boolean>>({});
   const [nearbyCarId, setNearbyCarId] = useState<string | null>(null);
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
+  const [nearbySofaId, setNearbySofaId] = useState<string | null>(null);
+  const [sittingSofaId, setSittingSofaId] = useState<string | null>(null);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
     detectMobileDevice() ? 'chase' : 'cockpit'
   );
+
+  useEffect(() => {
+    if (cameraMode !== 'walkthrough' || drivingCarId) {
+      setSittingSofaId(null);
+      setNearbySofaId(null);
+    }
+  }, [cameraMode, drivingCarId]);
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 8 players, serverless on Vercel) ===
   const initialRoomFromUrl = useMemo(() => getRoomCodeFromUrl() ?? '', []);
@@ -983,13 +992,34 @@ export function App() {
     [drivingCarId, nearbyCarId, openDoorCarIds, handleEnterCar, handleOpenCarDoor]
   );
 
+  const handleSitSofa = useCallback((sofaId: string) => {
+    setSittingSofaId(sofaId);
+  }, []);
+
+  const handleStandUpSofa = useCallback(() => {
+    setSittingSofaId(null);
+  }, []);
+
   const handleWalkthroughInteractKey = useCallback(() => {
     if (drivingCarId) {
       handleExitCar();
+    } else if (sittingSofaId) {
+      handleStandUpSofa();
     } else if (nearbyCarId) {
       handleWalkthroughCarClick(nearbyCarId);
+    } else if (nearbySofaId) {
+      handleSitSofa(nearbySofaId);
     }
-  }, [drivingCarId, nearbyCarId, handleExitCar, handleWalkthroughCarClick]);
+  }, [
+    drivingCarId,
+    sittingSofaId,
+    nearbyCarId,
+    nearbySofaId,
+    handleExitCar,
+    handleStandUpSofa,
+    handleWalkthroughCarClick,
+    handleSitSofa,
+  ]);
 
   const nearbyCar = useMemo(
     () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId) ?? null : null),
@@ -998,6 +1028,14 @@ export function App() {
   const drivingCar = useMemo(
     () => (drivingCarId ? objects.find((o) => o.id === drivingCarId) ?? null : null),
     [drivingCarId, objects]
+  );
+  const nearbySofa = useMemo(
+    () => (nearbySofaId ? objects.find((o) => o.id === nearbySofaId) ?? null : null),
+    [nearbySofaId, objects]
+  );
+  const sittingSofa = useMemo(
+    () => (sittingSofaId ? objects.find((o) => o.id === sittingSofaId) ?? null : null),
+    [sittingSofaId, objects]
   );
   const selectedCar = useMemo(() => {
     if (!selectedId || cameraMode === 'walkthrough') return null;
@@ -1153,7 +1191,10 @@ export function App() {
           openDoorCarIds={openDoorCarIds}
           drivingCarId={drivingCarId}
           drivingCameraView={drivingCameraView}
+          sittingSofaId={sittingSofaId}
           onNearbyCarChange={setNearbyCarId}
+          onNearbySofaChange={setNearbySofaId}
+          onStandUpSofa={handleStandUpSofa}
           onWalkthroughCarClick={handleWalkthroughCarClick}
           onInteractKey={handleWalkthroughInteractKey}
           onToggleGate={handleToggleGate}
@@ -1218,6 +1259,10 @@ export function App() {
             nearbyCar={nearbyCar}
             isNearbyDoorOpen={Boolean(nearbyCar && openDoorCarIds[nearbyCar.id])}
             drivingCar={drivingCar}
+            nearbySofa={nearbySofa}
+            sittingSofa={sittingSofa}
+            onSitSofa={handleSitSofa}
+            onStandUpSofa={handleStandUpSofa}
             onOpenDoor={handleOpenCarDoor}
             onCloseDoor={handleCloseCarDoor}
             onEnterCar={handleEnterCar}

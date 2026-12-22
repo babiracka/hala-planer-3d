@@ -44,28 +44,32 @@ export interface DamagePartDef {
 
 /** +X is the car's left (driver) side, +Z its front */
 export const DAMAGE_PART_DEFS: readonly DamagePartDef[] = [
-  { id: 'frontBumper', sensitivity: [1.25, 0, 0.12, 0.12], canHang: true },
-  { id: 'rearBumper', sensitivity: [0, 1.25, 0.12, 0.12], canHang: true },
-  { id: 'hood', sensitivity: [0.72, 0, 0.05, 0.05], canHang: true },
-  { id: 'trunk', sensitivity: [0, 0.72, 0.05, 0.05], canHang: true },
-  { id: 'doorL', sensitivity: [0, 0, 0.85, 0], canHang: true },
-  { id: 'doorR', sensitivity: [0, 0, 0, 0.85], canHang: true },
-  { id: 'mirrorL', sensitivity: [0.12, 0, 1.35, 0], canHang: false },
-  { id: 'mirrorR', sensitivity: [0.12, 0, 0, 1.35], canHang: false },
-  { id: 'headlightL', sensitivity: [0.8, 0, 0.35, 0], canHang: false },
-  { id: 'headlightR', sensitivity: [0.8, 0, 0, 0.35], canHang: false },
+  { id: 'frontBumper', sensitivity: [0.55, 0, 0.06, 0.06], canHang: true },
+  { id: 'rearBumper', sensitivity: [0, 0.55, 0.06, 0.06], canHang: true },
+  { id: 'hood', sensitivity: [0.32, 0, 0.03, 0.03], canHang: true },
+  { id: 'trunk', sensitivity: [0, 0.32, 0.03, 0.03], canHang: true },
+  { id: 'doorL', sensitivity: [0, 0, 0.36, 0], canHang: true },
+  { id: 'doorR', sensitivity: [0, 0, 0, 0.36], canHang: true },
+  { id: 'mirrorL', sensitivity: [0.06, 0, 0.65, 0], canHang: false },
+  { id: 'mirrorR', sensitivity: [0.06, 0, 0, 0.65], canHang: false },
+  { id: 'headlightL', sensitivity: [0.42, 0, 0.16, 0], canHang: false },
+  { id: 'headlightR', sensitivity: [0.42, 0, 0, 0.16], canHang: false },
 ];
 
 /** Closing speed (m/s, along the contact normal) below which an impact does nothing (~11 km/h) */
 export const IMPACT_MIN_SPEED = 3.0;
 /**
- * Closing speed above the minimum that gives severity 1 (≈ 7.2 m/s ≈ 26 km/h total, the hall
- * speed cap): one full-speed hit in the hall tears off the bumper in front of it, ~6 m/s
- * makes it hang, 5 m/s and below only wears parts down
+ * Closing speed (m/s) below which impacts only dent sheet metal and never loosen/detach parts
+ * (~27 km/h — light & medium bumps crumple panels without tearing bumpers/doors off).
  */
-const IMPACT_SPEED_SCALE = 4.2;
+const PART_DAMAGE_MIN_SPEED = 7.5;
+/**
+ * Closing speed above the minimum that gives severity 1 (≈ 10.5 m/s ≈ 38 km/h total):
+ * normal hall bumps only dent the bodywork, while heavy 55+ km/h crashes tear parts loose.
+ */
+const IMPACT_SPEED_SCALE = 7.5;
 /** Hinged parts hang loose below this health */
-export const HANG_HEALTH = 0.55;
+export const HANG_HEALTH = 0.35;
 /** Re-hits in the same zone within this window (s) only count the part above the earlier hit */
 const ZONE_RECENT_WINDOW = 0.35;
 
@@ -77,8 +81,8 @@ const ZONE_RECENT_WINDOW = 0.35;
 export const DENT_STRIDE = 8;
 export const MAX_DENTS = 24;
 /** Deepest a single dent gets (m); overlapping dents add up to MAX_TOTAL_DENT in the renderer */
-export const MAX_DENT_DEPTH = 0.3;
-export const MAX_TOTAL_DENT = 0.38;
+export const MAX_DENT_DEPTH = 0.22;
+export const MAX_TOTAL_DENT = 0.28;
 /** A new dent this close (fraction of its radius) to an existing one deepens it instead */
 const DENT_MERGE_FRACTION = 0.45;
 
@@ -228,20 +232,22 @@ export function applyCarImpact(
 
   let changed = dented;
   let worn = false;
-  for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
-    if (s.status[i] === PartStatus.Detached) continue;
-    const def = DAMAGE_PART_DEFS[i];
-    const loss =
-      e0 * def.sensitivity[0] + e1 * def.sensitivity[1] + e2 * def.sensitivity[2] + e3 * def.sensitivity[3];
-    if (loss <= 0) continue;
-    const h = Math.max(0, s.health[i] - loss);
-    s.health[i] = h;
-    worn = true;
-    const next =
-      h <= 0 ? PartStatus.Detached : def.canHang && h < HANG_HEALTH ? PartStatus.Hanging : PartStatus.Attached;
-    if (next !== s.status[i]) {
-      s.status[i] = next;
-      changed = true;
+  if (closingSpeed >= PART_DAMAGE_MIN_SPEED) {
+    for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
+      if (s.status[i] === PartStatus.Detached) continue;
+      const def = DAMAGE_PART_DEFS[i];
+      const loss =
+        e0 * def.sensitivity[0] + e1 * def.sensitivity[1] + e2 * def.sensitivity[2] + e3 * def.sensitivity[3];
+      if (loss <= 0) continue;
+      const h = Math.max(0, s.health[i] - loss);
+      s.health[i] = h;
+      worn = true;
+      const next =
+        h <= 0 ? PartStatus.Detached : def.canHang && h < HANG_HEALTH ? PartStatus.Hanging : PartStatus.Attached;
+      if (next !== s.status[i]) {
+        s.status[i] = next;
+        changed = true;
+      }
     }
   }
 
@@ -280,8 +286,8 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   const cz = dz * t;
   // Bumpers / sills take most hits: a bit lower on the nose and tail than on the doors
   const cy = spec.height * (Math.abs(dz) > Math.abs(dx) ? 0.36 : 0.42);
-  const depth = Math.min(MAX_DENT_DEPTH, 0.035 + 0.12 * severity);
-  const radius = Math.min(1.05, 0.42 + 0.22 * Math.sqrt(severity));
+  const depth = Math.min(MAX_DENT_DEPTH, 0.028 + 0.095 * severity);
+  const radius = Math.min(0.95, 0.38 + 0.2 * Math.sqrt(severity));
 
   // Close to an existing dent: deepen and widen it
   for (let i = 0; i < s.dentCount; i++) {

@@ -1422,13 +1422,254 @@ export function getCarContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+interface TvScreenBundle {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  tex: THREE.CanvasTexture;
+}
+
+let tvScreenBundle: TvScreenBundle | null = null;
+
+function drawTvDriftCar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  bodyColor: string,
+  accentColor: string,
+  headlights = false
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  if (headlights) {
+    const beam = ctx.createLinearGradient(44, 0, 130, 0);
+    beam.addColorStop(0, 'rgba(254, 249, 195, 0.45)');
+    beam.addColorStop(1, 'rgba(254, 249, 195, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(46, -12);
+    ctx.lineTo(130, -34);
+    ctx.lineTo(130, 34);
+    ctx.lineTo(46, 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Chassis shadow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+  ctx.fillRect(-50, -14, 106, 28);
+  // Car body
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-52, -16, 104, 24);
+  ctx.fillStyle = bodyColor;
+  ctx.fillRect(-46, -12, 92, 16);
+  // Cabin windshield
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(-18, -9, 34, 10);
+  // Glowing tail lights
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(-52, -11, 10, 6);
+  ctx.fillRect(-52, -1, 10, 6);
+  // Front lights
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(44, -11, 7, 5);
+  ctx.fillRect(44, -1, 7, 5);
+  ctx.restore();
+}
+
+function drawEbisuTvFrame(ctx: CanvasRenderingContext2D, W: number, H: number, t: number): void {
+  const CLIP_DURATION = 7.0;
+  const clipIndex = Math.floor(t / CLIP_DURATION) % 3;
+  const localT = t % CLIP_DURATION;
+  const u = localT / CLIP_DURATION; // 0..1 within current clip
+
+  // 1. Sky gradient per Ebisu circuit clip
+  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.56);
+  if (clipIndex === 0) {
+    // Ebisu Minami sunset
+    sky.addColorStop(0, '#0f172a');
+    sky.addColorStop(0.55, '#1e3a5f');
+    sky.addColorStop(1, '#f97316');
+  } else if (clipIndex === 1) {
+    // Ebisu Kita twilight
+    sky.addColorStop(0, '#090d16');
+    sky.addColorStop(0.5, '#312e81');
+    sky.addColorStop(1, '#db2777');
+  } else {
+    // Ebisu Touge night mountain pass
+    sky.addColorStop(0, '#020617');
+    sky.addColorStop(0.6, '#0f172a');
+    sky.addColorStop(1, '#1e3a8a');
+  }
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H * 0.56);
+
+  // 2. Parallax Fukushima mountain silhouette
+  const mShift = (t * 28) % 240;
+  ctx.fillStyle = clipIndex === 2 ? '#0b1120' : '#1e293b';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.56);
+  for (let x = -240; x <= W + 240; x += 60) {
+    const px = x - mShift;
+    const peakH = H * (0.31 + 0.14 * Math.sin(x * 0.019 + clipIndex * 1.7) * Math.cos(x * 0.011));
+    ctx.lineTo(px, peakH);
+  }
+  ctx.lineTo(W, H * 0.56);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Asphalt & sweeping track corner
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(0, H * 0.56, W, H * 0.44);
+  ctx.fillStyle = clipIndex === 2 ? '#273244' : '#334155';
+  const curveLift = Math.sin(u * Math.PI * 2) * 14;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.64);
+  ctx.quadraticCurveTo(W * 0.55, H * 0.52 + curveLift, W, H * 0.72);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Scrolling FIA red/white rumble curbs (or Kita concrete wall)
+  const curbScroll = (t * 210) % 76;
+  if (clipIndex === 1) {
+    // Concrete drift wall along Ebisu Kita
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(0, H * 0.51, W, 18);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, H * 0.565, W, 6);
+    for (let i = -2; i < 16; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#0f172a';
+      ctx.fillRect(i * 38 - curbScroll, H * 0.515, 22, 6);
+    }
+  } else {
+    for (let i = -2; i < 16; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#f8fafc';
+      ctx.fillRect(i * 38 - curbScroll, H * 0.565, 34, 8);
+    }
+  }
+
+  // Track skid marks
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(0, 224);
+  ctx.quadraticCurveTo(W * 0.5, 198 + curveLift * 0.6, W, 238);
+  ctx.stroke();
+
+  // 4. Drifting car(s) + dynamic tire smoke plumes
+  const drawSmoke = (originX: number, originY: number, count: number, spread: number) => {
+    for (let i = 0; i < count; i++) {
+      const age = (i + ((t * 7) % 1)) / count;
+      const r = 12 + age * spread;
+      const sx = originX - age * 210;
+      const sy = originY + Math.sin(i * 1.4 + t * 5) * 9 - age * 14;
+      const alpha = Math.max(0, (1 - age) * 0.36);
+      ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  let hudTitle = 'LIVE • EBISU MINAMI';
+  let speedKmh = 114;
+  let gearText = '3RD';
+  let rpmNorm = 0.84;
+
+  if (clipIndex === 0) {
+    // Minami jump & slide
+    const carX = 275 + Math.sin(u * Math.PI * 2) * 58;
+    const jumpArc = u > 0.2 && u < 0.45 ? -Math.sin(((u - 0.2) / 0.25) * Math.PI) * 18 : 0;
+    const carY = 204 + jumpArc + Math.sin(t * 9) * 1.5;
+    const driftAngle = -0.18 - Math.sin(u * Math.PI * 2) * 0.14;
+    drawSmoke(carX - 24, carY + 6, 13, 38);
+    drawTvDriftCar(ctx, carX, carY, driftAngle, '#38bdf8', '#0284c7');
+    hudTitle = 'LIVE • EBISU MINAMI';
+    speedKmh = Math.round(112 + Math.sin(t * 2.4) * 14);
+    gearText = speedKmh > 118 ? '4TH' : '3RD';
+    rpmNorm = 0.72 + Math.abs(Math.sin(t * 3.1)) * 0.26;
+  } else if (clipIndex === 1) {
+    // Kita wall tap with sparks!
+    const carX = 290 + Math.sin(u * Math.PI * 2 - 0.4) * 46;
+    const carY = 186 + Math.cos(u * Math.PI * 2) * 14;
+    const driftAngle = -0.28 + Math.sin(u * Math.PI * 2) * 0.1;
+    drawSmoke(carX - 26, carY + 4, 14, 42);
+    drawTvDriftCar(ctx, carX, carY, driftAngle, '#ef4444', '#7f1d1d');
+    // Wall-tap orange sparks when near the wall
+    if (carY < 188) {
+      for (let s = 0; s < 8; s++) {
+        const sx = carX - 46 - ((t * 180 + s * 17) % 52);
+        const sy = carY - 12 + Math.sin(s * 2.3 + t * 22) * 10;
+        ctx.fillStyle = s % 2 === 0 ? '#fde047' : '#fb923c';
+        ctx.fillRect(sx, sy, 6, 2.5);
+      }
+    }
+    hudTitle = 'REPLAY • EBISU KITA';
+    speedKmh = Math.round(94 + Math.cos(t * 2.1) * 12);
+    gearText = '2ND';
+    rpmNorm = 0.78 + Math.abs(Math.sin(t * 4.2)) * 0.21;
+  } else {
+    // Touge night tandem!
+    const leadX = 345 + Math.sin(u * Math.PI * 2) * 34;
+    const leadY = 194 + Math.sin(u * Math.PI * 2 + 0.5) * 12;
+    const chaseX = leadX - 96 + Math.cos(u * Math.PI * 2) * 14;
+    const chaseY = leadY + 24 + Math.sin(u * Math.PI * 2) * 8;
+    const angle = -0.22 - Math.sin(u * Math.PI * 2) * 0.11;
+    drawSmoke(leadX - 20, leadY + 6, 11, 34);
+    drawTvDriftCar(ctx, leadX, leadY, angle, '#facc15', '#854d0e', true);
+    drawSmoke(chaseX - 20, chaseY + 6, 11, 34);
+    drawTvDriftCar(ctx, chaseX, chaseY, angle + 0.04, '#f8fafc', '#475569', true);
+    hudTitle = 'TANDEM • EBISU TOUGE';
+    speedKmh = Math.round(104 + Math.sin(t * 1.9) * 11);
+    gearText = '3RD';
+    rpmNorm = 0.75 + Math.abs(Math.sin(t * 2.8)) * 0.23;
+  }
+
+  // 5. Motorsport Broadcast HUD overlay
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.fillRect(14, 14, 198, 34);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(14, 14, 6, 34);
+  // Blinking REC dot when animating
+  if (t === 0 || Math.floor(t * 2) % 2 === 0) {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(32, 31, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 13px Inter, sans-serif';
+  ctx.fillText(hudTitle, 44, 36);
+
+  // Telemetry RPM bar bottom right
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  ctx.fillRect(W - 160, H - 56, 146, 42);
+  const barW = Math.round(122 * Math.min(1, Math.max(0.15, rpmNorm)));
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(W - 150, H - 28, Math.min(barW, 74), 7);
+  if (barW > 74) {
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(W - 76, H - 28, Math.min(barW - 74, 28), 7);
+  }
+  if (barW > 102) {
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(W - 48, H - 28, barW - 102, 7);
+  }
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 15px monospace';
+  ctx.fillText(`${speedKmh} KM/H  ${gearText}`, W - 150, H - 35);
+}
+
 /**
- * Generates a vibrant 16:9 motorsport / Ebisu drift onboard screen texture for the lounge 65" TV.
+ * Generates a vibrant 16:9 motorsport / Ebisu drift screen texture for the lounge 65" TV.
+ * Call `updateTvScreenAnimation(timeSec)` while the user sits on the sofa to animate Ebisu clips.
  */
 export function getTvScreenTexture(): THREE.CanvasTexture {
-  const key = 'lounge_tv_screen';
-  const existing = singleTexCache.get(key);
-  if (existing) return existing;
+  if (tvScreenBundle) return tvScreenBundle.tex;
 
   const W = 512;
   const H = 288;
@@ -1437,93 +1678,24 @@ export function getTvScreenTexture(): THREE.CanvasTexture {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  // Sunset dusk sky over Ebisu Minami drift circuit
-  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.56);
-  sky.addColorStop(0, '#0f172a');
-  sky.addColorStop(0.55, '#1e3a5f');
-  sky.addColorStop(1, '#f97316');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H * 0.56);
-
-  // Mountain silhouette
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.56);
-  ctx.lineTo(90, H * 0.36);
-  ctx.lineTo(190, H * 0.48);
-  ctx.lineTo(310, H * 0.31);
-  ctx.lineTo(430, H * 0.44);
-  ctx.lineTo(W, H * 0.38);
-  ctx.lineTo(W, H * 0.56);
-  ctx.closePath();
-  ctx.fill();
-
-  // Sweeping asphalt corner + red/white FIA rumble curbs
-  ctx.fillStyle = '#1f2937';
-  ctx.fillRect(0, H * 0.56, W, H * 0.44);
-  ctx.fillStyle = '#334155';
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.64);
-  ctx.quadraticCurveTo(W * 0.55, H * 0.52, W, H * 0.72);
-  ctx.lineTo(W, H);
-  ctx.lineTo(0, H);
-  ctx.closePath();
-  ctx.fill();
-
-  for (let i = 0; i < 14; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#f8fafc';
-    ctx.fillRect(i * 38, H * 0.565, 34, 8);
-  }
-
-  // Stylized drifting smoke plume + tail lights glow
-  for (let i = 0; i < 12; i++) {
-    const r = 14 + i * 3.5;
-    ctx.fillStyle = `rgba(226, 232, 240, ${0.32 - i * 0.022})`;
-    ctx.beginPath();
-    ctx.arc(285 - i * 16, 206 + Math.sin(i) * 6, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Silhouette of drift coupe sideways
-  ctx.save();
-  ctx.translate(310, 202);
-  ctx.rotate(-0.14);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(-52, -16, 104, 24);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(-46, -12, 92, 16);
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(-52, -10, 10, 6);
-  ctx.fillRect(-52, -1, 10, 6);
-  ctx.restore();
-
-  // Motorsport Broadcast HUD overlay
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-  ctx.fillRect(14, 14, 168, 34);
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(14, 14, 6, 34);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 14px Inter, sans-serif';
-  ctx.fillText('LIVE • EBISU MINAMI', 28, 36);
-
-  // Telemetry RPM bar bottom right
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-  ctx.fillRect(W - 156, H - 56, 142, 42);
-  ctx.fillStyle = '#22c55e';
-  ctx.fillRect(W - 146, H - 28, 72, 7);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(W - 72, H - 28, 28, 7);
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(W - 42, H - 28, 18, 7);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 15px monospace';
-  ctx.fillText('114 KM/H  3RD', W - 146, H - 35);
+  drawEbisuTvFrame(ctx, W, H, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  singleTexCache.set(key, tex);
+
+  tvScreenBundle = { canvas, ctx, tex };
+  singleTexCache.set('lounge_tv_screen', tex);
   return tex;
+}
+
+/** Redraws the cached lounge 65" TV texture with live Ebisu drift animation clips */
+export function updateTvScreenAnimation(timeSec: number): void {
+  if (!tvScreenBundle) return;
+  const { canvas, ctx, tex } = tvScreenBundle;
+  drawEbisuTvFrame(ctx, canvas.width, canvas.height, timeSec);
+  tex.needsUpdate = true;
 }
 
 /**

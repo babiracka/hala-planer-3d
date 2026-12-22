@@ -60,6 +60,7 @@ import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { PanJanek } from './objects/PanJanek';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
+import { updateTvScreenAnimation } from '../utils/textures';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -371,7 +372,10 @@ interface SceneProps {
   openDoorCarIds: Record<string, boolean>;
   drivingCarId: string | null;
   drivingCameraView: DrivingCameraView;
+  sittingSofaId: string | null;
   onNearbyCarChange: (carId: string | null) => void;
+  onNearbySofaChange: (sofaId: string | null) => void;
+  onStandUpSofa: () => void;
   onWalkthroughCarClick: (carId: string) => void;
   onInteractKey: () => void;
   onToggleGate: () => void;
@@ -555,7 +559,10 @@ const WalkthroughController: React.FC<{
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  sittingSofaId: string | null;
   onNearbyCarChange: (carId: string | null) => void;
+  onNearbySofaChange: (sofaId: string | null) => void;
+  onStandUpSofa: () => void;
   onInteractKey: () => void;
   onToggleGate: () => void;
   onToggleDrivingCamera: () => void;
@@ -570,7 +577,10 @@ const WalkthroughController: React.FC<{
   driftFxRef,
   remoteCarStatesRef,
   onUpdateObject,
+  sittingSofaId,
   onNearbyCarChange,
+  onNearbySofaChange,
+  onStandUpSofa,
   onInteractKey,
   onToggleGate,
   onToggleDrivingCamera,
@@ -598,6 +608,9 @@ const WalkthroughController: React.FC<{
   const drivingCarIdRef = useRef(drivingCarId);
   const drivingCameraViewRef = useRef(drivingCameraView);
   drivingCameraViewRef.current = drivingCameraView;
+  const sittingSofaIdRef = useRef(sittingSofaId);
+  const standUpSofaRef = useRef(onStandUpSofa);
+  standUpSofaRef.current = onStandUpSofa;
   const interactRef = useRef(onInteractKey);
   interactRef.current = onInteractKey;
   const toggleGateRef = useRef(onToggleGate);
@@ -619,6 +632,10 @@ const WalkthroughController: React.FC<{
   const smoothDriftLookYaw = useRef(0);
 
   const lastNearbyId = useRef<string | null>(null);
+  const lastNearbySofaId = useRef<string | null>(null);
+  const preSitPosRef = useRef<{ x: number; z: number } | null>(null);
+  const tvAnimTimeRef = useRef(0);
+  const tvLastRedrawRef = useRef(0);
   const lastTelemetryTime = useRef(0);
   const lastTelemetryKey = useRef('');
   const lastDriveShadowTime = useRef(0);
@@ -717,6 +734,66 @@ const WalkthroughController: React.FC<{
     }
   }, [drivingCarId, camera, carGroupRefs, driftFxRef]);
 
+  // Sync sit on sofa / stand up transitions (aims camera at the 65" TV when seated)
+  useEffect(() => {
+    const prevSofaId = sittingSofaIdRef.current;
+    sittingSofaIdRef.current = sittingSofaId;
+
+    if (prevSofaId && !sittingSofaId) {
+      // Stand back up cleanly where the user stood before sitting
+      const back = preSitPosRef.current;
+      if (back) {
+        const [sx, sz] = clampWalkthroughPosition(back.x, back.z, 0.35, gateOpenRef.current);
+        camera.position.set(sx, getGroundY(sx, sz) + 1.7, sz);
+      }
+      preSitPosRef.current = null;
+      return;
+    }
+
+    if (sittingSofaId && sittingSofaId !== prevSofaId) {
+      const sofa = objectsRef.current.find((o) => o.id === sittingSofaId);
+      if (!sofa) return;
+      preSitPosRef.current = { x: camera.position.x, z: camera.position.z };
+
+      // Place seated eye position on the main long cushion of the corner sofa
+      const cos = Math.cos(sofa.rotationY);
+      const sin = Math.sin(sofa.rotationY);
+      const localSeatX = -0.45;
+      const localSeatZ = -0.35;
+      const seatX = sofa.x + localSeatX * cos + localSeatZ * sin;
+      const seatZ = sofa.z - localSeatX * sin + localSeatZ * cos;
+      const seatY = getGroundY(seatX, seatZ) + 1.12;
+      camera.position.set(seatX, seatY, seatZ);
+
+      // Look directly at the nearest TV rack if present, otherwise face sofa's +X front
+      let bestTv: SceneObject | null = null;
+      let bestDistSq = Infinity;
+      for (const obj of objectsRef.current) {
+        if (obj.kind !== 'tire_rack_tv') continue;
+        const dSq = (obj.x - seatX) ** 2 + (obj.z - seatZ) ** 2;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestTv = obj;
+        }
+      }
+
+      if (bestTv) {
+        const dx = bestTv.x - seatX;
+        const dz = bestTv.z - seatZ;
+        const dy = getGroundY(bestTv.x, bestTv.z) + 1.32 - seatY;
+        const horiz = Math.max(0.1, Math.hypot(dx, dz));
+        yaw.current = Math.atan2(-dx, -dz);
+        pitch.current = Math.max(-0.45, Math.min(0.45, Math.atan2(dy, horiz)));
+      } else {
+        yaw.current = Math.atan2(-cos, sin);
+        pitch.current = 0;
+      }
+      euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler.current);
+      tvLastRedrawRef.current = 0;
+    }
+  }, [sittingSofaId, camera]);
+
   // Initial walkthrough camera & input listeners
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
@@ -739,8 +816,13 @@ const WalkthroughController: React.FC<{
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
-      // When already pointer-locked & near a car on foot, left-click interacts with the car!
-      if (isLocked.current && !drivingCarIdRef.current && lastNearbyId.current) {
+      // When already pointer-locked & near a car or sofa on foot, left-click interacts!
+      if (
+        isLocked.current &&
+        !drivingCarIdRef.current &&
+        !sittingSofaIdRef.current &&
+        (lastNearbyId.current || lastNearbySofaId.current)
+      ) {
         interactRef.current();
         return;
       }
@@ -873,8 +955,9 @@ const WalkthroughController: React.FC<{
       resetMobileDriveInput();
       onPointerLockChange(false);
       onNearbyCarChange(null);
+      onNearbySofaChange(null);
     };
-  }, [camera, gl, onPointerLockChange, onNearbyCarChange]);
+  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -1185,6 +1268,35 @@ const WalkthroughController: React.FC<{
       return;
     }
 
+    // === MODE A2: SITTING ON THE SOFA WATCHING EBISU DRIFT TV ===
+    if (sittingSofaIdRef.current) {
+      if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+      euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler.current);
+
+      // Pressing movement keys or Space stands up automatically
+      if (
+        keys.current['KeyW'] ||
+        keys.current['KeyS'] ||
+        keys.current['KeyA'] ||
+        keys.current['KeyD'] ||
+        keys.current['ArrowUp'] ||
+        keys.current['ArrowDown'] ||
+        keys.current['Space']
+      ) {
+        standUpSofaRef.current();
+        return;
+      }
+
+      // Animate simplified Ebisu drift clips on the 65" lounge TV (~24 FPS)
+      tvAnimTimeRef.current += dt;
+      if (tvAnimTimeRef.current - tvLastRedrawRef.current >= 0.042) {
+        tvLastRedrawRef.current = tvAnimTimeRef.current;
+        updateTvScreenAnimation(tvAnimTimeRef.current);
+      }
+      return;
+    }
+
     // === MODE B: ON-FOOT WALKTHROUGH (Eye height 1.70 m) ===
     if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
 
@@ -1230,12 +1342,16 @@ const WalkthroughController: React.FC<{
 
     let closestCarId: string | null = null;
     let closestEdgeDist = 2.35;
+    let closestSofaId: string | null = null;
+    let closestSofaDist = 1.95;
     const px = camera.position.x;
     const pz = camera.position.z;
 
     for (const obj of objectsRef.current) {
       const spec = CATALOG[obj.kind];
-      if (spec.category !== 'car') continue;
+      const isCar = spec.category === 'car';
+      const isSofa = obj.kind === 'sofa';
+      if (!isCar && !isSofa) continue;
       const dx = px - obj.x;
       const dz = pz - obj.z;
       if (dx * dx + dz * dz > 28) continue;
@@ -1246,15 +1362,22 @@ const WalkthroughController: React.FC<{
       const ex = Math.max(0, Math.abs(lx) - spec.width / 2);
       const ez = Math.max(0, Math.abs(lz) - spec.length / 2);
       const edgeDist = Math.hypot(ex, ez);
-      if (edgeDist < closestEdgeDist) {
+      if (isCar && edgeDist < closestEdgeDist) {
         closestEdgeDist = edgeDist;
         closestCarId = obj.id;
+      } else if (isSofa && edgeDist < closestSofaDist) {
+        closestSofaDist = edgeDist;
+        closestSofaId = obj.id;
       }
     }
 
     if (closestCarId !== lastNearbyId.current) {
       lastNearbyId.current = closestCarId;
       onNearbyCarChange(closestCarId);
+    }
+    if (closestSofaId !== lastNearbySofaId.current) {
+      lastNearbySofaId.current = closestSofaId;
+      onNearbySofaChange(closestSofaId);
     }
   });
 
@@ -1280,11 +1403,14 @@ const CameraRig: React.FC<{
   gateOpen: boolean;
   drivingCarId: string | null;
   drivingCameraView: DrivingCameraView;
+  sittingSofaId: string | null;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
   driftFxRef: React.MutableRefObject<DriftFxFrameData>;
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onNearbyCarChange: (carId: string | null) => void;
+  onNearbySofaChange: (sofaId: string | null) => void;
+  onStandUpSofa: () => void;
   onInteractKey: () => void;
   onToggleGate: () => void;
   onToggleDrivingCamera: () => void;
@@ -1297,11 +1423,14 @@ const CameraRig: React.FC<{
   gateOpen,
   drivingCarId,
   drivingCameraView,
+  sittingSofaId,
   carGroupRefs,
   driftFxRef,
   remoteCarStatesRef,
   onUpdateObject,
   onNearbyCarChange,
+  onNearbySofaChange,
+  onStandUpSofa,
   onInteractKey,
   onToggleGate,
   onToggleDrivingCamera,
@@ -1348,11 +1477,14 @@ const CameraRig: React.FC<{
         gateOpen={gateOpen}
         drivingCarId={drivingCarId}
         drivingCameraView={drivingCameraView}
+        sittingSofaId={sittingSofaId}
         carGroupRefs={carGroupRefs}
         driftFxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
         onNearbyCarChange={onNearbyCarChange}
+        onNearbySofaChange={onNearbySofaChange}
+        onStandUpSofa={onStandUpSofa}
         onInteractKey={onInteractKey}
         onToggleGate={onToggleGate}
         onToggleDrivingCamera={onToggleDrivingCamera}
@@ -1401,7 +1533,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   openDoorCarIds,
   drivingCarId,
   drivingCameraView,
+  sittingSofaId,
   onNearbyCarChange,
+  onNearbySofaChange,
+  onStandUpSofa,
   onWalkthroughCarClick,
   onInteractKey,
   onToggleGate,
@@ -1487,11 +1622,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         gateOpen={gateOpen}
         drivingCarId={drivingCarId}
         drivingCameraView={drivingCameraView}
+        sittingSofaId={sittingSofaId}
         carGroupRefs={carGroupRefs}
         driftFxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
         onUpdateObject={onUpdateObject}
         onNearbyCarChange={onNearbyCarChange}
+        onNearbySofaChange={onNearbySofaChange}
+        onStandUpSofa={onStandUpSofa}
         onInteractKey={onInteractKey}
         onToggleGate={onToggleGate}
         onToggleDrivingCamera={onToggleDrivingCamera}

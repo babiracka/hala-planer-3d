@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HALL } from '../../types';
-import { getGroundY, HALL_ELEVATION } from '../../utils/geometry';
+import { clampWalkthroughPosition, getGroundY, HALL_ELEVATION } from '../../utils/geometry';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { SpriteLabel } from '../ui/SpriteLabel';
@@ -13,12 +13,27 @@ import { GlbErrorBoundary } from './GlbCarModel';
 const PAN_JANEK_MODEL_URL = '/models/mechanic_kolory.glb';
 useGLTF.preload(PAN_JANEK_MODEL_URL);
 
-type PanJanekAnimClip = 'Idle' | 'Walk' | 'Run' | 'Wave';
+type PanJanekAnimClip =
+  | 'Idle'
+  | 'Walk'
+  | 'Run'
+  | 'Wave'
+  | 'Idle_Coffee'
+  | 'Walk_Coffee'
+  | 'MakeCoffee'
+  | 'Drink';
+
+type PanJanekMovement = 'idle' | 'walk' | 'run';
 
 interface PanJanekAnimState {
-  clip: PanJanekAnimClip;
-  holdingCoffee: boolean;
-  idlePhase: number;
+  movement: PanJanekMovement;
+  inSlippers: boolean;
+  /** Monotonic trigger counters so AI can request one-shot animations without React re-renders */
+  makeCoffeeSeq: number;
+  waveSeq: number;
+  /** Written by PanJanekGlbModel so AI knows when MakeCoffee finishes or if holding coffee */
+  makingCoffee: boolean;
+  hasCoffee: boolean;
 }
 
 interface PatrolWaypoint {
@@ -54,7 +69,6 @@ function drawSpeechBubble(canvas: HTMLCanvasElement, text: string): void {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Measure text to size bubble cleanly
   ctx.font = '700 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   const metrics = ctx.measureText(text);
   const padX = 40;
@@ -64,13 +78,11 @@ function drawSpeechBubble(canvas: HTMLCanvasElement, text: string): void {
   const y = 14;
   const r = 24;
 
-  // Soft drop shadow
   ctx.save();
   ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
   ctx.shadowBlur = 14;
   ctx.shadowOffsetY = 5;
 
-  // Rounded speech bubble + downward pointer tail
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.lineTo(x + boxW - r, y);
@@ -90,12 +102,10 @@ function drawSpeechBubble(canvas: HTMLCanvasElement, text: string): void {
   ctx.fill();
   ctx.restore();
 
-  // Crisp dark comic outline
   ctx.lineWidth = 4;
   ctx.strokeStyle = '#1e293b';
   ctx.stroke();
 
-  // Text
   ctx.fillStyle = '#0f172a';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -108,17 +118,26 @@ const COFFEE_STATION_Z = 9.95;
 const COFFEE_STAND_X = 1.15;
 const COFFEE_STAND_Z = 9.15;
 
-const OUTDOOR_SPOTS: PatrolWaypoint[] = [
+/**
+ * Verified obstacle-free outdoor spots strictly on the open north concrete lane
+ * (X = -12..-6, Z = -46..+66) and the wide plaza between the two segmented warehouses
+ * (Z = 42..64, X = -42..-10). Each tour routes via the north lane so straight segments
+ * NEVER cross any closed building or wall.
+ */
+const LANE_SPOTS: PatrolWaypoint[] = [
   { x: -8.5, z: 22.0, pauseSec: 2.0 },
-  { x: -11.0, z: 45.0, pauseSec: 3.0 },
-  { x: -27.0, z: 46.0, pauseSec: 3.2 },
-  { x: -11.0, z: 62.0, pauseSec: 1.8 },
-  { x: -6.5, z: 73.5, pauseSec: 2.8 },
-  { x: -8.0, z: 34.0, pauseSec: 1.6 },
-  { x: -8.2, z: -8.5, pauseSec: 2.6 },
-  { x: -6.5, z: -22.0, pauseSec: 2.4 },
-  { x: -16.0, z: 18.0, pauseSec: 2.2 },
-  { x: -22.0, z: 38.0, pauseSec: 2.5 },
+  { x: -9.0, z: 36.0, pauseSec: 1.8 },
+  { x: -10.0, z: 48.0, pauseSec: 2.8 },
+  { x: -10.0, z: 62.0, pauseSec: 2.2 },
+  { x: -8.5, z: -8.5, pauseSec: 2.6 },
+  { x: -8.5, z: -24.0, pauseSec: 2.4 },
+  { x: -9.5, z: -40.0, pauseSec: 2.5 },
+];
+
+const WEST_PLAZA_SPOTS: PatrolWaypoint[] = [
+  { x: -24.0, z: 46.0, pauseSec: 3.0 },
+  { x: -34.0, z: 54.0, pauseSec: 2.8 },
+  { x: -22.0, z: 60.0, pauseSec: 2.4 },
 ];
 
 const INDOOR_CORRIDOR_SPOTS: PatrolWaypoint[] = [
@@ -136,14 +155,18 @@ function shuffle<T>(items: T[]): T[] {
   return arr;
 }
 
-/** Builds a fresh randomized patrol route that ALWAYS starts by heading for coffee near the entrance */
+/**
+ * Builds a fresh randomized patrol route that ALWAYS starts by heading for coffee near the entrance
+ * and routes every outdoor leg along the open concrete lane (zero building crossings).
+ */
 function buildRandomizedRoute(): PatrolWaypoint[] {
-  const outdoor = shuffle(OUTDOOR_SPOTS);
+  const lane = shuffle(LANE_SPOTS);
+  const plaza = shuffle(WEST_PLAZA_SPOTS);
   const indoor = shuffle(INDOOR_CORRIDOR_SPOTS);
 
   const route: PatrolWaypoint[] = [
     // 1. Approach gate and walk inside for morning coffee!
-    { x: -4.2, z: 7.25, pauseSec: 0.3 },
+    { x: -4.2, z: 7.25, pauseSec: 0.25 },
     { x: 1.15, z: 7.55, pauseSec: 0.2, requiresGateOpen: true },
     {
       x: COFFEE_STAND_X,
@@ -153,15 +176,20 @@ function buildRandomizedRoute(): PatrolWaypoint[] {
       isCoffee: true,
       faceYaw: 0, // Faces +Z directly at the coffee machine
     },
-    // 2. Stroll through a random indoor corridor spot with coffee
+    // 2. Stroll through a random indoor corridor spot in red slippers with coffee
     indoor[0],
-    // 3. Exit smoothly through the gate back onto the plaza
+    // 3. Exit smoothly through the gate back onto the north lane
     { x: 1.15, z: 7.25, pauseSec: 0.2, requiresGateOpen: true },
-    { x: -5.5, z: 7.25, pauseSec: 0.3 },
-    // 4. Randomized outdoor tour across the Smardzów complex
-    ...outdoor.slice(0, 5),
-    // 5. Return to hall for another stroll / coffee refill
-    { x: -5.5, z: 7.25, pauseSec: 0.3 },
+    { x: -5.5, z: 7.25, pauseSec: 0.25, requiresGateOpen: true },
+    // 4. First outdoor leg along the clear north concrete lane
+    ...lane.slice(0, 3),
+    // 5. Detour into the open west plaza via the clear junction at (-10, 48)
+    { x: -10.0, z: 48.0, pauseSec: 0.2 },
+    plaza[0],
+    plaza[1],
+    { x: -10.0, z: 48.0, pauseSec: 0.2 },
+    // 6. Return to hall for another stroll / coffee refill
+    { x: -6.5, z: 7.25, pauseSec: 0.25 },
     { x: 1.15, z: 7.55, pauseSec: 0.2, requiresGateOpen: true },
     {
       x: COFFEE_STAND_X,
@@ -173,8 +201,8 @@ function buildRandomizedRoute(): PatrolWaypoint[] {
     },
     indoor[1],
     { x: 1.15, z: 7.25, pauseSec: 0.2, requiresGateOpen: true },
-    { x: -5.5, z: 7.25, pauseSec: 0.3 },
-    ...outdoor.slice(5),
+    { x: -5.5, z: 7.25, pauseSec: 0.25, requiresGateOpen: true },
+    ...lane.slice(3),
   ];
 
   return route;
@@ -183,17 +211,14 @@ function buildRandomizedRoute(): PatrolWaypoint[] {
 /** 3D Workshop Coffee Station & Espresso Machine placed near the hall entrance */
 const CoffeeStation: React.FC = React.memo(() => (
   <group position={[COFFEE_STATION_X, HALL_ELEVATION, COFFEE_STATION_Z]}>
-    {/* Compact dark-steel & oak workshop cabinet */}
     <mesh position={[0, 0.43, 0]} castShadow receiveShadow>
       <boxGeometry args={[0.74, 0.86, 0.46]} />
       <meshStandardMaterial color="#1f242d" roughness={0.78} metalness={0.22} />
     </mesh>
-    {/* Warm wood countertop */}
     <mesh position={[0, 0.88, 0]} castShadow receiveShadow>
       <boxGeometry args={[0.8, 0.045, 0.52]} />
       <meshStandardMaterial color="#8c6239" roughness={0.62} metalness={0.05} />
     </mesh>
-    {/* Cabinet front drawer lines & metal handles */}
     <mesh position={[0, 0.66, -0.236]}>
       <boxGeometry args={[0.16, 0.018, 0.018]} />
       <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.3} />
@@ -203,29 +228,23 @@ const CoffeeStation: React.FC = React.memo(() => (
       <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.3} />
     </mesh>
 
-    {/* Espresso Machine body (facing -Z toward the corridor) */}
     <group position={[-0.08, 0.902, 0.02]}>
-      {/* Main matte-black housing */}
       <mesh position={[0, 0.19, 0.04]} castShadow>
         <boxGeometry args={[0.32, 0.38, 0.28]} />
         <meshStandardMaterial color="#161920" roughness={0.42} metalness={0.45} />
       </mesh>
-      {/* Brushed stainless-steel front fascia */}
       <mesh position={[0, 0.26, -0.105]}>
         <boxGeometry args={[0.29, 0.14, 0.04]} />
         <meshStandardMaterial color="#cbd5e1" roughness={0.25} metalness={0.85} />
       </mesh>
-      {/* Drip tray base */}
       <mesh position={[0, 0.025, -0.09]}>
         <boxGeometry args={[0.3, 0.05, 0.14]} />
         <meshStandardMaterial color="#272d38" roughness={0.5} metalness={0.5} />
       </mesh>
-      {/* Stainless drip grate */}
       <mesh position={[0, 0.052, -0.1]}>
         <boxGeometry args={[0.26, 0.008, 0.1]} />
         <meshStandardMaterial color="#94a3b8" roughness={0.3} metalness={0.82} />
       </mesh>
-      {/* Brew head + portafilter handle */}
       <mesh position={[0, 0.18, -0.115]}>
         <cylinderGeometry args={[0.036, 0.032, 0.036, 14]} />
         <meshStandardMaterial color="#cbd5e1" roughness={0.25} metalness={0.85} />
@@ -234,24 +253,20 @@ const CoffeeStation: React.FC = React.memo(() => (
         <cylinderGeometry args={[0.01, 0.012, 0.11, 10]} />
         <meshStandardMaterial color="#111318" roughness={0.55} />
       </mesh>
-      {/* Coffee bean hopper on top */}
       <mesh position={[0, 0.44, 0.04]}>
         <cylinderGeometry args={[0.075, 0.045, 0.12, 16]} />
         <meshStandardMaterial color="#3b2618" roughness={0.45} metalness={0.1} />
       </mesh>
-      {/* Glowing green "READY" power LED */}
       <mesh position={[-0.1, 0.28, -0.128]}>
         <sphereGeometry args={[0.009, 8, 8]} />
         <meshBasicMaterial color="#22c55e" />
       </mesh>
-      {/* Amber brew indicator LED */}
       <mesh position={[-0.07, 0.28, -0.128]}>
         <sphereGeometry args={[0.009, 8, 8]} />
         <meshBasicMaterial color="#f59e0b" />
       </mesh>
     </group>
 
-    {/* Stack of spare ceramic mugs beside the espresso machine */}
     <group position={[0.22, 0.902, -0.02]}>
       <mesh position={[0, 0.045, 0]} castShadow>
         <cylinderGeometry args={[0.038, 0.034, 0.09, 14]} />
@@ -265,148 +280,153 @@ const CoffeeStation: React.FC = React.memo(() => (
   </group>
 ));
 
-/** Builds the steaming ceramic coffee mug attached to Pan Janek's RightHand bone */
-function createCoffeeMug(): {
-  mugGroup: THREE.Group;
-  steamGroup: THREE.Group;
-  dispose: () => void;
-} {
-  const mugGroup = new THREE.Group();
-  mugGroup.position.set(0, 0.06, 0.035);
-  mugGroup.rotation.set(Math.PI / 2, 0, 0);
-  mugGroup.visible = false;
-
-  const mugCeramic = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3, metalness: 0.05 });
-  const coffeeLiquid = new THREE.MeshStandardMaterial({ color: '#3b1e0e', roughness: 0.22, metalness: 0.1 });
-  const steamMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.42 });
-
-  const bodyGeo = new THREE.CylinderGeometry(0.04, 0.036, 0.095, 16);
-  const handleGeo = new THREE.TorusGeometry(0.024, 0.007, 8, 14);
-  const liquidGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.008, 14);
-  const steamGeo1 = new THREE.SphereGeometry(0.014, 8, 8);
-  const steamGeo2 = new THREE.SphereGeometry(0.018, 8, 8);
-
-  const body = new THREE.Mesh(bodyGeo, mugCeramic);
-  body.castShadow = true;
-  mugGroup.add(body);
-
-  const handle = new THREE.Mesh(handleGeo, mugCeramic);
-  handle.position.set(0.042, 0, 0);
-  mugGroup.add(handle);
-
-  const liquid = new THREE.Mesh(liquidGeo, coffeeLiquid);
-  liquid.position.set(0, 0.042, 0);
-  mugGroup.add(liquid);
-
-  const steamGroup = new THREE.Group();
-  steamGroup.position.set(0, 0.07, 0);
-  const wisp1 = new THREE.Mesh(steamGeo1, steamMat);
-  wisp1.position.set(-0.01, 0, 0);
-  const wisp2 = new THREE.Mesh(steamGeo2, steamMat);
-  wisp2.position.set(0.012, 0.022, 0.005);
-  steamGroup.add(wisp1, wisp2);
-  mugGroup.add(steamGroup);
-
-  const dispose = () => {
-    bodyGeo.dispose();
-    handleGeo.dispose();
-    liquidGeo.dispose();
-    steamGeo1.dispose();
-    steamGeo2.dispose();
-    mugCeramic.dispose();
-    coffeeLiquid.dispose();
-    steamMat.dispose();
-  };
-
-  return { mugGroup, steamGroup, dispose };
-}
-
 interface PanJanekGlbModelProps {
   animStateRef: React.MutableRefObject<PanJanekAnimState>;
 }
 
-/** Rigged & animated GLB character model for Pan Janek (/models/mechanic_kolory.glb) */
+const COFFEE_DURATION_SEC = 38;
+const FIRST_SIP_DELAY_SEC = 1.1;
+const REPEAT_SIP_INTERVAL_SEC = 5.5;
+
+/**
+ * Rigged & animated GLB character model for Pan Janek (/models/mechanic_kolory.glb).
+ * Supports built-in Boots/Slippers footwear swap, Mug + animated Steam, MakeCoffee,
+ * Drink (sipping while stopped), Idle_Coffee, Walk_Coffee, Wave, Idle, Walk & Run.
+ */
 const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStateRef }) => {
   const { scene, animations } = useGLTF(PAN_JANEK_MODEL_URL);
 
-  const { clonedScene, mixer, actions, stdMaterials, mugGroup, steamGroup, disposeMug } = useMemo(() => {
+  const { clonedScene, mixer, actions, parts, stdMaterials } = useMemo(() => {
     const clone = cloneSkeleton(scene);
     const mats: THREE.MeshStandardMaterial[] = [];
+    const namedParts: {
+      Boots?: THREE.Object3D;
+      Slippers?: THREE.Object3D;
+      Mug?: THREE.Object3D;
+      Steam?: THREE.Object3D;
+    } = {};
 
     clone.traverse((child) => {
+      if (
+        child.name === 'Boots' ||
+        child.name === 'Slippers' ||
+        child.name === 'Mug' ||
+        child.name === 'Steam'
+      ) {
+        namedParts[child.name] = child;
+      }
+
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      // Prevent SkinnedMesh from disappearing near frustum edges during animation
+      const isSteam = mesh.name.startsWith('Steam');
+      mesh.castShadow = !isSteam;
+      mesh.receiveShadow = !isSteam;
       mesh.frustumCulled = false;
 
       const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of matList) {
+        if (!m) continue;
+        if (isSteam) {
+          m.depthWrite = false;
+        }
         const std = m as THREE.MeshStandardMaterial;
-        if (std && std.isMeshStandardMaterial) {
+        if (std.isMeshStandardMaterial) {
           std.envMapIntensity = 0.45;
           mats.push(std);
         }
       }
     });
 
-    const animMixer = new THREE.AnimationMixer(clone);
-    const actionMap: Partial<Record<PanJanekAnimClip, THREE.AnimationAction>> = {};
-    for (const clip of animations) {
-      const name = clip.name as PanJanekAnimClip;
-      if (name === 'Idle' || name === 'Walk' || name === 'Run' || name === 'Wave') {
-        const action = animMixer.clipAction(clip);
-        action.loop = THREE.LoopRepeat;
-        if (name === 'Walk') action.timeScale = 1.05;
-        if (name === 'Run') action.timeScale = 1.1;
-        actionMap[name] = action;
-      }
-    }
+    // Default visibility: outdoor boots on, slippers & coffee mug hidden
+    if (namedParts.Boots) namedParts.Boots.visible = true;
+    if (namedParts.Slippers) namedParts.Slippers.visible = false;
+    if (namedParts.Mug) namedParts.Mug.visible = false;
+    if (namedParts.Steam) namedParts.Steam.visible = false;
 
-    // Attach steaming coffee mug to the RightHand bone
-    const mug = createCoffeeMug();
-    const rightHand = clone.getObjectByName('RightHand');
-    if (rightHand) {
-      rightHand.add(mug.mugGroup);
+    const animMixer = new THREE.AnimationMixer(clone);
+    const actionMap: Record<string, THREE.AnimationAction> = {};
+    for (const clip of animations) {
+      const action = animMixer.clipAction(clip);
+      if (clip.name === 'MakeCoffee' || clip.name === 'Drink' || clip.name === 'Wave') {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      } else {
+        action.setLoop(THREE.LoopRepeat, Infinity);
+      }
+      if (clip.name === 'Walk' || clip.name === 'Walk_Coffee') {
+        action.timeScale = 1.65;
+      } else if (clip.name === 'Run') {
+        action.timeScale = 1.35;
+      }
+      actionMap[clip.name] = action;
     }
 
     return {
       clonedScene: clone,
       mixer: animMixer,
       actions: actionMap,
+      parts: namedParts,
       stdMaterials: mats,
-      mugGroup: mug.mugGroup,
-      steamGroup: mug.steamGroup,
-      disposeMug: mug.dispose,
     };
   }, [scene, animations]);
 
-  const activeClipRef = useRef<PanJanekAnimClip | null>(null);
+  const ctrlRef = useRef({
+    currentAction: null as THREE.AnimationAction | null,
+    busy: null as 'MakeCoffee' | 'Drink' | 'Wave' | null,
+    coffeeLeft: 0,
+    sipTimer: FIRST_SIP_DELAY_SEC,
+    lastMakeCoffeeSeq: 0,
+    lastWaveSeq: 0,
+    inSlippers: false,
+  });
   const boundEnvRef = useRef<THREE.Texture | null>(null);
 
   useEffect(() => {
-    const initialClip = animStateRef.current.clip;
-    const initialAction = actions[initialClip] ?? actions.Idle;
-    if (initialAction) {
-      initialAction.reset().play();
-      activeClipRef.current = initialClip;
-    }
+    const playClip = (name: PanJanekAnimClip, fade = 0.22) => {
+      const next = actions[name] ?? actions.Idle;
+      if (!next) return;
+      const c = ctrlRef.current;
+      if (c.currentAction === next && !(c.busy === name && !next.isRunning())) return;
+      const prev = c.currentAction;
+      next.reset().play();
+      if (prev && prev !== next) {
+        next.crossFadeFrom(prev, fade, false);
+      }
+      c.currentAction = next;
+    };
+
+    // Play continuous steam animation on its own layer
+    actions.Steam?.play();
+    playClip('Idle', 0);
+
+    const onFinished = (e: { action: THREE.AnimationAction }) => {
+      const c = ctrlRef.current;
+      if (!c.busy || e.action !== actions[c.busy]) return;
+      if (c.busy === 'MakeCoffee') {
+        c.coffeeLeft = COFFEE_DURATION_SEC;
+        c.sipTimer = FIRST_SIP_DELAY_SEC;
+        if (parts.Mug) parts.Mug.visible = true;
+        if (parts.Steam) parts.Steam.visible = true;
+        animStateRef.current.makingCoffee = false;
+        animStateRef.current.hasCoffee = true;
+      }
+      c.busy = null;
+    };
+
+    mixer.addEventListener('finished', onFinished);
     requestShadowMapUpdate(2);
 
     return () => {
+      mixer.removeEventListener('finished', onFinished);
       mixer.stopAllAction();
       mixer.uncacheRoot(clonedScene);
-      mugGroup.removeFromParent();
-      disposeMug();
     };
-  }, [actions, mixer, clonedScene, mugGroup, disposeMug, animStateRef]);
+  }, [actions, mixer, clonedScene, parts, animStateRef]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     if (dt <= 0) return;
 
-    // Bind baked IBL environment map when available so metallic parts reflect nicely
     const env = IBL_HOLDER.environment;
     if (env !== boundEnvRef.current) {
       boundEnvRef.current = env;
@@ -418,32 +438,100 @@ const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStat
       }
     }
 
-    // Crossfade smoothly between Idle / Walk / Run / Wave clips
-    const targetClip = animStateRef.current.clip;
-    if (targetClip !== activeClipRef.current) {
-      const prevAction = activeClipRef.current ? actions[activeClipRef.current] : undefined;
-      const nextAction = actions[targetClip] ?? actions.Idle;
-      if (nextAction) {
-        if (prevAction && prevAction !== nextAction) {
-          prevAction.fadeOut(0.22);
-        }
-        nextAction.reset().fadeIn(0.22).play();
-        activeClipRef.current = targetClip;
+    const st = animStateRef.current;
+    const c = ctrlRef.current;
+
+    const playClip = (name: PanJanekAnimClip, fade = 0.22) => {
+      const next = actions[name] ?? actions.Idle;
+      if (!next) return;
+      if (c.currentAction === next && !(c.busy === name && !next.isRunning())) return;
+      const prev = c.currentAction;
+      next.reset().play();
+      if (prev && prev !== next) {
+        next.crossFadeFrom(prev, fade, false);
+      }
+      c.currentAction = next;
+    };
+
+    // 1. Footwear swap: red slippers inside hall, black work boots outdoors
+    if (st.inSlippers !== c.inSlippers) {
+      c.inSlippers = st.inSlippers;
+      if (parts.Boots) parts.Boots.visible = !st.inSlippers;
+      if (parts.Slippers) parts.Slippers.visible = st.inSlippers;
+    }
+
+    // 2. Trigger MakeCoffee when arriving at the espresso station
+    if (st.makeCoffeeSeq !== c.lastMakeCoffeeSeq) {
+      c.lastMakeCoffeeSeq = st.makeCoffeeSeq;
+      if (c.busy !== 'MakeCoffee' && actions.MakeCoffee) {
+        c.busy = 'MakeCoffee';
+        c.coffeeLeft = 0;
+        st.makingCoffee = true;
+        st.hasCoffee = false;
+        if (parts.Mug) parts.Mug.visible = false;
+        if (parts.Steam) parts.Steam.visible = false;
+        playClip('MakeCoffee', 0.2);
       }
     }
 
-    mixer.update(dt);
+    // 3. Trigger Wave when stopping without coffee
+    if (st.waveSeq !== c.lastWaveSeq) {
+      c.lastWaveSeq = st.waveSeq;
+      if (!c.busy && c.coffeeLeft <= 0 && st.movement === 'idle' && actions.Wave) {
+        c.busy = 'Wave';
+        playClip('Wave', 0.2);
+      }
+    }
 
-    // Toggle coffee mug visibility & rising steam wisps
-    const holdingCoffee = animStateRef.current.holdingCoffee;
-    if (mugGroup.visible !== holdingCoffee) {
-      mugGroup.visible = holdingCoffee;
+    // 4. Advance MakeCoffee / Drink / Coffee timer
+    if (c.busy === 'MakeCoffee') {
+      const t = actions.MakeCoffee?.time ?? 0;
+      if (parts.Mug) parts.Mug.visible = t > 0.5;
+      if (parts.Steam) parts.Steam.visible = t > 1.4;
+    } else {
+      // Moving interrupts sipping or waving
+      if (c.busy && st.movement !== 'idle') {
+        c.busy = null;
+      }
+      if (c.coffeeLeft > 0) {
+        c.coffeeLeft = Math.max(0, c.coffeeLeft - dt);
+        if (c.coffeeLeft <= 0) {
+          if (c.busy === 'Drink') c.busy = null;
+          if (parts.Mug) parts.Mug.visible = false;
+          if (parts.Steam) parts.Steam.visible = false;
+          st.hasCoffee = false;
+        } else if (st.movement !== 'idle') {
+          c.sipTimer = FIRST_SIP_DELAY_SEC;
+        } else if (!c.busy) {
+          c.sipTimer -= dt;
+          if (c.sipTimer <= 0 && c.coffeeLeft > 3 && actions.Drink) {
+            c.sipTimer = REPEAT_SIP_INTERVAL_SEC;
+            c.busy = 'Drink';
+            playClip('Drink', 0.16);
+          }
+        }
+      }
     }
-    if (holdingCoffee) {
-      const phase = animStateRef.current.idlePhase;
-      steamGroup.position.y = 0.065 + ((phase * 0.08) % 0.045);
-      steamGroup.rotation.y = phase * 1.4;
+
+    // 5. Base locomotion / idle clip when no one-shot animation is active
+    if (!c.busy) {
+      const hasCoffee = c.coffeeLeft > 0;
+      const clip: PanJanekAnimClip =
+        st.movement === 'idle'
+          ? hasCoffee
+            ? 'Idle_Coffee'
+            : 'Idle'
+          : st.movement === 'run'
+            ? hasCoffee
+              ? 'Walk_Coffee'
+              : 'Run'
+            : hasCoffee
+              ? 'Walk_Coffee'
+              : 'Walk';
+      playClip(clip);
     }
+
+    mixer.update(dt);
   });
 
   return <primitive object={clonedScene} />;
@@ -454,11 +542,14 @@ interface PanJanekProps {
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }
 
+const PAN_JANEK_RADIUS = 0.42;
+const clampScratch: [number, number] = [0, 0];
+
 /**
  * Autonomous NPC "Pan Janek":
- * - Rigged & animated 3D mechanic model (/models/mechanic_kolory.glb) with Idle, Walk, Run & Wave clips.
- * - Randomized patrol routes every session, always heading for coffee near the entrance early,
- *   then walking with a steaming coffee mug in hand for 30 seconds.
+ * - Rigged & animated 3D mechanic model (/models/mechanic_kolory.glb) with Boots/Slippers swap,
+ *   built-in coffee mug + steam, MakeCoffee & Drink sipping animations, and speech bubbles on stops.
+ * - Strictly clamped against all hall walls, closed gate, and exterior estate buildings every frame.
  * - Only dodges ACTUALLY MOVING cars (never gets stuck on parked cars in the hall).
  */
 export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGroupRefs }) => {
@@ -486,10 +577,11 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     };
   }, [speechBubble]);
 
-  // Randomized start position outside the entrance & randomized patrol route per page load
+  // Randomized start position strictly in the open concrete lane outside the gate
   const initialSetup = useMemo(() => {
-    const startX = -5.2 - Math.random() * 4.5;
-    const startZ = 4.0 + Math.random() * 6.5;
+    const rawX = -5.5 - Math.random() * 4.0;
+    const rawZ = 4.5 + Math.random() * 5.5;
+    const [startX, startZ] = clampWalkthroughPosition(rawX, rawZ, PAN_JANEK_RADIUS, true);
     return {
       startX,
       startZ,
@@ -502,9 +594,12 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
   // Shared animation state ref read by PanJanekGlbModel without React re-renders
   const animStateRef = useRef<PanJanekAnimState>({
-    clip: 'Idle',
-    holdingCoffee: false,
-    idlePhase: 0,
+    movement: 'idle',
+    inSlippers: false,
+    makeCoffeeSeq: 0,
+    waveSeq: 0,
+    makingCoffee: false,
+    hasCoffee: false,
   });
 
   // Mutable 60 FPS AI state (zero React re-renders)
@@ -515,11 +610,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     route: initialSetup.route,
     waypointIdx: 0,
     pauseTimer: 0.6,
-    coffeeTimer: 0,
     speechTimer: 0,
-    waveTimer: 0,
+    stuckTimer: 0,
     lastQuoteIdx: -1,
-    idlePhase: 0,
     dodging: false,
     pauseFaceYaw: null as number | null,
   });
@@ -531,15 +624,11 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     if (!root) return;
 
     const st = ai.current;
-    st.idlePhase += dt;
-    if (st.coffeeTimer > 0) {
-      st.coffeeTimer = Math.max(0, st.coffeeTimer - dt);
-    }
-    if (st.waveTimer > 0) {
-      st.waveTimer = Math.max(0, st.waveTimer - dt);
-    }
+    const anim = animStateRef.current;
+    const prevX = st.x;
+    const prevZ = st.z;
 
-    // 1. Detect ONLY ACTUALLY MOVING cars (speed > 0.6 m/s) so parked cars in the hall never block Pan Janek!
+    // 1. Detect ONLY ACTUALLY MOVING cars (speed > 0.6 m/s) so parked cars never block Pan Janek
     let dodgeX = 0;
     let dodgeZ = 0;
     let nearestMovingDistSq = 11.0; // ~3.3 m awareness radius for moving vehicles
@@ -576,20 +665,16 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     }
 
     let isMoving = false;
-    let moveSpeed = 1.45;
+    let moveSpeed = anim.hasCoffee ? 1.05 : 1.15;
 
-    if (nearestMovingDistSq < 11.0) {
-      // Run briskly out of the moving car's way
+    if (nearestMovingDistSq < 11.0 && !anim.makingCoffee) {
+      // Step/run briskly out of the moving car's way (still clamped against all walls & buildings!)
       st.dodging = true;
       st.speechTimer = 0;
-      st.waveTimer = 0;
-      moveSpeed = 2.45;
-      const nx = st.x + dodgeX * moveSpeed * dt;
-      const nz = st.z + dodgeZ * moveSpeed * dt;
-      if (nx > -48 && nx < 22 && nz > -50 && nz < 82) {
-        st.x = nx;
-        st.z = nz;
-      }
+      st.stuckTimer = 0;
+      moveSpeed = anim.hasCoffee ? 1.35 : 2.35;
+      st.x += dodgeX * moveSpeed * dt;
+      st.z += dodgeZ * moveSpeed * dt;
       const targetYaw = Math.atan2(dodgeX, dodgeZ);
       const diff = Math.atan2(Math.sin(targetYaw - st.rotY), Math.cos(targetYaw - st.rotY));
       st.rotY += diff * Math.min(1, dt * 8);
@@ -597,18 +682,26 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     } else {
       st.dodging = false;
 
-      // Skip indoor waypoints if the hall gate is closed (unless Pan Janek is already inside)
       const currentlyInside = st.x >= 0 && st.x <= HALL.LENGTH && st.z >= 0 && st.z <= HALL.WIDTH;
       let wp = st.route[st.waypointIdx];
+
+      // Never try to cross the closed gate (neither entering from outside nor exiting from inside)
+      const isPointInsideHall = (px: number, pz: number) =>
+        px >= 0 && px <= HALL.LENGTH && pz >= 0 && pz <= HALL.WIDTH;
       let guard = 0;
-      while (wp.requiresGateOpen && !gateOpenRef.current && !currentlyInside && guard < st.route.length) {
+      while (
+        !gateOpenRef.current &&
+        ((wp.requiresGateOpen && !currentlyInside) || isPointInsideHall(wp.x, wp.z) !== currentlyInside) &&
+        guard < st.route.length
+      ) {
         st.waypointIdx = (st.waypointIdx + 1) % st.route.length;
         wp = st.route[st.waypointIdx];
         guard += 1;
       }
 
-      if (st.pauseTimer > 0) {
-        st.pauseTimer -= dt;
+      if (anim.makingCoffee || st.pauseTimer > 0) {
+        if (st.pauseTimer > 0) st.pauseTimer = Math.max(0, st.pauseTimer - dt);
+        st.stuckTimer = 0;
         if (st.pauseFaceYaw !== null) {
           const diff = Math.atan2(Math.sin(st.pauseFaceYaw - st.rotY), Math.cos(st.pauseFaceYaw - st.rotY));
           st.rotY += diff * Math.min(1, dt * 6);
@@ -619,16 +712,13 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
         const dz = wp.z - st.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.32) {
+        if (dist < 0.34) {
           // Arrived at waypoint!
+          st.stuckTimer = 0;
           const isRealStop = wp.pauseSec >= 1.0;
           if (isRealStop) {
-            // Stop for 10 seconds and show a random classic Pan Janek quote bubble!
             st.pauseTimer = 10.0;
             st.speechTimer = 10.0;
-            if (!wp.isCoffee) {
-              st.waveTimer = 2.5;
-            }
             let qIdx = Math.floor(Math.random() * PAN_JANEK_QUOTES.length);
             if (qIdx === st.lastQuoteIdx) {
               qIdx = (qIdx + 1) % PAN_JANEK_QUOTES.length;
@@ -636,14 +726,16 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
             st.lastQuoteIdx = qIdx;
             drawSpeechBubble(speechBubble.canvas, PAN_JANEK_QUOTES[qIdx]);
             speechBubble.texture.needsUpdate = true;
+
+            if (wp.isCoffee) {
+              anim.makeCoffeeSeq += 1;
+            } else if (!anim.hasCoffee) {
+              anim.waveSeq += 1;
+            }
           } else {
             st.pauseTimer = wp.pauseSec;
           }
           st.pauseFaceYaw = wp.faceYaw ?? null;
-          if (wp.isCoffee) {
-            // 10s stop at the coffee station + 30s walking with the steaming coffee mug!
-            st.coffeeTimer = 40.0;
-          }
           st.waypointIdx += 1;
           if (st.waypointIdx >= st.route.length) {
             st.route = buildRandomizedRoute();
@@ -662,12 +754,31 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
       }
     }
 
-    // 2. Ground-following height (walks smoothly up/down the 80 cm hall ramp)
+    // 2. Hard collision clamp against ALL hall walls, closed gate & exterior buildings
+    clampWalkthroughPosition(st.x, st.z, PAN_JANEK_RADIUS, gateOpenRef.current, clampScratch);
+    st.x = clampScratch[0];
+    st.z = clampScratch[1];
+
+    // If blocked against a wall/closed gate while trying to walk, recover by advancing waypoint
+    if (isMoving && !st.dodging) {
+      const actualMoved = Math.hypot(st.x - prevX, st.z - prevZ);
+      if (actualMoved < moveSpeed * dt * 0.25) {
+        st.stuckTimer += dt;
+        if (st.stuckTimer > 1.2) {
+          st.stuckTimer = 0;
+          st.waypointIdx = (st.waypointIdx + 1) % st.route.length;
+        }
+      } else {
+        st.stuckTimer = 0;
+      }
+    }
+
+    // 3. Ground-following height (walks smoothly up/down the 80 cm hall ramp)
     const groundY = getGroundY(st.x, st.z);
     root.position.set(st.x, groundY, st.z);
     root.rotation.y = st.rotY;
 
-    // 3. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
+    // 4. Speech bubble timer (10s while stopped, smooth pop-in & fade-out)
     if (st.speechTimer > 0) {
       st.speechTimer = Math.max(0, st.speechTimer - dt);
     }
@@ -683,16 +794,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
       }
     }
 
-    // 4. Update GLB skeletal animation state
-    animStateRef.current.clip = isMoving
-      ? st.dodging
-        ? 'Run'
-        : 'Walk'
-      : st.waveTimer > 0
-        ? 'Wave'
-        : 'Idle';
-    animStateRef.current.holdingCoffee = st.coffeeTimer > 0;
-    animStateRef.current.idlePhase = st.idlePhase;
+    // 5. Update GLB character state (footwear + locomotion)
+    anim.inSlippers = st.x >= 0.0 && st.x <= HALL.LENGTH && st.z >= 0.0 && st.z <= HALL.WIDTH;
+    anim.movement = isMoving ? (st.dodging ? 'run' : 'walk') : 'idle';
   });
 
   return (
