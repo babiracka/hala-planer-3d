@@ -5,6 +5,7 @@ import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
   applyTuningToDriftSpec,
   CarTuning,
+  corneringGrip,
   DEFAULT_TUNING,
   DIFFERENTIAL_OPTIONS,
   driftCharacter,
@@ -62,7 +63,7 @@ interface ChoiceRow {
 type Row = NumRow | ToggleRow | ChoiceRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
-  { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, geometria, dystanse', icon: <Wrench size={18} /> },
+  { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny, geometria', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Mieszanka, rozmiar, naciąg', icon: <Disc3 size={18} /> },
   { id: 'rims', label: 'Felgi', sub: 'Wzór, szerokość, ET, rant', icon: <CircleDot size={18} /> },
   { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <Gauge size={18} /> },
@@ -140,16 +141,18 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
         type: 'num',
         key: 'rideHeightMm',
         label: 'Prześwit',
-        hint: isLowerOnlyCar(carId) ? 'Gwint tylko w dół' : 'Gwintowane zawieszenie',
+        hint: isLowerOnlyCar(carId) ? 'Tylko w dół: szybciej w zakręcie' : 'Niżej: szybciej w zakręcie, gorzej na trawie',
         range: getRideHeightRange(carId),
         format: (v) => `${signed(v / 10, 1)} cm`,
       },
-      { type: 'num', key: 'camberFrontDeg', label: 'Camber przód', hint: 'Pochylenie kół', range: TUNING_LIMITS.camberFrontDeg, format: (v) => `${signed(v, 1)}°` },
-      { type: 'num', key: 'camberRearDeg', label: 'Camber tył', hint: 'Pochylenie kół', range: TUNING_LIMITS.camberRearDeg, format: (v) => `${signed(v, 1)}°` },
-      { type: 'num', key: 'toeFrontDeg', label: 'Toe przód', hint: '+ zbieżność / − rozbieżność', range: TUNING_LIMITS.toeFrontDeg, format: (v) => `${signed(v, 1)}°` },
-      { type: 'num', key: 'toeRearDeg', label: 'Toe tył', hint: '+ zbieżność / − rozbieżność', range: TUNING_LIMITS.toeRearDeg, format: (v) => `${signed(v, 1)}°` },
-      { type: 'num', key: 'spacerFrontMm', label: 'Dystanse przód', hint: 'Na stronę', range: TUNING_LIMITS.spacerFrontMm, format: (v) => `${v} mm` },
-      { type: 'num', key: 'spacerRearMm', label: 'Dystanse tył', hint: 'Na stronę', range: TUNING_LIMITS.spacerRearMm, format: (v) => `${v} mm` },
+      { type: 'num', key: 'springRate', label: 'Sprężyny', hint: 'Twardo: szybciej reaguje, gorzej na trawie', range: TUNING_LIMITS.springRate, format: (v) => `${signed(v)}%` },
+      { type: 'num', key: 'rollBalance', label: 'Stabilizatory', hint: 'Na plus spokojniej, na minus zwinniej', range: TUNING_LIMITS.rollBalance, format: (v) => signed(v) },
+      { type: 'num', key: 'camberFrontDeg', label: 'Camber przód', hint: 'Do −3° lepiej skręca, zawsze gorzej hamuje', range: TUNING_LIMITS.camberFrontDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'camberRearDeg', label: 'Camber tył', hint: 'Do −3° pewniejszy tył, dalej buksuje', range: TUNING_LIMITS.camberRearDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'toeFrontDeg', label: 'Toe przód', hint: 'Na minus ostrzej skręca, dużo = wolniej', range: TUNING_LIMITS.toeFrontDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'toeRearDeg', label: 'Toe tył', hint: 'Na plus stabilnie, na minus tył ucieka', range: TUNING_LIMITS.toeRearDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'spacerFrontMm', label: 'Dystanse przód', hint: 'Szerzej: mocniej trzyma przód', range: TUNING_LIMITS.spacerFrontMm, format: (v) => `${v} mm` },
+      { type: 'num', key: 'spacerRearMm', label: 'Dystanse tył', hint: 'Szerzej: mocniej trzyma tył', range: TUNING_LIMITS.spacerRearMm, format: (v) => `${v} mm` },
     ];
   }
   if (cat === 'tires') {
@@ -369,7 +372,10 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
   const stats = useMemo(() => {
     const base = CAR_DRIFT_SPECS[car.kind];
     const tuned = applyTuningToDriftSpec(base, car.kind, car.tuning);
-    const grip = (s: typeof base) => (s.frontGrip + s.rearGrip) / 2;
+    const grip = (s: typeof base) => {
+      const g = corneringGrip(s);
+      return (g.front + g.rear) / 2;
+    };
     const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
     const hp = estimatePowerHp(car.kind, tuning);
     return [
