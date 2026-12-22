@@ -1,5 +1,6 @@
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D, YARD } from './geometry';
+import { isInPoznan, isPoznanSide, POZNAN_BOXES } from './poznanTrack';
 import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
@@ -469,7 +470,8 @@ export function checkWallDrivingCollision(
   length: number,
   gateOpen: boolean
 ): boolean {
-  if (x < YARD.X_MIN || x > YARD.X_MAX || z < YARD.Z_MIN || z > YARD.Z_MAX) return true;
+  const poznan = isPoznanSide(x);
+  if (poznan ? !isInPoznan(x, z) : x < YARD.X_MIN || x > YARD.X_MAX || z < YARD.Z_MIN || z > YARD.Z_MAX) return true;
 
   const hw = width * 0.5;
   const hl = length * 0.5;
@@ -487,7 +489,7 @@ export function checkWallDrivingCollision(
 
   fillRectCorners(_carA, x, z, cos, sin, hw, hl);
 
-  const walls = gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  const walls = poznan ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   for (let i = 0; i < walls.length; i++) {
     if (obbOverlapsAabb(_carA, xMin, xMax, zMin, zMax, cos, -sin, sin, cos, walls[i])) {
       return true;
