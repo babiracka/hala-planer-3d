@@ -1,5 +1,6 @@
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
+import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
 import { POZNAN_BOXES } from './poznanTrack';
 import { isAway, isAwayOpen } from './s67';
 import { rig, TRAILER_L, TRAILER_W, trailerObstacleFor } from './trailer';
@@ -43,6 +44,7 @@ export interface TurningPathResult {
 export const CAR_TURN_RADIUS: Partial<Record<ObjectKind, number>> = {
   mini_cooper_2000: 4.3,
   mazda_mx5_nb: 4.55,
+  mazda_mx5_na: 4.5,
   trabant: 4.7,
   nissan_cube: 4.65,
   bmw_e46_compact: 5.15,
@@ -123,7 +125,7 @@ function polygonsOverlap(
 }
 
 // Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
-const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
+const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES, ...HALINA_WALL_BOXES_CLOSED];
 
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
@@ -135,6 +137,7 @@ const OPEN_GATE_WALLS: WallBox2D[] = [
       : [w]
   ),
   ...EXTERIOR_OBSTACLES,
+  ...HALINA_CAR_WALLS_OPEN,
 ];
 
 // Reusable flat scratch buffers for zero-GC SAT collision tests (4 corners x 2 coords = 8 floats)
