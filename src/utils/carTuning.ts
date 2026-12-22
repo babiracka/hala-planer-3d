@@ -6,6 +6,8 @@ import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { BLOW_OFF_PRICE, fittedIntake, INTAKE, INTAKE_OPTIONS, takesBlowOff } from './intakes';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
+import { PAINT_FINISHES, sanitizePaintFinish } from './paintFinish';
+import type { PaintFinish } from './paintFinish';
 import { RIM_COLORS } from './rimDesigns';
 import { DEFAULT_WHEEL_FIELDS, fittedDesign, tireStretchAmount, WHEEL_LIMITS, WheelFields, wheelTrackMm } from './wheelFitment';
 
@@ -43,6 +45,8 @@ export interface CarTuning extends BodyKitFields, WheelFields {
   differential: DifferentialKind;
   /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
   tireCompound: 0 | 1 | 2;
+  /** Rodzaj lakieru z lakierni (paintFinish.ts), 0 = akrylowy */
+  paintFinish: PaintFinish;
   /** Twardość sprężyn (% względem fabryki) */
   springRate: number;
   /** Balans stabilizatorów: dodatni = twardszy przód (podsterowność), ujemny = twardszy tył (nadsterowność) */
@@ -72,6 +76,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   engineSwap: 0,
   differential: 0,
   tireCompound: 0,
+  paintFinish: 0,
   springRate: 0,
   rollBalance: 0,
   ...DEFAULT_WHEEL_FIELDS,
@@ -118,6 +123,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
+  paintFinish: variantRange(PAINT_FINISHES.length),
   springRate: { min: -40, max: 80, step: 10 },
   rollBalance: { min: -5, max: 5, step: 1 },
   ...WHEEL_LIMITS,
@@ -266,6 +272,8 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
     (out as unknown as Record<string, number>)[key] = snap(v, range);
   }
   out.tireStretch = o.tireStretch === true;
+  // An unknown finish is acrylic, not the last one on the list
+  out.paintFinish = sanitizePaintFinish(o.paintFinish);
   out.blowOff = o.blowOff === true;
   // Saves from before the choice of intakes: the turbo came with its blow-off
   if (o.turbo === true && o.intake === undefined) {
@@ -323,6 +331,7 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'lipRearMm',
   'rimDesign',
   'rimColor',
+  'paintFinish',
   'intake',
   'blowOff',
 ];

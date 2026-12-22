@@ -25,6 +25,12 @@ import {
 } from './utils/liftMotion';
 import { getScreenCenterGround } from './utils/renderControl';
 import { tunedCarHeight } from './utils/carTuning';
+import {
+  bringTrailerHome, isOnRemoteAutopilot, isTrailerStill, loadPose, parkCar, receiveRig, resolveTrailer, rig, supersedeTrailer,
+  withTrailer, type Pose2D, type TrailerPatch,
+} from './utils/trailer';
+import { bogdanRuntime } from './utils/bogdanShuttle';
+import { TrailerHUD } from './components/ui/TrailerHUD';
 import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
@@ -129,7 +135,7 @@ function loadSavedInitialState(): {
   //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
   const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
-    return { ...fromUrl, objects: parkAwayCarsAtHome(fromUrl.objects), fromUrl: true };
+    return { ...fromUrl, objects: bringTrailerHome(parkAwayCarsAtHome(fromUrl.objects)), fromUrl: true };
   }
 
   // 2. Fallback to localStorage
@@ -158,7 +164,7 @@ function loadSavedInitialState(): {
         if (!hasHalina) {
           objs = [...objs, ...createHalinaInitialObjects()];
         }
-        return { ...saved, objects: parkAwayCarsAtHome(objs), fromUrl: false };
+        return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
       }
     }
   } catch {
@@ -280,7 +286,9 @@ export function App() {
     const local = localCarPoseRef.current;
     if (local?.carId === carId) return local;
     const remote = remoteCarStatesRef.current.get(carId);
-    return remote ? { x: remote.targetX, z: remote.targetZ, rotY: remote.targetRotY } : null;
+    if (remote) return { x: remote.targetX, z: remote.targetZ, rotY: remote.targetRotY };
+    // Strapped onto the trailer: wherever that is
+    return rig.exists && rig.load === carId ? loadPose() : null;
   }, []);
   const liftCars = useLiftOccupancy(objects, getLiveCarPose);
   const liftCarsRef = useRef(liftCars);
@@ -438,12 +446,35 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [cameraMode, selectedId]);
 
+  /** Several edits in one tick build on each other, and what they computed is known at once */
+  const editObjects = useCallback((edit: (prev: SceneObject[]) => SceneObject[]): SceneObject[] => {
+    const next = edit(objectsRef.current);
+    objectsRef.current = next;
+    setObjects(next);
+    return next;
+  }, []);
+
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
     if (patch.x !== undefined && localCarPoseRef.current?.carId === id) {
       localCarPoseRef.current = null; // `objects` has the real pose from now on
     }
-    setObjects((prev) => prev.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj)));
-  }, []);
+    editObjects((prev) => {
+      // Somebody moves the car off the trailer
+      const taken = patch.x !== undefined && resolveTrailer(prev)?.load === id ? withTrailer(prev, { load: null }) : prev;
+      return taken.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj));
+    });
+  }, [editObjects]);
+
+  const handleTrailerChange = useCallback(
+    (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => editObjects((prev) => withTrailer(prev, patch, cars)),
+    [editObjects]
+  );
+
+  const handleParkCar = useCallback((carId: string, pose: Pose2D) => {
+    if (localCarPoseRef.current?.carId === carId) localCarPoseRef.current = null;
+    const next = editObjects((prev) => parkCar(prev, carId, pose));
+    if (resolveTrailer(next)?.load === carId) showToast('Auto zabezpieczone na lawecie');
+  }, [editObjects, showToast]);
 
   const handleAddObject = useCallback(
     (kind: ObjectKind) => {
@@ -481,6 +512,7 @@ export function App() {
         x: Math.min(HALL.LENGTH - 1, src.x + 1.2),
         z: Math.min(HALL.WIDTH - 1, src.z + 0.5),
       };
+      delete dup.trailer; // there is only one
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -501,6 +533,10 @@ export function App() {
     (carId: string) => {
       const lift = objectsRef.current.find((o) => o.kind === 'ravaglioli_kps32');
       if (!lift) return;
+      const trailer = resolveTrailer(objectsRef.current);
+      if (trailer?.hitch === carId) {
+        handleTrailerChange({ hitch: null, x: trailer.x, z: trailer.z, rotY: trailer.rotY });
+      }
       handleUpdateObject(carId, {
         x: lift.x,
         z: lift.z,
@@ -509,7 +545,7 @@ export function App() {
       setSelectedId(carId);
       showToast('Ustawiono auto centralnie na podnośniku');
     },
-    [handleUpdateObject, showToast]
+    [handleUpdateObject, handleTrailerChange, showToast]
   );
 
   const handleSaveLocal = useCallback(() => {
@@ -537,7 +573,7 @@ export function App() {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (!saved) throw new Error('Invalid');
       clearAllCarDamage();
-      setObjects(saved.objects);
+      setObjects(supersedeTrailer(saved.objects, objectsRef.current));
       setLiftRestHeight(saved.liftHeight);
       setLiftHeight(saved.liftHeight);
       setSelectedId(null);
@@ -570,7 +606,7 @@ export function App() {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
         clearAllCarDamage();
-        setObjects(imported.objects);
+        setObjects(supersedeTrailer(imported.objects, objectsRef.current));
         setLiftRestHeight(imported.liftHeight);
         setLiftHeight(imported.liftHeight);
         setSelectedId(null);
@@ -614,7 +650,7 @@ export function App() {
   const handleResetDefault = useCallback(() => {
     // Same ids come back in the default layout: start them undamaged
     clearAllCarDamage();
-    setObjects(createInitialLayout());
+    setObjects(supersedeTrailer(createInitialLayout(), objectsRef.current));
     setLiftRestHeight(0);
     setLiftHeight(0);
     setSelectedId(null);
@@ -645,6 +681,7 @@ export function App() {
 
   /** Rolling too fast to get in or out: whoever steps out would be hit by it at once */
   const isCarMoving = useCallback((carId: string) => {
+    if (rig.load === carId && !isTrailerStill()) return true;
     const rc = remoteCarStatesRef.current.get(carId);
     return Boolean(rc && rc.speed > HIT_MIN_SPEED && performance.now() - rc.lastUpdateMs < 1000);
   }, []);
@@ -694,6 +731,19 @@ export function App() {
         showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
         return false;
       }
+      const shuttle = bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt' && bogdanRuntime.bogdanId === carId;
+      if (shuttle || isOnRemoteAutopilot(carId, remoteCarStatesRef.current.has(carId))) {
+        showToast('Bogdan jest w trasie: poczekaj, aż wróci pod halę');
+        return false;
+      }
+      if (resolveTrailer(objectsRef.current)?.load === carId) {
+        if (rig.load === carId && !isTrailerStill()) {
+          showToast('Laweta jedzie: poczekaj, aż stanie');
+          return false;
+        }
+        handleTrailerChange({ load: null }, rig.load === carId ? [{ id: carId, ...loadPose() }] : []);
+        showToast('Pasy odpięte: zjedź powoli z lawety');
+      }
       setOpenDoorCarIds((prev) => {
         const next = { ...prev };
         delete next[carId];
@@ -703,7 +753,7 @@ export function App() {
       mpManagerRef.current?.claimCar(carId);
       return true;
     },
-    [showToast, isOnRaisedLift]
+    [showToast, isOnRaisedLift, handleTrailerChange]
   );
 
   /** A passenger moves over to the empty driver's seat */
@@ -775,6 +825,13 @@ export function App() {
     []
   );
 
+  // A player left his car (or vanished): one player, the host, works out what it means for the trailer
+  const settleReleasedCar = useCallback((carId: string, pose: CarPose) => {
+    applyReplicatedCarPose(carId, pose);
+    const manager = mpManagerRef.current;
+    if (!manager?.isInRoom() || manager.isRoomHost()) editObjects((prev) => parkCar(prev, carId, pose, true));
+  }, [applyReplicatedCarPose, editObjects]);
+
   // Lift buttons: who may press, how high the cars on the lift let it go, what happens at the stop
   useEffect(
     () =>
@@ -790,7 +847,9 @@ export function App() {
         broadcast: (packet) => mpManagerRef.current?.sendLift(packet),
         maxHeight: () => {
           let max: number = LIFT_SPECS.MAX_LIFT_HEIGHT;
+          const towing = resolveTrailer(objectsRef.current)?.hitch;
           for (const carId of liftCarsRef.current.values()) {
+            if (carId === towing) return 0;
             const car = objectsRef.current.find((o) => o.id === carId);
             if (!car) continue;
             const safe = HALL.HEIGHT - LIFT_SPECS.SAFE_CEILING_MARGIN - tunedCarHeight(car.kind, car.tuning);
@@ -813,7 +872,11 @@ export function App() {
           const owner = mpPlayersRef.current.find((p) => p.peerId === ownerId);
           showToast(`Podnośnikiem steruje teraz: ${owner?.nickname ?? 'inny gracz'}`);
         },
-        onCeiling: () => showToast('Podnośnik stanął: dach auta jest 20 cm od sufitu'),
+        onCeiling: () => {
+          const towing = resolveTrailer(objectsRef.current)?.hitch;
+          const hitched = towing && Array.from(liftCarsRef.current.values()).includes(towing);
+          showToast(hitched ? 'Najpierw odepnij lawetę od auta na podnośniku' : 'Podnośnik stanął: dach auta jest 20 cm od sufitu');
+        },
       }),
     [showToast]
   );
@@ -880,13 +943,14 @@ export function App() {
           remoteCarStatesRef.current.delete(cid);
           // No car_released came first (we left the room, the host reloaded): park it where we see it
           const pose = sanitizePose(rc.targetX, rc.targetZ, rc.targetRotY);
-          if (pose) applyReplicatedCarPose(cid, pose);
+          if (pose) settleReleasedCar(cid, pose);
         }
       },
       onRemoteCarState: (packet: CarStatePacket) => {
         const map = remoteCarStatesRef.current;
         const existing = map.get(packet.carId);
         const now = performance.now();
+        if (packet.rig) receiveRig(packet.rig);
         if (existing) {
           existing.peerId = packet.peerId;
           existing.yawRate = stepYawRate(existing.yawRate, existing.targetRotY, packet.rotY, now - existing.lastUpdateMs);
@@ -931,7 +995,7 @@ export function App() {
       onRemoteCarReleased: (carId, x, z, rotY) => {
         remoteCarStatesRef.current.delete(carId);
         const pose = sanitizePose(x, z, rotY);
-        if (pose) applyReplicatedCarPose(carId, pose);
+        if (pose) settleReleasedCar(carId, pose);
       },
       onClaimRejected: (carId, ownerNickname) => {
         setDrivingCarId((prev) => (prev === carId ? null : prev));
@@ -1035,10 +1099,10 @@ export function App() {
     // Driven cars go into the host's snapshot where they are, not where their drivers got in.
     const onPageHide = () =>
       manager.releaseForUnload({
-        objects: objectsRef.current.map((o) => {
-          const live = getLiveCarPose(o.id);
-          return live ? { ...o, x: live.x, z: live.z, rotationY: live.rotY } : o;
-        }),
+        objects: objectsRef.current.reduce((all, o) => {
+          const live = rig.load === o.id ? null : getLiveCarPose(o.id);
+          return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
+        }, objectsRef.current),
         liftHeight: getLiftHeight(),
       });
     const onPageShow = (e: PageTransitionEvent) => {
@@ -1055,7 +1119,7 @@ export function App() {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast, applyReplicatedCarPose, getLiveCarPose]);
+  }, [showToast, settleReleasedCar, getLiveCarPose, handleParkCar]);
 
   // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
   usePlayerPresence({
@@ -1101,7 +1165,7 @@ export function App() {
         if (now - rc.lastUpdateMs > STALE_AFTER_MS) {
           map.delete(carId);
           const pose = sanitizePose(rc.targetX, rc.targetZ, rc.targetRotY);
-          if (pose) applyReplicatedCarPose(carId, pose);
+          if (pose) settleReleasedCar(carId, pose);
           parkedAny = parkedAny || Boolean(pose);
         }
       }
@@ -1115,7 +1179,7 @@ export function App() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [applyReplicatedCarPose]);
+  }, [settleReleasedCar]);
 
   // Share local layout edits with the room (debounced: dragging commits ~30x/s).
   // Only state that differs from what the room already has is sent, so applying a received
@@ -1552,6 +1616,8 @@ export function App() {
           selectedId={selectedId}
           onSelect={handleSelectObject}
           onUpdateObject={handleUpdateObject}
+          onTrailerChange={handleTrailerChange}
+          onParkCar={handleParkCar}
           cameraMode={cameraMode}
           transformMode={transformMode}
           showGrid={showGrid}
@@ -1626,6 +1692,7 @@ export function App() {
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
+        <TrailerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} passenger={Boolean(ridingCar)} />
 
         {cameraMode === 'walkthrough' && drivingCar && (
