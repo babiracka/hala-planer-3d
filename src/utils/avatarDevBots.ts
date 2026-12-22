@@ -8,6 +8,7 @@
  * Driven by Date.now() + setInterval, so they keep running in background tabs.
  */
 import { getGroundY } from './geometry';
+import { isLocalKnockedDown } from './playerKnockdown';
 import {
   applyRemotePlayerPose,
   DEFAULT_EYE_HEIGHT,
@@ -131,6 +132,7 @@ export function startWalkBot(getMode: () => PlayerMode): () => void {
       p.frozen = false;
       return;
     }
+    if (isLocalKnockedDown()) return;
     const w = scriptedWalk((Date.now() - start) / 1000, 0, 1.6);
     p.frozen = true;
     p.mode = 'walk';

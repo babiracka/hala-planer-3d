@@ -77,6 +77,8 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
+import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
+import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -88,6 +90,7 @@ import {
 } from '../utils/renderControl';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 
 /**
  * On-demand shadow map controller:
@@ -839,6 +842,7 @@ const WalkthroughController: React.FC<{
         isLocked.current &&
         !drivingCarIdRef.current &&
         !sittingSofaIdRef.current &&
+        !isLocalKnockedDown() &&
         (lastNearbyId.current || lastNearbySofaId.current)
       ) {
         interactRef.current();
@@ -911,7 +915,7 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        interactRef.current();
+        if (!isLocalKnockedDown()) interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
@@ -1268,6 +1272,9 @@ const WalkthroughController: React.FC<{
             )
         );
 
+        // We have just hit a player on foot: lose a little speed, bob on the springs
+        applyHitBump(ds);
+
         // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks
         resolveTorKrzywaBarrierBounce(ds, spec.width, spec.length);
 
@@ -1565,6 +1572,13 @@ const WalkthroughController: React.FC<{
 
     // === MODE B: ON-FOOT WALKTHROUGH (Eye height 1.70 m) ===
     if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+
+    // Hit by a car: no walking or interacting, the camera watches our body fly
+    if (stepKnockdownCamera(camera, dt, yaw, pitch)) {
+      if (lastNearbyId.current) onNearbyCarChange((lastNearbyId.current = null));
+      if (lastNearbySofaId.current) onNearbySofaChange((lastNearbySofaId.current = null));
+      return;
+    }
 
     const speed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 6.2 : 3.4;
 
@@ -1930,6 +1944,16 @@ export const Scene: React.FC<SceneProps> = React.memo(({
           drivingCarId={drivingCarId}
         />
       )}
+      <KnockdownDirector
+        objects={objects}
+        gateOpen={gateOpen}
+        onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
+        drivingCarId={drivingCarId}
+        driftFxRef={driftFxRef}
+        remoteCarStatesRef={remoteCarStatesRef}
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+      />
       <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <DriftEffects

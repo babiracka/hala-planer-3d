@@ -7,6 +7,13 @@ import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { POSE_STALE_MS, remotePlayerPosesRef, type PlayerMode } from '../utils/playerPresence';
 import { assignPlayerColors } from '../utils/playerColors';
 import { startPoseBots, startWalkBot, type PoseBot } from '../utils/avatarDevBots';
+import {
+  applyFlightPose,
+  createFlightPose,
+  dropRemoteKnockdown,
+  resetFlightPose,
+  sampleRemoteKnockdown,
+} from '../utils/playerKnockdown';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
 import { SpriteLabel } from './ui/SpriteLabel';
 import {
@@ -22,6 +29,7 @@ const BODY_RADIUS = 0.3;
 
 const camPos = new THREE.Vector3();
 const clamped: [number, number] = [0, 0];
+const flight = createFlightPose();
 let lastShadowTick = 0;
 
 function wrapAngle(a: number): number {
@@ -93,7 +101,7 @@ const RemotePlayerAvatar: React.FC<{
   const rig = useRef<AvatarRig>(null);
   const label = useRef<THREE.Group>(null);
   const anim = useMemo(() => createAvatarAnimState(), []);
-  const st = useRef({ ready: false, x: 0, z: 0, bodyYaw: 0 });
+  const st = useRef({ ready: false, x: 0, z: 0, bodyYaw: 0, flying: false });
   const playerRef = useRef(player);
   playerRef.current = player;
   const { camera } = useThree();
@@ -114,7 +122,29 @@ const RemotePlayerAvatar: React.FC<{
     r.root.visible = visible;
     if (!visible || !pose) {
       s.ready = false;
+      dropRemoteKnockdown(player.peerId);
+      if (s.flying) {
+        s.flying = false;
+        resetFlightPose(r);
+      }
       return;
+    }
+
+    // Hit by a car: play the flight; getting up eases into the pose the player reports
+    if (sampleRemoteKnockdown(player.peerId, pose.x, pose.z, pose.rotY + Math.PI, flight)) {
+      s.flying = true;
+      s.ready = false;
+      applyFlightPose(r, flight);
+      if (now / 1000 - lastShadowTick > 0.05) {
+        lastShadowTick = now / 1000;
+        requestShadowMapUpdate(1);
+        markReflectorDirty();
+      }
+      return;
+    }
+    if (s.flying) {
+      s.flying = false;
+      resetFlightPose(r);
     }
 
     const dt = Math.min(delta, 0.05);

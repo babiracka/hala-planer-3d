@@ -1,6 +1,7 @@
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 import type { PlayerPose } from './playerPresence';
+import type { KnockdownEvent } from './playerKnockdown';
 import {
   APP_BUILD_TIME,
   APP_VERSION,
@@ -84,6 +85,9 @@ export interface CarStatePacket {
 /** Where a player is (see playerPresence.ts, which owns this message). Untrusted on receipt. */
 export type PlayerPosePacket = { type: 'player_pose' } & PlayerPose;
 
+/** A player on foot was hit by a car (see playerKnockdown.ts). Untrusted on receipt. */
+export type PlayerKnockdownPacket = { type: 'player_knockdown'; peerId: string } & KnockdownEvent;
+
 export interface RemoteCarLiveState {
   peerId: string;
   carId: string;
@@ -142,7 +146,8 @@ type WireMessage =
       timingActive: boolean;
     }
   | CarStatePacket
-  | PlayerPosePacket;
+  | PlayerPosePacket
+  | PlayerKnockdownPacket;
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -242,6 +247,9 @@ export class MultiplayerManager {
   /** Player presence: a `player_pose` arrived (raw; sanitize before use) */
   private poseHandler: ((packet: PlayerPosePacket) => void) | null = null;
 
+  /** Knockdowns: a player was hit by a car (raw; sanitize before use) */
+  private knockdownHandler: ((packet: PlayerKnockdownPacket) => void) | null = null;
+
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
   }
@@ -286,6 +294,10 @@ export class MultiplayerManager {
 
   public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
     this.poseHandler = handler;
+  }
+
+  public setKnockdownHandler(handler: ((packet: PlayerKnockdownPacket) => void) | null): void {
+    this.knockdownHandler = handler;
   }
 
   private listenForCalls(peer: Peer): void {
@@ -396,6 +408,17 @@ export class MultiplayerManager {
     };
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
 
+    if (this.isHost) {
+      this.broadcastFromHost(packet);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send(packet);
+    }
+  }
+
+  /** We were hit by a car: everyone plays the same flight. See playerKnockdown.ts */
+  public sendKnockdown(event: KnockdownEvent): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const packet: PlayerKnockdownPacket = { type: 'player_knockdown', peerId: this.localPeerId, ...event };
     if (this.isHost) {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
@@ -756,6 +779,11 @@ export class MultiplayerManager {
       const packet: PlayerPosePacket = { ...msg, peerId: senderId };
       this.poseHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'player_knockdown') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
+      this.knockdownHandler?.(packet);
+      this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
@@ -1008,6 +1036,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'player_pose') {
       if (msg.peerId === this.localPeerId) return;
       this.poseHandler?.(msg);
+    } else if (msg.type === 'player_knockdown') {
+      if (msg.peerId === this.localPeerId) return;
+      this.knockdownHandler?.(msg);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {

@@ -1,10 +1,12 @@
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { createFlightPose, sampleLocalKnockdown } from '../utils/playerKnockdown';
 import { localPlayerPose, PlayerMode, stepRemotePlayerPoses } from '../utils/playerPresence';
 
 const _pos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3();
+const _body = createFlightPose();
 
 /**
  * Lives inside the Canvas. Every frame: copies the camera (= the player's eyes while walking or
@@ -14,6 +16,14 @@ export function PlayerPresenceProbe({ mode }: { mode: PlayerMode }) {
   useFrame(({ camera }, delta) => {
     stepRemotePlayerPoses(delta);
     const p = localPlayerPose;
+    // Hit by a car: the camera is outside, we are where our body is (looking the way we did)
+    if (mode === 'walk' && sampleLocalKnockdown(0, _body)) {
+      p.x = _body.x;
+      p.y = _body.y + 0.6;
+      p.z = _body.z;
+      p.speed = 0;
+      return;
+    }
     if (p.frozen) return;
     camera.getWorldPosition(_pos);
     camera.getWorldDirection(_fwd);
