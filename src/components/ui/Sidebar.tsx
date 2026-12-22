@@ -99,6 +99,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'bmw_f11_laweta',
       'trabant',
       'mini_cooper_2000',
+      'range_rover_p38',
     ],
   },
   {
