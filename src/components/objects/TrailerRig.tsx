@@ -117,7 +117,7 @@ const road = { y: 0, pitch: 0, roll: 0 };
 /** Offsets that fade away instead of a visible jump when the trailer is hitched or a car strapped down */
 const slide = { x: 0, z: 0, yaw: 0, loadX: 0, loadZ: 0, loadYaw: 0 };
 /** What the last frame was based on; survives remounts */
-const last = { hitch: null as string | null, load: null as string | null, rev: -1, rel: 0, netAt: -1e9, netRev: -1, autoId: null as string | null };
+const last = { hitch: null as string | null, load: null as string | null, rev: -1, rel: 0, movedAt: -1e9, movedRev: -1, autoId: null as string | null };
 
 const RigDriver: React.FC<TrailerRigProps & {
   groupRef: React.RefObject<THREE.Group>;
@@ -185,14 +185,16 @@ const RigDriver: React.FC<TrailerRigProps & {
         const goal = wrapAngle(net.yaw - net.rotY);
         const cur = last.hitch === t.hitch ? last.rel : t.angle;
         placeBehind(t.hitchKind, x, z, rotY, cur + wrapAngle(goal - cur) * (1 - Math.exp(-12 * dt)));
-        last.netAt = now;
-        last.netRev = t.rev;
+        last.movedAt = now;
+        last.movedRev = t.rev;
       } else if (live) {
         if (fresh || last.hitch !== t.hitch) placeBehind(t.hitchKind, x, z, rotY, t.angle);
         followCar(t.hitchKind, x, z, rotY);
+        last.movedAt = now;
+        last.movedRev = t.rev;
       } else {
         // Parked: folded as it was left. Just after a drive that is not in the layout yet
-        const pending = t.rev === last.netRev && now - last.netAt < 1500;
+        const pending = t.rev === last.movedRev && last.hitch === t.hitch && now - last.movedAt < 1500;
         placeBehind(t.hitchKind, x, z, rotY, pending ? last.rel : t.angle);
       }
       last.rel = wrapAngle(rig.yaw - rotY);

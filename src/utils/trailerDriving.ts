@@ -102,7 +102,7 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
   const name = (id: string | null) => objects.find((o) => o.id === id)?.label ?? 'auto';
 
   if (rig.hitch === car.id) {
-    if (rig.guest) return setTrailerHud(null, `${name(rig.guest)} na lawecie nie jest zabezpieczone. Kierowca musi wysiąść albo zjechać`);
+    if (rig.guest) return setTrailerHud(null, `Auto na lawecie (${name(rig.guest)}) nie jest zabezpieczone: jego kierowca musi wysiąść albo zjechać`);
     if (performance.now() < foldedUntil) return setTrailerHud(null, 'Laweta się składa: podjedź kawałek do przodu');
     if (speed > STILL_SPEED) return setTrailerHud(null, null);
     if (checkWallDrivingCollision(rig.x, rig.z, rig.yaw, TRAILER_W, TRAILER_L, gateOpen)) {
