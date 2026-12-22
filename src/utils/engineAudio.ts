@@ -396,7 +396,7 @@ export class EngineVoice {
 
     // Rush of air, only on the gas. Low pitch and a hard cap: a high, steady tone hurts the ears
     const revs2 = rpmFrac * rpmFrac;
-    const itb = spec.itb * runF * (st.ignitionCut ? 0.4 : 1) * (0.06 + 0.94 * load) * (0.3 + 0.7 * rpmFrac) * 0.5;
+    const itb = spec.itb * runF * (st.ignitionCut ? 0.4 : 1) * (0.06 + 0.94 * load) * (0.3 + 0.7 * rpmFrac) * 0.28;
     const rush = itb + Math.min(0.13, (spec.turbo * boost + spec.rotrex * revs2 * 0.6) * load * 0.13);
     const rushHz = spec.itb > 0 ? 420 + 900 * rpmFrac : 650 + (spec.turbo > 0 ? boost : revs2) * 850 + rpmFrac * 200;
     this.rushGain.gain.setTargetAtTime(rush, t, spec.itb > 0 ? TAU : 0.06);
@@ -408,7 +408,7 @@ export class EngineVoice {
     if (this.whineOsc && this.whineLp && this.whineGain) {
       const blower = spec.blower > 0;
       const hz = Math.min(1700, blower ? (rpm / 60) * 11.5 : 350 + 1250 * rpmFrac * Math.sqrt(rpmFrac));
-      whine = runF * (blower ? spec.blower * 0.05 * (0.12 + 0.88 * load) * (0.35 + 0.65 * rpmFrac) : spec.rotrex * 0.02 * (0.1 + 0.9 * load) * revs2);
+      whine = runF * (blower ? spec.blower * 0.09 * (0.12 + 0.88 * load) * (0.35 + 0.65 * rpmFrac) : spec.rotrex * 0.02 * (0.1 + 0.9 * load) * revs2);
       this.whineOsc.frequency.setTargetAtTime(hz, t, 0.02);
       this.whineLp.frequency.setTargetAtTime(Math.min(2600, hz * 2), t, 0.02);
       this.whineGain.gain.setTargetAtTime(whine, t, 0.04);
@@ -442,7 +442,7 @@ export class EngineVoice {
       const p = Math.min(1, st.pendingBlowOff);
       const gain = p * p * (0.4 + 0.6 * spec.turbo);
       if (spec.blowOff) this.oneShot(this.buffers.blowOff, t, 0.3 * gain, 1.15 - 0.2 * p + Math.random() * 0.06);
-      else this.oneShot(this.buffers.flutter, t, 0.42 * gain, 1.12 - 0.17 * p + Math.random() * 0.06);
+      else this.oneShot(this.buffers.flutter, t, 1.1 * gain, 1.12 - 0.17 * p + Math.random() * 0.06);
       st.pendingBlowOff = 0;
     }
   }
