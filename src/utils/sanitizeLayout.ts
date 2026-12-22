@@ -9,6 +9,7 @@ import {
   WIDTH_SPECS,
 } from '../types';
 import { YARD } from './geometry';
+import { isInPoznan } from './poznanTrack';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
 const MAX_LABEL_LENGTH = 60;
@@ -25,6 +26,12 @@ function finiteOr(value: unknown, fallback: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/** Keeps a position on the estate, or as it is at Tor Poznań (its own region far north) */
+function clampSite(x: number, z: number): { x: number; z: number } {
+  if (isInPoznan(x, z)) return { x, z };
+  return { x: clamp(x, YARD.X_MIN, YARD.X_MAX), z: clamp(z, YARD.Z_MIN, YARD.Z_MAX) };
 }
 
 export function isKnownKind(kind: unknown): kind is ObjectKind {
@@ -44,8 +51,7 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     id,
     kind,
     label: (typeof o.label === 'string' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
-    x: clamp(finiteOr(o.x, 0), YARD.X_MIN, YARD.X_MAX),
-    z: clamp(finiteOr(o.z, 0), YARD.Z_MIN, YARD.Z_MAX),
+    ...clampSite(finiteOr(o.x, 0), finiteOr(o.z, 0)),
     rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
   };
   if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
@@ -103,9 +109,10 @@ export function sanitizePose(
 ): { x: number; z: number; rotY: number } | null {
   if (typeof x !== 'number' || typeof z !== 'number' || typeof rotY !== 'number') return null;
   if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(rotY)) return null;
+  const at = clampSite(x, z);
   return {
-    x: Math.round(clamp(x, YARD.X_MIN, YARD.X_MAX) * 100) / 100,
-    z: Math.round(clamp(z, YARD.Z_MIN, YARD.Z_MAX) * 100) / 100,
+    x: Math.round(at.x * 100) / 100,
+    z: Math.round(at.z * 100) / 100,
     rotY: normalizeAngle(rotY),
   };
 }
