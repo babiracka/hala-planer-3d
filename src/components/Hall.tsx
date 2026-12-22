@@ -78,6 +78,9 @@ const InstancedLedFixtures: React.FC<{
     housing.instanceMatrix.needsUpdate = true;
     endCaps.instanceMatrix.needsUpdate = true;
     diffuser.instanceMatrix.needsUpdate = true;
+    // If a frame rendered before this effect, three.js cached bounds of the still-empty matrices
+    // and would cull the lamps for good
+    for (const mesh of [housing, endCaps, diffuser]) mesh.computeBoundingSphere();
   }, [fixtures]);
 
   return (
