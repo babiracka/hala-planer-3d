@@ -46,7 +46,6 @@ import {
 import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SUN_DIR } from '../utils/lighting';
-import { SceneEnvironment } from './SceneEnvironment';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
@@ -1874,10 +1873,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         openDoorCarIds={openDoorCarIds}
         rayTracing={rayTracing}
       />
-      {/* Time of day + weather: sky, fog, hemisphere/ambient fill (EnvironmentLights.tsx) */}
+      {/* Time of day + weather: sky, clouds, fog, ambient probe and sky reflections */}
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
-
-      <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />

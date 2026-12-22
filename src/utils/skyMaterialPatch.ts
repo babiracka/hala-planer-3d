@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import { HALL } from '../types';
+
+/**
+ * Global patch of three.js' lit-material shaders (r169), applied once at import, before anything compiles.
+ * It reaches every MeshStandard/Physical/Lambert/Phong material without touching the components that
+ * own them:
+ *
+ * 1. Reflections (envMap) come from the sky, but inside the hall they are replaced by a small analytic
+ *    "studio" (ceiling + soft side panels): the hall is lit by its lamps, not by the sky.
+ * 2. The sky's ambient light keeps its level but loses most of its tint inside the hall.
+ * 3. Moving cloud shadows attenuate the directional light.
+ *
+ * The two shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
+ * are passed by reference by that clone, and the shadow texture clones to itself, so all materials read
+ * the live values without per-material updates.
+ */
+
+/** x, z: centre of the shadow square (m, world), y: 1 / side length, w: strength (0 = off) */
+export const CLOUD_SHADOW_PARAMS = new Float32Array(4);
+
+/** One small target for the whole session; written by the cloud renderer */
+export const CLOUD_SHADOW_TARGET = new THREE.WebGLRenderTarget(128, 128, { depthBuffer: false });
+// cloneUniforms() drops render target textures and copies all others: opt out of both, so every
+// material samples this very texture
+CLOUD_SHADOW_TARGET.texture.isRenderTargetTexture = false;
+// Version 0 = nothing to upload from the CPU (the constructor's internal clone bumps it)
+CLOUD_SHADOW_TARGET.texture.version = 0;
+CLOUD_SHADOW_TARGET.texture.clone = () => CLOUD_SHADOW_TARGET.texture;
+
+const PATCH_FLAG = '__halaSkyPatch';
+
+const HALL_FN = /* glsl */ `
+#ifndef SKY_HALL_FN
+#define SKY_HALL_FN
+// 1 inside the hall, 0 outdoors, with a soft edge just behind the gate wall (x = 0)
+float skyHallMask( vec3 viewPosition ) {
+	vec3 w = cameraPosition + ( vec4( viewPosition, 0.0 ) * viewMatrix ).xyz;
+	vec2 inZ = step( vec2( - 0.05, w.z ), vec2( w.z, ${(HALL.WIDTH + 0.05).toFixed(2)} ) );
+	vec2 inY = step( vec2( - 0.4, w.y ), vec2( w.y, ${(HALL.HEIGHT + 0.5).toFixed(2)} ) );
+	return smoothstep( - 1.2, 2.2, w.x ) * step( w.x, ${(HALL.LENGTH + 0.05).toFixed(2)} ) * inZ.x * inZ.y * inY.x * inY.y;
+}
+// Neutral soft-box lighting: bright ceiling, two long side panels, dim floor
+vec3 skyHallStudio( vec3 d, float roughness ) {
+	float s = 0.05 + 0.6 * roughness;
+	float ceiling = smoothstep( 0.5 - s, 0.5 + s, d.y );
+	float side = smoothstep( 0.45 - s, 0.45 + s, abs( d.z ) ) * smoothstep( - 0.3 - s, - 0.1 + s, d.y );
+	float ends = smoothstep( 0.45 - s, 0.45 + s, abs( d.x ) ) * smoothstep( - 0.3 - s, - 0.1 + s, d.y );
+	vec3 walls = vec3( 0.7, 0.71, 0.72 ) * side + mix( vec3( 0.55, 0.57, 0.6 ), vec3( 0.65, 0.62, 0.58 ), step( d.x, 0.0 ) ) * ends * ( 1.0 - side );
+	vec3 floorCol = vec3( 0.13, 0.16, 0.2 );
+	return mix( mix( floorCol, walls, clamp( side + ends, 0.0, 1.0 ) ), vec3( 0.93, 1.0, 1.1 ), ceiling );
+}
+#endif
+`;
+
+function replaceOnce(src: string, from: string, to: string): string {
+  if (!src.includes(from)) {
+    console.warn('skyMaterialPatch: three.js shader chunk changed, skipping:', from.slice(0, 60));
+    return src;
+  }
+  return src.replace(from, to);
+}
+
+function applyPatch(): void {
+  const chunks = THREE.ShaderChunk as unknown as Record<string, unknown> & typeof THREE.ShaderChunk;
+  if (chunks[PATCH_FLAG]) return; // hot reload
+  chunks[PATCH_FLAG] = true;
+
+  let env = HALL_FN + chunks.envmap_physical_pars_fragment;
+  env = replaceOnce(
+    env,
+    'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );',
+    `float hallMask = skyHallMask( - vViewPosition );
+			vec4 envMapColor = vec4( 0.0 );
+			if ( hallMask < 0.999 ) envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );
+			envMapColor.rgb = mix( envMapColor.rgb, skyHallStudio( worldNormal, 1.0 ), hallMask );`
+  );
+  env = replaceOnce(
+    env,
+    'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );',
+    `float hallMask = skyHallMask( - vViewPosition );
+			vec4 envMapColor = vec4( 0.0 );
+			if ( hallMask < 0.999 ) envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );
+			envMapColor.rgb = mix( envMapColor.rgb, skyHallStudio( reflectVec, roughness ), hallMask );`
+  );
+  chunks.envmap_physical_pars_fragment = env;
+
+  chunks.lights_pars_begin =
+    HALL_FN +
+    /* glsl */ `
+uniform vec4 cloudShadowParams;
+uniform sampler2D cloudShadowMap;
+float skyCloudShadow( vec3 viewPosition ) {
+	if ( cloudShadowParams.w <= 0.0 ) return 1.0;
+	vec3 w = cameraPosition + ( vec4( viewPosition, 0.0 ) * viewMatrix ).xyz;
+	vec2 uv = ( w.xz - cloudShadowParams.xz ) * cloudShadowParams.y;
+	float edge = smoothstep( 0.5, 0.4, max( abs( uv.x ), abs( uv.y ) ) );
+	return mix( 1.0, texture2D( cloudShadowMap, uv + 0.5 ).r, cloudShadowParams.w * edge );
+}
+` +
+    chunks.lights_pars_begin;
+
+  let lights = chunks.lights_fragment_begin as string;
+  lights = replaceOnce(
+    lights,
+    'getDirectionalLightInfo( directionalLight, directLight );',
+    'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= skyCloudShadow( geometryPosition );'
+  );
+  lights = replaceOnce(
+    lights,
+    'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );',
+    `vec3 skyFill = getLightProbeIrradiance( lightProbe, geometryNormal );
+		irradiance += mix( skyFill, dot( skyFill, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.0, 0.99, 0.97 ), 0.85 * skyHallMask( geometryPosition ) );`
+  );
+  chunks.lights_fragment_begin = lights;
+
+  for (const name of ['standard', 'physical', 'lambert', 'phong', 'toon'] as const) {
+    const uniforms = THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>;
+    uniforms.cloudShadowParams = { value: CLOUD_SHADOW_PARAMS };
+    uniforms.cloudShadowMap = { value: CLOUD_SHADOW_TARGET.texture };
+  }
+}
+
+applyPatch();

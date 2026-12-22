@@ -1,15 +1,12 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Sky } from '@react-three/drei';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode } from '../types';
-import { SUN_DIR } from '../utils/lighting';
-import { ENV, rtSkyVisible } from '../utils/envState';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -159,36 +156,9 @@ const PostProcessingPipeline: React.FC = () => {
 };
 
 /**
- * drei's physical Sky following the day cycle's sun. Hidden at night / under overcast, where the
- * gradient dome from EnvironmentLights takes over.
- */
-const DayCycleSky: React.FC = () => {
-  const ref = useRef<React.ElementRef<typeof Sky>>(null);
-  useFrame(() => {
-    const sky = ref.current;
-    if (!sky) return;
-    sky.visible = rtSkyVisible(true);
-    const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
-    uniforms?.sunPosition?.value.set(ENV.sunDir[0], ENV.sunDir[1], ENV.sunDir[2]);
-  });
-  return (
-    <Sky
-      ref={ref}
-      distance={450000}
-      sunPosition={SUN_DIR}
-      turbidity={3.2}
-      rayleigh={0.8}
-      mieCoefficient={0.004}
-      mieDirectionalG={0.82}
-    />
-  );
-};
-
-/**
  * Complete Real-Time Ray-Tracing Visual Suite:
- * (IBL environment lives in SceneEnvironment and is shared with the default mode)
- * 1. Physically-based Rayleigh/Mie atmospheric Sky outside over Smardzów
- * 2. Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + tone-mapped Output
+ * (the sky and the IBL live in SkyDome / SceneEnvironment and are shared with the default mode)
+ * Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + tone-mapped Output
  */
 export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
   enabled,
@@ -198,11 +168,5 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
 
   const usePostFx = cameraMode !== '2d';
 
-  return (
-    <>
-      {cameraMode !== '2d' && <DayCycleSky />}
-
-      {usePostFx && <PostProcessingPipeline />}
-    </>
-  );
+  return usePostFx ? <PostProcessingPipeline /> : null;
 });

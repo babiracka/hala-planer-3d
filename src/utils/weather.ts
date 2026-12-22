@@ -16,7 +16,22 @@ export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'cloudy', 'rain',
 
 export type PrecipKind = 'none' | 'rain' | 'snow';
 
+/** Shape and mood of the cloud layer (heights in km) */
+export interface CloudLook {
+  /** Share of the sky filled by cloud volume, 0..1 (drives the noise threshold) */
+  coverage: number;
+  /** Optical density multiplier */
+  density: number;
+  base: number;
+  thickness: number;
+  /** 0 = flat stratus sheet, 1 = towering cumulus */
+  cumulus: number;
+  /** How much passing clouds dim the direct light on the ground */
+  shadow: number;
+}
+
 export interface WeatherPreset extends PaletteWeather {
+  clouds: CloudLook;
   label: string;
   precip: PrecipKind;
   /** 0..1 share of the particle budget in use */
@@ -32,6 +47,7 @@ export interface WeatherPreset extends PaletteWeather {
 export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   clear: {
     label: 'Słońce',
+    clouds: { coverage: 0.23, density: 1, base: 1.4, thickness: 1.2, cumulus: 1, shadow: 0.55 },
     cloudCover: 0,
     sunMul: 1,
     fogNear: 150,
@@ -45,6 +61,7 @@ export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   },
   cloudy: {
     label: 'Pochmurno',
+    clouds: { coverage: 0.68, density: 1, base: 1.2, thickness: 1.3, cumulus: 0.65, shadow: 0.5 },
     cloudCover: 0.8,
     sunMul: 0.38,
     fogNear: 120,
@@ -58,6 +75,7 @@ export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   },
   rain: {
     label: 'Deszcz',
+    clouds: { coverage: 0.84, density: 1.1, base: 0.9, thickness: 1.7, cumulus: 0.3, shadow: 0.25 },
     cloudCover: 1,
     sunMul: 0.16,
     fogNear: 50,
@@ -71,6 +89,7 @@ export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   },
   storm: {
     label: 'Burza',
+    clouds: { coverage: 0.86, density: 1.7, base: 0.75, thickness: 3.2, cumulus: 0.8, shadow: 0.3 },
     cloudCover: 1,
     sunMul: 0.08,
     fogNear: 35,
@@ -84,6 +103,7 @@ export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   },
   fog: {
     label: 'Mgła',
+    clouds: { coverage: 0.85, density: 0.7, base: 0.6, thickness: 0.6, cumulus: 0.1, shadow: 0 },
     cloudCover: 0.7,
     sunMul: 0.3,
     fogNear: 4,
@@ -97,6 +117,7 @@ export const WEATHER_PRESETS: Record<WeatherKind, WeatherPreset> = {
   },
   snow: {
     label: 'Śnieg',
+    clouds: { coverage: 0.95, density: 0.8, base: 0.8, thickness: 1.2, cumulus: 0.15, shadow: 0.15 },
     cloudCover: 0.95,
     sunMul: 0.25,
     fogNear: 30,
