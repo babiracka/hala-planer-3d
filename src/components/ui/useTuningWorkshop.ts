@@ -5,6 +5,7 @@ import { getGroundY } from '../../utils/geometry';
 import { localPlayerPose } from '../../utils/playerPresence';
 import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { STYLE_KEYS, StyleChoiceKey } from '../../utils/carStyle';
 import { isUiModalOpen } from '../../utils/uiModal';
 import type { WorkshopFocus } from '../WorkshopCamera';
 import type { TuningCategory } from './TuningWorkshop';
@@ -33,6 +34,7 @@ const CATEGORY_VIEW: Record<TuningCategory, View> = {
   engine: 'front',
   lips: 'front',
   aero: 'rear',
+  glass: 'front',
 };
 /** The camera goes to the body kit part that was just changed */
 const KIT_VIEW: Record<KitPartId, View> = {
@@ -42,6 +44,16 @@ const KIT_VIEW: Record<KitPartId, View> = {
   hoodScoop: 'front',
   wing: 'rear',
   spoiler: 'rear',
+  fenders: 'side',
+};
+const STYLE_VIEW: Record<StyleChoiceKey, View> = {
+  banner: 'front',
+  bannerColor: 'front',
+  sideDecal: 'side',
+  rearDecal: 'rear',
+  windowTint: 'side',
+  caliper: 'wheel',
+  neon: 'overview',
 };
 
 /** How often the nearest lift is looked up while walking (ms) */
@@ -168,6 +180,8 @@ export function useTuningWorkshop({
       const after = resolveTuning(tuning);
       const changed = KIT_PARTS.filter(({ id }) => before[id] !== after[id] || before[kitFinishKey(id)] !== after[kitFinishKey(id)]);
       if (changed.length === 1) setView(KIT_VIEW[changed[0].id]);
+      const style = STYLE_KEYS.filter((key) => before[key] !== after[key]);
+      if (changed.length === 0 && style.length === 1) setView(STYLE_VIEW[style[0]]);
       onUpdateObject(carId, { tuning });
     },
     [car?.tuning, carId, onUpdateObject]

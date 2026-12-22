@@ -23,6 +23,7 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
+import { carLightFlags, localCarLights, publishLocalCarLights } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -876,6 +877,7 @@ const WalkthroughController: React.FC<{
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
     if (!localCarSampleRef.current || now - lastNetSendTime.current < 0.05) return;
     lastNetSendTime.current = now;
+    const lights = localCarLights.carId === carId ? localCarLights.flags : 0;
     const b = bogdanRuntime;
     const shuttle = b.bogdanId && b.phase !== 'idle' && b.phase !== 'prompt';
     localCarSampleRef.current({
@@ -892,6 +894,7 @@ const WalkthroughController: React.FC<{
       vz,
       speed: Math.hypot(vx, vz),
       engine: [localEngine.gear, Math.round(localEngine.rpm), Math.round(localEngine.load * 100) / 100],
+      ...(lights ? { lights } : null),
       ...(shuttle
         ? { rig: rigPacket(b.bogdanId!, b.bx, b.bz, b.bRotY) }
         : rig.hitch === carId ? { rig: rigPacket(carId, ds.x, ds.z, ds.rotY) } : null),
@@ -1456,6 +1459,7 @@ const WalkthroughController: React.FC<{
 
       let crankShakeX = 0;
       let crankShakeY = 0;
+      publishLocalCarLights(activeCarId, 0);
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
@@ -1630,6 +1634,9 @@ const WalkthroughController: React.FC<{
 
       // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
       stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+      // The Trabant goes nowhere, but its brake pedal works
+      const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
+      publishLocalCarLights(activeCarId, lights);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -2494,6 +2501,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         carOccupants={carOccupants}
         carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
+        gateOpen={gateOpen}
       />
       <WeatherEffects cameraMode={cameraMode} />
 

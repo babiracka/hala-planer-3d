@@ -69,6 +69,7 @@ import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
+import { sanitizeCarLights } from './utils/carLights';
 import { isAway } from './utils/s67';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
@@ -976,6 +977,7 @@ export function App() {
           existing.vz = packet.vz;
           existing.speed = packet.speed;
           existing.engine = sanitizeRemoteEngine(packet.engine);
+          existing.lights = sanitizeCarLights(packet.lights);
           existing.lastUpdateMs = now;
         } else {
           map.set(packet.carId, {
@@ -998,6 +1000,7 @@ export function App() {
             yawRate: 0,
             speed: packet.speed,
             engine: sanitizeRemoteEngine(packet.engine),
+            lights: sanitizeCarLights(packet.lights),
             lastUpdateMs: now,
           });
         }
