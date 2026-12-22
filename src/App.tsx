@@ -817,6 +817,7 @@ export function App() {
           existing.isDrifting = packet.isDrifting;
           existing.rearWheelSlip = packet.rearWheelSlip;
           existing.frontWheelSlip = packet.frontWheelSlip;
+          existing.wheelSlip = packet.wheelSlip;
           existing.vx = packet.vx;
           existing.vz = packet.vz;
           existing.speed = packet.speed;
@@ -837,6 +838,7 @@ export function App() {
             isDrifting: packet.isDrifting,
             rearWheelSlip: packet.rearWheelSlip,
             frontWheelSlip: packet.frontWheelSlip,
+            wheelSlip: packet.wheelSlip,
             vx: packet.vx,
             vz: packet.vz,
             speed: packet.speed,

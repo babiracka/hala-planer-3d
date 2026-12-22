@@ -1,0 +1,241 @@
+import type { CarDriftSpec, DriftCarState } from './driftPhysics';
+
+/**
+ * Load transfer, tyre grip budget and differential. The engine side only hands over its pull
+ * (m/s^2); this file decides how much of it reaches the ground, which wheels spin and how much
+ * cornering grip is left. Closed form, no wheel-speed integration, no allocation.
+ */
+
+/** Open: the lighter wheel limits both. Limited slip: the other wheel gets a multiple. Welded: both turn together. */
+export const Differential = { Open: 0, Limited: 1, Welded: 2 } as const;
+export type DifferentialKind = 0 | 1 | 2;
+
+/** How rigidly the two driven wheels are tied together (drives the keyboard drift aids too) */
+export const DIFF_LOCK: readonly number[] = [0, 0.75, 1];
+
+/** Torque the gripping wheel gets as a multiple of the slipping one, plus a fixed preload (m/s^2) */
+const DIFF_BIAS: readonly number[] = [1, 4, Infinity];
+const DIFF_PRELOAD: readonly number[] = [0.35, 1.5, 0];
+/** Surplus pull (m/s^2) that spins both wheels of a limited-slip axle */
+const LSD_GRAB = 3.5;
+/** ...and they let go more gently than a welded axle */
+const LSD_SIDE_LOSS = 0.85;
+/** Resistance to turning because the driven wheels cannot differ in speed */
+const DIFF_SCRUB: readonly number[] = [0, 0.22, 1];
+/** Same on the gas: the tyres are busy pulling */
+const DIFF_SCRUB_POWER: readonly number[] = [0, 0.15, 0.2];
+
+const G = 9.81;
+/** Longitudinal grip of one axle at its static load (m/s^2 of car acceleration) */
+const AXLE_TRACTION = 8.6;
+/** Centre of gravity height as a share of the body height */
+const CG_SHARE = 0.36;
+/** Weight of the engine and gearbox sits right on the driven axle of a front-wheel-drive car */
+const FWD_TRACTION = 1.2;
+/** A tyre spinning sideways grips this much less, so a slide under power keeps going until you lift */
+const SPIN_GRIP_LOSS = 0.5;
+/** Share of that loss when the tyre spins going straight ahead (launch) */
+const STRAIGHT_SPIN_SHARE = 0.42;
+/** Spin of a tyre that has only just let go (0..1) */
+const SPIN_START = 0.4;
+/** Cornering grip a spinning tyre loses: base + share of the car's `throttleOversteer` */
+const SIDE_LOSS_BASE = 0.4;
+const SIDE_LOSS_SPEC = 0.7;
+/** AWD with a locked rear axle: pull left for the front wheels */
+const LOCKED_FRONT_SHARE = 0.055;
+/** How fast a wheel flares up / bites again (1/s) */
+const SPIN_RATE = 14;
+/** How fast the body leans onto the loaded wheels (1/s) */
+const LOAD_RATE = 9;
+
+/** Result of the last `stepTires` call (module scratch, valid until the next one) */
+export const TIRES = {
+  /** Engine pull that reaches the ground (m/s^2) */
+  thrust: 0,
+  /** Cornering grip multipliers of the axles */
+  frontLat: 1,
+  rearLat: 1,
+  /** Yaw torque of the tied driven wheels, as lateral-force-like units times metres */
+  scrubYaw: 0,
+  /** 0..1, both rear wheels slipping under power */
+  rearSpin: 0,
+};
+
+/** Grip limits of the wheels this step: FL, FR, RL, RR */
+const load = [1, 1, 1, 1];
+const cap = [0, 0, 0, 0];
+const lat = [1, 1, 1, 1];
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+/** The most an axle can put down through its differential */
+function axleLimit(left: number, diff: number): number {
+  const weak = Math.min(cap[left], cap[left + 1]);
+  const strong = Math.max(cap[left], cap[left + 1]);
+  return weak + Math.min(strong, weak * DIFF_BIAS[diff] + DIFF_PRELOAD[diff]);
+}
+
+/** Split `pull` between the two wheels of an axle; updates their spin and leftover side grip */
+function driveAxle(ds: DriftCarState, left: number, pull: number, diff: number, sideLoss: number, blend: number, kick: number): number {
+  const right = left + 1;
+  const weakI = cap[left] <= cap[right] ? left : right;
+  const strongI = weakI === left ? right : left;
+  const limit = axleLimit(left, diff);
+  const half = pull * 0.5;
+  // Below the weak wheel's limit torque splits evenly, above it the rest goes where the diff allows
+  const fWeak = Math.min(half, cap[weakI]);
+  const fStrong = Math.min(pull - fWeak, limit - cap[weakI]);
+  const over = pull - fWeak - fStrong;
+  const weakSpins = half > cap[weakI] ? 1 : 0;
+  const strongFull = fStrong >= cap[strongI] * 0.98;
+  // Surplus torque only revs up a wheel that is already past its grip
+  const flare = clamp(SPIN_START + over / Math.max(cap[weakI] + cap[strongI], 0.5), 0, 1);
+  let spinWeak = weakSpins && over > 0.02 ? flare : 0;
+  let spinStrong = over > 0.02 && strongFull ? flare : 0;
+  // Welded wheels always break loose together; the plates of a limited slip drag both along once the surplus is big
+  if (diff === Differential.Welded || (diff === Differential.Limited && over > LSD_GRAB)) {
+    spinWeak = spinStrong = over > 0.02 ? flare : 0;
+  }
+  // A clutch kick dumps the flywheel into the axle: both tied wheels light up, an open one just spins the light side
+  if (kick > spinWeak) spinWeak = kick;
+  if (kick > spinStrong && diff !== Differential.Open) spinStrong = kick;
+  const spin = ds.wheelSpin;
+  spin[weakI] += (spinWeak - spin[weakI]) * blend;
+  spin[strongI] += (spinStrong - spin[strongI]) * blend;
+  useSideGrip(weakI, fWeak, spin[weakI], sideLoss);
+  useSideGrip(strongI, fStrong, spin[strongI], sideLoss);
+  return fWeak + fStrong;
+}
+
+/** Friction ellipse: what pulling leaves for cornering; a spinning tyre keeps only a floor */
+function useSideGrip(i: number, force: number, spin: number, sideLoss: number): void {
+  const used = clamp(force / Math.max(cap[i], 0.01), 0, 1);
+  const rolling = Math.sqrt(1 - 0.5 * used * used);
+  lat[i] = rolling + (1 - sideLoss - rolling) * clamp(spin * 2, 0, 1);
+}
+
+export function stepTires(
+  ds: DriftCarState,
+  spec: CarDriftSpec,
+  /** Longitudinal surface grip under each wheel */
+  wheelLong: readonly number[],
+  /** Engine pull before any traction limit (m/s^2, 0 when off the gas) */
+  pull: number,
+  handbrake: boolean,
+  /** Clutch kick strength 0..1 */
+  kick: number,
+  vFwd: number,
+  omega: number,
+  slipFront: number,
+  slipRear: number,
+  wheelbase: number,
+  halfTrack: number,
+  carHeight: number,
+  dt: number
+): typeof TIRES {
+  const diff = spec.differential ?? Differential.Open;
+  const cg = carHeight * CG_SHARE * (spec.cgScale ?? 1);
+  const pitch = clamp((ds.loadLong * 2 * cg) / (G * wheelbase), -0.4, 0.4);
+  const roll = clamp((ds.loadLat * cg) / (G * halfTrack * (spec.trackScale ?? 1)), -0.92, 0.92);
+  // Turning left (+) leans the car onto its right wheels
+  load[0] = (1 - pitch) * (1 - roll);
+  load[1] = (1 - pitch) * (1 + roll);
+  load[2] = (1 + pitch) * (1 - roll);
+  load[3] = (1 + pitch) * (1 + roll);
+
+  const useF = Math.tanh(spec.frontStiffness * slipFront);
+  const useR = Math.tanh(spec.rearStiffness * slipRear);
+  const leftF = Math.sqrt(1 - 0.45 * useF * useF);
+  const leftR = Math.sqrt(1 - 0.45 * useR * useR);
+  const base = AXLE_TRACTION * 0.5 * (spec.traction ?? 1) * (spec.drivetrain === 'FWD' ? FWD_TRACTION : 1);
+  for (let i = 0; i < 4; i++) {
+    cap[i] = base * load[i] * wheelLong[i] * (i < 2 ? leftF : leftR) * (1 - SPIN_GRIP_LOSS * ds.wheelSpin[i] * (STRAIGHT_SPIN_SHARE + (1 - STRAIGHT_SPIN_SHARE) * Math.abs(i < 2 ? useF : useR)));
+    lat[i] = 1;
+  }
+
+  const sideLoss = clamp(SIDE_LOSS_BASE + SIDE_LOSS_SPEC * spec.throttleOversteer, 0, 0.85) * (diff === Differential.Limited ? LSD_SIDE_LOSS : 1);
+  const blend = 1 - Math.exp(-SPIN_RATE * dt);
+  let toFront = spec.drivetrain === 'FWD' ? pull : 0;
+  let toRear = spec.drivetrain === 'FWD' ? 0 : pull;
+  if (spec.drivetrain === 'AWD') {
+    // Viscous centre: rear-biased when the rear axle is locked up, and it feeds the axle that still grips
+    toFront = pull * (diff === Differential.Open ? 0.45 : LOCKED_FRONT_SHARE);
+    toRear = pull - toFront;
+    const spareF = Math.max(0, axleLimit(0, Differential.Open) - toFront);
+    const spareR = Math.max(0, axleLimit(2, diff) - toRear);
+    const moveF = Math.min(spareF, Math.max(0, toRear - axleLimit(2, diff)) * (diff === Differential.Open ? 0.8 : 0.1));
+    const moveR = Math.min(spareR, Math.max(0, toFront - axleLimit(0, Differential.Open)) * 0.8);
+    toFront += moveF - moveR;
+    toRear += moveR - moveF;
+  }
+  if (handbrake) toRear *= 0.3; // the rears are locked, only a slipping clutch pushes
+  // AWD keeps an open front diff: the workshop part goes into the rear axle
+  const frontDiff = spec.drivetrain === 'FWD' ? diff : Differential.Open;
+  TIRES.thrust =
+    driveAxle(ds, 0, toFront, frontDiff, sideLoss * 0.6, blend, spec.drivetrain === 'FWD' ? kick : 0) + driveAxle(ds, 2, toRear, diff, sideLoss, blend, spec.drivetrain === 'FWD' ? 0 : kick);
+
+  // The outer wheel does most of the cornering, so losing the inner one costs little
+  TIRES.frontLat = ((load[0] * lat[0] + load[1] * lat[1]) / (load[0] + load[1])) * (1 - pitch * 0.35);
+  TIRES.rearLat = ((load[2] * lat[2] + load[3] * lat[3]) / (load[2] + load[3])) * (1 + pitch * 0.35);
+  TIRES.rearSpin = Math.min(ds.wheelSpin[2], ds.wheelSpin[3]);
+
+  // Tied wheels want to roll straight; once they spin or slide sideways there is nothing left to resist with
+  const d = spec.drivetrain === 'FWD' ? 0 : 2;
+  const speedGap = Math.tanh((omega * halfTrack) / Math.max(Math.abs(vFwd), 1) / 0.06);
+  const grip = (cap[d] + cap[d + 1]) * (1 - Math.min(ds.wheelSpin[d], ds.wheelSpin[d + 1]));
+  TIRES.scrubYaw = handbrake ? 0 : -speedGap * grip * halfTrack * (pull > 0 ? DIFF_SCRUB_POWER : DIFF_SCRUB)[diff];
+  return TIRES;
+}
+
+/** Low speed: how much of the steering a tied axle lets through (parking a welded car needs more room) */
+export function lowSpeedSteerShare(spec: CarDriftSpec, steer: number): number {
+  return 1 - 0.24 * DIFF_SCRUB[spec.differential ?? 0] * Math.min(1, Math.abs(steer) / 0.3);
+}
+
+/** Lean the car on its wheels from the accelerations its tyres have just made (never from impacts) */
+export function settleLoads(ds: DriftCarState, aLong: number, aLat: number, dt: number): void {
+  const k = 1 - Math.exp(-LOAD_RATE * dt);
+  ds.loadLong += (clamp(aLong, -14, 14) - ds.loadLong) * k;
+  ds.loadLat += (clamp(aLat, -16, 16) - ds.loadLat) * k;
+}
+
+/** Slip of every wheel 0..1 for smoke, marks, sound and wheel spin: only wheels that really slide */
+export function updateWheelSlip(
+  ds: DriftCarState,
+  spec: CarDriftSpec,
+  handbrake: boolean,
+  speed: number,
+  wheelbase: number,
+  halfTrack: number
+): void {
+  const out = ds.wheelSlip;
+  const lf = wheelbase * 0.48;
+  const lr = wheelbase * 0.52;
+  // Sideways speed of each axle beyond what a rolling tyre covers with its normal slip angle
+  const cs = Math.cos(ds.steer);
+  const sn = Math.sin(ds.steer);
+  const vf = ds.vLat + ds.yawRate * lf;
+  const slideF = Math.abs(vf * cs - ds.vFwd * sn) - 0.2 * speed;
+  const slideR = Math.abs(ds.vLat - ds.yawRate * lr) - 0.17 * speed;
+  const moving = speed > 1.2 && ds.vFwd > -0.2;
+  // Front tyres pushing wide at full lock only squeal a little: no marks, no smoke
+  const latF = moving ? clamp((slideF - 0.2) / 3, 0, 1) * 0.4 : 0;
+  const latR = moving ? clamp((slideR - 0.2) / 3, 0, 1) : 0;
+  const locked = handbrake && speed > 1.6 ? 0.88 : 0;
+  // A welded axle scuffs its tyres in every tight, slow corner
+  const scrub =
+    speed > 0.8
+      ? 0.3 * DIFF_SCRUB[spec.differential ?? 0] * Math.min(1, (Math.abs(ds.yawRate) * halfTrack) / Math.max(speed, 1) / 0.12)
+      : 0;
+  const tiedFront = spec.drivetrain === 'FWD';
+  for (let i = 0; i < 4; i++) {
+    const front = i < 2;
+    let s = Math.max(front ? latF : Math.max(latR, locked), ds.wheelSpin[i] * 0.95);
+    if (front === tiedFront) s = Math.max(s, scrub);
+    out[i] = clamp(s, 0, 1);
+  }
+  ds.frontWheelSlip = Math.max(out[0], out[1]);
+  ds.rearWheelSlip = Math.max(out[2], out[3]);
+}
