@@ -11,6 +11,7 @@ import {
   MAX_DENTS,
   MAX_DENT_DEPTH,
   PartStatus,
+  applyCarImpact,
   exportCarDamageState,
   forEachCarDamage,
   importCarDamageState,
@@ -18,21 +19,24 @@ import {
   repairCar,
   subscribeCarDamage,
 } from './carDamage';
-import type { MultiplayerManager } from './multiplayer';
-import { loadRoomSession } from './roomSession';
+import type { DamageSyncRole, MultiplayerManager } from './multiplayer';
+import { loadRoomDamage, saveRoomDamage } from './roomSession';
 
 /**
  * Car damage sync between the players in a room.
  *
  * - Authority: whoever changed a car's damage locally (the driver who crashed, the player who
- *   hit a parked car, anyone pressing "Napraw") publishes that car's COMPLETE state. Impacts
- *   are only counted by the player driving the car that collided (Scene.tsx skips cars that
- *   another player drives), so one crash is never counted twice.
- * - Wire: `car_damage` = one car's full state + (rev, origin). Full state, not deltas: applying
- *   it twice or losing an older one does no harm. Higher (rev, origin) wins, so concurrent
- *   changes to one car converge to the same state everywhere.
- * - Host relays every change and hands joining guests `car_damage_all` (also after a reload).
- *   The host keeps the room's damage in sessionStorage, so it survives the host's own reload.
+ *   hit a parked car, anyone repairing) publishes that car's COMPLETE state.
+ * - Ramming a car another player drives: the attacker only sends `car_hit` to its driver, whose
+ *   client applies the impact and publishes the result. (The driver can't notice it alone: the
+ *   attacker's car is stopped before the two overlap on the driver's screen.)
+ * - Wire: `car_damage` = one car's full state + stamp (gen, rev, origin). Full state, not deltas:
+ *   applying it twice or losing an older one does no harm. The higher stamp wins, so concurrent
+ *   changes converge. A repair starts a new `gen`, so damage from before it, however late, never
+ *   undoes it. Repairing an intact car changes nothing and sends nothing.
+ * - Host relays what it accepted and answers an outdated change with the current state. Joining
+ *   guests get `car_damage_all`. The host keeps the room's damage in sessionStorage, so it
+ *   survives the host's own reload.
  * - Local changes are found by diffing each car's exported state against the last one synced,
  *   so carDamage.ts needs no multiplayer hooks; remote imports update that baseline (no echo).
  */
@@ -42,7 +46,10 @@ const SEND_INTERVAL_MS = 150;
 const MIN_SEND_DELAY_MS = 60;
 /** Impacts / launches older than this are not replayed by receivers */
 const LAUNCH_FRESH_SEC = 0.8;
-const STORAGE_KEY = 'smardzow_room_damage_v1';
+/** Dents travel as integers (value * DENT_WIRE_SCALE): much smaller than doubles */
+const DENT_WIRE_SCALE = 1000;
+/** The same car is reported as hit again within this window (s) only if the new hit is harder */
+const HIT_REPEAT_WINDOW_SEC = 0.35;
 const MAX_CARS = 64;
 const MAX_ID_LEN = 80;
 
@@ -55,27 +62,42 @@ export function setDebrisPoseProvider(provider: DebrisPoseProvider | null): void
   debrisPoseProvider = provider;
 }
 
-interface DamageWireEntry {
-  carId: string;
+/** Orders the states of one car: higher gen (repairs so far), then rev, then origin wins */
+interface DamageStamp {
+  gen: number;
   rev: number;
   origin: string;
+}
+
+interface DamageWireEntry extends DamageStamp {
+  carId: string;
   kind: ObjectKind;
   zones: number[];
   /** partId -> [status, health]; parts not listed are intact */
   parts: Record<string, [number, number]>;
+  /** Car-local dents, integers: see DENT_WIRE_SCALE */
   dents: number[];
   impact?: CarImpactInfo;
   /** partId -> pose (7: lying still; 13: launch with velocity), debris container space */
   debris?: Record<string, number[]>;
 }
 
-interface RevStamp {
-  rev: number;
-  origin: string;
+/** Ramming a car another player drives, sent to that driver */
+export interface CarHit {
+  carId: string;
+  kind: ObjectKind;
+  localDirX: number;
+  localDirZ: number;
+  speed: number;
+  vx: number;
+  vz: number;
+  worldDirX: number;
+  worldDirZ: number;
 }
 
-const revs = new Map<string, RevStamp>();
-/** Signature of each car's state as last synced (sent or received) */
+/** Kept for cars that are gone too: the same id may come back (layout reset) */
+const stamps = new Map<string, DamageStamp>();
+/** Signature of each car's state as last synced (sent or received); '' = intact */
 const syncedSig = new Map<string, string>();
 
 // === Sanitizing (everything from the wire or storage is untrusted) ===
@@ -124,18 +146,22 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
   const dentsRaw = Array.isArray(r.dents) ? r.dents : [];
   if (dentsRaw.length > MAX_DENTS * DENT_STRIDE) return null;
   const dents: number[] = [];
+  const dent = (k: number, min: number, max: number, def = 0) => {
+    const v = dentsRaw[k];
+    return num(typeof v === 'number' ? v / DENT_WIRE_SCALE : v, min, max, def);
+  };
   const dentCount = Math.floor(dentsRaw.length / DENT_STRIDE);
   for (let i = 0; i < dentCount; i++) {
     const o = i * DENT_STRIDE;
     dents.push(
-      num(dentsRaw[o], -10, 10),
-      num(dentsRaw[o + 1], -1, 6),
-      num(dentsRaw[o + 2], -10, 10),
-      num(dentsRaw[o + 3], -1, 1),
-      num(dentsRaw[o + 4], -1, 1, 1),
-      num(dentsRaw[o + 5], 0.05, 1.1, 0.4),
-      num(dentsRaw[o + 6], 0, MAX_DENT_DEPTH),
-      num(dentsRaw[o + 7], 0, 1)
+      dent(o, -10, 10),
+      dent(o + 1, -1, 6),
+      dent(o + 2, -10, 10),
+      dent(o + 3, -1, 1),
+      dent(o + 4, -1, 1, 1),
+      dent(o + 5, 0.05, 1.1, 0.4),
+      dent(o + 6, 0, MAX_DENT_DEPTH),
+      dent(o + 7, 0, 1)
     );
   }
 
@@ -163,6 +189,7 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
 
   return {
     carId: r.carId,
+    gen: Math.floor(num(r.gen, 0, 1e9)),
     rev: Math.floor(num(r.rev, 0, 1e9)),
     origin: typeof r.origin === 'string' ? r.origin.slice(0, MAX_ID_LEN) : '',
     kind: r.kind,
@@ -171,6 +198,24 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
     dents,
     impact,
     debris,
+  };
+}
+
+function sanitizeHit(raw: unknown): CarHit | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.carId !== 'string' || r.carId.length === 0 || r.carId.length > MAX_ID_LEN) return null;
+  if (!isCarKind(r.kind)) return null;
+  return {
+    carId: r.carId,
+    kind: r.kind,
+    localDirX: num(r.localDirX, -1, 1),
+    localDirZ: num(r.localDirZ, -1, 1),
+    speed: num(r.speed, 0, 80),
+    vx: num(r.vx, -80, 80),
+    vz: num(r.vz, -80, 80),
+    worldDirX: num(r.worldDirX, -1, 1),
+    worldDirZ: num(r.worldDirZ, -1, 1),
   };
 }
 
@@ -188,13 +233,17 @@ function sanitizeSnapshot(raw: unknown): DamageWireEntry[] | null {
 
 // === Local state <-> wire ===
 
+/** '' for an intact car, whether it has a state or not */
 function signature(snap: CarDamageSnapshot | null): string {
-  return snap ? JSON.stringify(snap) : '';
+  if (!snap) return '';
+  const intact =
+    snap.dents.length === 0 && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
+  return intact ? '' : JSON.stringify(snap);
 }
 
 const round = (v: number, k: number) => Math.round(v * k) / k;
 
-function toEntry(carId: string, snap: CarDamageSnapshot, stamp: RevStamp): DamageWireEntry {
+function toEntry(carId: string, snap: CarDamageSnapshot, stamp: DamageStamp): DamageWireEntry {
   const parts: Record<string, [number, number]> = {};
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (snap.status[i] !== PartStatus.Attached || snap.health[i] < 1) {
@@ -203,12 +252,13 @@ function toEntry(carId: string, snap: CarDamageSnapshot, stamp: RevStamp): Damag
   }
   return {
     carId,
+    gen: stamp.gen,
     rev: stamp.rev,
     origin: stamp.origin,
     kind: snap.kind,
     zones: snap.zones.map((z) => round(z, 1e4)),
     parts,
-    dents: snap.dents,
+    dents: snap.dents.map((v) => Math.round(v * DENT_WIRE_SCALE)),
   };
 }
 
@@ -231,10 +281,14 @@ function fromEntry(e: DamageWireEntry): { snap: CarDamageSnapshot; debris: (Debr
   return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents }, debris };
 }
 
-function newer(a: RevStamp, b: RevStamp | undefined): boolean {
+function newer(a: DamageStamp, b: DamageStamp | undefined): boolean {
   if (!b) return true;
-  return a.rev > b.rev || (a.rev === b.rev && a.origin > b.origin);
+  if (a.gen !== b.gen) return a.gen > b.gen;
+  if (a.rev !== b.rev) return a.rev > b.rev;
+  return a.origin > b.origin;
 }
+
+const NO_STAMP: DamageStamp = { gen: 0, rev: 0, origin: '' };
 
 /** Every car's damage, with the poses of detached parts lying around */
 function buildSnapshot(): { cars: DamageWireEntry[] } {
@@ -243,7 +297,7 @@ function buildSnapshot(): { cars: DamageWireEntry[] } {
     if (cars.length >= MAX_CARS) return;
     const snap = exportCarDamageState(carId);
     if (!snap) return;
-    const entry = toEntry(carId, snap, revs.get(carId) ?? { rev: 0, origin: '' });
+    const entry = toEntry(carId, snap, stamps.get(carId) ?? NO_STAMP);
     for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
       if (snap.status[i] !== PartStatus.Detached) continue;
       const pose = debrisPoseProvider?.(carId, i);
@@ -264,8 +318,8 @@ function markSynced(carId: string): void {
 
 /** A remote car state: apply it if it is newer than ours. Returns true if applied. */
 function applyEntry(e: DamageWireEntry, force: boolean): boolean {
-  const stamp = { rev: e.rev, origin: e.origin };
-  if (!force && !newer(stamp, revs.get(e.carId))) return false;
+  const stamp = { gen: e.gen, rev: e.rev, origin: e.origin };
+  if (!force && !newer(stamp, stamps.get(e.carId))) return false;
   const { snap, debris } = fromEntry(e);
   applyingRemote = true;
   try {
@@ -273,7 +327,7 @@ function applyEntry(e: DamageWireEntry, force: boolean): boolean {
   } finally {
     applyingRemote = false;
   }
-  revs.set(e.carId, stamp);
+  stamps.set(e.carId, stamp);
   markSynced(e.carId);
   return true;
 }
@@ -281,6 +335,7 @@ function applyEntry(e: DamageWireEntry, force: boolean): boolean {
 /** The room's damage replaces ours entirely: cars it doesn't mention are intact */
 function applySnapshot(entries: DamageWireEntry[]): void {
   const listed = new Set<string>();
+  stamps.clear();
   for (const e of entries) {
     listed.add(e.carId);
     applyEntry(e, true);
@@ -295,87 +350,68 @@ function applySnapshot(entries: DamageWireEntry[]): void {
   } finally {
     applyingRemote = false;
   }
-  for (const carId of stale) {
-    revs.delete(carId);
-    markSynced(carId);
-  }
+  for (const carId of stale) markSynced(carId);
 }
 
-function loadStoredSnapshot(roomCode: string): DamageWireEntry[] | null {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { roomCode?: unknown; snapshot?: unknown };
-    if (!parsed || parsed.roomCode !== roomCode) return null;
-    return sanitizeSnapshot(parsed.snapshot);
-  } catch {
-    return null;
-  }
+let sendHit: ((hit: CarHit) => void) | null = null;
+const recentHits = new Map<string, { time: number; speed: number }>();
+
+/** We rammed a car another player drives: its driver decides what that does to it */
+export function reportRemoteCarHit(hit: CarHit): void {
+  const now = performance.now() / 1000;
+  const last = recentHits.get(hit.carId);
+  if (last && now - last.time < HIT_REPEAT_WINDOW_SEC && hit.speed <= last.speed) return;
+  recentHits.set(hit.carId, { time: now, speed: hit.speed });
+  sendHit?.(hit);
 }
 
-/**
- * Wire car damage into a multiplayer manager. Returns the cleanup.
- * Call once, right after the manager is created (before a stored room is resumed).
- */
-export function attachDamageSync(manager: MultiplayerManager): () => void {
-  /** Room the current baseline belongs to; null = not in a room */
-  let room: string | null = null;
-  /** Guest: got the room's damage (car_damage_all) since joining */
+export interface DamageSync {
+  /** Host coming back after a reload: the room's damage as it was. Call once its layout is restored. */
+  restoreHostedRoom: (roomCode: string) => void;
+  detach: () => void;
+}
+
+/** Wire car damage into a multiplayer manager. Call once, right after the manager is created. */
+export function attachDamageSync(manager: MultiplayerManager): DamageSync {
+  let role: DamageSyncRole | null = null;
+  /** Local changes may be published. Guest: only after the room's damage (car_damage_all) arrived */
   let ready = false;
   let sendTimer: number | null = null;
   let persistTimer: number | null = null;
   let lastSendAt = 0;
+  let sentCount = 0;
 
-  /** Notice entering / leaving a room: a host's current damage becomes the room's baseline */
-  const refreshRoom = (): string | null => {
-    const code = manager.isInRoom() ? manager.getRoomCode() : null;
-    if (code !== room) {
-      room = code;
-      ready = code !== null && manager.isRoomHost();
-      if (ready) forEachCarDamage((_, carId) => markSynced(carId));
-    }
-    return room;
-  };
-
-  /** `atUnload`: the manager may already have dropped its peer, use the room known so far */
-  const persist = (atUnload = false) => {
+  const persist = () => {
     persistTimer = null;
-    const code = atUnload ? room : refreshRoom();
-    if (!code || !manager.isHostRole()) return;
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ roomCode: code, snapshot: buildSnapshot() }));
-    } catch {
-      // ignore (quota / private mode)
-    }
+    const roomCode = manager.getRoomCode();
+    if (role === 'host' && roomCode) saveRoomDamage(roomCode, buildSnapshot());
   };
   const schedulePersist = () => {
-    if (persistTimer === null) persistTimer = window.setTimeout(() => persist(), 500);
+    if (role === 'host' && persistTimer === null) persistTimer = window.setTimeout(persist, 500);
   };
 
   const flush = () => {
     sendTimer = null;
     lastSendAt = performance.now();
-    if (!refreshRoom() || !ready) return;
+    if (!ready) return;
     const origin = manager.getLocalPeerId() ?? '';
     const nowSec = performance.now() / 1000;
-    // Forget cars whose state is gone (pruned with the layout on every peer alike)
+    // Cars pruned with the layout (on every peer alike)
     for (const carId of Array.from(syncedSig.keys())) {
-      if (!peekCarDamage(carId)) {
-        syncedSig.delete(carId);
-        revs.delete(carId);
-      }
+      if (!peekCarDamage(carId)) syncedSig.delete(carId);
     }
     forEachCarDamage((state, carId) => {
       const snap = exportCarDamageState(carId);
       if (!snap) return;
       const sig = signature(snap);
-      if (sig === syncedSig.get(carId)) return;
+      if (sig === (syncedSig.get(carId) ?? '')) return;
       syncedSig.set(carId, sig);
-      const stamp = { rev: (revs.get(carId)?.rev ?? 0) + 1, origin };
-      revs.set(carId, stamp);
+      const prev = stamps.get(carId) ?? NO_STAMP;
+      const stamp = sig === '' ? { gen: prev.gen + 1, rev: 0, origin } : { gen: prev.gen, rev: prev.rev + 1, origin };
+      stamps.set(carId, stamp);
       const entry = toEntry(carId, snap, stamp);
       const li = state.lastImpact;
-      if (nowSec - li.time < LAUNCH_FRESH_SEC) {
+      if (sig !== '' && nowSec - li.time < LAUNCH_FRESH_SEC) {
         entry.impact = {
           age: round(nowSec - li.time, 1e3),
           carVx: round(li.carVx, 1e3),
@@ -390,69 +426,90 @@ export function attachDamageSync(manager: MultiplayerManager): () => void {
         if (!launch || snap.status[i] !== PartStatus.Detached || nowSec - launch.time > LAUNCH_FRESH_SEC) return;
         (entry.debris ??= {})[DAMAGE_PART_IDS[i]] = launch.pose.map((v) => round(v, 1e4));
       });
+      sentCount++;
       manager.sendCarDamage(entry);
     });
     schedulePersist();
   };
 
   const onLocalChange = () => {
-    if (applyingRemote) return;
-    if (!refreshRoom()) return;
-    if (sendTimer !== null) return;
+    if (applyingRemote || !ready || sendTimer !== null) return;
     const wait = Math.max(MIN_SEND_DELAY_MS, lastSendAt + SEND_INTERVAL_MS - performance.now());
     sendTimer = window.setTimeout(flush, wait);
   };
 
+  const onRemoteDamage = (data: unknown): { accepted: boolean; current?: unknown } => {
+    const e = sanitizeEntry(data);
+    if (!e) return { accepted: false };
+    if (applyEntry(e, false)) {
+      schedulePersist();
+      return { accepted: true };
+    }
+    // Outdated: what the car really looks like. No state = the car is intact (or gone)
+    const snap = exportCarDamageState(e.carId) ?? fromEntry({ ...e, zones: [0, 0, 0, 0], parts: {}, dents: [] }).snap;
+    return { accepted: false, current: toEntry(e.carId, snap, stamps.get(e.carId) ?? NO_STAMP) };
+  };
+
   manager.setDamageSyncHandler({
-    onRemoteDamage: (data) => {
-      refreshRoom();
-      const e = sanitizeEntry(data);
-      if (e && applyEntry(e, false)) schedulePersist();
+    onRoleChange: (next) => {
+      // A host's peer reports "open" again after regaining the signaling server
+      if (next === 'host' && role === 'host') return;
+      role = next;
+      ready = next === 'host';
+      if (ready) {
+        // What the hall looks like now is the room's starting point
+        forEachCarDamage((_, carId) => markSynced(carId));
+        schedulePersist();
+      }
     },
+    onRemoteDamage,
     onDamageSnapshot: (data) => {
-      refreshRoom();
       const entries = sanitizeSnapshot(data);
       if (!entries) return;
       applySnapshot(entries);
       ready = true;
     },
-    getDamageSnapshot: () => {
-      refreshRoom();
-      return buildSnapshot();
+    getDamageSnapshot: buildSnapshot,
+    onCarHit: (data) => {
+      const h = sanitizeHit(data);
+      if (!h) return;
+      const nowSec = performance.now() / 1000;
+      applyCarImpact(h.carId, h.kind, h.localDirX, h.localDirZ, h.speed, nowSec, h.vx, h.vz, h.worldDirX, h.worldDirZ);
     },
   });
+  sendHit = (hit) => manager.sendCarHit(hit.carId, hit);
   const unsubscribe = subscribeCarDamage(onLocalChange);
 
-  // Host coming back after a reload: the room's damage as it was (guests get it on rejoin)
-  const session = loadRoomSession();
-  if (session?.role === 'host') {
-    const stored = loadStoredSnapshot(session.roomCode);
-    if (stored) applySnapshot(stored);
-  }
-
   // Reload: store where the parts lie now (the last change was saved while they still flew)
-  const onPageHide = () => {
-    if (persistTimer !== null) window.clearTimeout(persistTimer);
-    persist(true);
-  };
-  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pagehide', persist);
 
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__damageSync = {
       snapshot: buildSnapshot,
-      revs: () => Object.fromEntries(revs),
+      stamps: () => Object.fromEntries(stamps),
       ready: () => ready,
+      role: () => role,
+      sent: () => sentCount,
+      /** Feed a packet in as if it came from another player */
+      inject: onRemoteDamage,
     };
   }
 
-  return () => {
-    window.removeEventListener('pagehide', onPageHide);
-    if (sendTimer !== null) window.clearTimeout(sendTimer);
-    if (persistTimer !== null) {
-      window.clearTimeout(persistTimer);
-      persist();
-    }
-    unsubscribe();
-    manager.setDamageSyncHandler(null);
+  return {
+    restoreHostedRoom: (roomCode) => {
+      const stored = sanitizeSnapshot(loadRoomDamage(roomCode));
+      if (stored) applySnapshot(stored);
+    },
+    detach: () => {
+      window.removeEventListener('pagehide', persist);
+      if (sendTimer !== null) window.clearTimeout(sendTimer);
+      if (persistTimer !== null) {
+        window.clearTimeout(persistTimer);
+        persist();
+      }
+      unsubscribe();
+      sendHit = null;
+      manager.setDamageSyncHandler(null);
+    },
   };
 }

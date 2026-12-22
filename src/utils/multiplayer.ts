@@ -150,10 +150,12 @@ type WireMessage =
       lapsCompleted: number;
       timingActive: boolean;
     }
-  /** Complete damage of one car (author -> host -> everyone else). `from`: author, set by the host */
-  | { type: 'car_damage'; data: unknown; from?: string }
+  /** Complete damage of one car (author -> host -> everyone else) */
+  | { type: 'car_damage'; data: unknown }
   /** Host -> joining guest: damage of every car in the room */
   | { type: 'car_damage_all'; data: unknown }
+  /** A player rammed a car somebody else drives (-> host -> that car's driver) */
+  | { type: 'car_hit'; carId: string; data: unknown }
   | CarStatePacket
   | PlayerPosePacket;
 
@@ -171,14 +173,23 @@ export interface RemoteLayoutEdit {
   liftHeight?: unknown;
 }
 
+export type DamageSyncRole = 'host' | 'guest';
+
 /** Car damage sync (damageSync.ts). All payloads are untrusted: sanitize them there. */
 export interface DamageSyncHandler {
-  /** One car's damage from `fromPeerId` (host: from a guest; guest: relayed by the host) */
-  onRemoteDamage: (data: unknown, fromPeerId: string) => void;
+  /** Our place in a room changed. 'guest': connected, the room's damage is still to come */
+  onRoleChange: (role: DamageSyncRole | null) => void;
+  /**
+   * One car's damage from another player. `accepted`: newer than ours, the host passes it on.
+   * `current`: the change was outdated, the host answers its author with this.
+   */
+  onRemoteDamage: (data: unknown) => { accepted: boolean; current?: unknown };
   /** Guest: the room's damage of all cars, on every (re)join */
   onDamageSnapshot: (data: unknown) => void;
   /** Host: what a joining guest gets */
   getDamageSnapshot: () => unknown;
+  /** Another player rammed the car we drive (host: also one nobody drives any more) */
+  onCarHit: (data: unknown) => void;
 }
 
 export interface MultiplayerCallbacks {
@@ -319,10 +330,27 @@ export class MultiplayerManager {
   public sendCarDamage(data: unknown): void {
     if (!this.localPeerId || !this.roomCode) return;
     if (this.isHost) {
-      this.broadcastFromHost({ type: 'car_damage', data, from: this.localPeerId });
+      this.broadcastFromHost({ type: 'car_damage', data });
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send({ type: 'car_damage', data } satisfies WireMessage);
     }
+  }
+
+  /** We rammed `carId`, driven by another player: tell its driver */
+  public sendCarHit(carId: string, data: unknown): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      this.hostRouteCarHit(carId, data);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'car_hit', carId, data } satisfies WireMessage);
+    }
+  }
+
+  private hostRouteCarHit(carId: string, data: unknown): void {
+    const driver = this.players.find((p) => p.carId === carId);
+    const conn = driver && driver.peerId !== this.localPeerId ? this.guestConns.get(driver.peerId) : undefined;
+    if (conn?.open) conn.send({ type: 'car_hit', carId, data } satisfies WireMessage);
+    else this.damageHandler?.onCarHit(data);
   }
 
   public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
@@ -553,6 +581,7 @@ export class MultiplayerManager {
   public disconnect(destroyDelayMs = 0): void {
     this.stopEnvBroadcast();
     clearHostEnvState();
+    this.damageHandler?.onRoleChange(null);
     this.clearRetryTimers();
     this.teardownPeer(destroyDelayMs);
     this.isHost = false;
@@ -661,6 +690,7 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('connected', null);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
       this.startEnvBroadcast();
+      this.damageHandler?.onRoleChange('host');
     });
 
     peer.on('connection', (conn) => {
@@ -810,8 +840,15 @@ export class MultiplayerManager {
       }
     } else if (msg.type === 'car_damage') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
-      this.damageHandler?.onRemoteDamage(msg.data, senderId);
-      this.broadcastFromHost({ type: 'car_damage', data: msg.data, from: senderId }, senderId);
+      const result = this.damageHandler?.onRemoteDamage(msg.data);
+      if (result?.accepted) {
+        this.broadcastFromHost({ type: 'car_damage', data: msg.data }, senderId);
+      } else if (result?.current) {
+        conn.send({ type: 'car_damage', data: result.current } satisfies WireMessage);
+      }
+    } else if (msg.type === 'car_hit') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      this.hostRouteCarHit(msg.carId, msg.data);
     } else if (msg.type === 'claim_car') {
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
@@ -986,6 +1023,7 @@ export class MultiplayerManager {
       // The host may have reloaded: it starts a fresh ack table and its revisions are accepted anew
       this.layoutRev = 0;
       this.editSeq = 0;
+      this.damageHandler?.onRoleChange('guest');
       conn.send({
         type: 'join',
         nickname: this.localNickname,
@@ -1027,6 +1065,7 @@ export class MultiplayerManager {
   /** The host went away (most likely reloading): wait for it instead of leaving the room */
   private startHostLostWait(): void {
     this.hostConn = null;
+    this.damageHandler?.onRoleChange(null);
     this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
     this.retryAttempt = 0;
     this.callbacks.onStatusChange('reconnecting', 'Host się przeładowuje, czekam…');
@@ -1123,9 +1162,9 @@ export class MultiplayerManager {
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
     } else if (msg.type === 'car_damage') {
-      if (typeof msg.from === 'string' && msg.from !== this.localPeerId) {
-        this.damageHandler?.onRemoteDamage(msg.data, msg.from);
-      }
+      this.damageHandler?.onRemoteDamage(msg.data);
+    } else if (msg.type === 'car_hit') {
+      this.damageHandler?.onCarHit(msg.data);
     } else if (msg.type === 'car_damage_all') {
       this.damageHandler?.onDamageSnapshot(msg.data);
     } else if (msg.type === 'env_state') {

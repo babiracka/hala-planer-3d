@@ -61,6 +61,7 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
+import { reportRemoteCarHit } from '../utils/damageSync';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
 import {
@@ -438,17 +439,33 @@ function reportCarImpact(
   if (!otherId) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
-  // Multiplayer: a car another player drives is damaged by that player's own collision check
-  if (remoteCars?.has(otherId)) return;
-  const oRot = other.rotationY;
+  const remote = remoteCars?.get(otherId);
+  const oRot = remote ? remote.interpRotY : other.rotationY;
   c = Math.cos(oRot);
   s = Math.sin(oRot);
   // Contact direction seen from the other car points back at us
+  const localDirX = -dirX * c + dirZ * s;
+  const localDirZ = -dirX * s - dirZ * c;
+  if (remote) {
+    // Multiplayer: the player driving that car applies the hit and everyone gets the result
+    reportRemoteCarHit({
+      carId: other.id,
+      kind: other.kind,
+      localDirX,
+      localDirZ,
+      speed: ds.impactSpeed,
+      vx: remote.vx,
+      vz: remote.vz,
+      worldDirX: -dirX,
+      worldDirZ: -dirZ,
+    });
+    return;
+  }
   applyCarImpact(
     other.id,
     other.kind,
-    -dirX * c + dirZ * s,
-    -dirX * s - dirZ * c,
+    localDirX,
+    localDirZ,
     ds.impactSpeed,
     now,
     preVx * 0.35,

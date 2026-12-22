@@ -829,7 +829,7 @@ export function App() {
       }
     }
     mpManagerRef.current = manager;
-    const detachDamageSync = attachDamageSync(manager);
+    const damageSync = attachDamageSync(manager);
 
     // Back in the room this tab was in before the reload (deferred: StrictMode mounts twice in dev).
     // Later mounts (dev HMR) resume whatever is stored, since the cleanup below left the room.
@@ -843,6 +843,7 @@ export function App() {
         const snapshot = loadRoomLayoutSnapshot(session.roomCode);
         const restored = snapshot ? sanitizeLayoutPayload(snapshot) : null;
         if (restored) applySyncedLayout(restored);
+        damageSync.restoreHostedRoom(session.roomCode);
         manager.createRoom(nickname, { roomCode: session.roomCode, layoutRev: session.layoutRev });
       } else {
         manager.joinRoom(session.roomCode, nickname, { resume: true });
@@ -869,7 +870,7 @@ export function App() {
       window.clearTimeout(resumeTimer);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
-      detachDamageSync();
+      damageSync.detach();
       manager.disconnect();
       mpManagerRef.current = null;
     };
