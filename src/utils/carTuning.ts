@@ -90,7 +90,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineStage: { min: 0, max: 3, step: 1 },
   exhaust: { min: 0, max: 2, step: 1 },
   ...BODY_KIT_LIMITS,
-  engineSwap: { min: 0, max: 2, step: 1 },
+  engineSwap: { min: 0, max: 3, step: 1 },
 };
 
 /**
