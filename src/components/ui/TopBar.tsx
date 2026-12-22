@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { CameraMode, TransformMode } from '../../types';
 import { useFullscreen, useIsMobile, usePwaInstall } from '../../utils/mobileControls';
+import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
 
 const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
 const GITHUB_HINT = 'Kod gry na GitHubie';
@@ -98,7 +99,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             title="Multiplayer P2P"
           >
             <Users size={14} />
-            <span>{mpConnected ? `MP ${mpPlayerCount}/8` : 'Multi'}</span>
+            <span>{mpConnected ? `MP ${mpPlayerCount}/${MAX_MULTIPLAYER_PLAYERS}` : 'Multi'}</span>
           </button>
 
           <div className="mobile-top-divider" />
@@ -372,10 +373,10 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         <button
           className={`toggle-btn mp-btn ${mpConnected ? 'active-mp' : mpOpen ? 'active' : ''}`}
           onClick={onToggleMultiplayer}
-          title="Multiplayer WebRTC P2P (do 8 graczy)"
+          title={`Multiplayer WebRTC P2P (do ${MAX_MULTIPLAYER_PLAYERS} graczy)`}
         >
           <Users size={14} />
-          <span>{mpConnected ? `Multiplayer (${mpPlayerCount}/8)` : 'Multiplayer'}</span>
+          <span>{mpConnected ? `Multiplayer (${mpPlayerCount}/${MAX_MULTIPLAYER_PLAYERS})` : 'Multiplayer'}</span>
         </button>
         <a
           className="toggle-btn github-btn"

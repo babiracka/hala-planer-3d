@@ -93,7 +93,7 @@ export interface PoseBot {
 
 export function startPoseBots(count: number): PoseBot[] {
   const bots: PoseBot[] = [];
-  for (let i = 0; i < Math.min(count, 7); i++) {
+  for (let i = 0; i < Math.min(count, 15); i++) {
     const peerId = `pose-bot-${i}`;
     const speed = i % 2 === 0 ? 1.6 : 5.5; // stroll / run
     const start = Date.now();

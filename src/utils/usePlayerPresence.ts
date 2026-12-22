@@ -1,5 +1,6 @@
-import { MutableRefObject, useEffect } from 'react';
+import { MutableRefObject, useEffect, useRef } from 'react';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
+import { SEND_HZ } from './netTiers';
 import {
   clearRemoteKnockdowns,
   sanitizeKnockdown,
@@ -11,7 +12,6 @@ import {
   buildLocalPose,
   clearRemotePlayerPoses,
   localPlayerPose,
-  POSE_SEND_HZ,
   pruneRemotePlayerPoses,
   sanitizePlayerPose,
 } from './playerPresence';
@@ -25,16 +25,19 @@ interface UsePlayerPresenceArgs {
 
 /**
  * Runs player presence for the room: receives `player_pose` into `remotePlayerPosesRef`,
- * sends ours at ~10 Hz while walking/driving, drops players who left.
+ * sends ours while walking or sitting in a car (SEND_HZ), drops players who left.
  * Call it after the effect that creates the MultiplayerManager.
  */
 export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }: UsePlayerPresenceArgs): void {
+  const playersRef = useRef(players);
+  playersRef.current = players;
+
   useEffect(() => {
     const manager = managerRef.current;
     if (!manager) return;
-    manager.setPlayerPoseHandler((packet) => {
+    manager.setPlayerPoseHandler((packet, timing) => {
       const pose = sanitizePlayerPose(packet, packet.peerId);
-      if (pose) applyRemotePlayerPose(pose);
+      if (pose) applyRemotePlayerPose(pose, timing);
     });
     manager.setKnockdownHandler((packet) => {
       const event = sanitizeKnockdown(packet);
@@ -64,18 +67,29 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
   // setInterval (not rAF): keeps going in background tabs
   useEffect(() => {
     if (!roomCode || !localPeerId) return;
-    let sentPlan = false;
+    let sentMode: string | null = null;
+    let planLeft = 0;
+    let dueAt = 0;
+    const period = 1000 / SEND_HZ.walk;
     const timer = window.setInterval(() => {
       const manager = managerRef.current;
       if (!manager || !manager.isInRoom()) return;
-      const inPlanner = localPlayerPose.mode === 'plan';
-      // In the planner: one packet saying so, then quiet until we're back in the world
-      if (inPlanner && sentPlan) return;
+      const { mode } = localPlayerPose;
+      const now = performance.now();
+      const changed = mode !== sentMode;
+      if (!changed && now < dueAt - period / 2) return;
+      // In the planner: say so (three times, a packet can get lost), then quiet until we're back in the world
+      if (mode === 'plan') {
+        if (changed) planLeft = 3;
+        if (planLeft-- <= 0) return;
+      }
       const pose = buildLocalPose(localPeerId);
       if (!pose) return;
+      const riding = playersRef.current.some((p) => p.peerId === localPeerId && p.ride);
+      dueAt = now + 1000 / (mode === 'drive' ? (riding ? SEND_HZ.passenger : SEND_HZ.driver) : SEND_HZ.walk);
+      sentMode = mode;
       manager.sendPlayerPose(pose);
-      sentPlan = inPlanner;
-    }, Math.round(1000 / POSE_SEND_HZ));
+    }, Math.round(period));
     return () => window.clearInterval(timer);
   }, [managerRef, roomCode, localPeerId]);
 }

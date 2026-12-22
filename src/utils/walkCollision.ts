@@ -149,7 +149,7 @@ export function updateWalkObstacles(
       const t = getCarThreat(o.carId);
       const rc = t ? undefined : remoteCars?.get(o.carId);
       if (t) setPose(o, t.x1, t.z1, t.r1);
-      else if (rc) setPose(o, rc.targetX, rc.targetZ, rc.targetRotY);
+      else if (rc) setPose(o, rc.interpX, rc.interpZ, rc.interpRotY);
       o.off = t !== undefined && Math.hypot(t.vx, t.vz) >= HIT_MIN_SPEED;
     }
   }

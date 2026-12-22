@@ -19,8 +19,6 @@ export const HIT_MIN_SPEED = 2.5;
 const PUSH_MIN_SPEED = 0.15;
 /** A remote driver silent for this long no longer hits anyone: the last known speed is stale */
 const REMOTE_STALE_MS = 400;
-/** Remote cars are taken where they are now, not where the smoothed mesh lags behind (s) */
-const MAX_EXTRAPOLATION_S = 0.12;
 
 export interface CarThreat {
   id: string;
@@ -118,10 +116,9 @@ export function updateCarThreats(
         }
       }
       if (!spec) continue;
-      const lead = Math.min(age / 1000, MAX_EXTRAPOLATION_S);
       report(
         rc.carId, spec.width, spec.length,
-        rc.targetX + rc.vx * lead, rc.targetZ + rc.vz * lead, rc.targetRotY,
+        rc.interpX, rc.interpZ, rc.interpRotY, // where one sees it
         rc.vx, rc.vz, delta
       );
     }
