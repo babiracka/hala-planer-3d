@@ -158,7 +158,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 </div>
 
                 <div className="drive-telemetry">
-                  <GearBadge kind={drivingCar.kind} telemetry={drivingTelemetry} />
+                  <GearBadge car={drivingCar} telemetry={drivingTelemetry} />
                   <span className="drive-speed-pill">
                     <Gauge size={14} />
                     <strong>{drivingTelemetry.speedKmh}</strong> km/h
