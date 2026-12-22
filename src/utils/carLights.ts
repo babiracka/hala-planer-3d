@@ -57,7 +57,7 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
   mazda_mx5_na: {
     headParts: ['popup-headlights', 'popup-headlights'],
     headRaised: -0.82,
-    tail: [[0.45, 0.75, 0.4, 0.8, -2, -1.55]],
+    tail: [[0.45, 0.78, 0.4, 0.8, -2, -1.55]],
     reverse: [[0.3, 0.45, 0.4, 0.8, -2, -1.55]],
     stop: [[-0.12, 0.12, 0.5, 0.85, -2, -1.75]],
     material: /^material\.0(08|09|12)$/,
