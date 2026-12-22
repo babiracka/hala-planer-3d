@@ -4,9 +4,10 @@ import { clamp01, FINISH_MATTE, FINISH_PAINT, Mesher, mix, P2, PathPoint, V3 } f
 import type { WheelZone } from './wheelRig';
 
 /**
- * Drift bumpers, side skirts and overfenders. Unlike the lips these are whole panels: a smooth skin that
- * starts flush with the body at the seam, stays outside the factory part everywhere (its shape comes from
- * BodyScan) and carries recessed openings.
+ * Classic Japanese drift kits: a plain band around the car that leans outwards to the ground, body coloured,
+ * with one crisp line where it meets the body. Either as add-ons under the factory bumpers or as whole
+ * bumpers with square openings. Every panel starts flush with the body at the seam and stays outside the
+ * factory part everywhere (its shape comes from BodyScan). Overfenders are here too.
  */
 
 const smooth = (t: number) => {
@@ -71,7 +72,9 @@ class SkinField {
     private readonly y1: number,
     private readonly ns: number,
     private readonly ny: number,
-    flip: 1 | -1
+    flip: 1 | -1,
+    /** Cells a bump is widened by before it is softened: the more, the calmer the panel */
+    widen = 2
   ) {
     const REACH = 0.3;
     this.raw = new Float32Array(ns * ny).fill(NaN);
@@ -87,8 +90,9 @@ class SkinField {
     // What a panel has to clear: the highest neighbour, softened so fog lights and plates don't show through
     const highest = (v: number[]) => Math.max(...v);
     const blur = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
-    let field = this.filter(this.filter(this.raw, highest), highest);
-    for (let i = 0; i < 7; i++) field = this.filter(field, blur);
+    let field = this.raw;
+    for (let i = 0; i < widen; i++) field = this.filter(field, highest);
+    for (let i = 0; i < widen * 3 + 1; i++) field = this.filter(field, blur);
     this.cover = field.map((v, k) => Math.max(v, this.raw[k]));
   }
 
@@ -139,6 +143,10 @@ interface PanelSpec {
   /** How far the skin stands out from the guide at the bottom edge, the lower line, the upper line */
   out: (u: number) => readonly [number, number, number];
   depth: number;
+  /** An add-on under the factory bumper: how far it reaches above that bumper's lower edge */
+  lip?: number;
+  /** Raises the bottom edge in the middle of the car (room for the factory exhaust) */
+  raise?: (u: number) => number;
 }
 
 interface PanelShape {
@@ -192,9 +200,12 @@ class Panel {
     const { start, end, length } = this.shape;
     const first = this.spec.columns[1].u[0];
     const last = this.spec.columns[this.spec.columns.length - 2].u[0];
-    if (u < first) return mix(start(y), first * length, u / first);
-    if (u > last) return mix(last * length, end(y), (u - last) / (1 - last));
-    return u * length;
+    // A big arch can reach past the outermost line: the line gives way, so the panel never folds back
+    const a = Math.max(first * length, start(y) + 0.05);
+    const b = Math.min(last * length, end(y) - 0.05);
+    if (u < first) return mix(start(y), a, u / first);
+    if (u > last) return mix(b, end(y), (u - last) / (1 - last));
+    return mix(a, b, (u - first) / (last - first));
   }
 
   /** Distance of the skin from the guide */
@@ -205,12 +216,16 @@ class Panel {
     const [o0, o1, o2] = this.spec.out(u);
     const a = lerpLine(this.spec.low, u);
     const b = lerpLine(this.spec.high, u);
-    const seam = field.skin(s, this.shape.top(u) - 0.004) + 0.003;
+    const yTop = this.shape.top(u) - 0.004;
+    // A lip may cross the factory air intake: there it bridges the hole
+    const seam = this.spec.lip ? field.clear(s, yTop) + 0.004 : field.skin(s, yTop) + 0.003;
     let o = v < a ? mix(o0, o1, v / a) : v < b ? mix(o1, o2, (v - a) / (b - a)) : mix(o2, seam, smooth((v - b) / (1 - b)));
     // Towards the arches the panel comes back to the body, so its edge meets the arch (and an overfender)
     const toEdge = Math.min(s - start(y), end(y) - s);
     const near = smooth(toEdge / 0.16);
-    o = mix(field.clear(s, Math.max(y, this.shape.bodyEdge)) + 0.008, o, near);
+    // but the leaning band runs on to the wheel and ends there in a straight cut
+    const flare = v < a ? (o0 - o1) * (1 - v / a) * 0.85 : 0;
+    o = mix(field.clear(s, Math.max(y, this.shape.bodyEdge)) + 0.008 + flare, o, near);
     const proud = mix(0.003, 0.014, clamp01((1 - v) * 9));
     return Math.max(o, mix(field.skin(s, y), field.clear(s, y), clamp01((1 - v) * 14)) + proud);
   }
@@ -323,7 +338,7 @@ class Panel {
     for (const u of [0, 1]) {
       const a = this.point(u, 0.5);
       const b = this.point(u ? 0.97 : 0.03, 0.5);
-      this.strip([vs.map((v) => [u, v, 0] as const), vs.map((v) => [u, v, 0.05] as const)], [a[0] - b[0], 0, a[2] - b[2]]);
+      this.strip([vs.map((v) => [u, v, 0] as const), vs.map((v) => [u, v, Math.max(0.05, this.out(u, v) + 0.03)] as const)], [a[0] - b[0], 0, a[2] - b[2]]);
     }
   }
 
@@ -341,6 +356,12 @@ class Panel {
       const inner = this.point(mix(from, to, i / count), 0, 0.05);
       if ((p[0] - inner[0]) * n[0] + (p[2] - inner[2]) * n[1] < 0) n = [-n[0], -n[1]];
       return { p, n, s };
+    }).map((at, i, all) => {
+      // One step in the edge must not turn the floor and the splitter sideways
+      const near = all.slice(Math.max(0, i - 2), i + 3);
+      const [x, z] = [0, 1].map((axis) => near.reduce((sum, q) => sum + q.n[axis], 0));
+      const len = Math.hypot(x, z) || 1;
+      return { ...at, n: [x / len, z / len] };
     });
   }
 }
@@ -365,7 +386,7 @@ function archEdge(scan: BodyScan, w: WheelZone, side: 1 | -1): number {
 // ---------------------------------------------------------------------------
 
 /** Mirrors a right-to-left symmetrical panel described from the centre line outwards (0..1) */
-function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: ReadonlyArray<P2>; out: PanelSpec['out']; depth: number }): PanelSpec {
+function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: ReadonlyArray<P2>; out: PanelSpec['out']; depth: number; lip?: number; raise?: PanelSpec['raise'] }): PanelSpec {
   const flip = (x: number) => 0.5 - x / 2;
   const keep = (x: number) => 0.5 + x / 2;
   const line = (l: ReadonlyArray<P2>): P2[] => [
@@ -382,7 +403,7 @@ function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: Rea
   // The middle strip is one piece when it is open (or closed) on both sides of the centre line
   left.pop();
   right.shift();
-  return { columns: [...left, ...right], low: line(half.low), high: line(half.high), out: (u) => half.out(Math.abs(u * 2 - 1)), depth: half.depth };
+  return { columns: [...left, ...right], low: line(half.low), high: line(half.high), out: (u) => half.out(Math.abs(u * 2 - 1)), depth: half.depth, lip: half.lip, raise: half.raise && ((u) => half.raise!(Math.abs(u * 2 - 1))) };
 }
 
 function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 'rear', finish: number, spec: PanelSpec): Panel | null {
@@ -391,9 +412,9 @@ function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 
   if (!wheel) return null;
   const scan = scanMirror(body, end === 'rear' ? m.towBar ?? 0 : 0);
   const mount = m[end];
-  const seam = (end === 'front' ? m.seamFront : m.seamRear) ?? [[0, mount.y + 0.27] as const];
+  const seam = spec.lip ? [[0, mount.y + spec.lip] as const] : ((end === 'front' ? m.seamFront : m.seamRear) ?? [[0, mount.y + 0.27] as const]);
   // A low seam (Trabant) still gets a full-height panel
-  const yb = Math.max(0.125, Math.min(mount.y - (end === 'front' ? 0.085 : 0.1), lerpLine(seam, 0) - 0.27));
+  const yb = Math.max(0.115, Math.min(mount.y - (end === 'front' ? 0.085 : 0.1), lerpLine(seam, 0) - (spec.lip ? 0.16 : 0.27)));
   const radius = archEdge(scan, wheel, flip);
   const hub = wheel.cz * flip;
   const focus = hub + radius;
@@ -405,7 +426,7 @@ function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 
     const d: P2 = [Math.sin(a), Math.cos(a)];
     let best = 0;
     for (let q = 0; q <= 8; q++) {
-      const y = mix(mount.y + 0.02, lerpLine(seam, d[0] * 0.8) - 0.03, q / 8);
+      const y = mix(mount.y + 0.02, lerpLine(seam, d[0] * 0.8) - (spec.lip ? 0 : 0.03), q / 8);
       const hit = scan.cast(y, d[0] * 1.6, (focus + d[1] * 1.6) * flip, -d[0], -d[1] * flip, 1.6);
       if (hit) best = Math.max(best, 1.6 - hit.t);
     }
@@ -443,11 +464,11 @@ function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 
   const endAt = (y: number) => reachAt(y) - shift;
   return new Panel(k, spec, {
     guide: shifted,
-    field: new SkinField(scan, shifted, -shift, length + shift, yb, yTop + 0.01, 90, 28, flip),
+    field: new SkinField(scan, shifted, -shift, length + shift, yb, yTop + 0.01, 90, 28, flip, spec.lip ? 5 : 2),
     start: (y) => length - endAt(y),
     end: endAt,
     length,
-    bottom: () => yb,
+    bottom: (u) => yb + (spec.raise?.(u) ?? 0),
     bodyEdge: mount.y + 0.05,
     top: topAt,
     place: (x, y, w) => [x, y, w * flip],
@@ -494,36 +515,32 @@ function splitter(k: Mesher, path: PathPoint[], out: number, finish: number): vo
   });
 }
 
+/** Closed strip from the centre line to the arch */
+const PLAIN: Column[] = [{ u: [0, 0] }, { u: [0.5, 0.5] }, { u: [0.9, 0.9] }, { u: [1, 1] }];
+
 const FRONT_SPECS = [
-  // Three intakes: a wide mouth and slanted ducts in the corners
+  // Band under the factory bumper
+  mirrorSpec({
+    columns: PLAIN,
+    low: [[0, 0.84], [1, 0.84]],
+    high: [[0, 0.96], [1, 0.96]],
+    out: () => [0.085, 0.022, 0.014],
+    depth: 0.03,
+    lip: 0.075,
+  }),
+  // Whole bumper: a wide mouth, a square opening on each side, the band below
   mirrorSpec({
     columns: [
       { u: [0, 0], open: 'grille' },
-      { u: [0.4, 0.33] },
-      { u: [0.47, 0.44], open: 'void' },
-      { u: [0.72, 0.62] },
+      { u: [0.38, 0.38] },
+      { u: [0.49, 0.49], open: 'void' },
+      { u: [0.7, 0.7] },
       { u: [1, 1] },
     ],
-    low: [[0, 0.17], [0.4, 0.17], [0.72, 0.24], [1, 0.3]],
-    high: [[0, 0.62], [0.36, 0.62], [0.46, 0.55], [0.66, 0.7], [1, 0.74]],
-    out: (u) => [0.03 + 0.02 * smooth(1 - u), 0.055, 0.04],
-    depth: 0.09,
-  }),
-  // One mouth across the car, split by two blades, with tall slots at the arches
-  mirrorSpec({
-    columns: [
-      { u: [0, 0], open: 'void' },
-      { u: [0.22, 0.2] },
-      { u: [0.255, 0.23], open: 'void' },
-      { u: [0.58, 0.5] },
-      { u: [0.7, 0.66], open: 'void' },
-      { u: [0.76, 0.72] },
-      { u: [1, 1] },
-    ],
-    low: [[0, 0.24], [0.55, 0.2], [0.66, 0.2], [1, 0.22]],
-    high: [[0, 0.6], [0.3, 0.6], [0.54, 0.52], [0.66, 0.7], [1, 0.72]],
-    out: () => [0.045, 0.05, 0.045],
-    depth: 0.09,
+    low: [[0, 0.4], [1, 0.4]],
+    high: [[0, 0.74], [0.38, 0.74], [0.49, 0.7], [1, 0.7]],
+    out: () => [0.095, 0.03, 0.03],
+    depth: 0.1,
   }),
 ];
 
@@ -531,66 +548,30 @@ export function buildDriftFront(k: Mesher, scan: BodyScan, m: BodyKitMount, vari
   const panel = bumperPanel(k, scan, m, 'front', finish, FRONT_SPECS[variant]);
   if (!panel) return;
   panel.build();
-  const path = panel.bottomPath(0.02, 0.98, 60);
+  const path = panel.bottomPath(0.005, 0.995, 60);
   floor(k, path, 0.32);
-  splitter(k, path, variant === 0 ? 0.05 : 0.065, finish);
-  if (variant !== 1) return;
-  // Canards on the corners
-  k.use(finish === FINISH_PAINT ? FINISH_MATTE : finish);
-  for (const side of [0, 1]) {
-    for (const [v, w] of [[0.36, 0.055], [0.56, 0.045]]) {
-      const pts = Array.from({ length: 9 }, (_, i) => panel.point(side ? 0.805 + i * 0.013 : 0.195 - i * 0.013, v + i * 0.011));
-      blade(k, pts, w);
-    }
-  }
-}
-
-/** Thin fin standing out sideways from a line of points on the skin */
-function blade(k: Mesher, pts: V3[], width: number): void {
-  let s = 0;
-  const path = pts.map((p, i): PathPoint => {
-    const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(pts.length - 1, i + 1)];
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-    if (i) s += Math.hypot(p[0] - pts[i - 1][0], p[2] - pts[i - 1][2]);
-    let n: P2 = [-(b[2] - a[2]) / len, (b[0] - a[0]) / len];
-    if (n[0] * p[0] < 0) n = [-n[0], -n[1]];
-    return { p, n, s };
-  });
-  k.sweep(path, (at) => {
-    const w = width * Math.sin(Math.PI * mix(0.12, 0.8, at / s));
-    return [[-0.03, 0.004], [w, 0.007], [w, 0.002], [-0.03, -0.004]];
-  });
+  // Thin black rubber edge
+  splitter(k, path, 0.006, finish);
 }
 
 const REAR_SPECS = [
-  // Deep diffuser cut-out, slanted vents in the corners
+  // Band under the factory bumper, higher in the middle where the exhaust comes out
   mirrorSpec({
-    columns: [
-      { u: [0, 0], open: 'void' },
-      { u: [0.44, 0.34] },
-      { u: [0.56, 0.55], open: 'void' },
-      { u: [0.7, 0.64] },
-      { u: [1, 1] },
-    ],
-    low: [[0, 0], [0.45, 0], [0.55, 0.3], [0.7, 0.34], [1, 0.34]],
-    high: [[0, 0.42], [0.4, 0.42], [0.55, 0.66], [0.7, 0.7], [1, 0.7]],
-    out: (u) => [0.05 - 0.02 * u, 0.055, 0.045],
-    depth: 0.1,
+    columns: PLAIN,
+    low: [[0, 0.84], [1, 0.84]],
+    high: [[0, 0.96], [1, 0.96]],
+    out: (u) => [0.05 + 0.035 * smooth((u - 0.4) / 0.3), 0.022, 0.014],
+    depth: 0.03,
+    lip: 0.075,
+    raise: (u) => 0.075 * (1 - smooth((u - 0.5) / 0.14)),
   }),
-  // Full-width slot above a finned floor
+  // Whole smooth bumper with one cut-out for the exhaust
   mirrorSpec({
-    columns: [
-      { u: [0, 0], open: 'grille' },
-      { u: [0.3, 0.36] },
-      { u: [0.42, 0.45], open: 'void' },
-      { u: [0.64, 0.66] },
-      { u: [1, 1] },
-    ],
-    low: [[0, 0.3], [0.36, 0.3], [0.45, 0.24], [0.66, 0.34], [1, 0.4]],
-    high: [[0, 0.52], [0.36, 0.52], [0.45, 0.58], [0.66, 0.6], [1, 0.62]],
-    out: () => [0.035, 0.06, 0.05],
-    depth: 0.09,
+    columns: [{ u: [0, 0], open: 'void' }, { u: [0.46, 0.4] }, { u: [0.6, 0.6] }, { u: [1, 1] }],
+    low: [[0, 0], [0.47, 0], [0.56, 0.4], [1, 0.4]],
+    high: [[0, 0.36], [0.4, 0.36], [0.56, 0.72], [1, 0.72]],
+    out: (u) => [0.05 + 0.045 * smooth((u - 0.4) / 0.25), 0.03, 0.03],
+    depth: 0.1,
   }),
 ];
 
@@ -598,34 +579,14 @@ export function buildDriftRear(k: Mesher, scan: BodyScan, m: BodyKitMount, varia
   const panel = bumperPanel(k, scan, m, 'rear', finish, REAR_SPECS[variant]);
   if (!panel) return;
   panel.build();
-  const path = panel.bottomPath(0.02, 0.98, 60);
-  floor(k, path, 0.3);
-  const mid = panel.point(0.5, 0);
-  const trim = finish === FINISH_PAINT ? FINISH_MATTE : finish;
-  k.use(trim);
-  const fins = variant === 0 ? 6 : 5;
-  const half = variant === 0 ? 0.3 : 0.42;
-  const top = panel.height(0.5, variant === 0 ? 0.4 : 0.02) - mid[1];
-  // One big exhaust on the side of the factory pipe, inside the cut-out when there is one
+  const path = panel.bottomPath(0.005, 0.995, 80);
+  floor(k, path, variant === 0 ? 0.06 : 0.3);
+  if (variant === 0) return;
+  // One big exhaust in the cut-out, on the side of the factory pipe
   const side = m.exhaustX ?? -0.45;
-  const pipeX = variant === 0 ? Math.sign(side) * Math.min(Math.abs(side), 0.27) : side;
-  for (let i = 0; i < fins; i++) {
-    const x = mix(-half, half, i / (fins - 1));
-    if (Math.abs(x - pipeX) < 0.075) continue;
-    const at: PathPoint = { p: [x, mid[1], mid[2]], n: [0, -1], s: 0 };
-    k.plate(at, [[0.012, -0.03], [0.022, 0.0], [0.004, top], [-0.09, top], [-0.2, 0.01], [-0.2, -0.03]], 0.009);
-  }
-  if (variant === 1) splitter(k, path, 0.03, finish);
-  if (variant === 0) {
-    const z = Math.min(...[-0.05, 0, 0.05].map((d) => nearestBottom(path, pipeX + d)[2])) - 0.05;
-    pipe(k, pipeX, mid[1] + 0.075, z, 0.058, 0.3);
-  } else {
-    // Through the corner intake
-    const at = [0.24, 0.25, 0.26, 0.27, 0.28]
-      .map((u) => panel.point(0.5 + Math.sign(side) * u, 0.42))
-      .reduce((a, b) => (Math.abs(b[0] - side) < Math.abs(a[0] - side) ? b : a));
-    pipe(k, at[0], at[1], at[2] - 0.05, 0.046, 0.12);
-  }
+  const pipeX = Math.sign(side) * Math.min(Math.abs(side), 0.27);
+  const z = Math.min(...[-0.05, 0, 0.05].map((d) => nearestBottom(path, pipeX + d)[2])) - 0.05;
+  pipe(k, pipeX, panel.height(0.5, 0) + 0.075, z, 0.058, 0.3);
 }
 
 const nearestBottom = (path: PathPoint[], x: number): V3 =>
@@ -652,28 +613,21 @@ function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number
 
 /** u runs from the front wheel to the rear one */
 const SKIRT_SPECS: PanelSpec[] = [
+  // One leaning board
   {
-    columns: [{ u: [0, 0] }, { u: [0.66, 0.74], open: 'void' }, { u: [0.9, 0.9] }, { u: [1, 1] }],
-    low: [[0, 0.24], [0.6, 0.26], [1, 0.3]],
-    high: [[0, 0.56], [0.6, 0.6], [1, 0.78]],
-    out: (u) => [0.025 + 0.055 * u * u, 0.03 + 0.06 * u * u, 0.014 + 0.045 * u * u],
-    depth: 0.05,
+    columns: [{ u: [0, 0] }, { u: [0.1, 0.1] }, { u: [0.9, 0.9] }, { u: [1, 1] }],
+    low: [[0, 0.8], [1, 0.8]],
+    high: [[0, 0.95], [1, 0.95]],
+    out: () => [0.085, 0.022, 0.014],
+    depth: 0.03,
   },
+  // The same, widening to the rear wheel
   {
-    columns: [
-      { u: [0, 0] },
-      { u: [0.1, 0.13], open: 'void' },
-      { u: [0.24, 0.24] },
-      { u: [0.7, 0.75], open: 'void' },
-      { u: [0.785, 0.835] },
-      { u: [0.805, 0.855], open: 'void' },
-      { u: [0.89, 0.93] },
-      { u: [1, 1] },
-    ],
-    low: [[0, 0.22], [0.5, 0.22], [1, 0.26]],
-    high: [[0, 0.62], [0.5, 0.55], [1, 0.82]],
-    out: (u) => [0.045 + 0.045 * u * u, 0.04 + 0.05 * u * u, 0.016 + 0.045 * u * u],
-    depth: 0.045,
+    columns: [{ u: [0, 0] }, { u: [0.1, 0.1] }, { u: [0.9, 0.9] }, { u: [1, 1] }],
+    low: [[0, 0.72], [1, 0.82]],
+    high: [[0, 0.95], [1, 0.95]],
+    out: (u) => [0.09 + 0.045 * u * u, 0.026 + 0.012 * u, 0.016],
+    depth: 0.03,
   },
 ];
 
@@ -683,7 +637,7 @@ export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, var
   const rf = archEdge(scan, front, -1);
   const rr = archEdge(scan, rear, 1);
   const yb = Math.max(0.12, m.sill.y - 0.06);
-  const yt = m.sill.y + 0.15;
+  const yt = m.sill.y + (variant === 0 ? 0.115 : 0.15);
   const z0 = front.cz - rf;
   const z1 = rear.cz + rr;
   // Straight guide along the sill: the outermost skin, front to rear
@@ -716,9 +670,9 @@ export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, var
       finish,
     });
     panel.build();
-    const path = panel.bottomPath(0.01, 0.99, 40);
+    const path = panel.bottomPath(0.005, 0.995, 40);
     floor(k, path, 0.02);
-    splitter(k, path, variant === 0 ? 0.022 : 0.035, finish);
+    splitter(k, path, 0.006, finish);
   }
 }
 

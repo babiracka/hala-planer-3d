@@ -86,8 +86,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 1.5e-5, rearDown: 0, drag: 0 },
       { label: 'Splitter', hint: 'Płaska płyta z bokami', price: 900, frontDown: 4e-5, rearDown: 0, drag: 0.01 },
       { label: 'Splitter + canardy', hint: 'Płyta i lotki na rogach', price: 1500, frontDown: 6e-5, rearDown: 0, drag: 0.025 },
-      { label: 'Drift „Paszcza”', hint: 'Cały zderzak, trzy wloty', price: 2400, frontDown: 4e-5, rearDown: 0, drag: 0.02 },
-      { label: 'Drift „Rekin”', hint: 'Cały zderzak, szczeliny i lotki', price: 2700, frontDown: 5e-5, rearDown: 0, drag: 0.03 },
+      { label: 'Drift dokładka', hint: 'Pas pod seryjny zderzak', price: 900, frontDown: 3e-5, rearDown: 0, drag: 0.01 },
+      { label: 'Drift zderzak', hint: 'Cały, trzy proste wloty', price: 2400, frontDown: 4e-5, rearDown: 0, drag: 0.02 },
     ],
   },
   {
@@ -98,8 +98,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 0, rearDown: 5e-6, drag: 0 },
       { label: 'Dyfuzor', hint: 'Pięć żeber', price: 950, frontDown: 0, rearDown: 1.5e-5, drag: 0 },
       { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01 },
-      { label: 'Drift „Paszcza”', hint: 'Cały zderzak, wycięcie i dyfuzor', price: 2300, frontDown: 0, rearDown: 2e-5, drag: 0.01 },
-      { label: 'Drift „Rekin”', hint: 'Cały zderzak, wloty na szerokość', price: 2500, frontDown: 0, rearDown: 2e-5, drag: 0.015 },
+      { label: 'Drift dokładka', hint: 'Pas pod seryjny zderzak', price: 850, frontDown: 0, rearDown: 1e-5, drag: 0.005 },
+      { label: 'Drift zderzak', hint: 'Cały, wycięcie na wydech', price: 2300, frontDown: 0, rearDown: 2e-5, drag: 0.01 },
     ],
   },
   {
@@ -110,8 +110,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Listwy', hint: 'Dyskretne, pod próg', price: 500, frontDown: 0, rearDown: 0, drag: 0 },
       { label: 'Płetwy', hint: 'Szeroka płyta', price: 850, frontDown: 1e-5, rearDown: 1e-5, drag: 0 },
       { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
-      { label: 'Drift „Paszcza”', hint: 'Całe progi, szersze ku tyłowi', price: 1900, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
-      { label: 'Drift „Rekin”', hint: 'Całe progi ze skrzelami', price: 2100, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
+      { label: 'Drift dokładki', hint: 'Prosty pas od koła do koła', price: 950, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
+      { label: 'Drift szerokie', hint: 'Wyższe, szersze ku tyłowi', price: 1500, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
     ],
   },
   {
@@ -240,6 +240,8 @@ export interface BodyKitMount {
   exhaustX?: number;
   /** Half width of a tow bar in the middle of the rear bumper: drift bumpers let it stick out */
   towBar?: number;
+  /** Windows painted on an opaque body, for stickers: [a0, a1, y0, y1], a = |x| in front, z on the side */
+  paintedGlass?: { front: readonly [number, number, number, number]; side: readonly [number, number, number, number] };
   /** Racing wing: strut foot (x, y, z), height of the blade above it, blade offset backwards, blade span */
   wing: { x: number; y: number; z: number; height: number; back: number; span: number };
 }
@@ -273,6 +275,7 @@ function scaleMount(m: BodyKitMount, sx: number, sy: number, sz: number): BodyKi
     seamRear: m.seamRear?.map(([x, y]) => [x * sx, y * sy] as const),
     exhaustX: m.exhaustX === undefined ? undefined : m.exhaustX * sx,
     towBar: m.towBar === undefined ? undefined : m.towBar * sx,
+    paintedGlass: m.paintedGlass,
     hood: {
       ...m.hood,
       z0: m.hood.z0 * sz,
@@ -352,6 +355,7 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     seamRear: [[0, 0.43]],
     exhaustX: -0.4,
     towBar: 0.1,
+    paintedGlass: { front: [0, 0.56, 0.98, 1.225], side: [-1.25, -0.55, 0.92, 1.25] },
     wing: { x: 0.34, y: 1.276, z: -1.27, height: 0.17, back: 0.14, span: 1.24 },
   },
   mini_cooper_2000: {
