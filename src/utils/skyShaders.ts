@@ -163,7 +163,8 @@ float flatDensity(vec2 p) {
   float v = 0.0;
   float a = 0.5;
   for (int i = 0; i < 5; i++) { v += a * noise2(q); q = mat2(1.6, 1.2, -1.2, 1.6) * q + 7.3; a *= 0.5; }
-  float cov = 1.0 - uCoverage * 0.78;
+  // The second term closes the gaps in overcast weather without touching fair-weather clouds
+  float cov = 1.0 - uCoverage * 0.78 - 0.17 * smoothstep(0.4, 0.7, uCoverage);
   return smoothstep(cov - 0.12, cov + 0.3, v + 0.06);
 }
 #endif
