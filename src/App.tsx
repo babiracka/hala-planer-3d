@@ -35,6 +35,16 @@ import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
 import { buildShareableLayoutUrl, parseLayoutFromUrl } from './utils/layoutUrl';
 import {
+  AUTOSAVE_MP_INTERVAL_MS,
+  AUTOSAVE_SOLO_INTERVAL_MS,
+  AutosaveEntry,
+  buildAutosaveName,
+  downloadAutosaveJson,
+  loadAutosaves,
+  saveAutosaveSnapshot,
+  snapshotObjectsForSave,
+} from './utils/autosave';
+import {
   sanitizeLayoutPayload,
   sanitizeLiftHeight,
   sanitizeObjects,
@@ -585,21 +595,81 @@ export function App() {
   }, [showToast]);
 
   const handleExportJson = useCallback(() => {
+    const activeRoom = mpStatus === 'connected' && mpRoomCode ? mpRoomCode : null;
+    const fileName = `${buildAutosaveName(activeRoom)}.json`;
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
       liftHeight: getLiftHeight(),
-      objects: objectsRef.current,
+      objects: snapshotObjectsForSave(objectsRef.current, getLiveCarPose),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'planer-hali-uklad.json';
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Wyeksportowano plik planer-hali-uklad.json');
-  }, [showToast]);
+    showToast(`Wyeksportowano plik ${fileName}`);
+  }, [mpStatus, mpRoomCode, getLiveCarPose, showToast]);
+
+  // === AUTOSAVE SYSTEM (every 2 min in MP room, every 5 min solo "1player", keeps last 10) ===
+  const [autosaves, setAutosaves] = useState<AutosaveEntry[]>(() => loadAutosaves());
+  const activeAutosaveRoom = mpStatus === 'connected' && mpRoomCode ? mpRoomCode : null;
+
+  useEffect(() => {
+    const intervalMs = activeAutosaveRoom ? AUTOSAVE_MP_INTERVAL_MS : AUTOSAVE_SOLO_INTERVAL_MS;
+    const timer = window.setInterval(() => {
+      const updated = saveAutosaveSnapshot(
+        activeAutosaveRoom,
+        objectsRef.current,
+        getLiftHeight(),
+        getLiveCarPose
+      );
+      setAutosaves(updated);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeAutosaveRoom, getLiveCarPose]);
+
+  const handleManualAutosave = useCallback(() => {
+    const updated = saveAutosaveSnapshot(
+      activeAutosaveRoom,
+      objectsRef.current,
+      getLiftHeight(),
+      getLiveCarPose
+    );
+    setAutosaves(updated);
+    showToast(`Zapisano autosave: ${updated[0]?.name ?? ''}`);
+  }, [activeAutosaveRoom, getLiveCarPose, showToast]);
+
+  const handleLoadAutosave = useCallback(
+    (entryId: string) => {
+      const list = loadAutosaves();
+      const entry = list.find((e) => e.id === entryId);
+      if (!entry) {
+        showToast('Nie znaleziono wybranego autosave');
+        return;
+      }
+      clearAllCarDamage();
+      setObjects(entry.objects);
+      setLiftRestHeight(entry.liftHeight);
+      setLiftHeight(entry.liftHeight);
+      setSelectedId(null);
+      showToast(`Wczytano autosave: ${entry.name}`);
+    },
+    [showToast]
+  );
+
+  const handleDownloadAutosave = useCallback(
+    (entryId: string) => {
+      const list = loadAutosaves();
+      const entry = list.find((e) => e.id === entryId);
+      if (!entry) return;
+      downloadAutosaveJson(entry);
+      showToast(`Pobrano ${entry.name}.json`);
+    },
+    [showToast]
+  );
 
   const handleImportJson = useCallback(
     (jsonText: string) => {
@@ -1800,6 +1870,11 @@ export function App() {
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
             onCopyShareLink={handleCopyShareLink}
+            autosaves={autosaves}
+            activeAutosaveRoom={activeAutosaveRoom}
+            onManualAutosave={handleManualAutosave}
+            onLoadAutosave={handleLoadAutosave}
+            onDownloadAutosave={handleDownloadAutosave}
             statusMessage={statusMessage}
           />
         )}

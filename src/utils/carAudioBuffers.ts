@@ -1,7 +1,7 @@
 /**
  * Procedural sample buffers for car sounds, generated once per AudioContext (no files to load).
  * Loops: white / brown noise, gravel crackle. One-shots: exhaust pop, two-stroke cough,
- * collision impact, turbo blow-off.
+ * collision impact, turbo blow-off valve and compressor flutter.
  */
 
 export interface CarAudioBuffers {
@@ -12,6 +12,7 @@ export interface CarAudioBuffers {
   cough: AudioBuffer;
   impact: AudioBuffer;
   blowOff: AudioBuffer;
+  flutter: AudioBuffer;
 }
 
 const cache = new WeakMap<BaseAudioContext, CarAudioBuffers>();
@@ -115,20 +116,42 @@ export function getCarAudioBuffers(ctx: BaseAudioContext): CarAudioBuffers {
     }
   });
 
-  // Turbo blow-off valve: airy "pssh" that swells and fades
-  const blowOff = makeBuffer(ctx, 0.45, (d, sr) => {
-    let hp = 0;
-    let prev = 0;
+  // Blow-off valve: a long "tsuuuu", the hiss gets darker as the pressure runs out
+  const blowOff = makeBuffer(ctx, 1.1, (d, sr) => {
+    let low = 0;
+    let lp = 0;
     for (let i = 0; i < d.length; i++) {
       const t = i / sr;
       const n = rnd() * 2 - 1;
-      hp = 0.9 * (hp + n - prev);
-      prev = n;
-      d[i] = hp * Math.min(1, t / 0.02) * Math.exp(-t / 0.14) * 0.7;
+      low += 0.08 * (n - low);
+      const cutoff = 1300 + 4200 * Math.exp(-t / 0.25);
+      lp += (1 - Math.exp((-2 * Math.PI * cutoff) / sr)) * (n - low - lp);
+      d[i] = lp * 1.6 * Math.min(1, t / 0.012) * Math.exp(-t / 0.3) * Math.min(1, (1.1 - t) / 0.1);
     }
   });
 
-  const result = { white, brown, crackle, pop, cough, impact, blowOff };
+  // No valve: the air chops its way back through the compressor, "stututu", slower and weaker each time
+  const flutter = makeBuffer(ctx, 0.8, (d, sr) => {
+    let at = 0;
+    for (let k = 0; k < 9; k++) {
+      const start = Math.floor(at * sr);
+      const amp = Math.pow(0.8, k);
+      const len = Math.floor(0.055 * sr);
+      let low = 0;
+      let lp = 0;
+      for (let j = 0; j < len && start + j < d.length; j++) {
+        const t = j / sr;
+        const n = rnd() * 2 - 1;
+        low += 0.05 * (n - low);
+        lp += 0.28 * (n - low - lp);
+        d[start + j] +=
+          amp * Math.min(1, t / 0.003) * Math.exp(-t / 0.014) * (lp * 2 + Math.sin(2 * Math.PI * (210 - 6 * k) * t) * 0.35);
+      }
+      at += 0.056 + 0.005 * k;
+    }
+  });
+
+  const result = { white, brown, crackle, pop, cough, impact, blowOff, flutter };
   cache.set(ctx, result);
   return result;
 }
