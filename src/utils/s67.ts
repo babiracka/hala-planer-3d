@@ -256,6 +256,53 @@ export function isAwayOpen(x: number, z: number): boolean {
   return (p.i >= 0 && Math.abs(p.d) < s67Section(p.i).outer + 6) || s67LinkDistance(x, z) < 6;
 }
 
+/** How far a stray point may be from open ground and still be led back to it */
+const STRAY = 30;
+
+/**
+ * Somebody on foot stepped off the open ground outside the estate: the edge they crossed goes to `out`.
+ * Returns how far it is, or Infinity when no open ground is near.
+ */
+export function backToAwayOpen(x: number, z: number, out: [number, number]): number {
+  // Nearest points known to be open: one on the roads, one just inside the circuit's region
+  let road: P2 | null = null;
+  let roadD = STRAY;
+  const consider = (p: P2) => {
+    const d = Math.hypot(p[0] - x, p[1] - z);
+    if (d < roadD) [road, roadD] = [p, d];
+  };
+  const near = projectS67(x, z).i;
+  if (near >= 0) for (let i = near; i <= Math.min(N - 1, near + 1); i++) consider(S67[i]);
+  for (const link of S67_LINKS) link.pts.forEach(consider);
+  const B = POZNAN_BOUNDS;
+  const circuit: P2 = [
+    Math.max(B.X_MIN + 0.1, Math.min(B.X_MAX - 0.1, x)), Math.max(B.Z_MIN + 0.1, Math.min(B.Z_MAX - 0.1, z)),
+  ];
+
+  let best = Infinity;
+  for (const anchor of [road, circuit]) {
+    if (!anchor || Math.hypot(anchor[0] - x, anchor[1] - z) > STRAY) continue;
+    const [ax, az] = anchor;
+    // The edge lies somewhere between the open anchor and the point
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 14; k++) {
+      const t = (lo + hi) / 2;
+      if (isAwayOpen(ax + (x - ax) * t, az + (z - az) * t)) lo = t;
+      else hi = t;
+    }
+    const ex = ax + (x - ax) * lo;
+    const ez = az + (z - az) * lo;
+    const d = Math.hypot(ex - x, ez - z);
+    if (d < best) {
+      best = d;
+      out[0] = ex;
+      out[1] = ez;
+    }
+  }
+  return best;
+}
+
 export function awayGroundAt(x: number, z: number): PoznanGround {
   if (isInPoznan(x, z)) return poznanGroundAt(x, z);
   return onMain(x, z) || s67LinkDistance(x, z) <= 0 ? 'asphalt' : 'grass';

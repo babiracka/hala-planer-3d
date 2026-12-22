@@ -1,7 +1,7 @@
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
-import { clampAwayWalker, isAwayOpen } from './s67';
+import { backToAwayOpen, clampAwayWalker, isAway, isAwayOpen } from './s67';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -254,6 +254,11 @@ export function clampWalkthroughPosition(
 ): [number, number] {
   // Also just short of the boundary, or nobody could walk across it onto the S67
   if (isAwayOpen(x, z) || isAwayOpen(x, z + radius)) return clampAwayWalker(x, z, radius, out);
+  // Strayed off the road or the circuit: stop at its edge, unless the estate is closer
+  if (isAway(x, z)) {
+    const toEstate = Math.hypot(Math.max(YARD.X_MIN - x, 0, x - YARD.X_MAX), Math.max(YARD.Z_MIN - z, 0, z - YARD.Z_MAX));
+    if (backToAwayOpen(x, z, out) < toEstate) return clampAwayWalker(out[0], out[1], radius, out);
+  }
   clampR = radius;
   clampX = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
   clampZ = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
