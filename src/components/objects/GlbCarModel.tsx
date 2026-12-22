@@ -12,6 +12,7 @@ import { CarDamageRig } from './carDamageRig';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
+import { releaseTireStretch } from '../../utils/tireStretch';
 import {
   FIXED_WHEEL_PART_RE,
   TIRE_NAME_RE,
@@ -344,7 +345,7 @@ function getOrBuildCarTemplate(
       : FIXED_WHEEL_PART_RE.test(meshName) || FIXED_WHEEL_PART_RE.test(matName)
         ? 'fixed'
         : 'rim';
-    for (const part of splitGeometryByWheel(baked, wheelZones, isTire)) {
+    for (const part of splitGeometryByWheel(baked, wheelZones, wheelPart)) {
       routeBakedGeometry(part.geometry, mat, meshName, part.wheelIndex, wheelPart);
     }
   };
@@ -681,7 +682,15 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   }, [bodyKit, kind, tuning, bodyColor]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
-  // Tuning: ride height, camber / toe / spacers, tyre size (no geometry rebuild)
+  // Free this car's stretched tyres on unmount (declared before the pose effect, which rebuilds them)
+  useEffect(() => {
+    const rig = wrapper.userData.wheelRig as WheelRig | undefined;
+    return () => {
+      if (rig) releaseTireStretch(rig);
+    };
+  }, [wrapper]);
+
+  // Tuning: ride height, camber / toe / spacers, tyre size (only tyre stretch rebuilds geometry)
   useEffect(() => {
     applyTuningPose(wrapper, (wrapper.userData.wheelRig as WheelRig | undefined) ?? null, kind, tuning);
     requestShadowMapUpdate(2);

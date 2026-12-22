@@ -1,8 +1,9 @@
 import type * as THREE from 'three';
 
 /**
- * Sky quality tiers. The tier is picked once from the device's capabilities and can only step DOWN at
- * runtime (see `SkyLoadWatch`), so it never fights the DPR governor in Scene.tsx.
+ * Sky quality tiers. The tier is picked once from the device's capabilities. At runtime it steps DOWN
+ * under load, and back up only when a step turned out not to help (see `SkyLoadWatch`), so it never
+ * fights the DPR governor in Scene.tsx.
  * `?sky=low|medium|high` in the URL forces a tier.
  */
 export type SkyTier = 'low' | 'medium' | 'high';
@@ -70,27 +71,83 @@ export function lowerTier(t: SkyTier): SkyTier | null {
   return t === 'high' ? 'medium' : t === 'medium' ? 'low' : null;
 }
 
+export type SkyLoadVerdict = 'lower' | 'restore' | null;
+
+/** Seconds ignored after a step down (the new clouds build up), then seconds measured */
+const TRIAL_SETTLE = 1.5;
+const TRIAL_LENGTH = 3;
+
 /**
  * Reports sustained slowness that the DPR governor could not fix: the pixel ratio already sits at its
  * floor and the frame rate still stays under ~40 FPS for 4 s.
+ *
+ * A browser that caps the frame rate (30 FPS while saving battery) looks the same from here, so every
+ * step down is a trial: if frames did not get shorter, the sky was not the cause and its tier comes back.
  */
 export class SkyLoadWatch {
   private slow = 0;
   private lastDpr = 0;
+  /** Frame time while slow: total seconds and frame count */
+  private slowTime = 0;
+  private slowFrames = 0;
+  /** Running trial: the frame time to beat, elapsed and measured time */
+  private trial: { before: number; age: number; time: number; frames: number } | null = null;
+  /** The sky was cleared of blame; asked again only after the frame rate has recovered */
+  private cleared = false;
+  private fast = 0;
 
-  /** Returns true when the sky should step down one tier */
-  tick(dt: number, dpr: number, rayTracing: boolean): boolean {
+  /** 'lower': step down one tier; 'restore': the last step did not help, take it back */
+  tick(dt: number, dpr: number, rayTracing: boolean): SkyLoadVerdict {
     // Background tabs, loading hitches and debugger pauses are not GPU load
-    if (dt > 0.2 || document.hidden) return false;
+    if (dt > 0.2 || document.hidden) return null;
     const floor = Math.min(window.devicePixelRatio || 1, rayTracing ? 0.82 : 1.04);
+
+    const trial = this.trial;
+    if (trial) {
+      trial.age += dt;
+      if (trial.age > TRIAL_SETTLE) {
+        trial.time += dt;
+        trial.frames += 1;
+      }
+      // The governor raising the resolution again is proof enough that the step helped
+      if (dpr > floor) this.trial = null;
+      else if (trial.time >= TRIAL_LENGTH) {
+        this.trial = null;
+        if (trial.time / trial.frames > trial.before * 0.92) {
+          this.cleared = true;
+          this.fast = 0;
+          return 'restore';
+        }
+      }
+      return null;
+    }
+
+    if (this.cleared) {
+      this.fast = dt < 1 / 45 ? this.fast + dt : Math.max(0, this.fast - dt * 2);
+      if (this.fast > 4) this.cleared = false;
+      return null;
+    }
+
     if (dpr > floor || dpr !== this.lastDpr) {
       this.lastDpr = dpr;
-      this.slow = 0;
-      return false;
+      this.resetSlow();
+      return null;
     }
     this.slow = dt > 1 / 40 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
-    if (this.slow < 4) return false;
+    if (this.slow === 0) this.resetSlow();
+    else {
+      this.slowTime += dt;
+      this.slowFrames += 1;
+    }
+    if (this.slow < 4) return null;
+    this.trial = { before: this.slowTime / this.slowFrames, age: 0, time: 0, frames: 0 };
+    this.resetSlow();
+    return 'lower';
+  }
+
+  private resetSlow(): void {
     this.slow = 0;
-    return true;
+    this.slowTime = 0;
+    this.slowFrames = 0;
   }
 }

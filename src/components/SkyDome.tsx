@@ -7,8 +7,10 @@ import { SKY_H, SKY_W } from '../utils/atmosphere';
 import { BRIGHT_STARS, GALACTIC_CENTER, GALACTIC_EAST, GALACTIC_POLE, raDecToVec, starColor } from '../utils/celestial';
 import { CloudRenderer } from '../utils/cloudRenderer';
 import { ENV } from '../utils/envState';
+import { requestShadowMapUpdate } from '../utils/renderControl';
 import { SKY_UNIFORMS } from '../utils/skyUniforms';
 import { SKY_TIERS, SkyLoadWatch, SkyTier, forcedSkyTier, lowerTier, pickSkyTier } from '../utils/skyQuality';
+import { useContextEpoch } from '../utils/useContextEpoch';
 import { FULLSCREEN_VERTEX, MILKY_WAY_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from '../utils/skyShaders';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
@@ -131,7 +133,13 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
   const [tier, setTier] = useState<SkyTier>(() => pickSkyTier(gl));
   const config = SKY_TIERS[tier];
   const watch = useMemo(() => (forcedSkyTier() ? null : new SkyLoadWatch()), []);
+  const tierBefore = useRef(tier);
+  const contextEpoch = useContextEpoch(gl);
   useEffect(() => onTier(tier), [tier, onTier]);
+  // The on-demand sun shadow map comes back empty too: everything would stay in shade until something moves
+  useEffect(() => {
+    if (contextEpoch > 0) requestShadowMapUpdate(3);
+  }, [contextEpoch]);
 
   const cloudsRef = useRef<CloudRenderer | null>(null);
   useEffect(() => {
@@ -142,7 +150,8 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
       SKY_UNIFORMS.uCloudOn.value = 0;
       clouds.dispose();
     };
-  }, [gl, config]);
+    // A restored context has lost the noise volume and every snapshot
+  }, [gl, config, contextEpoch]);
 
   const domeMaterial = useMemo(
     () =>
@@ -180,17 +189,18 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     [domeMaterial, starMaterial]
   );
 
-  // The Milky Way is baked on the first night of the session
+  // The Milky Way is baked on the first night of the session (and again after a lost context)
+  const lastVersion = useRef(-1);
   const milkyRef = useRef<THREE.WebGLRenderTarget | null>(null);
   useEffect(
     () => () => {
       milkyRef.current?.dispose();
       milkyRef.current = null;
+      lastVersion.current = -1;
     },
-    []
+    [contextEpoch]
   );
 
-  const lastVersion = useRef(-1);
   const lastFlash = useRef(0);
 
   useFrame(({ camera, clock }, dt) => {
@@ -199,10 +209,11 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     if (domeRef.current) domeRef.current.visible = !show2D;
     if (starsRef.current) starsRef.current.visible = !show2D && ENV.palette.stars > 0.01 && ENV.palette.fogGrey < 0.97;
 
-    if (watch?.tick(dt, gl.getPixelRatio(), rayTracing)) {
-      const next = lowerTier(tier);
-      if (next) setTier(next);
-    }
+    const verdict = watch?.tick(dt, gl.getPixelRatio(), rayTracing);
+    if (verdict === 'lower') {
+      tierBefore.current = tier;
+      setTier(lowerTier(tier) ?? tier);
+    } else if (verdict === 'restore') setTier(tierBefore.current);
 
     // --- clouds ---
     const clouds = cloudsRef.current;
