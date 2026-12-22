@@ -36,7 +36,8 @@ import {
   TransformMode,
   WIDTH_SPECS,
 } from '../../types';
-import { computeWallDistances, findCarOnLift, YARD } from '../../utils/geometry';
+import { computeWallDistances, YARD } from '../../utils/geometry';
+import type { LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { CarRepairButton } from './CarRepairButton';
 import {
@@ -61,6 +62,7 @@ interface SidebarProps {
   transformMode: TransformMode;
   onTransformModeChange: (mode: TransformMode) => void;
   liftHeight: number;
+  liftCars: LiftOccupancy;
   onLiftHeightChange: (h: number) => void;
   onPlaceCarOnLift: (carId: string) => void;
   onDriveCar: (carId: string) => void;
@@ -134,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   transformMode,
   onTransformModeChange,
   liftHeight,
+  liftCars,
   onLiftHeightChange,
   onPlaceCarOnLift,
   onDriveCar,
@@ -190,8 +193,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   );
 
   const carOnLift = useMemo(
-    () => (primaryLift ? findCarOnLift(primaryLift, objects) : null),
-    [primaryLift, objects]
+    () => (primaryLift && objects.find((o) => o.id === liftCars.get(primaryLift.id))) || null,
+    [primaryLift, objects, liftCars]
   );
 
   const cars = useMemo(

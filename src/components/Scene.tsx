@@ -87,6 +87,7 @@ import {
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
+import type { LiftOccupancy } from '../utils/liftOccupancy';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -382,6 +383,7 @@ interface SceneProps {
   gateOpen: boolean;
   rayTracing: boolean;
   liftHeight: number;
+  liftCars: LiftOccupancy;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
   turnProgress: number;
@@ -1807,6 +1809,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   gateOpen,
   rayTracing,
   liftHeight,
+  liftCars,
   showTurningPath,
   turnDirection,
   turnProgress,
@@ -1993,6 +1996,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
         liftHeight={liftHeight}
+        liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}

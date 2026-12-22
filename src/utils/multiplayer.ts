@@ -365,8 +365,10 @@ export class MultiplayerManager {
   /**
    * The page is going away (reload / close). Drop the connection right now, keeping the stored
    * session: the signaling server frees the host's id at once and guests notice immediately.
+   * `layout`: the hall as it is right now, driven cars included, for a host that comes back.
    */
-  public releaseForUnload(): void {
+  public releaseForUnload(layout: RemoteLayout): void {
+    if (this.isRoomHost()) this.persistHostLayout(layout);
     // The TTL of the stored room counts from the moment the page was left
     if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
