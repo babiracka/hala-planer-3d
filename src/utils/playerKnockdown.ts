@@ -1,6 +1,5 @@
 import type * as THREE from 'three';
-import type { SceneObject } from '../types';
-import { findStandSpot, isInsideAnyCar, type CarContact } from './carHitDetection';
+import type { CarContact } from './carHitDetection';
 import { playKnockdownSound } from './knockdownAudio';
 import {
   bakeFlight,
@@ -13,7 +12,7 @@ import {
   type FlightPose,
   type KnockdownParams,
 } from './knockdownSim';
-import type { RemoteCarLiveState } from './multiplayer';
+import { findStandSpot, isBlocked } from './walkCollision';
 
 /**
  * Players on foot who were hit by a car (`player_knockdown` packets).
@@ -36,7 +35,6 @@ export interface ActiveKnockdown {
   startMs: number;
 }
 
-export const STAND_RADIUS = 0.35;
 /** After getting up (s) */
 const IMMUNITY_S = 1.5;
 /** After stepping out of a car or entering the walkthrough (s) */
@@ -86,13 +84,11 @@ const VARIANTS: ReadonlyArray<[scale: number, turn: number]> = [
   [0.35, 0], [0.35, 1.5], [0.35, -1.5], [0.15, 0],
 ];
 
-export function startLocalKnockdown(
-  base: KnockdownEvent, objects: SceneObject[], remoteCars: Map<string, RemoteCarLiveState> | undefined
-): void {
+export function startLocalKnockdown(base: KnockdownEvent): void {
   let event = base;
   let flight = bakeFlight(base);
   for (let i = 1; i < VARIANTS.length; i++) {
-    if (!isInsideAnyCar(flight.restX, flight.restZ, STAND_RADIUS, objects, remoteCars)) break;
+    if (!isBlocked(flight.restX, flight.restZ)) break;
     const [k, turn] = VARIANTS[i];
     const c = Math.cos(turn) * k;
     const s = Math.sin(turn) * k;
@@ -149,11 +145,9 @@ export function knockdownTime(k: ActiveKnockdown): number {
  * Once the body lies still: pick the free spot to get up on, as late as possible because cars
  * keep moving. Everyone else learns it from our `player_pose`.
  */
-export function prepareStandSpot(
-  objects: SceneObject[], remoteCars: Map<string, RemoteCarLiveState> | undefined
-): void {
+export function prepareStandSpot(): void {
   if (!local || local.standReady || knockdownTime(local) < local.flight.settleT + LIE_S * 0.8) return;
-  findStandSpot(local.flight.restX, local.flight.restZ, STAND_RADIUS, local.event.gate, objects, remoteCars, spot);
+  findStandSpot(local.flight.restX, local.flight.restZ, local.event.gate, spot);
   local.standX = spot[0];
   local.standZ = spot[1];
   local.standReady = true;

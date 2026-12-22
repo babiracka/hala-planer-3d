@@ -82,6 +82,7 @@ import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
+import { pickFreeExit, stepWalker } from '../utils/walkCollision';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -639,6 +640,7 @@ const WalkthroughController: React.FC<{
   const drivingCameraViewRef = useRef(drivingCameraView);
   drivingCameraViewRef.current = drivingCameraView;
   const sittingSofaIdRef = useRef(sittingSofaId);
+  const walkPos = useRef<[number, number]>([0, 0]);
   const standUpSofaRef = useRef(onStandUpSofa);
   standUpSofaRef.current = onStandUpSofa;
   const interactRef = useRef(onInteractKey);
@@ -721,13 +723,8 @@ const WalkthroughController: React.FC<{
           [ds.x - sideOffset * c, ds.z + sideOffset * s],
           [ds.x + (spec.length / 2 + 0.8) * s, ds.z + (spec.length / 2 + 0.8) * c],
         ];
-        const [sx, sz] = pickPaintBayExit(ds.x, ds.z, exitCandidates);
-        const [ex, ez] = clampWalkthroughPosition(
-          sx,
-          sz,
-          0.35,
-          gateOpenRef.current
-        );
+        const wanted = pickPaintBayExit(ds.x, ds.z, exitCandidates);
+        const [ex, ez] = pickFreeExit(wanted, exitCandidates, ds.x, ds.z, gateOpenRef.current);
         camera.position.set(ex, getGroundY(ex, ez) + 1.7, ez);
         yaw.current = ds.rotY + Math.PI; // Look back toward car / hall
         pitch.current = -0.06;
@@ -1614,16 +1611,13 @@ const WalkthroughController: React.FC<{
 
     if (move.current.lengthSq() > 0) {
       move.current.normalize().multiplyScalar(speed * dt);
-      const [nx, nz] = clampWalkthroughPosition(
-        camera.position.x + move.current.x,
-        camera.position.z + move.current.z,
-        0.35,
-        gateOpenRef.current
-      );
-      camera.position.set(nx, getGroundY(nx, nz) + 1.7, nz);
-    } else {
-      camera.position.y = getGroundY(camera.position.x, camera.position.z) + 1.7;
     }
+    // Also when standing still: a car or a moved piece of furniture may push us
+    const at = walkPos.current;
+    stepWalker(
+      camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at
+    );
+    camera.position.set(at[0], getGroundY(at[0], at[1]) + 1.7, at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
     setScreenCenterGround(
@@ -1665,6 +1659,9 @@ const WalkthroughController: React.FC<{
         closestSofaId = obj.id;
       }
     }
+
+    // Standing right at the sofa: E means the sofa, not the car parked behind us
+    if (closestSofaId && closestSofaDist < closestEdgeDist) closestCarId = null;
 
     if (closestCarId !== lastNearbyId.current) {
       lastNearbyId.current = closestCarId;
@@ -1958,6 +1955,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       )}
       <KnockdownDirector
         objects={objects}
+        liftHeight={liftHeight}
         gateOpen={gateOpen}
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
         drivingCarId={drivingCarId}
