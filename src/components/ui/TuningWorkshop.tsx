@@ -82,7 +82,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: TUNING_LIMITS.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: TUNING_LIMITS.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: TUNING_LIMITS.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
-      { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Opona węższa od felgi' },
+      { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Im węższa opona, tym mocniejszy' },
     ];
   }
   return [

@@ -80,6 +80,9 @@ export const DriftEffects: React.FC<{
         skidMeshRef.current.setMatrixAt(i, zeroMat);
         skidMeshRef.current.setColorAt(i, initColor);
       }
+      // Nothing stamped yet: draw 0 instances. `count` (not `visible`) keeps the shader compiled,
+      // so the first drift does not hitch.
+      skidMeshRef.current.count = 0;
       skidMeshRef.current.instanceMatrix.needsUpdate = true;
       if (skidMeshRef.current.instanceColor) {
         skidMeshRef.current.instanceColor.needsUpdate = true;
@@ -91,6 +94,7 @@ export const DriftEffects: React.FC<{
         smokeMeshRef.current.setMatrixAt(i, zeroMat);
         smokeMeshRef.current.setColorAt(i, smokeInit);
       }
+      smokeMeshRef.current.count = 0;
       smokeMeshRef.current.instanceMatrix.needsUpdate = true;
       if (smokeMeshRef.current.instanceColor) {
         smokeMeshRef.current.instanceColor.needsUpdate = true;
@@ -127,6 +131,10 @@ export const DriftEffects: React.FC<{
       dummy.updateMatrix();
       skidMesh.setMatrixAt(idx, dummy.matrix);
       skidMesh.setColorAt(idx, tempColor);
+      if (skidMesh.count <= idx) skidMesh.count = idx + 1;
+      // Upload only the stamped instance, not the whole 720-mark buffer
+      skidMesh.instanceMatrix.addUpdateRange(idx * 16, 16);
+      skidMesh.instanceColor?.addUpdateRange(idx * 3, 3);
     };
 
     let smokeColorDirty = false;
@@ -326,6 +334,7 @@ export const DriftEffects: React.FC<{
     // 3. Animate active smoke puffs (skipped completely when activePuffCount === 0)
     if (smokeMesh && activePuffCount.current > 0) {
       let anyUpdated = false;
+      let lastAlive = -1;
       const drag = Math.max(0, 1 - 2.2 * dt);
       for (let i = 0; i < MAX_SMOKE_PUFFS; i++) {
         const p = puffs.current[i];
@@ -343,6 +352,7 @@ export const DriftEffects: React.FC<{
           continue;
         }
 
+        lastAlive = i;
         const t = p.age / p.maxAge;
         p.vx *= drag;
         p.vz *= drag;
@@ -362,6 +372,7 @@ export const DriftEffects: React.FC<{
         smokeMesh.setMatrixAt(i, dummy.matrix);
       }
 
+      smokeMesh.count = lastAlive + 1;
       if (anyUpdated) {
         smokeMesh.instanceMatrix.needsUpdate = true;
       }

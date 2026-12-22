@@ -22,6 +22,33 @@ function buildConeUnitGeometry(): THREE.BufferGeometry {
   return b.build();
 }
 
+/**
+ * Track props span ~180 x 700 m. One merged mesh for all of them could never be frustum culled,
+ * so the whole track was drawn in the main pass, the mirrors AND the shadow map even from inside
+ * the hall. Props are bucketed into square cells instead, one merged mesh per cell.
+ */
+const CHUNK_SIZE = 110;
+/** Long walls are emitted in pieces of this length so every piece lands in its own cell */
+const WALL_PIECE_LEN = 36;
+
+class ChunkedGeometryBuilder {
+  private cells = new Map<string, MergedGeometryBuilder>();
+
+  at(x: number, z: number): MergedGeometryBuilder {
+    const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`;
+    let cell = this.cells.get(key);
+    if (!cell) {
+      cell = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
+      this.cells.set(key, cell);
+    }
+    return cell;
+  }
+
+  build(): THREE.BufferGeometry[] {
+    return Array.from(this.cells.values(), (cell) => cell.build());
+  }
+}
+
 /** Adds a 200L motorsport plastic/steel barrel (beczka) with high-vis reflective band */
 function addBarrel(
   b: MergedGeometryBuilder,
@@ -64,7 +91,7 @@ function addRealisticKerbBlock(
 
 /** Adds a continuous segmented tire-wall barrier along a 2D line */
 function addTireWallLine(
-  b: MergedGeometryBuilder,
+  chunks: ChunkedGeometryBuilder,
   x0: number,
   z0: number,
   x1: number,
@@ -77,17 +104,24 @@ function addTireWallLine(
   const len = Math.hypot(dx, dz);
   if (len < 0.5) return;
   const rotY = Math.atan2(dx, dz);
-  const mx = (x0 + x1) * 0.5;
-  const mz = (z0 + z1) * 0.5;
 
-  b.addBox(0.72, 0.36, len, mx, y0 + 0.18, mz, '#171a1f', 0, rotY, 0);
-  b.addBox(0.68, 0.36, len, mx, y0 + 0.54, mz, '#20242c', 0, rotY, 0);
+  const pieces = Math.ceil(len / WALL_PIECE_LEN);
+  const pieceLen = len / pieces;
+  for (let i = 0; i < pieces; i++) {
+    const t = (i + 0.5) / pieces;
+    const mx = x0 + dx * t;
+    const mz = z0 + dz * t;
+    const b = chunks.at(mx, mz);
+    b.addBox(0.72, 0.36, pieceLen, mx, y0 + 0.18, mz, '#171a1f', 0, rotY, 0);
+    b.addBox(0.68, 0.36, pieceLen, mx, y0 + 0.54, mz, '#20242c', 0, rotY, 0);
+  }
 
   const steps = Math.max(2, Math.floor(len / 2.2));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const px = x0 + dx * t;
     const pz = z0 + dz * t;
+    const b = chunks.at(px, pz);
     b.addCylinder(0.36, 0.36, 0.14, 7, px, y0 + 0.78, pz, '#15181d');
     if (withConcreteFront) {
       const nx = -dz / len;
@@ -98,20 +132,26 @@ function addTireWallLine(
 }
 
 /** Adds a low concrete motorsport sponsor wall along a 2D line */
-function addAdWallLine(b: MergedGeometryBuilder, x0: number, z0: number, x1: number, z1: number, y0: number): void {
+function addAdWallLine(chunks: ChunkedGeometryBuilder, x0: number, z0: number, x1: number, z1: number, y0: number): void {
   const dx = x1 - x0;
   const dz = z1 - z0;
   const len = Math.hypot(dx, dz);
   if (len < 1) return;
   const rotY = Math.atan2(dx, dz);
-  b.addBox(0.32, 1.35, len, (x0 + x1) * 0.5, y0 + 0.68, (z0 + z1) * 0.5, '#cbd5e1', 0, rotY, 0);
+  const pieces = Math.ceil(len / WALL_PIECE_LEN);
+  for (let i = 0; i < pieces; i++) {
+    const t = (i + 0.5) / pieces;
+    const mx = x0 + dx * t;
+    const mz = z0 + dz * t;
+    chunks.at(mx, mz).addBox(0.32, 1.35, len / pieces, mx, y0 + 0.68, mz, '#cbd5e1', 0, rotY, 0);
+  }
   const panelCount = Math.max(2, Math.floor(len / 14));
   for (let i = 0; i < panelCount; i++) {
     const t = (i + 0.5) / panelCount;
     const px = x0 + dx * t;
     const pz = z0 + dz * t;
     const col = i % 3 === 0 ? '#111827' : i % 3 === 1 ? '#dc2626' : '#1e3a5f';
-    b.addBox(0.36, 0.95, 7.5, px, y0 + 0.72, pz, col, 0, rotY, 0);
+    chunks.at(px, pz).addBox(0.36, 0.95, 7.5, px, y0 + 0.72, pz, col, 0, rotY, 0);
   }
 }
 
@@ -254,8 +294,8 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
   const y0 = -HALL_ELEVATION - 0.05;
   const layout = useMemo(() => getTorKrzywaPropsLayout(), []);
 
-  const { solidGeom, flatGeom, coneUnitGeom } = useMemo(() => {
-    const b = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
+  const { solidGeoms, flatGeom, coneUnitGeom } = useMemo(() => {
+    const chunks = new ChunkedGeometryBuilder();
     const flat = new MergedGeometryBuilder({ vertexColors: true, keepUv: false });
 
     // 1. REALISTIC RAISED BEVELED FIA KERBS (TARKI)
@@ -279,7 +319,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
           const t = (k + 0.5) / count;
           const kx = ax + dx * t;
           const kz = az + dz * t;
-          addRealisticKerbBlock(b, kx, y0, kz, strip.width, stepLen, rotY, stripeCounter++ % 2 === 0);
+          addRealisticKerbBlock(chunks.at(kx, kz), kx, y0, kz, strip.width, stepLen, rotY, stripeCounter++ % 2 === 0);
         }
       }
     }
@@ -287,20 +327,21 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     // 2. TIRE WALLS, AD WALLS (WITH OPEN ACCESS GAP!), BARRELS & TIRE STACKS
     for (const w of layout.walls) {
       if (w.kind === 'tire_wall') {
-        addTireWallLine(b, w.x0, w.z0, w.x1, w.z1, y0, Boolean(w.withConcreteFront));
+        addTireWallLine(chunks, w.x0, w.z0, w.x1, w.z1, y0, Boolean(w.withConcreteFront));
       } else {
-        addAdWallLine(b, w.x0, w.z0, w.x1, w.z1, y0);
+        addAdWallLine(chunks, w.x0, w.z0, w.x1, w.z1, y0);
       }
     }
     for (const barrel of layout.barrels) {
-      addBarrel(b, barrel.x, y0, barrel.z, barrel.color);
+      addBarrel(chunks.at(barrel.x, barrel.z), barrel.x, y0, barrel.z, barrel.color);
     }
     for (const stack of layout.tireStacks) {
-      addTireStack(b, stack.x, y0, stack.z, stack.stacks);
+      addTireStack(chunks.at(stack.x, stack.z), stack.x, y0, stack.z, stack.stacks);
     }
 
     // 3. ORGANIZER BUILDING (2-storey black pavilion with checkered roof terrace)
     const bld = TOR_KRZYWA_BUILDING;
+    const b = chunks.at(bld.x, bld.z);
     b.addBox(bld.width, 2.7, bld.depth, bld.x, y0 + 1.35, bld.z, '#14171d');
     b.addBox(bld.width + 0.08, 0.34, bld.depth + 0.08, bld.x, y0 + 2.75, bld.z, '#1f242d');
     b.addBox(bld.width * 0.72, 0.65, 0.08, bld.x, y0 + 1.35, bld.z - bld.depth / 2 - 0.03, '#e2e8f0');
@@ -362,7 +403,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     flat.addBox(0.14, 0.025, flLen, flMx - flNx * 0.42, y0 + 0.024, flMz - flNz * 0.42, '#f8fafc', 0, flRotY, 0);
 
     return {
-      solidGeom: b.build(),
+      solidGeoms: chunks.build(),
       flatGeom: flat.build(),
       coneUnitGeom: buildConeUnitGeometry(),
     };
@@ -370,15 +411,22 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
 
   useEffect(() => {
     return () => {
-      solidGeom.dispose();
+      for (const g of solidGeoms) g.dispose();
       flatGeom.dispose();
       coneUnitGeom.dispose();
     };
-  }, [solidGeom, flatGeom, coneUnitGeom]);
+  }, [solidGeoms, flatGeom, coneUnitGeom]);
+
+  const solidMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 }),
+    []
+  );
+  useEffect(() => () => solidMat.dispose(), [solidMat]);
 
   // Knockable cones InstancedMesh + runtime states
   const conesMeshRef = useRef<THREE.InstancedMesh>(null);
   const coneStatesRef = useRef<ConeRuntimeState[]>([]);
+  const activeCarsRef = useRef<THREE.Vector3[]>([]);
   const inMpRef = useRef(inMultiplayer);
   inMpRef.current = inMultiplayer;
 
@@ -409,6 +457,9 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
       mesh.setMatrixAt(i, scratchDummy.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    // Bounds of the placed cones, padded for the ~1 m a knocked cone slides, so the mesh can be culled
+    mesh.computeBoundingSphere();
+    if (mesh.boundingSphere) mesh.boundingSphere.radius += 1.5;
   }, [layout.cones, y0, scratchDummy]);
 
   useFrame((_, delta) => {
@@ -424,12 +475,13 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     const cars = carGroupRefs.current;
 
     // Collect cars currently near Tor Krzywa (x > 44)
-    const activeCars: Array<{ x: number; z: number }> = [];
+    const activeCars = activeCarsRef.current;
+    activeCars.length = 0;
     for (const id in cars) {
       const grp = cars[id];
       if (!grp) continue;
       if (grp.position.x > 44) {
-        activeCars.push({ x: grp.position.x, z: grp.position.z });
+        activeCars.push(grp.position);
       }
     }
 
@@ -508,9 +560,9 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
 
   return (
     <group>
-      <mesh geometry={solidGeom} castShadow receiveShadow>
-        <meshStandardMaterial vertexColors roughness={0.78} metalness={0.08} />
-      </mesh>
+      {solidGeoms.map((geom) => (
+        <mesh key={geom.uuid} geometry={geom} material={solidMat} castShadow receiveShadow />
+      ))}
       <mesh geometry={flatGeom} receiveShadow>
         <meshStandardMaterial vertexColors roughness={0.45} metalness={0.04} />
       </mesh>
@@ -519,7 +571,6 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
         args={[coneUnitGeom, undefined, layout.cones.length]}
         castShadow
         receiveShadow
-        frustumCulled={false}
       >
         <meshStandardMaterial vertexColors roughness={0.62} metalness={0.04} />
       </instancedMesh>
