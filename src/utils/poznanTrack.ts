@@ -1,6 +1,6 @@
 /**
  * Tor Poznań (Przeźmierowo): the 4,083 km car circuit at 1:1 scale, in its own region far north of the
- * estate (beyond the camera's far plane), reached by driving the S67 (s67.ts).
+ * estate, just beyond Wrocław, reached by driving the S67 (s67.ts).
  *
  * The centreline is our own hand-placed point list, eyeballed from a public map view (corner order, names,
  * gravel traps and pit side as on OpenStreetMap, © OpenStreetMap contributors), smoothed and scaled to the
@@ -10,16 +10,17 @@
  * Everything (surface, barriers, lap gates, meshes) is derived from the centreline. No imports
  * from geometry / surfaces, which call into this one.
  */
+import { POZNAN_ORIGIN } from '../city/bounds';
 import { barrierAlong, LineIndex, makeBarrierSet, pushOutOfBarriers, resample, SegmentGrid, type SegmentBarrier } from './segmentBarriers';
 
 export const POZNAN_LAP_LENGTH = 4083;
 export const POZNAN_HALF_WIDTH = 6;
 
 /**
- * Where the circuit stands: the middle of the start straight. The only position in this file: moving it moves
- * the circuit with its surfaces, collisions, lights, timing and signs, and the far end of the S67 (s67.ts).
+ * Where the circuit stands is set in city/bounds.ts: moving it moves the circuit with its surfaces, collisions,
+ * lights, timing and signs. The S67 and the city tiles then have to be built again (scripts/city).
  */
-export const POZNAN_ORIGIN = { x: -1838, z: 0 } as const;
+export { POZNAN_ORIGIN };
 
 /** Drivable region (world X/Z) */
 export const POZNAN_BOUNDS = {

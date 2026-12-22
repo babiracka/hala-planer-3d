@@ -1,0 +1,30 @@
+/* Map credit and city messages (CityHud.tsx) */
+.osm-credit {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  z-index: 30;
+  color: rgba(226, 232, 240, 0.75);
+  font-size: 10px;
+  line-height: 1.3;
+  text-decoration: none;
+  text-shadow: 0 0 3px rgba(15, 23, 42, 0.9);
+}
+
+.osm-credit:hover {
+  text-decoration: underline;
+}
+
+.city-notice {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  z-index: 45;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 13px;
+  pointer-events: none;
+}

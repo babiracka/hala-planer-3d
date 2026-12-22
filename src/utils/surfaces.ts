@@ -1,9 +1,11 @@
+import { isOnSite } from '../city/bounds';
+import { citySurfaceAt } from '../city/cityWorld';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
 import type { PoznanGround } from './poznanTrack';
-import { awayGroundAt, isAway, S67 } from './s67';
+import { awayGroundAt, isAway } from './s67';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -34,6 +36,7 @@ import {
  *  - a 1 m raster of the whole Smardzów site, built once from `smardzowSite.ts` (concrete yard,
  *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road, cycle path and the race track
  *    as asphalt, the old runway slab under the track as concrete).
+ * Off the site the city tiles take over (`city/cityWorld.ts`).
  * When the map changes, edit `smardzowSite.ts`; physics, effects and HUD all follow.
  *
  * Lookup is a few rectangle tests + one typed-array read, no allocation: fine for 4 wheels at 60 FPS.
@@ -260,7 +263,6 @@ const poly = (pts: readonly Pt[], surface: Surface): Layer => ({ kind: 'poly', p
 const SITE_LAYERS: Layer[] = [
   line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
   line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
-  line(S67.slice(0, 10), SITE_ROAD_WIDTH, Surface.Asphalt), // first metres of the S67, still on the estate's raster
   poly(RACE_TRACK_RUNWAY, Surface.Concrete),
   ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
   line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
@@ -356,6 +358,7 @@ export function getSurfaceAt(x: number, z: number): Surface {
       return zone.surface;
     }
   }
+  if (!isOnSite(x, z)) return citySurfaceAt(x, z) as Surface;
   const ix = Math.floor((x - GRID_X0) / CELL);
   const iz = Math.floor((z - GRID_Z0) / CELL);
   if (ix < 0 || iz < 0 || ix >= GRID_NX || iz >= GRID_NZ) return Surface.Grass;

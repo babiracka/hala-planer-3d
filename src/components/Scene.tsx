@@ -100,6 +100,14 @@ import {
 } from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
+import { CityTiles } from '../city/CityTiles';
+import { isOnSite } from '../city/bounds';
+import { noteCarLevel } from '../city/carLevel';
+import { trackCityLevel } from '../city/cityWorld';
+import { getSurfaceAt } from '../utils/surfaces';
+import { showCityNotice } from '../city/cityNotice';
+import { stepRoadRescue } from '../city/roadRescue';
+import { applySlope } from '../city/slope';
 import { AwayWorld } from './S67Road';
 import { isInPoznan } from '../utils/poznanTrack';
 import { isAway, resolveAwayBarriers } from '../utils/s67';
@@ -825,6 +833,7 @@ const WalkthroughController: React.FC<{
       const at = b.phase === 'loading' ? objectsRef.current.find((o) => o.id === b.bogdanId) : null;
       if (!at) trailerChangeRef.current({ angle: wrapAngle(rig.yaw - b.bRotY) }, [{ id: b.bogdanId, x: b.bx, z: b.bz, rotY: b.bRotY }]);
     }
+    if (ds.roadReady) noteCarLevel(carId, ds.roadY);
     parkCarRef.current(carId, pose);
     setTrailerHud(null, null);
   }, []);
@@ -833,7 +842,7 @@ const WalkthroughController: React.FC<{
   const parkCarAtHome = useCallback((car: SceneObject, spot: { x: number; z: number; rotY: number }) => {
     if (resolveTrailer(objectsRef.current)?.hitch === car.id) {
       trailerChangeRef.current({ angle: 0 }, [{ id: car.id, x: spot.x, z: spot.z, rotY: spot.rotY }]);
-    } else updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+    } else updateObjRef.current(car.id, { x: spot.x, z: spot.z, y: undefined, rotationY: spot.rotY });
     const grp = carGroupRefs.current[car.id];
     if (!grp) return;
     const spec = CATALOG[car.kind];
@@ -849,7 +858,7 @@ const WalkthroughController: React.FC<{
     const live = remoteCarStatesRef?.current;
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
     const own = objectsRef.current.find((o) => o.id === (driven ?? awayCarId.current));
-    const car = own && (driven || (isAway(own.x, own.z) && !live?.has(own.id))) ? own : null;
+    const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
       driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
@@ -887,6 +896,7 @@ const WalkthroughController: React.FC<{
       carId,
       x: ds.x,
       z: ds.z,
+      ...(ds.roadReady && !isOnSite(ds.x, ds.z) ? { y: Math.round(ds.roadY * 10) / 10 } : null),
       rotY: ds.rotY,
       steer: ds.steer,
       isDrifting: ds.isDrifting,
@@ -971,6 +981,8 @@ const WalkthroughController: React.FC<{
     last.x = x;
     last.z = z;
     last.rotY = rotY;
+    // Getting out under a bridge must not put us on top of it
+    trackCityLevel(x, z, carGroup.position.y);
 
     // Unlike the driver's, a passenger's view stays where the stick has left it
     if (pad.lookX || pad.lookY) turnRiderHead(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
@@ -1047,7 +1059,8 @@ const WalkthroughController: React.FC<{
       const prevGroup = carGroupRefs.current[prevId];
       if (prevGroup && car) {
         const exitSpec = CATALOG[car.kind];
-        const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current);
+        const pose = computeCarRoadPose(
+          ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current, ds.roadReady ? ds.roadY : undefined);
         prevGroup.position.set(ds.x, pose.y, ds.z);
         prevGroup.rotation.order = 'YXZ';
         prevGroup.rotation.set(pose.pitch, ds.rotY, pose.roll);
@@ -1362,9 +1375,9 @@ const WalkthroughController: React.FC<{
         leaveCar(activeId, ds);
         cancelBogdanShuttle();
       }
-      // Leaving the walk outside the estate: nobody could fetch the car from there later
+      // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later
       const left = objectsRef.current.find((o) => o.id === awayCarId.current);
-      if (left && (left.id === activeId || (isAway(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
+      if (left && (left.id === activeId || (!isOnSite(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
         parkCarAtHome(left, findHomeSpot(left));
       }
       driftFxRef.current.active = false;
@@ -1430,7 +1443,7 @@ const WalkthroughController: React.FC<{
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z);
-      if (isAway(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
+      if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
@@ -1747,6 +1760,19 @@ const WalkthroughController: React.FC<{
       // Engine & tire sounds read this frame's inputs (CarAudio)
       publishLocalDriveAudio(ds, car.kind, localEngine);
 
+      // The city: hills, bridges, and back to the street out of a river
+      trackCityLevel(ds.x, ds.z);
+      applySlope(ds, throttle, dt);
+      const rescue = stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
+      if (rescue) {
+        driveState.current = createInitialDriftState(activeCarId, rescue.x, rescue.z, rescue.rotY);
+        updateSurfaceContact(driveState.current, spec);
+        trackCityLevel(rescue.x, rescue.z);
+        chaseCam.current.ready = false;
+        showCityNotice(rescue.reason === 'water' ? 'Auto wyłowione z wody' : 'Auto wraca na drogę');
+        return;
+      }
+
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
 
@@ -1885,7 +1911,7 @@ const WalkthroughController: React.FC<{
         (bogdanRuntime.phase === 'idle' || bogdanRuntime.phase === 'prompt')
       ) {
         const found = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
-        const atHall = found && found.x < 10 && !isAway(found.x, found.z);
+        const atHall = found && found.x < 10 && isOnSite(found.x, found.z);
         const block = atHall ? autopilotBlock(objectsRef.current, found, car, remoteCarStatesRef?.current) : null;
         // Rolling up the ramps ourselves: Bogdan has nothing more to ask
         const climbing = rig.guest === activeCarId || rig.hitch === activeCarId;
@@ -2079,6 +2105,7 @@ const WalkthroughController: React.FC<{
     stepWalker(
       camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
     );
+    trackCityLevel(at[0], at[1]);
     camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
@@ -2515,6 +2542,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <AwayWorld cameraMode={cameraMode} />
+      <CityTiles cameraMode={cameraMode} />
 
       <NightLights
         objects={objects}

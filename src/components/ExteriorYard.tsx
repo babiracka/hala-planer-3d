@@ -486,6 +486,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       <group position={[0, -HALL_ELEVATION, 0]}>
         {/* === BASE MEADOW AROUND THE ESTATE (fields, verges, land beyond the wall) === */}
         <mesh
+          name="site-meadow"
           position={[10.0, -0.18, -95.0]}
           rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
@@ -509,7 +510,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         </mesh>
 
         {/* Tilled field south of the road-side tree row */}
-        <mesh geometry={siteGround.field} receiveShadow>
+        <mesh name="site-meadow" geometry={siteGround.field} receiveShadow>
           <meshStandardMaterial color="#5c5848" roughness={0.97} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={4} />
         </mesh>
 

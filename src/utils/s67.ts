@@ -1,14 +1,15 @@
 /**
- * The S67: the drive between the estate and Tor Poznań. A dual carriageway shortened to about two minutes of
- * driving, from the west end of ul. Mikołaja Reja, round in a wide bend to the north and up to the exit for the
- * circuit. Past the exit the road is closed ("w budowie"), which is what lets the way back cross it on the level.
+ * The S67: the drive between the estate and Tor Poznań. A dual carriageway of about ten minutes at 140 km/h, from
+ * the west end of ul. Mikołaja Reja, round in a wide bend to the north, over Wrocław along its green eastern side
+ * and up to the exit for the circuit. Past the exit the road is closed ("w budowie"), which is what lets the way
+ * back cross it on the level.
  *
- * One centreline (`S67`) carries both carriageways; the slip roads are plain polylines. The near end is fixed to
- * Reja, the far end hangs on POZNAN_ORIGIN, so moving the circuit stretches the road (as long as the circuit
- * stays north of x = -900 and at z > -200; elsewhere the bend needs a new shape).
+ * One centreline (`S67`) carries both carriageways; the slip roads are plain polylines. Line and heights come from
+ * `s67Route.ts`, made by scripts/city (it clears every street, river and building in the way). Its far end has to
+ * match POZNAN_ORIGIN.
  *
- * This module also answers for everything outside the estate ("away" = road or circuit): where one may be, what
- * the ground is, what one bumps into. No imports from geometry / surfaces, which call into this one.
+ * This module also answers for "away" = on the road (at its level, see city/level.ts) or at the circuit: what the
+ * ground is, what one bumps into. The rest is the city's. No imports from geometry / surfaces, which call into it.
  */
 import {
   clampPoznanWalker,
@@ -32,7 +33,8 @@ import {
   type BarrierCar,
   type SegmentBarrier,
 } from './segmentBarriers';
-import { SITE_BOUNDS, SITE_ROAD } from './smardzowSite';
+import { levelAt, STEP_UP } from '../city/level';
+import { S67_ROUTE } from './s67Route';
 
 type P2 = readonly [number, number];
 
@@ -40,38 +42,33 @@ type P2 = readonly [number, number];
 // Centreline and cross-section
 // ---------------------------------------------------------------------------
 
-/** Where Reja ends and this road takes over */
-const HOME: P2 = SITE_ROAD[0];
-const BEND_R = 450;
-/** The long leg north runs at this Z, beyond the woods of the circuit */
+/** The long leg north ends at this Z, beyond the woods of the circuit */
 const FAR_Z = POZNAN_ORIGIN.z + 950;
 /** The access road of the circuit meets the S67 here */
 const AX = POZNAN_ACCESS_X;
-/** How far the closed part is built past the junction: into the fog */
-const CLOSED = 520;
-
-function centreline(): [number, number][] {
-  const pts: [number, number][] = [[HOME[0], HOME[1] - 2]];
-  const bendZ = FAR_Z - BEND_R;
-  for (let i = 0; i <= 60; i++) {
-    const a = (i / 60) * (Math.PI / 2);
-    pts.push([HOME[0] - BEND_R + Math.cos(a) * BEND_R, bendZ + Math.sin(a) * BEND_R]);
-  }
-  // A lazy S on the long leg, straight again well before the exit
-  const from = HOME[0] - BEND_R - 60;
-  const to = AX + 520;
-  for (let i = 0; i <= 80; i++) {
-    const t = i / 80;
-    pts.push([from + (to - from) * t, FAR_Z + 20 * (1 - Math.cos(t * Math.PI * 2))]);
-  }
-  pts.push([AX - CLOSED, FAR_Z]);
-  return pts;
-}
 
 /** Centreline samples every ~8 m, from Reja (index 0) northwards */
-export const S67: ReadonlyArray<P2> = resample(centreline(), 8);
+export const S67: ReadonlyArray<P2> = resample(Array.from({ length: S67_ROUTE.length / 4 }, (_, i): P2 => [S67_ROUTE[i * 4], S67_ROUTE[i * 4 + 1]]), 8);
 export const S67_STEP = Math.hypot(S67[1][0] - S67[0][0], S67[1][1] - S67[0][1]);
 const N = S67.length;
+
+/** Height of the road, and of the ground below it, at every sample (m above the yard of the hall) */
+export const S67_Y = new Float32Array(N);
+export const S67_GROUND = new Float32Array(N);
+{
+  let k = 0;
+  let way = 0;
+  const seg = (n: number) => Math.hypot(S67_ROUTE[n * 4 + 4] - S67_ROUTE[n * 4], S67_ROUTE[n * 4 + 5] - S67_ROUTE[n * 4 + 1]);
+  let total = 0;
+  for (let n = 0; n < S67_ROUTE.length / 4 - 1; n++) total += seg(n);
+  for (let i = 0; i < N; i++) {
+    const s = (total * i) / (N - 1);
+    while (k < S67_ROUTE.length / 4 - 2 && way + seg(k) < s) way += seg(k++);
+    const t = Math.min(1, (s - way) / seg(k));
+    S67_Y[i] = S67_ROUTE[k * 4 + 2] + (S67_ROUTE[k * 4 + 6] - S67_ROUTE[k * 4 + 2]) * t;
+    S67_GROUND[i] = S67_ROUTE[k * 4 + 3] + (S67_ROUTE[k * 4 + 7] - S67_ROUTE[k * 4 + 3]) * t;
+  }
+}
 
 const smooth = (t: number) => {
   const c = Math.max(0, Math.min(1, t));
@@ -154,7 +151,7 @@ const REACH = 24;
 const mainGrid = new SegmentGrid(N - 1, (i) => [S67[i][0], S67[i][1], S67[i + 1][0], S67[i + 1][1]], REACH);
 const linkIndex = S67_LINKS.map((l) => new LineIndex(l.pts));
 
-const proj = { i: -1, d: Infinity };
+const proj = { i: -1, d: Infinity, t: 0 };
 /** Nearest sample of the centreline and the signed distance from it (right positive), Infinity when out of reach */
 export function projectS67(x: number, z: number): Readonly<typeof proj> {
   let best = Infinity;
@@ -172,6 +169,7 @@ export function projectS67(x: number, z: number): Readonly<typeof proj> {
     if (d < best) {
       best = d;
       proj.i = i;
+      proj.t = t;
       proj.d = Math.sqrt(d) * (dx * pz - dz * px >= 0 ? 1 : -1);
     }
   }
@@ -201,6 +199,9 @@ function onMain(x: number, z: number, pad = 0): boolean {
 // Barriers
 // ---------------------------------------------------------------------------
 
+/** Rails begin this far from the start (m) */
+const RAILS_FROM = 75;
+
 /** Tyre wall and boards across the northbound carriageway past the exit */
 export const S67_CLOSURE = { x: AX + 130, z0: FAR_Z - 12.6, z1: FAR_Z - 1.4 } as const;
 
@@ -211,8 +212,8 @@ function buildBarriers(): SegmentBarrier[] {
     let prev: [number, number] | null = null;
     for (let i = 0; i < N; i++) {
       const p = s67Offset(i, side * (s67Section(i).outer + 1.2));
-      // The estate side of the boundary has no rails: it is plain meadow with a road through it
-      const cur = p[1] < SITE_BOUNDS.Z_MAX + 1 || nearLink(p[0], p[1]) ? null : p;
+      // None along the first metres, where the street to the city forks off
+      const cur = i * S67_STEP < RAILS_FROM || nearLink(p[0], p[1]) ? null : p;
       if (prev && cur) out.push({ x0: prev[0], z0: prev[1], x1: cur[0], z1: cur[1], r: 0.2, kind: 'rail', i });
       prev = cur;
     }
@@ -243,64 +244,37 @@ const S67_COLLIDERS = makeBarrierSet(S67_BARRIERS);
 // Everything outside the estate
 // ---------------------------------------------------------------------------
 
-/** Outside the estate's bounds: on the S67, at the circuit, or nowhere */
-export function isAway(x: number, z: number): boolean {
-  return x < SITE_BOUNDS.X_MIN || x > SITE_BOUNDS.X_MAX || z < SITE_BOUNDS.Z_MIN || z > SITE_BOUNDS.Z_MAX;
-}
+/** The road reaches this far past its asphalt: rail and the edge of the bridge (m) */
+export const S67_VERGE = 2;
 
-/** One may be here: at the circuit or in the corridor of the road (a little wider than its rails) */
-export function isAwayOpen(x: number, z: number): boolean {
-  if (!isAway(x, z)) return false;
-  if (isInPoznan(x, z)) return true;
+/** Height of the road (m above the yard of the hall) at a point on it or on its junction, else NaN */
+export function s67DeckY(x: number, z: number): number {
   const p = projectS67(x, z);
-  return (p.i >= 0 && Math.abs(p.d) < s67Section(p.i).outer + 6) || s67LinkDistance(x, z) < 6;
+  if (p.i >= 0 && (p.i > 0 || p.t > 0) && Math.abs(p.d) < s67Section(p.i).outer + (p.i * S67_STEP < RAILS_FROM ? 0 : S67_VERGE)) return S67_Y[p.i] + (S67_Y[p.i + 1] - S67_Y[p.i]) * p.t;
+  // The slip roads lie on level ground
+  return Math.abs(x - AX) < 700 && s67LinkDistance(x, z) < 6 ? 0 : NaN;
 }
 
-/** How far a stray point may be from open ground and still be led back to it */
-const STRAY = 30;
+function isOnS67(x: number, z: number): boolean {
+  const y = s67DeckY(x, z);
+  return y === y && !(y > levelAt(x, z) + STEP_UP);
+}
 
-/**
- * Somebody on foot stepped off the open ground outside the estate: the edge they crossed goes to `out`.
- * Returns how far it is, or Infinity when no open ground is near.
- */
-export function backToAwayOpen(x: number, z: number, out: [number, number]): number {
-  // Nearest points known to be open: one on the roads, one just inside the circuit's region
-  let road: P2 | null = null;
-  let roadD = STRAY;
-  const consider = (p: P2) => {
-    const d = Math.hypot(p[0] - x, p[1] - z);
-    if (d < roadD) [road, roadD] = [p, d];
-  };
-  const near = projectS67(x, z).i;
-  if (near >= 0) for (let i = near; i <= Math.min(N - 1, near + 1); i++) consider(S67[i]);
-  for (const link of S67_LINKS) link.pts.forEach(consider);
+/** The road is too low here to pass under it from the player's level: its embankment */
+export function s67Blocks(x: number, z: number): boolean {
+  const over = s67DeckY(x, z) - levelAt(x, z);
+  return over > STEP_UP && over < 3;
+}
+
+/** On the S67 or at the circuit, up to a little beyond the edge of its region (so a car pressed against it counts) */
+export function isAway(x: number, z: number): boolean {
   const B = POZNAN_BOUNDS;
-  const circuit: P2 = [
-    Math.max(B.X_MIN + 0.1, Math.min(B.X_MAX - 0.1, x)), Math.max(B.Z_MIN + 0.1, Math.min(B.Z_MAX - 0.1, z)),
-  ];
+  return (x > B.X_MIN - 4 && x < B.X_MAX + 4 && z > B.Z_MIN - 4 && z < B.Z_MAX + 4) || isOnS67(x, z);
+}
 
-  let best = Infinity;
-  for (const anchor of [road, circuit]) {
-    if (!anchor || Math.hypot(anchor[0] - x, anchor[1] - z) > STRAY) continue;
-    const [ax, az] = anchor;
-    // The edge lies somewhere between the open anchor and the point
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 14; k++) {
-      const t = (lo + hi) / 2;
-      if (isAwayOpen(ax + (x - ax) * t, az + (z - az) * t)) lo = t;
-      else hi = t;
-    }
-    const ex = ax + (x - ax) * lo;
-    const ez = az + (z - az) * lo;
-    const d = Math.hypot(ex - x, ez - z);
-    if (d < best) {
-      best = d;
-      out[0] = ex;
-      out[1] = ez;
-    }
-  }
-  return best;
+/** The same without that margin: one may be here */
+export function isAwayOpen(x: number, z: number): boolean {
+  return isInPoznan(x, z) || isOnS67(x, z);
 }
 
 export function awayGroundAt(x: number, z: number): PoznanGround {

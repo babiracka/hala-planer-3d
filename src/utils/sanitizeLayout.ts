@@ -9,7 +9,7 @@ import {
   TrailerState,
   WIDTH_SPECS,
 } from '../types';
-import { YARD } from './geometry';
+import { CITY_BOUNDS } from '../city/bounds';
 import { isAwayOpen } from './s67';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
@@ -29,10 +29,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Keeps a position on the estate, or as it is on the S67 and at Tor Poznań */
+/** Keeps a position within the city around the hall, or as it is on the S67 and at Tor Poznań */
 function clampSite(x: number, z: number): { x: number; z: number } {
   if (isAwayOpen(x, z)) return { x, z };
-  return { x: clamp(x, YARD.X_MIN, YARD.X_MAX), z: clamp(z, YARD.Z_MIN, YARD.Z_MAX) };
+  return { x: clamp(x, CITY_BOUNDS.X_MIN, CITY_BOUNDS.X_MAX), z: clamp(z, CITY_BOUNDS.Z_MIN, CITY_BOUNDS.Z_MAX) };
 }
 
 export function isKnownKind(kind: unknown): kind is ObjectKind {
@@ -67,6 +67,7 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
   if (CATALOG[kind].category === 'car') {
+    if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -500, 500);
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
   }
@@ -152,9 +153,9 @@ export function sanitizePose(
   };
 }
 
-/** Same object apart from where it stands (x, z, rotation) */
+/** Same object apart from where it stands (x, z, height, rotation) */
 export function sameExceptPose(a: SceneObject, b: SceneObject): boolean {
-  return sameObject({ ...a, x: 0, z: 0, rotationY: 0 }, { ...b, x: 0, z: 0, rotationY: 0 });
+  return sameObject({ ...a, x: 0, z: 0, y: 0, rotationY: 0 }, { ...b, x: 0, z: 0, y: 0, rotationY: 0 });
 }
 
 function sameObject(a: SceneObject, b: SceneObject): boolean {
@@ -164,6 +165,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.label === b.label &&
     a.x === b.x &&
     a.z === b.z &&
+    a.y === b.y &&
     a.rotationY === b.rotationY &&
     a.color === b.color &&
     a.customWidth === b.customWidth &&

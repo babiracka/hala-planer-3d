@@ -139,7 +139,7 @@ const Bubble: React.FC<{
       group.getWorldPosition(s.position);
       s.position.y += carHeight + 1.15 + seat * 0.42; // above the driver's nick badge
     } else if (!carGroup && pose && pose.mode === 'walk' && performance.now() - pose.lastUpdateMs < POSE_STALE_MS) {
-      s.position.set(pose.x, getGroundY(pose.x, pose.z) + 2.38, pose.z);
+      s.position.set(pose.x, getGroundY(pose.x, pose.z, pose.y - 1) + 2.38, pose.z);
     } else {
       s.visible = false;
       return;

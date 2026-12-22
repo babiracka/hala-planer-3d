@@ -103,8 +103,8 @@ export interface CarRoadPose {
   roll: number;
 }
 
-function roadOrDeckY(x: number, z: number): number {
-  return Math.max(getGroundY(x, z), trailerSurfaceY(x, z));
+function roadOrDeckY(x: number, z: number, nearY?: number): number {
+  return Math.max(getGroundY(x, z, nearY), trailerSurfaceY(x, z));
 }
 
 /** Effective wheelbase / track used for contact-patch sampling */
@@ -118,7 +118,8 @@ export function carTrack(carWidth: number): number {
 /**
  * Static pose of a car resting on the road, from the ground height under its 4 wheels.
  * The single source of truth for driven, parked and released cars, so a car never
- * jumps when it changes hands. Writes into `out` (no allocation).
+ * jumps when it changes hands. Writes into `out` (no allocation). `nearY`: height it had a moment ago, which
+ * tells a bridge from the street below it.
  */
 export function computeCarRoadPose(
   x: number,
@@ -126,7 +127,8 @@ export function computeCarRoadPose(
   rotY: number,
   carLength: number,
   carWidth: number,
-  out: CarRoadPose
+  out: CarRoadPose,
+  nearY?: number
 ): CarRoadPose {
   const fx = Math.sin(rotY);
   const fz = Math.cos(rotY);
@@ -139,10 +141,10 @@ export function computeCarRoadPose(
 
   // On Bogdan's trailer the wheels roll on its ramps and deck
   const surfaceY = isOverDeck(x, z, rotY) ? roadOrDeckY : getGroundY;
-  const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht);
-  const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht);
-  const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht);
-  const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht);
+  const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY);
+  const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY);
+  const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY);
+  const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY);
 
   out.y = (yFL + yFR + yRL + yRR) * 0.25;
   // Positive pitch = nose down (front lower than rear)
@@ -168,7 +170,7 @@ function sampleRoad(
   carWidth: number,
   dt: number
 ): void {
-  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose);
+  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? s.roadY : undefined);
   const roadY = pose.y;
   const roadPitch = pose.pitch;
   const roadRoll = pose.roll;

@@ -1,3 +1,5 @@
+import { isInWorld, isOnSite } from '../city/bounds';
+import { hitsCityWall } from '../city/cityWorld';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
@@ -470,7 +472,8 @@ export function sampleTurningPose(
 }
 
 /**
- * Checks ONLY static walls & exterior Smardzów yard bounds (no cars).
+ * Checks ONLY static walls & the limits of the world (no cars): the hall and its surroundings here,
+ * buildings of the city off the site.
  */
 export function checkWallDrivingCollision(
   x: number,
@@ -481,7 +484,8 @@ export function checkWallDrivingCollision(
   gateOpen: boolean
 ): boolean {
   const away = isAway(x, z);
-  if (away && !isAwayOpen(x, z)) return true;
+  if (away ? !isAwayOpen(x, z) : !isInWorld(x, z)) return true;
+  if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
 
   const hw = width * 0.5;
   const hl = length * 0.5;

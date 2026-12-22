@@ -179,7 +179,7 @@ const RigDriver: React.FC<TrailerRigProps & {
       const grp = cars[last.autoId];
       if (obj && grp && !byUs && !remoteCars?.has(obj.id)) {
         const s = CATALOG[obj.kind];
-        computeCarRoadPose(obj.x, obj.z, obj.rotationY, s.length, s.width, road);
+        computeCarRoadPose(obj.x, obj.z, obj.rotationY, s.length, s.width, road, obj.y);
         grp.position.set(obj.x, road.y, obj.z);
         grp.rotation.set(road.pitch, obj.rotationY, road.roll, 'YXZ');
       }

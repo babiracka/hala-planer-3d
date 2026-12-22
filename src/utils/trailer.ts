@@ -1,6 +1,7 @@
 import { CATALOG, type ObjectKind, type SceneObject, type TrailerState } from '../types';
 import { getGroundY } from './geometry';
-import { isAway } from './s67';
+import { isOnSite } from '../city/bounds';
+import { parkedLevel } from '../city/carLevel';
 
 /**
  * Bogdan's car trailer ("laweta"): one per hall, hitched to any car with a tow hook or standing on
@@ -146,7 +147,7 @@ export function withTrailer(
 ): SceneObject[] {
   const moved = cars.length === 0 ? objects : objects.map((o) => {
     const p = cars.find((c) => c.id === o.id);
-    return p ? { ...o, x: p.x, z: p.z, rotationY: p.rotY } : o;
+    return p ? { ...o, x: p.x, z: p.z, y: parkedLevel(o.id, p.x, p.z), rotationY: p.rotY } : o;
   });
   const cur = resolveTrailer(moved);
   if (!cur) return moved;
@@ -183,7 +184,7 @@ export function supersedeTrailer(next: SceneObject[], prev: SceneObject[]): Scen
 /** After a restart nobody is outside the estate: a trailer left there on its own is back behind Bogdan */
 export function bringTrailerHome(objects: SceneObject[]): SceneObject[] {
   const t = resolveTrailer(objects);
-  if (!t || t.hitch || !isAway(t.x, t.z)) return objects;
+  if (!t || t.hitch || isOnSite(t.x, t.z)) return objects;
   return withTrailer(objects, { hitch: t.ownerId, angle: 0 });
 }
 
@@ -458,7 +459,7 @@ export function parkCar(objects: SceneObject[], carId: string, pose: Pose2D, byR
   const settled = settleOnTrailer(carId, car.kind, pose);
   if (settled?.load) return withTrailer(objects, { load: carId, flip: settled.flip });
   const at = settled?.pose ?? pose;
-  return objects.map((o) => (o.id === carId ? { ...o, x: at.x, z: at.z, rotationY: at.rotY } : o));
+  return objects.map((o) => (o.id === carId ? { ...o, x: at.x, z: at.z, y: parkedLevel(o.id, at.x, at.z), rotationY: at.rotY } : o));
 }
 
 /** Is this driven car on the deck or the ramps, not strapped down? */

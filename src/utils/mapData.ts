@@ -1,3 +1,4 @@
+import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA } from './halina';
@@ -211,4 +212,6 @@ export function registerBuiltInMapLayers(): void {
   });
   registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
   registerMapPlace({ id: 'tor-poznan', name: 'Tor Poznań', x: POZNAN_START.x, z: POZNAN_START.z, icon: 'flag' });
+  const [x, z] = lonLatToHall(17.0322, 51.1097);
+  registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
 }

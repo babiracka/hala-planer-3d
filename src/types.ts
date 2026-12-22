@@ -68,6 +68,8 @@ export interface SceneObject {
   label: string;
   x: number;
   z: number;
+  /** Cars parked in the city: about how high (world y), to tell a bridge from the street below. See city/carLevel.ts */
+  y?: number;
   /** Rotation around Y axis in radians */
   rotationY: number;
   color?: string;

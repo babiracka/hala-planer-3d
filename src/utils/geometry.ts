@@ -1,3 +1,5 @@
+import { CITY_BOUNDS, isOnSite } from '../city/bounds';
+import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import {
   HALINA,
@@ -7,7 +9,7 @@ import {
 } from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
-import { backToAwayOpen, clampAwayWalker, isAway, isAwayOpen } from './s67';
+import { clampAwayWalker, isAwayOpen } from './s67';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -39,8 +41,12 @@ export const RAMP_Z_MIN = -61.0;
 export const RAMP_Z_MAX = 29.5;
 export const RAMP_SLOPE_RAD = Math.atan2(HALL_ELEVATION, RAMP_LENGTH);
 
-/** World ground Y relative to hall interior floor (hall = 0.0, yard = -0.50, ramp = linear slope) */
-export function getGroundY(x: number, z: number): number {
+/**
+ * World ground Y relative to hall interior floor (hall = 0.0, yard = -HALL_ELEVATION, ramp = linear slope,
+ * the city: its terrain and bridges). Under and on a bridge the level near `nearY` counts, by default the player's.
+ */
+export function getGroundY(x: number, z: number, nearY?: number): number {
+  if (!isOnSite(x, z)) return cityHeightAt(x, z, nearY === undefined ? undefined : nearY + HALL_ELEVATION) - HALL_ELEVATION;
   if (x >= -0.25 && x <= 24.5 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
     return 0;
   }
@@ -261,16 +267,12 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
-  // Also just short of the boundary, or nobody could walk across it onto the S67
-  if (isAwayOpen(x, z) || isAwayOpen(x, z + radius)) return clampAwayWalker(x, z, radius, out);
-  // Strayed off the road or the circuit: stop at its edge, unless the estate is closer
-  if (isAway(x, z)) {
-    const toEstate = Math.hypot(Math.max(YARD.X_MIN - x, 0, x - YARD.X_MAX), Math.max(YARD.Z_MIN - z, 0, z - YARD.Z_MAX));
-    if (backToAwayOpen(x, z, out) < toEstate) return clampAwayWalker(out[0], out[1], radius, out);
-  }
+  // On the S67 (at its level) or at the circuit; also just short of the edge, or nobody could walk across it
+  if (isAwayOpen(x, z)) return clampAwayWalker(x, z, radius, out);
   clampR = radius;
-  clampX = Math.max(YARD.X_MIN + radius, Math.min(YARD.X_MAX - radius, x));
-  clampZ = Math.max(YARD.Z_MIN + radius, Math.min(YARD.Z_MAX - radius, z));
+  clampX = Math.max(CITY_BOUNDS.X_MIN + radius, Math.min(CITY_BOUNDS.X_MAX - radius, x));
+  clampZ = Math.max(CITY_BOUNDS.Z_MIN + radius, Math.min(CITY_BOUNDS.Z_MAX - radius, z));
+  if (!isOnSite(clampX, clampZ)) return clampCityWalker(clampX, clampZ, radius, out);
 
   // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65
   const inOfficeDoorX = clampX > 3.15 && clampX < 3.95;
