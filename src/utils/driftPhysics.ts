@@ -1,5 +1,6 @@
 import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
+import { isPositionInsideHalina } from './halina';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
@@ -132,6 +133,28 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspFreqHz: 2.35,
     suspZeta: 0.5,
     suspTravel: 0.045,
+  },
+  mazda_mx5_na: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 17.6,
+    aeroDrag: 0.000418, // -> ~192 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.4,
+    brakeDecel: 13.6,
+    maxSteerNormal: 0.63,
+    maxSteerDrift: 0.87,
+    frontStiffness: 5.9,
+    rearStiffness: 4.5,
+    frontGrip: 1.23,
+    rearGrip: 0.89,
+    throttleOversteer: 0.56,
+    inertiaFactor: 0.76,
+    rollFactor: 0.0052,
+    pitchFactor: 0.0041,
+    suspFreqHz: 2.4,
+    suspZeta: 0.5,
+    suspTravel: 0.042,
   },
   // AWD Rally Powerslider
   subaru_forester_mk2: {
@@ -286,6 +309,14 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   jdm_poster: getDefaultDriftSpec(),
   potted_plant: getDefaultDriftSpec(),
   corner_led_lamp: getDefaultDriftSpec(),
+  armchair: getDefaultDriftSpec(),
+  wheel_coffee_table: getDefaultDriftSpec(),
+  engine_crane: getDefaultDriftSpec(),
+  engine_stand: getDefaultDriftSpec(),
+  workshop_heater: getDefaultDriftSpec(),
+  halina_tv_station: getDefaultDriftSpec(),
+  wheel_wall_display: getDefaultDriftSpec(),
+  halina_banner: getDefaultDriftSpec(),
 };
 
 function getDefaultDriftSpec(): CarDriftSpec {
@@ -484,7 +515,10 @@ export interface DriftFxFrameData {
 }
 
 export function isPositionInsideHall(x: number, z: number): boolean {
-  return x >= -0.35 && x <= HALL.LENGTH + 0.35 && z >= -0.35 && z <= HALL.WIDTH + 0.35;
+  return (
+    (x >= -0.35 && x <= HALL.LENGTH + 0.35 && z >= -0.35 && z <= HALL.WIDTH + 0.35) ||
+    isPositionInsideHalina(x, z)
+  );
 }
 
 function clamp(v: number, min: number, max: number): number {

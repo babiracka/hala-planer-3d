@@ -2294,6 +2294,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         rayTracing={rayTracing}
         cameraMode={cameraMode}
         onBackgroundClick={handleBackgroundClick}
+        onToggleGate={onToggleGate}
       />
 
       <SceneObjects

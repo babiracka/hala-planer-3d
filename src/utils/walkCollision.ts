@@ -83,6 +83,8 @@ function addObject(o: SceneObject, out: Obstacle[]): void {
   switch (o.kind) {
     case 'rubber_mat': // flat on the floor
     case 'jdm_poster': // on the wall
+    case 'halina_banner': // hanging on the wall
+    case 'wheel_wall_display': // mounted on the wall
       return;
     case 'ravaglioli_kps32': {
       const cx = (LIFT_SPECS.COLUMN_CLEARANCE + LIFT_SPECS.COLUMN_WIDTH) / 2;

@@ -402,5 +402,243 @@ export function createInitialLayout(): SceneObject[] {
       rotationY: Math.PI / 2,
       color: '#ff2e97',
     },
+
+    // === DRUGA HALA: STARA HALA „HALINA” (X: -1..13, Z: 38..50) ===
+    ...createHalinaInitialObjects(),
+  ];
+}
+
+/**
+ * Default editable interior layout for the old workshop hall "Halina" (X: -1..13, Z: 38..50).
+ * Exported separately so older localStorage saves also receive Halina automatically on load.
+ */
+export function createHalinaInitialObjects(): SceneObject[] {
+  return [
+    // 1. Strefa chill (po lewej od bramy, na podwyższonym podeście z płytami OSB)
+    {
+      id: 'halina-eq-sofa',
+      kind: 'sofa',
+      label: 'Halina – Niebieska kanapa',
+      x: 0.45,
+      z: 39.8,
+      rotationY: 0,
+      color: '#2563eb',
+    },
+    {
+      id: 'halina-eq-armchair',
+      kind: 'armchair',
+      label: 'Halina – Niebieski fotel',
+      x: 1.5,
+      z: 42.9,
+      rotationY: Math.PI,
+      color: '#2563eb',
+    },
+    {
+      id: 'halina-eq-coffee-table',
+      kind: 'wheel_coffee_table',
+      label: 'Halina – Stolik z felg',
+      x: 1.75,
+      z: 41.2,
+      rotationY: 0,
+    },
+    {
+      id: 'halina-eq-wheel-wall',
+      kind: 'wheel_wall_display',
+      label: 'Halina – Felgi i półka z pucharami',
+      x: 1.6,
+      z: 38.15,
+      rotationY: 0,
+    },
+    {
+      id: 'halina-eq-tv-station',
+      kind: 'halina_tv_station',
+      label: 'Halina – TV, mikrofalówka i gaśnice',
+      x: 3.45,
+      z: 39.2,
+      rotationY: -Math.PI / 2,
+    },
+    {
+      id: 'halina-eq-chill-rack',
+      kind: 'tire_rack',
+      label: 'Halina – Regał na opony i zderzaki',
+      x: 3.5,
+      z: 42.3,
+      rotationY: -Math.PI / 2,
+    },
+
+    // 2. Główna strefa robocza (na wprost bramy i środek hali)
+    {
+      id: 'halina-lift',
+      kind: 'ravaglioli_kps32',
+      label: 'Halina – Podnośnik Ravaglioli',
+      x: 5.5,
+      z: 46.2,
+      rotationY: Math.PI / 2,
+      color: '#1d5fa7',
+    },
+    {
+      id: 'halina-eq-engine-crane',
+      kind: 'engine_crane',
+      label: 'Halina – Żuraw hydrauliczny',
+      x: 5.4,
+      z: 42.6,
+      rotationY: Math.PI * 0.35,
+    },
+    {
+      id: 'halina-eq-engine-stand',
+      kind: 'engine_stand',
+      label: 'Halina – Stojak z silnikiem',
+      x: 7.4,
+      z: 40.4,
+      rotationY: 0,
+    },
+
+    // 3. Strefa warsztatowa i magazynowa (lewa/tylna ściana pod oknami)
+    {
+      id: 'halina-eq-workbench',
+      kind: 'workbench',
+      label: 'Halina – Długi stół roboczy',
+      x: 7.4,
+      z: 38.45,
+      rotationY: 0,
+      customWidth: 3.2,
+    },
+    {
+      id: 'halina-eq-tool-cabinet',
+      kind: 'tool_cabinet',
+      label: 'Halina – Szafka narzędziowa',
+      x: 9.7,
+      z: 38.35,
+      rotationY: 0,
+    },
+    {
+      id: 'halina-eq-rack-left',
+      kind: 'parts_rack_bay',
+      label: 'Halina – Regał warsztatowy #1',
+      x: 11.4,
+      z: 38.35,
+      rotationY: 0,
+      customHeight: 2.4,
+    },
+    {
+      id: 'halina-eq-rack-back',
+      kind: 'tire_rack',
+      label: 'Halina – Regał warsztatowy #2',
+      x: 12.6,
+      z: 40.4,
+      rotationY: -Math.PI / 2,
+      customHeight: 2.4,
+    },
+    {
+      id: 'halina-eq-compressor',
+      kind: 'compressor',
+      label: 'Halina – Zielony kompresor',
+      x: 12.25,
+      z: 42.6,
+      rotationY: -Math.PI / 2,
+      color: '#1e7e34',
+    },
+
+    // 4. Dekoracje JDM (tylna i prawa ściana) + nagrzewnica przy bocznych drzwiach
+    {
+      id: 'halina-banner-option',
+      kind: 'halina_banner',
+      label: 'Halina – Flaga Option',
+      x: 12.92,
+      z: 43.8,
+      rotationY: -Math.PI / 2,
+      color: '#ef4444',
+    },
+    {
+      id: 'halina-banner-ebisu',
+      kind: 'halina_banner',
+      label: 'Halina – Flaga Ebisu',
+      x: 12.92,
+      z: 45.2,
+      rotationY: -Math.PI / 2,
+      color: '#2563eb',
+    },
+    {
+      id: 'halina-banner-japfest',
+      kind: 'halina_banner',
+      label: 'Halina – Flaga Japfest',
+      x: 12.92,
+      z: 46.6,
+      rotationY: -Math.PI / 2,
+      color: '#f59e0b',
+    },
+    {
+      id: 'halina-banner-hks',
+      kind: 'halina_banner',
+      label: 'Halina – Flaga HKS',
+      x: 12.92,
+      z: 48.0,
+      rotationY: -Math.PI / 2,
+      color: '#a855f7',
+    },
+    {
+      id: 'halina-eq-poster-1',
+      kind: 'jdm_poster',
+      label: 'Halina – Plakat JDM / AE86 #1',
+      x: 2.2,
+      z: 49.9,
+      rotationY: Math.PI,
+      color: '#ef4444',
+    },
+    {
+      id: 'halina-eq-poster-2',
+      kind: 'jdm_poster',
+      label: 'Halina – Plakat JDM / AE86 #2',
+      x: 4.0,
+      z: 49.9,
+      rotationY: Math.PI,
+      color: '#2563eb',
+    },
+    {
+      id: 'halina-eq-heater',
+      kind: 'workshop_heater',
+      label: 'Halina – Nagrzewnica z kominem',
+      x: 6.1,
+      z: 49.4,
+      rotationY: Math.PI,
+    },
+
+    // 5. Samochody w Halinie (w pełni edytowalne i jezdne)
+    {
+      id: 'halina-car-e46',
+      kind: 'bmw_e46_compact',
+      label: 'Halina – BMW E46',
+      x: 5.5,
+      z: 46.2,
+      rotationY: Math.PI / 2,
+      color: '#1e242b',
+    },
+    {
+      id: 'halina-car-mx5-nb',
+      kind: 'mazda_mx5_nb',
+      label: 'Halina – Mazda MX-5 NB',
+      x: 10.1,
+      z: 46.0,
+      rotationY: Math.PI / 2,
+      color: '#c0c7d0',
+    },
+    {
+      id: 'halina-car-trabant',
+      kind: 'trabant',
+      label: 'Halina – Trabant',
+      x: 10.6,
+      z: 48.6,
+      rotationY: Math.PI / 2,
+      color: '#7fa65a',
+    },
+    {
+      id: 'halina-car-mx5-na',
+      kind: 'mazda_mx5_na',
+      label: 'Halina – MX-5 NA おもしろい',
+      x: 9.4,
+      z: 43.2,
+      rotationY: Math.PI / 2,
+      color: '#14161b',
+    },
   ];
 }

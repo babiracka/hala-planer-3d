@@ -156,6 +156,20 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.45,
     popChance: 0.45,
   },
+  mazda_mx5_na: {
+    ...BASE,
+    name: 'Mazda 1.8 BP NA I4',
+    idleRpm: 880,
+    redlineRpm: 7200,
+    limiterRpm: 7400,
+    revRate: 9400,
+    crankTime: 0.58,
+    rasp: 0.62,
+    brightness: 5.4,
+    uneven: 0.12,
+    breath: 0.5,
+    popChance: 0.55,
+  },
   // M54 inline six: silky 3rd-order wail, deeper and smoother
   bmw_e46_coupe: {
     ...BASE,

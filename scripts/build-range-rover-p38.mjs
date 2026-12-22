@@ -560,16 +560,16 @@ const screen = (off = 0) => (u, v) => {
   return [p[0], p[1] + (bulge + off) * 0.7, p[2] + (bulge + off) * 0.71];
 };
 const rect = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-patch('pillar_black', rect(0.905, 1, 0, 1), screen(), { flip: false });
+patch('pillar_black', rect(0.9, 1, 0, 1), screen(), { max: 0.08 });
 patch('carpaint', rect(-0.0, 0.905, 0.95, 1), screen());
 patch('window_glass', rect(-0.905, 0.905, 0.0, 0.95), screen(-0.002), { mirror: false, max: 0.16 });
-patch('pillar_black', [...rect(-0.91, 0.91, 0, 0.955)], screen(0.002), { mirror: false, holes: [rect(-0.885, 0.885, 0.055, 0.925)] });
+patch('pillar_black', [...rect(-0.905, 0.905, 0, 0.955)], screen(0.005), { mirror: false, max: 0.08, holes: [rect(-0.885, 0.885, 0.055, 0.925)] });
 for (const x of [0.36, -0.3]) addGeometry('plastic_black', at(box(0.52, 0.012, 0.012).rotateZ(0.05), x, 1.19, 0.965));
 
 /* ---- cabin lining ---- */
 const lining = skin(-0.034);
 patch('interior_shell', [
-  [S_REAR_FLAT, 0.56], ...arch(AXLE_R, 180 - degAtY(0.56, ARCH_R + 0.02), degAtY(0.56, ARCH_R + 0.02), ARCH_R + 0.02), [0.99, 0.56], [0.99, 1.06], [PILLAR_B[0], PILLAR_B[1] - 0.02], [PILLAR_T[0], GUTTER], [S_REAR_FLAT, GUTTER],
+  [S_REAR_FLAT, 0.56], ...arch(AXLE_R, 180 - degAtY(0.56, ARCH_R + 0.02), degAtY(0.56, ARCH_R + 0.02), ARCH_R + 0.02), [0.99, 0.56], [0.99, 1.06], [PILLAR_B[0] - 0.045, PILLAR_B[1] - 0.02], [PILLAR_T[0] - 0.04, GUTTER - 0.01], [S_REAR_FLAT, GUTTER - 0.01],
 ], lining, { holes: [grow(windowF, 0.012), grow(windowR, 0.012), grow(windowQ, 0.012)], flip: true, max: 0.24 });
 patch('interior_shell', [
   [S_MID_R, 0.7], [S_REAR_FLAT, 0.7], [S_REAR_FLAT, GUTTER], [S_MID_R, GUTTER], ...[...tailWin].reverse(),
