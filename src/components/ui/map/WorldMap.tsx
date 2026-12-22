@@ -1,0 +1,306 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { LocateFixed, Minus, Plus, X } from 'lucide-react';
+import { getMapPlaces } from '../../../utils/mapLayers';
+import {
+  drawArrow,
+  drawCar,
+  drawNorth,
+  drawPlace,
+  OTHER_PLAYER_COLOR,
+  readMapCars,
+  readMapPlayer,
+  readMapPlayers,
+  type MapSources,
+} from '../../../utils/mapMarkers';
+import { drawMapGround, MAP_AREA_COLORS, MAP_COLORS, MAP_LINE_COLORS, mapE, mapS, trimMapTiles } from '../../../utils/mapRaster';
+import { resetMobileDriveInput } from '../../../utils/mobileControls';
+import { acquireUiModal } from '../../../utils/uiModal';
+
+const REFRESH_MS = 32;
+/** Pixels per metre */
+const MIN_ZOOM = 0.02;
+const MAX_ZOOM = 12;
+const START_ZOOM = 2.2;
+/** Empty cars are only worth showing close up */
+const CAR_ZOOM = 0.7;
+const TILES_KEPT_OPEN = 420;
+const TILES_KEPT_CLOSED = 100;
+
+const LEGEND: Array<{ color: string; label: string; round?: boolean }> = [
+  { color: MAP_LINE_COLORS.road, label: 'Droga' },
+  { color: MAP_LINE_COLORS.track, label: 'Tor wyścigowy' },
+  { color: MAP_COLORS.home, label: 'Nasza hala' },
+  { color: MAP_COLORS.building, label: 'Budynek' },
+  { color: MAP_COLORS.special, label: 'Obiekt specjalny' },
+  { color: MAP_AREA_COLORS.grass, label: 'Zieleń' },
+];
+
+interface WorldMapProps {
+  sources: React.MutableRefObject<MapSources>;
+  onClose: () => void;
+}
+
+/** Full-screen map: north up, drag / wheel / pinch, live positions */
+export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** Centre in picture metres (East, South) and zoom */
+  const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
+  const [places] = useState(getMapPlaces);
+  const [hasPlayer] = useState(() => readMapPlayer(sources.current) !== null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  const centerOnPlayer = () => {
+    const me = readMapPlayer(sources.current) ?? places[0];
+    if (me) Object.assign(view.current, { e: mapE(me.z), s: mapS(me.x) });
+  };
+
+  /** Zooms keeping the point under (x, y) in place (CSS px from the canvas centre) */
+  const zoomBy = (factor: number, x = 0, y = 0) => {
+    const v = view.current;
+    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.zoom * factor));
+    v.e += x / v.zoom - x / next;
+    v.s += y / v.zoom - y / next;
+    v.zoom = next;
+  };
+
+  // The map owns the input: free cursor, no key or pedal left pressed, keys stay away from the game below
+  useEffect(() => {
+    const release = acquireUiModal();
+    const lockedOn = document.pointerLockElement;
+    if (lockedOn) document.exitPointerLock?.();
+    resetMobileDriveInput();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'KeyV') return; // browser shortcuts, push-to-talk
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      if (e.code === 'KeyM' || e.code === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+        // Back to looking around without another click (Esc means "give me the cursor")
+        if (e.code === 'KeyM' && lockedOn?.isConnected) {
+          const again = lockedOn.requestPointerLock?.() as unknown as Promise<void> | undefined;
+          again?.catch?.(() => {});
+        }
+      } else if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.5);
+      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.5);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      release();
+      trimMapTiles(TILES_KEPT_CLOSED);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    centerOnPlayer();
+
+    const local = (e: { clientX: number; clientY: number }): [number, number] => {
+      const r = canvas.getBoundingClientRect();
+      return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2];
+    };
+    const fingers = new Map<number, [number, number]>();
+    /** Middle point and spread of the fingers on the map */
+    const grip = () => {
+      const all = [...fingers.values()].slice(0, 2);
+      const [a, b] = [all[0], all[1] ?? all[0]];
+      return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) };
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      fingers.set(e.pointerId, local(e));
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // The pointer is already gone
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!fingers.has(e.pointerId)) return;
+      const a = grip();
+      fingers.set(e.pointerId, local(e));
+      const b = grip();
+      const v = view.current;
+      v.e -= (b.x - a.x) / v.zoom;
+      v.s -= (b.y - a.y) / v.zoom;
+      if (fingers.size > 1 && a.d > 10 && b.d > 10) zoomBy(b.d / a.d, b.x, b.y);
+    };
+    const onUp = (e: PointerEvent) => fingers.delete(e.pointerId);
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const lines = e.deltaMode === 1 ? 24 : 1;
+      zoomBy(Math.exp(-Math.max(-240, Math.min(240, e.deltaY * lines)) * (e.ctrlKey ? 0.01 : 0.0022)), ...local(e));
+    };
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+
+    let raf = 0;
+    let last = 0;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (now - last < REFRESH_MS) return;
+      last = now;
+      drawWorldMap(canvas, view.current, sources.current);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
+  return (
+    <div className="world-map" role="dialog" aria-modal="true" aria-label="Mapa">
+      <canvas ref={canvasRef} />
+
+      <nav className="world-map-places" aria-label="Miejsca">
+        {places.map((p) => (
+          <button key={p.id} type="button" onClick={() => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) })}>
+            {p.name}
+          </button>
+        ))}
+      </nav>
+
+      <button type="button" className="world-map-btn world-map-close" onClick={onClose} title="Zamknij mapę (M lub Esc)" aria-label="Zamknij mapę">
+        <X size={20} />
+      </button>
+
+      <div className="world-map-zoom">
+        <button type="button" className="world-map-btn" onClick={() => zoomBy(1.6)} aria-label="Przybliż">
+          <Plus size={18} />
+        </button>
+        <button type="button" className="world-map-btn" onClick={() => zoomBy(1 / 1.6)} aria-label="Oddal">
+          <Minus size={18} />
+        </button>
+        {hasPlayer && (
+          <button type="button" className="world-map-btn" onClick={centerOnPlayer} title="Pokaż moją pozycję" aria-label="Pokaż moją pozycję">
+            <LocateFixed size={18} />
+          </button>
+        )}
+      </div>
+
+      <div className="world-map-legend">
+        <ul>
+          <li><LegendIcon draw={(c) => drawArrow(c, 9, 9, 8, 0)} />Ty</li>
+          <li><LegendIcon draw={(c) => drawArrow(c, 9, 9, 8, 0, OTHER_PLAYER_COLOR)} />Inny gracz</li>
+          <li><LegendIcon draw={(c) => drawCar(c, 9, 9, 15, 0, '#ef4444')} />Auto</li>
+          {LEGEND.map((l) => (
+            <li key={l.label}><i style={{ background: l.color }} />{l.label}</li>
+          ))}
+        </ul>
+        <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • przeciągnij, aby przesunąć • kółko: zoom</p>
+      </div>
+    </div>
+  );
+};
+
+const LegendIcon: React.FC<{ draw: (ctx: CanvasRenderingContext2D) => void }> = ({ draw }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, 18, 18);
+    draw(ctx);
+  }, []);
+  return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
+};
+
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources): void {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = MAP_COLORS.land;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const k = v.zoom * dpr;
+  ctx.setTransform(k, 0, 0, k, canvas.width / 2 - v.e * k, canvas.height / 2 - v.s * k);
+  const halfE = w / 2 / v.zoom;
+  const halfS = h / 2 / v.zoom;
+  drawMapGround(ctx, { x0: v.s - halfS, x1: v.s + halfS, z0: -(v.e + halfE), z1: -(v.e - halfE) }, 1 / k, 12);
+  trimMapTiles(TILES_KEPT_OPEN);
+
+  // Everything above the ground in screen pixels
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const at = (x: number, z: number): [number, number] => [w / 2 + (mapE(z) - v.e) * v.zoom, h / 2 + (mapS(x) - v.s) * v.zoom];
+  const visible = (x: number, y: number) => x > -40 && x < w + 40 && y > -40 && y < h + 40;
+  // North is up, East to the right
+  const angle = (m: { fx: number; fz: number }) => Math.atan2(-m.fz, -m.fx);
+
+  if (v.zoom >= CAR_ZOOM) {
+    for (const c of readMapCars(src)) {
+      const [x, y] = at(c.x, c.z);
+      if (visible(x, y)) drawCar(ctx, x, y, Math.max(9, 4.4 * v.zoom), angle(c), c.color);
+    }
+  }
+
+  const taken: Array<[number, number, number, number]> = [];
+  const free = (x0: number, y0: number, x1: number, y1: number) => {
+    if (taken.some((t) => x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1])) return false;
+    taken.push([x0, y0, x1, y1]);
+    return true;
+  };
+  const label = (text: string, x: number, y: number, size: number) => {
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(20, 22, 27, 0.85)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, x, y);
+  };
+  for (const p of getMapPlaces()) {
+    const [x, y] = at(p.x, p.z);
+    // Zoomed out, neighbours give way to the first one (the hall)
+    if (!visible(x, y) || !free(x - 34, y - 13, x + 34, y + 30)) continue;
+    drawPlace(ctx, x, y, 12, p.icon);
+    label(p.name, x, y + 15, 13);
+  }
+
+  for (const p of readMapPlayers(src)) {
+    const [x, y] = at(p.x, p.z);
+    if (!visible(x, y)) continue;
+    drawArrow(ctx, x, y, 10, angle(p), p.color);
+    label(p.name, x, y + 13, 12);
+  }
+  const me = readMapPlayer(src);
+  if (me) {
+    const [x, y] = at(me.x, me.z);
+    drawArrow(ctx, x, y, 12, angle(me));
+  }
+
+  // Scale bar and north, bottom right
+  const span = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5].find((m) => m * v.zoom <= 130) ?? 5;
+  const bar = span * v.zoom;
+  const bx = w - 20;
+  // On a phone the legend takes the whole bottom edge
+  const by = h - (w < 720 ? 104 : 18);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(bx - bar, by - 5);
+  ctx.lineTo(bx - bar, by);
+  ctx.lineTo(bx, by);
+  ctx.lineTo(bx, by - 5);
+  ctx.stroke();
+  label(span >= 1000 ? `${span / 1000} km` : `${span} m`, bx - bar / 2, by - 19, 12);
+  drawNorth(ctx, bx - 8, by - 38, 10);
+}
