@@ -6,14 +6,14 @@ import { createAudioBus, getAudioContext, resumeOnGesture } from '../utils/audio
 import { getCarAudioBuffers } from '../utils/carAudioBuffers';
 import { localDriveAudio } from '../utils/carAudioBus';
 import { carAudioBusGain, getCarAudioSettings, subscribeCarAudioSettings } from '../utils/carAudioSettings';
-import { CAR_DRIFT_SPECS } from '../utils/driftPhysics';
-import { EngineVoice } from '../utils/engineAudio';
+import { createCarMix, EngineVoice } from '../utils/engineAudio';
 import {
   createEngineState,
   EngineInput,
   EngineSpec,
   EngineState,
   engineSoundParams,
+  followEngine,
   prepareEngine,
   startEngine,
   stepEngine,
@@ -55,6 +55,10 @@ class CarVoice {
     clutchKick: 0,
     crankHeld: false,
     broken: false,
+    drifting: false,
+    governor: 1,
+    manual: false,
+    shift: 0,
   };
   readonly tireIn: TireInput = { speed: 0, slip: 0, slipAngleDeg: 0, isDrifting: false, wheels: this.wheels };
   carId: string | null = null;
@@ -198,7 +202,7 @@ function acquireVoice(
       if (v.dying) {
         // Got back in before it finished spinning down: restart
         v.dying = false;
-        startEngine(v.st);
+        if (!local) startEngine(v.st);
       }
       return v;
     }
@@ -269,13 +273,37 @@ function setListenerPose(
   }
 }
 
+/**
+ * Local engine -> its voice. A copy, because the voice keeps winding down on its own after the driver
+ * gets out. Queued one-shots move over instead of being copied, so each plays once.
+ */
+function copyEngine(from: EngineState, to: EngineState): void {
+  to.mode = from.mode;
+  to.rpm = from.rpm;
+  to.gear = from.gear;
+  to.load = from.load;
+  to.overrun = from.overrun;
+  to.boost = from.boost;
+  to.shiftTimer = from.shiftTimer;
+  to.denied = from.denied;
+  to.pendingPops += from.pendingPops;
+  to.pendingCoughs += from.pendingCoughs;
+  to.pendingBlowOff = Math.max(to.pendingBlowOff, from.pendingBlowOff);
+  from.pendingPops = 0;
+  from.pendingCoughs = 0;
+  from.pendingBlowOff = 0;
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remoteCarStatesRef }) => {
   const poolRef = useRef<CarVoice[]>([]);
+  /** Volume control */
   const busRef = useRef<GainNode | null>(null);
+  /** Where the voices plug in: soft limiter in front of the bus */
+  const mixRef = useRef<GainNode | null>(null);
   const drivingRef = useRef(drivingCarId);
   drivingRef.current = drivingCarId;
   const kindById = useMemo(() => {
@@ -323,6 +351,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
             dying: v.dying,
             connected: v.connected,
             engine: v.spec?.name ?? null,
+            denied: v.st.denied > 0,
             mode: v.st.mode,
             rpm: Math.round(v.st.rpm),
             gear: v.st.gear,
@@ -378,8 +407,10 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       bus = createAudioBus(carAudioBusGain(settings));
       if (!ctx || !bus) return;
       busRef.current = bus;
+      mixRef.current = createCarMix(ctx, bus);
     }
     const ctx = bus.context as AudioContext;
+    const mix = mixRef.current as GainNode;
 
     // --- listener follows the camera ---
     camera.getWorldPosition(camPos);
@@ -393,8 +424,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     const lf = localDriveAudio;
     let localVoice: CarVoice | null = null;
     if (localId && lf.carId === localId && lf.ds) {
-      localVoice = acquireVoice(pool, localId, true, ctx, bus, kindByIdRef.current);
-      if (localVoice && localVoice.st.mode === 'off' && !lf.broken && !localVoice.dying) startEngine(localVoice.st);
+      localVoice = acquireVoice(pool, localId, true, ctx, mix, kindByIdRef.current);
     }
 
     // --- nearest remote cars ---
@@ -407,7 +437,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       remoteMap.forEach(considerRemote);
       for (let i = 0; i < MAX_REMOTE_VOICES; i++) {
         if (!nearIds[i]) break;
-        const v = acquireVoice(pool, nearIds[i], false, ctx, bus, kindByIdRef.current);
+        const v = acquireVoice(pool, nearIds[i], false, ctx, mix, kindByIdRef.current);
         if (v && v.st.mode === 'off' && !v.dying) startEngine(v.st);
       }
     }
@@ -449,25 +479,12 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         continue;
       }
 
+      let stepped = false;
       if (v.local && v === localVoice && lf.ds) {
         const ds = lf.ds;
         if (!Number.isFinite(ds.vx) || !Number.isFinite(ds.vz) || !Number.isFinite(ds.vFwd)) continue;
-        const drivetrain = CAR_DRIFT_SPECS[v.kind as ObjectKind]?.drivetrain ?? 'RWD';
-        const frontSpin = Math.max(ds.wheelSpin[0], ds.wheelSpin[1]);
-        ein.vFwd = ds.vFwd;
-        ein.throttle = lf.throttle;
-        ein.brake = lf.brake;
-        ein.driveSlip =
-          drivetrain === 'RWD'
-            ? ds.rearWheelSlip
-            : drivetrain === 'FWD'
-              ? frontSpin
-              : Math.max(ds.rearWheelSlip, frontSpin);
-        // Handbrake slides aren't wheelspin
-        if (lf.handbrake) ein.driveSlip *= 0.3;
-        ein.clutchKick = lf.clutchKick;
-        ein.broken = lf.broken;
-        ein.crankHeld = lf.broken && (lf.throttle > 0 || lf.brake > 0);
+        if (!lf.engine) continue;
+        copyEngine(lf.engine, v.st);
         const speed = Math.hypot(ds.vx, ds.vz);
         tin.speed = speed;
         tin.slip = Math.max(ds.rearWheelSlip, ds.frontWheelSlip);
@@ -481,6 +498,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
           v.impactCooldown = 0.35;
         }
         v.lastSpeed = speed;
+        stepped = true; // the driving loop already did
       } else if (remoteMap) {
         const rc = remoteMap.get(v.carId);
         if (!rc) continue;
@@ -508,6 +526,12 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         ein.clutchKick = 0;
         ein.broken = false;
         ein.crankHeld = false;
+        ein.drifting = rc.isDrifting;
+        // Newer builds send the real gear and revs; the guess above covers older ones and the engine start
+        if (rc.engine && v.st.mode === 'run') {
+          followEngine(v.st, spec, rc.engine[0], rc.engine[1], rc.engine[2], dt);
+          stepped = true;
+        }
         tin.speed = speed;
         tin.slip = Math.max(rc.rearWheelSlip, rc.frontWheelSlip);
         tin.slipAngleDeg = speed > 1 ? Math.abs(Math.atan2(
@@ -521,7 +545,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
 
       if (surfaceOverride !== null) for (let i = 0; i < 4; i++) v.wheels[i] = surfaceOverride;
       if (v.impactCooldown > 0) v.impactCooldown -= dt;
-      stepEngine(v.st, spec, ein, dt);
+      if (!stepped) stepEngine(v.st, spec, ein, dt);
       v.engine.update(v.st);
       v.tire.update(tin, dt);
     }

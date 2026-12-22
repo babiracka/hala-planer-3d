@@ -7,7 +7,8 @@ import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engin
  *   osc (PeriodicWave: one engine cycle, firing-order harmonics + uneven sub-orders)
  *     -> drive gain -> waveshaper (asymmetric tanh = rasp on load)
  *   noise -> bandpass -> AM at firing rate (intake / exhaust breath) ----+
- *     -> lowpass (cutoff follows firing frequency & load) -> burble AM -> level -> out
+ *     -> lowpass (cutoff follows firing frequency & load) -> body resonances -> burble AM -> level -> out
+ *   slow noise -> osc detune (no two combustion cycles are alike, so a held note never sounds static)
  *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
  *   turbo whistle (sine) ----------------------------------------------------------> out
  *   one-shots: exhaust pops, two-stroke coughs, blow-off ---------------------------> out
@@ -72,6 +73,29 @@ function getShaperCurve(): Float32Array<ArrayBuffer> {
 
 const TAU = 0.03;
 
+/**
+ * Soft limiter for the sum of all cars: untouched up to 0.6, then bends towards 1, so a straight-piped
+ * convoy never clips. (A DynamicsCompressor would add delay and make-up gain.)
+ */
+export function createCarMix(ctx: BaseAudioContext, out: AudioNode): GainNode {
+  const RANGE = 4;
+  const KNEE = 0.6;
+  const n = 4097;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = ((i / (n - 1)) * 2 - 1) * RANGE;
+    const a = Math.abs(x);
+    curve[i] = a <= KNEE ? x : Math.sign(x) * (KNEE + (1 - KNEE) * Math.tanh((a - KNEE) / (1 - KNEE)));
+  }
+  const mix = ctx.createGain();
+  mix.gain.value = 1 / RANGE;
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = curve;
+  mix.connect(shaper);
+  shaper.connect(out);
+  return mix;
+}
+
 export class EngineVoice {
   readonly out: GainNode;
   private readonly ctx: AudioContext;
@@ -80,6 +104,9 @@ export class EngineVoice {
   private readonly drive: GainNode;
   private readonly shaper: WaveShaperNode;
   private readonly lp: BiquadFilterNode;
+  private readonly bodyLow: BiquadFilterNode;
+  private readonly bodyHigh: BiquadFilterNode;
+  private readonly jitterDepth: GainNode;
   private readonly burbleAm: GainNode;
   private readonly burbleOsc: OscillatorNode;
   private readonly burbleDepth: GainNode;
@@ -115,6 +142,25 @@ export class EngineVoice {
     this.lp.type = 'lowpass';
     this.lp.frequency.value = 800;
     this.lp.Q.value = 0.8;
+    this.bodyLow = ctx.createBiquadFilter();
+    this.bodyLow.type = 'peaking';
+    this.bodyLow.Q.value = 1.3;
+    this.bodyLow.gain.value = 7;
+    this.bodyHigh = ctx.createBiquadFilter();
+    this.bodyHigh.type = 'peaking';
+    this.bodyHigh.Q.value = 1.6;
+    this.bodyHigh.gain.value = 5;
+    const jitter = startLoop(ctx, buffers.white);
+    // Slowed-down noise, then smoothed: a random walk of a few Hz
+    jitter.playbackRate.value = 0.02;
+    const jitterLp = ctx.createBiquadFilter();
+    jitterLp.type = 'lowpass';
+    jitterLp.frequency.value = 25;
+    this.jitterDepth = ctx.createGain();
+    this.jitterDepth.gain.value = 0;
+    jitter.connect(jitterLp);
+    jitterLp.connect(this.jitterDepth);
+    this.jitterDepth.connect(this.osc.detune);
     this.burbleAm = ctx.createGain();
     this.burbleAm.gain.value = 1;
     this.burbleOsc = ctx.createOscillator();
@@ -128,7 +174,9 @@ export class EngineVoice {
     this.osc.connect(this.drive);
     this.drive.connect(this.shaper);
     this.shaper.connect(this.lp);
-    this.lp.connect(this.burbleAm);
+    this.lp.connect(this.bodyLow);
+    this.bodyLow.connect(this.bodyHigh);
+    this.bodyHigh.connect(this.burbleAm);
     this.burbleOsc.connect(this.burbleDepth);
     this.burbleDepth.connect(this.burbleAm.gain);
     this.burbleAm.connect(this.level);
@@ -200,7 +248,8 @@ export class EngineVoice {
     if (this.spec === spec) return;
     this.spec = spec;
     this.osc.setPeriodicWave(buildWave(this.ctx, spec));
-    this.burbleDepth.gain.setTargetAtTime(spec.burble * 0.5, this.ctx.currentTime, 0.05);
+    this.bodyLow.frequency.setTargetAtTime(spec.bodyHz, this.ctx.currentTime, 0.05);
+    this.bodyHigh.frequency.setTargetAtTime(spec.bodyHz * 4.3, this.ctx.currentTime, 0.05);
   }
 
   /** Push the engine state into the graph. */
@@ -219,16 +268,17 @@ export class EngineVoice {
 
     // Running factor: fades the combustion sound in as the engine catches and out as it stops
     const runF = st.mode === 'run' ? 1 : Math.min(1, Math.max(0, (rpm - 250) / Math.max(1, spec.idleRpm * 0.7)));
-    const overrunDip = st.overrun ? 0.72 : 1;
+    // Engine braking: quieter than on the gas, but clearly there
+    const overrunGain = st.overrun ? 1.35 : 1;
     const level =
-      spec.volume * 0.32 * runF * overrunDip * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
+      spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
     const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0);
     const cutoff = Math.min(
       9500,
       // Floor keeps the idle audible on small speakers (fundamental is often < 40 Hz)
-      Math.max(380 + 500 * load, firing * spec.brightness * (0.5 + 0.9 * load + 0.25 * rpmFrac))
+      Math.max(380 + 500 * load, firing * spec.brightness * (0.4 + 1.0 * load + 0.25 * rpmFrac))
     );
-    const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.25 : 0)) * (0.4 + 0.6 * rpmFrac);
+    const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
 
     if (!Number.isFinite(cycle) || !Number.isFinite(firing) || !Number.isFinite(level) || !Number.isFinite(cutoff)) {
       return;
@@ -238,6 +288,9 @@ export class EngineVoice {
     this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
     this.noiseAmOsc.frequency.setTargetAtTime(firing, t, 0.012);
     this.noiseBp.frequency.setTargetAtTime(Math.min(6000, firing * 3.2 + 180), t, TAU);
+    // Closed throttle: uneven, burbling pulses; idle hunts more than a spinning engine
+    this.burbleDepth.gain.setTargetAtTime(spec.burble * 0.5 + (st.overrun ? 0.18 : 0), t, 0.05);
+    this.jitterDepth.gain.setTargetAtTime((1 - 0.65 * rpmFrac) * (90 + 160 * spec.uneven), t, 0.1);
     this.drive.gain.setTargetAtTime(drive, t, TAU);
     this.lp.frequency.setTargetAtTime(cutoff, t, TAU);
     this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);

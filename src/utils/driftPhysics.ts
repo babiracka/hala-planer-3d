@@ -294,7 +294,25 @@ export interface DriftInput {
   steerRight: number; // 0 or 1 (D / ArrowRight)
   handbrake: number; // 0 or 1 (Space)
   clutchKick: number; // 0 or 1 (Shift)
+  /** Gearbox output for this frame; without it the car always pulls as if in the right gear */
+  drive?: DriveInput;
 }
+
+/** What the gearbox (engineModel.ts) hands to the physics */
+export interface DriveInput {
+  /** Manual gearbox: the gear picks the direction, S only brakes */
+  manual: boolean;
+  /** -1 reverse, 0 neutral, 1..n forward */
+  gear: number;
+  /** Share of the engine's pull that reaches the wheels, 0..1 */
+  force: number;
+  /** How hard the wheels can be spun in this gear, 0..1 */
+  traction: number;
+  /** Engine braking multiplier */
+  engineBrake: number;
+}
+
+const DIRECT_DRIVE: DriveInput = { manual: false, gear: 1, force: 1, traction: 1, engineBrake: 1 };
 
 export type ImpactMaterial = 'metal' | 'concrete' | 'tire' | 'barrel';
 
@@ -480,6 +498,8 @@ const SLIDE_PULL = 0.15;
 /** Beyond this angle (rad) a power slide leans back instead of spinning round: keys have no half throttle */
 const SLIDE_CATCH_FROM = 0.65;
 const SLIDE_CATCH = 20;
+/** Pull in reverse gear (m/s^2) */
+const REVERSE_ACCEL = 4.2;
 /** Longest distance the car may move between two collision tests (m) */
 const MAX_STEP_DIST = 0.25;
 
@@ -640,6 +660,10 @@ export function stepDriftPhysics(
   /** Pushes the car out of round track barriers after every substep; returns true on contact */
   resolveBarriers?: (ds: DriftCarState) => boolean
 ): void {
+  const drive = input.drive ?? DIRECT_DRIVE;
+  // Gas only counts as "power on" when it drives the car forward: revving in neutral must not break grip.
+  // A shift does not clear it, or every gear change would straighten a drift.
+  const throttle = drive.manual && drive.gear < 1 ? 0 : input.throttle;
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec);
@@ -682,7 +706,7 @@ export function stepDriftPhysics(
   } else if (totalSpeed > 0.15) {
     // Caster self-aligning torque: while on throttle in a drift, front wheels gently track the slide;
     // when coasting off-throttle, wheels recenter toward 0 so the car straightens out cleanly!
-    const casterFactor = input.throttle && ds.vFwd > 1.5 ? 0.52 : 0.12;
+    const casterFactor = throttle && ds.vFwd > 1.5 ? 0.52 : 0.12;
     const casterTarget =
       ds.vFwd > 1.5 ? clamp(velSlipAngle * casterFactor, -maxSteer * 0.78, maxSteer * 0.78) : 0;
     const alignRate = ds.isDrifting ? 4.5 : 3.2;
@@ -717,9 +741,16 @@ export function stepDriftPhysics(
     const surfaceBrakeGrip = Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
     // The kick is a low-speed trick: fades out above the torque curve, so Shift is no permanent nitro
     const kickFade = insideHall ? 1 : clamp(2 - speedMag / Math.max(refFwd, 0.1), 0, 1);
-    const clutchBoost = input.clutchKick && input.throttle ? 1 + 0.35 * kickFade : 1.0;
+    const clutchBoost = input.clutchKick && throttle ? 1 + 0.35 * kickFade : 1.0;
 
-    if (input.throttle) {
+    if (drive.manual && drive.gear === -1 && input.throttle) {
+      if (vFwd > 0.25) {
+        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
+        isBraking = true;
+      } else {
+        aFwd = -REVERSE_ACCEL * drive.force * clamp(1 + vFwd / Math.max(maxRev, 0.1), 0, 1);
+      }
+    } else if (throttle) {
       if (vFwd < -0.25) {
         // Braking from reverse, limited by surface grip
         aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
@@ -734,7 +765,7 @@ export function stepDriftPhysics(
         } else {
           aFwd = outdoorEngineAccel(driftSpec.engineAccel, curveEnd, speedMag);
         }
-        aFwd *= clutchBoost;
+        aFwd *= clutchBoost * drive.force;
         // RWD/AWD keeps driving forward along the angled nose through a drift
         if (ds.isDrifting && speedMag < refFwd * 0.92) {
           aFwd *= 1 + SLIDE_PULL * diffLock;
@@ -746,15 +777,23 @@ export function stepDriftPhysics(
         // Service brakes (all 4 wheels), limited by surface grip
         aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
         isBraking = true;
+      } else if (drive.manual) {
+        // Manual: S never reverses, it brakes a rolling-back car and holds a standing one
+        if (vFwd < -0.25) {
+          aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
+          isBraking = true;
+        } else {
+          aFwd = -vFwd / subDt;
+        }
       } else {
         // Reverse gear
         const revRatio = clamp(-vFwd / Math.max(maxRev, 0.1), 0, 1.1);
-        aFwd = -4.2 * clamp(1 - revRatio, 0, 1);
+        aFwd = -REVERSE_ACCEL * clamp(1 - revRatio, 0, 1);
       }
     } else {
       // Engine braking + rolling resistance
       if (Math.abs(vFwd) > 0.05) {
-        aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd));
+        aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd)) * drive.engineBrake;
       }
     }
 
@@ -776,17 +815,17 @@ export function stepDriftPhysics(
     // Handbrake longitudinal drag: locks rear wheels (slows moderately at speed, stops cleanly when slow)
     let parkingHandbrakeStop = false;
     if (input.handbrake) {
-      if (speedMag < 1.2 && !input.throttle) {
+      if (speedMag < 1.2 && !throttle) {
         parkingHandbrakeStop = true;
       } else {
-        const hbDrag = input.throttle ? 2.2 : 5.2;
+        const hbDrag = throttle ? 2.2 : 5.2;
         aFwd -= Math.sign(vFwd || 1) * hbDrag;
       }
     }
 
     // Tire scrub drag during heavy sideways drift (especially when off throttle)
     if (Math.abs(vLat) > 0.6) {
-      const scrubFactor = input.throttle ? 0.14 : 0.34;
+      const scrubFactor = throttle ? 0.14 : 0.34;
       aFwd -= Math.sign(vFwd || 1) * Math.min(3.0, Math.abs(vLat) * scrubFactor);
     }
 
@@ -869,7 +908,7 @@ export function stepDriftPhysics(
 
       // Handbrake / Clutch-kick yaw flick when actively steering at speed
       if (
-        (input.handbrake || (input.clutchKick && input.throttle && driftSpec.drivetrain !== 'FWD')) &&
+        (input.handbrake || (input.clutchKick && throttle && driftSpec.drivetrain !== 'FWD')) &&
         Math.abs(steerInput) > 0 &&
         speedMag > 2.2
       ) {
@@ -880,7 +919,7 @@ export function stepDriftPhysics(
       // RWD / AWD Donut capability at low-medium speed when steering into the turn + throttle
       if (
         driftSpec.drivetrain !== 'FWD' &&
-        input.throttle &&
+        throttle &&
         Math.abs(steerInput) > 0 &&
         speedMag > 1.2 &&
         speedMag < 7.5

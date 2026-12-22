@@ -66,6 +66,7 @@ import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
   buildRoomShareUrl,
   CarStatePacket,
+  sanitizeRemoteEngine,
   getRoomCodeFromUrl,
   MultiplayerManager,
   MultiplayerPlayer,
@@ -800,6 +801,7 @@ export function App() {
           existing.vx = packet.vx;
           existing.vz = packet.vz;
           existing.speed = packet.speed;
+          existing.engine = sanitizeRemoteEngine(packet.engine);
           existing.lastUpdateMs = now;
         } else {
           map.set(packet.carId, {
@@ -820,6 +822,7 @@ export function App() {
             vx: packet.vx,
             vz: packet.vz,
             speed: packet.speed,
+            engine: sanitizeRemoteEngine(packet.engine),
             lastUpdateMs: now,
           });
         }

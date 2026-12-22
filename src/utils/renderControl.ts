@@ -48,7 +48,12 @@ export function consumeReflectorDirty(): boolean {
 
 export interface DrivingTelemetryData {
   speedKmh: number;
-  gear: 'N' | 'D' | 'R';
+  /** -1 reverse, 0 neutral, 1..n forward */
+  gear: number;
+  /** Close to redline: time to shift up */
+  revsHigh: boolean;
+  /** Manual gearbox just refused a downshift (too fast for that gear) */
+  shiftDenied: boolean;
   steerNorm: number;
   colliding: boolean;
   slipAngleDeg: number;
@@ -64,7 +69,9 @@ export interface DrivingTelemetryData {
 
 export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
   speedKmh: 0,
-  gear: 'N',
+  gear: 0,
+  revsHigh: false,
+  shiftDenied: false,
   steerNorm: 0,
   colliding: false,
   slipAngleDeg: 0,
