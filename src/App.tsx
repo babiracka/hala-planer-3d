@@ -182,6 +182,8 @@ export function App() {
   const [drivingCarId, setDrivingCarId] = useState<string | null>(null);
   const [nearbySofaId, setNearbySofaId] = useState<string | null>(null);
   const [sittingSofaId, setSittingSofaId] = useState<string | null>(null);
+  const [kebabsRemaining, setKebabsRemaining] = useState<number>(3);
+  const [eatKebabSeq, setEatKebabSeq] = useState<number>(0);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
     detectMobileDevice() ? 'chase' : 'cockpit'
   );
@@ -1019,10 +1021,21 @@ export function App() {
 
   const handleSitSofa = useCallback((sofaId: string) => {
     setSittingSofaId(sofaId);
+    setKebabsRemaining(3);
   }, []);
 
   const handleStandUpSofa = useCallback(() => {
     setSittingSofaId(null);
+  }, []);
+
+  const handleEatKebab = useCallback(() => {
+    setKebabsRemaining((prev) => {
+      if (prev > 0) {
+        setEatKebabSeq((n) => n + 1);
+        return prev - 1;
+      }
+      return 3;
+    });
   }, []);
 
   const handleWalkthroughInteractKey = useCallback(() => {
@@ -1264,6 +1277,8 @@ export function App() {
           drivingCarId={drivingCarId}
           drivingCameraView={drivingCameraView}
           sittingSofaId={sittingSofaId}
+          kebabsRemaining={kebabsRemaining}
+          eatKebabSeq={eatKebabSeq}
           onNearbyCarChange={setNearbyCarId}
           onNearbySofaChange={setNearbySofaId}
           onStandUpSofa={handleStandUpSofa}
@@ -1345,6 +1360,8 @@ export function App() {
             drivingCar={drivingCar}
             nearbySofa={nearbySofa}
             sittingSofa={sittingSofa}
+            kebabsRemaining={kebabsRemaining}
+            onEatKebab={handleEatKebab}
             onSitSofa={handleSitSofa}
             onStandUpSofa={handleStandUpSofa}
             onOpenDoor={handleOpenCarDoor}
