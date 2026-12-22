@@ -101,6 +101,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'mini_cooper_2000',
       'range_rover_p38',
       'mazda_rx7_fc',
+      'nissan_300zx',
     ],
   },
   {

@@ -112,6 +112,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.4, 0.5, 0.66, 0.74, -2.2, -1.8]],
     material: /^lamp_(white|red)$/,
   },
+  nissan_300zx: {
+    head: [[0.38, 0.75, 0.5, 0.8, 1.6, 2.05]],
+    tail: [[0.33, 0.88, 0.725, 0.79, -2.2, -1.7], [0.6, 0.88, 0.67, 0.725, -2.2, -1.7]],
+    reverse: [[0.25, 0.34, 0.67, 0.73, -2.2, -1.9]],
+    material: /^lamp_(white|red|reflector)$/,
+  },
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

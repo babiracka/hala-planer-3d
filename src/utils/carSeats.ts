@@ -64,6 +64,7 @@ const CARS: Partial<Record<ObjectKind, CarSeats>> = {
     rear: { x: [-0.42, 0.42, 0], y: 0.95, z: -0.96, scale: 0.7, recline: 0.12 },
   },
   mazda_rx7_fc: { driver: { hip: [0.37, 0.43, -0.2], scale: 0.74, recline: 0.2, wheel: [0.37, 0.755, 0.27] } },
+  nissan_300zx: { driver: { hip: [0.385, 0.42, -0.19], scale: 0.73, recline: 0.2, wheel: [0.385, 0.745, 0.29] } },
 };
 
 const cache = new Map<ObjectKind, SeatSpec[]>();

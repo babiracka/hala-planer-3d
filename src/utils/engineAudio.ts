@@ -47,6 +47,10 @@ function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
       // Six-cylinder wail: 1.5 order of the revolution helps the smooth top end
       a *= 1.25;
     }
+    if (spec.layout === 'v6' && k % 3 === 0 && k % F !== 0) {
+      // Each bank of three has its own pipe: a growl half way below the six-cylinder note
+      a += 0.3 / Math.pow(m + 0.4, spec.rolloff);
+    }
     if (spec.layout === 'v8' && k % F !== 0) {
       // Cross-plane crank: each bank fires unevenly, so the half orders and the 2nd order burble
       a += (k % 4 === 0 ? 0.26 : k % 2 === 1 ? 0.15 : 0.06) / Math.pow(m + 0.4, spec.rolloff);
