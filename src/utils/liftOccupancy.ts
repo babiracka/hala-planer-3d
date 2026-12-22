@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { CATALOG, SceneObject } from '../types';
+import { getLiftHeight } from './liftMotion';
 
 /**
  * The one rule for "which car is on the lift", shared by the workshop, the lift animation,
@@ -75,22 +76,20 @@ function sameOccupancy(a: LiftOccupancy | null, b: LiftOccupancy): boolean {
 /** Current occupancy; the returned map keeps its identity until a different car is on a lift */
 export function useLiftOccupancy(
   objects: SceneObject[],
-  liftHeight: number,
   getLivePose: LiveCarPoseLookup
 ): LiftOccupancy {
   const current = useRef<LiftOccupancy | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const next = computeLiftOccupancy(objects, liftHeight, getLivePose, current.current);
+  const next = computeLiftOccupancy(objects, getLiftHeight(), getLivePose, current.current);
   if (!sameOccupancy(current.current, next)) current.current = next;
 
-  const latest = useRef({ objects, liftHeight });
-  latest.current = { objects, liftHeight };
+  const latest = useRef(objects);
+  latest.current = objects;
 
   // Live poses change without React knowing: poll them, re-render only on a real change
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const s = latest.current;
-      const now = computeLiftOccupancy(s.objects, s.liftHeight, getLivePose, current.current);
+      const now = computeLiftOccupancy(latest.current, getLiftHeight(), getLivePose, current.current);
       if (!sameOccupancy(current.current, now)) rerender();
     }, POLL_MS);
     return () => window.clearInterval(timer);

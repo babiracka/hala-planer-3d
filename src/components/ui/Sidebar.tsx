@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpDown,
   Car,
   CheckCircle2,
   ChevronLeft,
@@ -29,7 +28,6 @@ import {
   HALL,
   isRackKind,
   isWidthConfigurableKind,
-  LIFT_SPECS,
   ObjectKind,
   RACK_SPECS,
   SceneObject,
@@ -39,6 +37,7 @@ import {
 import { computeWallDistances, YARD } from '../../utils/geometry';
 import type { LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
+import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
 import {
   CAR_TURN_RADIUS,
@@ -61,9 +60,7 @@ interface SidebarProps {
   onDeleteObject: (id: string) => void;
   transformMode: TransformMode;
   onTransformModeChange: (mode: TransformMode) => void;
-  liftHeight: number;
   liftCars: LiftOccupancy;
-  onLiftHeightChange: (h: number) => void;
   onPlaceCarOnLift: (carId: string) => void;
   onDriveCar: (carId: string) => void;
   showTurningPath: boolean;
@@ -135,9 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onDeleteObject,
   transformMode,
   onTransformModeChange,
-  liftHeight,
   liftCars,
-  onLiftHeightChange,
   onPlaceCarOnLift,
   onDriveCar,
   showTurningPath,
@@ -202,11 +197,15 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [objects]
   );
 
-  const carHeight = carOnLift ? tunedCarHeight(carOnLift.kind, carOnLift.tuning) : null;
-  const roofY = carHeight !== null ? liftHeight + carHeight : null;
-  const distToCeiling = roofY !== null ? HALL.HEIGHT - roofY : null;
-  const isCeilingWarning =
-    distToCeiling !== null && distToCeiling < LIFT_SPECS.SAFE_CEILING_MARGIN;
+  // Offered when the lift is empty: the selected car, else the tallest one (a ceiling test)
+  const liftPlacement = useMemo(() => {
+    if (!primaryLift) return null;
+    if (selectedObj && CATALOG[selectedObj.kind].category === 'car') {
+      return { carId: selectedObj.id, label: `Wstaw ${selectedObj.label} na podnośnik` };
+    }
+    const tallest = [...cars].sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
+    return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik (test sufitu)' };
+  }, [primaryLift, selectedObj, cars]);
 
   const deg = selectedObj
     ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
@@ -287,92 +286,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           )}
 
           <div className="sidebar-body">
-            {/* === TAB 1: INSPECTOR & LIFT CONTROLS === */}
+            {/* === TAB 1: INSPECTOR & LIFT STATUS === */}
             {tab === 'inspector' && (
               <>
-                {/* Ravaglioli KPS32 Lift Control Card */}
-                <section className={`panel-card ${isCeilingWarning ? 'card-danger' : ''}`}>
-                  <div className="card-header">
-                    <div className="card-title">
-                      <ArrowUpDown size={15} />
-                      <span>Podnośnik Ravaglioli KPS32</span>
-                    </div>
-                    <span className="pill-value">{liftHeight.toFixed(2)} m</span>
-                  </div>
-
-                  <div className="lift-specs-line">
-                    Szer. 3,15 m • Prześwit 2,50 m • Kolumny 2,65 m • Dolna rama
-                  </div>
-
-                  <div className="slider-row">
-                    <label htmlFor="lift-slider">Wysokość podnoszenia (0 – 2,0 m)</label>
-                    <input
-                      id="lift-slider"
-                      type="range"
-                      min={0}
-                      max={LIFT_SPECS.MAX_LIFT_HEIGHT}
-                      step={0.02}
-                      value={liftHeight}
-                      onChange={(e) => onLiftHeightChange(parseFloat(e.target.value))}
-                    />
-                    <div className="slider-ticks">
-                      <span>0,0 m</span>
-                      <span>1,0 m</span>
-                      <span>1,8 m</span>
-                      <span>2,0 m</span>
-                    </div>
-                  </div>
-
-                  {carOnLift ? (
-                    <div className={`clearance-box ${isCeilingWarning ? 'danger' : 'safe'}`}>
-                      <div className="clearance-car">
-                        Na podnośniku: <strong>{carOnLift.label}</strong> (wys.{' '}
-                        {tunedCarHeight(carOnLift.kind, carOnLift.tuning).toFixed(2)} m)
-                      </div>
-                      <div className="clearance-metric">
-                        {isCeilingWarning ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
-                        <span>
-                          {distToCeiling! <= 0
-                            ? `KOLIZJA Z SUFITEM (${Math.round(distToCeiling! * 100)} cm)!`
-                            : `Dystans dachu do sufitu 3,70 m: ${Math.round(distToCeiling! * 100)} cm`}
-                        </span>
-                      </div>
-                      {isCeilingWarning && (
-                        <div className="clearance-hint">
-                          Przekroczono bezpieczny zapas 20 cm! Maksymalna bezpieczna wysokość dla tego
-                          auta: {Math.max(0, HALL.HEIGHT - carHeight! - 0.2).toFixed(2)} m.
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="clearance-empty">
-                      <span>Brak auta między kolumnami podnośnika.</span>
-                      {primaryLift && (
-                        <button
-                          className="btn-secondary small"
-                          onClick={() => {
-                            const tallestCar = [...cars].sort(
-                              (a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height
-                            )[0];
-                            const targetCar =
-                              selectedObj && CATALOG[selectedObj.kind].category === 'car'
-                                ? selectedObj
-                                : tallestCar;
-                            if (targetCar) onPlaceCarOnLift(targetCar.id);
-                          }}
-                          disabled={cars.length === 0}
-                        >
-                          <Car size={13} />
-                          <span>
-                            {selectedObj && CATALOG[selectedObj.kind].category === 'car'
-                              ? `Wstaw ${selectedObj.label} na podnośnik`
-                              : 'Wstaw auto na podnośnik (test sufitu)'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </section>
+                <LiftStatusCard
+                  carOnLift={carOnLift}
+                  placeCar={liftPlacement}
+                  onPlaceCarOnLift={onPlaceCarOnLift}
+                />
 
                 {/* Selected Object Inspector */}
                 {selectedObj && wallDists ? (

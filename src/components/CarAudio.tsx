@@ -60,6 +60,7 @@ class CarVoice {
   carId: string | null = null;
   kind: ObjectKind | null = null;
   spec: EngineSpec | null = null;
+  tuning: SceneObject['tuning'];
   local = false;
   wanted = false;
   /** Engine switched off, waiting for it to spin down before the voice is freed */
@@ -97,12 +98,13 @@ class CarVoice {
     this.out.connect(this.panner);
   }
 
-  bind(carId: string, kind: ObjectKind, spec: EngineSpec, local: boolean): void {
+  bind(carId: string, kind: ObjectKind, spec: EngineSpec, tuning: SceneObject['tuning'], local: boolean): void {
     this.carId = carId;
     this.kind = kind;
     this.local = local;
     this.dying = false;
     this.spec = spec;
+    this.tuning = tuning;
     const st = this.st;
     st.mode = 'off';
     st.rpm = 0;
@@ -111,7 +113,7 @@ class CarVoice {
     st.flare = 0;
     st.pendingPops = 0;
     st.pendingCoughs = 0;
-    prepareEngine(st, kind, spec);
+    prepareEngine(st, kind, spec, tuning);
     this.engine.setSpec(spec);
     this.lastSpeed = 0;
     this.accel = 0;
@@ -189,6 +191,10 @@ function acquireVoice(
         v.spec = tunedSpec;
         v.engine.setSpec(tunedSpec);
       }
+      if (tunedObj && tunedObj.tuning !== v.tuning) {
+        v.tuning = tunedObj.tuning;
+        prepareEngine(v.st, tunedObj.kind, engineSoundParams(tunedObj), tunedObj.tuning);
+      }
       if (v.dying) {
         // Got back in before it finished spinning down: restart
         v.dying = false;
@@ -211,7 +217,7 @@ function acquireVoice(
     voice = new CarVoice(ctx, bus);
     pool.push(voice);
   }
-  voice.bind(carId, obj.kind, engineSoundParams(obj), local);
+  voice.bind(carId, obj.kind, engineSoundParams(obj), obj.tuning, local);
   voice.wanted = true;
   return voice;
 }
