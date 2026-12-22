@@ -12,9 +12,9 @@ const ACTION: Record<LiftButton, string> = {
 const TOUCH = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
 
 /** Walkthrough: what the lift button under the crosshair does */
-export const LiftHint: React.FC<{ button: LiftButton }> = ({ button }) => {
-  const height = useLiftHeight();
-  const busy = useLiftBusyWith() !== null;
+export const LiftHint: React.FC<{ liftId: string; button: LiftButton }> = ({ liftId, button }) => {
+  const height = useLiftHeight(liftId);
+  const busy = useLiftBusyWith(liftId) !== null;
   const padHints = usePadHints();
   const verb = button === 'stop' ? 'Naciśnij' : 'Przytrzymaj';
   return (

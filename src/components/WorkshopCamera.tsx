@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { HALL } from '../types';
-import { HALL_WALL_BOXES, WallBox2D } from '../utils/geometry';
+import { getGroundY, HALL_WALL_BOXES, WallBox2D } from '../utils/geometry';
+import { HALINA, HALINA_WALL_BOXES_CLOSED } from '../utils/halina';
 
 /** Where the workshop camera looks: a car on the lift and the view preset of the open category */
 export interface WorkshopFocus {
@@ -54,8 +55,16 @@ function segmentHitsBox(ax: number, az: number, bx: number, bz: number, w: WallB
   return true;
 }
 
+const WALLS = [...HALL_WALL_BOXES, ...HALINA_WALL_BOXES_CLOSED];
+
+/** Ceiling above the car: ours, or the lower one at Halina's, whose floor is also lower */
+function ceilingAt(x: number, z: number): number {
+  const atHalina = x > HALINA.X_MIN && x < HALINA.X_MAX && z > HALINA.Z_MIN && z < HALINA.Z_MAX;
+  return atHalina ? getGroundY(x, z) + HALINA.HEIGHT : HALL.HEIGHT;
+}
+
 function viewBlocked(eye: THREE.Vector3, look: THREE.Vector3): boolean {
-  return HALL_WALL_BOXES.some((w) => segmentHitsBox(look.x, look.z, eye.x, eye.z, w));
+  return WALLS.some((w) => segmentHitsBox(look.x, look.z, eye.x, eye.z, w));
 }
 
 /**
@@ -83,7 +92,7 @@ export const WorkshopCamera: React.FC<{ focus: WorkshopFocus | null }> = ({ focu
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.rotY)
         .add(new THREE.Vector3(focus.x, focus.y, focus.z));
     // On a raised lift the lens stops under the ceiling and aims higher instead
-    const eyeTop = HALL.HEIGHT - 0.3;
+    const eyeTop = ceilingAt(focus.x, focus.z) - 0.3;
     const aimUp = Math.min(0.5, Math.max(0, focus.y + preset.eye[1] - eyeTop) * 0.5);
     // Try the preset, then mirrored to the other side / the other end of the car, so the
     // camera never ends up behind a bay wall (e.g. a car reversed onto the lift)

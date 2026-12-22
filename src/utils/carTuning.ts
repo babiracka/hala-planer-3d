@@ -4,6 +4,7 @@ import type { CarDriftSpec } from './driftPhysics';
 import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
 import { carStylePrice, CarStyleFields, cleanBannerText, DEFAULT_STYLE, OWN_TEXT, STYLE_KEYS, STYLE_OPTIONS, StyleChoiceKey } from './carStyle';
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
+import { BLOW_OFF_PRICE, fittedIntake, INTAKE, INTAKE_OPTIONS, takesBlowOff } from './intakes';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
 import { PAINT_FINISHES, sanitizePaintFinish } from './paintFinish';
@@ -36,6 +37,7 @@ export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields {
   tireStretch: boolean;
   /** Silnik */
   engineStage: 0 | 1 | 2 | 3;
+  /** Kept for older versions of the game: true exactly when `intake` is the turbo */
   turbo: boolean;
   exhaust: 0 | 1 | 2;
   /** Inny silnik: pozycja na liście w engineSwaps.ts (0 = fabryczny) */
@@ -50,6 +52,10 @@ export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields {
   springRate: number;
   /** Balans stabilizatorów: dodatni = twardszy przód (podsterowność), ujemny = twardszy tył (nadsterowność) */
   rollBalance: number;
+  /** Dolot: pozycja na liście w intakes.ts (0 = fabryczny) */
+  intake: number;
+  /** Blow off (działa tylko przy turbo) */
+  blowOff: boolean;
 }
 
 export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
@@ -76,6 +82,8 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   rollBalance: 0,
   ...DEFAULT_WHEEL_FIELDS,
   ...DEFAULT_STYLE,
+  intake: 0,
+  blowOff: false,
 });
 
 type NumericKey = {
@@ -128,6 +136,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   rollBalance: { min: -5, max: 5, step: 1 },
   ...WHEEL_LIMITS,
   ...STYLE_LIMITS,
+  intake: { min: 0, max: INTAKE_OPTIONS.length - 1, step: 1 },
 };
 
 /**
@@ -165,6 +174,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   bmw_f11_laweta: { widthMm: 245, profile: 45, rimIn: 18 },
   trabant: { widthMm: 145, profile: 80, rimIn: 13 },
   mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
+  range_rover_p38: { widthMm: 235, profile: 70, rimIn: 16 },
 };
 
 const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
@@ -272,9 +282,15 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
     (out as unknown as Record<string, number>)[key] = snap(v, range);
   }
   out.tireStretch = o.tireStretch === true;
-  out.turbo = o.turbo === true;
   // An unknown finish is acrylic, not the last one on the list
   out.paintFinish = sanitizePaintFinish(o.paintFinish);
+  out.blowOff = o.blowOff === true;
+  // Saves from before the choice of intakes: the turbo came with its blow-off
+  if (o.turbo === true && o.intake === undefined) {
+    out.intake = INTAKE.turbo;
+    out.blowOff = true;
+  }
+  out.turbo = out.intake === INTAKE.turbo;
   // A finish without its part would make an untouched car count as modified
   for (const p of KIT_PARTS) if (out[p.id] === 0) out[kitFinishKey(p.id)] = 0;
   if (out.banner === 0) out.bannerColor = 0;
@@ -338,6 +354,8 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'caliper',
   'neon',
   'bannerText',
+  'intake',
+  'blowOff',
 ];
 
 export type TuningTuple = Array<number | string>;
@@ -378,8 +396,6 @@ export const ENGINE_STAGES = [
   { label: 'Stage 2', hint: 'Downpipe, intercooler, mapa', price: 3800, accel: 1.22, vmax: 1.08 },
   { label: 'Stage 3', hint: 'Wałki, wtryski, kute tłoki', price: 9500, accel: 1.36, vmax: 1.13 },
 ] as const;
-
-export const TURBO_OPTION = { label: 'Turbo / większa turbina', price: 6500, accel: 1.15, vmax: 1.06 };
 
 export const EXHAUST_OPTIONS = [
   { label: 'Seryjny', hint: 'Cicho i kulturalnie', price: 0, accel: 1, vmax: 1 },
@@ -424,39 +440,42 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   bmw_f11_laweta: 258,
   trabant: 26,
   mini_cooper_2000: 116,
+  range_rover_p38: 136,
 };
 
 /** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */
 const FULL_TUNE_ACCEL = 1.66;
 
-function partsPower(t: CarTuning): number {
-  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * (t.turbo ? TURBO_OPTION.accel : 1);
+function partsPower(kind: ObjectKind, t: CarTuning): number {
+  const intake = INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)];
+  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * intake.accel;
 }
 
 /** Pull and top speed of the fitted engine with its parts, relative to the factory car */
 export function engineMultipliers(kind: ObjectKind, t: CarTuning): { accel: number; vmax: number } {
   const swap = swapPowerRatio(kind, t.engineSwap);
-  const accel = partsPower(t) * Math.pow(swap, 0.6);
+  const accel = partsPower(kind, t) * Math.pow(swap, 0.6);
   return {
     accel: accel > FULL_TUNE_ACCEL ? FULL_TUNE_ACCEL + (accel - FULL_TUNE_ACCEL) * 0.2 : accel,
     vmax:
       ENGINE_STAGES[t.engineStage].vmax *
       EXHAUST_OPTIONS[t.exhaust].vmax *
-      (t.turbo ? TURBO_OPTION.vmax : 1) *
+      INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)].vmax *
       Math.pow(swap, 0.2),
   };
 }
 
 export function estimatePowerHp(kind: ObjectKind, t: CarTuning): number {
   const base = STOCK_POWER_HP[kind] ?? 120;
-  return Math.round(base * swapPowerRatio(kind, t.engineSwap) * partsPower(t));
+  return Math.round(base * swapPowerRatio(kind, t.engineSwap) * partsPower(kind, t));
 }
 
 /** Workshop bill in PLN (just for fun) */
 export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   let p = ENGINE_STAGES[t.engineStage].price + EXHAUST_OPTIONS[t.exhaust].price;
   p += fittedEngine(kind, t.engineSwap)?.price ?? 0;
-  if (t.turbo) p += TURBO_OPTION.price;
+  p += INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)].price;
+  if (t.blowOff && takesBlowOff(kind, t.engineSwap, t.intake)) p += BLOW_OFF_PRICE;
   if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
   if (t.springRate !== 0) p += 900;
   if (t.rollBalance !== 0) p += 750;

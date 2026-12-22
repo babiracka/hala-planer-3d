@@ -155,7 +155,6 @@ const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
  */
 const SmartShadowUpdater: React.FC<{
   objects: SceneObject[];
-  liftHeight: number;
   gateOpen: boolean;
   cameraMode: CameraMode;
   showOpenDoors: boolean;
@@ -163,7 +162,6 @@ const SmartShadowUpdater: React.FC<{
   rayTracing: boolean;
 }> = ({
   objects,
-  liftHeight,
   gateOpen,
   cameraMode,
   showOpenDoors,
@@ -186,7 +184,7 @@ const SmartShadowUpdater: React.FC<{
 
   useEffect(() => {
     requestShadowMapUpdate(2);
-  }, [objects, liftHeight, gateOpen, cameraMode, showOpenDoors, openDoorCarIds, rayTracing]);
+  }, [objects, gateOpen, cameraMode, showOpenDoors, openDoorCarIds, rayTracing]);
 
   useFrame(() => {
     if (consumeShadowMapDirty()) {
@@ -442,7 +440,6 @@ interface SceneProps {
   showLabels: boolean;
   gateOpen: boolean;
   rayTracing: boolean;
-  liftHeight: number;
   liftCars: LiftOccupancy;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
@@ -2331,7 +2328,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   showLabels,
   gateOpen,
   rayTracing,
-  liftHeight,
   liftCars,
   showTurningPath,
   turnDirection,
@@ -2401,7 +2397,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <DevRenderProbe />
       <SmartShadowUpdater
         objects={objects}
-        liftHeight={liftHeight}
         gateOpen={gateOpen}
         cameraMode={cameraMode}
         showOpenDoors={showOpenDoors}

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Flag } from 'lucide-react';
 import { SceneObject } from '../../types';
 import { LapStats, MultiplayerPlayer } from '../../utils/multiplayer';
 import { formatLapTime } from '../../utils/trackTimer';
+import { formatSector, setRoomSectors } from '../../utils/lapSplits';
 
 interface F1LeaderboardHUDProps {
   players: MultiplayerPlayer[];
@@ -43,7 +44,15 @@ const TEAM_PALETTE = [
   '#b6babd',
 ];
 
-const NO_LAPS: LapStats = { bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false };
+/** Lists the sectors too, or Tor Krzywa's would show through under Poznań */
+const NO_LAPS: LapStats = {
+  bestLapMs: null,
+  lastLapMs: null,
+  lapsCompleted: 0,
+  timingActive: false,
+  lapSectors: undefined,
+  sectorBests: undefined,
+};
 
 function fallbackColorForPeer(peerId: string): string {
   let h = 0;
@@ -83,6 +92,9 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
     () => (track === 'poznan' ? allPlayers.map((p) => ({ ...p, ...NO_LAPS, ...p.poznan })) : allPlayers),
     [allPlayers, track]
   );
+  // The lap clocks colour the sectors against everybody else in the room; this tower exists only in one
+  useEffect(() => setRoomSectors(allPlayers.filter((p) => p.peerId !== localPeerId)), [allPlayers, localPeerId]);
+  useEffect(() => () => setRoomSectors(null), []);
   const [collapsed, setCollapsed] = useState(false);
 
   const carColorById = useMemo(() => {
@@ -110,6 +122,8 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
     sorted.length > 0 && typeof sorted[0].bestLapMs === 'number' && sorted[0].bestLapMs > 0
       ? sorted[0].bestLapMs
       : null;
+
+  const fastestSectors = [0, 1, 2].map((i) => Math.min(...players.map((p) => p.lapSectors?.[i] ?? Infinity)));
 
   if (players.length === 0) return null;
 
@@ -197,6 +211,16 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
                     </span>
                   )}
                 </span>
+                {/* On a phone only the leader and the player, to keep the tower low */}
+                {hasBest && p.lapSectors && (!isMobile || isLeader || isMe) && (
+                  <span className="f1-sectors" title="Sektory najlepszego okrążenia">
+                    {p.lapSectors.map((ms, i) => (
+                      <span key={i} className={ms <= fastestSectors[i] ? 'fastest' : ''}>
+                        {formatSector(ms)}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </div>
             );
           })}
