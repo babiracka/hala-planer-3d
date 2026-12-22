@@ -286,11 +286,14 @@ void main() {
   float centre = exp(-l * l * 0.55);
   float warp = (fbm(p * 3.0) - 0.5) * 0.16;
   float width = mix(0.13, 0.24, centre);
-  float band = exp(-pow((b + warp) / width, 2.0));
+  // x * x: pow() of a negative base is undefined in GLSL
+  float bandX = (b + warp) / width;
+  float band = exp(-bandX * bandX);
   float clouds = fbm(p * 7.0 + 11.0);
   float glow = band * mix(0.35, 1.0, centre) * smoothstep(0.2, 0.85, clouds + 0.22);
   // The Great Rift: dust lanes near the plane
-  float dust = exp(-pow((b + warp * 1.4 + 0.015) / 0.055, 2.0)) * smoothstep(0.38, 0.62, fbm(p * 5.0 + 40.0));
+  float dustX = (b + warp * 1.4 + 0.015) / 0.055;
+  float dust = exp(-dustX * dustX) * smoothstep(0.38, 0.62, fbm(p * 5.0 + 40.0));
   glow *= 1.0 - 0.8 * dust;
   float grain = fbm(p * 60.0);
   glow *= 0.75 + 0.5 * grain;

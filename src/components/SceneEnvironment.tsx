@@ -6,6 +6,7 @@ import { ENV } from '../utils/envState';
 import { IBL_HOLDER } from '../utils/lighting';
 import { SKY_UNIFORMS } from '../utils/skyUniforms';
 import { SKY_TIERS, SkyTier, hasFloatTargets } from '../utils/skyQuality';
+import { useContextEpoch } from '../utils/useContextEpoch';
 import { SKY_FRAGMENT, SKY_VERTEX } from '../utils/skyShaders';
 import { luminance } from '../utils/atmosphere';
 
@@ -158,11 +159,12 @@ export const SceneEnvironment: React.FC<SceneEnvironmentProps> = React.memo(({ r
   // The cube and the PMREM are HalfFloat targets: without a float/half-float colour-buffer extension
   // they fail with framebuffer errors, so keep direct light only.
   const canBake = useMemo(() => hasFloatTargets(gl), [gl]);
+  const contextEpoch = useContextEpoch(gl);
   if (!canBake) return null;
   const { iblSize, iblInterval } = SKY_TIERS[tier];
   return (
     <>
-      <SkyReflection size={iblSize} interval={iblInterval} />
+      <SkyReflection key={contextEpoch} size={iblSize} interval={iblInterval} />
       <GlobalIblBinder enabled={rayTracing} />
     </>
   );
