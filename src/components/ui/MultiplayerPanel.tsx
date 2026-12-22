@@ -7,8 +7,14 @@ import {
   MAX_MULTIPLAYER_PLAYERS,
   MultiplayerPlayer,
   MultiplayerStatus,
-  sanitizeRoomCode,
 } from '../../utils/multiplayer';
+import {
+  isValidRoomCode,
+  loadCustomRoomCode,
+  normalizeRoomCodeInput,
+  ROOM_CODE_TOO_SHORT,
+  sanitizeRoomCode,
+} from '../../utils/roomCode';
 
 interface MultiplayerPanelProps {
   open: boolean;
@@ -16,6 +22,8 @@ interface MultiplayerPanelProps {
   onClose: () => void;
   status: MultiplayerStatus;
   error: string | null;
+  /** The error is "own code taken": the code to offer joining */
+  takenCode?: string | null;
   /** Progress notice while status is `reconnecting` */
   notice?: string | null;
   /** Short build id, shown in the lobby (host and guests must match) */
@@ -28,7 +36,8 @@ interface MultiplayerPanelProps {
   localPeerId: string | null;
   cars: SceneObject[];
   drivingCarId: string | null;
-  onCreateRoom: () => void;
+  /** `customCode` empty: random code */
+  onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onCopyRoomLink: () => void;
@@ -46,6 +55,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onClose,
   status,
   error,
+  takenCode = null,
   notice = null,
   appVersion,
   roomCode,
@@ -66,6 +76,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   speakingPeerIds,
 }) => {
   const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [customCode, setCustomCode] = useState(loadCustomRoomCode);
   const [copied, setCopied] = useState(false);
   const playerColors = useMemo(() => assignPlayerColors(players), [players]);
 
@@ -82,6 +93,48 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   };
 
   const hasInviteCode = Boolean(initialJoinCode);
+
+  // What would actually be used (a trailing hyphen is only kept while typing)
+  const joinTarget = sanitizeRoomCode(joinCode);
+  const ownCode = sanitizeRoomCode(customCode);
+  const joinTooShort = joinCode !== '' && !isValidRoomCode(joinTarget);
+  const ownTooShort = customCode !== '' && !isValidRoomCode(ownCode);
+  const createDisabled = isConnecting || !nickname.trim() || ownTooShort;
+  const createRoom = () => onCreateRoom(customCode || undefined);
+
+  const codeInputProps = {
+    type: 'text',
+    autoCapitalize: 'characters',
+    autoCorrect: 'off',
+    autoComplete: 'off',
+    spellCheck: false,
+    disabled: isConnecting,
+  } as const;
+
+  const joinInput = (
+    <input
+      {...codeInputProps}
+      value={joinCode}
+      onChange={(e) => setJoinCode(normalizeRoomCodeInput(e.target.value))}
+      placeholder="KOD POKOJU"
+      aria-label="Kod pokoju, do którego dołączasz"
+    />
+  );
+
+  const ownCodeField = (
+    <div className="mp-field">
+      <label htmlFor="mp-own-code">Własny kod (opcjonalnie)</label>
+      <input
+        {...codeInputProps}
+        id="mp-own-code"
+        className="mp-code-input"
+        value={customCode}
+        onChange={(e) => setCustomCode(normalizeRoomCodeInput(e.target.value))}
+        placeholder="puste = losowy"
+      />
+      {ownTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
+    </div>
+  );
 
   return (
     <div
@@ -125,7 +178,20 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
         />
       </div>
 
-      {error && <div className="mp-error">{error}</div>}
+      {error && (
+        <div className="mp-error" role="alert">
+          {error}
+          {takenCode && (
+            <button
+              className="btn-primary full mp-error-action"
+              onClick={() => onJoinRoom(takenCode)}
+              disabled={isConnecting || !nickname.trim()}
+            >
+              <span>Dołącz do pokoju {takenCode}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {isReconnecting ? (
         <div className="mp-reconnect" role="status" aria-live="polite">
@@ -143,42 +209,33 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             <>
               <button
                 className="btn-primary full mp-big-cta"
-                onClick={() => onJoinRoom(joinCode)}
-                disabled={isConnecting || joinCode.length < 4 || !nickname.trim()}
+                onClick={() => onJoinRoom(joinTarget)}
+                disabled={isConnecting || !isValidRoomCode(joinTarget) || !nickname.trim()}
               >
                 <Users size={16} />
-                <span>{isConnecting ? 'Łączenie z pokojem...' : `Dołącz do pokoju ${joinCode}`}</span>
+                <span>{isConnecting ? 'Łączenie z pokojem...' : `Dołącz do pokoju ${joinTarget}`}</span>
               </button>
 
               <div className="mp-divider">
-                <span>inny kod lub własny pokój</span>
+                <span>inny kod</span>
               </div>
 
-              <div className="mp-join-row">
-                <input
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(sanitizeRoomCode(e.target.value))}
-                  placeholder="KOD POKOJU"
-                  maxLength={10}
-                  disabled={isConnecting}
-                />
-                <button
-                  className="btn-secondary"
-                  onClick={onCreateRoom}
-                  disabled={isConnecting || !nickname.trim()}
-                >
-                  Stwórz nowy
-                </button>
+              <div className="mp-join-row">{joinInput}</div>
+              {joinTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
+
+              <div className="mp-divider">
+                <span>lub własny pokój</span>
               </div>
+
+              {ownCodeField}
+              <button className="btn-secondary full" onClick={createRoom} disabled={createDisabled}>
+                Stwórz nowy
+              </button>
             </>
           ) : (
             <>
-              <button
-                className="btn-primary full"
-                onClick={onCreateRoom}
-                disabled={isConnecting || !nickname.trim()}
-              >
+              {ownCodeField}
+              <button className="btn-primary full" onClick={createRoom} disabled={createDisabled}>
                 <Users size={14} />
                 <span>{isConnecting ? 'Łączenie WebRTC...' : 'Stwórz pokój (Host)'}</span>
               </button>
@@ -188,22 +245,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               </div>
 
               <div className="mp-join-row">
-                <input
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(sanitizeRoomCode(e.target.value))}
-                  placeholder="KOD POKOJU"
-                  maxLength={10}
-                  disabled={isConnecting}
-                />
+                {joinInput}
                 <button
                   className="btn-secondary"
-                  onClick={() => onJoinRoom(joinCode)}
-                  disabled={isConnecting || joinCode.length < 4 || !nickname.trim()}
+                  onClick={() => onJoinRoom(joinTarget)}
+                  disabled={isConnecting || !isValidRoomCode(joinTarget) || !nickname.trim()}
                 >
                   Dołącz
                 </button>
               </div>
+              {joinTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
             </>
           )}
           <p className="mp-hint">
