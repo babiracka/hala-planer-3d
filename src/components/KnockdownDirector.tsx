@@ -27,6 +27,7 @@ import {
 } from '../utils/playerKnockdown';
 import { localHeading, localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
+import { getLiftHeight } from '../utils/liftMotion';
 import { updateWalkObstacles } from '../utils/walkCollision';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
 
@@ -39,7 +40,6 @@ const pos: [number, number] = [0, 0];
 
 interface KnockdownDirectorProps {
   objects: SceneObject[];
-  liftHeight: number;
   gateOpen: boolean;
   /** Walking around in the walkthrough: not driving, not on the sofa, not in the planner */
   onFoot: boolean;
@@ -55,7 +55,7 @@ interface KnockdownDirectorProps {
  * during the flight (it is otherwise never drawn: the walkthrough is first person).
  */
 export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
-  objects, liftHeight, gateOpen, onFoot, drivingCarId, driftFxRef, remoteCarStatesRef, players, localPeerId,
+  objects, gateOpen, onFoot, drivingCarId, driftFxRef, remoteCarStatesRef, players, localPeerId,
 }) => {
   const rig = useRef<AvatarRig>(null);
   const prev = useRef({ valid: false, x: 0, z: 0 });
@@ -77,7 +77,8 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   useFrame(({ camera }, delta) => {
     const remoteCars = remoteCarStatesRef?.current;
     updateCarThreats(delta, objects, drivingCarId, driftFxRef.current, remoteCars);
-    updateWalkObstacles(objects, remoteCars, liftHeight);
+    // The live height: React only knows where the lift last stood still
+    updateWalkObstacles(objects, remoteCars, getLiftHeight());
     if (import.meta.env.DEV) hitPoseBots(gateOpen);
 
     const me = localPlayerPose;

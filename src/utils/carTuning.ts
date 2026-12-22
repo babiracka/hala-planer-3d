@@ -383,6 +383,8 @@ export function applyTuningToDriftSpec(
     ...base,
     engineAccel: (base.engineAccel * eng.accel) / gearing,
     maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
+    // Power alone sets the outdoor top speed, so the longer gearing pays off as a slightly higher V-max
+    aeroDrag: base.aeroDrag / gearing,
     maxReverseSpeed: base.maxReverseSpeed,
     frontGrip: base.frontGrip * widthGrip * stretchGrip * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
     // Rear toe-in calms the rear, toe-out makes it nervous
