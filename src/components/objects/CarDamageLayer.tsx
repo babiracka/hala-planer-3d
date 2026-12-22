@@ -21,6 +21,7 @@ import {
 import { checkWallDrivingCollision } from '../../utils/turningPath';
 import { markReflectorDirty, requestShadowMapUpdate } from '../../utils/renderControl';
 import { getCarDamageRig, lastDeformTiming } from './carDamageRig';
+import { setDebrisPoseProvider } from '../../utils/damageSync';
 
 interface CarDamageLayerProps {
   objects: SceneObject[];
@@ -60,6 +61,16 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     for (const o of objects) if (CATALOG[o.kind].category === 'car') cars.push(o);
     pruneCarDamage(cars);
   }, [objects]);
+
+  // Multiplayer snapshots: where this player's detached parts lie (damageSync.ts)
+  useEffect(() => {
+    setDebrisPoseProvider((carId, partIndex) => {
+      const group = carGroupRefs.current[carId];
+      const rig = group ? getCarDamageRig(group, performance.now()) : null;
+      return rig ? rig.detachedPartPose(partIndex) : null;
+    });
+    return () => setDebrisPoseProvider(null);
+  }, [carGroupRefs]);
 
   // One stable callback for forEach, so the per-frame loop allocates nothing
   const frame = useMemo(() => ({ nowMs: 0, nowSec: 0 }), []);

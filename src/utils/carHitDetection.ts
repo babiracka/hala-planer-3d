@@ -21,7 +21,7 @@ const REMOTE_STALE_MS = 400;
 /** Remote cars are taken where they are now, not where the smoothed mesh lags behind (s) */
 const MAX_EXTRAPOLATION_S = 0.12;
 
-interface CarThreat {
+export interface CarThreat {
   id: string;
   hw: number;
   hl: number;
@@ -92,8 +92,8 @@ function reportMeasured(id: string, width: number, length: number, x: number, z:
   report(id, width, length, x, z, r, vx, vz, delta);
 }
 
-const TRAILER_W = 2.1;
-const TRAILER_L = 5.4;
+export const TRAILER_W = 2.1;
+export const TRAILER_L = 5.4;
 
 /** Call once per frame. `delta` = real (unclamped) frame time */
 export function updateCarThreats(
@@ -135,6 +135,11 @@ export function updateCarThreats(
     reportMeasured('bogdan-trailer', TRAILER_W, TRAILER_L, b.trailerDeckX, b.trailerDeckZ, b.trailerWorldYaw, delta);
   }
   for (const t of threats.values()) if (t.frame !== frame) threats.delete(t.id);
+}
+
+/** The car as it is driven right now (or Bogdan's trailer on the move); undefined when parked */
+export function getCarThreat(id: string): Readonly<CarThreat> | undefined {
+  return threats.get(id);
 }
 
 /**
@@ -235,41 +240,6 @@ export function detectCarContact(
   }
 }
 
-function insideRect(x: number, z: number, cx: number, cz: number, r: number, hw: number, hl: number): boolean {
-  const c = Math.cos(r);
-  const s = Math.sin(r);
-  const dx = x - cx;
-  const dz = z - cz;
-  return Math.abs(dx * c - dz * s) < hw && Math.abs(dx * s + dz * c) < hl;
-}
-
-/** Is there any car (parked or driven, trailer included) within `radius` of the point? */
-export function isInsideAnyCar(
-  x: number, z: number, radius: number,
-  objects: SceneObject[],
-  remoteCars: Map<string, RemoteCarLiveState> | undefined
-): boolean {
-  for (const t of threats.values()) {
-    if (insideRect(x, z, t.x1, t.z1, t.r1, t.hw + radius, t.hl + radius)) return true;
-  }
-  for (const o of objects) {
-    const spec = CATALOG[o.kind];
-    if (spec.category !== 'car' || threats.has(o.id)) continue;
-    const rc = remoteCars?.get(o.id);
-    const cx = rc ? rc.targetX : o.x;
-    const cz = rc ? rc.targetZ : o.z;
-    const r = rc ? rc.targetRotY : o.rotationY;
-    if (insideRect(x, z, cx, cz, r, spec.width / 2 + radius, spec.length / 2 + radius)) return true;
-    if (o.kind === 'bmw_f11_laweta') {
-      const b = bogdanRuntime;
-      if (insideRect(x, z, b.trailerDeckX, b.trailerDeckZ, b.trailerWorldYaw, TRAILER_W / 2 + radius, TRAILER_L / 2 + radius)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 const probe: [number, number] = [0, 0];
 
 /** How far one can go from (x, z) along a unit direction before touching a wall (m, up to `max`) */
@@ -282,29 +252,4 @@ export function freeDistance(x: number, z: number, dx: number, dz: number, max: 
     if (Math.abs(probe[0] - qx) + Math.abs(probe[1] - qz) > 1e-4) return d - STEP;
   }
   return max;
-}
-
-/** Nearest spot to stand up on: no car, no wall, and not on the other side of a wall */
-export function findStandSpot(
-  x: number, z: number, radius: number, gate: boolean,
-  objects: SceneObject[],
-  remoteCars: Map<string, RemoteCarLiveState> | undefined,
-  out: [number, number]
-): void {
-  clampWalkthroughPosition(x, z, radius, gate, out);
-  const sx = out[0];
-  const sz = out[1];
-  if (!isInsideAnyCar(sx, sz, radius, objects, remoteCars)) return;
-  for (let r = 0.6; r <= 6; r += 0.6) {
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const dx = Math.sin(a);
-      const dz = Math.cos(a);
-      if (isInsideAnyCar(sx + dx * r, sz + dz * r, radius, objects, remoteCars)) continue;
-      if (freeDistance(sx, sz, dx, dz, r + 0.3, radius, gate) < r) continue;
-      out[0] = sx + dx * r;
-      out[1] = sz + dz * r;
-      return;
-    }
-  }
 }
