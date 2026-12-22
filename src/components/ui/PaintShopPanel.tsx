@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { CATALOG, SceneObject } from '../../types';
-import { getPaintBayCarId, requestPaintMist, subscribePaintBay } from '../../utils/paintContainer';
+import {
+  getPaintBayCarId,
+  getPaintBayRepairedCarId,
+  requestPaintMist,
+  subscribePaintBay,
+} from '../../utils/paintContainer';
 import { isUiModalOpen } from '../../utils/uiModal';
 import './PaintShopPanel.css';
 
@@ -33,6 +38,7 @@ interface Props {
 export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject }) => {
   const bayCarId = useSyncExternalStore(subscribePaintBay, getPaintBayCarId);
   const open = bayCarId === car.id;
+  const repaired = useSyncExternalStore(subscribePaintBay, getPaintBayRepairedCarId) === car.id;
   const current = car.color ?? CATALOG[car.kind].defaultColor;
   const pickerRef = useRef<HTMLInputElement>(null);
 
@@ -77,39 +83,47 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
     };
   }, [open]);
 
-  if (!open) return null;
+  const notice = repaired && (
+    <div className="paint-shop-notice" role="status">
+      Auto naprawione
+    </div>
+  );
+  if (!open) return notice || null;
 
   return (
-    <div className={`paint-shop ${isMobile ? 'is-mobile' : ''}`} role="dialog" aria-label="Lakiernia">
-      <div className="paint-shop-head">
-        <strong>Lakiernia</strong>
-        <span>{car.label}</span>
-      </div>
-      <div className="paint-shop-swatches">
-        {PAINT_COLORS.map((c) => (
-          <button
-            key={c.hex}
-            type="button"
-            className={`paint-shop-swatch ${c.hex === current ? 'is-active' : ''}`}
-            style={{ backgroundColor: c.hex }}
-            title={c.name}
-            aria-label={c.name}
-            aria-pressed={c.hex === current}
-            // Keep focus off the button, or Space (handbrake) would press it again
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => paint(c.hex)}
-          />
-        ))}
-        <label className="paint-shop-custom" title="Własny kolor">
-          <span>Własny</span>
-          <input ref={pickerRef} type="color" value={current} onChange={(e) => paint(e.target.value)} />
-        </label>
-      </div>
-      {!isMobile && (
-        <div className="paint-shop-keys">
-          <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+    <>
+      {notice}
+      <div className={`paint-shop ${isMobile ? 'is-mobile' : ''}`} role="dialog" aria-label="Lakiernia">
+        <div className="paint-shop-head">
+          <strong>Lakiernia</strong>
+          <span>{car.label}</span>
         </div>
-      )}
-    </div>
+        <div className="paint-shop-swatches">
+          {PAINT_COLORS.map((c) => (
+            <button
+              key={c.hex}
+              type="button"
+              className={`paint-shop-swatch ${c.hex === current ? 'is-active' : ''}`}
+              style={{ backgroundColor: c.hex }}
+              title={c.name}
+              aria-label={c.name}
+              aria-pressed={c.hex === current}
+              // Keep focus off the button, or Space (handbrake) would press it again
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => paint(c.hex)}
+            />
+          ))}
+          <label className="paint-shop-custom" title="Własny kolor">
+            <span>Własny</span>
+            <input ref={pickerRef} type="color" value={current} onChange={(e) => paint(e.target.value)} />
+          </label>
+        </div>
+        {!isMobile && (
+          <div className="paint-shop-keys">
+            <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+          </div>
+        )}
+      </div>
+    </>
   );
 };

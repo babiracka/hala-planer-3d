@@ -6,6 +6,15 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { HALL } from '../../types';
 import { DriftFxFrameData } from '../../utils/driftPhysics';
 import { clampWalkthroughPosition, getGroundY, HALL_ELEVATION } from '../../utils/geometry';
+import { createCarContact, detectCarContact } from '../../utils/carHitDetection';
+import { createFlightPose, sampleFlight } from '../../utils/knockdownSim';
+import {
+  applyTumble,
+  createKnockdownEvent,
+  knockdownTime,
+  startNpcKnockdown,
+  type ActiveKnockdown,
+} from '../../utils/playerKnockdown';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { SpriteLabel } from '../ui/SpriteLabel';
@@ -546,7 +555,11 @@ interface PanJanekProps {
 
 const DRIFT_DODGE_QUOTE = 'kurła, drifterzy, co wyście narobili';
 
+const KNOCKDOWN_QUOTE = 'kurła, patrz pan, jak jeździsz!';
+
 const PAN_JANEK_RADIUS = 0.42;
+const carContact = createCarContact();
+const flightPose = createFlightPose();
 const clampScratch: [number, number] = [0, 0];
 
 /**
@@ -559,6 +572,9 @@ const clampScratch: [number, number] = [0, 0];
 export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGroupRefs, driftFxRef }) => {
   const rootRef = useRef<THREE.Group>(null);
   const bubbleSpriteRef = useRef<THREE.Sprite>(null);
+  const bodyRef = useRef<THREE.Group>(null);
+  // Hit by a car: the flight being played (local to this client, like Pan Janek himself)
+  const knockdownRef = useRef<ActiveKnockdown | null>(null);
 
   const gateOpenRef = useRef(gateOpen);
   gateOpenRef.current = gateOpen;
@@ -633,6 +649,40 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     const anim = animStateRef.current;
     const prevX = st.x;
     const prevZ = st.z;
+
+    // 0. Knocked down by a car: same flight as for players, with his running clip kicking the legs
+    const body = bodyRef.current;
+    if (!knockdownRef.current) {
+      detectCarContact(st.x, st.z, st.x, st.z, 0.3, carContact);
+      if (carContact.kind === 'hit') {
+        knockdownRef.current = startNpcKnockdown(
+          createKnockdownEvent(carContact, st.x, st.z, st.rotY, gateOpenRef.current)
+        );
+      }
+    }
+    const kd = knockdownRef.current;
+    if (kd && body) {
+      const { flight } = kd;
+      const t = knockdownTime(kd);
+      if (bubbleSpriteRef.current) bubbleSpriteRef.current.visible = false;
+      sampleFlight(flight, t, flight.restX, flight.restZ, st.rotY, flightPose);
+      applyTumble(root, body, flightPose);
+      requestShadowMapUpdate(1);
+      anim.movement = t < flight.settleT ? 'run' : 'idle';
+      st.x = flightPose.x;
+      st.z = flightPose.z;
+      if (t < flight.duration) return;
+      knockdownRef.current = null;
+      body.position.set(0, 0, 0);
+      body.rotation.set(0, 0, 0);
+      // Back on his feet, and he has something to say about it
+      st.pauseTimer = 3.5;
+      st.speechDuration = 3.5;
+      st.speechTimer = 3.5;
+      st.driftDodgeBubble = true;
+      drawSpeechBubble(speechBubble.canvas, KNOCKDOWN_QUOTE);
+      speechBubble.texture.needsUpdate = true;
+    }
 
     // 1. Detect ONLY ACTUALLY MOVING cars (speed > 0.6 m/s) so parked cars never block Pan Janek
     let dodgeX = 0;
@@ -841,11 +891,13 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           <spriteMaterial map={speechBubble.texture} transparent depthTest={false} />
         </sprite>
 
-        <GlbErrorBoundary fallback={null}>
-          <Suspense fallback={null}>
-            <PanJanekGlbModel animStateRef={animStateRef} />
-          </Suspense>
-        </GlbErrorBoundary>
+        <group ref={bodyRef}>
+          <GlbErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <PanJanekGlbModel animStateRef={animStateRef} />
+            </Suspense>
+          </GlbErrorBoundary>
+        </group>
       </group>
     </>
   );

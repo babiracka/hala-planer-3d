@@ -12,8 +12,8 @@ export const PAINT_CONTAINER = {
   /** East edge of the lawn ("Trawnik przy magazynie wschodnim"): the paved driveway runs from here to the mouth */
   drivewayX: -18.0,
   length: 9.0,
-  /** Clear width: widest car (~2.1 m with mirrors) plus about 1 m on each side */
-  innerWidth: 4.0,
+  /** Clear width: more than the diagonal of any player car (up to 4.82 m), so it can't wedge across the walls */
+  innerWidth: 5.0,
   height: 3.0,
 } as const;
 
@@ -101,4 +101,23 @@ export const paintMistRequest = { seq: 0, color: '#ffffff' };
 export function requestPaintMist(color: string): void {
   paintMistRequest.seq += 1;
   paintMistRequest.color = color;
+}
+
+// --- "Auto naprawione": a short notice for the driver whose car the paint shop just repaired ---
+const REPAIR_NOTICE_MS = 3000;
+let repairedCarId: string | null = null;
+let repairTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function getPaintBayRepairedCarId(): string | null {
+  return repairedCarId;
+}
+
+export function announcePaintBayRepair(carId: string): void {
+  clearTimeout(repairTimer);
+  repairedCarId = carId;
+  listeners.forEach((fn) => fn());
+  repairTimer = setTimeout(() => {
+    repairedCarId = null;
+    listeners.forEach((fn) => fn());
+  }, REPAIR_NOTICE_MS);
 }
