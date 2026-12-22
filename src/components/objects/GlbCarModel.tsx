@@ -19,7 +19,6 @@ import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
 import { releaseTireStretch } from '../../utils/tireStretch';
-import { attachMx5NaCustomKit } from '../../utils/mx5NaCustom';
 import { addPopupGeometry, PopupConfig, PopupLights, PopupTemplate } from './popupLights';
 import {
   FIXED_WHEEL_PART_RE,
@@ -68,13 +67,12 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     keepMirrorWidth: true,
   },
   mazda_mx5_na: {
-    url: '/models/mazda_miata_mx-5_na.glb',
+    url: '/models/miata_na_DW7LL88_lights_closed.glb',
     yawOffset: 0,
-    paintKeywords: ['material.002'],
+    paintKeywords: ['paint_glossblack'],
     keepMirrorWidth: true,
-    // GLTFLoader drops the dots from node names (Cube.007, Empty.005 in the file)
-    popup: { mesh: 'cube007', hinge: 'empty005', angle: 0.82, closed: true },
-    tireMaterial: 'material.014',
+    popup: { mesh: 'popup_', hinge: 'popup_l', angle: 0.838, closed: true },
+    tireMaterial: 'tyre_rubber',
     preciseBounds: true,
   },
   bmw_e46_compact: {
@@ -142,7 +140,7 @@ const DRACO_DECODER_PATH = '/draco/';
 
 // Preload all shared GLB assets immediately with self-hosted Draco decoder
 useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mazda_miata_mx-5_na.glb', DRACO_DECODER_PATH);
+useGLTF.preload('/models/miata_na_DW7LL88_lights_closed.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
@@ -402,15 +400,18 @@ function getOrBuildCarTemplate(
         addPopupGeometry(popup, popupConfig, baked, null);
       } else {
         const origStd = mat as THREE.MeshStandardMaterial;
-        const isLens = /material\.00[89]|lamp_white/.test(matName);
+        const isLens = matName.includes('lens');
+        const isBulb = matName.includes('bulb');
         const pMat = new THREE.MeshStandardMaterial({
-          color: isLens ? '#f8fafc' : origStd.color ? origStd.color.clone() : new THREE.Color('#181a1f'),
-          emissive: isLens ? new THREE.Color('#fff7d6') : new THREE.Color('#000000'),
-          emissiveIntensity: isLens ? 0.65 : 0,
-          roughness: isLens ? 0.14 : 0.55,
-          metalness: isLens ? 0.35 : 0.2,
-          transparent: matName.includes('material.008'),
-          opacity: matName.includes('material.008') ? 0.65 : 1,
+          color: origStd.color ? origStd.color.clone() : new THREE.Color('#ffffff'),
+          emissive: isBulb ? new THREE.Color('#fff5d6') : origStd.emissive ? origStd.emissive.clone() : new THREE.Color('#000000'),
+          emissiveIntensity: isBulb ? 1.4 : (origStd.emissiveIntensity ?? 0),
+          roughness: isLens ? 0.1 : Math.max(0.25, origStd.roughness ?? 0.5),
+          metalness: isLens ? 0.2 : Math.min(0.85, origStd.metalness ?? 0.2),
+          map: origStd.map ?? null,
+          transparent: isLens,
+          opacity: isLens ? 0.32 : 1,
+          depthWrite: !isLens,
           side: origStd.side,
         });
         pMat.name = mat.name;
@@ -755,11 +756,6 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     sprung.add(shadowProxy);
 
     const popups = template.popup && paintMats[0] ? new PopupLights(sprung, template.popup, paintMats[0]) : null;
-
-    // Custom HKS front bumper + Bomex side skirts + chrome "おもしろい" + silver Advan SA3R rims for MX-5 NA
-    if (kind === 'mazda_mx5_na' && paintMats[0]) {
-      attachMx5NaCustomKit(sprung, paintMats[0], wheelRig);
-    }
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
     // Parts have no UVs for the model's own maps, so they get a plain copy of the paint

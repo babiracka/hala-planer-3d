@@ -20,6 +20,7 @@ import {
   stepEngine,
   stopEngine,
 } from '../utils/engineModel';
+import { ExhaustPop, flushPops, popCursor, readPops } from '../utils/exhaustPops';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { sampleWheelSurfaces, Surface } from '../utils/surfaces';
 import { TireInput, TireVoice } from '../utils/tireAudio';
@@ -53,10 +54,12 @@ class CarVoice {
     throttle: 0,
     brake: 0,
     driveSlip: 0,
+    wheelspin: 0,
     clutchKick: 0,
     crankHeld: false,
     broken: false,
     drifting: false,
+    slideAngle: 0,
     governor: 1,
     manual: false,
     shift: 0,
@@ -309,12 +312,20 @@ function copyEngine(from: EngineState, to: EngineState): void {
   to.boost = from.boost;
   to.shiftTimer = from.shiftTimer;
   to.denied = from.denied;
-  to.pendingPops += from.pendingPops;
+  to.onLimiter = from.onLimiter;
+  to.ignitionCut = from.ignitionCut;
   to.pendingCoughs += from.pendingCoughs;
   to.pendingBlowOff = Math.max(to.pendingBlowOff, from.pendingBlowOff);
-  from.pendingPops = 0;
   from.pendingCoughs = 0;
   from.pendingBlowOff = 0;
+}
+
+// Module-level callback: no closure allocated per frame
+let popPool: CarVoice[] = [];
+function playPop(pop: ExhaustPop, now: number): void {
+  for (const v of popPool) {
+    if (v.carId === pop.carId) v.engine.pop(Math.max(0, pop.at - now) / 1000, pop.strength, pop.rate);
+  }
 }
 
 function clamp01(v: number): number {
@@ -327,6 +338,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
   const busRef = useRef<GainNode | null>(null);
   /** Where the voices plug in: soft limiter in front of the bus */
   const mixRef = useRef<GainNode | null>(null);
+  const popsRead = useRef(popCursor());
   const drivingRef = useRef(drivingCarId);
   drivingRef.current = drivingCarId;
   const kindById = useMemo(() => {
@@ -415,7 +427,9 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       rig.speed = 0;
     }
 
+    const now = performance.now();
     if (!settings.enabled) {
+      popsRead.current = popCursor();
       for (const v of pool) {
         if (v.carId) v.free();
         v.sleepIfIdle();
@@ -508,6 +522,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slip = 0;
         tin.isDrifting = false;
         stepEngine(v.st, spec, ein, dt);
+        flushPops(v.carId, v.st, spec, now);
         v.engine.update(v.st);
         v.tire.update(tin, dt);
         if (!Number.isFinite(v.st.rpm) || v.st.rpm < 5) v.free();
@@ -570,7 +585,9 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         ein.drifting = rc.isDrifting;
         // Newer builds send the real gear and revs; the guess above covers older ones and the engine start
         if (rc.engine && v.st.mode === 'run') {
-          followEngine(v.st, spec, rc.engine[0], rc.engine[1], rc.engine[2], dt);
+          followEngine(v.st, spec, rc.engine[0], rc.engine[1], rc.engine[2], rc.engine[3] === 1, dt);
+          // The driver's own bangs come with the packets
+          if (rc.engine[4] !== undefined) v.st.pendingPops = 0;
           stepped = true;
         }
         tin.speed = speed;
@@ -587,9 +604,13 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       if (surfaceOverride !== null) for (let i = 0; i < 4; i++) v.wheels[i] = surfaceOverride;
       if (v.impactCooldown > 0) v.impactCooldown -= dt;
       if (!stepped) stepEngine(v.st, spec, ein, dt);
+      flushPops(v.carId, v.st, spec, now);
       v.engine.update(v.st);
       v.tire.update(tin, dt);
     }
+
+    popPool = pool;
+    popsRead.current = readPops(popsRead.current, now, playPop);
   });
 
   return null;
