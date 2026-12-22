@@ -49,14 +49,13 @@ export const BOGDAN_TO_TRACK_WAYPOINTS: ReadonlyArray<[number, number]> = [
   [94.5, 276.5],
 ];
 
-/** Return route: neat U-turn on the open paddock apron behind Z=265.2, then straight out through the open gap at X=94.5 back to the hall */
+/** Return route: loops smoothly across the enlarged paddock apron (Z=288..294) and exits via the right service gap (X=124) — NEVER passes near the player's car at X=94.5! */
 export const BOGDAN_RETURN_WAYPOINTS: ReadonlyArray<[number, number]> = [
-  [105.0, 280.5],
-  [116.0, 276.5],
-  [108.0, 271.5],
-  [94.5, 269.5],
-  [94.5, 256.0],
-  [108.0, 248.0],
+  [94.5, 289.0],
+  [112.0, 294.5],
+  [124.0, 286.0],
+  [124.0, 265.0],
+  [123.0, 248.0],
   [115.0, 215.0],
   [99.0, 152.0],
   [104.2, 108.2],
