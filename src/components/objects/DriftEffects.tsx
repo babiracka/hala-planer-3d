@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { DriftFxFrameData } from '../../utils/driftPhysics';
+import { CAR_DRIFT_SPECS, DriftFxFrameData, DrivetrainType } from '../../utils/driftPhysics';
 import { getGroundY } from '../../utils/geometry';
 import { getSurfaceAt, SURFACE_PARAMS } from '../../utils/surfaces';
 import { RemoteCarLiveState } from '../../utils/multiplayer';
@@ -9,6 +9,10 @@ import { CATALOG, SceneObject } from '../../types';
 
 const MAX_SKID_MARKS = 720;
 const MAX_SMOKE_PUFFS = 150;
+/** Slip (0..1) from which a wheel leaves marks / smoke */
+const REAR_MARK_SLIP = 0.22;
+const REAR_SMOKE_SLIP = 0.3;
+const FRONT_SLIP = 0.45;
 
 interface SmokePuff {
   alive: boolean;
@@ -30,7 +34,7 @@ interface SmokePuff {
  * High-performance zero-allocation 3D drift visual effects:
  * - O(1) idle early-out when not drifting and no smoke puffs are alive
  * - Persistent dark rubber skid marks on the concrete yard & workshop floor
- * - Billowing white/grey tire smoke clouds emitted from slipping rear (or AWD) wheels
+ * - Billowing white/grey tire smoke clouds emitted from each wheel that slips
  */
 export const DriftEffects: React.FC<{
   fxRef: React.MutableRefObject<DriftFxFrameData>;
@@ -41,9 +45,7 @@ export const DriftEffects: React.FC<{
   const smokeMeshRef = useRef<THREE.InstancedMesh>(null);
 
   const skidIndex = useRef(0);
-  const skidSpawnTimer = useRef(0);
-  const smokeSpawnTimer = useRef(0);
-  const frontSpinTimer = useRef(0);
+  const localTimers = useRef({ skid: 0, smoke: 0 });
   const rollDustTimer = useRef(0);
   const smokeCursor = useRef(0);
   const activePuffCount = useRef(0);
@@ -183,72 +185,62 @@ export const DriftEffects: React.FC<{
 
     let skidDirty = false;
 
-    if (fx.active && fx.rearWheelSlip > 0.22 && fx.speed > 1.1) {
-      const cosR = Math.cos(fx.rotY);
-      const sinR = Math.sin(fx.rotY);
-      const halfTrack = fx.carWidth * 0.4;
-      const rearAxleZ = -fx.carLength * 0.31;
-      const frontAxleZ = fx.carLength * 0.31;
+    // Marks and smoke come only from the wheels that really slip (an open diff lights up just one)
+    const emitWheels = (
+      x: number,
+      z: number,
+      rotY: number,
+      width: number,
+      length: number,
+      slip: ArrayLike<number>,
+      drivetrain: DrivetrainType,
+      vx: number,
+      vz: number,
+      speed: number,
+      timers: { skid: number; smoke: number },
+      slowdown: number
+    ) => {
+      const front = Math.max(slip[0], slip[1]);
+      const rear = Math.max(slip[2], slip[3]);
+      if (speed <= 0.6 || (rear <= REAR_MARK_SLIP && front <= FRONT_SLIP)) return;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
 
-      const rearLX = fx.carX + halfTrack * cosR + rearAxleZ * sinR;
-      const rearLZ = fx.carZ - halfTrack * sinR + rearAxleZ * cosR;
-      const rearRX = fx.carX - halfTrack * cosR + rearAxleZ * sinR;
-      const rearRZ = fx.carZ + halfTrack * sinR + rearAxleZ * cosR;
+      timers.skid += dt;
+      const skidInterval = Math.max(0.018, 0.042 - speed * 0.0014) * slowdown;
+      const marks = Boolean(skidMesh) && speed > 1.1 && timers.skid >= skidInterval;
+      if (marks) timers.skid = 0;
 
-      skidSpawnTimer.current += dt;
-      const skidInterval = Math.max(0.018, 0.042 - fx.speed * 0.0014);
-      if (skidMesh && skidSpawnTimer.current >= skidInterval) {
-        skidSpawnTimer.current = 0;
-        const velYaw = Math.atan2(fx.vx, fx.vz);
-        const segLen = Math.max(0.24, Math.min(1.5, fx.speed * skidInterval * 1.45));
-        stampSkid(rearLX, rearLZ, velYaw, segLen, fx.rearWheelSlip);
-        stampSkid(rearRX, rearRZ, velYaw, segLen, fx.rearWheelSlip);
+      timers.smoke += dt;
+      const amount = SURFACE_PARAMS[getSurfaceAt(x, z)].puffAmount;
+      const smoke = timers.smoke >= (Math.max(0.016, 0.065 - Math.max(front, rear) * 0.038) * slowdown) / amount;
+      if (smoke) timers.smoke = 0;
+      if (!marks && !smoke) return;
 
-        if (fx.drivetrain === 'AWD' && fx.frontWheelSlip > 0.45) {
-          stampSkid(
-            fx.carX + halfTrack * cosR + frontAxleZ * sinR,
-            fx.carZ - halfTrack * sinR + frontAxleZ * cosR,
-            velYaw,
-            segLen,
-            fx.rearWheelSlip
-          );
-          stampSkid(
-            fx.carX - halfTrack * cosR + frontAxleZ * sinR,
-            fx.carZ + halfTrack * sinR + frontAxleZ * cosR,
-            velYaw,
-            segLen,
-            fx.rearWheelSlip
-          );
+      const velYaw = speed > 0.4 ? Math.atan2(vx, vz) : rotY;
+      const segLen = Math.max(0.24, Math.min(1.5, speed * skidInterval * 1.45));
+      for (let i = 0; i < 4; i++) {
+        const isFront = i < 2;
+        const s = slip[i];
+        const side = (i & 1 ? -1 : 1) * width * 0.4;
+        const along = (isFront ? 1 : -1) * length * 0.31;
+        const wx = x + side * cosR + along * sinR;
+        const wz = z - side * sinR + along * cosR;
+        if (marks && s > (isFront ? FRONT_SLIP : REAR_MARK_SLIP)) {
+          stampSkid(wx, wz, velYaw, segLen, s);
+          skidDirty = true;
         }
-        skidDirty = true;
+        if (smoke && s > (isFront ? FRONT_SLIP : REAR_SMOKE_SLIP) && (!isFront || drivetrain !== 'RWD')) {
+          spawnPuff(wx, wz, s, vx, vz);
+        }
       }
+    };
 
-      smokeSpawnTimer.current += dt;
-      const rearAmount = SURFACE_PARAMS[getSurfaceAt(fx.carX + rearAxleZ * sinR, fx.carZ + rearAxleZ * cosR)].puffAmount;
-      const smokeInterval = Math.max(0.016, 0.065 - fx.rearWheelSlip * 0.038) / rearAmount;
-      if (fx.rearWheelSlip > 0.3 && smokeSpawnTimer.current >= smokeInterval) {
-        smokeSpawnTimer.current = 0;
-        spawnPuff(rearLX, rearLZ, fx.rearWheelSlip, fx.vx, fx.vz);
-        spawnPuff(rearRX, rearRZ, fx.rearWheelSlip, fx.vx, fx.vz);
-      }
-    }
-
-    // FWD wheelspin on loose ground: front wheels dig in and throw dirt
-    if (fx.active && fx.drivetrain === 'FWD' && fx.frontWheelSlip > 0.4 && fx.speed > 0.6) {
-      const cosR = Math.cos(fx.rotY);
-      const sinR = Math.sin(fx.rotY);
-      const halfTrack = fx.carWidth * 0.4;
-      const frontAxleZ = fx.carLength * 0.31;
-      frontSpinTimer.current += dt;
-      if (frontSpinTimer.current >= 0.05) {
-        frontSpinTimer.current = 0;
-        const flx = fx.carX + halfTrack * cosR + frontAxleZ * sinR;
-        const flz = fx.carZ - halfTrack * sinR + frontAxleZ * cosR;
-        const frx = fx.carX - halfTrack * cosR + frontAxleZ * sinR;
-        const frz = fx.carZ + halfTrack * sinR + frontAxleZ * cosR;
-        spawnPuff(flx, flz, fx.frontWheelSlip, fx.vx, fx.vz);
-        spawnPuff(frx, frz, fx.frontWheelSlip, fx.vx, fx.vz);
-      }
+    if (fx.active) {
+      emitWheels(
+        fx.carX, fx.carZ, fx.rotY, fx.carWidth, fx.carLength,
+        fx.wheelSlip, fx.drivetrain, fx.vx, fx.vz, fx.speed, localTimers.current, 1
+      );
     }
 
     // Driving fast over gravel / grass leaves a light dust or spray trail even without sliding
@@ -281,8 +273,7 @@ export const DriftEffects: React.FC<{
     if (remoteMap && remoteMap.size > 0) {
       const objList = objectsRef.current;
       remoteMap.forEach((rc, carId) => {
-        const slip = rc.isDrifting ? Math.max(0.65, rc.rearWheelSlip) : rc.rearWheelSlip;
-        if (slip <= 0.24 || rc.speed <= 1.0) return;
+        if (!rc.wheelSlip || rc.speed <= 0.6) return;
 
         let timers = remoteFxTimers.current.get(carId);
         if (!timers) {
@@ -290,35 +281,12 @@ export const DriftEffects: React.FC<{
           remoteFxTimers.current.set(carId, timers);
         }
 
-        const carObj = objList?.find((o) => o.id === carId);
-        const spec = carObj ? CATALOG[carObj.kind] : null;
-        const halfTrack = (spec?.width ?? 1.72) * 0.4;
-        const rearAxleZ = -(spec?.length ?? 4.1) * 0.31;
-        const cosR = Math.cos(rc.interpRotY);
-        const sinR = Math.sin(rc.interpRotY);
-        const rearLX = rc.interpX + halfTrack * cosR + rearAxleZ * sinR;
-        const rearLZ = rc.interpZ - halfTrack * sinR + rearAxleZ * cosR;
-        const rearRX = rc.interpX - halfTrack * cosR + rearAxleZ * sinR;
-        const rearRZ = rc.interpZ + halfTrack * sinR + rearAxleZ * cosR;
-
-        timers.skid += dt;
-        const skidInterval = Math.max(0.024, 0.048 - rc.speed * 0.0012);
-        if (skidMesh && timers.skid >= skidInterval) {
-          timers.skid = 0;
-          const velYaw = Math.hypot(rc.vx, rc.vz) > 0.4 ? Math.atan2(rc.vx, rc.vz) : rc.interpRotY;
-          const segLen = Math.max(0.24, Math.min(1.5, rc.speed * skidInterval * 1.45));
-          stampSkid(rearLX, rearLZ, velYaw, segLen, slip);
-          stampSkid(rearRX, rearRZ, velYaw, segLen, slip);
-          skidDirty = true;
-        }
-
-        timers.smoke += dt;
-        const smokeInterval = Math.max(0.03, 0.072 - slip * 0.036);
-        if (timers.smoke >= smokeInterval) {
-          timers.smoke = 0;
-          spawnPuff(rearLX, rearLZ, slip, rc.vx, rc.vz);
-          spawnPuff(rearRX, rearRZ, slip, rc.vx, rc.vz);
-        }
+        const kind = objList?.find((o) => o.id === carId)?.kind;
+        const spec = kind ? CATALOG[kind] : null;
+        emitWheels(
+          rc.interpX, rc.interpZ, rc.interpRotY, spec?.width ?? 1.72, spec?.length ?? 4.1,
+          rc.wheelSlip, (kind && CAR_DRIFT_SPECS[kind]?.drivetrain) || 'RWD', rc.vx, rc.vz, rc.speed, timers, 1.2
+        );
       });
     }
 
