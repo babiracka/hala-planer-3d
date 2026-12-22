@@ -35,7 +35,6 @@ const POLL_MS = 120;
 
 export function computeLiftOccupancy(
   objects: SceneObject[],
-  liftHeight: number,
   getLivePose: LiveCarPoseLookup,
   prev: LiftOccupancy | null
 ): LiftOccupancy {
@@ -46,6 +45,7 @@ export function computeLiftOccupancy(
     if (lift.kind !== 'ravaglioli_kps32') continue;
     const cos = Math.cos(lift.rotationY);
     const sin = Math.sin(lift.rotationY);
+    const raised = getLiftHeight(lift.id) > LIFT_LOWERED_MAX;
     let bestDist = Infinity;
 
     for (const obj of objects) {
@@ -59,7 +59,7 @@ export function computeLiftOccupancy(
       if (!(Math.abs(localX) <= ZONE_HALF_X && Math.abs(localZ) <= ZONE_HALF_Z)) continue;
       // Driving underneath raised arms doesn't put the car on them; a driver who was on the
       // lift when it went up stays on it
-      if (live && liftHeight > LIFT_LOWERED_MAX && prev && prev.get(lift.id) !== obj.id) continue;
+      if (live && raised && prev && prev.get(lift.id) !== obj.id) continue;
       const dist = Math.hypot(localX, localZ);
       if (dist < bestDist) {
         bestDist = dist;
@@ -68,6 +68,12 @@ export function computeLiftOccupancy(
     }
   }
   return result;
+}
+
+/** The lift this car stands on, or null */
+export function liftOfCar(liftCars: LiftOccupancy, carId: string): string | null {
+  for (const [liftId, id] of liftCars) if (id === carId) return liftId;
+  return null;
 }
 
 function sameOccupancy(a: LiftOccupancy | null, b: LiftOccupancy): boolean {
@@ -83,7 +89,7 @@ export function useLiftOccupancy(
 ): LiftOccupancy {
   const current = useRef<LiftOccupancy | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const next = computeLiftOccupancy(objects, getLiftHeight(), getLivePose, current.current);
+  const next = computeLiftOccupancy(objects, getLivePose, current.current);
   if (!sameOccupancy(current.current, next)) current.current = next;
 
   const latest = useRef(objects);
@@ -92,7 +98,7 @@ export function useLiftOccupancy(
   // Live poses change without React knowing: poll them, re-render only on a real change
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const now = computeLiftOccupancy(latest.current, getLiftHeight(), getLivePose, current.current);
+      const now = computeLiftOccupancy(latest.current, getLivePose, current.current);
       if (!sameOccupancy(current.current, now)) rerender();
     }, POLL_MS);
     return () => window.clearInterval(timer);

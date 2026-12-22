@@ -35,7 +35,8 @@ import {
   WIDTH_SPECS,
 } from '../../types';
 import { computeWallDistances, YARD } from '../../utils/geometry';
-import type { LiftOccupancy } from '../../utils/liftOccupancy';
+import type { AutosaveEntry } from '../../utils/autosave';
+import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
@@ -61,7 +62,7 @@ interface SidebarProps {
   transformMode: TransformMode;
   onTransformModeChange: (mode: TransformMode) => void;
   liftCars: LiftOccupancy;
-  onPlaceCarOnLift: (carId: string) => void;
+  onPlaceCarOnLift: (carId: string, preferredLiftId?: string) => void;
   onDriveCar: (carId: string) => void;
   showTurningPath: boolean;
   onToggleTurningPath: () => void;
@@ -77,6 +78,11 @@ interface SidebarProps {
   onExportJson: () => void;
   onImportJson: (jsonText: string) => void;
   onCopyShareLink: () => void;
+  autosaves: AutosaveEntry[];
+  activeAutosaveRoom: string | null;
+  onManualAutosave: () => void;
+  onLoadAutosave: (id: string) => void;
+  onDownloadAutosave: (id: string) => void;
   statusMessage: string | null;
 }
 
@@ -93,6 +99,8 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'bmw_f11_laweta',
       'trabant',
       'mini_cooper_2000',
+      'range_rover_p38',
+      'lexus_is200',
     ],
   },
   {
@@ -156,6 +164,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onExportJson,
   onImportJson,
   onCopyShareLink,
+  autosaves,
+  activeAutosaveRoom,
+  onManualAutosave,
+  onLoadAutosave,
+  onDownloadAutosave,
   statusMessage,
 }) => {
   const [tab, setTab] = useState<SidebarTab>('inspector');
@@ -189,14 +202,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [selectedCarPath, turnProgress]
   );
 
-  const primaryLift = useMemo(
-    () => objects.find((o) => o.kind === 'ravaglioli_kps32') ?? null,
-    [objects]
-  );
+  // The selected lift, else the one under the selected car, else the first
+  const shownLift = useMemo(() => {
+    const lifts = objects.filter((o) => o.kind === 'ravaglioli_kps32');
+    const underCar = selectedId && liftOfCar(liftCars, selectedId);
+    return lifts.find((o) => o.id === selectedId) ?? lifts.find((o) => o.id === underCar) ?? lifts[0] ?? null;
+  }, [objects, liftCars, selectedId]);
 
   const carOnLift = useMemo(
-    () => (primaryLift && objects.find((o) => o.id === liftCars.get(primaryLift.id))) || null,
-    [primaryLift, objects, liftCars]
+    () => (shownLift && objects.find((o) => o.id === liftCars.get(shownLift.id))) || null,
+    [shownLift, objects, liftCars]
   );
 
   const cars = useMemo(
@@ -204,15 +219,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     [objects]
   );
 
-  // Offered when the lift is empty: the selected car, else the tallest one (a ceiling test)
+  // Offered: the selected car (any free lift will do), else for an empty lift the tallest one (a ceiling test)
   const liftPlacement = useMemo(() => {
-    if (!primaryLift) return null;
+    if (!shownLift) return null;
     if (selectedObj && CATALOG[selectedObj.kind].category === 'car') {
+      if (liftOfCar(liftCars, selectedObj.id)) return null;
       return { carId: selectedObj.id, label: `Wstaw ${selectedObj.label} na podnośnik` };
     }
-    const tallest = [...cars].sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
+    if (carOnLift) return null;
+    const tallest = cars.filter((c) => !liftOfCar(liftCars, c.id)).sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
     return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik (test sufitu)' };
-  }, [primaryLift, selectedObj, cars]);
+  }, [shownLift, carOnLift, selectedObj, cars, liftCars]);
 
   const deg = selectedObj
     ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
@@ -297,9 +314,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             {tab === 'inspector' && (
               <>
                 <LiftStatusCard
+                  lift={shownLift}
                   carOnLift={carOnLift}
                   placeCar={liftPlacement}
-                  onPlaceCarOnLift={onPlaceCarOnLift}
+                  onPlaceCarOnLift={(carId) => onPlaceCarOnLift(carId, shownLift?.id)}
                 />
 
                 {/* Selected Object Inspector */}
@@ -840,48 +858,124 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
             {/* === TAB 4: SAVE / LOAD JSON & LOCALSTORAGE === */}
             {tab === 'storage' && (
-              <section className="panel-card">
-                <div className="card-title mb-2">
-                  <Save size={14} />
-                  <span>Zapis i wczytywanie układu (JSON)</span>
-                </div>
-                <p className="storage-note">
-                  Zapisz bieżące rozmieszczenie aut, podnośnika i mebli w pamięci przeglądarki
-                  (localStorage) lub wyeksportuj plik JSON.
-                </p>
-
-                <div className="storage-actions">
-                  <button className="btn-primary" onClick={onExportJson}>
-                    <Download size={14} />
-                    <span>Eksportuj układ do pliku JSON</span>
-                  </button>
-                  <button
-                    className="btn-secondary"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={14} />
-                    <span>Importuj układ z pliku JSON</span>
-                  </button>
-                  <button className="btn-secondary" onClick={onCopyShareLink}>
-                    <Link2 size={14} />
-                    <span>Kopiuj link z układem</span>
-                  </button>
-                  <div className="divider" />
-                  <button className="btn-secondary" onClick={onSaveLocal}>
+              <>
+                <section className="panel-card">
+                  <div className="card-title mb-2">
                     <Save size={14} />
-                    <span>Zapisz układ w localStorage</span>
-                  </button>
-                  <button className="btn-secondary" onClick={onLoadLocal}>
+                    <span>Zapis i wczytywanie układu (JSON)</span>
+                  </div>
+                  <p className="storage-note">
+                    Zapis obejmuje pełny stan mapy oraz ustawienia wszystkich aut (kolory, tuning,
+                    pozycje) i obiektów.
+                  </p>
+
+                  <div className="storage-actions">
+                    <button className="btn-primary" onClick={onExportJson}>
+                      <Download size={14} />
+                      <span>Eksportuj układ do pliku JSON</span>
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={14} />
+                      <span>Importuj układ z pliku JSON</span>
+                    </button>
+                    <button className="btn-secondary" onClick={onCopyShareLink}>
+                      <Link2 size={14} />
+                      <span>Kopiuj link z układem</span>
+                    </button>
+                    <div className="divider" />
+                    <button className="btn-secondary" onClick={onSaveLocal}>
+                      <Save size={14} />
+                      <span>Zapisz układ w localStorage</span>
+                    </button>
+                    <button className="btn-secondary" onClick={onLoadLocal}>
+                      <FolderOpen size={14} />
+                      <span>Wczytaj z localStorage</span>
+                    </button>
+                    <div className="divider" />
+                    <button className="btn-danger-outline" onClick={onResetDefault}>
+                      <RotateCcw size={14} />
+                      <span>Przywróć układ domyślny</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section className="panel-card">
+                  <div className="card-title mb-2">
                     <FolderOpen size={14} />
-                    <span>Wczytaj z localStorage</span>
+                    <span>Autozapisy (ostatnie 10)</span>
+                  </div>
+                  <p className="storage-note">
+                    {activeAutosaveRoom
+                      ? `Pokój ${activeAutosaveRoom}: automatyczny zapis co 2 minuty.`
+                      : 'Tryb 1player: automatyczny zapis co 5 minut.'}
+                  </p>
+                  <button
+                    className="btn-secondary small"
+                    style={{ width: '100%', marginBottom: 8 }}
+                    onClick={onManualAutosave}
+                  >
+                    <Save size={13} />
+                    <span>Zapisz migawkę teraz</span>
                   </button>
-                  <div className="divider" />
-                  <button className="btn-danger-outline" onClick={onResetDefault}>
-                    <RotateCcw size={14} />
-                    <span>Przywróć układ domyślny</span>
-                  </button>
-                </div>
-              </section>
+                  {autosaves.length === 0 ? (
+                    <p className="storage-note" style={{ opacity: 0.75 }}>
+                      Brak jeszcze autozapisów — pierwszy pojawi się automatycznie lub po kliknięciu powyżej.
+                    </p>
+                  ) : (
+                    <div className="object-list" style={{ maxHeight: 260, overflowY: 'auto' }}>
+                      {autosaves.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="object-list-row"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            padding: '6px 8px',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={entry.name}
+                            >
+                              {entry.name}
+                            </div>
+                            <div style={{ fontSize: 10, opacity: 0.7 }}>
+                              {entry.objects.length} obiektów
+                            </div>
+                          </div>
+                          <button
+                            className="btn-secondary small"
+                            style={{ padding: '3px 7px', fontSize: 11 }}
+                            onClick={() => onLoadAutosave(entry.id)}
+                            title={`Wczytaj ${entry.name}`}
+                          >
+                            Wczytaj
+                          </button>
+                          <button
+                            className="icon-btn"
+                            onClick={() => onDownloadAutosave(entry.id)}
+                            title={`Pobierz ${entry.name}.json`}
+                          >
+                            <Download size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
             )}
           </div>
 

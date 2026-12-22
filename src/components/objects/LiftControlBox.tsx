@@ -146,9 +146,9 @@ export const LiftControlBox: React.FC<LiftControlBoxProps> = React.memo(
       root.getWorldPosition(boxWorld);
       const dist = boxWorld.distanceTo(camera.position);
 
-      const motion = getLiftMotion();
+      const motion = getLiftMotion(liftId);
       const hold = getLiftHold();
-      setLiftSound(liftId, motion?.liftId === liftId ? 1 / (1 + (dist / 5) ** 2) : 0);
+      setLiftSound(liftId, motion ? 1 / (1 + (dist / 5) ** 2) : 0);
 
       // Buttons sink while pressed, by us or by the player who is moving the lift
       for (const b of BUTTONS) {
@@ -156,7 +156,7 @@ export const LiftControlBox: React.FC<LiftControlBoxProps> = React.memo(
         if (!cap) continue;
         const pressed =
           (hold?.liftId === liftId && hold.button === b.id) ||
-          (motion?.liftId === liftId && !motion.own && (motion.dir > 0 ? 'up' : 'down') === b.id);
+          (motion && !motion.own && (motion.dir > 0 ? 'up' : 'down') === b.id);
         const target = pressed ? -b.depth * 0.6 : 0;
         cap.position.z += (target - cap.position.z) * Math.min(1, delta * 22);
       }

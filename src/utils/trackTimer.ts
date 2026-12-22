@@ -1,4 +1,8 @@
+import { LapSplits, type SectorTimes, type SplitsView } from './lapSplits';
 import {
+  KRZYWA_LAP_LENGTH,
+  projectKrzywaLap,
+  type KrzywaProjection,
   TOR_KRZYWA_ENTRY_CHUTE,
   TOR_KRZYWA_FINISH_LINE,
   TOR_KRZYWA_RONDO,
@@ -14,7 +18,21 @@ export interface TrackTimerSnapshot {
   bestLapMs: number | null;
   /** True once the car has reached the far section of the track on this lap */
   farSectorReached: boolean;
+  /** Sectors of the lap behind `bestLapMs`; null when it missed a sector line */
+  bestLapSectors: SectorTimes | null;
+  /** Best since the page was opened: unlike `bestLapMs` it survives getting out of the car */
+  recordMs: number | null;
+  splits: SplitsView;
+  deltaMs: number | null;
 }
+
+/**
+ * Sector lines, metres from the finish line: on the straight before the far part (z ≈ -110) and on the way back
+ * (z ≈ -207). No shortcut that still gives a valid lap goes around either of them.
+ */
+const SECTOR_LINES = [405, 1025] as const;
+const splits = new LapSplits('krzywa', KRZYWA_LAP_LENGTH, SECTOR_LINES);
+const proj: KrzywaProjection = { s: NaN, d: Infinity };
 
 const INITIAL_SNAPSHOT: TrackTimerSnapshot = {
   phase: 'idle',
@@ -23,6 +41,10 @@ const INITIAL_SNAPSHOT: TrackTimerSnapshot = {
   lastLapMs: null,
   bestLapMs: null,
   farSectorReached: false,
+  bestLapSectors: null,
+  recordMs: null,
+  splits: splits.view,
+  deltaMs: null,
 };
 
 let snapshot: TrackTimerSnapshot = { ...INITIAL_SNAPSHOT };
@@ -100,6 +122,7 @@ function crossedFinishLine(px: number, pz: number, x: number, z: number): boolea
 export function acceptTrackTimer(): void {
   if (snapshot.phase !== 'prompt') return;
   snapshot = {
+    ...snapshot,
     phase: 'armed',
     lap: 0,
     currentLapMs: 0,
@@ -123,6 +146,7 @@ export function resetTrackTimer(): void {
   dismissedWhileInChute = false;
   lapStartMs = 0;
   lastUiPublishMs = 0;
+  splits.stop();
   if (
     snapshot.phase === 'idle' &&
     snapshot.lap === 0 &&
@@ -131,7 +155,7 @@ export function resetTrackTimer(): void {
   ) {
     return;
   }
-  snapshot = { ...INITIAL_SNAPSHOT };
+  snapshot = { ...INITIAL_SNAPSHOT, recordMs: splits.recordMs };
   emit();
 }
 
@@ -173,6 +197,7 @@ export function stepTrackTimer(
     if (isOnRondo(x, z)) {
       lapStartMs = nowMs;
       lastUiPublishMs = nowMs;
+      splits.start();
       snapshot = {
         ...snapshot,
         phase: 'running',
@@ -197,7 +222,9 @@ export function stepTrackTimer(
   // Check crossing the red Start/Finish line on the roundabout
   if (snapshot.farSectorReached && elapsedMs > 12000 && crossedFinishLine(prevX, prevZ, x, z)) {
     const finishedMs = elapsedMs;
-    const best = snapshot.bestLapMs === null ? finishedMs : Math.min(snapshot.bestLapMs, finishedMs);
+    const isBest = snapshot.bestLapMs === null || finishedMs < snapshot.bestLapMs;
+    const sectors = splits.finish(finishedMs);
+    splits.start();
     lapStartMs = nowMs;
     lastUiPublishMs = nowMs;
     snapshot = {
@@ -205,17 +232,24 @@ export function stepTrackTimer(
       lap: snapshot.lap + 1,
       currentLapMs: 0,
       lastLapMs: finishedMs,
-      bestLapMs: best,
+      bestLapMs: isBest ? finishedMs : snapshot.bestLapMs,
       farSectorReached: false,
+      bestLapSectors: isBest ? sectors : snapshot.bestLapSectors,
+      recordMs: splits.recordMs,
+      splits: splits.view,
+      deltaMs: null,
     };
     emit();
     return;
   }
 
+  projectKrzywaLap(x, z, proj);
+  splits.step(proj.s, proj.d, elapsedMs);
+
   // Throttled UI tick (~20 Hz) for smooth live stopwatch without React thrashing
   if (nowMs - lastUiPublishMs >= 50) {
     lastUiPublishMs = nowMs;
-    snapshot = { ...snapshot, currentLapMs: elapsedMs };
+    snapshot = { ...snapshot, currentLapMs: elapsedMs, splits: splits.view, deltaMs: splits.deltaMs };
     emit();
   }
 }

@@ -11,8 +11,9 @@ import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engin
  *   diesel only: noise -> bandpass (block ring) -> AM by sharp firing pulses (combustion knock) --> out
  *   slow noise -> osc detune (no two combustion cycles are alike, so a held note never sounds static)
  *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
- *   turbo whistle (sine) ----------------------------------------------------------> out
- *   one-shots: exhaust pops, two-stroke coughs, blow-off ---------------------------> out
+ *   noise -> bandpass -> AM at firing rate (ITB only) (rush of air: turbo, Rotrex, ITB) -----> out
+ *   compressor and Rotrex only: osc -> lowpass (whine of the rotors) ---------------> out
+ *   one-shots: exhaust bangs (from exhaustPops.ts), two-stroke coughs, blow-off ---------------------------> out
  *
  * `update()` only schedules AudioParam ramps (setTargetAtTime): no allocation per frame.
  */
@@ -138,14 +139,20 @@ export class EngineVoice {
   private readonly starterAm: GainNode;
   private readonly starterAmOsc: OscillatorNode;
   private readonly starterGain: GainNode;
-  private readonly whistleBp: BiquadFilterNode;
-  private readonly whistleGain: GainNode;
+  private readonly rushBp: BiquadFilterNode;
+  private readonly rushGain: GainNode;
+  private readonly rushAmDepth: GainNode;
+  /** Rotor whine, built only when a car with a compressor plays on this voice */
+  private whineOsc: OscillatorNode | null = null;
+  private whineLp: BiquadFilterNode | null = null;
+  private whineGain: GainNode | null = null;
   /** Diesel knock, built only when a diesel plays on this voice */
   private knockOsc: OscillatorNode | null = null;
   private knockGain: GainNode | null = null;
   private spec: EngineSpec | null = null;
+  private lastVent = -1;
   /** Last values pushed to the graph (debug / tests) */
-  readonly debug = { level: 0, freq: 0, firing: 0, cutoff: 0, drive: 0, noise: 0, starter: 0, whistle: 0, knock: 0 };
+  readonly debug = { level: 0, freq: 0, firing: 0, cutoff: 0, drive: 0, noise: 0, starter: 0, rush: 0, whine: 0, knock: 0 };
 
   constructor(ctx: AudioContext, buffers: CarAudioBuffers) {
     this.ctx = ctx;
@@ -246,16 +253,20 @@ export class EngineVoice {
     this.starterAm.connect(this.starterGain);
     this.starterGain.connect(this.out);
 
-    // Turbo: air rushing through the compressor (silent unless the engine has one)
-    this.whistleBp = ctx.createBiquadFilter();
-    this.whistleBp.type = 'bandpass';
-    this.whistleBp.frequency.value = 700;
-    this.whistleBp.Q.value = 2.2;
-    this.whistleGain = ctx.createGain();
-    this.whistleGain.gain.value = 0;
-    noise.connect(this.whistleBp);
-    this.whistleBp.connect(this.whistleGain);
-    this.whistleGain.connect(this.out);
+    // Air rushing into a turbo, a Rotrex or open throttle bodies (silent without them)
+    this.rushBp = ctx.createBiquadFilter();
+    this.rushBp.type = 'bandpass';
+    this.rushBp.frequency.value = 700;
+    this.rushBp.Q.value = 2.2;
+    this.rushGain = ctx.createGain();
+    this.rushGain.gain.value = 0;
+    noise.connect(this.rushBp);
+    this.rushBp.connect(this.rushGain);
+    this.rushGain.connect(this.out);
+    this.rushAmDepth = ctx.createGain();
+    this.rushAmDepth.gain.value = 0;
+    this.noiseAmOsc.connect(this.rushAmDepth);
+    this.rushAmDepth.connect(this.rushGain.gain);
 
     const t = ctx.currentTime;
     this.osc.start(t);
@@ -271,8 +282,30 @@ export class EngineVoice {
     this.spec = spec;
     this.osc.setPeriodicWave(buildWave(this.ctx, spec));
     if (spec.clatter > 0) this.setUpKnock(spec);
+    if (spec.blower > 0 || spec.rotrex > 0) this.setUpWhine(spec);
+    this.rushBp.Q.value = spec.itb > 0 ? 0.8 : 2.2;
     this.bodyLow.frequency.setTargetAtTime(spec.bodyHz, this.ctx.currentTime, 0.05);
     this.bodyHigh.frequency.setTargetAtTime(spec.bodyHz * 4.3, this.ctx.currentTime, 0.05);
+  }
+
+  private setUpWhine(spec: EngineSpec): void {
+    const ctx = this.ctx;
+    if (!this.whineOsc) {
+      this.whineOsc = ctx.createOscillator();
+      this.whineOsc.frequency.value = 100;
+      this.whineLp = ctx.createBiquadFilter();
+      this.whineLp.type = 'lowpass';
+      this.whineLp.frequency.value = 800;
+      this.whineGain = ctx.createGain();
+      this.whineGain.gain.value = 0;
+      this.jitterDepth.connect(this.whineOsc.detune);
+      this.whineOsc.connect(this.whineLp);
+      this.whineLp.connect(this.whineGain);
+      this.whineGain.connect(this.out);
+      this.whineOsc.start(ctx.currentTime);
+    }
+    // Lobes of a Roots blower bite the air; the planetary drive of a Rotrex runs smooth
+    this.whineOsc.type = spec.blower > 0 ? 'sawtooth' : 'sine';
   }
 
   private setUpKnock(spec: EngineSpec): void {
@@ -318,19 +351,21 @@ export class EngineVoice {
     // Engine braking: quieter than on the gas, but clearly there
     const overrunGain = st.overrun ? 1.35 : 1;
     const level =
-      spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
+      (st.ignitionCut ? 0.12 : 1) * spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
     const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0);
     const cutoff = Math.min(
       9500,
       // Floor keeps the idle audible on small speakers (fundamental is often < 40 Hz)
       Math.max(380 + 500 * load, firing * spec.brightness * (0.4 + 1.0 * load + 0.25 * rpmFrac))
     );
-    const noise = spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
+    const noise = (st.ignitionCut ? 0.25 : 1) * spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
 
     if (!Number.isFinite(cycle) || !Number.isFinite(firing) || !Number.isFinite(level) || !Number.isFinite(cutoff)) {
       return;
     }
 
+    // Hard limiter: the cuts are only ~35 ms long, so the note has to stop and start at once
+    const gate = st.onLimiter ? 0.004 : TAU;
     this.osc.frequency.setTargetAtTime(cycle, t, 0.012);
     this.burbleOsc.frequency.setTargetAtTime(firing * 0.5, t, 0.02);
     this.noiseAmOsc.frequency.setTargetAtTime(firing, t, 0.012);
@@ -340,8 +375,8 @@ export class EngineVoice {
     this.jitterDepth.gain.setTargetAtTime((1 - 0.65 * rpmFrac) * (90 + 160 * spec.uneven), t, 0.1);
     this.drive.gain.setTargetAtTime(drive, t, TAU);
     this.lp.frequency.setTargetAtTime(cutoff, t, TAU);
-    this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);
-    this.noiseGain.gain.setTargetAtTime(noise, t, TAU);
+    this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : gate);
+    this.noiseGain.gain.setTargetAtTime(noise, t, gate);
 
     // Diesel knock: rattles at idle, hardens under load, gone when the injection cuts on overrun
     const knock =
@@ -359,10 +394,25 @@ export class EngineVoice {
       this.starterAmOsc.frequency.setTargetAtTime((rpm / 60) * (spec.cylinders / (spec.strokes === 4 ? 2 : 1)), t, 0.05);
     }
 
-    // Turbo rush rises with boost, only on the gas. Low pitch and a hard cap: a high, steady tone hurts the ears
-    const whistle = Math.min(0.13, spec.turbo * boost * load * 0.13);
-    this.whistleGain.gain.setTargetAtTime(whistle, t, 0.06);
-    this.whistleBp.frequency.setTargetAtTime(Math.min(1700, 650 + boost * 850 + rpmFrac * 200), t, 0.1);
+    // Rush of air, only on the gas. Low pitch and a hard cap: a high, steady tone hurts the ears
+    const revs2 = rpmFrac * rpmFrac;
+    const itb = spec.itb * runF * (st.ignitionCut ? 0.4 : 1) * (0.06 + 0.94 * load) * (0.3 + 0.7 * rpmFrac) * 0.28;
+    const rush = itb + Math.min(0.13, (spec.turbo * boost + spec.rotrex * revs2 * 0.6) * load * 0.13);
+    const rushHz = spec.itb > 0 ? 420 + 900 * rpmFrac : 650 + (spec.turbo > 0 ? boost : revs2) * 850 + rpmFrac * 200;
+    this.rushGain.gain.setTargetAtTime(rush, t, spec.itb > 0 ? TAU : 0.06);
+    this.rushAmDepth.gain.setTargetAtTime(itb * 0.85, t, TAU);
+    this.rushBp.frequency.setTargetAtTime(Math.min(1700, rushHz), t, 0.1);
+
+    // Rotor whine: geared to the crank, so it follows every blip
+    let whine = 0;
+    if (this.whineOsc && this.whineLp && this.whineGain) {
+      const blower = spec.blower > 0;
+      const hz = Math.min(1700, blower ? (rpm / 60) * 11.5 : 350 + 1250 * rpmFrac * Math.sqrt(rpmFrac));
+      whine = runF * (blower ? spec.blower * 0.09 * (0.12 + 0.88 * load) * (0.35 + 0.65 * rpmFrac) : spec.rotrex * 0.02 * (0.1 + 0.9 * load) * revs2);
+      this.whineOsc.frequency.setTargetAtTime(hz, t, 0.02);
+      this.whineLp.frequency.setTargetAtTime(Math.min(2600, hz * 2), t, 0.02);
+      this.whineGain.gain.setTargetAtTime(whine, t, 0.04);
+    }
 
     const d = this.debug;
     d.level = level;
@@ -372,17 +422,11 @@ export class EngineVoice {
     d.drive = drive;
     d.noise = noise;
     d.starter = starter;
-    d.whistle = whistle;
+    d.rush = rush;
+    d.whine = whine;
     d.knock = knock;
 
     // One-shots queued by the model
-    if (st.pendingPops > 0) {
-      const n = Math.min(st.pendingPops, 5);
-      for (let i = 0; i < n; i++) {
-        this.oneShot(this.buffers.pop, t + i * (0.04 + Math.random() * 0.09), (0.25 + Math.random() * 0.25) * spec.volume, 0.75 + Math.random() * 0.5);
-      }
-      st.pendingPops = 0;
-    }
     if (st.pendingCoughs > 0) {
       const n = Math.min(st.pendingCoughs, 3);
       for (let i = 0; i < n; i++) {
@@ -390,10 +434,22 @@ export class EngineVoice {
       }
       st.pendingCoughs = 0;
     }
+    // A gear change and the lift that comes with it are one breath
+    if (st.pendingBlowOff > 0 && t - this.lastVent < 0.4) st.pendingBlowOff = 0;
     if (st.pendingBlowOff > 0) {
-      this.oneShot(this.buffers.blowOff, t, 0.25 * spec.turbo, 0.9 + Math.random() * 0.2);
+      this.lastVent = t;
+      // Little boost, next to nothing to vent
+      const p = Math.min(1, st.pendingBlowOff);
+      const gain = p * p * (0.4 + 0.6 * spec.turbo);
+      if (spec.blowOff) this.oneShot(this.buffers.blowOff, t, 0.3 * gain, 1.15 - 0.2 * p + Math.random() * 0.06);
+      else this.oneShot(this.buffers.flutter, t, 1.1 * gain, 1.12 - 0.17 * p + Math.random() * 0.06);
       st.pendingBlowOff = 0;
     }
+  }
+
+  /** Exhaust bang `delay` seconds from now */
+  pop(delay: number, strength: number, rate: number): void {
+    if (this.spec) this.oneShot(this.buffers.pop, this.ctx.currentTime + delay, 0.6 * strength * this.spec.volume, rate);
   }
 
   /** Rare event sound (pop, cough, blow-off): the only nodes created after construction. */

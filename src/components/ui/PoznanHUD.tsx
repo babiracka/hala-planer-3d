@@ -2,6 +2,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Flag, Home, Timer, TriangleAlert, Trophy } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { formatLapTime } from '../../utils/trackTimer';
+import { LapSplitsStrip } from './LapSplitsStrip';
 import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../utils/poznanTimer';
 import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../utils/poznanTravel';
 import { isUiModalOpen } from '../../utils/uiModal';
@@ -89,6 +90,7 @@ export const PoznanHUD: React.FC<{
             )}
             {homeButton}
           </div>
+          {timer.phase === 'running' && <LapSplitsStrip splits={timer.splits} deltaMs={timer.deltaMs} />}
         </div>
       )}
 

@@ -1,7 +1,8 @@
 import { CATALOG, LIFT_SPECS, type SceneObject } from '../types';
 import { freeDistance, getCarThreat, HIT_MIN_SPEED } from './carHitDetection';
 import { clampWalkthroughPosition } from './geometry';
-import { computeLiftOccupancy } from './liftOccupancy';
+import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
+import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
@@ -40,8 +41,10 @@ interface Obstacle {
   hl: number;
   /** Not solid right now: a fast car, handled by the hit detection */
   off: boolean;
-  /** Standing on a lift: solid only while the lift is too low to pass underneath */
-  lifted: boolean;
+  /** Lift it stands on: solid only while that lift is too low to pass underneath */
+  liftId: string | null;
+  /** How high that lift is in this frame (m) */
+  raised: number;
 }
 
 /** Things overhead lower than a jumping head: the office and toilet door frames */
@@ -58,7 +61,6 @@ const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
 
 let obstacles: Obstacle[] = [];
 let builtFor: SceneObject[] | null = null;
-let liftNow = 0;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
 
@@ -66,7 +68,7 @@ const parked = (): null => null;
 
 function make(x: number, z: number, rotY: number, width: number, length: number, carId: string | null = null, trailer = false): Obstacle {
   return {
-    carId, trailer, x, z, rotY, cos: Math.cos(rotY), sin: Math.sin(rotY), hw: width / 2, hl: length / 2, off: false, lifted: false,
+    carId, trailer, x, z, rotY, cos: Math.cos(rotY), sin: Math.sin(rotY), hw: width / 2, hl: length / 2, off: false, liftId: null, raised: 0,
   };
 }
 
@@ -121,19 +123,20 @@ function setPose(o: Obstacle, x: number, z: number, rotY: number): void {
 
 /** Call once per frame, after `updateCarThreats` */
 export function updateWalkObstacles(
-  objects: SceneObject[], remoteCars: Map<string, RemoteCarLiveState> | undefined, liftHeight: number
+  objects: SceneObject[], remoteCars: Map<string, RemoteCarLiveState> | undefined
 ): void {
-  liftNow = liftHeight;
   if (objects !== builtFor) {
     builtFor = objects;
     const next = FIXTURES.map(([x, z, w, l]) => make(x, z, 0, w, l));
     for (const o of objects) addObject(o, next);
     if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
-    const onLift = new Set(computeLiftOccupancy(objects, liftHeight, parked, null).values());
-    for (const o of next) o.lifted = o.carId !== null && onLift.has(o.carId);
+    const liftCars = computeLiftOccupancy(objects, parked, null);
+    for (const o of next) o.liftId = o.carId === null ? null : liftOfCar(liftCars, o.carId);
     obstacles = next;
   }
   for (const o of obstacles) {
+    // The live height: React only knows where the lift last stood still
+    if (o.liftId !== null) o.raised = getLiftHeight(o.liftId);
     if (o.trailer) {
       setPose(o, rig.x, rig.z, rig.yaw);
       const t = getCarThreat('trailer');
@@ -169,7 +172,7 @@ function depthIn(o: Obstacle, x: number, z: number, radius: number): number {
 
 /** Lifted high enough to pass underneath */
 function isOverhead(o: Obstacle): boolean {
-  return o.lifted && liftNow >= (crouched ? CROUCH_UNDER_HEIGHT : WALK_UNDER_HEIGHT);
+  return o.liftId !== null && o.raised >= (crouched ? CROUCH_UNDER_HEIGHT : WALK_UNDER_HEIGHT);
 }
 
 function deepest(x: number, z: number, radius: number): number {
@@ -191,7 +194,7 @@ export function headroomAt(x: number, z: number): number {
     if (x > xMin && x < xMax && z > zMin && z < zMax) room = height;
   }
   for (const o of obstacles) {
-    if (o.lifted && depthIn(o, x, z, BODY_RADIUS) > EPS) room = Math.min(room, liftNow + UNDERBODY);
+    if (o.liftId !== null && depthIn(o, x, z, BODY_RADIUS) > EPS) room = Math.min(room, o.raised + UNDERBODY);
   }
   return room;
 }

@@ -101,6 +101,19 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.53, 0.72, 0.6, 0.67, -1.71, -1.55]],
     material: /matte__6eff1|m_0021_darkred|vehiclelights2|translucent_glass/,
   },
+  range_rover_p38: {
+    head: [[0.4, 0.8, 0.77, 1.0, 1.9, 2.36]],
+    tail: [[0.47, 1.0, 0.78, 0.94, -2.36, -2.1]],
+    reverse: [[0.47, 0.66, 0.94, 1.01, -2.36, -2.2]],
+    material: /^(glass_headlight|lamp_red|lamp_smoke)$/,
+  },
+  // Lit round elements behind clear lenses, the inner pair in the boot lid
+  lexus_is200: {
+    head: [[0.36, 0.86, 0.53, 0.72, 1.68, 2.25]],
+    tail: [[0.33, 0.78, 0.72, 0.9, -2.3, -1.9]],
+    reverse: [[0.61, 0.72, 0.64, 0.73, -2.3, -1.9]],
+    material: /^(glass_headlight|lamp_red|lamp_white)$/,
+  },
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */
