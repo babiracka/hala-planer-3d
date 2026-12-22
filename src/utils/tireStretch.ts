@@ -15,13 +15,16 @@ export interface TireShape {
   /** Rim scale along the axle and radially (what `wheel.rim.scale` gets) */
   rimWidth: number;
   rimRadial: number;
+  /** Added to each side of the rim on top of that scale (m) */
+  rimHalf: number;
   /** Rim radius relative to the factory rim (the tyre's bead follows it) */
   growth: number;
   /** Tread width relative to the stock tyre */
   treadWidth: number;
   /** Outer radius (m) */
   outerR: number;
-  stretched: boolean;
+  /** 0 = straight sidewalls, 1 = full stretch */
+  stretch: number;
 }
 
 /** Envelope samples between the bead (0) and the outer radius (1) */
@@ -145,25 +148,34 @@ function buildTireGeometry(
   const { outerR } = shape;
   // Per side: bead radius and the width factor by section height
   const sides = profile.sides.map((side) => {
-    if (!shape.stretched) {
+    const plain = () => {
       // From the rim's width at the bead to the tyre's own where the stock sidewall is widest
       const widest = Math.max(...side.envelope);
       const bulge = Math.max(side.envelope.findIndex((half) => half >= widest * 0.98) / BINS, MIN_BULGE);
+      const bead = shape.rimWidth + shape.rimHalf / side.lipX;
       const factor = side.envelope.map((_half, i) => {
         const s = Math.min(i / BINS / bulge, 1);
-        return shape.rimWidth + (shape.treadWidth - shape.rimWidth) * s;
+        return bead + (shape.treadWidth - bead) * s;
       });
       return { beadR: rInner * shape.growth, factor };
-    }
-    const beadX = side.lipX * shape.rimWidth * BEAD_X;
-    const treadX = Math.min(sample(side.envelope, SHOULDER) * shape.treadWidth, beadX);
-    const factor = side.envelope.map((half, i) => {
-      const s = Math.min(i / BINS / SHOULDER, 1);
-      // Above the shoulder the factor is constant, so the crown and tread blocks keep their shape
-      const from = s < 1 ? half : sample(side.envelope, SHOULDER);
-      return (beadX + (treadX - beadX) * s) / Math.max(from, 0.001);
-    });
-    return { beadR: side.lipR * shape.rimRadial * BEAD_R, factor };
+    };
+    const stretched = () => {
+      const beadX = (side.lipX * shape.rimWidth + shape.rimHalf) * BEAD_X;
+      const treadX = Math.min(sample(side.envelope, SHOULDER) * shape.treadWidth, beadX);
+      const factor = side.envelope.map((half, i) => {
+        const s = Math.min(i / BINS / SHOULDER, 1);
+        // Above the shoulder the factor is constant, so the crown and tread blocks keep their shape
+        const from = s < 1 ? half : sample(side.envelope, SHOULDER);
+        return (beadX + (treadX - beadX) * s) / Math.max(from, 0.001);
+      });
+      return { beadR: side.lipR * shape.rimRadial * BEAD_R, factor };
+    };
+    if (shape.stretch <= 0) return plain();
+    if (shape.stretch >= 1) return stretched();
+    const a = plain();
+    const b = stretched();
+    const mix = (from: number, to: number) => from + (to - from) * shape.stretch;
+    return { beadR: mix(a.beadR, b.beadR), factor: a.factor.map((f, i) => mix(f, b.factor[i])) };
   });
 
   const out = stock.clone();
