@@ -146,7 +146,14 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
   const [shakeRow, setShakeRow] = useState<{ key: string; n: number } | null>(null);
   const errorTimer = useRef<number | null>(null);
 
-  useEffect(() => setRowIdx(0), [category]);
+  // Category and row change together, so a key pressed right after the switch lands on the first row
+  const selectCategory = useCallback(
+    (c: TuningCategory) => {
+      setRowIdx(0);
+      onCategoryChange(c);
+    },
+    [onCategoryChange]
+  );
   // Workshop owns the keyboard while open
   useEffect(() => acquireUiModal(), []);
   useEffect(() => () => {
@@ -240,20 +247,20 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
           if (row) setValue(row, rowValue(row, DEFAULT_TUNING));
           break;
         case 'Tab':
-          onCategoryChange(order[(ci + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
+          selectCategory(order[(ci + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
           break;
         case 'KeyQ':
-          onCategoryChange(order[(ci - 1 + order.length) % order.length]);
+          selectCategory(order[(ci - 1 + order.length) % order.length]);
           break;
         case 'KeyE':
-          onCategoryChange(order[(ci + 1) % order.length]);
+          selectCategory(order[(ci + 1) % order.length]);
           break;
         case 'Digit1':
         case 'Digit2':
         case 'Digit3':
         case 'Digit4':
         case 'Digit5':
-          onCategoryChange(order[Number(e.code.slice(-1)) - 1]);
+          selectCategory(order[Number(e.code.slice(-1)) - 1]);
           break;
         default:
           // Swallow other plain keys too, so planner / walkthrough shortcuts stay inactive
@@ -266,7 +273,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [rows, rowIdx, category, step, setValue, tuning, onClose, onCategoryChange]);
+  }, [rows, rowIdx, category, step, setValue, tuning, onClose, selectCategory]);
 
   // Stats: factory vs tuned
   const stats = useMemo(() => {
@@ -319,7 +326,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
               key={c.id}
               type="button"
               className={`tw-cat ${c.id === category ? 'is-active' : ''}`}
-              onClick={() => onCategoryChange(c.id)}
+              onClick={() => selectCategory(c.id)}
             >
               <span className="tw-cat-key">{i + 1}</span>
               <span className="tw-cat-icon">{c.icon}</span>

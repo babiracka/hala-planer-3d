@@ -86,9 +86,9 @@ export const KIT_PARTS: readonly KitPartDef[] = [
     label: 'Dokładka tył',
     variants: [
       none('Seryjny zderzak'),
-      { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 0, rearDown: 1e-5, drag: 0 },
-      { label: 'Dyfuzor', hint: 'Pięć żeber', price: 950, frontDown: 0, rearDown: 3e-5, drag: 0 },
-      { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 5e-5, drag: 0.01 },
+      { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 0, rearDown: 5e-6, drag: 0 },
+      { label: 'Dyfuzor', hint: 'Pięć żeber', price: 950, frontDown: 0, rearDown: 1.5e-5, drag: 0 },
+      { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01 },
     ],
   },
   {
@@ -98,7 +98,7 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       none('Seryjne progi'),
       { label: 'Listwy', hint: 'Dyskretne, pod próg', price: 500, frontDown: 0, rearDown: 0, drag: 0 },
       { label: 'Płetwy', hint: 'Szeroka płyta', price: 850, frontDown: 1e-5, rearDown: 1e-5, drag: 0 },
-      { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 2e-5, drag: 0.01 },
+      { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
     ],
   },
   {
@@ -116,9 +116,9 @@ export const KIT_PARTS: readonly KitPartDef[] = [
     label: 'Skrzydło wyścigowe',
     variants: [
       none('Bez skrzydła'),
-      { label: 'GT', hint: 'Jeden płat na wspornikach', price: 1900, frontDown: 0, rearDown: 1.1e-4, drag: 0.06 },
-      { label: 'Łabędzia szyja', hint: 'Szersze, wsporniki od góry', price: 2900, frontDown: 0, rearDown: 1.4e-4, drag: 0.07 },
-      { label: 'Dwupłatowe', hint: 'Najwięcej docisku i oporu', price: 3600, frontDown: 0, rearDown: 1.8e-4, drag: 0.11 },
+      { label: 'GT', hint: 'Jeden płat na wspornikach', price: 1900, frontDown: 0, rearDown: 5.5e-5, drag: 0.06 },
+      { label: 'Łabędzia szyja', hint: 'Szersze, wsporniki od góry', price: 2900, frontDown: 0, rearDown: 7e-5, drag: 0.07 },
+      { label: 'Dwupłatowe', hint: 'Najwięcej docisku i oporu', price: 3600, frontDown: 0, rearDown: 9e-5, drag: 0.11 },
     ],
   },
   {
@@ -126,9 +126,9 @@ export const KIT_PARTS: readonly KitPartDef[] = [
     label: 'Spoiler',
     variants: [
       none('Goła krawędź'),
-      { label: 'Ducktail', hint: 'Zadarta krawędź', price: 600, frontDown: 0, rearDown: 3e-5, drag: 0.01 },
-      { label: 'Lotka na klapę', hint: 'Mały płat na nóżkach', price: 750, frontDown: 0, rearDown: 4e-5, drag: 0.015 },
-      { label: 'Duży ducktail', hint: 'Wysoki i długi', price: 950, frontDown: 0, rearDown: 5e-5, drag: 0.03 },
+      { label: 'Ducktail', hint: 'Zadarta krawędź', price: 600, frontDown: 0, rearDown: 1.5e-5, drag: 0.01 },
+      { label: 'Lotka na klapę', hint: 'Mały płat na nóżkach', price: 750, frontDown: 0, rearDown: 2e-5, drag: 0.015 },
+      { label: 'Duży ducktail', hint: 'Wysoki i długi', price: 950, frontDown: 0, rearDown: 2.5e-5, drag: 0.03 },
     ],
   },
 ];
