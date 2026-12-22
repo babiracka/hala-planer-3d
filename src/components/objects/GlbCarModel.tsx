@@ -13,6 +13,7 @@ import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { releaseTireStretch } from '../../utils/tireStretch';
+import { areHeadlightsOn } from '../../utils/carLights';
 import { attachMx5NaCustomKit, isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
 import {
   FIXED_WHEEL_PART_RE,
@@ -58,8 +59,9 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     yawOffset: 0,
     paintKeywords: ['material.002'],
     keepMirrorWidth: true,
-    popupMeshPrefix: 'cube.007',
-    popupPivotNode: 'empty.005',
+    // GLTFLoader drops the dots from node names (Cube.007, Empty.005 in the file)
+    popupMeshPrefix: 'cube007',
+    popupPivotNode: 'empty005',
   },
   bmw_e46_compact: {
     url: '/models/bmw_318ti_e46_compact.glb',
@@ -389,6 +391,7 @@ function getOrBuildCarTemplate(
           transparent: matName.includes('material.008'),
           opacity: matName.includes('material.008') ? 0.65 : 1,
         });
+        pMat.name = mat.name;
         popupStaticParts.push({ geometry: baked, material: pMat });
       }
       return;
@@ -760,9 +763,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
   const popupAngleRef = useRef(0);
   useFrame((_, delta) => {
-    // Smooth pop-up headlights animation on key '1' (click on -> -47°, click off -> 0° flush with hood)
+    // Smooth pop-up headlights animation: up with the lights on, or on key '1' (click on -> -47°, click off -> 0° flush with hood)
     if (popupGroup) {
-      const targetAngle = isPopupHeadlightsOpen() ? -0.82 : 0;
+      const targetAngle = isPopupHeadlightsOpen() || areHeadlightsOn(popupGroup) ? -0.82 : 0;
       if (Math.abs(popupAngleRef.current - targetAngle) > 0.001) {
         const step = 1 - Math.exp(-9 * Math.min(delta, 0.05));
         popupAngleRef.current += (targetAngle - popupAngleRef.current) * step;

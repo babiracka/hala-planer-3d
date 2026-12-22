@@ -277,7 +277,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         const g = carGroupRefs.current[car.id];
         const autopilot = shuttle && car.id === bogdanRuntime.bogdanId;
         const spec = CAR_LIGHTS[car.kind];
-        const body = g && (spec?.procedural ? g : getSprungBody(g));
+        const body = g && getSprungBody(g);
         let entry = lit.get(car.id);
         if ((!car.occupied && !autopilot) || !spec || !g || !body || used >= MAX_CARS) {
           if (entry) {
@@ -328,8 +328,8 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           if (space !== body) {
             // A pop-up lamp throws its beam only once it is up and looks ahead
             space.updateWorldMatrix(true, false);
-            const p = space.matrixWorld.elements;
-            const ahead = (p[8] * e[8] + p[9] * e[9] + p[10] * e[10]) / (Math.hypot(p[8], p[9], p[10]) || 1);
+            _p.copy(rig.headAhead).transformDirection(space.matrixWorld);
+            const ahead = _p.x * e[8] + _p.y * e[9] + _p.z * e[10];
             k *= THREE.MathUtils.smoothstep(ahead, 0.8, 0.98);
             if (k <= 0) continue;
           }

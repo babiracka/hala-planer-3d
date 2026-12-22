@@ -16,6 +16,8 @@ const HALO = 0.38;
 const MIN_TRIANGLES = 2;
 
 const _v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _p = new THREE.Vector3();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
@@ -82,6 +84,8 @@ export class CarLightRig {
   private readonly partMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   /** What each headlight centre is relative to: the body, or the moving node of a pop-up lamp */
   readonly headSpace: [THREE.Object3D | null, THREE.Object3D | null] = [null, null];
+  /** Where a pop-up lamp looks, in the space of its moving node */
+  readonly headAhead = new THREE.Vector3(0, 0, 1);
   /** Lamp centres in headSpace, only of those still in one piece: left / right headlight */
   readonly headlights: [THREE.Vector3 | null, THREE.Vector3 | null] = [null, null];
   /** What the lamps were cut from */
@@ -137,12 +141,14 @@ export class CarLightRig {
       for (const box of spec[key] ?? []) {
         const sides = box[0] < 0 ? [1] : [1, -1];
         for (const sign of sides) {
-          const centre = this.cutLamp(sources, box, sign, pos, uv, col, spec.procedural);
+          const centre = this.cutLamp(sources, box, sign, pos, uv, col);
           if (centre && key === 'head') this.headlights[sign > 0 ? 0 : 1] = centre;
         }
       }
       setGeometry(this.meshes[key], pos, uv, col);
     }
+    const raised = spec.headRaised ?? 0;
+    this.headAhead.set(0, 0, 1).applyAxisAngle(X_AXIS, -raised);
     for (let i = 0; i < 2; i++) {
       const part = spec.headParts && body.getObjectByName(spec.headParts[i]);
       const pos: number[] = [];
@@ -152,7 +158,7 @@ export class CarLightRig {
         sources = [];
         visit(part);
         _inv.copy(part.matrixWorld).invert();
-        this.headlights[i] = this.cutLamp(sources, null, 1, pos, uv, col);
+        this.headlights[i] = this.cutLamp(sources, null, i ? -1 : 1, pos, uv, col, raised, spec.headParts![0] === spec.headParts![1]);
         this.headSpace[i] = part;
         part.add(this.partMeshes[i]);
       }
@@ -171,7 +177,10 @@ export class CarLightRig {
     pos: number[],
     uv: number[],
     col: number[],
-    placed = false
+    /** Moving node with pop-up lamps: its rotation.x when raised */
+    raised = 0,
+    /** One node carries both lamps: take only this side */
+    oneSide = false
   ): THREE.Vector3 | null {
     const bounds = new THREE.Box3();
     let tris = 0;
@@ -184,11 +193,11 @@ export class CarLightRig {
       for (let i = 0; i + 2 < count; i += 3) {
         for (let k = 0; k < 3; k++) _v[k].fromBufferAttribute(p, index ? index.getX(i + k) : i + k);
         const [a, b, c] = _v;
-        if (placed) for (const v of _v) v.applyMatrix4(_rel);
         if (box && !inBox(box, sign, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3)) continue;
+        if (oneSide && (a.x + b.x + c.x) * sign < 0) continue;
         for (const v of _v) {
-          if (!placed) v.applyMatrix4(_rel);
-          bounds.expandByPoint(v);
+          v.applyMatrix4(_rel);
+          bounds.expandByPoint(_p.copy(v).applyAxisAngle(X_AXIS, raised));
           pos.push(v.x, v.y, v.z);
           uv.push(0.5, 0.5);
           col.push(1, 1, 1);
@@ -205,12 +214,13 @@ export class CarLightRig {
     const hh = (bounds.max.y - bounds.min.y) * 0.5 + 0.17;
     const z = front ? bounds.max.z + 0.015 : bounds.min.z - 0.015;
     for (const [qx, qy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
-      pos.push(centre.x + qx * hw, centre.y + qy * hh, z);
+      _p.set(centre.x + qx * hw, centre.y + qy * hh, z).applyAxisAngle(X_AXIS, -raised);
+      pos.push(_p.x, _p.y, _p.z);
       uv.push((qx + 1) / 2, (qy + 1) / 2);
       col.push(HALO, HALO, HALO);
     }
     centre.z = front ? bounds.max.z : bounds.min.z;
-    return centre;
+    return centre.applyAxisAngle(X_AXIS, -raised);
   }
 
   /** Linear RGB; all zero = off */

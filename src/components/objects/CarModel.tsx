@@ -125,7 +125,7 @@ const ProceduralCarBody: React.FC<{
             </mesh>
             <mesh position={[0, 0, 0.112]} rotation={[Math.PI / 2, 0, 0]}>
               <cylinderGeometry args={[0.072, 0.072, 0.018, 16]} />
-              <meshStandardMaterial name="na-lamp" color="#ffffff" emissive="#fef9c3" emissiveIntensity={0.95} />
+              <meshStandardMaterial color="#ffffff" emissive="#fef9c3" emissiveIntensity={0.95} />
             </mesh>
           </group>
         ))}
@@ -203,7 +203,7 @@ const ProceduralCarBody: React.FC<{
         {[-0.52, 0.52].map((tx, i) => (
           <mesh key={i} position={[tx, 0.56, -L / 2 + 0.05]}>
             <boxGeometry args={[0.32, 0.11, 0.04]} />
-            <meshStandardMaterial name="na-lamp" color="#dc2626" emissive="#991b1b" emissiveIntensity={0.65} />
+            <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.65} />
           </mesh>
         ))}
         <mesh position={[-0.45, 0.17, -L / 2 - 0.02]} rotation={[Math.PI / 2, 0, 0]}>

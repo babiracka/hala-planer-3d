@@ -15,11 +15,13 @@ export interface CarLightSpec {
   /** Lamps on the left side; the right one is mirrored. A box across the centre line stays single */
   head?: LampBox[];
   /**
-   * Pop-up headlights instead of `head`: names of the moving nodes in the car body, [left, right]. The
-   * whole lamp glass inside them glows and moves along. Node with no rotation of its own = lamp raised,
-   * facing +Z. Whoever animates the nodes asks areHeadlightsOn(carGroup).
+   * Pop-up headlights instead of `head`: names of the moving nodes in the car body, [left, right] (one
+   * node carrying both lamps: the same name twice). All the lamp glass inside them glows and moves
+   * along. Whoever animates the nodes asks areHeadlightsOn(any object of the car).
    */
   headParts?: readonly [string, string];
+  /** The moving nodes' rotation.x with the lamps up and facing +Z */
+  headRaised?: number;
   /** Position light at night, brake light when braking */
   tail: LampBox[];
   /** Lit only when braking (third brake light): leave out if the real car has none */
@@ -27,8 +29,6 @@ export interface CarLightSpec {
   reverse?: LampBox[];
   /** Names of the model's lamp materials (lowercase); keeps bodywork inside a box dark */
   material: RegExp;
-  /** Model put together from primitives in code: no sprung body, every mesh has its own place */
-  procedural?: boolean;
 }
 
 const E46: CarLightSpec = {
@@ -55,10 +55,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     material: /redglass|clearglass/,
   },
   mazda_mx5_na: {
-    head: [[0.38, 0.58, 0.62, 0.82, 1.5, 1.6]],
-    tail: [[0.34, 0.7, 0.48, 0.64, -2, -1.88]],
-    material: /^na-lamp$/,
-    procedural: true,
+    headParts: ['popup-headlights', 'popup-headlights'],
+    headRaised: -0.82,
+    tail: [[0.45, 0.75, 0.4, 0.8, -2, -1.55]],
+    reverse: [[0.3, 0.45, 0.4, 0.8, -2, -1.55]],
+    stop: [[-0.12, 0.12, 0.5, 0.85, -2, -1.75]],
+    material: /^material\.0(08|09|12)$/,
   },
   bmw_e46_compact: E46,
   bmw_e46_coupe: scaled(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),
@@ -135,11 +137,14 @@ export function carLightFlags(throttle: number, brake: number, vFwd: number, gea
 }
 
 /**
- * Are the headlights of this car (its group, own or remote) on right now? NightLights keeps the flag up
- * to date; pop-up headlights read it every frame.
+ * Are the headlights on right now? Takes the group of a car (own or remote) or anything inside it.
+ * NightLights keeps `userData.headlightsOn` of the group up to date; pop-up headlights ask every frame.
  */
-export function areHeadlightsOn(carGroup: THREE.Object3D): boolean {
-  return carGroup.userData.headlightsOn === true;
+export function areHeadlightsOn(part: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = part; o; o = o.parent) {
+    if (o.userData.headlightsOn !== undefined) return o.userData.headlightsOn === true;
+  }
+  return false;
 }
 
 /** Lights of the car driven on this device, written by the driving loop */
