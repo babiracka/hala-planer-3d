@@ -14,6 +14,15 @@ import { requestShadowMapUpdate } from '../../utils/renderControl';
 /** Name of the (empty) anchor object a damageable car model adds to its body group */
 export const CAR_DAMAGE_ANCHOR = 'car-damage-anchor';
 
+/** Extra parts bolted to the car (body kit): told about every damage change of the car */
+export interface DamageAttachment {
+  /**
+   * `carrier(i)` = group moving with damage part i, in car space; null when the part does not exist or
+   * the car is drawn whole. `state` null = undamaged.
+   */
+  syncDamage(state: CarDamageState | null, carrier: (partIndex: number) => THREE.Object3D | null): void;
+}
+
 interface RigPart {
   /** Pivot group (hinge) — child of the rig while attached, of the debris container once off */
   pivot: THREE.Group;
@@ -62,6 +71,7 @@ export class CarDamageRig {
   private deform: (DeformBuffers | null)[] = [];
   /** dentVersion last applied; -1 = undeformed */
   private appliedDentVersion = -1;
+  attachment: DamageAttachment | null = null;
 
   constructor(
     private readonly bodyParent: THREE.Object3D,
@@ -217,8 +227,16 @@ export class CarDamageRig {
     return [pv.position.x, pv.position.y, pv.position.z, pv.quaternion.x, pv.quaternion.y, pv.quaternion.z, pv.quaternion.w];
   }
 
+  /** pivot > inner group: car space, moving with the part */
+  private readonly carrier = (index: number): THREE.Object3D | null => this.parts[index]?.pivot.children[0] ?? null;
+
   /** Bring the drawn car in line with its damage state */
   sync(state: CarDamageState, nowSec: number): void {
+    this.syncBody(state, nowSec);
+    this.attachment?.syncDamage(state, this.carrier);
+  }
+
+  private syncBody(state: CarDamageState, nowSec: number): void {
     const firstSync = this.syncedVersion === -1;
     this.syncedVersion = state.version;
 
@@ -427,6 +445,7 @@ export class CarDamageRig {
     this.releaseDeform();
     this.setSplitVisible(false);
     this.syncedVersion = -1;
+    this.attachment?.syncDamage(null, this.carrier);
     // Geometries are shared with the cached split; materials belong to the car instance
   }
 }
