@@ -62,7 +62,7 @@ export interface SurfaceParams {
   rollRes: number;
   /** Speed-proportional rolling drag (1/s) – sinks wheels in soft ground */
   rollDrag: number;
-  /** Top-speed multiplier: engine torque fades earlier on draggy ground (smooth, no hard clamp) */
+  /** Torque-curve multiplier: the engine runs out of breath earlier on draggy ground (not a speed limit) */
   topSpeed: number;
   /** Bumpiness 0..1: random yaw & body shake at speed */
   roughness: number;

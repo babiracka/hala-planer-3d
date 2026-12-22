@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Disc3, Gauge, RotateCcw, Wrench, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
-import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
   applyTuningToDriftSpec,
   CarTuning,
@@ -82,7 +82,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: TUNING_LIMITS.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: TUNING_LIMITS.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: TUNING_LIMITS.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
-      { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Opona węższa od felgi' },
+      { type: 'toggle', key: 'tireStretch', label: 'Naciąg', hint: 'Im węższa opona, tym mocniejszy' },
     ];
   }
   return [
@@ -257,7 +257,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         max: 200,
         digits: 0,
       },
-      { label: 'V-max (plac)', unit: 'km/h', stock: base.maxSpeedOutside * 3.6, now: tuned.maxSpeedOutside * 3.6, max: 110, digits: 0 },
+      { label: 'V-max (plac)', unit: 'km/h', stock: topSpeedOutside(base) * 3.6, now: topSpeedOutside(tuned) * 3.6, max: 280, digits: 0 },
       { label: 'Przyczepność', unit: '%', stock: 100, now: (grip(tuned) / grip(base)) * 100, max: 140, digits: 0 },
     ];
   }, [car.kind, car.tuning, tuning]);

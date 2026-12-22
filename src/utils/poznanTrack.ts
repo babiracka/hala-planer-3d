@@ -561,12 +561,12 @@ interface BarrierCar {
 }
 
 /**
- * Car against rails, tire walls and the pit wall. The way travelled since the last frame is swept, so a
- * fast car cannot jump through a thin rail between two frames.
+ * Car against rails, tire walls and the pit wall. The way travelled since the last call is swept, so a
+ * fast car cannot jump through a thin rail. Returns true on contact.
  */
-export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): void {
+export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): boolean {
   const items = cellItems(barrierGrid, car.x, car.z);
-  if (items.length === 0) return;
+  if (items.length === 0) return false;
   const sin = Math.sin(car.rotY);
   const cos = Math.cos(car.rotY);
   const carR = width * 0.46;
@@ -625,13 +625,13 @@ export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: num
       }
     }
   }
-  if (pen <= 0) return;
+  if (pen <= 0) return false;
 
   car.x += nx * (pen + 0.02);
   car.z += nz * (pen + 0.02);
   car.colliding = true;
   const vn = car.vx * nx + car.vz * nz;
-  if (vn >= 0) return;
+  if (vn >= 0) return true;
   const soft = kind === 'tire';
   const j = -(1 + (soft ? 0.45 : 0.22)) * vn;
   car.vx += nx * j;
@@ -651,4 +651,5 @@ export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: num
     car.impactOtherId = null;
     car.impactKind = soft ? 'tire' : kind === 'wall' ? 'concrete' : 'metal';
   }
+  return true;
 }

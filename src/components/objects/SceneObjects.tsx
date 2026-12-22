@@ -19,6 +19,8 @@ import { TurningPathOverlay } from './TurningPathOverlay';
 import { TurnDirection } from '../../utils/turningPath';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { useLiftHeight } from '../../utils/liftMotion';
+import { useLiftSmoothing } from './useLiftSmoothing';
 import type { LiftOccupancy } from '../../utils/liftOccupancy';
 
 interface SceneObjectsProps {
@@ -30,7 +32,6 @@ interface SceneObjectsProps {
   onDraggingChange: (dragging: boolean) => void;
   showOpenDoors: boolean;
   showLabels: boolean;
-  liftHeight: number;
   liftCars: LiftOccupancy;
   cameraMode: CameraMode;
   showTurningPath: boolean;
@@ -57,13 +58,11 @@ const SingleSceneObject: React.FC<{
   isDrivingThisCar: boolean;
   occupant?: { nickname: string; isLocal: boolean };
   showLabels: boolean;
-  liftHeight: number;
-  carElevation: number;
-  carCeilingWarning: boolean;
   isCarOnLift: boolean;
   carOnLiftHeight: number | null;
   carOnLiftName: string | null;
   cameraMode: CameraMode;
+  isDriving: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }> = React.memo(({
   obj,
@@ -78,18 +77,25 @@ const SingleSceneObject: React.FC<{
   isDrivingThisCar,
   occupant,
   showLabels,
-  liftHeight,
-  carElevation,
-  carCeilingWarning,
   isCarOnLift,
   carOnLiftHeight,
   carOnLiftName,
   cameraMode,
+  isDriving,
   carGroupRefs,
 }) => {
   const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
   const controlsRef = useRef<any>(null);
   const spec = CATALOG[obj.kind];
+  // Only the car standing on a lift follows its height (and re-renders with it)
+  const carElevation = useLiftHeight(isCarOnLift);
+  const carSmoothRef = useLiftSmoothing<THREE.Group>(carElevation, isCarOnLift);
+  const carCeilingWarning =
+    isCarOnLift &&
+    HALL.HEIGHT - carElevation - tunedCarHeight(obj.kind, obj.tuning) < LIFT_SPECS.SAFE_CEILING_MARGIN;
+  const handleLiftHoldChange = React.useCallback((held: boolean) => {
+    if (controlsRef.current) controlsRef.current.enabled = !held;
+  }, []);
 
   // Sync TransformControls dragging event to disable OrbitControls while dragging
   // Throttles React state sync during active drag while keeping 60 FPS Three.js transforms!
@@ -221,23 +227,29 @@ const SingleSceneObject: React.FC<{
         {/* Exact 1:1 3D Model */}
         {spec.category === 'lift' && (
           <LiftModel
-            liftHeight={liftHeight}
+            liftId={obj.id}
             carOnLiftHeight={carOnLiftHeight}
             carOnLiftName={carOnLiftName}
             selected={selected}
+            controlMode={
+              cameraMode === '2d' || isDriving ? null : cameraMode === 'walkthrough' ? 'walkthrough' : 'planner'
+            }
+            onHoldChange={handleLiftHoldChange}
           />
         )}
         {spec.category === 'car' && (
-          <CarModel
-            kind={obj.kind}
-            color={obj.color}
-            showOpenDoors={showOpenDoors}
-            driverDoorOpen={driverDoorOpen}
-            selected={selected}
-            liftElevation={carElevation}
-            ceilingWarning={carCeilingWarning}
-            tuning={obj.tuning}
-          />
+          <group ref={carSmoothRef}>
+            <CarModel
+              kind={obj.kind}
+              color={obj.color}
+              showOpenDoors={showOpenDoors}
+              driverDoorOpen={driverDoorOpen}
+              selected={selected}
+              liftElevation={carElevation}
+              ceilingWarning={carCeilingWarning}
+              tuning={obj.tuning}
+            />
+          </group>
         )}
         {spec.category === 'equipment' && (
           <FurnitureModel
@@ -362,7 +374,6 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   onDraggingChange,
   showOpenDoors,
   showLabels,
-  liftHeight,
   liftCars,
   cameraMode,
   showTurningPath,
@@ -377,19 +388,17 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
 }) => {
   // Determine which cars are positioned on which lifts
   const liftMap = useMemo(() => {
-    const carToLift = new Map<string, { liftId: string; warning: boolean }>();
+    const carsOnLifts = new Set<string>();
     const liftToCar = new Map<string, SceneObject>();
 
     for (const [liftId, carId] of liftCars) {
       const car = objects.find((o) => o.id === carId);
       if (!car) continue;
       liftToCar.set(liftId, car);
-      const roofY = liftHeight + tunedCarHeight(car.kind, car.tuning);
-      const warning = HALL.HEIGHT - roofY < LIFT_SPECS.SAFE_CEILING_MARGIN;
-      carToLift.set(car.id, { liftId, warning });
+      carsOnLifts.add(car.id);
     }
-    return { carToLift, liftToCar };
-  }, [objects, liftCars, liftHeight]);
+    return { carsOnLifts, liftToCar };
+  }, [objects, liftCars]);
 
   const selectedObj = useMemo(
     () => objects.find((o) => o.id === selectedId) ?? null,
@@ -399,7 +408,6 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   return (
     <group>
       {objects.map((obj) => {
-        const liftInfo = liftMap.carToLift.get(obj.id);
         const carOnThisLift = liftMap.liftToCar.get(obj.id) ?? null;
 
         return (
@@ -417,13 +425,11 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             isDrivingThisCar={drivingCarId === obj.id}
             occupant={carOccupants?.[obj.id]}
             showLabels={showLabels}
-            liftHeight={liftHeight}
-            carElevation={liftInfo ? liftHeight : 0}
-            carCeilingWarning={liftInfo ? liftInfo.warning : false}
-            isCarOnLift={Boolean(liftInfo)}
+            isCarOnLift={liftMap.carsOnLifts.has(obj.id)}
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}
             cameraMode={cameraMode}
+            isDriving={drivingCarId !== null}
             carGroupRefs={carGroupRefs}
           />
         );

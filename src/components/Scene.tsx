@@ -26,7 +26,9 @@ import {
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
+import { engineSoundParams, gearTopSpeeds, tachoRpm } from '../utils/engineModel';
 import { isUiModalOpen } from '../utils/uiModal';
+import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
@@ -48,7 +50,6 @@ import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SUN_DIR } from '../utils/lighting';
-import { SceneEnvironment } from './SceneEnvironment';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
@@ -59,6 +60,7 @@ import { DriftEffects } from './objects/DriftEffects';
 import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
@@ -529,6 +531,7 @@ const RemoteCarsAnimator: React.FC<{
 
     const dt = Math.min(delta, 0.05);
     const alpha = 1 - Math.exp(-14 * dt);
+    const posAlpha = 1 - Math.exp(-9 * dt); // softer: velocity does most of the work, this hides network jitter
     let movedAny = false;
 
     map.forEach((rc, carId) => {
@@ -539,14 +542,22 @@ const RemoteCarsAnimator: React.FC<{
         rc.interpZ = rc.targetZ;
         rc.interpRotY = rc.targetRotY;
       }
-      const dx = rc.targetX - rc.interpX;
-      const dz = rc.targetZ - rc.interpZ;
+      // Fast cars cover metres between 20 Hz packets: ride along with the last known velocity and
+      // steer towards where the car is now, for as long as the packets keep coming
+      const age = (performance.now() - rc.lastUpdateMs) / 1000;
+      const lead = Math.min(age, 0.15);
+      if (age < 0.15) {
+        rc.interpX += rc.vx * dt;
+        rc.interpZ += rc.vz * dt;
+      }
+      const dx = rc.targetX + rc.vx * lead - rc.interpX;
+      const dz = rc.targetZ + rc.vz * lead - rc.interpZ;
       const dRot = Math.atan2(
         Math.sin(rc.targetRotY - rc.interpRotY),
         Math.cos(rc.targetRotY - rc.interpRotY)
       );
-      rc.interpX += dx * alpha;
-      rc.interpZ += dz * alpha;
+      rc.interpX += dx * posAlpha;
+      rc.interpZ += dz * posAlpha;
       rc.interpRotY += dRot * alpha;
       rc.interpSteer += (rc.targetSteer - rc.interpSteer) * alpha;
 
@@ -726,6 +737,7 @@ const WalkthroughController: React.FC<{
   const rimRef = useRef<THREE.Group>(null);
   const speedNeedleRef = useRef<THREE.Group>(null);
   const rpmNeedleRef = useRef<THREE.Group>(null);
+  const tachoRef = useRef({ carId: '', tuning: undefined as SceneObject['tuning'], gears: [] as number[], frac: 0 });
   const driverEye = useRef(new THREE.Vector3());
   const mirrorRig = useMemo(() => createMirrorRenderRig(), []);
   const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
@@ -944,6 +956,8 @@ const WalkthroughController: React.FC<{
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
+      if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
       if (
         isLocked.current &&
@@ -1022,7 +1036,8 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        if (!isLocalKnockedDown()) interactRef.current();
+        // Hold a lift button, else open a door / get in / sit down
+        if (!pressAimedLiftButton('key') && !isLocalKnockedDown()) interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
@@ -1347,6 +1362,8 @@ const WalkthroughController: React.FC<{
       } else {
         const preVx = ds.vx;
         const preVz = ds.vz;
+        let stepX = ds.x;
+        let stepZ = ds.z;
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, handbrake, clutchKick },
@@ -1384,15 +1401,19 @@ const WalkthroughController: React.FC<{
               spec.width,
               spec.length,
               gateOpenRef.current
-            )
+            ),
+          // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the Tor Poznań barriers
+          (d) => {
+            if (!isPoznanSide(d.x)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            const hit = resolvePoznanBarriers(d, stepX, stepZ, spec.width, spec.length);
+            stepX = d.x;
+            stepZ = d.z;
+            return hit;
+          }
         );
 
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
-
-        // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks
-        resolveTorKrzywaBarrierBounce(ds, spec.width, spec.length);
-        if (isPoznanSide(ds.x)) resolvePoznanBarriers(ds, prevCarX, prevCarZ, spec.width, spec.length);
 
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
@@ -1480,6 +1501,12 @@ const WalkthroughController: React.FC<{
           chaseCamLook.current.set(desiredLookX, desiredLookY, desiredLookZ);
           chaseCamInitialized.current = true;
         } else {
+          // Above ~60 km/h the camera rides along with the extra speed, so the car can't run away from it
+          const ride = Math.max(0, 1 - 17 / Math.max(speedMag, 1)) * dt;
+          chaseCamPos.current.x += ds.vx * ride;
+          chaseCamPos.current.z += ds.vz * ride;
+          chaseCamLook.current.x += ds.vx * ride;
+          chaseCamLook.current.z += ds.vz * ride;
           const posAlpha = 1 - Math.exp(-8.5 * dt);
           const lookAlpha = 1 - Math.exp(-12.0 * dt);
           chaseCamPos.current.x += (desiredCamX - chaseCamPos.current.x) * posAlpha;
@@ -1545,11 +1572,17 @@ const WalkthroughController: React.FC<{
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
-            const rpmFrac = Math.min(
-              0.96,
-              0.12 + ((speedKmh % 48) / 56) + (throttle > 0 ? 0.2 : 0) + (ds.isDrifting ? 0.16 : 0)
-            );
-            rpmNeedleRef.current.rotation.z = -2.35 + rpmFrac * 4.7;
+            const tacho = tachoRef.current;
+            if (tacho.carId !== activeCarId || tacho.tuning !== car.tuning) {
+              tacho.carId = activeCarId;
+              tacho.tuning = car.tuning;
+              gearTopSpeeds(car.kind, engineSoundParams(car), tacho.gears, car.tuning);
+            }
+            const rpm = tachoRpm(engineSoundParams(car), tacho.gears, Math.abs(ds.vFwd), throttle);
+            const spin = 1 + (ds.isDrifting && throttle > 0 ? 0.2 * ds.rearWheelSlip : 0);
+            const rpmFrac = Math.min(0.96, (rpm * spin) / ((getCockpitSpec(car.kind).art.maxRpm ?? 8) * 1000));
+            tacho.frac += (rpmFrac - tacho.frac) * (1 - Math.exp(-14 * dt));
+            rpmNeedleRef.current.rotation.z = -2.35 + tacho.frac * 4.7;
           }
 
           // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
@@ -2019,10 +2052,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         openDoorCarIds={openDoorCarIds}
         rayTracing={rayTracing}
       />
-      {/* Time of day + weather: sky, fog, hemisphere/ambient fill (EnvironmentLights.tsx) */}
+      {/* Time of day + weather: sky, clouds, fog, ambient probe and sky reflections */}
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
-
-      <SceneEnvironment rayTracing={rayTracing} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
@@ -2077,7 +2108,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       )}
       <KnockdownDirector
         objects={objects}
-        liftHeight={liftHeight}
         gateOpen={gateOpen}
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
         drivingCarId={drivingCarId}
@@ -2152,7 +2182,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onDraggingChange={setIsDraggingGizmo}
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
-        liftHeight={liftHeight}
         liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
@@ -2165,6 +2194,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
+      <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk'} />
     </Canvas>
   );
