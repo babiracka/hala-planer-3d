@@ -12,7 +12,12 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /** Everything on screen for Tor Poznań: lap clock, the short way home and its fade */
-export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.memo(({ active, driving }) => {
+export const PoznanHUD: React.FC<{
+  active: boolean;
+  driving: boolean;
+  /** A passenger goes home when the driver does */
+  passenger: boolean;
+}> = React.memo(({ active, driving, passenger }) => {
   const { atTrack, away, goingHome } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const padHints = usePadHints();
   const [timer, setTimer] = useState(getPoznanTimer);
@@ -22,18 +27,18 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
   }, [active, driving, atTrack]);
 
   useEffect(() => {
-    if (!active || !away) return;
+    if (!active || !away || passenger) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || isUiModalOpen() || isTyping(e.target)) return;
       if (e.code === 'KeyH') requestTripHome();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, away]);
+  }, [active, away, passenger]);
 
   if (!active) return null;
 
-  const homeButton = (
+  const homeButton = !passenger && (
     <button className="btn-secondary small poznan-home-btn" onClick={requestTripHome} title="Wróć do hali na skróty (H)">
       <Home size={13} />
       <span>Do hali [{padHints ? 'View' : 'H'}]</span>
@@ -87,7 +92,7 @@ export const PoznanHUD: React.FC<{ active: boolean; driving: boolean }> = React.
         </div>
       )}
 
-      {away && !atTrack && !driving && (
+      {away && !atTrack && !driving && !passenger && (
         <div className="track-timer-overlay">
           <div className="track-timer-bar armed">
             <span className="track-timer-armed-text">

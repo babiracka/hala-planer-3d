@@ -52,7 +52,8 @@ export interface PlayerAvatarsProps {
 
 interface RemotePlayersProps extends PlayerAvatarsProps {
   cameraMode: CameraMode;
-  drivingCarId: string | null;
+  /** We sit in a car, at the wheel or as a passenger */
+  seated: boolean;
 }
 
 /**
@@ -66,10 +67,10 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
   localPeerId,
   speakingPeerIds,
   cameraMode,
-  drivingCarId,
+  seated,
 }) => {
   const bots = usePoseBots();
-  const localMode: PlayerMode = cameraMode !== 'walkthrough' ? 'plan' : drivingCarId ? 'drive' : 'walk';
+  const localMode: PlayerMode = cameraMode !== 'walkthrough' ? 'plan' : seated ? 'drive' : 'walk';
   useWalkBot(localMode);
 
   const everyone = useMemo(
@@ -120,11 +121,12 @@ const RemotePlayerAvatar: React.FC<{
     const s = st.current;
     const pose = remotePlayerPosesRef.current.get(player.peerId);
     const now = performance.now();
-    // Seated in a car ('drive', or a claimed car in the roster): the car carries the nick badge
+    // Seated in a car ('drive', or a place in one in the roster): the car carries the nick badge
     const visible = Boolean(
       pose &&
         pose.mode === 'walk' &&
         !playerRef.current.carId &&
+        !playerRef.current.ride &&
         now - pose.lastUpdateMs < POSE_STALE_MS
     );
     r.root.visible = visible;

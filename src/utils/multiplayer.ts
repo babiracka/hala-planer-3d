@@ -21,6 +21,7 @@ import {
   saveCustomRoomCode,
 } from './roomCode';
 import { createRateLimiter, sanitizeChatText } from './chat';
+import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
 
 export { sanitizeRoomCode };
 
@@ -65,7 +66,10 @@ export type MultiplayerStatus = 'disconnected' | 'connecting' | 'reconnecting' |
 export interface MultiplayerPlayer {
   peerId: string;
   nickname: string;
+  /** The car this player drives */
   carId: string | null;
+  /** The car this player is a passenger in; never together with `carId` */
+  ride?: Ride | null;
   isHost: boolean;
   /** Best full lap time on Tor Krzywa (ms) */
   bestLapMs?: number | null;
@@ -111,6 +115,17 @@ export interface CarStatePacket {
  * `pops`: running count of exhaust bangs modulo 256. Older builds send only the first three.
  */
 export type RemoteEngineTuple = [gear: number, rpm: number, load: number, limiter?: 0 | 1, pops?: number];
+
+/**
+ * Turning speed after a car_state packet (rad/s). Not on the wire: heading change over the packets' nominal
+ * rhythm, since arrival times jitter. Between packets the car keeps turning at this speed.
+ */
+export function stepYawRate(rate: number, prevRotY: number, rotY: number, sinceLastMs: number): number {
+  if (sinceLastMs > 250) return 0;
+  const turn = Math.atan2(Math.sin(rotY - prevRotY), Math.cos(rotY - prevRotY));
+  const raw = Math.max(-4, Math.min(4, turn / Math.max(0.05, Math.min(0.1, sinceLastMs / 1000))));
+  return rate + (raw - rate) * 0.5;
+}
 
 /** Untrusted `engine` field of a car_state packet -> clean values, or null (then the sound guesses) */
 export function sanitizeRemoteEngine(raw: unknown): RemoteEngineTuple | null {
@@ -159,6 +174,8 @@ export interface RemoteCarLiveState {
   wheelSlip?: number[];
   vx: number;
   vz: number;
+  /** Turning speed (rad/s) estimated from the packets; see stepYawRate */
+  yawRate: number;
   speed: number;
   /** Sender's gear, rpm and load; null from older builds */
   engine: RemoteEngineTuple | null;
@@ -176,6 +193,9 @@ type WireMessage =
   /** Host -> guest: the same player (clientId) joined again from another tab; this one is dropped */
   | { type: 'replaced' }
   | { type: 'claim_car'; carId: string | null }
+  /** Guest -> host: get in as a passenger; the host picks the seat and answers with the roster */
+  | { type: 'claim_seat'; carId: string }
+  | { type: 'seat_rejected'; carId: string }
   | { type: 'roster'; roomCode: string; players: MultiplayerPlayer[] }
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
   | { type: 'room_full' }
@@ -264,6 +284,10 @@ export interface MultiplayerCallbacks {
   onRemoteCarState: (packet: CarStatePacket) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
   onClaimRejected: (carId: string, ownerNickname: string) => void;
+  /** No free passenger seat in that car (or no such car) */
+  onSeatRejected: (carId: string) => void;
+  /** Host: how many passengers fit in a car; 0 when there is no such car */
+  getPassengerSeats: (carId: string) => number;
   /**
    * Guest: the host published the room's layout (on join and after every accepted change).
    * `ackedEditSeq` = newest of this guest's edits (see sendLayoutEdit) already included in it.
@@ -578,6 +602,16 @@ export class MultiplayerManager {
       return true;
     }
     return false;
+  }
+
+  /** Get in as a passenger. `claimCar` (also with null) gives the seat up again */
+  public claimSeat(carId: string): void {
+    if (!this.localPeerId) return;
+    if (this.isHost) {
+      if (!this.hostProcessSeat(this.localPeerId, carId)) this.callbacks.onSeatRejected(carId);
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'claim_seat', carId } satisfies WireMessage);
+    }
   }
 
   public sendCarState(state: Omit<CarStatePacket, 'type' | 'peerId'>): void {
@@ -994,6 +1028,11 @@ export class MultiplayerManager {
           ownerNickname: owner?.nickname ?? 'Inny gracz',
         } satisfies WireMessage);
       }
+    } else if (msg.type === 'claim_seat') {
+      if (typeof msg.carId !== 'string') return;
+      if (!this.hostProcessSeat(senderId, msg.carId)) {
+        conn.send({ type: 'seat_rejected', carId: msg.carId } satisfies WireMessage);
+      }
     } else if (msg.type === 'car_state') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player || player.carId !== msg.carId) return;
@@ -1061,6 +1100,7 @@ export class MultiplayerManager {
 
     const prevCarId = player.carId;
     player.carId = carId;
+    player.ride = null; // one place per player
 
     if (prevCarId && prevCarId !== carId) {
       const pose = this.lastKnownCarPose.get(prevCarId);
@@ -1076,6 +1116,18 @@ export class MultiplayerManager {
       }
     }
 
+    this.broadcastRoster();
+    return true;
+  }
+
+  private hostProcessSeat(peerId: string, carId: string): boolean {
+    const player = this.players.find((p) => p.peerId === peerId);
+    if (!player) return false;
+    if (player.ride?.carId === carId) return true;
+    const seat = firstFreeSeat(this.callbacks.getPassengerSeats(carId), this.players.map((p) => p.ride), carId);
+    if (seat === null) return false;
+    if (player.carId) this.hostProcessClaim(peerId, null);
+    player.ride = { carId, seat };
     this.broadcastRoster();
     return true;
   }
@@ -1273,9 +1325,10 @@ export class MultiplayerManager {
   private handleGuestIncoming(msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'roster') {
-      this.players = msg.players;
+      if (!Array.isArray(msg.players)) return;
+      this.players = msg.players.map((p) => ({ ...p, ride: p.carId ? null : sanitizeRide(p.ride) }));
       if (this.roomCode) touchRoomSession(this.roomCode);
-      this.callbacks.onRosterChange([...msg.players], this.localPeerId, msg.roomCode);
+      this.callbacks.onRosterChange([...this.players], this.localPeerId, msg.roomCode);
     } else if (msg.type === 'car_state') {
       if (msg.peerId === this.localPeerId) return;
       this.callbacks.onRemoteCarState(msg);
@@ -1326,6 +1379,8 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', 'Host zamknął pokój');
     } else if (msg.type === 'claim_rejected') {
       this.callbacks.onClaimRejected(msg.carId, msg.ownerNickname);
+    } else if (msg.type === 'seat_rejected') {
+      this.callbacks.onSeatRejected(String(msg.carId));
     } else if (msg.type === 'car_damage') {
       this.damageHandler?.onRemoteDamage(msg.data);
     } else if (msg.type === 'car_hit') {
