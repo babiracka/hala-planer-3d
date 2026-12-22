@@ -600,8 +600,7 @@ function splitHeadlights(g: THREE.BufferGeometry, length: number, height: number
   return out;
 }
 
-/** By material name; the MX-5 NA has only numbers for names */
-const WINDOW_GLASS_RE = /window|vitres|translucent_glass|^material\.0(04|10)$/;
+const WINDOW_GLASS_RE = /window|vitres|translucent_glass/;
 const isWindow = (m: THREE.Material) => m.transparent && WINDOW_GLASS_RE.test(m.name.toLowerCase());
 const scanCache = new WeakMap<CarModelTemplate, BodyScan>();
 

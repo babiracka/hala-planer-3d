@@ -90,8 +90,8 @@ const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   lips: ['frontLip', 'rearLip', 'sideSkirts', 'fenders'],
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
-/** Tabs with parts to fit: not for cars without kit mounts (the MX-5 NA comes with its own kit and rims) */
-const PART_CATEGORIES: readonly TuningCategory[] = ['lips', 'aero', 'wheels'];
+/** Tabs that only change the look: not for cars without kit mounts (the MX-5 NA comes with its own kit and rims) */
+const LOOK_CATEGORIES: readonly TuningCategory[] = ['lips', 'aero', 'wheels', 'glass'];
 /** Looks-only rows (carStyle.ts), in menu order */
 const STYLE_ROWS: Partial<Record<TuningCategory, Array<[StyleChoiceKey, string]>>> = {
   wheels: [
@@ -191,7 +191,7 @@ function rowValue(row: Row, t: CarTuning): number {
   const v = t[row.key];
   // An option this car doesn't have (its kind was changed) counts as the factory one
   if (row.type === 'choice' && !row.options[Number(v)]) return 0;
-  return typeof v === 'boolean' ? (v ? 1 : 0) : v;
+  return Number(v);
 }
 
 /** Own text for the windscreen strip. Written to the car on Enter or when the field loses focus. */
@@ -245,7 +245,7 @@ interface Props {
 export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
   const categories = useMemo(
-    () => CATEGORIES.filter((c) => BODY_KIT_MOUNTS[car.kind] || !PART_CATEGORIES.includes(c.id)),
+    () => CATEGORIES.filter((c) => BODY_KIT_MOUNTS[car.kind] || !LOOK_CATEGORIES.includes(c.id)),
     [car.kind]
   );
   // The tab left open on another car may not exist here
