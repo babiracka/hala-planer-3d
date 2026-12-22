@@ -2419,6 +2419,15 @@ a.mobile-menu-item {
   z-index: 44;
 }
 
+/* Upright phone: the standings take the top, so sit just above the driving buttons */
+@media (max-width: 600px) and (orientation: portrait) {
+  .track-timer-overlay.trailer-hud {
+    top: auto;
+    bottom: 184px;
+    width: max-content;
+  }
+}
+
 .track-timer-prompt,
 .track-timer-bar {
   pointer-events: auto;
