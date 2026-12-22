@@ -26,11 +26,11 @@ import {
   TIRE_COMPOUNDS,
   TUNING_LIMITS,
   tuningPrice,
-  TURBO_OPTION,
 } from '../../utils/carTuning';
 import { KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
+import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, takesBlowOff } from '../../utils/intakes';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
@@ -46,24 +46,28 @@ interface NumRow {
 }
 interface ToggleRow {
   type: 'toggle';
-  key: 'tireStretch' | 'turbo';
+  key: 'tireStretch' | 'blowOff';
   label: string;
   hint: string;
+  /** Why the part can't be fitted right now */
+  blocked?: string;
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'intake' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey;
   label: string;
   /** Row does nothing until this body kit part is fitted */
   needs?: KitPartId;
   options: ReadonlyArray<{ label: string; hint: string; price: number }>;
+  /** Saved number of each option (default: its position) */
+  values?: readonly number[];
 }
 type Row = NumRow | ToggleRow | ChoiceRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny, geometria', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Mieszanka, rozmiar, naciąg', icon: <Disc3 size={18} /> },
-  { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, turbo', icon: <Gauge size={18} /> },
+  { id: 'engine', label: 'Napęd', sub: 'Dyferencjał, swap, dolot', icon: <Gauge size={18} /> },
   { id: 'lips', label: 'Dokładki', sub: 'Zderzaki i progi', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, spoiler, wlot', icon: <Wind size={18} /> },
 ];
@@ -74,11 +78,12 @@ const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
 const NEEDS_PART = 'Najpierw załóż część';
+const NEEDS_TURBO = 'Tylko do benzyny z turbo';
 const DIFF_ROW_LABEL = { RWD: 'Dyferencjał', AWD: 'Dyferencjał tył', FWD: 'Dyferencjał przód' } as const;
 
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
 
-function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']): Row[] {
+function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind'], swap: number, intake: number): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -122,6 +127,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
   }
   const drivetrain = CAR_DRIFT_SPECS[kind].drivetrain;
   const engines = engineOptions(kind);
+  const intakes = intakesFor(kind, swap);
   return [
     {
       type: 'choice',
@@ -131,7 +137,14 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
     },
     ...(engines.length > 0 ? [{ type: 'choice', key: 'engineSwap', label: 'Silnik', options: engines } as const] : []),
     { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
-    { type: 'toggle', key: 'turbo', label: TURBO_OPTION.label, hint: `${TURBO_OPTION.price.toLocaleString('pl-PL')} zł` },
+    { type: 'choice', key: 'intake', label: 'Dolot', options: intakes.map((i) => INTAKE_OPTIONS[i]), values: intakes },
+    {
+      type: 'toggle',
+      key: 'blowOff',
+      label: 'Blow off',
+      hint: `Z nim tsuuuu, bez niego stututu · ${BLOW_OFF_PRICE} zł`,
+      blocked: takesBlowOff(kind, swap, intake) ? undefined : NEEDS_TURBO,
+    },
     { type: 'choice', key: 'exhaust', label: 'Wydech', options: EXHAUST_OPTIONS },
   ];
 }
@@ -144,11 +157,18 @@ function rowRange(row: Row): NumericRange {
 
 function rowValue(row: Row, t: CarTuning): number {
   const v = t[row.key];
+  if (row.type === 'choice' && row.values) return Math.max(0, row.values.indexOf(Number(v)));
   // An option this car doesn't have (its kind was changed) counts as the factory one
   if (row.type === 'choice' && !row.options[Number(v)]) return 0;
   // A saved value past this car's range shows as the size that is really fitted
   if (row.type === 'num') return Math.max(row.range.min, Math.min(row.range.max, Number(v)));
   return typeof v === 'boolean' ? (v ? 1 : 0) : v;
+}
+
+/** Why the row can't be changed now, or null */
+function rowLock(row: Row, t: CarTuning): string | null {
+  if (row.type === 'choice' && row.needs && !t[row.needs]) return NEEDS_PART;
+  return (row.type === 'toggle' && row.blocked) || null;
 }
 
 interface Props {
@@ -166,7 +186,10 @@ interface Props {
  */
 export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
-  const rows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const rows = useMemo(
+    () => buildRows(category, car.id, car.kind, tuning.engineSwap, tuning.intake),
+    [category, car.id, car.kind, tuning.engineSwap, tuning.intake]
+  );
   const padHints = usePadHints();
   const [rowIdx, setRowIdx] = useState(0);
   const [error, setError] = useState<{ msg: string; n: number } | null>(null);
@@ -204,12 +227,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
         return;
       }
       if (clamped === rowValue(row, tuning)) return;
-      if (row.type === 'choice' && row.needs && !tuning[row.needs]) {
-        showError(NEEDS_PART, row.key);
+      const lock = rowLock(row, tuning);
+      if (lock) {
+        showError(lock, row.key);
         return;
       }
       const patch: Partial<CarTuning> =
-        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: clamped };
+        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: (row.type === 'choice' && row.values?.[clamped]) || clamped };
       onChange(patchTuning(car.tuning, patch, car.id));
     },
     [car.id, car.tuning, onChange, showError, tuning]
@@ -393,7 +417,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
             const frac = (value - r.min) / (r.max - r.min || 1);
             const stockFrac = (stockValue - r.min) / (r.max - r.min || 1);
             const changed = value !== stockValue;
-            const locked = row.type === 'choice' && row.needs !== undefined && !tuning[row.needs];
+            const locked = rowLock(row, tuning);
             const shaking = shakeRow && shakeRow.key === row.key;
             let display: string;
             let hint: string;
@@ -401,12 +425,12 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category, onCategoryChang
               display = row.format(value);
               hint = row.hint;
             } else if (row.type === 'toggle') {
-              display = value ? 'TAK' : 'NIE';
-              hint = row.hint;
+              display = locked ? '—' : value ? 'TAK' : 'NIE';
+              hint = locked ?? row.hint;
             } else {
               const opt = row.options[value];
               display = locked ? '—' : opt.label;
-              hint = locked ? NEEDS_PART : `${opt.hint}${opt.price ? ` · ${opt.price.toLocaleString('pl-PL')} zł` : ''}`;
+              hint = locked ?? `${opt.hint}${opt.price ? ` · ${opt.price.toLocaleString('pl-PL')} zł` : ''}`;
             }
             return (
               <div
