@@ -2,6 +2,7 @@
  * Dev-only stand-ins for testing player avatars (never active in production builds):
  * - `?poseBot=N`: N fake remote players walking around the hall, fed into `remotePlayerPosesRef`
  *   exactly like received `player_pose` packets.
+ * - `?gestureBots=1`: a row of still figures in the corridor, each repeating one gesture.
  * - `?walkBot=1`: our own pose walks a scripted corridor loop and is sent to the room as usual.
  *   Lets a two-tab test show a moving figure while the sending tab is in the background
  *   (background tabs get no animation frames, so real WASD walking stops there).
@@ -9,6 +10,7 @@
  */
 import { getGroundY } from './geometry';
 import { isLocalKnockedDown } from './playerKnockdown';
+import { GESTURES } from './playerMoves';
 import {
   applyRemotePlayerPose,
   DEFAULT_EYE_HEIGHT,
@@ -118,6 +120,29 @@ export function startPoseBots(count: number): PoseBot[] {
     });
   }
   return bots;
+}
+
+/** One figure per gesture, in a row along the corridor, facing the gate */
+export function startGestureBots(): PoseBot[] {
+  return GESTURES.map((g, i) => {
+    const peerId = `pose-bot-g-${g.id}`;
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      const t = Date.now() - start;
+      applyRemotePlayerPose({
+        peerId, x: 3, y: DEFAULT_EYE_HEIGHT, z: 2.6 + i * 1.05, rotY: Math.PI / 2,
+        mode: 'walk', speed: 0, t: performance.now(), emote: g.id, emoteT: t % (g.duration * 1000),
+      });
+    }, TICK_MS);
+    return {
+      peerId,
+      nickname: g.label,
+      stop: () => {
+        window.clearInterval(timer);
+        remotePlayerPosesRef.current.delete(peerId);
+      },
+    };
+  });
 }
 
 /**

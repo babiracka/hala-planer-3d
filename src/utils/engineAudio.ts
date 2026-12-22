@@ -8,6 +8,7 @@ import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engin
  *     -> drive gain -> waveshaper (asymmetric tanh = rasp on load)
  *   noise -> bandpass -> AM at firing rate (intake / exhaust breath) ----+
  *     -> lowpass (cutoff follows firing frequency & load) -> body resonances -> burble AM -> level -> out
+ *   diesel only: noise -> bandpass (block ring) -> AM by sharp firing pulses (combustion knock) --> out
  *   slow noise -> osc detune (no two combustion cycles are alike, so a held note never sounds static)
  *   starter motor (sawtooth, pulsing with compression) ---------------------------> out
  *   turbo whistle (sine) ----------------------------------------------------------> out
@@ -45,6 +46,14 @@ function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
       // Six-cylinder wail: 1.5 order of the revolution helps the smooth top end
       a *= 1.25;
     }
+    if (spec.layout === 'v8' && k % F !== 0) {
+      // Cross-plane crank: each bank fires unevenly, so the half orders and the 2nd order burble
+      a += (k % 4 === 0 ? 0.26 : k % 2 === 1 ? 0.15 : 0.06) / Math.pow(m + 0.4, spec.rolloff);
+    }
+    if (spec.layout === 'boxer6' && k % 3 === 0 && k % F !== 0) {
+      // Two banks of three with separate headers: a hollow beat below the six-cylinder note
+      a += 0.38 / Math.pow(m + 0.4, spec.rolloff);
+    }
     if (spec.layout === 'twoStrokeTwin' && k % F === 0 && (k / F) % 2 === 1) {
       // Ring-ding: odd multiples of the firing order stay loud (thin, buzzy pulse)
       a *= 1.5;
@@ -56,6 +65,15 @@ function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
   const wave = ctx.createPeriodicWave(real, imag);
   waveCache.set(spec, wave);
   return wave;
+}
+
+/** Combustion knock envelope of a diesel: one short spike per cylinder, none quite alike */
+function buildKnockWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
+  const F = firingOrder(spec);
+  const real = new Float32Array(HARMONICS + 1);
+  const imag = new Float32Array(HARMONICS + 1);
+  for (let k = 1; k <= HARMONICS; k++) real[k] = (k % F === 0 ? 1 : 0.16) * Math.exp(-k / (F * 7));
+  return ctx.createPeriodicWave(real, imag);
 }
 
 function getShaperCurve(): Float32Array<ArrayBuffer> {
@@ -122,9 +140,12 @@ export class EngineVoice {
   private readonly starterGain: GainNode;
   private readonly whistleOsc: OscillatorNode;
   private readonly whistleGain: GainNode;
+  /** Diesel knock, built only when a diesel plays on this voice */
+  private knockOsc: OscillatorNode | null = null;
+  private knockGain: GainNode | null = null;
   private spec: EngineSpec | null = null;
   /** Last values pushed to the graph (debug / tests) */
-  readonly debug = { level: 0, freq: 0, firing: 0, cutoff: 0, drive: 0, noise: 0, starter: 0, whistle: 0 };
+  readonly debug = { level: 0, freq: 0, firing: 0, cutoff: 0, drive: 0, noise: 0, starter: 0, whistle: 0, knock: 0 };
 
   constructor(ctx: AudioContext, buffers: CarAudioBuffers) {
     this.ctx = ctx;
@@ -248,8 +269,33 @@ export class EngineVoice {
     if (this.spec === spec) return;
     this.spec = spec;
     this.osc.setPeriodicWave(buildWave(this.ctx, spec));
+    if (spec.clatter > 0) this.setUpKnock(spec);
     this.bodyLow.frequency.setTargetAtTime(spec.bodyHz, this.ctx.currentTime, 0.05);
     this.bodyHigh.frequency.setTargetAtTime(spec.bodyHz * 4.3, this.ctx.currentTime, 0.05);
+  }
+
+  private setUpKnock(spec: EngineSpec): void {
+    const ctx = this.ctx;
+    if (!this.knockOsc) {
+      const noise = startLoop(ctx, this.buffers.white);
+      const ring = ctx.createBiquadFilter();
+      ring.type = 'bandpass';
+      ring.frequency.value = 2100;
+      ring.Q.value = 1.1;
+      const am = ctx.createGain();
+      am.gain.value = 0.06;
+      this.knockOsc = ctx.createOscillator();
+      this.knockOsc.frequency.value = 10;
+      this.knockGain = ctx.createGain();
+      this.knockGain.gain.value = 0;
+      noise.connect(ring);
+      ring.connect(am);
+      this.knockOsc.connect(am.gain);
+      am.connect(this.knockGain);
+      this.knockGain.connect(this.out);
+      this.knockOsc.start(ctx.currentTime);
+    }
+    this.knockOsc.setPeriodicWave(buildKnockWave(ctx, spec));
   }
 
   /** Push the engine state into the graph. */
@@ -296,6 +342,14 @@ export class EngineVoice {
     this.level.gain.setTargetAtTime(level, t, st.mode === 'off' ? 0.08 : TAU);
     this.noiseGain.gain.setTargetAtTime(noise, t, TAU);
 
+    // Diesel knock: rattles at idle, hardens under load, gone when the injection cuts on overrun
+    const knock =
+      spec.clatter * spec.volume * runF * (st.overrun ? 0.12 : 0.55 + 0.75 * load) * (1 - 0.3 * rpmFrac);
+    if (this.knockGain && this.knockOsc) {
+      this.knockGain.gain.setTargetAtTime(knock, t, TAU);
+      this.knockOsc.frequency.setTargetAtTime(cycle, t, 0.012);
+    }
+
     // Starter motor follows the cranking speed
     const starter = cranking ? 0.07 * spec.volume : 0;
     this.starterGain.gain.setTargetAtTime(starter, t, cranking ? 0.02 : 0.06);
@@ -318,6 +372,7 @@ export class EngineVoice {
     d.noise = noise;
     d.starter = starter;
     d.whistle = whistle;
+    d.knock = knock;
 
     // One-shots queued by the model
     if (st.pendingPops > 0) {
