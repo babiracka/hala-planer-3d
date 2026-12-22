@@ -843,6 +843,93 @@ const F11: CockpitSpec = {
   },
 };
 
+/** Sits high over a flat, upright dash; the cabin around it is our own model (scripts/build-discovery.mjs) */
+const DISCOVERY: CockpitSpec = {
+  eye: [0.39, 1.5, -0.08],
+  scale: [1, 1, 1],
+  wheel: {
+    pos: [0.39, 1.17, 0.38], tilt: 0.42, radius: 0.195, tube: 0.0165, rim: '#18191b',
+    spokes: [[12, 0.05, 0.04], [168, 0.05, 0.04], [-62, 0.04, 0.034], [-118, 0.04, 0.034]], spokeColor: '#222326',
+    hub: { w: 0.17, h: 0.13, r: 0.045, color: '#232427' }, badgeR: 0.03,
+  },
+  dash: {
+    halfWidth: 0.84, faceFrom: 3, cowlBend: 0.07, faceBend: 0.02,
+    points: [
+      { z: 0.86, y: 1.14, color: '#26272a' },
+      { z: 0.78, y: 1.165, color: '#26272a' },
+      { z: 0.64, y: 1.165, color: '#26272a' },
+      { z: 0.6, y: 1.135, color: '#2b2c30' },
+      { z: 0.595, y: 1.07, color: '#2b2c30' },
+      { z: 0.57, y: 1.0, color: '#313236' },
+      { z: 0.58, y: 0.9, color: '#313236' },
+      { z: 0.64, y: 0.78, color: '#2b2c30' },
+    ],
+  },
+  scuttle: { z: 0.93, y: 1.15, dz: 0.07, dy: 0.02 },
+  art: {
+    dial: { face: '#0e0f11', ink: '#eef0ee', red: '#e2402c' },
+    maxSpeed: 200, speedStep: 20, maxRpm: 6, redFrom: 4.5,
+    radio: { face: '#1b1c1f', lcd: '#10200f', text: '#8dff7a', lines: ['FM 98.8', 'RDS  TAPE'] },
+    climate: { face: '#1d1e21', ink: '#dfe6df' },
+    badge: 'landrover',
+  },
+  shell: {
+    // Only the simple dash and steering wheel seen from outside
+    cut: [
+      [-0.842, 0.842, 0.66, 1.15, 0.5, 0.93],
+      [0.16, 0.62, 1.0, 1.4, 0.2, 0.62],
+      [-0.14, 0.14, 0.61, 0.88, -0.3, 0.8],
+    ],
+    doorMirror: [0.84, 1.12, 1.1, 1.36, 0.55, 0.76],
+    trim: /^interior/i,
+    beltY: 1.16, floorY: 0.63, liner: '#c9c4b7', door: '#8d877a', doorInsert: '#5b574f', carpet: '#232426',
+    seatX: 0.7, seat: '#4d4a44', seatInsert: '#5b574f',
+  },
+  mirrors: {
+    center: { pos: [0.0, 1.62, 0.36], w: 0.23, h: 0.065, yaw: -0.3 },
+    left: { pos: [1.0, 1.25, 0.63], w: 0.17, h: 0.18, yaw: 0.3 },
+    right: { pos: [-1.0, 1.25, 0.66], w: 0.17, h: 0.18, yaw: -0.4 },
+    color: '#17181a',
+  },
+  needle: '#ff5a36',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.62, 0.1, { w: 0.26, y: 0.86, color: '#2b2c30' }, '#232426');
+    column(k, s.wheel, '#222326');
+    // Square binnacle: speed and revs side by side, fuel and temperature between the doors
+    k.at([0.39, 1.165, 0.575], [0.3, 0, 0], () => {
+      k.slab(0.38, 0.135, 0.01, 0.02, [0, 0, 0.006], '#0e0f11');
+      dials.dial('rpm', 0.062, 0.004, 0.054, '#6f757b');
+      dials.dial('speed', -0.062, 0.004, 0.054, '#6f757b');
+      dials.dial('auxA', 0.152, -0.012, 0.026, '#6f757b');
+      dials.dial('auxB', -0.152, -0.012, 0.026, '#6f757b');
+      k.hood(0.385, 0.125, 0.13, 0.016, '#26272a');
+    });
+    // Upright stack with square vents, radio and three knobs
+    k.at([0, 0.995, 0.55], [0.08, 0, 0], () => {
+      k.slab(0.27, 0.33, 0.1, 0.012, [0, 0, 0.045], '#1c1d20');
+      for (const x of [0.063, -0.063]) k.at([x, 0.115, -0.01], [0, 0, 0], () => k.slotVent(0.11, 0.06, '#26272a'));
+      k.at([0, 0, -0.008], [0, 0, 0], () => radioAndClimate(k, 0.23, 0.066, '#26272a', '#8f959c', 0.014, 0.026));
+    });
+    for (const x of [0.72, -0.72]) k.onDash(s.dash, x, 1.1, 0, () => k.slotVent(0.13, 0.055, '#26272a'));
+    // Passenger grab handle across the flat dash, glovebox below
+    k.onDash(s.dash, -0.42, 1.09, 0, () => {
+      k.slab(0.36, 0.03, 0.02, 0.01, [0, 0, -0.03], '#17181a');
+      for (const x of [0.17, -0.17]) k.slab(0.024, 0.03, 0.04, 0.006, [x, 0, -0.015], '#17181a');
+    });
+    k.onDash(s.dash, -0.42, 0.94, 0, () => {
+      k.slab(0.42, 0.1, 0.01, 0.01, [0, 0, 0], '#38393d');
+      k.slab(0.08, 0.02, 0.01, 0.006, [0, 0.03, -0.007], '#17181a');
+    });
+    // Main lever and the short transfer-box lever next to it
+    k.at([0, 0.86, 0.3], [0, 0, 0], () => k.shifter(0.17, '#1c1d1f', false));
+    k.at([0.07, 0.86, 0.16], [0, 0, 0], () => k.shifter(0.09, '#1c1d1f', false));
+    k.at([-0.06, 0.86, 0.04], [0, 0, 0], () => k.handbrake(0.2, '#26272a'));
+    // Round off the joint between windscreen and door lining
+    trimTube(k, [[0.85, 1.1, 0.85], [0.7, 1.76, 0.35]], 0.02, '#c9c4b7', true);
+    doors(k, 0.86, 1.0, 0.25, '#6f6a5f', '#c3c8ce');
+  },
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   bmw_e46_compact: E46,
@@ -853,6 +940,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   bmw_f11_laweta: F11,
   trabant: TRABANT,
   mini_cooper_2000: MINI,
+  land_rover_discovery_2: DISCOVERY,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

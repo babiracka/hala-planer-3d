@@ -42,6 +42,10 @@ function buildWave(ctx: BaseAudioContext, spec: EngineSpec): PeriodicWave {
       // Unequal-length headers: strong once-per-revolution order ("boxer rumble")
       a += 0.45 / Math.pow(m + 0.3, spec.rolloff);
     }
+    if (spec.layout === 'inline5' && k % F !== 0) {
+      // Odd cylinder count: every other pulse falls between two turns of the crank, a gruff off-beat warble
+      a += (k % F === 2 || k % F === 3 ? 0.24 : 0.08) / Math.pow(m + 0.4, spec.rolloff);
+    }
     if (spec.layout === 'inline6' && k % 3 === 0) {
       // Six-cylinder wail: 1.5 order of the revolution helps the smooth top end
       a *= 1.25;

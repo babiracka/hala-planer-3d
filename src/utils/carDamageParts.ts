@@ -107,7 +107,8 @@ function classify(
   z: number,
   glass: boolean,
   mirrors: MirrorBoxes,
-  mirrorFromMaterial: boolean
+  mirrorFromMaterial: boolean,
+  trunkMaxU: number
 ): number {
   const au = Math.abs(u);
   // Mirrors: the widest point of the car near the A-pillar, at shoulder height
@@ -124,7 +125,7 @@ function classify(
   if (w > 0.84 && v < 0.42) return P.frontBumper;
   if (w < -0.84 && v < 0.42) return P.rearBumper;
   if (!glass && w > 0.36 && v >= 0.42 && v < 0.78 && au < 0.82) return P.hood;
-  if (w < -0.55 && v >= 0.42 && v < 0.93 && au < 0.82) return P.trunk;
+  if (w < -0.55 && v >= 0.42 && v < 0.93 && au < trunkMaxU) return P.trunk;
   // Front doors (lower skin, plus the side window glass)
   if (au > 0.6 && w > -0.22 && w < 0.3 && v > 0.14 && v < (glass ? 0.88 : 0.64)) {
     return u > 0 ? P.doorL : P.doorR;
@@ -235,7 +236,7 @@ function hingeFor(id: DamagePartId, box: THREE.Box3): { pivot: THREE.Vector3; ax
 }
 
 /** Build the split for one car template. Load-time only (allocates freely). */
-export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
+export function buildDamageSplit(sources: DamageSplitSource[], trunkMaxU = 0.82): DamageSplit {
   const carBox = computeCarBox(sources);
   const cx = (carBox.min.x + carBox.max.x) * 0.5;
   const cz = (carBox.min.z + carBox.max.z) * 0.5;
@@ -305,7 +306,7 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
       const iz = (b.min.z + b.max.z) * 0.5;
       islandPart.set(
         root,
-        classify((ix - cx) / halfW, (iy - minY) / height, (iz - cz) / halfL, ix, iy, iz, glass, mirrors, mirrorFromMaterial)
+        classify((ix - cx) / halfW, (iy - minY) / height, (iz - cz) / halfL, ix, iy, iz, glass, mirrors, mirrorFromMaterial, trunkMaxU)
       );
     });
 
@@ -324,7 +325,7 @@ export function buildDamageSplit(sources: DamageSplitSource[]): DamageSplit {
         const x = (_a.x + _b.x + _c.x) / 3;
         const y = (_a.y + _b.y + _c.y) / 3;
         const z = (_a.z + _b.z + _c.z) / 3;
-        part = classify((x - cx) / halfW, (y - minY) / height, (z - cz) / halfL, x, y, z, glass, mirrors, mirrorFromMaterial);
+        part = classify((x - cx) / halfW, (y - minY) / height, (z - cz) / halfL, x, y, z, glass, mirrors, mirrorFromMaterial, trunkMaxU);
       }
       const bucket = buckets[part + 1];
       bucket.push(ia, ib, ic);

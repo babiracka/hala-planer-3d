@@ -47,6 +47,7 @@ export const CAR_TURN_RADIUS: Partial<Record<ObjectKind, number>> = {
   bmw_e46_coupe: 5.25,
   subaru_forester_mk2: 5.25,
   bmw_f11_laweta: 5.65,
+  land_rover_discovery_2: 5.7,
 };
 
 /** Transform local (lx, lz) point to world (wx, wz) for car pose (x, z, rotY) */

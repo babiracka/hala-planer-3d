@@ -13,7 +13,7 @@ import { EngineSwapId, fittedEngine } from './engineSwaps';
  * rev limiter, idle hunting, and start / stall sequences.
  */
 
-export type EngineLayout = 'inline4' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin';
+export type EngineLayout = 'inline4' | 'inline5' | 'inline6' | 'boxer4' | 'boxer6' | 'v8' | 'twoStrokeTwin';
 export type GearboxKind = 'manual' | 'cvt';
 
 export interface EngineSpec {
@@ -115,6 +115,33 @@ const BOGDAN_DIESEL: EngineSpec = {
   popChance: 0,
   turbo: 0.35,
   clatter: 0.8,
+};
+
+/** Land Rover's own five-cylinder: gruff, knocking, pulls from idle and is done by 4500 */
+const TD5: EngineSpec = {
+  ...BASE,
+  name: 'Land Rover Td5 2.5 R5 diesel',
+  layout: 'inline5',
+  cylinders: 5,
+  bodyHz: 118,
+  idleRpm: 760,
+  redlineRpm: 4500,
+  limiterRpm: 4850,
+  revRate: 3400,
+  lugBelow: 0.32,
+  shiftAt: 0.86,
+  shiftTime: 1.15,
+  crankTime: 1.05,
+  volume: 0.95,
+  rasp: 0.42,
+  brightness: 2.7,
+  uneven: 0.34,
+  rolloff: 1.15,
+  burble: 0.16,
+  breath: 0.3,
+  popChance: 0,
+  turbo: 0.3,
+  clatter: 1,
 };
 
 /** Factory engines */
@@ -228,6 +255,7 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   },
   // 530d Touring towing rig ("Bogdan"): slow-revving diesel six behind an 8-speed automatic
   bmw_f11_laweta: BOGDAN_DIESEL,
+  land_rover_discovery_2: TD5,
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -310,6 +338,8 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   sr20det: { ...BASE, name: 'Nissan SR20DET', bodyHz: 220, idleRpm: 850, redlineRpm: 7000, limiterRpm: 7200, revRate: 8200, volume: 0.92, rasp: 0.6, brightness: 4.2, uneven: 0.16, breath: 0.48, popChance: 0.5, turbo: 0.9 },
   n57top: { ...BOGDAN_DIESEL, name: 'BMW N57 3.0 R6 biturbo diesel', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
+  td5tuned: { ...TD5, name: 'Land Rover Td5 2.5 R5, big turbo', redlineRpm: 4700, limiterRpm: 5000, revRate: 4000, volume: 1.05, rasp: 0.55, breath: 0.4, turbo: 0.75 },
+  rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
 };
 
 const FALLBACK_SPEC: EngineSpec = { ...BASE, name: 'Generic I4' };

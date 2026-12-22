@@ -312,6 +312,17 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     hood: { z0: 1.25, fit: [0.8423, -0.1798, -0.1164, -0.1504, -0.128], z: 1.24, scoop: [0.18, 0.34, 0.065], nostrilX: 0.29 },
     wing: { x: 0.32, y: 1.336, z: -1.33, height: 0.16, back: 0.12, span: 1.28 },
   },
+  land_rover_discovery_2: {
+    // The rear outline is the bumper's: the spare wheel hangs behind it
+    front: { y: 0.42, line: [[0, 2.31], [0.3, 2.304], [0.55, 2.29], [0.725, 2.275], [0.85, 2.239], [0.92, 2.159], [0.94, 2.08], [0.945, 2.02]] },
+    rear: { y: 0.44, line: [[0, -2.208], [0.35, -2.206], [0.65, -2.2], [0.805, -2.196], [0.902, -2.161], [0.945, -2.09], [0.95, -2.01]] },
+    sill: { y: 0.41, line: [[0.892, -0.533], [0.893, 0.2], [0.889, 1.007]] },
+    tail: [[0, 1.87, -2.06, 1.885], [0.2, 1.87, -2.06, 1.885], [0.4, 1.868, -2.06, 1.883], [0.55, 1.861, -2.06, 1.874], [0.62, 1.852, -2.06, 1.865]],
+    tailDepth: 0.13,
+    roof: true,
+    hood: { z0: 1.55, fit: [1.1219, -0.0646, -0.0378, 0, 0], z: 1.45, scoop: [0.24, 0.42, 0.07], nostrilX: 0.38 },
+    wing: { x: 0.4, y: 1.882, z: -1.86, height: 0.18, back: 0.12, span: 1.5 },
+  },
 };
 
 /** Blade top + endplates above the blade centre line */
