@@ -63,6 +63,7 @@ import { DriftEffects } from './objects/DriftEffects';
 import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
@@ -85,15 +86,15 @@ import {
 } from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
-import { TorPoznan } from './TorPoznan';
-import { isPoznanSide, POZNAN_ARRIVALS, resolvePoznanBarriers } from '../utils/poznanTrack';
+import { AwayWorld } from './S67Road';
+import { isInPoznan } from '../utils/poznanTrack';
+import { isAway, resolveAwayBarriers } from '../utils/s67';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
-  finishPoznanTrip,
+  finishTripHome,
   POZNAN_RETURN_SPOTS,
-  type PoznanTrip,
   resetPoznanTravel,
-  takePoznanTrip,
+  takeTripHome,
   trackPoznanPresence,
 } from '../utils/poznanTravel';
 import { PaintBayTracker } from './objects/PaintContainer';
@@ -752,27 +753,38 @@ const WalkthroughController: React.FC<{
   const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
   const drivingKind = objects.find((o) => o.id === drivingCarId)?.kind ?? null;
 
-  /** Car last driven at Tor Poznań: comes back to the hall together with its driver on foot */
-  const poznanCarId = useRef<string | null>(null);
+  /** Car last driven outside the estate: comes back to the hall together with its driver on foot */
+  const awayCarId = useRef<string | null>(null);
 
-  /** First free place for a car (or a walker) on arrival at the track / in the yard */
-  const findTripSpot = useCallback((trip: PoznanTrip, car: SceneObject | null) => {
-    const spots = trip === 'track' ? POZNAN_ARRIVALS : POZNAN_RETURN_SPOTS;
+  /** First free place in the yard for a car (or a walker) coming home */
+  const findHomeSpot = useCallback((car: SceneObject | null) => {
     const spec = CATALOG[car?.kind ?? 'bmw_e46_coupe'];
-    return spots.find((s) => !checkCarDrivingCollision(
+    return POZNAN_RETURN_SPOTS.find((s) => !checkCarDrivingCollision(
       car?.id ?? '', s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6,
       objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
-    )) ?? spots[0];
+    )) ?? POZNAN_RETURN_SPOTS[0];
   }, [remoteCarStatesRef]);
 
-  /** Carry out a transfer to / from Tor Poznań: the driven car (or the walker) turns up at a free spot there */
-  const carryOutTrip = useCallback((trip: PoznanTrip) => {
+  /** Park a car in the yard. Its model is moved by hand too: React skips it when the spot is where it last parked */
+  const parkCarAtHome = useCallback((car: SceneObject, spot: { x: number; z: number; rotY: number }) => {
+    updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+    const grp = carGroupRefs.current[car.id];
+    if (!grp) return;
+    const spec = CATALOG[car.kind];
+    const pose = computeCarRoadPose(spot.x, spot.z, spot.rotY, spec.length, spec.width, exitPose.current);
+    grp.position.set(spot.x, pose.y, spot.z);
+    grp.rotation.order = 'YXZ';
+    grp.rotation.set(pose.pitch, spot.rotY, pose.roll);
+  }, []);
+
+  /** The short way home from the S67 or Tor Poznań: the driven car (or the walker) turns up in the yard */
+  const carryOutTripHome = useCallback(() => {
     const driven = drivingCarIdRef.current;
     const live = remoteCarStatesRef?.current;
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
-    const own = objectsRef.current.find((o) => o.id === (driven ?? poznanCarId.current));
-    const car = own && (driven || (trip === 'hall' && isPoznanSide(own.x) && !live?.has(own.id))) ? own : null;
-    const spot = findTripSpot(trip, car);
+    const own = objectsRef.current.find((o) => o.id === (driven ?? awayCarId.current));
+    const car = own && (driven || (isAway(own.x, own.z) && !live?.has(own.id))) ? own : null;
+    const spot = findHomeSpot(car);
     if (car && driven) {
       driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
       updateSurfaceContact(driveState.current, CATALOG[car.kind]);
@@ -782,19 +794,19 @@ const WalkthroughController: React.FC<{
       smoothDriftLookYaw.current = 0;
       chaseCamInitialized.current = false;
     } else {
-      if (car) updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+      if (car) parkCarAtHome(car, spot);
       const [x, z] = clampWalkthroughPosition(spot.x + 2.4, spot.z, 0.35, gateOpenRef.current);
       // Else the outside camera would put us back where the gesture started
       endGestureView(camera);
       camera.position.set(x, getGroundY(x, z) + 1.7, z);
       yaw.current = 0;
     }
-    poznanCarId.current = trip === 'track' ? driven : null;
+    awayCarId.current = null;
     resetTrackTimer();
     stopPoznanTimer();
     requestShadowMapUpdate(3);
-    finishPoznanTrip();
-  }, [camera, remoteCarStatesRef, findTripSpot]);
+    finishTripHome();
+  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
 
   /** Leave the first-person cabin: hide it, restore the car's own model and the normal lens */
   const hideCockpit = useCallback(() => {
@@ -1137,11 +1149,10 @@ const WalkthroughController: React.FC<{
           rotationY: ds.rotY,
         });
       }
-      // Leaving the walk at Tor Poznań: nobody could fetch the car from there later
-      const left = objectsRef.current.find((o) => o.id === poznanCarId.current);
-      if (left && (left.id === activeId || (isPoznanSide(left.x) && !remoteCarStatesRef?.current?.has(left.id)))) {
-        const spot = findTripSpot('hall', left);
-        updateObjRef.current(left.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+      // Leaving the walk outside the estate: nobody could fetch the car from there later
+      const left = objectsRef.current.find((o) => o.id === awayCarId.current);
+      if (left && (left.id === activeId || (isAway(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
+        parkCarAtHome(left, findHomeSpot(left));
       }
       driftFxRef.current.active = false;
       closeWheel(false);
@@ -1165,7 +1176,7 @@ const WalkthroughController: React.FC<{
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
-  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findTripSpot, remoteCarStatesRef]);
+  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, parkCarAtHome, remoteCarStatesRef]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -1204,15 +1215,16 @@ const WalkthroughController: React.FC<{
       }
     }
 
-    // === TOR POZNAŃ: transfer there / back, presence for the HUD ===
-    const trip = isLocalKnockedDown() ? null : takePoznanTrip();
-    if (trip) carryOutTrip(trip);
+    // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
+    if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
     const drivenId = driveState.current.carId;
     if (drivenId) {
-      trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
-      if (isPoznanSide(driveState.current.x)) poznanCarId.current = drivenId;
+      trackPoznanPresence(driveState.current.x, driveState.current.z);
+      if (isAway(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
+      // Driven home: from now on it is an ordinary car of the estate
+      else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
-      trackPoznanPresence(camera.position.x, camera.position.z, false);
+      trackPoznanPresence(camera.position.x, camera.position.z);
     }
 
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
@@ -1470,10 +1482,10 @@ const WalkthroughController: React.FC<{
               spec.length,
               gateOpenRef.current
             ),
-          // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the Tor Poznań barriers
+          // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of the S67 and Tor Poznań
           (d) => {
-            if (!isPoznanSide(d.x)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
-            const hit = resolvePoznanBarriers(d, stepX, stepZ, spec.width, spec.length);
+            if (!isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            const hit = resolveAwayBarriers(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
             return hit;
@@ -1687,7 +1699,7 @@ const WalkthroughController: React.FC<{
       }
 
       // Update Tor Krzywa entry-chute prompt & roundabout lap timer (zero React overhead)
-      if (isPoznanSide(ds.x)) stepPoznanTimer(ds.x, ds.z, performance.now());
+      if (isInPoznan(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now());
       else stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 
       // Detect pulling up to Bogdan's trailer near the hall -> show "Jedź na Krzywą [G]" prompt
@@ -1696,7 +1708,7 @@ const WalkthroughController: React.FC<{
         (bogdanRuntime.phase === 'idle' || bogdanRuntime.phase === 'prompt')
       ) {
         const bogdan = objectsRef.current.find((o) => o.kind === 'bmw_f11_laweta');
-        if (bogdan && bogdan.x < 10 && !isPoznanSide(bogdan.x)) {
+        if (bogdan && bogdan.x < 10 && !isAway(bogdan.x, bogdan.z)) {
           // Use the live articulated trailer deck position for proximity detection
           const tx = bogdanRuntime.trailerDeckX;
           const tz = bogdanRuntime.trailerDeckZ;
@@ -2194,6 +2206,15 @@ export const Scene: React.FC<SceneProps> = React.memo(({
           drivingCarId={drivingCarId}
         />
       )}
+      {playerAvatars && (
+        <ChatBubbles
+          players={playerAvatars.players}
+          localPeerId={playerAvatars.localPeerId}
+          drivingCarId={drivingCarId}
+          objects={objects}
+          carGroupRefs={carGroupRefs}
+        />
+      )}
       <KnockdownDirector
         objects={objects}
         gateOpen={gateOpen}
@@ -2246,7 +2267,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         inMultiplayer={Boolean(playerAvatars && playerAvatars.players.length > 1)}
       />
 
-      <TorPoznan cameraMode={cameraMode} />
+      <AwayWorld cameraMode={cameraMode} />
 
       <NightLights
         objects={objects}

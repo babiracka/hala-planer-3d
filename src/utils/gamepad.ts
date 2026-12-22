@@ -5,7 +5,6 @@ import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
-import { getPoznanTravel } from './poznanTravel';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
 
@@ -182,7 +181,7 @@ function keyFor(b: number, c: PadContext): string | null {
 
   if (c.drivingCarId) {
     const bogdan = getBogdanShuttleSnapshot().phase;
-    const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt' || getPoznanTravel().roadPrompt;
+    const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
     switch (b) {
       case X: return 'KeyC';
@@ -199,7 +198,7 @@ function keyFor(b: number, c: PadContext): string | null {
         if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
         return null;
       case LEFT: return inPaintBay ? 'KeyZ' : null;
-      case RIGHT: return bogdan === 'prompt' ? 'KeyP' : inPaintBay ? 'KeyX' : null;
+      case RIGHT: return inPaintBay ? 'KeyX' : null;
       default: return null;
     }
   }
