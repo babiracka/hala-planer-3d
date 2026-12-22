@@ -344,7 +344,7 @@ function getOrBuildCarTemplate(
       : FIXED_WHEEL_PART_RE.test(meshName) || FIXED_WHEEL_PART_RE.test(matName)
         ? 'fixed'
         : 'rim';
-    for (const part of splitGeometryByWheel(baked, wheelZones, isTire)) {
+    for (const part of splitGeometryByWheel(baked, wheelZones, wheelPart)) {
       routeBakedGeometry(part.geometry, mat, meshName, part.wheelIndex, wheelPart);
     }
   };
