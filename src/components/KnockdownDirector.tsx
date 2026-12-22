@@ -27,6 +27,7 @@ import {
 } from '../utils/playerKnockdown';
 import { localHeading, localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
+import { updateWalkObstacles } from '../utils/walkCollision';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
 
 const HIT_RADIUS = 0.3;
@@ -38,6 +39,7 @@ const pos: [number, number] = [0, 0];
 
 interface KnockdownDirectorProps {
   objects: SceneObject[];
+  liftHeight: number;
   gateOpen: boolean;
   /** Walking around in the walkthrough: not driving, not on the sofa, not in the planner */
   onFoot: boolean;
@@ -53,7 +55,7 @@ interface KnockdownDirectorProps {
  * during the flight (it is otherwise never drawn: the walkthrough is first person).
  */
 export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
-  objects, gateOpen, onFoot, drivingCarId, driftFxRef, remoteCarStatesRef, players, localPeerId,
+  objects, liftHeight, gateOpen, onFoot, drivingCarId, driftFxRef, remoteCarStatesRef, players, localPeerId,
 }) => {
   const rig = useRef<AvatarRig>(null);
   const prev = useRef({ valid: false, x: 0, z: 0 });
@@ -75,6 +77,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   useFrame(({ camera }, delta) => {
     const remoteCars = remoteCarStatesRef?.current;
     updateCarThreats(delta, objects, drivingCarId, driftFxRef.current, remoteCars);
+    updateWalkObstacles(objects, remoteCars, liftHeight);
     if (import.meta.env.DEV) hitPoseBots(gateOpen);
 
     const me = localPlayerPose;
@@ -84,9 +87,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
         detectCarContact(p.x, p.z, me.x, me.z, HIT_RADIUS, contact);
         if (contact.kind === 'hit' && !isLocalImmune()) {
           startLocalKnockdown(
-            createKnockdownEvent(contact, me.x, me.z, localHeading() + Math.PI, gateOpen),
-            objects,
-            remoteCars
+            createKnockdownEvent(contact, me.x, me.z, localHeading() + Math.PI, gateOpen)
           );
         } else if (contact.kind === 'push' && !me.frozen) {
           clampWalkthroughPosition(
@@ -105,7 +106,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
 
     const r = rig.current;
     if (!r) return;
-    prepareStandSpot(objects, remoteCars);
+    prepareStandSpot();
     const flying = sampleLocalKnockdown(view.yaw + Math.PI, pose);
     if (flying) {
       applyFlightPose(r, pose);
