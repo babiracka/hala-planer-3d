@@ -162,7 +162,7 @@ function findMirrorBoxes(sources: DamageSplitSource[], cx: number, halfW: number
 }
 
 /** Union-find over vertices joined by triangles; returns the island root of every vertex */
-function islandsByVertex(index: THREE.BufferAttribute | null, vertexCount: number, triCount: number): Int32Array {
+export function islandsByVertex(index: THREE.BufferAttribute | null, vertexCount: number, triCount: number): Int32Array {
   const parent = new Int32Array(vertexCount);
   for (let i = 0; i < vertexCount; i++) parent[i] = i;
   const find = (i: number): number => {
