@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { IBL_HOLDER } from '../../utils/lighting';
+import { trailerLights } from '../../utils/carLights';
 import { bogdanRuntime } from '../../utils/bogdanShuttle';
 
 const TRAILER_MODEL_URL = '/models/car_trailer.glb';
@@ -70,6 +71,14 @@ export const ArticulatedTrailer: React.FC = React.memo(() => {
   useEffect(() => {
     kinRef.current.initialized = false;
   }, []);
+
+  // Tail lights: repeated from the towing car by NightLights
+  useEffect(() => {
+    trailerLights.model = trailerClone;
+    return () => {
+      if (trailerLights.model === trailerClone) trailerLights.model = null;
+    };
+  }, [trailerClone]);
 
   useFrame(() => {
     const hitch = hitchRef.current;

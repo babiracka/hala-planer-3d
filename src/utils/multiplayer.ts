@@ -104,6 +104,8 @@ export interface CarStatePacket {
   speed: number;
   /** [gear, rpm, load 0..1] for the engine sound. Missing from older builds; see sanitizeRemoteEngine */
   engine?: RemoteEngineTuple;
+  /** Bits: 1 brake, 2 reverse. Left out when both are off; see sanitizeCarLights */
+  lights?: number;
 }
 
 export type RemoteEngineTuple = [gear: number, rpm: number, load: number];
@@ -156,6 +158,8 @@ export interface RemoteCarLiveState {
   speed: number;
   /** Sender's gear, rpm and load; null from older builds */
   engine: RemoteEngineTuple | null;
+  /** Brake / reverse light bits (carLights.ts), 0 from older builds */
+  lights: number;
   lastUpdateMs: number;
 }
 
