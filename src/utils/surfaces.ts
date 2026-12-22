@@ -3,7 +3,8 @@ import { citySurfaceAt } from '../city/cityWorld';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { PAINT_PAD_RECT } from './paintContainer';
-import { isPoznanSide, poznanGroundAt, type PoznanGround } from './poznanTrack';
+import type { PoznanGround } from './poznanTrack';
+import { awayGroundAt, isAway } from './s67';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -346,7 +347,7 @@ if (typeof window !== 'undefined') {
 
 /** Surface type under world point (x, z). Zero-allocation, safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
-  if (isPoznanSide(x, z)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
+  if (isAway(x, z)) return POZNAN_SURFACE[awayGroundAt(x, z)];
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];
     if (x >= zone.xMin && x <= zone.xMax && z >= zone.zMin && z <= zone.zMax) {

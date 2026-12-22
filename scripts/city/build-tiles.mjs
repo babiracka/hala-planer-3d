@@ -12,11 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
+import { isKept, KEPT_RECTS, POZNAN_FLAT } from '../../src/city/bounds.ts';
 import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_MARKED, L_ONEWAY, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { raiseBridges } from './decks.mjs';
 import { buildGrid, loadTerrain } from './heights.mjs';
 import { buildGraph, route } from './route.mjs';
+import { layS67 } from './s67-heights.mjs';
 
 const [, , input, nmtDir, outDir, ...opts] = process.argv;
 const SLICE = opts.includes('--slice');
@@ -26,7 +27,7 @@ const RYNEK = lonLatToHall(17.0322, 51.1097);
 const GATE = [43, 100];
 
 console.time('read');
-const { ways, rels, trees } = v8.deserialize(fs.readFileSync(input));
+let { ways, rels, trees } = v8.deserialize(fs.readFileSync(input));
 const byId = new Map(ways.map((w) => [w.id, w]));
 console.timeEnd('read');
 
@@ -99,14 +100,14 @@ function densify(p, step = 150) {
   }
   return out;
 }
-/** Remove the parts of a line that lie on the hall's own map */
+/** Remove the parts of a line that lie on the hall's own map or the circuit */
 function cutSite(p) {
   const out = [];
   let cur = null;
   for (let i = 0; i + 3 < p.length; i += 2) {
     const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
     let free = [[0, 1]];
-    for (const r of SITE_RECTS) {
+    for (const r of KEPT_RECTS) {
       const c = clipSeg(ax, az, bx, bz, r);
       if (c) free = free.flatMap(([a, b]) => [[a, Math.min(b, c[0])], [Math.max(a, c[1]), b]].filter(([u, v]) => v - u > 1e-6));
     }
@@ -234,7 +235,7 @@ function addBuilding(t, outer, holes, id, part = false) {
   outer = simplifyRing(outer, 0.15);
   if (areaOf(outer) < 6 || outer.length < 6) { skippedTiny++; return; }
   const c = bbox(outer), cx = (c[0] + c[2]) / 2, cz = (c[1] + c[3]) / 2;
-  if (isOnSite(cx, cz)) return;
+  if (isKept(cx, cz)) return;
   if (part && !heightTag(t)) return;
   (part ? parts : buildings).push({ id, part, t, outer, holes: holes.map((h) => simplifyRing(h, 0.15)).filter((h) => areaOf(h) > 6), size, cx, cz, box: c, h: heightTag(t) });
 }
@@ -267,6 +268,19 @@ for (const r of rels) {
   if (!r.tags.building && areaKind(r.tags) < 0) continue;
   for (const { outer, holes } of assemble(r)) if (r.tags.building) addBuilding(r.tags, outer, holes, -r.id); else addArea(r.tags, outer, holes);
 }
+const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
+const way = route(buildGraph(ways), GATE, RYNEK);
+console.log(`corridor: ${way.names.join(' > ')}`);
+const grunwaldzki = ways.filter((w) => w.tags.name === 'most Grunwaldzki' && w.tags.highway === 'secondary').map((w) => project(w.ll))[0];
+const treePts = project(trees); // single trees and rows of them
+for (const w of ways) {
+  if (w.tags.natural !== 'tree_row') continue;
+  const p = project(w.ll);
+  for (let i = 0; i + 3 < p.length; i += 2) { const n = Math.max(1, Math.round(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 9)); for (let k = 0; k < n; k++) treePts.push(p[i] + ((p[i + 2] - p[i]) * (k + 0.5)) / n, p[i + 1] + ((p[i + 3] - p[i + 1]) * (k + 0.5)) / n); }
+}
+// The raw map takes most of the memory and is done with
+ways = rels = trees = null;
+byId.clear();
 console.timeEnd('features');
 
 // --- terrain, bridges ---------------------------------------------------------
@@ -297,9 +311,16 @@ for (const w of roadWays) if (w.kind >= LINE.service && !(w.flags & L_BRIDGE)) f
 const relief = buildGrid(terrain, isWater, (x, z) => paved.has(Math.round(x / 20) * 65536 + Math.round(z / 20)));
 console.timeEnd('terrain');
 console.time('decks');
-const raise = raiseBridges(roadWays, relief.at, terrain.fine, (x, z) => (isWater(x, z) ? relief.at(x, z) : null));
+// Streets on dikes and river banks, where the 20 m terrain falls short of the real one, get their own height too
 for (const w of roadWays) {
-  const { pts, y, ...l } = w;
+  if (w.kind < LINE.service || w.flags & L_BRIDGE) continue;
+  const p = densify(w.pts, 10);
+  for (let i = 0; i < p.length; i += 2) if (terrain.fine(p[i], p[i + 1]) - relief.at(p[i], p[i + 1]) > 0.5) { w.pts = p; w.bank = true; break; }
+}
+const raise = raiseBridges(roadWays, relief.at, terrain.fine, (x, z) => (isWater(x, z) ? relief.at(x, z) : null));
+const s67 = layS67(new URL('./s67-line.json', import.meta.url), new URL('../../src/utils/s67Route.ts', import.meta.url), roadWays, relief, isWater);
+for (const w of roadWays) {
+  const { pts, y, bank, ...l } = w;
   if (!y) { for (const p of cutSite(densify(simplify(pts, 0.12)))) lines.push({ ...l, pts: p }); continue; }
   // Every 10 m, never under the terrain; stretches level with it are ordinary lines
   const q = [pts[0], pts[1]], h = [y[0]];
@@ -308,7 +329,7 @@ for (const w of roadWays) {
     for (let k = 1; k <= n; k++) { q.push(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n); h.push(y[i - 1] + ((y[i] - y[i - 1]) * k) / n); }
   }
   const over = h.map((v, i) => { const g = relief.at(q[i * 2], q[i * 2 + 1]); h[i] = Math.max(v, g + 0.02); return v - g; });
-  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.03 || over[i] > 0.03) && !isOnSite((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
+  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.03 || over[i] > 0.03) && !isKept((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
   for (let i = 1; i < h.length;) {
     const deck = up(i), from = i - 1;
     while (i < h.length && up(i) === deck) i++;
@@ -408,7 +429,7 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
 // Most Grunwaldzki: two granite portals and the suspension bands, on the axis of the mapped roadway
 {
   const level = Math.max(...roadWays.filter((w) => w.name === 'most Grunwaldzki' && w.y).flatMap((w) => w.y));
-  const span = ways.filter((w) => w.tags.name === 'most Grunwaldzki' && w.tags.highway === 'secondary').map((w) => project(w.ll))[0];
+  const span = grunwaldzki;
   if (span) {
     const [ax, az, bx, bz] = [span[0], span[1], span.at(-2), span.at(-1)], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
     const box = (along, across, len, wid, h, minHeight, wall) => {
@@ -424,13 +445,12 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
 }
 
 // --- which tiles ------------------------------------------------------------
-const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
 const wanted = new Set(), key = (i, j) => `${i}_${j}`;
 const addAround = (x, z, r) => { for (let i = Math.floor((x - r) / T); i <= Math.floor((x + r) / T); i++) for (let j = Math.floor((z - r) / T); j <= Math.floor((z + r) / T); j++) wanted.add(key(i, j)); };
-const way = route(buildGraph(ways), GATE, RYNEK);
-console.log(`corridor: ${way.names.join(' > ')}`);
 for (const [x, z] of way.pts) addAround(x, z, 560);
 addAround(10, -70, 1000);
+for (let i = 0; i < s67.points.length; i += 20) addAround(...s67.points[i], 560);
+for (let x = POZNAN_FLAT[0]; x <= POZNAN_FLAT[2]; x += 250) for (let z = POZNAN_FLAT[1]; z <= POZNAN_FLAT[3]; z += 250) addAround(x, z, 560);
 if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);
 else {
   for (const ring of admin) {
@@ -448,12 +468,6 @@ const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Ma
 
 // --- trees: mapped ones, rows, and a scatter in the woods ------------------
 const rand = (() => { let a = 20261222; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
-const treePts = project(trees);
-for (const w of ways) {
-  if (w.tags.natural !== 'tree_row') continue;
-  const p = project(w.ll);
-  for (let i = 0; i + 3 < p.length; i += 2) { const n = Math.max(1, Math.round(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 9)); for (let k = 0; k < n; k++) treePts.push(p[i] + ((p[i + 2] - p[i]) * (k + 0.5)) / n, p[i + 1] + ((p[i + 3] - p[i + 1]) * (k + 0.5)) / n); }
-}
 const MAX_WOOD = 420;
 
 // --- write ------------------------------------------------------------------
@@ -468,11 +482,25 @@ for (const b of buildings) {
   if (b.whole) b.ground = b.whole.ground;
   const g = []; for (let i = 0; i < b.outer.length; i += 2) g.push(relief.at(b.outer[i], b.outer[i + 1]));
   // Next to a river the coarse terrain dips to the water: the building stays on its real ground
-  b.ground ??= Math.max(relief.at(b.cx, b.cz), isOnSite(b.cx, b.cz) ? 0 : Math.min(terrain.fine(b.cx, b.cz), Math.max(...g) + 3)); b.drop = Math.max(0, b.ground - Math.min(...g)) + 0.3;
+  b.ground ??= Math.max(relief.at(b.cx, b.cz), isKept(b.cx, b.cz) ? 0 : Math.min(terrain.fine(b.cx, b.cz), Math.max(...g) + 3)); b.drop = Math.max(0, b.ground - Math.min(...g)) + 0.3;
 }
+// Nothing sticks out of the S67
+let cleared = 0;
+{
+  const gone = new Set();
+  for (const b of buildings) {
+    const o = b.outer, top = b.ground + b.h + b.roofHeight + 1.6;
+    let hit = false;
+    for (let i = 0, j = o.length - 2; i < o.length && !hit; j = i, i += 2) { const n = Math.ceil(Math.hypot(o[i] - o[j], o[i + 1] - o[j + 1]) / 6) || 1; for (let k = 0; k < n && !hit; k++) hit = top > s67.above(o[j] + ((o[i] - o[j]) * k) / n, o[j + 1] + ((o[i + 1] - o[j + 1]) * k) / n, 1); }
+    if (hit) { gone.add(b); if (!b.part) cleared++; }
+  }
+  for (const b of buildings) if (b.whole && gone.has(b.whole)) gone.add(b);
+  for (let i = buildings.length - 1; i >= 0; i--) if (gone.has(buildings[i])) buildings.splice(i, 1);
+}
+const treeFits = (x, z) => !(relief.at(x, z) + 9 > s67.above(x, z, 2));
 for (const b of buildings) bin(b.box, 0, (t, i, j) => t.buildings.push([b, Math.floor(b.cx / T) === i && Math.floor(b.cz / T) === j]));
 for (const b of buildings) { const i = Math.floor(b.cx / T), j = Math.floor(b.cz / T), t = tiles.get(key(i, j)); if (t && !t.buildings.some((q) => q[0] === b)) t.buildings.push([b, true]); }
-for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isOnSite(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
+for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isKept(treePts[i], treePts[i + 1]) && treeFits(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
 console.timeEnd('bin');
 
 console.time('write');
@@ -486,7 +514,7 @@ for (const [k, t] of tiles) {
   const local = (r) => { const out = new Array(r.length); for (let q = 0; q < r.length; q += 2) { out[q] = r[q] - ox; out[q + 1] = r[q + 1] - oz; } return out; };
   // Ground: the tile less the hall's map, as rectangles
   let cells = [rect];
-  for (const s of SITE_RECTS) cells = cells.flatMap(([a, b, c, d]) => {
+  for (const s of KEPT_RECTS) cells = cells.flatMap(([a, b, c, d]) => {
     const [p, q, r, u] = [Math.max(a, s[0]), Math.max(b, s[1]), Math.min(c, s[2]), Math.min(d, s[3])];
     if (p >= r || q >= u) return [[a, b, c, d]];
     return [[a, b, p, d], [r, b, c, d], [p, b, r, q], [p, u, r, d]].filter(([x0, z0, x1, z1]) => x1 - x0 > 0.01 && z1 - z0 > 0.01);
@@ -515,7 +543,7 @@ for (const [k, t] of tiles) {
     const q = bbox(a.rings[0]), n = Math.min(left, Math.round(areaOf(a.rings[0]) / 110));
     for (let c = 0, tries = 0; c < n && tries < n * 6; tries++) {
       const x = q[0] + rand() * (q[2] - q[0]), z = q[1] + rand() * (q[3] - q[1]);
-      if (!inRing(x, z, a.rings[0]) || a.rings.slice(1).some((h) => inRing(x, z, h))) continue;
+      if (!inRing(x, z, a.rings[0]) || a.rings.slice(1).some((h) => inRing(x, z, h)) || !treeFits(x + ox, z + oz)) continue;
       t.trees.push(x + ox, z + oz); c++; left--;
     }
   }
@@ -562,6 +590,17 @@ function crosses([ax, az, bx, bz], ring) {
 // Tile list as rows: { x index: "z indices" }, plus a stamp that renews cached tiles after a rebuild
 const rows = {}, edge = {};
 for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) ? rows : edge)[i] ??= []).push(j);
+// Main roads, railways and large waters for the zoomed-out map: whole metres, 12 m tolerance
+{
+  const round = (p) => p.map((v) => Math.round(v)), inWorld = (p) => core.has(key(Math.floor(p[0] / T), Math.floor(p[1] / T)));
+  const pick = (test) => roadWays.filter((w) => test(w) && inWorld(w.pts)).map((w) => round(simplify(w.pts, 12)));
+  const main = roadWays.filter((w) => w.kind >= LINE.secondary && inWorld(w.pts));
+  fs.writeFileSync(path.join(outDir, 'overview.json'), JSON.stringify({
+    roads: main.map((w) => [Math.round(w.width), ...round(simplify(w.pts, 12))]), rails: pick((w) => w.kind === LINE.rail && lengthOf(w.pts) > 150),
+    water: areas.filter((a) => a.kind === AREA.water && a.a > 15000 && inWorld(a.outer)).map((a) => round(simplifyRing(a.outer, 12))),
+  }));
+}
+function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
 fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows, edge }));
 console.timeEnd('write');
-console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, skippedTiny, brokenRings, withParts });
+console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, clearedForS67: cleared, skippedTiny, brokenRings, withParts });

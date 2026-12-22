@@ -2,8 +2,8 @@ import { CITY_BOUNDS, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
-import { clampPoznanWalker, isPoznanSide } from './poznanTrack';
 import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
+import { clampAwayWalker, isAwayOpen } from './s67';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -40,7 +40,7 @@ export const RAMP_SLOPE_RAD = Math.atan2(HALL_ELEVATION, RAMP_LENGTH);
  * the city: its terrain and bridges). Under and on a bridge the level near `nearY` counts, by default the player's.
  */
 export function getGroundY(x: number, z: number, nearY?: number): number {
-  if (!isOnSite(x, z) && !isPoznanSide(x, z)) return cityHeightAt(x, z, nearY === undefined ? undefined : nearY + HALL_ELEVATION) - HALL_ELEVATION;
+  if (!isOnSite(x, z)) return cityHeightAt(x, z, nearY === undefined ? undefined : nearY + HALL_ELEVATION) - HALL_ELEVATION;
   if (x >= -0.25 && x <= 24.5 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
     return 0;
   }
@@ -258,7 +258,8 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
-  if (isPoznanSide(x, z)) return clampPoznanWalker(x, z, radius, out);
+  // On the S67 (at its level) or at the circuit; also just short of the edge, or nobody could walk across it
+  if (isAwayOpen(x, z)) return clampAwayWalker(x, z, radius, out);
   clampR = radius;
   clampX = Math.max(CITY_BOUNDS.X_MIN + radius, Math.min(CITY_BOUNDS.X_MAX - radius, x));
   clampZ = Math.max(CITY_BOUNDS.Z_MIN + radius, Math.min(CITY_BOUNDS.Z_MAX - radius, z));

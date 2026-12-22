@@ -5,7 +5,6 @@ import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
-import { isPoznanSide } from '../utils/poznanTrack';
 import { isOnSite } from './bounds';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
@@ -215,7 +214,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     l.z = z;
 
     const awake = loader.current?.awake ?? false;
-    const outside = !isOnSite(x, z) && !isPoznanSide(x, z);
+    const outside = !isOnSite(x, z);
     const near = exitDistance(x, z);
     // The race track (x > 60) lies next to an exit, but one leaves only along the street
     const wanted = cameraMode === 'walkthrough' && (outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));

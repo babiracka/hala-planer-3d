@@ -2,7 +2,8 @@ import { isInWorld, isOnSite } from '../city/bounds';
 import { hitsCityWall } from '../city/cityWorld';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
-import { isInPoznan, isPoznanSide, POZNAN_BOXES } from './poznanTrack';
+import { POZNAN_BOXES } from './poznanTrack';
+import { isAway, isAwayOpen } from './s67';
 import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
@@ -473,9 +474,9 @@ export function checkWallDrivingCollision(
   length: number,
   gateOpen: boolean
 ): boolean {
-  const poznan = isPoznanSide(x, z);
-  if (poznan ? !isInPoznan(x, z) : !isInWorld(x, z)) return true;
-  if (!poznan && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
+  const away = isAway(x, z);
+  if (away ? !isAwayOpen(x, z) : !isInWorld(x, z)) return true;
+  if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
 
   const hw = width * 0.5;
   const hl = length * 0.5;
@@ -493,7 +494,7 @@ export function checkWallDrivingCollision(
 
   fillRectCorners(_carA, x, z, cos, sin, hw, hl);
 
-  const walls = poznan ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  const walls = away ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   for (let i = 0; i < walls.length; i++) {
     if (obbOverlapsAabb(_carA, xMin, xMax, zMin, zMax, cos, -sin, sin, cos, walls[i])) {
       return true;

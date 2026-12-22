@@ -1,18 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import type { CameraMode } from '../types';
-import { HALL_ELEVATION } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
-import { createAsphaltRoadTextures, createGrassTextures } from '../utils/textures';
-import { getPoznanTravel, POZNAN_ROAD_SIGN } from '../utils/poznanTravel';
 import {
-  isPoznanSide,
+  POZNAN_ACCESS,
+  POZNAN_ACCESS_HALF_WIDTH,
+  POZNAN_ACCESS_X,
   POZNAN_BARRIERS,
   POZNAN_BOARD,
-  POZNAN_BOUNDS,
   POZNAN_CORNER_SIGNS,
   POZNAN_GANTRY,
   POZNAN_GRAVEL,
@@ -33,76 +30,21 @@ import {
   POZNAN_TREES,
   poznanOffset,
 } from '../utils/poznanTrack';
+import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
-import { registerWeatherMaterials } from './WeatherEffects';
+import {
+  addSign, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
+  type AwayMaterials, type P2, type Sign,
+} from './roadKit';
 
 /**
  * Tor Poznań: everything that is drawn of the circuit, generated from the centreline (poznanTrack.ts).
  *
- * Built on the first visit and hidden as a whole while the camera is elsewhere, so it costs nothing at the
- * hall. Ground = one mesh per material for the whole lap; barriers and trees in chunks for frustum culling.
+ * Built when the player first drives out onto the S67 and hidden as a whole beyond the fog (S67Road.tsx), so it
+ * costs nothing at the hall. Ground = one mesh per material for the whole lap; barriers and trees in chunks for frustum culling.
  */
 
-/** World position of the group; geometry is relative to it, which keeps coordinates small */
-const OX = POZNAN_START.x;
-const Y0 = -HALL_ELEVATION;
-/** Ground layers (m, relative to the ground), at least 2 cm apart; polygonOffset separates them far away */
-const Y_GRASS = -0.16;
-const Y_GRAVEL = -0.1;
-const Y_PADDOCK = -0.1;
-const Y_PIT = -0.07;
-const Y_ROAD = -0.04;
-const Y_PAINT = -0.015;
-
-type P2 = readonly [number, number];
-
-/** Collects horizontal quads with vertex colours and world-space UVs */
-class GroundBuilder {
-  private pos: number[] = [];
-  private uv: number[] = [];
-  private col: number[] = [];
-  private c = new THREE.Color();
-
-  constructor(private tile: number) {}
-
-  /**
-   * Corners in world X/Z, any winding; heights per corner or one for all. `along` = the way of the road at
-   * a-b and at c-d (m): then the texture runs along it and only its unmarked band is used, as on Tor Krzywa.
-   */
-  quad(
-    a: P2, b: P2, c: P2, d: P2, y: number | readonly [number, number, number, number], color = '#ffffff',
-    along?: readonly [number, number]
-  ): void {
-    this.c.set(color);
-    const p = [a, b, c, d];
-    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    // Counter-clockwise seen from above
-    for (const n of area < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
-      this.pos.push(p[n][0] - OX, typeof y === 'number' ? y : y[n], p[n][1]);
-      if (along) this.uv.push(along[n < 2 ? 0 : 1] / this.tile, n === 0 || n === 3 ? 0.1 : 0.4);
-      else this.uv.push((p[n][0] - OX) / this.tile, p[n][1] / this.tile);
-      this.col.push(this.c.r, this.c.g, this.c.b);
-    }
-  }
-
-  rect(x0: number, x1: number, z0: number, z1: number, y: number, color?: string): void {
-    this.quad([x0, z0], [x1, z0], [x1, z1], [x0, z1], y, color);
-  }
-
-  /** Strip beside the centreline between samples i and i + 1, from offset d0 to d1 (both ends may differ) */
-  strip(i: number, a0: number, a1: number, b0: number, b1: number, y: number, color?: string): void {
-    this.quad(poznanOffset(i, a0), poznanOffset(i, a1), poznanOffset(i + 1, b1), poznanOffset(i + 1, b0), y, color);
-  }
-
-  build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeVertexNormals();
-    return g;
-  }
-}
+const ACCESS = resample(POZNAN_ACCESS, 8);
 
 function buildGround() {
   const road = new GroundBuilder(12);
@@ -148,6 +90,20 @@ function buildGround() {
     const [ax, az] = POZNAN_PIT_LANE[i];
     const [bx, bz] = POZNAN_PIT_LANE[i + 1];
     road.quad([ax - hw, az], [ax + hw, az], [bx + hw, bz], [bx - hw, bz], Y_PIT, '#c9c9c9', [az, bz]);
+  }
+  // Road in from the S67, level across the start straight
+  for (let i = 0; i < ACCESS.length - 1; i++) {
+    const side = (n: number, d: number): P2 => {
+      const p = ACCESS[Math.max(0, n - 1)];
+      const q = ACCESS[Math.min(ACCESS.length - 1, n + 1)];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      return [ACCESS[n][0] - ((q[1] - p[1]) / l) * d, ACCESS[n][1] + ((q[0] - p[0]) / l) * d];
+    };
+    const h = POZNAN_ACCESS_HALF_WIDTH;
+    road.quad(side(i, -h), side(i, h), side(i + 1, h), side(i + 1, -h), Y_PIT - 0.015, '#cfcfcf', [i * 8, i * 8 + 8]);
+    if (ACCESS[i][0] > POZNAN_START.x - 14) continue;
+    for (const d of [h - 0.25, 0.25 - h]) paint.quad(side(i, d - 0.07), side(i, d + 0.07), side(i + 1, d + 0.07), side(i + 1, d - 0.07), Y_PAINT, '#eef0ee');
+    if (i % 2) paint.quad(side(i, -0.07), side(i, 0.07), side(i + 1, 0.07), side(i + 1, -0.07), Y_PAINT, '#eef0ee');
   }
   const pad = POZNAN_PADDOCK;
   base.rect(pad.xMin, pad.xMax, pad.zMin, pad.zMax, Y_PADDOCK, '#9a9c99');
@@ -208,6 +164,8 @@ const LAMPS: ReadonlyArray<P2> = [
   ...POZNAN_CORNER_SIGNS.map((s): P2 => [s.x, s.z]),
 ];
 const LAMP_H = 9;
+/** Welcome board, facing cars that come from the S67 */
+const ENTRANCE = { x: POZNAN_ACCESS_X + 11, z: POZNAN_START.z + 420 };
 
 function buildBuildings(): THREE.BufferGeometry {
   const b = new MergedGeometryBuilder();
@@ -255,6 +213,7 @@ function buildBuildings(): THREE.BufferGeometry {
   const board = at(POZNAN_BOARD);
   b.addBox(0.3, 5.4, board.d + 0.3, board.x, 4, board.z, '#2a3037');
   for (const z of [-7, 0, 7]) b.addBox(0.4, 4, 0.4, board.x, 1.5, board.z + z, '#3a4048');
+  for (const x of [-3, 3]) b.addBox(0.2, 4.2, 0.2, ENTRANCE.x - OX + x, 2, ENTRANCE.z, '#3a4048');
   for (const c of POZNAN_CORNER_SIGNS) b.addBox(0.1, 2.2, 0.1, c.x - OX, 1, c.z, '#5b6269');
   for (const [x, z] of LAMPS) b.addCylinder(0.07, 0.12, LAMP_H, 6, x - OX, LAMP_H / 2 - 0.2, z, '#6b7279');
   return b.build();
@@ -295,36 +254,6 @@ function makeSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface Sign {
-  plane: THREE.BufferGeometry;
-  /** Rectangle of the sign canvas: left, top, right, bottom (0..1, y down) */
-  uv: readonly [number, number, number, number];
-}
-
-/** Plane facing +Z before rotation, showing a rectangle of the sign canvas */
-function addSign(out: Sign[], w: number, h: number, x: number, y: number, z: number, rotY: number, u0: number, v0: number, u1: number, v1: number): void {
-  const plane = new MergedGeometryBuilder({ vertexColors: false, keepUv: true }).addPlane(w, h, x, y, z, undefined, 0, rotY, 0).build();
-  out.push({ plane, uv: [u0, v0, u1, v1] });
-}
-
-function mergeSigns(signs: Sign[]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const uv: number[] = [];
-  for (const { plane: g, uv: [u0, v0, u1, v1] } of signs) {
-    const src = g.getAttribute('uv');
-    pos.push(...(g.getAttribute('position').array as Float32Array));
-    nor.push(...(g.getAttribute('normal').array as Float32Array));
-    for (let i = 0; i < src.count; i++) uv.push(u0 + (u1 - u0) * src.getX(i), 1 - v1 + (v1 - v0) * src.getY(i));
-    g.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return out;
-}
-
 function buildSigns(): THREE.BufferGeometry {
   const parts: Sign[] = [];
   const z = POZNAN_START.z;
@@ -332,6 +261,8 @@ function buildSigns(): THREE.BufferGeometry {
   addSign(parts, 5.8, 1.4, 0, 5.6, z + 0.17, 0, 0, 0, 1, 0.5);
   addSign(parts, 5.8, 1.4, 0, 5.6, z - 0.17, Math.PI, 0, 0, 1, 0.5);
   addSign(parts, 19.6, 4.9, POZNAN_BOARD.xMax - OX + 0.02, 4.1, (POZNAN_BOARD.zMin + POZNAN_BOARD.zMax) / 2, Math.PI / 2, 0, 0, 1, 0.5);
+  // Welcome board beside the road in
+  addSign(parts, 7.2, 1.8, ENTRANCE.x - OX, 3.4, ENTRANCE.z + 0.12, 0, 0, 0, 1, 0.5);
   for (const s of POZNAN_CORNER_SIGNS) {
     const n = s.corner - 1;
     const u = (n % 7) * (146 / 1024);
@@ -341,81 +272,21 @@ function buildSigns(): THREE.BufferGeometry {
   return mergeSigns(parts);
 }
 
-function buildTreeGeometry(): THREE.BufferGeometry {
-  const b = new MergedGeometryBuilder();
-  b.addCylinder(0.14, 0.24, 2.6, 5, 0, 1.1, 0, '#6a5038');
-  // Pine-like: this is the wood around Przeźmierowo, a tall trunk with the crown on top
-  b.addCylinder(0, 1.7, 2.4, 7, 0, 3.1, 0, '#e8efe4');
-  b.addCylinder(0, 1.3, 2.1, 7, 0, 4.4, 0, '#ffffff');
-  b.addCylinder(0, 0.85, 1.7, 6, 0, 5.6, 0, '#f3f8ef');
-  return b.build();
-}
-
-/** Trees grouped into map squares, one instanced mesh each, so squares out of view are skipped */
-function buildTrees(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh[] {
-  const cells = new Map<string, (typeof POZNAN_TREES)[number][]>();
-  for (const t of POZNAN_TREES) {
-    const key = `${Math.floor((t.x - OX) / 300)}|${Math.floor(t.z / 300)}`;
-    cells.set(key, [...(cells.get(key) ?? []), t]);
-  }
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const col = new THREE.Color();
-  return [...cells.values()].map((list) => {
-    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
-    list.forEach((t, i) => {
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.tone * 6.28);
-      m.compose(p.set(t.x - OX, 0, t.z), q, s.set(t.scale, t.scale * (0.9 + t.tone * 0.4), t.scale));
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, col.setHSL(0.27 + t.tone * 0.05, 0.32, 0.2 + t.tone * 0.08));
-    });
-    mesh.castShadow = true;
-    mesh.computeBoundingSphere();
-    return mesh;
-  });
-}
-
-function pbr(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }, layer: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    map: tex.map, normalMap: tex.normalMap, roughnessMap: tex.roughnessMap, roughness: 0.96,
-    polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer * 4, ...extra,
-  });
-}
-
-/** How far the meadow reaches past the region: just beyond the fog */
-const MEADOW_PAD = 520;
-
-const Circuit: React.FC = () => {
+export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) => {
   const lampsOn = useRef<THREE.Group>(null);
 
   const a = useMemo(() => {
     const ground = buildGround();
-    const flat = (layer: number) =>
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer * 4 });
-    const mats = {
-      grass: pbr(createGrassTextures(1, 1), 3, { roughness: 0.98 }),
-      road: pbr(createAsphaltRoadTextures(1), -1, { vertexColors: true }),
-      base: flat(0),
-      paint: flat(-2),
-      solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
-      trees: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
-      signs: new THREE.MeshStandardMaterial({ map: makeSignTexture(), roughness: 0.6 }),
-    };
-    // The meadow's UVs are in metres / 6, like the lawns of the estate
-    const B = POZNAN_BOUNDS;
-    const meadow = new GroundBuilder(6);
-    meadow.rect(B.X_MIN - MEADOW_PAD, B.X_MAX + MEADOW_PAD, B.Z_MIN - MEADOW_PAD, B.Z_MAX + MEADOW_PAD, Y_GRASS);
+    const signMat = new THREE.MeshStandardMaterial({ map: makeSignTexture(), roughness: 0.6 });
     const treeGeom = buildTreeGeometry();
     const poolTex = makeGradientTexture('pool');
     return {
-      ground, mats, meadow: meadow.build(), barriers: buildBarriers(), buildings: buildBuildings(), signs: buildSigns(),
-      treeGeom, trees: buildTrees(treeGeom, mats.trees), poolTex, poolMat: additive(poolTex, '#ffd9a8'),
+      ground, signMat, barriers: buildBarriers(), buildings: buildBuildings(), signs: buildSigns(),
+      treeGeom, trees: buildTrees(POZNAN_TREES, treeGeom, mats.trees), poolTex, poolMat: additive(poolTex, '#ffd9a8'),
       headMat: new THREE.MeshBasicMaterial({ color: '#ffe9c8', toneMapped: false }),
       plane: new THREE.PlaneGeometry(1, 1), head: new THREE.BoxGeometry(0.7, 0.14, 0.7),
     };
-  }, []);
+  }, [mats]);
 
   const lamps = useMemo(() => {
     const pools = new THREE.InstancedMesh(a.plane, a.poolMat, LAMPS.length);
@@ -434,16 +305,12 @@ const Circuit: React.FC = () => {
   }, [a]);
 
   useEffect(() => {
-    const m = a.mats;
-    const unregister = registerWeatherMaterials({ ground: [m.road, m.paint, m.base], grass: [m.grass, m.trees], roof: [m.solid] });
     requestShadowMapUpdate(2);
     return () => {
-      unregister();
       Object.values(a.ground).forEach((g) => g.dispose());
-      [a.meadow, a.buildings, a.signs, a.treeGeom, a.plane, a.head, ...a.barriers].forEach((g) => g.dispose());
-      m.signs.map?.dispose();
-      Object.values(m).forEach((mat) => mat.dispose());
-      [a.poolTex, a.poolMat, a.headMat, ...a.trees, lamps.pools, lamps.heads].forEach((d) => d.dispose());
+      [a.buildings, a.signs, a.treeGeom, a.plane, a.head, ...a.barriers].forEach((g) => g.dispose());
+      a.signMat.map?.dispose();
+      [a.signMat, a.poolTex, a.poolMat, a.headMat, ...a.trees, lamps.pools, lamps.heads].forEach((d) => d.dispose());
     };
   }, [a, lamps]);
 
@@ -457,14 +324,13 @@ const Circuit: React.FC = () => {
 
   return (
     <group position={[OX, Y0, 0]}>
-      <mesh geometry={a.meadow} material={a.mats.grass} receiveShadow />
-      <mesh geometry={a.ground.base} material={a.mats.base} receiveShadow />
-      <mesh geometry={a.ground.road} material={a.mats.road} receiveShadow />
-      <mesh geometry={a.ground.paint} material={a.mats.paint} receiveShadow />
-      <mesh geometry={a.buildings} material={a.mats.solid} castShadow receiveShadow />
-      <mesh geometry={a.signs} material={a.mats.signs} />
+      <mesh geometry={a.ground.base} material={mats.base} receiveShadow />
+      <mesh geometry={a.ground.road} material={mats.road} receiveShadow />
+      <mesh geometry={a.ground.paint} material={mats.paint} receiveShadow />
+      <mesh geometry={a.buildings} material={mats.solid} castShadow receiveShadow />
+      <mesh geometry={a.signs} material={a.signMat} />
       {a.barriers.map((g, i) => (
-        <mesh key={i} geometry={g} material={a.mats.solid} castShadow receiveShadow />
+        <mesh key={i} geometry={g} material={mats.solid} castShadow receiveShadow />
       ))}
       {a.trees.map((t, i) => (
         <primitive key={i} object={t} />
@@ -474,55 +340,5 @@ const Circuit: React.FC = () => {
         <primitive object={lamps.heads} />
       </group>
     </group>
-  );
-};
-
-/** Gantry over ul. Mikołaja Reja where the way to Tor Poznań begins; drawn only from nearby */
-const RoadSign: React.FC = () => {
-  const ref = useRef<THREE.Group>(null);
-  const { frame, board, mats } = useMemo(() => {
-    const s = POZNAN_ROAD_SIGN;
-    const mid = (s.x0 + s.x1) / 2;
-    const b = new MergedGeometryBuilder();
-    for (const x of [s.x0, s.x1]) b.addBox(0.24, 6, 0.24, x, 3, 0, '#59616a');
-    b.addBox(s.x1 - s.x0, 0.18, 0.18, mid, 5.9, 0, '#59616a');
-    const parts: Sign[] = [];
-    addSign(parts, 5.6, 1.4, mid, 5.1, 0.06, 0, 0, 0, 1, 0.5);
-    addSign(parts, 5.6, 1.4, mid, 5.1, -0.06, Math.PI, 0, 0, 1, 0.5);
-    return {
-      frame: b.build(),
-      board: mergeSigns(parts),
-      mats: {
-        frame: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
-        board: new THREE.MeshStandardMaterial({ map: makeSignTexture(), roughness: 0.6 }),
-      },
-    };
-  }, []);
-  useFrame(({ camera }) => {
-    if (ref.current) {
-      ref.current.visible = Math.abs(camera.position.z - POZNAN_ROAD_SIGN.z) < 170 && Math.abs(camera.position.x - 34) < 170;
-    }
-  });
-  return (
-    <group ref={ref} position={[0, Y0, POZNAN_ROAD_SIGN.z]} visible={false}>
-      <mesh geometry={frame} material={mats.frame} castShadow />
-      <mesh geometry={board} material={mats.board} />
-    </group>
-  );
-};
-
-export const TorPoznan: React.FC<{ cameraMode: CameraMode }> = React.memo(({ cameraMode }) => {
-  const [built, setBuilt] = useState(false);
-  const ref = useRef<THREE.Group>(null);
-  useFrame(({ camera }) => {
-    const here = cameraMode === 'walkthrough' && isPoznanSide(camera.position.x, camera.position.z);
-    if (!built && (here || getPoznanTravel().trip === 'track')) setBuilt(true);
-    if (ref.current) ref.current.visible = here;
-  });
-  return (
-    <>
-      <RoadSign />
-      <group ref={ref} visible={false}>{built && <Circuit />}</group>
-    </>
   );
 });

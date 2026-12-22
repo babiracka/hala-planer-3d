@@ -49,6 +49,8 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
+import { ChatPanel } from './components/ui/ChatPanel';
+import { useRoomChat } from './utils/useRoomChat';
 import { OnFootControls } from './components/ui/OnFootControls';
 import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
@@ -59,7 +61,6 @@ import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
 import { CityHud } from './city/CityHud';
 import { getPoznanTravel, POZNAN_RETURN_SPOTS, subscribePoznanTravel } from './utils/poznanTravel';
-import { isPoznanSide } from './utils/poznanTrack';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -817,6 +818,7 @@ export function App() {
           existing.isDrifting = packet.isDrifting;
           existing.rearWheelSlip = packet.rearWheelSlip;
           existing.frontWheelSlip = packet.frontWheelSlip;
+          existing.wheelSlip = packet.wheelSlip;
           existing.vx = packet.vx;
           existing.vz = packet.vz;
           existing.speed = packet.speed;
@@ -837,6 +839,7 @@ export function App() {
             isDrifting: packet.isDrifting,
             rearWheelSlip: packet.rearWheelSlip,
             frontWheelSlip: packet.frontWheelSlip,
+            wheelSlip: packet.wheelSlip,
             vx: packet.vx,
             vz: packet.vz,
             speed: packet.speed,
@@ -982,6 +985,14 @@ export function App() {
     localPeerId: mpLocalPeerId,
     roomCode: mpRoomCode,
     remoteCarStatesRef,
+  });
+
+  const sendChat = useRoomChat({
+    managerRef: mpManagerRef,
+    players: mpPlayers,
+    localPeerId: mpLocalPeerId,
+    roomCode: mpRoomCode,
+    status: mpStatus,
   });
 
   // Remote drivers send their pose ~20x/s while seated. If a player goes silent (crashed tab,
@@ -1458,6 +1469,9 @@ export function App() {
           speakingPeerIds={voice.speaking}
         />
         <VoiceHudChip voice={voice} localPeerId={mpLocalPeerId} inRoom={Boolean(mpRoomCode)} />
+        {(mpStatus === 'connected' || mpStatus === 'reconnecting') && mpRoomCode !== null && !workshop.car && (
+          <ChatPanel isMobile={isMobile} localPeerId={mpLocalPeerId} onSend={sendChat} />
+        )}
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />

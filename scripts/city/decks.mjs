@@ -26,6 +26,8 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
     }
   }
   const G = P.map(([x, z]) => ground(x, z)), H = Float64Array.from(G);
+  const banks = new Set();
+  for (const w of ways) if (w.bank && w.n) for (const i of w.n) { const f = fine(...P[i]); if (f - G[i] > 0.4) { H[i] = Math.max(H[i], f); banks.add(i); } }
   const bridges = ways.filter((w) => w.n && w.flags & L_BRIDGE);
   const onBridge = new Uint8Array(P.length);
   for (const w of bridges) for (const i of w.n) onBridge[i] = 1;
@@ -76,6 +78,7 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
   };
   const levels = [...new Set(bridges.map((w) => w.layer))].sort((p, q) => p - q);
   let lifted = 0;
+  spread(banks); // over the dips between them and down to the streets that join
   for (const level of levels) {
     const mine = bridges.filter((w) => w.layer === level), sources = new Set(mine.flatMap((w) => w.n));
     spread(sources);
