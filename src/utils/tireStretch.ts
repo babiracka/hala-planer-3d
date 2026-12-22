@@ -2,20 +2,26 @@ import * as THREE from 'three';
 import type { RigWheel, WheelRig } from './wheelRig';
 
 /**
- * Stretched tyre ("naciąg"): the bead stays seated on the rim lip while the tread is narrower than
- * the rim, so the sidewalls run as a straight slant from the lip to the tread edge. A plain scale of
- * the tyre can't do that (it pulls the bead off the lip together with the tread), so the tyre's
- * vertices are remapped once per tuning change. Same meshes, no extra draw calls.
+ * Tyre shape for any size other than the factory one. The bead always stays on the rim, so a plain
+ * scale of the tyre can't be used (it moves the bead together with the tread): the tyre's vertices
+ * are remapped between the rim and the new outer radius, once per tuning change. Same meshes, no
+ * extra draw calls.
+ * With stretch ("naciąg") the tread is narrower than the rim, so the sidewalls run as a straight
+ * slant from the lip to the tread edge.
  *
  * Wheel space: axle along X, hub at the origin, wheel round in YZ (see splitGeometryByWheel).
  */
-export interface TireStretchShape {
+export interface TireShape {
   /** Rim scale along the axle and radially (what `wheel.rim.scale` gets) */
   rimWidth: number;
   rimRadial: number;
-  /** Tread width and outer diameter relative to the stock tyre */
+  /** Rim radius relative to the factory rim (the tyre's bead follows it) */
+  growth: number;
+  /** Tread width relative to the stock tyre */
   treadWidth: number;
-  outer: number;
+  /** Outer radius (m) */
+  outerR: number;
+  stretched: boolean;
 }
 
 /** Envelope samples between the bead (0) and the outer radius (1) */
@@ -25,6 +31,8 @@ const SHOULDER = 0.8;
 /** The bead sits just inside the lip, so the lip stays visible and no gap opens between the facets */
 const BEAD_X = 0.97;
 const BEAD_R = 0.985;
+/** Unstretched tyre: lowest height where the sidewall may reach the tyre's full width */
+const MIN_BULGE = 0.12;
 
 /** One side of the wheel (index 0 = -X, 1 = +X), stock size */
 interface SideProfile {
@@ -34,9 +42,14 @@ interface SideProfile {
   envelope: number[];
 }
 
-interface WheelProfile {
+/** Stock wheel measured on the model (m) */
+export interface WheelProfile {
   rInner: number;
   rOuter: number;
+  /** Outer radius of the rim */
+  rimR: number;
+  /** Tyre width */
+  width: number;
   sides: [SideProfile, SideProfile];
 }
 
@@ -52,7 +65,11 @@ function eachVertex(group: THREE.Group, visit: (x: number, r: number) => void): 
 function measureWheel(wheel: RigWheel): WheelProfile | null {
   let rInner = Infinity;
   let rOuter = 0;
-  eachVertex(wheel.tire, (_x, r) => {
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  eachVertex(wheel.tire, (x, r) => {
+    xMin = Math.min(xMin, x);
+    xMax = Math.max(xMax, x);
     rInner = Math.min(rInner, r);
     rOuter = Math.max(rOuter, r);
   });
@@ -97,7 +114,19 @@ function measureWheel(wheel: RigWheel): WheelProfile | null {
     }
     return { lipX, lipR, envelope };
   };
-  return { rInner, rOuter, sides: [measureSide(-1), measureSide(1)] };
+  return { rInner, rOuter, rimR, width: xMax - xMin, sides: [measureSide(-1), measureSide(1)] };
+}
+
+const profiles = new WeakMap<WheelRig, Array<WheelProfile | null>>();
+
+/** Stock wheel sizes; measured once, before any tyre is reshaped, so changes never add up */
+export function getWheelProfiles(rig: WheelRig): Array<WheelProfile | null> {
+  let list = profiles.get(rig);
+  if (!list) {
+    list = rig.wheels.map(measureWheel);
+    profiles.set(rig, list);
+  }
+  return list;
 }
 
 function sample(values: number[], s: number): number {
@@ -106,16 +135,26 @@ function sample(values: number[], s: number): number {
   return values[i] + (values[i + 1] - values[i]) * (f - i);
 }
 
-function buildStretchedGeometry(
+function buildTireGeometry(
   stock: THREE.BufferGeometry,
   profile: WheelProfile,
-  shape: TireStretchShape
+  shape: TireShape
 ): THREE.BufferGeometry {
   const { rInner, rOuter } = profile;
   const height = rOuter - rInner;
-  const outerR = rOuter * shape.outer;
+  const { outerR } = shape;
   // Per side: bead radius and the width factor by section height
   const sides = profile.sides.map((side) => {
+    if (!shape.stretched) {
+      // From the rim's width at the bead to the tyre's own where the stock sidewall is widest
+      const widest = Math.max(...side.envelope);
+      const bulge = Math.max(side.envelope.findIndex((half) => half >= widest * 0.98) / BINS, MIN_BULGE);
+      const factor = side.envelope.map((_half, i) => {
+        const s = Math.min(i / BINS / bulge, 1);
+        return shape.rimWidth + (shape.treadWidth - shape.rimWidth) * s;
+      });
+      return { beadR: rInner * shape.growth, factor };
+    }
     const beadX = side.lipX * shape.rimWidth * BEAD_X;
     const treadX = Math.min(sample(side.envelope, SHOULDER) * shape.treadWidth, beadX);
     const factor = side.envelope.map((half, i) => {
@@ -162,15 +201,15 @@ function buildStretchedGeometry(
   return out;
 }
 
-interface StretchState {
+interface ShapeState {
   key: string;
   /** Meshes with a swapped geometry and the shared template geometry to put back */
   swapped: Array<{ mesh: THREE.Mesh; stock: THREE.BufferGeometry }>;
 }
 
-const states = new WeakMap<WheelRig, StretchState>();
+const states = new WeakMap<WheelRig, ShapeState>();
 
-/** Puts the shared stock tyres back and frees this car's stretched copies */
+/** Puts the shared stock tyres back and frees this car's reshaped copies */
 export function releaseTireStretch(rig: WheelRig): void {
   const state = states.get(rig);
   if (!state) return;
@@ -182,23 +221,26 @@ export function releaseTireStretch(rig: WheelRig): void {
 }
 
 /**
- * Swaps the car's tyres for stretched ones, or back to stock with `shape` = null. Rebuilds only when
- * the shape changes (dragging camber or ride height costs nothing). The stretched geometry has its
+ * Swaps the car's tyres for reshaped ones (one shape per wheel, null = stock tyre). Rebuilds only
+ * when a shape changes (dragging camber or ride height costs nothing). The new geometry has its
  * final size, so such a wheel needs `wheel.tire.scale` = 1.
  */
-export function applyTireStretch(rig: WheelRig, shape: TireStretchShape | null): void {
-  const key = shape ? [shape.rimWidth, shape.rimRadial, shape.treadWidth, shape.outer].join('|') : '';
+export function applyTireShapes(rig: WheelRig, shapes: Array<TireShape | null>): void {
+  const key = shapes.some(Boolean) ? JSON.stringify(shapes) : '';
   if ((states.get(rig)?.key ?? '') === key) return;
+  const wheelProfiles = getWheelProfiles(rig);
   releaseTireStretch(rig);
-  if (!shape) return;
-  const state: StretchState = { key, swapped: [] };
+  if (!key) return;
+  const state: ShapeState = { key, swapped: [] };
   for (const wheel of rig.wheels) {
-    const profile = measureWheel(wheel);
+    const profile = wheelProfiles[wheel.index];
+    const shape = shapes[wheel.index];
+    if (!profile || !shape) continue;
     for (const child of wheel.tire.children) {
       const mesh = child as THREE.Mesh;
-      if (!profile || !mesh.isMesh) continue;
+      if (!mesh.isMesh) continue;
       const stock = mesh.geometry;
-      mesh.geometry = buildStretchedGeometry(stock, profile, shape);
+      mesh.geometry = buildTireGeometry(stock, profile, shape);
       state.swapped.push({ mesh, stock });
     }
   }

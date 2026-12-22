@@ -48,6 +48,7 @@ import { DrivingCameraView } from './utils/driftPhysics';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
+import { GameMap } from './components/ui/map/GameMap';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -66,6 +67,7 @@ import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
+import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
@@ -184,6 +186,7 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const [mapOpen, setMapOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
@@ -1317,7 +1320,16 @@ export function App() {
     drivingCarId,
     sitting: Boolean(sittingSofaId),
     enterWalkthrough: () => handleCameraModeChange('walkthrough'),
-    onConnected: () => showToast(cameraMode === 'walkthrough' ? 'Pad podłączony' : 'Pad podłączony. Przycisk Menu: spacer po hali'),
+    onConnected: (device) =>
+      showToast(
+        device === 'wheel'
+          ? 'Kierownica podłączona'
+          : device === 'new-wheel'
+            ? 'Wykryto kierownicę lub inny kontroler. Ustaw go przyciskiem „Kierownica”'
+            : cameraMode === 'walkthrough'
+              ? 'Pad podłączony'
+              : 'Pad podłączony. Przycisk Menu: spacer po hali'
+      ),
   });
 
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
@@ -1457,6 +1469,8 @@ export function App() {
           playerAvatars={playerAvatars}
         />
 
+        <WheelPanel />
+
         <MultiplayerPanel
           open={mpOpen}
           isMobile={isMobile}
@@ -1506,7 +1520,20 @@ export function App() {
           />
         )}
 
-        {isMobileDriving && drivingCar && (
+        <GameMap
+          showMinimap={cameraMode === 'walkthrough'}
+          isMobile={isMobile}
+          open={mapOpen}
+          onOpenChange={setMapOpen}
+          objects={objects}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
+
+        {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
+        {isMobileDriving && drivingCar && !mapOpen && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}
