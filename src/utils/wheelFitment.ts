@@ -53,6 +53,7 @@ export const WHEEL_LIMITS: Record<keyof WheelFields, NumericRange> = {
 /** Factory rims: width (J) and offset (mm). Only the labels depend on them */
 const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>> = {
   mazda_mx5_nb: { widthIn: 6, etMm: 40 },
+  mazda_mx5_na: { widthIn: 6, etMm: 40 },
   bmw_e46_coupe: { widthIn: 7, etMm: 47 },
   bmw_e46_compact: { widthIn: 7, etMm: 47 },
   subaru_forester_mk2: { widthIn: 6.5, etMm: 48 },
@@ -139,7 +140,14 @@ export function getWheelRanges(kind: ObjectKind, t: WheelFields): Record<keyof W
  * get no readout.
  */
 const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [number, number] }>> = {
-  /*ARCHES*/
+  mazda_mx5_nb: { front: [50, 60], rear: [32, 95] },
+  bmw_e46_coupe: { front: [-27, 31], rear: [-8, 11] },
+  bmw_e46_compact: { front: [-26, 33], rear: [-7, 8] },
+  subaru_forester_mk2: { front: [-2, 74], rear: [-2, 89] },
+  nissan_cube: { front: [1, 47], rear: [11, 57] },
+  bmw_f11_laweta: { front: [11, 62], rear: [17, 42] },
+  trabant: { front: [62, 31], rear: [62, -14] },
+  mini_cooper_2000: { front: [4, 13], rear: [10, -17] },
 };
 
 export interface WheelFit {
