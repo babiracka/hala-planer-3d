@@ -227,6 +227,8 @@ export class MultiplayerManager {
   private roomCode: string | null = null;
   /** Host: the player picked this room's code (remembered once the room opens) */
   private usesCustomCode = false;
+  /** Until when a left room's peer is kept alive (see leaveRoom) and still holds its id */
+  private closingUntil = 0;
   private localPeerId: string | null = null;
   private localNickname = 'Kierowca';
   private hostConn: DataConnection | null = null;
@@ -343,7 +345,16 @@ export class MultiplayerManager {
     } else {
       this.callbacks.onStatusChange('connecting', null);
     }
-    this.openHostPeer();
+    // Re-creating right after leaving: our own old peer may still hold this very code
+    const closingMs = this.closingUntil - Date.now();
+    if (closingMs > 0) {
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        this.openHostPeer();
+      }, closingMs + 300);
+    } else {
+      this.openHostPeer();
+    }
   }
 
   /**
@@ -378,6 +389,7 @@ export class MultiplayerManager {
     if (this.isHost && this.localPeerId) {
       this.broadcastFromHost({ type: 'room_closed' });
       // Give the reliable channels a moment to deliver it before the peer goes away
+      this.closingUntil = Date.now() + 400;
       this.disconnect(400);
     } else {
       this.disconnect();
