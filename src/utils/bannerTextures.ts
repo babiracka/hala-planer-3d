@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  CPU_CANVAS,
   createNormalMapFromDepthCanvas,
   createRoughnessMapFromDepthCanvas,
 } from './textures';
@@ -579,7 +578,7 @@ export function createPitboxBannerDepthMaps(): BannerDepthMaps {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = W;
   depthCanvas.height = H;
-  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
+  const dCtx = depthCanvas.getContext('2d')!;
 
   // Smooth horizontal sine waves representing hanging vinyl tension folds between grommets
   const img = dCtx.createImageData(W, H);
