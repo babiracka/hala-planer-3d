@@ -91,7 +91,8 @@ export function stepLocalDrivetrain(
   const manual = manualChosen && !assistInPaintBay(car.id, st.gear, shift);
 
   const rear = ds.rearWheelSlip;
-  const front = ds.frontWheelSlip;
+  // Front tyres also slide when the car pushes wide: only power wheelspin raises the revs
+  const front = Math.max(ds.wheelSpin[0], ds.wheelSpin[1]);
   input.vFwd = ds.vFwd;
   input.throttle = throttle;
   input.brake = brake;
