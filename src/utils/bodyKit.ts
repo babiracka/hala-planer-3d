@@ -1,0 +1,328 @@
+import type { ObjectKind } from '../types';
+
+/**
+ * Universal body kit: parts that fit every car (catalogue + per-car mounts, no three.js here).
+ * Each part has a variant (0 = none) and a finish, stored flat in CarTuning. Geometry is built from
+ * the mounts in bodyKitGeometry.ts, drawn by components/objects/bodyKitRig.ts.
+ */
+
+/** Name of the meshes drawn by BodyKitRig */
+export const BODY_KIT_MESH_NAME = 'body-kit';
+
+export interface BodyKitFields {
+  frontLip: number;
+  frontLipFinish: number;
+  rearLip: number;
+  rearLipFinish: number;
+  sideSkirts: number;
+  sideSkirtsFinish: number;
+  hoodScoop: number;
+  hoodScoopFinish: number;
+  wing: number;
+  wingFinish: number;
+  spoiler: number;
+  spoilerFinish: number;
+}
+
+export type KitPartId = 'frontLip' | 'rearLip' | 'sideSkirts' | 'hoodScoop' | 'wing' | 'spoiler';
+export type KitFinishKey = `${KitPartId}Finish`;
+export const kitFinishKey = (id: KitPartId): KitFinishKey => `${id}Finish`;
+
+export const DEFAULT_BODY_KIT: Readonly<BodyKitFields> = Object.freeze({
+  frontLip: 0,
+  frontLipFinish: 0,
+  rearLip: 0,
+  rearLipFinish: 0,
+  sideSkirts: 0,
+  sideSkirtsFinish: 0,
+  hoodScoop: 0,
+  hoodScoopFinish: 0,
+  wing: 0,
+  wingFinish: 0,
+  spoiler: 0,
+  spoilerFinish: 0,
+});
+
+/** Order of the finish values (append only: saved as numbers) */
+export const KIT_FINISHES = [
+  { label: 'Czarny mat', hint: 'Surowy plastik', price: 0 },
+  { label: 'Carbon', hint: 'Lakierowany splot', price: 900 },
+  { label: 'Kolor nadwozia', hint: 'Z lakierni, zmienia się z autem', price: 400 },
+] as const;
+
+export interface KitVariant {
+  label: string;
+  hint: string;
+  price: number;
+  /** Grip gained per (m/s)^2 on each axle, and extra air drag relative to the stock body */
+  frontDown: number;
+  rearDown: number;
+  drag: number;
+}
+
+export interface KitPartDef {
+  id: KitPartId;
+  label: string;
+  /** variants[0] = not fitted */
+  variants: readonly KitVariant[];
+}
+
+const none = (hint: string): KitVariant => ({ label: 'Brak', hint, price: 0, frontDown: 0, rearDown: 0, drag: 0 });
+
+/** Variant numbers are saved in layouts and links: append only */
+export const KIT_PARTS: readonly KitPartDef[] = [
+  {
+    id: 'frontLip',
+    label: 'Dokładka przód',
+    variants: [
+      none('Seryjny zderzak'),
+      { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 1.5e-5, rearDown: 0, drag: 0 },
+      { label: 'Splitter', hint: 'Płaska płyta z bokami', price: 900, frontDown: 4e-5, rearDown: 0, drag: 0.01 },
+      { label: 'Splitter + canardy', hint: 'Płyta i lotki na rogach', price: 1500, frontDown: 6e-5, rearDown: 0, drag: 0.025 },
+    ],
+  },
+  {
+    id: 'rearLip',
+    label: 'Dokładka tył',
+    variants: [
+      none('Seryjny zderzak'),
+      { label: 'Lip', hint: 'Niska listwa pod zderzak', price: 450, frontDown: 0, rearDown: 1e-5, drag: 0 },
+      { label: 'Dyfuzor', hint: 'Pięć żeber', price: 950, frontDown: 0, rearDown: 3e-5, drag: 0 },
+      { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 5e-5, drag: 0.01 },
+    ],
+  },
+  {
+    id: 'sideSkirts',
+    label: 'Dokładki progów',
+    variants: [
+      none('Seryjne progi'),
+      { label: 'Listwy', hint: 'Dyskretne, pod próg', price: 500, frontDown: 0, rearDown: 0, drag: 0 },
+      { label: 'Płetwy', hint: 'Szeroka płyta', price: 850, frontDown: 1e-5, rearDown: 1e-5, drag: 0 },
+      { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 2e-5, drag: 0.01 },
+    ],
+  },
+  {
+    id: 'hoodScoop',
+    label: 'Wlot na masce',
+    variants: [
+      none('Gładka maska'),
+      { label: 'Rajdowy', hint: 'Jeden duży, środkiem', price: 700, frontDown: 0, rearDown: 0, drag: 0.01 },
+      { label: 'Nozdrza', hint: 'Dwa niskie po bokach', price: 800, frontDown: 0, rearDown: 0, drag: 0.005 },
+      { label: 'Cowl', hint: 'Odwrócony, otwarty do szyby', price: 900, frontDown: 0, rearDown: 0, drag: 0.01 },
+    ],
+  },
+  {
+    id: 'wing',
+    label: 'Skrzydło wyścigowe',
+    variants: [
+      none('Bez skrzydła'),
+      { label: 'GT', hint: 'Jeden płat na wspornikach', price: 1900, frontDown: 0, rearDown: 1.1e-4, drag: 0.06 },
+      { label: 'Łabędzia szyja', hint: 'Szersze, wsporniki od góry', price: 2900, frontDown: 0, rearDown: 1.4e-4, drag: 0.07 },
+      { label: 'Dwupłatowe', hint: 'Najwięcej docisku i oporu', price: 3600, frontDown: 0, rearDown: 1.8e-4, drag: 0.11 },
+    ],
+  },
+  {
+    id: 'spoiler',
+    label: 'Spoiler',
+    variants: [
+      none('Goła krawędź'),
+      { label: 'Ducktail', hint: 'Zadarta krawędź', price: 600, frontDown: 0, rearDown: 3e-5, drag: 0.01 },
+      { label: 'Lotka na klapę', hint: 'Mały płat na nóżkach', price: 750, frontDown: 0, rearDown: 4e-5, drag: 0.015 },
+      { label: 'Duży ducktail', hint: 'Wysoki i długi', price: 950, frontDown: 0, rearDown: 5e-5, drag: 0.03 },
+    ],
+  },
+];
+
+/** True when any part is fitted */
+export function hasBodyKit(t: BodyKitFields): boolean {
+  return KIT_PARTS.some((p) => t[p.id] > 0);
+}
+
+export function bodyKitPrice(t: BodyKitFields): number {
+  let sum = 0;
+  for (const p of KIT_PARTS) {
+    if (t[p.id] > 0) sum += p.variants[t[p.id]].price + KIT_FINISHES[t[kitFinishKey(p.id)]].price;
+  }
+  return sum;
+}
+
+export interface KitAero {
+  frontDown: number;
+  rearDown: number;
+  /** Multiplier of the car's air drag, 1 = stock */
+  drag: number;
+}
+
+export function bodyKitAero(t: BodyKitFields): KitAero {
+  const out: KitAero = { frontDown: 0, rearDown: 0, drag: 1 };
+  for (const p of KIT_PARTS) {
+    const v = p.variants[t[p.id]];
+    out.frontDown += v.frontDown;
+    out.rearDown += v.rearDown;
+    out.drag += v.drag;
+  }
+  return out;
+}
+
+/** Top of the downforce curve (m/s): faster than this the grip gain stops growing */
+const DOWNFORCE_MAX_SPEED = 35;
+
+/** Grip multiplier of an axle at a speed; 1 for a car without aero parts */
+export function downforceGrip(down: number | undefined, speed: number): number {
+  if (!down) return 1;
+  const v = Math.min(Math.abs(speed), DOWNFORCE_MAX_SPEED);
+  return 1 + down * v * v;
+}
+
+// ---------------------------------------------------------------------------
+// Mounts
+// ---------------------------------------------------------------------------
+
+/** Edge the part is swept along: right half is mirrored. [x, z] from the centre line outwards */
+interface EdgeMount {
+  /** Height of the panel's lower edge */
+  y: number;
+  line: ReadonlyArray<readonly [number, number]>;
+}
+
+/**
+ * Where parts sit on a car, in car space (+Z front, +X left, y = 0 on the ground, metres).
+ * Measured on the bodies in public/models with 1 cm depth maps of the sprung body (outline = outermost
+ * skin within 7 cm above the lower edge). Changing a GLB or the catalogue size means measuring again.
+ */
+export interface BodyKitMount {
+  front: EdgeMount;
+  rear: EdgeMount;
+  /** Sill between the arches, rear to front */
+  sill: EdgeMount;
+  /** Trailing edge of the boot lid or roof: [x, y, z, y of the panel `tailDepth` further forward] */
+  tail: ReadonlyArray<readonly [number, number, number, number]>;
+  tailDepth: number;
+  /** The trailing edge is the roof's (estates, hatches), so parts extend back instead of standing up */
+  roof: boolean;
+  hood: {
+    /** y = a + b*q + c*q^2 + d*x^2 + e*x^2*q, q = z - z0 */
+    z0: number;
+    fit: readonly [number, number, number, number, number];
+    /** Middle of the scoops along the car */
+    z: number;
+    /** Half width / length / height of the central scoop */
+    scoop: readonly [number, number, number];
+    /** x of the twin nostrils */
+    nostrilX: number;
+  };
+  /** Racing wing: strut foot (x, y, z), height of the blade above it, blade offset backwards, blade span */
+  wing: { x: number; y: number; z: number; height: number; back: number; span: number };
+}
+
+const E46: BodyKitMount = {
+  front: { y: 0.175, line: [[0, 2.127], [0.15, 2.116], [0.3, 2.088], [0.45, 2.044], [0.6, 1.981], [0.7, 1.909], [0.798, 1.759]] },
+  rear: { y: 0.26, line: [[0, -2.122], [0.25, -2.112], [0.4, -2.094], [0.55, -2.046], [0.7, -1.984], [0.75, -1.955], [0.796, -1.905], [0.844, -1.705]] },
+  sill: { y: 0.185, line: [[0.857, -0.934], [0.856, -0.684], [0.875, 0.166], [0.868, 0.566], [0.85, 0.866], [0.852, 0.966]] },
+  tail: [[0, 1.034, -2.02, 1.039], [0.2, 1.03, -2.012, 1.035], [0.4, 1.022, -1.998, 1.026], [0.5, 1.016, -1.988, 1.02], [0.6, 1.008, -1.97, 1.012]],
+  tailDepth: 0.075,
+  roof: false,
+  hood: { z0: 1.475, fit: [0.8659, -0.1739, -0.076, -0.16, -0.109], z: 1.42, scoop: [0.2, 0.4, 0.07], nostrilX: 0.32 },
+  wing: { x: 0.42, y: 1.02, z: -1.955, height: 0.27, back: 0.08, span: 1.42 },
+};
+
+/** The coupe is the compact's model stretched to its own catalogue size */
+function scaleMount(m: BodyKitMount, sx: number, sy: number, sz: number): BodyKitMount {
+  const edge = (e: EdgeMount): EdgeMount => ({ y: e.y * sy, line: e.line.map(([x, z]) => [x * sx, z * sz] as const) });
+  const [a, b, c, d, e] = m.hood.fit;
+  return {
+    front: edge(m.front),
+    rear: edge(m.rear),
+    sill: edge(m.sill),
+    tail: m.tail.map(([x, y, z, f]) => [x * sx, y * sy, z * sz, f * sy] as const),
+    tailDepth: m.tailDepth * sz,
+    roof: m.roof,
+    hood: {
+      ...m.hood,
+      z0: m.hood.z0 * sz,
+      z: m.hood.z * sz,
+      fit: [a * sy, (b * sy) / sz, (c * sy) / (sz * sz), (d * sy) / (sx * sx), (e * sy) / (sx * sx * sz)],
+    },
+    wing: { ...m.wing, x: m.wing.x * sx, y: m.wing.y * sy, z: m.wing.z * sz },
+  };
+}
+
+export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
+  mazda_mx5_nb: {
+    front: { y: 0.22, line: [[0, 1.928], [0.3, 1.91], [0.4, 1.894], [0.45, 1.873], [0.65, 1.753], [0.732, 1.653], [0.783, 1.553]] },
+    rear: { y: 0.335, line: [[0, -1.965], [0.35, -1.95], [0.5, -1.908], [0.6, -1.856], [0.65, -1.808], [0.735, -1.658], [0.773, -1.558], [0.795, -1.458]] },
+    sill: { y: 0.21, line: [[0.838, -0.732], [0.823, -0.332], [0.823, 0.818]] },
+    tail: [[0, 0.879, -1.87, 0.874], [0.15, 0.87, -1.87, 0.871], [0.3, 0.857, -1.85, 0.866], [0.4, 0.851, -1.81, 0.862], [0.5, 0.848, -1.75, 0.861], [0.6, 0.847, -1.68, 0.862]],
+    tailDepth: 0.13,
+    roof: false,
+    hood: { z0: 1.375, fit: [0.7842, -0.2131, -0.2588, -0.0655, 0.0042], z: 1.3, scoop: [0.19, 0.38, 0.065], nostrilX: 0.33 },
+    wing: { x: 0.38, y: 0.862, z: -1.62, height: 0.3, back: 0.14, span: 1.36 },
+  },
+  bmw_e46_compact: E46,
+  bmw_e46_coupe: scaleMount(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),
+  subaru_forester_mk2: {
+    front: { y: 0.34, line: [[0, 2.17], [0.4, 2.168], [0.55, 2.146], [0.65, 2.104], [0.7, 2.076], [0.75, 2.024], [0.778, 1.974], [0.84, 1.724]] },
+    rear: { y: 0.4, line: [[0, -2.221], [0.45, -2.207], [0.55, -2.191], [0.65, -2.158], [0.75, -2.091], [0.794, -2.041], [0.824, -1.941], [0.849, -1.741], [0.855, -1.591]] },
+    sill: { y: 0.285, line: [[0.823, -0.791], [0.822, 0.509], [0.823, 0.88]] },
+    tail: [[0, 1.543, -1.83, 1.561], [0.2, 1.541, -1.83, 1.559], [0.4, 1.539, -1.82, 1.555], [0.5, 1.526, -1.82, 1.553]],
+    tailDepth: 0.13,
+    roof: true,
+    // Bigger scoop than elsewhere: it covers the factory one
+    hood: { z0: 1.5, fit: [1.0018, -0.1493, -0.0082, -0.1349, -0.0037], z: 1.3, scoop: [0.36, 0.56, 0.1], nostrilX: 0.5 },
+    wing: { x: 0.36, y: 1.556, z: -1.7, height: 0.16, back: 0.12, span: 1.4 },
+  },
+  nissan_cube: {
+    front: { y: 0.23, line: [[0, 1.984], [0.4, 1.972], [0.5, 1.956], [0.6, 1.913], [0.7, 1.828], [0.805, 1.628], [0.81, 1.578]] },
+    rear: { y: 0.305, line: [[0, -1.956], [0.3, -1.962], [0.5, -1.951], [0.6, -1.931], [0.65, -1.911], [0.7, -1.871], [0.799, -1.721]] },
+    sill: { y: 0.21, line: [[0.799, -0.907], [0.794, 0.793]] },
+    tail: [[0, 1.642, -1.7, 1.647], [0.3, 1.64, -1.7, 1.646], [0.45, 1.636, -1.69, 1.642], [0.55, 1.628, -1.67, 1.638], [0.6, 1.625, -1.64, 1.633]],
+    tailDepth: 0.13,
+    roof: true,
+    hood: { z0: 1.435, fit: [1.0438, -0.1723, -0.0668, -0.0675, -0.0594], z: 1.42, scoop: [0.22, 0.36, 0.065], nostrilX: 0.36 },
+    wing: { x: 0.36, y: 1.644, z: -1.58, height: 0.16, back: 0.12, span: 1.36 },
+  },
+  bmw_f11_laweta: {
+    front: { y: 0.265, line: [[0, 2.411], [0.3, 2.404], [0.45, 2.386], [0.65, 2.328], [0.75, 2.274], [0.8, 2.228], [0.859, 2.128], [0.888, 2.028]] },
+    rear: { y: 0.35, line: [[0, -2.446], [0.3, -2.433], [0.55, -2.39], [0.6, -2.375], [0.7, -2.31], [0.75, -2.259], [0.803, -2.159], [0.854, -1.959], [0.889, -1.759]] },
+    sill: { y: 0.235, line: [[0.916, -0.927], [0.902, 0.723], [0.903, 0.923], [0.912, 1.173]] },
+    tail: [[0, 1.432, -1.935, 1.448], [0.2, 1.426, -1.93, 1.443], [0.35, 1.41, -1.91, 1.429], [0.45, 1.392, -1.89, 1.415], [0.55, 1.359, -1.85, 1.385]],
+    tailDepth: 0.13,
+    roof: true,
+    hood: { z0: 1.66, fit: [0.9831, -0.1434, -0.0732, -0.0648, -0.0066], z: 1.6, scoop: [0.22, 0.44, 0.07], nostrilX: 0.38 },
+    wing: { x: 0.36, y: 1.422, z: -1.8, height: 0.17, back: 0.14, span: 1.46 },
+  },
+  trabant: {
+    // The jerrycans hang in front of the bumper, the tow ball behind it: both stay outside the outline
+    front: { y: 0.28, line: [[0, 1.72], [0.2, 1.72], [0.25, 1.703], [0.45, 1.68], [0.7, 1.669], [0.75, 1.645], [0.766, 1.595], [0.756, 1.445]] },
+    rear: { y: 0.33, line: [[0, -1.648], [0.314, -1.63], [0.737, -1.58], [0.752, -1.53], [0.75, -1.48], [0.732, -1.38], [0.715, -1.18]] },
+    sill: { y: 0.215, line: [[0.723, -0.51], [0.723, 0.79]] },
+    tail: [[0, 1.3, -1.35, 1.315], [0.15, 1.294, -1.35, 1.306], [0.3, 1.278, -1.33, 1.289], [0.4, 1.26, -1.32, 1.269], [0.5, 1.239, -1.3, 1.246]],
+    tailDepth: 0.13,
+    roof: true,
+    hood: { z0: 1.2, fit: [0.8653, -0.1795, -0.1969, -0.1673, 0.0681], z: 1.2, scoop: [0.18, 0.36, 0.06], nostrilX: 0.28 },
+    wing: { x: 0.34, y: 1.276, z: -1.27, height: 0.17, back: 0.14, span: 1.24 },
+  },
+  mini_cooper_2000: {
+    front: { y: 0.195, line: [[0, 1.762], [0.15, 1.762], [0.45, 1.713], [0.65, 1.642], [0.7, 1.612], [0.747, 1.562]] },
+    rear: { y: 0.25, line: [[0, -1.8], [0.1, -1.795], [0.4, -1.769], [0.6, -1.731], [0.75, -1.674], [0.755, -1.62]] },
+    sill: { y: 0.175, line: [[0.786, -0.889], [0.774, -0.789], [0.784, 0.211], [0.776, 0.661], [0.794, 0.811]] },
+    tail: [[0, 1.343, -1.43, 1.35], [0.2, 1.341, -1.42, 1.347], [0.35, 1.327, -1.4, 1.34], [0.45, 1.3, -1.385, 1.322]],
+    tailDepth: 0.13,
+    roof: true,
+    hood: { z0: 1.25, fit: [0.8423, -0.1798, -0.1164, -0.1504, -0.128], z: 1.24, scoop: [0.18, 0.34, 0.065], nostrilX: 0.29 },
+    wing: { x: 0.32, y: 1.336, z: -1.33, height: 0.16, back: 0.12, span: 1.28 },
+  },
+};
+
+/** Blade top + endplates above the blade centre line */
+const WING_TOP = 0.09;
+
+/** How far the fitted wing or roof spoiler sticks out above the car's own height (m), for the lift ceiling check */
+export function bodyKitExtraHeight(kind: ObjectKind, height: number, t: BodyKitFields): number {
+  const m = BODY_KIT_MOUNTS[kind];
+  if (!m) return 0;
+  let top = height;
+  if (t.wing > 0) top = Math.max(top, m.wing.y + m.wing.height + WING_TOP);
+  if (t.spoiler > 0) top = Math.max(top, m.tail[0][1] + 0.12);
+  return top - height;
+}
