@@ -1,0 +1,129 @@
+/* Desktop: left edge, clear of the bottom HUD and the sidebar */
+.paint-shop {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 61;
+  width: 224px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  color: #f8fafc;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.55);
+}
+
+/* The open multiplayer panel owns the left edge: step aside instead of covering it */
+.mp-panel ~ .paint-shop:not(.is-mobile) {
+  left: 340px;
+  top: 14px;
+  transform: none;
+}
+
+.paint-shop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.paint-shop-head span {
+  color: #94a3b8;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-shop-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.paint-shop-swatch {
+  height: 36px;
+  border-radius: 8px;
+  border: 2px solid rgba(248, 250, 252, 0.18);
+  cursor: pointer;
+}
+
+.paint-shop-swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #38bdf8;
+}
+
+.paint-shop-custom {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.paint-shop-custom input {
+  width: 72px;
+  height: 30px;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.paint-shop-keys {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #94a3b8;
+}
+
+.paint-shop-keys kbd {
+  padding: 0 4px;
+  font-family: inherit;
+  background: rgba(51, 65, 85, 0.9);
+  border-radius: 4px;
+}
+
+/* Touch: a compact strip under the top bar; the bottom corners belong to steering and pedals */
+.paint-shop.is-mobile {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 62px);
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 20px));
+  padding: 6px 10px 8px;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.paint-shop.is-mobile .paint-shop-swatches {
+  display: flex;
+  overflow-x: auto;
+  padding: 3px 2px;
+  touch-action: pan-x;
+}
+
+.paint-shop.is-mobile .paint-shop-swatch {
+  flex: 0 0 34px;
+  height: 34px;
+}
+
+.paint-shop.is-mobile .paint-shop-custom {
+  flex: 0 0 auto;
+}
+
+.paint-shop.is-mobile .paint-shop-custom span {
+  display: none;
+}
+
+.paint-shop.is-mobile .paint-shop-custom input {
+  width: 44px;
+  height: 34px;
+}

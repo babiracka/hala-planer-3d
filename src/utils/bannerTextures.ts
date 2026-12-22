@@ -109,6 +109,41 @@ function drawJdmWheel(
   ctx.restore();
 }
 
+const IMPACT = 'Impact, "Arial Black", sans-serif';
+const BLACK = '"Arial Black", Impact, sans-serif';
+const SANS = 'Inter, Arial, sans-serif';
+
+/** Set the canvas font, shrinking it until `text` fits into `maxW` */
+function fitFont(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  style: string,
+  size: number,
+  family: string,
+  maxW: number
+) {
+  ctx.font = `${style} ${size}px ${family}`;
+  const w = ctx.measureText(text).width;
+  if (w > maxW) ctx.font = `${style} ${Math.floor((size * maxW) / w)}px ${family}`;
+}
+
+/** Large bottom line, readable from a few meters on the half-resolution canvas */
+function drawSubtitle(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color: string,
+  maxW = 900,
+  size = 54
+) {
+  fitFont(ctx, text, '900', size, SANS, maxW);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
 const bannerTextureCache = new Map<BannerId, THREE.CanvasTexture>();
 
 /** Generate crisp cached horizontal pitbox banner CanvasTexture (512x160 = 75% less VRAM) */
@@ -141,14 +176,14 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
       drawJdmWheel(ctx, 185 + i * 218, 97, 54, i);
     }
 
-    ctx.font = '900 112px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'NOCNA WPIERDOLKA', '900', 124, IMPACT, 900);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#f8fafc';
-    ctx.strokeText('NIGHTRIDE', W / 2, 232);
+    ctx.strokeText('NOCNA WPIERDOLKA', W / 2, 232);
     ctx.fillStyle = '#e03124';
-    ctx.fillText('NIGHTRIDE', W / 2, 232);
+    ctx.fillText('NOCNA WPIERDOLKA', W / 2, 232);
   } else if (id === 'ebisu') {
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(0, 0, W, H);
@@ -160,11 +195,11 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#1e40af';
-    ctx.fillText('EBISU', W / 2 - 20, 134);
+    ctx.fillText('JEBISU', W / 2, 128);
 
     ctx.fillStyle = '#f59e0b';
     for (const sy of [92, 114, 136]) {
-      ctx.fillRect(110, sy, W - 220, 6);
+      ctx.fillRect(150, sy, W - 300, 6);
     }
 
     const sq = 16;
@@ -174,10 +209,7 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
         ctx.fillRect(160 + c * sq, 232 + r * sq, sq, sq);
       }
     }
-    ctx.font = '900 54px "Arial Black", Impact, sans-serif';
-    ctx.fillStyle = '#15803d';
-    ctx.textAlign = 'left';
-    ctx.fillText('EBISU CIRCUIT', 246, 258);
+    drawSubtitle(ctx, 'TOR PRZEJEBANY', 610, 258, '#14532d', 720, 66);
   } else if (id === 'japfest') {
     ctx.fillStyle = '#13161c';
     ctx.fillRect(0, 0, W, H);
@@ -193,14 +225,16 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
       ctx.lineTo(x, H);
       ctx.stroke();
     }
-    ctx.font = 'italic 900 172px Impact, "Arial Black", sans-serif';
+    ctx.font = `italic 900 164px ${IMPACT}`;
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#dc2626';
-    ctx.fillText('JAP', W / 2 - 42, H / 2 + 8);
     ctx.textAlign = 'left';
+    const first = ctx.measureText('CHLAP ').width;
+    const startX = (W - first - ctx.measureText('FEST').width) / 2;
+    ctx.fillStyle = '#dc2626';
+    ctx.fillText('CHLAP', startX, 128);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText('FEST', W / 2 - 32, H / 2 + 8);
+    ctx.fillText('FEST', startX + first, 128);
+    drawSubtitle(ctx, 'LEJ, KURWA, NIE PIERDOL', W / 2, 262, '#facc15');
   } else if (id === '326power') {
     ctx.fillStyle = '#121318';
     ctx.fillRect(0, 0, W, H);
@@ -225,17 +259,17 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
       { ch: '2', col: '#facc15' },
       { ch: '6', col: '#f43f5e' },
       { ch: 'P', col: '#4ade80' },
-      { ch: 'O', col: '#c084fc' },
+      { ch: 'I', col: '#c084fc' },
       { ch: 'W', col: '#fb923c' },
       { ch: 'E', col: '#ef4444' },
-      { ch: 'R', col: '#38bdf8' },
+      { ch: 'K', col: '#38bdf8' },
     ];
     ctx.font = 'italic 900 144px Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     letters.forEach((item, idx) => {
       const lx = 115 + idx * 102;
-      const ly = H / 2 + 8 + (idx % 2 === 0 ? -6 : 6);
+      const ly = H / 2 - 24 + (idx % 2 === 0 ? -6 : 6);
       ctx.lineWidth = 14;
       ctx.strokeStyle = '#09090b';
       ctx.strokeText(item.ch, lx, ly);
@@ -247,7 +281,7 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     });
 
     ctx.save();
-    ctx.translate(932, H / 2);
+    ctx.translate(932, H / 2 - 30);
     ctx.fillStyle = '#facc15';
     ctx.strokeStyle = '#111827';
     ctx.lineWidth = 5;
@@ -263,28 +297,26 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+    drawSubtitle(ctx, 'A NA TORZE ZERO MOCY', W / 2, 262, '#ffffff');
   } else if (id === 'option') {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, W, H);
-    ctx.font = '900 190px "Arial Black", Impact, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const grad = ctx.createLinearGradient(0, 60, 0, 260);
+    ctx.font = `900 56px ${BLACK}`;
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillText('OPCJA:', W / 2, 56);
+    fitFont(ctx, 'WPIERDOL', '900', 160, BLACK, 920);
+    const grad = ctx.createLinearGradient(0, 90, 0, 220);
     grad.addColorStop(0, '#1e3a8a');
-    grad.addColorStop(0.45, '#3b82f6');
-    grad.addColorStop(0.55, '#ffffff');
-    grad.addColorStop(1, '#ffffff');
-    ctx.lineWidth = 16;
+    grad.addColorStop(0.6, '#3b82f6');
+    grad.addColorStop(1, '#93c5fd');
+    ctx.lineWidth = 14;
     ctx.strokeStyle = '#ef4444';
-    ctx.strokeText('OPTION', W / 2, H / 2 + 6);
+    ctx.strokeText('WPIERDOL', W / 2, 160);
     ctx.fillStyle = grad;
-    ctx.fillText('OPTION', W / 2, H / 2 + 6);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#dc2626';
-    ctx.strokeText('OPTION', W / 2, H / 2 + 6);
-    ctx.font = '700 22px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#dc2626';
-    ctx.fillText('JAPANESE TUNING CULTURE • SINCE 1981', W / 2, H - 36);
+    ctx.fillText('WPIERDOL', W / 2, 160);
+    drawSubtitle(ctx, 'INNYCH OPCJI NIE MA', W / 2, 268, '#dc2626', 800, 46);
   } else if (id === 'hks') {
     ctx.fillStyle = '#0f1116';
     ctx.fillRect(0, 0, W, H);
@@ -306,14 +338,12 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
       ctx.fillStyle = s.col;
       ctx.fill();
     }
-    ctx.font = 'italic 900 184px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'CHUJ KS', 'italic 900', 184, IMPACT, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('HKS', W / 2, H / 2 - 4);
-    ctx.font = '700 24px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('TUNE THE NEXT • PERFORMANCE PARTS', W / 2, H - 42);
+    ctx.fillText('CHUJ KS', W / 2, 128);
+    drawSubtitle(ctx, 'TURBO NIE DZIAŁA', W / 2, 262, '#e2e8f0', 900);
   } else if (id === 'advan') {
     ctx.fillStyle = '#111318';
     ctx.fillRect(0, 0, W, H);
@@ -333,17 +363,15 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.closePath();
     ctx.fillStyle = '#dc2626';
     ctx.fill();
-    ctx.font = 'italic 900 174px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'AWANS', 'italic 900', 174, IMPACT, 700);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 8;
     ctx.strokeStyle = '#09090b';
-    ctx.strokeText('ADVAN', W / 2 - 20, H / 2 - 8);
+    ctx.strokeText('AWANS', W / 2 - 20, 128);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('ADVAN', W / 2 - 20, H / 2 - 8);
-    ctx.font = '800 26px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#fecaca';
-    ctx.fillText('YOKOHAMA MOTORSPORT', W / 2 - 20, H - 44);
+    ctx.fillText('AWANS', W / 2 - 20, 128);
+    drawSubtitle(ctx, 'CHUJA DOSTANIESZ', W / 2, 262, '#fecaca', 640);
   } else if (id === 'greddy') {
     ctx.fillStyle = '#0c1f4a';
     ctx.fillRect(0, 0, W, H);
@@ -351,17 +379,15 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.fillRect(0, 0, W, 22);
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(0, H - 22, W, 22);
-    ctx.font = 'italic 900 162px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'Z GREDEK', 'italic 900', 162, IMPACT, 920);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#090f24';
-    ctx.strokeText('GReddy', W / 2, H / 2 - 4);
+    ctx.strokeText('Z GREDEK', W / 2, 132);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('GReddy', W / 2, H / 2 - 4);
-    ctx.font = '800 24px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#fde047';
-    ctx.fillText('TRUST PERFORMANCE RACING', W / 2, H - 48);
+    ctx.fillText('Z GREDEK', W / 2, 132);
+    drawSubtitle(ctx, 'POŻYCZONE BEZ PYTANIA', W / 2, 252, '#fde047', 900);
   } else if (id === 'bride') {
     // Classic BRIDE racing seats gradation stripes
     const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -376,17 +402,15 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     }
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(0, H - 20, W, 20);
-    ctx.font = 'italic 900 176px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'BRUD', 'italic 900', 184, IMPACT, 900);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#09090b';
-    ctx.strokeText('BRIDE', W / 2, H / 2 - 6);
+    ctx.strokeText('BRUD', W / 2, 128);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('BRIDE', W / 2, H / 2 - 6);
-    ctx.font = '700 22px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillText('HOLDING MONSTER • RACING SEATS', W / 2, H - 44);
+    ctx.fillText('BRUD', W / 2, 128);
+    drawSubtitle(ctx, 'NIEPRANE OD 1998', W / 2, 254, '#e2e8f0', 900);
   } else if (id === 'nismo') {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, W, H);
@@ -394,31 +418,31 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.fillRect(0, 0, W, 24);
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(0, H - 24, W, 24);
-    ctx.font = 'italic 900 178px Impact, "Arial Black", sans-serif';
+    ctx.font = `italic 900 178px ${IMPACT}`;
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#111827';
-    ctx.fillText('NISM', W / 2 + 125, H / 2 + 4);
     ctx.textAlign = 'left';
+    const first = ctx.measureText('NIC ').width;
+    const startX = (W - first - ctx.measureText('MU').width) / 2;
+    ctx.fillStyle = '#111827';
+    ctx.fillText('NIC', startX, 130);
     ctx.fillStyle = '#dc2626';
-    ctx.fillText('O', W / 2 + 128, H / 2 + 4);
+    ctx.fillText('MU', startX + first, 130);
+    drawSubtitle(ctx, 'NIE JEST, JEDŹ DALEJ', W / 2, 254, '#111827');
   } else if (id === 'sti') {
     // Subaru World Rally Blue + iconic Cherry Blossom Pink STI
     ctx.fillStyle = '#1d4ed8';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#facc15';
     ctx.fillRect(0, H - 18, W, 18);
-    ctx.font = 'italic 900 186px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'STD', 'italic 900', 186, IMPACT, 900);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 12;
     ctx.strokeStyle = '#ffffff';
-    ctx.strokeText('STI', W / 2, H / 2 - 12);
+    ctx.strokeText('STD', W / 2, 128);
     ctx.fillStyle = '#ec4899';
-    ctx.fillText('STI', W / 2, H / 2 - 12);
-    ctx.font = '800 26px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#fde047';
-    ctx.fillText('SUBARU TECNICA INTERNATIONAL', W / 2, H - 46);
+    ctx.fillText('STD', W / 2, 128);
+    drawSubtitle(ctx, 'SZYBKO • TANIO • DZIADOWSKO', W / 2, 254, '#fde047', 900);
   } else if (id === 'mazdaspeed') {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, W, H);
@@ -426,41 +450,35 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.fillRect(0, 0, W, 18);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, H - 18, W, 18);
-    ctx.font = 'italic 900 124px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'MAZDA ZGNIŁA', 'italic 900', 156, IMPACT, 940);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('MAZDASPEED', W / 2, H / 2 - 6);
-    ctx.font = '800 24px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#f87171';
-    ctx.fillText('SPORTS FACTORY • HIROSHIMA JAPAN', W / 2, H - 46);
+    ctx.fillText('MAZDA ZGNIŁA', W / 2, 134);
+    drawSubtitle(ctx, 'RDZA GRATIS', W / 2, 254, '#f87171', 900);
   } else if (id === 'work') {
     ctx.fillStyle = '#0b132b';
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = '#eab308';
     ctx.lineWidth = 8;
     ctx.strokeRect(20, 20, W - 40, H - 40);
-    ctx.font = '900 162px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'ZAPIERDALAJ', '900', 178, IMPACT, 900);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('WORK', W / 2, H / 2 - 18);
-    ctx.font = '800 38px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#facc15';
-    ctx.fillText('WHEELS JAPAN • ART OF WHEEL', W / 2, H - 62);
+    ctx.fillText('ZAPIERDALAJ', W / 2, 134);
+    drawSubtitle(ctx, 'BO SAMO SIĘ NIE ZROBI', W / 2, 250, '#facc15', 880);
   } else if (id === 'tomei') {
     ctx.fillStyle = '#b91c1c';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#111827';
     ctx.fillRect(0, H - 72, W, 72);
-    ctx.font = 'italic 900 170px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'TO NIE MOJE', 'italic 900', 170, IMPACT, 940);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('TOMEI', W / 2, H / 2 - 28);
-    ctx.font = '800 32px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#fde047';
-    ctx.fillText('POWERED • THE ENGINE SPECIALIST', W / 2, H - 36);
+    ctx.fillText('TO NIE MOJE', W / 2, 122);
+    drawSubtitle(ctx, 'TEN SILNIK JUŻ TAKI BYŁ', W / 2, 284, '#fde047', 900);
   } else if (id === 'recaro') {
     ctx.fillStyle = '#14171f';
     ctx.fillRect(0, 0, W, H);
@@ -471,11 +489,12 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.fillRect(0, 16, W, 14);
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(0, 30, W, 14);
-    ctx.font = '900 168px "Arial Black", Impact, sans-serif';
+    fitFont(ctx, 'DUPARO', '900', 168, BLACK, 920);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText('RECARO', W / 2, H / 2 + 16);
+    ctx.fillText('DUPARO', W / 2, 150);
+    drawSubtitle(ctx, 'TU SIĘ SIEDZI NA DUPIE', W / 2, 268, '#facc15');
   } else if (id === 'nardi') {
     // Classic heritage British/Italian dark racing green + gold NARDI TORINO
     ctx.fillStyle = '#14432a';
@@ -487,24 +506,22 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f3d473';
-    ctx.fillText('NARDI', W / 2, H / 2 - 22);
-    ctx.font = '700 34px Georgia, serif';
+    ctx.fillText('NARTY', W / 2, H / 2 - 30);
+    ctx.font = '900 58px Georgia, serif';
     ctx.fillStyle = '#fef3c7';
-    ctx.fillText('TORINO • CLASSIC STEERING', W / 2, H - 64);
+    ctx.fillText('KIEROWNICA W PIZDU', W / 2, H - 70);
   } else if (id === 'driftworks') {
     ctx.fillStyle = '#121318';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#f97316';
     ctx.fillRect(0, 0, 44, H);
     ctx.fillRect(W - 44, 0, 44, H);
-    ctx.font = 'italic 900 128px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'DRIFT NIE DZIAŁA', 'italic 900', 150, IMPACT, 880);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f97316';
-    ctx.fillText('DRIFTWORKS', W / 2, H / 2 - 4);
-    ctx.font = '800 24px Inter, Arial, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText('DRIFT & TRACK PERFORMANCE', W / 2, H - 46);
+    ctx.fillText('DRIFT NIE DZIAŁA', W / 2, 128);
+    drawSubtitle(ctx, 'OPONY CHUJ STRZELIŁ', W / 2, 254, '#f8fafc', 860);
   } else {
     // Classic BMW ///M Power motorsport stripes
     ctx.fillStyle = '#f8fafc';
@@ -524,11 +541,12 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
       ctx.fillStyle = s.col;
       ctx.fill();
     }
-    ctx.font = 'italic 900 154px Impact, "Arial Black", sans-serif';
+    fitFont(ctx, 'M POŻAR', 'italic 900', 176, IMPACT, 570);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#111827';
-    ctx.fillText('M POWER', 390, H / 2 + 6);
+    ctx.fillText('M POŻAR', 390, 132);
+    drawSubtitle(ctx, 'KIERUNEK ZA DOPŁATĄ', 690, 252, '#dc2626', 580);
   }
 
   drawFabricSheenAndGrommets(ctx, W, H);

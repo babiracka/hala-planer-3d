@@ -470,7 +470,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         v.setPosition(ds.x, ds.roadY + 0.5, ds.z);
         // Impact speed along the hit normal (same value the damage model uses); glancing scrapes stay quiet
         if (ds.impactSpeed > 1.2 && v.impactCooldown <= 0) {
-          v.tire.impact(ds.impactSpeed / 7);
+          v.tire.impact(ds.impactSpeed / 7, ds.impactKind);
           v.impactCooldown = 0.35;
         }
         v.lastSpeed = speed;

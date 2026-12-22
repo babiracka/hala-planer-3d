@@ -77,7 +77,11 @@ import {
 } from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
+import { PaintBayTracker } from './objects/PaintContainer';
+import { clampCameraToPaintBay, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
+import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
+import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
 import {
   consumeShadowMapDirty,
   DrivingTelemetryData,
@@ -87,6 +91,7 @@ import {
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
+import type { LiftOccupancy } from '../utils/liftOccupancy';
 
 /** Post-processing passes are only downloaded once Ray Tracing is switched on */
 const RayTracingEffects = React.lazy(() =>
@@ -94,6 +99,7 @@ const RayTracingEffects = React.lazy(() =>
 );
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 
 /**
  * On-demand shadow map controller:
@@ -387,6 +393,7 @@ interface SceneProps {
   gateOpen: boolean;
   rayTracing: boolean;
   liftHeight: number;
+  liftCars: LiftOccupancy;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
   turnProgress: number;
@@ -690,9 +697,10 @@ const WalkthroughController: React.FC<{
     if (prevId && prevId !== drivingCarId && driveState.current.carId === prevId) {
       const ds = driveState.current;
       const car = objectsRef.current.find((o) => o.id === prevId);
+      // Not rounded: a car resting against a wall would round into it and be stuck on re-entry
       updateObjRef.current(prevId, {
-        x: Math.round(ds.x * 100) / 100,
-        z: Math.round(ds.z * 100) / 100,
+        x: ds.x,
+        z: ds.z,
         rotationY: ds.rotY,
       });
 
@@ -718,9 +726,10 @@ const WalkthroughController: React.FC<{
           [ds.x - sideOffset * c, ds.z + sideOffset * s],
           [ds.x + (spec.length / 2 + 0.8) * s, ds.z + (spec.length / 2 + 0.8) * c],
         ];
+        const [sx, sz] = pickPaintBayExit(ds.x, ds.z, exitCandidates);
         const [ex, ez] = clampWalkthroughPosition(
-          exitCandidates[0][0],
-          exitCandidates[0][1],
+          sx,
+          sz,
           0.35,
           gateOpenRef.current
         );
@@ -851,6 +860,7 @@ const WalkthroughController: React.FC<{
         isLocked.current &&
         !drivingCarIdRef.current &&
         !sittingSofaIdRef.current &&
+        !isLocalKnockedDown() &&
         (lastNearbyId.current || lastNearbySofaId.current)
       ) {
         interactRef.current();
@@ -923,7 +933,7 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        interactRef.current();
+        if (!isLocalKnockedDown()) interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
@@ -1275,6 +1285,9 @@ const WalkthroughController: React.FC<{
             )
         );
 
+        // We have just hit a player on foot: lose a little speed, bob on the springs
+        applyHitBump(ds);
+
         // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks
         resolveTorKrzywaBarrierBounce(ds, spec.width, spec.length);
 
@@ -1375,6 +1388,7 @@ const WalkthroughController: React.FC<{
         }
 
         camera.position.copy(chaseCamPos.current);
+        clampCameraToPaintBay(ds.x, ds.z, camera.position);
         camera.lookAt(chaseCamLook.current);
       } else {
         // === 1ST-PERSON COCKPIT VIEW (with look-into-drift & suspension feel) ===
@@ -1572,6 +1586,13 @@ const WalkthroughController: React.FC<{
 
     // === MODE B: ON-FOOT WALKTHROUGH (Eye height 1.70 m) ===
     if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+
+    // Hit by a car: no walking or interacting, the camera watches our body fly
+    if (stepKnockdownCamera(camera, dt, yaw, pitch)) {
+      if (lastNearbyId.current) onNearbyCarChange((lastNearbyId.current = null));
+      if (lastNearbySofaId.current) onNearbySofaChange((lastNearbySofaId.current = null));
+      return;
+    }
 
     const speed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 6.2 : 3.4;
 
@@ -1812,6 +1833,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   gateOpen,
   rayTracing,
   liftHeight,
+  liftCars,
   showTurningPath,
   turnDirection,
   turnProgress,
@@ -1943,6 +1965,16 @@ export const Scene: React.FC<SceneProps> = React.memo(({
           drivingCarId={drivingCarId}
         />
       )}
+      <KnockdownDirector
+        objects={objects}
+        gateOpen={gateOpen}
+        onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
+        drivingCarId={drivingCarId}
+        driftFxRef={driftFxRef}
+        remoteCarStatesRef={remoteCarStatesRef}
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+      />
       <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       <DriftEffects
@@ -1954,6 +1986,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
+
+      <PaintBayTracker drivingCarId={drivingCarId} carGroupRefs={carGroupRefs} />
 
       {/* First-person local player avatar body (on foot + seated on sofa with kebab eating) */}
       {(() => {
@@ -2002,6 +2036,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
         liftHeight={liftHeight}
+        liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}

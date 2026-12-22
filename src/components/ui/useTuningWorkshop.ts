@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CameraMode, CATALOG, SceneObject } from '../../types';
-import { findCarOnLift } from '../../utils/geometry';
+import type { LiftOccupancy, LiveCarPoseLookup } from '../../utils/liftOccupancy';
 import type { CarTuning } from '../../utils/carTuning';
 import { isUiModalOpen } from '../../utils/uiModal';
 import type { WorkshopFocus } from '../WorkshopCamera';
@@ -9,6 +9,9 @@ import type { TuningCategory } from './TuningWorkshop';
 interface Options {
   objects: SceneObject[];
   liftHeight: number;
+  /** Which car is on which lift (see liftOccupancy.ts) */
+  liftCars: LiftOccupancy;
+  getLiveCarPose: LiveCarPoseLookup;
   drivingCarId: string | null;
   cameraMode: CameraMode;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
@@ -19,17 +22,13 @@ interface Options {
 }
 
 /** The first car standing on any lift, or null */
-function findAnyCarOnLift(objects: SceneObject[]): SceneObject | null {
-  for (const obj of objects) {
-    if (obj.kind !== 'ravaglioli_kps32') continue;
-    const car = findCarOnLift(obj, objects);
-    if (car) return car;
-  }
-  return null;
+function findAnyCarOnLift(objects: SceneObject[], liftCars: LiftOccupancy): SceneObject | null {
+  const [carId] = liftCars.values();
+  return objects.find((o) => o.id === carId) ?? null;
 }
 
-function isOnAnyLift(carId: string, objects: SceneObject[]): boolean {
-  return objects.some((o) => o.kind === 'ravaglioli_kps32' && findCarOnLift(o, objects)?.id === carId);
+function isOnAnyLift(carId: string, liftCars: LiftOccupancy): boolean {
+  return Array.from(liftCars.values()).includes(carId);
 }
 
 /**
@@ -39,6 +38,8 @@ function isOnAnyLift(carId: string, objects: SceneObject[]): boolean {
 export function useTuningWorkshop({
   objects,
   liftHeight,
+  liftCars,
+  getLiveCarPose,
   drivingCarId,
   cameraMode,
   onUpdateObject,
@@ -49,7 +50,7 @@ export function useTuningWorkshop({
   const [carId, setCarId] = useState<string | null>(null);
   const [category, setCategory] = useState<TuningCategory>('suspension');
 
-  const liftCar = useMemo(() => findAnyCarOnLift(objects), [objects]);
+  const liftCar = useMemo(() => findAnyCarOnLift(objects, liftCars), [objects, liftCars]);
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
   // Not while driving any car: switching to the 3D view would pull the player out of it
   const canOpen = Boolean(liftCar && !drivingCarId);
@@ -71,12 +72,12 @@ export function useTuningWorkshop({
     if (!car) reason = 'Auto usunięte — zamknięto warsztat';
     else if (CATALOG[car.kind]?.category !== 'car') reason = 'To już nie jest auto — zamknięto warsztat';
     else if (drivingCarId) reason = 'Za kierownicą — zamknięto warsztat';
-    else if (!isOnAnyLift(carId, objects)) reason = 'Auto zjechało z podnośnika — zamknięto warsztat';
+    else if (!isOnAnyLift(carId, liftCars)) reason = 'Auto zjechało z podnośnika — zamknięto warsztat';
     if (reason) {
       setCarId(null);
       showToast(reason);
     }
-  }, [carId, car, objects, drivingCarId, showToast]);
+  }, [carId, car, liftCars, drivingCarId, showToast]);
 
   // Shortcut U opens the workshop (planner and walkthrough on foot)
   useEffect(() => {
@@ -102,15 +103,17 @@ export function useTuningWorkshop({
   const focus = useMemo<WorkshopFocus | null>(() => {
     if (!car) return null;
     const spec = CATALOG[car.kind];
+    // Its driver may still be seated: then the pose in `objects` is where they got in
+    const live = getLiveCarPose(car.id);
     return {
-      x: car.x,
-      z: car.z,
-      rotY: car.rotationY,
+      x: live?.x ?? car.x,
+      z: live?.z ?? car.z,
+      rotY: live?.rotY ?? car.rotationY,
       y: liftHeight + spec.height * 0.45,
       length: spec.length,
       view: category === 'suspension' ? 'overview' : category === 'tires' ? 'wheel' : 'front',
     };
-  }, [car, liftHeight, category]);
+  }, [car, liftHeight, category, getLiveCarPose]);
 
   return {
     /** Car shown in the open menu (null = closed) */

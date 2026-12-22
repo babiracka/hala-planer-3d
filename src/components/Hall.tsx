@@ -15,6 +15,7 @@ import {
 } from '../utils/bannerTextures';
 import { HALL_INTERIOR_GROUP } from './InteriorCulling';
 import { ExteriorYard } from './ExteriorYard';
+import { PopeClock } from './PopeClock';
 import { SpriteLabel } from './ui/SpriteLabel';
 
 interface HallProps {
@@ -633,6 +634,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
             <mesh geometry={staticDetailGeoms.overheadGeom} material={sharedMaterials.trimVC} />
           </group>
         )}
+        {/* Clock above the sofa, on the X = 0 wall over the window */}
+        <PopeClock position={[0, 3.04, 1.8]} rotationY={Math.PI / 2} />
       </group>
 
       {/* === MERGED STATIC DETAILS (frames, trims, plinths, bollards, doors, WC fixtures, fire extinguishers, 400V panel) === */}

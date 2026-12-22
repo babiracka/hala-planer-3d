@@ -2,8 +2,80 @@ import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { SceneObject } from '../../types';
+import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
+import { isLocalKnockedDown } from '../../utils/playerKnockdown';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
+
+/** Synthesizes a playful Minecraft-style crunchy chomp sound via Web Audio API */
+let crunchNoiseBuf: AudioBuffer | null = null;
+function playKebabChomp(isFinishGulp = false): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  resumeOnGesture();
+  const t = ctx.currentTime;
+
+  if (isFinishGulp) {
+    // Classic tiny satisfied finishing "gulp / burp" pitch glide
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, t);
+    osc.frequency.exponentialRampToValueAtTime(92, t + 0.16);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.19);
+    return;
+  }
+
+  // Create short crisp noise buffer once
+  if (!crunchNoiseBuf || crunchNoiseBuf.sampleRate !== ctx.sampleRate) {
+    const len = Math.floor(ctx.sampleRate * 0.12);
+    crunchNoiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = crunchNoiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      // Granular crunchy envelope (Minecraft-like bite crackle!)
+      const env = Math.sin((i / len) * Math.PI);
+      const grain = i % 37 < 14 ? 1.0 : 0.35;
+      ch[i] = (Math.random() * 2 - 1) * env * grain;
+    }
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = crunchNoiseBuf;
+  src.playbackRate.value = 0.85 + Math.random() * 0.38;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1350 + Math.random() * 900;
+  bp.Q.value = 1.3;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.28, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+  src.connect(bp);
+  bp.connect(g);
+  g.connect(ctx.destination);
+  src.start(t);
+
+  // Crisp low pop/snap of the bite
+  const pop = ctx.createOscillator();
+  pop.type = 'triangle';
+  pop.frequency.setValueAtTime(240 + Math.random() * 90, t);
+  pop.frequency.exponentialRampToValueAtTime(78, t + 0.05);
+  const pg = ctx.createGain();
+  pg.gain.setValueAtTime(0.18, t);
+  pg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+  pop.connect(pg);
+  pg.connect(ctx.destination);
+  pop.start(t);
+  pop.stop(t + 0.06);
+}
 
 /** Shared materials for the first-person avatar body & 3D kebabs */
 const FP_MATS = {
@@ -25,7 +97,6 @@ const FP_MATS = {
 };
 
 const ZIP_GEO = new THREE.BoxGeometry(0.018, 0.36, 0.012);
-const COLLAR_GEO = new THREE.TorusGeometry(0.1, 0.03, 8, 18);
 
 /** Stylized 3D kebab roll (silver foil base + toasted lavash/pita + meat, lettuce, tomato & garlic sauce) */
 const KebabMesh: React.FC<{
@@ -137,6 +208,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   const legRRef = useRef<THREE.Group>(null);
   const armLRef = useRef<THREE.Group>(null);
   const armRRef = useRef<THREE.Group>(null);
+  const fpEatGroupRef = useRef<THREE.Group>(null);
   const handKebabRef = useRef<THREE.Group>(null);
 
   const stateRef = useRef({
@@ -148,15 +220,22 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     idleT: 0,
     lastEatSeq: 0,
     eatTimer: 0,
+    lastChompStep: -1,
+    playedFinishGulp: false,
   });
 
   const forwardVec = useMemo(() => new THREE.Vector3(), []);
+  const camFwd = useMemo(() => new THREE.Vector3(), []);
+  const camRight = useMemo(() => new THREE.Vector3(), []);
+  const camUp = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, delta) => {
     const root = rootRef.current;
     if (!root) return;
-    if (!visible) {
+    // Knocked down: KnockdownDirector shows the whole body from outside instead
+    if (!visible || isLocalKnockedDown()) {
       root.visible = false;
+      if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;
     }
     root.visible = true;
@@ -170,6 +249,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
       st.lastEatSeq = eatKebabSeq;
       if (eatKebabSeq > 0) {
         st.eatTimer = EAT_DURATION_SEC;
+        st.lastChompStep = -1;
+        st.playedFinishGulp = false;
       }
     }
     if (st.eatTimer > 0) {
@@ -182,20 +263,20 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     const lookYaw = Math.atan2(forwardVec.x, forwardVec.z);
 
     if (sittingSofa) {
-      // Seated pose on the sofa cushion right under the camera
+      // Seated pose cleanly below & behind the camera so looking down never clips inside the torso!
       const groundY = getGroundY(camera.position.x, camera.position.z);
       root.position.set(
-        camera.position.x - forwardVec.x * 0.08,
-        groundY - 0.34,
-        camera.position.z - forwardVec.z * 0.08
+        camera.position.x - forwardVec.x * 0.2,
+        groundY - 0.5,
+        camera.position.z - forwardVec.z * 0.2
       );
       root.rotation.set(0, lookYaw, 0);
 
       if (bodyRef.current) {
-        bodyRef.current.position.y = Math.sin(st.idleT * 1.6) * 0.005;
+        bodyRef.current.position.y = Math.sin(st.idleT * 1.6) * 0.004;
         bodyRef.current.rotation.set(0, 0, 0);
       }
-      // Legs bent forward on the sofa seat!
+      // Legs bent forward on the sofa seat
       if (legLRef.current) legLRef.current.rotation.set(-1.38, 0.06, 0);
       if (legRRef.current) legRRef.current.rotation.set(-1.38, -0.06, 0);
 
@@ -204,41 +285,70 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
         armLRef.current.rotation.set(-0.35, 0, -0.14);
       }
 
-      // Right arm holds & eats the kebab in front of the camera!
+      // First-person camera-anchored right hand + kebab right in front of your face/eyes!
       const eating = st.eatTimer > 0;
-      if (armRRef.current && handKebabRef.current) {
+      if (armRRef.current) {
+        armRRef.current.visible = !eating;
+        armRRef.current.rotation.set(-0.35, 0, 0.14);
+      }
+      if (fpEatGroupRef.current && handKebabRef.current) {
         if (eating) {
           const u = 1 - st.eatTimer / EAT_DURATION_SEC; // 0..1
           let lift = 0;
-          let biteNudge = 0;
+          let bitePull = 0;
           let kebabScaleY = 1.0;
 
-          if (u < 0.2) {
-            // Raise kebab up into view
-            const p = u / 0.2;
+          if (u < 0.18) {
+            const p = u / 0.18;
             lift = p * p * (3 - 2 * p);
-          } else if (u < 0.84) {
-            // 3 satisfying bites while the kebab shrinks!
+          } else if (u < 0.85) {
             lift = 1;
-            const bitePhase = ((u - 0.2) / 0.64) * 3; // 0..3
+            const bitePhase = ((u - 0.18) / 0.67) * 3; // 3 clear bites
             const biteIdx = Math.floor(bitePhase);
             const localBite = bitePhase - biteIdx;
-            biteNudge = Math.sin(localBite * Math.PI) * 0.28;
-            // Shrink kebab after each bite
+            bitePull = Math.sin(localBite * Math.PI);
             const remaining = Math.max(0, 1 - (biteIdx + (localBite > 0.55 ? 1 : 0)) / 3);
             kebabScaleY = remaining;
+
+            // Play 9 rhythmic Minecraft-style crunchy chomps across the 3 bites!
+            const chompStep = Math.floor(((u - 0.18) / 0.67) * 9);
+            if (chompStep !== st.lastChompStep && chompStep >= 0 && chompStep < 9) {
+              st.lastChompStep = chompStep;
+              playKebabChomp(false);
+            }
           } else {
-            // Lower empty hand back down
-            const p = (u - 0.84) / 0.16;
+            const p = (u - 0.85) / 0.15;
             lift = 1 - p * p * (3 - 2 * p);
             kebabScaleY = 0;
+            if (!st.playedFinishGulp) {
+              st.playedFinishGulp = true;
+              playKebabChomp(true);
+            }
           }
 
-          armRRef.current.rotation.set(-0.35 - lift * (1.38 + biteNudge), -lift * 0.28, 0.14 - lift * 0.34);
+          // Place hand + kebab right in front of the player's eyes/mouth in camera space!
+          camera.getWorldDirection(camFwd);
+          camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+          camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+
+          const distFwd = 0.36 - bitePull * 0.11;
+          const offRight = 0.11 - bitePull * 0.055;
+          const offUp = -0.34 + lift * 0.24 + bitePull * 0.055;
+
+          fpEatGroupRef.current.visible = true;
+          fpEatGroupRef.current.position
+            .copy(camera.position)
+            .addScaledVector(camFwd, distFwd)
+            .addScaledVector(camRight, offRight)
+            .addScaledVector(camUp, offUp);
+          fpEatGroupRef.current.quaternion.copy(camera.quaternion);
+          fpEatGroupRef.current.rotateX(-0.22 + bitePull * 0.28);
+          fpEatGroupRef.current.rotateZ(0.18 - bitePull * 0.1);
+
           handKebabRef.current.visible = kebabScaleY > 0.05;
           handKebabRef.current.scale.set(1, Math.max(0.01, kebabScaleY), 1);
         } else {
-          armRRef.current.rotation.set(-0.35, 0, 0.14);
+          fpEatGroupRef.current.visible = false;
           handKebabRef.current.visible = false;
         }
       }
@@ -246,6 +356,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     }
 
     // === ON-FOOT FIRST-PERSON BODY ===
+    if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
+    if (armRRef.current) armRRef.current.visible = true;
     const px = camera.position.x;
     const pz = camera.position.z;
     if (!st.initialized) {
@@ -260,7 +372,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
 
     const groundY = getGroundY(px, pz);
     // Offset slightly behind camera so looking forward is unobstructed while looking down shows your body & feet
-    root.position.set(px - forwardVec.x * 0.14, groundY, pz - forwardVec.z * 0.14);
+    root.position.set(px - forwardVec.x * 0.2, groundY - 0.04, pz - forwardVec.z * 0.2);
     root.rotation.set(0, lookYaw, 0);
 
     const gait = Math.min(1, st.smoothSpeed / 1.6);
@@ -280,7 +392,8 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   });
 
   return (
-    <group ref={rootRef} visible={false}>
+    <>
+      <group ref={rootRef} visible={false}>
       <group ref={bodyRef}>
         {/* Left Leg (+X) */}
         <group ref={legLRef} position={[CHAR_RIG.hipX, CHAR_RIG.hipY, 0]}>
@@ -302,33 +415,44 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
           <mesh geometry={CHAR_GEO.bootSole} material={FP_MATS.sole} position={[0, -0.768, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
         </group>
 
-        {/* Torso & work jacket (headless so camera never clips inside head!) */}
+        {/* Torso & work jacket (headless & collarless so camera never clips inside hollow neck!) */}
         <mesh geometry={CHAR_GEO.hips} material={FP_MATS.trousers} position={[0, 0.86, 0]} scale={[1.12, 0.78, 0.82]} />
-        <mesh geometry={CHAR_GEO.chest} material={FP_MATS.jacket} position={[0, 1.15, 0]} scale={[1.08, 1.0, 0.82]} />
-        <mesh geometry={ZIP_GEO} material={FP_MATS.zip} position={[0, 1.13, 0.172]} />
-        <mesh geometry={COLLAR_GEO} material={FP_MATS.jacket} position={[0, 1.39, 0.01]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={CHAR_GEO.chest} material={FP_MATS.jacket} position={[0, 1.12, 0]} scale={[1.06, 0.92, 0.8]} />
+        <mesh geometry={ZIP_GEO} material={FP_MATS.zip} position={[0, 1.1, 0.168]} />
 
         {/* Left Arm (+X) */}
-        <group ref={armLRef} position={[CHAR_RIG.shoulderX, CHAR_RIG.shoulderY, 0]}>
+        <group ref={armLRef} position={[CHAR_RIG.shoulderX, CHAR_RIG.shoulderY - 0.04, 0]}>
           <mesh geometry={CHAR_GEO.shoulder} material={FP_MATS.jacket} />
           <mesh geometry={CHAR_GEO.upperArm} material={FP_MATS.jacket} position={[0.02, -0.14, 0]} />
           <mesh geometry={CHAR_GEO.forearm} material={FP_MATS.jacket} position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
           <mesh geometry={CHAR_GEO.hand} material={FP_MATS.skin} position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
         </group>
 
-        {/* Right Arm (-X) + Kebab held in hand when eating on the sofa! */}
-        <group ref={armRRef} position={[-CHAR_RIG.shoulderX, CHAR_RIG.shoulderY, 0]}>
+        {/* Right Arm (-X) */}
+        <group ref={armRRef} position={[-CHAR_RIG.shoulderX, CHAR_RIG.shoulderY - 0.04, 0]}>
           <mesh geometry={CHAR_GEO.shoulder} material={FP_MATS.jacket} />
           <mesh geometry={CHAR_GEO.upperArm} material={FP_MATS.jacket} position={[-0.02, -0.14, 0]} />
           <mesh geometry={CHAR_GEO.forearm} material={FP_MATS.jacket} position={[-0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
           <mesh geometry={CHAR_GEO.hand} material={FP_MATS.skin} position={[-0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
-
-          {/* Kebab held upright in right hand while eating */}
-          <group ref={handKebabRef} position={[-0.02, -0.46, 0.095]} rotation={[0.35, 0, 0.12]} visible={false}>
-            <KebabMesh />
-          </group>
         </group>
       </group>
-    </group>
+      </group>
+
+      {/* Camera-space first-person right hand + kebab viewmodel (right in front of your face while eating!) */}
+      <group ref={fpEatGroupRef} visible={false}>
+        {/* Sleeve forearm coming from bottom-right */}
+        <mesh position={[0.04, -0.16, 0.08]} rotation={[0.55, 0, 0.25]} material={FP_MATS.jacket}>
+          <capsuleGeometry args={[0.044, 0.16, 8, 12]} />
+        </mesh>
+        {/* Hand gripping the silver foil base of the kebab */}
+        <mesh position={[0, -0.045, 0.01]} scale={[0.95, 1.05, 0.95]} material={FP_MATS.skin}>
+          <sphereGeometry args={[0.046, 12, 10]} />
+        </mesh>
+        {/* Kebab shrinking bite by bite right in front of your face! */}
+        <group ref={handKebabRef} position={[0, 0.02, 0]} visible={false}>
+          <KebabMesh />
+        </group>
+      </group>
+    </>
   );
 });

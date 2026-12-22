@@ -270,6 +270,8 @@ export interface DriftInput {
   clutchKick: number; // 0 or 1 (Shift)
 }
 
+export type ImpactMaterial = 'metal' | 'concrete' | 'tire' | 'barrel';
+
 export interface DriftCarState extends SuspensionState {
   carId: string | null;
   x: number;
@@ -312,14 +314,15 @@ export interface DriftCarState extends SuspensionState {
   /** Surface under most wheels (HUD) */
   surface: Surface;
   /**
-   * Strongest impact of the last step (car damage input): closing speed along the contact
+   * Strongest impact of the last step (car damage & audio input): closing speed along the contact
    * normal (m/s, 0 = none), world-space unit direction from the car towards the contact,
-   * and the id of the car that was hit (null for walls)
+   * the id of the car that was hit (null for walls/barriers), and the hit surface material
    */
   impactSpeed: number;
   impactDirX: number;
   impactDirZ: number;
   impactOtherId: string | null;
+  impactKind: ImpactMaterial;
 }
 
 export function createInitialDriftState(
@@ -357,11 +360,19 @@ export function createInitialDriftState(
     impactDirX: 0,
     impactDirZ: 0,
     impactOtherId: null,
+    impactKind: 'concrete',
   };
 }
 
 /** Keep the strongest impact of a step (normal closing speed only, so scraping along a wall is not a crash) */
-function recordImpact(ds: DriftCarState, speed: number, dirX: number, dirZ: number, otherId: string | null): void {
+function recordImpact(
+  ds: DriftCarState,
+  speed: number,
+  dirX: number,
+  dirZ: number,
+  otherId: string | null,
+  kind: ImpactMaterial = otherId ? 'metal' : 'concrete'
+): void {
   if (!(speed > ds.impactSpeed)) return;
   const len = Math.hypot(dirX, dirZ);
   if (len < 1e-6) return;
@@ -369,6 +380,7 @@ function recordImpact(ds: DriftCarState, speed: number, dirX: number, dirZ: numb
   ds.impactDirX = dirX / len;
   ds.impactDirZ = dirZ / len;
   ds.impactOtherId = otherId;
+  ds.impactKind = kind;
 }
 
 /** Shared live data channel from 60 FPS physics loop to 3D DriftEffects (zero React re-renders) */

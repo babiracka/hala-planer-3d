@@ -9,7 +9,7 @@ import {
   SceneObject,
   TransformMode,
 } from '../../types';
-import { computeWallDistances, findCarOnLift, getGroundY, YARD } from '../../utils/geometry';
+import { computeWallDistances, getGroundY, YARD } from '../../utils/geometry';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { tunedCarHeight } from '../../utils/carTuning';
@@ -19,6 +19,7 @@ import { TurningPathOverlay } from './TurningPathOverlay';
 import { TurnDirection } from '../../utils/turningPath';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import type { LiftOccupancy } from '../../utils/liftOccupancy';
 
 interface SceneObjectsProps {
   objects: SceneObject[];
@@ -30,6 +31,7 @@ interface SceneObjectsProps {
   showOpenDoors: boolean;
   showLabels: boolean;
   liftHeight: number;
+  liftCars: LiftOccupancy;
   cameraMode: CameraMode;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
@@ -361,6 +363,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   showOpenDoors,
   showLabels,
   liftHeight,
+  liftCars,
   cameraMode,
   showTurningPath,
   turnDirection,
@@ -377,19 +380,16 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
     const carToLift = new Map<string, { liftId: string; warning: boolean }>();
     const liftToCar = new Map<string, SceneObject>();
 
-    for (const obj of objects) {
-      if (obj.kind === 'ravaglioli_kps32') {
-        const car = findCarOnLift(obj, objects);
-        if (car) {
-          liftToCar.set(obj.id, car);
-          const roofY = liftHeight + tunedCarHeight(car.kind, car.tuning);
-          const warning = HALL.HEIGHT - roofY < LIFT_SPECS.SAFE_CEILING_MARGIN;
-          carToLift.set(car.id, { liftId: obj.id, warning });
-        }
-      }
+    for (const [liftId, carId] of liftCars) {
+      const car = objects.find((o) => o.id === carId);
+      if (!car) continue;
+      liftToCar.set(liftId, car);
+      const roofY = liftHeight + tunedCarHeight(car.kind, car.tuning);
+      const warning = HALL.HEIGHT - roofY < LIFT_SPECS.SAFE_CEILING_MARGIN;
+      carToLift.set(car.id, { liftId, warning });
     }
     return { carToLift, liftToCar };
-  }, [objects, liftHeight]);
+  }, [objects, liftCars, liftHeight]);
 
   const selectedObj = useMemo(
     () => objects.find((o) => o.id === selectedId) ?? null,
