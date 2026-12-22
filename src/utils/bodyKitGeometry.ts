@@ -308,7 +308,7 @@ function hoodY(m: BodyKitMount, x: number, z: number): number {
 }
 
 /** One scoop: a shell growing out of the bonnet with a dark recessed mouth. `mouth` +1 = opens forwards */
-function scoop(k: Mesher, m: BodyKitMount, finish: number, cx: number, cz: number, halfW: number, len: number, h: number, mouth: 1 | -1): void {
+function scoop(k: Mesher, m: BodyKitMount, finish: number, cx: number, cz: number, halfW: number, len: number, h: number, mouth: 1 | -1, blunt = 3): void {
   const NU = 14;
   const NV = 10;
   const sink = 0.018;
@@ -318,8 +318,9 @@ function scoop(k: Mesher, m: BodyKitMount, finish: number, cx: number, cz: numbe
     const x = cx + u * halfW * mix(1, 0.72, v);
     const z = zAt(v);
     const round = Math.sqrt(Math.max(0, 1 - u ** 6));
-    const fade = 1 - v * v * (3 - 2 * v);
-    return [x, hoodY(m, x, z) - sink + (h * fade + sink * 0.98) * round - inset, z];
+    // The closed end dives 1 cm into the bonnet, so the two surfaces cross in a clean line
+    const fade = 1 - v ** blunt;
+    return [x, hoodY(m, x, z) - sink + (h * fade + sink - 0.01 * v ** blunt) * round - inset, z];
   };
   const us = Array.from({ length: NU + 1 }, (_, i) => mix(-1, 1, i / NU));
   k.use(finish);
@@ -344,7 +345,8 @@ function buildScoop(k: Mesher, m: BodyKitMount, variant: number, finish: number)
   const [halfW, len, h] = size;
   if (variant === 1) scoop(k, m, finish, 0, z, halfW, len, h, 1);
   else if (variant === 2) for (const side of [1, -1]) scoop(k, m, finish, side * nostrilX, z, 0.095, 0.26, 0.036, 1);
-  else scoop(k, m, finish, 0, z - 0.04, Math.max(halfW, 0.24), len + 0.12, h * 0.85, -1);
+  // A tall scoop hides a factory one (Forester), so its closed end has to stay high for longer
+  else scoop(k, m, finish, 0, z - 0.04, Math.max(halfW, 0.24), len + 0.12, h > 0.09 ? h : h * 0.85, -1, h > 0.09 ? 7 : 3);
 }
 
 /** Upside-down aerofoil, leading edge forward, trailing edge up. n = backwards */

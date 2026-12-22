@@ -367,6 +367,7 @@ export function applyTuningToDriftSpec(
 
   const t = tuning;
   const eng = engineMultipliers(t);
+  const aero = bodyKitAero(t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
   // Bigger wheel = longer gearing: more top speed, less pull
@@ -384,7 +385,9 @@ export function applyTuningToDriftSpec(
     engineAccel: (base.engineAccel * eng.accel) / gearing,
     maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
     // Power alone sets the outdoor top speed, so the longer gearing pays off as a slightly higher V-max
-    aeroDrag: base.aeroDrag / gearing,
+    aeroDrag: (base.aeroDrag * aero.drag) / gearing,
+    downforceFront: aero.frontDown,
+    downforceRear: aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
     frontGrip: base.frontGrip * widthGrip * stretchGrip * camberGrip(t.camberFrontDeg) * spacerGrip(t.spacerFrontMm),
     // Rear toe-in calms the rear, toe-out makes it nervous

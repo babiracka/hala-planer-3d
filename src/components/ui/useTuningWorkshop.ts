@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CameraMode, CATALOG, SceneObject } from '../../types';
 import type { LiftOccupancy, LiveCarPoseLookup } from '../../utils/liftOccupancy';
-import type { CarTuning } from '../../utils/carTuning';
+import { CarTuning, resolveTuning } from '../../utils/carTuning';
+import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { isUiModalOpen } from '../../utils/uiModal';
 import type { WorkshopFocus } from '../WorkshopCamera';
 import type { TuningCategory } from './TuningWorkshop';
@@ -20,6 +21,24 @@ interface Options {
   onOpen?: () => void;
   showToast: (msg: string) => void;
 }
+
+type View = WorkshopFocus['view'];
+const CATEGORY_VIEW: Record<TuningCategory, View> = {
+  suspension: 'overview',
+  tires: 'wheel',
+  engine: 'front',
+  lips: 'front',
+  aero: 'rear',
+};
+/** The camera goes to the body kit part that was just changed */
+const KIT_VIEW: Record<KitPartId, View> = {
+  frontLip: 'front',
+  rearLip: 'rear',
+  sideSkirts: 'side',
+  hoodScoop: 'front',
+  wing: 'rear',
+  spoiler: 'rear',
+};
 
 /** The first car standing on any lift, or null */
 function findAnyCarOnLift(objects: SceneObject[], liftCars: LiftOccupancy): SceneObject | null {
@@ -48,7 +67,12 @@ export function useTuningWorkshop({
   showToast,
 }: Options) {
   const [carId, setCarId] = useState<string | null>(null);
-  const [category, setCategory] = useState<TuningCategory>('suspension');
+  const [category, setCategoryState] = useState<TuningCategory>('suspension');
+  const [view, setView] = useState<View>(CATEGORY_VIEW.suspension);
+  const setCategory = useCallback((c: TuningCategory) => {
+    setCategoryState(c);
+    setView(CATEGORY_VIEW[c]);
+  }, []);
 
   const liftCar = useMemo(() => findAnyCarOnLift(objects, liftCars), [objects, liftCars]);
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
@@ -95,9 +119,14 @@ export function useTuningWorkshop({
 
   const updateTuning = useCallback(
     (tuning: CarTuning | undefined) => {
-      if (carId) onUpdateObject(carId, { tuning });
+      if (!carId) return;
+      const before = resolveTuning(car?.tuning);
+      const after = resolveTuning(tuning);
+      const changed = KIT_PARTS.filter(({ id }) => before[id] !== after[id] || before[kitFinishKey(id)] !== after[kitFinishKey(id)]);
+      if (changed.length === 1) setView(KIT_VIEW[changed[0].id]);
+      onUpdateObject(carId, { tuning });
     },
-    [carId, onUpdateObject]
+    [car?.tuning, carId, onUpdateObject]
   );
 
   const focus = useMemo<WorkshopFocus | null>(() => {
@@ -111,9 +140,9 @@ export function useTuningWorkshop({
       rotY: live?.rotY ?? car.rotationY,
       y: liftHeight + spec.height * 0.45,
       length: spec.length,
-      view: category === 'suspension' ? 'overview' : category === 'tires' ? 'wheel' : 'front',
+      view,
     };
-  }, [car, liftHeight, category, getLiveCarPose]);
+  }, [car, liftHeight, view, getLiveCarPose]);
 
   return {
     /** Car shown in the open menu (null = closed) */
