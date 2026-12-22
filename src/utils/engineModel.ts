@@ -311,6 +311,27 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   nissan_300zx: { ...BASE, name: 'Nissan VG30DETT', layout: 'v6', cylinders: 6, bodyHz: 155, idleRpm: 750, redlineRpm: 7000, limiterRpm: 7200, revRate: 7800, lugBelow: 0.42, crankTime: 0.8, volume: 0.95, rasp: 0.46, brightness: 3.8, uneven: 0.1, rolloff: 0.95, burble: 0.12, breath: 0.42, popChance: 0.45, turbo: 0.75 },
   // Old single-cam four: low, soft and unhurried
   mazda_929_hb: { ...BASE, name: 'Mazda FE 2.0i', bodyHz: 195, idleRpm: 800, redlineRpm: 6000, limiterRpm: 6250, revRate: 6200, volume: 0.76, rasp: 0.34, brightness: 3.2, uneven: 0.14, rolloff: 1.05, breath: 0.32, popChance: 0.15 },
+  // Small 2.0 six: short stroke per cylinder, revs freely, creamy and quiet until the last thousand
+  lexus_is200: {
+    ...BASE,
+    name: 'Toyota 1G-FE 2.0 I6',
+    layout: 'inline6',
+    cylinders: 6,
+    bodyHz: 215,
+    idleRpm: 700,
+    redlineRpm: 6600,
+    limiterRpm: 6800,
+    gears: 6,
+    revRate: 7400,
+    crankTime: 0.75,
+    volume: 0.8,
+    rasp: 0.27,
+    brightness: 4.8,
+    uneven: 0.03,
+    rolloff: 1.12,
+    breath: 0.28,
+    popChance: 0.2,
+  },
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -400,6 +421,9 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   rb26dett: { ...M54, name: 'Nissan RB26DETT', bodyHz: 190, idleRpm: 950, redlineRpm: 8000, limiterRpm: 8200, revRate: 9200, volume: 1.05, rasp: 0.62, brightness: 5.4, uneven: 0.12, rolloff: 0.75, breath: 0.5, popChance: 0.6, turbo: 1 },
   '13bt': WANKEL,
   f2t: { ...BASE, name: 'Mazda F2T 2.2 turbo', bodyHz: 175, idleRpm: 800, redlineRpm: 6000, limiterRpm: 6200, revRate: 6800, lugBelow: 0.4, volume: 0.9, rasp: 0.5, brightness: 3.4, uneven: 0.16, breath: 0.42, popChance: 0.4, turbo: 0.85 },
+  jz2ge: { ...M54, name: 'Toyota 2JZ-GE 3.0 I6', bodyHz: 160, redlineRpm: 6500, limiterRpm: 6700, gears: 5, volume: 0.95, rasp: 0.4 },
+  // Iron-block twin turbo: deep six, loud whistle, blow-off on every lift
+  jz2gte: { ...M54, name: 'Toyota 2JZ-GTE 3.0 I6 biturbo', bodyHz: 142, redlineRpm: 6800, limiterRpm: 7000, gears: 6, revRate: 7600, volume: 1.08, rasp: 0.55, brightness: 4, breath: 0.42, popChance: 0.6, turbo: 0.95 },
   // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
   f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };

@@ -21,7 +21,9 @@ export type EngineSwapId =
   | '13brew'
   | 'rb26dett'
   | '13bt'
-  | 'f2t';
+  | 'f2t'
+  | 'jz2ge'
+  | 'jz2gte';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -102,6 +104,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.0i R4', hint: 'Fabryka 2.0i, 120 KM', hp: 120, price: 0 },
     { id: 'f2t', label: '2.2 R4 T', hint: 'F2T z Mazdy 626 GT, 147 KM', hp: 147, price: 5000 },
     { id: '13bt', label: '13B turbo', hint: 'Wankel z RX-7 FC, 200 KM', hp: 200, price: 14000 },
+    F136,
+  ],
+  lexus_is200: [
+    { id: null, label: '2.0 R6', hint: 'Fabryka, 1G-FE 155 KM', hp: 155, price: 0 },
+    { id: 'jz2ge', label: '3.0 R6', hint: 'Toyota 2JZ-GE z IS300, 214 KM', hp: 214, price: 11000 },
+    { id: 'jz2gte', label: '3.0 R6 BT', hint: 'Toyota 2JZ-GTE biturbo z Supry, 330 KM', hp: 330, price: 39000 },
     F136,
   ],
 };

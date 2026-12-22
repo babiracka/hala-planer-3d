@@ -49,6 +49,7 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
     case 'rb26dett':
     case '13bt':
     case 'f2t':
+    case 'jz2gte':
       return 'turbo';
     case 'w11':
       return 'compressor';
@@ -56,7 +57,7 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
       return 'diesel';
     case null:
       if (FACTORY_TURBO.includes(kind)) return 'turbo';
-      return kind === 'bmw_f11_laweta' ? 'diesel' : 'plain';
+      return kind === 'bmw_f11_laweta' || kind === 'range_rover_p38' ? 'diesel' : 'plain';
     default:
       return 'plain';
   }

@@ -103,6 +103,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'mazda_rx7_fc',
       'nissan_300zx',
       'mazda_929_hb',
+      'lexus_is200',
     ],
   },
   {

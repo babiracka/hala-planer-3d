@@ -21,6 +21,7 @@ export type ObjectKind =
   | 'mazda_rx7_fc'
   | 'nissan_300zx'
   | 'mazda_929_hb'
+  | 'lexus_is200'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -349,6 +350,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#dcdad2',
     doorSwing: 0.95,
     description: '4,64 × 1,69 × 1,36 m • Kremowa biel, wysuwane lampy • Drzwi +0,95 m/str.',
+  },
+  lexus_is200: {
+    kind: 'lexus_is200',
+    name: 'Lexus IS200 Sport',
+    shortName: 'IS200',
+    category: 'car',
+    width: 1.72,
+    length: 4.4,
+    height: 1.42,
+    defaultColor: '#a9b0b7',
+    doorSwing: 0.85,
+    description: '4,40 × 1,72 × 1,42 m • Srebrny • Drzwi +0,85 m/str.',
   },
   workbench: {
     kind: 'workbench',
