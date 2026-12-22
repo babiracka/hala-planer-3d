@@ -4,6 +4,8 @@ import { clampWalkthroughPosition } from './geometry';
 import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
 import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
+import { forTrafficNear } from '../traffic/trafficSim';
+import { localPlayerPose } from './playerPresence';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
 /**
@@ -60,6 +62,9 @@ const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
 ];
 
 let obstacles: Obstacle[] = [];
+/** Cars of the traffic next to the player, out of the way when there are fewer */
+const AWAY = 1e7;
+const trafficBoxes = Array.from({ length: 6 }, () => make(AWAY, AWAY, 0, 1, 1));
 let builtFor: SceneObject[] | null = null;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
@@ -132,8 +137,18 @@ export function updateWalkObstacles(
     if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
     const liftCars = computeLiftOccupancy(objects, parked, null);
     for (const o of next) o.liftId = o.carId === null ? null : liftOfCar(liftCars, o.carId);
-    obstacles = next;
+    obstacles = [...next, ...trafficBoxes];
   }
+  let n = 0;
+  forTrafficNear(localPlayerPose.x, localPlayerPose.z, 9, (c) => {
+    if (n === trafficBoxes.length) return;
+    const o = trafficBoxes[n++];
+    setPose(o, c.x, c.z, c.yaw);
+    o.hw = c.width / 2;
+    o.hl = c.length / 2;
+    o.off = Math.hypot(c.vx, c.vz) >= HIT_MIN_SPEED;
+  });
+  for (; n < trafficBoxes.length; n++) trafficBoxes[n].x = AWAY;
   for (const o of obstacles) {
     // The live height: React only knows where the lift last stood still
     if (o.liftId !== null) o.raised = getLiftHeight(o.liftId);

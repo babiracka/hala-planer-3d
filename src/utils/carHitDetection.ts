@@ -3,6 +3,8 @@ import { bogdanRuntime } from './bogdanShuttle';
 import type { DriftFxFrameData } from './driftPhysics';
 import { clampWalkthroughPosition } from './geometry';
 import type { RemoteCarLiveState } from './multiplayer';
+import { forTrafficNear } from '../traffic/trafficSim';
+import { localPlayerPose } from './playerPresence';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
 /**
@@ -134,6 +136,8 @@ export function updateCarThreats(
   if (rig.exists && rig.stillFor === 0) {
     report('trailer', TRAILER_W, TRAILER_L, rig.x, rig.z, rig.yaw, rig.vx, rig.vz, delta);
   }
+  const me = localPlayerPose;
+  forTrafficNear(me.x, me.z, 60, (c) => { report(c.id, c.width, c.length, c.x, c.z, c.yaw, c.vx, c.vz, delta); });
   for (const t of threats.values()) if (t.frame !== frame) threats.delete(t.id);
 }
 

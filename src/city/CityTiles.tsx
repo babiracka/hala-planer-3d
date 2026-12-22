@@ -30,6 +30,9 @@ const SLEEP_DISTANCE = 280;
 const GROUND_Y = -HALL_ELEVATION - 0.01;
 const BASE_Y = GROUND_Y - 0.05;
 
+/** Is the city awake? The traffic sleeps along with it */
+export const cityState = { awake: false };
+
 interface LiveTile { group: THREE.Group; dispose: () => void }
 
 function geometryOf(m: MeshArrays): THREE.BufferGeometry {
@@ -211,7 +214,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
   const loader = useRef<CityLoader | null>(null);
   const last = useRef({ x: NaN, z: NaN, vx: 0, vz: 0 });
 
-  useEffect(() => () => { loader.current?.sleep(); loader.current = null; }, []);
+  useEffect(() => () => { loader.current?.sleep(); loader.current = null; cityState.awake = false; }, []);
 
   useFrame(({ camera, scene }, delta) => {
     const { x, z } = camera.position;
@@ -229,6 +232,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const near = exitDistance(x, z);
     // The race track (x > 60) lies next to an exit, but one leaves only along the street
     const wanted = cameraMode === 'walkthrough' && (outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
+    cityState.awake = wanted;
     if (!wanted) {
       if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
       return;

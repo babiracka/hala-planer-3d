@@ -10,6 +10,7 @@ import {
   subscribeEnv,
 } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
+import { isTrafficOffByHost, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import './EnvironmentPanel.css';
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
@@ -49,6 +50,8 @@ export const EnvironmentPanel: React.FC = () => {
   const [open, setOpen] = useState(false);
   const env = useSyncExternalStore(subscribeEnv, getEnvUiSnapshot);
   const locked = env.hostControlled;
+  const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
+  const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficOffByHost);
   const isNight = env.sunAltDeg < -4;
   const WeatherIcon = WEATHER_ICON[env.weather];
   const TimeIcon = isNight ? Moon : env.sunAltDeg < 8 ? Sunrise : Sun;
@@ -159,6 +162,22 @@ export const EnvironmentPanel: React.FC = () => {
                 : 'Mokro: na zewnątrz dłuższa droga hamowania. Posadzka hali bez zmian.'}
             </p>
           )}
+
+          <div className="env-label">Ruch uliczny (miasto i S67)</div>
+          <div className="env-segment env-segment-2">
+            {[true, false].map((on) => (
+              <button
+                key={String(on)}
+                type="button"
+                className={traffic === on ? 'active' : ''}
+                disabled={trafficLocked}
+                onClick={() => setTrafficOn(on)}
+                title={trafficLocked ? 'Host pokoju wyłączył ruch' : undefined}
+              >
+                {on ? 'Włączony' : 'Wyłączony'}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </>
