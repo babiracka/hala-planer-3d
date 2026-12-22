@@ -14,6 +14,7 @@ import {
   createPitboxBannerTexture,
 } from '../utils/bannerTextures';
 import { ExteriorYard } from './ExteriorYard';
+import { PopeClock } from './PopeClock';
 import { SmartReflectorFloor } from './SmartReflectorFloor';
 import { SpriteLabel } from './ui/SpriteLabel';
 
@@ -632,6 +633,9 @@ export const Hall: React.FC<HallProps> = React.memo(({
         rotation={[0, Math.PI / 2, 0]}
         scale={[2.86, 0.62, 1]}
       />
+
+      {/* Clock above the sofa, on the X = 0 wall over the window */}
+      <PopeClock position={[0, 3.04, 1.8]} rotationY={Math.PI / 2} />
 
       {/* === BIURO & WC WALLS === */}
       <mesh position={[1.55, H / 2, 10.575]} material={sharedMaterials.wallShort} castShadow receiveShadow>
