@@ -477,7 +477,7 @@ export function createPitboxBannerTexture(id: BannerId): THREE.CanvasTexture {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
     ctx.fillText('TO NIE MOJE', W / 2, 122);
-    drawSubtitle(ctx, 'TEN SILNIK JUŻ TAKI BYŁ', W / 2, 284, '#fde047', 900);
+    drawSubtitle(ctx, 'TEN SILNIK JUŻ TAKI BYŁ', W / 2, 274, '#fde047', 900, 46);
   } else if (id === 'recaro') {
     ctx.fillStyle = '#14171f';
     ctx.fillRect(0, 0, W, H);
