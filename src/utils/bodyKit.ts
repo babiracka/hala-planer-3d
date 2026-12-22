@@ -62,10 +62,15 @@ export interface KitVariant {
   frontDown: number;
   rearDown: number;
   drag: number;
+  /** Made for these cars only: hidden and not fitted on any other. Such variants close their list */
+  only?: readonly ObjectKind[];
 }
 
 /** First variant of the bumpers and skirts that is a whole drift panel instead of a lip */
 export const DRIFT_VARIANT = 4;
+/** First variant made for the Mazda MX-5 NB only */
+export const NB_VARIANT = 6;
+const NB: readonly ObjectKind[] = ['mazda_mx5_nb'];
 
 export interface KitPartDef {
   id: KitPartId;
@@ -88,6 +93,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Splitter + canardy', hint: 'Płyta i lotki na rogach', price: 1500, frontDown: 6e-5, rearDown: 0, drag: 0.025 },
       { label: 'Drift dokładka', hint: 'Pas pod seryjny zderzak', price: 900, frontDown: 3e-5, rearDown: 0, drag: 0.01 },
       { label: 'Drift zderzak', hint: 'Cały, trzy proste wloty', price: 2400, frontDown: 4e-5, rearDown: 0, drag: 0.02 },
+      { label: 'Tupperware large', hint: 'Fabryczna dokładka z NB2', price: 950, frontDown: 2e-5, rearDown: 0, drag: 0.005, only: NB },
+      { label: 'Garage Vary', hint: 'Cały, szeroki wlot, wywinięty dół', price: 2800, frontDown: 4.5e-5, rearDown: 0, drag: 0.02, only: NB },
     ],
   },
   {
@@ -100,6 +107,7 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Dyfuzor wyścigowy', hint: 'Głęboki, siedem żeber', price: 1700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01 },
       { label: 'Drift dokładka', hint: 'Pas pod seryjny zderzak', price: 850, frontDown: 0, rearDown: 1e-5, drag: 0.005 },
       { label: 'Drift zderzak', hint: 'Cały, wycięcie na wydech', price: 2300, frontDown: 0, rearDown: 2e-5, drag: 0.01 },
+      { label: 'Garage Vary', hint: 'Cały, wysokie wycięcie i żebra', price: 2700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01, only: NB },
     ],
   },
   {
@@ -112,6 +120,9 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Płetwy z lotkami', hint: 'Płyta i lotka przed tylnym kołem', price: 1200, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
       { label: 'Drift dokładki', hint: 'Prosty pas od koła do koła', price: 950, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
       { label: 'Drift szerokie', hint: 'Wyższe, szersze ku tyłowi', price: 1500, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01 },
+      { label: 'Tupperware small', hint: 'Fabryczne z NB1, małe chlapacze', price: 700, frontDown: 0, rearDown: 0, drag: 0, only: NB },
+      { label: 'Tupperware large', hint: 'Fabryczne z NB2, wysokie z tyłu', price: 1100, frontDown: 5e-6, rearDown: 5e-6, drag: 0.005, only: NB },
+      { label: 'Garage Vary', hint: 'Wywinięta krawędź, zadarte końce', price: 1700, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01, only: NB },
     ],
   },
   {
@@ -155,15 +166,27 @@ export const KIT_PARTS: readonly KitPartDef[] = [
   },
 ];
 
-/** True when any part is fitted */
-export function hasBodyKit(t: BodyKitFields): boolean {
-  return KIT_PARTS.some((p) => t[p.id] > 0);
+/** Variants a car can wear. The numbers stay the same, because single-car variants close their list */
+export function kitVariantsFor(part: KitPartDef, kind: ObjectKind): readonly KitVariant[] {
+  return part.variants.filter((v) => !v.only || v.only.includes(kind));
 }
 
-export function bodyKitPrice(t: BodyKitFields): number {
+/** Variant really fitted: a part made for another car (its kind was changed, an edited save) counts as none */
+export function fittedVariant(kind: ObjectKind, part: KitPartDef, t: BodyKitFields): number {
+  const only = part.variants[t[part.id]].only;
+  return only && !only.includes(kind) ? 0 : t[part.id];
+}
+
+/** True when any part is fitted */
+export function hasBodyKit(kind: ObjectKind, t: BodyKitFields): boolean {
+  return KIT_PARTS.some((p) => fittedVariant(kind, p, t) > 0);
+}
+
+export function bodyKitPrice(kind: ObjectKind, t: BodyKitFields): number {
   let sum = 0;
   for (const p of KIT_PARTS) {
-    if (t[p.id] > 0) sum += p.variants[t[p.id]].price + KIT_FINISHES[t[kitFinishKey(p.id)]].price;
+    const v = fittedVariant(kind, p, t);
+    if (v > 0) sum += p.variants[v].price + KIT_FINISHES[t[kitFinishKey(p.id)]].price;
   }
   return sum;
 }
@@ -175,10 +198,10 @@ export interface KitAero {
   drag: number;
 }
 
-export function bodyKitAero(t: BodyKitFields): KitAero {
+export function bodyKitAero(kind: ObjectKind, t: BodyKitFields): KitAero {
   const out: KitAero = { frontDown: 0, rearDown: 0, drag: 1 };
   for (const p of KIT_PARTS) {
-    const v = p.variants[t[p.id]];
+    const v = p.variants[fittedVariant(kind, p, t)];
     out.frontDown += v.frontDown;
     out.rearDown += v.rearDown;
     out.drag += v.drag;

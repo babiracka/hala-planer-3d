@@ -10,7 +10,7 @@ import type { WheelZone } from './wheelRig';
  * factory part everywhere (its shape comes from BodyScan). Overfenders are here too.
  */
 
-const smooth = (t: number) => {
+export const smooth = (t: number) => {
   const c = clamp01(t);
   return c * c * (3 - 2 * c);
 };
@@ -24,7 +24,7 @@ const lerpLine = (line: ReadonlyArray<P2>, x: number): number => {
 };
 
 /** Horizontal guide curve in plan, with arc length and outward normals */
-class Guide {
+export class Guide {
   readonly s: number[] = [0];
   private readonly n: P2[];
 
@@ -59,7 +59,7 @@ class Guide {
 }
 
 /** How far the body stands out from the guide curve, sampled once and read bilinearly */
-class SkinField {
+export class SkinField {
   private readonly raw: Float32Array;
   private readonly cover: Float32Array;
 
@@ -128,14 +128,14 @@ class SkinField {
 }
 
 /** Column line of a panel: position along it (0..1) at the bottom and the top of the openings */
-interface Column {
+export interface Column {
   u: P2;
   /** The strip from this line to the next one is an opening */
   open?: 'grille' | 'void';
 }
 
 /** A panel with openings. u = 0..1 along the guide, v = 0..1 from the bottom edge to the seam */
-interface PanelSpec {
+export interface PanelSpec {
   columns: Column[];
   /** Lower / upper edge of the openings by u; both are crisp body lines */
   low: ReadonlyArray<P2>;
@@ -169,7 +169,7 @@ interface PanelShape {
 
 const ROWS = [4, 7, 6];
 
-class Panel {
+export class Panel {
   private readonly cols: Array<{ block: number; f: number }> = [];
 
   constructor(private readonly k: Mesher, readonly spec: PanelSpec, readonly shape: PanelShape) {
@@ -367,7 +367,7 @@ class Panel {
 }
 
 /** Where the wheel arch cuts a panel at a height, as distance from the hub along the car */
-function archReach(radius: number, hubY: number, y: number): number {
+export function archReach(radius: number, hubY: number, y: number): number {
   // Straight down below the hub: the panel's lower corner stays clear of the tyre
   const dy = Math.min(0, hubY - y);
   return Math.sqrt(Math.max(0.12 * 0.12, radius * radius - dy * dy));
@@ -376,7 +376,7 @@ function archReach(radius: number, hubY: number, y: number): number {
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
 const DEG = Math.PI / 180;
 
-function archEdge(scan: BodyScan, w: WheelZone, side: 1 | -1): number {
+export function archEdge(scan: BodyScan, w: WheelZone, side: 1 | -1): number {
   const r = median([-5, 5, 15, 25, 35].map((d) => scan.archRadius(w, side > 0 ? d * DEG : Math.PI - d * DEG)));
   return Math.max(r, w.rz + 0.03);
 }
@@ -386,7 +386,7 @@ function archEdge(scan: BodyScan, w: WheelZone, side: 1 | -1): number {
 // ---------------------------------------------------------------------------
 
 /** Mirrors a right-to-left symmetrical panel described from the centre line outwards (0..1) */
-function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: ReadonlyArray<P2>; out: PanelSpec['out']; depth: number; lip?: number; raise?: PanelSpec['raise'] }): PanelSpec {
+export function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: ReadonlyArray<P2>; out: PanelSpec['out']; depth: number; lip?: number; raise?: PanelSpec['raise'] }): PanelSpec {
   const flip = (x: number) => 0.5 - x / 2;
   const keep = (x: number) => 0.5 + x / 2;
   const line = (l: ReadonlyArray<P2>): P2[] => [
@@ -406,7 +406,7 @@ function mirrorSpec(half: { columns: Column[]; low: ReadonlyArray<P2>; high: Rea
   return { columns: [...left, ...right], low: line(half.low), high: line(half.high), out: (u) => half.out(Math.abs(u * 2 - 1)), depth: half.depth, lip: half.lip, raise: half.raise && ((u) => half.raise!(Math.abs(u * 2 - 1))) };
 }
 
-function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 'rear', finish: number, spec: PanelSpec): Panel | null {
+export function bumperPanel(k: Mesher, body: BodyScan, m: BodyKitMount, end: 'front' | 'rear', finish: number, spec: PanelSpec): Panel | null {
   const flip = end === 'front' ? 1 : -1;
   const wheel = body.wheels[end === 'front' ? 3 : 1];
   if (!wheel) return null;
@@ -491,7 +491,7 @@ function scanMirror(scan: BodyScan, towBar: number): BodyScan {
 }
 
 /** Flat floor from the bottom edge inwards: nothing of the factory bumper shows from below */
-function floor(k: Mesher, path: PathPoint[], depth: number): void {
+export function floor(k: Mesher, path: PathPoint[], depth: number): void {
   k.use(FINISH_MATTE);
   const edge = path.map(({ p }): V3 => [p[0], p[1] + 0.004, p[2]]);
   const inner = path.map(({ p, n }): V3 => {
@@ -516,7 +516,7 @@ function splitter(k: Mesher, path: PathPoint[], out: number, finish: number): vo
 }
 
 /** Closed strip from the centre line to the arch */
-const PLAIN: Column[] = [{ u: [0, 0] }, { u: [0.5, 0.5] }, { u: [0.9, 0.9] }, { u: [1, 1] }];
+export const PLAIN: Column[] = [{ u: [0, 0] }, { u: [0.5, 0.5] }, { u: [0.9, 0.9] }, { u: [1, 1] }];
 
 const FRONT_SPECS = [
   // Band under the factory bumper
@@ -589,11 +589,11 @@ export function buildDriftRear(k: Mesher, scan: BodyScan, m: BodyKitMount, varia
   pipe(k, pipeX, panel.height(0.5, 0) + 0.075, z, 0.058, 0.3);
 }
 
-const nearestBottom = (path: PathPoint[], x: number): V3 =>
+export const nearestBottom = (path: PathPoint[], x: number): V3 =>
   path.reduce((a, b) => (Math.abs(b.p[0] - x) < Math.abs(a[0] - x) && b.p[2] < 0 ? b.p : a), path[Math.floor(path.length / 2)].p);
 
 /** Round tube along the car, open to the back, slightly raised */
-function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number): void {
+export function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number): void {
   const N = 20;
   const ring = (rad: number, dz: number): V3[] =>
     Array.from({ length: N + 1 }, (_, i) => {
@@ -612,7 +612,14 @@ function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number
 // ---------------------------------------------------------------------------
 
 /** u runs from the front wheel to the rear one */
-const SKIRT_SPECS: PanelSpec[] = [
+export interface SkirtSpec extends PanelSpec {
+  /** Seam above the sill's lower edge, by u */
+  rise: (u: number) => number;
+  /** Bottom edge below the sill's lower edge */
+  drop: number;
+}
+
+const SKIRT_SPECS: SkirtSpec[] = [
   // One leaning board
   {
     columns: [{ u: [0, 0] }, { u: [0.1, 0.1] }, { u: [0.9, 0.9] }, { u: [1, 1] }],
@@ -620,6 +627,8 @@ const SKIRT_SPECS: PanelSpec[] = [
     high: [[0, 0.95], [1, 0.95]],
     out: () => [0.085, 0.022, 0.014],
     depth: 0.03,
+    rise: () => 0.115,
+    drop: 0.06,
   },
   // The same, widening to the rear wheel
   {
@@ -628,16 +637,25 @@ const SKIRT_SPECS: PanelSpec[] = [
     high: [[0, 0.95], [1, 0.95]],
     out: (u) => [0.09 + 0.045 * u * u, 0.026 + 0.012 * u, 0.016],
     depth: 0.03,
+    rise: () => 0.15,
+    drop: 0.06,
   },
 ];
 
 export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, variant: number, finish: number): void {
+  for (const path of skirtPanels(k, scan, m, SKIRT_SPECS[variant], finish)) splitter(k, path, 0.006, finish);
+}
+
+/** Both skirts with their floors; returns the bottom edges */
+export function skirtPanels(k: Mesher, scan: BodyScan, m: BodyKitMount, spec: SkirtSpec, finish: number): PathPoint[][] {
+  const paths: PathPoint[][] = [];
   const [, rear, , front] = scan.wheels;
-  if (!rear || !front) return;
+  if (!rear || !front) return paths;
   const rf = archEdge(scan, front, -1);
   const rr = archEdge(scan, rear, 1);
-  const yb = Math.max(0.12, m.sill.y - 0.06);
-  const yt = m.sill.y + (variant === 0 ? 0.115 : 0.15);
+  const yb = Math.max(0.12, m.sill.y - spec.drop);
+  const topAt = (u: number) => m.sill.y + spec.rise(clamp01(u));
+  const yt = Math.max(...Array.from({ length: 21 }, (_, i) => topAt(i / 20)));
   const z0 = front.cz - rf;
   const z1 = rear.cz + rr;
   // Straight guide along the sill: the outermost skin, front to rear
@@ -656,7 +674,7 @@ export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, var
     const s0 = guide.arcAtZ(z0);
     const shifted: Guide = Object.assign(Object.create(Guide.prototype) as Guide, guide, { s: guide.s.map((s) => s - s0) });
     const length = shifted.arcAtZ(z1);
-    const panel = new Panel(k, SKIRT_SPECS[variant], {
+    const panel = new Panel(k, spec, {
       guide: shifted,
       field: new SkinField(scan, shifted, -0.2, length + 0.2, yb, yt + 0.01, 70, 18, 1),
       start: (y) => shifted.arcAtZ(front.cz - archReach(rf, front.cy, y)),
@@ -664,7 +682,7 @@ export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, var
       length,
       bottom: () => yb,
       bodyEdge: m.sill.y + 0.03,
-      top: () => yt,
+      top: topAt,
       place: (x, y, z) => [x * side, y, z],
       facing: [side, 0, 0],
       finish,
@@ -672,8 +690,9 @@ export function buildDriftSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, var
     panel.build();
     const path = panel.bottomPath(0.005, 0.995, 40);
     floor(k, path, 0.02);
-    splitter(k, path, 0.006, finish);
+    paths.push(path);
   }
+  return paths;
 }
 
 // ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@ import {
   tuningPrice,
   TURBO_OPTION,
 } from '../../utils/carTuning';
-import { BODY_KIT_MOUNTS, DRIFT_VARIANT, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId } from '../../utils/bodyKit';
+import { BODY_KIT_MOUNTS, DRIFT_VARIANT, fittedVariant, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId, kitVariantsFor } from '../../utils/bodyKit';
 import {
   BANNER_TEXT_MAX,
   calipersVisible,
@@ -151,8 +151,8 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
     return kitParts.flatMap((id): Row[] => {
       const part = KIT_PARTS.find((p) => p.id === id)!;
       return [
-        { type: 'choice', key: id, label: part.label, options: part.variants },
-        { type: 'choice', key: kitFinishKey(id), label: 'Wykończenie', options: KIT_FINISHES, hidden: (t) => !t[id] },
+        { type: 'choice', key: id, label: part.label, options: kitVariantsFor(part, kind) },
+        { type: 'choice', key: kitFinishKey(id), label: 'Wykończenie', options: KIT_FINISHES, hidden: (t) => !fittedVariant(kind, part, t) },
       ];
     });
   }

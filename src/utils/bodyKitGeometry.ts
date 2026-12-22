@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import type { BodyScan } from './bodyScan';
 import { buildDriftFront, buildDriftRear, buildDriftSkirts, buildFenders } from './driftKitGeometry';
+import { buildNbFront, buildNbRear, buildNbSkirts } from './nbKitGeometry';
 import { clamp01, edgePoints, FINISH_MATTE, FINISH_PAINT, fullEdge, lipProfile, Mesher, mix, P2, PathPoint, taper, toPath, V3 } from './kitMesher';
-import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, DRIFT_VARIANT, KIT_PARTS, kitFinishKey, KitPartId } from './bodyKit';
+import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, DRIFT_VARIANT, fittedVariant, KIT_PARTS, kitFinishKey, KitPartId, NB_VARIANT } from './bodyKit';
 
 /**
  * Procedural body kit geometry: every fitted part of a car in one buffer, drawn with one shared
@@ -248,16 +249,16 @@ function buildSpoiler(k: Mesher, m: BodyKitMount, variant: number, finish: numbe
   });
 }
 
-type Builder = (k: Mesher, m: BodyKitMount, variant: number, finish: number, scan: () => BodyScan) => void;
+type Builder = (k: Mesher, m: BodyKitMount, variant: number, finish: number, scan: () => BodyScan, t: BodyKitFields) => void;
 
 /** Lips are bolted on; from DRIFT_VARIANT up the variant is a whole panel that replaces the factory one */
 const BUILDERS: Record<KitPartId, Builder> = {
   frontLip: (k, m, v, f, scan) =>
-    v >= DRIFT_VARIANT ? buildDriftFront(k, scan(), m, v - DRIFT_VARIANT, f) : buildFrontLip(k, m, v, f),
+    v >= NB_VARIANT ? buildNbFront(k, scan(), m, v - NB_VARIANT, f) : v >= DRIFT_VARIANT ? buildDriftFront(k, scan(), m, v - DRIFT_VARIANT, f) : buildFrontLip(k, m, v, f),
   rearLip: (k, m, v, f, scan) =>
-    v >= DRIFT_VARIANT ? buildDriftRear(k, scan(), m, v - DRIFT_VARIANT, f) : buildRearLip(k, m, v, f),
-  sideSkirts: (k, m, v, f, scan) =>
-    v >= DRIFT_VARIANT ? buildDriftSkirts(k, scan(), m, v - DRIFT_VARIANT, f) : buildSkirts(k, m, v, f),
+    v >= NB_VARIANT ? buildNbRear(k, scan(), m, f) : v >= DRIFT_VARIANT ? buildDriftRear(k, scan(), m, v - DRIFT_VARIANT, f) : buildRearLip(k, m, v, f),
+  sideSkirts: (k, m, v, f, scan, t) =>
+    v >= NB_VARIANT ? buildNbSkirts(k, scan(), m, v - NB_VARIANT, f, t.rearLip >= DRIFT_VARIANT) : v >= DRIFT_VARIANT ? buildDriftSkirts(k, scan(), m, v - DRIFT_VARIANT, f) : buildSkirts(k, m, v, f),
   hoodScoop: buildScoop,
   wing: buildWing,
   spoiler: buildSpoiler,
@@ -271,7 +272,8 @@ export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, scan: (
   const k = new Mesher();
   const ranges = KIT_PARTS.map((part): [number, number] => {
     const from = k.idx.length;
-    if (t[part.id] > 0) BUILDERS[part.id](k, mount, t[part.id], t[kitFinishKey(part.id)], scan);
+    const v = fittedVariant(kind, part, t);
+    if (v > 0) BUILDERS[part.id](k, mount, v, t[kitFinishKey(part.id)], scan, t);
     return [from, k.idx.length - from];
   });
   if (k.idx.length === 0) return null;

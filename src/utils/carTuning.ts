@@ -435,7 +435,7 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
   if (t.tireWidthDeltaMm !== 0 || t.tireProfileDelta !== 0 || t.rimDeltaIn !== 0) p += 2600;
   if (t.tireStretch) p += 300;
-  p += bodyKitPrice(t) + carStylePrice(t);
+  p += bodyKitPrice(kind, t) + carStylePrice(t);
   p += DIFFERENTIAL_OPTIONS[t.differential].price + TIRE_COMPOUNDS[t.tireCompound].price;
   return p;
 }
@@ -568,7 +568,7 @@ export function applyTuningToDriftSpec(
 
   const t = tuning;
   const eng = engineMultipliers(kind, t);
-  const aero = bodyKitAero(t);
+  const aero = bodyKitAero(kind, t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
   // Bigger wheel = longer gearing: more top speed, less pull

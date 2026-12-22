@@ -93,7 +93,7 @@ export class BodyKitRig implements DamageAttachment {
   /** Returns true when the fitted parts changed */
   update(kind: ObjectKind, tuningIn: CarTuning | undefined): boolean {
     const t = resolveTuning(tuningIn);
-    const key = hasBodyKit(t) ? `${kind}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
+    const key = hasBodyKit(kind, t) ? `${kind}|${KIT_PARTS.map((p) => `${t[p.id]}${t[`${p.id}Finish`]}`).join()}` : '';
     if (key === this.key) return false;
     this.clear();
     this.key = key;
