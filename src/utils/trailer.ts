@@ -334,16 +334,20 @@ export interface HitchCheck {
   /** Close enough and straight enough */
   ready: boolean;
   crooked: boolean;
+  /** The ball is beyond the coupler, over the drawbar */
+  past: boolean;
 }
 
-const hitchCheck: HitchCheck = { dist: Infinity, near: false, ready: false, crooked: false };
+const hitchCheck: HitchCheck = { dist: Infinity, near: false, ready: false, crooked: false, past: false };
 
 export function checkHitch(kind: ObjectKind, x: number, z: number, rotY: number): HitchCheck {
   const hook = TOW_HOOKS[kind];
   hitchCheck.dist = Infinity;
+  hitchCheck.past = false;
   if (hook !== undefined && rig.exists && !rig.hitch) {
-    const c = trailerPoint(0, DRAWBAR_LEN);
-    hitchCheck.dist = Math.hypot(x + Math.sin(rotY) * hook - c.x, z + Math.cos(rotY) * hook - c.z);
+    toLocal(x + Math.sin(rotY) * hook, z + Math.cos(rotY) * hook);
+    hitchCheck.dist = Math.hypot(localX, localZ - DRAWBAR_LEN);
+    hitchCheck.past = Math.abs(localX) < 0.7 && localZ < DRAWBAR_LEN - 0.2;
   }
   hitchCheck.near = hitchCheck.dist < HITCH_HINT_REACH;
   hitchCheck.crooked = Math.abs(wrapAngle(rig.yaw - rotY)) > HITCH_MAX_ANGLE;

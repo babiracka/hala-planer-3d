@@ -1234,7 +1234,7 @@ const WalkthroughController: React.FC<{
           bGrp.position.set(BOGDAN_HOME.x, getGroundY(BOGDAN_HOME.x, BOGDAN_HOME.z), BOGDAN_HOME.z);
           bGrp.rotation.set(0, BOGDAN_HOME.rotY, 0);
         }
-        trailerChangeRef.current({ angle: wrapAngle(rig.yaw - BOGDAN_HOME.rotY) }, [{ id: bogdanRuntime.bogdanId, ...BOGDAN_HOME }]);
+        trailerChangeRef.current({ angle: 0 }, [{ id: bogdanRuntime.bogdanId, ...BOGDAN_HOME }]);
         bogdanRuntime.phase = 'idle';
         bogdanRuntime.dismissedNearTrailer = false;
         updateBogdanSnapshot('idle', 0);

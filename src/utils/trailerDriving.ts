@@ -58,6 +58,17 @@ export function stepWithTrailer(
     }
     return;
   }
+  // Backing up to the drawbar: the ball stops at the coupler instead of rolling over it
+  if (ds.vFwd < 0 && TOW_HOOKS[car.kind] !== undefined && !checkHitch(car.kind, prevX, prevZ, prevRot).past) {
+    const h = checkHitch(car.kind, ds.x, ds.z, ds.rotY);
+    if (h.past && h.ready) {
+      ds.x = prevX;
+      ds.z = prevZ;
+      ds.rotY = prevRot;
+      ds.vx = ds.vz = ds.vFwd = ds.vLat = ds.yawRate = 0;
+      return;
+    }
+  }
   if (!checkLoadLine(car.id, car.kind, ds.x, ds.z, ds.rotY).on) return;
   guideAlongRamps(ds, prevX, prevZ, dt);
   const s = Math.sin(ds.rotY);
@@ -104,7 +115,7 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
     const h = checkHitch(car.kind, ds.x, ds.z, ds.rotY);
     if (h.ready && speed < 1) return setTrailerHud('hitch', null);
     if (h.near) {
-      return setTrailerHud(null, h.crooked ? 'Ustaw auto równo z dyszlem lawety' : `Cofnij hakiem do dyszla: ${metres(h.dist)} m`);
+      return setTrailerHud(null, h.past ? 'Za daleko: podjedź kawałek do przodu' : h.crooked ? 'Ustaw auto równo z dyszlem lawety' : `Cofnij hakiem do dyszla: ${metres(h.dist)} m`);
     }
   }
 
@@ -124,7 +135,7 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
       return setTrailerHud(null, `Za duże na lawetę: ${metres(spec.length, 2)} × ${metres(spec.width, 2)} m (mieści się do 4,80 × 1,90 m)`);
     }
     if (rig.load || rig.guest) return setTrailerHud(null, `Laweta zajęta: ${name(rig.load ?? rig.guest)}`);
-    return setTrailerHud(null, 'Ustaw się prosto za najazdami lawety');
+    return setTrailerHud(null, 'Wjedź prosto na najazdy lawety');
   }
   setTrailerHud(null, autopilot ? `Bogdan nie zawiezie Cię sam: ${autopilot}` : null);
 }
