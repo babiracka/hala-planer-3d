@@ -119,14 +119,14 @@ export function isWeatherKind(v: unknown): v is WeatherKind {
  * Wet asphalt & concrete lose ~30 %, wet paving a bit more; loose gravel and grass (already slippery)
  * lose less. Compacted snow is slippery everywhere outdoors.
  */
-const WET_LONG = [1, 0.7, 0.72, 0.66, 0.85, 0.82];
-const WET_LAT = [1, 0.74, 0.76, 0.7, 0.88, 0.85];
-const WET_STIFF = [1, 0.9, 0.9, 0.88, 0.95, 0.95];
-const SNOW_LONG = [1, 0.36, 0.36, 0.35, 0.48, 0.5];
-const SNOW_LAT = [1, 0.4, 0.4, 0.38, 0.52, 0.55];
-const SNOW_STIFF = [1, 0.6, 0.6, 0.6, 0.7, 0.72];
+const WET_LONG = [1, 0.7, 0.72, 0.66, 0.85, 0.82, 0.58];
+const WET_LAT = [1, 0.74, 0.76, 0.7, 0.88, 0.85, 0.6];
+const WET_STIFF = [1, 0.9, 0.9, 0.88, 0.95, 0.95, 0.82];
+const SNOW_LONG = [1, 0.36, 0.36, 0.35, 0.48, 0.5, 0.32];
+const SNOW_LAT = [1, 0.4, 0.4, 0.38, 0.52, 0.55, 0.34];
+const SNOW_STIFF = [1, 0.6, 0.6, 0.6, 0.7, 0.72, 0.55];
 
-const SURFACE_COUNT = 6;
+const SURFACE_COUNT = 7;
 export const WEATHER_GRIP_LONG = new Float32Array(SURFACE_COUNT).fill(1);
 export const WEATHER_GRIP_LAT = new Float32Array(SURFACE_COUNT).fill(1);
 export const WEATHER_GRIP_STIFF = new Float32Array(SURFACE_COUNT).fill(1);

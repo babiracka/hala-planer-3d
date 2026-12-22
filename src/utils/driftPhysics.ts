@@ -411,7 +411,7 @@ const SURF: SurfaceContact = {
   roughness: 0,
   topSpeed: 1,
 };
-const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0];
+const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0, 0];
 
 /** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
 export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
