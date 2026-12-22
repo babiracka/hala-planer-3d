@@ -118,6 +118,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.25, 0.34, 0.67, 0.73, -2.2, -1.9]],
     material: /^lamp_(white|red|reflector)$/,
   },
+  mazda_929_hb: {
+    headParts: ['popup_l', 'popup_r'],
+    tail: [[0.3, 0.84, 0.735, 0.83, -2.4, -1.9], [0.405, 0.84, 0.64, 0.735, -2.4, -1.9]],
+    reverse: [[0.3, 0.405, 0.64, 0.735, -2.4, -1.9]],
+    material: /^lamp_(white|red)$/,
+  },
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

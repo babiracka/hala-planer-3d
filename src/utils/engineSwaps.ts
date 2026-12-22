@@ -19,7 +19,9 @@ export type EngineSwapId =
   | 'rover46'
   | 'f136'
   | '13brew'
-  | 'rb26dett';
+  | 'rb26dett'
+  | '13bt'
+  | 'f2t';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -94,6 +96,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
   nissan_300zx: [
     { id: null, label: '3.0 V6 BT', hint: 'Fabryka VG30DETT, 283 KM', hp: 283, price: 0 },
     { id: 'rb26dett', label: '2.6 R6 BT', hint: 'RB26DETT ze Skyline GT-R, 320 KM', hp: 320, price: 38000 },
+    F136,
+  ],
+  mazda_929_hb: [
+    { id: null, label: '2.0i R4', hint: 'Fabryka 2.0i, 120 KM', hp: 120, price: 0 },
+    { id: 'f2t', label: '2.2 R4 T', hint: 'F2T z Mazdy 626 GT, 147 KM', hp: 147, price: 5000 },
+    { id: '13bt', label: '13B turbo', hint: 'Wankel z RX-7 FC, 200 KM', hp: 200, price: 14000 },
     F136,
   ],
 };
