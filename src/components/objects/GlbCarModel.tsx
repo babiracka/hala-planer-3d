@@ -13,6 +13,7 @@ import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { releaseTireStretch } from '../../utils/tireStretch';
+import { attachMx5NaCustomKit, isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
 import {
   FIXED_WHEEL_PART_RE,
   TIRE_NAME_RE,
@@ -33,10 +34,16 @@ export interface GlbCarConfig {
   paintKeywords: string[];
   /** Optional mesh-name substrings to recolor with a fresh paint material (for single-atlas GLBs like Trabant) */
   paintMeshKeywords?: string[];
+  /** Mesh-name substrings of windows painted on an opaque atlas: made see-through like real glass */
+  glassMeshKeywords?: string[];
   /** Keep proportional width when raw model includes side mirrors */
   keepMirrorWidth?: boolean;
   /** Scale all 3 axes uniformly by targetLength / rawLength (useful for cars with roof racks) */
   uniformScale?: boolean;
+  /** Lowercase mesh-name prefix for hinged pop-up headlights animated via key '1' */
+  popupMeshPrefix?: string;
+  /** Lowercase node name providing the pop-up headlights hinge pivot in the GLB */
+  popupPivotNode?: string;
 }
 
 export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
@@ -45,6 +52,14 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     yawOffset: Math.PI,
     paintKeywords: ['carpaint'],
     keepMirrorWidth: true,
+  },
+  mazda_mx5_na: {
+    url: '/models/mazda_miata_mx-5_na.glb',
+    yawOffset: 0,
+    paintKeywords: ['material.002'],
+    keepMirrorWidth: true,
+    popupMeshPrefix: 'cube.007',
+    popupPivotNode: 'empty.005',
   },
   bmw_e46_compact: {
     url: '/models/bmw_318ti_e46_compact.glb',
@@ -81,6 +96,7 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     yawOffset: 0,
     paintKeywords: [],
     paintMeshKeywords: ['karoserie', 'strecha'],
+    glassMeshKeywords: ['okna'],
     uniformScale: true,
   },
   mini_cooper_2000: {
@@ -101,6 +117,7 @@ const DRACO_DECODER_PATH = '/draco/';
 
 // Preload all shared GLB assets immediately with self-hosted Draco decoder
 useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
+useGLTF.preload('/models/mazda_miata_mx-5_na.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
@@ -135,6 +152,10 @@ interface CarModelTemplate {
   shadowProxyGeometry: THREE.BufferGeometry;
   /** 4 road wheels, or [] when the model's wheels can't be split (then nothing rolls) */
   wheelZones: WheelZone[];
+  /** Optional hinged pop-up headlights (e.g. Mazda MX-5 NA, toggled with key '1') */
+  popupPivot?: [number, number, number];
+  popupPaintGeoms?: THREE.BufferGeometry[];
+  popupStaticParts?: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material }>;
 }
 
 // Shared invisible depth-only material for 24-triangle car shadow proxies (3,875x fewer shadow triangles!)
@@ -302,6 +323,22 @@ function getOrBuildCarTemplate(
   root.updateMatrixWorld(true);
 
   const wheelZones = findWheelZones(root);
+
+  // Locate optional pop-up headlights hinge pivot (in normalized car-template space)
+  let popupPivot: [number, number, number] | undefined;
+  const popupPaintGeoms: THREE.BufferGeometry[] = [];
+  const popupStaticParts: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material }> = [];
+  if (config.popupMeshPrefix && config.popupPivotNode) {
+    const targetPivot = config.popupPivotNode.toLowerCase();
+    root.traverse((child) => {
+      if (!popupPivot && (child.name || '').toLowerCase() === targetPivot) {
+        const wp = new THREE.Vector3();
+        child.getWorldPosition(wp);
+        popupPivot = [0, wp.y, wp.z];
+      }
+    });
+  }
+
   // Buckets for merging geometries by shared material (body and wheels kept apart)
   const paintBuckets = new Map<
     string,
@@ -331,6 +368,30 @@ function getOrBuildCarTemplate(
     // Ensure normals survive negative determinant mirror transforms if any
     if (matrixWorld.determinant() < 0) {
       baked.computeVertexNormals();
+    }
+
+    // Separate hinged pop-up headlights from static body so key '1' can flip them up/down cleanly
+    if (config.popupMeshPrefix && popupPivot && meshName.startsWith(config.popupMeshPrefix)) {
+      baked.translate(-popupPivot[0], -popupPivot[1], -popupPivot[2]);
+      const matName = (mat.name || '').toLowerCase();
+      const isMatPaint = config.paintKeywords.some((kw) => matName.includes(kw));
+      if (isMatPaint) {
+        popupPaintGeoms.push(baked);
+      } else {
+        const origStd = mat as THREE.MeshStandardMaterial;
+        const isLens = matName.includes('material.008') || matName.includes('material.009');
+        const pMat = new THREE.MeshStandardMaterial({
+          color: isLens ? '#f8fafc' : origStd.color ? origStd.color.clone() : new THREE.Color('#181a1f'),
+          emissive: isLens ? new THREE.Color('#fff7d6') : new THREE.Color('#000000'),
+          emissiveIntensity: isLens ? 0.65 : 0,
+          roughness: isLens ? 0.14 : 0.55,
+          metalness: isLens ? 0.35 : 0.2,
+          transparent: matName.includes('material.008'),
+          opacity: matName.includes('material.008') ? 0.65 : 1,
+        });
+        popupStaticParts.push({ geometry: baked, material: pMat });
+      }
+      return;
     }
 
     if (wheelZones.length === 0) {
@@ -389,14 +450,18 @@ function getOrBuildCarTemplate(
       matName.includes('glass') ||
       matName.includes('window') ||
       matName.includes('windshield') ||
-      matName.includes('vitre');
+      matName.includes('vitre') ||
+      Boolean(config.glassMeshKeywords?.some((kw) => meshName.includes(kw)));
 
     // Convert heavy MeshPhysicalMaterial (e.g. KHR_materials_transmission/specular) to fast MeshStandardMaterial
     // on non-paint parts so fragment shaders stay lightweight across 200k-tri models
     const opacity = isGlass
       ? origStd.opacity > 0.72 || origStd.opacity < 0.18
         ? 0.42
-        : origStd.opacity
+        : // The Forester's panes: dark enough to hide whoever sits behind them
+          matName.includes('windowglass') && origStd.opacity > 0.65
+          ? 0.45
+          : origStd.opacity
       : 1;
 
     const tempStd = new THREE.MeshStandardMaterial({
@@ -497,6 +562,13 @@ function getOrBuildCarTemplate(
     staticParts,
     shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
     wheelZones,
+    ...(popupPivot
+      ? {
+          popupPivot,
+          popupPaintGeoms: safeMergeGeometries(popupPaintGeoms),
+          popupStaticParts,
+        }
+      : {}),
   };
 
   templateCache.set(cacheKey, template);
@@ -551,7 +623,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials, damageRig, bodyKit } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig, bodyKit, popupGroup } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
@@ -613,12 +685,41 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     shadowProxy.updateMatrix();
     sprung.add(shadowProxy);
 
+    // Hinged pop-up headlights group (animated smoothly on key '1')
+    let popups: THREE.Group | null = null;
+    if (template.popupPivot) {
+      popups = new THREE.Group();
+      popups.name = 'popup-headlights';
+      popups.position.set(template.popupPivot[0], template.popupPivot[1], template.popupPivot[2]);
+      const basePaint = paintMats[0];
+      if (basePaint && template.popupPaintGeoms) {
+        for (const g of template.popupPaintGeoms) {
+          const m = new THREE.Mesh(g, basePaint);
+          m.receiveShadow = true;
+          popups.add(m);
+        }
+      }
+      if (template.popupStaticParts) {
+        for (const p of template.popupStaticParts) {
+          const m = new THREE.Mesh(p.geometry, p.material);
+          m.receiveShadow = true;
+          popups.add(m);
+        }
+      }
+      sprung.add(popups);
+    }
+
+    // Custom HKS front bumper + Bomex side skirts + chrome "おもしろい" + silver Advan SA3R rims for MX-5 NA
+    if (kind === 'mazda_mx5_na' && paintMats[0]) {
+      attachMx5NaCustomKit(sprung, paintMats[0]);
+    }
+
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
     const kit = new BodyKitRig(sprung);
     rig.attachment = kit;
 
-    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit };
-  }, [template]);
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, popupGroup: popups };
+  }, [template, kind]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
   useEffect(() => {
@@ -656,7 +757,22 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   // override it with scene.environmentIntensity).
   const boundEnvRef = useRef<THREE.Texture | null>(null);
   const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
-  useFrame(() => {
+  const popupAngleRef = useRef(0);
+  useFrame((_, delta) => {
+    // Smooth pop-up headlights animation on key '1' (click on -> -47°, click off -> 0° flush with hood)
+    if (popupGroup) {
+      const targetAngle = isPopupHeadlightsOpen() ? -0.82 : 0;
+      if (Math.abs(popupAngleRef.current - targetAngle) > 0.001) {
+        const step = 1 - Math.exp(-9 * Math.min(delta, 0.05));
+        popupAngleRef.current += (targetAngle - popupAngleRef.current) * step;
+        if (Math.abs(popupAngleRef.current - targetAngle) <= 0.002) {
+          popupAngleRef.current = targetAngle;
+        }
+        popupGroup.rotation.x = popupAngleRef.current;
+        requestShadowMapUpdate(1);
+      }
+    }
+
     const env = IBL_HOLDER.environment;
     // Re-bind when the env OR the material set changes (e.g. a layout import swaps the car kind
     // under the same object id, which rebuilds the template and paint materials)

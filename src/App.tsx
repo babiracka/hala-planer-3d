@@ -9,7 +9,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createInitialLayout } from './data/initialLayout';
+import { createHalinaInitialObjects, createInitialLayout } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -68,6 +68,7 @@ import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
+import { useGamepad, usePadHints } from './utils/gamepad';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -132,9 +133,10 @@ function loadSavedInitialState(): {
     if (raw) {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (saved && saved.objects.length > 0) {
-        // Ensure Bogdan's BMW F11 + trailer is present outside the hall even on older saved layouts
+        // Ensure Bogdan's BMW F11 + trailer and Halina's default objects exist even on older saved layouts
         const hasBogdan = saved.objects.some((o) => o.kind === 'bmw_f11_laweta');
-        const objs = hasBogdan
+        const hasHalina = saved.objects.some((o) => o.id.startsWith('halina-'));
+        let objs = hasBogdan
           ? saved.objects
           : [
               {
@@ -148,6 +150,9 @@ function loadSavedInitialState(): {
               },
               ...saved.objects,
             ];
+        if (!hasHalina) {
+          objs = [...objs, ...createHalinaInitialObjects()];
+        }
         return { ...saved, objects: parkAwayCarsAtHome(objs), fromUrl: false };
       }
     }
@@ -1312,6 +1317,15 @@ export function App() {
     showToast,
   });
 
+  const padHints = usePadHints();
+  useGamepad({
+    walkthrough: cameraMode === 'walkthrough',
+    drivingCarId,
+    sitting: Boolean(sittingSofaId),
+    enterWalkthrough: () => handleCameraModeChange('walkthrough'),
+    onConnected: () => showToast(cameraMode === 'walkthrough' ? 'Pad podłączony' : 'Pad podłączony. Przycisk Menu: spacer po hali'),
+  });
+
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
   const workshopOpen = Boolean(workshop.car);
   useEffect(() => {
@@ -1380,7 +1394,7 @@ export function App() {
             <span>
               Warsztat: <strong>{workshop.liftCar.label}</strong>
             </span>
-            <kbd>U</kbd>
+            <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>
           </button>
         )}
 

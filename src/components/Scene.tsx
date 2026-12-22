@@ -25,6 +25,7 @@ import {
 } from '../utils/driftPhysics';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
+import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
@@ -99,6 +100,7 @@ import {
 import { PaintBayTracker } from './objects/PaintContainer';
 import { clampCameraToPaintBay, getPaintBayCarId, pickPaintBayExit } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
+import { CarDrivers } from './CarDrivers';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
 import { pickFreeExit, stepWalker } from '../utils/walkCollision';
@@ -1241,13 +1243,14 @@ const WalkthroughController: React.FC<{
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
 
-      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : 0;
-      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : 0;
-      const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft ? 1 : 0;
-      const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight ? 1 : 0;
-      const handbrake = keys.current['Space'] || mobileDriveInput.handbrake ? 1 : 0;
+      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : pad.throttle;
+      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : pad.brake;
+      const steerLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft ? 1 : Math.max(0, -pad.steer);
+      const steerRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight ? 1 : Math.max(0, pad.steer);
+      const handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake ? 1 : 0;
       const clutchKick =
-        keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick ? 1 : 0;
+        keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick ? 1 : 0;
+      padLookInCar(lookOffsetYaw, pitch, dt);
       const now = clock.getElapsedTime();
 
       let crankShakeX = 0;
@@ -1499,6 +1502,7 @@ const WalkthroughController: React.FC<{
 
         // Push live 60 FPS wheel slip & pose to 3D DriftEffects (skid marks + tire smoke)
         const speedMag = Math.hypot(ds.vx, ds.vz);
+        padDriveRumble(ds.impactSpeed, Math.max(ds.rearWheelSlip, ds.frontWheelSlip), speedMag);
         driftFxRef.current.active = true;
         driftFxRef.current.carX = ds.x;
         driftFxRef.current.carZ = ds.z;
@@ -1777,6 +1781,8 @@ const WalkthroughController: React.FC<{
       return;
     }
 
+    padLookOnFoot(yaw, pitch, dt);
+
     // === MODE A2: SITTING ON THE SOFA WATCHING EBISU DRIFT TV ===
     if (sittingSofaIdRef.current) {
       hideCockpit();
@@ -1791,7 +1797,8 @@ const WalkthroughController: React.FC<{
         keys.current['KeyD'] ||
         keys.current['ArrowUp'] ||
         keys.current['ArrowDown'] ||
-        keys.current['Space']
+        keys.current['Space'] ||
+        Math.hypot(pad.moveX, pad.moveY) > 0.5
       ) {
         standUpSofaRef.current();
         return;
@@ -1822,7 +1829,7 @@ const WalkthroughController: React.FC<{
       return;
     }
 
-    const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] ? 6.2 : 3.4;
+    const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run ? 6.2 : 3.4;
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
 
     if (keys.current['KeyQ']) yaw.current += 1.8 * dt;
@@ -1846,8 +1853,12 @@ const WalkthroughController: React.FC<{
     if (keys.current['KeyD'] || keys.current['ArrowRight']) move.current.add(right.current);
     if (keys.current['KeyA'] || keys.current['ArrowLeft']) move.current.sub(right.current);
 
+    // Keys always mean full pace, a stick may ask for less
+    if (move.current.lengthSq() > 0) move.current.normalize();
+    else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
+
     const moving = move.current.lengthSq() > 0;
-    if (moving) move.current.normalize().multiplyScalar(speed * dt);
+    if (moving) move.current.multiplyScalar(speed * dt);
     stepLocalMoves(
       dt, Boolean(keys.current['KeyC']), moving || Boolean(keys.current['KeyQ']), camera.position.x, camera.position.z
     );
@@ -2188,6 +2199,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         drivingCarId={drivingCarId}
         objects={objects}
       />
+      <CarDrivers
+        objects={objects}
+        drivingCarId={drivingCarId}
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+        carGroupRefs={carGroupRefs}
+      />
 
       {playerAvatars && (
         <RemotePlayers
@@ -2274,6 +2292,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         rayTracing={rayTracing}
         cameraMode={cameraMode}
         onBackgroundClick={handleBackgroundClick}
+        onToggleGate={onToggleGate}
       />
 
       <SceneObjects

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Flag, Play, Square, Timer, Trophy, X } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import {
   acceptTrackTimer,
   dismissTrackTimerPrompt,
@@ -22,6 +23,7 @@ interface TrackTimerHUDProps {
  */
 export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active }) => {
   const [state, setState] = useState<TrackTimerSnapshot>(getTrackTimerSnapshot);
+  const padHints = usePadHints();
 
   useEffect(() => {
     if (!active) {
@@ -63,11 +65,11 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={acceptTrackTimer}>
               <Play size={13} />
-              <span>Tak, mierz czas [Enter]</span>
+              <span>Tak, mierz czas [{padHints ? '✚↑' : 'Enter'}]</span>
             </button>
             <button className="btn-secondary small" onClick={dismissTrackTimerPrompt}>
               <X size={13} />
-              <span>Nie [N]</span>
+              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
             </button>
           </div>
         </div>

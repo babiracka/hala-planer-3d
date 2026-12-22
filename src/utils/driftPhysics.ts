@@ -1,5 +1,6 @@
 import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
+import { isPositionInsideHalina } from './halina';
 import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
@@ -131,6 +132,28 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.5,
     suspTravel: 0.045,
   },
+  mazda_mx5_na: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 17.6,
+    aeroDrag: 0.000418, // -> ~192 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.4,
+    brakeDecel: 13.6,
+    maxSteerNormal: 0.63,
+    maxSteerDrift: 0.87,
+    frontStiffness: 5.9,
+    rearStiffness: 4.5,
+    frontGrip: 1.23,
+    rearGrip: 0.89,
+    throttleOversteer: 0.56,
+    inertiaFactor: 0.76,
+    rollFactor: 0.0052,
+    pitchFactor: 0.0041,
+    suspFreqHz: 2.4,
+    suspZeta: 0.5,
+    suspTravel: 0.042,
+  },
   // AWD Rally Powerslider
   subaru_forester_mk2: {
     drivetrain: 'AWD',
@@ -260,6 +283,14 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   jdm_poster: getDefaultDriftSpec(),
   potted_plant: getDefaultDriftSpec(),
   corner_led_lamp: getDefaultDriftSpec(),
+  armchair: getDefaultDriftSpec(),
+  wheel_coffee_table: getDefaultDriftSpec(),
+  engine_crane: getDefaultDriftSpec(),
+  engine_stand: getDefaultDriftSpec(),
+  workshop_heater: getDefaultDriftSpec(),
+  halina_tv_station: getDefaultDriftSpec(),
+  wheel_wall_display: getDefaultDriftSpec(),
+  halina_banner: getDefaultDriftSpec(),
 };
 
 function getDefaultDriftSpec(): CarDriftSpec {
@@ -288,10 +319,11 @@ function getDefaultDriftSpec(): CarDriftSpec {
 }
 
 export interface DriftInput {
-  throttle: number; // 0 or 1 (W / ArrowUp)
-  brakeRev: number; // 0 or 1 (S / ArrowDown)
-  steerLeft: number; // 0 or 1 (A / ArrowLeft)
-  steerRight: number; // 0 or 1 (D / ArrowRight)
+  // 0..1: keys give 0 or 1, a pad anything between
+  throttle: number; // W / ArrowUp
+  brakeRev: number; // S / ArrowDown
+  steerLeft: number; // A / ArrowLeft
+  steerRight: number; // D / ArrowRight
   handbrake: number; // 0 or 1 (Space)
   clutchKick: number; // 0 or 1 (Shift)
   /** Gearbox output for this frame; without it the car always pulls as if in the right gear */
@@ -457,7 +489,10 @@ export interface DriftFxFrameData {
 }
 
 export function isPositionInsideHall(x: number, z: number): boolean {
-  return x >= -0.35 && x <= HALL.LENGTH + 0.35 && z >= -0.35 && z <= HALL.WIDTH + 0.35;
+  return (
+    (x >= -0.35 && x <= HALL.LENGTH + 0.35 && z >= -0.35 && z <= HALL.WIDTH + 0.35) ||
+    isPositionInsideHalina(x, z)
+  );
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -659,6 +694,13 @@ function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: numb
   ds.bodyPitch += (Math.random() - 0.5) * 0.009 * amp;
 }
 
+/** Where the front wheels settle by themselves; gas makes them track the slide */
+function casterAngle(throttle: number, vFwd: number, velSlipAngle: number, maxSteer: number): number {
+  if (vFwd <= 1.5) return 0;
+  const factor = throttle === 1 ? 0.52 : 0.12 + 0.4 * throttle;
+  return clamp(velSlipAngle * factor, -maxSteer * 0.78, maxSteer * 0.78);
+}
+
 /**
  * Step 2D slip-angle drift physics with 4 substeps per frame (more at high speed) for rock-solid stability.
  * Seamlessly blends crisp Ackermann parking kinematics at low speed with realistic
@@ -719,13 +761,21 @@ export function stepDriftPhysics(
     const lock = maxSteer * steerCalm;
     const steerMin = Math.max(-maxSteer, Math.min(0, velSlipAngle) - lock);
     const steerMax = Math.min(maxSteer, Math.max(0, velSlipAngle) + lock);
-    ds.steer = clamp(ds.steer + steerInput * steerRate * dt, steerMin, steerMax);
+    if (Math.abs(steerInput) < 1) {
+      // Stick part of the way: the wheels go to that angle and stay there. Near the centre the
+      // target meets the self-aligning one below, so letting go gives no jerk
+      const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
+      const full = steerInput > 0 ? steerMax : steerMin;
+      const diff = caster + (full - caster) * Math.abs(steerInput) - ds.steer;
+      const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : Math.max(steerRate, 3.2);
+      ds.steer += clamp(diff, -rate * dt, rate * dt);
+    } else {
+      ds.steer = clamp(ds.steer + steerInput * steerRate * dt, steerMin, steerMax);
+    }
   } else if (totalSpeed > 0.15) {
     // Caster self-aligning torque: while on throttle in a drift, front wheels gently track the slide;
     // when coasting off-throttle, wheels recenter toward 0 so the car straightens out cleanly!
-    const casterFactor = throttle && ds.vFwd > 1.5 ? 0.52 : 0.12;
-    const casterTarget =
-      ds.vFwd > 1.5 ? clamp(velSlipAngle * casterFactor, -maxSteer * 0.78, maxSteer * 0.78) : 0;
+    const casterTarget = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
     const alignRate = ds.isDrifting ? 4.5 : 3.2;
     const diff = casterTarget - ds.steer;
     const maxDelta = alignRate * dt;
@@ -762,21 +812,21 @@ export function stepDriftPhysics(
 
     if (drive.manual && drive.gear === -1 && input.throttle) {
       if (vFwd > 0.25) {
-        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
+        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip * input.throttle;
         isBraking = true;
       } else {
-        aFwd = -REVERSE_ACCEL * drive.force * clamp(1 + vFwd / Math.max(maxRev, 0.1), 0, 1);
+        aFwd = -REVERSE_ACCEL * input.throttle * drive.force * clamp(1 + vFwd / Math.max(maxRev, 0.1), 0, 1);
       }
     } else if (throttle) {
       if (vFwd < -0.25) {
         // Braking from reverse, limited by surface grip
-        aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
+        aFwd = driftSpec.brakeDecel * surfaceBrakeGrip * throttle;
         isBraking = true;
       } else {
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
         // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
         const curveEnd = refFwd * sc.topSpeed;
-        aFwd = drivenAxleAccel(driftSpec, drive, curveEnd, speedMag, insideHall) * clutchBoost;
+        aFwd = drivenAxleAccel(driftSpec, drive, curveEnd, speedMag, insideHall) * clutchBoost * throttle;
         // RWD/AWD keeps driving forward along the angled nose through a drift
         if (ds.isDrifting && speedMag < refFwd * 0.92) {
           aFwd *= 1 + SLIDE_PULL * diffLock;
@@ -786,12 +836,12 @@ export function stepDriftPhysics(
     } else if (input.brakeRev) {
       if (vFwd > 0.25) {
         // Service brakes (all 4 wheels), limited by surface grip
-        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip;
+        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
         isBraking = true;
       } else if (drive.manual) {
         // Manual: S never reverses, it brakes a rolling-back car and holds a standing one
         if (vFwd < -0.25) {
-          aFwd = driftSpec.brakeDecel * surfaceBrakeGrip;
+          aFwd = driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
           isBraking = true;
         } else {
           aFwd = -vFwd / subDt;
@@ -799,7 +849,7 @@ export function stepDriftPhysics(
       } else {
         // Reverse gear
         const revRatio = clamp(-vFwd / Math.max(maxRev, 0.1), 0, 1.1);
-        aFwd = -REVERSE_ACCEL * clamp(1 - revRatio, 0, 1);
+        aFwd = -REVERSE_ACCEL * input.brakeRev * clamp(1 - revRatio, 0, 1);
       }
     } else {
       // Engine braking + rolling resistance
