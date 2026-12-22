@@ -1,3 +1,4 @@
+import type { RigPacket } from './trailer';
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 import type { LiftMotionPacket, LiftStatePacket } from './liftMotion';
@@ -108,6 +109,8 @@ export interface CarStatePacket {
   speed: number;
   /** [gear, rpm, load 0..1, on the limiter, exhaust bangs] for sound and fire. Missing from older builds; see sanitizeRemoteEngine */
   engine?: RemoteEngineTuple;
+  /** Trailer towed by this player (or by his shuttle). Untrusted: read by receiveRig in trailer.ts */
+  rig?: RigPacket;
 }
 
 /**
