@@ -48,6 +48,7 @@ import { DrivingCameraView } from './utils/driftPhysics';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
+import { GameMap } from './components/ui/map/GameMap';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -184,6 +185,7 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const [mapOpen, setMapOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
@@ -1515,7 +1517,20 @@ export function App() {
           />
         )}
 
-        {isMobileDriving && drivingCar && (
+        <GameMap
+          showMinimap={cameraMode === 'walkthrough'}
+          isMobile={isMobile}
+          open={mapOpen}
+          onOpenChange={setMapOpen}
+          objects={objects}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
+
+        {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
+        {isMobileDriving && drivingCar && !mapOpen && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}

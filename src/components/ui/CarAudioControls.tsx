@@ -7,9 +7,10 @@ import {
   setCarAudioSettings,
   subscribeCarAudioSettings,
 } from '../../utils/carAudioSettings';
+import { isUiModalOpen } from '../../utils/uiModal';
 import './CarAudioControls.css';
 
-/** Car sound on/off (also key M) + volume slider. Settings persist in localStorage. */
+/** Car sound on/off (also key O) + volume slider. Settings persist in localStorage. */
 export const CarAudioControls: React.FC = () => {
   const [settings, setSettings] = useState<CarAudioSettings>(getCarAudioSettings);
 
@@ -17,7 +18,7 @@ export const CarAudioControls: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code !== 'KeyO' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       setCarAudioSettings({ enabled: !getCarAudioSettings().enabled });
@@ -35,11 +36,11 @@ export const CarAudioControls: React.FC = () => {
           resumeAudio();
           setCarAudioSettings({ enabled: !settings.enabled });
         }}
-        title={settings.enabled ? 'Wycisz dźwięk aut (skrót: M)' : 'Włącz dźwięk aut (skrót: M)'}
+        title={settings.enabled ? 'Wycisz dźwięk aut (skrót: O)' : 'Włącz dźwięk aut (skrót: O)'}
         aria-pressed={settings.enabled}
       >
         {settings.enabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-        <span>{settings.enabled ? 'Dźwięk [M]' : 'Wyciszone [M]'}</span>
+        <span>{settings.enabled ? 'Dźwięk [O]' : 'Wyciszone [O]'}</span>
       </button>
       <input
         type="range"
