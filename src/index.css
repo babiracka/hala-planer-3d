@@ -1971,6 +1971,9 @@ a.mobile-menu-item {
   .mobile-drive-actions {
     gap: 5px;
   }
+  .mobile-drive-telemetry .mobile-drive-car-name {
+    display: none;
+  }
 }
 
 .mobile-hud-btn.active {
