@@ -669,6 +669,9 @@
   .tw-cat {
     flex: none;
   }
+  .tw-cat.is-active::before {
+    display: none;
+  }
   .tw-cat-sub,
   .tw-tire-chip,
   .tw-keys {
