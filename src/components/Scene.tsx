@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -27,7 +27,7 @@ import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { isUiModalOpen } from '../utils/uiModal';
-import { applySprungPose, resetSprungPose } from '../utils/sprungBody';
+import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
   CarRoadPose,
@@ -38,11 +38,13 @@ import {
 } from '../utils/suspensionPhysics';
 import { Hall } from './Hall';
 import {
-  COCKPIT_DRIVER_X,
+  COCKPIT_MATTE,
   CockpitInterior,
   createMirrorRenderRig,
   updateCockpitMirrors,
 } from './CockpitInterior';
+import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
+import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SUN_DIR } from '../utils/lighting';
@@ -94,6 +96,7 @@ import {
 import type { LiftOccupancy } from '../utils/liftOccupancy';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const _carOrigin = new THREE.Vector3();
 const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 
 /**
@@ -571,10 +574,21 @@ const RemoteCarsAnimator: React.FC<{
   return null;
 };
 
+const WALK_FOV = 68;
+/** Wider lens in the car, so the dash, the road and the door mirrors fit in one view */
+const COCKPIT_FOV = 76;
+
+function setCameraFov(camera: THREE.Camera, fov: number): void {
+  const persp = camera as THREE.PerspectiveCamera;
+  if (!persp.isPerspectiveCamera || persp.fov === fov) return;
+  persp.fov = fov;
+  persp.updateProjectionMatrix();
+}
+
 /**
  * First-person WASD walkthrough + interactive car driving controller:
  * - On foot: eye height 1.70 m, proximity detection near cars, E/click to open door & enter.
- * - Inside car: LHD driver-seat cockpit view + MOMO Prototipo wheel + live mirrors + 60 FPS drift physics.
+ * - Inside car: LHD driver-seat view in the car's own interior + live mirrors + 60 FPS drift physics.
  */
 const WalkthroughController: React.FC<{
   objects: SceneObject[];
@@ -675,13 +689,24 @@ const WalkthroughController: React.FC<{
   const rimRef = useRef<THREE.Group>(null);
   const speedNeedleRef = useRef<THREE.Group>(null);
   const rpmNeedleRef = useRef<THREE.Group>(null);
+  const driverEye = useRef(new THREE.Vector3());
   const mirrorRig = useMemo(() => createMirrorRenderRig(), []);
+  const cockpitShell = useMemo(() => new CockpitShell(COCKPIT_MATTE), []);
+  const drivingKind = objects.find((o) => o.id === drivingCarId)?.kind ?? null;
+
+  /** Leave the first-person cabin: hide it, restore the car's own model and the normal lens */
+  const hideCockpit = useCallback(() => {
+    if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+    cockpitShell.hide();
+    setCameraFov(camera, WALK_FOV);
+  }, [camera, cockpitShell]);
 
   useEffect(() => {
     return () => {
+      cockpitShell.hide();
       mirrorRig.dispose();
     };
-  }, [mirrorRig]);
+  }, [mirrorRig, cockpitShell]);
 
   // Sync enter / exit car transitions
   useEffect(() => {
@@ -742,7 +767,7 @@ const WalkthroughController: React.FC<{
       resetTrackTimer();
       cancelBogdanShuttle();
       requestShadowMapUpdate(2);
-      if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+      hideCockpit();
     }
 
     // Entering a car: initialize live drift physics state from the car's current pose
@@ -831,7 +856,7 @@ const WalkthroughController: React.FC<{
   // Initial walkthrough camera & input listeners
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
-    persp.fov = 68;
+    persp.fov = WALK_FOV;
     persp.near = 0.05;
     persp.updateProjectionMatrix();
     camera.position.set(1.5, 1.7, 7.25);
@@ -1070,7 +1095,7 @@ const WalkthroughController: React.FC<{
         ds.yawRate = 0;
         ds.colliding = false;
         driftFxRef.current.active = false;
-        if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+        hideCockpit();
 
         if (rt.phase === 'loading') {
           rt.phaseTime += dt;
@@ -1343,7 +1368,7 @@ const WalkthroughController: React.FC<{
 
       if (viewMode === 'chase') {
         // === 3RD-PERSON DYNAMIC DRIFT CHASE CAMERA ===
-        if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+        hideCockpit();
 
         const insideHall = isPositionInsideHall(ds.x, ds.z);
         const speedMag = Math.hypot(ds.vx, ds.vz);
@@ -1393,16 +1418,30 @@ const WalkthroughController: React.FC<{
         const targetDriftLook = ds.isDrifting ? Math.max(-0.32, Math.min(0.32, ds.slipAngleRad * 0.36)) : 0;
         smoothDriftLookYaw.current += (targetDriftLook - smoothDriftLookYaw.current) * Math.min(1, dt * 6);
 
-        // Driver sits authentically on the LEFT side (LHD) of the full-width cabin
-        const driverLocalX = COCKPIT_DRIVER_X;
-        const driverLocalY = Math.max(1.04, spec.height * 0.79);
-        const driverLocalZ = spec.length * 0.14; // Clear view over hood & out windshield
+        // Cabin and head share the sprung body's own matrix (suspension, slopes, workshop ride height),
+        // so the interior cannot drift through the bodywork
+        const cockpit = wheelGroupRef.current;
+        const body = carGroup ? (getSprungBody(carGroup) ?? carGroup) : null;
+        const eye = getDriverEye(car.kind, driverEye.current);
+        setCameraFov(camera, COCKPIT_FOV);
+        if (cockpit && body && carGroup) {
+          cockpit.visible = true;
+          cockpitShell.show(carGroup, getCockpitSpec(car.kind));
+          body.updateWorldMatrix(true, false);
+          cockpit.matrix.copy(body.matrixWorld);
+          eye.applyMatrix4(cockpit.matrix);
+          // The starter shakes the whole cabin a little harder than the driver's head
+          cockpit.matrix.elements[12] += crankShakeX * 0.4 * cosR;
+          cockpit.matrix.elements[13] += crankShakeY * 0.4;
+          cockpit.matrix.elements[14] -= crankShakeX * 0.4 * sinR;
+          cockpit.matrixWorldNeedsUpdate = true;
+        } else {
+          eye.applyAxisAngle(UP_AXIS, ds.rotY);
+          eye.add(_carOrigin.set(ds.x, ds.chassisY, ds.z));
+        }
 
-        const camX = ds.x + (driverLocalX + crankShakeX) * cosR + driverLocalZ * sinR;
-        const camZ = ds.z - (driverLocalX + crankShakeX) * sinR + driverLocalZ * cosR;
-
-        // Head follows the body heave partially (neck soaks up the rest)
-        camera.position.set(camX, carGroundY + ds.heave * 0.6 + driverLocalY + crankShakeY, camZ);
+        // The neck soaks up part of the body heave
+        camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
           pitch.current - ds.chassisPitch * 0.45,
@@ -1412,21 +1451,14 @@ const WalkthroughController: React.FC<{
         );
         camera.quaternion.setFromEuler(euler.current);
 
-        // Anchor the full-width LHD cockpit on the car's centerline so the driver sits on the left
-        if (wheelGroupRef.current && rimRef.current) {
-          wheelGroupRef.current.visible = true;
-          const cx = ds.x + crankShakeX * 1.4 * cosR + driverLocalZ * sinR;
-          const cz = ds.z - crankShakeX * 1.4 * sinR + driverLocalZ * cosR;
-          wheelGroupRef.current.position.set(cx, ds.chassisY + driverLocalY + crankShakeY * 1.4, cz);
-          wheelGroupRef.current.rotation.order = 'YXZ';
-          wheelGroupRef.current.rotation.set(ds.chassisPitch, ds.rotY, ds.chassisRoll);
+        if (cockpit && rimRef.current) {
           // Steering wheel rotates ~1.5 turns from lock to lock
           rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
 
           // Live analog speedometer & tachometer needles
           const speedKmh = Math.hypot(ds.vx, ds.vz) * 3.6;
           if (speedNeedleRef.current) {
-            const speedFrac = Math.min(1, speedKmh / 240);
+            const speedFrac = Math.min(1, speedKmh / getCockpitSpec(car.kind).art.maxSpeed);
             speedNeedleRef.current.rotation.z = -2.35 + speedFrac * 4.7;
           }
           if (rpmNeedleRef.current) {
@@ -1552,7 +1584,7 @@ const WalkthroughController: React.FC<{
 
     // === MODE A2: SITTING ON THE SOFA WATCHING EBISU DRIFT TV ===
     if (sittingSofaIdRef.current) {
-      if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+      hideCockpit();
       euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
       camera.quaternion.setFromEuler(euler.current);
 
@@ -1580,7 +1612,7 @@ const WalkthroughController: React.FC<{
     }
 
     // === MODE B: ON-FOOT WALKTHROUGH (Eye height 1.70 m) ===
-    if (wheelGroupRef.current) wheelGroupRef.current.visible = false;
+    hideCockpit();
 
     // Hit by a car: no walking or interacting, the camera watches our body fly
     if (stepKnockdownCamera(camera, dt, yaw, pitch)) {
@@ -1678,7 +1710,9 @@ const WalkthroughController: React.FC<{
 
   return (
     <CockpitInterior
+      kind={drivingKind}
       cockpitRef={wheelGroupRef}
+      shellGroup={cockpitShell.group}
       wheelRimRef={rimRef}
       speedNeedleRef={speedNeedleRef}
       rpmNeedleRef={rpmNeedleRef}
