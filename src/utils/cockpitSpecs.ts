@@ -301,6 +301,68 @@ const MAZDA: CockpitSpec = {
   },
 };
 
+/** The older roadster: thin-rimmed wheel, plain black dials in chrome rings, one block of a dash */
+const MAZDA_NA: CockpitSpec = {
+  ...MAZDA,
+  wheel: {
+    ...MAZDA.wheel,
+    radius: 0.182, tube: 0.0135, spokes: [[0, 0.032, 0.026], [180, 0.032, 0.026], [-90, 0.034, 0.028]], spokeColor: '#1a1b1d',
+    hub: { w: 0.1, h: 0.1, r: 0.048, color: '#1a1b1d' }, badgeR: 0.022,
+  },
+  art: {
+    ...MAZDA.art,
+    dial: { face: '#0e0f11', ink: '#eceae2', red: '#e0452c' },
+    maxSpeed: 220,
+    radio: { face: '#141517', lcd: '#0a1410', text: '#7fe07a', lines: ['AM 819', 'TAPE'] },
+  },
+  shell: {
+    ...MAZDA.shell,
+    // The windscreen pane goes with its frame: this model has it in an ordinary material
+    cut: [...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72]],
+    cutPaint: [
+      [-0.74, 0.74, 0.93, 1.4, -1.5, 0.36],
+      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+    ],
+  },
+  needle: '#f0642c',
+  build: (k, dials, s) => {
+    footwell(k, s.dash, 0.31, -0.25, { w: 0.22, y: 0.56, color: '#1a1b1e' }, '#111214');
+    column(k, s.wheel, DARK);
+    // Two big dials, the small ones in the corner between them and beside
+    k.at([0.34, 0.782, 0.295], [0.36, 0, 0], () => {
+      k.slab(0.31, 0.135, 0.01, 0.03, [0, 0, 0.006], '#0a0b0c');
+      dials.dial('rpm', 0.066, 0.002, 0.055, '#d3d7dc');
+      dials.dial('speed', -0.054, 0.002, 0.055, '#d3d7dc');
+      dials.dial('auxB', 0.006, 0.043, 0.018, '#d3d7dc');
+      dials.dial('auxA', -0.13, -0.01, 0.02, '#d3d7dc');
+      k.hood(0.32, 0.13, 0.13, 0.016, BLACK);
+    });
+    // Eyeball vents in chrome rings straight in the dash
+    for (const x of [0.052, -0.052, 0.57, -0.56]) {
+      k.onDash(s.dash, x, 0.745, 0, () => k.at([0, 0, -0.008], [0, 0, 0], () => k.roundVent(0.04, '#d3d7dc')));
+    }
+    k.at([0, 0.61, 0.262], [0.34, 0, 0], () => {
+      k.slab(0.2, 0.2, 0.09, 0.01, [0, 0, 0.04], '#1c1d20');
+      k.at([0, 0, -0.006], [0, 0, 0], () => radioAndClimate(k, 0.175, 0.078, '#1a1b1e', undefined));
+    });
+    // Glovebox lid with its lock
+    k.onDash(s.dash, -0.34, 0.71, 0, () => {
+      k.slab(0.28, 0.1, 0.008, 0.008, [0, 0, 0], '#202124');
+      k.disc(0.009, 0.006, [0, 0.03, -0.007], '#b9bec5', true);
+    });
+    k.at([0, 0.56, 0.02], [0, 0, 0], () => k.shifter(0.1, '#1a1b1e', false));
+    k.at([0.075, 0.57, -0.12], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
+    // Open roof: windscreen frame with its two latches
+    trimTube(k, [
+      [0.585, 1.15, 0.07], [0.5, 1.185, 0.07], [0.28, 1.205, 0.08], [0, 1.21, 0.085],
+      [-0.28, 1.205, 0.08], [-0.5, 1.185, 0.07], [-0.585, 1.15, 0.07],
+    ], 0.021, '#26272a');
+    trimTube(k, [[0.7, 0.83, 0.43], [0.645, 1.0, 0.24], [0.585, 1.15, 0.07]], 0.021, '#26272a', true);
+    for (const x of [0.4, -0.4]) k.slab(0.05, 0.022, 0.03, 0.006, [x, 1.17, 0.05], '#17181a');
+    doors(k, 0.64, 0.66, 0.02, '#1c1d20', '#d3d7dc');
+  },
+};
+
 const E46: CockpitSpec = {
   eye: [0.36, 1.12, -0.36],
   scale: [1, 1, 1],
@@ -845,7 +907,7 @@ const F11: CockpitSpec = {
 
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
-  mazda_mx5_na: MAZDA,
+  mazda_mx5_na: MAZDA_NA,
   bmw_e46_compact: E46,
   // Same GLB as the compact, stretched to the coupe's length and height (see GLB_CAR_CONFIGS)
   bmw_e46_coupe: { ...E46, scale: [4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26] },

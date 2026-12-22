@@ -15,7 +15,9 @@ export type EngineSwapId =
   | 'sr20det'
   | 'n57top'
   | 'n63'
-  | 'f136';
+  | 'f136'
+  | 'bp18'
+  | 'bp18t';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -38,6 +40,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '1.8 R4', hint: 'Fabryka, 140 KM', hp: 140, price: 0 },
     { id: 'mzr25', label: '2.5 R4', hint: 'Mazda MZR, 190 KM', hp: 190, price: 14000 },
     { id: 'ls1', label: '5.7 V8', hint: 'Chevrolet LS1, 350 KM', hp: 350, price: 48000 },
+    F136,
+  ],
+  mazda_mx5_na: [
+    { id: null, label: '1.6 R4', hint: 'Fabryka, B6ZE 115 KM', hp: 115, price: 0 },
+    { id: 'bp18', label: '1.8 R4', hint: 'Mazda BP z późniejszej NA, 131 KM', hp: 131, price: 6000 },
+    { id: 'bp18t', label: '1.8 R4 T', hint: 'Mazda BP z turbo, 220 KM', hp: 220, price: 21000 },
     F136,
   ],
   bmw_e46_coupe: [

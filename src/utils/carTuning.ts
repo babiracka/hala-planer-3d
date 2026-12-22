@@ -395,7 +395,7 @@ export const FWD_TIRE_COMPOUNDS = [
 /** Approximate engine power (KM) for the stats bar */
 export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mazda_mx5_nb: 140,
-  mazda_mx5_na: 131,
+  mazda_mx5_na: 115,
   bmw_e46_coupe: 170,
   bmw_e46_compact: 143,
   subaru_forester_mk2: 125,

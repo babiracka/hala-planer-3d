@@ -148,17 +148,17 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   mazda_mx5_na: {
     drivetrain: 'RWD',
     maxSpeedOutside: 17.6,
-    aeroDrag: 0.000418, // -> ~192 km/h
+    aeroDrag: 0.000418, // -> ~188 km/h
     maxSpeedInside: 7.2,
     maxReverseSpeed: 4.0,
-    engineAccel: 8.4,
+    engineAccel: 7.9,
     brakeDecel: 13.6,
     maxSteerNormal: 0.63,
     maxSteerDrift: 0.87,
     frontStiffness: 5.9,
     rearStiffness: 4.5,
-    frontGrip: 1.23,
-    rearGrip: 0.89,
+    frontGrip: 1.21,
+    rearGrip: 1.2,
     throttleOversteer: 0.56,
     inertiaFactor: 0.76,
     rollFactor: 0.0052,
