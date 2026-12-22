@@ -69,6 +69,7 @@ import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
+import { useGamepad, usePadHints } from './utils/gamepad';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -1305,6 +1306,15 @@ export function App() {
     showToast,
   });
 
+  const padHints = usePadHints();
+  useGamepad({
+    walkthrough: cameraMode === 'walkthrough',
+    drivingCarId,
+    sitting: Boolean(sittingSofaId),
+    enterWalkthrough: () => handleCameraModeChange('walkthrough'),
+    onConnected: () => showToast(cameraMode === 'walkthrough' ? 'Pad podłączony' : 'Pad podłączony. Przycisk Menu: spacer po hali'),
+  });
+
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
   const workshopOpen = Boolean(workshop.car);
   useEffect(() => {
@@ -1373,7 +1383,7 @@ export function App() {
             <span>
               Warsztat: <strong>{workshop.liftCar.label}</strong>
             </span>
-            <kbd>U</kbd>
+            <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>
           </button>
         )}
 
