@@ -17,6 +17,13 @@ export interface PbrTextureSet {
 }
 
 /**
+ * Depth canvases are read back with getImageData and their derived maps written with putImageData,
+ * so keep both in CPU memory: a GPU-backed canvas stalls on every read-back during startup.
+ * The flag only counts on the first getContext() call of a canvas.
+ */
+export const CPU_CANVAS: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
+/**
  * Computes a seamless tileable tangent-space Normal Map canvas from a grayscale depth/height canvas
  * using a 3x3 Sobel filter with toroidal edge wrapping.
  */
@@ -26,13 +33,13 @@ export function createNormalMapFromDepthCanvas(
 ): HTMLCanvasElement {
   const w = depthCanvas.width;
   const h = depthCanvas.height;
-  const srcCtx = depthCanvas.getContext('2d')!;
+  const srcCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
   const src = srcCtx.getImageData(0, 0, w, h).data;
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = w;
   outCanvas.height = h;
-  const outCtx = outCanvas.getContext('2d')!;
+  const outCtx = outCanvas.getContext('2d', CPU_CANVAS)!;
   const outImg = outCtx.createImageData(w, h);
   const dst = outImg.data;
 
@@ -101,13 +108,13 @@ export function createRoughnessMapFromDepthCanvas(
 ): HTMLCanvasElement {
   const w = depthCanvas.width;
   const h = depthCanvas.height;
-  const srcCtx = depthCanvas.getContext('2d')!;
+  const srcCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
   const src = srcCtx.getImageData(0, 0, w, h).data;
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = w;
   outCanvas.height = h;
-  const outCtx = outCanvas.getContext('2d')!;
+  const outCtx = outCanvas.getContext('2d', CPU_CANVAS)!;
   const outImg = outCtx.createImageData(w, h);
   const dst = outImg.data;
 
@@ -249,7 +256,7 @@ export function createRibbedWallTextures(repeatX = 12, repeatY = 2): PbrTextureS
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   const ribCount = 16;
   const ribW = size / ribCount;
@@ -330,7 +337,7 @@ export function createConcreteFloorTextures(): PbrTextureSet {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   ctx.fillStyle = '#a3a8ae';
   ctx.fillRect(0, 0, size, size);
@@ -436,7 +443,7 @@ export function createRubberMatTextures(): PbrTextureSet {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   // Base recessed mat deck
   dCtx.fillStyle = '#484848';
@@ -521,7 +528,7 @@ export function createOsbTextures(): PbrTextureSet {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   ctx.fillStyle = '#c89e64';
   ctx.fillRect(0, 0, size, size);
@@ -625,7 +632,7 @@ export function createYardConcreteTextures(repeatX = 10, repeatY = 8): PbrTextur
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   ctx.fillStyle = '#d3d6d2';
   ctx.fillRect(0, 0, size, size);
@@ -729,7 +736,7 @@ export function createPavingStoneTextures(repeatX = 6, repeatY = 2): PbrTextureS
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   // Sand-filled mortar joints
   ctx.fillStyle = '#735a50';
@@ -795,7 +802,7 @@ export function createGrassTextures(repeatX = 18, repeatY = 18): PbrTextureSet {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   ctx.fillStyle = '#5f7d47';
   ctx.fillRect(0, 0, size, size);
@@ -874,7 +881,7 @@ export function createAsphaltRoadTextures(repeatX = 14): PbrTextureSet {
   const depthCanvas = document.createElement('canvas');
   depthCanvas.width = size;
   depthCanvas.height = size;
-  const dCtx = depthCanvas.getContext('2d')!;
+  const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
   ctx.fillStyle = '#434850';
   ctx.fillRect(0, 0, size, size);
@@ -976,7 +983,7 @@ export function getWoodGrainTextures(repeatX = 2, repeatY = 1): PbrTextureSet {
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     ctx.fillStyle = '#c4935a';
     ctx.fillRect(0, 0, size, size);
@@ -1057,7 +1064,7 @@ export function getFabricTextures(repeatX = 5, repeatY = 5): PbrTextureSet {
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     ctx.fillStyle = '#475569';
     ctx.fillRect(0, 0, size, size);
@@ -1118,7 +1125,7 @@ export function getPegboardTextures(repeatX = 4, repeatY = 2): PbrTextureSet {
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     // Powder-coated anthracite steel sheet
     ctx.fillStyle = '#253244';
@@ -1185,7 +1192,7 @@ export function getBrushedMetalTextures(repeatX = 2, repeatY = 2): PbrTextureSet
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     // Neutral white-grey so material color tints it cleanly
     ctx.fillStyle = '#f2f4f7';
@@ -1245,7 +1252,7 @@ export function getCeramicTileTextures(repeatX = 5, repeatY = 5): PbrTextureSet 
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     ctx.fillStyle = '#dde3ea';
     ctx.fillRect(0, 0, size, size);
@@ -1312,7 +1319,7 @@ export function getCorrugatedMetalTextures(repeatX = 12, repeatY = 2): PbrTextur
     const depthCanvas = document.createElement('canvas');
     depthCanvas.width = size;
     depthCanvas.height = size;
-    const dCtx = depthCanvas.getContext('2d')!;
+    const dCtx = depthCanvas.getContext('2d', CPU_CANVAS)!;
 
     const ribs = 12;
     const ribW = size / ribs;
