@@ -28,6 +28,7 @@ import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { engineSoundParams, gearTopSpeeds, tachoRpm } from '../utils/engineModel';
 import { isUiModalOpen } from '../utils/uiModal';
+import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
@@ -900,6 +901,8 @@ const WalkthroughController: React.FC<{
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
+      if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
       if (
         isLocked.current &&
@@ -978,7 +981,8 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        if (!isLocalKnockedDown()) interactRef.current();
+        // Hold a lift button, else open a door / get in / sit down
+        if (!pressAimedLiftButton('key') && !isLocalKnockedDown()) interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && drivingCarIdRef.current) {
@@ -2027,7 +2031,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       )}
       <KnockdownDirector
         objects={objects}
-        liftHeight={liftHeight}
         gateOpen={gateOpen}
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !sittingSofaId}
         drivingCarId={drivingCarId}
@@ -2100,7 +2103,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onDraggingChange={setIsDraggingGizmo}
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
-        liftHeight={liftHeight}
         liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
