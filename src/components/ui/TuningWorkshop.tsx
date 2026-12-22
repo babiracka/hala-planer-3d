@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CarFront, ChevronLeft, ChevronRight, CircleGauge, Disc3, LifeBuoy, RotateCcw, Sticker, Wind, Wrench, X } from 'lucide-react';
+import { CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Sticker, Wind, Wrench, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
@@ -14,6 +14,7 @@ import {
   EXHAUST_OPTIONS,
   formatTireSize,
   FWD_DIFFERENTIAL_OPTIONS,
+  FWD_TIRE_COMPOUNDS,
   getRideHeightRange,
   getStockTire,
   getTireRanges,
@@ -38,12 +39,14 @@ import {
   StyleChoiceKey,
   styleSupported,
 } from '../../utils/carStyle';
+import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
+import { fittedDesign, getStockRim, getWheelRanges, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
-export type TuningCategory = 'suspension' | 'tires' | 'engine' | 'lips' | 'aero' | 'wheels' | 'glass';
+export type TuningCategory = 'suspension' | 'tires' | 'rims' | 'engine' | 'lips' | 'aero' | 'glass';
 
 interface NumRow {
   type: 'num';
@@ -61,7 +64,7 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | KitPartId | KitFinishKey | StyleChoiceKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey | StyleChoiceKey;
   label: string;
   /** Not shown now (e.g. finish of a part that is not fitted) */
   hidden?: (t: CarTuning) => boolean;
@@ -80,11 +83,11 @@ type Row = NumRow | ToggleRow | ChoiceRow | TextRow;
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny', icon: <Wrench size={18} /> },
   { id: 'tires', label: 'Opony', sub: 'Rozmiar, naciąg', icon: <Disc3 size={18} /> },
+  { id: 'rims', label: 'Felgi', sub: 'Wzór, szerokość, ET', icon: <CircleDot size={18} /> },
   { id: 'engine', label: 'Napęd', sub: 'Szpera, swap, turbo', icon: <CircleGauge size={18} /> },
   { id: 'lips', label: 'Zderzaki', sub: 'Progi, nadkola', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, wlot', icon: <Wind size={18} /> },
-  { id: 'wheels', label: 'Felgi', sub: 'Zaciski, neon', icon: <LifeBuoy size={18} /> },
-  { id: 'glass', label: 'Szyby', sub: 'Naklejki, folia', icon: <Sticker size={18} /> },
+  { id: 'glass', label: 'Dodatki', sub: 'Naklejki, zaciski, neon', icon: <Sticker size={18} /> },
 ];
 
 /** Universal body kit parts of each category, in menu order */
@@ -92,29 +95,82 @@ const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   lips: ['frontLip', 'rearLip', 'sideSkirts', 'fenders'],
   aero: ['wing', 'spoiler', 'hoodScoop'],
 };
-/** Tabs that only change the look: not for cars without kit mounts (the MX-5 NA comes with its own kit and rims) */
-const LOOK_CATEGORIES: readonly TuningCategory[] = ['lips', 'aero', 'wheels', 'glass'];
+/** Tabs that only change the look: not for cars without kit mounts (the MX-5 NA comes with its own kit) */
+const LOOK_CATEGORIES: readonly TuningCategory[] = ['lips', 'aero', 'glass'];
 /** Looks-only rows (carStyle.ts), in menu order */
 const STYLE_ROWS: Partial<Record<TuningCategory, Array<[StyleChoiceKey, string]>>> = {
-  wheels: [
-    ['rimStyle', 'Wzór felg'],
-    ['rimColor', 'Kolor felg'],
-    ['caliper', 'Zaciski'],
-    ['neon', 'Neon'],
-  ],
   glass: [
     ['banner', 'Pasek na przodzie'],
     ['bannerColor', 'Kolor paska'],
     ['sideDecal', 'Boczne szyby'],
     ['rearDecal', 'Tylna szyba'],
     ['windowTint', 'Przyciemnienie'],
+    ['caliper', 'Zaciski'],
+    ['neon', 'Neon'],
   ],
 };
+const RIM_OPTIONS = [
+  { label: 'Fabryczne', hint: 'Felgi z salonu', price: 0 },
+  ...RIM_DESIGNS.map(({ label, hint, price }) => ({ label, hint, price })),
+];
+const RIM_COLOR_OPTIONS = RIM_COLORS.map(({ label, hint, price, hex }) => ({ label, hint, price, color: hex ?? undefined }));
 const DIFF_ROW_LABEL = { RWD: 'Dyferencjał', AWD: 'Dyferencjał tył', FWD: 'Dyferencjał przód' } as const;
 
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
 
-function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']): Row[] {
+function pokeText(fit: WheelFit | null): string {
+  if (!fit) return '';
+  if (fit.pokeMm === 0) return ' · równo z błotnikiem';
+  return fit.pokeMm > 0 ? ` · wystaje ${fit.pokeMm} mm` : ` · ${-fit.pokeMm} mm pod błotnikiem`;
+}
+
+function buildRimRows(kind: SceneObject['kind'], t: CarTuning, fits: Record<'front' | 'rear', WheelFit | null>): Row[] {
+  const ranges = getWheelRanges(kind, t);
+  const stock = getStockRim(kind);
+  const design = fittedDesign(t);
+  const tire = getTireSize(kind, t);
+  const axle = (front: boolean): Row[] => {
+    const name = front ? 'przód' : 'tył';
+    const widthKey = front ? 'rimWidthFrontIn' : 'rimWidthRearIn';
+    const etKey = front ? 'etFrontMm' : 'etRearMm';
+    const lipKey = front ? 'lipFrontMm' : 'lipRearMm';
+    const width = (v: number) => rimWidthIn(kind, getStockTire(kind), tire, { ...t, [widthKey]: v }, front);
+    return [
+      {
+        type: 'num',
+        key: widthKey,
+        label: `Szerokość ${name}`,
+        hint: `Fabryka ${stock.widthIn.toLocaleString('pl-PL')}J`,
+        range: ranges[widthKey],
+        format: (v) => `${(Math.round(width(v) * 2) / 2).toLocaleString('pl-PL')}J`,
+      },
+      {
+        type: 'num',
+        key: etKey,
+        label: `ET ${name}`,
+        hint: `Fabryka ${stock.etMm}${pokeText(fits[front ? 'front' : 'rear'])}`,
+        range: ranges[etKey],
+        format: (v) => `ET ${stock.etMm + v}`,
+      },
+      {
+        type: 'num',
+        key: lipKey,
+        label: `Rant ${name}`,
+        hint: ranges[lipKey].max > 0 ? 'Szersza felga i mniejsze ET dają więcej' : 'Brak miejsca: poszerz felgę albo zmniejsz ET',
+        range: ranges[lipKey],
+        format: (v) => (design ? `${design.lipMm + v} mm` : `${signed(v)} mm`),
+      },
+    ];
+  };
+  return [
+    { type: 'choice', key: 'rimDesign', label: 'Wzór', options: RIM_OPTIONS },
+    { type: 'choice', key: 'rimColor', label: 'Kolor', options: RIM_COLOR_OPTIONS, hidden: (d) => !fittedDesign(d) },
+    ...axle(true),
+    ...axle(false),
+  ];
+}
+
+function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind']): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -139,7 +195,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
     const stock = getStockTire(kind);
     const ranges = getTireRanges(kind);
     return [
-      { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: TIRE_COMPOUNDS },
+      { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: CAR_DRIFT_SPECS[kind].drivetrain === 'FWD' ? FWD_TIRE_COMPOUNDS : TIRE_COMPOUNDS },
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: ranges.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: ranges.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: ranges.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
@@ -162,7 +218,7 @@ function buildRows(cat: TuningCategory, carId: string, kind: SceneObject['kind']
       .filter(([key]) => styleSupported(kind, key))
       .flatMap(([key, label]): Row[] => {
         const row: ChoiceRow = { type: 'choice', key, label, options: STYLE_OPTIONS[key] };
-        if (key === 'caliper') row.locked = (t) => (calipersVisible(kind, t.rimStyle) ? null : 'Widać dopiero przez inne felgi');
+        if (key === 'caliper') row.locked = (t) => (calipersVisible(kind, t.rimDesign) ? null : 'Widać dopiero przez inne felgi');
         if (key === 'bannerColor') row.hidden = (t) => !t.banner;
         return key === 'banner' ? [row, { type: 'text', key: 'bannerText', label: 'Twój napis', hidden: (t) => t.banner !== OWN_TEXT }] : [row];
       });
@@ -251,13 +307,22 @@ interface Props {
  */
 export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose }) => {
   const tuning = resolveTuning(car.tuning);
+  const fits = useMemo(() => {
+    const spec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
+    const at = (front: boolean) =>
+      wheelFit(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, spec.suspTravel);
+    return { front: at(true), rear: at(false) };
+  }, [car.kind, car.tuning, tuning]);
   const categories = useMemo(
     () => CATEGORIES.filter((c) => BODY_KIT_MOUNTS[car.kind] || !LOOK_CATEGORIES.includes(c.id)),
     [car.kind]
   );
   // The tab left open on another car may not exist here
   const category = categories.some((c) => c.id === wanted) ? wanted : categories[0].id;
-  const allRows = useMemo(() => buildRows(category, car.id, car.kind), [category, car.id, car.kind]);
+  const allRows = useMemo(
+    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind)),
+    [category, car.id, car.kind, tuning, fits]
+  );
   const rows = allRows.filter((row) => !('hidden' in row && row.hidden?.(tuning)));
   const rootRef = useRef<HTMLDivElement>(null);
   /** Set by the keyboard only: hovering must not scroll the list */
@@ -593,6 +658,15 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
           <button type="button" className="tw-reset" onClick={resetCategory}>
             <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
           </button>
+          {(category === 'rims' || category === 'suspension' || category === 'tires') &&
+            (['front', 'rear'] as const).map(
+              (axle) =>
+                fits[axle]?.warning && (
+                  <p key={axle} className="tw-note">
+                    {axle === 'front' ? 'Przód' : 'Tył'}: {fits[axle].warning.toLowerCase()}.
+                  </p>
+                )
+            )}
           {isBroken && category === 'engine' && (
             <p className="tw-note">Trabant i tak nie odpala. Ale tuning zostanie na papierach.</p>
           )}

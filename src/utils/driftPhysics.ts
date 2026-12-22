@@ -5,7 +5,7 @@ import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
-import { DIFF_LOCK, DifferentialKind, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
+import { DIFF_LOCK, Differential, DifferentialKind, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -44,6 +44,8 @@ export interface CarDriftSpec {
   rearGrip: number;
   /** Differential of the driven (AWD: rear) axle, see tireModel.ts. Missing = open, like every factory car here */
   differential?: DifferentialKind;
+  /** Drift compound fitted */
+  driftTyres?: boolean;
   /** Tuning multipliers (missing = 1): driven-axle traction, centre of gravity height */
   traction?: number;
   cgScale?: number;
@@ -730,6 +732,17 @@ function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: numb
   ds.bodyPitch += (Math.random() - 0.5) * 0.009 * amp;
 }
 
+/** Steering assist: tanh argument at which the front tyres give practically everything they have */
+const ASSIST_PEAK = 2;
+/** Tyres held at their best angle grip this much better than tyres scrubbing at full lock */
+const ASSIST_GRIP = 0.08;
+
+/** Does holding a steering key stop at the best tyre angle? Cars set up for drifting keep the full lock. */
+export function hasSteerAssist(drivetrain: CarDriftSpec['drivetrain'], differential: DifferentialKind, driftTyres: boolean): boolean {
+  if (drivetrain === 'FWD' || differential === Differential.Open) return true;
+  return differential === Differential.Limited && !driftTyres;
+}
+
 /** Where the front wheels settle by themselves; gas makes them track the slide */
 function casterAngle(throttle: number, vFwd: number, velSlipAngle: number, maxSteer: number): number {
   if (vFwd <= 1.5) return 0;
@@ -789,6 +802,14 @@ export function stepDriftPhysics(
 
   // Update steering angle with natural front-wheel caster self-alignment during powered drifts
   const velSlipAngle = totalSpeed > 1.2 ? velSlip(ds.vLat, ds.vFwd) : 0;
+  // Keyboard assist 0..1: off when parking, on the handbrake and when steering into a slide
+  let assist = 0;
+  if (
+    input.steerDirect == null && !input.steerAnalog && steerInput !== 0 && !input.handbrake && ds.vFwd > 0 &&
+    hasSteerAssist(driftSpec.drivetrain, driftSpec.differential ?? 0, driftSpec.driftTyres ?? false)
+  ) {
+    assist = clamp((ds.vFwd - 4) / 4, 0, 1) * (1 - clamp((velSlipAngle * steerInput - 0.1) / 0.1, 0, 1));
+  }
   if (input.steerDirect != null) {
     // One lock at all speeds, so the ratio never changes in the hands. The rate only hides the jump
     // when the wheel takes over from the keyboard
@@ -811,6 +832,19 @@ export function stepDriftPhysics(
       const diff = caster + (full - caster) * Math.abs(steerInput) - ds.steer;
       const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : Math.max(steerRate, 3.2);
       ds.steer += clamp(diff, -rate * dt, rate * dt);
+    } else if (assist > 0) {
+      // Best tyre angle, measured from where the front axle is really heading
+      const heading = Math.atan2(ds.vLat + ds.yawRate * lf, Math.max(ds.vFwd, 2));
+      const best = clamp(
+        heading + (steerInput * ASSIST_PEAK) / (driftSpec.frontStiffness * sc.frontStiff),
+        steerInput > 0 ? 0 : steerMin,
+        steerInput > 0 ? steerMax : 0
+      );
+      const full = steerInput > 0 ? steerMax : steerMin;
+      const diff = full + (best - full) * assist - ds.steer;
+      const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : 3.2;
+      // Eases in over the last few degrees, so the wheels do not tremble at the limit
+      ds.steer += clamp(diff * (1 - Math.exp(-18 * dt)), -rate * dt, rate * dt);
     } else {
       ds.steer = clamp(ds.steer + steerInput * steerRate * dt, steerMin, steerMax);
     }
@@ -991,8 +1025,10 @@ export function stepDriftPhysics(
       const peakFrontLat = frontGripMult * g * 1.18;
       const peakRearLat = rearGripMult * g * 1.18;
 
-      const fyFront = peakFrontLat * Math.tanh(driftSpec.frontStiffness * sc.frontStiff * slipFront);
-      const fyRear = peakRearLat * Math.tanh(driftSpec.rearStiffness * sc.rearStiff * slipRear);
+      const useFront = Math.tanh(driftSpec.frontStiffness * sc.frontStiff * slipFront);
+      const assistGrip = 1 + ASSIST_GRIP * assist * useFront * useFront;
+      const fyFront = peakFrontLat * assistGrip * useFront;
+      const fyRear = peakRearLat * assistGrip * Math.tanh(driftSpec.rearStiffness * sc.rearStiff * slipRear);
 
       // Total lateral acceleration from tires
       aLat = (fyFront + fyRear) * 0.5;

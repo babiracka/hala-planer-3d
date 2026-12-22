@@ -1,7 +1,7 @@
 import type { ObjectKind } from '../types';
 
 /**
- * Looks-only tuning: window decals, tint, rims, calipers, underglow (catalogue, no three.js here).
+ * Looks-only tuning: window decals, tint, calipers, underglow (catalogue, no three.js here).
  * Stored flat in CarTuning. Drawn by components/objects/carStyleRig.ts.
  * All lists are append only: positions are saved in layouts and links.
  */
@@ -12,8 +12,6 @@ export interface CarStyleFields {
   sideDecal: number;
   rearDecal: number;
   windowTint: number;
-  rimStyle: number;
-  rimColor: number;
   caliper: number;
   neon: number;
   /** Text of the strip when `banner` is OWN_TEXT, already filtered by cleanBannerText */
@@ -28,8 +26,6 @@ export const DEFAULT_STYLE: Readonly<CarStyleFields> = Object.freeze({
   sideDecal: 0,
   rearDecal: 0,
   windowTint: 0,
-  rimStyle: 0,
-  rimColor: 0,
   caliper: 0,
   neon: 0,
   bannerText: '',
@@ -87,23 +83,6 @@ export const WINDOW_TINTS: ReadonlyArray<StyleOption & { opacity: number }> = [
   { label: 'Limo', hint: 'Z zewnątrz nic nie widać', price: 800, opacity: 0.96 },
 ];
 
-export const RIM_STYLES: readonly StyleOption[] = [
-  { label: 'Seryjne', hint: 'Fabryczny wzór', price: 0 },
-  { label: 'Pięć ramion', hint: 'Głęboki rant', price: 3200 },
-  { label: 'Siatka', hint: 'Krzyżowane ramiona', price: 3900 },
-  { label: 'Turbina', hint: 'Prawie pełna tarcza', price: 3600 },
-];
-
-export const RIM_COLORS: readonly StyleOption[] = [
-  { label: 'Seryjny', hint: 'Srebro albo kolor fabryczny', price: 0 },
-  { label: 'Czarny', hint: 'Mat', price: 600, color: '#15171a' },
-  { label: 'Biały', hint: 'Do pierwszego klocka', price: 600, color: '#eef0f2' },
-  { label: 'Złoty', hint: 'Klasyka z toru', price: 700, color: '#c79a3a' },
-  { label: 'Brąz', hint: 'Ciemny metalik', price: 700, color: '#6b4a2e' },
-  { label: 'Czerwony', hint: 'Widać z daleka', price: 600, color: '#c21622' },
-  { label: 'Limonka', hint: 'Nie zgubisz na placu', price: 600, color: '#8fdc1c' },
-];
-
 export const CALIPERS: readonly StyleOption[] = [
   { label: 'Seryjne', hint: 'Bez malowania', price: 0 },
   { label: 'Czerwone', hint: 'Minimum +10 KM', price: 250, color: '#d0101c' },
@@ -128,8 +107,6 @@ export const STYLE_OPTIONS: Record<StyleChoiceKey, readonly StyleOption[]> = {
   sideDecal: SIDE_DECALS,
   rearDecal: REAR_DECALS,
   windowTint: WINDOW_TINTS,
-  rimStyle: RIM_STYLES,
-  rimColor: RIM_COLORS,
   caliper: CALIPERS,
   neon: NEONS,
 };
@@ -151,8 +128,8 @@ export function styleSupported(kind: ObjectKind, key: StyleChoiceKey): boolean {
 /** Cars whose factory wheels show calipers; the others get them together with other rims */
 const VISIBLE_CALIPERS: readonly ObjectKind[] = ['bmw_e46_compact', 'bmw_e46_coupe'];
 
-export function calipersVisible(kind: ObjectKind, rimStyle: number): boolean {
-  return rimStyle > 0 || VISIBLE_CALIPERS.includes(kind);
+export function calipersVisible(kind: ObjectKind, rimDesign: number): boolean {
+  return rimDesign > 0 || VISIBLE_CALIPERS.includes(kind);
 }
 
 /**

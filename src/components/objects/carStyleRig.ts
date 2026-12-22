@@ -4,13 +4,13 @@ import type { ObjectKind } from '../../types';
 import { BODY_KIT_MOUNTS } from '../../utils/bodyKit';
 import type { BodyScan } from '../../utils/bodyScan';
 import { CarDamageState, DAMAGE_PART_IDS, DamagePartId, PartStatus } from '../../utils/carDamage';
+import { getCaliperGeometry } from '../../utils/caliperGeometry';
 import { deformPositions, recomputeAffectedNormals } from '../../utils/carDeform';
-import { CALIPERS, CarStyleFields, NEONS, RIM_COLORS, STYLE_KEYS, styleSupported, WINDOW_TINTS } from '../../utils/carStyle';
+import { CALIPERS, CarStyleFields, NEONS, STYLE_KEYS, styleSupported, WINDOW_TINTS } from '../../utils/carStyle';
 import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import { IBL_HOLDER } from '../../utils/lighting';
-import { getCaliperGeometry, getRimGeometry } from '../../utils/rimGeometry';
-import { getWheelProfiles, WheelProfile } from '../../utils/tireStretch';
-import type { RigWheel, WheelRig } from '../../utils/wheelRig';
+import { getWheelProfiles } from '../../utils/tireStretch';
+import type { WheelRig } from '../../utils/wheelRig';
 import { acquireDecalMaterial, buildDecals, DecalPatch, decalKey, releaseDecalMaterial } from '../../utils/windowDecals';
 import type { CarDamageRig, DamageAttachment } from './carDamageRig';
 
@@ -35,25 +35,6 @@ export function carStyleMaterials(): Iterable<THREE.MeshStandardMaterial> {
   return materials.values();
 }
 
-const STOCK_RIM = '#b4b9bf';
-
-function rimMaterial(color: number): THREE.MeshStandardMaterial {
-  return shared(`rim|${color}`, () => {
-    const matt = color === 1;
-    return new THREE.MeshStandardMaterial({
-      name: 'custom-rim',
-      color: RIM_COLORS[color].color ?? STOCK_RIM,
-      roughness: matt ? 0.6 : 0.34,
-      metalness: matt ? 0.15 : 0.45,
-      envMapIntensity: 0.9,
-      side: THREE.DoubleSide,
-    });
-  });
-}
-const lipMaterial = () =>
-  shared('lip', () => new THREE.MeshStandardMaterial({ name: 'custom-rim-lip', color: '#d5d9dd', roughness: 0.2, metalness: 0.75, envMapIntensity: 1.1, side: THREE.DoubleSide }));
-const discMaterial = () =>
-  shared('disc', () => new THREE.MeshStandardMaterial({ name: 'brake-disc', color: '#6d7278', roughness: 0.42, metalness: 0.6, envMapIntensity: 0.7, side: THREE.DoubleSide }));
 const caliperMaterial = (color: number) =>
   shared(`caliper|${color}`, () => new THREE.MeshStandardMaterial({ name: 'brake-caliper', color: CALIPERS[color].color ?? '#4a4e53', roughness: 0.38, metalness: 0.15, envMapIntensity: 0.6 }));
 
@@ -151,10 +132,9 @@ export interface CarStyleSources {
   scan: () => BodyScan;
 }
 
-const triangles = (m: THREE.Mesh) => m.geometry.index?.count ?? m.geometry.getAttribute('position').count;
 const isCaliper = (m: THREE.Mesh) => /caliper|bremssattel|zacisk|porcelain_sat_red/i.test((m.material as THREE.Material).name);
 
-/** Looks-only tuning of one car: stickers, window tint, rims, calipers, underglow. Works on change only. */
+/** Looks-only tuning of one car: stickers, window tint, calipers, underglow. Works on change only. */
 export class CarStyleRig implements DamageAttachment {
   private key = '';
   private style: CarStyleFields | null = null;
@@ -173,13 +153,13 @@ export class CarStyleRig implements DamageAttachment {
   /** Returns true when anything changed */
   update(kind: ObjectKind, tuning: CarTuning | undefined): boolean {
     const t = resolveTuning(tuning);
-    const key = `${kind}|${STYLE_KEYS.map((k) => t[k]).join()}|${t.bannerText}`;
+    const key = `${kind}|${STYLE_KEYS.map((k) => t[k]).join()}|${t.rimDesign > 0}|${t.bannerText}`;
     if (key === this.key) return false;
     this.key = key;
     this.style = t;
     this.kind = kind;
     this.applyTint(kind, t);
-    this.applyWheels(t);
+    this.applyCalipers(t);
     this.applyNeon(kind, t);
     const anyDecal = t.banner > 0 || t.sideDecal > 0 || t.rearDecal > 0;
     this.decals = anyDecal ? buildDecals(kind, this.src.scan(), CATALOG[kind].height, t) : [];
@@ -214,53 +194,38 @@ export class CarStyleRig implements DamageAttachment {
     this.src.damage.setMaterialSwaps(swaps);
   }
 
-  private applyWheels(t: CarStyleFields): void {
+  private applyCalipers(t: CarTuning): void {
     for (const o of this.wheelParts) o.removeFromParent();
     this.wheelParts.length = 0;
-    this.stockWheels.forEach((material, mesh) => {
-      mesh.material = material;
-      mesh.visible = true;
-    });
+    this.stockWheels.forEach((material, mesh) => (mesh.material = material));
     this.stockWheels.clear();
-    if (!this.src.wheels || (!t.rimStyle && !t.rimColor && !t.caliper)) return;
+    if (!this.src.wheels || !t.caliper) return;
+    const material = caliperMaterial(t.caliper);
     const profiles = getWheelProfiles(this.src.wheels);
-    this.src.wheels.wheels.forEach((wheel) => this.dressWheel(wheel, profiles[wheel.index]?.sides ?? null, t));
-  }
-
-  private dressWheel(wheel: RigWheel, lips: WheelProfile['sides'] | null, t: CarStyleFields): void {
-    const meshes = (g: THREE.Group) => g.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh);
-    const rims = meshes(wheel.rim);
-    const calipers = meshes(wheel.fixed).filter(isCaliper);
-    for (const m of [...rims, ...calipers]) this.stockWheels.set(m, m.material);
-
-    if (!t.rimStyle || !lips) {
-      // Factory rim: only its main part is painted, bolts and badges stay
-      const main = rims.reduce<THREE.Mesh | null>((a, b) => (a && triangles(a) >= triangles(b) ? a : b), null);
-      if (main && t.rimColor) main.material = rimMaterial(t.rimColor);
-      if (t.caliper) for (const m of calipers) m.material = caliperMaterial(t.caliper);
-      return;
-    }
-
-    for (const m of [...rims, ...calipers]) m.visible = false;
-    const [minus, plus] = lips;
-    const half = (minus.lipX + plus.lipX) / 2;
-    const radius = Math.max(minus.lipR, plus.lipR);
-    const add = (parent: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[]) => {
-      // In a group of their own: the wheel is measured from the direct children of the rim group
-      const holder = new THREE.Group();
-      holder.name = 'custom-wheel-part';
-      const mesh = new THREE.Mesh(geometry, material);
+    for (const wheel of this.src.wheels.wheels) {
+      const own = wheel.fixed.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && isCaliper(c as THREE.Mesh));
+      for (const m of own) {
+        this.stockWheels.set(m, m.material);
+        m.material = material;
+      }
+      // Models without calipers get them together with open rims (rimRig.ts keeps them behind the spokes)
+      const lips = profiles[wheel.index]?.sides;
+      if (own.length > 0 || !lips || !t.rimDesign) continue;
+      const [minus, plus] = lips;
+      const radius = Math.max(minus.lipR, plus.lipR);
+      const mesh = new THREE.Mesh(getCaliperGeometry(), material);
       mesh.receiveShadow = true;
       mesh.position.x = (plus.lipX - minus.lipX) / 2;
-      mesh.scale.set(half * wheel.sideSign, radius, radius);
+      mesh.scale.set(((minus.lipX + plus.lipX) / 2) * wheel.sideSign, radius, radius);
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
+      // In a group of its own: rims are measured and reshaped from the direct children
+      const holder = new THREE.Group();
+      holder.name = 'custom-caliper';
       holder.add(mesh);
-      parent.add(holder);
+      wheel.fixed.add(holder);
       this.wheelParts.push(holder);
-    };
-    add(wheel.rim, getRimGeometry(t.rimStyle), [rimMaterial(t.rimColor), lipMaterial(), discMaterial()]);
-    add(wheel.fixed, getCaliperGeometry(), caliperMaterial(t.caliper));
+    }
   }
 
   private applyNeon(kind: ObjectKind, t: CarStyleFields): void {

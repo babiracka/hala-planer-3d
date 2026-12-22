@@ -27,10 +27,10 @@ type View = WorkshopFocus['view'];
 const CATEGORY_VIEW: Record<TuningCategory, View> = {
   suspension: 'overview',
   tires: 'wheel',
+  rims: 'wheel',
   engine: 'front',
   lips: 'front',
   aero: 'rear',
-  wheels: 'wheel',
   glass: 'front',
 };
 /** The camera goes to the body kit part that was just changed */
@@ -49,8 +49,6 @@ const STYLE_VIEW: Record<StyleChoiceKey, View> = {
   sideDecal: 'side',
   rearDecal: 'rear',
   windowTint: 'side',
-  rimStyle: 'wheel',
-  rimColor: 'wheel',
   caliper: 'wheel',
   neon: 'overview',
 };
