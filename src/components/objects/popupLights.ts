@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CarDamageState, DAMAGE_PART_IDS, PartStatus } from '../../utils/carDamage';
+import { areHeadlightsOn } from '../../utils/carLights';
 import { isPopupHeadlightsOpen } from '../../utils/mx5NaCustom';
 import type { DamageAttachment } from './carDamageRig';
 
@@ -27,7 +28,7 @@ export interface PopupTemplate {
   parts: { side: 0 | 1; geometry: THREE.BufferGeometry; material: THREE.Material | null }[];
 }
 
-/** Nodes in the sprung body, [left, right]; no rotation = raised */
+/** Nodes in the sprung body, [left, right] (`headParts` in CAR_LIGHTS); no rotation = raised */
 export const POPUP_NODES = ['popup_l', 'popup_r'] as const;
 
 /** Bring lamp geometry from car space to the hinge and split it into the left and the right lamp */
@@ -79,7 +80,7 @@ export class PopupLights implements DamageAttachment {
 
   /** Every frame; `model` = any object inside the car's group */
   update(dt: number, model: THREE.Object3D): void {
-    const target = carLightsOn(model) || isPopupHeadlightsOpen() ? 1 : 0;
+    const target = areHeadlightsOn(model) || isPopupHeadlightsOpen() ? 1 : 0;
     if (this.travel === target) return;
     const step = Math.min(dt, 0.1) / TRAVEL_TIME;
     this.travel = target > this.travel ? Math.min(1, this.travel + step) : Math.max(0, this.travel - step);
@@ -100,11 +101,4 @@ export class PopupLights implements DamageAttachment {
     const angle = this.template.angle * (1 - t * t * (3 - 2 * t));
     for (const node of this.nodes) node.rotation.x = angle;
   }
-}
-
-function carLightsOn(model: THREE.Object3D): boolean {
-  for (let o: THREE.Object3D | null = model; o; o = o.parent) {
-    if (o.userData.headlightsOn !== undefined) return o.userData.headlightsOn === true;
-  }
-  return false;
 }
