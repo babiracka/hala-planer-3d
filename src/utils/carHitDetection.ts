@@ -64,7 +64,7 @@ function report(
   // Continuous since the last frame? Otherwise (just appeared, teleported, tab was asleep) no sweep
   const step = Math.hypot(x - t.x1, z - t.z1);
   const continuous =
-    t.frame === frame - 1 && delta < 0.3 && step < Math.hypot(vx, vz) * delta * 3 + 1.5;
+    t.frame === frame - 1 && delta < 0.3 && step < Math.hypot(vx, vz) * (delta * 3 + 0.1) + 1.5;
   t.x0 = continuous ? t.x1 : x;
   t.z0 = continuous ? t.z1 : z;
   t.r0 = continuous ? t.r1 : r;
