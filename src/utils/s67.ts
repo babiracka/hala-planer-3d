@@ -146,9 +146,6 @@ export const S67_LINKS: readonly S67Link[] = [
   },
 ];
 
-/** Everything asphalt, driven the whole way: hall end to paddock (m) */
-export const S67_LENGTH = S67_JUNCTION_I * S67_STEP;
-
 // ---------------------------------------------------------------------------
 // Projection, ground
 // ---------------------------------------------------------------------------

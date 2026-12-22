@@ -763,6 +763,18 @@ const WalkthroughController: React.FC<{
     )) ?? POZNAN_RETURN_SPOTS[0];
   }, [remoteCarStatesRef]);
 
+  /** Park a car in the yard. Its model is moved by hand too: React skips it when the spot is where it last parked */
+  const parkCarAtHome = useCallback((car: SceneObject, spot: { x: number; z: number; rotY: number }) => {
+    updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+    const grp = carGroupRefs.current[car.id];
+    if (!grp) return;
+    const spec = CATALOG[car.kind];
+    const pose = computeCarRoadPose(spot.x, spot.z, spot.rotY, spec.length, spec.width, exitPose.current);
+    grp.position.set(spot.x, pose.y, spot.z);
+    grp.rotation.order = 'YXZ';
+    grp.rotation.set(pose.pitch, spot.rotY, pose.roll);
+  }, []);
+
   /** The short way home from the S67 or Tor Poznań: the driven car (or the walker) turns up in the yard */
   const carryOutTripHome = useCallback(() => {
     const driven = drivingCarIdRef.current;
@@ -780,7 +792,7 @@ const WalkthroughController: React.FC<{
       smoothDriftLookYaw.current = 0;
       chaseCamInitialized.current = false;
     } else {
-      if (car) updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+      if (car) parkCarAtHome(car, spot);
       const [x, z] = clampWalkthroughPosition(spot.x + 2.4, spot.z, 0.35, gateOpenRef.current);
       // Else the outside camera would put us back where the gesture started
       endGestureView(camera);
@@ -792,7 +804,7 @@ const WalkthroughController: React.FC<{
     stopPoznanTimer();
     requestShadowMapUpdate(3);
     finishTripHome();
-  }, [camera, remoteCarStatesRef, findHomeSpot]);
+  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
 
   /** Leave the first-person cabin: hide it, restore the car's own model and the normal lens */
   const hideCockpit = useCallback(() => {
@@ -1135,8 +1147,7 @@ const WalkthroughController: React.FC<{
       // Leaving the walk outside the estate: nobody could fetch the car from there later
       const left = objectsRef.current.find((o) => o.id === awayCarId.current);
       if (left && (left.id === activeId || (isAway(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
-        const spot = findHomeSpot(left);
-        updateObjRef.current(left.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+        parkCarAtHome(left, findHomeSpot(left));
       }
       driftFxRef.current.active = false;
       closeWheel(false);
@@ -1160,7 +1171,7 @@ const WalkthroughController: React.FC<{
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
-  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, remoteCarStatesRef]);
+  }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, parkCarAtHome, remoteCarStatesRef]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
