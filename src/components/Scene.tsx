@@ -62,6 +62,7 @@ import { DriftEffects } from './objects/DriftEffects';
 import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
@@ -2126,6 +2127,15 @@ export const Scene: React.FC<SceneProps> = React.memo(({
           {...playerAvatars}
           cameraMode={cameraMode}
           drivingCarId={drivingCarId}
+        />
+      )}
+      {playerAvatars && (
+        <ChatBubbles
+          players={playerAvatars.players}
+          localPeerId={playerAvatars.localPeerId}
+          drivingCarId={drivingCarId}
+          objects={objects}
+          carGroupRefs={carGroupRefs}
         />
       )}
       <KnockdownDirector
