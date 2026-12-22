@@ -22,7 +22,16 @@ import { islandsByVertex } from './carDamageParts';
  * Wheel index = quadrant: bit 0 = +X (left) side, bit 1 = front axle.
  */
 
-export const TIRE_NAME_RE = /tire|tyre|pneumat|reifen|pneu/;
+const TIRE_NAME_RE = /tire|tyre|pneumat|reifen|pneu/;
+
+/**
+ * Is this (lowercase) mesh / material name a tyre? `tireMaterial` = exact lowercase name of the tyre
+ * material in models whose names say nothing (see GlbCarConfig.tireMaterial).
+ */
+export function isTireName(meshName: string, matName: string, tireMaterial?: string): boolean {
+  return TIRE_NAME_RE.test(meshName) || TIRE_NAME_RE.test(matName) || matName === tireMaterial;
+}
+
 /** Parts inside a wheel zone that stay put while the wheel rolls (calipers, uprights) */
 export const FIXED_WHEEL_PART_RE = /caliper|bremssattel|zacisk|porcelain_sat_red|zaveseni/;
 /** Highest point of a road wheel in car-template space (m); above that a tyre is a spare */
@@ -59,7 +68,7 @@ export function wheelSide(index: number): 1 | -1 {
  * Locate the 4 road wheels from tyre-material (or tyre-named mesh) vertices, clustered by quadrant.
  * Returns [] when the model has no plausible tyres (then the car is not split and nothing rolls).
  */
-export function findWheelZones(root: THREE.Object3D): WheelZone[] {
+export function findWheelZones(root: THREE.Object3D, tireMaterial?: string): WheelZone[] {
   const boxes = [0, 1, 2, 3].map(() => new THREE.Box3());
   const v = new THREE.Vector3();
   let found = 0;
@@ -68,8 +77,8 @@ export function findWheelZones(root: THREE.Object3D): WheelZone[] {
     if (!mesh.isMesh || !mesh.geometry) return;
     const meshName = (mesh.name || '').toLowerCase();
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const matIsTire = mats.map((m) => Boolean(m) && TIRE_NAME_RE.test((m.name || '').toLowerCase()));
-    const wholeTire = TIRE_NAME_RE.test(meshName);
+    const matIsTire = mats.map((m) => Boolean(m) && isTireName('', (m.name || '').toLowerCase(), tireMaterial));
+    const wholeTire = isTireName(meshName, '');
     if (!wholeTire && !matIsTire.some(Boolean)) return;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos) return;
