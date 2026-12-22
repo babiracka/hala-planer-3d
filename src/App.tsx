@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
   CameraMode,
@@ -53,6 +53,10 @@ import { TrackTimerHUD } from './components/ui/TrackTimerHUD';
 import { BogdanShuttleHUD } from './components/ui/BogdanShuttleHUD';
 import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
+import { PoznanHUD } from './components/ui/PoznanHUD';
+import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
+import { getPoznanTravel, POZNAN_RETURN_SPOTS, subscribePoznanTravel } from './utils/poznanTravel';
+import { isPoznanSide } from './utils/poznanTrack';
 import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
@@ -93,6 +97,19 @@ interface SavedPayload {
   objects: SceneObject[];
 }
 
+/** Cars left at Tor Poznań are back in the yard after a restart */
+function parkPoznanCarsAtHome(objects: SceneObject[]): SceneObject[] {
+  const taken = objects.filter((o) => !isPoznanSide(o.x));
+  return objects.map((o) => {
+    if (!isPoznanSide(o.x)) return o;
+    const spot =
+      POZNAN_RETURN_SPOTS.find((s) => taken.every((t) => Math.hypot(t.x - s.x, t.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0];
+    const home = { ...o, x: spot.x, z: spot.z, rotationY: spot.rotY };
+    taken.push(home);
+    return home;
+  });
+}
+
 function loadSavedInitialState(): {
   objects: SceneObject[];
   liftHeight: number;
@@ -102,7 +119,7 @@ function loadSavedInitialState(): {
   //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
   const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
-    return { ...fromUrl, fromUrl: true };
+    return { ...fromUrl, objects: parkPoznanCarsAtHome(fromUrl.objects), fromUrl: true };
   }
 
   // 2. Fallback to localStorage
@@ -127,7 +144,7 @@ function loadSavedInitialState(): {
               },
               ...saved.objects,
             ];
-        return { ...saved, objects: objs, fromUrl: false };
+        return { ...saved, objects: parkPoznanCarsAtHome(objs), fromUrl: false };
       }
     }
   } catch {
@@ -1237,6 +1254,27 @@ export function App() {
     return subscribeTrackTimer(pushIfChanged);
   }, [mpStatus, mpRoomCode]);
 
+  // The same for Tor Poznań, whose times are ranked separately
+  const atPoznan = useSyncExternalStore(subscribePoznanTravel, () => getPoznanTravel().atTrack);
+  useEffect(() => {
+    if (mpStatus !== 'connected' || !mpRoomCode) return;
+    const s = { bestLapMs: null as number | null, lastLapMs: null as number | null, lapsCompleted: 0, timingActive: false };
+    let seenLap = getPoznanTimer().lastLapMs;
+    return subscribePoznanTimer((t) => {
+      const timingActive = t.phase === 'running';
+      const newLap = t.lastLapMs !== null && t.lastLapMs !== seenLap;
+      if (!newLap && timingActive === s.timingActive) return;
+      s.timingActive = timingActive;
+      if (newLap) {
+        seenLap = t.lastLapMs;
+        s.lastLapMs = t.lastLapMs;
+        s.bestLapMs = Math.min(t.lastLapMs!, s.bestLapMs ?? Infinity);
+        s.lapsCompleted++;
+      }
+      mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
+    });
+  }, [mpStatus, mpRoomCode]);
+
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
@@ -1421,6 +1459,7 @@ export function App() {
 
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
+        <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} />
 
         {cameraMode === 'walkthrough' && drivingCar && (
           <PaintShopPanel car={drivingCar} isMobile={isMobile} onUpdateObject={handleUpdateObject} />
@@ -1432,6 +1471,7 @@ export function App() {
             localPeerId={mpLocalPeerId}
             objects={objects}
             isMobile={isMobile}
+            track={atPoznan ? 'poznan' : 'krzywa'}
           />
         )}
 

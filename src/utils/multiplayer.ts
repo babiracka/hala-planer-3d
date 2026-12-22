@@ -74,6 +74,15 @@ export interface MultiplayerPlayer {
   lapsCompleted?: number;
   /** Whether the player is currently on a timed lap */
   timingActive?: boolean;
+  /** The same for Tor Poznań, whose times are kept apart */
+  poznan?: LapStats;
+}
+
+export interface LapStats {
+  bestLapMs: number | null;
+  lastLapMs: number | null;
+  lapsCompleted: number;
+  timingActive: boolean;
 }
 
 export interface CarStatePacket {
@@ -177,6 +186,8 @@ type WireMessage =
       lapsCompleted: number;
       timingActive: boolean;
     }
+  /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
+  | ({ type: 'poznan_lap_update' } & LapStats)
   /** Complete damage of one car (author -> host -> everyone else) */
   | { type: 'car_damage'; data: unknown }
   /** Host -> joining guest: damage of every car in the room */
@@ -556,6 +567,19 @@ export class MultiplayerManager {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send(packet);
+    }
+  }
+
+  /** Publish local player's Tor Poznań lap timing stats to the room leaderboard */
+  public sendPoznanLapUpdate(stats: LapStats): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      const me = this.players.find((p) => p.peerId === this.localPeerId);
+      if (!me) return;
+      me.poznan = { ...stats };
+      this.broadcastRoster();
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'poznan_lap_update', ...stats } satisfies WireMessage);
     }
   }
 
@@ -947,6 +971,17 @@ export class MultiplayerManager {
       player.lastLapMs = typeof msg.lastLapMs === 'number' && Number.isFinite(msg.lastLapMs) ? msg.lastLapMs : null;
       player.lapsCompleted = typeof msg.lapsCompleted === 'number' && msg.lapsCompleted >= 0 ? Math.floor(msg.lapsCompleted) : 0;
       player.timingActive = Boolean(msg.timingActive);
+      this.broadcastRoster();
+    } else if (msg.type === 'poznan_lap_update') {
+      const player = this.players.find((p) => p.peerId === senderId);
+      if (!player) return;
+      const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      player.poznan = {
+        bestLapMs: time(msg.bestLapMs),
+        lastLapMs: time(msg.lastLapMs),
+        lapsCompleted: Math.max(0, Math.floor(time(msg.lapsCompleted) ?? 0)),
+        timingActive: Boolean(msg.timingActive),
+      };
       this.broadcastRoster();
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
