@@ -42,6 +42,8 @@ interface SceneObjectsProps {
   openDoorCarIds: Record<string, boolean>;
   drivingCarId: string | null;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
+  /** Nicks of the other players riding in a car, by car */
+  carPassengers?: Record<string, string>;
   onWalkthroughCarClick: (carId: string) => void;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }
@@ -58,6 +60,8 @@ const SingleSceneObject: React.FC<{
   driverDoorOpen: boolean;
   isDrivingThisCar: boolean;
   occupant?: { nickname: string; isLocal: boolean };
+  /** Nicks of the other players riding along */
+  passengers?: string;
   showLabels: boolean;
   isCarOnLift: boolean;
   carOnLiftHeight: number | null;
@@ -77,6 +81,7 @@ const SingleSceneObject: React.FC<{
   driverDoorOpen,
   isDrivingThisCar,
   occupant,
+  passengers,
   showLabels,
   isCarOnLift,
   carOnLiftHeight,
@@ -270,11 +275,17 @@ const SingleSceneObject: React.FC<{
         )}
 
         {/* Multiplayer player nickname badge above occupied car (visible in 3D, 2D AND walkthrough) */}
-        {occupant && !(occupant.isLocal && isDrivingThisCar) && (
+        {(passengers || (occupant && !(occupant.isLocal && isDrivingThisCar))) && (
           <SpriteLabel
             position={[0, labelY + 0.36, 0]}
-            text={occupant.nickname}
-            subtext={obj.label}
+            text={occupant && !(occupant.isLocal && isDrivingThisCar) ? occupant.nickname : passengers!}
+            subtext={
+              !passengers
+                ? obj.label
+                : occupant && !(occupant.isLocal && isDrivingThisCar)
+                  ? `z pasażerem: ${passengers}`
+                  : 'pasażer'
+            }
             variant="object-selected"
             height={0.48}
           />
@@ -285,6 +296,7 @@ const SingleSceneObject: React.FC<{
           cameraMode !== 'walkthrough' &&
           !isCarOnLift &&
           !occupant &&
+          !passengers &&
           ((!obj.id.startsWith('bay-') &&
             !obj.id.startsWith('office-desk-') &&
             !obj.id.startsWith('halina-eq-') &&
@@ -394,6 +406,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   openDoorCarIds,
   drivingCarId,
   carOccupants,
+  carPassengers,
   onWalkthroughCarClick,
   carGroupRefs,
 }) => {
@@ -435,6 +448,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             driverDoorOpen={Boolean(openDoorCarIds[obj.id])}
             isDrivingThisCar={drivingCarId === obj.id}
             occupant={carOccupants?.[obj.id]}
+            passengers={carPassengers?.[obj.id]}
             showLabels={showLabels}
             isCarOnLift={liftMap.carsOnLifts.has(obj.id)}
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}

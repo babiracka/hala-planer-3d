@@ -2,6 +2,8 @@ import type * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import { CarTuning, getStockTire, getTireSize, resolveTuning, tireOuterDiameterMm, TireSize } from './carTuning';
 import { applyTireShapes, getWheelProfiles, TireShape, WheelProfile } from './tireStretch';
+import { applyRims, RimFit } from './rimRig';
+import { fittedDesign, lipExtraMm, rimHalfGainMm, tireStretchAmount, wheelTrackMm } from './wheelFitment';
 import { setWheelOffsets, wheelIsFront, WheelRig } from './wheelRig';
 
 const DEG = Math.PI / 180;
@@ -16,7 +18,14 @@ const sidewallMm = (s: TireSize) => (s.widthMm * s.profile) / 100;
  * include the lip, so they are bigger than the size on the label): inches go to the rim, width and
  * profile to the tyre around it.
  */
-function tunedWheel(stock: TireSize, tire: TireSize, stretched: boolean, p: WheelProfile): TireShape {
+function tunedWheel(
+  stock: TireSize,
+  tire: TireSize,
+  p: WheelProfile,
+  rimHalf: number,
+  stretch: number,
+  narrowTread: boolean
+): TireShape {
   const stockRimR = p.rimR * RIM_SEAT;
   const rimR = stockRimR + ((tire.rimIn - stock.rimIn) * INCH) / 2;
   const sideNow = sidewallMm(tire);
@@ -27,26 +36,29 @@ function tunedWheel(stock: TireSize, tire: TireSize, stretched: boolean, p: Whee
   const side = sideNow < sideStock ? modelSide * (sideNow / sideStock) : modelSide + (sideNow - sideStock) / 1000;
   const kWidth = 1 + (tire.widthMm - stock.widthMm) / 1000 / p.width;
   // Stretch: rim a bit wider, tread clearly narrower than the rim
-  const rimWidth = (0.5 + 0.5 * kWidth) * (stretched ? 1.1 : 1);
-  const treadWidth = stretched ? Math.min(kWidth * 0.78, rimWidth * 0.85) : kWidth;
+  const rimWidth = (0.5 + 0.5 * kWidth) * (narrowTread ? 1.1 : 1);
+  const rimTotal = rimWidth + (2 * rimHalf) / p.width;
+  const treadWidth = narrowTread ? Math.min(kWidth * 0.78, rimTotal * 0.85) : kWidth * (1 - 0.08 * stretch);
   // Slanted sidewalls stand lower, so the more stretch, the smaller the wheel (never below the rim)
-  const slant = stretched ? 1 - 0.07 * (1 - treadWidth / rimWidth) : 1;
+  const slant = 1 - 0.07 * stretch * Math.max(0, 1 - treadWidth / rimTotal);
   return {
     rimWidth,
     rimRadial: rimR / p.rimR,
+    rimHalf,
     growth: rimR / stockRimR,
     treadWidth,
     outerR: Math.max((rimR + side) * slant, rimR + side * 0.5),
-    stretched,
+    stretch,
   };
 }
 
 /**
  * Puts workshop tuning on a GLB car through the wheel rig API (wheelRig.ts owns the hierarchy):
- * - camber / toe / spacers / hub height / rolling radius -> setWheelOffsets (camber sits under the
+ * - camber / toe / spacers and ET / hub height / rolling radius -> setWheelOffsets (camber sits under the
  *   steering pivot, so it stays when the wheels turn; rolling speed follows the new radius)
  * - rim size -> scale of wheel.rim and the calipers in wheel.fixed
  * - tyre width, profile and stretch -> reshaped tyre geometry on that rim (tireStretch.ts)
+ * - rim width, lip depth and pattern -> reshaped or generated rims (rimRig.ts)
  * - ride height -> the whole car wrapper moves by ride height + wheel growth and every hub is moved
  *   back down by the same amount, so the wheels stay on the ground while body and suspension move.
  *   (`root.position` is not used by anything else; the suspension owns sprung-body's own transform.)
@@ -66,14 +78,35 @@ export function applyTuningPose(
   }
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
-  const isStockWheel =
+  const isStockTire =
     !t.tireStretch &&
     tire.widthMm === stock.widthMm &&
     tire.profile === stock.profile &&
     tire.rimIn === stock.rimIn;
   const profiles = getWheelProfiles(rig);
-  const shapes = profiles.map((p) => (p && !isStockWheel ? tunedWheel(stock, tire, t.tireStretch, p) : null));
+  const shapes = profiles.map((p, i) => {
+    const front = wheelIsFront(i);
+    const half = rimHalfGainMm(kind, t, front) / 1000;
+    if (!p || (isStockTire && half === 0)) return null;
+    return tunedWheel(stock, tire, p, half, tireStretchAmount(kind, stock, tire, t, front), t.tireStretch);
+  });
   applyTireShapes(rig, shapes);
+  const design = fittedDesign(t);
+  applyRims(
+    rig,
+    profiles.map((p, i): RimFit | null => {
+      if (!p) return null;
+      const shape = shapes[i];
+      return {
+        design: design ? t.rimDesign : 0,
+        color: t.rimColor,
+        scale: shape?.rimWidth ?? 1,
+        rimR: p.rimR * (shape?.rimRadial ?? RIM_SEAT),
+        half: shape?.rimHalf ?? 0,
+        lip: ((design?.lipMm ?? 0) + lipExtraMm(kind, t, wheelIsFront(i))) / 1000,
+      };
+    })
+  );
   // Model without a separate tyre or rim: the whole wheel is scaled
   const kWhole = tireOuterDiameterMm(tire) / tireOuterDiameterMm(stock);
 
@@ -93,7 +126,7 @@ export function applyTuningPose(
     setWheelOffsets(rig, w.index, {
       camber: (front ? t.camberFrontDeg : t.camberRearDeg) * DEG,
       toe: (front ? t.toeFrontDeg : t.toeRearDeg) * DEG,
-      track: (front ? t.spacerFrontMm : t.spacerRearMm) / 1000,
+      track: wheelTrackMm(t, front) / 1000,
       hubY: rises[w.index] - bodyLift,
       radiusScale: p ? (shape ? shape.outerR / p.rOuter : 1) : kWhole,
     });

@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useSyncExternalStore } from 'react';
+import { MutableRefObject, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { MultiplayerManager, MultiplayerPlayer, RemoteCarLiveState } from './multiplayer';
 import { voiceChat, VoiceUiState } from './voiceChat';
 
@@ -16,6 +16,8 @@ interface UseVoiceChatArgs {
   localPeerId: string | null;
   roomCode: string | null;
   remoteCarStatesRef: MutableRefObject<Map<string, RemoteCarLiveState>>;
+  /** Any car, ours included. Must be stable */
+  getCarPosition: (carId: string) => { x: number; z: number } | null;
 }
 
 /**
@@ -29,7 +31,10 @@ export function useVoiceChat({
   localPeerId,
   roomCode,
   remoteCarStatesRef,
+  getCarPosition,
 }: UseVoiceChatArgs): VoiceUiState {
+  const playersRef = useRef(players);
+  playersRef.current = players;
   const state = useSyncExternalStore(voiceChat.subscribe, voiceChat.getState);
 
   // Wire the manager (incoming calls, relayed poses) once it exists
@@ -50,9 +55,11 @@ export function useVoiceChat({
       for (const rc of remoteCarStatesRef.current.values()) {
         if (rc.peerId === peerId) return { x: rc.interpX, z: rc.interpZ };
       }
-      return null;
+      // Passengers: where their car is, not where their outside camera hangs
+      const ride = playersRef.current.find((p) => p.peerId === peerId)?.ride;
+      return ride ? getCarPosition(ride.carId) : null;
     });
-  }, [remoteCarStatesRef]);
+  }, [remoteCarStatesRef, getCarPosition]);
 
   // Mesh follows the roster; leaving the room (no code) tears everything down
   useEffect(() => {

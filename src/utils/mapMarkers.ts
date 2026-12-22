@@ -10,6 +10,7 @@ export interface MapSources {
   objects: readonly SceneObject[];
   players: readonly MultiplayerPlayer[];
   localPeerId: string | null;
+  /** The car we sit in, a passenger too */
   drivingCarId: string | null;
   /** Where a car really is while somebody drives it (`objects` only has its last parked pose) */
   getLiveCarPose: (carId: string) => { x: number; z: number; rotY: number } | null;
@@ -79,7 +80,8 @@ export function readMapPlayers(src: MapSources): MapMarker[] {
   for (const [id, pose] of poses) {
     if (id === src.localPeerId || pose.mode === 'plan' || now - pose.lastUpdateMs > POSE_STALE_MS) continue;
     const player = src.players.find((p) => p.peerId === id);
-    const car = player?.carId ? src.getLiveCarPose(player.carId) : null;
+    const carId = player?.carId ?? player?.ride?.carId;
+    const car = carId ? src.getLiveCarPose(carId) : null;
     out.push({
       id,
       x: car?.x ?? pose.x,
