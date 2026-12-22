@@ -83,30 +83,30 @@ const WET_RESPONSE: Record<WeatherMaterialKind, { darken: number; rough: number;
 const SNOW_TINT = new THREE.Color(0.62, 0.65, 0.7);
 
 function useWeatherMaterialUpdater() {
-  const last = useRef({ wet: -1, snow: -1, light: -1, ibl: -1, version: -1 });
+  const last = useRef({ wet: -1, snow: -1, light: -1, version: -1, env: null as THREE.Texture | null });
   useFrame(() => {
     const wet = ENV.wetness;
     const snow = ENV.snow;
     const light = ENV.palette.hemiIntensity;
-    const ibl = ENV.palette.iblFactor;
+    // Arrives a few frames after start and is replaced when the sky quality changes
+    const env = IBL_HOLDER.environment;
     const l = last.current;
     if (
       l.version === weatherMaterialsVersion &&
+      l.env === env &&
       Math.abs(wet - l.wet) < 0.004 &&
       Math.abs(snow - l.snow) < 0.004 &&
-      Math.abs(light - l.light) < 0.01 &&
-      Math.abs(ibl - l.ibl) < 0.02
+      Math.abs(light - l.light) < 0.01
     ) {
       return;
     }
     l.wet = wet;
     l.snow = snow;
     l.light = light;
-    l.ibl = ibl;
     l.version = weatherMaterialsVersion;
+    l.env = env;
 
-    // Reflections on wet ground: the baked studio IBL, only while it is wet enough to matter
-    const env = IBL_HOLDER.environment;
+    // Reflections on wet ground: the sky IBL, only while it is wet enough to matter
     weatherMaterials.forEach((e, mat) => {
       const r = WET_RESPONSE[e.kind];
       // Snow covers the wet look
@@ -120,7 +120,7 @@ function useWeatherMaterialUpdater() {
         mat.envMap = wantEnv;
         mat.needsUpdate = true;
       }
-      mat.envMapIntensity = wantEnv === env && env ? r.reflect * wetVisible * ibl : e.baseEnvIntensity;
+      mat.envMapIntensity = wantEnv === env && env ? r.reflect * wetVisible : e.baseEnvIntensity;
     });
   });
 }

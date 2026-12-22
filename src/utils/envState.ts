@@ -2,11 +2,14 @@ import {
   LightingPalette,
   Season,
   computePalette,
-  moonDirection,
+  polishUtcOffset,
   seasonDayOfYear,
   sunPosition,
 } from './dayCycle';
-import { WEATHER_PRESETS, WeatherKind, isWeatherKind, updateWeatherGrip } from './weather';
+import { SkyState, createSkyState, getSkyState } from './atmosphere';
+import { equatorialBasis, moonIllumination, moonPosition, siderealAngle } from './celestial';
+import { CloudLook, WEATHER_PRESETS, WeatherKind, WeatherPreset, isWeatherKind, updateWeatherGrip } from './weather';
+import type { PaletteWeather } from './dayCycle';
 
 /**
  * Environment store (time of day + weather), outside React like renderControl.ts.
@@ -50,6 +53,14 @@ export interface EnvRuntime {
   sunAltDeg: number;
   sunDir: [number, number, number];
   moonDir: [number, number, number];
+  /** Illuminated fraction of the Moon, 0 new .. 1 full */
+  moonPhase: number;
+  /** Equatorial -> world rotation of the star field (columns: RA 0h, RA 6h, celestial pole) */
+  starBasis: ReturnType<typeof equatorialBasis>;
+  /** Scattered sunlight for the current sun altitude (display units) */
+  sky: SkyState;
+  /** Weather values that fade over a few seconds when the preset changes */
+  air: PaletteWeather & CloudLook;
   /** Direction the key (shadow-casting) light comes from: the sun, or the moon at night */
   keyDir: [number, number, number];
   palette: LightingPalette;
@@ -157,15 +168,64 @@ const initialHour = currentHour();
 const initialSun = sunPosition(currentDoy(), initialHour);
 const initialWeather = WEATHER_PRESETS[effective().weather];
 
+const AIR_KEYS = ['cloudCover', 'sunMul', 'fogNear', 'fogFar', 'haze', 'coverage', 'density', 'base', 'thickness', 'cumulus', 'shadow'] as const;
+type Air = EnvRuntime['air'];
+function presetAir(p: WeatherPreset): Air {
+  return { cloudCover: p.cloudCover, sunMul: p.sunMul, fogNear: p.fogNear, fogFar: p.fogFar, haze: p.haze, ...p.clouds };
+}
+/** Full-scale spans, used to snap the fade once it is no longer visible */
+const AIR_SPAN: Air = { cloudCover: 1, sunMul: 1, fogNear: 150, fogFar: 480, haze: 1, coverage: 1, density: 1, base: 1, thickness: 2, cumulus: 1, shadow: 1 };
+/** Fade the live weather towards the preset (~10 s to look settled). Returns whether anything moved */
+function approachAir(air: Air, target: Air, dt: number): boolean {
+  const k = 1 - Math.exp(-dt / 3.2);
+  let moving = false;
+  for (const key of AIR_KEYS) {
+    const diff = target[key] - air[key];
+    if (diff === 0) continue;
+    moving = true;
+    air[key] = Math.abs(diff) < AIR_SPAN[key] * 0.002 ? target[key] : air[key] + diff * k;
+  }
+  return moving;
+}
+
+/** The Moon and star field follow the calendar year of the viewer: day of year + hour come from the host */
+const YEAR = new Date().getFullYear();
+/** DEV / test override of the Moon: world direction is kept opposite the sun when set to 'full' */
+let moonOverride: 'full' | 'new' | null = null;
+
+function moonAt(doy: number, hour: number, sunDir: readonly [number, number, number]): [number, number, number] {
+  if (moonOverride) {
+    const s = moonOverride === 'full' ? -1 : 1;
+    const v: [number, number, number] = [s * sunDir[0], s * sunDir[1] + 0.05, s * sunDir[2] + 0.04];
+    const l = Math.hypot(...v);
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+  return moonPosition(YEAR, doy, hour - polishUtcOffset(doy));
+}
+/** The night key light also carries the lightning flash, so it must not shine from under the ground */
+function aboveHorizon(d: readonly [number, number, number]): [number, number, number] {
+  const y = Math.max(d[1], 0.15);
+  const l = Math.hypot(d[0], y, d[2]);
+  return [d[0] / l, y / l, d[2] / l];
+}
+const initialSky = getSkyState(initialSun.altitudeDeg, createSkyState());
+const initialMoon = moonAt(currentDoy(), initialHour, initialSun.dir);
+const initialPhase = moonIllumination(initialSun.dir, initialMoon);
+const initialPalette = computePalette(initialSun.altitudeDeg, initialWeather, { sinAlt: initialMoon[1], phase: initialPhase }, initialSky);
+
 /** Live environment values, mutated in place every frame */
 export const ENV: EnvRuntime = {
   hour: initialHour,
   doy: currentDoy(),
   sunAltDeg: initialSun.altitudeDeg,
   sunDir: initialSun.dir,
-  moonDir: moonDirection(initialSun.dir),
-  keyDir: initialSun.dir,
-  palette: computePalette(initialSun.altitudeDeg, initialWeather),
+  moonDir: initialMoon,
+  moonPhase: initialPhase,
+  starBasis: equatorialBasis(siderealAngle(YEAR, currentDoy(), initialHour - polishUtcOffset(currentDoy()))),
+  sky: initialSky,
+  air: presetAir(initialWeather),
+  keyDir: initialPalette.moonKey ? aboveHorizon(initialMoon) : initialSun.dir,
+  palette: initialPalette,
   weather: effective().weather,
   wetness: initialWeather.wetTarget,
   snow: initialWeather.snowTarget,
@@ -300,6 +360,7 @@ let paletteAccum = 0;
 let notifyAccum = 0;
 let saveAccum = 0;
 let lastPaletteHour = NaN;
+let airMoved = false;
 let nextFlashIn = 6;
 let flashT = -1;
 
@@ -345,6 +406,8 @@ export function tickEnvironment(dt: number): void {
   ENV.precip = approach(ENV.precip, preset.precipIntensity, 0.5, dt);
   if (ENV.wetness !== prevWet || ENV.snow !== prevSnow) updateWeatherGrip(ENV.wetness, ENV.snow);
 
+  if (approachAir(ENV.air, presetAir(preset), dt)) airMoved = true;
+
   // --- lightning ---
   if (preset.lightning) {
     nextFlashIn -= dt;
@@ -366,15 +429,19 @@ export function tickEnvironment(dt: number): void {
 
   // --- sun & palette at ~10 Hz (or immediately on a settings change) ---
   paletteAccum += dt;
-  if (forceRecompute || (paletteAccum >= 0.1 && ENV.hour !== lastPaletteHour)) {
+  if (forceRecompute || (paletteAccum >= 0.1 && (airMoved || ENV.hour !== lastPaletteHour))) {
     paletteAccum = 0;
+    airMoved = false;
     lastPaletteHour = ENV.hour;
     const sun = sunPosition(ENV.doy, ENV.hour);
     ENV.sunAltDeg = sun.altitudeDeg;
     ENV.sunDir = sun.dir;
-    ENV.moonDir = moonDirection(sun.dir);
-    ENV.palette = computePalette(sun.altitudeDeg, preset);
-    ENV.keyDir = ENV.palette.moonKey ? ENV.moonDir : ENV.sunDir;
+    ENV.moonDir = moonAt(ENV.doy, ENV.hour, sun.dir);
+    ENV.moonPhase = moonIllumination(sun.dir, ENV.moonDir);
+    ENV.starBasis = equatorialBasis(siderealAngle(YEAR, ENV.doy, ENV.hour - polishUtcOffset(ENV.doy)));
+    getSkyState(sun.altitudeDeg, ENV.sky);
+    ENV.palette = computePalette(sun.altitudeDeg, ENV.air, { sinAlt: ENV.moonDir[1], phase: ENV.moonPhase }, ENV.sky);
+    ENV.keyDir = ENV.palette.moonKey ? aboveHorizon(ENV.moonDir) : ENV.sunDir;
     ENV.paletteVersion += 1;
   }
 
@@ -386,20 +453,13 @@ export function tickEnvironment(dt: number): void {
   forceRecompute = false;
 }
 
-/**
- * Ray Tracing mode keeps drei's physical Sky while the sun is up and the sky mostly clear;
- * otherwise (night, overcast) the gradient dome takes over.
- */
-export function rtSkyVisible(rayTracing: boolean): boolean {
-  return rayTracing && ENV.sunAltDeg > -2 && WEATHER_PRESETS[ENV.weather].cloudCover < 0.5;
-}
-
 /** Test / DEV helper: jump the smoothed weather state to its target at once */
 export function settleWeather(): void {
   const preset = WEATHER_PRESETS[effective().weather];
   ENV.wetness = preset.wetTarget;
   ENV.snow = preset.snowTarget;
   ENV.precip = preset.precipIntensity;
+  Object.assign(ENV.air, presetAir(preset));
   updateWeatherGrip(ENV.wetness, ENV.snow);
   forceRecompute = true;
 }
@@ -409,6 +469,16 @@ if (typeof window !== 'undefined' && import.meta.env?.DEV) {
     set: (patch: Partial<EnvSettings>) => {
       setEnvSettings(patch);
       settleWeather();
+    },
+    /** Same as set, but keeps the gradual weather fade */
+    fade: setEnvSettings,
+    /** 'full' | 'new' | null (real Moon) */
+    moon: (m: 'full' | 'new' | null) => {
+      moonOverride = m;
+      forceRecompute = true;
+    },
+    flash: () => {
+      flashT = 0;
     },
     get: () => ({ settings: local, env: ENV }),
   };
