@@ -2,6 +2,8 @@ import { CITY_BOUNDS, isOnSite } from '../city/bounds';
 import { clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
+import { clampPoznanWalker, isPoznanSide } from './poznanTrack';
+import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -64,6 +66,7 @@ export const EXTERIOR_OBSTACLES: WallBox2D[] = [
   { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
   ...SITE_OBSTACLES,
   ...PAINT_CONTAINER_OBSTACLES,
+  ...POZNAN_ROAD_SIGN_POSTS,
 ];
 
 /**
@@ -251,6 +254,7 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
+  if (isPoznanSide(x, z)) return clampPoznanWalker(x, z, radius, out);
   clampR = radius;
   clampX = Math.max(CITY_BOUNDS.X_MIN + radius, Math.min(CITY_BOUNDS.X_MAX - radius, x));
   clampZ = Math.max(CITY_BOUNDS.Z_MIN + radius, Math.min(CITY_BOUNDS.Z_MAX - radius, z));

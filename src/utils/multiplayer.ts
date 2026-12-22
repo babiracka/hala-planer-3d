@@ -74,6 +74,15 @@ export interface MultiplayerPlayer {
   lapsCompleted?: number;
   /** Whether the player is currently on a timed lap */
   timingActive?: boolean;
+  /** The same for Tor Poznań, whose times are kept apart */
+  poznan?: LapStats;
+}
+
+export interface LapStats {
+  bestLapMs: number | null;
+  lastLapMs: number | null;
+  lapsCompleted: number;
+  timingActive: boolean;
 }
 
 export interface CarStatePacket {
@@ -90,6 +99,22 @@ export interface CarStatePacket {
   vx: number;
   vz: number;
   speed: number;
+  /** [gear, rpm, load 0..1] for the engine sound. Missing from older builds; see sanitizeRemoteEngine */
+  engine?: RemoteEngineTuple;
+}
+
+export type RemoteEngineTuple = [gear: number, rpm: number, load: number];
+
+/** Untrusted `engine` field of a car_state packet -> clean values, or null (then the sound guesses) */
+export function sanitizeRemoteEngine(raw: unknown): RemoteEngineTuple | null {
+  if (!Array.isArray(raw) || raw.length < 3) return null;
+  const [gear, rpm, load] = raw as unknown[];
+  if (![gear, rpm, load].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  return [
+    Math.max(-1, Math.min(8, Math.round(gear as number))),
+    Math.max(0, Math.min(12000, rpm as number)),
+    Math.max(0, Math.min(1, load as number)),
+  ];
 }
 
 /** Where a player is (see playerPresence.ts, which owns this message). Untrusted on receipt. */
@@ -115,6 +140,8 @@ export interface RemoteCarLiveState {
   vx: number;
   vz: number;
   speed: number;
+  /** Sender's gear, rpm and load; null from older builds */
+  engine: RemoteEngineTuple | null;
   lastUpdateMs: number;
 }
 
@@ -155,6 +182,8 @@ type WireMessage =
       lapsCompleted: number;
       timingActive: boolean;
     }
+  /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
+  | ({ type: 'poznan_lap_update' } & LapStats)
   /** Complete damage of one car (author -> host -> everyone else) */
   | { type: 'car_damage'; data: unknown }
   /** Host -> joining guest: damage of every car in the room */
@@ -534,6 +563,19 @@ export class MultiplayerManager {
       this.broadcastFromHost(packet);
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send(packet);
+    }
+  }
+
+  /** Publish local player's Tor Poznań lap timing stats to the room leaderboard */
+  public sendPoznanLapUpdate(stats: LapStats): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      const me = this.players.find((p) => p.peerId === this.localPeerId);
+      if (!me) return;
+      me.poznan = { ...stats };
+      this.broadcastRoster();
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'poznan_lap_update', ...stats } satisfies WireMessage);
     }
   }
 
@@ -925,6 +967,17 @@ export class MultiplayerManager {
       player.lastLapMs = typeof msg.lastLapMs === 'number' && Number.isFinite(msg.lastLapMs) ? msg.lastLapMs : null;
       player.lapsCompleted = typeof msg.lapsCompleted === 'number' && msg.lapsCompleted >= 0 ? Math.floor(msg.lapsCompleted) : 0;
       player.timingActive = Boolean(msg.timingActive);
+      this.broadcastRoster();
+    } else if (msg.type === 'poznan_lap_update') {
+      const player = this.players.find((p) => p.peerId === senderId);
+      if (!player) return;
+      const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      player.poznan = {
+        bestLapMs: time(msg.bestLapMs),
+        lastLapMs: time(msg.lastLapMs),
+        lapsCompleted: Math.max(0, Math.floor(time(msg.lapsCompleted) ?? 0)),
+        timingActive: Boolean(msg.timingActive),
+      };
       this.broadcastRoster();
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;

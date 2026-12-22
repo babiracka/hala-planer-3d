@@ -3,6 +3,7 @@ import { citySurfaceAt } from '../city/cityWorld';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { PAINT_PAD_RECT } from './paintContainer';
+import { isPoznanSide, poznanGroundAt, type PoznanGround } from './poznanTrack';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -269,6 +270,14 @@ const SITE_LAYERS: Layer[] = [
   ...getTorKrzywaKerbStrips().map((k) => line(k.pts, k.width + 0.35, Surface.Kerb)),
 ];
 
+const POZNAN_SURFACE: Record<PoznanGround, Surface> = {
+  asphalt: Surface.Asphalt,
+  kerb: Surface.Kerb,
+  gravel: Surface.Gravel,
+  concrete: Surface.Concrete,
+  grass: Surface.Grass,
+};
+
 let siteGrid: Uint8Array | null = null;
 
 const clampIx = (v: number) => Math.max(0, Math.min(GRID_NX - 1, v));
@@ -337,6 +346,7 @@ if (typeof window !== 'undefined') {
 
 /** Surface type under world point (x, z). Zero-allocation, safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
+  if (isPoznanSide(x, z)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];
     if (x >= zone.xMin && x <= zone.xMax && z >= zone.zMin && z <= zone.zMax) {

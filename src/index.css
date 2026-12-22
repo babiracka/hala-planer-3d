@@ -1609,6 +1609,7 @@ a.mobile-menu-item {
 
 .driving-controls-hint {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1616,6 +1617,11 @@ a.mobile-menu-item {
   color: #cbd5e1;
   border-top: 1px solid var(--border);
   padding-top: 7px;
+}
+
+/* Narrow window: buttons drop below the key list instead of squeezing it into a tall column */
+.driving-controls-hint > span {
+  flex: 1 1 340px;
 }
 
 .key-group {
@@ -1955,6 +1961,19 @@ a.mobile-menu-item {
   backdrop-filter: blur(8px);
   cursor: pointer;
   touch-action: manipulation;
+}
+
+/* Portrait phone: six buttons must leave room for gear and speed */
+@media (max-width: 420px) {
+  .mobile-hud-btn {
+    width: 33px;
+  }
+  .mobile-drive-actions {
+    gap: 5px;
+  }
+  .mobile-drive-telemetry .mobile-drive-car-name {
+    display: none;
+  }
 }
 
 .mobile-hud-btn.active {
@@ -2735,4 +2754,42 @@ a.mobile-menu-item {
 .f1-no-time.running {
   color: #4ade80;
   font-weight: 700;
+}
+
+/* Tor Poznań: fade while the player is moved to / from the circuit */
+.poznan-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05070b;
+  color: #e2e8f0;
+  font-size: 18px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.poznan-fade.on {
+  opacity: 1;
+}
+
+.poznan-home-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  /* The way back must stay on screen: a full bar breaks into two rows */
+  .poznan-bar {
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+  }
 }

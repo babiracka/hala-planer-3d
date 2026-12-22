@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Flag } from 'lucide-react';
 import { SceneObject } from '../../types';
-import { MultiplayerPlayer } from '../../utils/multiplayer';
+import { LapStats, MultiplayerPlayer } from '../../utils/multiplayer';
 import { formatLapTime } from '../../utils/trackTimer';
 
 interface F1LeaderboardHUDProps {
@@ -9,6 +9,8 @@ interface F1LeaderboardHUDProps {
   localPeerId: string | null;
   objects: SceneObject[];
   isMobile?: boolean;
+  /** Which circuit's times to rank */
+  track?: 'krzywa' | 'poznan';
 }
 
 const TEAM_PALETTE = [
@@ -21,6 +23,8 @@ const TEAM_PALETTE = [
   '#64c4ff',
   '#b6babd',
 ];
+
+const NO_LAPS: LapStats = { bestLapMs: null, lastLapMs: null, lapsCompleted: 0, timingActive: false };
 
 function fallbackColorForPeer(peerId: string): string {
   let h = 0;
@@ -41,11 +45,17 @@ function formatDelta(ms: number): string {
  * full lap time is the primary metric), with F1 purple fastest-lap highlight & delta to P1.
  */
 export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
-  players,
+  players: allPlayers,
   localPeerId,
   objects,
   isMobile = false,
+  track = 'krzywa',
 }) => {
+  const trackName = track === 'poznan' ? 'Tor Poznań' : 'Tor Krzywa';
+  const players = useMemo(
+    () => (track === 'poznan' ? allPlayers.map((p) => ({ ...p, ...NO_LAPS, ...p.poznan })) : allPlayers),
+    [allPlayers, track]
+  );
   const [collapsed, setCollapsed] = useState(false);
 
   const carColorById = useMemo(() => {
@@ -79,7 +89,7 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
   return (
     <aside
       className={`f1-tower ${collapsed ? 'collapsed' : ''} ${isMobile ? 'mobile' : ''}`}
-      aria-label="Tabela czasów Tor Krzywa"
+      aria-label={`Tabela czasów ${trackName}`}
     >
       <button
         type="button"
@@ -89,7 +99,7 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
       >
         <span className="f1-tower-accent" />
         <Flag size={13} className="f1-tower-flag" />
-        <span className="f1-tower-brand">TOR KRZYWA</span>
+        <span className="f1-tower-brand">{trackName.toUpperCase()}</span>
         <span className="f1-tower-live">LIVE</span>
         <span className="f1-tower-chevron">
           {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
