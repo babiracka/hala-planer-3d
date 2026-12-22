@@ -99,6 +99,33 @@
   cursor: pointer;
 }
 
+.tw-lifts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tw-lift {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--tw-line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tw-lift:hover {
+  color: var(--text-main);
+}
+
+.tw-lift.is-active {
+  color: var(--text-main);
+  border-color: var(--tw-accent);
+}
+
 .tw-close:hover {
   color: var(--text-main);
   border-color: rgba(148, 163, 184, 0.4);

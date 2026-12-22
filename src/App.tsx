@@ -11,7 +11,7 @@ import {
 } from './types';
 import { createHalinaInitialObjects, createInitialLayout } from './data/initialLayout';
 import { YARD } from './utils/geometry';
-import { LIFT_LOWERED_MAX, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
+import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
   attachLiftMotion,
   dropLiftOwnerNotIn,
@@ -21,7 +21,9 @@ import {
   receiveLiftState,
   releaseLiftButton,
   resetLiftMotion,
+  setAllLiftRestHeights,
   setLiftRestHeight,
+  withLiveLiftHeights,
 } from './utils/liftMotion';
 import { getScreenCenterGround } from './utils/renderControl';
 import { tunedCarHeight } from './utils/carTuning';
@@ -46,7 +48,6 @@ import {
 } from './utils/autosave';
 import {
   sanitizeLayoutPayload,
-  sanitizeLiftHeight,
   sanitizeObjects,
   sanitizePose,
   sameExceptPose,
@@ -120,6 +121,7 @@ const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
 interface SavedPayload {
   version: 1;
   savedAt: string;
+  /** One height for all lifts in old saves; now 0, each lift has its own */
   liftHeight: number;
   objects: SceneObject[];
 }
@@ -139,7 +141,6 @@ function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
 
 function loadSavedInitialState(): {
   objects: SceneObject[];
-  liftHeight: number;
   fromUrl: boolean;
 } {
   // 1. Check URL query parameter (?layout=...) first for shared layouts.
@@ -181,21 +182,18 @@ function loadSavedInitialState(): {
   } catch {
     // Fallback to default layout
   }
-  return { objects: createInitialLayout(), liftHeight: 0, fromUrl: false };
+  return { objects: createInitialLayout(), fromUrl: false };
 }
 
 export function App() {
-  const initial = useMemo(() => loadSavedInitialState(), []);
+  const initial = useMemo(() => {
+    const loaded = loadSavedInitialState();
+    setAllLiftRestHeights(loaded.objects);
+    return loaded;
+  }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
   objectsRef.current = objects;
-  // Height at rest. While somebody holds a lift button the live one is getLiftHeight() (liftMotion.ts).
-  const [liftHeight, setLiftHeight] = useState<number>(() => {
-    setLiftRestHeight(initial.liftHeight);
-    return initial.liftHeight;
-  });
-  const liftHeightRef = useRef<number>(liftHeight);
-  liftHeightRef.current = liftHeight;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
@@ -524,6 +522,7 @@ export function App() {
         z: Math.min(HALL.WIDTH - 1, src.z + 0.5),
       };
       delete dup.trailer; // there is only one
+      delete dup.liftHeight; // a new lift starts at the floor
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -541,9 +540,15 @@ export function App() {
   );
 
   const handlePlaceCarOnLift = useCallback(
-    (carId: string) => {
-      const lift = objectsRef.current.find((o) => o.kind === 'ravaglioli_kps32');
-      if (!lift) return;
+    (carId: string, preferredLiftId?: string) => {
+      const free = objectsRef.current.filter(
+        (o) => o.kind === 'ravaglioli_kps32' && (liftCarsRef.current.get(o.id) ?? carId) === carId
+      );
+      const lift = free.find((o) => o.id === preferredLiftId) ?? free[0];
+      if (!lift) {
+        showToast('Wszystkie podnośniki są zajęte');
+        return;
+      }
       const trailer = resolveTrailer(objectsRef.current);
       if (trailer?.hitch === carId) {
         handleTrailerChange({ hitch: null, x: trailer.x, z: trailer.z, rotY: trailer.rotY });
@@ -554,7 +559,7 @@ export function App() {
         rotationY: lift.rotationY,
       });
       setSelectedId(carId);
-      showToast('Ustawiono auto centralnie na podnośniku');
+      showToast(`Ustawiono auto centralnie na podnośniku: ${lift.label}`);
     },
     [handleUpdateObject, handleTrailerChange, showToast]
   );
@@ -563,8 +568,8 @@ export function App() {
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
-      liftHeight: getLiftHeight(),
-      objects: objectsRef.current,
+      liftHeight: 0,
+      objects: withLiveLiftHeights(objectsRef.current),
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -585,8 +590,7 @@ export function App() {
       if (!saved) throw new Error('Invalid');
       clearAllCarDamage();
       setObjects(supersedeTrailer(saved.objects, objectsRef.current));
-      setLiftRestHeight(saved.liftHeight);
-      setLiftHeight(saved.liftHeight);
+      setAllLiftRestHeights(saved.objects);
       setSelectedId(null);
       showToast('Wczytano układ z localStorage');
     } catch {
@@ -600,8 +604,8 @@ export function App() {
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
-      liftHeight: getLiftHeight(),
-      objects: snapshotObjectsForSave(objectsRef.current, getLiveCarPose),
+      liftHeight: 0,
+      objects: withLiveLiftHeights(snapshotObjectsForSave(objectsRef.current, getLiveCarPose)),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -622,8 +626,7 @@ export function App() {
     const timer = window.setInterval(() => {
       const updated = saveAutosaveSnapshot(
         activeAutosaveRoom,
-        objectsRef.current,
-        getLiftHeight(),
+        withLiveLiftHeights(objectsRef.current),
         getLiveCarPose
       );
       setAutosaves(updated);
@@ -634,8 +637,7 @@ export function App() {
   const handleManualAutosave = useCallback(() => {
     const updated = saveAutosaveSnapshot(
       activeAutosaveRoom,
-      objectsRef.current,
-      getLiftHeight(),
+      withLiveLiftHeights(objectsRef.current),
       getLiveCarPose
     );
     setAutosaves(updated);
@@ -652,8 +654,7 @@ export function App() {
       }
       clearAllCarDamage();
       setObjects(entry.objects);
-      setLiftRestHeight(entry.liftHeight);
-      setLiftHeight(entry.liftHeight);
+      setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
       showToast(`Wczytano autosave: ${entry.name}`);
     },
@@ -678,8 +679,7 @@ export function App() {
         if (!imported) throw new Error('Invalid JSON');
         clearAllCarDamage();
         setObjects(supersedeTrailer(imported.objects, objectsRef.current));
-        setLiftRestHeight(imported.liftHeight);
-        setLiftHeight(imported.liftHeight);
+        setAllLiftRestHeights(imported.objects);
         setSelectedId(null);
         showToast('Zaimportowano układ z pliku JSON');
       } catch {
@@ -690,7 +690,7 @@ export function App() {
   );
 
   const handleCopyShareLink = useCallback(async () => {
-    const shareUrl = buildShareableLayoutUrl(objectsRef.current, getLiftHeight());
+    const shareUrl = buildShareableLayoutUrl(withLiveLiftHeights(objectsRef.current));
     // Don't put the layout into our own address bar: it would override later saves on reload.
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -721,9 +721,9 @@ export function App() {
   const handleResetDefault = useCallback(() => {
     // Same ids come back in the default layout: start them undamaged
     clearAllCarDamage();
-    setObjects(supersedeTrailer(createInitialLayout(), objectsRef.current));
-    setLiftRestHeight(0);
-    setLiftHeight(0);
+    const layout = supersedeTrailer(createInitialLayout(), objectsRef.current);
+    setObjects(layout);
+    setAllLiftRestHeights(layout);
     setSelectedId(null);
     // Clear any ?layout=... param from URL
     const cleanUrl = new URL(window.location.href);
@@ -744,11 +744,11 @@ export function App() {
     });
   }, []);
 
-  /** Is the car up on the lift, or the lift moving under it? Then nobody gets in */
-  const isOnRaisedLift = useCallback((carId: string) => (
-    (getLiftHeight() > LIFT_LOWERED_MAX || getLiftMotion() !== null) &&
-    Array.from(liftCarsRef.current.values()).includes(carId)
-  ), []);
+  /** Is the car up on its lift, or the lift moving under it? Then nobody gets in */
+  const isOnRaisedLift = useCallback((carId: string) => {
+    const liftId = liftOfCar(liftCarsRef.current, carId);
+    return liftId !== null && (getLiftHeight(liftId) > LIFT_LOWERED_MAX || getLiftMotion(liftId) !== null);
+  }, []);
 
   /** Rolling too fast to get in or out: whoever steps out would be hit by it at once */
   const isCarMoving = useCallback((carId: string) => {
@@ -903,7 +903,7 @@ export function App() {
     if (!manager?.isInRoom() || manager.isRoomHost()) editObjects((prev) => parkCar(prev, carId, pose, true));
   }, [applyReplicatedCarPose, editObjects]);
 
-  // Lift buttons: who may press, how high the cars on the lift let it go, what happens at the stop
+  // Lift buttons: who may press, how high the car on that lift lets it go, what happens at the stop
   useEffect(
     () =>
       attachLiftMotion({
@@ -916,40 +916,47 @@ export function App() {
         selfId: () => mpManagerRef.current?.getLocalPeerId() ?? 'local',
         sendToHost: (packet) => mpManagerRef.current?.sendLift(packet),
         broadcast: (packet) => mpManagerRef.current?.sendLift(packet),
-        maxHeight: () => {
-          let max: number = LIFT_SPECS.MAX_LIFT_HEIGHT;
-          const towing = resolveTrailer(objectsRef.current)?.hitch;
-          for (const carId of liftCarsRef.current.values()) {
-            if (carId === towing) return 0;
-            const car = objectsRef.current.find((o) => o.id === carId);
-            if (!car) continue;
-            const safe = HALL.HEIGHT - LIFT_SPECS.SAFE_CEILING_MARGIN - tunedCarHeight(car.kind, car.tuning);
-            // Whole centimetres, a hair below: exactly at the margin rounding would raise the alarm
-            max = Math.min(max, Math.floor((safe - 0.001) * 100) / 100);
-          }
-          return max;
+        isLift: (liftId) => objectsRef.current.some((o) => o.id === liftId && o.kind === 'ravaglioli_kps32'),
+        maxHeight: (liftId) => {
+          const carId = liftCarsRef.current.get(liftId);
+          const car = objectsRef.current.find((o) => o.id === carId);
+          if (!car) return LIFT_SPECS.MAX_LIFT_HEIGHT;
+          if (carId === resolveTrailer(objectsRef.current)?.hitch) return 0;
+          const safe = HALL.HEIGHT - LIFT_SPECS.SAFE_CEILING_MARGIN - tunedCarHeight(car.kind, car.tuning);
+          // Whole centimetres, a hair below: exactly at the margin rounding would raise the alarm
+          return Math.min(LIFT_SPECS.MAX_LIFT_HEIGHT, Math.floor((safe - 0.001) * 100) / 100);
         },
-        commit: (height) => {
-          liftHeightRef.current = height;
+        commit: (liftId, liftHeight) => {
+          const current = objectsRef.current;
+          const lift = current.find((o) => o.id === liftId);
+          if (!lift) return;
+          const moved: SceneObject = { ...lift, liftHeight };
+          const next = editObjects((prev) => replaceById(prev, moved));
           // Guests get this height from the host: not an edit of ours to send back.
           // The host's goes out with the next layout, like any other change.
           const base = syncBaselineRef.current;
-          if (base && !mpManagerRef.current?.isRoomHost()) {
-            syncBaselineRef.current = { ...base, liftHeight: height };
+          if (!base || mpManagerRef.current?.isRoomHost()) return;
+          if (base.objects === current) {
+            syncBaselineRef.current = { objects: next };
+            return;
           }
-          setLiftHeight(height);
+          const baseLift = base.objects.find((o) => o.id === liftId);
+          if (!baseLift) return;
+          // Our unsent changes of the lift itself (moved, renamed) must still differ from the baseline
+          const baseMoved = baseLift === lift ? moved : { ...baseLift, liftHeight };
+          syncBaselineRef.current = { objects: replaceById(base.objects, baseMoved) };
         },
         onBusy: (ownerId) => {
           const owner = mpPlayersRef.current.find((p) => p.peerId === ownerId);
           showToast(`Podnośnikiem steruje teraz: ${owner?.nickname ?? 'inny gracz'}`);
         },
-        onCeiling: () => {
+        onCeiling: (liftId) => {
           const towing = resolveTrailer(objectsRef.current)?.hitch;
-          const hitched = towing && Array.from(liftCarsRef.current.values()).includes(towing);
+          const hitched = towing && liftCarsRef.current.get(liftId) === towing;
           showToast(hitched ? 'Najpierw odepnij lawetę od auta na podnośniku' : 'Podnośnik stanął: dach auta jest 20 cm od sufitu');
         },
       }),
-    [showToast]
+    [showToast, editObjects]
   );
   // Changing the view, getting into a car or sitting down lets go of the button
   useEffect(() => releaseLiftButton, [cameraMode, seatedCarId, sittingSofaId]);
@@ -1002,7 +1009,7 @@ export function App() {
           clearJoinTimeout();
         } else if (!syncBaselineRef.current) {
           // Entering a room: what we have now is in sync until we change it
-          syncBaselineRef.current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+          syncBaselineRef.current = { objects: objectsRef.current };
           if (!manager.isRoomHost()) awaitingRoomLayoutRef.current = true;
         }
         // Clean up any remote car entries whose owner no longer claims them
@@ -1095,7 +1102,7 @@ export function App() {
           (state, p) => applyLayoutEdit(state, p.edit),
           sanitized
         );
-        const current = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+        const current = { objects: objectsRef.current };
         const { result, baseline } = rebaseLocalEdits(current, syncBaselineRef.current, incoming);
         syncBaselineRef.current = baseline;
         applySyncedLayout(result);
@@ -1107,13 +1114,14 @@ export function App() {
           removed: Array.isArray(raw.removed)
             ? raw.removed.filter((id): id is string => typeof id === 'string')
             : [],
-          ...(raw.liftHeight !== undefined ? { liftHeight: sanitizeLiftHeight(raw.liftHeight) } : {}),
         };
         // Host: merge the guest's change into our own state (our unsent edits stay), then publish
-        const result = applyLayoutEdit(
-          { objects: objectsRef.current, liftHeight: liftHeightRef.current },
-          edit
-        );
+        const shared = raw.liftHeight; // an older version moves all lifts at once
+        const known =
+          typeof shared === 'number'
+            ? sanitizeObjects(objectsRef.current.map((o) => ({ ...o, liftHeight: shared })))
+            : objectsRef.current;
+        const result = applyLayoutEdit({ objects: known }, edit);
         applySyncedLayout(result);
         syncBaselineRef.current = result;
         manager.sendLayout(result);
@@ -1122,16 +1130,19 @@ export function App() {
       onLiftState: receiveLiftState,
       // Joining guests get what the room was last told (unpublished host edits follow as a new revision)
       getLocalLayout: () =>
-        syncBaselineRef.current ?? { objects: objectsRef.current, liftHeight: liftHeightRef.current },
+        syncBaselineRef.current ?? { objects: objectsRef.current },
     });
     // Puts a layout that came from the room into local state and reconciles dependent UI state
     function applySyncedLayout(result: LayoutState) {
+      const before = new Map(objectsRef.current.map((o) => [o.id, o]));
       objectsRef.current = result.objects;
-      // Layouts carry the height at rest: only a different one interrupts a lift in motion
-      if (result.liftHeight !== liftHeightRef.current) setLiftRestHeight(result.liftHeight);
-      liftHeightRef.current = result.liftHeight;
+      // Layouts carry the heights at rest: only a different one interrupts a lift in motion
+      for (const o of result.objects) {
+        if (o.kind !== 'ravaglioli_kps32') continue;
+        const known = before.get(o.id);
+        if (!known || (known.liftHeight ?? 0) !== (o.liftHeight ?? 0)) setLiftRestHeight(o.id, o.liftHeight ?? 0);
+      }
       setObjects(result.objects);
-      setLiftHeight(result.liftHeight);
       const ids = new Set(result.objects.map((o) => o.id));
       setSelectedId((prev) => (prev && ids.has(prev) ? prev : null));
       for (const cid of Array.from(remoteCarStatesRef.current.keys())) {
@@ -1172,11 +1183,10 @@ export function App() {
     // Driven cars go into the host's snapshot where they are, not where their drivers got in.
     const onPageHide = () =>
       manager.releaseForUnload({
-        objects: objectsRef.current.reduce((all, o) => {
+        objects: withLiveLiftHeights(objectsRef.current).reduce((all, o) => {
           const live = rig.load === o.id ? null : getLiveCarPose(o.id);
           return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
-        }, objectsRef.current),
-        liftHeight: getLiftHeight(),
+        }, withLiveLiftHeights(objectsRef.current)),
       });
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted && loadRoomSession()) window.location.reload();
@@ -1246,7 +1256,7 @@ export function App() {
       // packet never sees it, so the host publishes the parked pose.
       const manager = mpManagerRef.current;
       if (parkedAny && manager?.isRoomHost()) {
-        const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+        const state = { objects: objectsRef.current };
         syncBaselineRef.current = state;
         manager.sendLayout(state);
       }
@@ -1261,7 +1271,7 @@ export function App() {
     const manager = mpManagerRef.current;
     const base = syncBaselineRef.current;
     if (!manager || !manager.isInRoom() || !base || awaitingRoomLayoutRef.current) return;
-    if (base.objects === objects && base.liftHeight === liftHeight) {
+    if (base.objects === objects) {
       unsentSinceRef.current = null;
       return;
     }
@@ -1274,7 +1284,7 @@ export function App() {
       const baseline = syncBaselineRef.current;
       if (!baseline || awaitingRoomLayoutRef.current) return;
       unsentSinceRef.current = null;
-      const state = { objects: objectsRef.current, liftHeight: liftHeightRef.current };
+      const state = { objects: objectsRef.current };
       const edit = diffLayout(state, baseline);
       syncBaselineRef.current = state;
       if (isEmptyEdit(edit)) return;
@@ -1286,7 +1296,7 @@ export function App() {
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [objects, liftHeight]);
+  }, [objects]);
 
   const handleMpCreateRoom = useCallback((customCode?: string) => {
     // The host owns the hall: leaving the car is a normal exit, its pose is published as usual
@@ -1464,16 +1474,17 @@ export function App() {
 
   // Global lift ceiling warning status for TopBar
   const { ceilingWarning, ceilingDistCm } = useMemo(() => {
-    for (const carId of liftCars.values()) {
+    for (const [liftId, carId] of liftCars) {
       const car = objects.find((o) => o.id === carId);
       if (!car) continue;
+      const liftHeight = objects.find((o) => o.id === liftId)?.liftHeight ?? 0;
       const dist = HALL.HEIGHT - (liftHeight + tunedCarHeight(car.kind, car.tuning));
       if (dist < LIFT_SPECS.SAFE_CEILING_MARGIN) {
         return { ceilingWarning: true, ceilingDistCm: Math.round(dist * 100) };
       }
     }
     return { ceilingWarning: false, ceilingDistCm: null };
-  }, [objects, liftCars, liftHeight]);
+  }, [objects, liftCars]);
 
   // Sync local Tor Krzywa lap times to multiplayer room leaderboard (only on lap completion or timing state toggle)
   const mpSessionLapRef = useRef<{
@@ -1557,7 +1568,7 @@ export function App() {
   const clearSelection = useCallback(() => setSelectedId(null), []);
   const workshop = useTuningWorkshop({
     objects,
-    liftHeight,
+    selectedId,
     liftCars,
     getLiveCarPose,
     drivingCarId,
@@ -1666,6 +1677,8 @@ export function App() {
             onCategoryChange={workshop.setCategory}
             onChange={workshop.updateTuning}
             onClose={workshop.close}
+            cars={workshop.cars}
+            onSwitchCar={workshop.switchTo}
           />
         )}
 
@@ -1698,7 +1711,6 @@ export function App() {
           showLabels={showLabels && !workshop.car}
           gateOpen={gateOpen}
           rayTracing={rayTracing}
-          liftHeight={liftHeight}
           liftCars={liftCars}
           showTurningPath={showTurningPath}
           turnDirection={turnDirection}

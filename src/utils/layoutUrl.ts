@@ -20,11 +20,19 @@ export interface SavedLayoutPayload {
 /** Bogdan's trailer: hitch, load, flip, angle, x, z, rotY */
 type TrailerTuple = [string | null, string | null, 0 | 1, number, number, number, number];
 
+/** One object. New slots only at the end: old links lack them */
+type ObjectTuple = [
+  id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
+  color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
+  tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number,
+];
+
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
 interface CompactUrlPayload {
   v: 1;
-  l: number; // liftHeight
-  o: Array<[string, ObjectKind, string, number, number, number, (string | null)?, (number | null)?, (number | null)?, (number | null)?, (TuningTuple | null)?, TrailerTuple?]>;
+  /** Height shared by all lifts in old links; now 0, each lift has its own in its tuple */
+  l: number;
+  o: ObjectTuple[];
 }
 
 function toBase64Url(str: string): string {
@@ -49,14 +57,13 @@ function fromBase64Url(b64: string): string {
 
 /** Build a shareable URL containing the full current hall layout in ?layout=... */
 export function buildShareableLayoutUrl(
-  objects: SceneObject[],
-  liftHeight: number
+  objects: SceneObject[]
 ): string {
   const compact: CompactUrlPayload = {
     v: 1,
-    l: Math.round(liftHeight * 100) / 100,
+    l: 0,
     o: objects.map((obj) => {
-      const tuple: [string, ObjectKind, string, number, number, number, (string | null)?, (number | null)?, (number | null)?, (number | null)?, (TuningTuple | null)?, TrailerTuple?] = [
+      const tuple: ObjectTuple = [
         obj.id,
         obj.kind,
         obj.label,
@@ -89,6 +96,10 @@ export function buildShareableLayoutUrl(
         if (!obj.tuning) tuple.push(null);
         tuple.push([t.hitch, t.load, t.flip ? 1 : 0, r(t.angle), r(t.x), r(t.z), r(t.rotY)]);
       }
+      if (obj.kind === 'ravaglioli_kps32') {
+        while (tuple.length < 12) tuple.push(null);
+        tuple.push(Math.round((obj.liftHeight ?? 0) * 100) / 100);
+      }
       return tuple;
     }),
   };
@@ -112,7 +123,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const parsedHeight =
@@ -142,6 +153,9 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));
         if (tuning) objects[objects.length - 1].tuning = tuning;
+      }
+      if (objKind === 'ravaglioli_kps32' && typeof liftHeight === 'number') {
+        objects[objects.length - 1].liftHeight = liftHeight;
       }
       if (Array.isArray(trailerTuple)) {
         // Raw: the caller runs the layout through sanitizeLayoutPayload

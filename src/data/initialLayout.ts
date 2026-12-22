@@ -214,6 +214,7 @@ export function createInitialLayout(): SceneObject[] {
     {
       id: 'lift-1',
       kind: 'ravaglioli_kps32',
+      liftHeight: 0,
       label: 'Ravaglioli KPS32',
       x: 15.5,
       z: 3.3,
@@ -470,6 +471,7 @@ export function createHalinaInitialObjects(): SceneObject[] {
     {
       id: 'halina-lift',
       kind: 'ravaglioli_kps32',
+      liftHeight: 0,
       label: 'Halina – Podnośnik Ravaglioli',
       x: 5.5,
       z: 46.2,

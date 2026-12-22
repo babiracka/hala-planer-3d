@@ -77,6 +77,8 @@ export interface SceneObject {
   tuning?: CarTuning;
   /** Bogdan's car only: where his trailer is and what it carries (absent = behind him, empty). See trailer.ts */
   trailer?: TrailerState;
+  /** Lifts only: height at rest (m, absent = 0). The live one while moving is getLiftHeight(id) in liftMotion.ts */
+  liftHeight?: number;
 }
 
 /** Shared state of the car trailer. Write it only through `withTrailer` */

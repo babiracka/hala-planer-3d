@@ -1,5 +1,5 @@
 import { CATALOG, SceneObject } from '../types';
-import { sanitizeLiftHeight, sanitizeObjects } from './sanitizeLayout';
+import { sanitizeLayoutPayload } from './sanitizeLayout';
 
 export const AUTOSAVE_STORAGE_KEY = 'planer_hali_autosaves_v1';
 export const MAX_AUTOSAVES = 10;
@@ -13,7 +13,6 @@ export interface AutosaveEntry {
   /** Active room code or "1player" */
   room: string;
   savedAt: string;
-  liftHeight: number;
   objects: SceneObject[];
 }
 
@@ -71,14 +70,14 @@ export function loadAutosaves(): AutosaveEntry[] {
       if (!item || typeof item !== 'object') continue;
       const r = item as Record<string, unknown>;
       if (typeof r.id !== 'string' || typeof r.name !== 'string') continue;
-      const objects = sanitizeObjects(r.objects);
-      if (objects.length === 0) continue;
+      // Also hands the one height of older autosaves to every lift
+      const objects = sanitizeLayoutPayload(r)?.objects;
+      if (!objects?.length) continue;
       out.push({
         id: r.id,
         name: r.name,
         room: typeof r.room === 'string' && r.room ? r.room : '1player',
         savedAt: typeof r.savedAt === 'string' ? r.savedAt : new Date().toISOString(),
-        liftHeight: sanitizeLiftHeight(r.liftHeight),
         objects,
       });
     }
@@ -91,7 +90,6 @@ export function loadAutosaves(): AutosaveEntry[] {
 export function saveAutosaveSnapshot(
   roomCode: string | null,
   objects: SceneObject[],
-  liftHeight: number,
   getLivePose?: (carId: string) => { x: number; z: number; rotY: number } | null
 ): AutosaveEntry[] {
   const now = new Date();
@@ -102,7 +100,6 @@ export function saveAutosaveSnapshot(
     name,
     room,
     savedAt: now.toISOString(),
-    liftHeight: sanitizeLiftHeight(liftHeight),
     objects: snapshotObjectsForSave(objects, getLivePose),
   };
 
@@ -127,7 +124,7 @@ export function downloadAutosaveJson(entry: AutosaveEntry): void {
     name: entry.name,
     room: entry.room,
     savedAt: entry.savedAt,
-    liftHeight: entry.liftHeight,
+    liftHeight: 0,
     objects: entry.objects,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });

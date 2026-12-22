@@ -74,6 +74,9 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     const trailer = sanitizeTrailer(o.trailer);
     if (trailer) obj.trailer = trailer;
   }
+  if (kind === 'ravaglioli_kps32' && typeof o.liftHeight === 'number' && Number.isFinite(o.liftHeight)) {
+    obj.liftHeight = clamp(o.liftHeight, 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
+  }
   return obj;
 }
 
@@ -116,19 +119,21 @@ export function sanitizeObjects(raw: unknown): SceneObject[] {
   return out;
 }
 
-export function sanitizeLiftHeight(raw: unknown): number {
-  return clamp(finiteOr(raw, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
-}
-
-/** Parses a saved layout payload ({ objects, liftHeight }). Returns null when nothing usable is inside. */
-export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[]; liftHeight: number } | null {
+/**
+ * Parses a saved layout payload ({ objects, liftHeight }). Returns null when nothing usable is inside.
+ * `liftHeight` is from the time all lifts moved together: it applies to every lift without its own
+ * height. We write 0 there and keep the heights in the lifts.
+ */
+export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[] } | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (!Array.isArray(p.objects)) return null;
   const objects = sanitizeObjects(p.objects);
   // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
   if (objects.length === 0 && p.objects.length > 0) return null;
-  return { objects, liftHeight: sanitizeLiftHeight(p.liftHeight) };
+  const shared = clamp(finiteOr(p.liftHeight, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
+  for (const o of objects) if (o.kind === 'ravaglioli_kps32') o.liftHeight ??= shared;
+  return { objects };
 }
 
 /** Validates a car pose received over the network. Returns null for non-finite values. */
@@ -164,6 +169,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customWidth === b.customWidth &&
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
+    (a.liftHeight ?? 0) === (b.liftHeight ?? 0) &&
     tuningEquals(a.tuning, b.tuning) &&
     sameTrailer(a.trailer, b.trailer)
   );
