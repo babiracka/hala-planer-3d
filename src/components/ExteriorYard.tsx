@@ -34,6 +34,7 @@ import {
   createYardConcreteTextures,
   getCorrugatedMetalTextures,
 } from '../utils/textures';
+import { PaintContainerModel } from './objects/PaintContainer';
 import { SpriteLabel } from './ui/SpriteLabel';
 import { registerWeatherMaterials } from './WeatherEffects';
 
@@ -479,6 +480,8 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
 
   return (
     <group name="exterior-yard">
+      <PaintContainerModel cameraMode={cameraMode} />
+
       {/* === SURROUNDING YARD AT -50 cm BELOW OUR ELEVATED HALL FLOOR === */}
       <group position={[0, -HALL_ELEVATION, 0]}>
         {/* === BASE MEADOW AROUND THE ESTATE (fields, verges, land beyond the wall) === */}

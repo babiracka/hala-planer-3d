@@ -60,6 +60,7 @@ import { CarAudio } from './CarAudio';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { PanJanek } from './objects/PanJanek';
+import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { updateTvScreenAnimation } from '../utils/textures';
@@ -78,6 +79,8 @@ import {
 } from '../utils/bogdanShuttle';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
+import { PaintBayTracker } from './objects/PaintContainer';
+import { clampCameraToPaintBay } from '../utils/paintContainer';
 import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import {
   consumeShadowMapDirty,
@@ -392,6 +395,8 @@ interface SceneProps {
   drivingCarId: string | null;
   drivingCameraView: DrivingCameraView;
   sittingSofaId: string | null;
+  kebabsRemaining?: number;
+  eatKebabSeq?: number;
   onNearbyCarChange: (carId: string | null) => void;
   onNearbySofaChange: (sofaId: string | null) => void;
   onStandUpSofa: () => void;
@@ -590,6 +595,8 @@ const WalkthroughController: React.FC<{
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   sittingSofaId: string | null;
+  kebabsRemaining?: number;
+  eatKebabSeq?: number;
   onNearbyCarChange: (carId: string | null) => void;
   onNearbySofaChange: (sofaId: string | null) => void;
   onStandUpSofa: () => void;
@@ -608,6 +615,8 @@ const WalkthroughController: React.FC<{
   remoteCarStatesRef,
   onUpdateObject,
   sittingSofaId,
+  kebabsRemaining = 3,
+  eatKebabSeq = 0,
   onNearbyCarChange,
   onNearbySofaChange,
   onStandUpSofa,
@@ -1018,10 +1027,8 @@ const WalkthroughController: React.FC<{
         bGrp.rotation.order = 'YXZ';
         bGrp.rotation.set(0, bogdanRuntime.bRotY, 0);
       }
-      if (clock.getElapsedTime() - lastDriveShadowTime.current > 0.12) {
-        lastDriveShadowTime.current = clock.getElapsedTime();
-        requestShadowMapUpdate(1);
-      }
+      // Refresh sun shadow every frame while Bogdan moves so no trailing ghost shadow appears
+      requestShadowMapUpdate(1);
       if (done) {
         bogdanRuntime.bx = BOGDAN_HOME.x;
         bogdanRuntime.bz = BOGDAN_HOME.z;
@@ -1219,11 +1226,8 @@ const WalkthroughController: React.FC<{
           }
         }
 
-        // Keep sun shadow map updating smoothly while Bogdan & trailer move (no frozen ghost shadow!)
-        if (now - lastDriveShadowTime.current > 0.1) {
-          lastDriveShadowTime.current = now;
-          requestShadowMapUpdate(1);
-        }
+        // Keep sun shadow map updated every frame while Bogdan & trailer move (zero trailing ghost shadow!)
+        requestShadowMapUpdate(1);
 
         // Smooth scenic chase camera behind Bogdan's BMW F11 + trailer rig during the shuttle ride
         const sinB = Math.sin(rt.bRotY);
@@ -1393,6 +1397,7 @@ const WalkthroughController: React.FC<{
         }
 
         camera.position.copy(chaseCamPos.current);
+        clampCameraToPaintBay(ds.x, ds.z, camera.position);
         camera.lookAt(chaseCamLook.current);
       } else {
         // === 1ST-PERSON COCKPIT VIEW (with look-into-drift & suspension feel) ===
@@ -1847,6 +1852,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   drivingCarId,
   drivingCameraView,
   sittingSofaId,
+  kebabsRemaining = 3,
+  eatKebabSeq = 0,
   onNearbyCarChange,
   onNearbySofaChange,
   onStandUpSofa,
@@ -1975,6 +1982,23 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
+
+      <PaintBayTracker drivingCarId={drivingCarId} carGroupRefs={carGroupRefs} />
+
+      {/* First-person local player avatar body (on foot + seated on sofa with kebab eating) */}
+      {(() => {
+        const sittingSofaObj = sittingSofaId ? objects.find((o) => o.id === sittingSofaId) ?? null : null;
+        return (
+          <>
+            <FirstPersonAvatar
+              visible={cameraMode === 'walkthrough' && !drivingCarId}
+              sittingSofa={sittingSofaObj}
+              eatKebabSeq={eatKebabSeq}
+            />
+            <SofaKebabPlatter sofa={sittingSofaObj} kebabsRemaining={kebabsRemaining} />
+          </>
+        );
+      })()}
 
       <TorKrzywaProps
         carGroupRefs={carGroupRefs}
