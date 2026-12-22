@@ -1,6 +1,12 @@
 import { MutableRefObject, useEffect } from 'react';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import {
+  clearRemoteKnockdowns,
+  sanitizeKnockdown,
+  setKnockdownSender,
+  startRemoteKnockdown,
+} from './playerKnockdown';
+import {
   applyRemotePlayerPose,
   buildLocalPose,
   clearRemotePlayerPoses,
@@ -30,8 +36,18 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       const pose = sanitizePlayerPose(packet, packet.peerId);
       if (pose) applyRemotePlayerPose(pose);
     });
+    manager.setKnockdownHandler((packet) => {
+      const event = sanitizeKnockdown(packet);
+      if (event) startRemoteKnockdown(packet.peerId, event);
+    });
+    setKnockdownSender((event) => {
+      if (manager.isInRoom()) manager.sendKnockdown(event);
+    });
     return () => {
       manager.setPlayerPoseHandler(null);
+      manager.setKnockdownHandler(null);
+      setKnockdownSender(null);
+      clearRemoteKnockdowns();
       clearRemotePlayerPoses();
     };
   }, [managerRef]);
@@ -39,6 +55,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
   useEffect(() => {
     if (!roomCode || !localPeerId) {
       clearRemotePlayerPoses();
+      clearRemoteKnockdowns();
       return;
     }
     pruneRemotePlayerPoses(players.filter((p) => p.peerId !== localPeerId).map((p) => p.peerId));

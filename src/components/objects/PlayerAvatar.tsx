@@ -124,6 +124,8 @@ export function animateAvatar(
 
 interface PlayerAvatarProps {
   color: string;
+  /** Start invisible; whoever drives the rig shows it (`rig.root.visible`) */
+  hidden?: boolean;
   children?: React.ReactNode;
 }
 
@@ -156,7 +158,7 @@ const Arm: React.FC<{
 );
 
 /** The avatar mesh. Position/rotation of the root and limb poses are driven via the rig ref. */
-export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, children }, ref) => {
+export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, hidden = false, children }, ref) => {
   const root = useRef<THREE.Group>(null!);
   const body = useRef<THREE.Group>(null!);
   const legL = useRef<THREE.Group>(null!);
@@ -183,7 +185,7 @@ export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, c
   const cap = capMaterial(color);
 
   return (
-    <group ref={root}>
+    <group ref={root} visible={!hidden}>
       <group ref={body}>
         <Leg side={-1} legRef={legL} />
         <Leg side={1} legRef={legR} />
