@@ -97,14 +97,14 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
 
 const DRACO_DECODER_PATH = '/draco/';
 
-// Preload all 6 shared GLB assets immediately with self-hosted Draco decoder
+// Preload all shared GLB assets immediately with self-hosted Draco decoder
 useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/trans_trabant.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/bmw_f11_bogdan.glb');
+useGLTF.preload('/models/bmw_f11_bogdan.glb', DRACO_DECODER_PATH);
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
 interface WheelPlacement {
