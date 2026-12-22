@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FastForward, Flag, Truck, X } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import {
   BogdanShuttleSnapshot,
   dismissBogdanPrompt,
@@ -18,6 +19,7 @@ interface BogdanShuttleHUDProps {
  */
 export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ active }) => {
   const [state, setState] = useState<BogdanShuttleSnapshot>(getBogdanShuttleSnapshot);
+  const padHints = usePadHints();
 
   useEffect(() => {
     setState(getBogdanShuttleSnapshot());
@@ -55,11 +57,11 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={startBogdanShuttle}>
               <Flag size={13} />
-              <span>Jedź na Krzywą [G]</span>
+              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'G'}]</span>
             </button>
             <button className="btn-secondary small" onClick={dismissBogdanPrompt}>
               <X size={13} />
-              <span>Nie [N]</span>
+              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
             </button>
           </div>
         </div>
@@ -88,7 +90,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
             title="Przeskocz od razu pod wjazd na Tor Krzywa"
           >
             <FastForward size={13} />
-            <span>Pomiń</span>
+            <span>Pomiń{padHints ? ' [✚↑]' : ''}</span>
           </button>
         )}
       </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowUpDown } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import { LiftButton, useLiftBusyWith, useLiftHeight } from '../../utils/liftMotion';
 
 const ACTION: Record<LiftButton, string> = {
@@ -14,6 +15,7 @@ const TOUCH = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: c
 export const LiftHint: React.FC<{ button: LiftButton }> = ({ button }) => {
   const height = useLiftHeight();
   const busy = useLiftBusyWith() !== null;
+  const padHints = usePadHints();
   const verb = button === 'stop' ? 'Naciśnij' : 'Przytrzymaj';
   return (
     <div className="car-interact-banner lift-hint">
@@ -29,7 +31,12 @@ export const LiftHint: React.FC<{ button: LiftButton }> = ({ button }) => {
         ) : (
           <>
             {verb}
-            {TOUCH ? (
+            {padHints ? (
+              <>
+                {' '}
+                <kbd>Y</kbd>
+              </>
+            ) : TOUCH ? (
               ' przycisk'
             ) : (
               <>

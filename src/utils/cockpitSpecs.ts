@@ -845,6 +845,7 @@ const F11: CockpitSpec = {
 
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
+  mazda_mx5_na: MAZDA,
   bmw_e46_compact: E46,
   // Same GLB as the compact, stretched to the coupe's length and height (see GLB_CAR_CONFIGS)
   bmw_e46_coupe: { ...E46, scale: [4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26] },
