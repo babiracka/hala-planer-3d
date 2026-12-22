@@ -2413,6 +2413,21 @@ a.mobile-menu-item {
   max-width: calc(100vw - 24px);
 }
 
+/* Below the lap timer, which may be running while the trailer is in use */
+.track-timer-overlay.trailer-hud {
+  top: 118px;
+  z-index: 44;
+}
+
+/* Upright phone: the standings take the top, so sit just above the driving buttons */
+@media (max-width: 600px) and (orientation: portrait) {
+  .track-timer-overlay.trailer-hud {
+    top: auto;
+    bottom: 184px;
+    width: max-content;
+  }
+}
+
 .track-timer-prompt,
 .track-timer-bar {
   pointer-events: auto;

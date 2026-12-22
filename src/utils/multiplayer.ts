@@ -1,3 +1,4 @@
+import type { RigPacket } from './trailer';
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 import type { LiftMotionPacket, LiftStatePacket } from './liftMotion';
@@ -110,6 +111,8 @@ export interface CarStatePacket {
   engine?: RemoteEngineTuple;
   /** Bits: 1 brake, 2 reverse. Left out when both are off; see sanitizeCarLights */
   lights?: number;
+  /** Trailer towed by this player (or by his shuttle). Untrusted: read by receiveRig in trailer.ts */
+  rig?: RigPacket;
 }
 
 export type RemoteEngineTuple = [gear: number, rpm: number, load: number];

@@ -1,9 +1,9 @@
 import { CATALOG, LIFT_SPECS, type SceneObject } from '../types';
-import { bogdanRuntime } from './bogdanShuttle';
-import { freeDistance, getCarThreat, HIT_MIN_SPEED, TRAILER_L, TRAILER_W } from './carHitDetection';
+import { freeDistance, getCarThreat, HIT_MIN_SPEED } from './carHitDetection';
 import { clampWalkthroughPosition } from './geometry';
 import { computeLiftOccupancy } from './liftOccupancy';
 import type { RemoteCarLiveState } from './multiplayer';
+import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
 /**
  * Keeps somebody on foot out of cars, furniture, the lift's columns and Bogdan's trailer: a circle
@@ -106,7 +106,6 @@ function addObject(o: SceneObject, out: Obstacle[]): void {
       return;
     default:
       out.push(make(o.x, o.z, o.rotationY, width, spec.length, spec.category === 'car' ? o.id : null));
-      if (o.kind === 'bmw_f11_laweta') out.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
   }
 }
 
@@ -129,16 +128,20 @@ export function updateWalkObstacles(
     builtFor = objects;
     const next = FIXTURES.map(([x, z, w, l]) => make(x, z, 0, w, l));
     for (const o of objects) addObject(o, next);
+    if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
     const onLift = new Set(computeLiftOccupancy(objects, liftHeight, parked, null).values());
     for (const o of next) o.lifted = o.carId !== null && onLift.has(o.carId);
     obstacles = next;
   }
   for (const o of obstacles) {
     if (o.trailer) {
-      const b = bogdanRuntime;
-      setPose(o, b.trailerDeckX, b.trailerDeckZ, b.trailerWorldYaw);
-      const t = getCarThreat('bogdan-trailer');
+      setPose(o, rig.x, rig.z, rig.yaw);
+      const t = getCarThreat('trailer');
       o.off = t !== undefined && Math.hypot(t.vx, t.vz) >= HIT_MIN_SPEED;
+    } else if (o.carId && o.carId === rig.load) {
+      // Strapped down: moves with the trailer, which is wider and longer
+      setPose(o, rig.x, rig.z, rig.yaw);
+      o.off = getCarThreat('trailer') !== undefined && Math.hypot(rig.vx, rig.vz) >= HIT_MIN_SPEED;
     } else if (o.carId) {
       const t = getCarThreat(o.carId);
       const rc = t ? undefined : remoteCars?.get(o.carId);

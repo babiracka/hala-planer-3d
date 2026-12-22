@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { CATALOG, SceneObject } from '../types';
 import { getLiftHeight } from './liftMotion';
+import { resolveTrailer } from './trailer';
 
 /**
  * The one rule for "which car is on the lift", shared by the workshop, the lift animation,
@@ -39,6 +40,8 @@ export function computeLiftOccupancy(
   prev: LiftOccupancy | null
 ): LiftOccupancy {
   const result = new Map<string, string>();
+  // A car strapped onto the trailer is not on the lift, even if the trailer stands there
+  const strapped = resolveTrailer(objects)?.load;
   for (const lift of objects) {
     if (lift.kind !== 'ravaglioli_kps32') continue;
     const cos = Math.cos(lift.rotationY);
@@ -46,7 +49,7 @@ export function computeLiftOccupancy(
     let bestDist = Infinity;
 
     for (const obj of objects) {
-      if (CATALOG[obj.kind].category !== 'car') continue;
+      if (CATALOG[obj.kind].category !== 'car' || obj.id === strapped) continue;
       const live = getLivePose(obj.id);
       const dx = (live ?? obj).x - lift.x;
       const dz = (live ?? obj).z - lift.z;

@@ -10,7 +10,9 @@ import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
+import { applyCarPaint } from './carPaint';
 import type { CarTuning } from '../../utils/carTuning';
+import type { PaintFinish } from '../../utils/paintFinish';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
@@ -619,6 +621,7 @@ interface GlbCarMeshProps {
   ceilingWarning: boolean;
   /** Workshop modifications, posed through the wheel rig (see carTuningPose) */
   tuning?: CarTuning;
+  paintFinish: PaintFinish;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -628,6 +631,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   selected,
   ceilingWarning,
   tuning,
+  paintFinish,
 }) => {
   const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
 
@@ -730,7 +734,10 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     }
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
-    const kit = new BodyKitRig(sprung);
+    // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
+    const kitPaint = new THREE.MeshStandardMaterial();
+    paintMats.push(kitPaint);
+    const kit = new BodyKitRig(sprung, kitPaint);
     rig.attachment = kit;
 
     return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, popupGroup: popups };
@@ -751,20 +758,15 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   // Update body paint color & selection/ceiling emissive in-place (zero rebuilds!)
   useEffect(() => {
     const paintCol = new THREE.Color(bodyColor);
-    const luminance = paintCol.r * 0.3 + paintCol.g * 0.59 + paintCol.b * 0.11;
-    const isLightPaint = luminance > 0.55;
     const emissiveHex = ceilingWarning ? '#dc2626' : selected ? '#2563eb' : '#000000';
     const intensity = ceilingWarning ? 0.45 : selected ? 0.16 : 0;
 
     for (const mat of paintMaterials) {
-      mat.color.copy(paintCol);
-      mat.roughness = isLightPaint ? 0.44 : 0.34;
-      mat.metalness = isLightPaint ? 0.14 : 0.26;
-      mat.envMapIntensity = isLightPaint ? 0.55 : 0.7;
+      applyCarPaint(mat, paintCol, paintFinish);
       mat.emissive.set(emissiveHex);
       mat.emissiveIntensity = intensity;
     }
-  }, [paintMaterials, bodyColor, selected, ceilingWarning]);
+  }, [paintMaterials, bodyColor, paintFinish, selected, ceilingWarning]);
 
   // Pin the baked IBL cube map (see SceneEnvironment) onto the car's own materials, so paint,
   // glass and trim reflect in every mode without making the whole scene sample the env map.
@@ -810,8 +812,8 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
 
   // Universal body kit (workshop): one extra mesh, none when nothing is fitted
   useEffect(() => {
-    if (bodyKit.update(kind, tuning, bodyColor)) requestShadowMapUpdate(2);
-  }, [bodyKit, kind, tuning, bodyColor]);
+    if (bodyKit.update(kind, tuning)) requestShadowMapUpdate(2);
+  }, [bodyKit, kind, tuning]);
   useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
   // Free this car's reshaped tyres and rims on unmount (declared before the pose effect, which rebuilds them)

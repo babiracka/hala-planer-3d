@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { ObjectKind } from '../types';
 
 /** Smoothed camera behind a car; `ready` false = jump straight to its place on the next step */
 export interface ChaseCamera {
@@ -13,7 +12,8 @@ export function createChaseCamera(): ChaseCamera {
 }
 
 export interface ChaseTarget {
-  kind: ObjectKind;
+  /** Pulling the trailer: further back and higher */
+  towing: boolean;
   height: number;
   x: number;
   groundY: number;
@@ -40,10 +40,9 @@ export function stepChaseCamera(cam: ChaseCamera, t: ChaseTarget, dt: number): v
   }
   yaw += t.lookYaw;
 
-  const tow = t.kind === 'bmw_f11_laweta';
-  const dist = tow ? 10.6 : t.insideHall ? 4.35 : 5.65;
+  const dist = t.towing ? 10.6 : t.insideHall ? 4.35 : 5.65;
   const px = t.x - Math.sin(yaw) * dist;
-  const py = t.groundY + (tow ? 3.0 : t.insideHall ? 1.95 : 2.35);
+  const py = t.groundY + (t.towing ? 3.0 : t.insideHall ? 1.95 : 2.35);
   const pz = t.z - Math.cos(yaw) * dist;
   const lx = t.x + sinR * 1.4;
   const ly = t.groundY + Math.max(0.75, t.height * 0.65);

@@ -3,10 +3,14 @@ import { CATALOG, SceneObject } from '../../types';
 import {
   getPaintBayCarId,
   getPaintBayRepairedCarId,
+  getPaintPreview,
   requestPaintMist,
+  setPaintPreview,
   subscribePaintBay,
 } from '../../utils/paintContainer';
+import { patchTuning } from '../../utils/carTuning';
 import { usePadHints } from '../../utils/gamepad';
+import { PAINT_FINISHES, PaintFinish } from '../../utils/paintFinish';
 import { useManualGearbox } from '../../utils/gearboxSettings';
 import { isUiModalOpen } from '../../utils/uiModal';
 import './PaintShopPanel.css';
@@ -26,7 +30,7 @@ const PAINT_COLORS = [
   { hex: '#111318', name: 'Czerń' },
 ];
 
-/** Keys 1–9 and 0 pick the first ten colours, Z / X step through all of them */
+/** Keys 1–9 and 0 pick the first ten colours, Z / X step through all of them, I steps through the finishes */
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 interface Props {
@@ -36,23 +40,36 @@ interface Props {
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
 }
 
-/** Colour menu shown while our car stands in the paint container */
+/** Colour and finish menu shown while our car stands in the paint container */
 export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject }) => {
   const bayCarId = useSyncExternalStore(subscribePaintBay, getPaintBayCarId);
   const open = bayCarId === car.id;
   const repaired = useSyncExternalStore(subscribePaintBay, getPaintBayRepairedCarId) === car.id;
-  const current = car.color ?? CATALOG[car.kind].defaultColor;
+  const preview = useSyncExternalStore(subscribePaintBay, getPaintPreview);
+  const savedColor = car.color ?? CATALOG[car.kind].defaultColor;
+  const savedFinish: PaintFinish = car.tuning?.paintFinish ?? 0;
+  const current = preview?.color ?? savedColor;
+  const finish = preview?.finish ?? savedFinish;
+  const changed = current !== savedColor || finish !== savedFinish;
   const padHints = usePadHints();
   const manualGearbox = useManualGearbox();
   const pickerRef = useRef<HTMLInputElement>(null);
 
-  const paint = useCallback(
-    (color: string) => {
-      onUpdateObject(car.id, { color });
-      requestPaintMist(color);
-    },
-    [car.id, onUpdateObject]
+  /** Try a paint on: only this client sees it until it is confirmed */
+  const tryOn = useCallback(
+    (color: string, nextFinish: PaintFinish) => setPaintPreview({ carId: car.id, color, finish: nextFinish }),
+    [car.id]
   );
+
+  const confirm = useCallback(() => {
+    if (!changed) return;
+    onUpdateObject(car.id, { color: current, tuning: patchTuning(car.tuning, { paintFinish: finish }, car.id) });
+    setPaintPreview(null);
+    requestPaintMist(current);
+  }, [changed, car.id, car.tuning, current, finish, onUpdateObject]);
+
+  // Switching to the planner or leaving the car also drops an unconfirmed paint
+  useEffect(() => () => setPaintPreview(null), [car.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +77,16 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isUiModalOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.code === 'KeyI') {
+        e.preventDefault();
+        tryOn(current, ((finish + 1) % PAINT_FINISHES.length) as PaintFinish);
+        return;
+      }
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        confirm();
+        return;
+      }
       let idx = DIGITS.indexOf(e.key);
       if (e.code === 'KeyZ' || e.code === 'KeyX') {
         const at = PAINT_COLORS.findIndex((c) => c.hex === current);
@@ -68,11 +95,11 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
       }
       if (idx < 0) return;
       e.preventDefault();
-      paint(PAINT_COLORS[idx].hex);
+      tryOn(PAINT_COLORS[idx].hex, finish);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, current, paint]);
+  }, [open, current, finish, tryOn, confirm]);
 
   // A focused colour input counts as typing and would block the driving keys
   useEffect(() => {
@@ -114,19 +141,54 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
               aria-pressed={c.hex === current}
               // Keep focus off the button, or Space (handbrake) would press it again
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => paint(c.hex)}
+              onClick={() => tryOn(c.hex, finish)}
             />
           ))}
           <label className="paint-shop-custom" title="Własny kolor">
             <span>Własny</span>
-            <input ref={pickerRef} type="color" value={current} onChange={(e) => paint(e.target.value)} />
+            <input ref={pickerRef} type="color" value={current} onChange={(e) => tryOn(e.target.value, finish)} />
           </label>
         </div>
+        <div className="paint-shop-finishes" role="group" aria-label="Rodzaj lakieru">
+          {PAINT_FINISHES.map((f, i) => (
+            <button
+              key={f.label}
+              type="button"
+              className={`paint-shop-finish ${i === finish ? 'is-active' : ''}`}
+              title={f.hint}
+              aria-pressed={i === finish}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => tryOn(current, i as PaintFinish)}
+            >
+              <span className={`paint-shop-sample is-finish-${i}`} style={{ '--paint': current } as React.CSSProperties} />
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <div className="paint-shop-hint">{PAINT_FINISHES[finish].hint}</div>
+        <div className="paint-shop-actions">
+          <button
+            type="button"
+            className="paint-shop-confirm"
+            disabled={!changed}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={confirm}
+          >
+            {changed ? 'Lakieruj' : 'Tak jest teraz'}
+          </button>
+          {changed && (
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setPaintPreview(null)}>
+              Cofnij
+            </button>
+          )}
+        </div>
+        {changed && <div className="paint-shop-hint">Podgląd. Wyjazd bez lakierowania zostawia stary lakier.</div>}
         {!isMobile && (
           <div className="paint-shop-keys">
             {padHints ? (
               <>
-                <kbd>✚←</kbd>/<kbd>✚→</kbd> poprzedni / następny kolor
+                <kbd>✚←</kbd>/<kbd>✚→</kbd> poprzedni / następny kolor · <kbd>✚↑</kbd> rodzaj lakieru ·{' '}
+                <kbd>✚↓</kbd> lakieruj · <kbd>X</kbd> kamera
                 {manualGearbox && (
                   <>
                     {' '}· <kbd>LT</kbd> wyjazd tyłem
@@ -135,7 +197,8 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
               </>
             ) : (
               <>
-                <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+                <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>I</kbd> rodzaj lakieru ·{' '}
+                <kbd>Enter</kbd> lakieruj · <kbd>C</kbd> kamera · <kbd>Esc</kbd> mysz
                 {manualGearbox && (
                   <>
                     {' '}· <kbd>S</kbd> wyjazd tyłem

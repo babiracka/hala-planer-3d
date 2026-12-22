@@ -11,6 +11,7 @@ import { GroundGlow } from '../utils/groundGlow';
 import { HALINA } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isAway } from '../utils/s67';
+import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
 import { getCarDamageRig } from './objects/carDamageRig';
@@ -235,16 +236,13 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
     }, []);
 
     // Cars with somebody inside get their lights on; our own car always has a slot. Bogdan's drives by itself
-    const { cars, bogdanId } = useMemo(() => {
+    const cars = useMemo(() => {
       const ids = new Set<string>(Object.keys(carOccupants ?? {}));
       if (drivingCarId) ids.add(drivingCarId);
       const bogdan = objects.find((o) => o.kind === 'bmw_f11_laweta')?.id ?? null;
       const list = objects.filter((o) => CATALOG[o.kind]?.category === 'car' && (ids.has(o.id) || o.id === bogdan));
       list.sort((a, b) => Number(b.id === drivingCarId) - Number(a.id === drivingCarId));
-      return {
-        cars: list.map((o) => ({ id: o.id, kind: o.kind, length: CATALOG[o.kind].length, occupied: ids.has(o.id) })),
-        bogdanId: bogdan,
-      };
+      return list.map((o) => ({ id: o.id, kind: o.kind, length: CATALOG[o.kind].length, occupied: ids.has(o.id) }));
     }, [objects, drivingCarId, carOccupants]);
 
     const lastLamps = useRef(-1);
@@ -268,7 +266,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       glows.begin();
       const lit = litRigs.current;
       const shuttle = bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt';
-      const towId = trailerLights.towId === undefined ? bogdanId : trailerLights.towId;
+      const towId = trailerRigState.exists ? trailerRigState.hitch : null;
       let towFlags = 0;
       let towLit = false;
       let used = 0;
@@ -276,10 +274,11 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       for (const car of cars) {
         const g = carGroupRefs.current[car.id];
         const autopilot = shuttle && car.id === bogdanRuntime.bogdanId;
+        const driven = car.occupied || autopilot || isOnRemoteAutopilot(car.id, car.occupied);
         const spec = CAR_LIGHTS[car.kind];
         const body = g && getSprungBody(g);
         let entry = lit.get(car.id);
-        if ((!car.occupied && !autopilot) || !spec || !g || !body || used >= MAX_CARS) {
+        if (!driven || !spec || !g || !body || used >= MAX_CARS) {
           if (entry) {
             entry.rig.detach();
             spareRigs.current.push(entry.rig);

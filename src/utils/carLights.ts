@@ -109,8 +109,8 @@ export const TRAILER_LIGHTS: CarLightSpec = {
   material: /lens_red/,
 };
 
-/** The trailer model on screen and the car towing it (undefined = Bogdan's F11, null = nobody) */
-export const trailerLights: { model: THREE.Object3D | null; towId?: string | null } = { model: null };
+/** The trailer model on screen; which car tows it is in utils/trailer.ts */
+export const trailerLights: { model: THREE.Object3D | null } = { model: null };
 
 // --- Which lamps are on -----------------------------------------------------------------------------
 
