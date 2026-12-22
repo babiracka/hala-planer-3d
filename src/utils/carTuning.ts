@@ -2,6 +2,7 @@ import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
 import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
+import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { DIFF_LOCK } from './tireModel';
 import type { DifferentialKind } from './tireModel';
 
@@ -32,6 +33,8 @@ export interface CarTuning extends BodyKitFields {
   engineStage: 0 | 1 | 2 | 3;
   turbo: boolean;
   exhaust: 0 | 1 | 2;
+  /** Inny silnik: pozycja na liście w engineSwaps.ts (0 = fabryczny) */
+  engineSwap: number;
   /** Dyferencjał osi napędzanej (AWD: tylnej): 0 otwarty (fabryka), 1 szpera, 2 spaw */
   differential: DifferentialKind;
   /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
@@ -54,6 +57,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   turbo: false,
   exhaust: 0,
   ...DEFAULT_BODY_KIT,
+  engineSwap: 0,
   differential: 0,
   tireCompound: 0,
 });
@@ -94,6 +98,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   engineStage: { min: 0, max: 3, step: 1 },
   exhaust: { min: 0, max: 2, step: 1 },
   ...BODY_KIT_LIMITS,
+  engineSwap: { min: 0, max: 2, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
   tireCompound: { min: 0, max: 2, step: 1 },
 };
@@ -253,6 +258,7 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'wingFinish',
   'spoiler',
   'spoilerFinish',
+  'engineSwap',
   'differential',
   'tireCompound',
 ];
@@ -335,23 +341,36 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mini_cooper_2000: 116,
 };
 
-export function engineMultipliers(t: CarTuning): { accel: number; vmax: number } {
-  const st = ENGINE_STAGES[t.engineStage];
-  const ex = EXHAUST_OPTIONS[t.exhaust];
+/** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */
+const FULL_TUNE_ACCEL = 1.66;
+
+function partsPower(t: CarTuning): number {
+  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * (t.turbo ? TURBO_OPTION.accel : 1);
+}
+
+/** Pull and top speed of the fitted engine with its parts, relative to the factory car */
+export function engineMultipliers(kind: ObjectKind, t: CarTuning): { accel: number; vmax: number } {
+  const swap = swapPowerRatio(kind, t.engineSwap);
+  const accel = partsPower(t) * Math.pow(swap, 0.6);
   return {
-    accel: st.accel * ex.accel * (t.turbo ? TURBO_OPTION.accel : 1),
-    vmax: st.vmax * ex.vmax * (t.turbo ? TURBO_OPTION.vmax : 1),
+    accel: accel > FULL_TUNE_ACCEL ? FULL_TUNE_ACCEL + (accel - FULL_TUNE_ACCEL) * 0.2 : accel,
+    vmax:
+      ENGINE_STAGES[t.engineStage].vmax *
+      EXHAUST_OPTIONS[t.exhaust].vmax *
+      (t.turbo ? TURBO_OPTION.vmax : 1) *
+      Math.pow(swap, 0.2),
   };
 }
 
 export function estimatePowerHp(kind: ObjectKind, t: CarTuning): number {
   const base = STOCK_POWER_HP[kind] ?? 120;
-  return Math.round(base * engineMultipliers(t).accel);
+  return Math.round(base * swapPowerRatio(kind, t.engineSwap) * partsPower(t));
 }
 
 /** Workshop bill in PLN (just for fun) */
-export function tuningPrice(t: CarTuning): number {
+export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   let p = ENGINE_STAGES[t.engineStage].price + EXHAUST_OPTIONS[t.exhaust].price;
+  p += fittedEngine(kind, t.engineSwap)?.price ?? 0;
   if (t.turbo) p += TURBO_OPTION.price;
   if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
   if (t.camberFrontDeg !== 0 || t.camberRearDeg !== 0) p += 450;
@@ -411,7 +430,7 @@ export function applyTuningToDriftSpec(
   if (hit) return hit;
 
   const t = tuning;
-  const eng = engineMultipliers(t);
+  const eng = engineMultipliers(kind, t);
   const aero = bodyKitAero(t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);

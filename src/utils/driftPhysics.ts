@@ -473,6 +473,23 @@ function outdoorEngineAccel(engineAccel: number, ref: number, speed: number): nu
   return engineAccel * (ratio <= 1 ? 1.22 - 0.75 * ratio * ratio : TORQUE_AT_REF / ratio);
 }
 
+/**
+ * Forward pull of the engine on the driven axle (m/s^2), all wheels together: tuned engine and swap
+ * (`engineAccel`) times gear, shift gap and limiter (`drive.force`). Before clutch kick and grip limits,
+ * so this is the one place a differential model takes its input torque from.
+ */
+export function drivenAxleAccel(
+  driftSpec: CarDriftSpec,
+  drive: DriveInput,
+  curveEnd: number,
+  speed: number,
+  insideHall: boolean
+): number {
+  if (!insideHall) return outdoorEngineAccel(driftSpec.engineAccel, curveEnd, speed) * drive.force;
+  const ratio = clamp(speed / Math.max(curveEnd, 0.1), 0, 1.15);
+  return driftSpec.engineAccel * clamp(1.22 - 0.75 * ratio * ratio, 0.1, 1.22) * drive.force;
+}
+
 /** Natural top speed (m/s) on the concrete yard: where full throttle balances air + rolling drag */
 export function topSpeedOutside(spec: CarDriftSpec): number {
   if (!(spec.engineAccel > 0 && spec.maxSpeedOutside > 0)) return 0;
@@ -759,13 +776,7 @@ export function stepDriftPhysics(
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
         // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
         const curveEnd = refFwd * sc.topSpeed;
-        if (insideHall) {
-          const speedRatio = clamp(speedMag / Math.max(curveEnd, 0.1), 0, 1.15);
-          aFwd = driftSpec.engineAccel * clamp(1.22 - 0.75 * speedRatio * speedRatio, 0.1, 1.22);
-        } else {
-          aFwd = outdoorEngineAccel(driftSpec.engineAccel, curveEnd, speedMag);
-        }
-        aFwd *= clutchBoost * drive.force;
+        aFwd = drivenAxleAccel(driftSpec, drive, curveEnd, speedMag, insideHall) * clutchBoost;
         // RWD/AWD keeps driving forward along the angled nose through a drift
         if (ds.isDrifting && speedMag < refFwd * 0.92) {
           aFwd *= 1 + SLIDE_PULL * diffLock;

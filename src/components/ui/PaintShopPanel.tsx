@@ -6,6 +6,7 @@ import {
   requestPaintMist,
   subscribePaintBay,
 } from '../../utils/paintContainer';
+import { useManualGearbox } from '../../utils/gearboxSettings';
 import { isUiModalOpen } from '../../utils/uiModal';
 import './PaintShopPanel.css';
 
@@ -40,6 +41,7 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
   const open = bayCarId === car.id;
   const repaired = useSyncExternalStore(subscribePaintBay, getPaintBayRepairedCarId) === car.id;
   const current = car.color ?? CATALOG[car.kind].defaultColor;
+  const manualGearbox = useManualGearbox();
   const pickerRef = useRef<HTMLInputElement>(null);
 
   const paint = useCallback(
@@ -121,6 +123,11 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
         {!isMobile && (
           <div className="paint-shop-keys">
             <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>Esc</kbd> mysz
+            {manualGearbox && (
+              <>
+                {' '}· <kbd>S</kbd> wyjazd tyłem
+              </>
+            )}
           </div>
         )}
       </div>
