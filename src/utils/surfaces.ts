@@ -1,5 +1,6 @@
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
+import { HALINA } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
 import type { PoznanGround } from './poznanTrack';
 import { awayGroundAt, isAway, S67 } from './s67';
@@ -234,6 +235,9 @@ export const SURFACE_ZONES: readonly SurfaceZone[] = [
   { xMin: -RAMP_LENGTH, xMax: 0.0, zMin: RAMP_Z_MIN, zMax: RAMP_Z_MAX, surface: Surface.Concrete, name: 'Rampa' },
   // PaintContainer.tsx — paved driveway and floor of the paint shop on the lawn
   { ...PAINT_PAD_RECT, surface: Surface.Concrete, name: 'Podjazd do lakierni' },
+  // HalinaHall.tsx — checkerboard tiled floor inside Halina + gravel apron in front
+  { xMin: HALINA.X_MIN, xMax: HALINA.X_MAX, zMin: HALINA.Z_MIN, zMax: HALINA.Z_MAX, surface: Surface.HallFloor, name: 'Posadzka Haliny' },
+  { xMin: HALINA.GRAVEL_X_MIN, xMax: HALINA.GRAVEL_X_MAX, zMin: HALINA.GRAVEL_Z_MIN, zMax: HALINA.GRAVEL_Z_MAX, surface: Surface.Gravel, name: 'Plac żwirowy przed Haliną' },
 ];
 
 const ZONE_COUNT = SURFACE_ZONES.length;
