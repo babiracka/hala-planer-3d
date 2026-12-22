@@ -2585,9 +2585,15 @@ a.mobile-menu-item {
   left: 8px;
 }
 
-/* At Tor Poznań or on the way there: stay under the bar with "Do hali" */
+/* Away from the hall: stay under the bar with "Do hali" (two rows on a narrow screen, one on a wide one) */
 body:has(.poznan-home-btn) .f1-tower.mobile {
-  top: 142px;
+  top: 118px;
+}
+
+@media (max-width: 640px) {
+  body:has(.poznan-home-btn) .f1-tower.mobile {
+    top: 142px;
+  }
 }
 
 .f1-tower-header {
@@ -2676,6 +2682,15 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
   border-radius: 3px;
   background: #e10600;
   color: #ffffff;
+}
+
+/* Taller touch targets; the header stays as high */
+.f1-tower.mobile .f1-tower-switch {
+  margin: 0;
+}
+
+.f1-tower.mobile .f1-tower-track {
+  min-height: 34px;
 }
 
 .f1-tower-chevron {
