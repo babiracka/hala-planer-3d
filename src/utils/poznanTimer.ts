@@ -1,3 +1,4 @@
+import { LapSplits, type SectorTimes, type SplitsView } from './lapSplits';
 import { POZNAN_LAP_LENGTH, POZNAN_START_S, projectPoznan, type PoznanProjection } from './poznanTrack';
 
 /**
@@ -15,9 +16,15 @@ export interface PoznanTimerSnapshot {
   bestLapMs: number | null;
   /** Best ever on this device */
   recordMs: number | null;
+  /** Sectors of the last lap; null when it missed a sector line */
+  lastLapSectors: SectorTimes | null;
+  splits: SplitsView;
+  deltaMs: number | null;
 }
 
 const RECORD_KEY = 'planer_hali_poznan_record_v1';
+/** Sectors and trace of the record. The record itself keeps its old key, which older builds read as well */
+const SPLITS_KEY = 'planer_hali_poznan_splits_v1';
 const GATE = 80;
 const GATES = Math.floor((POZNAN_LAP_LENGTH - 60) / GATE);
 /** Half asphalt + room for a car hanging over the kerb */
@@ -34,8 +41,14 @@ function loadRecord(): number | null {
   }
 }
 
+/** Sector lines, metres from the start line; both stand at a checkpoint on a straight */
+const SECTOR_LINES = [16 * GATE, 33 * GATE] as const;
+const splits = new LapSplits('poznan', POZNAN_LAP_LENGTH, SECTOR_LINES, SPLITS_KEY);
+splits.load(loadRecord());
+
 let snapshot: PoznanTimerSnapshot = {
-  phase: 'idle', lap: 0, currentLapMs: 0, lastLapMs: null, bestLapMs: null, recordMs: loadRecord(),
+  phase: 'idle', lap: 0, currentLapMs: 0, lastLapMs: null, bestLapMs: null, recordMs: splits.recordMs,
+  lastLapSectors: null, splits: splits.view, deltaMs: null,
 };
 const listeners = new Set<(s: PoznanTimerSnapshot) => void>();
 const proj: PoznanProjection = { s: 0, d: 0, i: -1 };
@@ -66,7 +79,8 @@ export function subscribePoznanTimer(fn: (s: PoznanTimerSnapshot) => void): () =
 /** Stop the running lap (getting out, leaving the track); finished times stay */
 export function stopPoznanTimer(): void {
   prevLap = -1;
-  if (snapshot.phase !== 'idle') publish({ phase: 'idle', lap: 0, currentLapMs: 0 }, 0);
+  splits.stop();
+  if (snapshot.phase !== 'idle') publish({ phase: 'idle', lap: 0, currentLapMs: 0, splits: splits.view, deltaMs: null }, 0);
 }
 
 /** Every frame while driving at Tor Poznań */
@@ -90,6 +104,7 @@ export function stepPoznanTimer(x: number, z: number, nowMs: number): void {
     if (snapshot.lap === 0) p.lap = 1;
     if (finished !== null) {
       p.lastLapMs = finished;
+      p.lastLapSectors = splits.finish(finished);
       p.bestLapMs = Math.min(finished, snapshot.bestLapMs ?? Infinity);
       if (snapshot.recordMs === null || finished < snapshot.recordMs) {
         p.recordMs = finished;
@@ -100,6 +115,10 @@ export function stepPoznanTimer(x: number, z: number, nowMs: number): void {
         }
       }
     }
+    splits.start();
+    splits.step(lap, proj.d, nowMs - lapStartMs);
+    p.splits = splits.view;
+    p.deltaMs = null;
     publish(p, nowMs);
     return;
   }
@@ -110,8 +129,15 @@ export function stepPoznanTimer(x: number, z: number, nowMs: number): void {
     const ahead = lap - nextGate * GATE;
     if (nextGate <= GATES && ahead >= 0) {
       if (onTrack && ahead < GATE_GRACE) nextGate++;
-      else if (ahead >= GATE_GRACE) publish({ phase: 'invalid' }, nowMs);
+      else if (ahead >= GATE_GRACE) {
+        splits.break();
+        publish({ phase: 'invalid', splits: splits.view, deltaMs: null }, nowMs);
+      }
     }
   }
-  if (nowMs - lastPublishMs >= 50) publish({ currentLapMs: nowMs - lapStartMs }, nowMs);
+  // After the checkpoints: a sector line reached by cutting must not count
+  splits.step(lap < 0 ? NaN : lap, proj.d, nowMs - lapStartMs);
+  if (nowMs - lastPublishMs >= 50) {
+    publish({ currentLapMs: nowMs - lapStartMs, splits: splits.view, deltaMs: splits.deltaMs }, nowMs);
+  }
 }

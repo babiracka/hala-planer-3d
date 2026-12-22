@@ -69,6 +69,66 @@ export const TOR_KRZYWA_FINISH_LINE = {
   z2: TOR_KRZYWA_RONDO.cz + Math.sin(1.50) * (TOR_KRZYWA_RONDO.outerR + 0.5),
 } as const;
 
+export interface KrzywaProjection {
+  /** Distance along the lap from the finish line (m); NaN when nowhere near the track */
+  s: number;
+  /** Distance from the centreline (m) */
+  d: number;
+}
+
+/** Further from the centreline than this is not on the lap (the two legs run about 30 m apart) */
+const KRZYWA_LAP_REACH = 14;
+
+/**
+ * Centreline of a whole lap in the driving direction: finish line, round the rondo to the start of the main
+ * loop, the loop, and round the rondo back to the finish line.
+ */
+const KRZYWA_LAP = (() => {
+  const { cx, cz, meanR } = TOR_KRZYWA_RONDO;
+  const loop = RACE_TRACK_LINES.find((l) => l.name === 'Pętla główna')!.pts;
+  const angleOf = ([x, z]: Point2) => Math.atan2(z - cz, x - cx);
+  /** Traffic on the rondo runs towards smaller angles */
+  const arc = (from: number, to: number): Point2[] => {
+    const turn = (from - to + Math.PI * 4) % (Math.PI * 2);
+    const n = Math.ceil(turn / 0.15);
+    return Array.from({ length: n + 1 }, (_, i): Point2 => {
+      const a = from - (turn * i) / n;
+      return [cx + Math.cos(a) * meanR, cz + Math.sin(a) * meanR];
+    });
+  };
+  const line = TOR_KRZYWA_FINISH_LINE.angleRad;
+  const pts = [...arc(line, angleOf(loop[0])), ...loop, ...arc(angleOf(loop[loop.length - 1]), line)];
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, at };
+})();
+
+export const KRZYWA_LAP_LENGTH = KRZYWA_LAP.at[KRZYWA_LAP.at.length - 1];
+
+/** Nearest point of the lap, written into `out` (no allocation) */
+export function projectKrzywaLap(x: number, z: number, out: KrzywaProjection): KrzywaProjection {
+  const { pts, at } = KRZYWA_LAP;
+  let best = KRZYWA_LAP_REACH * KRZYWA_LAP_REACH;
+  out.s = NaN;
+  out.d = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0];
+    const az = pts[i][1];
+    const dx = pts[i + 1][0] - ax;
+    const dz = pts[i + 1][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9)));
+    const ex = x - ax - dx * t;
+    const ez = z - az - dz * t;
+    const dsq = ex * ex + ez * ez;
+    if (dsq < best) {
+      best = dsq;
+      out.s = at[i] + (at[i + 1] - at[i]) * t;
+      out.d = Math.sqrt(dsq);
+    }
+  }
+  return out;
+}
+
 /** Organizer 2-storey pavilion building beside the track entry chute */
 export const TOR_KRZYWA_BUILDING = {
   x: 79.2,

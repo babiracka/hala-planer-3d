@@ -42,7 +42,9 @@ export function stepChaseCamera(cam: ChaseCamera, t: ChaseTarget, dt: number): v
 
   const dist = t.towing ? 10.6 : t.insideHall ? 4.35 : 5.65;
   const px = t.x - Math.sin(yaw) * dist;
-  const py = t.groundY + (t.towing ? 3.0 : t.insideHall ? 1.95 : 2.35);
+  // A tall car would hide the road ahead: look over its roof
+  const lift = Math.max(0, t.height - 1.7) * 1.8;
+  const py = t.groundY + lift + (t.towing ? 3.0 : t.insideHall ? 1.95 : 2.35);
   const pz = t.z - Math.cos(yaw) * dist;
   const lx = t.x + sinR * 1.4;
   const ly = t.groundY + Math.max(0.75, t.height * 0.65);

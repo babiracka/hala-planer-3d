@@ -214,6 +214,7 @@ export function createInitialLayout(): SceneObject[] {
     {
       id: 'lift-1',
       kind: 'ravaglioli_kps32',
+      liftHeight: 0,
       label: 'Ravaglioli KPS32',
       x: 15.5,
       z: 3.3,
@@ -335,6 +336,16 @@ export function createInitialLayout(): SceneObject[] {
       z: 1.6,
       rotationY: 0,
       color: '#c0c6cc',
+    },
+    // Terenówka na miejscu parkingowym za Miatą, przodem na plac: przejazd i pas przed bramą zostają wolne
+    {
+      id: 'car-p38',
+      kind: 'range_rover_p38',
+      label: 'Range Rover',
+      x: -5.55,
+      z: -3.5,
+      rotationY: -Math.PI / 2,
+      color: '#17465f',
     },
 
     // === DEKORACJE I KLIMAT (COZY) ===
@@ -460,6 +471,7 @@ export function createHalinaInitialObjects(): SceneObject[] {
     {
       id: 'halina-lift',
       kind: 'ravaglioli_kps32',
+      liftHeight: 0,
       label: 'Halina – Podnośnik Ravaglioli',
       x: 5.5,
       z: 46.2,
