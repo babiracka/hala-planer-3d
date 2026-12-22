@@ -310,6 +310,8 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   sr20det: { ...BASE, name: 'Nissan SR20DET', bodyHz: 220, idleRpm: 850, redlineRpm: 7000, limiterRpm: 7200, revRate: 8200, volume: 0.92, rasp: 0.6, brightness: 4.2, uneven: 0.16, breath: 0.48, popChance: 0.5, turbo: 0.9 },
   n57top: { ...BOGDAN_DIESEL, name: 'BMW N57 3.0 R6 biturbo diesel', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
+  // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
+  f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };
 
 const FALLBACK_SPEC: EngineSpec = { ...BASE, name: 'Generic I4' };
