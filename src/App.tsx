@@ -218,6 +218,8 @@ export function App() {
   // Progress notice while reconnecting ("Host się przeładowuje, czekam…")
   const [mpNotice, setMpNotice] = useState<string | null>(null);
   const [mpRoomCode, setMpRoomCode] = useState<string | null>(null);
+  // Own code that turned out to be taken: the panel offers joining that room instead
+  const [mpTakenCode, setMpTakenCode] = useState<string | null>(null);
   const [mpPlayers, setMpPlayers] = useState<MultiplayerPlayer[]>([]);
   const [mpLocalPeerId, setMpLocalPeerId] = useState<string | null>(null);
   const [mpNickname, setMpNickname] = useState<string>(() => {
@@ -663,7 +665,8 @@ export function App() {
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
     const manager = new MultiplayerManager({
-      onStatusChange: (status, err) => {
+      onStatusChange: (status, err, takenCode) => {
+        setMpTakenCode(takenCode ?? null);
         mpConnectingRef.current = status === 'connecting' || status === 'reconnecting';
         if (status === 'reconnecting') {
           setMpStatus(status);
@@ -948,13 +951,13 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [objects, liftHeight]);
 
-  const handleMpCreateRoom = useCallback(() => {
+  const handleMpCreateRoom = useCallback((customCode?: string) => {
     // The host owns the hall: leaving the car is a normal exit, its pose is published as usual
     if (drivingCarIdRef.current) {
       drivingCarIdRef.current = null;
       setDrivingCarId(null);
     }
-    mpManagerRef.current?.createRoom(mpNickname);
+    mpManagerRef.current?.createRoom(mpNickname, undefined, customCode);
   }, [mpNickname]);
 
   const handleMpJoinRoom = useCallback(
@@ -1315,6 +1318,7 @@ export function App() {
           onClose={() => setMpOpen(false)}
           status={mpStatus}
           error={mpError}
+          takenCode={mpTakenCode}
           notice={mpNotice}
           appVersion={APP_VERSION}
           roomCode={mpRoomCode}
