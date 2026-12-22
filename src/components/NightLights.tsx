@@ -31,7 +31,7 @@ const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: n
 const MAX_CARS = 8;
 
 /** Soft radial (pool) or forward-fading (beam) gradient, drawn once on a small canvas */
-function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
+export function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -69,7 +69,7 @@ function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
   return tex;
 }
 
-function additive(map: THREE.Texture, color: string): THREE.MeshBasicMaterial {
+export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
     map,
     color,
