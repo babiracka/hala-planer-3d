@@ -31,8 +31,8 @@ const SHOULDER = 0.8;
 /** The bead sits just inside the lip, so the lip stays visible and no gap opens between the facets */
 const BEAD_X = 0.97;
 const BEAD_R = 0.985;
-/** Unstretched tyre: height where the sidewall has bulged from the rim's width to the tyre's own */
-const BULGE = 0.5;
+/** Unstretched tyre: lowest height where the sidewall may reach the tyre's full width */
+const MIN_BULGE = 0.12;
 
 /** One side of the wheel (index 0 = -X, 1 = +X), stock size */
 interface SideProfile {
@@ -146,8 +146,11 @@ function buildTireGeometry(
   // Per side: bead radius and the width factor by section height
   const sides = profile.sides.map((side) => {
     if (!shape.stretched) {
+      // From the rim's width at the bead to the tyre's own where the stock sidewall is widest
+      const widest = Math.max(...side.envelope);
+      const bulge = Math.max(side.envelope.findIndex((half) => half >= widest * 0.98) / BINS, MIN_BULGE);
       const factor = side.envelope.map((_half, i) => {
-        const s = Math.min(i / BINS / BULGE, 1);
+        const s = Math.min(i / BINS / bulge, 1);
         return shape.rimWidth + (shape.treadWidth - shape.rimWidth) * s;
       });
       return { beadR: rInner * shape.growth, factor };
