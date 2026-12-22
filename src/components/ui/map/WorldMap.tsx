@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
+import { registerCityMap } from '../../../city/cityMap';
 import { getMapPlaces } from '../../../utils/mapLayers';
 import {
   drawArrow,
@@ -66,6 +67,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
 
   // The map owns the input: free cursor, no key or pedal left pressed, keys stay away from the game below
   useEffect(() => {
+    registerCityMap();
     const release = acquireUiModal();
     const lockedOn = document.pointerLockElement;
     if (lockedOn) document.exitPointerLock?.();
@@ -198,6 +200,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
           ))}
         </ul>
         <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • przeciągnij, aby przesunąć • kółko: zoom</p>
+        <p className="world-map-keys">© OpenStreetMap contributors</p>
       </div>
     </div>
   );

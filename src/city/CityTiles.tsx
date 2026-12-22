@@ -6,6 +6,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { isOnSite } from './bounds';
+import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
 import { cropSiteMeadow } from './siteMeadow';
@@ -223,7 +224,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
       return;
     }
     if (!root.current) return;
-    if (!awake) cropSiteMeadow(scene, true);
+    if (!awake) { cropSiteMeadow(scene, true); registerCityMap(); }
     loader.current ??= new CityLoader(root.current);
     loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD);
     // Lit windows from dusk to dawn

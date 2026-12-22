@@ -436,7 +436,7 @@ const World: React.FC = () => {
     addSign(boards, 8, 1.5, mid, 5.05, s.z + 0.08, 0, ...UV.smardzow);
 
     const grass = new GroundBuilder(6);
-    grass.rect(POZNAN_FLAT[0], POZNAN_FLAT[2], POZNAN_FLAT[1], POZNAN_FLAT[3], Y_GRASS);
+    grass.rect(POZNAN_FLAT[0], POZNAN_FLAT[2], POZNAN_FLAT[1], POZNAN_FLAT[3], Y_GRASS, '#ffd9b0'); // the tone of the fields around
     const poolTex = makeGradientTexture('pool');
     const kit: Kit = {
       mats, sign: signMat, pool: additive(poolTex, '#ffd9a8'), head: new THREE.MeshBasicMaterial({ color: '#ffe9c8', toneMapped: false }),
