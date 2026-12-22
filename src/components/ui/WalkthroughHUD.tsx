@@ -251,7 +251,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       bieg w górę / w dół (R, N, 1…) •{' '}
                     </>
                   )}
-                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama
+                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa
                 </span>}
                 <div className="car-interact-actions">
                   <GearboxToggle />
@@ -395,7 +395,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>S</kbd>
                     <kbd>D</kbd>
                   </span>{' '}
-                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> szybciej
+                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> szybciej • <kbd>M</kbd> mapa
                   <span className="hint-moves">
                     {' '}• <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • przytrzymaj <kbd>G</kbd> – gesty
                   </span>
@@ -409,7 +409,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             ) : (
               <div className="walkthrough-mini">
                 <span>
-                  <kbd>WASD</kbd> chodzenie • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>ESC</kbd> kursor
+                  <kbd>WASD</kbd> chodzenie • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>M</kbd> mapa • <kbd>ESC</kbd> kursor
                 </span>
               </div>
             )}
