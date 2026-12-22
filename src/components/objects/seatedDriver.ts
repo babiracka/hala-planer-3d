@@ -239,7 +239,7 @@ function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind): THREE.BufferGeome
   });
   if (seat.seat) {
     const k = new CockpitKit();
-    k.at([seat.hip[0], seat.hip[1] - 0.15, seat.hip[2] + 0.02], [0, 0, 0], () => k.seat(0.5, shell.seat, shell.seatInsert));
+    k.at([seat.hip[0], seat.hip[1] - 0.15, seat.hip[2] + 0.88 - s], [0, 0, 0], () => k.seat(0.5, shell.seat, shell.seatInsert));
     const { matte } = k.bake();
     if (matte) list.push(matte);
   }
