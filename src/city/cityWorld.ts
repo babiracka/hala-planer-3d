@@ -1,4 +1,6 @@
+import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
+import { isOnSite } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { TILE_SIZE } from './tileFormat';
 import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
@@ -23,8 +25,25 @@ let existing: Set<number> | null = null;
 
 export const tileKey = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
 export const setCityIndex = (keys: Set<number>): void => { existing = keys; };
-export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); };
-export const removeCityGround = (key: number): void => { tiles.delete(key); };
+const listeners = new Set<() => void>();
+export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); listeners.forEach((fn) => fn()); };
+export const removeCityGround = (key: number): void => { tiles.delete(key); listeners.forEach((fn) => fn()); };
+
+/** Called when tiles come and go, for what stands still in the city */
+export function subscribeCityGround(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+/** Changes when the ground under a car standing at (x, z) loads or goes: which of the tiles at its corners are there */
+export function cityGroundStamp(x: number, z: number): number {
+  if (isOnSite(x, z)) return 0;
+  let stamp = 0;
+  for (const dx of [-3, 3]) for (const dz of [-3, 3]) {
+    stamp = stamp * 2 + (tiles.has(tileKey(Math.floor((x + dx) / TILE_SIZE), Math.floor((z + dz) / TILE_SIZE))) ? 1 : 0);
+  }
+  return stamp;
+}
 
 function rasterAt(x: number, z: number): number {
   const ix = Math.floor(x / TILE_SIZE);
@@ -67,9 +86,12 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   return h;
 }
 
-/** Follows the player (their car, or themselves on foot) from bridge to street; once per frame off the site */
-export function trackCityLevel(x: number, z: number): void {
-  playerLevel.y = cityHeightAt(x, z);
+/**
+ * Follows the player (their car, or themselves on foot) from bridge to street; once per frame. `worldY`: height of
+ * the car a passenger sits in, which knows its own level.
+ */
+export function trackCityLevel(x: number, z: number, worldY?: number): void {
+  playerLevel.y = cityHeightAt(x, z, worldY === undefined ? undefined : worldY + HALL_ELEVATION);
   playerLevel.x = x;
   playerLevel.z = z;
 }
@@ -197,7 +219,8 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   wx = x;
   wz = z;
   wr = radius;
-  if ((isBeyondCity(x, z) || s67Blocks(x, z)) && playerLevel.x === playerLevel.x) { out[0] = playerLevel.x; out[1] = playerLevel.z; return out; }
+  // Back to where we stood; somebody else further off is not to be moved to us
+  if ((isBeyondCity(x, z) || s67Blocks(x, z)) && Math.hypot(x - playerLevel.x, z - playerLevel.z) < 3) { out[0] = playerLevel.x; out[1] = playerLevel.z; return out; }
   wallFrom = cityHeightAt(x, z) + 0.3;
   if (isCityWater(wx, wz) || isInsideBuilding(wx, wz)) stepToDryLand();
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);

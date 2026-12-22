@@ -102,6 +102,7 @@ import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
 import { isOnSite } from '../city/bounds';
+import { noteCarLevel } from '../city/carLevel';
 import { trackCityLevel } from '../city/cityWorld';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
@@ -832,6 +833,7 @@ const WalkthroughController: React.FC<{
       const at = b.phase === 'loading' ? objectsRef.current.find((o) => o.id === b.bogdanId) : null;
       if (!at) trailerChangeRef.current({ angle: wrapAngle(rig.yaw - b.bRotY) }, [{ id: b.bogdanId, x: b.bx, z: b.bz, rotY: b.bRotY }]);
     }
+    if (ds.roadReady) noteCarLevel(carId, ds.roadY);
     parkCarRef.current(carId, pose);
     setTrailerHud(null, null);
   }, []);
@@ -840,7 +842,7 @@ const WalkthroughController: React.FC<{
   const parkCarAtHome = useCallback((car: SceneObject, spot: { x: number; z: number; rotY: number }) => {
     if (resolveTrailer(objectsRef.current)?.hitch === car.id) {
       trailerChangeRef.current({ angle: 0 }, [{ id: car.id, x: spot.x, z: spot.z, rotY: spot.rotY }]);
-    } else updateObjRef.current(car.id, { x: spot.x, z: spot.z, rotationY: spot.rotY });
+    } else updateObjRef.current(car.id, { x: spot.x, z: spot.z, y: undefined, rotationY: spot.rotY });
     const grp = carGroupRefs.current[car.id];
     if (!grp) return;
     const spec = CATALOG[car.kind];
@@ -893,6 +895,7 @@ const WalkthroughController: React.FC<{
       carId,
       x: ds.x,
       z: ds.z,
+      ...(ds.roadReady && !isOnSite(ds.x, ds.z) ? { y: Math.round(ds.roadY * 10) / 10 } : null),
       rotY: ds.rotY,
       steer: ds.steer,
       isDrifting: ds.isDrifting,
@@ -976,6 +979,8 @@ const WalkthroughController: React.FC<{
     last.x = x;
     last.z = z;
     last.rotY = rotY;
+    // Getting out under a bridge must not put us on top of it
+    trackCityLevel(x, z, carGroup.position.y);
 
     // Unlike the driver's, a passenger's view stays where the stick has left it
     if (pad.lookX || pad.lookY) turnRiderHead(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
@@ -1052,7 +1057,8 @@ const WalkthroughController: React.FC<{
       const prevGroup = carGroupRefs.current[prevId];
       if (prevGroup && car) {
         const exitSpec = CATALOG[car.kind];
-        const pose = computeCarRoadPose(ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current);
+        const pose = computeCarRoadPose(
+          ds.x, ds.z, ds.rotY, exitSpec.length, exitSpec.width, exitPose.current, ds.roadReady ? ds.roadY : undefined);
         prevGroup.position.set(ds.x, pose.y, ds.z);
         prevGroup.rotation.order = 'YXZ';
         prevGroup.rotation.set(pose.pitch, ds.rotY, pose.roll);

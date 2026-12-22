@@ -79,6 +79,7 @@ import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
+import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
@@ -135,7 +136,7 @@ function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
     if (isOnSite(o.x, o.z)) return o;
     const spot =
       POZNAN_RETURN_SPOTS.find((s) => taken.every((t) => Math.hypot(t.x - s.x, t.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0];
-    const home = { ...o, x: spot.x, z: spot.z, rotationY: spot.rotY };
+    const home = { ...o, x: spot.x, z: spot.z, y: undefined, rotationY: spot.rotY };
     taken.push(home);
     return home;
   });
@@ -873,7 +874,7 @@ export function App() {
       const current = objectsRef.current;
       const car = current.find((o) => o.id === carId);
       if (!car) return;
-      const moved: SceneObject = { ...car, x: pose.x, z: pose.z, rotationY: pose.rotY };
+      const moved: SceneObject = { ...car, x: pose.x, z: pose.z, y: parkedLevel(carId, pose.x, pose.z), rotationY: pose.rotY };
       const next = replaceById(current, moved);
       objectsRef.current = next;
       setObjects(next);
@@ -892,7 +893,7 @@ export function App() {
       const baseMoved =
         baseCar === car || sameExceptPose(baseCar, car)
           ? moved
-          : { ...baseCar, x: pose.x, z: pose.z, rotationY: pose.rotY };
+          : { ...baseCar, x: moved.x, z: moved.z, y: moved.y, rotationY: moved.rotationY };
       syncBaselineRef.current = { ...base, objects: replaceById(base.objects, baseMoved) };
     },
     []
@@ -1031,6 +1032,7 @@ export function App() {
         const existing = map.get(packet.carId);
         const now = performance.now();
         if (packet.rig) receiveRig(packet.rig);
+        noteCarLevel(packet.carId, packet.y);
         if (existing) {
           existing.peerId = packet.peerId;
           existing.yawRate = stepYawRate(existing.yawRate, existing.targetRotY, packet.rotY, now - existing.lastUpdateMs);

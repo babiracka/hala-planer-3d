@@ -10,6 +10,7 @@ import {
   TransformMode,
 } from '../../types';
 import { computeWallDistances, getGroundY, YARD } from '../../utils/geometry';
+import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { tunedCarHeight } from '../../utils/carTuning';
@@ -182,6 +183,8 @@ const SingleSceneObject: React.FC<{
     spec.category === 'car'
       ? effectiveHeight + carElevation + 0.22
       : effectiveHeight + 0.22;
+  // In the city the ground comes with its tile: place the car again when that has loaded
+  useSyncExternalStore(subscribeCityGround, () => (spec.category === 'car' ? cityGroundStamp(obj.x, obj.z) : 0));
   // Cars rest on the road under their 4 wheels (same pose the driving physics uses)
   const carPose =
     spec.category === 'car'
@@ -189,7 +192,7 @@ const SingleSceneObject: React.FC<{
           y: 0,
           pitch: 0,
           roll: 0,
-        })
+        }, obj.y)
       : null;
   const groundY = carPose ? carPose.y : getGroundY(obj.x, obj.z);
   const rampTilt = carPose ?? { pitch: 0, roll: 0 };

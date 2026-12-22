@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { isOnSite } from '../city/bounds';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { CameraMode } from '../types';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
@@ -163,7 +164,11 @@ const RemotePlayerAvatar: React.FC<{
     const dt = Math.min(delta, 0.05);
     // Presence already smooths x/z every frame; only keep the body out of walls. The gate counts
     // as open: its state is per player, and the sender already respected their own.
-    clampWalkthroughPosition(pose.x, pose.z, BODY_RADIUS, true, clamped);
+    // Off the hall's own map walls depend on the level one is on, and that is known only for ourselves.
+    if (isOnSite(pose.x, pose.z)) clampWalkthroughPosition(pose.x, pose.z, BODY_RADIUS, true, clamped);
+    else { clamped[0] = pose.x; clamped[1] = pose.z; }
+    // Eyes less a metre: above the feet whether standing or crouching, below any bridge overhead
+    const nearY = pose.y - 1;
     const prevX = s.x;
     const prevZ = s.z;
     s.x = clamped[0];
@@ -174,7 +179,7 @@ const RemotePlayerAvatar: React.FC<{
       s.ready = true;
       s.bodyYaw = lookYaw;
       anim.speed = pose.speed;
-      r.root.position.set(s.x, getGroundY(s.x, s.z), s.z);
+      r.root.position.set(s.x, getGroundY(s.x, s.z, nearY), s.z);
       return;
     }
 
@@ -193,7 +198,7 @@ const RemotePlayerAvatar: React.FC<{
     s.bodyYaw = wrapAngle(s.bodyYaw + wrapAngle(targetYaw - s.bodyYaw) * (1 - Math.exp(-9 * dt)));
     const headYaw = Math.max(-1.1, Math.min(1.1, wrapAngle(lookYaw - s.bodyYaw)));
 
-    r.root.position.set(s.x, getGroundY(s.x, s.z), s.z);
+    r.root.position.set(s.x, getGroundY(s.x, s.z, nearY), s.z);
     r.root.rotation.y = s.bodyYaw;
     animateAvatar(r, anim, groundSpeed, headYaw, dt);
     const busy = followRemoteMoves(moves, pose.target, pose.lastUpdateMs, s.x, s.z, dt);

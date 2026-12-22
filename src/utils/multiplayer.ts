@@ -98,6 +98,8 @@ export interface CarStatePacket {
   carId: string;
   x: number;
   z: number;
+  /** Height of the road under the car (world y), off the hall's own map only. Untrusted: read by noteCarLevel */
+  y?: number;
   rotY: number;
   steer: number;
   isDrifting: boolean;

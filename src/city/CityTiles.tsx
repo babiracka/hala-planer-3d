@@ -107,13 +107,18 @@ class CityLoader {
   private pending = new Map<number, [number, number]>();
   private ready: TileReply[] = [];
   private failed = new Map<number, number>();
+  private on = false;
+  private restartAt = 0;
 
   constructor(private readonly root: THREE.Group) {}
 
   private wake(): void {
-    if (!this.worker) {
+    this.on = true;
+    if (!this.worker && performance.now() >= this.restartAt) {
       this.worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' });
       this.worker.onmessage = (e: MessageEvent<TileReply>) => { this.ready.push(e.data); };
+      // Its script did not load or it crashed: no reply would ever come, so start again in a while
+      this.worker.onerror = () => { this.stopWorker(); this.restartAt = performance.now() + 4000; };
     }
     if (this.indexRequested) return;
     this.indexRequested = true;
@@ -139,7 +144,7 @@ class CityLoader {
       const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
       if (tileDistance(x, z, ix, iz) > DROP_RADIUS) this.drop(key, t);
     });
-    if (!this.index || this.pending.size >= 2) return;
+    if (!this.worker || !this.index || this.pending.size >= 2) return;
     let best = Infinity;
     let [bx, bz] = [0, 0];
     for (let ix = Math.floor((Math.min(x, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(x, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
@@ -154,7 +159,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(`${import.meta.env.BASE_URL}city/${bx}_${bz}.bin?${this.version}`, window.location.href).href;
-    this.worker!.postMessage({ key, url } satisfies TileRequest);
+    this.worker.postMessage({ key, url } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, x: number, z: number): void {
@@ -181,13 +186,18 @@ class CityLoader {
     removeCityGround(key);
   }
 
-  get awake(): boolean { return this.worker !== null; }
+  get awake(): boolean { return this.on; }
 
-  sleep(): void {
-    this.live.forEach((t, key) => this.drop(key, t));
+  private stopWorker(): void {
     this.worker?.terminate();
     this.worker = null;
     this.pending.clear();
+  }
+
+  sleep(): void {
+    this.live.forEach((t, key) => this.drop(key, t));
+    this.stopWorker();
+    this.on = false;
     this.ready.length = 0;
   }
 }
