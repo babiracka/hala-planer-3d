@@ -1,6 +1,7 @@
 import type { SceneObject } from '../types';
 import { CATALOG } from '../types';
 import { isInWorld, isOnSite } from '../city/bounds';
+import { parkedLevel } from '../city/carLevel';
 import { cityHeightAt, hitsCityWall } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
@@ -9,7 +10,7 @@ import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/p
 import { resolveAwayBarriers, s67DeckY } from '../utils/s67';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { COLORS, MODELS } from './trafficModels';
-import { CHUNK, pointAt, routes, type Route, type RoutePoint } from './routes';
+import { CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
 
 /**
  * The traffic. Every car keeps to the timetable of its route (routes.ts): its place is a function of the clock,
@@ -65,6 +66,8 @@ const SEED = 6707;
 const KEY = 65536;
 /** Beyond the fog (m) */
 const MARGIN = 15;
+/** Behind the camera cars may come and go from here on: too far to be made out in the mirrors (m) */
+const BEHIND = 150;
 /** The first cars, put there in sight, still have to be able to stop in front of the player (m) */
 const firstFillMin = (v: number): number => 25 + (v * v) / 8;
 const MAX_LAG = 600;
@@ -72,6 +75,7 @@ const HIT_SPEED = 1.5;
 
 export const cars = new Map<number, TrafficCar>();
 let clockOffset = 0;
+let clockSet = false;
 let now = 0;
 /** Slots whose car is off its timetable for good: not to come back right away */
 const gone = new Map<number, number>();
@@ -90,10 +94,11 @@ function hash(a: number, b: number): number {
 export const trafficClock = (): number => (performance.timeOrigin + performance.now()) / 1000 + clockOffset;
 /** `clock` of the host, or null when we are our own */
 export function setTrafficClock(clock: number | null): void {
-  if (clock === null) { clockOffset = 0; return; }
+  if (clock === null) { clockOffset = 0; clockSet = false; return; }
   const error = clock - trafficClock();
   // Small ones are the network's jitter
-  clockOffset += Math.abs(error) > 1.5 ? error : error * 0.2;
+  clockOffset += !clockSet || Math.abs(error) > 1.5 ? error : error * 0.2;
+  clockSet = true;
 }
 
 const slotTime = (r: Route, slot: number, key: number): number => now + ((slot + hash(key, 1) * 0.5) * r.period) / r.slots;
@@ -161,6 +166,9 @@ const probe: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 function scan(view: TrafficView): void {
   const reach = view.fogFar + MARGIN;
   const found: Array<{ ri: number; slot: number; rank: number }> = [];
+  // Every car that could be here: which of them are follows from this alone, so that players side by side see the same
+  const ranks: number[] = [];
+  cars.forEach((c) => { ranks.push(hash(c.key, 5)); });
   for (let ri = 0; ri < routes.length; ri++) {
     const r = routes[ri];
     const gap = r.period / r.slots;
@@ -183,14 +191,21 @@ function scan(view: TrafficView): void {
         const [px, pz] = [probe.x - view.x, probe.z - view.z];
         const d = Math.hypot(px, pz);
         if (d > reach) continue;
-        const hidden = d > view.fogFar * 0.93 || (d > 70 && px * view.fx + pz * view.fz < 0);
-        if (hidden || (!filled && d > firstFillMin(probe.v))) found.push({ ri, slot, rank: hash(key, 5) });
+        const rank = hash(key, 5);
+        ranks.push(rank);
+        const hidden = d > view.fogFar * 0.93 || (d > BEHIND && px * view.fx + pz * view.fz < 0);
+        if (hidden || (!filled && d > firstFillMin(probe.v))) found.push({ ri, slot, rank });
       }
     }
   }
-  if (cars.size + found.length > view.limit) found.sort((a, b) => a.rank - b.rank);
+  const cutoff = ranks.length > view.limit ? ranks.sort((a, b) => a - b)[view.limit - 1] : 1;
+  cars.forEach((c) => {
+    if (hash(c.key, 5) <= cutoff || c.hit || c.off || Math.abs(c.lag) > 0.15) return;
+    if (c.dist > view.fogFar * 0.93 || (c.dist > BEHIND && (c.x - view.x) * view.fx + (c.z - view.z) * view.fz < 0)) cars.delete(c.key);
+  });
+  found.sort((a, b) => a.rank - b.rank);
   for (const f of found) {
-    if (cars.size >= view.limit) break;
+    if (f.rank > cutoff || cars.size >= view.limit * 1.5) break;
     const c = makeCar(f.ri, f.slot);
     // Not into somebody who is late
     let free = true;
@@ -198,7 +213,7 @@ function scan(view: TrafficView): void {
     if (free) cars.set(c.key, c);
   }
   // The streets arrive a moment after the S67
-  if (routes.length > 1) filled = true;
+  if (routesReady()) filled = true;
   gone.forEach((until, key) => { if (until < now) gone.delete(key); });
 }
 
@@ -228,7 +243,7 @@ function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<strin
       // At the wheel with the engine off: the layout may still have it where it was parked last
       const moved = Math.hypot(playerLevel.x - o.x, playerLevel.z - o.z) > 2;
       obstacle(playerLevel.x, playerLevel.z, playerLevel.y, moved ? own.rotY : o.rotationY, spec.width, spec.length, 0, 0);
-    } else if (rc) obstacle(rc.interpX, rc.interpZ, NaN, rc.interpRotY, spec.width, spec.length, rc.vx, rc.vz);
+    } else if (rc) obstacle(rc.interpX, rc.interpZ, (parkedLevel(o.id, rc.interpX, rc.interpZ) ?? NaN) + HALL_ELEVATION, rc.interpRotY, spec.width, spec.length, rc.vx, rc.vz);
     else obstacle(o.x, o.z, o.y === undefined ? NaN : o.y + HALL_ELEVATION, o.rotationY, spec.width, spec.length, 0, 0);
   }
   const me = localPlayerPose;

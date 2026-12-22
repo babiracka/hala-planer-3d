@@ -130,7 +130,8 @@ function makeS67(): Route {
   return makeRoute(out, 4.6, true);
 }
 
-function decodeCity(buf: ArrayBuffer): Route[] {
+/** The raw points of every route; making the routes out of them is spread over a few frames */
+function decodeCity(buf: ArrayBuffer): Pt[][] {
   const d = new DataView(buf);
   let o = 4;
   return Array.from({ length: d.getUint32(0, true) }, () => {
@@ -138,19 +139,20 @@ function decodeCity(buf: ArrayBuffer): Route[] {
     let x = d.getInt32(o + 4, true);
     let z = d.getInt32(o + 8, true);
     o += 12;
-    const pts = Array.from({ length: n }, (): Pt => {
+    return Array.from({ length: n }, (): Pt => {
       x += d.getInt16(o, true);
       z += d.getInt16(o + 2, true);
       o += 8;
       return [x / 100, z / 100, d.getInt16(o - 4, true) / 100, d.getUint8(o - 2) / 10, d.getUint8(o - 1) / 5];
     });
-    return makeRoute(pts, 10, false);
   });
 }
 
 /** The S67 comes first. A route's place in here is part of the cars' ids, which players exchange */
 export const routes: Route[] = [];
 let requested = false;
+let ready = false;
+export const routesReady = (): boolean => ready;
 
 export function loadRoutes(): void {
   if (requested) return;
@@ -158,7 +160,16 @@ export function loadRoutes(): void {
   if (!routes.length) routes.push(makeS67());
   fetch(`${import.meta.env.BASE_URL}traffic-city.bin`)
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
-    .then((b) => { routes.push(...decodeCity(b)); })
+    .then((b) => {
+      const todo = decodeCity(b);
+      const next = () => {
+        const pts = todo.shift();
+        if (!pts) { ready = true; return; }
+        routes.push(makeRoute(pts, 10, false));
+        window.setTimeout(next, 30);
+      };
+      next();
+    })
     .catch(() => window.setTimeout(() => { requested = false; }, 10_000));
 }
 
