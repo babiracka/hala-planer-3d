@@ -9,6 +9,7 @@ import {
   subscribePaintBay,
 } from '../../utils/paintContainer';
 import { patchTuning } from '../../utils/carTuning';
+import { usePadHints } from '../../utils/gamepad';
 import { PAINT_FINISHES, PaintFinish } from '../../utils/paintFinish';
 import { useManualGearbox } from '../../utils/gearboxSettings';
 import { isUiModalOpen } from '../../utils/uiModal';
@@ -50,6 +51,7 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
   const current = preview?.color ?? savedColor;
   const finish = preview?.finish ?? savedFinish;
   const changed = current !== savedColor || finish !== savedFinish;
+  const padHints = usePadHints();
   const manualGearbox = useManualGearbox();
   const pickerRef = useRef<HTMLInputElement>(null);
 
@@ -183,12 +185,25 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
         {changed && <div className="paint-shop-hint">Podgląd. Wyjazd bez lakierowania zostawia stary lakier.</div>}
         {!isMobile && (
           <div className="paint-shop-keys">
-            <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>I</kbd> rodzaj lakieru ·{' '}
-            <kbd>Enter</kbd> lakieruj · <kbd>C</kbd> kamera ·{' '}
-            <kbd>Esc</kbd> mysz
-            {manualGearbox && (
+            {padHints ? (
               <>
-                {' '}· <kbd>S</kbd> wyjazd tyłem
+                <kbd>✚←</kbd>/<kbd>✚→</kbd> poprzedni / następny kolor · <kbd>✚↑</kbd> rodzaj lakieru ·{' '}
+                <kbd>✚↓</kbd> lakieruj · <kbd>X</kbd> kamera
+                {manualGearbox && (
+                  <>
+                    {' '}· <kbd>LT</kbd> wyjazd tyłem
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <kbd>1</kbd>–<kbd>0</kbd> kolor · <kbd>Z</kbd>/<kbd>X</kbd> poprzedni / następny · <kbd>I</kbd> rodzaj lakieru ·{' '}
+                <kbd>Enter</kbd> lakieruj · <kbd>C</kbd> kamera · <kbd>Esc</kbd> mysz
+                {manualGearbox && (
+                  <>
+                    {' '}· <kbd>S</kbd> wyjazd tyłem
+                  </>
+                )}
               </>
             )}
           </div>

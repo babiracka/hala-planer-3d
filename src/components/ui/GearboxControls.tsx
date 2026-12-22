@@ -3,6 +3,7 @@ import { Settings2 } from 'lucide-react';
 import type { SceneObject } from '../../types';
 import { engineSoundParams } from '../../utils/engineModel';
 import { requestShift, toggleManualGearbox, useManualGearbox } from '../../utils/gearboxSettings';
+import { usePadHints } from '../../utils/gamepad';
 import type { DrivingTelemetryData } from '../../utils/renderControl';
 import './GearboxControls.css';
 
@@ -27,6 +28,7 @@ export const GearBadge: React.FC<{ car: SceneObject; telemetry: DrivingTelemetry
 /** Automatic <-> manual, remembered on this device (also key L) */
 export const GearboxToggle: React.FC<{ mobile?: boolean }> = ({ mobile }) => {
   const manual = useManualGearbox();
+  const padHints = usePadHints();
   const title = manual ? 'Skrzynia manualna. Przełącz na automat' : 'Skrzynia automatyczna. Przełącz na manualną';
   if (mobile) {
     return (
@@ -50,7 +52,7 @@ export const GearboxToggle: React.FC<{ mobile?: boolean }> = ({ mobile }) => {
       aria-pressed={manual}
     >
       <Settings2 size={13} />
-      <span>{manual ? 'Manual [L]' : 'Automat [L]'}</span>
+      <span>{manual ? 'Manual' : 'Automat'} [{padHints ? 'Menu' : 'L'}]</span>
     </button>
   );
 };

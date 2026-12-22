@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUp, ChevronsDown, Hand } from 'lucide-react';
+import { usePadHints } from '../../utils/gamepad';
 import { closeWheel, getWheel, openWheel, pointWheel, subscribeWheel } from '../../utils/gestureWheel';
 import { askJump, GESTURES, localMoves } from '../../utils/playerMoves';
 import './OnFootControls.css';
@@ -21,6 +22,7 @@ const SEGMENTS = GESTURES.map((_, i) => {
 
 const GestureWheel: React.FC = () => {
   const { open, touch, selected } = useSyncExternalStore(subscribeWheel, getWheel);
+  const padHints = usePadHints();
   if (!open) return null;
   const chosen = selected >= 0 ? GESTURES[selected] : null;
   return (
@@ -51,7 +53,7 @@ const GestureWheel: React.FC = () => {
         {chosen ? (
           <strong>{chosen.label}</strong>
         ) : (
-          <span>{touch ? 'Wybierz gest' : 'Przesuń mysz'}</span>
+          <span>{touch ? 'Wybierz gest' : padHints ? 'Wychyl prawą gałkę' : 'Przesuń mysz'}</span>
         )}
       </div>
     </div>
