@@ -25,6 +25,7 @@ import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { CarAudioControls } from './CarAudioControls';
 import { GearBadge, GearboxToggle } from './GearboxControls';
 import { useManualGearbox } from '../../utils/gearboxSettings';
+import { usePadHints } from '../../utils/gamepad';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
@@ -50,6 +51,27 @@ interface WalkthroughHUDProps {
   onExitCar: () => void;
   onExitWalkthrough: () => void;
 }
+
+const PadDrivingHint: React.FC<{ manual: boolean }> = ({ manual }) => (
+  <span>
+    <kbd>RT</kbd> gaz • <kbd>LT</kbd> hamulec • <kbd>L</kbd> skręt • <kbd>A</kbd> ręczny (drift) • <kbd>B</kbd> kopnięcie
+    sprzęgła •{' '}
+    {manual && (
+      <>
+        <kbd>RB</kbd>
+        <kbd>LB</kbd> bieg w górę / w dół •{' '}
+      </>
+    )}
+    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera • <kbd>✚↑</kbd> brama
+  </span>
+);
+
+const PadWalkingHint: React.FC = () => (
+  <span>
+    <kbd>L</kbd> chodzenie (wciśnij – bieg) • <kbd>R</kbd> rozglądanie • <kbd>A</kbd> skok • <kbd>B</kbd> kucanie • trzymaj{' '}
+    <kbd>LB</kbd> – gesty • <kbd>Y</kbd> drzwi, wsiadanie, podnośnik • <kbd>✚↑</kbd> brama
+  </span>
+);
 
 export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   locked,
@@ -97,12 +119,14 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
 
   const liftAim = useLiftAim();
   const manualGearbox = useManualGearbox();
+  const padHints = usePadHints();
+  const useKey = padHints ? 'Y' : 'E';
 
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
 
   return (
     <>
-      {(locked || liftAim) && !drivingCar && <div className="walkthrough-crosshair" />}
+      {(locked || liftAim || padHints) && !drivingCar && <div className="walkthrough-crosshair" />}
 
       {isBrokenTrabant && (
         <div className="trabant-broken-banner" role="alert">
@@ -138,7 +162,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 title="Wysiądź z auta (skrót: E lub F)"
               >
                 <LogOut size={14} />
-                <span>Wysiądź z auta [E]</span>
+                <span>Wysiądź z auta [{useKey}]</span>
               </button>
               <CarAudioControls />
               <button className="btn-secondary small" onClick={onExitWalkthrough}>
@@ -202,12 +226,12 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   title="Wysiądź z auta (skrót: E lub F)"
                 >
                   <LogOut size={14} />
-                  <span>Wysiądź [E]</span>
+                  <span>Wysiądź [{useKey}]</span>
                 </button>
               </div>
 
               <div className="driving-controls-hint">
-                <span>
+                {padHints ? <PadDrivingHint manual={manualGearbox} /> : <span>
                   <span className="key-group">
                     <kbd>W</kbd>
                     <kbd>S</kbd>
@@ -228,7 +252,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     </>
                   )}
                   <kbd>C</kbd> kamera • <kbd>B</kbd> brama
-                </span>
+                </span>}
                 <div className="car-interact-actions">
                   <GearboxToggle />
                   <CarAudioControls />
@@ -238,7 +262,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     title="Przełącz kamerę: Kokpit / Zza auta (skrót: C)"
                   >
                     <Camera size={13} />
-                    <span>{drivingCameraView === 'chase' ? 'Zza auta [C]' : 'Kokpit [C]'}</span>
+                    <span>{drivingCameraView === 'chase' ? 'Zza auta' : 'Kokpit'} [{padHints ? 'X' : 'C'}]</span>
                   </button>
                   <button
                     className={`btn-secondary small ${gateOpen ? 'active' : ''}`}
@@ -273,8 +297,8 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 <Utensils size={14} />
                 <span>
                   {kebabsRemaining > 0
-                    ? `Zjedz kebaba (${kebabsRemaining}) [K]`
-                    : 'Domów kebaby [K]'}
+                    ? `Zjedz kebaba (${kebabsRemaining}) [${padHints ? 'X' : 'K'}]`
+                    : `Domów kebaby [${padHints ? 'X' : 'K'}]`}
                 </span>
               </button>
             )}
@@ -284,7 +308,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               title="Wstań z kanapy (skrót: E, F lub WASD)"
             >
               <LogOut size={14} />
-              <span>Wstań z kanapy [E]</span>
+              <span>Wstań z kanapy [{useKey}]</span>
             </button>
             <button className="btn-secondary small" onClick={onExitWalkthrough}>
               <Box size={13} />
@@ -313,7 +337,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     onClick={() => onOpenDoor(nearbyCar.id)}
                   >
                     <DoorOpen size={14} />
-                    <span>Otwórz drzwi [E]</span>
+                    <span>Otwórz drzwi [{useKey}]</span>
                   </button>
                 ) : (
                   <div className="car-interact-actions">
@@ -322,7 +346,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       onClick={() => onEnterCar(nearbyCar.id)}
                     >
                       <Car size={14} />
-                      <span>Wsiądź do auta [E]</span>
+                      <span>Wsiądź do auta [{useKey}]</span>
                     </button>
                     <button
                       className="btn-secondary small"
@@ -350,13 +374,17 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   onClick={() => onSitSofa(nearbySofa.id)}
                 >
                   <Tv size={14} />
-                  <span>Usiądź na kanapie [E]</span>
+                  <span>Usiądź na kanapie [{useKey}]</span>
                 </button>
               </div>
             )}
 
             {/* === ON-FOOT WALKTHROUGH INSTRUCTIONS === */}
-            {!locked ? (
+            {padHints ? (
+              <div className="walkthrough-mini">
+                <PadWalkingHint />
+              </div>
+            ) : !locked ? (
               <div className="walkthrough-prompt">
                 <MousePointerClick size={16} />
                 <span>

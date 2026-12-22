@@ -33,6 +33,8 @@ export interface GlbCarConfig {
   paintKeywords: string[];
   /** Optional mesh-name substrings to recolor with a fresh paint material (for single-atlas GLBs like Trabant) */
   paintMeshKeywords?: string[];
+  /** Mesh-name substrings of windows painted on an opaque atlas: made see-through like real glass */
+  glassMeshKeywords?: string[];
   /** Keep proportional width when raw model includes side mirrors */
   keepMirrorWidth?: boolean;
   /** Scale all 3 axes uniformly by targetLength / rawLength (useful for cars with roof racks) */
@@ -83,6 +85,7 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     yawOffset: 0,
     paintKeywords: [],
     paintMeshKeywords: ['karoserie', 'strecha'],
+    glassMeshKeywords: ['okna'],
     uniformScale: true,
   },
   mini_cooper_2000: {
@@ -401,14 +404,18 @@ function getOrBuildCarTemplate(
       matName.includes('glass') ||
       matName.includes('window') ||
       matName.includes('windshield') ||
-      matName.includes('vitre');
+      matName.includes('vitre') ||
+      Boolean(config.glassMeshKeywords?.some((kw) => meshName.includes(kw)));
 
     // Convert heavy MeshPhysicalMaterial (e.g. KHR_materials_transmission/specular) to fast MeshStandardMaterial
     // on non-paint parts so fragment shaders stay lightweight across 200k-tri models
     const opacity = isGlass
       ? origStd.opacity > 0.72 || origStd.opacity < 0.18
         ? 0.42
-        : origStd.opacity
+        : // The Forester's panes: dark enough to hide whoever sits behind them
+          matName.includes('windowglass') && origStd.opacity > 0.65
+          ? 0.45
+          : origStd.opacity
       : 1;
 
     const tempStd = new THREE.MeshStandardMaterial({
