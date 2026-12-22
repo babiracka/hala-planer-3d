@@ -127,3 +127,19 @@
   width: 44px;
   height: 34px;
 }
+
+.paint-shop-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 38%;
+  transform: translateX(-50%);
+  z-index: 62;
+  padding: 8px 16px;
+  background: rgba(21, 128, 61, 0.94);
+  border-radius: 999px;
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
