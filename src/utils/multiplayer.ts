@@ -1,3 +1,5 @@
+import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClock } from '../traffic/trafficSim';
+import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
 import type { RigPacket } from './trailer';
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
@@ -250,7 +252,12 @@ type WireMessage =
   | LiftStatePacket
   | PlayerKnockdownPacket
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
-  | { type: 'chat'; text: string; peerId?: string; nickname?: string };
+  | { type: 'chat'; text: string; peerId?: string; nickname?: string }
+  /**
+   * Street traffic: cars off their timetable (from the player who decides about them; the host passes them on) and,
+   * from the host, its clock and whether there is traffic at all. Older builds ignore it
+   */
+  | { type: 'traffic'; clock?: number; on?: boolean; cars?: unknown };
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -412,9 +419,41 @@ export class MultiplayerManager {
     this.envTimer = setInterval(send, 4000);
     this.envUnsub = onEnvSettingsChange(send);
     this.relayTimer = setInterval(() => this.flushRelay(), RELAY_TICK_MS);
+    const sendTraffic = () => this.broadcastFromHost(this.hostTraffic());
+    this.trafficHeartbeat = setInterval(sendTraffic, 4000);
+    this.trafficUnsub = subscribeTraffic(sendTraffic);
+    this.startTraffic();
+  }
+
+  private trafficHeartbeat: ReturnType<typeof setInterval> | null = null;
+  private trafficTimer: ReturnType<typeof setInterval> | null = null;
+  private trafficUnsub: (() => void) | null = null;
+
+  private hostTraffic(): WireMessage {
+    return { type: 'traffic', clock: trafficClock(), on: isTrafficOn() };
+  }
+
+  /** Tells the others about the cars we decide about; a guest starts once the host has shown it knows of traffic */
+  private startTraffic(): void {
+    this.trafficTimer ??= setInterval(() => {
+      const cars = this.localPeerId ? takeReports(this.localPeerId) : [];
+      if (!cars.length) return;
+      if (this.isHost) this.broadcastFromHost({ type: 'traffic', cars });
+      else if (this.hostConn?.open) this.hostConn.send({ type: 'traffic', cars } satisfies WireMessage);
+    }, 250);
+  }
+
+  private stopTraffic(): void {
+    if (this.trafficHeartbeat) clearInterval(this.trafficHeartbeat);
+    if (this.trafficTimer) clearInterval(this.trafficTimer);
+    this.trafficHeartbeat = this.trafficTimer = null;
+    this.trafficUnsub?.();
+    this.trafficUnsub = null;
+    setTrafficClock(null);
   }
 
   private stopHostTimers(): void {
+    this.stopTraffic();
     if (this.envTimer) clearInterval(this.envTimer);
     this.envTimer = null;
     if (this.relayTimer) clearInterval(this.relayTimer);
@@ -543,6 +582,7 @@ export class MultiplayerManager {
     const code = resume ? sanitizeRoomCode(resume.roomCode) : custom || generateRoomCode(6);
     this.usesCustomCode = Boolean(custom);
     this.roomCode = code;
+    enterTrafficRoom(code, true);
     this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
     if (resume) {
       this.reconnectDeadline = Date.now() + HOST_RECLAIM_MS;
@@ -577,6 +617,7 @@ export class MultiplayerManager {
     if (!opts?.resume) clearRoomSession();
     this.isHost = false;
     this.roomCode = code;
+    enterTrafficRoom(code, false);
     this.localNickname = nickname.trim() || 'Gracz';
     if (opts?.resume) {
       this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
@@ -838,6 +879,7 @@ export class MultiplayerManager {
   public disconnect(destroyDelayMs = 0): void {
     this.stopHostTimers();
     clearHostEnvState();
+    leaveTrafficRoom();
     this.damageHandler?.onRoleChange(null);
     this.clearRetryTimers();
     this.teardownPeer(destroyDelayMs);
@@ -1101,6 +1143,7 @@ export class MultiplayerManager {
         liftHeight: 0,
       } satisfies WireMessage);
       conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
+      conn.send(this.hostTraffic());
       if (this.damageHandler) {
         conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
       }
@@ -1140,6 +1183,13 @@ export class MultiplayerManager {
       const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
       this.knockdownHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'traffic') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      // Only the cars: the clock and the switch are the host's own
+      const cars = sanitizeReports(msg.cars);
+      if (!cars.length || !isTrafficOn()) return;
+      applyReports(cars);
+      this.broadcastFromHost({ type: 'traffic', cars }, senderId);
     } else if (msg.type === 'chat') {
       if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
     } else if (msg.type === 'lap_update') {
@@ -1491,6 +1541,11 @@ export class MultiplayerManager {
     } else if (msg.type === 'env_state') {
       // Host is authoritative for time of day & weather (sanitized in envState)
       applyHostEnvState(msg.env);
+    } else if (msg.type === 'traffic') {
+      if (typeof msg.clock === 'number' && Number.isFinite(msg.clock) && msg.clock > 0 && msg.clock < 1e11) setTrafficClock(msg.clock);
+      if (typeof msg.on === 'boolean') applyHostTraffic(msg.on);
+      if (msg.cars !== undefined) applyReports(sanitizeReports(msg.cars));
+      this.startTraffic();
     } else if (msg.type === 'layout') {
       // Defensive: never go back to an older revision
       if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;

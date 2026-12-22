@@ -1,3 +1,4 @@
+import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { hitsCityWall } from '../city/cityWorld';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
@@ -581,6 +582,14 @@ export function findCarToCarOverlap(
       };
     }
   }
+
+  forTrafficNear(x, z, carRadius + 3, (t) => {
+    fillRectCorners(_carB, t.x, t.z, Math.cos(t.yaw), Math.sin(t.yaw), t.width / 2, t.length / 2);
+    const mtv = obbOverlapMTV(_carA, x, z, _carB, t.x, t.z);
+    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
+      deepest = { ...mtv, otherVx: t.vx, otherVz: t.vz, otherX: t.x, otherZ: t.z, otherId: t.id };
+    }
+  });
 
   return deepest;
 }
