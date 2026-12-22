@@ -9,6 +9,7 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource } from '../../utils/carDamageParts';
 import { CarDamageRig } from './carDamageRig';
+import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import type { CarTuning } from '../../utils/carTuning';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { releaseTireStretch } from '../../utils/tireStretch';
@@ -550,7 +551,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials, damageRig } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig, bodyKit } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
@@ -613,8 +614,10 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     sprung.add(shadowProxy);
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
+    const kit = new BodyKitRig(sprung);
+    rig.attachment = kit;
 
-    return { wrapper: root, paintMaterials: paintMats, damageRig: rig };
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit };
   }, [template]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
@@ -670,7 +673,14 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     };
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
+    apply(getBodyKitMaterial());
   });
+
+  // Universal body kit (workshop): one extra mesh, none when nothing is fitted
+  useEffect(() => {
+    if (bodyKit.update(kind, tuning, bodyColor)) requestShadowMapUpdate(2);
+  }, [bodyKit, kind, tuning, bodyColor]);
+  useEffect(() => () => bodyKit.dispose(), [bodyKit]);
 
   // Free this car's stretched tyres on unmount (declared before the pose effect, which rebuilds them)
   useEffect(() => {
