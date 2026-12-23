@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cityState } from '../city/CityTiles';
+import { cityHeightAt } from '../city/cityWorld';
 import { makeGradientTexture } from '../components/NightLights';
 import { isWorldFrozen } from '../photo/photoState';
 import { ENV } from '../utils/envState';
@@ -22,6 +23,8 @@ const REACH_MOBILE = 160;
 /** Those for people on foot are small */
 const REACH_WALK = 90;
 const MOVE = 12;
+/** Laid out again this often anyway: the pavement under a post may have loaded since */
+const RELAY_MS = 3000;
 const LENS_MS = 150;
 /** The meshes stand this near the player: metres 20 km from the origin are too coarse for the GPU */
 const GRID = 256;
@@ -102,7 +105,7 @@ export const TrafficSignals: React.FC = () => {
   const root = useRef<THREE.Group>(null);
   const meshes = useRef<Meshes | null>(null);
   const mobile = useMemo(detectMobileDevice, []);
-  const laid = useRef({ x: NaN, z: NaN, ox: 0, oz: 0, next: 0, clock: NaN });
+  const laid = useRef({ x: NaN, z: NaN, ox: 0, oz: 0, next: 0, relay: 0, clock: NaN });
   const here = useRef<Head[]>([]);
 
   useEffect(() => () => { meshes.current?.dispose(); meshes.current = null; }, []);
@@ -120,11 +123,13 @@ export const TrafficSignals: React.FC = () => {
     const ms = meshes.current;
     const l = laid.current;
     const { x, z } = camera.position;
-    if (!(Math.hypot(x - l.x, z - l.z) < MOVE)) {
-      Object.assign(l, { x, z, ox: Math.round(x / GRID) * GRID, oz: Math.round(z / GRID) * GRID, next: 0 });
+    const now = performance.now();
+    if (now > l.relay || !(Math.hypot(x - l.x, z - l.z) < MOVE)) {
+      Object.assign(l, { x, z, ox: Math.round(x / GRID) * GRID, oz: Math.round(z / GRID) * GRID, next: 0, relay: now + RELAY_MS });
       root.current.position.set(l.ox, 0, l.oz);
       const reach = mobile ? REACH_MOBILE : REACH;
-      here.current = data.heads.filter((h) => Math.abs(h.x - x) < reach && Math.abs(h.z - z) < reach && Math.hypot(h.x - x, h.z - z) < (h.arm < 0 ? REACH_WALK : reach)).slice(0, MAX);
+      here.current = data.heads.filter((h) => Math.abs(h.x - x) < reach && Math.abs(h.z - z) < reach && Math.hypot(h.x - x, h.z - z) < (h.arm < 0 ? REACH_WALK : reach)).slice(0, MAX)
+        .map((h) => ({ ...h, y: cityHeightAt(h.x, h.z, h.y) }));
       ms.fixed.forEach((m) => { m.count = 0; });
       for (const h of here.current) {
         put(h.arm > 0 ? ms.masts : ms.posts, h, l.ox, l.oz, 0, 0, 0);
@@ -134,7 +139,6 @@ export const TrafficSignals: React.FC = () => {
       }
       ms.fixed.forEach((m) => { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; });
     }
-    const now = performance.now();
     if (now < l.next) return;
     l.next = now + LENS_MS;
     // Alone in photo mode the lights stay as they are, but the camera may fly on to others
