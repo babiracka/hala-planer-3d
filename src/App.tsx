@@ -84,6 +84,8 @@ import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { loadPlace, withSavedCars } from './travel/resume';
+import { ResumeFade, useResume } from './travel/useResume';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
@@ -196,14 +198,17 @@ function loadSavedInitialState(): {
 export function App() {
   const initial = useMemo(() => {
     const loaded = loadSavedInitialState();
+    // Refreshed: back to where we were. A shared layout is a fresh start
+    const place = loaded.fromUrl ? null : loadPlace();
+    if (place) loaded.objects = withSavedCars(loaded.objects, place);
     setAllLiftRestHeights(loaded.objects);
-    return loaded;
+    return { ...loaded, place };
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
   objectsRef.current = objects;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('3d');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
@@ -260,7 +265,7 @@ export function App() {
   const [kebabsRemaining, setKebabsRemaining] = useState<number>(3);
   const [eatKebabSeq, setEatKebabSeq] = useState<number>(0);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
-    detectMobileDevice() ? 'chase' : 'cockpit'
+    initial.place?.view ?? (detectMobileDevice() ? 'chase' : 'cockpit')
   );
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 16 players, serverless on Vercel) ===
@@ -277,7 +282,7 @@ export function App() {
     }
   }
   const [mpOpen, setMpOpen] = useState<boolean>(
-    () => Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)
+    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !(initial.place && detectMobileDevice())
   );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
   const [mpError, setMpError] = useState<string | null>(null);
@@ -350,6 +355,7 @@ export function App() {
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
   const mpConnectingRef = useRef(false);
+  const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
   function clearJoinTimeout() {
@@ -369,6 +375,7 @@ export function App() {
   // Guest lost the host (or is rejoining after its own reload): the host's layout will replace ours
   // once it's back, so local edits made meanwhile are dropped rather than merged.
   function beginRoomResync() {
+    if (!awaitingRoomLayoutRef.current) savePlaceRef.current();
     clearJoinTimeout(); // the manager has its own, longer deadline while reconnecting
     awaitingRoomLayoutRef.current = true;
     pendingEditsRef.current = [];
@@ -976,6 +983,34 @@ export function App() {
     }
   }, [cameraMode, seatedCarId]);
 
+  // Driven cars where they are, not where their drivers got in
+  const getLiveObjects = useCallback(() => {
+    const now = withLiveLiftHeights(objectsRef.current);
+    return now.reduce((all, o) => {
+      const live = rig.load === o.id ? null : getLiveCarPose(o.id);
+      return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
+    }, now);
+  }, [getLiveCarPose]);
+
+  const { dark: resuming, saveNow } = useResume({
+    place: initial.place,
+    cameraMode,
+    view: drivingCameraView,
+    seatedCarId,
+    room: () => {
+      if (resumeRoomSessionRef.current || mpConnectingRef.current || awaitingRoomLayoutRef.current) return 'wait';
+      return mpManagerRef.current?.isInRoom() ? 'in' : 'solo';
+    },
+    objects: () => objectsRef.current,
+    liveObjects: getLiveObjects,
+    enterCar: handleEnterCar,
+    claimSeat: (carId) => mpManagerRef.current?.claimSeat(carId),
+    onUnreachable: () => {
+      if (!loadRoomSession()) editObjects((prev) => bringTrailerHome(parkAwayCarsAtHome(prev)));
+    },
+  });
+  savePlaceRef.current = saveNow;
+
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
     const manager = new MultiplayerManager({
@@ -1197,14 +1232,7 @@ export function App() {
     }, 0);
 
     // Reload / close: drop the connection at once (frees the host's id, guests notice immediately)
-    // Driven cars go into the host's snapshot where they are, not where their drivers got in.
-    const onPageHide = () =>
-      manager.releaseForUnload({
-        objects: withLiveLiftHeights(objectsRef.current).reduce((all, o) => {
-          const live = rig.load === o.id ? null : getLiveCarPose(o.id);
-          return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
-        }, withLiveLiftHeights(objectsRef.current)),
-      });
+    const onPageHide = () => manager.releaseForUnload({ objects: getLiveObjects() });
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted && loadRoomSession()) window.location.reload();
     };
@@ -1219,7 +1247,7 @@ export function App() {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast, settleReleasedCar, getLiveCarPose, handleParkCar]);
+  }, [showToast, settleReleasedCar, getLiveObjects, handleParkCar]);
 
   // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
   usePlayerPresence({
@@ -1688,6 +1716,7 @@ export function App() {
 
       <main className="viewport-wrap">
         <CityHud />
+        <ResumeFade on={resuming} />
         {!isMobileDriving && (
           <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
             <span ref={fpsRef}>60 FPS</span>

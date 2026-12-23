@@ -122,6 +122,7 @@ import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } 
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
+import { offerPlace, takeLook } from '../travel/resume';
 import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
@@ -921,7 +922,8 @@ const WalkthroughController: React.FC<{
     if (blocked || !isCityReady(to.x, to.z, ARRIVAL_RADIUS)) {
       if (!blocked && !isTeleportLate()) return;
       clearTeleport();
-      showCityNotice(blocked ?? 'Nie udało się wczytać tego miejsca');
+      if (to.onFail) to.onFail();
+      else showCityNotice(blocked ?? 'Nie udało się wczytać tego miejsca');
       return;
     }
     clearTeleport();
@@ -952,11 +954,14 @@ const WalkthroughController: React.FC<{
     } else {
       const at: [number, number] = [0, 0];
       const step = to.skip ? 1.6 : 0;
+      // On the bridge or under it, as before
+      if (to.exact) trackCityLevel(to.x, to.z, to.exact.y);
       const found = findStandSpot(to.x + Math.cos(to.skip ?? 0) * step, to.z + Math.sin(to.skip ?? 0) * step, gateOpenRef.current, at);
       const [x, z] = at;
       const inCity = !isOnSite(x, z) && !isAway(x, z);
-      if (!found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)))) {
-        return showCityNotice('W pobliżu nie ma gdzie stanąć');
+      const bad = to.exact ? inCity && !isCityOpen(x, z) : !found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)));
+      if (bad) {
+        return to.onFail ? to.onFail() : showCityNotice('W pobliżu nie ma gdzie stanąć');
       }
       if (sittingSofaIdRef.current) {
         preSitPosRef.current = null;
@@ -998,6 +1003,28 @@ const WalkthroughController: React.FC<{
     requestShadowMapUpdate(3);
     finishTripHome();
   }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome, moveDrivenCar]);
+
+  /** Where we are, to come back to after a refresh. Not while flying or on Bogdan's trailer */
+  useEffect(() => offerPlace(() => {
+    if (isLocalKnockedDown() || isBogdanCarryingPlayer()) return null;
+    const ds = driveState.current;
+    const seat = { yaw: lookOffsetYaw.current, pitch: pitch.current, awayCarId: awayCarId.current };
+    if (ds.carId) {
+      const y = ds.roadReady ? ds.roadY : getGroundY(ds.x, ds.z);
+      noteCarLevel(ds.carId, y);
+      return { mode: 'drive', carId: ds.carId, x: ds.x, z: ds.z, y, rotY: ds.rotY, ...seat };
+    }
+    const at = ridePose.current;
+    if (rideRef.current) {
+      const { carId } = rideRef.current;
+      const y = carGroupRefs.current[carId]?.position.y ?? 0;
+      return at.kind ? { mode: 'ride', carId, x: at.x, z: at.z, y, rotY: at.rotY, ...seat } : null;
+    }
+    // In photo mode the camera is off on its own, we stand where we were
+    if (photo.active) return null;
+    const { x, z } = getGestureEye()?.eye ?? camera.position;
+    return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
+  }), [camera, carGroupRefs]);
 
   /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
@@ -1591,6 +1618,13 @@ const WalkthroughController: React.FC<{
     if (jump) {
       if (isLocalKnockedDown()) clearTeleport();
       else carryOutTeleport(jump);
+    }
+    // Back after a refresh: look the way we did
+    const look = takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null);
+    if (look) {
+      (look.carId ? lookOffsetYaw : yaw).current = look.yaw;
+      pitch.current = look.pitch;
+      awayCarId.current = look.awayCarId;
     }
     const drivenId = driveState.current.carId;
     if (drivenId) {
