@@ -1,6 +1,8 @@
 import { POZNAN_ORIGIN } from '../city/bounds';
 import { S67, S67_EXIT_X, S67_LINKS, S67_STEP, S67_Y, s67Offset, s67SampleAtX } from '../utils/s67';
 import { POZNAN_ACCESS_X } from '../utils/poznanTrack';
+import { planRoute, planSlots, type RoutePlan } from './signalPlan';
+import { loadSignals, stopLines } from './signals';
 
 /**
  * Routes of the traffic: closed loops of lane centrelines with a timetable. Where a car is follows from the time
@@ -27,6 +29,8 @@ export interface Route {
   s67: boolean;
   /** Boxes round every CHUNK points: x0, z0, x1, z1 */
   boxes: Float32Array;
+  /** Where and how long it waits at traffic lights; null = there are none */
+  plan: RoutePlan | null;
 }
 export const CHUNK = 64;
 const MAX_STEP = 12;
@@ -36,7 +40,7 @@ const BRAKING = 2.2;
 
 type Pt = [x: number, z: number, y: number, left: number, v: number];
 
-function makeRoute(src: Pt[], headway: number, s67: boolean): Route {
+export function makeRoute(src: Pt[], headway: number, s67: boolean): Route {
   const count = src.length;
   let n = 1;
   const parts = src.map((p, i) => {
@@ -93,7 +97,7 @@ function makeRoute(src: Pt[], headway: number, s67: boolean): Route {
     }
     boxes.set([x0, z0, x1, z1], c);
   }
-  return { n, x, z, y, left, v, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), s67, boxes };
+  return { n, x, z, y, left, v, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), s67, boxes, plan: null };
 }
 
 /** Up to the exit for Tor Poznań, round on its access road, back down and round again at the end of Reja street */
@@ -131,7 +135,7 @@ function makeS67(): Route {
 }
 
 /** The raw points of every route; making the routes out of them is spread over a few frames */
-function decodeCity(buf: ArrayBuffer): Pt[][] {
+export function decodeCity(buf: ArrayBuffer): Pt[][] {
   const d = new DataView(buf);
   let o = 4;
   return Array.from({ length: d.getUint32(0, true) }, () => {
@@ -158,14 +162,20 @@ export function loadRoutes(): void {
   if (requested) return;
   requested = true;
   if (!routes.length) routes.push(makeS67());
-  fetch(`${import.meta.env.BASE_URL}traffic-city.bin`)
-    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
-    .then((b) => {
+  // Not without the lights: the timetable has to be the same for everybody
+  Promise.all([
+    fetch(`${import.meta.env.BASE_URL}traffic-city.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
+    loadSignals(),
+  ])
+    .then(([b, { junctions }]) => {
       const todo = decodeCity(b);
       const next = () => {
         const pts = todo.shift();
         if (!pts) { ready = true; return; }
-        routes.push(makeRoute(pts, 10, false));
+        const route = makeRoute(pts, 10, false);
+        route.plan = planRoute(route, stopLines(), junctions, routes.length, CHUNK);
+        if (route.plan) route.slots = planSlots(route.plan);
+        routes.push(route);
         window.setTimeout(next, 30);
       };
       next();

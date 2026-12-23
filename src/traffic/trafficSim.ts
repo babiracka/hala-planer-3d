@@ -11,6 +11,7 @@ import { resolveAwayBarriers, s67DeckY } from '../utils/s67';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { COLORS, MODELS } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
+import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
 import { CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
 
 /**
@@ -18,6 +19,9 @@ import { CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from
  * so all players see the same cars without sending them. The only thing kept per car is how late it is (`lag`):
  * braking lets it grow, driving a little faster works it off again. A car that was hit leaves the timetable, slides
  * to a stop, and later drives on or disappears.
+ *
+ * Waiting at traffic lights is part of the timetable (signalPlan.ts), so nobody gets late there. Only a car that is
+ * late already looks at the lights itself.
  *
  * Only the cars around the player exist, up to a limit. In a room the player nearest to a car decides about its
  * braking, and whoever hit it about where it slides; the others follow (`takeReports`, `applyReport`).
@@ -35,9 +39,12 @@ export interface TrafficCar {
   color: number;
   width: number;
   length: number;
-  /** Seconds behind the timetable */
+  /** Where the timetable has it: seconds of driving from the start of the route, and speed as a part of the usual one */
+  tau: number;
+  plan: number;
+  /** Seconds of driving behind the timetable */
   lag: number;
-  /** Speed as a part of the timetable's */
+  /** Speed as a part of the usual one */
   rate: number;
   want: number;
   /** Centre, height above the yard of the hall, heading, tilt */
@@ -54,6 +61,8 @@ export interface TrafficCar {
   /** A tram or train runs through it: neither drawn nor solid meanwhile */
   ghost: boolean;
   waited: number;
+  /** Waits at a red light, or behind somebody who does */
+  queued: boolean;
   /** Has waited for other traffic long enough: drives through it until then */
   pushyUntil: number;
   /** When somebody else last told us about it (s) */
@@ -112,16 +121,32 @@ function makeCar(ri: number, slot: number): TrafficCar {
   const m = hash(key, 2);
   const model = m < 0.32 ? 0 : m < 0.62 ? 1 : m < 0.87 ? 2 : 3;
   const car: TrafficCar = {
-    key, id: `traffic:${key}`, route, slot, lane: hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
-    width: MODELS[model].width, length: MODELS[model].length, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
-    braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, ghost: false, waited: 0, pushyUntil: 0, toldAt: -Infinity, dist: 0,
+    key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
+    width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
+    braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, pushyUntil: 0, toldAt: -Infinity, dist: 0,
     at: { x: 0, z: 0, y: 0, v: 0, i: 0 },
   };
+  keepTime(car);
+  car.rate = car.plan;
   placeInLane(car, 0);
   return car;
 }
 
-const tauOf = (c: TrafficCar): number => slotTime(c.route, c.slot, c.key) - c.lag;
+const due = { tau: 0, rate: 1 };
+/** Where the timetable has it now */
+function keepTime(c: TrafficCar): void {
+  if (!c.route.plan) { c.tau = slotTime(c.route, c.slot, c.key); return; }
+  planAt(c.route.plan, c.slot, c.route.period, now, due);
+  c.tau = due.tau;
+  c.plan = due.rate;
+}
+const tauOf = (c: TrafficCar): number => c.tau - c.lag;
+/** And in a moment, as far as one can tell */
+function tauIn(c: TrafficCar, ahead: number, least: number): number {
+  if (!c.route.plan || c.lag !== 0) return tauOf(c) + (c.queued ? 0 : ahead * Math.max(least, c.rate));
+  planAt(c.route.plan, c.slot, c.route.period, now + ahead, due);
+  return due.tau;
+}
 const front: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const rear: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 
@@ -180,6 +205,28 @@ function scan(view: TrafficView): void {
       const dz = Math.max(r.boxes[b + 1] - view.z, 0, view.z - r.boxes[b + 3]);
       if (dx * dx + dz * dz > reach * reach) continue;
       const first = (b / 4) * CHUNK;
+      const consider = (slot: number, tau: number): void => {
+        const key = ri * KEY + slot;
+        probe.i = first;
+        pointAt(r, tau, 0, probe);
+        const [px, pz] = [probe.x - view.x, probe.z - view.z];
+        const d = Math.hypot(px, pz);
+        if (d > reach) return;
+        const rank = hash(key, 5);
+        ranks.push(rank);
+        const hidden = d > view.fogFar * 0.93 || (d > BEHIND && px * view.fx + pz * view.fz < 0);
+        if (hidden || (!filled && d > firstFillMin(probe.v))) found.push({ ri, slot, rank });
+      };
+      const free = (key: number): boolean => !cars.has(key) && !((gone.get(key) ?? 0) > now);
+      if (r.plan) {
+        const plan = r.plan;
+        slotsOn(plan, b / 4, now, (slot) => {
+          if (!free(ri * KEY + slot)) return;
+          planAt(plan, slot, r.period, now, due);
+          consider(slot, due.tau);
+        });
+        continue;
+      }
       const t0 = r.t[first];
       const t1 = r.t[Math.min(r.n - 1, first + CHUNK)];
       // Slots that pass here now: their time, modulo the period, lies between t0 and t1
@@ -188,16 +235,7 @@ function scan(view: TrafficView): void {
         const slot = ((k % r.slots) + r.slots) % r.slots;
         const key = ri * KEY + slot;
         const tau = slotTime(r, slot, key) % r.period;
-        if (tau < t0 || tau >= t1 || cars.has(key) || (gone.get(key) ?? 0) > now) continue;
-        probe.i = first;
-        pointAt(r, tau, 0, probe);
-        const [px, pz] = [probe.x - view.x, probe.z - view.z];
-        const d = Math.hypot(px, pz);
-        if (d > reach) continue;
-        const rank = hash(key, 5);
-        ranks.push(rank);
-        const hidden = d > view.fogFar * 0.93 || (d > BEHIND && px * view.fx + pz * view.fz < 0);
-        if (hidden || (!filled && d > firstFillMin(probe.v))) found.push({ ri, slot, rank });
+        if (tau >= t0 && tau < t1 && free(key)) consider(slot, tau);
       }
     }
   }
@@ -274,6 +312,7 @@ export function blocksTrack(x: number, z: number, y: number): boolean {
 }
 
 const COMFORT = 4.5;
+const HARD = 7;
 const path: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const sameLevel = (a: number, b: number): boolean => !(Math.abs(a - b) > 2.2);
 
@@ -281,25 +320,35 @@ const sameLevel = (a: number, b: number): boolean => !(Math.abs(a - b) > 2.2);
 function look(c: TrafficCar): number {
   const v = c.at.v * c.rate;
   const reach = Math.min(110, 9 + c.at.v * 0.6 + (Math.max(v, c.at.v * 0.5) ** 2) / (2 * COMFORT));
-  const near: Array<{ o: Obstacle; traffic: boolean }> = [];
-  for (const o of obstacles) if (Math.hypot(o.x - c.x, o.z - c.z) < reach + 4 && sameLevel(o.y, c.y)) near.push({ o, traffic: false });
+  const near: Array<{ o: Obstacle; traffic: TrafficCar | null }> = [];
+  for (const o of obstacles) if (Math.hypot(o.x - c.x, o.z - c.z) < reach + 4 && sameLevel(o.y, c.y)) near.push({ o, traffic: null });
   const pushy = c.pushyUntil > now;
   let allowed = Infinity;
+  let atRed = false;
   const crossing: TrafficCar[] = [];
   cars.forEach((t) => {
     if (t === c || t.leaving || Math.hypot(t.x - c.x, t.z - c.z) > reach + 4 || !sameLevel(t.y, c.y)) return;
     if (pushy && !t.hit) return;
-    near.push({ o: { x: t.x, z: t.z, y: t.y, cos: Math.cos(t.yaw), sin: Math.sin(t.yaw), hw: t.width / 2, hl: t.length / 2, vx: t.vx, vz: t.vz }, traffic: true });
+    near.push({ o: { x: t.x, z: t.z, y: t.y, cos: Math.cos(t.yaw), sin: Math.sin(t.yaw), hw: t.width / 2, hl: t.length / 2, vx: t.vx, vz: t.vz }, traffic: t });
     if (!t.hit && Math.cos(t.yaw - c.yaw) < 0.85 && t.key < c.key) crossing.push(t);
   });
-  if (!near.length) return Infinity;
   const tau = tauOf(c);
+  // On time it goes by its timetable. Late, it has to look: the next light that says stop, as driving time from here
+  let red = Infinity;
+  if (c.route.plan && c.lag !== 0) for (const s of c.route.plan.stops) {
+    let far = (((s.tau - tau) % c.route.period) + c.route.period) % c.route.period;
+    if (far > c.route.period - 0.25) far = 0;
+    if (far > 14 || far > red) continue;
+    const light = lightAt(s.junction, s.group, now);
+    if (light !== GREEN && (light < GREEN || v * v < 2 * COMFORT * far * c.at.v) && v * v < 2 * HARD * (far * c.at.v + 1.5)) red = far;
+  }
+  if (!near.length && red === Infinity) { c.queued = false; c.waited = 0; return Infinity; }
   path.i = c.at.i;
   let [px, pz] = [c.x, c.z];
   let way = 0;
-  let forTraffic = false;
-  const limit = (gap: number, along: number, traffic: boolean): void => {
-    const g = gap - 2.2;
+  let forTraffic: TrafficCar | null = null;
+  const limit = (gap: number, along: number, traffic: TrafficCar | null): void => {
+    const g = gap - (traffic?.queued ? 0.5 : 2.2);
     const a = g <= 0 ? Math.max(0, along - 1) : Math.sqrt(Math.max(0, along) ** 2 + 2 * COMFORT * g);
     if (a < allowed) { allowed = a; forTraffic = traffic; }
   };
@@ -325,27 +374,36 @@ function look(c: TrafficCar): number {
       if (way < c.length / 2 && (o.x - c.x) * ux + (o.z - c.z) * uz < 0.5) continue;
       limit(way - c.length / 2 - side, o.vx * ux + o.vz * uz, traffic);
     }
-    if (allowed < Infinity) break;
+    // The light also counts for those behind somebody who still gets past it
+    if (allowed < Infinity && red === Infinity) break;
+    if (time - tau >= red) {
+      const g = way - (time - tau - red) * path.v - 0.3;
+      const a = g <= 0 ? 0 : Math.sqrt(2 * COMFORT * g);
+      if (a < allowed) { allowed = a; atRed = true; forTraffic = null; }
+      break;
+    }
   }
   // Cars from other streets, by where both will be in a moment: the lower number goes first
   for (const t of crossing) {
-    const other = tauOf(t);
     for (let k = 1; k <= 7; k++) {
       const ahead = k * 0.45;
       path.i = c.at.i;
-      pointAt(c.route, tau + ahead, c.lane, path);
+      pointAt(c.route, c.route.plan && c.lag === 0 ? tauIn(c, ahead, 1) : tau + ahead, c.lane, path);
       const [ax, az] = [path.x, path.z];
       path.i = t.at.i;
-      pointAt(t.route, other + ahead * Math.max(0.3, t.rate), t.lane, path);
+      pointAt(t.route, tauIn(t, ahead, 0.3), t.lane, path);
       const [dx, dz] = [path.x - ax, path.z - az];
       const [sin, cos] = [Math.sin(c.yaw), Math.cos(c.yaw)];
       const across = Math.abs(Math.sin(t.yaw - c.yaw));
       if (Math.abs(dx * cos - dz * sin) > 1.2 + across * 2.3 + (1 - across) * 0.9 || Math.abs(dx * sin + dz * cos) > 2.6 + (1 - across) * 2.3) continue;
-      limit(Math.hypot(ax - c.x, az - c.z) - 5.5, 0, true);
+      limit(Math.hypot(ax - c.x, az - c.z) - 5.5, 0, t);
       break;
     }
   }
-  c.waited = forTraffic && allowed < 0.6 && v < 1 ? c.waited + 0.1 : 0;
+  // Read through a function: it was set in one
+  const behind = ((): TrafficCar | null => forTraffic)();
+  c.queued = v < 1.5 && ((atRed && allowed < 1.5) || (c.route.plan !== null && c.lag === 0 && c.plan < 0.05) || (allowed < 1 && behind !== null && behind.queued));
+  c.waited = behind && !c.queued && allowed < 0.6 && v < 1 ? c.waited + 0.1 : 0;
   // Everybody waits for everybody: somebody has to go
   if (c.waited > 5 + hash(c.key, 6) * 3) { c.waited = 0; c.pushyUntil = now + 3; }
   return allowed;
@@ -358,16 +416,24 @@ function look(c: TrafficCar): number {
 function drive(c: TrafficCar, dt: number, following: boolean): void {
   const v = Math.max(2, c.at.v);
   // Late ones hurry a little, early ones take it easy
-  const usual = c.lag > 0.05 ? 1.12 : c.lag < -0.05 ? 0.9 : 1;
+  const due = c.plan;
+  if (!following && c.lag === 0 && c.route.plan && c.want >= due - 0.02) {
+    c.braking = due < c.rate - 1e-4 || due < 0.05;
+    c.rate = due;
+    placeInLane(c, dt);
+    return;
+  }
+  const usual = c.lag > 0.05 ? Math.min(c.lag > 5 ? 1.18 : 1.12, due + Math.sqrt((5 * c.lag) / v)) : c.lag < -0.05 ? due * 0.9 : due;
   const want = Math.min(usual, c.want);
   c.braking = c.rate > want + 0.04 || (c.rate < 0.05 && want < 0.05);
   if (!following) {
     if (want < c.rate) c.rate = Math.max(want, c.rate - (dt * (c.want < 0.3 ? 9 : 6)) / v);
     else c.rate = Math.min(want, c.rate + (dt * 2) / v);
   }
-  const lag = c.lag + (1 - c.rate) * dt;
-  c.lag = Math.abs(c.lag) < 0.06 && Math.abs(c.rate - 1) < 0.13 && want >= 0.9 ? 0 : lag;
-  if (c.lag === 0) c.rate = 1;
+  const lag = c.lag + (due - c.rate) * dt;
+  // Back on time; standing, a jump would show
+  c.lag = Math.abs(c.lag) < (due > 0.5 ? 0.06 : 0.006) && Math.abs(c.rate - due) < 0.13 && want >= due - 0.1 ? 0 : lag;
+  if (c.lag === 0) c.rate = due;
   if (c.off) {
     c.off.k = Math.max(0, c.off.k - (dt * (0.1 + c.rate)) / 3);
     if (c.off.k === 0) c.off = null;
@@ -458,6 +524,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   const looking = now >= nextLook || nextLook - now > 1;
   if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); }
   cars.forEach((c) => {
+    keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
     if (c.leaving) {
       // Out of sight at once, else it shrinks away
@@ -472,8 +539,8 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
     }
     const told = now - c.toldAt < 1.2;
     // Its place in the lane waits meanwhile where it was hit
-    if (c.hit) { c.lag += dt; slide(c, c.hit, dt); return; }
-    if (looking && !told) c.want = Math.min(1.12, look(c) / Math.max(2, c.at.v));
+    if (c.hit) { c.lag += dt * c.plan; slide(c, c.hit, dt); return; }
+    if (looking && !told) c.want = Math.min(1.18, look(c) / Math.max(2, c.at.v));
     drive(c, dt, told);
     if (c.lag > MAX_LAG) c.leaving = true;
   });
