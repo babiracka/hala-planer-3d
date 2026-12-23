@@ -8,7 +8,7 @@ import { markReflectorDirty } from '../utils/renderControl';
 import { sampleSky, type Rgb } from '../utils/atmosphere';
 import { NIGHT_HORIZON_GAIN, neutralToneMap } from '../utils/dayCycle';
 import { SKY_UNIFORMS } from '../utils/skyUniforms';
-import { pickSkyTier, type SkyTier } from '../utils/skyQuality';
+import { currentSky, pickSkyTier, type SkyTier } from '../utils/skyQuality';
 import { SkyDome } from './SkyDome';
 import { SceneEnvironment } from './SceneEnvironment';
 
@@ -102,6 +102,7 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
   const baseL0 = useMemo(() => new THREE.Vector3(), []);
   const [tier, setTier] = useState<SkyTier>(() => pickSkyTier(gl));
   const onTier = useCallback((t: SkyTier) => setTier(t), []);
+  currentSky.tier = tier;
   const fog = useMemo(() => new THREE.Fog('#cfe0f0', 150, 480), []);
   const background = useMemo(() => new THREE.Color('#c8dcf0'), []);
   const show2D = cameraMode === '2d';
