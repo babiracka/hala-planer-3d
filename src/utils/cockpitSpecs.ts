@@ -1,4 +1,6 @@
 import { packTable, type PackCar } from '../data/packCar';
+import { PACK_DIALS } from '../data/packDials';
+import type { PackCarKind } from '../data/packCars';
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import { AtlasRegion, BakedParts, CockpitKit, DashShape, Vec3 } from './cockpitKit';
@@ -1413,8 +1415,8 @@ const MAZDA_NA_STOCK: CockpitSpec = {
   },
 };
 
-/** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors are ours */
-function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
+/** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors and dials are ours */
+function ownCabin(kind: PackCarKind, { mirror, livery, width, hp, rpm }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
   const eye: Vec3 = [x, y + 0.27, z - 0.5];
   const box: CutBox = mirror ? [...mirror] : [width / 2 - 0.05, width / 2 + 0.3, y, y + 0.45, z + 0.1, z + 0.6];
   const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
@@ -1428,6 +1430,8 @@ function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, 
     dash: { ...E46.dash, points: E46.dash.points.map((p) => ({ ...p, z: p.z + z - E46.wheel.pos[2] })) },
     shell: {
       ...E46.shell, trim: /^$/, lineBody: true, lineAlso: livery ? /^part/ : undefined, doorMirror: box,
+      // A piece of its bodywork stands in front of the instruments
+      cutPaint: kind === 'dodge_charger_policja' ? [[-0.65, 0.65, 0.45, 1.02, 0.6, 0.8]] : undefined,
       // The model's own inside mirror
       cut: [[-0.17, 0.17, eye[1] - 0.02, eye[1] + 0.24, eye[2] + 0.35, eye[2] + 0.95]],
       beltY: y + 0.1, floorY: y - 0.5,
@@ -1436,7 +1440,24 @@ function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, 
       ...E46.mirrors,
       center: { ...E46.mirrors.center, pos: [0, eye[1] + 0.1, eye[2] + 0.62] }, left: glass(1, E46.mirrors.left), right: glass(-1, E46.mirrors.right),
     },
-    build: (k, _dials, spec) => mirrorHousings(k, spec),
+    art: {
+      ...E46.art,
+      dial: { face: '#0b0c0f', ink: '#eef2f6', accent: '#59616b' },
+      maxSpeed: hp < 200 ? 220 : hp < 450 ? 280 : 340, speedStep: 20,
+      maxRpm: Math.ceil(rpm / 1000 + 0.3), redFrom: Math.floor(rpm / 500) / 2,
+    },
+    needle: '#ff4a2a',
+    build: (k, dials, spec) => {
+      mirrorHousings(k, spec);
+      const own = PACK_DIALS[kind];
+      if (!own) return;
+      // The pack put a picture of an engine bay on the instruments of the A4
+      if (kind === 'audi_a4_2019') k.at([0.363, 0.876, 0.604], [own.speed[3], 0, 0], () => k.slab(0.33, 0.125, 0.004, 0.02, [0, 0, 0], '#0b0c0f'));
+      for (const region of ['speed', 'rpm'] as const) {
+        const d = own[region];
+        if (d) k.at([d[0], d[1], d[2]], [d[3], 0, 0], () => dials.dial(region, 0, 0, d[4]));
+      }
+    },
   };
 }
 
@@ -1487,7 +1508,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_929_hb: HB929,
   lexus_is200: IS200,
   honda_nsx: NSX,
-  ...packTable((c) => (c.wheel ? ownCabin(c, c.wheel) : borrowedE46(c))),
+  ...packTable((c, kind) => (c.wheel ? ownCabin(kind, c, c.wheel) : borrowedE46(c))),
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

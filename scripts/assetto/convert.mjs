@@ -236,6 +236,47 @@ async function splitDrawnOn(meshes, textures) {
   return out;
 }
 
+/** Lamps that are only a dark patch of the bodywork's texture: cuts what lies inside the boxes (car space, left side, m) out as red lenses */
+function cutTailLamps(meshes, boxes) {
+  const planes = (b) => b.map((at, i) => ({ axis: i >> 1, at, sign: i % 2 ? -1 : 1 }));
+  const all = boxes.flatMap((b) => [b, [-b[1], -b[0], ...b.slice(2)]]).map(planes);
+  return meshes.flatMap((m) => {
+    if (!/^(lakier|inne)$/.test(m.category)) return [m];
+    const { idx, uv } = m.geometry;
+    const lists = [[m.geometry.pos, 3], [m.geometry.nrm, 3], ...(uv ? [[uv, 2]] : [])].map(([list, size]) => [Array.from(list), size]);
+    const pos = lists[0][0];
+    const [lamp, rest] = [[], []];
+    const mix = (a, b, t) => {
+      for (const [list, size] of lists) for (let k = 0, [p, q] = [a * size, b * size]; k < size; k++) list.push(list[p + k] * (1 - t) + list[q + k] * t);
+      return pos.length / 3 - 1;
+    };
+    const fan = (poly, to) => { for (let k = 1; k + 1 < poly.length; k++) to.push(poly[0], poly[k], poly[k + 1]); };
+    for (let t = 0; t < idx.length; t += 3) {
+      const tri = [idx[t], idx[t + 1], idx[t + 2]];
+      const box = all.find((ps) => ps.every(({ axis, at, sign }) => tri.some((i) => (pos[i * 3 + axis] - at) * sign > 0)));
+      let poly = tri;
+      const off = [];
+      for (const { axis, at, sign } of box ?? []) {
+        const [on, out] = [[], []];
+        poly.forEach((a, n) => {
+          const b = poly[(n + 1) % poly.length];
+          const [da, db] = [a, b].map((i) => (pos[i * 3 + axis] - at) * sign);
+          (da >= 0 ? on : out).push(a);
+          if (da >= 0 !== db >= 0) { const c = mix(a, b, da / (da - db)); on.push(c); out.push(c); }
+        });
+        off.push(out);
+        poly = on;
+        if (poly.length < 3) break;
+      }
+      if (box && poly.length >= 3) { fan(poly, lamp); for (const p of off) fan(p, rest); } else rest.push(...tri);
+    }
+    if (!lamp.length) return [m];
+    const [p, n, u] = lists.map(([list]) => Float32Array.from(list));
+    const geometry = { ...m.geometry, pos: p, nrm: n, ...(u ? { uv: u } : {}) };
+    return [cutOf(m, rest, m.category, { geometry }), cutOf(m, lamp, 'lampa_czerwona', { geometry, material: { ...m.material, maps: new Map() } })].filter((x) => x.geometry.idx.length);
+  });
+}
+
 /** Traffic cars: tyre and rim are one mesh. The outer ring of every wheel is the tyre */
 function splitTyres(meshes, wheelOf) {
   const boxes = new Map();
@@ -389,7 +430,7 @@ export async function convert(modDir, outDir, options = {}) {
   if (options.traffic) sorted.kept = splitTyres(sorted.kept, (m) => m.path.findIndex((n) => /^WHEEL_/i.test(n.name)));
   if (options.traffic) sorted.kept = splitSteering(sorted.kept);
   if (options.traffic === 'drawn') sorted.kept = await splitDrawnOn(sorted.kept, textures);
-  const { kept } = sorted;
+  let { kept } = sorted;
   if (!kept.length) throw new Error('W modelu nie ma żadnej widocznej siatki.');
   for (const name of overrides.unused()) warnings.push(`Plik poprawek: nic nie pasuje do "${name}".`);
 
@@ -404,6 +445,7 @@ export async function convert(modDir, outDir, options = {}) {
   const size = raw.getSize(new THREE.Vector3());
   if (size.z < 2 || size.z > 8) warnings.push(`Auto ma ${r3(size.z)} m długości: popraw skalę opcją --skala.`);
 
+  if (options.tailLamps) kept = cutTailLamps(kept, options.tailLamps);
   const byCategory = (c) => kept.filter((m) => m.category === c);
   const wheels = measureWheels(byCategory('opona'), byCategory('felga'));
   if (!wheels || wheels.wheels.some((w) => !w.ok)) warnings.push('Gra nie znajdzie czterech kół (nie będą się kręcić). Wskaż materiał opon w pliku poprawek.');

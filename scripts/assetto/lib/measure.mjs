@@ -53,7 +53,7 @@ export function measureLamps(byCategory, top = Infinity) {
     head: lampBox(front, ([x, y, z]) => x > 0.15 && z > 0.5 && y < top),
     tail: lampBox(rear, ([x, y, z]) => x > 0.15 && z < -0.5 && y < top),
     stop: lampBox(red, ([x, , z]) => Math.abs(x) <= 0.15 && z < -0.3),
-    reverse: lampBox(white, ([x, , z]) => x > 0.05 && z < -0.5),
+    reverse: lampBox(white, ([x, y, z]) => x > 0.05 && z < -0.5 && y < top),
   };
 }
 

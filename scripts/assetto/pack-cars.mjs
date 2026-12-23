@@ -38,7 +38,7 @@ const CARS = {
   fiat_toro: ['fiat_toro', 'Fiat Toro 2.0 Multijet', 'Toro', 4.92, 170, 1870, 'AWD', 190, 9, 'i4d', 4700, [225, 60, 18], '#7d1f22'],
   fiat_ducato: ['fiat_ducato', 'Fiat Ducato 2.3 Multijet', 'Ducato', 5.41, 140, 1980, 'FWD', 155, 6, 'i4d', 4500, [225, 70, 15], '#e9e9e6', { forward: 0.42, up: 0.46 }],
   audi_rs6_policja: ['audi_police', 'Audi RS6 Avant (Polizei)', 'RS6 Polizei', 4.99, 600, 2075, 'AWD', 280, 8, 'v8t', 6800, [285, 35, 20], '#d9dce0', { materials: LIVERY }],
-  mercedes_sprinter_policja: ['mercedes_police', 'Mercedes Sprinter (policja)', 'Sprinter policja', 5.93, 190, 2600, 'RWD', 160, 7, 'v6d', 4600, [235, 65, 16], '#d9dce0', { materials: LIVERY }],
+  mercedes_sprinter_policja: ['mercedes_police', 'Mercedes Sprinter (policja)', 'Sprinter policja', 5.93, 190, 2600, 'RWD', 160, 7, 'v6d', 4600, [235, 65, 16], '#d9dce0', { materials: LIVERY, tailLamps: [[0.855, 1, 0.76, 1.29, -3, -2.75]] }],
   dodge_charger_policja: ['dodge_charger_us_police_np', 'Dodge Charger Pursuit (police)', 'Charger police', 5.08, 370, 1960, 'RWD', 240, 5, 'v8', 6200, [245, 55, 18], '#363b43', { materials: LIVERY }],
 };
 /** The compact E46, whose cockpit the cars without a cabin of their own borrow: front axle and roof (m) */
@@ -47,10 +47,10 @@ const DRAWN = 'drawn';
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 async function one(root, out, kind) {
-  const [folder, , , length, hp, kg, drive, kmh, , , rpm, , , { solid, materials } = {}] = CARS[kind];
+  const [folder, , , length, hp, kg, drive, kmh, , , rpm, , , { solid, materials, tailLamps } = {}] = CARS[kind];
   const dir = path.join(root, '2real_cars_new', `traffic_${folder}`);
   const options = {
-    id: kind, targetMb: 0.9, traffic: solid || materials ? 'plain' : DRAWN,
+    id: kind, targetMb: 0.9, tailLamps, traffic: solid || materials ? 'plain' : DRAWN,
     overrides: { materials: { ...materials, '*damage*': 'pomin' }, dane: { masaKg: kg, mocKM: hp, predkoscMaxKmh: kmh, obrotyLimit: rpm, naped: drive } },
   };
   // Twice: the first run tells how long the model is, the second brings it to the real length
