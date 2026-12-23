@@ -376,7 +376,7 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     hood: { z0: 1.2, fit: [0.8653, -0.1795, -0.1969, -0.1673, 0.0681], z: 1.2, scoop: [0.18, 0.36, 0.06], nostrilX: 0.28 },
     seamFront: [[0, 0.375]],
     seamRear: [[0, 0.43]],
-    exhaustX: -0.4,
+    exhaustX: 0.4,
     towBar: 0.1,
     paintedGlass: { front: [0, 0.56, 0.98, 1.225], side: [-1.25, -0.55, 0.92, 1.25] },
     wing: { x: 0.34, y: 1.276, z: -1.27, height: 0.17, back: 0.14, span: 1.24 },

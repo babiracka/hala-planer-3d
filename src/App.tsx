@@ -902,11 +902,11 @@ export function App() {
     []
   );
 
-  // A player left his car (or vanished): one player, the host, works out what it means for the trailer
+  // A player left his car (or vanished): one player, the host (on a room server: its leader), works out what it means for the trailer
   const settleReleasedCar = useCallback((carId: string, pose: CarPose) => {
     applyReplicatedCarPose(carId, pose);
     const manager = mpManagerRef.current;
-    if (!manager?.isInRoom() || manager.isRoomHost()) editObjects((prev) => parkCar(prev, carId, pose, true));
+    if (!manager?.isInRoom() || manager.isRoomLeader()) editObjects((prev) => parkCar(prev, carId, pose, true));
   }, [applyReplicatedCarPose, editObjects]);
 
   // Lift buttons: who may press, how high the car on that lift lets it go, what happens at the stop
@@ -1189,7 +1189,7 @@ export function App() {
         damageSync.restoreHostedRoom(session.roomCode);
         manager.createRoom(nickname, { roomCode: session.roomCode, layoutRev: session.layoutRev });
       } else {
-        manager.joinRoom(session.roomCode, nickname, { resume: true });
+        manager.joinRoom(session.roomCode, nickname, { resume: true, via: session.via });
       }
     }, 0);
 
@@ -1799,6 +1799,7 @@ export function App() {
           takenCode={mpTakenCode}
           notice={mpNotice}
           appVersion={APP_VERSION}
+          viaServer={mpManagerRef.current?.isServerRoom() ?? false}
           roomCode={mpRoomCode}
           initialJoinCode={initialRoomFromUrl}
           nickname={mpNickname}

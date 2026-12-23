@@ -3,7 +3,7 @@ import { s67Blocks, s67DeckY } from '../utils/s67';
 import { isOnSite } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { TILE_SIZE } from './tileFormat';
-import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -100,12 +100,12 @@ export function trackCityLevel(x: number, z: number, worldY?: number): void {
 export function citySurfaceAt(x: number, z: number): number {
   const r = rasterAt(x, z);
   if (r & R_DECK) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
-  return (r & 7) === R_WATER ? R_GRASS : r & 7;
+  return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
 }
 
 export function isCityWater(x: number, z: number): boolean {
   const r = rasterAt(x, z);
-  if ((r & 7) !== R_WATER) return false;
+  if ((r & R_SURFACE) !== R_WATER) return false;
   cityHeightAt(x, z);
   return onDeck < 0;
 }

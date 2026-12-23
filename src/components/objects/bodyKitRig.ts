@@ -10,6 +10,7 @@ import type { DamageAttachment } from './carDamageRig';
 
 /** Damageable panel each kit part is bolted to (KIT_PARTS order); the sills never come off */
 const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk', null];
+const REAR_SLOT = KIT_PARTS.findIndex((p) => p.id === 'rearLip');
 const CARRIER_INDEX = CARRIERS.map((id) => (id ? DAMAGE_PART_IDS.indexOf(id) : -1));
 
 let material: THREE.MeshStandardMaterial | null = null;
@@ -115,6 +116,7 @@ export class BodyKitRig implements DamageAttachment {
   }
 
   private clear(): void {
+    this.parent.userData.exhaustTips = undefined;
     for (const [slot] of this.loose) this.dropLoose(slot);
     if (this.mesh) {
       this.mesh.removeFromParent();
@@ -194,6 +196,9 @@ export class BodyKitRig implements DamageAttachment {
       carrier.add(mesh);
       this.loose.set(slot, { mesh, status });
     });
+
+    // The pipe goes with the bumper it is part of: without it the factory ones are back
+    this.parent.userData.exhaustTips = d.tips && !this.loose.has(REAR_SLOT) ? d.tips : undefined;
 
     if (this.mesh) {
       this.mesh.removeFromParent();

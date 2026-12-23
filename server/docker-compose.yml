@@ -1,0 +1,35 @@
+name: hala-pokoje
+
+services:
+  rooms:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      MAX_ROOMS: ${MAX_ROOMS:-50}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/health"]
+      interval: 30s
+      timeout: 5s
+    logging: &logging
+      options: { max-size: 10m, max-file: "3" }
+
+  # Certyfikat HTTPS dla domeny z pliku .env załatwia i odnawia sam
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [rooms]
+    ports: ["80:80", "443:443"]
+    environment:
+      ROOM_DOMAIN: ${ROOM_DOMAIN:?Wpisz domenę do pliku .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

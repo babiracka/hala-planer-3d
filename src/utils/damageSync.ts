@@ -19,6 +19,7 @@ import {
   repairCar,
   subscribeCarDamage,
 } from './carDamage';
+import { isNewerDamage, type DamageStamp } from './damageStamp';
 import type { DamageSyncRole, MultiplayerManager } from './multiplayer';
 import { loadRoomDamage, saveRoomDamage } from './roomSession';
 
@@ -60,13 +61,6 @@ let debrisPoseProvider: DebrisPoseProvider | null = null;
 /** Set by CarDamageLayer: lets snapshots carry where detached parts lie */
 export function setDebrisPoseProvider(provider: DebrisPoseProvider | null): void {
   debrisPoseProvider = provider;
-}
-
-/** Orders the states of one car: higher gen (repairs so far), then rev, then origin wins */
-interface DamageStamp {
-  gen: number;
-  rev: number;
-  origin: string;
 }
 
 interface DamageWireEntry extends DamageStamp {
@@ -281,13 +275,6 @@ function fromEntry(e: DamageWireEntry): { snap: CarDamageSnapshot; debris: (Debr
   return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents }, debris };
 }
 
-function newer(a: DamageStamp, b: DamageStamp | undefined): boolean {
-  if (!b) return true;
-  if (a.gen !== b.gen) return a.gen > b.gen;
-  if (a.rev !== b.rev) return a.rev > b.rev;
-  return a.origin > b.origin;
-}
-
 const NO_STAMP: DamageStamp = { gen: 0, rev: 0, origin: '' };
 
 /** Every car's damage, with the poses of detached parts lying around */
@@ -319,7 +306,7 @@ function markSynced(carId: string): void {
 /** A remote car state: apply it if it is newer than ours. Returns true if applied. */
 function applyEntry(e: DamageWireEntry, force: boolean): boolean {
   const stamp = { gen: e.gen, rev: e.rev, origin: e.origin };
-  if (!force && !newer(stamp, stamps.get(e.carId))) return false;
+  if (!force && !isNewerDamage(stamp, stamps.get(e.carId))) return false;
   const { snap, debris } = fromEntry(e);
   applyingRemote = true;
   try {

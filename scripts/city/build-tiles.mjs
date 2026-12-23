@@ -174,11 +174,12 @@ const WIDTH = { [LINE.motorway]: 11, [LINE.trunk]: 8, [LINE.primary]: 7.5, [LINE
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 function paveOf(t, kind) {
   const s = (t.surface ?? '').split(':')[0];
-  if (['sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones', 'bricks', 'grass_paver'].includes(s)) return PAVE.setts;
+  if (['sett', 'cobblestone', 'unhewn_cobblestone'].includes(s)) return PAVE.setts;
+  if (['paving_stones', 'bricks', 'grass_paver'].includes(s) || (s === 'paved' && kind === LINE.footway)) return PAVE.pavers;
   if (['concrete', 'metal', 'wood'].includes(s)) return PAVE.concrete;
   if (['dirt', 'ground', 'gravel', 'fine_gravel', 'compacted', 'unpaved', 'sand', 'earth', 'pebblestone', 'mud', 'grass'].includes(s)) return PAVE.gravel;
   if (s) return PAVE.asphalt;
-  return kind === LINE.track || kind === LINE.path ? PAVE.gravel : kind === LINE.footway ? PAVE.setts : PAVE.asphalt;
+  return kind === LINE.track || kind === LINE.path ? PAVE.gravel : kind === LINE.footway ? PAVE.pavers : PAVE.asphalt;
 }
 function lineOf(t) {
   if (t.railway && !t.highway) {

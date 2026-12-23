@@ -16,6 +16,8 @@ export interface RoomSession {
   nickname: string;
   /** Host: newest published layout revision, so revisions keep increasing after a reload */
   layoutRev: number;
+  /** The room is on the room server (then everybody is a guest). Missing: at a player's, over PeerJS */
+  via?: 'server';
   savedAt: number;
 }
 
@@ -100,6 +102,7 @@ export function loadRoomSession(): RoomSession | null {
       role: s.role,
       nickname: typeof s.nickname === 'string' ? s.nickname : '',
       layoutRev: typeof s.layoutRev === 'number' && s.layoutRev >= 0 ? s.layoutRev : 0,
+      ...(s.via === 'server' ? { via: s.via } : {}),
       savedAt: s.savedAt,
     };
   } catch {
