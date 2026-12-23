@@ -120,7 +120,7 @@ import { noteCarLevel } from '../city/carLevel';
 import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { Mountains } from '../city/MountainScene';
-import { getMountains, lanePose, resolveMountainBarriers } from '../city/mountains';
+import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
@@ -132,10 +132,10 @@ import { isInPoznan } from '../utils/poznanTrack';
 import { isAway, resolveAwayBarriers } from '../utils/s67';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
-  finishTripHome,
+  finishTrip,
   POZNAN_RETURN_SPOTS,
   resetPoznanTravel,
-  takeTrip,
+  takeTripHome,
   trackPoznanPresence,
 } from '../utils/poznanTravel';
 import { PaintBayTracker } from './objects/PaintContainer';
@@ -944,12 +944,14 @@ const WalkthroughController: React.FC<{
         const probe = createInitialDriftState(car.id, x, z, rotY);
         return isAway(x, z) ? !resolveAwayBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
       };
-      const spot = to.home || isPositionInsideHall(to.x, to.z) ? findHomeSpot(car, to.skip) : findStreetSpot(to, (x, z, rotY) => {
+      const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
         if (rig.hitch !== car.id) return true;
         const t = poseBehind(car.kind, { x, z, rotY }, 0);
         return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
-      }, rig.hitch === car.id ? 16 : 9);
+      };
+      const spot = to.home || isPositionInsideHall(to.x, to.z) ? findHomeSpot(car, to.skip)
+        : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
       if (!spot) return showCityNotice('W pobliżu nie ma miejsca na drodze');
       moveDrivenCar(car, spot);
       camera.position.set(spot.x, getGroundY(spot.x, spot.z) + 2, spot.z);
@@ -1000,29 +1002,8 @@ const WalkthroughController: React.FC<{
     resetTrackTimer();
     stopPoznanTimer();
     requestShadowMapUpdate(3);
-    finishTripHome();
+    finishTrip();
   }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome, moveDrivenCar]);
-
-  /** From the map to the start of the stage Walim - Rościszów, at the wheel of the car we are in */
-  const carryOutTripToMountains = useCallback(() => {
-    const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
-    const region = getMountains();
-    if (car && region && !isBogdanCarryingPlayer()) {
-      const spec = CATALOG[car.kind];
-      // One behind the other in the right-hand lane, so friends who come together do not land in one another
-      const spots = Array.from({ length: 10 }, (_, i) => lanePose(region.start - i * 4));
-      const spot = spots.find((s) => !checkCarDrivingCollision(
-        car.id, s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
-      )) ?? spots[0];
-      moveDrivenCar(car, spot);
-      awayCarId.current = car.id;
-      clearTraffic();
-      resetTrackTimer();
-      stopPoznanTimer();
-      requestShadowMapUpdate(3);
-    }
-    finishTripHome();
-  }, [remoteCarStatesRef, moveDrivenCar]);
 
   /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
@@ -1611,9 +1592,7 @@ const WalkthroughController: React.FC<{
     }
 
     // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
-    const trip = isLocalKnockedDown() ? null : takeTrip();
-    if (trip === 'home') carryOutTripHome();
-    else if (trip === 'mountains') carryOutTripToMountains();
+    if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
     const jump = getTeleport();
     if (jump) {
       if (isLocalKnockedDown()) clearTeleport();

@@ -1,6 +1,6 @@
 import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
-import { areaAt, isInMountains, isOnSite, KEPT_RECTS } from './bounds';
+import { areaAt, areaDistance, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { TILE_SIZE } from './tileFormat';
@@ -27,11 +27,16 @@ const tiles = new Map<number, Ground>();
 const existing = new Map<string, Set<number>>();
 
 export const tileKey = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
-export const setCityIndex = (area: string, keys: Set<number>): void => { existing.set(area, keys); };
-const indexAt = (x: number, z: number): Set<number> | undefined => {
-  const area = areaAt(x, z);
-  return area ? existing.get(area.id) : undefined;
-};
+export const setCityIndex = (area: string, keys: Set<number> | null): void => { if (keys) existing.set(area, keys); else existing.delete(area); };
+/** Is the list of every region within `r` of a point known? */
+function areListsKnown(x: number, z: number, r: number): boolean {
+  for (const a of WORLD_AREAS) if (areaDistance(a, x, z) <= r && !existing.has(a.id)) return false;
+  return true;
+}
+function isListed(key: number): boolean {
+  for (const keys of existing.values()) if (keys.has(key)) return true;
+  return false;
+}
 const listeners = new Set<() => void>();
 export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); listeners.forEach((fn) => fn()); };
 export const removeCityGround = (key: number): void => { tiles.delete(key); listeners.forEach((fn) => fn()); };
@@ -55,19 +60,17 @@ export function cityGroundStamp(x: number, z: number): number {
 /** A loaded tile one may enter */
 export function isCityOpen(x: number, z: number): boolean {
   const key = tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
-  return tiles.has(key) && !!indexAt(x, z)?.has(key);
+  return tiles.has(key) && isListed(key);
 }
 
 /** Is everything within `r` of a point known: loaded, outside the city or on the hand-made maps? */
 export function isCityReady(x: number, z: number, r: number): boolean {
   if (KEPT_RECTS.some(([x0, z0, x1, z1]) => x - r >= x0 && x + r <= x1 && z - r >= z0 && z + r <= z1)) return true;
-  if (!areaAt(x, z)) return true;
-  const index = indexAt(x, z);
-  if (!index) return false;
+  if (!areListsKnown(x, z, r)) return false;
   for (let ix = Math.floor((x - r) / TILE_SIZE); ix <= Math.floor((x + r) / TILE_SIZE); ix++) {
     for (let iz = Math.floor((z - r) / TILE_SIZE); iz <= Math.floor((z + r) / TILE_SIZE); iz++) {
       const key = tileKey(ix, iz);
-      if (index.has(key) && !tiles.has(key)) return false;
+      if (!tiles.has(key) && isListed(key)) return false;
     }
   }
   return true;
@@ -171,9 +174,7 @@ export function isCityBuilding(x: number, z: number): boolean {
 }
 
 function isBeyondCity(x: number, z: number): boolean {
-  const area = areaAt(x, z);
-  const known = area && existing.get(area.id);
-  return !!known && !known.has(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
+  return areaAt(x, z) !== null && areListsKnown(x, z, 0) && !isListed(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
 }
 
 /** Height from which walls are felt: a little above the ground at the one who bumps into them */
@@ -311,7 +312,8 @@ function stepToDryLand(): void {
 
 /** Nearest place on a street with room for a car, or null */
 export function findCityRoad(x: number, z: number, width: number, length: number): { x: number; z: number; rotY: number } | null {
-  if (isInMountains(x, z)) return nearestMountainRoad(x, z);
+  const own = nearestMountainRoad(x, z);
+  if (own) return own;
   for (let r = 0; r <= 120; r += 2) {
     const n = Math.max(1, Math.round(r * 2));
     for (let i = 0; i < n; i++) {

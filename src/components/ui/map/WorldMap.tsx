@@ -60,7 +60,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
   const [places] = useState(getMapPlaces);
   const [hasPlayer] = useState(() => readMapPlayer(sources.current) !== null);
-  const { driving, inMountains } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
+  const { driving, region } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -204,11 +204,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
             {p.name}
           </button>
         ))}
-        {hasPlayer && !inMountains && places.filter((p) => p.travel).map((p) => (
+        {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
-            title={driving ? 'Przenosi ciebie i auto na start odcinka' : 'Najpierw wsiądź za kierownicę'}
+            title={driving ? 'Przenosi ciebie i auto na miejsce' : 'Najpierw wsiądź za kierownicę'}
             onClick={() => { p.travel!(); onClose(); }}>
-            {driving ? 'Jedź na odcinek' : 'Wsiądź do auta, aby jechać na odcinek'} {p.name}
+            {driving ? 'Jedź:' : 'Wsiądź do auta, aby jechać:'} {p.name}
           </button>
         ))}
       </nav>

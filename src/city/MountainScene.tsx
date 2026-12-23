@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
-import { isInMountains, SOWIE } from './bounds';
+import { isInArea } from './bounds';
 import { getCityMaterials } from './cityMaterials';
 import { decodeFar } from './farTerrain';
 import { createFarTerrain, type FarTerrainMesh } from './farTerrainMesh';
 import { mountainView } from './mountainView';
 import { F_SETTS, F_VILLAGE, roadPiece, roadRails, type MountainRoad } from './mountainRoad';
-import { areaUrl, CLOSED_HALF, getMountains, loadMountains, type MountainRegion } from './mountains';
+import { areaUrl, CLOSED_HALF, getMountains, type MountainRegion } from './mountains';
 import { LAYER, MESH_STEP, PLAIN, UV_STEP } from './tileMesh';
 
 /**
@@ -218,8 +218,8 @@ function makePiece(region: MountainRegion, span: Span, rails: ReturnType<typeof 
 
 export const Mountains: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) => {
   const root = useRef<THREE.Group>(null);
-  const state = useRef<{ spans: Span[]; rails: ReturnType<typeof roadRails>; live: Map<number, Piece>; far: FarTerrainMesh | null; farAsked: boolean; retry: number }>(
-    { spans: [], rails: [], live: new Map(), far: null, farAsked: false, retry: 0 });
+  const state = useRef<{ spans: Span[]; rails: ReturnType<typeof roadRails>; live: Map<number, Piece>; far: FarTerrainMesh | null; farAsked: boolean; region: MountainRegion | null }>(
+    { spans: [], rails: [], live: new Map(), far: null, farAsked: false, region: null });
 
   const clear = () => {
     const s = state.current;
@@ -227,30 +227,28 @@ export const Mountains: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     s.live.clear();
     if (s.far) { root.current?.remove(s.far.mesh); s.far.dispose(); s.far = null; }
     s.farAsked = false;
+    s.region = null;
+    s.spans = [];
+    s.rails = [];
   };
   useEffect(() => clear, []);
 
   useFrame(({ camera }) => {
     const s = state.current;
     const { x, z } = camera.position;
-    if (cameraMode !== 'walkthrough' || !isInMountains(x, z)) {
-      if (s.live.size || s.far) clear();
-      return;
-    }
     const region = getMountains();
-    if (!region) {
-      if (performance.now() > s.retry) { s.retry = performance.now() + 4000; loadMountains().catch(() => {}); }
-      return;
-    }
+    const here = region && cameraMode === 'walkthrough' && isInArea(region.area, x, z) ? region : null;
+    if (s.region !== here) { clear(); s.region = here; }
+    if (!region || !here) return;
     if (!s.farAsked) {
       s.farAsked = true;
-      fetch(areaUrl(SOWIE.dir, `far.bin?${region.version}`)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => {
-        if (!root.current || !state.current.farAsked || s.far) return;
+      fetch(areaUrl(region.area.dir, `far.bin?${region.version}`)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => {
+        if (!root.current || s.region !== region || s.far) return;
         s.far = createFarTerrain(decodeFar(b));
         s.far.mesh.position.y = Y0;
         s.far.mesh.updateMatrix();
         root.current.add(s.far.mesh);
-      }).catch(() => window.setTimeout(() => { s.farAsked = false; }, 5000));
+      }).catch(() => window.setTimeout(() => { if (s.region === region) s.farAsked = false; }, 5000));
     }
     if (s.far) {
       s.far.mesh.visible = mountainView.open > 0.01;

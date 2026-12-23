@@ -19,7 +19,7 @@ export const PoznanHUD: React.FC<{
   /** A passenger goes home when the driver does */
   passenger: boolean;
 }> = React.memo(({ active, driving, passenger }) => {
-  const { atTrack, away, inMountains, trip } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
+  const { atTrack, away, region, trip } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const padHints = usePadHints();
   const [timer, setTimer] = useState(getPoznanTimer);
   useEffect(() => subscribePoznanTimer(setTimer), []);
@@ -94,11 +94,11 @@ export const PoznanHUD: React.FC<{
         </div>
       )}
 
-      {away && !atTrack && (!driving || inMountains) && !passenger && (
+      {away && !atTrack && (!driving || region) && !passenger && (
         <div className="track-timer-overlay">
           <div className="track-timer-bar armed">
             <span className="track-timer-armed-text">
-              <strong>{inMountains ? 'Walim – Rościszów' : 'S67'}</strong>
+              <strong>{region ? region.name : 'S67'}</strong>
             </span>
             {homeButton}
           </div>
@@ -106,7 +106,7 @@ export const PoznanHUD: React.FC<{
       )}
 
       <div className={`poznan-fade ${trip ? 'on' : ''}`} aria-hidden={!trip}>
-        {trip && <span>{trip === 'home' ? 'Powrót do hali…' : 'W drogę na odcinek Walim – Rościszów…'}</span>}
+        {trip && <span>{trip === 'home' ? 'Powrót do hali…' : `W drogę: ${trip.name}…`}</span>}
       </div>
     </>
   );

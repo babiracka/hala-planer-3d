@@ -5,11 +5,11 @@ import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
-import { areaAt, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
+import { areaDistance, HOME_AREA, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
-import { areaUrl, loadMountains, type AreaIndex } from './mountains';
+import { areaUrl, loadMountains, releaseMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
@@ -109,7 +109,6 @@ class CityLoader {
   /** Tiles per region, once its index is here */
   private indexes = new Map<WorldArea, { keys: Set<number>; version: string }>();
   private requested = new Set<WorldArea>();
-  private area: WorldArea = WORLD_AREAS[0];
   private pending = new Map<number, [number, number]>();
   private ready: TileReply[] = [];
   private failed = new Map<number, number>();
@@ -126,14 +125,17 @@ class CityLoader {
       // Its script did not load or it crashed: no reply would ever come, so start again in a while
       this.worker.onerror = () => { this.stopWorker(); this.restartAt = performance.now() + 4000; };
     }
-    const { area } = this;
+  }
+
+  /** The list of a region's tiles, and its road first: whoever stands on that does not need the tiles */
+  private request(area: WorldArea): void {
     if (this.requested.has(area)) return;
     this.requested.add(area);
-    // The road of the mountains comes first: whoever stands on it does not need the tiles
-    (area.id === 'sowie' ? loadMountains() : Promise.resolve())
-      .then(() => fetch(areaUrl(area.dir, 'index.json')))
+    fetch(areaUrl(area.dir, 'index.json'))
       .then((r) => r.json())
-      .then((j: AreaIndex) => {
+      .then(async (j: AreaIndex) => {
+        if (area.road && this.requested.has(area)) await loadMountains(area, j.v);
+        if (!this.requested.has(area)) return;
         const all = new Set<number>();
         for (const ix in j.rows) for (const iz of j.rows[ix]) all.add(tileKey(Number(ix), iz));
         setCityIndex(area.id, new Set(all));
@@ -143,10 +145,23 @@ class CityLoader {
       .catch(() => window.setTimeout(() => { this.requested.delete(area); }, 4000));
   }
 
+  /** The tiles go by themselves (DROP_RADIUS), this is the rest */
+  private release(area: WorldArea): void {
+    if (!this.requested.delete(area)) return;
+    this.indexes.delete(area);
+    setCityIndex(area.id, null);
+    releaseMountains(area);
+  }
+
   /** Once per frame: (x, z) = camera, (ax, az) = where it will be in a moment; `jump`: far away, so that place comes first */
   update(x: number, z: number, ax: number, az: number, jump: boolean): void {
-    this.area = (jump ? areaAt(ax, az) : areaAt(x, z)) ?? this.area;
     this.wake();
+    // All regions around, so there is no gap where one drives from one to another
+    for (const a of WORLD_AREAS) {
+      const d = Math.min(areaDistance(a, x, z), jump ? areaDistance(a, ax, az) : Infinity);
+      if (d < LOAD_RADIUS) this.request(a);
+      else if (d > DROP_RADIUS) this.release(a);
+    }
     const reply = this.ready.shift();
     const far = (ix: number, iz: number) => tileDistance(x, z, ix, iz) > DROP_RADIUS && !(jump && tileDistance(ax, az, ix, iz) <= DROP_RADIUS);
     if (reply) this.accept(reply, far);
@@ -154,24 +169,32 @@ class CityLoader {
       const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
       if (far(ix, iz)) this.drop(key, t);
     });
-    const index = this.indexes.get(this.area);
-    if (!this.worker || !index || this.pending.size >= 2) return;
+    if (!this.worker || !this.indexes.size || this.pending.size >= 2) return;
     let best = Infinity;
+    let from = '';
     let [bx, bz] = [0, 0];
     const [fx, fz] = jump ? [ax, az] : [x, z];
     for (let ix = Math.floor((Math.min(fx, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(fx, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
       for (let iz = Math.floor((Math.min(fz, az) - LOAD_RADIUS) / TILE_SIZE); iz <= Math.floor((Math.max(fz, az) + LOAD_RADIUS) / TILE_SIZE); iz++) {
         const key = tileKey(ix, iz);
-        if (!index.keys.has(key) || this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
+        if (this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
         const ahead = tileDistance(ax, az, ix, iz);
         const d = jump ? ahead : Math.min(tileDistance(x, z, ix, iz), ahead + 1);
-        if (d < LOAD_RADIUS && d < best) { best = d; bx = ix; bz = iz; }
+        if (d >= LOAD_RADIUS || d >= best) continue;
+        for (const [area, index] of this.indexes) {
+          if (!index.keys.has(key)) continue;
+          best = d;
+          bx = ix;
+          bz = iz;
+          from = areaUrl(area.dir, `${ix}_${iz}.bin?${index.version}`);
+          break;
+        }
       }
     }
     if (best === Infinity) return;
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
-    const url = new URL(areaUrl(this.area.dir, `${bx}_${bz}.bin?${index.version}`), window.location.href).href;
+    const url = new URL(from, window.location.href).href;
     this.worker.postMessage({ key, url } satisfies TileRequest);
   }
 
@@ -210,6 +233,7 @@ class CityLoader {
   sleep(): void {
     this.live.forEach((t, key) => this.drop(key, t));
     this.stopWorker();
+    WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) this.release(a); });
     this.on = false;
     this.ready.length = 0;
   }
