@@ -1,7 +1,7 @@
-import { applySites, inside, type Site } from './footprints';
+import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, mastLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, mastLegs, NEEDLE, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip, TUMSKI, tumskiTrusses } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -72,6 +72,30 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       grounds: olympicGrounds(),
       clear: [...OLYMPIC.west[1], -9940, -1400, ...OLYMPIC.east[1], -10190, -1390],
     },
+  },
+  {
+    id: 'centennial', x: -8600, z: -60, tall: { from: 14, reach: 3200 },
+    site: {
+      within: [-8606, -33, -8618, -29.5, -8631, -40, -8641, -70, -8645, -84, -8653, -108, -8653, -117, -8662, -121, -8655, -145, -8637, -146, -8612, -156, -8587, -167, -8573, -168, -8569, -176, -8546, -169, -8541, -161, -8536, -134, -8523, -100, -8523, -88, -8515, -84, -8513, -75, -8521, -59.5, -8537, -58, -8565, -49, -8590, -38],
+      solid: NEEDLE.feet.map(([x, z]) => ({ rings: [square(x, z, 0.8)], y: NEEDLE.ground, height: 5 })),
+      clear: square(NEEDLE.x, NEEDLE.z, 13),
+    },
+  },
+  {
+    id: 'townHall', x: -8738, z: 3076, tall: { from: 20, reach: 2400 },
+    site: { within: [-8732.9, 3106.5, -8729, 3098.5, -8725.8, 3087, -8721.5, 3078, -8717, 3067, -8713.5, 3056.5, -8719, 3053.5, -8727, 3054.5, -8748.2, 3046.2, -8758.4, 3071.5, -8764.8, 3086.8, -8758.8, 3089.2, -8761, 3095, -8751, 3099.2, -8736, 3105.5], keep: [[-8767, 3089, 8]] },
+  },
+  {
+    id: 'cathedral', x: -9295, z: 2110, tall: { from: 14, reach: 3600 },
+    site: {
+      within: [-9303, 2133, -9271, 2128.5, -9271, 2110, -9281, 2048, -9286, 2033, -9318, 2033, -9334, 2046, -9334, 2058, -9323, 2065, -9313, 2108, -9313, 2120],
+      solid: tumskiTrusses().map((r) => ({ rings: [r], y: TUMSKI.deck, height: 3 })),
+    },
+  },
+  {
+    id: 'grunwaldzki', x: (BRIDGE.from[0] + BRIDGE.to[0]) / 2, z: (BRIDGE.from[1] + BRIDGE.to[1]) / 2,
+    // The hidden piers of the map go on stopping cars, everything above the deck is out of their way
+    site: { within: box(-8838, 1580, -8755, 1708), solid: bridgeAnchors().map((r) => ({ rings: [r], y: BRIDGE.deck, height: 1.4 })) },
   },
 ];
 
