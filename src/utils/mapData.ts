@@ -20,7 +20,6 @@ import {
   POZNAN_PIT_LANE,
   POZNAN_PIT_WIDTH,
   POZNAN_STAND,
-  POZNAN_START,
   POZNAN_TOWER,
   poznanOffset,
 } from './poznanTrack';
@@ -32,7 +31,6 @@ import {
   TOR_KRZYWA_BUILDING,
   TOR_KRZYWA_RONDO,
 } from './raceTrack';
-import { S67, S67_LINKS, s67Offset, s67Section } from './s67';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -178,25 +176,6 @@ function registerTorPoznan(): void {
   });
 }
 
-/** Both carriageways plus the slip roads. Near Reja they widen and part, so the lines are cut where the width changes */
-function registerS67(): void {
-  const lines: MapLine[] = S67_LINKS.map((l) => ({ kind: 'road', width: l.half * 2, pts: l.pts }));
-  for (const side of [1, -1]) {
-    let run: { width: number; pts: MapPoint[] } | null = null;
-    for (let i = 0; i < S67.length; i++) {
-      const { inner, outer } = s67Section(i);
-      const width = outer - inner;
-      const p = s67Offset(i, (side * (inner + outer)) / 2);
-      run?.pts.push(p);
-      if (!run || Math.abs(run.width - width) > 0.05) {
-        run = { width, pts: [p] };
-        lines.push({ kind: 'road', ...run });
-      }
-    }
-  }
-  registerMapLayer({ id: 's67', features: { lines: lines.filter((l) => l.pts.length > 1) } });
-}
-
 let done = false;
 export function registerBuiltInMapLayers(): void {
   if (done) return;
@@ -204,7 +183,6 @@ export function registerBuiltInMapLayers(): void {
   registerSmardzow();
   registerTorKrzywa();
   registerTorPoznan();
-  registerS67();
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
   registerMapPlace({
     id: 'halina', name: 'Halina', x: (HALINA.X_MIN + HALINA.X_MAX) / 2, z: (HALINA.Z_MIN + HALINA.Z_MAX) / 2, icon: 'pin',
@@ -214,7 +192,6 @@ export function registerBuiltInMapLayers(): void {
   });
   registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
-  registerMapPlace({ id: 'tor-poznan', name: 'Tor Poznań', x: POZNAN_START.x, z: POZNAN_START.z, icon: 'flag' });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
 }

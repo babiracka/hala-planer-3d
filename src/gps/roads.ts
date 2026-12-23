@@ -1,8 +1,7 @@
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { SITE_GATE_ROAD, SITE_ROAD } from '../utils/smardzowSite';
 import { RACE_TRACK_ACCESS } from '../utils/raceTrack';
-import { POZNAN_ACCESS, POZNAN_LINE, POZNAN_START } from '../utils/poznanTrack';
-import { S67_EXIT_X, S67_LINKS, s67Offset, s67SampleAtX, s67Section } from '../utils/s67';
+import { POZNAN_ACCESS, POZNAN_LINE, POZNAN_PIT_LANE, POZNAN_START } from '../utils/poznanTrack';
 
 export interface Position { x: number; z: number }
 export const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -16,28 +15,16 @@ interface Junction extends Position {
 
 type AddRoad = (points: readonly MapPoint[], step?: number, oneWay?: boolean) => void;
 
-/** The S67 and Tor Poznań where they stand now. Once the circuit moves, drop this function and its one call */
-function addPoznanTrip(road: AddRoad) {
-  // The median and the closure just beyond the northbound exit prevent U-turns.
-  for (const link of S67_LINKS) {
-    if (link.name === 'access') continue;
-    const north = link.name === 'exit';
-    const end = north ? S67_EXIT_X : link.pts[link.pts.length - 1][0];
-    const lane: MapPoint[] = [SITE_ROAD[0]];
-    const last = s67SampleAtX(end);
-    for (let i = 1; i <= last; i++) {
-      const { inner, outer } = s67Section(i);
-      lane.push(s67Offset(i, (north ? 1 : -1) * (inner + outer) / 2));
-    }
-    const access = S67_LINKS.find((l) => l.name === 'access')!;
-    const ramp = north ? link.pts : [...link.pts].reverse();
-    const joinZ = ramp[ramp.length - 1][1];
-    const route = [...lane, ...ramp, ...access.pts.filter((p) => p[1] < joinZ).reverse(), POZNAN_ACCESS[POZNAN_ACCESS.length - 1]];
-    road(north ? route : route.reverse(), 10, true);
-  }
+/** Tor Poznań: the lap and the way in, which ends where the streets of the tiles begin */
+function addPoznan(road: AddRoad) {
   const { x, z } = POZNAN_START;
-  road([[x, z], [x, z + 118], ...POZNAN_ACCESS]);
   const lap = Array.from(POZNAN_LINE.x, (px, i): MapPoint => [px, POZNAN_LINE.z[i]]);
+  const joining = ([px, pz]: MapPoint) => lap.reduce((a, b) => (Math.hypot(b[0] - px, b[1] - pz) < Math.hypot(a[0] - px, a[1] - pz) ? b : a));
+  // Through the paddock, past the tower into the pit lane; the wall is in the way of the start line itself
+  const pit = POZNAN_PIT_LANE;
+  const door: MapPoint = [x + 17, z + 52];
+  road([...POZNAN_ACCESS, [x + 45, z + 52], door]);
+  road([joining(pit[0]), ...pit.slice(0, 4), door, ...pit.slice(4), joining(pit[pit.length - 1])], 7, true);
   road([...lap, lap[0]]);
 }
 
@@ -76,11 +63,11 @@ export function buildRoads(city: readonly MapLine[]) {
   road([[-9, 7.25], [-9, 46.7], [-9, 99.6], SITE_GATE_ROAD[2]]);
   road([[-9, 46.7], [6, 46.7]]);
   road([...RACE_TRACK_ACCESS, [94, 170.7], [88, 185.4], [79.7, 191.9]]);
-  // Reja continues under the expressway to the first main road (city tiles 0_0, -1_0).
+  // Reja carries on to the first main road (city tiles 0_0, -1_0).
   road([SITE_ROAD[0], [28, 301], [14, 327], [-23, 376], [-36, 394]]);
   for (const line of city) if (line.kind === 'road') road(line.pts, 24);
 
-  addPoznanTrip(road);
+  addPoznan(road);
 
   function closest(p: Position) {
     let best = 400 ** 2;

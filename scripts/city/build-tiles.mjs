@@ -12,12 +12,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { isKept, KEPT_RECTS, POZNAN_FLAT } from '../../src/city/bounds.ts';
+import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
 import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { raiseBridges } from './decks.mjs';
 import { buildGrid, loadTerrain } from './heights.mjs';
 import { buildGraph, route } from './route.mjs';
-import { layS67 } from './s67-heights.mjs';
 
 const [, , input, nmtDir, outDir, ...opts] = process.argv;
 const SLICE = opts.includes('--slice');
@@ -107,7 +106,7 @@ function cutSite(p) {
   for (let i = 0; i + 3 < p.length; i += 2) {
     const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
     let free = [[0, 1]];
-    for (const r of KEPT_RECTS) {
+    for (const r of SITE_RECTS) {
       const c = clipSeg(ax, az, bx, bz, r);
       if (c) free = free.flatMap(([a, b]) => [[a, Math.min(b, c[0])], [Math.max(a, c[1]), b]].filter(([u, v]) => v - u > 1e-6));
     }
@@ -239,7 +238,7 @@ function addBuilding(t, outer, holes, id, part = false) {
   outer = simplifyRing(outer, 0.15);
   if (areaOf(outer) < 6 || outer.length < 6) { skippedTiny++; return; }
   const c = bbox(outer), cx = (c[0] + c[2]) / 2, cz = (c[1] + c[3]) / 2;
-  if (isKept(cx, cz)) return;
+  if (isOnSite(cx, cz)) return;
   if (part && !heightTag(t)) return;
   (part ? parts : buildings).push({ id, part, t, outer, holes: holes.map((h) => simplifyRing(h, 0.15)).filter((h) => areaOf(h) > 6), size, cx, cz, box: c, h: heightTag(t) });
 }
@@ -260,7 +259,7 @@ const bumps = [];
 function addBumps(t, l, ll, pts) {
   if (l.kind < LINE.service || l.flags & L_BRIDGE) return;
   const add = (x, z, dx, dz, kind, length, name) => {
-    if (isKept(x, z)) return;
+    if (isOnSite(x, z)) return;
     const b = { x, z, dir: (Math.atan2(dz, dx) + Math.PI * 2) % Math.PI, half: l.width / 2, length, kind, name };
     const twin = bumps.findIndex((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 25); // a point where two streets meet, or mapped twice
     if (twin < 0) bumps.push(b); else if (bumps[twin].half < b.half) bumps[twin] = b;
@@ -363,7 +362,6 @@ for (const w of roadWays) {
   for (let i = 0; i < p.length; i += 2) if (terrain.fine(p[i], p[i + 1]) - relief.at(p[i], p[i + 1]) > 0.5) { w.pts = p; w.bank = true; break; }
 }
 const raise = raiseBridges(roadWays, relief.at, terrain.fine, (x, z) => (isWater(x, z) ? relief.at(x, z) : null));
-const s67 = layS67(new URL('./s67-line.json', import.meta.url), new URL('../../src/utils/s67Route.ts', import.meta.url), roadWays, relief, isWater);
 for (const w of roadWays) {
   const { pts, y, bank, ...l } = w;
   if (!y) { for (const p of cutSite(densify(simplify(pts, 0.12)))) lines.push({ ...l, pts: p }); continue; }
@@ -374,7 +372,7 @@ for (const w of roadWays) {
     for (let k = 1; k <= n; k++) { q.push(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n); h.push(y[i - 1] + ((y[i] - y[i - 1]) * k) / n); }
   }
   const over = h.map((v, i) => { const g = relief.at(q[i * 2], q[i * 2 + 1]); h[i] = Math.max(v, g + 0.02); return v - g; });
-  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.03 || over[i] > 0.03) && !isKept((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
+  const up = (i) => (l.flags & L_BRIDGE || over[i - 1] > 0.03 || over[i] > 0.03) && !isOnSite((q[i * 2] + q[i * 2 - 2]) / 2, (q[i * 2 + 1] + q[i * 2 - 1]) / 2);
   for (let i = 1; i < h.length;) {
     const deck = up(i), from = i - 1;
     while (i < h.length && up(i) === deck) i++;
@@ -489,12 +487,13 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
 }
 
 // --- which tiles ------------------------------------------------------------
+/** Villages north and east of the city, on the way to where Tor Poznań used to stand: beyond the boundary, but in the game */
+const BEYOND = [[50,250], [-400,700], [-1100,600], [-1800,350], [-2500,200], [-3200,100], [-3900,100], [-4600,0], [-5300,-150], [-6050,-200], [-6750,-400], [-7450,-300], [-8150,-250], [-8850,-350], [-9550,-300], [-10250,-400], [-10900,-750], [-11500,-1100], [-12200,-1150], [-12900,-1050], [-13550,-700], [-14150,-300], [-14750,100], [-15300,500], [-15900,900], [-16500,1350], [-17050,1750], [-17650,2150], [-18200,2550], [-18800,2950], [-19400,3350], [-20000,3700], [-20700,3800], [-21450,3800]];
 const wanted = new Set(), key = (i, j) => `${i}_${j}`;
 const addAround = (x, z, r) => { for (let i = Math.floor((x - r) / T); i <= Math.floor((x + r) / T); i++) for (let j = Math.floor((z - r) / T); j <= Math.floor((z + r) / T); j++) wanted.add(key(i, j)); };
 for (const [x, z] of way.pts) addAround(x, z, 560);
 addAround(10, -70, 1000);
-for (let i = 0; i < s67.points.length; i += 20) addAround(...s67.points[i], 560);
-for (let x = POZNAN_FLAT[0]; x <= POZNAN_FLAT[2]; x += 250) for (let z = POZNAN_FLAT[1]; z <= POZNAN_FLAT[3]; z += 250) addAround(x, z, 560);
+for (const [x, z] of BEYOND) addAround(x, z, 700);
 if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);
 else {
   for (const ring of admin) {
@@ -526,25 +525,11 @@ for (const b of buildings) {
   if (b.whole) b.ground = b.whole.ground;
   const g = []; for (let i = 0; i < b.outer.length; i += 2) g.push(relief.at(b.outer[i], b.outer[i + 1]));
   // Next to a river the coarse terrain dips to the water: the building stays on its real ground
-  b.ground ??= Math.max(relief.at(b.cx, b.cz), isKept(b.cx, b.cz) ? 0 : Math.min(terrain.fine(b.cx, b.cz), Math.max(...g) + 3)); b.drop = Math.max(0, b.ground - Math.min(...g)) + 0.3;
+  b.ground ??= Math.max(relief.at(b.cx, b.cz), isOnSite(b.cx, b.cz) ? 0 : Math.min(terrain.fine(b.cx, b.cz), Math.max(...g) + 3)); b.drop = Math.max(0, b.ground - Math.min(...g)) + 0.3;
 }
-// Nothing sticks out of the S67
-let cleared = 0;
-{
-  const gone = new Set();
-  for (const b of buildings) {
-    const o = b.outer, top = b.ground + b.h + b.roofHeight + 1.6;
-    let hit = false;
-    for (let i = 0, j = o.length - 2; i < o.length && !hit; j = i, i += 2) { const n = Math.ceil(Math.hypot(o[i] - o[j], o[i + 1] - o[j + 1]) / 6) || 1; for (let k = 0; k < n && !hit; k++) hit = top > s67.above(o[j] + ((o[i] - o[j]) * k) / n, o[j + 1] + ((o[i + 1] - o[j + 1]) * k) / n, 1); }
-    if (hit) { gone.add(b); if (!b.part) cleared++; }
-  }
-  for (const b of buildings) if (b.whole && gone.has(b.whole)) gone.add(b);
-  for (let i = buildings.length - 1; i >= 0; i--) if (gone.has(buildings[i])) buildings.splice(i, 1);
-}
-const treeFits = (x, z) => !(relief.at(x, z) + 9 > s67.above(x, z, 2));
 for (const b of buildings) bin(b.box, 0, (t, i, j) => t.buildings.push([b, Math.floor(b.cx / T) === i && Math.floor(b.cz / T) === j]));
 for (const b of buildings) { const i = Math.floor(b.cx / T), j = Math.floor(b.cz / T), t = tiles.get(key(i, j)); if (t && !t.buildings.some((q) => q[0] === b)) t.buildings.push([b, true]); }
-for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isKept(treePts[i], treePts[i + 1]) && treeFits(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
+for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isOnSite(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
 for (const b of bumps) { const r = Math.hypot(b.half, b.length / 2); bin([b.x - r, b.z - r, b.x + r, b.z + r], 0, (t) => t.bumps.push(b)); }
 console.timeEnd('bin');
 
@@ -560,7 +545,7 @@ for (const [k, t] of tiles) {
   const local = (r) => { const out = new Array(r.length); for (let q = 0; q < r.length; q += 2) { out[q] = r[q] - ox; out[q + 1] = r[q + 1] - oz; } return out; };
   // Ground: the tile less the hall's map, as rectangles
   let cells = [rect];
-  for (const s of KEPT_RECTS) cells = cells.flatMap(([a, b, c, d]) => {
+  for (const s of SITE_RECTS) cells = cells.flatMap(([a, b, c, d]) => {
     const [p, q, r, u] = [Math.max(a, s[0]), Math.max(b, s[1]), Math.min(c, s[2]), Math.min(d, s[3])];
     if (p >= r || q >= u) return [[a, b, c, d]];
     return [[a, b, p, d], [r, b, c, d], [p, b, r, q], [p, u, r, d]].filter(([x0, z0, x1, z1]) => x1 - x0 > 0.01 && z1 - z0 > 0.01);
@@ -589,7 +574,7 @@ for (const [k, t] of tiles) {
     const q = bbox(a.rings[0]), n = Math.min(left, Math.round(areaOf(a.rings[0]) / 110));
     for (let c = 0, tries = 0; c < n && tries < n * 6; tries++) {
       const x = q[0] + rand() * (q[2] - q[0]), z = q[1] + rand() * (q[3] - q[1]);
-      if (!inRing(x, z, a.rings[0]) || a.rings.slice(1).some((h) => inRing(x, z, h)) || !treeFits(x + ox, z + oz)) continue;
+      if (!inRing(x, z, a.rings[0]) || a.rings.slice(1).some((h) => inRing(x, z, h))) continue;
       t.trees.push(x + ox, z + oz); c++; left--;
     }
   }
@@ -649,7 +634,7 @@ for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.ha
 function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
 fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows, edge }));
 console.timeEnd('write');
-console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, clearedForS67: cleared, skippedTiny, brokenRings, withParts });
+console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, skippedTiny, brokenRings, withParts });
 {
   const inside = bumps.filter((b) => core.has(key(Math.floor(b.x / T), Math.floor(b.z / T)))), of = (k) => inside.filter((b) => b.kind === k);
   console.log('speed bumps', Object.fromEntries(Object.entries(BUMP).map(([name, k]) => [name, of(k).length])), 'streets with kerbs', roadWays.filter((w) => w.flags & L_KERB).length, 'crossings', roadWays.filter((w) => w.flags & L_CROSSING).length);

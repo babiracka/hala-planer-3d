@@ -1,13 +1,9 @@
-import { POZNAN_ORIGIN } from '../city/bounds';
-import { S67, S67_EXIT_X, S67_LINKS, S67_STEP, S67_Y, s67Offset, s67SampleAtX } from '../utils/s67';
-import { POZNAN_ACCESS_X } from '../utils/poznanTrack';
 import { planRoute, planSlots, type RoutePlan } from './signalPlan';
 import { loadSignals, stopLines } from './signals';
 
 /**
  * Routes of the traffic: closed loops of lane centrelines with a timetable. Where a car is follows from the time
- * alone, the same for every player. The S67 is made here out of its centreline; the streets come from
- * public/traffic-city.bin (scripts/city/build-traffic.mjs).
+ * alone, the same for every player. They come from public/traffic-city.bin (scripts/city/build-traffic.mjs).
  */
 export interface Route {
   /** Closed: the last point is the first one again */
@@ -25,8 +21,6 @@ export interface Route {
   period: number;
   /** Cars on the route, evenly spaced in time */
   slots: number;
-  /** Heights are exact, no need to ask the ground */
-  s67: boolean;
   /** Boxes round every CHUNK points: x0, z0, x1, z1 */
   boxes: Float32Array;
   /** Where and how long it waits at traffic lights; null = there are none */
@@ -40,7 +34,7 @@ const BRAKING = 2.2;
 
 type Pt = [x: number, z: number, y: number, left: number, v: number];
 
-export function makeRoute(src: Pt[], headway: number, s67: boolean): Route {
+export function makeRoute(src: Pt[], headway: number): Route {
   const count = src.length;
   let n = 1;
   const parts = src.map((p, i) => {
@@ -97,41 +91,7 @@ export function makeRoute(src: Pt[], headway: number, s67: boolean): Route {
     }
     boxes.set([x0, z0, x1, z1], c);
   }
-  return { n, x, z, y, left, v, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), s67, boxes, plan: null };
-}
-
-/** Up to the exit for Tor Poznań, round on its access road, back down and round again at the end of Reja street */
-function makeS67(): Route {
-  const FAST = 31;
-  const out: Pt[] = [];
-  const first = Math.ceil(95 / S67_STEP);
-  const smooth = (d: number) => { const c = Math.max(0, Math.min(1, d)); return c * c * (3 - 2 * c); };
-  const split = (i: number) => smooth((i * S67_STEP - 55) / 110);
-  const lane = (i: number) => 1.75 + 6 * split(i);
-  const exit = s67SampleAtX(S67_EXIT_X + 70);
-  const back = s67SampleAtX(POZNAN_ACCESS_X + 110);
-  for (let i = first; i <= exit; i++) out.push([...s67Offset(i, lane(i)), S67_Y[i], 3.5 * Math.min(split(i), smooth((exit - i) / 30)), FAST]);
-  // Off to the circuit, over to the right half of the access road
-  const link = S67_LINKS.find((l) => l.name === 'exit')!.pts;
-  link.forEach(([x, z], i) => out.push([x + 1.6 * smooth((i / (link.length - 1) - 0.6) / 0.4), z, 0, 0, 14]));
-  const [ax, az] = [POZNAN_ACCESS_X, POZNAN_ORIGIN.z + 728];
-  out.push([ax + 2.2, az + 12, 0, 0, 8], [ax + 3, az + 5, 0, 0, 5]);
-  for (let k = 0; k <= 8; k++) out.push([ax + 3.1 * Math.cos((k / 8) * Math.PI), az - 3.1 * Math.sin((k / 8) * Math.PI), 0, 0, 4]);
-  out.push([ax - 3, az + 5, 0, 0, 5], [ax - 2, az + 14, 0, 0, 10], [ax - 2, az + 150, 0, 0, 14]);
-  for (const [x, z] of S67_LINKS.find((l) => l.name === 'entry')!.pts) out.push([x, z, 0, 0, 13]);
-  for (let i = back; i >= first; i--) out.push([...s67Offset(i, -lane(i)), S67_Y[i], 3.5 * Math.min(split(i), smooth((back - i - 12) / 30)), FAST]);
-  const r = lane(first);
-  const [cx, cz] = S67[first];
-  const [px, pz] = s67Offset(first, -r);
-  const [ux, uz] = [(px - cx) / r, (pz - cz) / r];
-  // Heading back south, the turn goes round the far side
-  const [fx, fz] = [S67[first - 1][0] - S67[first + 1][0], S67[first - 1][1] - S67[first + 1][1]];
-  const fl = Math.hypot(fx, fz);
-  for (let k = 1; k < 8; k++) {
-    const [c, s] = [Math.cos((k / 8) * Math.PI) * r, (Math.sin((k / 8) * Math.PI) * r) / fl];
-    out.push([cx + ux * c + fx * s, cz + uz * c + fz * s, S67_Y[first], 0, 4]);
-  }
-  return makeRoute(out, 4.6, true);
+  return { n, x, z, y, left, v, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), boxes, plan: null };
 }
 
 /** The raw points of every route; making the routes out of them is spread over a few frames */
@@ -152,8 +112,9 @@ export function decodeCity(buf: ArrayBuffer): Pt[][] {
   });
 }
 
-/** The S67 comes first. A route's place in here is part of the cars' ids, which players exchange */
+/** A route's number, its place in here + FIRST_ROUTE, is part of the timetable and of the cars' ids, which players exchange */
 export const routes: Route[] = [];
+export const FIRST_ROUTE = 1;
 let requested = false;
 let ready = false;
 export const routesReady = (): boolean => ready;
@@ -161,7 +122,6 @@ export const routesReady = (): boolean => ready;
 export function loadRoutes(): void {
   if (requested) return;
   requested = true;
-  if (!routes.length) routes.push(makeS67());
   // Not without the lights: the timetable has to be the same for everybody
   Promise.all([
     fetch(`${import.meta.env.BASE_URL}traffic-city.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
@@ -172,8 +132,8 @@ export function loadRoutes(): void {
       const next = () => {
         const pts = todo.shift();
         if (!pts) { ready = true; return; }
-        const route = makeRoute(pts, 10, false);
-        route.plan = planRoute(route, stopLines(), junctions, routes.length, CHUNK);
+        const route = makeRoute(pts, 10);
+        route.plan = planRoute(route, stopLines(), junctions, routes.length + FIRST_ROUTE, CHUNK);
         if (route.plan) route.slots = planSlots(route.plan);
         routes.push(route);
         window.setTimeout(next, 30);

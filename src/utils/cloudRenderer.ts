@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { CloudLook } from './weather';
 import type { SkyTierConfig } from './skyQuality';
 import { hasFloatTargets } from './skyQuality';
+import { renderOrigin } from './renderOrigin';
 import { CLOUD_SHADOW_PARAMS, CLOUD_SHADOW_TARGET } from './skyMaterialPatch';
 import { CLOUD_MAP_FRAGMENT, CLOUD_SHADOW_FRAGMENT, FULLSCREEN_VERTEX, NOISE_FRAGMENT } from './skyShaders';
 
@@ -262,8 +263,8 @@ export class CloudRenderer {
     // The square drifts with the wind between refreshes (camera movement cancels out)
     const windX = this.offset.x - input.cameraX / 1000 - (this.shadowOffset.x - this.shadowCenter.x / 1000);
     const windZ = this.offset.y - input.cameraZ / 1000 - (this.shadowOffset.y - this.shadowCenter.y / 1000);
-    p[0] = this.shadowCenter.x - windX * 1000;
-    p[2] = this.shadowCenter.y - windZ * 1000;
+    p[0] = this.shadowCenter.x - windX * 1000 - renderOrigin.x;
+    p[2] = this.shadowCenter.y - windZ * 1000 - renderOrigin.z;
     p[1] = 1 / (SHADOW_EXTENT * 1000);
     p[3] = input.look.shadow;
   }

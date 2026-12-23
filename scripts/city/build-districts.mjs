@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CITY_BOUNDS as B, POZNAN_FLAT, SITE_RECTS } from '../../src/city/bounds.ts';
+import { CITY_BOUNDS as B, SITE_RECTS } from '../../src/city/bounds.ts';
 import { lonLatToHall } from '../../src/city/geo.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -105,7 +105,6 @@ if (!village) throw new Error('no Smardzów');
 const special = [
   area('wroclaw/hala', 'Hala i Smardzów', [village, ...SITE_RECTS.map((r) => [rect(r)])]),
   // Follows the circuit wherever it is moved (never cut to the world); the gmina underneath stays whole, progress keeps the id
-  area('poznan/tor', 'Tor Poznań', [[rect(POZNAN_FLAT)]], (r) => r),
 ];
 
 // --- check, and fold away what nobody can reach -------------------------------

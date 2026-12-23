@@ -6,7 +6,7 @@ import { isCityBuilding, isCityOpen, isCityWater } from '../city/cityWorld';
 import { getGroundY } from '../utils/geometry';
 import { hasRails, railDistance, railsNear } from '../traffic/transitSim';
 import { localPlayerPose } from '../utils/playerPresence';
-import { isAway } from '../utils/s67';
+import { isInPoznan } from '../utils/poznanTrack';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { STOPS, stopColor, TRAM, type Post, type Stop } from './stops';
 
@@ -197,7 +197,7 @@ export function StopPosts() {
           const d = Math.hypot(post.x - x, post.z - z);
           if (d > RADIUS) { spots.current.delete(post); continue; }
           // A tile on its way looks like open asphalt
-          if (!isOnSite(post.x, post.z) && !isAway(post.x, post.z) && !isCityOpen(post.x, post.z)) { spots.current.delete(post); continue; }
+          if (!isOnSite(post.x, post.z) && !isInPoznan(post.x, post.z) && !isCityOpen(post.x, post.z)) { spots.current.delete(post); continue; }
           let spot = spots.current.get(post);
           if (spot === undefined) spots.current.set(post, (spot = settle(stop, post)));
           if (spot) near.push({ spot, d });
@@ -226,8 +226,11 @@ export function StopPosts() {
       if (key === drawn) return;
       drawn = key;
       let shelters = 0;
+      // Relative to the first one: far from the hall floats are too coarse
+      const base = near[0]?.spot ?? { x: 0, z: 0 };
+      for (const m of [world.posts, world.stripes, world.shelters, world.glass]) m.position.set(base.x, 0, base.z);
       near.forEach(({ spot }, i) => {
-        dummy.position.set(spot.x, spot.y, spot.z);
+        dummy.position.set(spot.x - base.x, spot.y, spot.z - base.z);
         dummy.rotation.set(0, spot.rotY, 0);
         dummy.updateMatrix();
         world.posts.setMatrixAt(i, dummy.matrix);

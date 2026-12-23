@@ -1,6 +1,6 @@
 /**
  * Barriers made of straight segments (rails, tyre walls, concrete) for places too long for the estate's box
- * lists: Tor Poznań and the S67 road. Leaf module.
+ * lists: Tor Poznań and the mountain roads. Leaf module.
  */
 
 const CELL = 40;

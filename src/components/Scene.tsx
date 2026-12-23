@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -118,7 +118,7 @@ import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { StreetLamps } from '../city/StreetLamps';
-import { isInMountains, isOnSite } from '../city/bounds';
+import { areaAt, isInMountains, isOnSite, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
@@ -131,9 +131,9 @@ import { offerPlace, takeLook } from '../travel/resume';
 import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
-import { AwayWorld } from './S67Road';
-import { isInPoznan } from '../utils/poznanTrack';
-import { isAway, resolveAwayBarriers } from '../utils/s67';
+import { PoznanWorld } from './PoznanWorld';
+import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
+import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
   finishTrip,
@@ -170,6 +170,15 @@ const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const _carOrigin = new THREE.Vector3();
 const _carTilt = new THREE.Euler(0, 0, 0, 'YXZ');
 const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
+
+/** Draws far regions relative to a point there (utils/renderOrigin.ts). Mount first: others write positions for it */
+const RenderOrigin: React.FC = () => {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useLayoutEffect(() => installRenderOrigin(gl, scene), [gl, scene]);
+  useFrame(({ camera }) => updateRenderOrigin(camera.position.x, camera.position.z));
+  return null;
+};
 
 /**
  * On-demand shadow map controller:
@@ -947,7 +956,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isAway(x, z) ? !resolveAwayBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
+        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -967,7 +976,7 @@ const WalkthroughController: React.FC<{
       if (to.exact) trackCityLevel(to.x, to.z, to.exact.y);
       const found = findStandSpot(to.x + Math.cos(to.skip ?? 0) * step, to.z + Math.sin(to.skip ?? 0) * step, gateOpenRef.current, at);
       const [x, z] = at;
-      const inCity = !isOnSite(x, z) && !isAway(x, z);
+      const inCity = !isOnSite(x, z) && !isInPoznan(x, z);
       const bad = to.exact ? inCity && !isCityOpen(x, z) : !found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)));
       if (bad) {
         return to.onFail ? to.onFail() : showCityNotice('W pobliżu nie ma gdzie stanąć');
@@ -988,7 +997,7 @@ const WalkthroughController: React.FC<{
     to.onArrive?.();
   }, [camera, remoteCarStatesRef, findHomeSpot, moveDrivenCar]);
 
-  /** The short way home from the S67 or Tor Poznań: the driven car (or the walker) turns up in the yard */
+  /** The short way home from another region: the driven car (or the walker) turns up in the yard */
   const carryOutTripHome = useCallback(() => {
     const driven = drivingCarIdRef.current;
     const live = remoteCarStatesRef?.current;
@@ -1621,7 +1630,7 @@ const WalkthroughController: React.FC<{
       }
     }
 
-    // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
+    // === OTHER REGIONS: short way home, presence for the HUD ===
     if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
     const jump = getTeleport();
     if (jump) {
@@ -1936,11 +1945,11 @@ const WalkthroughController: React.FC<{
               spec.length,
               gateOpenRef.current
             ),
-          // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of the S67 and Tor Poznań
+          // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of Tor Poznań
           (d) => {
             const mountains = isInMountains(d.x, d.z);
-            if (!mountains && !isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
-            const hit = (mountains ? resolveMountainBarriers : resolveAwayBarriers)(d, stepX, stepZ, spec.width, spec.length);
+            if (!mountains && areaAt(d.x, d.z) !== POZNAN) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            const hit = (mountains ? resolveMountainBarriers : resolvePoznanBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
             return hit;
@@ -2635,6 +2644,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       }}
       onPointerMissed={handleBackgroundClick}
     >
+      <RenderOrigin />
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
       <DevRenderProbe />
       <SmartShadowUpdater
@@ -2789,7 +2799,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         inMultiplayer={Boolean(playerAvatars && playerAvatars.players.length > 1)}
       />
 
-      <AwayWorld cameraMode={cameraMode} />
+      <PoznanWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
       <Mountains cameraMode={cameraMode} />
       <Landmarks />

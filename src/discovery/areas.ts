@@ -2,7 +2,7 @@
  * The areas the map is discovered by (areas.json comes from scripts/city/build-districts.mjs). Painting order: where
  * two overlap the later one wins. Progress is stored by `id`, so new regions can be added without touching it.
  */
-import { SOWIE } from '../city/bounds';
+import { POZNAN, SOWIE, type WorldArea } from '../city/bounds';
 import data from './areas.json';
 
 export interface DiscoveryArea {
@@ -16,13 +16,15 @@ export interface DiscoveryArea {
   z1: number;
 }
 
-/** Away from the districts around the hall: the whole region with the stage Walim - Rościszów */
-const PASS = {
-  id: 'gory-sowie/przelecz-walimska', name: 'Przełęcz Walimska',
-  parts: [[[SOWIE.X_MIN, SOWIE.Z_MIN, SOWIE.X_MAX, SOWIE.Z_MIN, SOWIE.X_MAX, SOWIE.Z_MAX, SOWIE.X_MIN, SOWIE.Z_MAX]]],
-};
+/** Away from the districts around the hall: a whole region */
+const whole = (id: string, name: string, a: WorldArea) => ({
+  id, name, parts: [[[a.X_MIN, a.Z_MIN, a.X_MAX, a.Z_MIN, a.X_MAX, a.Z_MAX, a.X_MIN, a.Z_MAX]]],
+});
+const AWAY = [whole('gory-sowie/przelecz-walimska', 'Przełęcz Walimska', SOWIE), whole('poznan/tor', 'Tor Poznań', POZNAN)];
+/** areas.json still has the circuit where it stood before, until the districts are built again */
+const HOME = (data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>).filter((a) => AWAY.every((b) => b.id !== a.id));
 
-export const AREAS: DiscoveryArea[] = [...(data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>), PASS].map((a) => {
+export const AREAS: DiscoveryArea[] = [...HOME, ...AWAY].map((a) => {
   const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
   for (const ring of a.parts.flat()) {
     for (let i = 0; i < ring.length; i += 2) {

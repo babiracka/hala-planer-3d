@@ -11,7 +11,6 @@ import {
 } from '../types';
 import { MAX_LEVEL } from '../city/carLevel';
 import { clampToWorld } from '../city/bounds';
-import { isAwayOpen } from './s67';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
 const MAX_LABEL_LENGTH = 60;
@@ -30,9 +29,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Keeps a position within the regions of the world, or as it is on the S67 and at Tor Poznań */
+/** Keeps a position within the regions of the world */
 function clampSite(x: number, z: number): { x: number; z: number } {
-  if (isAwayOpen(x, z)) return { x, z };
   const [cx, cz] = clampToWorld(x, z);
   return { x: cx, z: cz };
 }

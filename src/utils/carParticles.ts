@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DriftCarState } from './driftPhysics';
 import { getGroundY } from './geometry';
+import { renderOrigin } from './renderOrigin';
 import { Surface } from './surfaces';
 
 /**
@@ -12,7 +13,7 @@ export const Particle = { Spark: 0, Mist: 1, SnowPuff: 2, Leaf: 3, Drop: 4, Snow
 export type ParticleKind = (typeof Particle)[keyof typeof Particle];
 
 export const MAX_PARTICLES = 640;
-/** start xyz + birth, velocity xyz + life, kind + size + ground y + opacity */
+/** start xyz (from renderOrigin) + birth, velocity xyz + life, kind + size + ground y + opacity */
 const STRIDE = 12;
 
 const data = new Float32Array(MAX_PARTICLES * STRIDE);
@@ -48,9 +49,9 @@ export function spawnParticle(
   const now = particleNow();
   if (cursor >= particleBudget.slots) cursor = 0;
   const o = cursor * STRIDE;
-  data[o] = x;
+  data[o] = x - renderOrigin.x;
   data[o + 1] = y;
-  data[o + 2] = z;
+  data[o + 2] = z - renderOrigin.z;
   data[o + 3] = now;
   data[o + 4] = vx;
   data[o + 5] = vy;
@@ -65,6 +66,14 @@ export function spawnParticle(
   cursor++;
   if (cursor > used) used = cursor;
   allDeadAt = Math.max(allDeadAt, now + life);
+}
+
+/** Everything in the air is gone: the player has been moved to another region */
+export function clearParticles(): void {
+  allDeadAt = 0;
+  for (let o = 7; o < data.length; o += STRIDE) data[o] = 1e-6;
+  particleBuffer.clearUpdateRanges();
+  particleBuffer.needsUpdate = true;
 }
 
 const spread = (r: number): number => (Math.random() - 0.5) * 2 * r;

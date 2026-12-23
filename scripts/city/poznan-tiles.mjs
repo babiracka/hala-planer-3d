@@ -7,7 +7,7 @@
  * nmt-folder: squares 505_345, 505_350, 510_345 and 510_350 (address in heights.mjs).
  *
  * Runs build-tiles.mjs with the parts that are only about Wrocław taken out (its boundary, the way from the hall, the
- * S67), so that streets, kerbs, bridges and houses come out the same. Each replacement has to fit exactly once: when
+ * villages beyond), so that streets, kerbs, bridges and houses come out the same. Each replacement has to fit exactly once: when
  * build-tiles.mjs changes there, this stops instead of making something else.
  */
 import { createHash } from 'node:crypto';
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { POZNAN_REAL_LEVEL } from '../../src/city/poznanSite.ts';
+import { POZNAN_LEVEL } from '../../src/city/poznanSite.ts';
 
 const here = import.meta.dirname, outDir = path.resolve(process.argv[4] ?? '');
 // build-tiles.mjs empties its output folder first
@@ -23,7 +23,7 @@ if (path.basename(outDir) !== 'poznan') throw new Error('the output folder has t
 
 const AROUND = 1000; // m of real surroundings, and one more ring of tiles as scenery
 const HALL_ZERO = 129.09; // m above sea level: `loadTerrain(...).zero` of the Wrocław squares
-const ZERO = HALL_ZERO + POZNAN_REAL_LEVEL; // the circuit is height 0
+const ZERO = HALL_ZERO + POZNAN_LEVEL; // the circuit is height 0
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'poznan-tiles-'));
 const site = pathToFileURL(path.join(here, '../../src/city/poznanSite.ts')).href;
 
@@ -47,12 +47,10 @@ const siteDistance = (x, z) => Math.hypot(Math.max(P[0] - x, 0, x - P[2]), Math.
     `fine: (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - ${ZERO}) * siteWeight(x, z); }`],
 ]);
 adapt('build-tiles.mjs', [
-  ["import { isKept, KEPT_RECTS, POZNAN_FLAT } from '../../src/city/bounds.ts';", `import { POZNAN_PLATE } from '${site}';
-const KEPT_RECTS = [POZNAN_PLATE], isKept = (x, z) => x >= POZNAN_PLATE[0] && x <= POZNAN_PLATE[2] && z >= POZNAN_PLATE[1] && z <= POZNAN_PLATE[3];`],
-  ["import { layS67 } from './s67-heights.mjs';\n", ''],
+  ["import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';", `import { POZNAN_PLATE } from '${site}';
+const SITE_RECTS = [POZNAN_PLATE], isOnSite = (x, z) => x >= POZNAN_PLATE[0] && x <= POZNAN_PLATE[2] && z >= POZNAN_PLATE[1] && z <= POZNAN_PLATE[3];`],
   ['const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);\nconst way = route(buildGraph(ways), GATE, RYNEK);\nconsole.log(`corridor: ${way.names.join(\' > \')}`);\n', ''],
-  ["const s67 = layS67(new URL('./s67-line.json', import.meta.url), new URL('../../src/utils/s67Route.ts', import.meta.url), roadWays, relief, isWater);", 'const s67 = { above: () => Infinity };'],
-  ['for (const [x, z] of way.pts) addAround(x, z, 560);\naddAround(10, -70, 1000);\nfor (let i = 0; i < s67.points.length; i += 20) addAround(...s67.points[i], 560);\nfor (let x = POZNAN_FLAT[0]; x <= POZNAN_FLAT[2]; x += 250) for (let z = POZNAN_FLAT[1]; z <= POZNAN_FLAT[3]; z += 250) addAround(x, z, 560);\n',
+  ['for (const [x, z] of way.pts) addAround(x, z, 560);\naddAround(10, -70, 1000);\nfor (const [x, z] of BEYOND) addAround(x, z, 700);\n',
     `for (let x = POZNAN_PLATE[0]; x <= POZNAN_PLATE[2]; x += 100) for (let z = POZNAN_PLATE[1]; z <= POZNAN_PLATE[3]; z += 100) addAround(x, z, ${AROUND});\n`],
   ['if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);\nelse {\n  for (const ring of admin) {', '{\n  for (const ring of []) {'],
 ]);

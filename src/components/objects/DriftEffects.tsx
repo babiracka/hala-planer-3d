@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CAR_DRIFT_SPECS, DriftFxFrameData, DrivetrainType } from '../../utils/driftPhysics';
 import { getGroundY } from '../../utils/geometry';
+import { renderOrigin, renderOriginVersion } from '../../utils/renderOrigin';
 import { getSurfaceAt, SURFACE_PARAMS } from '../../utils/surfaces';
 import { RemoteCarLiveState } from '../../utils/multiplayer';
 import { CATALOG, SceneObject } from '../../types';
@@ -44,6 +45,7 @@ export const DriftEffects: React.FC<{
   const skidMeshRef = useRef<THREE.InstancedMesh>(null);
   const smokeMeshRef = useRef<THREE.InstancedMesh>(null);
 
+  const origin = useRef(0);
   const skidIndex = useRef(0);
   const localTimers = useRef({ skid: 0, smoke: 0 });
   const rollDustTimer = useRef(0);
@@ -108,6 +110,17 @@ export const DriftEffects: React.FC<{
   }, []);
 
   useFrame((_, delta) => {
+    if (origin.current !== renderOriginVersion()) {
+      // Another region: the marks and the smoke left behind are out of sight anyway
+      origin.current = renderOriginVersion();
+      skidIndex.current = smokeCursor.current = activePuffCount.current = 0;
+      puffs.current.forEach((p) => { p.alive = false; });
+      for (const mesh of [skidMeshRef.current, smokeMeshRef.current]) {
+        if (!mesh) continue;
+        mesh.count = 0;
+        mesh.position.set(renderOrigin.x, 0, renderOrigin.z);
+      }
+    }
     const fx = fxRef.current;
     const remoteMap = remoteCarStatesRef?.current;
     const hasRemote = Boolean(remoteMap && remoteMap.size > 0);
@@ -126,7 +139,7 @@ export const DriftEffects: React.FC<{
       const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
       const fade = (1 - Math.min(1, slip)) * (sp.fx === 'rubber' ? 0.22 : 0.08);
       tempColor.setRGB(sp.markR + fade, sp.markG + fade, sp.markB + fade + 0.01);
-      dummy.position.set(wx, getGroundY(wx, wz) + 0.016, wz);
+      dummy.position.set(wx - renderOrigin.x, getGroundY(wx, wz) + 0.016, wz - renderOrigin.z);
       dummy.rotation.order = 'YXZ';
       dummy.rotation.set(-Math.PI / 2, velYaw, 0);
       dummy.scale.set(sp.fx === 'rubber' ? 0.21 : 0.26, segLen, 1);
@@ -332,7 +345,7 @@ export const DriftEffects: React.FC<{
         const envelope = t < 0.72 ? 0.5 + t * 2.2 : ((1 - t) / 0.28) * 2.08;
         const s = Math.max(0.001, p.baseScale * envelope);
 
-        dummy.position.set(p.x, p.y, p.z);
+        dummy.position.set(p.x - renderOrigin.x, p.y, p.z - renderOrigin.z);
         dummy.rotation.order = 'XYZ';
         dummy.rotation.set(p.rotX, p.rotY, p.rotZ);
         dummy.scale.set(s * 1.15, s * 0.85, s * 1.15);

@@ -7,12 +7,11 @@ import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
-import { resolveAwayBarriers, s67DeckY } from '../utils/s67';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { COLORS, MODELS } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
-import { CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
+import { FIRST_ROUTE, CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
 
 /**
  * The traffic. Every car keeps to the timetable of its route (routes.ts): its place is a function of the clock,
@@ -76,6 +75,7 @@ export type TrafficReport = number[];
 
 const SEED = 6707;
 const KEY = 65536;
+const keyOf = (ri: number, slot: number): number => (ri + FIRST_ROUTE) * KEY + slot;
 /** Beyond the fog (m) */
 const MARGIN = 15;
 /** Behind the camera cars may come and go from here on: too far to be made out in the mirrors (m) */
@@ -116,7 +116,7 @@ export function setTrafficClock(clock: number | null): void {
 const slotTime = (r: Route, slot: number, key: number): number => now + ((slot + hash(key, 1) * 0.5) * r.period) / r.slots;
 
 function makeCar(ri: number, slot: number): TrafficCar {
-  const key = ri * KEY + slot;
+  const key = keyOf(ri, slot);
   const route = routes[ri];
   const m = hash(key, 2);
   const model = m < 0.32 ? 0 : m < 0.62 ? 1 : m < 0.87 ? 2 : 3;
@@ -150,7 +150,7 @@ function tauIn(c: TrafficCar, ahead: number, least: number): number {
 const front: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const rear: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 
-const heightAt = (r: Route, p: RoutePoint, near: boolean): number => (r.s67 || !near ? p.y : cityHeightAt(p.x, p.z, p.y));
+const heightAt = (r: Route, p: RoutePoint, near: boolean): number => (!near ? p.y : cityHeightAt(p.x, p.z, p.y));
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 function placeInLane(c: TrafficCar, dt: number): void {
@@ -206,7 +206,7 @@ function scan(view: TrafficView): void {
       if (dx * dx + dz * dz > reach * reach) continue;
       const first = (b / 4) * CHUNK;
       const consider = (slot: number, tau: number): void => {
-        const key = ri * KEY + slot;
+        const key = keyOf(ri, slot);
         probe.i = first;
         pointAt(r, tau, 0, probe);
         const [px, pz] = [probe.x - view.x, probe.z - view.z];
@@ -221,7 +221,7 @@ function scan(view: TrafficView): void {
       if (r.plan) {
         const plan = r.plan;
         slotsOn(plan, b / 4, now, (slot) => {
-          if (!free(ri * KEY + slot)) return;
+          if (!free(keyOf(ri, slot))) return;
           planAt(plan, slot, r.period, now, due);
           consider(slot, due.tau);
         });
@@ -233,7 +233,7 @@ function scan(view: TrafficView): void {
       const base = now % r.period;
       for (let k = Math.floor((t0 - base) / gap) - 1; k <= Math.ceil((t1 - base) / gap); k++) {
         const slot = ((k % r.slots) + r.slots) % r.slots;
-        const key = ri * KEY + slot;
+        const key = keyOf(ri, slot);
         const tau = slotTime(r, slot, key) % r.period;
         if (tau >= t0 && tau < t1 && free(key)) consider(slot, tau);
       }
@@ -253,7 +253,6 @@ function scan(view: TrafficView): void {
     cars.forEach((o) => { if (Math.hypot(o.x - c.x, o.z - c.z) < 9 && Math.abs(o.y - c.y) < 2) free = false; });
     if (free) cars.set(c.key, c);
   }
-  // The streets arrive a moment after the S67
   if (routesReady()) filled = true;
   gone.forEach((until, key) => { if (until < now) gone.delete(key); });
 }
@@ -453,9 +452,7 @@ function slide(c: TrafficCar, h: Hit, dt: number): void {
     h.x += h.vx * dt;
     h.z += h.vz * dt;
     h.rotY += h.yawRate * dt;
-    const deck = s67DeckY(h.x, h.z);
-    if (c.route.s67 && deck === deck) resolveAwayBarriers(h, x, z, c.width, c.length);
-    else if (!isInWorld(h.x, h.z) || isOnSite(h.x, h.z) || (c.dist < 35 && hitsCityWall(h.x, h.z, h.rotY, c.width, c.length))) {
+    if (!isInWorld(h.x, h.z) || isOnSite(h.x, h.z) || (c.dist < 35 && hitsCityWall(h.x, h.z, h.rotY, c.width, c.length))) {
       h.x = x;
       h.z = z;
       h.vx *= -0.25;
@@ -640,10 +637,10 @@ export function applyReports(rows: TrafficReport[]): void {
   for (const [key, lag, rate, x, z, y, yaw, vx, vz, spin] of rows) {
     let c = cars.get(key);
     if (!c) {
-      const ri = Math.floor(key / KEY);
+      const ri = Math.floor(key / KEY) - FIRST_ROUTE;
       const slot = key % KEY;
       // Not among ours: only what stands in somebody's way close by is worth another car
-      if (!filled || ri >= routes.length || slot >= routes[ri].slots || cars.size >= 40 || (gone.get(key) ?? 0) > now) continue;
+      if (!filled || ri < 0 || ri >= routes.length || slot >= routes[ri].slots || cars.size >= 40 || (gone.get(key) ?? 0) > now) continue;
       c = makeCar(ri, slot);
       c.lag = lag;
       placeInLane(c, 0);

@@ -1,16 +1,12 @@
 import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
 import { isInPoznan } from './poznanTrack';
-import { isAway } from './s67';
 
 /**
- * Being away from the estate: at Tor Poznań or on the S67 that leads there. One drives there and back; the only
- * transfer is the emergency way home with a short fade ("Do hali"), for a wrecked car or somebody left on foot.
- *
- * The other regions (WORLD_AREAS) are too far to drive to: the big map takes a car there (travel/regionTrip.ts) and the
- * same way home brings it back.
+ * Being away in another region (WORLD_AREAS), Tor Poznań among them. They are too far to drive to: the big map takes a
+ * car there (travel/regionTrip.ts) and "Do hali", with a short fade, brings it back.
  *
  * The HUD asks for the trip, `WalkthroughController` carries it out on its next frame (it owns the car and the
- * camera). geometry.ts imports the sign posts from here.
+ * camera).
  */
 
 export type Trip = 'home' | WorldArea;
@@ -18,7 +14,7 @@ export type Trip = 'home' | WorldArea;
 export interface PoznanTravelSnapshot {
   /** The local player is at Tor Poznań */
   atTrack: boolean;
-  /** Outside the estate: on the road, at the circuit or in another region */
+  /** In another region */
   away: boolean;
   /** The region the player is in, null = the one with the hall */
   region: WorldArea | null;
@@ -27,13 +23,6 @@ export interface PoznanTravelSnapshot {
   /** Fading out / moving there right now */
   trip: Trip | null;
 }
-
-/** Sign gantry across the west end of ul. Mikołaja Reja, where the way to the S67 begins */
-export const POZNAN_ROAD_SIGN = { x0: 29.2, x1: 38.7, z: 262 } as const;
-export const POZNAN_ROAD_SIGN_POSTS = [POZNAN_ROAD_SIGN.x0, POZNAN_ROAD_SIGN.x1].map((x) => ({
-  xMin: x - 0.15, xMax: x + 0.15, zMin: POZNAN_ROAD_SIGN.z - 0.15, zMax: POZNAN_ROAD_SIGN.z + 0.15,
-  name: 'Drogowskaz S67',
-}));
 
 /** Parking spots in the yard in front of the hall for cars that come back (first free one is used) */
 export const POZNAN_RETURN_SPOTS: ReadonlyArray<{ x: number; z: number; rotY: number }> = [-11.5, -7.5].flatMap((x) =>
@@ -105,7 +94,7 @@ export function resetPoznanTravel(): void {
 export function trackPoznanPresence(x: number, z: number, driving: boolean): void {
   const area = areaAt(x, z);
   const region = area === HOME_AREA ? null : area;
-  const away = region !== null || isAway(x, z);
-  const atTrack = away && !region && isInPoznan(x, z);
+  const away = region !== null;
+  const atTrack = isInPoznan(x, z);
   if (away !== snapshot.away || atTrack !== snapshot.atTrack || region !== snapshot.region || driving !== snapshot.driving) patch({ away, atTrack, region, driving });
 }

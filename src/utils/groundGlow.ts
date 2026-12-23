@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getGroundY } from './geometry';
+import { renderOrigin } from './renderOrigin';
 
 /** Light patches on the road (headlight beams, brake glow): one mesh whose strips follow the ground */
 const COLS = 3;
@@ -44,6 +45,7 @@ export class GroundGlow {
 
   begin(): void {
     this.n = 0;
+    this.mesh.position.set(renderOrigin.x, 0, renderOrigin.z);
   }
 
   /**
@@ -63,7 +65,7 @@ export class GroundGlow {
         const vx = x + dx * d + dz * side;
         const vz = z + dz * d - dx * side;
         const k = !lit || lit(vx, vz) ? 1 : 0;
-        this.pos.setXYZ(i, vx, getGroundY(vx, vz) + 0.04, vz);
+        this.pos.setXYZ(i, vx - renderOrigin.x, getGroundY(vx, vz) + 0.04, vz - renderOrigin.z);
         this.uv.setXY(i, c / (COLS - 1), d / length);
         this.col.setXYZ(i, r * k, g * k, b * k);
       }

@@ -4,8 +4,7 @@ import { hitsCityWall } from '../city/cityWorld';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
-import { POZNAN_BOXES } from './poznanTrack';
-import { isAway, isAwayOpen } from './s67';
+import { isInPoznan, POZNAN_BOXES } from './poznanTrack';
 import { rig, TRAILER_L, TRAILER_W, trailerObstacleFor } from './trailer';
 import type { RemoteCarLiveState } from './multiplayer';
 
@@ -485,8 +484,8 @@ export function checkWallDrivingCollision(
   length: number,
   gateOpen: boolean
 ): boolean {
-  const away = isAway(x, z);
-  if (away ? !isAwayOpen(x, z) : !isInWorld(x, z)) return true;
+  const away = isInPoznan(x, z);
+  if (!isInWorld(x, z)) return true;
   if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
 
   const hw = width * 0.5;

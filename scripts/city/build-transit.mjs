@@ -15,7 +15,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { fileURLToPath } from 'node:url';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { isKept } from '../../src/city/bounds.ts';
+import { isOnSite } from '../../src/city/bounds.ts';
 import { decodeTransit, encodeTransit, PT, timetableOf, trackAt, trackOf, TRANSIT_SPEC } from '../../src/traffic/transitRoute.ts';
 import { directed, graphOf, gridOf, readTiles } from './transit-tracks.mjs';
 
@@ -391,7 +391,7 @@ fs.writeFileSync(path.join(root, 'public/transit-city.bin'), bytes);
   const count = {}, cell = (x, z) => `${Math.floor(x / 4)},${Math.floor(z / 4)}`, hits = new Map();
   for (const { l, track } of all) for (let i = 1; i + 1 < track.n; i++) {
     longest = Math.max(longest, track.s[i] - track.s[i - 1]);
-    if (isKept(track.x[i], track.z[i])) onSite++;
+    if (isOnSite(track.x[i], track.z[i])) onSite++;
     const [ux, uz, wx, wz] = [track.x[i] - track.x[i - 1], track.z[i] - track.z[i - 1], track.x[i + 1] - track.x[i], track.z[i + 1] - track.z[i]];
     turn = Math.max(turn, Math.abs(Math.atan2(ux * wz - uz * wx, ux * wx + uz * wz)));
   }
