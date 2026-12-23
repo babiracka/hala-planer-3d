@@ -1019,6 +1019,8 @@ const WalkthroughController: React.FC<{
       const y = carGroupRefs.current[carId]?.position.y ?? 0;
       return at.kind ? { mode: 'ride', carId, x: at.x, z: at.z, y, rotY: at.rotY, ...seat } : null;
     }
+    // In photo mode the camera is off on its own, we stand where we were
+    if (photo.active) return null;
     const { x, z } = getGestureEye()?.eye ?? camera.position;
     return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
   }), [camera, carGroupRefs]);
