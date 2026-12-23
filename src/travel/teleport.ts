@@ -21,6 +21,8 @@ export interface Jump {
   yard?: boolean;
   /** How many free places to leave to others who jump together with us */
   skip?: number;
+  /** Asked for once the ground is loaded: a car goes to the first free one of these, if any */
+  places?: () => Array<{ x: number; z: number; rotY: number }>;
   /** On foot: back to this very spot, at this height, wherever it is (see resume.ts) */
   exact?: { y: number };
   /** Moved, not given up */

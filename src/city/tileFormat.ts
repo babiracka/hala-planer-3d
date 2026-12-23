@@ -10,6 +10,8 @@ export const POINT_STEP = 0.02;
 export const HEIGHT_STEP = 20;
 export const HEIGHT_N = TILE_SIZE / HEIGHT_STEP + 1;
 const MAGIC = 0x3257; // "W2"
+/** The same with a grid of its own (u8, metres) and a base height (int16, metres) that all heights in it start from */
+const MAGIC_REGION = 0x5257; // "WR"
 
 /** Ground areas, in painting order (later ones cover earlier ones) */
 export const AREA = {
@@ -91,8 +93,11 @@ export interface TileBump { x: number; z: number; dir: number; half: number; len
 export interface CityTile {
   /** Ground rectangles x0, z0, x1, z1: the whole tile, less the area of the hall's own map */
   cells: number[][];
-  /** HEIGHT_N x HEIGHT_N ground heights (m), index ix * HEIGHT_N + iz */
+  /** n x n ground heights (m), index ix * n + iz; n = HEIGHT_N, or more in a region with a finer grid */
   heights: Float32Array;
+  /** Mountain regions: spacing of `heights` (m), and what to add to every height in the tile */
+  step?: number;
+  base?: number;
   areas: TileArea[];
   decks: TileDeck[];
   lines: TileLine[];
@@ -133,9 +138,10 @@ export function encodeTile(t: CityTile): Uint8Array {
   const i16 = (v: number) => { need(2); buf.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(v))), true); o += 2; };
   const pts = (p: Ring) => { u16(p.length / 2); for (const v of p) i16(v / POINT_STEP); };
   const rings = (r: Ring[]) => { u8(r.length); r.forEach(pts); };
-  u16(MAGIC);
+  if (t.base === undefined) u16(MAGIC);
+  else { u16(MAGIC_REGION); u8(t.step ?? HEIGHT_STEP); i16(t.base); }
   u16(t.cells.length); t.cells.forEach((c) => c.forEach((v) => i16(v / POINT_STEP)));
-  for (let i = 0; i < HEIGHT_N * HEIGHT_N; i++) i16(t.heights[i] * 100);
+  for (let i = 0; i < t.heights.length; i++) i16(t.heights[i] * 100);
   u16(t.areas.length); for (const a of t.areas) { u8(a.kind); rings(a.rings); }
   u16(t.lines.length); for (const l of t.lines) { u8(l.kind); u8(l.pave); u8(l.flags); u8(l.width * 5); pts(l.pts); }
   u16(t.decks.length); for (const d of t.decks) { u8(d.kind); u8(d.pave); u8(d.flags); u8(d.width * 5); pts(d.pts); d.y.forEach((v) => i16(v * 100)); }
@@ -156,10 +162,14 @@ export function decodeTile(data: ArrayBuffer): CityTile {
   const list = <T,>(fn: () => T): T[] => { const n = u16(); const out: T[] = []; for (let i = 0; i < n; i++) out.push(fn()); return out; };
   const pts = (): Ring => { const n = u16() * 2; const out: Ring = new Array(n); for (let i = 0; i < n; i++) out[i] = i16() * POINT_STEP; return out; };
   const rings = (): Ring[] => { const n = u8(); const out: Ring[] = []; for (let i = 0; i < n; i++) out.push(pts()); return out; };
-  if (u16() !== MAGIC) throw new Error('not a city tile');
+  const magic = u16();
+  if (magic !== MAGIC && magic !== MAGIC_REGION) throw new Error('not a city tile');
+  const own = magic === MAGIC_REGION ? { step: u8(), base: i16() } : { step: HEIGHT_STEP, base: 0 };
+  const n = TILE_SIZE / own.step + 1;
   const tile: CityTile = {
+    ...own,
     cells: list(() => [i16(), i16(), i16(), i16()].map((v) => v * POINT_STEP)),
-    heights: Float32Array.from({ length: HEIGHT_N * HEIGHT_N }, () => i16() / 100),
+    heights: Float32Array.from({ length: n * n }, () => i16() / 100),
     areas: list(() => ({ kind: u8(), rings: rings() })),
     lines: list(() => ({ kind: u8(), pave: u8(), flags: u8(), width: u8() / 5, pts: pts() })),
     decks: list(() => {

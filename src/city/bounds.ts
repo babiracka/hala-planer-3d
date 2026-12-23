@@ -3,8 +3,64 @@
  * Leaf module: used by the tile builder, physics, sanitizers and rendering alike.
  */
 
-/** Everything a car or a walker may reach: Wrocław within its administrative limits plus the way there */
+/** What a car or a walker may reach from the hall: Wrocław within its administrative limits plus the way there */
 export const CITY_BOUNDS = { X_MIN: -23500, X_MAX: 1600, Z_MIN: -8600, Z_MAX: 19600 } as const;
+
+/**
+ * Regions of the world. Each has its tiles and their list (index.json) in a folder of its own, fetched only by those
+ * who are near it, on the way there or looking at it on the map. The rectangle only has to hold all its tiles: which
+ * ground there is to stand on is up to the list. Rectangles may overlap, and must where one drives from one to another.
+ */
+export interface WorldArea {
+  id: string;
+  /** Under public/city/ */
+  dir: string;
+  X_MIN: number;
+  X_MAX: number;
+  Z_MIN: number;
+  Z_MAX: number;
+  /** On the map and on screen */
+  name: string;
+  /** Where the big map takes a car; without it one can only drive there */
+  start?: { readonly x: number; readonly z: number };
+  /** Has a road of its own (road.bin, see mountains.ts) and a far terrain (far.bin) */
+  road?: boolean;
+  /** Spruces, an open view, no traffic */
+  mountains?: boolean;
+}
+const WROCLAW: WorldArea = { id: 'wroclaw', dir: '', name: 'Wrocław', ...CITY_BOUNDS };
+/** Góry Sowie: the road over Przełęcz Walimska. Far from Wrocław, as in reality; the start is the junction in Walim */
+export const SOWIE: WorldArea = {
+  id: 'sowie', dir: 'sowie/', name: 'Walim – Rościszów', X_MIN: 34000, X_MAX: 43500, Z_MIN: 33500, Z_MAX: 43500,
+  start: { x: 38842, z: 42577 }, road: true, mountains: true,
+};
+export const HOME_AREA = WROCLAW;
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE];
+
+/** Distance (m) from a region's rectangle, 0 in it */
+export const areaDistance = (a: WorldArea, x: number, z: number): number =>
+  Math.hypot(Math.max(a.X_MIN - x, 0, x - a.X_MAX), Math.max(a.Z_MIN - z, 0, z - a.Z_MAX));
+export const isInArea = (a: WorldArea, x: number, z: number): boolean => x > a.X_MIN && x < a.X_MAX && z > a.Z_MIN && z < a.Z_MAX;
+
+export function areaAt(x: number, z: number): WorldArea | null {
+  for (let i = 0; i < WORLD_AREAS.length; i++) if (isInArea(WORLD_AREAS[i], x, z)) return WORLD_AREAS[i];
+  return null;
+}
+
+export const isInMountains = (x: number, z: number): boolean => areaAt(x, z)?.mountains === true;
+
+/** Nearest place at least `pad` from the edge of a region */
+export function clampToWorld(x: number, z: number, pad = 0): [x: number, z: number] {
+  let best = Infinity;
+  let at: [number, number] = [x, z];
+  for (const a of WORLD_AREAS) {
+    const cx = Math.max(a.X_MIN + pad, Math.min(a.X_MAX - pad, x));
+    const cz = Math.max(a.Z_MIN + pad, Math.min(a.Z_MAX - pad, z));
+    const d = Math.hypot(cx - x, cz - z);
+    if (d < best) { best = d; at = [cx, cz]; }
+  }
+  return at;
+}
 
 /** The hand-made map keeps these rectangles to itself; city tiles are cut out along them */
 export const SITE_RECTS: ReadonlyArray<readonly [number, number, number, number]> = [
@@ -36,7 +92,7 @@ export function isOnSite(x: number, z: number): boolean {
 }
 
 export function isInWorld(x: number, z: number): boolean {
-  return x > CITY_BOUNDS.X_MIN && x < CITY_BOUNDS.X_MAX && z > CITY_BOUNDS.Z_MIN && z < CITY_BOUNDS.Z_MAX;
+  return areaAt(x, z) !== null;
 }
 
 /** Distance (m) from the places kept level (the hall's own map, the circuit), 0 on them */

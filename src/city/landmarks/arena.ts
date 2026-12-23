@@ -180,7 +180,7 @@ export function arena(): Model {
     return lerp(tiers[0].y0, tiers[0].y1, t / tiers[0].t1) + 0.9;
   };
   for (let i = 0; i < steps; i++) {
-    const [s0, s1] = [3.5 + ((gl - 9) * i) / steps, 3.5 + ((gl - 9) * (i + 1)) / steps];
+    const [s0, s1] = [7.4 + ((gl - 12.9) * i) / steps, 7.4 + ((gl - 12.9) * (i + 1)) / steps];
     const [h0, h1] = [Math.min(roof, cover(s0)), Math.min(roof, cover(s1))];
     if (h0 < G + 0.6) break;
     for (const side of [-1, 1]) {

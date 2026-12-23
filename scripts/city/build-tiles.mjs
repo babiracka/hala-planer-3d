@@ -549,8 +549,9 @@ for (const b of bumps) { const r = Math.hypot(b.half, b.length / 2); bin([b.x - 
 console.timeEnd('bin');
 
 console.time('write');
-fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
+// Only its own files: other regions live in folders here
+for (const f of fs.readdirSync(outDir, { withFileTypes: true })) if (f.isFile()) fs.rmSync(path.join(outDir, f.name));
 const stats = { tiles: 0, bytes: 0, max: 0, maxKey: '', buildings: 0, trees: 0, passages: 0 };
 const index = [];
 for (const [k, t] of tiles) {

@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
 import { drawFog } from '../../../discovery/fog';
 import { FogPanel } from '../../../discovery/FogPanel';
 import { isFogged } from '../../../discovery/progress';
+import { getPoznanTravel, subscribePoznanTravel } from '../../../utils/poznanTravel';
 import { registerCityMap } from '../../../city/cityMap';
 import { getMapPlaces, type MapPlace } from '../../../utils/mapLayers';
 import {
@@ -72,6 +73,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
   const [places] = useState(getMapPlaces);
   const [hasPlayer] = useState(() => readMapPlayer(sources.current) !== null);
+  const { driving, region } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -230,6 +232,13 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             if (!race.current && !travelling) navigateTo(p);
           }}>
             {p.name}
+          </button>
+        ))}
+        {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
+          <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
+            title={driving ? 'Przenosi ciebie i auto na miejsce' : 'Najpierw wsiądź za kierownicę'}
+            onClick={() => { p.travel!(); onClose(); }}>
+            {driving ? 'Jedź:' : 'Wsiądź do auta, aby jechać:'} {p.name}
           </button>
         ))}
       </nav>

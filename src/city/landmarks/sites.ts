@@ -1,7 +1,7 @@
-import { applySites, type Site } from './footprints';
+import { applySites, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, mastLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -14,7 +14,7 @@ export interface LandmarkPlace {
 }
 
 const [gx, gz, hx, hz] = ARENA.gate.pts;
-const gateWall = (from: number, to: number) => strip(gx, gz, gx + (hx - gx) * 0.9, gz + (hz - gz) * 0.9, from, to);
+const gateWall = (from: number, to: number) => strip(gx + (hx - gx) * 0.085, gz + (hz - gz) * 0.085, gx + (hx - gx) * 0.9, gz + (hz - gz) * 0.9, from, to);
 
 export const LANDMARKS: readonly LandmarkPlace[] = [
   {
@@ -66,7 +66,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
         ...[3.1, -3.4].map((d) => { const [ax, az, bx, bz] = OLYMPIC.gate.pts; return { rings: [strip(ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25, ax * 0.2 + bx * 0.8, az * 0.2 + bz * 0.8, d, d + 0.3)], y: OLYMPIC.ground, height: 5 }; }),
         ...olympicColumns().map(([x, z]) => ({ rings: [square(x, z, 0.35)], y: OLYMPIC.ground, height: 5 })),
         ...olympicFence().map((r) => ({ rings: [between(r, shift(r, 0.2))], y: OLYMPIC.field, height: 1.2 })),
-        ...OLYMPIC.masts.map(([x, z]) => ({ rings: [square(x, z, 4)], y: OLYMPIC.ground, height: 12 })),
+        ...mastLegs().map(([x, z]) => ({ rings: [square(x, z, 0.4)], y: OLYMPIC.ground, height: 12 })),
       ],
       passages: [{ half: OLYMPIC.gate.half, pts: OLYMPIC.gate.pts }],
       grounds: olympicGrounds(),
@@ -79,3 +79,6 @@ const SITES = LANDMARKS.map((l) => l.site);
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
+
+/** In or right in front of a gateway through a landmark, where the map puts a street lamp and cars drive */
+export const isGateway = (x: number, z: number): boolean => SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));

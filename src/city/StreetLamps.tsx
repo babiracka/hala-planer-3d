@@ -10,6 +10,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { bumpCar } from '../utils/playerKnockdown';
+import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
 import { cityHeightAt, cityKerbAt } from './cityWorld';
 import { LAMP, LAMP_SIZE } from './lampFormat';
@@ -185,7 +186,7 @@ export const StreetLamps: React.FC<Props> = ({ objects, drivingCarId, driftFxRef
 
   useFrame(({ camera }) => {
     if (!root.current) return;
-    if (!cityState.awake) {
+    if (!cityState.awake || isInMountains(camera.position.x, camera.position.z)) {
       if (meshes.current?.all[0].visible) meshes.current.all.forEach((m) => { m.visible = false; });
       laid.current.x = NaN;
       return;

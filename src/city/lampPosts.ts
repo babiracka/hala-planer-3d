@@ -1,3 +1,4 @@
+import { isGateway } from './landmarks/sites';
 import { decodeLamps, LAMP_N } from './lampFormat.ts';
 import { TILE_SIZE } from './tileFormat.ts';
 
@@ -23,6 +24,13 @@ export const fallen = new Map<string, FallenLamp>();
 const keyOf = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
 const nameOf = (x: number, z: number): string => `${x.toFixed(1)},${z.toFixed(1)}`;
 
+function withoutGateways(l: Float64Array): Float64Array {
+  const keep: number[] = [];
+  for (let i = 0; i < l.length; i += LAMP_N) if (!isGateway(l[i], l[i + 1])) keep.push(i);
+  if (keep.length * LAMP_N === l.length) return l;
+  return Float64Array.from(keep.flatMap((i) => [...l.subarray(i, i + LAMP_N)]));
+}
+
 export function loadLamps(sparse: boolean): void {
   if (requested) return;
   requested = true;
@@ -31,7 +39,7 @@ export function loadLamps(sparse: boolean): void {
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
     .then((b) => {
       const next = new Map<number, Float64Array>();
-      decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); next.set(keyOf(ix, iz), l); });
+      decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); next.set(keyOf(ix, iz), withoutGateways(l)); });
       tiles = next;
     })
     .catch(() => window.setTimeout(() => { requested = false; }, 10_000));
