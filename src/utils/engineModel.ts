@@ -1,9 +1,10 @@
 import { packTable, type PackEngine } from '../data/packCar';
 import type { ObjectKind, SceneObject } from '../types';
 import { applyTuningToDriftSpec, CarTuning } from './carTuning';
-import { CAR_DRIFT_SPECS, topSpeedOutside } from './driftPhysics';
+import { fittedRevLimit, GEARBOX_OPTIONS, gearShortening } from './carSetup';
+import { CAR_DRIFT_SPECS, driveBalance, topSpeedOutside } from './driftPhysics';
 import { EngineSwapId, fittedEngine } from './engineSwaps';
-import { fittedIntake, INTAKE, IntakeId, intakePull, takesBlowOff } from './intakes';
+import { fittedIntake, INTAKE, IntakeId, intakePull, isTurbocharged, takesBlowOff } from './intakes';
 
 /**
  * Engine RPM / gearbox model for car sounds (pure logic, no Web Audio).
@@ -39,6 +40,13 @@ export interface EngineSpec {
   shiftAt: number;
   /** Length of the torque gap in a gear change (1 = ordinary gearbox) */
   shiftTime: number;
+  /** Workshop gearbox: every gear change takes this share of the time (missing = 1) */
+  shiftScale?: number;
+  /** Rev limit moved in the workshop (rpm), and the revs past which the engine runs out of breath */
+  revShift?: number;
+  breathRpm?: number;
+  /** Turbo pressure compared with the map (bar): more takes longer to build up */
+  boostBar?: number;
   /** Starter cranking time before the engine catches (s) */
   crankTime: number;
   // ---- sound character ----
@@ -504,6 +512,9 @@ interface TuningLike {
   engineSwap?: number;
   intake?: number;
   blowOff?: boolean;
+  gearbox?: number;
+  revLimit?: number;
+  boost?: number;
   /** 0 stock, 1 sport, 2 straight pipe */
   exhaust?: string | number | boolean;
 }
@@ -527,13 +538,19 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
   const sportExhaust = Boolean(t.exhaust) && t.exhaust !== 'stock' && t.exhaust !== 0;
   // Straight pipe: louder and pops even more than a sport exhaust
   const straightPipe = t.exhaust === 2 || t.exhaust === 'straight';
-  if (stage === 0 && intake === INTAKE.stock && !blowOff && !sportExhaust) return base;
-  const key = `${car.kind}|${swapId ?? ''}|${stage}|${intake}|${blowOff ? 1 : 0}|${sportExhaust ? 1 : 0}|${straightPipe ? 1 : 0}`;
+  const gearbox = GEARBOX_OPTIONS[t.gearbox ?? 0] ?? GEARBOX_OPTIONS[0];
+  const revLimit = fittedRevLimit(t);
+  const boostBar = isTurbocharged(car.kind, t.engineSwap, t.intake) ? t.boost ?? 0 : 0;
+  if (stage === 0 && intake === INTAKE.stock && !blowOff && !sportExhaust && gearbox.shift === 1 && !boostBar) return base;
+  const key = `${car.kind}|${swapId ?? ''}|${stage}|${intake}|${blowOff ? 1 : 0}|${sportExhaust ? 1 : 0}|${straightPipe ? 1 : 0}|${gearbox.shift}|${revLimit}|${boostBar}`;
   let spec = paramsCache.get(key);
   if (!spec) {
     const diesel = base.clatter > 0;
     // A diesel gains torque from a remap, hardly any revs
-    const moreRevs = stage * (diesel ? 100 : 250);
+    const mapRevs = stage * (diesel ? 100 : 250);
+    // A diesel has less room either way
+    const revShift = revLimit * (diesel ? 0.5 : 1);
+    const moreRevs = mapRevs + revShift;
     const itb = intake === INTAKE.itb;
     // Another charger replaces the factory one
     const keep = intake === INTAKE.stock ? 1 : 0;
@@ -541,6 +558,10 @@ export function engineSoundParams(car: Pick<SceneObject, 'kind'> & { tuning?: un
       ...base,
       redlineRpm: base.redlineRpm + moreRevs,
       limiterRpm: base.limiterRpm + moreRevs,
+      revShift,
+      breathRpm: revShift > 0 ? base.limiterRpm + mapRevs : undefined,
+      shiftScale: gearbox.shift,
+      boostBar,
       // No long pipe between the throttle and the valves
       revRate: base.revRate * (1 + stage * 0.08) * (itb ? 1.18 : 1),
       rasp: Math.min(1, base.rasp + stage * 0.08 + (sportExhaust ? 0.15 : 0) + (itb ? 0.12 : 0)),
@@ -574,12 +595,37 @@ export function gearTopSpeeds(kind: ObjectKind, spec: EngineSpec, out: number[],
   const vTop = Math.max(topSpeedOutside(drift), 30) * 1.04;
   // A stronger engine or taller tyres stretch 1st gear just like the rest
   const first = FIRST_GEAR_SPEED * (spec.gears > 6 ? 0.85 : 1) * (base.maxSpeedOutside > 0 ? drift.maxSpeedOutside / base.maxSpeedOutside : 1);
+  // More revs = every gear reaches further
+  const revRange = spec.redlineRpm / (spec.redlineRpm - (spec.revShift ?? 0));
   out.length = spec.gears;
   for (let i = 0; i < spec.gears; i++) {
     // Slightly wider steps at the bottom, closer ones at the top
     out[i] = first * Math.pow(vTop / first, Math.pow(i / (spec.gears - 1), 0.94));
+    if (tuning && spec.gearbox !== 'cvt') out[i] *= revRange / gearShortening(tuning, i);
+    // Whatever the sliders say, the next gear is longer than the last one
+    if (i > 0) out[i] = Math.max(out[i], out[i - 1] * 1.05);
   }
   return out;
+}
+
+/** Pull of each gear compared with the factory gearing: a shorter one multiplies the torque more */
+export function gearPulls(spec: EngineSpec, out: number[], tuning?: CarTuning): number[] {
+  out.length = spec.gears;
+  for (let i = 0; i < spec.gears; i++) out[i] = spec.gearbox === 'cvt' ? 1 : Math.pow(gearShortening(tuning, i), 0.6);
+  return out;
+}
+
+/** Top speed outside (m/s) with this gearing: where the pull runs out or the last gear hits the limiter */
+export function gearedTopSpeed(kind: ObjectKind, tuning?: CarTuning): number {
+  const drift = applyTuningToDriftSpec(CAR_DRIFT_SPECS[kind], kind, tuning);
+  const spec = engineSoundParams({ kind, tuning });
+  const natural = topSpeedOutside(drift);
+  if (spec.gearbox === 'cvt' || natural === 0) return natural;
+  const speeds = gearTopSpeeds(kind, spec, [], tuning);
+  const pulls = gearPulls(spec, [], tuning);
+  let best = 0;
+  for (let i = 0; i < speeds.length; i++) best = Math.max(best, Math.min(speeds[i] * (spec.limiterRpm / spec.redlineRpm), driveBalance(drift, pulls[i])));
+  return best;
 }
 
 export type EngineMode = 'off' | 'crank' | 'run';
@@ -620,6 +666,8 @@ export interface EngineState {
   /** Random idle hunting phase */
   huntPhase: number;
   gearSpeeds: number[];
+  /** Pull of each gear compared with the factory gearing */
+  gearPull: number[];
   /** Smoothed pedal for the automatic: the pedal is on / off, so raw values would make it hunt */
   demand: number;
   /** Seconds since the last gear change */
@@ -657,6 +705,7 @@ export function createEngineState(): EngineState {
     pendingBlowOff: 0,
     huntPhase: Math.random() * 10,
     gearSpeeds: [],
+    gearPull: [],
     demand: 0,
     sinceShift: 9,
     denied: 0,
@@ -786,7 +835,7 @@ function shiftAutomatic(st: EngineState, spec: EngineSpec, input: EngineInput, c
     // Straightened out after a long slide: one shift into the right gear, not one gear at a time
     let g = st.gear + 1;
     while (g < gears.length && v / gears[g - 1] > upAt) g++;
-    setGear(st, g, 0.18 * spec.shiftTime);
+    setGear(st, g, 0.18 * spec.shiftTime * (spec.shiftScale ?? 1));
     return;
   }
   if (st.gear === 1 || st.sinceShift < (input.drifting ? 1 : 0.35)) return;
@@ -795,7 +844,7 @@ function shiftAutomatic(st: EngineState, spec: EngineSpec, input: EngineInput, c
   let g = st.gear;
   if (kickdown) while (g > 1 && Math.max(0, v) / gears[g - 2] < 0.78) g--;
   else if (r < 0.27) g--;
-  if (g !== st.gear) setGear(st, g, 0.1);
+  if (g !== st.gear) setGear(st, g, 0.1 * (spec.shiftScale ?? 1));
 }
 
 function shiftManual(st: EngineState, spec: EngineSpec, input: EngineInput): void {
@@ -803,13 +852,13 @@ function shiftManual(st: EngineState, spec: EngineSpec, input: EngineInput): voi
   if (input.shift > 0) {
     if (st.gear < st.gearSpeeds.length) {
       if (st.gear > 0) vent(st, spec);
-      setGear(st, st.gear + 1, st.gear > 0 ? 0.14 : 0);
+      setGear(st, st.gear + 1, st.gear > 0 ? 0.14 * (spec.shiftScale ?? 1) : 0);
     }
   } else if (input.shift < 0) {
     if (st.gear > 1) {
       // Money shift protection
       if (Math.max(0, v) / st.gearSpeeds[st.gear - 2] > 1.02) st.denied = 0.6;
-      else setGear(st, st.gear - 1, 0.1);
+      else setGear(st, st.gear - 1, 0.1 * (spec.shiftScale ?? 1));
     } else if (st.gear === 1) {
       setGear(st, 0, 0);
     } else if (st.gear === 0) {
@@ -851,7 +900,9 @@ function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput
   const air = intakePull(spec.intake, st.onLimiter ? 1 : Math.min(1, st.rpm / spec.redlineRpm), st.boost);
   // The average stays the same: a little less below the switch, more above it
   const cam = spec.vtecRpm > 0 ? 0.96 + 0.11 * vtecShare(spec, st.onLimiter ? spec.limiterRpm : st.rpm) : 1;
-  st.driveForce = pull * limit * air * cam * (st.shiftTimer > 0 ? 0.3 : 1);
+  const breath = spec.breathRpm ? 1 - 1.2 * Math.max(0, st.rpm / spec.breathRpm - 1) : 1;
+  const gearing = st.gear > 0 ? st.gearPull[st.gear - 1] ?? 1 : 1;
+  st.driveForce = pull * limit * air * cam * breath * gearing * (st.shiftTimer > 0 ? 0.3 : 1);
   st.traction = Math.min(1, pull / 0.6);
   st.engineBrake = input.manual ? Math.min(1.6, 0.55 + r) : 1;
 }
@@ -1070,12 +1121,45 @@ function updateOverrun(st: EngineState, spec: EngineSpec, throttle: number, dt: 
 
   // Turbo spools with load and rpm
   const boostTarget = spec.turbo > 0 ? st.load * Math.min(1, Math.max(0, (st.rpm - idle * 2) / (redline * 0.5))) : 0;
-  st.boost = approach(st.boost, boostTarget, boostTarget > st.boost ? 2.2 : 6, dt);
+  st.boost = approach(st.boost, boostTarget, boostTarget > st.boost ? 2.2 / (1 + 0.8 * (spec.boostBar ?? 0)) : 6, dt);
 }
 
 /** Prepare an engine state for a given car (fills the gear table). Call when the car changes. */
 export function prepareEngine(st: EngineState, kind: ObjectKind, spec: EngineSpec, tuning?: CarTuning): void {
   gearTopSpeeds(kind, spec, st.gearSpeeds, tuning);
+  gearPulls(spec, st.gearPull, tuning);
+}
+
+export interface DynoPoint {
+  rpm: number;
+  hp: number;
+  nm: number;
+}
+
+/**
+ * Power and torque over the revs for the workshop chart. The game has no torque map per engine, so this is a
+ * plausible curve built from what the physics does use (lugging, intake, cam switch, breath), scaled to `peakHp`.
+ */
+export function dynoCurve(spec: EngineSpec, peakHp: number): DynoPoint[] {
+  const points: DynoPoint[] = [];
+  let peak = 0;
+  for (let rpm = Math.ceil((spec.idleRpm * 1.4) / 100) * 100; rpm <= spec.limiterRpm; rpm += 100) {
+    const revs = rpm / (spec.breathRpm ?? spec.redlineRpm);
+    const low = Math.min(1, revs / spec.lugBelow);
+    const spool = spec.turbo > 0 ? Math.min(1, Math.max(0, (rpm - spec.idleRpm * 2) / (spec.redlineRpm * 0.35))) : 0;
+    const cam = spec.vtecRpm > 0 ? 0.96 + 0.11 * vtecShare(spec, rpm) : 1;
+    const fade = 1 - (spec.clatter > 0 ? 0.5 : 0.22) * Math.max(0, revs - 0.55) - 1.6 * Math.max(0, revs - 0.92);
+    const charge = spec.turbo > 0 ? 0.7 + 0.3 * spool * spec.turbo : intakePull(spec.intake, Math.min(1, revs), 0);
+    const nm = (0.62 + 0.38 * low * Math.sqrt(low)) * charge * cam * fade;
+    points.push({ rpm, nm, hp: (nm * rpm) / 7024 });
+    peak = Math.max(peak, points[points.length - 1].hp);
+  }
+  const k = peakHp / Math.max(peak, 1e-6);
+  for (const p of points) {
+    p.hp *= k;
+    p.nm *= k;
+  }
+  return points;
 }
 
 /**

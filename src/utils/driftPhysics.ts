@@ -6,7 +6,7 @@ import { resolveContact, type CarContact, type ImpactMaterial } from './carConta
 import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
-import { DIFF_LOCK, Differential, DifferentialKind, FRONT_WEIGHT, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
+import { diffLock as lockOf, Differential, DifferentialKind, FRONT_WEIGHT, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -66,6 +66,26 @@ export interface CarDriftSpec {
   scrapeClearance?: number;
   /** Rolling resistance of wheels that do not point straight ahead (m/s^2, missing = 0) */
   toeDrag?: number;
+  /** Fine setup (carSetup.ts), missing = factory. Limited slip: lock on the gas and off it 0..1, preload multiplier */
+  diffAccel?: number;
+  diffDecel?: number;
+  diffPreload?: number;
+  /** AWD: share of the torque moved from the front to the rear */
+  rearShift?: number;
+  /** Caster: how eagerly the front wheels follow the slide by themselves (multiplier) */
+  selfSteer?: number;
+  /** -1..1, + = the inner front wheel turns more than the factory one */
+  ackermann?: number;
+  /** Dampers: how fast the car dives, squats and leans (multipliers), and which axle takes the weight meanwhile */
+  diveRate?: number;
+  squatRate?: number;
+  leanRate?: number;
+  dampBalance?: number;
+  /** Cornering grip each axle loses at full braking (0..1) */
+  brakeLossFront?: number;
+  brakeLossRear?: number;
+  /** Handbrake force compared with the factory (-0.5..0.5) */
+  handbrake?: number;
   /** How much cornering grip a rear tyre loses while it spins under power (0..1) */
   throttleOversteer: number;
   /** Rotational inertia factor (lower = snappier yaw initiation) */
@@ -574,6 +594,8 @@ export interface DriftCarState extends SuspensionState {
   /** Smoothed tyre accelerations that lean the car onto its wheels (m/s^2, forward / left) */
   loadLong: number;
   loadLat: number;
+  /** How fast the weight is moving sideways right now (-1..1) */
+  loadRush: number;
   /** True when actively sustaining a drift */
   isDrifting: boolean;
   /** Active drift combo points */
@@ -652,6 +674,7 @@ export function createInitialDriftState(
     wheelSpin: [0, 0, 0, 0],
     loadLong: 0,
     loadLat: 0,
+    loadRush: 0,
     isDrifting: false,
     driftScore: 0,
     bestDriftScore: 0,
@@ -804,13 +827,18 @@ export function drivenAxleAccel(
 
 /** Natural top speed (m/s) on the concrete yard: where full throttle balances air + rolling drag */
 export function topSpeedOutside(spec: CarDriftSpec): number {
+  return driveBalance(spec, 1);
+}
+
+/** The same with the pull multiplied by the gearing */
+export function driveBalance(spec: CarDriftSpec, gearing: number): number {
   if (!(spec.engineAccel > 0 && spec.maxSpeedOutside > 0)) return 0;
   const roll = SURFACE_PARAMS[Surface.Concrete].rollRes + (spec.toeDrag ?? 0);
   let lo = 0;
   let hi = 200;
   for (let i = 0; i < 30; i++) {
     const v = (lo + hi) * 0.5;
-    if (outdoorEngineAccel(spec.engineAccel, spec.maxSpeedOutside, v) > spec.aeroDrag * v * v + roll) lo = v;
+    if (outdoorEngineAccel(spec.engineAccel, spec.maxSpeedOutside, v) * gearing > spec.aeroDrag * v * v + roll) lo = v;
     else hi = v;
   }
   return lo;
@@ -1119,9 +1147,9 @@ export function hasSteerAssist(drivetrain: CarDriftSpec['drivetrain'], different
 }
 
 /** Where the front wheels settle by themselves; gas makes them track the slide */
-function casterAngle(throttle: number, vFwd: number, velSlipAngle: number, maxSteer: number): number {
+function casterAngle(throttle: number, vFwd: number, velSlipAngle: number, maxSteer: number, selfSteer = 1): number {
   if (vFwd <= 1.5) return 0;
-  const factor = throttle === 1 ? 0.52 : 0.12 + 0.4 * throttle;
+  const factor = (throttle === 1 ? 0.52 : 0.12 + 0.4 * throttle) * selfSteer;
   return clamp(velSlipAngle * factor, -maxSteer * 0.78, maxSteer * 0.78);
 }
 
@@ -1156,7 +1184,7 @@ export function stepDriftPhysics(
   applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
-  const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : DIFF_LOCK[driftSpec.differential ?? 0];
+  const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : lockOf(driftSpec);
   // Only the hall has a speed limit; outside `refFwd` just shapes the engine's torque curve
   const refFwd = insideHall ? driftSpec.maxSpeedInside : driftSpec.maxSpeedOutside;
   const maxFwd = insideHall ? driftSpec.maxSpeedInside : Infinity;
@@ -1206,7 +1234,7 @@ export function stepDriftPhysics(
     if (input.steerAnalog) {
       // Stick part of the way: the wheels go to that angle and stay there. Near the centre the
       // target meets the self-aligning one below, so letting go gives no jerk
-      const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
+      const caster = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer, driftSpec.selfSteer);
       const full = steerInput > 0 ? steerMax : steerMin;
       const diff = caster + (full - caster) * Math.abs(steerInput) - ds.steer;
       const rate = Math.sign(diff) === Math.sign(steerInput) ? steerRate : Math.max(steerRate, 3.2);
@@ -1230,8 +1258,8 @@ export function stepDriftPhysics(
   } else if (totalSpeed > 0.15) {
     // Caster self-aligning torque: while on throttle in a drift, front wheels gently track the slide;
     // when coasting off-throttle, wheels recenter toward 0 so the car straightens out cleanly!
-    const casterTarget = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer);
-    const alignRate = ds.isDrifting ? 4.5 : 3.2;
+    const casterTarget = casterAngle(throttle, ds.vFwd, velSlipAngle, maxSteer, driftSpec.selfSteer);
+    const alignRate = (ds.isDrifting ? 4.5 : 3.2) * (driftSpec.selfSteer ?? 1);
     const diff = casterTarget - ds.steer;
     const maxDelta = alignRate * dt;
     if (Math.abs(diff) <= maxDelta) ds.steer = casterTarget;
@@ -1343,7 +1371,7 @@ export function stepDriftPhysics(
       if (speedMag < 1.2 && !throttle) {
         parkingHandbrakeStop = true;
       } else {
-        const hbDrag = throttle ? 2.2 : 5.2;
+        const hbDrag = (throttle ? 2.2 : 5.2) * (1 + 0.4 * (driftSpec.handbrake ?? 0));
         aFwd -= Math.sign(vFwd || 1) * hbDrag;
       }
     }
@@ -1418,7 +1446,11 @@ export function stepDriftPhysics(
         rearGripMult *= (1 - frontWeight) / (1 - FRONT_WEIGHT);
         frontGripMult *= frontWeight / FRONT_WEIGHT;
       }
-      if (input.handbrake) rearGripMult *= 0.2; // Rear locks & steps out immediately on Space!
+      if (isBraking && input.brakeRev) {
+        frontGripMult *= 1 - (driftSpec.brakeLossFront ?? 0) * input.brakeRev;
+        rearGripMult *= 1 - (driftSpec.brakeLossRear ?? 0) * input.brakeRev;
+      }
+      if (input.handbrake) rearGripMult *= 0.2 * (1 - 0.9 * (driftSpec.handbrake ?? 0)); // Rear locks & steps out immediately on Space!
 
       // Smooth Pacejka-like saturating lateral tire forces (m/s^2 per unit mass)
       const peakFrontLat = frontGripMult * g * 1.18;
@@ -1450,7 +1482,7 @@ export function stepDriftPhysics(
         Math.abs(steerInput) > 0 &&
         speedMag > 2.2
       ) {
-        const kickStrength = input.handbrake ? 5.2 : 3.6 * diffLock;
+        const kickStrength = input.handbrake ? 5.2 * (1 + 0.5 * (driftSpec.handbrake ?? 0)) : 3.6 * diffLock;
         yawAccel += steerInput * kickStrength;
       }
 

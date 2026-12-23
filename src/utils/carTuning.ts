@@ -7,8 +7,12 @@ import { carStylePrice, CarStyleFields, cleanBannerText, DEFAULT_STYLE, OWN_TEXT
 import { bodyLowMm } from './bodyClearance';
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { BLOW_OFF_PRICE, fittedIntake, INTAKE, INTAKE_OPTIONS, takesBlowOff } from './intakes';
-import { DIFF_LOCK } from './tireModel';
+import { diffLock } from './tireModel';
 import type { DifferentialKind } from './tireModel';
+import {
+  brakeSetup, damping, DEFAULT_SETUP, fittedBoost, GEARBOX_OPTIONS, migrateSetup, pressureDrag, pressureGrip, pressureStiffness,
+  SETUP_KEYS, SETUP_LIMITS, SetupFields,
+} from './carSetup';
 import { PAINT_FINISHES, sanitizePaintFinish } from './paintFinish';
 import type { PaintFinish } from './paintFinish';
 import { RIM_COLORS } from './rimDesigns';
@@ -19,7 +23,7 @@ import { DEFAULT_WHEEL_FIELDS, fittedDesign, rideFloorMm, tireStretchAmount, WHE
  * tuning pozostaje poprawny także po zmianie rodzaju auta przy tym samym id (inne fabryczne opony).
  * Brak pola `tuning` w obiekcie = auto fabryczne.
  */
-export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields {
+export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields, SetupFields {
   /** Zmiana prześwitu (mm). Ujemna = obniżenie */
   rideHeightMm: number;
   /** Pochylenie kół (stopnie). Ujemne = góra koła do środka auta */
@@ -50,9 +54,9 @@ export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields {
   tireCompound: 0 | 1 | 2;
   /** Rodzaj lakieru z lakierni (paintFinish.ts), 0 = akrylowy */
   paintFinish: PaintFinish;
-  /** Twardość sprężyn (% względem fabryki) */
+  /** Twardość sprężyn z przodu (% względem fabryki), tył: `springRateRear` */
   springRate: number;
-  /** Balans stabilizatorów: dodatni = twardszy przód (podsterowność), ujemny = twardszy tył (nadsterowność) */
+  /** Kept for older versions of the game: half the difference between `arbFront` and `arbRear` */
   rollBalance: number;
   /** Dolot: pozycja na liście w intakes.ts (0 = fabryczny) */
   intake: number;
@@ -86,6 +90,7 @@ export const DEFAULT_TUNING: Readonly<CarTuning> = Object.freeze({
   ...DEFAULT_STYLE,
   intake: 0,
   blowOff: false,
+  ...DEFAULT_SETUP,
 });
 
 type NumericKey = {
@@ -140,6 +145,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   ...WHEEL_LIMITS,
   ...STYLE_LIMITS,
   intake: { min: 0, max: INTAKE_OPTIONS.length - 1, step: 1 },
+  ...SETUP_LIMITS,
 };
 
 /**
@@ -299,7 +305,7 @@ export function tuningEquals(a: CarTuning | undefined, b: CarTuning | undefined)
  */
 export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const o = raw as Record<string, unknown>;
+  const o = migrateSetup(raw as Record<string, unknown>);
   const out: CarTuning = { ...DEFAULT_TUNING };
   for (const key of Object.keys(TUNING_LIMITS) as NumericKey[]) {
     const v = o[key];
@@ -307,6 +313,8 @@ export function sanitizeTuning(raw: unknown, carId: string): CarTuning | undefin
     const range = key === 'rideHeightMm' ? getRideHeightRange(carId) : TUNING_LIMITS[key];
     (out as unknown as Record<string, number>)[key] = snap(v, range);
   }
+  // `|| 0`: no negative zero
+  out.rollBalance = Math.round((out.arbFront - out.arbRear) / 2) || 0;
   out.tireStretch = o.tireStretch === true;
   // An unknown finish is acrylic, not the last one on the list
   out.paintFinish = sanitizePaintFinish(o.paintFinish);
@@ -382,12 +390,17 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'bannerText',
   'intake',
   'blowOff',
+  ...SETUP_KEYS,
 ];
+/** Fields whose absence means something else than the factory value (see migrateSetup) are always written */
+const TUPLE_MIN = TUPLE_KEYS.indexOf('arbRear') + 1;
 
 export type TuningTuple = Array<number | string>;
 
 export function encodeTuningTuple(t: CarTuning): TuningTuple {
-  return TUPLE_KEYS.map((k) => {
+  let length = TUPLE_KEYS.length;
+  while (length > TUPLE_MIN && t[TUPLE_KEYS[length - 1]] === DEFAULT_TUNING[TUPLE_KEYS[length - 1]]) length--;
+  return TUPLE_KEYS.slice(0, length).map((k) => {
     const v = t[k];
     return typeof v === 'boolean' ? (v ? 1 : 0) : v;
   });
@@ -481,7 +494,7 @@ const FULL_TUNE_ACCEL = 1.66;
 
 function partsPower(kind: ObjectKind, t: CarTuning): number {
   const intake = INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)];
-  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * intake.accel;
+  return ENGINE_STAGES[t.engineStage].accel * EXHAUST_OPTIONS[t.exhaust].accel * intake.accel * (1 + 0.25 * fittedBoost(kind, t));
 }
 
 /** Pull and top speed of the fitted engine with its parts, relative to the factory car */
@@ -494,6 +507,7 @@ export function engineMultipliers(kind: ObjectKind, t: CarTuning): { accel: numb
       ENGINE_STAGES[t.engineStage].vmax *
       EXHAUST_OPTIONS[t.exhaust].vmax *
       INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)].vmax *
+      (1 + 0.06 * fittedBoost(kind, t)) *
       Math.pow(swap, 0.2),
   };
 }
@@ -510,8 +524,14 @@ export function tuningPrice(kind: ObjectKind, t: CarTuning): number {
   p += INTAKE_OPTIONS[fittedIntake(kind, t.engineSwap, t.intake)].price;
   if (t.blowOff && takesBlowOff(kind, t.engineSwap, t.intake)) p += BLOW_OFF_PRICE;
   if (t.rideHeightMm !== 0) p += 2800; // gwintowane zawieszenie
-  if (t.springRate !== 0) p += 900;
-  if (t.rollBalance !== 0) p += 750;
+  if (t.springRate !== 0 || t.springRateRear !== 0) p += 900;
+  if (t.arbFront !== 0 || t.arbRear !== 0) p += 750;
+  if (t.bumpFront || t.bumpRear || t.reboundFront || t.reboundRear) p += 2400;
+  if (t.steerAngleDeg !== 0) p += 1900;
+  if (t.casterDeg !== 0 || t.ackermann !== 0) p += 650;
+  if (t.brakeForce !== 0 || t.brakeBias !== 0) p += 1600;
+  if (t.handbrakeForce !== 0) p += 700;
+  p += GEARBOX_OPTIONS[t.gearbox].price;
   if (t.camberFrontDeg !== 0 || t.camberRearDeg !== 0) p += 450;
   if (t.toeFrontDeg !== 0 || t.toeRearDeg !== 0) p += 200;
   p += (t.spacerFrontMm + t.spacerRearMm) * 12;
@@ -561,31 +581,37 @@ function trackMm(t: CarTuning, front: boolean): number {
 const SLAM_FROM_MM = 80;
 const SLAM_SHARE = 0.25;
 
-function suspensionSetup(t: CarTuning, rideMm: number, holdsDrift: boolean, tyres: { front: number; rear: number }) {
+function suspensionSetup(t: CarTuning, rideMm: number, fwd: boolean, holdsDrift: boolean, tyres: { front: number; rear: number }) {
   const low = -rideMm <= SLAM_FROM_MM ? -rideMm : SLAM_FROM_MM + (-rideMm - SLAM_FROM_MM) * SLAM_SHARE;
-  const spring = t.springRate / 100;
+  const springFront = t.springRate / 100;
+  const springRear = t.springRateRear / 100;
+  const spring = (springFront + springRear) / 2;
+  // The stiffer end carries more of the load transfer
+  const balance = clamp((t.arbFront - t.arbRear) / 2 + 2.5 * (springFront - springRear), -8, 8);
+  const bars = (t.arbFront + t.arbRear) / 2;
+  const damp = (damping(t, true) + damping(t, false)) / 2;
   // 0..1.5: too low for its springs, the car rides on the bump stops
   const bottoming = Math.max(0, low - 50 - 25 * spring) / 30;
   const cg = 1 - low / 280;
-  const rollFront = (1 + 0.05 * t.rollBalance) / (1 + 0.004 * trackMm(t, true));
-  const rollRear = (1 - 0.05 * t.rollBalance) / (1 + 0.004 * trackMm(t, false));
+  const rollFront = (1 + 0.05 * balance) / (1 + 0.004 * trackMm(t, true));
+  const rollRear = (1 - 0.05 * balance) / (1 + 0.004 * trackMm(t, false));
   const loadGrip = (roll: number) => LOAD_SENSITIVITY * (1 - (cg * roll * (1 - 0.08 * spring)) ** 2);
   const loadGripFront = loadGrip(rollFront);
   const loadGripRear = loadGrip(rollRear);
   const contact = 1 - 0.09 * bottoming;
   const toeF = t.toeFrontDeg;
   const toeR = t.toeRearDeg;
-  let front = contact * camberGrip(t.camberFrontDeg) * (1 - 0.004 * toeF * toeF);
+  let front = contact * camberGrip(t.camberFrontDeg) * (1 - 0.004 * toeF * toeF) * (1 - 0.003 * Math.max(0, t.casterDeg) ** 2);
   // Rear toe-in calms the rear, toe-out makes it nervous
   let rear = contact * camberGrip(t.camberRearDeg) * (1 + 0.03 * toeR - 0.004 * toeR * toeR);
-  const stiffFront = clamp(1 + low * 0.001 + 0.1 * spring - 0.05 * toeF, 0.7, 1.35);
-  let stiffRear = clamp(1 + low * 0.001 + 0.1 * spring + 0.06 * toeR, 0.7, 1.4);
+  const stiffFront = clamp(1 + low * 0.001 + 0.1 * springFront - 0.05 * toeF, 0.7, 1.35);
+  let stiffRear = clamp(1 + low * 0.001 + 0.1 * springRear + 0.06 * toeR, 0.7, 1.4);
   if (!holdsDrift) {
     // Tyres that already let the tail go leave less room for the suspension
     stiffRear = Math.max(stiffRear, stiffFront * OPEN_DIFF_STIFFNESS);
     rear = Math.max(rear, Math.min(1, OPEN_DIFF_REAR / tyres.rear) / (1 + loadGripRear));
-    const balance = (rear * (1 + loadGripRear)) / (front * (1 + loadGripFront));
-    front *= Math.min(1, balance / Math.min(1, (OPEN_DIFF_BALANCE * tyres.front) / tyres.rear));
+    const grip = (rear * (1 + loadGripRear)) / (front * (1 + loadGripFront));
+    front *= Math.min(1, grip / Math.min(1, (OPEN_DIFF_BALANCE * tyres.front) / tyres.rear));
   }
   return {
     front,
@@ -596,23 +622,27 @@ function suspensionSetup(t: CarTuning, rideMm: number, holdsDrift: boolean, tyre
     loadGripRear,
     cg,
     // Short, stiff springs: the car takes a set at once
-    loadRate: clamp(1 + low * 0.004 + 0.5 * spring, 0.6, 1.8),
+    loadRate: clamp(1 + low * 0.004 + 0.5 * spring + 0.04 * bars, 0.6, 1.8),
     // Front toe-out = sharper turn-in
-    steerRate: clamp(1 + low * 0.002 + 0.2 * spring - 0.07 * toeF, 0.65, 1.45),
+    steerRate: clamp(1 + low * 0.002 + 0.2 * springFront - 0.07 * toeF - 0.025 * t.casterDeg, 0.65, 1.45),
     inertia: clamp(1 - low * 0.0008 - 0.08 * spring + 0.045 * toeF, 0.78, 1.25),
     stiffFront,
     stiffRear,
-    roughLoss: clamp(low * 0.004 + 0.2 * spring + 0.08 * bottoming, -0.25, 0.5),
-    toeDrag: 0.02 * (toeF * toeF + toeR * toeR),
+    roughLoss: clamp(
+      low * 0.004 + 0.2 * spring + 0.08 * bottoming + 0.012 * bars + 0.02 * damp + 0.04 * (t.pressureFront + t.pressureRear) / 2,
+      -0.25,
+      0.5
+    ),
+    toeDrag: 0.02 * (toeF * toeF + toeR * toeR) + pressureDrag(t),
     brake:
       contact *
       (1 - 0.004 * (toeF * toeF + toeR * toeR)) *
       (1 + Math.min(low, 50) * 0.0006) *
       (1 - 0.65 * camberEdgeLoss(t.camberFrontDeg) - 0.35 * camberEdgeLoss(t.camberRearDeg)),
     // Stiff springs do not let the driven axle squat
-    traction: contact * (1 - 0.06 * spring),
+    traction: contact * (1 - 0.06 * (fwd ? springFront : springRear)),
     // What the eye sees: the same springs and height that move the load
-    lean: clamp((1 - low / 200) / (1 + 0.8 * spring), 0.35, 1.7),
+    lean: clamp(((1 - low / 200) / (1 + 0.8 * spring)) * (1 - 0.06 * bars), 0.35, 1.7),
     freq: clamp(1 + low / 300, 0.85, 1.3) * Math.sqrt(1 + spring),
   };
 }
@@ -627,7 +657,7 @@ export function corneringGrip(s: CarDriftSpec): { front: number; rear: number } 
  * without one no other part makes the car drift. Front-wheel drive always stays on the grip side.
  */
 export function driftCharacter(base: CarDriftSpec, tuned: CarDriftSpec): number {
-  const lock = base.drivetrain === 'FWD' ? 0 : DIFF_LOCK[tuned.differential ?? 0];
+  const lock = base.drivetrain === 'FWD' ? 0 : diffLock(tuned);
   const now = corneringGrip(tuned);
   const looseRear = now.front / now.rear / (base.frontGrip / base.rearGrip) - 1;
   const breakaway = tuned.throttleOversteer / Math.max(base.throttleOversteer, 0.01) - 1;
@@ -675,12 +705,21 @@ export function applyTuningToDriftSpec(
   const stretchRear = tireStretchAmount(kind, stock, tire, t, false);
   const stretchGrip = (amount: number) => 1 - 0.14 * amount;
   const stretchStiff = (amount: number) => 1 + 0.08 * amount;
-  const compound = TIRE_COMPOUNDS[t.tireCompound];
+  const mix = TIRE_COMPOUNDS[t.tireCompound];
+  const holdsDrift = base.drivetrain !== 'FWD' && t.differential !== 0;
+  const airFront = pressureGrip(t.pressureFront);
+  // Hard rear tyres alone must not turn a car with an open differential into a drifter
+  const airRear = holdsDrift ? pressureGrip(t.pressureRear) : Math.max(pressureGrip(t.pressureRear), airFront * 0.97);
+  const compound = { front: mix.front * airFront, rear: mix.rear * airRear };
   const fwd = base.drivetrain === 'FWD';
   const ride = fittedRideHeightMm(kind, t);
   const slammed = ride < -SLAM_FROM_MM;
   const clearance = clearanceMm(kind, t) / 1000;
-  const susp = suspensionSetup(t, ride, !fwd && t.differential !== 0, compound);
+  const susp = suspensionSetup(t, ride, fwd, holdsDrift, mix);
+  const brakes = brakeSetup(t);
+  const dampFront = damping(t, true);
+  const dampRear = damping(t, false);
+  const maxSteerDrift = clamp(base.maxSteerDrift * (1 + 0.004 * trackMm(t, true)) + (t.steerAngleDeg * Math.PI) / 180, 0.45, 1.15);
   const trackLean = 1 - (trackMm(t, true) + trackMm(t, false)) * 0.002;
 
   const tuned: CarDriftSpec = {
@@ -704,20 +743,35 @@ export function applyTuningToDriftSpec(
     toeDrag: susp.toeDrag,
     differential: t.differential,
     driftTyres: t.tireCompound === 2,
-    throttleOversteer: base.throttleOversteer * compound.breakaway,
+    throttleOversteer: base.throttleOversteer * mix.breakaway,
     traction: widthGrip * stretchGrip(fwd ? stretchFront : stretchRear) * (fwd ? compound.front : compound.rear) * susp.traction * (1 - camberEdgeLoss(fwd ? t.camberFrontDeg : t.camberRearDeg)),
     cgScale: (base.cgScale ?? 1) * susp.cg,
     // Wider front track clears the arches at full lock
-    maxSteerDrift: base.maxSteerDrift * (1 + 0.004 * trackMm(t, true)),
+    maxSteerDrift,
+    maxSteerNormal: Math.min(base.maxSteerNormal, maxSteerDrift),
+    selfSteer: 1 + 0.06 * t.casterDeg,
+    ackermann: t.ackermann / 100,
+    diveRate: 1 + 0.05 * (t.bumpFront + t.reboundRear),
+    squatRate: 1 + 0.05 * (t.reboundFront + t.bumpRear),
+    leanRate: 1 + 0.05 * (dampFront + dampRear),
+    dampBalance: 0.05 * (dampFront - dampRear),
+    brakeLossFront: brakes.frontLoss,
+    brakeLossRear: brakes.rearLoss,
+    handbrake: t.handbrakeForce / 100,
+    diffAccel: t.diffAccel / 100,
+    diffDecel: t.diffDecel / 100,
+    diffPreload: t.diffPreload / 60,
+    rearShift: t.awdSplit / 100,
     // Every bit of brake force goes through the same rubber
-    brakeDecel: base.brakeDecel * widthGrip * stretchGrip((stretchFront + stretchRear) / 2) * ((compound.front + compound.rear) / 2) * susp.brake,
-    frontStiffness: base.frontStiffness * stiff * stretchStiff(stretchFront) * susp.stiffFront,
-    rearStiffness: base.rearStiffness * stiff * stretchStiff(stretchRear) * susp.stiffRear,
+    brakeDecel: base.brakeDecel * widthGrip * stretchGrip((stretchFront + stretchRear) / 2) * ((compound.front + compound.rear) / 2) * susp.brake * brakes.power,
+    frontStiffness: base.frontStiffness * stiff * stretchStiff(stretchFront) * pressureStiffness(t.pressureFront) * susp.stiffFront,
+    rearStiffness: base.rearStiffness * stiff * stretchStiff(stretchRear) * pressureStiffness(t.pressureRear) * susp.stiffRear,
     inertiaFactor: base.inertiaFactor * susp.inertia,
     rollFactor: base.rollFactor * susp.lean * trackLean,
     pitchFactor: base.pitchFactor * susp.lean,
     // A lowered car rides on shorter springs (bump stops come sooner)
     suspFreqHz: base.suspFreqHz * susp.freq,
+    suspZeta: base.suspZeta * (1 + 0.05 * (dampFront + dampRear)),
     // Slammed: the stops come before the body reaches the road (the bumpers stick out past the wheels)
     suspTravel: slammed
       ? Math.min(base.suspTravel * 0.6, Math.max(0.008, clearance * 0.6))

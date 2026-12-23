@@ -489,6 +489,137 @@
   padding: 4px 2px;
 }
 
+/* Setups */
+.tw-setup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tw-setup > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.tw-setup .tw-row-hint {
+  text-align: left;
+}
+
+.tw-setup .tw-reset,
+.tw-save .tw-reset {
+  align-self: auto;
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.tw-save {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.tw-reset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Dyno and gearing charts: one hue for the car, grey for the factory */
+.tw-charts {
+  flex-shrink: 0;
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid var(--tw-line);
+}
+
+.tw-chart {
+  margin: 6px 0 0;
+}
+
+.tw-chart figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tw-chart strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-chart small {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.tw-chart svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+
+.tw-chart text {
+  font-size: 9px;
+  fill: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-chart .tw-chart-label {
+  font-weight: 700;
+  fill: var(--text-main);
+}
+
+.tw-chart path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.tw-chart .tw-chart-now {
+  stroke: var(--tw-accent);
+}
+
+.tw-chart .tw-chart-stock {
+  stroke: rgba(148, 163, 184, 0.6);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.tw-chart-grid {
+  stroke: var(--tw-line);
+}
+
+.tw-chart-cross {
+  stroke: rgba(241, 245, 249, 0.45);
+}
+
+.tw-chart-dot {
+  fill: var(--tw-accent);
+  stroke: #080c16;
+  stroke-width: 2;
+}
+
+.tw-chart-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tw-chart-legend i {
+  display: inline-block;
+  width: 14px;
+  margin-right: 5px;
+  border-top: 2px solid var(--tw-accent);
+  vertical-align: middle;
+}
+
+.tw-chart-legend .is-stock {
+  border-top: 2px dashed rgba(148, 163, 184, 0.6);
+}
+
 /* Stats bar */
 .tw-stats {
   display: grid;
