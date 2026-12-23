@@ -101,6 +101,8 @@ export interface CarDamageState {
   dentCount: number;
   /** Wheel (wheelRig.ts index) whose tyre has come off the rim, -1 = all are on. See tireOff.ts */
   tireOff: number;
+  /** Punctured tyres, bit i = wheel i (FL, FR, RL, RR), see tirePuncture.ts */
+  flatTires: number;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -158,6 +160,7 @@ function createState(kind: ObjectKind): CarDamageState {
     dents: new Float32Array(MAX_DENTS * DENT_STRIDE),
     dentCount: 0,
     tireOff: -1,
+    flatTires: 0,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -355,11 +358,25 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   return true;
 }
 
+/** Puncture tyres (bit mask) of a car; false when they were all flat already */
+export function flattenTires(carId: string, kind: ObjectKind, mask: number): boolean {
+  const off = states.get(carId)?.tireOff ?? -1;
+  if (off >= 0) mask &= ~(1 << (3 - off));
+  if (!mask || ((states.get(carId)?.flatTires ?? 0) & mask) === mask) return false;
+  const s = getCarDamage(carId, kind);
+  s.flatTires |= mask;
+  s.version++;
+  notify();
+  return true;
+}
+
 /** A tyre comes off its rim; one at a time is enough to stop a car */
 export function popTire(carId: string, kind: ObjectKind, wheel: number): void {
   const s = getCarDamage(carId, kind);
   if (s.tireOff >= 0) return;
   s.tireOff = wheel;
+  // No tyre left to be flat (flatTires counts the wheels the other way round)
+  s.flatTires &= ~(1 << (3 - wheel));
   s.version++;
   notify();
 }
@@ -384,6 +401,7 @@ export function repairCar(carId: string, keepTire = false): void {
   s.recentTime.fill(-1e9);
   s.dents.fill(0);
   s.dentCount = 0;
+  s.flatTires = 0;
   s.dentVersion = ++dentSerial;
   s.version++;
   notify();
@@ -442,12 +460,15 @@ export function isCarDamaged(carId: string, keepTire = false): boolean {
   const s = states.get(carId);
   if (!s) return false;
   if (!keepTire && s.tireOff >= 0) return true;
-  if (s.dentCount > 0) return true;
+  if (s.dentCount > 0 || s.flatTires) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
   }
   return false;
 }
+
+/** What one flat tyre takes off the condition shown in the UI */
+const FLAT_TIRE_PERCENT = 5;
 
 /** 0..100 % overall condition for the UI */
 export function carConditionPercent(carId: string): number {
@@ -455,7 +476,9 @@ export function carConditionPercent(carId: string): number {
   if (!s) return 100;
   let sum = 0;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) sum += s.health[i];
-  return Math.round((sum / DAMAGE_PART_COUNT) * 100);
+  let flat = 0;
+  for (let i = 0; i < 4; i++) if (s.flatTires & (1 << i)) flat++;
+  return Math.max(0, Math.round((sum / DAMAGE_PART_COUNT) * 100) - flat * FLAT_TIRE_PERCENT);
 }
 
 export function subscribeCarDamage(listener: () => void): () => void {
@@ -481,6 +504,8 @@ export interface CarDamageSnapshot {
   dents: number[];
   /** Wheel without its tyre, -1 = none */
   tireOff: number;
+  /** Flat tyres (bit mask). Missing = the sender knows nothing about them: keep ours */
+  tires?: number;
 }
 
 /** The latest impact, relative to now, so a receiver can launch parts the same way */
@@ -504,6 +529,7 @@ export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
     status: Array.from(s.status),
     dents: Array.from(s.dents.subarray(0, s.dentCount * DENT_STRIDE)),
     tireOff: s.tireOff,
+    tires: s.flatTires,
   };
 }
 
@@ -562,6 +588,10 @@ export function importCarDamageState(
     s.dents.set(snap.dents.slice(0, count * DENT_STRIDE));
     s.dentCount = count;
     s.dentVersion = ++dentSerial;
+    visible = true;
+  }
+  if (snap.tires !== undefined && snap.tires !== s.flatTires) {
+    s.flatTires = snap.tires;
     visible = true;
   }
   if (visible && opts?.impact) {

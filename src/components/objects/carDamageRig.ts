@@ -61,6 +61,8 @@ export class CarDamageRig {
   readonly anchor = new THREE.Group();
   /** state.version last drawn; -1 = never synced (a fresh rig applies state without debris) */
   syncedVersion = -1;
+  /** Flat tyres last drawn (flatTirePose.ts) */
+  syncedTires = 0;
   private rigGroup: THREE.Group | null = null;
   private parts: (RigPart | null)[] = [];
   /** Every split mesh with the piece it draws (to swap in dented geometry) */

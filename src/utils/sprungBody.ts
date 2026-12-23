@@ -37,6 +37,24 @@ export function getSprungBody(carGroup: THREE.Object3D): THREE.Object3D | null {
   return found;
 }
 
+interface SprungLean {
+  heave: number;
+  pitch: number;
+  roll: number;
+}
+
+/** Constant lean on top of the springs (flat tyres); a body nobody animates takes it at once */
+export function setSprungLean(carGroup: THREE.Object3D, heave: number, pitch: number, roll: number): void {
+  const body = getSprungBody(carGroup);
+  if (!body) return;
+  const old = body.userData.lean as SprungLean | undefined;
+  if (!old && !heave && !pitch && !roll) return;
+  body.position.y += heave - (old?.heave ?? 0);
+  body.rotation.x += pitch - (old?.pitch ?? 0);
+  body.rotation.z += roll - (old?.roll ?? 0);
+  body.userData.lean = { heave, pitch, roll } satisfies SprungLean;
+}
+
 /** Move only the body relative to the wheels (heave in m, pitch/roll in rad) */
 export function applySprungPose(
   carGroup: THREE.Object3D,
@@ -46,8 +64,9 @@ export function applySprungPose(
 ): void {
   const body = getSprungBody(carGroup);
   if (!body) return;
-  body.position.set(0, heave, 0);
-  body.rotation.set(pitch, 0, roll);
+  const lean = body.userData.lean as SprungLean | undefined;
+  body.position.set(0, heave + (lean?.heave ?? 0), 0);
+  body.rotation.set(pitch + (lean?.pitch ?? 0), 0, roll + (lean?.roll ?? 0));
 }
 
 export function resetSprungPose(carGroup: THREE.Object3D): void {

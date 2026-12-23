@@ -28,6 +28,8 @@ import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
 import { stationGoal } from '../../../fuel/stations';
+import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
+import type { Radar } from '../../../police/radars';
 import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
@@ -70,6 +72,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   /** Opened from the list of stops, to pick where to travel */
   const [travelling] = useState(() => getTravel().picking);
   const [stop, setStop] = useState<Stop | null>(null);
+  const [radar, setRadar] = useState<Radar | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
@@ -180,8 +183,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const place = travelling ? undefined : places.find((p) => off(p) <= 12);
             const near = stopNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2, place ? off(place) : undefined);
             setStop(near);
-            const pump = near || place ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
-            if (!near && !travelling && !race.current) {
+            const camera = near || place ? null : radarNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            setRadar(camera);
+            const pump = near || place || camera ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            if (!near && !camera && !travelling && !race.current) {
               if (place) navigateTo(place);
               else if (pump) setGpsGoal(stationGoal(pump));
               else setGpsGoal({ ...point, name: 'Pinezka' });
@@ -254,6 +259,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       <div className="world-map-cards">
         <MapStops stop={stop} localPeerId={sources.current.localPeerId} picking={travelling} onClose={onClose}
           onNavigate={(to) => { setGpsGoal({ ...to.posts[0], name: to.name }); setStop(null); }} />
+        {radar && <MapRadar radar={radar} onClose={() => setRadar(null)}
+          onNavigate={() => { setGpsGoal({ x: radar.x, z: radar.z, name: `Fotoradar: ${radar.name}` }); setRadar(null); }} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
           canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
       </div>
@@ -370,8 +377,13 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   }
 
   drawStops(ctx, v.zoom, at, visible, free, label);
-  if (!getTravel().picking && !race) drawStations(ctx, v.zoom, at, visible, free, label);
-  else forgetStations();
+  if (!getTravel().picking && !race) {
+    drawRadars(ctx, v.zoom, at, visible, free, label);
+    drawStations(ctx, v.zoom, at, visible, free, label);
+  } else {
+    forgetRadars();
+    forgetStations();
+  }
   if (race) drawRace(ctx, race, v.zoom, at);
 
   for (const p of readMapPlayers(src)) {

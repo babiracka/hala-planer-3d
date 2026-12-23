@@ -12,6 +12,7 @@ import {
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import { isFuelLocked, isFuelOn, setFuelOn, subscribeFuel } from '../../fuel/fuelSettings';
+import { isPoliceLocked, isPoliceOn, setPoliceOn, subscribePolice } from '../../police/policeSettings';
 import './EnvironmentPanel.css';
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
@@ -53,6 +54,8 @@ export const EnvironmentPanel: React.FC = () => {
   const locked = env.hostControlled;
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
+  const police = useSyncExternalStore(subscribePolice, isPoliceOn);
+  const policeLocked = useSyncExternalStore(subscribePolice, isPoliceLocked);
   const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
   const fuelLocked = useSyncExternalStore(subscribeFuel, isFuelLocked);
   const isNight = env.sunAltDeg < -4;
@@ -182,6 +185,24 @@ export const EnvironmentPanel: React.FC = () => {
             ))}
           </div>
           {trafficLocked && <p className="env-hint">Ruch włącza i wyłącza host pokoju.</p>}
+
+          <div className="env-label">Policja i fotoradary</div>
+          <div className="env-segment env-segment-2">
+            {[true, false].map((on) => (
+              <button
+                key={String(on)}
+                type="button"
+                className={police === on ? 'active' : ''}
+                disabled={policeLocked || !traffic}
+                onClick={() => setPoliceOn(on)}
+                title={policeLocked ? 'W pokoju policję włącza i wyłącza host' : undefined}
+              >
+                {on ? 'Włączone' : 'Wyłączone'}
+              </button>
+            ))}
+          </div>
+          {!traffic ? <p className="env-hint">Policja działa tylko przy włączonym ruchu.</p>
+            : policeLocked && <p className="env-hint">Policję włącza i wyłącza host pokoju.</p>}
 
           <div className="env-label">Zużycie paliwa</div>
           <div className="env-segment env-segment-2">
