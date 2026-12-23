@@ -13,7 +13,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { isKept, KEPT_RECTS, POZNAN_FLAT } from '../../src/city/bounds.ts';
-import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_MARKED, L_ONEWAY, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { raiseBridges } from './decks.mjs';
 import { buildGrid, loadTerrain } from './heights.mjs';
 import { buildGraph, route } from './route.mjs';
@@ -27,7 +27,7 @@ const RYNEK = lonLatToHall(17.0322, 51.1097);
 const GATE = [43, 100];
 
 console.time('read');
-let { ways, rels, trees } = v8.deserialize(fs.readFileSync(input));
+let { ways, rels, trees, calming = [] } = v8.deserialize(fs.readFileSync(input));
 const byId = new Map(ways.map((w) => [w.id, w]));
 console.timeEnd('read');
 
@@ -148,6 +148,8 @@ function assemble(rel) {
   return outer;
 }
 
+const cell = (x, z, s) => `${Math.floor(x / s)},${Math.floor(z / s)}`;
+
 // --- classification ---------------------------------------------------------
 function areaKind(t) {
   if (t['area:highway'] || t.building) return -1;
@@ -203,7 +205,8 @@ function lineOf(t) {
   const tagged = num(t.width);
   if (tagged > 0.8 && tagged < 25) width = tagged;
   const two = !one && kind >= LINE.tertiary;
-  return { kind, pave: paveOf(t, kind), width: Math.min(24, width), flags: (one ? L_ONEWAY : 0) | (two || (one && lanes > 1 && kind >= LINE.tertiary) ? L_MARKED : 0) | (t.bridge && t.bridge !== 'no' ? L_BRIDGE : 0) };
+  const zebra = t.footway === 'crossing' && t.crossing !== 'unmarked' && t.crossing !== 'no' && t['crossing:markings'] !== 'no';
+  return { kind, pave: paveOf(t, kind), width: Math.min(24, width), flags: (one ? L_ONEWAY : 0) | (two || (one && lanes > 1 && kind >= LINE.tertiary) ? L_MARKED : 0) | (t.bridge && t.bridge !== 'no' ? L_BRIDGE : 0) | (zebra ? L_CROSSING : 0) | (zebra && t.crossing === 'traffic_signals' ? L_SIGNALS : 0) };
 }
 
 const B_KIND = { house: 'house', detached: 'house', semidetached_house: 'house', terrace: 'house', farm: 'house', bungalow: 'house', villa: 'house', garage: 'garage', garages: 'garage', shed: 'garage', outbuilding: 'garage', allotment_house: 'garage', greenhouse: 'garage', carport: 'garage', hut: 'garage', kiosk: 'garage', service: 'garage', cabin: 'garage', industrial: 'industrial', warehouse: 'industrial', hangar: 'industrial', retail: 'industrial', supermarket: 'industrial', manufacture: 'industrial', barn: 'industrial', transportation: 'industrial', office: 'office', commercial: 'office', church: 'church', cathedral: 'church', chapel: 'church', school: 'public', university: 'public', hospital: 'public', kindergarten: 'public', public: 'public', civic: 'public', government: 'public', college: 'public', townhall: 'public', train_station: 'public', dormitory: 'block', hotel: 'block' };
@@ -248,6 +251,31 @@ const addArea = (t, outer, holes) => {
   const tol = kind === AREA.water || kind === AREA.bridge || kind === AREA.plaza ? 0.25 : 0.5;
   areas.push({ kind, a, outer: simplifyRing(outer, tol), holes: holes.map((h) => simplifyRing(h, tol)).filter((h) => areaOf(h) > 12) });
 };
+// Speed bumps: tagged on a point of a street, on a short piece of one, or on the raised footway that crosses it
+const CALM = { bump: BUMP.bump, hump: BUMP.hump, table: BUMP.table, cushion: BUMP.cushion, rumble_strip: BUMP.rumble, mini_bumps: BUMP.rumble };
+const BUMP_LENGTH = { [BUMP.bump]: 0.9, [BUMP.hump]: 3, [BUMP.table]: 5, [BUMP.cushion]: 2.2, [BUMP.rumble]: 1.6 };
+const calmAt = new Map(calming.filter((c) => CALM[c[2]] !== undefined).map((c) => [`${c[0]},${c[1]}`, CALM[c[2]]]));
+for (const w of ways) if (w.tags.traffic_calming === 'table' && ['footway', 'cycleway', 'path'].includes(w.tags.highway)) for (let i = 0; i < w.ll.length; i += 2) { const k = `${w.ll[i]},${w.ll[i + 1]}`; if (!calmAt.has(k)) calmAt.set(k, BUMP.table); }
+const bumps = [];
+function addBumps(t, l, ll, pts) {
+  if (l.kind < LINE.service || l.flags & L_BRIDGE) return;
+  const add = (x, z, dx, dz, kind, length, name) => {
+    if (isKept(x, z)) return;
+    const b = { x, z, dir: (Math.atan2(dz, dx) + Math.PI * 2) % Math.PI, half: l.width / 2, length, kind, name };
+    const twin = bumps.findIndex((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 25); // a point where two streets meet, or mapped twice
+    if (twin < 0) bumps.push(b); else if (bumps[twin].half < b.half) bumps[twin] = b;
+  };
+  const last = pts.length - 2, whole = CALM[t.traffic_calming];
+  if (whole !== undefined) {
+    const length = lengthOf(pts);
+    if (length < 25) add((pts[0] + pts[last]) / 2, (pts[1] + pts[last + 1]) / 2, pts[last] - pts[0], pts[last + 1] - pts[1], whole, Math.max(BUMP_LENGTH[whole], length), t.name);
+    return;
+  }
+  for (let i = 0; i <= last; i += 2) {
+    const kind = calmAt.get(`${ll[i]},${ll[i + 1]}`), [a, b] = [Math.max(0, i - 2), Math.min(last, i + 2)];
+    if (kind !== undefined) add(pts[i], pts[i + 1], pts[b] - pts[a], pts[b + 1] - pts[a + 1], kind, BUMP_LENGTH[kind], t.name);
+  }
+}
 for (const w of ways) {
   const t = w.tags;
   if (w.closed && (t.building || t['building:part'] || t.landuse || t.natural || t.leisure || t.amenity || t.waterway || t.man_made || t.highway || t.place)) {
@@ -261,7 +289,8 @@ for (const w of ways) {
     if (!l) continue;
     if (t.bridge && t.bridge !== 'no' && l.kind !== LINE.stream) l.flags |= L_BRIDGE;
     const pts = project(w.ll);
-    roadWays.push({ ...l, pts: l.flags & L_BRIDGE ? densify(pts, 15) : pts, layer: num(t.layer) || (l.flags & L_BRIDGE ? 1 : 0), passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name });
+    roadWays.push({ ...l, pts: l.flags & L_BRIDGE ? densify(pts, 15) : pts, layer: num(t.layer) || (l.flags & L_BRIDGE ? 1 : 0), passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name, sidewalk: t.sidewalk ?? t['sidewalk:both'], walk: t.highway === 'pedestrian' });
+    addBumps(t, l, w.ll, pts);
   }
 }
 for (const r of rels) {
@@ -279,8 +308,23 @@ for (const w of ways) {
   const p = project(w.ll);
   for (let i = 0; i + 3 < p.length; i += 2) { const n = Math.max(1, Math.round(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 9)); for (let k = 0; k < n; k++) treePts.push(p[i] + ((p[i + 2] - p[i]) * (k + 0.5)) / n, p[i + 1] + ((p[i + 3] - p[i + 1]) * (k + 0.5)) / n); }
 }
+// Kerbs: streets with a pavement or a cycle path along most of their length
+{
+  const C = 25, near = new Map(), each = (p, step, fn) => { for (let i = 2; i < p.length; i += 2) { const [dx, dz] = [p[i] - p[i - 2], p[i + 1] - p[i - 1]], len = Math.hypot(dx, dz), n = Math.ceil(len / step); for (let k = 0; k < n; k++) fn(p[i - 2] + (dx * (k + 0.5)) / n, p[i - 1] + (dz * (k + 0.5)) / n, dx / len, dz / len); } };
+  for (const w of roadWays) if ((w.kind === LINE.footway || w.kind === LINE.cycleway) && !(w.flags & L_CROSSING)) each(w.pts, 4, (x, z, dx, dz) => { const k = cell(x, z, C); (near.get(k) ?? near.set(k, []).get(k)).push([x, z, dx, dz]); });
+  for (const w of roadWays) {
+    if (w.kind < LINE.living || w.kind > LINE.primary || w.pave === PAVE.gravel || w.walk) continue;
+    let [all, beside] = [0, 0];
+    const reach = (w.width / 2 + 6) ** 2;
+    if (!['both', 'left', 'right', 'yes', 'separate'].includes(w.sidewalk)) each(w.pts, 10, (x, z, dx, dz) => {
+      all++;
+      for (const i of [-C, 0, C]) for (const j of [-C, 0, C]) for (const f of near.get(cell(x + i, z + j, C)) ?? []) if ((f[0] - x) ** 2 + (f[1] - z) ** 2 < reach && Math.abs(f[2] * dx + f[3] * dz) > 0.9) { beside++; return; }
+    });
+    if (beside >= all * 0.4) w.flags |= L_KERB;
+  }
+}
 // The raw map takes most of the memory and is done with
-ways = rels = trees = null;
+ways = rels = trees = calming = null;
 byId.clear();
 console.timeEnd('features');
 
@@ -358,7 +402,6 @@ console.timeEnd('decks');
 console.log(raise);
 
 // --- building heights and looks ---------------------------------------------
-const cell = (x, z, s) => `${Math.floor(x / s)},${Math.floor(z / s)}`;
 const known = new Map();
 for (const b of buildings) if (b.h && b.size > 60) { const k = cell(b.cx, b.cz, 80); (known.get(k) ?? known.set(k, []).get(k)).push(b); }
 // Buildings mapped in parts (Ratusz, the cathedral, Hala Stulecia, Sky Tower...): the parts are drawn, the
@@ -464,7 +507,7 @@ else {
 // One more ring that can be seen but not entered, so that the world does not end in a void
 const core = new Set(wanted);
 for (const k of core) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); }
-const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], decks: [], buildings: [], trees: [] }]));
+const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], decks: [], buildings: [], trees: [], bumps: [] }]));
 const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Math.floor((q[2] + pad) / T); i++) for (let j = Math.floor((q[1] - pad) / T); j <= Math.floor((q[3] + pad) / T); j++) { const t = tiles.get(key(i, j)); if (t) fn(t, i, j); } };
 
 // --- trees: mapped ones, rows, and a scatter in the woods ------------------
@@ -502,6 +545,7 @@ const treeFits = (x, z) => !(relief.at(x, z) + 9 > s67.above(x, z, 2));
 for (const b of buildings) bin(b.box, 0, (t, i, j) => t.buildings.push([b, Math.floor(b.cx / T) === i && Math.floor(b.cz / T) === j]));
 for (const b of buildings) { const i = Math.floor(b.cx / T), j = Math.floor(b.cz / T), t = tiles.get(key(i, j)); if (t && !t.buildings.some((q) => q[0] === b)) t.buildings.push([b, true]); }
 for (let i = 0; i < treePts.length; i += 2) { const t = tiles.get(key(Math.floor(treePts[i] / T), Math.floor(treePts[i + 1] / T))); if (t && !isKept(treePts[i], treePts[i + 1]) && treeFits(treePts[i], treePts[i + 1])) t.trees.push(treePts[i], treePts[i + 1]); }
+for (const b of bumps) { const r = Math.hypot(b.half, b.length / 2); bin([b.x - r, b.z - r, b.x + r, b.z + r], 0, (t) => t.bumps.push(b)); }
 console.timeEnd('bin');
 
 console.time('write');
@@ -561,7 +605,7 @@ for (const [k, t] of tiles) {
   const outDecks = t.decks.map(({ l, from, to }) => ({ kind: l.kind, pave: l.pave, flags: l.flags, width: l.width, pts: local(l.pts.slice(from, to + 2)), y: l.y.slice(from / 2, to / 2 + 1) }));
   const tile = {
     heights, decks: outDecks,
-    cells: cells.map((c) => [c[0] - ox, c[1] - oz, c[2] - ox, c[3] - oz]), areas: outAreas, lines: outLines, passages, trees,
+    cells: cells.map((c) => [c[0] - ox, c[1] - oz, c[2] - ox, c[3] - oz]), areas: outAreas, lines: outLines, passages, trees, bumps: t.bumps.map((b) => ({ ...b, x: b.x - ox, z: b.z - oz })),
     buildings: t.buildings.map(([b, own]) => ({ kind: b.kind, ground: b.ground, drop: b.drop, flags: own ? b.flags : b.flags | B_HIDDEN, variant: b.variant, height: b.h, minHeight: b.minHeight, roofHeight: b.roofHeight, wall: b.wall, roof: b.roof, rings: [b.outer, ...b.holes].slice(0, 255).map(local) })),
   };
   const data = encodeTile(tile);
@@ -605,3 +649,8 @@ function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Mat
 fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows, edge }));
 console.timeEnd('write');
 console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, clearedForS67: cleared, skippedTiny, brokenRings, withParts });
+{
+  const inside = bumps.filter((b) => core.has(key(Math.floor(b.x / T), Math.floor(b.z / T)))), of = (k) => inside.filter((b) => b.kind === k);
+  console.log('speed bumps', Object.fromEntries(Object.entries(BUMP).map(([name, k]) => [name, of(k).length])), 'streets with kerbs', roadWays.filter((w) => w.flags & L_KERB).length, 'crossings', roadWays.filter((w) => w.flags & L_CROSSING).length);
+  if (opts.includes('--bumps')) for (const b of inside) console.log(Object.keys(BUMP)[b.kind], b.x.toFixed(1), b.z.toFixed(1), b.dir.toFixed(3), b.half, b.name ?? '-');
+}
