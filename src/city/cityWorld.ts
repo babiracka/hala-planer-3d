@@ -3,7 +3,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { ditchAt } from './ditches';
 import { levelAt, playerLevel, STEP_UP } from './level';
-import { isMountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
+import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { furniture } from './furniture';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
@@ -207,7 +207,7 @@ const IN_DITCH = 0.1;
 
 /** Is there a ditch at a point (world coordinates): beside an ordinary road, or beside the mountain road? Cheap enough for every frame */
 export function isDitch(x: number, z: number): boolean {
-  if (isMountainDitch(x, z, IN_DITCH)) return true;
+  if (mountainDitch(x, z)) return true;
   const ix = Math.floor(x / TILE_SIZE);
   const iz = Math.floor(z / TILE_SIZE);
   const t = tiles.get(tileKey(ix, iz));

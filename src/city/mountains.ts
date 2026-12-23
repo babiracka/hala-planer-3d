@@ -82,9 +82,6 @@ export const mountainDitch = (x: number, z: number): boolean => region !== null 
 /** `Surface` of the carriageway, -1 beside it */
 export const mountainSurface = (x: number, z: number): number => (region && isInArea(region.area, x, z) ? region.index.surfaceAt(x, z) : -1);
 
-/** In the ditch beside the road, at least `deep` metres below the verge? */
-export const isMountainDitch = (x: number, z: number, deep: number): boolean => region !== null && isInArea(region.area, x, z) && region.index.isDitch(x, z, deep);
-
 /** Place in the right-hand lane at a section, facing the way the road goes (or against it) */
 export function lanePose(section: number, back = false): { x: number; z: number; rotY: number } {
   const { road } = region!.index;
