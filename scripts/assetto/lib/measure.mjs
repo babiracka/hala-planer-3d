@@ -1,0 +1,86 @@
+/** Places on the finished model that the game's tables ask for. Car space, metres */
+import * as THREE from 'three';
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const box = () => new THREE.Box3();
+
+function* points(meshes) {
+  for (const m of meshes) {
+    const { pos } = m.geometry;
+    for (let i = 0; i < pos.length; i += 3) yield [pos[i], pos[i + 1], pos[i + 2]];
+  }
+}
+
+/** The four road wheels in the game's order (bit 0 = left, bit 1 = front), found the way wheelRig.ts does it */
+export function measureWheels(tyres, rims) {
+  const boxes = [0, 1, 2, 3].map(box);
+  const v = new THREE.Vector3();
+  for (const p of points(tyres)) if (p[1] <= 0.95) boxes[(p[0] >= 0 ? 1 : 0) + (p[2] >= 0 ? 2 : 0)].expandByPoint(v.fromArray(p));
+  if (boxes.some((b) => b.isEmpty())) return null;
+  const wheels = boxes.map((b) => {
+    const [c, s] = [b.getCenter(new THREE.Vector3()), b.getSize(new THREE.Vector3())];
+    return { srodek: c.toArray().map(r3), promien: r3(s.y / 2), szerokosc: r3(s.x), dol: r3(b.min.y), ok: s.y > 0.3 && s.y < 1.1 && s.z > 0.3 && s.z < 1.1 && b.min.y <= 0.25 };
+  });
+  const front = wheels[3];
+  let rim = 0;
+  for (const [x, y, z] of points(rims)) {
+    const d = Math.hypot(y - front.srodek[1], z - front.srodek[2]);
+    if (x > 0 && d < front.promien) rim = Math.max(rim, d);
+  }
+  return {
+    wheels,
+    wheelbase: r3((wheels[2].srodek[2] + wheels[3].srodek[2] - wheels[0].srodek[2] - wheels[1].srodek[2]) / 2),
+    tyre: { szerokoscM: front.szerokosc, promienM: front.promien, felgaM: rim > 0.12 ? rim : front.promien - 0.09 },
+  };
+}
+
+/** Box of the lamps on the left side, a little bigger than they are; `single` = across the centre line */
+function lampBox(meshes, test) {
+  const b = box();
+  const v = new THREE.Vector3();
+  for (const p of points(meshes)) if (test(p)) b.expandByPoint(v.fromArray(p));
+  if (b.isEmpty()) return undefined;
+  b.expandByScalar(0.01);
+  return [[b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z].map(r3)];
+}
+
+export function measureLamps(byCategory) {
+  const [white, red, frontGlass, rearGlass] = ['lampa_biala', 'lampa_czerwona', 'klosz_przod', 'klosz_tyl'].map(byCategory);
+  const front = [...frontGlass, ...white].filter((m) => m.geometry.center[2] > 0);
+  const rear = red.length ? red : rearGlass;
+  return {
+    head: lampBox(front, ([x, , z]) => x > 0.15 && z > 0.5),
+    tail: lampBox(rear, ([x, , z]) => x > 0.15 && z < -0.5),
+    stop: lampBox(red, ([x, , z]) => Math.abs(x) <= 0.15 && z < -0.3),
+    reverse: lampBox(white, ([x, , z]) => x > 0.05 && z < -0.5),
+  };
+}
+
+/** Rear ends of the pipes on both sides */
+export function measureExhaust(meshes) {
+  const pipes = meshes.filter((m) => /exhaust|scaric|muffler|tail_?pipe|wydech/i.test(`${m.node.name} ${m.material.name}`));
+  const tips = [];
+  for (const side of [1, -1]) {
+    const own = [...points(pipes)].filter(([x]) => x * side > 0.02);
+    const end = own.reduce((z, p) => Math.min(z, p[2]), Infinity);
+    if (end > -1) continue;
+    const b = box();
+    for (const p of own) if (p[2] < end + 0.03) b.expandByPoint(new THREE.Vector3(...p));
+    tips.push([...b.getCenter(new THREE.Vector3()).toArray().slice(0, 2), end].map(r3));
+  }
+  return tips;
+}
+
+export function measureSteering(meshes) {
+  if (!meshes.length) return null;
+  const b = box();
+  for (const m of meshes) b.union(new THREE.Box3().setFromArray(m.geometry.pos));
+  return b.getCenter(new THREE.Vector3()).toArray().map(r3);
+}
+
+/** Width of the body itself: the mirrors stand out above the lower half of the car */
+export function bodyWidth(meshes, height) {
+  let half = 0;
+  for (const [x, y] of points(meshes)) if (y < height * 0.52) half = Math.max(half, Math.abs(x));
+  return half * 2;
+}

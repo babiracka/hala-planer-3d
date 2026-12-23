@@ -169,6 +169,15 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     keepMirrorWidth: true,
     doorTop: 0.7,
   },
+  // Made by scripts/assetto from a mod by Siim Annuk, Modek and Arch (see README)
+  honda_nsx: {
+    url: '/models/honda_nsx.glb',
+    yawOffset: 0,
+    paintKeywords: ['carpaint'],
+    keepMirrorWidth: true,
+    popup: { mesh: 'popup_', hinge: { y: 0.687, z: 1.594 }, angle: 0.364, closed: true },
+    doorTop: 0.7,
+  },
 };
 
 const DRACO_DECODER_PATH = '/draco/';
@@ -187,6 +196,7 @@ useGLTF.preload('/models/mazda_rx7_fc.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/nissan_300zx.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/mazda_929_hb.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/lexus_is200.glb', DRACO_DECODER_PATH);
+useGLTF.preload('/models/honda_nsx.glb', DRACO_DECODER_PATH);
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
 interface WheelPlacement {
