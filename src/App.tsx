@@ -68,6 +68,7 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
+import { RescueHud } from './qte/RescueHud';
 import { PoliceHud } from './police/PoliceHud';
 import { setPoliceRoster } from './police/policeNet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
@@ -1894,6 +1895,7 @@ export function App() {
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
 
+        <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} />
 
         <TravelHud

@@ -291,6 +291,17 @@ const POSES: Record<GestureId, (t: number, pitch: number) => void> = {
     P.headX = -0.06 * c;
     P.lean = 0.05 - 0.07 * c;
   },
+  push: (t) => {
+    // Both hands on the car, leaning in, a heave on every beat
+    const heave = Math.max(0, Math.sin((t * Math.PI * 2) / 0.6));
+    put(P.right, 0.22, 1.12, 0.42 + 0.05 * heave, 0.3, 0, -1);
+    put(P.left, 0.22, 1.12, 0.42 + 0.05 * heave, 0.3, 0, -1);
+    P.lean = 0.42 + 0.1 * heave;
+    P.drop = 0.12 - 0.05 * heave;
+    P.liftR = 0.05 * Math.max(0, Math.sin((t * Math.PI) / 0.6));
+    P.liftL = 0.05 * Math.max(0, -Math.sin((t * Math.PI) / 0.6));
+    P.headX = -0.25;
+  },
 };
 
 // --- the layer ------------------------------------------------------------------------------

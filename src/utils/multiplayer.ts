@@ -268,6 +268,8 @@ export type WireMessage =
   | LiftMotionPacket
   | LiftStatePacket
   | PlayerKnockdownPacket
+  /** Pulling a stuck car out together: qte/carRescue.ts owns `data`. Untrusted on receipt */
+  | { type: 'rescue'; peerId: string; data: unknown }
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
   | { type: 'chat'; text: string; peerId?: string; nickname?: string }
   /**
@@ -438,6 +440,7 @@ export class MultiplayerManager {
   /** Knockdowns: a player was hit by a car (raw; sanitize before use) */
   private knockdownHandler: ((packet: PlayerKnockdownPacket) => void) | null = null;
 
+  private rescueHandler: ((peerId: string, data: unknown) => void) | null = null;
   private chatHandler: ((packet: ChatPacket) => void) | null = null;
   /** Our own lines; the host checks each guest a bit more loosely, as the network bunches packets */
   private ownChatLimit = createRateLimiter(5, 5000);
@@ -573,6 +576,18 @@ export class MultiplayerManager {
 
   public setKnockdownHandler(handler: ((packet: PlayerKnockdownPacket) => void) | null): void {
     this.knockdownHandler = handler;
+  }
+
+  public setRescueHandler(handler: ((peerId: string, data: unknown) => void) | null): void {
+    this.rescueHandler = handler;
+  }
+
+  /** To everybody else in the room */
+  public sendRescue(data: unknown): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const packet = { type: 'rescue', peerId: this.localPeerId, data } satisfies WireMessage;
+    if (this.isHost) this.broadcastFromHost(packet);
+    else if (this.hostConn?.open) this.hostConn.send(packet);
   }
 
   public setChatHandler(handler: ((packet: ChatPacket) => void) | null): void {
@@ -1539,6 +1554,10 @@ export class MultiplayerManager {
       const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
       this.knockdownHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'rescue') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      this.rescueHandler?.(senderId, msg.data);
+      this.broadcastFromHost({ type: 'rescue', peerId: senderId, data: msg.data }, senderId);
     } else if (msg.type === 'traffic') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       // Only the cars: the clock and the switch are the host's own
@@ -1865,6 +1884,8 @@ export class MultiplayerManager {
     } else if (msg.type === 'player_knockdown') {
       if (msg.peerId === this.localPeerId) return;
       this.knockdownHandler?.(msg);
+    } else if (msg.type === 'rescue') {
+      if (msg.peerId !== this.localPeerId) this.rescueHandler?.(String(msg.peerId), msg.data);
     } else if (msg.type === 'car_released') {
       this.callbacks.onRemoteCarReleased(msg.carId, msg.x, msg.z, msg.rotY);
     } else if (msg.type === 'room_full') {

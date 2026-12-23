@@ -338,6 +338,9 @@ export class Room {
       case 'player_knockdown':
         if (chars(msg) < 2000) this.broadcast({ ...msg, peerId } as unknown as WireMessage, p);
         break;
+      case 'rescue':
+        if (isObj(msg.data) && chars(msg.data) < 500) this.broadcast({ type: 'rescue', peerId, data: msg.data }, p);
+        break;
       case 'lift_motion':
         this.lift(p, msg as unknown as LiftMotionPacket);
         break;

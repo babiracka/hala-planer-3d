@@ -4,6 +4,7 @@ import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttl
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
 import { isCarDamaged } from './carDamage';
 import { canRepairTire, isStranded, repairDrivenCar } from './tireOff';
+import { getRescueView, isCarStuck, isInRescue } from '../qte/carRescue';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
@@ -186,6 +187,15 @@ function keyFor(b: number, c: PadContext): string | null {
     if (b === MENU) c.enterWalkthrough();
     return null;
   }
+  if (isInRescue()) {
+    switch (b) {
+      case UP: return 'ArrowUp';
+      case DOWN: return 'ArrowDown';
+      case LEFT: return 'ArrowLeft';
+      case RIGHT: return 'ArrowRight';
+      case B: return 'Escape';
+    }
+  }
   if (b === Y) return 'KeyE';
   if (b === VIEW) return 'KeyH';
 
@@ -210,7 +220,7 @@ function keyFor(b: number, c: PadContext): string | null {
         if (inPaintBay) return 'Enter';
         // On reserve a repair comes before the way to a station; at a pump the fuel does
         if (getFuelPrompt() === 'pump' || getFuelPrompt() === 'can') return 'KeyX';
-        if (isStranded() && !canRepairTire()) return 'KeyX';
+        if (isCarStuck() || (isStranded() && !canRepairTire())) return 'KeyX';
         if (isCarDamaged(c.drivingCarId, !canRepairTire())) repairDrivenCar(c.drivingCarId);
         else if (getFuelPrompt() === 'gps') return 'KeyX';
         return null;
@@ -228,7 +238,7 @@ function keyFor(b: number, c: PadContext): string | null {
       if (!getWheel().open) return 'KeyC';
       closeWheel(false);
       return null;
-    case X: return c.sitting ? 'KeyK' : null;
+    case X: return c.sitting ? 'KeyK' : getRescueView().offer ? 'KeyX' : null;
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';

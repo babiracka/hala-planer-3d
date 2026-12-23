@@ -76,6 +76,9 @@ function nearestSection(xz: Float64Array, x: number, z: number): number {
 /** Height of the road, its verges and ditches (m above the hall), NaN beside them */
 export const mountainHeight = (x: number, z: number): number => (region && isInArea(region.area, x, z) ? region.index.heightAt(x, z) : NaN);
 
+/** In the ditch beside a mountain road */
+export const mountainDitch = (x: number, z: number): boolean => region !== null && isInArea(region.area, x, z) && region.index.inDitch(x, z);
+
 /** `Surface` of the carriageway, -1 beside it */
 export const mountainSurface = (x: number, z: number): number => (region && isInArea(region.area, x, z) ? region.index.surfaceAt(x, z) : -1);
 

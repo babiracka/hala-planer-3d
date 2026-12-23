@@ -33,6 +33,7 @@ import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamep
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
+import { isCarStuck, isHelping, isRocking, pushingSpot, stepStuckCar, stopHelping } from '../qte/carRescue';
 import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../utils/tireOff';
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
@@ -179,6 +180,7 @@ import {
 } from '../utils/renderControl';
 import type { LiftOccupancy } from '../utils/liftOccupancy';
 
+const STUCK_SLIP = [0.8, 0.8, 0.8, 0.8];
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const _carOrigin = new THREE.Vector3();
 const _carTilt = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -1957,6 +1959,9 @@ const WalkthroughController: React.FC<{
         );
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
+        const stuck = stepStuckCar(
+          activeCarId, ds, spec.length, rig.hitch === activeCarId, Boolean(keys.current['KeyX'] || mobileDriveInput.fuel), dt
+        );
 
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
@@ -1988,6 +1993,12 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.carWidth = spec.width;
         driftFxRef.current.carLength = spec.length;
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
+        // Stuck: the wheels dig in and throw up gravel, the car goes nowhere
+        if (stuck && (throttle || brakeRev || isRocking())) {
+          driftFxRef.current.speed = 1;
+          driftFxRef.current.wheelSlip = STUCK_SLIP;
+          driftFxRef.current.rearWheelSlip = driftFxRef.current.frontWheelSlip = 0.8;
+        }
       }
 
       // Engine & tire sounds read this frame's inputs (CarAudio)
@@ -1996,7 +2007,7 @@ const WalkthroughController: React.FC<{
       // The city: hills, bridges, and back to the street out of a river
       trackCityLevel(ds.x, ds.z);
       applySlope(ds, throttle, dt);
-      const rescue = stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
+      const rescue = isCarStuck() ? null : stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
       if (rescue) {
         driveState.current = createInitialDriftState(activeCarId, rescue.x, rescue.z, rescue.rotY);
         updateSurfaceContact(driveState.current, spec);
@@ -2225,8 +2236,8 @@ const WalkthroughController: React.FC<{
 
       // In the paint shop X belongs to the colour panel
       const fuelKey = getPaintBayCarId() === activeCarId ? null : Boolean(keys.current['KeyX'] || mobileDriveInput.fuel);
-      stepRefuel(ds.x, ds.z, Math.hypot(ds.vx, ds.vz), isBrokenTrabant || rimWheel >= 0 ? null : fuelKey, dt);
-      stepTireOff(activeCarId, ds, fuelKey === true, remoteCarStatesRef?.current, dt);
+      stepRefuel(ds.x, ds.z, Math.hypot(ds.vx, ds.vz), isBrokenTrabant || rimWheel >= 0 || isCarStuck() ? null : fuelKey, dt);
+      stepTireOff(activeCarId, ds, fuelKey === true && !isCarStuck(), remoteCarStatesRef?.current, dt);
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {
@@ -2312,6 +2323,7 @@ const WalkthroughController: React.FC<{
 
     // Hit by a car: no walking or interacting, the camera watches our body fly
     if (isLocalKnockedDown()) {
+      stopHelping();
       closeWheel(false);
       endGestureView(camera);
       resetLocalMoves();
@@ -2326,6 +2338,9 @@ const WalkthroughController: React.FC<{
     const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run ? 6.2 : 3.4;
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
 
+    // Pushing somebody's car: our place is behind it, the keys play the game
+    const push = pushingSpot();
+    if (push) yaw.current = push.yaw;
     if (keys.current['KeyQ']) yaw.current += 1.8 * dt;
     if (keys.current['KeyE']) {
       // KeyE is reserved for car interact; keep Q/Z or arrows/mouse for turning
@@ -2351,6 +2366,7 @@ const WalkthroughController: React.FC<{
     if (move.current.lengthSq() > 0) move.current.normalize();
     else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
 
+    if (isHelping()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
     if (moving) move.current.multiplyScalar(speed * dt);
     stepLocalMoves(
@@ -2361,6 +2377,10 @@ const WalkthroughController: React.FC<{
     stepWalker(
       camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
     );
+    if (push) {
+      at[0] = push.x;
+      at[1] = push.z;
+    }
     trackCityLevel(at[0], at[1]);
     camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
 
