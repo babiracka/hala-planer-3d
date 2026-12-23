@@ -200,7 +200,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
           ))}
         </ul>
         <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • przeciągnij, aby przesunąć • kółko: zoom</p>
-        <p className="world-map-keys">© OpenStreetMap contributors</p>
+        <p className="world-map-keys">© OpenStreetMap contributors · GUGiK (geoportal.gov.pl)</p>
       </div>
     </div>
   );

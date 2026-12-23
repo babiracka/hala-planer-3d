@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { facadeMaterial } from './facades';
 import { UV_STEP } from './tileMesh';
 
 /** The few materials all city tiles share: one draw call each per tile, textures drawn here on small canvases */
-const MODULES = 8; // window modules per side of the facade texture
-const PX = 32; // pixels per module
 
 function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -19,36 +18,6 @@ function repeating(c: HTMLCanvasElement, repeat: number): THREE.CanvasTexture {
   t.repeat.set(repeat, repeat);
   t.anisotropy = 4;
   return t;
-}
-
-/** White wall with one window per module (multiplied by the wall colour), and which of them are lit at night */
-function facadeTextures(): { day: THREE.Texture; night: THREE.Texture } {
-  const [day, d] = canvas(MODULES * PX);
-  const [night, n] = canvas(MODULES * PX);
-  d.fillStyle = '#ffffff';
-  d.fillRect(0, 0, day.width, day.height);
-  n.fillStyle = '#000000';
-  n.fillRect(0, 0, night.width, night.height);
-  let seed = 7;
-  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < MODULES; i++) {
-    for (let j = 0; j < MODULES; j++) {
-      const x = i * PX + PX * 0.3;
-      const y = j * PX + PX * 0.24;
-      const w = PX * 0.4;
-      const h = PX * 0.5;
-      d.fillStyle = '#f4f4f4';
-      d.fillRect(x - 1.5, y - 1.5, w + 3, h + 3);
-      const v = 62 + random() * 34;
-      d.fillStyle = `rgb(${v}, ${v + 10}, ${v + 20})`;
-      d.fillRect(x, y, w, h);
-      if (random() < 0.3) {
-        n.fillStyle = random() < 0.75 ? '#ffc979' : '#e8eefc';
-        n.fillRect(x, y, w, h);
-      }
-    }
-  }
-  return { day: repeating(day, UV_STEP / MODULES), night: repeating(night, UV_STEP / MODULES) };
 }
 
 /** Faint blotches, so that lawns and asphalt are not perfectly flat */
@@ -104,13 +73,12 @@ let shared: CityMaterials | null = null;
 export function getCityMaterials(): CityMaterials {
   if (shared) return shared;
   const ground = groundTexture();
-  const { day, night } = facadeTextures();
   shared = {
     base: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
     // Painted straight over the base in the order of its triangles: roads over lawns over estates, no z-fighting.
     // The base is pushed back a little, so that only hills in front hide the paint
     overlay: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, depthWrite: false }),
-    buildings: new THREE.MeshLambertMaterial({ map: day, vertexColors: true, emissive: '#ffffff', emissiveMap: night, emissiveIntensity: 0 }),
+    buildings: facadeMaterial(),
     trees: new THREE.MeshLambertMaterial({ vertexColors: true }),
     treeGeometry: treeGeometry(),
   };
