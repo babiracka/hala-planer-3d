@@ -8,6 +8,9 @@ import type * as THREE from 'three';
  */
 export type SkyTier = 'low' | 'medium' | 'high';
 
+/** Tier in use now, for effects that scale with it without re-rendering (set by EnvironmentLights) */
+export const currentSky: { tier: SkyTier } = { tier: 'high' };
+
 export interface SkyTierConfig {
   tier: SkyTier;
   /** Ray-marched 3D noise; false = flat 2D noise clouds through the same display path */
