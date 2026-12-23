@@ -109,6 +109,7 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
+import { Landmarks } from '../city/landmarks/Landmarks';
 import { isOnSite } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { trackCityLevel } from '../city/cityWorld';
@@ -2591,6 +2592,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <Landmarks />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights

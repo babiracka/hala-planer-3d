@@ -1,0 +1,15 @@
+import type { Arrays, P2, P3 } from './kit';
+
+/** Lettering on a wall: middle of the text, direction it reads in (x, z), height of the letters, how far it leans back (radians) */
+export interface Sign { text: string; at: P3; along: P2; height: number; color: string; glow: number; tilt?: number }
+
+export interface Model {
+  near: Arrays;
+  /** Height of the ground it stands on */
+  ground: number;
+  signs?: Sign[];
+}
+
+export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic';
+export interface ModelRequest { id: LandmarkId; far: boolean }
+export interface ModelReply extends ModelRequest { model: Model; ms: number }

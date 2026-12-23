@@ -1,3 +1,4 @@
+import { withLandmarks } from './landmarks/sites';
 import { decodeTile } from './tileFormat';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
@@ -13,7 +14,7 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${res.status}`);
     const data = await res.arrayBuffer();
     const t0 = performance.now();
-    const tile = buildTile(decodeTile(data));
+    const tile = buildTile(withLandmarks(decodeTile(data), Math.floor(key / 1024) - 512, (key % 1024) - 512));
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer];
     for (const m of [tile.base, tile.overlay, tile.buildings] as Array<MeshArrays | null>) {
