@@ -157,11 +157,11 @@ const BUMP_RED = hex('a8382c');
 const BUMP_PAVED = hex('96695c');
 
 const WALLS: Record<number, RGB[]> = {
-  [BUILDING.block]: ['e6e0d2', 'd9d3c6', 'e8d9b8', 'd3dbd9', 'e3cfc0', 'dedede'].map(hex),
+  [BUILDING.block]: ['ece4d2', 'ecd59a', 'e6bd9f', 'c3d3b6', 'b9cbd8', 'e9e7e2', 'dfa88c', 'd9d3c6', 'f0dfb4'].map(hex),
   [BUILDING.tenement]: ['d9c7a0', 'c9ab84', 'd8b9a0', 'c4b8a4', 'b98f74', 'dfd3b6', 'a9b3a2'].map(hex),
-  [BUILDING.house]: ['ece6da', 'e2d6bd', 'd9d2c6', 'e9dcc4', 'cfc4b4'].map(hex),
+  [BUILDING.house]: ['f1ede4', 'f0dfae', 'e8c6a2', 'd3dbc2', 'e2d6bd', 'dfae8d', 'd9d2c6', 'efe3cc'].map(hex),
   [BUILDING.industrial]: ['c3c8cc', 'b4bac0', 'd0cfc8', 'a8b0b4'].map(hex),
-  [BUILDING.garage]: ['bdb6aa', 'a89f92', 'c9c3b6'].map(hex),
+  [BUILDING.garage]: ['bdb6aa', 'a5875f', 'c9c3b6', '8f7657', 'a89f92', 'b98f6c', '8c9a83'].map(hex),
   [BUILDING.public]: ['d8cdb8', 'c98f6e', 'dcd6c8', 'c7bda9'].map(hex),
   [BUILDING.office]: ['8ea3ad', 'a9b5ba', 'c4c6c4', '7f939e'].map(hex),
   [BUILDING.church]: ['a3634a', 'b0775a', 'd6c8ac'].map(hex),
@@ -666,7 +666,7 @@ function lookOf(kind: number, variant: number): Look | null {
     case BUILDING.block: return same(FLOOR.panel, GROUND.block, 3.2, 2.8);
     case BUILDING.house: return same(FLOOR.house, GROUND.house);
     case BUILDING.industrial: return same(FLOOR.hall, GROUND.hall, 5.5, 4.6);
-    case BUILDING.garage: return { ...same(FLOOR.hall, GROUND.garage, 3, 3), backFloor: -1 };
+    case BUILDING.garage: return { ...same(FLOOR.hall, GROUND.garage, 3, 3), backFloor: FLOOR.back, backGround: GROUND.back };
     case BUILDING.public: return same(FLOOR.public, GROUND.public, 3.2, 3.6);
     case BUILDING.office: return same(variant % 2 ? FLOOR.strip : FLOOR.curtain, GROUND.lobby, 3.2, 3.6);
     case BUILDING.church: return same(FLOOR.church, GROUND.back, 5, 9);
@@ -727,6 +727,18 @@ function steepRoof(b: Builder, ring: Ring, flip: boolean, party: boolean[], y: n
   }
   flat(b, [top], y + rise, roof);
   return true;
+}
+
+/** Slopes to try on a building the map gives no roof shape for: run and rise (m), the first that fits is taken */
+function slopesOf(kind: number, h: TileBuilding, roof: RGB, party: boolean[]): ReadonlyArray<readonly [number, number]> {
+  const red = isRed(roof);
+  if (kind === BUILDING.tenement) return red ? [[2.6, 3.4], [1.3, 1.9]] : [];
+  if (kind === BUILDING.block) return red ? [[4.5, 2.6], [2.2, 1.4]] : [];
+  // Light grey on the photo: a flat roof under roofing felt or gravel; dark grey: tiles
+  if (kind === BUILDING.house) return red || !h.photo || Math.max(...roof) < 135 ? [[4.4, 3.1], [3, 2.2], [1.7, 1.3]] : [];
+  // Sheds on allotments; garages in rows stay flat
+  if (kind === BUILDING.garage && h.height < 4.5 && ringSize(h.rings[0]) < 9 && !party.includes(true)) return [[1.7, 0.9], [1, 0.6]];
+  return [];
 }
 
 function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8Array): void {
@@ -799,7 +811,7 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       const front = side === Side.street;
       const [floor, ground] = look ? (front ? [look.floor, look.ground] : [look.backFloor, look.backGround]) : [-1, 0];
       b.style = side === Side.party || !modules || floor < 0 ? PLAIN : facade(floor, ground);
-      const shift = ((h.variant + i * 7) % 60) * 4; // which windows are lit, and what is in them
+      const shift = ((h.variant + i * 7) % 60) * 4 + (kind === BUILDING.garage && !front ? i / 2 : 0); // which windows are lit, and what is in them
       const gaps = y0 < arch && !(h.flags & B_SHELL) ? openings(tile, ax, az, bx, bz, len) : [];
       let s = 0;
       for (const [g0, g1] of gaps) {
@@ -860,9 +872,9 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       b.index.push(at, at + 1, at + 2);
     }
   } else {
-    const steep = kind === BUILDING.tenement && isRed(roof) && h.rings.length === 1 && !(h.flags & (B_RAISED | B_SHELL));
     const turn = signedArea(r) <= 0;
-    if (steep) for (const [run, rise] of [[2.6, 3.4], [1.3, 1.9]]) if (steepRoof(b, r, turn, party, y1, run, rise, roof, wall)) return;
+    const slopes = h.rings.length === 1 && !(h.flags & (B_RAISED | B_SHELL)) ? slopesOf(kind, h, roof, party) : [];
+    for (const [run, rise] of slopes) if (steepRoof(b, r, turn, party, y1, run, rise, roof, wall)) return;
     flat(b, h.rings, y1, roof);
   }
 }
