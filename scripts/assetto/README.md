@@ -105,6 +105,16 @@ Opcjonalnie: `TOW_HOOKS` w `src/utils/trailer.ts` (auto z hakiem) i `UNSUPPORTED
 
 `src/utils/carDamageParts.ts` nie ma wpisów dla poszczególnych aut. Gdy drzwi albo klapa odcinają się w złym miejscu, ustaw `doorTop` lub `tailgate` w `GLB_CAR_CONFIGS`.
 
+## Auta do ruchu ulicznego
+
+Paczki TrafficTool (foldery `traffic_*`) mają osobny skrypt. Robi jeden plik ze wszystkimi autami z listy `CARS` w skrypcie:
+
+```bash
+node scripts/assetto/traffic.mjs <rozpakowana paczka>/apps/lua/TrafficTool/data/2real_cars_new public/models/traffic-cars.bin
+```
+
+Nowe auto: dopisz je w `CARS` i w tej samej kolejności w `MODELS` (`src/traffic/trafficModels.ts`), z wymiarami, które wypisze skrypt. Szerokość jest przybliżona (liczona poniżej lusterek): Tesla, R8, Ducato i ciężarówka mają ją poprawioną ręcznie.
+
 ## Skąd liczby
 
 - Wymiary, koła, kierownica, lampy i wydech są zmierzone na gotowym modelu. Układ: +Z przód, +X lewa strona, y = 0 na ziemi, metry.

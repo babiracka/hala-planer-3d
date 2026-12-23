@@ -10,14 +10,15 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { loadRoutes, routes } from './routes';
-import { bodyGeometry, COLORS, lampGeometry, MODELS } from './trafficModels';
+import { COLORS, MODELS } from './trafficModels';
+import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
 import { cars, clearTraffic, stepTraffic, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 import { isWorldFrozen } from '../photo/photoState';
 
 /**
- * Draws the traffic: one InstancedMesh per body, and one each for headlights, tail lights, the shadow under the car
- * and the light on the road after dark. No real lights and no cast shadows: those would redraw the shadow map
+ * Draws the traffic: one InstancedMesh per model (its lamps glow in the shader), and one each for the shadow under
+ * the car and the light on the road after dark. No real lights and no cast shadows: those would redraw the shadow map
  * every frame.
  */
 const LIMIT = 26;
@@ -32,12 +33,9 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
-const _c = new THREE.Color();
 const _forward = new THREE.Vector3();
 
-function makeMeshes() {
-  const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const lamp = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+function makeMeshes(pack: TrafficBody[]) {
   const pool = makeGradientTexture('pool');
   const beam = makeGradientTexture('beam');
   const shade = new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: null, map: pool, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
@@ -45,30 +43,30 @@ function makeMeshes() {
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   // The beam starts at the car and points ahead (+Z)
   const ahead = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0, 0.5);
-  const lamps = lampGeometry();
-  const make = (g: THREE.BufferGeometry, m: THREE.Material, colors: boolean, order = 0) => {
+  const make = (g: THREE.BufferGeometry, m: THREE.Material, order = 0) => {
     const mesh = new THREE.InstancedMesh(g, m, MAX);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    if (colors) {
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
-      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    }
     mesh.count = 0;
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
     return mesh;
   };
-  const bodies = MODELS.map((_, i) => make(bodyGeometry(i), paint, true));
-  const heads = make(lamps, lamp, true);
-  const tails = make(lamps, lamp, true);
-  const shadows = make(flat, shade, false, 1);
-  const beams = make(ahead, glow, false, 2);
-  const all = [...bodies, heads, tails, shadows, beams];
+  const bodies = pack.map(({ geometry, map }) => {
+    const lamps = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    const mesh = make(geometry.setAttribute('lamps', lamps), trafficMaterial(map));
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    return { mesh, lamps };
+  });
+  const shadows = make(flat, shade, 1);
+  const beams = make(ahead, glow, 2);
+  const all = [...bodies.map((b) => b.mesh), shadows, beams];
   return {
-    bodies, heads, tails, shadows, beams, all, glow,
+    bodies, shadows, beams, all, glow,
     dispose: () => {
       all.forEach((m) => { m.geometry.dispose(); m.dispose(); });
-      [paint, lamp, shade, glow, pool, beam].forEach((d) => d.dispose());
+      bodies.forEach((b) => (b.mesh.material as THREE.Material).dispose());
+      pack.forEach((p) => p.map.dispose());
+      [shade, glow, pool, beam].forEach((d) => d.dispose());
     },
   };
 }
@@ -85,18 +83,12 @@ function put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, sx: num
 function draw(c: TrafficCar, meshes: Meshes, ox: number, oz: number, night: number, blink: boolean): void {
   const m = MODELS[c.model];
   _car.compose(_p.set(c.x - ox, c.y - HALL_ELEVATION, c.z - oz), _q.setFromEuler(_e.set(c.pitch, c.yaw, 0)), _s.setScalar(Math.max(0.001, c.scale)));
-  const body = meshes.bodies[c.model];
-  body.setColorAt(body.count, paints[c.color]);
-  put(body, 0, 0, 0, 1, 1, 1);
-  put(meshes.shadows, 0, 0.03, 0, m.width * 1.55, 1, m.length * 1.3);
-  if (c.dist > 260 && !night) return;
+  const { mesh, lamps } = meshes.bodies[c.model];
   const amber = c.hazard && blink;
-  if (amber) _c.setRGB(1.6, 0.7, 0.05); else _c.setScalar(0.75 + night * 0.9);
-  meshes.heads.setColorAt(meshes.heads.count, _c);
-  put(meshes.heads, 0, m.lampY, m.length / 2 - 0.01, m.lampX, 1, 1);
-  if (amber) _c.setRGB(1.6, 0.7, 0.05); else if (c.braking) _c.setRGB(1.9, 0.06, 0.04); else _c.setRGB(0.3 + night * 0.4, 0.01, 0.01);
-  meshes.tails.setColorAt(meshes.tails.count, _c);
-  put(meshes.tails, 0, m.tailY, -m.length / 2 + 0.01, m.lampX, c.braking ? 1.25 : 1, 1);
+  mesh.setColorAt(mesh.count, paints[c.color]);
+  lamps.setXYZ(mesh.count, 0.15 + night * 1.6, c.braking ? 2 : 0.1 + night * 0.6, amber ? 1 : 0);
+  put(mesh, 0, 0, 0, 1, 1, 1);
+  put(meshes.shadows, 0, 0.03, 0, m.width * 1.55, 1, m.length * 1.3);
   if (night > 0.02 && c.dist < 220) put(meshes.beams, 0, 0.06, m.length / 2, 5, 1, 17);
 }
 
@@ -113,6 +105,8 @@ export const TrafficCars: React.FC<Props> = (props) => (useSyncExternalStore(sub
 const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCarStatesRef }) => {
   const root = useRef<THREE.Group>(null);
   const meshes = useRef<Meshes | null>(null);
+  const pack = useRef<TrafficBody[] | null>(null);
+  const asked = useRef(-Infinity);
   const limit = useMemo(() => (detectMobileDevice() ? LIMIT_MOBILE : LIMIT), []);
   const view = useRef<TrafficView>({ x: 0, z: 0, fx: 0, fz: 1, fogFar: 0, limit });
   const own = useRef<OwnCar>({ id: null, active: false, x: 0, z: 0, rotY: 0, vx: 0, vz: 0 });
@@ -129,8 +123,16 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     // Alone in photo mode: the traffic waits where it is
     if (isWorldFrozen()) return;
     loadRoutes();
+    if (!pack.current) {
+      // No cars at all until they can be seen: nobody should crash into thin air
+      if (performance.now() - asked.current > 10_000) {
+        asked.current = performance.now();
+        loadTrafficPack().then((p) => { pack.current = p; }, (e) => console.warn('[traffic]', e));
+      }
+      return;
+    }
     if (!meshes.current) {
-      meshes.current = makeMeshes();
+      meshes.current = makeMeshes(pack.current);
       root.current.add(...meshes.current.all);
     }
     const v = view.current;
@@ -161,7 +163,9 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     ms.all.forEach((m) => {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.visible = m.count > 0;
     });
+    ms.bodies.forEach((b) => { b.lamps.needsUpdate = true; });
     if (import.meta.env.DEV) (window as unknown as { __traffic?: unknown }).__traffic = { cars, routes };
   });
 
