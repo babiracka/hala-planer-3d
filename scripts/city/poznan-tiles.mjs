@@ -7,7 +7,7 @@
  * nmt-folder: squares 505_345, 505_350, 510_345 and 510_350 (address in heights.mjs).
  *
  * Runs build-tiles.mjs with the parts that are only about Wrocław taken out (its boundary, the way from the hall, the
- * villages beyond), so that streets, kerbs, bridges and houses come out the same. Each replacement has to fit exactly once: when
+ * villages beyond and those in the east), so that streets, kerbs, bridges and houses come out the same. Each replacement has to fit exactly once: when
  * build-tiles.mjs changes there, this stops instead of making something else.
  */
 import { createHash } from 'node:crypto';
@@ -49,10 +49,19 @@ const siteDistance = (x, z) => Math.hypot(Math.max(P[0] - x, 0, x - P[2]), Math.
 adapt('build-tiles.mjs', [
   ["import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';", `import { POZNAN_PLATE } from '${site}';
 const SITE_RECTS = [POZNAN_PLATE], isOnSite = (x, z) => x >= POZNAN_PLATE[0] && x <= POZNAN_PLATE[2] && z >= POZNAN_PLATE[1] && z <= POZNAN_PLATE[3];`],
-  ['const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);\nconst way = route(buildGraph(ways), GATE, RYNEK);\nconsole.log(`corridor: ${way.names.join(\' > \')}`);\n', ''],
+  // No boundary, no way from the hall, nothing east of it
+  [`const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
+const graph = buildGraph(ways);
+const way = route(graph, GATE, RYNEK);
+console.log(\`corridor: \${way.names.join(' > ')}\`);
+const eastRings = EAST.flatMap((id) => assemble(rels.find((r) => r.id === id)).map((q) => q.outer));
+const eastWays = [...EAST_CENTRES.map((c) => [GATE, c]), [EAST_CENTRES[1], EAST_CENTRES[0]], [EAST_CENTRES[1], EAST_CENTRES[2]]].map(([a, b]) => route(graph, a, b));
+for (const w of eastWays) console.log(\`east: \${w.names.join(' > ')}\`);
+`, 'const eastWays = [];\n'],
   ['for (const [x, z] of way.pts) addAround(x, z, 560);\naddAround(10, -70, 1000);\nfor (const [x, z] of BEYOND) addAround(x, z, 700);\n',
     `for (let x = POZNAN_PLATE[0]; x <= POZNAN_PLATE[2]; x += 100) for (let z = POZNAN_PLATE[1]; z <= POZNAN_PLATE[3]; z += 100) addAround(x, z, ${AROUND});\n`],
-  ['if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);\nelse {\n  for (const ring of admin) {', '{\n  for (const ring of []) {'],
+  ['if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);\nelse for (const ring of admin) addRing(ring);\n', ''],
+  ['if (!SLICE) {\n  const before', 'if (false) {\n  const before'],
 ]);
 
 await import(pathToFileURL(path.join(work, 'build-tiles.mjs')).href);

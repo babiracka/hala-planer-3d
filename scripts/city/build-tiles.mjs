@@ -658,7 +658,7 @@ for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.ha
   const pick = (test) => roadWays.filter((w) => test(w) && (inWorld(w.pts) || inEast(w.pts))).map((w) => round(simplify(w.pts, 12)));
   // The GPS drives along these lines. In the east it needs the smaller roads too, and those that lead there from the hall
   const onWay = new Set(eastWays.flatMap((w) => [...w.ways]));
-  const small = roadWays.filter((w) => w.kind === LINE.tertiary && (inEast(w.pts) || onWay.has(w.id)) && !w.pts.every((_, i, p) => i % 2 || isKept(p[i], p[i + 1])));
+  const small = roadWays.filter((w) => w.kind === LINE.tertiary && (inEast(w.pts) || onWay.has(w.id)) && !w.pts.every((_, i, p) => i % 2 || isOnSite(p[i], p[i + 1])));
   const main = [...roadWays.filter((w) => w.kind >= LINE.secondary && (inWorld(w.pts) || inEast(w.pts))), ...small];
   // It turns only where two lines share a point: junctions with the smaller roads survive the simplifying
   const users = new Map(), at = (p, i) => `${Math.round(p[i])},${Math.round(p[i + 1])}`;
