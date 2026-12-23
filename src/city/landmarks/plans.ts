@@ -219,3 +219,40 @@ export function mastLegs(): Array<[number, number]> {
     return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]): [number, number] => [x + dx * u - dz * v, z + dz * u + dx * v]);
   });
 }
+
+// --- Grunwaldzki Bridge ---
+export const BRIDGE = {
+  /** The mapped roadway from bank to bank */
+  from: [-8819.1, 1591.3], to: [-8774.2, 1696.6],
+  deck: -7.3,
+  /** Gateways: how far from either end, piers and bands off the middle, the bands' anchors behind them */
+  inset: 2, side: 11.2, anchor: 9,
+} as const;
+
+/** Anchor blocks behind the gateways, clear of roadway and paths */
+export function bridgeAnchors(): Ring[] {
+  const { from: [ax, az], to: [bx, bz], inset, side, anchor } = BRIDGE;
+  const l = Math.hypot(bx - ax, bz - az);
+  const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+  const out: Ring[] = [];
+  for (const s of [inset - anchor - 0.8, l - inset + anchor + 0.8]) for (const t of [-side, side]) out.push(strip(ax + ux * (s - 2), az + uz * (s - 2), ax + ux * (s + 2), az + uz * (s + 2), t - 1.3, t + 1.3));
+  return out;
+}
+
+// --- Centennial Hall ---
+export const NEEDLE = { x: -8655.2, z: 33.6, ground: -12.7, height: 96, feet: [[-8661.2, 34.3], [-8650.4, 39.5], [-8651.2, 27.5]] as ReadonlyArray<readonly [number, number]> };
+
+/** The needle's legs as far as they are lower than a car: from the foot a good half of the way in */
+export const needleLegs = (): Ring[] => NEEDLE.feet.map(([x, z]) => strip(x, z, x + (NEEDLE.x - x) * 0.58, z + (NEEDLE.z - z) * 0.58, -0.6, 0.6));
+
+export const CATHEDRAL_PORCH: Ring = points('-9290.9,2128.8 -9289.9,2132.4 -9287.6,2131.7 -9288,2130.3 -9281.9,2128.7 -9281.5,2130 -9279.4,2129.5 -9280.4,2126.6 -9282.7,2124.5 -9287.8,2124.1');
+
+// --- Tumski Bridge: trusses between roadway and footways ---
+export const TUMSKI = { from: [-9340.3, 2366], to: [-9344.3, 2415.5], deck: -9.3, side: 2.5 } as const;
+/** In the steel along either side of the two bridges, where the map has a street lamp each */
+export const inTruss = (x: number, z: number): boolean => ([[TUMSKI, TUMSKI.side], [BRIDGE, BRIDGE.side - 0.3]] as const).some(([{ from: [ax, az], to: [bx, bz] }, side]) => {
+  const l = Math.hypot(bx - ax, bz - az);
+  const s = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l;
+  const t = ((x - ax) * (bz - az) - (z - az) * (bx - ax)) / l;
+  return s > 0 && s < l && Math.abs(Math.abs(t) - side) < 0.5;
+});

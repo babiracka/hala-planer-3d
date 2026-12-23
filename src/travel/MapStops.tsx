@@ -1,5 +1,5 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
-import { isStopOpen, STOPS, stopColor, stopIcon, type Stop } from './stops';
+import { isStopOpen, STOPS, stopColor, stopIcon, TRAIN, type Stop } from './stops';
 import { StopIcon } from './TravelHud';
 import { getTravel, setTravel, subscribeTravel, travelTo } from './travel';
 
@@ -12,6 +12,17 @@ const REACH = 20;
 /** What the last frame drew, in CSS px from the corner of the map */
 let drawn: Array<{ stop: Stop; x: number; y: number }> = [];
 let chosen: Stop | null = null;
+
+/** The front of an engine, about 10 px, in the current fill */
+function drawTrain(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillRect(x - 4, y - 5, 8, 8);
+  ctx.fillRect(x - 4.5, y + 4, 2.5, 2);
+  ctx.fillRect(x + 2, y + 4, 2.5, 2);
+  const fill = ctx.fillStyle;
+  ctx.fillStyle = '#1b7a3d';
+  ctx.fillRect(x - 2.5, y - 3.5, 5, 3);
+  ctx.fillStyle = fill;
+}
 
 /** Stops one may travel to. Where they are too close together, the first one stands for its neighbours */
 export function drawStops(
@@ -39,7 +50,9 @@ export function drawStops(
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(stopIcon(stop), x, y + 0.5);
+    // An emoji would not take the white paint: draw the front of a train
+    if (stop.kind === TRAIN) drawTrain(ctx, x, y);
+    else ctx.fillText(stopIcon(stop), x, y + 0.5);
     if (!place && zoom >= NAME_ZOOM) label(stop.name, x, y + 12, 11);
   }
 }
@@ -71,7 +84,7 @@ export const MapStops: React.FC<{
   }, [stop]);
   useEffect(() => () => setTravel({ picking: false }), []);
 
-  if (!stop) return picking ? <div className="map-stop">Wybierz przystanek na mapie</div> : null;
+  if (!stop) return picking ? <div className="map-stop">Wybierz przystanek lub dworzec na mapie</div> : null;
   return (
     <div className="map-stop" role="status">
       <StopIcon stop={stop} />
