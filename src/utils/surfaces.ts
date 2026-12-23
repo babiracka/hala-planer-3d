@@ -50,6 +50,11 @@ export enum Surface {
   Gravel = 4,
   Grass = 5,
   Kerb = 6,
+  // Only in the city (city/tileMesh.ts paints them); 15 is taken by water there
+  Setts = 7,
+  GravelRoad = 8,
+  CyclePath = 9,
+  Sidewalk = 10,
 }
 
 export type SurfaceFx = 'rubber' | 'dust' | 'mud';
@@ -85,7 +90,7 @@ export interface SurfaceParams {
   puffAmount: number;
 }
 
-export const SURFACE_PARAMS: readonly SurfaceParams[] = [
+const BASE_PARAMS: readonly SurfaceParams[] = [
   // Surface.HallFloor — polished epoxy: slick, low resistance, heavy black marks & thick smoke
   {
     label: 'Posadzka',
@@ -219,6 +224,18 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
     puffB: 0.9,
     puffAmount: 0.85,
   },
+];
+
+export const SURFACE_PARAMS: readonly SurfaceParams[] = [
+  ...BASE_PARAMS,
+  // Surface.Setts — old uneven stone setts: a worse asphalt, shakes the car more than concrete pavers
+  { ...BASE_PARAMS[Surface.Paving], label: 'Bruk', longGrip: 0.92, latGrip: 0.89, stiffness: 0.92, rollRes: 0.3, rollDrag: 0.012, topSpeed: 0.91, roughness: 0.52 },
+  // Surface.GravelRoad — rolled gravel street: as loose as gravel, but wheels do not sink in
+  { ...BASE_PARAMS[Surface.Gravel], label: 'Szuter', rollRes: 0.45, rollDrag: 0.02, topSpeed: 0.86, roughness: 0.6 },
+  // Surface.CyclePath — red asphalt
+  { ...BASE_PARAMS[Surface.Asphalt], label: 'Rowerowa' },
+  // Surface.Sidewalk — the same concrete pavers as elsewhere
+  { ...BASE_PARAMS[Surface.Paving], label: 'Chodnik' },
 ];
 
 export interface SurfaceZone {

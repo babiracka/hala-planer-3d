@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { patchPavement } from './paveTexture';
 import { UV_STEP } from './tileMesh';
 
 /** The few materials all city tiles share: one draw call each per tile, textures drawn here on small canvases */
@@ -114,5 +115,8 @@ export function getCityMaterials(): CityMaterials {
     trees: new THREE.MeshLambertMaterial({ vertexColors: true }),
     treeGeometry: treeGeometry(),
   };
+  // Bridges and embankments are part of the building mesh
+  patchPavement(shared.overlay);
+  patchPavement(shared.buildings);
   return shared;
 }

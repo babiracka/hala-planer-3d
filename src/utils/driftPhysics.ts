@@ -735,7 +735,7 @@ const SURF: SurfaceContact = {
   roughness: 0,
   topSpeed: 1,
 };
-const SURFACE_COUNTS = [0, 0, 0, 0, 0, 0, 0];
+const SURFACE_COUNTS = SURFACE_PARAMS.map(() => 0);
 
 const offroadCache = new Map<number, readonly SurfaceParams[]>();
 
@@ -746,7 +746,7 @@ function surfacesFor(offroad = 0): readonly SurfaceParams[] {
   if (!table) {
     const up = (k: number) => k + Math.max(0, 1 - k) * offroad;
     table = SURFACE_PARAMS.map((p, i) =>
-      i === Surface.Gravel || i === Surface.Grass
+      i === Surface.Gravel || i === Surface.GravelRoad || i === Surface.Grass
         ? {
             ...p,
             longGrip: up(p.longGrip),

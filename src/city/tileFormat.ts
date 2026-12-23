@@ -23,8 +23,8 @@ export const LINE = {
   residential: 9, tertiary: 10, secondary: 11, primary: 12, trunk: 13, motorway: 14,
 } as const;
 
-/** What a line is made of */
-export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3 } as const;
+/** What a line is made of: setts = natural stone, pavers = concrete blocks and bricks (part of `setts` in older tiles) */
+export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3, pavers: 4 } as const;
 
 export const BUILDING = {
   block: 0, tenement: 1, house: 2, industrial: 3, garage: 4, public: 5, office: 6, church: 7, plain: 8,
