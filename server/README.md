@@ -84,6 +84,7 @@ pokoje bez serwera.
 | 2 | wyścigi: starszy serwer nie zna ich wiadomości |
 | 3 | Góry Sowie: szersze granice mapy i pozycje pieszych powyżej 300 m |
 | 4 | Tor Poznań w prawdziwym miejscu: szersze granice mapy i nowe położenie toru |
+| 5 | Trasa Wrocław – Poznań: szersze granice mapy |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

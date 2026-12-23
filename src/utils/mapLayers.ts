@@ -77,6 +77,8 @@ interface TileLayer {
   tileSize: number;
   bounds?: MapRect;
   maxMpp: number;
+  /** Data tiles kept, MAX_CHUNKS by default */
+  keep?: number;
   load: (ix: number, iz: number) => MapFeatures | null | Promise<MapFeatures | null>;
   chunks: Map<string, { set: FeatureSet | null; used: number }>;
 }
@@ -212,10 +214,11 @@ function chunkSet(layer: TileLayer, ix: number, iz: number): FeatureSet | null {
   } catch (err) {
     console.warn(`Mapa: błąd kafla ${layer.id} ${key}`, err);
   }
-  if (layer.chunks.size > MAX_CHUNKS) {
+  const keep = layer.keep ?? MAX_CHUNKS;
+  if (layer.chunks.size > keep) {
     // Never drop what was drawn a moment ago: it would only be loaded again
     const old = [...layer.chunks].filter(([, c]) => chunk.used - c.used > 10_000).sort((a, b) => a[1].used - b[1].used);
-    for (const [k] of old.slice(0, layer.chunks.size - MAX_CHUNKS)) layer.chunks.delete(k);
+    for (const [k] of old.slice(0, layer.chunks.size - keep)) layer.chunks.delete(k);
   }
   return chunk.set;
 }

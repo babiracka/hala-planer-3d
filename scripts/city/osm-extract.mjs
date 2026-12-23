@@ -2,7 +2,7 @@
  * Cuts the Wrocław area out of a Geofabrik .osm.pbf extract (no dependencies, runs on up to 8 cores; JOBS=4 for fewer).
  *
  *   curl -L -o dolnoslaskie.osm.pbf https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf
- *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
+ *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8     (or another box: west,south,east,north)
  *
  * Output (v8.serialize): { trees: Float64Array[lon, lat, ...], calming: [[lon, lat, traffic_calming]], stops: [[lon, lat, tags]], points: [[lon, lat, tags]] (street lamps, traffic lights, crossings), furniture: [[lon, lat, tags]] (benches, bins), ways: [{ id, tags, ll: Float64Array[lon, lat, ...] , closed }], rels: [{ id, tags, members }] }
  * Data © OpenStreetMap contributors, ODbL. Neither the input nor this output belongs in the repository.
@@ -14,7 +14,9 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
-const BBOX = { w: 16.76, s: 50.99, e: 17.24, n: 51.24 };
+/** Wrocław, or another box as the third argument: west,south,east,north */
+const [west, south, east, north] = (process.argv[4] ?? workerData?.box ?? '16.76,50.99,17.24,51.24').split(',').map(Number);
+const BBOX = { w: west, s: south, e: east, n: north };
 
 // --- protobuf ---------------------------------------------------------------
 let b, p;
@@ -167,7 +169,7 @@ if (!isMainThread) {
   const blobs = listBlobs(fd).map((x, i) => [i, x]);
   const N = Math.max(2, Math.min(Number(process.env.JOBS) || 8, os.cpus().length - 2));
   const run = (extra) => Promise.all(Array.from({ length: N }, (_, w) => new Promise((ok, bad) => {
-    const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { file, blobs: blobs.filter((_, i) => i % N === w), ...extra } });
+    const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { file, box: process.argv[4], blobs: blobs.filter((_, i) => i % N === w), ...extra } });
     wk.once('message', ok); wk.once('error', bad);
   })));
   console.time('nodes');

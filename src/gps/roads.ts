@@ -29,7 +29,7 @@ function addPoznan(road: AddRoad) {
 }
 
 /** Built on first use. Share only explicit junctions, never merge crossing roads at bridges. */
-export function buildRoads(city: readonly MapLine[]) {
+export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray<readonly MapPoint[]> = []) {
   const nodes: Junction[] = [];
   const junctions = new Map<string, Junction>();
   function node(x: number, z: number) {
@@ -71,8 +71,8 @@ export function buildRoads(city: readonly MapLine[]) {
 
   addPoznan(road);
 
-  function closest(p: Position) {
-    let best = 400 ** 2;
+  function closest(p: Position, reach = 400) {
+    let best = reach ** 2;
     let found: Junction | undefined;
     for (const n of nodes) {
       const d = (p.x - n.x) ** 2 + (p.z - n.z) ** 2;
@@ -80,6 +80,17 @@ export function buildRoads(city: readonly MapLine[]) {
     }
     return found;
   }
+
+  // Their ends join what is there already; a dead end is where one turns round
+  const ends = carriageways.map((line) => [line[0], line[line.length - 1]].map(([x, z]) => closest({ x, z }, 100)));
+  for (const n of ends.flat()) if (n) junctions.set(n.x + ',' + n.z, n);
+  carriageways.forEach((line, i) => {
+    road(line, 8, true); // close enough together to tell one carriageway from the other
+    const [from, to] = ends[i];
+    if (from) road([[from.x, from.z], line[0]]);
+    if (to) road([line[line.length - 1], [to.x, to.z]]);
+    else road([line[line.length - 1], carriageways[(i + 1) % carriageways.length][0]], 24, true);
+  });
 
   // Propagate costs backwards once per destination. Driving off course then only needs a new snap.
   return (goal: Position) => {

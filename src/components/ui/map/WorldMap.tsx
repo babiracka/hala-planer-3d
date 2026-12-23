@@ -32,7 +32,7 @@ import { getTravel } from '../../../travel/travel';
 
 const REFRESH_MS = 32;
 /** Pixels per metre */
-const MIN_ZOOM = 0.02;
+const MIN_ZOOM = 0.005;
 const MAX_ZOOM = 12;
 const START_ZOOM = 2.2;
 /** Empty cars are only worth showing close up */
