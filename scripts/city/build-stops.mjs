@@ -39,9 +39,11 @@ const all = stops.flatMap(([lon, lat, t]) => {
 });
 
 const named = all.filter((s) => s.name).sort((a, b) => a.name.localeCompare(b.name, 'pl') || a.x - b.x || a.z - b.z);
+/** Mapped twice, once with a hyphen and once with a dash: still one stop */
+const same = (a, b) => a.replace(/–/g, '-') === b.replace(/–/g, '-');
 const groups = [];
 for (const s of named) {
-  const near = groups.filter((g) => g.name === s.name && g.posts.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < JOIN));
+  const near = groups.filter((g) => same(g.name, s.name) && g.posts.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < JOIN));
   const g = near[0] ?? { name: s.name, posts: [] };
   if (!near.length) groups.push(g);
   for (const other of near.slice(1)) { g.posts.push(...other.posts); groups.splice(groups.indexOf(other), 1); }

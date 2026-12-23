@@ -5,7 +5,9 @@
  *   node scripts/city/build-tiles.mjs wroclaw.v8 nmt-folder public/city [--slice]     (nmt: see heights.mjs)
  *
  * Covers Wrocław within its administrative limits, the surroundings of the hall and a corridor along the
- * way there. `--slice` writes only the corridor and the centre. Needs Node 22.18+ (imports .ts directly).
+ * way there, and Siechnice with Radwanice, Święta Katarzyna and the roads to them. `--slice` writes only the
+ * corridor and the centre. Existing tiles come out byte for byte from the same input, but without the colours of
+ * the aerial photo: build into another folder, copy, and run `aerial.mjs apply` (samples: see there). Needs Node 22.18+ (imports .ts directly).
  * Data © OpenStreetMap contributors, ODbL; terrain heights: GUGiK (open data).
  */
 import fs from 'node:fs';
@@ -25,6 +27,11 @@ const T = TILE_SIZE;
 const WROCLAW = 451516; // boundary relation
 const RYNEK = lonLatToHall(17.0322, 51.1097);
 const GATE = [43, 100];
+/** The town and villages east of the hall: boundary relations, and the centres its roads lead to */
+const EAST = [3049638, 4197583, 6374586, 6374575]; // Siechnice, Radwanice, Święta Katarzyna, Iwiny
+const EAST_CENTRES = [[-834, -5363], [-1837, -3068], [369, -3525]]; // the first three of them
+/** Where the terrain grid and the reach of cars (CITY_BOUNDS) end */
+const EAST_LIMIT = { i: 2, j: -17 };
 
 console.time('read');
 let { ways, rels, trees, calming = [] } = v8.deserialize(fs.readFileSync(input));
@@ -289,7 +296,7 @@ for (const w of ways) {
     if (!l) continue;
     if (t.bridge && t.bridge !== 'no' && l.kind !== LINE.stream) l.flags |= L_BRIDGE;
     const pts = project(w.ll);
-    roadWays.push({ ...l, pts: l.flags & L_BRIDGE ? densify(pts, 15) : pts, layer: num(t.layer) || (l.flags & L_BRIDGE ? 1 : 0), passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name, sidewalk: t.sidewalk ?? t['sidewalk:both'], walk: t.highway === 'pedestrian' });
+    roadWays.push({ ...l, id: w.id, pts: l.flags & L_BRIDGE ? densify(pts, 15) : pts, layer: num(t.layer) || (l.flags & L_BRIDGE ? 1 : 0), passage: t.tunnel === 'building_passage' || t.covered === 'yes', name: t.name, sidewalk: t.sidewalk ?? t['sidewalk:both'], walk: t.highway === 'pedestrian' });
     addBumps(t, l, w.ll, pts);
   }
 }
@@ -299,8 +306,12 @@ for (const r of rels) {
   for (const { outer, holes } of assemble(r)) if (r.tags.building) addBuilding(r.tags, outer, holes, -r.id); else addArea(r.tags, outer, holes);
 }
 const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
-const way = route(buildGraph(ways), GATE, RYNEK);
+const graph = buildGraph(ways);
+const way = route(graph, GATE, RYNEK);
 console.log(`corridor: ${way.names.join(' > ')}`);
+const eastRings = EAST.flatMap((id) => assemble(rels.find((r) => r.id === id)).map((q) => q.outer));
+const eastWays = [...EAST_CENTRES.map((c) => [GATE, c]), [EAST_CENTRES[1], EAST_CENTRES[0]], [EAST_CENTRES[1], EAST_CENTRES[2]]].map(([a, b]) => route(graph, a, b));
+for (const w of eastWays) console.log(`east: ${w.names.join(' > ')}`);
 const grunwaldzki = ways.filter((w) => w.tags.name === 'most Grunwaldzki' && w.tags.highway === 'secondary').map((w) => project(w.ll))[0];
 const treePts = project(trees); // single trees and rows of them
 for (const w of ways) {
@@ -496,17 +507,36 @@ addAround(10, -70, 1000);
 for (let i = 0; i < s67.points.length; i += 20) addAround(...s67.points[i], 560);
 for (let x = POZNAN_FLAT[0]; x <= POZNAN_FLAT[2]; x += 250) for (let z = POZNAN_FLAT[1]; z <= POZNAN_FLAT[3]; z += 250) addAround(x, z, 560);
 if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);
-else {
-  for (const ring of admin) {
-    for (let i = 0; i < ring.length; i += 2) wanted.add(key(Math.floor(ring[i] / T), Math.floor(ring[i + 1] / T)));
-    const q = bbox(ring);
-    for (let i = Math.floor(q[0] / T); i <= q[2] / T; i++) for (let j = Math.floor(q[1] / T); j <= q[3] / T; j++)
-      for (let k = 0; k < 9; k++) if (inRing((i + 0.1 + 0.4 * (k % 3)) * T, (j + 0.1 + 0.4 * Math.floor(k / 3)) * T, ring)) { wanted.add(key(i, j)); break; }
-  }
+else for (const ring of admin) addRing(ring);
+function addRing(ring) {
+  for (let i = 0; i < ring.length; i += 2) wanted.add(key(Math.floor(ring[i] / T), Math.floor(ring[i + 1] / T)));
+  const q = bbox(ring);
+  for (let i = Math.floor(q[0] / T); i <= q[2] / T; i++) for (let j = Math.floor(q[1] / T); j <= q[3] / T; j++)
+    for (let k = 0; k < 9; k++) if (inRing((i + 0.1 + 0.4 * (k % 3)) * T, (j + 0.1 + 0.4 * Math.floor(k / 3)) * T, ring)) { wanted.add(key(i, j)); break; }
 }
 // One more ring that can be seen but not entered, so that the world does not end in a void
 const core = new Set(wanted);
-for (const k of core) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); }
+const addEdge = (of) => { for (const k of of) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); } };
+addEdge(core);
+// The east comes after all that: trees are scattered tile by tile, and those of the other tiles stay where they are
+const east = new Set();
+if (!SLICE) {
+  const before = new Set(wanted);
+  wanted.clear();
+  for (const ring of eastRings) addRing(ring);
+  for (const w of eastWays) for (const [x, z] of w.pts) addAround(x, z, 560);
+  for (const k of wanted) { const [i, j] = k.split('_').map(Number); if (i <= EAST_LIMIT.i && j >= EAST_LIMIT.j && !core.has(k)) east.add(k); }
+  // No holes and no notches between it and the city
+  const inside = (i, j) => core.has(key(i, j)) || east.has(key(i, j));
+  for (let more = true; more;) {
+    more = false;
+    for (let i = -14; i <= EAST_LIMIT.i; i++) for (let j = EAST_LIMIT.j; j <= 0; j++) if (!inside(i, j) && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([p, q]) => inside(i + p, j + q)).length > 2) { east.add(key(i, j)); more = true; }
+  }
+  wanted.clear();
+  for (const k of [...before, ...east]) wanted.add(k);
+  addEdge(east);
+  for (const k of east) core.add(k);
+}
 const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], decks: [], buildings: [], trees: [], bumps: [] }]));
 const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Math.floor((q[2] + pad) / T); i++) for (let j = Math.floor((q[1] - pad) / T); j <= Math.floor((q[3] + pad) / T); j++) { const t = tiles.get(key(i, j)); if (t) fn(t, i, j); } };
 
@@ -639,11 +669,27 @@ for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.ha
 // Main roads, railways and large waters for the zoomed-out map: whole metres, 12 m tolerance
 {
   const round = (p) => p.map((v) => Math.round(v)), inWorld = (p) => core.has(key(Math.floor(p[0] / T), Math.floor(p[1] / T)));
-  const pick = (test) => roadWays.filter((w) => test(w) && inWorld(w.pts)).map((w) => round(simplify(w.pts, 12)));
-  const main = roadWays.filter((w) => w.kind >= LINE.secondary && inWorld(w.pts));
+  const inEast = (p) => { for (let i = 0; i < p.length; i += 2) if (east.has(key(Math.floor(p[i] / T), Math.floor(p[i + 1] / T)))) return true; return false; };
+  const pick = (test) => roadWays.filter((w) => test(w) && (inWorld(w.pts) || inEast(w.pts))).map((w) => round(simplify(w.pts, 12)));
+  // The GPS drives along these lines. In the east it needs the smaller roads too, and those that lead there from the hall
+  const onWay = new Set(eastWays.flatMap((w) => [...w.ways]));
+  const small = roadWays.filter((w) => w.kind === LINE.tertiary && (inEast(w.pts) || onWay.has(w.id)) && !w.pts.every((_, i, p) => i % 2 || isKept(p[i], p[i + 1])));
+  const main = [...roadWays.filter((w) => w.kind >= LINE.secondary && (inWorld(w.pts) || inEast(w.pts))), ...small];
+  // It turns only where two lines share a point: junctions with the smaller roads survive the simplifying
+  const users = new Map(), at = (p, i) => `${Math.round(p[i])},${Math.round(p[i + 1])}`;
+  for (const w of main) for (const k of new Set(w.pts.flatMap((_, i) => (i % 2 ? [] : [at(w.pts, i)])))) (users.get(k) ?? users.set(k, []).get(k)).push(w);
+  const outline = (w) => {
+    const p = w.pts, out = [];
+    for (let i = 2, from = 0; i < p.length; i += 2) {
+      if (i < p.length - 2 && !users.get(at(p, i)).some((o) => o !== w && (o.kind === LINE.tertiary || w.kind === LINE.tertiary))) continue;
+      out.push(...simplify(p.slice(from, i + 2), w.kind === LINE.tertiary ? 5 : 12).slice(from ? 2 : 0));
+      from = i;
+    }
+    return round(out);
+  };
   fs.writeFileSync(path.join(outDir, 'overview.json'), JSON.stringify({
-    roads: main.map((w) => [Math.round(w.width), ...round(simplify(w.pts, 12))]), rails: pick((w) => w.kind === LINE.rail && lengthOf(w.pts) > 150),
-    water: areas.filter((a) => a.kind === AREA.water && a.a > 15000 && inWorld(a.outer)).map((a) => round(simplifyRing(a.outer, 12))),
+    roads: main.map((w) => [Math.round(w.width), ...outline(w)]), rails: pick((w) => w.kind === LINE.rail && lengthOf(w.pts) > 150),
+    water: areas.filter((a) => a.kind === AREA.water && a.a > 15000 && (inWorld(a.outer) || inEast(a.outer))).map((a) => round(simplifyRing(a.outer, 12))),
   }));
 }
 function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
