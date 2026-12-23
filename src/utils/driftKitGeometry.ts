@@ -592,13 +592,16 @@ export function buildDriftRear(k: Mesher, scan: BodyScan, m: BodyKitMount, varia
 export const nearestBottom = (path: PathPoint[], x: number): V3 =>
   path.reduce((a, b) => (Math.abs(b.p[0] - x) < Math.abs(a[0] - x) && b.p[2] < 0 ? b.p : a), path[Math.floor(path.length / 2)].p);
 
-/** Round tube along the car, open to the back, slightly raised */
-export function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number): void {
+/** Tailpipe: round tube along the car (or turned by `yaw`, see ExhaustTip), open to the back, slightly raised */
+export function pipe(k: Mesher, x: number, y: number, z: number, r: number, len: number, yaw = 0): void {
   const N = 20;
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  k.tips.push([x, y, z, yaw]);
   const ring = (rad: number, dz: number): V3[] =>
     Array.from({ length: N + 1 }, (_, i) => {
       const a = (i / N) * Math.PI * 2;
-      return [x + Math.cos(a) * rad, y + Math.sin(a) * rad - dz * 0.06, z + dz];
+      const across = Math.cos(a) * rad;
+      return [x + across * cos - dz * sin, y + Math.sin(a) * rad - dz * 0.06, z + across * sin + dz * cos];
     });
   k.metal();
   k.tube([ring(r, len), ring(r, 0.008), ring(r - 0.003, 0)], false);

@@ -5,6 +5,7 @@ import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { ADDED_PIPE_RADIUS, exhaustTips } from '../../utils/exhaustTips';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
 import { buildDamageSplit, DamageSplit, DamageSplitSource, TailgateLimits } from '../../utils/carDamageParts';
@@ -217,6 +218,31 @@ interface PaintPartTemplate extends WheelPlacement {
 interface StaticPartTemplate extends WheelPlacement {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
+}
+
+/** Name of the materials of a tailpipe made here, for cars whose model has none */
+const ADDED_PIPE = 'added_tailpipe';
+
+function buildAddedPipes(kind: ObjectKind): StaticPartTemplate[] {
+  const r = ADDED_PIPE_RADIUS[kind];
+  if (!r) return [];
+  // Radius, distance from the end: steel skin with a rolled rim, then the dark inside
+  const skin = [[r * 0.94, 0.28], [r, 0.27], [r, 0.004], [r * 0.95, 0], [r * 0.86, 0.004], [r * 0.86, 0.03]];
+  const bore = [[r * 0.86, 0.03], [r * 0.84, 0.1], [0, 0.1]];
+  const part = (profile: number[][], material: THREE.MeshStandardMaterial): StaticPartTemplate => {
+    material.name = ADDED_PIPE;
+    const geoms = exhaustTips(kind).map(([x, y, z, yaw = 0]) =>
+      new THREE.LatheGeometry(profile.map(([a, b]) => new THREE.Vector2(a, b)), 20)
+        .rotateX(Math.PI / 2)
+        .rotateY(-yaw)
+        .translate(x, y, z)
+    );
+    return { geometry: safeMergeGeometries(geoms)[0], material, wheel: false, wheelIndex: -1, wheelPart: 'rim' };
+  };
+  return [
+    part(skin, new THREE.MeshStandardMaterial({ color: '#b4b8bd', metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide, envMapIntensity: 0.6 })),
+    part(bore, new THREE.MeshStandardMaterial({ color: '#0a0a0b', roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0 })),
+  ];
 }
 
 interface CarModelTemplate {
@@ -634,6 +660,8 @@ function getOrBuildCarTemplate(
     }
   }
 
+  staticParts.push(...buildAddedPipes(kind));
+
   const template: CarModelTemplate = {
     paintParts,
     staticParts,
@@ -682,7 +710,7 @@ function getOrBuildScan(template: CarModelTemplate, height: number): BodyScan {
     const sources = [
       ...template.paintParts.filter((p) => !p.wheel).map((p) => ({ geometry: p.geometry, window: false })),
       ...template.staticParts
-        .filter((p) => !p.wheel)
+        .filter((p) => !p.wheel && p.material.name !== ADDED_PIPE)
         .map((p) => ({ geometry: p.geometry, window: isWindow(p.material) })),
     ];
     scan = new BodyScan(sources, template.wheelZones, height + 0.1);

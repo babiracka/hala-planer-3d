@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import type { BodyScan } from './bodyScan';
-import { buildDriftFront, buildDriftRear, buildDriftSkirts, buildFenders } from './driftKitGeometry';
+import { buildDriftFront, buildDriftRear, buildDriftSkirts, buildFenders, pipe } from './driftKitGeometry';
+import { ExhaustTip, exhaustTips } from './exhaustTips';
 import { buildNbFront, buildNbRear, buildNbSkirts } from './nbKitGeometry';
 import { clamp01, edgePoints, FINISH_MATTE, FINISH_PAINT, fullEdge, lipProfile, Mesher, mix, P2, PathPoint, taper, toPath, V3 } from './kitMesher';
 import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, DRIFT_VARIANT, fittedVariant, KIT_PARTS, kitFinishKey, KitPartId, NB_VARIANT } from './bodyKit';
@@ -25,6 +26,8 @@ export interface BodyKitGeometry {
   index: Uint32Array;
   /** Per KIT_PARTS entry: [first index, index count] */
   ranges: Array<[number, number]>;
+  /** Pipe ends with this rear bumper on; null = the factory ones are clear */
+  tips: readonly ExhaustTip[] | null;
 }
 
 const nearest = (path: PathPoint[], test: (p: V3) => number): PathPoint =>
@@ -249,6 +252,51 @@ function buildSpoiler(k: Mesher, m: BodyKitMount, variant: number, finish: numbe
   });
 }
 
+const SLEEVE_R = 0.036;
+
+/**
+ * Lips, bands and diffusers stick out over the factory tailpipes: each covered pipe is made longer, so it
+ * comes out through the part. `from` = first index of the rear bumper part.
+ */
+function lengthenPipes(k: Mesher, kind: ObjectKind, from: number): void {
+  const to = k.idx.length;
+  let covered = false;
+  const reaches = exhaustTips(kind).map(([x, y, z, yaw = 0]) => {
+    const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+    let reach = 0;
+    for (let i = from; i < to; i += 3) {
+      // Corners in pipe space: across, up, out. Then the triangle is sampled every 2 cm at most
+      const p = [0, 1, 2].map((c) => {
+        const v = k.idx[i + c] * 3;
+        const [dx, dy, dz] = [k.pos[v] - x, k.pos[v + 1] - y, k.pos[v + 2] - z];
+        return [dx * cos + dz * sin, dy, dx * sin - dz * cos];
+      });
+      const outside = (axis: number) => p.every((q) => q[axis] > SLEEVE_R) || p.every((q) => q[axis] < -SLEEVE_R);
+      if (outside(0) || outside(1) || p.every((q) => q[2] <= reach)) continue;
+      const size = Math.max(...[0, 1, 2].map((c) => Math.hypot(...p[c].map((q, a) => q - p[(c + 1) % 3][a]))));
+      const n = Math.ceil(size / 0.02);
+      for (let a = 0; a <= n; a++)
+        for (let b = 0; a + b <= n; b++) {
+          const at = (axis: number) => (p[0][axis] * a + p[1][axis] * b + p[2][axis] * (n - a - b)) / n;
+          // Further out than any bumper: the other end of the car's width, not something over the pipe
+          if (Math.hypot(at(0), at(1)) < SLEEVE_R && at(2) < 0.3) reach = Math.max(reach, at(2));
+        }
+    }
+    covered ||= reach > 0;
+    return reach;
+  });
+  if (!covered) return;
+  exhaustTips(kind).forEach((tip, i) => {
+    const [x, y, z, yaw = 0] = tip;
+    if (reaches[i] === 0) {
+      k.tips.push(tip);
+      return;
+    }
+    const len = reaches[i] + 0.02;
+    pipe(k, x + Math.sin(yaw) * len, y, z - Math.cos(yaw) * len, SLEEVE_R, len + 0.08, yaw);
+  });
+}
+
 type Builder = (k: Mesher, m: BodyKitMount, variant: number, finish: number, scan: () => BodyScan, t: BodyKitFields) => void;
 
 /** Lips are bolted on; from DRIFT_VARIANT up the variant is a whole panel that replaces the factory one */
@@ -274,6 +322,7 @@ export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, scan: (
     const from = k.idx.length;
     const v = fittedVariant(kind, part, t);
     if (v > 0) BUILDERS[part.id](k, mount, v, t[kitFinishKey(part.id)], scan, t);
+    if (part.id === 'rearLip' && v > 0 && k.tips.length === 0) lengthenPipes(k, kind, from);
     return [from, k.idx.length - from];
   });
   if (k.idx.length === 0) return null;
@@ -289,5 +338,6 @@ export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, scan: (
     uv: new Float32Array(k.uv),
     index: new Uint32Array(k.idx),
     ranges,
+    tips: k.tips.length > 0 ? k.tips : null,
   };
 }
