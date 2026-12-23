@@ -6,6 +6,8 @@
  * sectors and no delta, but it still counts as a lap wherever it did before.
  */
 
+import type { LapStats } from './multiplayer';
+
 export type SplitTrack = 'krzywa' | 'poznan';
 export type SectorTimes = [number, number, number];
 export type SectorBests = [number | null, number | null, number | null];
@@ -54,6 +56,19 @@ export function readSectorBests(v: unknown): SectorBests | undefined {
 
 export function readSectorStats(v: { lapSectors?: unknown; sectorBests?: unknown }): SectorStats {
   return { lapSectors: readSectorTimes(v.lapSectors), sectorBests: readSectorBests(v.sectorBests) };
+}
+
+/** One player's lap times from the network, for either track */
+export function sanitizeLapStats(v: object): LapStats {
+  const m = v as Record<string, unknown>;
+  const time = (t: unknown) => (typeof t === 'number' && Number.isFinite(t) ? t : null);
+  return {
+    bestLapMs: time(m.bestLapMs),
+    lastLapMs: time(m.lastLapMs),
+    lapsCompleted: Math.max(0, Math.floor(time(m.lapsCompleted) ?? 0)),
+    timingActive: Boolean(m.timingActive),
+    ...readSectorStats(m),
+  };
 }
 
 const NO_BESTS = (): SectorBests => [null, null, null];

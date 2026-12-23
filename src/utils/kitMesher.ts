@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BodyKitMount } from './bodyKit';
+import type { ExhaustTip } from './exhaustTips';
 
 /** Low-level mesh building for the body kit (see bodyKitGeometry.ts) */
 
@@ -39,6 +40,8 @@ export class Mesher {
   idx: number[] = [];
   /** Per vertex: 1 = wears the car's paint */
   painted: number[] = [];
+  /** Ends of the tailpipes built so far */
+  tips: ExhaustTip[] = [];
   private finish = FINISH_MATTE;
   private tint = MATTE_COLOR;
 

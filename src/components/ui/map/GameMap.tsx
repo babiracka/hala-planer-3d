@@ -4,11 +4,13 @@ import type { MapSources } from '../../../utils/mapMarkers';
 import { isUiModalOpen } from '../../../utils/uiModal';
 import { Minimap } from './Minimap';
 import { WorldMap } from './WorldMap';
+import type { RaceRoom } from '../../../race/RaceStore';
 import './GameMap.css';
 
 registerBuiltInMapLayers();
 
 interface GameMapProps extends MapSources {
+  raceRoom: RaceRoom | null;
   showMinimap: boolean;
   isMobile: boolean;
   open: boolean;
@@ -16,7 +18,7 @@ interface GameMapProps extends MapSources {
 }
 
 /** Minimap plus the big map behind the M key */
-export const GameMap: React.FC<GameMapProps> = ({ showMinimap, isMobile, open, onOpenChange, ...live }) => {
+export const GameMap: React.FC<GameMapProps> = ({ raceRoom, showMinimap, isMobile, open, onOpenChange, ...live }) => {
   const sources = useRef<MapSources>(live);
   sources.current = live;
 
@@ -40,7 +42,7 @@ export const GameMap: React.FC<GameMapProps> = ({ showMinimap, isMobile, open, o
   return (
     <>
       {showMinimap && <Minimap sources={sources} isMobile={isMobile} onOpen={show} />}
-      {open && <WorldMap sources={sources} onClose={close} />}
+      {open && <WorldMap raceRoom={raceRoom} sources={sources} onClose={close} />}
     </>
   );
 };

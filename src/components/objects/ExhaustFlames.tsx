@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, SceneObject } from '../../types';
 import { ExhaustPop, popCursor, queueRemotePops, readPops } from '../../utils/exhaustPops';
-import { ExhaustTip, exhaustTips } from '../../utils/exhaustTips';
+import { ExhaustTip, fittedExhaustTips } from '../../utils/exhaustTips';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
 import { getSprungBody } from '../../utils/sprungBody';
 
 /** Flames alight at once in the whole scene; the oldest makes room for a new one */
-const MAX_FLAMES = 32;
+const MAX_FLAMES = 64;
 /** Further than this a flame is a pixel or two (m) */
 const MAX_DISTANCE = 90;
 /** Mean angle of a tailpipe: slightly downwards */
@@ -66,8 +66,9 @@ function buildMaterial(): THREE.ShaderMaterial {
           p = pipe + along * 0.4 + vec3(position.x, position.y * 2.0 - 1.0, 0.0) * width * 2.6;
         }
         gl_Position = projectionMatrix * vec4(p, 1.0);
-        // Depth of a point 35 cm nearer: a bumper, lip or diffuser over the pipe can't hide the flame, a car can
-        vec4 nearer = projectionMatrix * vec4(p * (1.0 - min(0.35 / max(length(p), 0.01), 0.5)), 1.0);
+        // Depth of a point 5 cm nearer: the pipe's own rim can't cut the flame, but a bumper over it can.
+        // More than that and the flame is drawn across the bumper, as if it came out of it
+        vec4 nearer = projectionMatrix * vec4(p * (1.0 - min(0.05 / max(length(p), 0.01), 0.5)), 1.0);
         gl_Position.z = nearer.z / nearer.w * gl_Position.w;
       }
     `,
@@ -122,6 +123,7 @@ const flames: Flame[] = Array.from({ length: MAX_FLAMES }, () => ({
 let nextFlame = 0;
 let alight = 0;
 let cars = new Map<string, SceneObject>();
+let groups: Record<string, THREE.Group | null> = {};
 
 function light(carId: string, tip: ExhaustTip, pop: ExhaustPop): void {
   const f = flames[nextFlame];
@@ -142,10 +144,8 @@ function light(carId: string, tip: ExhaustTip, pop: ExhaustPop): void {
 function onPop(pop: ExhaustPop): void {
   const car = cars.get(pop.carId);
   if (!car) return;
-  const tips = exhaustTips(car.kind);
-  // Twin pipes: a big bang comes out of both, a small one out of either
-  const only = tips.length > 1 && pop.strength < 0.75 ? Math.floor(Math.random() * tips.length) : -1;
-  for (let i = 0; i < tips.length; i++) if (only < 0 || only === i) light(pop.carId, tips[i], pop);
+  const group = groups[pop.carId];
+  for (const tip of fittedExhaustTips(car.kind, group && getSprungBody(group))) light(pop.carId, tip, pop);
 }
 
 interface ExhaustFlamesProps {
@@ -182,6 +182,7 @@ export const ExhaustFlames: React.FC<ExhaustFlamesProps> = React.memo(({ objects
     const now = performance.now();
     const remotes = remoteCarStatesRef?.current;
     if (remotes && remotes.size > 0) queueRemotePops(remotes, cars, now);
+    groups = carGroupRefs.current;
     read.current = readPops(read.current, now, onPop);
     if (alight === 0) {
       mesh.count = 0;
@@ -207,7 +208,8 @@ export const ExhaustFlames: React.FC<ExhaustFlamesProps> = React.memo(({ objects
       if (_pipe.distanceToSquared(camera.position) > MAX_DISTANCE * MAX_DISTANCE) continue;
       // Shoots out at once, then shrinks and dims
       const reach = Math.min(1, 0.55 + age * 2) * (1 - 0.35 * age);
-      _dir.set(f.drift, DOWN, -1).transformDirection(body.matrixWorld).multiplyScalar(f.length * reach);
+      const yaw = f.tip[3] ?? 0;
+      _dir.set(Math.sin(yaw) + f.drift, DOWN, -Math.cos(yaw)).transformDirection(body.matrixWorld).multiplyScalar(f.length * reach);
       const o = n * 16;
       m[o] = f.width * (0.8 + 0.4 * age);
       m[o + 1] = 1 - age * age;

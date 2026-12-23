@@ -9,6 +9,7 @@ import {
   MultiplayerPlayer,
   MultiplayerStatus,
 } from '../../utils/multiplayer';
+import { ROOM_SERVER_URL } from '../../utils/roomServer';
 import {
   isValidRoomCode,
   loadCustomRoomCode,
@@ -29,6 +30,8 @@ interface MultiplayerPanelProps {
   notice?: string | null;
   /** Short build id, shown in the lobby (host and guests must match) */
   appVersion?: string;
+  /** The room is on the room server, not at a player's */
+  viaServer?: boolean;
   roomCode: string | null;
   initialJoinCode: string;
   nickname: string;
@@ -47,6 +50,7 @@ interface MultiplayerPanelProps {
   onRideCar: (carId: string) => void;
   onExitCar: () => void;
   /** Voice chat controls, shown while in a room */
+  raceSlot?: React.ReactNode;
   voiceSlot?: React.ReactNode;
   /** Players whose voice is currently heard (speaking indicator) */
   speakingPeerIds?: ReadonlySet<string>;
@@ -61,6 +65,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   takenCode = null,
   notice = null,
   appVersion,
+  viaServer = false,
   roomCode,
   initialJoinCode,
   nickname,
@@ -76,6 +81,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onSelectCarToDrive,
   onRideCar,
   onExitCar,
+  raceSlot,
   voiceSlot,
   speakingPeerIds,
 }) => {
@@ -262,7 +268,9 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </>
           )}
           <p className="mp-hint">
-            Bezpośrednie połączenie P2P (WebRTC / PeerJS) — bez serwera, do {MAX_MULTIPLAYER_PLAYERS} graczy naraz.
+            {ROOM_SERVER_URL
+              ? `Pokój na serwerze gry, a gdy ten nie odpowiada: bezpośrednie połączenie P2P. Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`
+              : `Bezpośrednie połączenie P2P (WebRTC / PeerJS) — bez serwera, do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`}
             {appVersion && (
               <>
                 {' '}Wersja gry: <code className="mp-version">{appVersion}</code>
@@ -296,6 +304,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           </div>
 
+          {raceSlot}
           {voiceSlot}
 
           {/* Connected Players */}
@@ -333,6 +342,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           {appVersion && (
             <div className="mp-hint">
               Wersja gry: <code className="mp-version">{appVersion}</code>
+              {viaServer ? ', pokój na serwerze' : ', pokój P2P u hosta'}
             </div>
           )}
 

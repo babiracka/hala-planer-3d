@@ -75,10 +75,14 @@ import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { ExhaustFlames } from './objects/ExhaustFlames';
+import { CarParticles } from './objects/CarParticles';
+import { sparkOwnContact } from '../utils/carParticles';
 import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { RaceMarker } from '../race/RaceMarker';
+import type { RaceStore } from '../race/RaceStore';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
@@ -477,6 +481,7 @@ interface SceneProps {
   workshopFocus?: WorkshopFocus | null;
   /** Multiplayer: other players as walking figures + sending our own pose */
   playerAvatars?: PlayerAvatarsProps;
+  raceStore?: RaceStore;
 }
 
 /**
@@ -1764,6 +1769,7 @@ const WalkthroughController: React.FC<{
         applyHitBump(ds);
 
         if (ds.impactOtherId?.startsWith('traffic:')) hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
+        sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
@@ -2395,6 +2401,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   onLocalCarStateSample,
   workshopFocus = null,
   playerAvatars,
+  raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -2486,6 +2493,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
+      {cameraMode === 'walkthrough' && raceStore && playerAvatars?.localPeerId && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      )}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
@@ -2541,6 +2551,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
       <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
+      <CarParticles
+        cameraMode={cameraMode}
+        objects={objects}
+        drivingCarId={drivingCarId}
+        fxRef={driftFxRef}
+        carGroupRefs={carGroupRefs}
+        remoteCarStatesRef={remoteCarStatesRef}
+      />
 
       <PanJanek gateOpen={gateOpen} carGroupRefs={carGroupRefs} driftFxRef={driftFxRef} />
 
