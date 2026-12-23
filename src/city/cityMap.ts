@@ -1,3 +1,4 @@
+import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
@@ -99,7 +100,10 @@ export function registerCityMap(): void {
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
   WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
-    loadOverview().then((features) => registerMapLayer({ id: 'wroclaw-main', features })).catch(() => window.setTimeout(overview, 15_000));
+    loadOverview().then((features) => {
+      registerMapLayer({ id: 'wroclaw-main', features });
+      setGpsRoads(features.lines ?? []);
+    }).catch(() => window.setTimeout(overview, 15_000));
   };
   overview();
 }

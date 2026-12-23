@@ -23,8 +23,12 @@ export interface Jump {
   skip?: number;
   /** Asked for once the ground is loaded: a car goes to the first free one of these, if any */
   places?: () => Array<{ x: number; z: number; rotY: number }>;
+  /** On foot: back to this very spot, at this height, wherever it is (see resume.ts) */
+  exact?: { y: number };
   /** Moved, not given up */
   onArrive?: () => void;
+  /** Given up; it then says so itself */
+  onFail?: () => void;
 }
 
 /** Ground that has to be loaded around the goal: the search below, a run along the street and a trailer */

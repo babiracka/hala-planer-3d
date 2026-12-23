@@ -76,8 +76,9 @@ function Library({ route, onLoad }: { route: RaceRoute | null; onLoad?: (route: 
   </details>;
 }
 
-export function RaceMap({ room, overlay, center, onClose }: {
+export function RaceMap({ room, overlay, center, onClose, editRace }: {
   room: RaceRoom;
+  editRace: boolean;
   overlay: React.MutableRefObject<MapRace | null>;
   center: (p: RacePoint) => void;
   onClose: () => void;
@@ -91,7 +92,7 @@ export function RaceMap({ room, overlay, center, onClose }: {
     previousPhase.current = state?.phase;
   }, [state, room.localId, onClose]);
   const [draft, setDraft] = useState(empty);
-  const [editing, setEditing] = useState(true);
+  const [editing, setEditing] = useState(editRace);
   const { mode, points, laps, name } = draft;
   const drag = mode === 'drag';
   const loop = mode === 'circuit';
@@ -115,7 +116,7 @@ export function RaceMap({ room, overlay, center, onClose }: {
     center(route.points[0]);
   };
   if (state) return (
-    <aside className="race-card race-map">
+    <aside className="race-card race-map race-active">
       <RacePanel key={state.id + state.phase} race={state} room={room} onClose={onClose} />
       <button onClick={() => center(state.route.points[0])}>Pokaż start</button>
       <Library route={state.route} />
