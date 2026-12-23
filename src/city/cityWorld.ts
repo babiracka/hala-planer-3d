@@ -1,8 +1,9 @@
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
+import { ditchAt } from './ditches';
 import { levelAt, playerLevel, STEP_UP } from './level';
-import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
+import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { furniture } from './furniture';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
@@ -20,7 +21,7 @@ import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, de
  *
  * Two levels over one point: see level.ts.
  */
-type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems'>;
+type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems' | 'ditches' | 'ditchStart' | 'ditchItems'>;
 
 const R_ASPHALT = 2;
 const HALF = TILE_SIZE / 2;
@@ -90,6 +91,9 @@ function rasterAt(x: number, z: number): number {
 /** Surface code of the deck found by the last `cityHeightAt`, -1 = it was the terrain */
 let onDeck = -1;
 
+/** Terrain with its ditches, at a point of a tile */
+const groundOf = (t: Ground, lx: number, lz: number): number => terrainAt(t.heights, lx, lz) - ditchAt(t.ditches, t.ditchStart, t.ditchItems, lx, lz);
+
 /** What the speed bumps of a tile add to a street of height `h` at a point of it (m) */
 function bumpOn(t: Ground, lx: number, lz: number, h: number): number {
   let up = 0;
@@ -138,7 +142,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   if (!t) return near === near ? near : 0;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
-  const ground = terrainAt(t.heights, lx, lz);
+  const ground = groundOf(t, lx, lz);
   let h = ground;
   let off = 1;
   let foot = false;
@@ -194,8 +198,20 @@ export function cityGrassAt(x: number, z: number): number {
   if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
-  const h = terrainAt(t.heights, lx, lz);
+  const h = groundOf(t, lx, lz);
   return h + groundLift(t, lx, lz, h, r);
+}
+
+/** This deep (m) one is in the ditch, not just on its lip */
+const IN_DITCH = 0.1;
+
+/** Is there a ditch at a point (world coordinates): beside an ordinary road, or beside the mountain road? Cheap enough for every frame */
+export function isDitch(x: number, z: number): boolean {
+  if (mountainDitch(x, z)) return true;
+  const ix = Math.floor(x / TILE_SIZE);
+  const iz = Math.floor(z / TILE_SIZE);
+  const t = tiles.get(tileKey(ix, iz));
+  return t !== undefined && ditchAt(t.ditches, t.ditchStart, t.ditchItems, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE) > IN_DITCH;
 }
 
 export function isCityWater(x: number, z: number): boolean {

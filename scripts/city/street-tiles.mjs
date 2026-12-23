@@ -47,7 +47,7 @@ export function tileOf(x, z) {
   for (const h of tile.buildings) if (!(h.flags & B_SHELL)) put(box(h.rings[0]), 1, 'houses', { rings: h.rings, raised: !!(h.flags & B_RAISED) });
   for (const a of tile.areas) if (a.kind === AREA.water) put(box(a.rings[0]), 0, 'ponds', a.rings);
   for (let p = 0; p < tile.trees.length; p += 2) put([tile.trees[p], tile.trees[p + 1], tile.trees[p], tile.trees[p + 1]], 1, 'trees', [tile.trees[p], tile.trees[p + 1]]);
-  t = { i, j, ox: (i + 0.5) * T, oz: (j + 0.5) * T, heights: tile.heights, base: tile.base ?? 0, at: (x, z) => grid[cell(x) * n + cell(z)] ?? EMPTY };
+  t = { i, j, ox: (i + 0.5) * T, oz: (j + 0.5) * T, heights: tile.heights, base: tile.base ?? 0, areas: tile.areas, at: (x, z) => grid[cell(x) * n + cell(z)] ?? EMPTY };
   loaded.set(k, t);
   return t;
 }
