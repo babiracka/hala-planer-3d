@@ -13,6 +13,7 @@ import { loadRoutes, routes } from './routes';
 import { bodyGeometry, COLORS, lampGeometry, MODELS } from './trafficModels';
 import { cars, clearTraffic, stepTraffic, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
+import { isWorldFrozen } from '../photo/photoState';
 
 /**
  * Draws the traffic: one InstancedMesh per body, and one each for headlights, tail lights, the shadow under the car
@@ -125,6 +126,8 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
       meshes.current?.all.forEach((m) => { m.count = 0; });
       return;
     }
+    // Alone in photo mode: the traffic waits where it is
+    if (isWorldFrozen()) return;
     loadRoutes();
     if (!meshes.current) {
       meshes.current = makeMeshes();

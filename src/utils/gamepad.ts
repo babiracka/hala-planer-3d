@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
+import { TILT_MAX, TILT_MIN } from './chaseCamera';
 import { isCarDamaged, repairCar } from './carDamage';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
@@ -373,16 +374,30 @@ export function padLookOnFoot(yaw: AngleRef, pitch: AngleRef, dt: number): void 
 const DRIVER_PITCH = -0.06;
 let headTurned = false;
 
-/** Head follows the stick and returns with it; without the stick the mouse keeps its own view */
-export function padLookInCar(yawOffset: AngleRef, pitch: AngleRef, dt: number): void {
-  if (pad.lookX || pad.lookY) headTurned = true;
+/**
+ * Head follows the stick and returns with it; without the stick the mouse keeps its own view.
+ * Outside the car (`orbit`) the stick turns the camera round and round, and letting go brings it back
+ * behind the car the short way.
+ */
+export function padLookInCar(
+  yawOffset: AngleRef, pitch: AngleRef, dt: number, orbit: { tilt: number } | null, headMax: number
+): void {
+  const held = Boolean(pad.lookX || pad.lookY);
+  if (held) headTurned = true;
   if (!headTurned) return;
   const k = 1 - Math.exp(-9 * dt);
-  const dYaw = -pad.lookX * 1.85 - yawOffset.current;
-  const dPitch = DRIVER_PITCH - pad.lookY * 0.5 - pitch.current;
+  if (orbit && held) {
+    const next = yawOffset.current - pad.lookX * 3.1 * dt;
+    yawOffset.current = Math.atan2(Math.sin(next), Math.cos(next));
+    orbit.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, orbit.tilt + pad.lookY * 1.4 * dt));
+    return;
+  }
+  const dYaw = (orbit ? 0 : -pad.lookX * headMax) - yawOffset.current;
+  const dPitch = orbit ? -orbit.tilt : DRIVER_PITCH - pad.lookY * 0.5 - pitch.current;
   yawOffset.current += dYaw * k;
-  pitch.current += dPitch * k;
-  if (!pad.lookX && !pad.lookY && Math.abs(dYaw) + Math.abs(dPitch) < 0.005) headTurned = false;
+  if (orbit) orbit.tilt += dPitch * k;
+  else pitch.current += dPitch * k;
+  if (!held && Math.abs(dYaw) + Math.abs(dPitch) < 0.005) headTurned = false;
 }
 
 // === Rumble ===

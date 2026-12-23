@@ -98,6 +98,8 @@ import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useGamepad, usePadHints } from './utils/gamepad';
+import { PhotoMode } from './photo/PhotoMode';
+import { usePhotoActive } from './photo/photoState';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -1588,6 +1590,7 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
+  const photoActive = usePhotoActive();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
@@ -1658,7 +1661,7 @@ export function App() {
   }, [workshopOpen]);
 
   return (
-    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''}`}>
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
@@ -1792,6 +1795,12 @@ export function App() {
 
         <WheelPanel />
 
+        <PhotoMode
+          available={cameraMode === 'walkthrough'}
+          inRoom={mpRoomCode !== null}
+          context={`${cameraMode}:${drivingCarId}:${ride?.carId}:${sittingSofaId}`}
+        />
+
         <MultiplayerPanel
           open={mpOpen}
           isMobile={isMobile}
@@ -1873,7 +1882,7 @@ export function App() {
         />
 
         {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
-        {isMobileDriving && drivingCar && !mapOpen && (
+        {isMobileDriving && drivingCar && !mapOpen && !photoActive && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}
