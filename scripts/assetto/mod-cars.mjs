@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { convert } from './convert.mjs';
 
-/** `fix` = corrections for the converter (README.md), `lights` replaces what it measured, `drawn` = the lamps are only painted on the body, `mirror` = box around the left door mirror */
+/** `fix` = corrections for the converter (README.md), `lights` replaces what it measured, `drawn` = the lamps are only painted on the body, `mirror` = box around the left door mirror, `dials` = [x, y, z, lean, radius] of the instruments */
 const CARS = {
   nissan_laurel_c33: {
     folder: 'wdts_nissan_laurel_c33', name: 'Nissan Laurel C33 Drift', short: 'Laurel C33', hp: 360, kg: 1340, drive: 'RWD', kmh: 250, gears: 5, engine: 'i6t', rpm: 7500, tyre: [235, 40, 17], color: '#e9e9e6',
@@ -63,13 +63,15 @@ const CARS = {
       nodes: { LIGHT_BRK_glow: 'pomin', LIGHT_AUX_glow: 'pomin' },
     },
     lights: { tail: [[0.176, 0.72, 0.68, 0.87, -2.2, -2]], stop: [[-0.23, 0.23, 1.02, 1.08, -0.65, -0.5]] },
+    // Smaller than measured: the hood over the instruments hides the top
+    dials: { speed: [0.4, 0.721, 0.9, 0, 0.036], rpm: [0.3, 0.721, 0.9, 0, 0.036] },
   },
   porsche_911_singer: {
     folder: 'bo_singer', name: 'Porsche 911 4.0 Singer', short: '911 Singer', hp: 390, kg: 1254, drive: 'RWD', kmh: 290, gears: 6, engine: 'b6', rpm: 8000, tyre: [225, 45, 17], color: '#d9742b', frontWeight: 0.39,
     fix: { materials: { metal_ext_ao: 'inne' }, nodes: { mirror_left: 'lusterko', mirror_right: 'lusterko', mirror_center: 'lusterko' } },
     lights: { tail: [[0.1, 0.76, 0.38, 0.56, -2.1, -1.7]] },
     // No wider than the wings, so the converter does not see it
-    mirror: [0.61, 0.79, 0.8, 0.95, 0.2, 0.41],
+    mirror: [0.67, 0.79, 0.823, 0.95, 0.2, 0.38],
   },
 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -90,7 +92,7 @@ function row({ model, propozycja: p }, car) {
     tyre: { widthMm, profile, rimIn }, turnRadius: p.CAR_TURN_RADIUS,
     drift: { ...p.CAR_DRIFT_SPECS, ...(frontWeight ? { frontWeight } : {}) },
     lights: { head, headParts, tail: tail ?? [], stop, reverse, ...lights },
-    cockpit: [0, 0, 0], mirror: car.mirror ?? model.lusterko, wheel: [...model.kierownica, r3(model.pochylenieKierownicy)], livery: false,
+    cockpit: [0, 0, 0], mirror: car.mirror ?? model.lusterko, wheel: [...model.kierownica, r3(model.pochylenieKierownicy)], livery: false, dials: { ...model.zegary, ...car.dials },
     lampsOnBody: car.drawn, popup: p.GLB_CAR_CONFIGS.popup, exhaust: p.EXHAUST_TIPS ?? undefined, ...(car.exhaust ? { exhaust: car.exhaust } : {}),
   };
 }

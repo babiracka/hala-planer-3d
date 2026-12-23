@@ -14,7 +14,7 @@ import { CATEGORIES, classifyAll, collectMeshes, lampNodes, markPaint, markPopup
 import { bake, boundsOf, mergeAndWeld, orientation, placeNodes, simplifyAll, translate } from './lib/geometry.mjs';
 import { Textures } from './lib/textures.mjs';
 import { encodeParts, writeGlb } from './lib/glb.mjs';
-import { bodyWidth, measureExhaust, measureLamps, measureSteering, measureTilt, measureWheels, measureMirror } from './lib/measure.mjs';
+import { bodyWidth, measureDials, measureExhaust, measureLamps, measureSteering, measureTilt, measureWheels, measureMirror } from './lib/measure.mjs';
 import { checkExtra, readDrive, toGame } from './lib/drive.mjs';
 import { writeReport } from './lib/report.mjs';
 
@@ -437,6 +437,8 @@ export async function convert(modDir, outDir, options = {}) {
   warnings.push(...orient.notes);
   const popup = markPopups(meshes, mod.lightTurns, (at) => new THREE.Vector3(...at).applyMatrix4(orient.matrix).toArray());
 
+  const dials = measureDials(meshes, orient.matrix);
+
   const sorted = classifyAll(meshes, {
     lamps: lampNodes(mod.ini('lights.ini')),
     overrides,
@@ -504,6 +506,7 @@ export async function convert(modDir, outDir, options = {}) {
       kierownica: steering,
       pochylenieKierownicy: steering && measureTilt(byCategory('kierownica')),
       lusterko: measureMirror(kept, width, size.y),
+      zegary: Object.fromEntries(Object.entries(dials).map(([k, d]) => [k, d.map((v, i) => r3(v + (shift[i] ?? 0)))])),
       oczyKierowcy: eye ?? null,
       materialy: Object.fromEntries(parts.map((p) => [p.name, p.sources])),
     },

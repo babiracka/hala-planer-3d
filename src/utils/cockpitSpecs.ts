@@ -1415,7 +1415,7 @@ const MAZDA_NA_STOCK: CockpitSpec = {
 };
 
 /** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors and dials are ours */
-function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
+function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm, dials: measured }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
   const eye: Vec3 = [x, y + 0.27, z - 0.5];
   const box: CutBox = mirror ? [...mirror] : [width / 2 - 0.05, width / 2 + 0.3, y, y + 0.45, z + 0.1, z + 0.6];
   const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
@@ -1448,10 +1448,10 @@ function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm }: Pa
     needle: '#ff4a2a',
     build: (k, dials, spec) => {
       mirrorHousings(k, spec);
-      const own = PACK_DIALS[kind];
+      const own = measured ?? PACK_DIALS[kind];
       if (!own) return;
       // The pack put a picture of an engine bay on the instruments of the A4
-      if (kind === 'audi_a4_2019') k.at([0.363, 0.876, 0.604], [own.speed[3], 0, 0], () => k.slab(0.33, 0.125, 0.004, 0.02, [0, 0, 0], '#0b0c0f'));
+      if (kind === 'audi_a4_2019') k.at([0.363, 0.876, 0.604], [PACK_DIALS[kind]!.speed[3], 0, 0], () => k.slab(0.33, 0.125, 0.004, 0.02, [0, 0, 0], '#0b0c0f'));
       for (const region of ['speed', 'rpm'] as const) {
         const d = own[region];
         if (d) k.at([d[0], d[1], d[2]], [d[3], 0, 0], () => dials.dial(region, 0, 0, d[4]));

@@ -104,3 +104,41 @@ export function bodyWidth(meshes, height) {
   for (const [x, y] of points(meshes)) if (y < height * 0.52) half = Math.max(half, Math.abs(x));
   return half * 2;
 }
+
+const SPEED_NEEDLE = /(arrow|needle).*speed|speedo_needle|^gauge_speed/i;
+const RPM_NEEDLE = /(arrow|needle).*(rpm|tach)|tach\w*_needle|^gauge_(rpm|rev|tach)/i;
+
+/**
+ * Speedometer and rev counter: where the mod hangs their needles, which turn about their node's own Z axis.
+ * Each is [x, y, z, lean (rad), radius], just in front of the needle and not yet moved to the middle of the car.
+ */
+export function measureDials(meshes, matrix) {
+  const find = (name) => {
+    let hit = null;
+    for (const m of meshes) {
+      const node = m.path.find((n) => name.test(n.name));
+      if (!node || m.path.some((n) => /^COCKPIT_LR/i.test(n.name))) continue;
+      hit ??= { node, meshes: [] };
+      if (hit.node === node) hit.meshes.push(m);
+    }
+    if (!hit) return null;
+    const world = matrix.clone().multiply(hit.node.world);
+    const middle = new THREE.Vector3().setFromMatrixPosition(world);
+    const ahead = new THREE.Vector3().setFromMatrixColumn(world, 2).normalize();
+    if (ahead.z < 0) ahead.negate();
+    let [front, reach] = [0, 0];
+    for (const p of points(hit.meshes)) {
+      const v = new THREE.Vector3(...p).sub(middle);
+      const depth = v.dot(ahead);
+      front = Math.min(front, depth);
+      reach = Math.max(reach, v.addScaledVector(ahead, -depth).length());
+    }
+    middle.addScaledVector(ahead, front - 0.003);
+    return { middle, lean: Math.asin(-ahead.y), reach };
+  };
+  const dials = { speed: find(SPEED_NEEDLE), rpm: find(RPM_NEEDLE) };
+  const most = dials.speed && dials.rpm ? dials.speed.middle.distanceTo(dials.rpm.middle) / 2 - 0.001 : Infinity;
+  const out = {};
+  for (const [kind, d] of Object.entries(dials)) if (d) out[kind] = [...d.middle.toArray(), d.lean, Math.min(d.reach * 1.25, most)];
+  return out;
+}

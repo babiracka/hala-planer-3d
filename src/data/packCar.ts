@@ -1,3 +1,4 @@
+import type { PackDial } from './packDials';
 import type { CarDriftSpec } from '../utils/driftPhysics';
 import type { LampBox } from '../utils/carLights';
 import type { GlbCarConfig } from '../components/objects/GlbCarModel';
@@ -31,6 +32,8 @@ export interface PackCar {
   cockpit: [number, number, number];
   /** Box round the left door mirror of the model */
   mirror: LampBox | null;
+  /** Its painted instruments, which the live dials cover */
+  dials?: { speed?: PackDial; rpm?: PackDial };
   /** Painted in a livery: the body keeps its texture, only the rest takes the chosen colour */
   livery: boolean;
   /** The rear lamps are only drawn on the texture of the body */
