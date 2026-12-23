@@ -258,7 +258,6 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
             <strong>{telemetry.speedKmh}</strong>
             <small>km/h</small>
           </span>
-          <FuelGauge fuel={telemetry.fuel} />
           <span className="mobile-drive-car-name">{drivingCar.label}</span>
           {telemetry.isDrifting && (
             <span className="mobile-drift-chip">
@@ -323,6 +322,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
         </div>
       </div>
 
+      <div className="fuel-mobile"><FuelGauge fuel={telemetry.fuel} /></div>
       <FuelPromptCard fuel={telemetry.fuel} keyLabel={null} />
 
       {/* Bottom Asphalt-Style Multi-Touch Controls */}
