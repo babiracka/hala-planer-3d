@@ -30,7 +30,7 @@ const SHAPES: ReadonlyArray<{ body: number[][]; cabin: number[][]; roof: number[
   { body: [[2.6, 0.4], [2.65, 0.85], [2.4, 1.05], [1.75, 1.2], [1.0, 1.2], [1.0, 1.98], [0.8, 2.08], [-2.55, 2.1], [-2.65, 1.9], [-2.62, 0.4]], cabin: [[1.8, 1.19], [1.05, 1.92], [0.2, 1.92], [0.2, 1.19]], roof: [[1.05, 1.92], [0.85, 2.06], [0.2, 2.06], [0.2, 1.92]], wheel: 0.35, axle: 1.68 },
 ];
 
-function painted(g: THREE.BufferGeometry, color: string): THREE.BufferGeometry {
+export function painted(g: THREE.BufferGeometry, color: string): THREE.BufferGeometry {
   const flat = g.index ? g.toNonIndexed() : g;
   flat.deleteAttribute('uv');
   const c = new THREE.Color(color);
@@ -42,20 +42,20 @@ function painted(g: THREE.BufferGeometry, color: string): THREE.BufferGeometry {
 }
 
 /** Side view pulled out to a width */
-function slab(outline: number[][], width: number, color: string): THREE.BufferGeometry {
+export function slab(outline: number[][], width: number, color: string): THREE.BufferGeometry {
   const shape = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(-z, y)));
   const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
   return painted(g.translate(0, 0, -width / 2).rotateY(Math.PI / 2), color);
 }
 
-function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function merged(parts: THREE.BufferGeometry[], names = ['position', 'normal', 'color']): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color']) {
+  for (const name of names) {
     const arrays = parts.map((p) => p.getAttribute(name).array as Float32Array);
     const all = new Float32Array(arrays.reduce((s, a) => s + a.length, 0));
     let o = 0;
     for (const a of arrays) { all.set(a, o); o += a.length; }
-    g.setAttribute(name, new THREE.BufferAttribute(all, 3));
+    g.setAttribute(name, new THREE.BufferAttribute(all, parts[0].getAttribute(name).itemSize));
   }
   parts.forEach((p) => p.dispose());
   return g;

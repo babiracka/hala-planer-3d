@@ -95,7 +95,7 @@ export function updateWheelRig(rig: WheelRig, input: WheelMotionInput, dt: numbe
     const front = w.axle === 'front';
     const steer = front ? ackermannAngle(input.steer, w.sideSign, rig.wheelbase, rig.frontTrack) : 0;
     w.steer = steer;
-    w.pivot.rotation.y = steer;
+    w.pivot.rotation.y = steer * rig.steerScale;
 
     const radius = wheelRollingRadius(w);
     const roll = wheelRollSpeed(w, steer, input);

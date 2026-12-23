@@ -154,7 +154,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     ms.all.forEach((m) => { m.count = 0; });
     ms.glow.opacity = 0.5 * night;
     let n = 0;
-    cars.forEach((c) => { if (n++ < MAX) draw(c, ms, ox, oz, night, blink); });
+    cars.forEach((c) => { if (!c.ghost && n++ < MAX) draw(c, ms, ox, oz, night, blink); });
     ms.all.forEach((m) => {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;

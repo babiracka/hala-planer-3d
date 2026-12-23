@@ -76,7 +76,7 @@ import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarParticles } from './objects/CarParticles';
-import { sparkOwnContact } from '../utils/carParticles';
+import { sparkOwnContact, sparkUnderbody } from '../utils/carParticles';
 import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
@@ -89,7 +89,9 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { TrafficCars } from '../traffic/TrafficCars';
-import { clearTraffic, hitTraffic } from '../traffic/trafficSim';
+import { Transit } from '../traffic/Transit';
+import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
+import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
 import { updateTvScreenAnimation } from '../utils/textures';
@@ -507,7 +509,7 @@ function reportCarImpact(
   applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
 
   const otherId = ds.impactOtherId;
-  if (!otherId || otherId.startsWith('traffic:')) return;
+  if (!otherId || otherId.startsWith('traffic:') || otherId.startsWith('rail:')) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
   const remote = remoteCars?.get(otherId);
@@ -914,8 +916,11 @@ const WalkthroughController: React.FC<{
       const car = objectsRef.current.find((o) => o.id === driven);
       if (!car) return;
       const { width, length } = CATALOG[car.kind];
+      // Where the trams are over there
+      clearTransit();
+      stepTransit(trafficClock(), to.x, to.z, 200, false);
       const isFree = (x: number, z: number, rotY: number, w: number, l: number) => {
-        if (isPositionInsideHall(x, z) || checkCarDrivingCollision(
+        if (isPositionInsideHall(x, z) || insideTransit(x, z, getGroundY(x, z), w, l, rotY) || checkCarDrivingCollision(
           car.id, x, z, rotY, w, l, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
@@ -1842,6 +1847,7 @@ const WalkthroughController: React.FC<{
 
         if (ds.impactOtherId?.startsWith('traffic:')) hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
+        if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
@@ -2663,6 +2669,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
       {cameraMode === 'walkthrough' && <StopPosts />}
+      <Transit />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights
