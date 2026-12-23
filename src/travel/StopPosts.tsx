@@ -4,17 +4,20 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { isOnSite } from '../city/bounds';
 import { isCityBuilding, isCityOpen, isCityWater } from '../city/cityWorld';
 import { getGroundY } from '../utils/geometry';
+import { hasRails, railDistance, railsNear } from '../traffic/transitSim';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isAway } from '../utils/s67';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { STOPS, stopColor, TRAM, type Post, type Stop } from './stops';
 
-/** Posts and shelters of the stops around the player. Nothing to bump into: they stand clear of the road */
+/** Posts and shelters of the stops around the player. Nothing to bump into: they stand clear of the road and of the trams */
 const RADIUS = 260;
 const MAX = 96;
 /** This many of the nearest ones get their name written out */
 const NAMED = 10;
 const CHECK_MS = 400;
+/** From the middle of a track: half a tram and some air */
+const TRACK = 1.55;
 
 interface Spot {
   stop: Stop;
@@ -38,14 +41,16 @@ const isClearAround = (x: number, z: number): boolean =>
 /** The data puts some posts on the edge of the road, so look around a little; null = no room */
 function settle(stop: Stop, post: Post): Spot | null {
   let { x, z } = post;
-  if (stop.kind !== 0 && !isClearAround(x, z)) {
+  const rails = railsNear(x, z, 14);
+  const offTrack = (px: number, pz: number) => rails.every((r) => railDistance(r, px, pz) > TRACK);
+  if (stop.kind !== 0 && !(isClearAround(x, z) && offTrack(x, z))) {
     let found = false;
     for (let r = 1; r <= 6 && !found; r++) {
       for (let i = 0; i < 12 && !found; i++) {
         const a = (i / 12) * Math.PI * 2;
         x = post.x + Math.sin(a) * r;
         z = post.z + Math.cos(a) * r;
-        found = isClearAround(x, z);
+        found = isClearAround(x, z) && offTrack(x, z);
       }
     }
     if (!found) return null;
@@ -62,7 +67,7 @@ function settle(stop: Stop, post: Post): Spot | null {
   const fits = (side: number) => [0.9, 2.4, 3.9].every((u) => [-1.5, -0.7, 0.1].every((v) => {
     const px = x + c * u * side + s * v;
     const pz = z - s * u * side + c * v;
-    return isClear(px, pz) && Math.abs(getGroundY(px, pz) - y) < 0.4;
+    return isClear(px, pz) && offTrack(px, pz) && Math.abs(getGroundY(px, pz) - y) < 0.4;
   }));
   return { stop, x, y, z, rotY, side: post.shelter ? (fits(1) ? 1 : fits(-1) ? -1 : 0) : 0 };
 }
@@ -180,7 +185,10 @@ export function StopPosts() {
 
   useEffect(() => {
     let drawn = '';
+    let railed = hasRails();
     const update = () => {
+      // The tracks have just come in
+      if (railed !== hasRails()) { railed = true; drawn = ''; spots.current.clear(); }
       const { x, z, valid } = localPlayerPose;
       if (!valid) return;
       const near: Array<{ spot: Spot; d: number }> = [];
