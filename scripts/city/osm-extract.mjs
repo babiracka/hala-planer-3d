@@ -4,7 +4,7 @@
  *   curl -L -o dolnoslaskie.osm.pbf https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
  *
- * Output (v8.serialize): { trees: Float64Array[lon, lat, ...], calming: [[lon, lat, traffic_calming]], ways: [{ id, tags, ll: Float64Array[lon, lat, ...] , closed }], rels: [{ id, tags, members }] }
+ * Output (v8.serialize): { trees: Float64Array[lon, lat, ...], calming: [[lon, lat, traffic_calming]], points: [[lon, lat, tags]] (street lamps, traffic lights, crossings), ways: [{ id, tags, ll: Float64Array[lon, lat, ...] , closed }], rels: [{ id, tags, members }] }
  * Data © OpenStreetMap contributors, ODbL. Neither the input nor this output belongs in the repository.
  */
 import fs from 'node:fs';
@@ -14,6 +14,8 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
+/** Points kept with all their tags */
+const POINTS = new Set(['street_lamp', 'traffic_signals', 'crossing']);
 const BBOX = { w: 16.76, s: 50.99, e: 17.24, n: 51.24 };
 
 // --- protobuf ---------------------------------------------------------------
@@ -78,7 +80,7 @@ function readBlock(fd, [at, size], onGroup) {
 function workNodes({ file, blobs }) {
   const fd = fs.openSync(file, 'r'), out = [];
   for (const [i, blob] of blobs) {
-    const ids = [], ll = [], trees = [], calming = [];
+    const ids = [], ll = [], trees = [], calming = [], points = [];
     readBlock(fd, blob, (end, strs, { gran, lat0, lon0 }) => {
       fields(end, (f, t, e) => {
         if (f !== 2) return;
@@ -86,19 +88,20 @@ function workNodes({ file, blobs }) {
         fields(e, (g, u, x) => { if (g === 1) I = packed(x, true); else if (g === 8) A = packed(x, true); else if (g === 9) O = packed(x, true); else if (g === 10) T = packed(x); });
         let id = 0, la = 0, lo = 0, q = 0;
         for (let k = 0; k < I.length; k++) {
-          let tree = false, calm = '';
+          let tree = false, calm = '', tags = null;
           for (; T.length && T[q] !== 0; q += 2) {
             if (strs[T[q]] === 'natural' && strs[T[q + 1]] === 'tree') tree = true;
             if (strs[T[q]] === 'traffic_calming') calm = strs[T[q + 1]];
+            (tags ??= {})[strs[T[q]]] = strs[T[q + 1]];
           }
           q++;
           id += I[k]; la += A[k]; lo += O[k];
           const lat = (lat0 + gran * la) * 1e-9, lon = (lon0 + gran * lo) * 1e-9;
-          if (lon >= BBOX.w && lon <= BBOX.e && lat >= BBOX.s && lat <= BBOX.n) { ids.push(id); ll.push(lon, lat); if (tree) trees.push(lon, lat); if (calm) calming.push([lon, lat, calm]); }
+          if (lon >= BBOX.w && lon <= BBOX.e && lat >= BBOX.s && lat <= BBOX.n) { ids.push(id); ll.push(lon, lat); if (tree) trees.push(lon, lat); if (calm) calming.push([lon, lat, calm]); if (tags && POINTS.has(tags.highway)) points.push([lon, lat, tags]); }
         }
       });
     });
-    if (ids.length) out.push([i, Float64Array.from(ids), Float64Array.from(ll), trees, calming]);
+    if (ids.length) out.push([i, Float64Array.from(ids), Float64Array.from(ll), trees, calming, points]);
   }
   return out;
 }
@@ -170,6 +173,6 @@ if (!isMainThread) {
   const have = new Set(ways.map((w) => w.id));
   const rels = parts.flatMap((x) => x.rels).filter((r) => r.members.some((m) => have.has(m[0]))).sort((x, y) => x.id - y.id);
   console.timeEnd('ways');
-  fs.writeFileSync(outFile, v8.serialize({ ways, rels, trees: Float64Array.from(chunks.flatMap((c) => c[3])), calming: chunks.flatMap((c) => c[4]) }));
+  fs.writeFileSync(outFile, v8.serialize({ ways, rels, trees: Float64Array.from(chunks.flatMap((c) => c[3])), calming: chunks.flatMap((c) => c[4]), points: chunks.flatMap((c) => c[5]) }));
   console.log(`${total} nodes, ${ways.length} ways, ${rels.length} relations`);
 }

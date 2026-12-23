@@ -223,6 +223,12 @@ export function sanitizeKnockdown(raw: unknown): KnockdownEvent | null {
 /** Speed lost by the car that hit somebody */
 const BUMP_SPEED_KEEP = 0.78;
 
+/** The same bump for something else it ran over (a street lamp) */
+export function bumpCar(carId: string): void {
+  bump.carId = carId;
+  bump.atMs = performance.now();
+}
+
 /** Driving loop, after the physics step: the car we drive has just hit somebody */
 export function applyHitBump(ds: { carId: string | null; vx: number; vz: number; heaveVel: number; pitchVel: number }): void {
   if (!ds.carId || bump.carId !== ds.carId) return;
