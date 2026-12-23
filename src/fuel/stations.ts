@@ -43,8 +43,9 @@ const small = (id: string, brand: Brand, place: string, x: number, z: number, ro
 
 /** Real places from OpenStreetMap, made by scripts/city/build-fuel.mjs */
 const real = (mapped as Array<[string, number, number, number, number[], number, [number, number]]>).map(
-  ([id, x, z, rotY, islands, roof, sign], i): Station => {
-    const brand = CITY_BRANDS[i % CITY_BRANDS.length];
+  ([id, x, z, rotY, islands, roof, sign]): Station => {
+    // By the number in OpenStreetMap: a station keeps its name when others are added
+    const brand = CITY_BRANDS[Number(id.slice(4)) % CITY_BRANDS.length];
     return { id, brand, name: `Stacja ${brand.name}`, x, z, rotY, islands, roof: roof === 1, sign };
   });
 
