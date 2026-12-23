@@ -308,6 +308,13 @@ function trailSpeed(i: number, v: number): number {
 function chase(u: Unit, order: number, dt: number): void {
   const d = Math.hypot(me.x - u.x, me.z - u.z);
   const top = 46 + stars * 5;
+  // The player is still on their way to it: it does not pull out right in front of them, it lets them pass
+  if (me.v > 6 && ((u.x - me.x) * me.vx + (u.z - me.z) * me.vz) / (d * me.v) > 0.3) {
+    steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false);
+    u.at = -1;
+    u.idle = 0;
+    return;
+  }
   const straight = d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
   if (straight) {
     // Behind the player, the next one behind it; from three stars on they come right up to the bumper
@@ -378,10 +385,20 @@ function goHome(u: Unit, dt: number): void {
     const far = dx * s + dz * c;
     if (far > 0 && far < 9 + u.v * 0.8 && Math.abs(dx * c - dz * s) < 1.9 && Math.abs(y - u.y) < 2) want = Math.min(want, Math.max(0, (far - 7) * 0.8));
   };
-  block(me.x, me.z, me.y);
+  // The player still stands there after the ticket: back off a little, then pass them on the left
+  const [mx, mz] = [me.x - u.x, me.z - u.z];
+  const far = mx * s + mz * c;
+  const around = me.v < 1 && far > -5 && far < 16 && Math.abs(mx * c - mz * s) < 3.4 && Math.abs(me.y - u.y) < 2;
+  if (around && far > 0 && far < 8.5 && u.v < 0.5 && Math.abs(mx * c - mz * s) < 2.2) {
+    u.x -= s * 2 * dt;
+    u.z -= c * 2 * dt;
+    return;
+  }
+  if (!around) block(me.x, me.z, me.y);
   cars.forEach((o) => block(o.x, o.z, o.y));
   units.forEach((o) => { if (o !== u) block(o.x, o.z, o.y); });
-  steer(u, ahead.x, ahead.z, want, dt, false);
+  if (around) steer(u, me.x + c * 3.4 + s * 6, me.z - s * 3.4 + c * 6, Math.min(want, 5), dt, false);
+  else steer(u, ahead.x, ahead.z, want, dt, false);
 }
 
 function caught(): void {
@@ -519,7 +536,8 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     else if (u.role === 'guest') stepGuest(u.id, dt, now);
     else if (u.role === 'home') {
       goHome(u, dt);
-      const hidden = u.dist > view.fogFar || (u.dist > 60 && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz < 0);
+      // Far away, or unable to get past the player or a queue: gone as soon as nobody looks
+      const hidden = u.dist > view.fogFar || ((u.dist > 60 || (u.v < 0.5 && now - u.since > 10)) && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz < 0);
       if (hidden && now - u.since > 6) units.delete(u.id);
     } else if (u.px || u.pz) steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, true);
     settle(u, dt);
