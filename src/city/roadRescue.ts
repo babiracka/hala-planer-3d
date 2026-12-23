@@ -7,8 +7,8 @@ export interface RoadSpot { x: number; z: number; rotY: number }
 const RECORD_EVERY = 0.5;
 const KEEP = 4;
 const STUCK_AFTER = 1.2;
-/** Concrete, asphalt, paving (Surface enum) */
-const isRoad = (surface: number) => surface >= 1 && surface <= 3;
+/** Concrete, asphalt, paving, setts, cycle path, sidewalk (Surface enum) */
+const isRoad = (surface: number) => (surface >= 1 && surface <= 3) || surface === 7 || surface === 9 || surface === 10;
 
 let trail: RoadSpot[] = [];
 let trailCar = '';
