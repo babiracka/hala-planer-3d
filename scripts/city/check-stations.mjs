@@ -54,30 +54,37 @@ const ids = [...others, 'hall', 'tor-krzywa', 'tor-poznan', ...stations.map((s) 
 const bad = ids.length === new Set(ids).size ? [] : ['ids are not unique'];
 let furthest = 0;
 /** As much of the game's own collision as matters here: walls */
-const free = (x, z, rotY) => [-2.5, 0, 2.5].every((u) => !game.isCityBuilding(x + Math.sin(rotY) * u, z + Math.cos(rotY) * u));
+const SOLO = [-2.5, 0, 2.5];
+/** With a trailer behind */
+const TOWING = [...SOLO, -6, -9, -11];
+const at_ = (x, z, rotY, u, v = 0) => [x + Math.sin(rotY) * u + Math.cos(rotY) * v, z + Math.cos(rotY) * u - Math.sin(rotY) * v];
+const walls = (along) => (x, z, rotY) => along.every((u) => !game.isCityBuilding(...at_(x, z, rotY, u)));
+/** Inside an outlined platform, or right beside one mapped as a line */
+const onPlatform = (x, z) => platforms.some((p) => (p.closed ? p.distance(x, z) === 0 : p.distance(x, z) < 1.5));
 for (const [, name, x, z] of stations) {
   load(x, z);
   const say = (what) => bad.push(`${name}: ${what}`);
   const why = blockedAt(x, z, groundAt(x, z), 2.9);
   if (why) say(`post: ${why}`);
   if (game.isCityBuilding(x, z)) say('post in a building');
-  if (platforms.some((p) => p.distance(x, z) < 2)) say('post on a platform');
-  // Four who set off together
-  for (let skip = 0; skip < 4; skip++) {
-    const spot = game.findStreetSpot({ x, z, skip, clear: game.isOffRails }, free);
-    if (!spot) { say(`no place for car ${skip + 1}`); continue; }
+  if (onPlatform(x, z)) say('post on a platform');
+  // Four who set off together, and one towing a trailer
+  for (const [skip, gap, along] of [[0, 9, SOLO], [1, 9, SOLO], [2, 9, SOLO], [3, 9, SOLO], [0, 16, TOWING]]) {
+    const who = along === TOWING ? 'car with a trailer' : `car ${skip + 1}`;
+    const spot = game.findStreetSpot({ x, z, skip, clear: game.isOffRails }, walls(along), gap);
+    if (!spot) { say(`no place for ${who}`); continue; }
     const d = Math.hypot(spot.x - x, spot.z - z);
-    if (skip === 0) furthest = Math.max(furthest, d);
-    const at = `car ${skip + 1} (${spot.x.toFixed(0)}, ${spot.z.toFixed(0)})`;
-    if (skip === 0 && d > 20) say(`${at} lands ${d.toFixed(0)} m from the post`);
+    if (skip === 0 && along === SOLO) furthest = Math.max(furthest, d);
+    const at = `${who} (${spot.x.toFixed(0)}, ${spot.z.toFixed(0)})`;
+    // Further than REACH_KEPT of TravelHud one cannot travel back
+    if (skip === 0 && d > 22) say(`${at} lands ${d.toFixed(0)} m from the post`);
     const s = game.getSurfaceAt(spot.x, spot.z);
     if (s !== game.Surface.Asphalt && s !== game.Surface.Setts) say(`${at} is not on a street`);
-    // Front, middle and back of a car
-    for (const u of [-2.5, 0, 2.5]) {
-      const [px, pz] = [spot.x + Math.sin(spot.rotY) * u, spot.z + Math.cos(spot.rotY) * u];
+    for (const u of along) {
+      for (const v of [-0.9, 0, 0.9]) if (onPlatform(...at_(spot.x, spot.z, spot.rotY, u, v))) say(`${at} on a platform`);
+      const [px, pz] = at_(spot.x, spot.z, spot.rotY, u);
       if (game.isCityBuilding(px, pz)) say(`${at} in a building`);
-      if (platforms.some((p) => p.distance(px, pz) === 0)) say(`${at} on a platform`);
-      if (rails.near(px - 4, pz - 4, px + 4, pz + 4).some((r) => distanceTo(px, pz, r) < (r.tram ? 1.6 : 3))) say(`${at} on ${'tracks'}`);
+      if (rails.near(px - 4, pz - 4, px + 4, pz + 4).some((r) => distanceTo(px, pz, r) < (r.tram ? 1.6 : 3))) say(`${at} on tracks`);
     }
   }
 }

@@ -28,13 +28,18 @@ const areas = read('src/discovery/areas.json');
  * Where the entrance is, when the map alone would pick the wrong side. Główny: its building faces the square to the
  * -X (FRONT in landmarks/station.ts), and the OSM node lies on the tracks behind it
  */
-const ENTRANCE = { 'Wrocław Główny': [[-7606, 2701]] };
+const ENTRANCE = {
+  'Wrocław Główny': [[-7606, 2701]],
+  // Else one of four cars lands on a freight line the game has no trains on, or on a tram platform
+  'Wrocław Wojszyce': [[-4260, 2851]],
+  'Wrocław Szczepin': [[-9985, 4520]],
+};
 
 const inArea = (x, z) => areas.some((a) => a.parts.some((rings) => rings.reduce((c, r) => c !== inRing(x, z, r), false)));
 const { streets, rails, platforms, buildings } = railGeometry(osm, lonLatToHall);
 
 /** Metres from the middle of a track: a car that lands here is nowhere near the rails. Trams run in the street itself */
-const RAIL_CLEAR = 22;
+const RAIL_CLEAR = 14;
 const TRAM_CLEAR = 4;
 const PLATFORM_CLEAR = 3;
 
@@ -72,7 +77,7 @@ function place(anchors) {
           if (platforms.some((p) => p.distance(x, z) < PLATFORM_CLEAR)) continue;
           // No other street between the post and the one it belongs to
           if (streets.near(x - 8, z - 8, x + 8, z + 8).some((o) => distanceTo(x, z, o) < o.half + 0.5)) continue;
-          best = { x, z, cost, street: s.name, off: d };
+          best = { x, z, cost, street: s.name, off: d, kind: s.kind, over: crossings(ax, az, x, z) };
         }
       }
     }
@@ -89,12 +94,13 @@ for (const e of JSON.parse(fs.readFileSync(nodes, 'utf8')).elements) {
   if (!name || seen.has(name) || !rows[Math.floor(x / TILE_SIZE)]?.includes(Math.floor(z / TILE_SIZE)) || !inArea(x, z)) continue;
   seen.add(name);
   const near = (points, reach) => points.filter(([px, pz]) => Math.hypot(px - x, pz - z) < reach);
-  const hall = buildings.map((b) => near(b, 200)).find((b) => b.length);
+  const off = (b) => Math.min(...b.map(([px, pz]) => Math.hypot(px - x, pz - z)));
+  const hall = buildings.map((b) => near(b, 200)).filter((b) => b.length).sort((a, b) => off(a) - off(b))[0];
   const platform = platforms.flatMap((p) => near(p.points, 250));
   const from = ENTRANCE[name] ? 'hand' : hall ? 'building' : platform.length ? 'platform' : 'node';
   const post = place(ENTRANCE[name] ?? hall ?? (platform.length ? platform : [[x, z]]));
   if (!post) { console.log(`LEFT OUT ${name}: no clear place beside a street`); continue; }
-  console.log(`${name}: ${post.off.toFixed(0)} m from the ${from}, at ${post.street ?? 'an unnamed street'} (${post.x}, ${post.z})`);
+  console.log(`${name}: ${post.off.toFixed(0)} m from the ${from}, at ${post.street ?? 'an unnamed street'} [${post.kind}], ${post.over} tracks between (${post.x}, ${post.z})`);
   out.push([`pkp-${slug(name)}`, name, post.x, post.z]);
 }
 out.sort((a, b) => a[1].localeCompare(b[1], 'pl'));

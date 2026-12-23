@@ -47,13 +47,13 @@ export function railGeometry(osm, lonLatToHall) {
     if (platform) {
       const ring = points.flat();
       const segs = points.slice(1).map((b, i) => ({ ax: points[i][0], az: points[i][1], bx: b[0], bz: b[1] }));
-      platforms.push({ points, distance: (x, z) => (closed && inRing(x, z, ring) ? 0 : Math.min(...segs.map((s) => distanceTo(x, z, s)))) });
+      platforms.push({ points, closed, distance: (x, z) => (closed && inRing(x, z, ring) ? 0 : Math.min(...segs.map((s) => distanceTo(x, z, s)))) });
     }
     if (street || rail) {
       for (let i = 1; i < points.length; i++) {
         const s = { ax: points[i - 1][0], az: points[i - 1][1], bx: points[i][0], bz: points[i][1] };
         if (s.ax === s.bx && s.az === s.bz) continue;
-        if (rail) rails.add({ ...s, tram: t.railway === 'tram' }); else streets.add({ ...s, half, name: t.name });
+        if (rail) rails.add({ ...s, tram: t.railway === 'tram' }); else streets.add({ ...s, half, name: t.name, kind: t.service ? `${t.highway}/${t.service}` : t.highway });
       }
     }
   }
