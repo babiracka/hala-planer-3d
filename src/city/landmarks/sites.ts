@@ -1,4 +1,4 @@
-import { applySites, type Site } from './footprints';
+import { applySites, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
@@ -79,3 +79,6 @@ const SITES = LANDMARKS.map((l) => l.site);
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
+
+/** In or right in front of a gateway through a landmark, where the map puts a street lamp and cars drive */
+export const isGateway = (x: number, z: number): boolean => SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
