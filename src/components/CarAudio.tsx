@@ -23,6 +23,8 @@ import {
 import { ExhaustPop, flushPops, popCursor, readPops } from '../utils/exhaustPops';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { sampleWheelSurfaces, Surface } from '../utils/surfaces';
+import { cityBumpAt } from '../city/cityWorld';
+import { carTrack, carWheelbase } from '../utils/suspensionPhysics';
 import { TireInput, TireVoice } from '../utils/tireAudio';
 
 /**
@@ -83,6 +85,8 @@ class CarVoice {
   accel = 0;
   // Collision edge detection
   impactCooldown = 0;
+  /** Front and rear axle on a speed bump */
+  readonly onBump = [false, false];
 
   private readonly ctx: AudioContext;
   private readonly bus: GainNode;
@@ -546,6 +550,16 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         if (ds.impactSpeed > 1.2 && v.impactCooldown <= 0) {
           v.tire.impact(ds.impactSpeed / 7, ds.impactKind);
           v.impactCooldown = 0.35;
+        }
+        // Each axle knocks as it meets a speed bump; at walking pace it only rolls over
+        const [half, side] = [carWheelbase(CATALOG[v.kind as ObjectKind].length) / 2, carTrack(CATALOG[v.kind as ObjectKind].width) / 2];
+        const [sin, cos] = [Math.sin(ds.rotY), Math.cos(ds.rotY)];
+        for (let axle = 0; axle < 2; axle++) {
+          const at = axle ? -half : half;
+          const [ax, az] = [ds.x + sin * at, ds.z + cos * at];
+          const on = Math.max(cityBumpAt(ax + cos * side, az - sin * side), cityBumpAt(ax - cos * side, az + sin * side)) > 0.012;
+          if (on && !v.onBump[axle] && speed > 2.5) v.tire.impact(Math.min(0.7, speed / 28), 'tire');
+          v.onBump[axle] = on;
         }
         v.lastSpeed = speed;
         stepped = true; // the driving loop already did
