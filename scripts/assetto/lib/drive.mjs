@@ -49,7 +49,7 @@ function torqueCurve(mod, engine, uiHp) {
 }
 
 /** Everything the mod says about itself, in real units; `source` tells where each number is from */
-export function readDrive(mod) {
+export function readDrive(mod, extra = {}) {
   const ui = fromUi(mod.ui);
   const [car, engine, drivetrain, suspension, tyres] = ['car.ini', 'engine.ini', 'drivetrain.ini', 'suspensions.ini', 'tyres.ini'].map(mod.ini);
   const source = {};
@@ -115,7 +115,25 @@ export function readDrive(mod) {
   }
   const eye = mod.ini('car.ini').get('GRAPHICS')?.get('DRIVEREYES')?.split(',').map(num);
   if (eye?.length === 3 && eye.every((v) => Math.abs(v) < 5)) set('oczyKierowcy', [eye, 'data/car.ini']);
+  for (const [key, value] of Object.entries(extra)) set(key, [raw[key], source[key]], [value, 'SPOZA MODA: plik poprawek']);
   return { raw, source };
+}
+
+const EXTRA = {
+  masaKg: [300, 6000], mocKM: [10, 3000], predkoscMaxKmh: [60, 500], obrotyLimit: [1000, 25000], obrotyJalowe: [300, 3000],
+  przekladnieGlowna: [1, 10], rozstawOsiM: [1.2, 5], skretKolStopnie: [10, 80],
+};
+
+/** `dane` of the overrides file: figures the mod does not tell, for example from the maker. Used only where the mod has none */
+export function checkExtra(dane = {}) {
+  for (const [key, v] of Object.entries(dane)) {
+    const ok = Object.hasOwn(EXTRA, key) ? typeof v === 'number' && v >= EXTRA[key][0] && v <= EXTRA[key][1]
+      : key === 'naped' ? ['RWD', 'FWD', 'AWD'].includes(v)
+        : key === 'przelozenia' ? Array.isArray(v) && v.length > 0 && v.length <= 12 && v.every((g) => typeof g === 'number' && g > 0 && g < 20)
+          : ['opona_przod', 'opona_tyl'].includes(key) && ['szerokoscM', 'promienM', 'felgaM'].every((k) => v?.[k] > 0.05 && v[k] < 1);
+    if (!ok) throw new Error(`Plik poprawek, "dane": zła nazwa lub wartość "${key}". Dozwolone: ${[...Object.keys(EXTRA), 'naped', 'przelozenia', 'opona_przod', 'opona_tyl'].join(', ')}.`);
+  }
+  return dane;
 }
 
 const LAYOUTS = [

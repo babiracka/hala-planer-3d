@@ -24,14 +24,30 @@ export class Textures {
     this.problems = new Map();
   }
 
-  /** { mean: [r, g, b], flat, jpeg(side) } or null when the picture is missing or unreadable */
-  async get(name, side, cutOut) {
-    const key = `${name.toLowerCase()}|${cutOut}`;
-    if (!this.cache.has(key)) this.cache.set(key, this.load(name, side, cutOut));
+  /**
+   * { mean: [r, g, b], flat, jpeg(side) } or null when the picture is missing or unreadable.
+   * `under` = colour of the detail texture: it shows where the picture's alpha is low.
+   */
+  async get(name, side, cutOut, under = null) {
+    const key = `${name.toLowerCase()}|${cutOut}|${under ?? ''}`;
+    if (!this.cache.has(key)) this.cache.set(key, this.load(key, name, side, cutOut ? HOLE : under));
     return this.cache.get(key);
   }
 
-  async load(name, side, cutOut) {
+  /** Reads the alpha at a UV place: (u, v) => 0-1, or null */
+  async alpha(name) {
+    const file = this.files.get(name.toLowerCase());
+    if (!file?.length) return null;
+    try {
+      const { width, height, data } = await pixels(file, 1024);
+      const at = (v, n) => Math.min(n - 1, Math.floor((v - Math.floor(v)) * n));
+      return (u, v) => (Number.isFinite(u) && Number.isFinite(v) ? data[(at(v, height) * width + at(u, width)) * 4 + 3] / 255 : 0);
+    } catch {
+      return null;
+    }
+  }
+
+  async load(key, name, side, under) {
     const file = this.files.get(name.toLowerCase());
     if (!file?.length) {
       this.problems.set(name, 'nie ma jej w pliku modelu');
@@ -50,9 +66,9 @@ export class Textures {
     const square = [0, 0, 0];
     for (let i = 0; i < width * height; i++) {
       // Elsewhere alpha is a gloss mask, not a hole
-      const a = cutOut ? data[i * 4 + 3] / 255 : 1;
+      const a = under ? data[i * 4 + 3] / 255 : 1;
       for (let k = 0; k < 3; k++) {
-        const v = Math.round(data[i * 4 + k] * a + HOLE[k] * (1 - a));
+        const v = Math.round(data[i * 4 + k] * a + (under?.[k] ?? 0) * (1 - a));
         rgb[i * 3 + k] = v;
         total[k] += v;
         square[k] += v * v;
@@ -70,6 +86,6 @@ export class Textures {
       }
       return jpegs.get(limit);
     };
-    return { key: `${name.toLowerCase()}|${cutOut}`, mean: mean.map(Math.round), flat, jpeg };
+    return { key, mean: mean.map(Math.round), flat, jpeg };
   }
 }

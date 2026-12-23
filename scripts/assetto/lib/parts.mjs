@@ -42,6 +42,8 @@ const GLASS = /\b(glass(es)?|vetr[io]|windows?|wind ?(screen|shield)s?|vitres?|s
 const NOT_GLASS = /\b(frames?|trims?|seals?|surrounds?|rubber|bezels?|borders?|wipers?|switch\w*)\b/;
 const MIRROR = /\b(mirrors?|specchi\w*|retrovisor\w*|lusterk\w*)\b/;
 const PAINT = /\b(car ?paint\w*|body ?paint\w*|paint(ed)?|carrozzeria|vernice|livery|lack|lakier|karosserie|carrosserie)\b/;
+/** A texture that holds nothing but the colour of the body */
+const PAINT_TEXTURE = /\b((primary|main|body|car|base|ext) ?colou?r|(car|body) ?paint|carpaint)\b/;
 const LAMP = /\b(head ?lights?|tail ?lights?|lights?|lamps?|leds?|bulbs?|far[io]|fanal[ei]|brake ?lights?|stop ?lights?|blinkers?|indicators?|turn ?signals?|fog ?lights?|reverse ?lights?)\b/;
 const NOT_LAMP = /\blight ?(gr[ae]y|blue|brown|red|green|beige|tan|metal|alloy|plastic|leather|chrome)\b/;
 const LAMP_ORANGE = /\b(blinkers?|indicators?|turn|signals?|frecc[ei]\w*|orange|amber)\b/;
@@ -54,6 +56,7 @@ const ALTERNATE = [
   [/\bblur(red)?\b/, 'rozmyta felga (wersja do szybkiej jazdy)'],
   [/\b(damaged?|crack(ed)?|broken|dmg)\b/, 'uszkodzona szyba lub część'],
   [/\b(cinture|belts?|seatbelts?) on\b/, 'pasy zapięte na kierowcy'],
+  [/\bdummy\b/, 'element pomocniczy'],
   [/\b(collider|ambient shadow|shadow plane)\b/, 'element pomocniczy'],
 ];
 
@@ -96,6 +99,30 @@ export function lampNodes(lightsIni) {
     else if (/^LIGHT_/.test(section) && !out.has(name)) out.set(name, 'light');
   }
   return out;
+}
+
+/** Marks the paint by its colour texture: named after it, or different in every colour version of the car */
+export function markPaint(materials, skinTextures) {
+  for (const m of materials) {
+    const detail = m.props.get('useDetail')?.value > 0 ? m.maps.get('txDetail') : undefined;
+    m.paint = m.blend !== 1 && Boolean(detail) && (PAINT_TEXTURE.test(words(detail)) || skinTextures.has(detail.toLowerCase()));
+  }
+}
+
+/**
+ * Pop-up headlights: nodes that the mod's own lights animation turns by more than 5 degrees.
+ * Marks their meshes and returns the hinge line, or null.
+ */
+export function markPopups(meshes, turns, orient) {
+  let popup = null;
+  for (const m of meshes) {
+    const node = m.path.find((n) => turns.get(n.name.toUpperCase()) > 0.09);
+    if (!node) continue;
+    m.popup = true;
+    const at = node.world.elements.slice(12, 15);
+    popup ??= { node: node.name, angle: turns.get(node.name.toUpperCase()), at: orient(at) };
+  }
+  return popup;
 }
 
 const wildcard = (s) => new RegExp(`^${s.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i');
@@ -142,6 +169,9 @@ function classify(mesh, lamps, z) {
   const inside = ancestors.some((n) => COCKPIT_NODE.test(n));
   if ([...ancestors, node.name].some((n) => STEER_NODE.test(n))) return material.blend === 1 ? 'pomin' : 'kierownica';
 
+  if (material.paint) return 'lakier';
+  // Only glows: a layer over the lamp for when it is lit
+  if (glassy && [material.props.get('ksDiffuse'), material.props.get('ksAmbient')].every((p) => p?.value === 0)) return 'przezroczyste';
   const lamp = [node.name, ...ancestors].map((n) => lamps.get(n.toUpperCase())).find(Boolean);
   if (!inside && (lamp || (LAMP.test(own) && !NOT_LAMP.test(own)))) {
     const rear = lamp === 'brake' || z < 0;

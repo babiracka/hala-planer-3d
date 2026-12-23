@@ -2,7 +2,7 @@
 
 Robi z moda lekkie auto do gry: plik GLB, plik JSON z danymi i raport po polsku. Działa lokalnie, na folderze z Twojego dysku.
 
-> Na razie sprawdzony tylko na sztucznym modzie z `make-test-mod.mjs`. Na prawdziwym modzie jeszcze nie był używany.
+> Sprawdzony na jednym prawdziwym modzie (Honda NSX, 134 MB → 1,1 MB) i na sztucznym z `make-test-mod.mjs`. Prawdziwego zabezpieczonego `.kn5` jeszcze nie widział.
 
 ## Uruchomienie
 
@@ -26,6 +26,7 @@ Folder moda to ten, w którym leży plik `.kn5` auta (może być też folder wy�
 | `--tekstura 1024` | najdłuższy bok tekstury (wnętrze dostaje połowę) |
 | `--cel-mb 5` | docelowy rozmiar GLB, tekstury zmniejszają się same |
 | `--poprawki plik.json` | ręczne poprawki rozpoznanych części |
+| `--kokpit folder` | wnętrze z innej wersji tego samego auta, np. gdy mod ma kierownicę po prawej, a druga wersja po lewej |
 | `--obrot 180` | przód jest z tyłu |
 | `--skala 0.01` | auto ma zły rozmiar |
 | `--lustro` | napisy na aucie są odwrócone |
@@ -43,12 +44,23 @@ Gdy raport pokazuje, że coś jest źle rozpoznane, wpisz nazwę materiału albo
 
 Kategorie: `lakier`, `szyba`, `opona`, `felga`, `tarcza`, `zacisk`, `zawieszenie`, `lampa_biala`, `lampa_czerwona`, `lampa_pomaranczowa`, `klosz_przod`, `klosz_tyl`, `lusterko`, `kierownica`, `wnetrze`, `inne`, `pomin`.
 
+Gdy mod nie ma otwartego folderu `data/`, znane dane fabryczne wpisz w części `dane`. Narzędzie użyje ich tylko tam, gdzie mod nic nie podaje, i oznaczy w raporcie jako „SPOZA MODA”.
+
+```json
+{
+  "dane": { "naped": "RWD", "predkoscMaxKmh": 270, "przelozenia": [3.071, 1.727, 1.23, 0.967, 0.771], "przekladnieGlowna": 4.062, "rozstawOsiM": 2.53 }
+}
+```
+
+Dozwolone też: `masaKg`, `mocKM`, `obrotyLimit`, `obrotyJalowe`, `skretKolStopnie`, `opona_przod`, `opona_tyl`.
+
 ## Czego narzędzie nie robi
 
 - **Nie obchodzi zabezpieczeń.** Zabezpieczony `.kn5` odrzuca z komunikatem, a `data.acd` tylko wykrywa. Bez otwartego folderu `data/` bierze moc, masę i prędkość z `ui/ui_car.json`, a resztę domyślnie. Raport to zaznacza.
 - **Nie przenosi półprzezroczystych naklejek.** Gra rysuje jako przezroczyste tylko szyby, więc naklejka byłaby pełną płytą.
 - **Nie przenosi malowania.** Gra sama maluje materiał `carpaint` na wybrany kolor.
-- Nie przenosi animacji, dźwięków, map wypukłości ani osobnych skórek.
+- Z animacji czyta tylko podnoszone lampy (`lights.ksanim`): kąt i oś trafiają do JSON jako `popup` dla `GLB_CAR_CONFIGS`. Innych animacji nie przenosi.
+- Nie przenosi dźwięków, map wypukłości ani osobnych skórek.
 
 ## Dodanie auta do gry
 

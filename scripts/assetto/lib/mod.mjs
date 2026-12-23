@@ -1,6 +1,7 @@
 /** Finds and reads the files of a mod folder. Everything in it is untrusted: links are not followed, sizes are capped */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readTurns } from './kn5.mjs';
 
 const MB = 1024 * 1024;
 const MAX_KN5 = 1024 * MB;
@@ -105,12 +106,18 @@ export function openMod(root) {
   // Only names that really are in data/ can be opened, whatever an INI file says
   const text = (name) => readText(data.get(String(name ?? '').toLowerCase()));
   const ini = (name) => parseIni(text(name));
+  // Textures that differ between the colour versions of the car: the paint is one of them
+  const skins = top.dirs.has('skins') ? [...list(top.dirs.get('skins')).dirs.values()].slice(0, 50) : [];
+  const skinTextures = new Set(skins.flatMap((d) => [...list(d).files.keys()]));
+  const lightsAnim = top.dirs.has('animations') ? list(top.dirs.get('animations')).files.get('lights.ksanim') : undefined;
   const model = pickModel(top.files, ini('lods.ini'));
   const above = path.resolve(root) === dir ? new Map() : list(path.resolve(root)).files;
   return {
     dir,
     folder: path.basename(dir),
     model,
+    skinTextures,
+    lightTurns: lightsAnim && fs.statSync(lightsAnim).size <= 16 * MB ? readTurns(fs.readFileSync(lightsAnim)) : new Map(),
     hasData: data.has('car.ini'),
     hasAcd: top.files.has('data.acd'),
     ini,

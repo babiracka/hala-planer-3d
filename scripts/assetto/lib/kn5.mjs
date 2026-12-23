@@ -155,3 +155,31 @@ export function readKn5(buf) {
   const root = readNode(c, { nodes: 0, materials: materials.length }, 0);
   return { version, textures, materials, root, trailingBytes: buf.length - c.at };
 }
+
+/** Animation file (.ksanim): Map(node name in capitals -> way between its first and last frame, rad). Damaged file: empty */
+export function readTurns(buf) {
+  const turns = new Map();
+  try {
+    const c = new Cursor(buf);
+    const version = c.i32('wersja animacji');
+    if (version !== 1 && version !== 2) return turns;
+    for (let n = c.count(LIMITS.nodes, 'węzły animacji'); n > 0; n--) {
+      const name = c.string('węzeł animacji');
+      const stride = version === 1 ? 16 : 10; // matrix, or quaternion + position + scale
+      const frames = c.count(Math.floor((buf.length - c.at) / (stride * 4)), 'klatki');
+      if (!frames) continue;
+      const all = c.floats(frames * stride, 'klatki');
+      const [a, b] = [all.slice(0, stride), all.slice(-stride)];
+      const dot = (n0) => a.slice(0, n0).reduce((sum, v, i) => sum + v * b[i], 0);
+      // Trace of A^T * B for matrices (3x3 part), quaternion product otherwise
+      const turn = version === 1
+        ? Math.acos(Math.min(1, Math.max(-1, ([0, 1, 2, 4, 5, 6, 8, 9, 10].reduce((sum, k) => sum + a[k] * b[k], 0) - 1) / 2)))
+        : 2 * Math.acos(Math.min(1, Math.abs(dot(4))));
+      if (Number.isFinite(turn)) turns.set(name.toUpperCase(), turn);
+    }
+  } catch (e) {
+    if (!(e instanceof Kn5Error)) throw e;
+    turns.clear();
+  }
+  return turns;
+}

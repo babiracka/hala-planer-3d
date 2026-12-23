@@ -22,7 +22,7 @@ function materials(meshes, limit) {
   return text.join(', ') + (all.length > limit ? ` i ${all.length - limit} innych` : '');
 }
 
-export function writeReport({ mod, kn5, data, drive, sorted, skipped, kept, parts, textures, warnings, thinned, glbSize, side, engineGuessed }) {
+export function writeReport({ mod, before, popup, data, drive, sorted, skipped, kept, parts, textures, warnings, thinned, glbSize, side, engineGuessed }) {
   const lines = [];
   const head = (t) => lines.push('', t, '-'.repeat(t.length));
   const ui = mod.ui ?? {};
@@ -51,8 +51,7 @@ export function writeReport({ mod, kn5, data, drive, sorted, skipped, kept, part
   lines.push('Repozytorium gry jest publiczne: przed dodaniem auta potrzebna jest zgoda autora albo licencja, która na to pozwala.');
 
   head('Rozmiar');
-  const texBytes = [...kn5.textures.values()].reduce((s, b) => s + b.length, 0);
-  lines.push(`Przed: ${mb(mod.model.size)}, ${count(thinned.before)} trójkątów, ${kn5.textures.size} plików tekstur (${mb(texBytes)})`);
+  lines.push(`Przed: ${mb(mod.model.size)}, ${count(thinned.before)} trójkątów, ${before.textures} plików tekstur (${mb(before.bytes)})`);
   lines.push(`Po:    ${mb(glbSize)}, ${count(thinned.after)} trójkątów, ${parts.length} materiałów, ${new Set(parts.filter((p) => p.picture).map((p) => p.picture.key)).size} plików tekstur${side ? ` do ${side} px` : ''}`);
   if (thinned.error) lines.push(`Największe odchylenie kształtu: około ${(thinned.error * 1000).toFixed(1).replace('.', ',')} mm`);
   const w = data.model.wymiaryM;
@@ -63,6 +62,7 @@ export function writeReport({ mod, kn5, data, drive, sorted, skipped, kept, part
     const own = kept.filter((m) => m.category === category);
     lines.push(`${label}: ${own.length ? materials(own, 8) : 'brak'}`);
   }
+  lines.push(`Podnoszone lampy: ${popup ? `${clean(popup.node, 60)}, zawias y ${popup.config.hinge.y} m, z ${popup.config.hinge.z} m, kąt ${Math.round((popup.angle * 180) / Math.PI)}° (z animations/lights.ksanim)` : 'brak'}`);
   const rest = kept.filter((m) => m.category === 'inne');
   if (rest.length) lines.push(`Nierozpoznane, zostają jako zwykłe części: ${materials(rest, 25)}`);
 

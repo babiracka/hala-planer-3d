@@ -84,8 +84,8 @@ export function writeGlb(parts) {
     if (p.image) pbr.baseColorTexture = { index: texture(p.image) };
     const material = json.materials.push({ name: p.name, pbrMetallicRoughness: pbr, ...(p.alpha < 1 ? { alphaMode: 'BLEND' } : {}) }) - 1;
     const extensions = { KHR_draco_mesh_compression: { bufferView: view(p.draco.data), attributes: p.draco.attributes } };
-    const mesh = json.meshes.push({ name: p.name, primitives: [{ attributes, indices, material, extensions }] }) - 1;
-    json.nodes.push({ name: p.name, mesh });
+    const mesh = json.meshes.push({ name: p.mesh ?? p.name, primitives: [{ attributes, indices, material, extensions }] }) - 1;
+    json.nodes.push({ name: p.mesh ?? p.name, mesh });
   }
   json.buffers = [{ byteLength: bytes }];
   const text = Buffer.from(JSON.stringify(json));
