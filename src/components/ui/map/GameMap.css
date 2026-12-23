@@ -273,7 +273,7 @@
   .world-map:has(.gps-panel) .world-map-legend :is(ul, p:not(:last-child)) { display: none; }
   .world-map:has(.gps-panel) .world-map-legend p { margin: 0; }
 }
-@media (max-width: 960px), (max-height: 600px) {
+@media (max-width: 1120px), (max-height: 600px) {
   .world-map:has(.gps-panel) .world-map-legend { display: none; }
 }
 @media (max-width: 600px) {
