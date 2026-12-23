@@ -18,6 +18,13 @@ export const MESH_STEP = 0.02;
 export const UV_STEP = 1 / 64;
 const MODULE_W = 3.2;
 const MODULE_H = 3.1;
+/** Layers of the facade textures (`facades.ts`): upper storeys, and what stands on the ground */
+export const FLOOR = { tenement: 0, ornate: 1, back: 2, panel: 3, strip: 4, curtain: 5, public: 6, house: 7, hall: 8, church: 9 } as const;
+export const GROUND = { shops: 0, tenement: 1, block: 2, lobby: 3, public: 4, house: 5, hall: 6, garage: 7, back: 8 } as const;
+export const FLOOR_LAYERS = Object.keys(FLOOR).length;
+/** Alpha of the vertex colour names the facade: floor layer * 16 + ground layer, or this for none */
+export const PLAIN = 255;
+const facade = (floor: number, ground: number) => floor * 16 + ground;
 /** Clear height of archways */
 const ARCH = 4;
 
@@ -92,8 +99,11 @@ const rgb565 = (v: number): RGB => {
   return [0, 1, 2].map((i) => Math.max(0, Math.min(235, level + (c[i] - grey) * 0.5))) as unknown as RGB;
 };
 
+/** Colour from the aerial photo, as it is */
+const photo565 = (v: number): RGB => [((v >> 11) & 31) * 8.226, ((v >> 5) & 63) * 4.048, (v & 31) * 8.226];
+
 /** sRGB colours, matched by eye to aerial photos of Wrocław */
-const GROUND = '6f7a4e';
+const MEADOW = '6f7a4e';
 const AREA_COLOR: Record<number, RGB> = {
   [AREA.residential]: hex('7d8263'), [AREA.built]: hex('8f8d86'), [AREA.farmland]: hex('8b8558'), [AREA.wetland]: hex('5f6d48'),
   [AREA.park]: hex('62753f'), [AREA.grass]: hex('6b7d45'), [AREA.scrub]: hex('55683a'), [AREA.wood]: hex('43572f'),
@@ -143,8 +153,6 @@ const ROOFS: Record<number, RGB[]> = {
 const LINEAR = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4)));
 /** Size of one repeat of the ground's noise texture (m) */
 const GROUND_REPEAT = 10;
-/** Facades with windows; the rest is plain */
-const GLAZED = new Set<number>([BUILDING.block, BUILDING.tenement, BUILDING.house, BUILDING.public, BUILDING.office]);
 
 /** Growing vertex buffer */
 class Builder {
@@ -155,6 +163,8 @@ class Builder {
   uv = new Int16Array(this.cap * 2);
   index: number[] = [];
   n = 0;
+  /** Facade of the vertices to come */
+  style = PLAIN;
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, c: RGB, shade: number, u = 0, v = 0): number {
     if (this.n === this.cap) {
@@ -175,7 +185,7 @@ class Builder {
     this.color[i] = LINEAR[Math.min(255, Math.round(c[0] * shade))];
     this.color[i + 1] = LINEAR[Math.min(255, Math.round(c[1] * shade))];
     this.color[i + 2] = LINEAR[Math.min(255, Math.round(c[2] * shade))];
-    this.color[i + 3] = 255;
+    this.color[i + 3] = this.style;
     this.uv[this.n * 2] = u / UV_STEP;
     this.uv[this.n * 2 + 1] = v / UV_STEP;
     return this.n++;
@@ -296,6 +306,12 @@ function signedArea(r: Ring): number {
   let a = 0;
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1];
   return a / 2;
+}
+
+function inRing(x: number, z: number, r: Ring): boolean {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+  return c;
 }
 
 /** Polygon with holes, facing up: level at height y, or lying on the terrain (null) */
@@ -470,26 +486,143 @@ function openings(tile: CityTile, ax: number, az: number, bx: number, bz: number
   return merged;
 }
 
-function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding): void {
-  const wallSet = WALLS[h.kind] ?? WALLS[BUILDING.plain];
-  const roofSet = ROOFS[h.kind] ?? ROOFS[BUILDING.plain];
+/** What lies outside a wall: another building right behind it, a street or square within a few metres, or neither */
+const enum Side { yard, street, party }
+function sideOf(raster: Uint8Array, x: number, z: number, nx: number, nz: number): Side {
+  for (const d of [1.3, 3, 5, 7.5, 10]) {
+    const ix = Math.floor(x + nx * d + HALF);
+    const iz = Math.floor(z + nz * d + HALF);
+    if (ix < 0 || iz < 0 || ix >= N || iz >= N) return Side.street;
+    const v = raster[iz * N + ix];
+    if (v & R_BUILDING) return d < 2 ? Side.party : Side.yard;
+    if ((v & 7) === R_ASPHALT || (v & 7) === R_PAVING) return Side.street;
+  }
+  return Side.yard;
+}
+
+interface Look { floor: number; ground: number; backFloor: number; backGround: number; w: number; h: number }
+/** Facade by type of building: towards the street, and towards the yard */
+function lookOf(kind: number, variant: number): Look | null {
+  const same = (floor: number, ground: number, w = MODULE_W, h = MODULE_H): Look => ({ floor, ground, backFloor: floor, backGround: ground, w, h });
+  switch (kind) {
+    case BUILDING.tenement: return { floor: variant % 5 < 3 ? FLOOR.tenement : FLOOR.ornate, ground: variant % 7 < 5 ? GROUND.shops : GROUND.tenement, backFloor: FLOOR.back, backGround: GROUND.back, w: 2.7, h: 3.3 };
+    case BUILDING.block: return same(FLOOR.panel, GROUND.block, 3.2, 2.8);
+    case BUILDING.house: return same(FLOOR.house, GROUND.house);
+    case BUILDING.industrial: return same(FLOOR.hall, GROUND.hall, 5.5, 4.6);
+    case BUILDING.garage: return { ...same(FLOOR.hall, GROUND.garage, 3, 3), backFloor: -1 };
+    case BUILDING.public: return same(FLOOR.public, GROUND.public, 3.2, 3.6);
+    case BUILDING.office: return same(variant % 2 ? FLOOR.strip : FLOOR.curtain, GROUND.lobby, 3.2, 3.6);
+    case BUILDING.church: return same(FLOOR.church, GROUND.back, 5, 9);
+    default: return null;
+  }
+}
+
+const isRed = (c: RGB) => c[0] > c[2] * 1.3 && c[0] > c[1] * 1.15;
+const ringSize = (r: Ring) => { let l = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) l = Math.max(l, Math.hypot(r[i] - r[j], r[i + 1] - r[j + 1])); return l; };
+const BALCONIES: RGB[] = ['d9d5cb', 'b9c4c6', 'd8c08c', 'c08a70', '9fb09a'].map(hex);
+/** Balconies per tile: enough for an estate, a bound for the worst case */
+const MAX_BALCONIES = 900;
+let balconies = 0;
+
+/**
+ * Steep roof with a flat top on any outline: walls lean in by `run` over `rise`, but the ones shared with a
+ * neighbour stay upright. False (and nothing drawn) where the outline is too narrow or winding for it.
+ */
+function steepRoof(b: Builder, ring: Ring, flip: boolean, party: boolean[], y: number, run: number, rise: number, roof: RGB, wall: RGB): boolean {
+  const n = ring.length / 2;
+  const at = (i: number) => { const k = ((flip ? n - 1 - i : i) % n + n) % n; return [ring[k * 2], ring[k * 2 + 1]]; };
+  const e = Array.from({ length: n }, (_, i) => {
+    const [[ax, az], [bx, bz]] = [at(i), at(i + 1)];
+    const len = Math.hypot(bx - ax, bz - az) || 1;
+    // Wall i of the ring runs from its point i - 1 to i
+    const wallIndex = (((flip ? n - 1 - i : i + 1) % n) + n) % n;
+    return { ax, az, dx: (bx - ax) / len, dz: (bz - az) / len, len, off: party[wallIndex] ? 0 : run };
+  });
+  const top: Ring = [];
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [e[(i + n - 1) % n], e[i]];
+    const [px, pz, qx, qz] = [p.dz, -p.dx, q.dz, -q.dx]; // outward normals
+    const det = px * qz - pz * qx;
+    if (Math.abs(det) < 0.17) {
+      if (px * qx + pz * qz < 0) return false;
+      const o = Math.max(p.off, q.off);
+      p.off = q.off = o;
+      top.push(q.ax - qx * o, q.az - qz * o);
+    } else top.push(q.ax + (-p.off * qz + q.off * pz) / det, q.az + (-px * q.off + qx * p.off) / det);
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if ((top[j * 2] - top[i * 2]) * e[i].dx + (top[j * 2 + 1] - top[i * 2 + 1]) * e[i].dz < Math.min(0.1, e[i].len * 0.1)) return false;
+  }
+  if (Math.abs(signedArea(top)) < Math.abs(signedArea(ring)) * 0.12) return false;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const w = e[i];
+    const [bx, bz] = at(i + 1);
+    const l = Math.hypot(rise, w.off);
+    const [nx, ny, nz] = [(w.dz * rise) / l, w.off / l, (-w.dx * rise) / l];
+    const c = w.off ? roof : wall;
+    const v = b.vert(bx, y, bz, nx, ny, nz, c, 1);
+    b.vert(w.ax, y, w.az, nx, ny, nz, c, 1);
+    b.vert(top[i * 2], y + rise, top[i * 2 + 1], nx, ny, nz, c, 1);
+    b.vert(top[j * 2], y + rise, top[j * 2 + 1], nx, ny, nz, c, 1);
+    b.quad(v, v + 1, v + 2, v + 3);
+  }
+  flat(b, [top], y + rise, roof);
+  return true;
+}
+
+function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8Array): void {
+  let kind = h.kind;
+  const photo = h.photo ? photo565(h.photo) : null;
+  const outline = h.rings[0];
+  // Long, thin and mapped in one piece, not under red tiles: a post-war block between the old houses
+  if (kind === BUILDING.tenement && h.height > 12 && outline.length <= 20 && !(photo && isRed(photo))) {
+    const long = ringSize(outline);
+    if (long > 34 && Math.abs(signedArea(outline)) / long < 15.5) kind = BUILDING.block;
+  }
+  const wallSet = WALLS[kind] ?? WALLS[BUILDING.plain];
+  const roofSet = ROOFS[kind] ?? ROOFS[BUILDING.plain];
   const wall = h.wall ? rgb565(h.wall) : wallSet[h.variant % wallSet.length];
-  const roof = h.roof ? rgb565(h.roof) : roofSet[(h.variant >> 2) % roofSet.length];
-  const glazed = GLAZED.has(h.kind);
+  const roof = photo ?? (h.roof ? rgb565(h.roof) : roofSet[(h.variant >> 2) % roofSet.length]);
+  const look = h.flags & B_RAISED ? null : lookOf(kind, h.variant);
   const y0 = h.minHeight > 0 ? h.ground + h.minHeight : h.ground - h.drop;
   const y1 = h.ground + h.height;
   const arch = h.ground + ARCH;
-  const wallQuad = (ax: number, az: number, dx: number, dz: number, s0: number, s1: number, lo: number, hi: number, modules: number, len: number) => {
+  // Whole storeys; a part that starts higher up has no ground floor
+  const foot = h.ground + h.minHeight;
+  const storeys = look ? Math.max(1, Math.round((y1 - foot) / look.h)) : 1;
+  const storey = (y1 - foot) / storeys;
+  const v0 = h.minHeight > 2 ? 1 : 0;
+  const party: boolean[] = [];
+  const wallQuad = (ax: number, az: number, dx: number, dz: number, s0: number, s1: number, lo: number, hi: number, modules: number, len: number, shift: number) => {
     if (s1 - s0 < 0.02 || hi - lo < 0.02) return;
     const [nx, nz] = [dz, -dx];
-    const u0 = glazed ? (s0 / len) * modules : 0;
-    const u1 = glazed ? (s1 / len) * modules : 0;
-    const v = (y: number) => (glazed ? (y - h.ground - h.minHeight) / MODULE_H : 0);
+    const u0 = shift + (s0 / len) * modules;
+    const u1 = shift + (s1 / len) * modules;
+    const v = (y: number) => (y - foot) / storey + v0;
     const i = b.vert(ax + dx * s1, lo, az + dz * s1, nx, 0, nz, wall, 0.92, u1, v(lo));
     b.vert(ax + dx * s0, lo, az + dz * s0, nx, 0, nz, wall, 0.92, u0, v(lo));
     b.vert(ax + dx * s0, hi, az + dz * s0, nx, 0, nz, wall, 1, u0, v(hi));
     b.vert(ax + dx * s1, hi, az + dz * s1, nx, 0, nz, wall, 1, u1, v(hi));
     b.quad(i, i + 1, i + 2, i + 3);
+  };
+  /** Box in front of a wall, from s0 to s1 along it: front, underside, and ends or top */
+  const ledge = (ax: number, az: number, dx: number, dz: number, s0: number, s1: number, lo: number, hi: number, depth: number, c: RGB, ends: boolean) => {
+    const [nx, nz] = [dz, -dx];
+    const p = (s: number, o: number) => [ax + dx * s + nx * o, az + dz * s + nz * o];
+    const [a, q, a2, q2] = [p(s0, 0), p(s1, 0), p(s0, depth), p(s1, depth)];
+    const quad = (k: number[][], x: number, y: number, z: number, shade: number) => {
+      const i = b.n;
+      for (const t of k) b.vert(t[0], t[1], t[2], x, y, z, c, shade);
+      b.quad(i, i + 1, i + 2, i + 3);
+    };
+    quad([[q2[0], lo, q2[1]], [a2[0], lo, a2[1]], [a2[0], hi, a2[1]], [q2[0], hi, q2[1]]], nx, 0, nz, 1);
+    quad([[q[0], lo, q[1]], [a[0], lo, a[1]], [a2[0], lo, a2[1]], [q2[0], lo, q2[1]]], 0, -1, 0, 0.7);
+    if (ends) {
+      quad([[a2[0], lo, a2[1]], [a[0], lo, a[1]], [a[0], hi, a[1]], [a2[0], hi, a2[1]]], -dx, 0, -dz, 0.9);
+      quad([[q[0], lo, q[1]], [q2[0], lo, q2[1]], [q2[0], hi, q2[1]], [q[0], hi, q[1]]], dx, 0, dz, 0.9);
+    } else quad([[q2[0], hi, q2[1]], [a2[0], hi, a2[1]], [a[0], hi, a[1]], [q[0], hi, q[1]]], 0, 1, 0, 1);
   };
   h.rings.forEach((ring, k) => {
     // Outlines run so that the outside is on the right: outer rings one way, courtyards the other
@@ -500,15 +633,33 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding): void {
       if (len < 0.05) continue;
       const dx = (bx - ax) / len;
       const dz = (bz - az) / len;
-      const modules = Math.max(len > 1.8 ? 1 : 0, Math.round(len / MODULE_W));
+      let side = look ? sideOf(raster, (ax + bx) / 2, (az + bz) / 2, dz, -dx) : Side.yard;
+      // Parts of a building stand inside its outline, which says nothing about them
+      if (h.flags & B_SHELL && side === Side.party) side = Side.street;
+      if (k > 0 && side === Side.street) side = Side.yard;
+      if (k === 0) party[i / 2] = side === Side.party;
+      const modules = Math.round(len / (look?.w ?? MODULE_W)) || (len > 1.8 ? 1 : 0);
+      const front = side === Side.street;
+      const [floor, ground] = look ? (front ? [look.floor, look.ground] : [look.backFloor, look.backGround]) : [-1, 0];
+      b.style = side === Side.party || !modules || floor < 0 ? PLAIN : facade(floor, ground);
+      const shift = ((h.variant + i * 7) % 60) * 4; // which windows are lit, and what is in them
       const gaps = y0 < arch && !(h.flags & B_SHELL) ? openings(tile, ax, az, bx, bz, len) : [];
       let s = 0;
       for (const [g0, g1] of gaps) {
-        wallQuad(ax, az, dx, dz, s, g0, y0, y1, modules, len);
-        wallQuad(ax, az, dx, dz, g0, g1, Math.min(arch, y1 - 0.4), y1, modules, len);
+        wallQuad(ax, az, dx, dz, s, g0, y0, y1, modules, len, shift);
+        wallQuad(ax, az, dx, dz, g0, g1, Math.min(arch, y1 - 0.4), y1, modules, len, shift);
         s = g1;
       }
-      wallQuad(ax, az, dx, dz, s, len, y0, y1, modules, len);
+      wallQuad(ax, az, dx, dz, s, len, y0, y1, modules, len, shift);
+      b.style = PLAIN;
+      if (front && len > 3 && h.height > 8 && (kind === BUILDING.tenement || kind === BUILDING.public)) ledge(ax, az, dx, dz, 0, len, y1 - 0.4, y1 + 0.05, 0.35, wall, false);
+      // Balconies on the sunny side (+x is south), where the texture has their doors
+      if (kind === BUILDING.block && k === 0 && side !== Side.party && len > 14 && dz - dx * 0.6 > 0 && storeys > 2) {
+        const m = len / modules;
+        for (let q = 1; q < modules; q += 4) for (let f = 1; f < storeys && balconies < MAX_BALCONIES; f++, balconies++) {
+          ledge(ax, az, dx, dz, (q + 0.06) * m, (q + 0.94) * m, foot + f * storey - 0.12, foot + f * storey + 0.95, 1.1, BALCONIES[h.variant % BALCONIES.length], true);
+        }
+      }
     }
   });
   const r = h.rings[0];
@@ -552,6 +703,9 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding): void {
       b.index.push(at, at + 1, at + 2);
     }
   } else {
+    const steep = kind === BUILDING.tenement && isRed(roof) && h.rings.length === 1 && !(h.flags & (B_RAISED | B_SHELL));
+    const turn = signedArea(r) <= 0;
+    if (steep) for (const [run, rise] of [[2.6, 3.4], [1.3, 1.9]]) if (steepRoof(b, r, turn, party, y1, run, rise, roof, wall)) return;
     flat(b, h.rings, y1, roof);
   }
 }
@@ -700,7 +854,7 @@ export function buildTile(tile: CityTile): TileResult {
   const base = new Builder();
   const over = new Builder();
   base.heights = over.heights = heights;
-  const ground = hex(GROUND);
+  const ground = hex(MEADOW);
   for (const [x0, z0, x1, z1] of tile.cells) {
     base.surface();
     base.drape(x0, z0, x0, z1, x1, z1, ground);
@@ -718,7 +872,7 @@ export function buildTile(tile: CityTile): TileResult {
   for (const a of tile.areas) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
-    flat(over, a.rings, null, AREA_COLOR[a.kind]);
+    flat(over, a.rings, null, a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
   }
@@ -761,9 +915,7 @@ export function buildTile(tile: CityTile): TileResult {
   };
   for (const d of tile.decks) drawDeck(solid, d, heights, raster, joins, wall);
 
-  let count = 0;
   for (const h of tile.buildings) {
-    if (!(h.flags & B_HIDDEN)) { drawBuilding(solid, tile, h); count++; }
     if (h.flags & (B_RAISED | B_SHELL)) continue;
     fillPolygon(raster, h.rings, R_BUILDING, true);
     for (const ring of h.rings) {
@@ -779,6 +931,19 @@ export function buildTile(tile: CityTile): TileResult {
         add(s, len);
       }
     }
+  }
+  // Drawn once all outlines are in the raster: facades depend on what is next to them
+  let count = 0;
+  balconies = 0;
+  const outlines = tile.buildings.filter((h) => h.flags & B_HIDDEN);
+  for (const h of tile.buildings) {
+    if (h.flags & B_HIDDEN) continue;
+    count++;
+    const r = h.rings[0];
+    // A sizeable part without a type of its own looks like the building it belongs to
+    const whole = h.kind === BUILDING.plain && h.flags & B_SHELL && !(h.flags & B_PYRAMID) && h.height - h.minHeight > 5 && Math.abs(signedArea(r)) > 50
+      ? outlines.find((o) => inRing((r[0] + r[2] + r[4]) / 3, (r[1] + r[3] + r[5]) / 3, o.rings[0])) : undefined;
+    drawBuilding(solid, tile, whole ? { ...h, kind: whole.kind, variant: whole.variant } : h, raster);
   }
   for (const p of tile.passages) paintLine(raster, p.pts, p.half + 0.5, R_BUILDING, 'clear');
 
