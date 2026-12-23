@@ -1,3 +1,4 @@
+import { liveFuelOf } from '../fuel/fuelState';
 import { CATALOG, SceneObject } from '../types';
 import { sanitizeLayoutPayload } from './sanitizeLayout';
 
@@ -54,6 +55,8 @@ export function snapshotObjectsForSave(
       if (obj.tuning) {
         copy.tuning = { ...obj.tuning };
       }
+      const fuel = live && liveFuelOf(obj.id);
+      if (typeof fuel === 'number') copy.fuel = fuel;
     }
     return copy;
   });

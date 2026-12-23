@@ -5,6 +5,7 @@ import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
 import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
 import { forTrafficNear } from '../traffic/trafficSim';
+import { stationsAt, stationSolids } from '../fuel/stations';
 import { localPlayerPose } from './playerPresence';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
@@ -65,6 +66,8 @@ let obstacles: Obstacle[] = [];
 /** Cars of the traffic, trams and trains next to the player, out of the way when there are fewer */
 const AWAY = 1e7;
 const trafficBoxes = Array.from({ length: 10 }, () => make(AWAY, AWAY, 0, 1, 1));
+/** Pumps and signs of the petrol station next to the player */
+const stationBoxes = Array.from({ length: 4 }, () => make(AWAY, AWAY, 0, 1, 1));
 let builtFor: SceneObject[] | null = null;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
@@ -137,7 +140,7 @@ export function updateWalkObstacles(
     if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
     const liftCars = computeLiftOccupancy(objects, parked, null);
     for (const o of next) o.liftId = o.carId === null ? null : liftOfCar(liftCars, o.carId);
-    obstacles = [...next, ...trafficBoxes];
+    obstacles = [...next, ...trafficBoxes, ...stationBoxes];
   }
   let n = 0;
   forTrafficNear(localPlayerPose.x, localPlayerPose.z, 9, (c) => {
@@ -149,6 +152,17 @@ export function updateWalkObstacles(
     o.off = Math.hypot(c.vx, c.vz) >= HIT_MIN_SPEED;
   });
   for (; n < trafficBoxes.length; n++) trafficBoxes[n].x = AWAY;
+  n = 0;
+  for (const s of stationsAt(localPlayerPose.x, localPlayerPose.z)) {
+    for (const b of stationSolids(s)) {
+      if (n === stationBoxes.length) break;
+      const o = stationBoxes[n++];
+      setPose(o, b.x, b.z, b.rotY);
+      o.hw = b.width / 2;
+      o.hl = b.length / 2;
+    }
+  }
+  for (; n < stationBoxes.length; n++) stationBoxes[n].x = AWAY;
   for (const o of obstacles) {
     // The live height: React only knows where the lift last stood still
     if (o.liftId !== null) o.raised = getLiftHeight(o.liftId);

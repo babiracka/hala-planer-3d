@@ -201,6 +201,14 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.quadraticCurveTo(0.45, -0.02, 0.4, 0.2);
     ctx.arc(0, 0.18, 0.4, 0, Math.PI);
     ctx.quadraticCurveTo(-0.45, -0.02, 0, -0.62);
+  } else if (icon === 'fuel') {
+    // A pump with its display, and the hose
+    ctx.rect(-0.45, -0.55, 0.6, 0.12);
+    ctx.rect(-0.45, -0.43, 0.12, 0.32);
+    ctx.rect(0.03, -0.43, 0.12, 0.32);
+    ctx.rect(-0.45, -0.11, 0.6, 0.61);
+    ctx.rect(0.15, 0.2, 0.2, 0.12);
+    ctx.rect(0.33, -0.3, 0.12, 0.62);
   } else {
     ctx.arc(0, 0, 0.36, 0, Math.PI * 2);
   }

@@ -1,3 +1,4 @@
+import { withLiveFuel } from '../fuel/fuelState';
 import { CATALOG, type ObjectKind, type SceneObject, type TrailerState } from '../types';
 import { getGroundY } from './geometry';
 import { isOnSite } from '../city/bounds';
@@ -449,7 +450,8 @@ export function settleOnTrailer(carId: string, kind: ObjectKind, pose: Pose2D): 
  * Somebody stopped driving a car: the layout with the car where it was left, the trailer behind it as
  * it was folded, or the car strapped onto the trailer. `byRemote`: the driver was another player.
  */
-export function parkCar(objects: SceneObject[], carId: string, pose: Pose2D, byRemote = false): SceneObject[] {
+export function parkCar(layout: SceneObject[], carId: string, pose: Pose2D, byRemote = false): SceneObject[] {
+  const objects = withLiveFuel(layout, carId);
   const car = objects.find((o) => o.id === carId);
   if (!car) return objects;
   if (resolveTrailer(objects)?.hitch === carId) {

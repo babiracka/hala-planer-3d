@@ -1,3 +1,4 @@
+import { getFuelPrompt } from '../fuel/refuel';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
@@ -206,7 +207,10 @@ function keyFor(b: number, c: PadContext): string | null {
       case DOWN:
         if (asked) return 'KeyN';
         if (inPaintBay) return 'Enter';
+        // On reserve a repair comes before the way to a station; at a pump the fuel does
+        if (getFuelPrompt() === 'pump' || getFuelPrompt() === 'can') return 'KeyX';
         if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
+        else if (getFuelPrompt() === 'gps') return 'KeyX';
         return null;
       case LEFT: return inPaintBay ? 'KeyZ' : 'KeyK'; // trailer: hitch, unhitch, strap
       case RIGHT: return inPaintBay ? 'KeyX' : 'Digit1'; // pop-up headlights

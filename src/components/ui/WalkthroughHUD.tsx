@@ -14,6 +14,7 @@ import {
   Utensils,
   Wrench,
 } from 'lucide-react';
+import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
 import { hasPopups } from '../../utils/carLights';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
@@ -72,7 +73,7 @@ const PadDrivingHint: React.FC<{ manual: boolean; popups: boolean }> = ({ manual
         <kbd>LB</kbd> bieg w górę / w dół •{' '}
       </>
     )}
-    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera • <kbd>✚↑</kbd> brama
+    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera • <kbd>✚↑</kbd> brama • <kbd>✚↓</kbd> paliwo
     {popups && <> • <kbd>✚→</kbd> lampy</>}
   </span>
 );
@@ -168,6 +169,8 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
         </div>
       )}
 
+      {drivingCar && <FuelPromptCard fuel={drivingTelemetry.fuel} keyLabel={padHints ? '✚↓' : 'X'} />}
+
       <div className="walkthrough-hud">
         {/* === DRIVING MODE HUD === */}
         {drivingCar ? (
@@ -204,6 +207,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <Gauge size={14} />
                     <strong>{drivingTelemetry.speedKmh}</strong> km/h
                   </span>
+                  <FuelGauge fuel={drivingTelemetry.fuel} />
                   <span
                     className={`drive-surface-pill surface-${SURFACE_PARAMS[drivingTelemetry.surface].fx}`}
                     title="Nawierzchnia pod kołami"
@@ -268,7 +272,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       bieg w górę / w dół (R, N, 1…) •{' '}
                     </>
                   )}
-                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa
+                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
                   {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>}
                 </span>}
                 <div className="car-interact-actions">

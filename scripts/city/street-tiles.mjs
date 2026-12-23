@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOnSite } from '../../src/city/bounds.ts';
-import { AREA, B_RAISED, B_SHELL, decodeTile, HEIGHT_N, HEIGHT_STEP, L_CROSSING, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { AREA, B_RAISED, B_SHELL, decodeTile, L_CROSSING, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 
 export const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = path.join(root, 'public/city');
@@ -14,10 +14,11 @@ const HALF = T / 2;
 const CELL = 25;
 const PAD = 2; // cells beyond the edge
 
-function terrainAt(h, x, z) { // as in tileMesh.ts
-  const u = Math.max(0, Math.min(HEIGHT_N - 1, (x + HALF) / HEIGHT_STEP)), v = Math.max(0, Math.min(HEIGHT_N - 1, (z + HALF) / HEIGHT_STEP));
-  const i = Math.min(HEIGHT_N - 2, Math.floor(u)), j = Math.min(HEIGHT_N - 2, Math.floor(v)), fu = u - i, fv = v - j, at = i * HEIGHT_N + j, p = h[at], s = h[at + HEIGHT_N + 1];
-  if (fu > fv) { const q = h[at + HEIGHT_N]; return p + (q - p) * fu + (s - q) * fv; }
+function terrainAt(h, x, z) { // as in tileMesh.ts; the grid is finer in the mountains
+  const n = Math.round(Math.sqrt(h.length)), step = T / (n - 1);
+  const u = Math.max(0, Math.min(n - 1, (x + HALF) / step)), v = Math.max(0, Math.min(n - 1, (z + HALF) / step));
+  const i = Math.min(n - 2, Math.floor(u)), j = Math.min(n - 2, Math.floor(v)), fu = u - i, fv = v - j, at = i * n + j, p = h[at], s = h[at + n + 1];
+  if (fu > fv) { const q = h[at + n]; return p + (q - p) * fu + (s - q) * fv; }
   const r = h[at + 1]; return p + (r - p) * fv + (s - r) * fu;
 }
 export const inRing = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
@@ -25,12 +26,15 @@ export const inRing = (x, z, r) => { let c = false; for (let i = 0, j = r.length
 const near = (x, z, s) => { const dx = s.bx - s.ax, dz = s.bz - s.az, k = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1e-9))); return [Math.hypot(x - s.ax - k * dx, z - s.az - k * dz), k]; };
 
 const loaded = new Map();
+let dirs = [''];
+/** Read these regions as well (folders under public/city/, the first with a tile counts); without it Wrocław alone */
+export const useRegions = (...more) => { dirs = ['', ...more]; loaded.clear(); };
 export function tileOf(x, z) {
   const i = Math.floor(x / T), j = Math.floor(z / T), k = `${i}_${j}`;
   let t = loaded.get(k);
   if (t !== undefined) return t;
-  const f = path.join(dir, `${k}.bin`);
-  if (!fs.existsSync(f)) { loaded.set(k, null); return null; }
+  const f = dirs.map((d) => path.join(dir, d, `${k}.bin`)).find((p) => fs.existsSync(p));
+  if (!f) { loaded.set(k, null); return null; }
   const b = fs.readFileSync(f), tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   const n = T / CELL + PAD * 2, grid = Array.from({ length: n * n }, () => null);
   const cell = (v) => Math.max(0, Math.min(n - 1, Math.floor((v + HALF) / CELL) + PAD));
@@ -43,13 +47,13 @@ export function tileOf(x, z) {
   for (const h of tile.buildings) if (!(h.flags & B_SHELL)) put(box(h.rings[0]), 1, 'houses', { rings: h.rings, raised: !!(h.flags & B_RAISED) });
   for (const a of tile.areas) if (a.kind === AREA.water) put(box(a.rings[0]), 0, 'ponds', a.rings);
   for (let p = 0; p < tile.trees.length; p += 2) put([tile.trees[p], tile.trees[p + 1], tile.trees[p], tile.trees[p + 1]], 1, 'trees', [tile.trees[p], tile.trees[p + 1]]);
-  t = { i, j, ox: (i + 0.5) * T, oz: (j + 0.5) * T, heights: tile.heights, at: (x, z) => grid[cell(x) * n + cell(z)] ?? EMPTY };
+  t = { i, j, ox: (i + 0.5) * T, oz: (j + 0.5) * T, heights: tile.heights, base: tile.base ?? 0, at: (x, z) => grid[cell(x) * n + cell(z)] ?? EMPTY };
   loaded.set(k, t);
   return t;
 }
 const EMPTY = { segs: [], houses: [], ponds: [], trees: [] };
 
-export const groundAt = (x, z) => { const t = tileOf(x, z); return t ? terrainAt(t.heights, x - t.ox, z - t.oz) : 0; };
+export const groundAt = (x, z) => { const t = tileOf(x, z); return t ? terrainAt(t.heights, x - t.ox, z - t.oz) + t.base : 0; };
 
 /** Streets, tracks and paths within `reach` of a point: { s, d: distance to the axis, y: height there, ux, uz } */
 export function linesAt(x, z, reach) {

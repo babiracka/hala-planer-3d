@@ -86,6 +86,7 @@ import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
+import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
@@ -489,6 +490,10 @@ export function App() {
       return taken.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj));
     });
   }, [editObjects]);
+
+  // Fuel of the car driven here: written down now and then, taken over from the previous driver
+  useEffect(() => onFuelCommit((carId, fuel) => handleUpdateObject(carId, { fuel })), [handleUpdateObject]);
+  useEffect(() => noteLayoutFuel(objects), [objects]);
 
   const handleTrailerChange = useCallback(
     (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => editObjects((prev) => withTrailer(prev, patch, cars)),

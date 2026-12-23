@@ -24,7 +24,8 @@ type TrailerTuple = [string | null, string | null, 0 | 1, number, number, number
 type ObjectTuple = [
   id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
-  tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number,
+  tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
+  fuel?: number,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -100,6 +101,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 12) tuple.push(null);
         tuple.push(Math.round((obj.liftHeight ?? 0) * 100) / 100);
       }
+      if (obj.fuel !== undefined) {
+        while (tuple.length < 13) tuple.push(null);
+        tuple.push(Math.round(obj.fuel * 10) / 10);
+      }
       return tuple;
     }),
   };
@@ -123,7 +128,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const parsedHeight =
@@ -153,6 +158,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));
         if (tuning) objects[objects.length - 1].tuning = tuning;
+        if (typeof fuel === 'number') objects[objects.length - 1].fuel = fuel;
       }
       if (objKind === 'ravaglioli_kps32' && typeof liftHeight === 'number') {
         objects[objects.length - 1].liftHeight = liftHeight;

@@ -7,6 +7,8 @@ export interface MobileDriveInput {
   steerRight: boolean;
   handbrake: boolean;
   clutchKick: boolean;
+  /** The fuel button (X on a keyboard) */
+  fuel: boolean;
 }
 
 /**
@@ -19,6 +21,7 @@ export const mobileDriveInput: MobileDriveInput = {
   steerRight: false,
   handbrake: false,
   clutchKick: false,
+  fuel: false,
 };
 
 export function resetMobileDriveInput(): void {
@@ -28,6 +31,7 @@ export function resetMobileDriveInput(): void {
   mobileDriveInput.steerRight = false;
   mobileDriveInput.handbrake = false;
   mobileDriveInput.clutchKick = false;
+  mobileDriveInput.fuel = false;
 }
 
 export function detectMobileDevice(): boolean {

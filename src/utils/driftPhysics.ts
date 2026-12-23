@@ -507,6 +507,8 @@ export interface DriveInput {
   traction: number;
   /** Engine braking multiplier */
   engineBrake: number;
+  /** The engine gives nothing (out of fuel): no gas, no reverse */
+  dead?: boolean;
 }
 
 const DIRECT_DRIVE: DriveInput = { manual: false, gear: 1, force: 1, traction: 1, engineBrake: 1 };
@@ -985,6 +987,7 @@ export function stepDriftPhysics(
   resolveBarriers?: (ds: DriftCarState) => boolean
 ): void {
   const drive = input.drive ?? DIRECT_DRIVE;
+  if (drive.dead) input = { ...input, throttle: 0, clutchKick: 0 };
   // Gas only counts as "power on" when it drives the car forward: revving in neutral must not break grip.
   // A shift does not clear it, or every gear change would straighten a drift.
   const throttle = drive.manual && drive.gear < 1 ? 0 : input.throttle;
@@ -1134,7 +1137,7 @@ export function stepDriftPhysics(
         // Service brakes (all 4 wheels), limited by surface grip
         aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
         isBraking = true;
-      } else if (drive.manual) {
+      } else if (drive.manual || drive.dead) {
         // Manual: S never reverses, it brakes a rolling-back car and holds a standing one
         if (vFwd < -0.25) {
           aFwd = driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
