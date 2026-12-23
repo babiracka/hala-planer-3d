@@ -65,6 +65,8 @@ export function buildRoads(city: readonly MapLine[]) {
   road([...RACE_TRACK_ACCESS, [94, 170.7], [88, 185.4], [79.7, 191.9]]);
   // Reja carries on to the first main road (city tiles 0_0, -1_0).
   road([SITE_ROAD[0], [28, 301], [14, 327], [-23, 376], [-36, 394]]);
+  // The other way, towards Siechnice, it goes on as the city's (overview.json)
+  road([SITE_ROAD[SITE_ROAD.length - 2], [108, -426]]);
   for (const line of city) if (line.kind === 'road') road(line.pts, 24);
 
   addPoznan(road);
