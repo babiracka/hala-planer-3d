@@ -275,6 +275,8 @@
 }
 .gps-panel button { cursor: pointer; justify-content: center; flex-shrink: 0; }
 .gps-panel button:hover { background: #485161; }
+.gps-panel button:disabled { opacity: 0.5; cursor: default; }
+.gps-panel > div { flex-wrap: wrap; justify-content: center; }
 .gps-panel input { flex: 1; width: 140px; min-width: 0; user-select: text; -webkit-user-select: text; }
 .gps-panel svg { color: #ff91df; }
 .gps-panel strong, .gps-panel span { padding: 0 5px; }
