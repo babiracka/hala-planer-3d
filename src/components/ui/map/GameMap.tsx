@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { registerBuiltInMapLayers } from '../../../utils/mapData';
 import type { MapSources } from '../../../utils/mapMarkers';
 import { isUiModalOpen } from '../../../utils/uiModal';
+import { useDiscovery } from '../../../discovery/useDiscovery';
 import { Minimap } from './Minimap';
 import { WorldMap } from './WorldMap';
 import type { RaceRoom } from '../../../race/RaceStore';
@@ -21,6 +22,7 @@ interface GameMapProps extends MapSources {
 export const GameMap: React.FC<GameMapProps> = ({ raceRoom, showMinimap, isMobile, open, onOpenChange, ...live }) => {
   const sources = useRef<MapSources>(live);
   sources.current = live;
+  useDiscovery(sources);
 
   useEffect(() => {
     if (open) return;

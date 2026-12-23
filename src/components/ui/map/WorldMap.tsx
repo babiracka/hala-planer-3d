@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
+import { drawFog } from '../../../discovery/fog';
+import { FogPanel } from '../../../discovery/FogPanel';
+import { isFogged } from '../../../discovery/progress';
 import { registerCityMap } from '../../../city/cityMap';
 import { getMapPlaces } from '../../../utils/mapLayers';
 import {
@@ -201,6 +204,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
       <button type="button" className="world-map-btn world-map-close" onClick={onClose} title="Zamknij mapę (M lub Esc)" aria-label="Zamknij mapę">
         <X size={20} />
       </button>
+      <FogPanel canvas={canvasRef} view={view} />
 
       <div className="world-map-zoom">
         <button type="button" className="world-map-btn" onClick={() => zoomBy(1.6)} aria-label="Przybliż">
@@ -263,6 +267,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   const halfE = w / 2 / v.zoom;
   const halfS = h / 2 / v.zoom;
   drawMapGround(ctx, { x0: v.s - halfS, x1: v.s + halfS, z0: -(v.e + halfE), z1: -(v.e - halfE) }, 1 / k, 12);
+  drawFog(ctx, v, dpr);
   trimMapTiles(TILES_KEPT_OPEN);
 
   // Everything above the ground in screen pixels
@@ -298,6 +303,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   };
   for (const p of getMapPlaces()) {
     const [x, y] = at(p.x, p.z);
+    if (isFogged(p.x, p.z)) continue;
     // Zoomed out, neighbours give way to the first one (the hall)
     if (!visible(x, y) || !free(x - 34, y - 13, x + 34, y + 30)) continue;
     drawPlace(ctx, x, y, 12, p.icon);
