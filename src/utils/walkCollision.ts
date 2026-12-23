@@ -62,9 +62,9 @@ const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
 ];
 
 let obstacles: Obstacle[] = [];
-/** Cars of the traffic next to the player, out of the way when there are fewer */
+/** Cars of the traffic, trams and trains next to the player, out of the way when there are fewer */
 const AWAY = 1e7;
-const trafficBoxes = Array.from({ length: 6 }, () => make(AWAY, AWAY, 0, 1, 1));
+const trafficBoxes = Array.from({ length: 10 }, () => make(AWAY, AWAY, 0, 1, 1));
 let builtFor: SceneObject[] | null = null;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
