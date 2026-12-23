@@ -34,6 +34,9 @@ import {
 /** Nick badges further than this from the camera are hidden (m) */
 const LABEL_MAX_DISTANCE = 28;
 const BODY_RADIUS = 0.3;
+/** Further than this a figure slides along without moving its limbs, then is not drawn at all (m) */
+const ANIMATE_DISTANCE = 90;
+const DRAW_DISTANCE = 300;
 
 const camPos = new THREE.Vector3();
 const clamped: [number, number] = [0, 0];
@@ -122,13 +125,16 @@ const RemotePlayerAvatar: React.FC<{
     const s = st.current;
     const pose = remotePlayerPosesRef.current.get(player.peerId);
     const now = performance.now();
+    const flat = (camera as THREE.OrthographicCamera).isOrthographicCamera;
+    const distance = pose && !flat ? Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) : 0;
     // Seated in a car ('drive', or a place in one in the roster): the car carries the nick badge
     const visible = Boolean(
       pose &&
         pose.mode === 'walk' &&
         !playerRef.current.carId &&
         !playerRef.current.ride &&
-        now - pose.lastUpdateMs < POSE_STALE_MS
+        now - pose.lastUpdateMs < POSE_STALE_MS &&
+        distance < DRAW_DISTANCE
     );
     r.root.visible = visible;
     if (!visible || !pose) {
@@ -200,6 +206,10 @@ const RemotePlayerAvatar: React.FC<{
 
     r.root.position.set(s.x, getGroundY(s.x, s.z, nearY), s.z);
     r.root.rotation.y = s.bodyYaw;
+    if (distance > ANIMATE_DISTANCE) {
+      if (label.current) label.current.visible = false;
+      return;
+    }
     animateAvatar(r, anim, groundSpeed, headYaw, dt);
     const busy = followRemoteMoves(moves, pose.target, pose.lastUpdateMs, s.x, s.z, dt);
     applyMoves(r, moves, anim, pose.pitch, dt);

@@ -127,6 +127,10 @@
   gap: 4px;
 }
 
+.env-segment-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .env-segment button,
 .env-weather-grid button {
   background: rgba(30, 41, 59, 0.85);

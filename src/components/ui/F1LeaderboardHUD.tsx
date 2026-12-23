@@ -129,7 +129,7 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
 
   return (
     <aside
-      className={`f1-tower ${collapsed ? 'collapsed' : ''} ${isMobile ? 'mobile' : ''}`}
+      className={`f1-tower ${collapsed ? 'collapsed' : ''} ${isMobile ? 'mobile' : ''} ${players.length > 8 ? 'crowded' : ''}`}
       aria-label={`Tabela czasów ${trackName}`}
     >
       <div className="f1-tower-header">

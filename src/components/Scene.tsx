@@ -41,6 +41,8 @@ import {
 import { autopilotBlock, stepWithTrailer, towedSpec, updateTrailerHud } from '../utils/trailerDriving';
 import { TrailerRig } from './objects/TrailerRig';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
+import { FAR_CAR, showFarCar, showNearCar } from '../utils/farCar';
+import { SEND_HZ } from '../utils/netTiers';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
   CarRoadPose,
@@ -82,6 +84,8 @@ import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
+import { TrafficCars } from '../traffic/TrafficCars';
+import { hitTraffic } from '../traffic/trafficSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
 import { updateTvScreenAnimation } from '../utils/textures';
@@ -496,7 +500,7 @@ function reportCarImpact(
   applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
 
   const otherId = ds.impactOtherId;
-  if (!otherId) return;
+  if (!otherId || otherId.startsWith('traffic:')) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
   const remote = remoteCars?.get(otherId);
@@ -535,13 +539,22 @@ function reportCarImpact(
   );
 }
 
-/** Smooth 60 FPS interpolator for remote multiplayer players' cars (zero React re-renders) */
+/** Moves the other players' cars every frame, from what netPlayback.ts makes of their packets (zero React re-renders) */
 interface RemoteSuspensionEntry {
   tracker: RemoteSuspensionTracker;
   spec: CarDriftSpec;
   length: number;
   width: number;
+  /** Too far to be seen: nothing but its place is kept up */
+  asleep: boolean;
+  /** Drawn as a box (farCar.ts), last made so at `maskedAt` */
+  far: boolean;
+  maskedAt: number;
 }
+
+/** The fog hides everything from 480 m on */
+const REMOTE_CAR_SLEEP_M = 600;
+const REMOTE_CAR_SHADOW_M = 150;
 
 const RemoteCarsAnimator: React.FC<{
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
@@ -563,57 +576,72 @@ const RemoteCarsAnimator: React.FC<{
           susps.delete(id);
           // Car released / player left: settle the body back onto its wheels
           const g = carGroupRefs.current[id];
-          if (g) resetSprungPose(g);
+          if (g) {
+            resetSprungPose(g);
+            showNearCar(g);
+          }
         }
       });
     }
     if (!map || map.size === 0) return;
 
     const dt = Math.min(delta, 0.05);
-    const alpha = 1 - Math.exp(-14 * dt);
-    const posAlpha = 1 - Math.exp(-9 * dt); // softer: velocity does most of the work, this hides network jitter
+    const nowMs = performance.now();
+    const flat = (camera as THREE.OrthographicCamera).isOrthographicCamera;
     let movedAny = false;
 
     map.forEach((rc, carId) => {
       if (carId === drivingCarId) return;
-      // Moved to / from Tor Poznań: appear there instead of sweeping across the map
-      if (Math.abs(rc.targetX - rc.interpX) + Math.abs(rc.targetZ - rc.interpZ) > 100) {
-        rc.interpX = rc.targetX;
-        rc.interpZ = rc.targetZ;
-        rc.interpRotY = rc.targetRotY;
-      }
-      // Fast cars cover metres between 20 Hz packets: ride along with the last known velocity and
-      // steer towards where the car is now, for as long as the packets keep coming
-      const age = (performance.now() - rc.lastUpdateMs) / 1000;
-      const lead = Math.min(age, 0.15);
-      if (age < 0.15) {
-        rc.interpX += rc.vx * dt;
-        rc.interpZ += rc.vz * dt;
-        rc.interpRotY += rc.yawRate * dt;
-      }
-      const yawLead = rc.targetRotY + rc.yawRate * lead - rc.interpRotY;
-      const dx = rc.targetX + rc.vx * lead - rc.interpX;
-      const dz = rc.targetZ + rc.vz * lead - rc.interpZ;
-      const dRot = Math.atan2(Math.sin(yawLead), Math.cos(yawLead));
-      rc.interpX += dx * posAlpha;
-      rc.interpZ += dz * posAlpha;
-      rc.interpRotY += dRot * alpha;
-      rc.interpSteer += (rc.targetSteer - rc.interpSteer) * alpha;
+      const { interpX: prevX, interpZ: prevZ, interpRotY: prevRotY } = rc;
+      rc.playback.step(nowMs, delta);
+      const at = rc.playback.out;
+      rc.interpX = at.x;
+      rc.interpZ = at.z;
+      rc.interpRotY = at.rotY;
+      rc.interpSteer = at.aux;
+      const moved = Math.abs(at.x - prevX) + Math.abs(at.z - prevZ);
+      const turned = Math.atan2(Math.sin(at.rotY - prevRotY), Math.cos(at.rotY - prevRotY));
 
+      const obj = objectsRef.current.find((o) => o.id === carId);
       let entry = susps.get(carId);
       if (!entry) {
-        const obj = objectsRef.current.find((o) => o.id === carId);
         const kind = obj?.kind ?? 'bmw_e46_coupe';
         entry = {
           tracker: createRemoteSuspensionTracker(),
           spec: applyTuningToDriftSpec(CAR_DRIFT_SPECS[kind], kind, obj?.tuning),
           length: CATALOG[kind].length,
           width: CATALOG[kind].width,
+          asleep: false,
+          far: false,
+          maskedAt: 0,
         };
         susps.set(carId, entry);
       }
+      const grp = carGroupRefs.current[carId];
+      const distance = flat ? 0 : Math.hypot(at.x - camera.position.x, at.z - camera.position.z);
+      if (grp && obj) {
+        entry.far = distance > (entry.far ? FAR_CAR.until : FAR_CAR.from);
+        if (!entry.far) showNearCar(grp);
+        else if (nowMs - entry.maskedAt > 1000) {
+          entry.maskedAt = nowMs;
+          showFarCar(grp, CATALOG[obj.kind], obj.color ?? CATALOG[obj.kind].defaultColor);
+        }
+        if (!entry.far) entry.maskedAt = 0;
+      }
+      // Beyond the fog: only keep it where it is
+      if (distance > REMOTE_CAR_SLEEP_M) {
+        entry.asleep = true;
+        grp?.position.set(at.x, entry.tracker.susp.roadY, at.z);
+        grp?.rotation.set(0, at.rotY, 0, 'YXZ');
+        return;
+      }
+      // Woken up or teleported: the springs know nothing about the way here
+      if (entry.asleep || moved > 15) {
+        entry.asleep = false;
+        entry.tracker = createRemoteSuspensionTracker();
+      }
       // No pitch/roll on the wire: estimate body motion from signed speed & yaw rate
-      const signedSpeed = rc.vx * Math.sin(rc.interpRotY) + rc.vz * Math.cos(rc.interpRotY);
+      const signedSpeed = at.vx * Math.sin(at.rotY) + at.vz * Math.cos(at.rotY);
       stepRemoteSuspension(
         entry.tracker,
         entry.spec,
@@ -627,23 +655,21 @@ const RemoteCarsAnimator: React.FC<{
       );
       const susp = entry.tracker.susp;
 
-      const grp = carGroupRefs.current[carId];
       if (grp) {
         grp.position.set(rc.interpX, susp.roadY, rc.interpZ);
         grp.rotation.order = 'YXZ';
         grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
         applySprungPose(grp, susp.heave, susp.bodyPitch, susp.bodyRoll);
         // Rolling / steering wheels only within sight (spin angle is not visible from afar)
-        const cdx = rc.interpX - camera.position.x;
-        const cdz = rc.interpZ - camera.position.z;
-        if (cdx * cdx + cdz * cdz < 80 * 80) {
-          updateRemoteCarWheels(
-            grp, rc, signedSpeed, (age < 0.15 ? rc.yawRate : 0) + (dRot * alpha) / Math.max(dt, 1e-3), entry.spec.drivetrain, dt);
+        if (distance < 80) {
+          updateRemoteCarWheels(grp, rc, signedSpeed, turned / Math.max(delta, 1e-3), entry.spec.drivetrain, dt);
         }
       }
+      // Shadows and reflections of a car further away are not worth drawing everything again for
       if (
-        Math.abs(dx) + Math.abs(dz) + Math.abs(dRot) > 0.004 ||
-        Math.abs(susp.heaveVel) + Math.abs(susp.pitchVel) + Math.abs(susp.rollVel) > 0.05
+        distance < REMOTE_CAR_SHADOW_M &&
+        (moved + Math.abs(turned) > 0.0005 ||
+          Math.abs(susp.heaveVel) + Math.abs(susp.pitchVel) + Math.abs(susp.rollVel) > 0.05)
       ) {
         movedAny = true;
       }
@@ -775,7 +801,7 @@ const WalkthroughController: React.FC<{
   parkCarRef.current = onParkCar;
   const localCarSampleRef = useRef(onLocalCarStateSample);
   localCarSampleRef.current = onLocalCarStateSample;
-  const lastNetSendTime = useRef(0);
+  const nextNetSendTime = useRef(0);
 
   // Live 2D rigid-body drift physics state (mutated at 60 FPS, committed to React on exit)
   const driveState = useRef<DriftCarState>(createInitialDriftState());
@@ -866,7 +892,7 @@ const WalkthroughController: React.FC<{
       updateSurfaceContact(driveState.current, CATALOG[car.kind]);
       lookOffsetYaw.current = 0;
       lastTelemetryKey.current = '';
-      lastNetSendTime.current = 0;
+      nextNetSendTime.current = 0;
       smoothDriftLookYaw.current = 0;
       chaseCam.current.ready = false;
     } else {
@@ -884,10 +910,12 @@ const WalkthroughController: React.FC<{
     finishTripHome();
   }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
 
-  /** Throttled 20 Hz (50 ms) WebRTC multiplayer car state broadcast (zero React re-renders) */
+  /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
-    if (!localCarSampleRef.current || now - lastNetSendTime.current < 0.05) return;
-    lastNetSendTime.current = now;
+    const period = 1 / SEND_HZ.car;
+    // Frames do not fall exactly on the beat: take the closest one and keep the beat, or 30 would become 20
+    if (!localCarSampleRef.current || now < nextNetSendTime.current - 0.004) return;
+    nextNetSendTime.current = Math.max(nextNetSendTime.current, now - period) + period;
     const lights = localCarLights.carId === carId ? localCarLights.flags : 0;
     const popups = localCarLights.carId === carId ? localCarLights.popups : 0;
     const b = bogdanRuntime;
@@ -1735,6 +1763,7 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
+        if (ds.impactOtherId?.startsWith('traffic:')) hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
@@ -2543,6 +2572,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights
         objects={objects}

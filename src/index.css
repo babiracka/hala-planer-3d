@@ -491,14 +491,23 @@ a.mobile-menu-item {
   gap: 5px;
   max-height: 180px;
   overflow-y: auto;
+  flex-shrink: 0;
+}
+
+/* Sixteen players: rows of one line, about ten on view */
+.mp-players-list {
+  gap: 3px;
+  max-height: min(270px, 40vh);
 }
 
 .mp-player-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
   font-size: 12px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 7px;
   background: rgba(30, 41, 59, 0.55);
 }
@@ -513,6 +522,7 @@ a.mobile-menu-item {
   align-items: center;
   gap: 5px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .mp-player-color {
@@ -534,6 +544,10 @@ a.mobile-menu-item {
 }
 
 .mp-player-car {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   color: #94a3b8;
 }
@@ -2787,6 +2801,31 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
 .f1-tower-rows {
   display: flex;
   flex-direction: column;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* A phone: five rows or so, the rest by scrolling, and the track stays in view */
+.f1-tower.mobile .f1-tower-rows {
+  max-height: min(172px, calc(100dvh - 230px));
+}
+
+/* Nine players and more: time and gap side by side, so that all sixteen fit on a laptop */
+.f1-tower.crowded .f1-tower-row {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.f1-tower.crowded .f1-time-col {
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.f1-tower.crowded.mobile .f1-delta {
+  display: none;
 }
 
 .f1-tower-row {
@@ -2795,6 +2834,7 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
   row-gap: 0;
   align-items: center;
   gap: 7px;
+  flex-shrink: 0;
   padding: 5px 10px 5px 7px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 12px;

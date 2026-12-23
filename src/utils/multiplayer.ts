@@ -1,3 +1,5 @@
+import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClock } from '../traffic/trafficSim';
+import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
 import type { RigPacket } from './trailer';
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
@@ -24,15 +26,19 @@ import {
 import { createRateLimiter, sanitizeChatText } from './chat';
 import { readSectorStats, type SectorStats } from './lapSplits';
 import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
+import { carTag, decodeEntries, encodeCar, encodePose, JumpCounter, type SampleTiming } from './netCodec';
+import type { Playback } from './netPlayback';
+import { RELAY_TICK_MS, StateRelay } from './netRelay';
 
 export { sanitizeRoomCode };
 
-export const MAX_MULTIPLAYER_PLAYERS = 8;
+export const MAX_MULTIPLAYER_PLAYERS = 16;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
 // v4: `player_pose` packets (player presence, playerPresence.ts) + PeerJS media calls (voice chat).
 // v5: `env_state` (host time of day & weather).
 // v6: `join` carries clientId + build version; `version_mismatch`, `room_closed`, `replaced`; room reconnect.
+// Positions went binary (netCodec.ts) without a bump: `join` already turns other builds away, with a message.
 const PEER_PREFIX = 'smardzow-hala-v6-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Reloaded host: how long to keep trying to get its room's peer id back from the signaling server */
@@ -48,6 +54,13 @@ const ATTEMPT_TIMEOUT_MS = 6_000;
 /** Guests retry quickly (each attempt already waits on the server); the host backs off further */
 const GUEST_RETRY_MAX_MS = 1_500;
 const HOST_RETRY_MAX_MS = 4_000;
+/**
+ * Positions have a channel of their own next to PeerJS's: unordered, never repeated. Both ends open it under
+ * this number, so PeerJS (which takes any announced channel for its own) does not notice.
+ */
+const STATE_CHANNEL_ID = 100;
+/** More than this still waiting to go out (bytes): skip this position, a newer one follows */
+const STATE_BACKLOG = 2500;
 /** Peer errors after which a reloaded host simply tries again (old peer not expired yet, flaky net) */
 const HOST_RETRYABLE_ERRORS = new Set([
   'unavailable-id',
@@ -73,6 +86,8 @@ export interface MultiplayerPlayer extends SectorStats {
   /** The car this player is a passenger in; never together with `carId` */
   ride?: Ride | null;
   isHost: boolean;
+  /** Number standing for this player in position packets, given by the host */
+  slot?: number;
   /** Best full lap time on Tor Krzywa (ms) */
   bestLapMs?: number | null;
   /** Most recent completed full lap time (ms) */
@@ -92,6 +107,7 @@ export interface LapStats extends SectorStats {
   timingActive: boolean;
 }
 
+/** One car's position, as handed to and received from the manager. On the wire: netCodec.ts */
 export interface CarStatePacket {
   type: 'car_state';
   peerId: string;
@@ -121,21 +137,10 @@ export interface CarStatePacket {
 }
 
 /**
- * `limiter`: 1 while bouncing off the rev limiter (far too quick for 20 packets a second).
+ * `limiter`: 1 while bouncing off the rev limiter (far too quick for 30 packets a second).
  * `pops`: running count of exhaust bangs modulo 256. Older builds send only the first three.
  */
 export type RemoteEngineTuple = [gear: number, rpm: number, load: number, limiter?: 0 | 1, pops?: number];
-
-/**
- * Turning speed after a car_state packet (rad/s). Not on the wire: heading change over the packets' nominal
- * rhythm, since arrival times jitter. Between packets the car keeps turning at this speed.
- */
-export function stepYawRate(rate: number, prevRotY: number, rotY: number, sinceLastMs: number): number {
-  if (sinceLastMs > 250) return 0;
-  const turn = Math.atan2(Math.sin(rotY - prevRotY), Math.cos(rotY - prevRotY));
-  const raw = Math.max(-4, Math.min(4, turn / Math.max(0.05, Math.min(0.1, sinceLastMs / 1000))));
-  return rate + (raw - rate) * 0.5;
-}
 
 /** Untrusted `engine` field of a car_state packet -> clean values, or null (then the sound guesses) */
 export function sanitizeRemoteEngine(raw: unknown): RemoteEngineTuple | null {
@@ -169,10 +174,13 @@ export type ChatSendResult = 'sent' | 'rate_limited' | 'offline';
 export interface RemoteCarLiveState {
   peerId: string;
   carId: string;
+  /** Where the newest packet has it */
   targetX: number;
   targetZ: number;
   targetRotY: number;
   targetSteer: number;
+  /** Where it is drawn, moved every frame by RemoteCarsAnimator from `playback` */
+  playback: Playback;
   interpX: number;
   interpZ: number;
   interpRotY: number;
@@ -184,8 +192,6 @@ export interface RemoteCarLiveState {
   wheelSlip?: number[];
   vx: number;
   vz: number;
-  /** Turning speed (rad/s) estimated from the packets; see stepYawRate */
-  yawRate: number;
   speed: number;
   /** Sender's gear, rpm and load; null from older builds */
   engine: RemoteEngineTuple | null;
@@ -206,7 +212,8 @@ type WireMessage =
   | { type: 'room_closed' }
   /** Host -> guest: the same player (clientId) joined again from another tab; this one is dropped */
   | { type: 'replaced' }
-  | { type: 'claim_car'; carId: string | null }
+  /** `last`: where exactly the car being left stands (its last position packet may not have made it) */
+  | { type: 'claim_car'; carId: string | null; last?: { x: number; z: number; rotY: number } }
   /** Guest -> host: get in as a passenger; the host picks the seat and answers with the roster */
   | { type: 'claim_seat'; carId: string }
   | { type: 'seat_rejected'; carId: string }
@@ -240,14 +247,17 @@ type WireMessage =
   | { type: 'car_damage_all'; data: unknown }
   /** A player rammed a car somebody else drives (-> host -> that car's driver) */
   | { type: 'car_hit'; carId: string; data: unknown }
-  | CarStatePacket
-  | PlayerPosePacket
   /** Lift buttons (liftMotion.ts owns both): the holder tells the host, the host tells everybody */
   | LiftMotionPacket
   | LiftStatePacket
   | PlayerKnockdownPacket
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
-  | { type: 'chat'; text: string; peerId?: string; nickname?: string };
+  | { type: 'chat'; text: string; peerId?: string; nickname?: string }
+  /**
+   * Street traffic: cars off their timetable (from the player who decides about them; the host passes them on) and,
+   * from the host, its clock and whether there is traffic at all. Older builds ignore it
+   */
+  | { type: 'traffic'; clock?: number; on?: boolean; cars?: unknown };
 
 /** Hall layout as sent over the wire. Untrusted: run it through sanitizeLayoutPayload before use. */
 export interface RemoteLayout {
@@ -290,7 +300,7 @@ export interface MultiplayerCallbacks {
    */
   onStatusChange: (status: MultiplayerStatus, message?: string | null, takenCode?: string) => void;
   onRosterChange: (players: MultiplayerPlayer[], localPeerId: string | null, roomCode: string | null) => void;
-  onRemoteCarState: (packet: CarStatePacket) => void;
+  onRemoteCarState: (packet: CarStatePacket, timing: SampleTiming) => void;
   onRemoteCarReleased: (carId: string, x?: number, z?: number, rotY?: number) => void;
   onClaimRejected: (carId: string, ownerNickname: string) => void;
   /** No free passenger seat in that car (or no such car) */
@@ -338,7 +348,10 @@ export function buildRoomShareUrl(roomCode: string): string {
 }
 
 /**
- * Serverless WebRTC P2P multiplayer manager powered by PeerJS (star topology: 1 Host + up to 7 Guests = 8 players).
+ * Serverless WebRTC P2P multiplayer manager powered by PeerJS (star topology: 1 Host + up to 15 Guests = 16 players).
+ *
+ * Two channels per guest: PeerJS's reliable one for everything that must arrive, and a lossy one for positions,
+ * which the host passes on to each guest as often as that guest needs them (netTiers.ts, netRelay.ts).
  *
  * Reloads don't break the room: the host comes back under the same peer id (retrying while the
  * signaling server still holds the old one), guests wait for it and reconnect on their own, and a
@@ -375,7 +388,13 @@ export class MultiplayerManager {
   /** Voice chat: a player in the room opened a media call to us */
   private callHandler: ((call: MediaConnection) => void) | null = null;
   /** Player presence: a `player_pose` arrived (raw; sanitize before use) */
-  private poseHandler: ((packet: PlayerPosePacket) => void) | null = null;
+  private poseHandler: ((packet: PlayerPosePacket, timing: SampleTiming) => void) | null = null;
+  private stateChannels = new WeakMap<DataConnection, RTCDataChannel>();
+  /** Host: newest positions, on their way to the guests */
+  private relay = new StateRelay();
+  private relayTimer: ReturnType<typeof setInterval> | null = null;
+  private carJumps = new JumpCounter();
+  private poseJumps = new JumpCounter();
   private damageHandler: DamageSyncHandler | null = null;
 
   /** Knockdowns: a player was hit by a car (raw; sanitize before use) */
@@ -390,20 +409,55 @@ export class MultiplayerManager {
     this.callbacks = callbacks;
   }
 
-  /** Host: env_state heartbeat timer + settings-change subscription */
+  /** Host: env_state heartbeat + settings-change subscription, and the relay's tick */
   private envTimer: ReturnType<typeof setInterval> | null = null;
   private envUnsub: (() => void) | null = null;
 
-  private startEnvBroadcast(): void {
-    this.stopEnvBroadcast();
+  private startHostTimers(): void {
+    this.stopHostTimers();
     const send = () => this.broadcastFromHost({ type: 'env_state', env: getEnvStatePayload() });
     this.envTimer = setInterval(send, 4000);
     this.envUnsub = onEnvSettingsChange(send);
+    this.relayTimer = setInterval(() => this.flushRelay(), RELAY_TICK_MS);
+    const sendTraffic = () => this.broadcastFromHost(this.hostTraffic());
+    this.trafficHeartbeat = setInterval(sendTraffic, 4000);
+    this.trafficUnsub = subscribeTraffic(sendTraffic);
+    this.startTraffic();
   }
 
-  private stopEnvBroadcast(): void {
+  private trafficHeartbeat: ReturnType<typeof setInterval> | null = null;
+  private trafficTimer: ReturnType<typeof setInterval> | null = null;
+  private trafficUnsub: (() => void) | null = null;
+
+  private hostTraffic(): WireMessage {
+    return { type: 'traffic', clock: trafficClock(), on: isTrafficOn() };
+  }
+
+  /** Tells the others about the cars we decide about; a guest starts once the host has shown it knows of traffic */
+  private startTraffic(): void {
+    this.trafficTimer ??= setInterval(() => {
+      const cars = this.localPeerId ? takeReports(this.localPeerId) : [];
+      if (!cars.length) return;
+      if (this.isHost) this.broadcastFromHost({ type: 'traffic', cars });
+      else if (this.hostConn?.open) this.hostConn.send({ type: 'traffic', cars } satisfies WireMessage);
+    }, 250);
+  }
+
+  private stopTraffic(): void {
+    if (this.trafficHeartbeat) clearInterval(this.trafficHeartbeat);
+    if (this.trafficTimer) clearInterval(this.trafficTimer);
+    this.trafficHeartbeat = this.trafficTimer = null;
+    this.trafficUnsub?.();
+    this.trafficUnsub = null;
+    setTrafficClock(null);
+  }
+
+  private stopHostTimers(): void {
+    this.stopTraffic();
     if (this.envTimer) clearInterval(this.envTimer);
     this.envTimer = null;
+    if (this.relayTimer) clearInterval(this.relayTimer);
+    this.relayTimer = null;
     this.envUnsub?.();
     this.envUnsub = null;
   }
@@ -459,7 +513,7 @@ export class MultiplayerManager {
     else this.damageHandler?.onCarHit(data);
   }
 
-  public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket) => void) | null): void {
+  public setPlayerPoseHandler(handler: ((packet: PlayerPosePacket, timing: SampleTiming) => void) | null): void {
     this.poseHandler = handler;
   }
 
@@ -528,6 +582,7 @@ export class MultiplayerManager {
     const code = resume ? sanitizeRoomCode(resume.roomCode) : custom || generateRoomCode(6);
     this.usesCustomCode = Boolean(custom);
     this.roomCode = code;
+    enterTrafficRoom(code, true);
     this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
     if (resume) {
       this.reconnectDeadline = Date.now() + HOST_RECLAIM_MS;
@@ -562,6 +617,7 @@ export class MultiplayerManager {
     if (!opts?.resume) clearRoomSession();
     this.isHost = false;
     this.roomCode = code;
+    enterTrafficRoom(code, false);
     this.localNickname = nickname.trim() || 'Gracz';
     if (opts?.resume) {
       this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
@@ -596,7 +652,7 @@ export class MultiplayerManager {
     // The TTL of the stored room counts from the moment the page was left
     if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
-    this.stopEnvBroadcast();
+    this.stopHostTimers();
     this.clearRetryTimers();
     this.teardownPeer();
   }
@@ -607,7 +663,9 @@ export class MultiplayerManager {
       return this.hostProcessClaim(this.localPeerId, carId);
     }
     if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ type: 'claim_car', carId } satisfies WireMessage);
+      const mine = this.players.find((p) => p.peerId === this.localPeerId)?.carId;
+      const last = mine ? this.lastKnownCarPose.get(mine) : undefined;
+      this.hostConn.send({ type: 'claim_car', carId, ...(last ? { last } : null) } satisfies WireMessage);
       return true;
     }
     return false;
@@ -624,19 +682,90 @@ export class MultiplayerManager {
   }
 
   public sendCarState(state: Omit<CarStatePacket, 'type' | 'peerId'>): void {
-    if (!this.localPeerId) return;
-    const packet: CarStatePacket = {
-      type: 'car_state',
-      peerId: this.localPeerId,
-      ...state,
-    };
+    if (!this.localPeerId || !Number.isFinite(state.x) || !Number.isFinite(state.z)) return;
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
+    const now = performance.now();
+    const jump = this.carJumps.next(state.carId, state.x, state.z, now);
+    this.sendState('car', encodeCar(state.carId, state, Math.round(now), jump), state, jump);
+  }
 
+  // === Positions ===
+
+  private sendState(kind: 'car' | 'pose', bytes: Uint8Array<ArrayBuffer>, at: { x: number; z: number }, jump: number): void {
     if (this.isHost) {
-      this.broadcastFromHost(packet);
-    } else if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send(packet);
+      const me = this.players.find((p) => p.peerId === this.localPeerId);
+      // Between getting out and the scene noticing, a car that is no longer ours may still report
+      if (!me || (kind === 'car' && !me.carId)) return;
+      this.relay.note(me.peerId, me.slot ?? 0, kind, bytes, at, jump);
+      this.flushRelay();
+    } else if (this.hostConn?.open) {
+      this.postState(this.hostConn, bytes);
     }
+  }
+
+  private openStateChannel(conn: DataConnection, onState: (raw: unknown) => void): void {
+    try {
+      const channel = conn.peerConnection.createDataChannel('state', {
+        negotiated: true, id: STATE_CHANNEL_ID, ordered: false, maxRetransmits: 0,
+      });
+      channel.binaryType = 'arraybuffer';
+      channel.onmessage = (e) => onState(e.data);
+      this.stateChannels.set(conn, channel);
+    } catch {
+      // Then positions travel with everything else
+    }
+  }
+
+  /** False: not now, the line is busy */
+  private postState(conn: DataConnection, bytes: Uint8Array<ArrayBuffer>): boolean {
+    const own = this.stateChannels.get(conn);
+    const ready = own?.readyState === 'open';
+    const channel = ready ? own : conn.dataChannel;
+    if (!conn.open || !channel || channel.bufferedAmount > STATE_BACKLOG) return false;
+    try {
+      if (ready) own.send(bytes);
+      else conn.send(bytes);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Host: send out what is due. Called by a timer and by every position that comes in, because timers of a
+   * tab in the background run only once a second.
+   */
+  private flushRelay(): void {
+    const guests = this.players.filter((p) => !p.isHost).map((p) => p.peerId);
+    this.relay.flush(performance.now(), guests, (to, bytes) => {
+      const conn = this.guestConns.get(to);
+      return conn ? this.postState(conn, bytes) : false;
+    });
+  }
+
+  /** Positions from `senderId` (host) or from the host about anybody (guest: `senderId` null). Untrusted */
+  private receiveState(raw: unknown, senderId: string | null): void {
+    if (!(raw instanceof ArrayBuffer) && !ArrayBuffer.isView(raw)) return;
+    for (const entry of decodeEntries(raw)) {
+      const player = this.players.find((p) => (senderId ? p.peerId === senderId : p.slot === entry.slot));
+      if (!player || player.peerId === this.localPeerId) continue;
+      const { peerId, carId } = player;
+      if (entry.kind === 'pose') {
+        this.poseHandler?.({ type: 'player_pose', peerId, ...entry.pose }, entry);
+        if (senderId) this.relay.note(peerId, player.slot ?? 0, 'pose', entry.bytes, entry.pose, entry.jump);
+        continue;
+      }
+      // Late packets: the car has been left or taken by somebody else in the meantime
+      if (!carId || carTag(carId) !== entry.tag) continue;
+      const { car } = entry;
+      if (car.rig && !car.rig[0]) car.rig[0] = carId;
+      if (senderId) {
+        this.lastKnownCarPose.set(carId, { x: car.x, z: car.z, rotY: car.rotY });
+        this.relay.note(peerId, player.slot ?? 0, 'car', entry.bytes, car, entry.jump);
+      }
+      this.callbacks.onRemoteCarState({ type: 'car_state', peerId, carId, ...car }, entry);
+    }
+    if (senderId) this.flushRelay();
   }
 
   /** We were hit by a car: everyone plays the same flight. See playerKnockdown.ts */
@@ -653,12 +782,9 @@ export class MultiplayerManager {
   /** Local player's pose (host relays guests' poses to everyone else). See playerPresence.ts */
   public sendPlayerPose(pose: Omit<PlayerPose, 'peerId'>): void {
     if (!this.localPeerId || !this.roomCode) return;
-    const packet: PlayerPosePacket = { type: 'player_pose', peerId: this.localPeerId, ...pose };
-    if (this.isHost) {
-      this.broadcastFromHost(packet);
-    } else if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send(packet);
-    }
+    const now = performance.now();
+    const jump = this.poseJumps.next(pose.mode, pose.x, pose.z, now);
+    this.sendState('pose', encodePose(pose, Math.round(now), jump), pose, jump);
   }
 
   /** Publish local player's Tor Poznań lap timing stats to the room leaderboard */
@@ -751,8 +877,9 @@ export class MultiplayerManager {
    * `destroyDelayMs`: keep the old peer alive that long so queued messages still go out.
    */
   public disconnect(destroyDelayMs = 0): void {
-    this.stopEnvBroadcast();
+    this.stopHostTimers();
     clearHostEnvState();
+    leaveTrafficRoom();
     this.damageHandler?.onRoleChange(null);
     this.clearRetryTimers();
     this.teardownPeer(destroyDelayMs);
@@ -761,6 +888,7 @@ export class MultiplayerManager {
     this.localPeerId = null;
     this.players = [];
     this.lastKnownCarPose.clear();
+    this.relay.clear();
     this.layoutRev = 0;
     this.editSeq = 0;
     this.editAcks = {};
@@ -857,13 +985,14 @@ export class MultiplayerManager {
           nickname: this.localNickname,
           carId: null,
           isHost: true,
+          slot: 0,
         },
       ];
       saveRoomSession({ roomCode: code, role: 'host', nickname: this.localNickname, layoutRev: this.layoutRev });
       this.persistHostLayout(this.callbacks.getLocalLayout());
       this.callbacks.onStatusChange('connected', null);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
-      this.startEnvBroadcast();
+      this.startHostTimers();
       this.damageHandler?.onRoleChange('host');
     });
 
@@ -949,6 +1078,7 @@ export class MultiplayerManager {
   private handleHostIncoming(conn: DataConnection, msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     const senderId = conn.peer;
+    this.receiveState(msg, senderId);
 
     if (msg.type === 'join') {
       if (msg.version !== APP_VERSION) {
@@ -996,6 +1126,10 @@ export class MultiplayerManager {
           nickname: nick,
           carId: null,
           isHost: false,
+          slot: this.freeSlot(),
+        });
+        this.openStateChannel(conn, (raw) => {
+          if (this.guestConns.get(senderId) === conn) this.receiveState(raw, senderId);
         });
       }
       this.broadcastRoster();
@@ -1009,6 +1143,7 @@ export class MultiplayerManager {
         liftHeight: 0,
       } satisfies WireMessage);
       conn.send({ type: 'env_state', env: getEnvStatePayload() } satisfies WireMessage);
+      conn.send(this.hostTraffic());
       if (this.damageHandler) {
         conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
       }
@@ -1024,6 +1159,9 @@ export class MultiplayerManager {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       this.hostRouteCarHit(msg.carId, msg.data);
     } else if (msg.type === 'claim_car') {
+      const left = this.players.find((p) => p.peerId === senderId)?.carId;
+      const { x, z, rotY } = msg.last ?? {};
+      if (left && [x, z, rotY].every(Number.isFinite)) this.lastKnownCarPose.set(left, { x: x!, z: z!, rotY: rotY! });
       const ok = this.hostProcessClaim(senderId, msg.carId);
       if (!ok && msg.carId) {
         const owner = this.players.find((p) => p.carId === msg.carId);
@@ -1038,19 +1176,6 @@ export class MultiplayerManager {
       if (!this.hostProcessSeat(senderId, msg.carId)) {
         conn.send({ type: 'seat_rejected', carId: msg.carId } satisfies WireMessage);
       }
-    } else if (msg.type === 'car_state') {
-      const player = this.players.find((p) => p.peerId === senderId);
-      if (!player || player.carId !== msg.carId) return;
-      const packet: CarStatePacket = { ...msg, peerId: senderId };
-      this.lastKnownCarPose.set(packet.carId, { x: packet.x, z: packet.z, rotY: packet.rotY });
-      this.callbacks.onRemoteCarState(packet);
-      // Relay to all OTHER guests
-      this.broadcastFromHost(packet, senderId);
-    } else if (msg.type === 'player_pose') {
-      if (!this.players.some((p) => p.peerId === senderId)) return;
-      const packet: PlayerPosePacket = { ...msg, peerId: senderId };
-      this.poseHandler?.(packet);
-      this.broadcastFromHost(packet, senderId);
     } else if (msg.type === 'lift_motion') {
       if (this.players.some((p) => p.peerId === senderId)) this.callbacks.onLiftMotion(senderId, msg);
     } else if (msg.type === 'player_knockdown') {
@@ -1058,6 +1183,13 @@ export class MultiplayerManager {
       const packet: PlayerKnockdownPacket = { ...msg, peerId: senderId };
       this.knockdownHandler?.(packet);
       this.broadcastFromHost(packet, senderId);
+    } else if (msg.type === 'traffic') {
+      if (!this.players.some((p) => p.peerId === senderId)) return;
+      // Only the cars: the clock and the switch are the host's own
+      const cars = sanitizeReports(msg.cars);
+      if (!cars.length || !isTrafficOn()) return;
+      applyReports(cars);
+      this.broadcastFromHost({ type: 'traffic', cars }, senderId);
     } else if (msg.type === 'chat') {
       if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
     } else if (msg.type === 'lap_update') {
@@ -1096,6 +1228,12 @@ export class MultiplayerManager {
     }
   }
 
+  private freeSlot(): number {
+    let slot = 0;
+    while (this.players.some((p) => p.slot === slot)) slot++;
+    return slot;
+  }
+
   private hostProcessClaim(peerId: string, carId: string | null): boolean {
     const player = this.players.find((p) => p.peerId === peerId);
     if (!player) return false;
@@ -1110,6 +1248,7 @@ export class MultiplayerManager {
     player.ride = null; // one place per player
 
     if (prevCarId && prevCarId !== carId) {
+      this.relay.dropCar(peerId);
       const pose = this.lastKnownCarPose.get(prevCarId);
       this.broadcastFromHost({
         type: 'car_released',
@@ -1145,6 +1284,7 @@ export class MultiplayerManager {
     if (conn && current && current !== conn) return;
     this.guestConns.delete(peerId);
     this.guestClientIds.delete(peerId);
+    this.relay.forget(peerId);
     this.guestChatLimit.forget(peerId);
     delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
@@ -1239,6 +1379,9 @@ export class MultiplayerManager {
       this.layoutRev = 0;
       this.editSeq = 0;
       this.damageHandler?.onRoleChange('guest');
+      this.openStateChannel(conn, (raw) => {
+        if (this.hostConn === conn) this.receiveState(raw, null);
+      });
       conn.send({
         type: 'join',
         nickname: this.localNickname,
@@ -1331,22 +1474,18 @@ export class MultiplayerManager {
 
   private handleGuestIncoming(msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
+    this.receiveState(msg, null);
     if (msg.type === 'roster') {
       if (!Array.isArray(msg.players)) return;
       this.players = msg.players.map((p) => ({
         ...p,
         ride: p.carId ? null : sanitizeRide(p.ride),
+        slot: Number.isInteger(p.slot) ? p.slot : undefined,
         ...readSectorStats(p),
         ...(p.poznan ? { poznan: { ...p.poznan, ...readSectorStats(p.poznan) } } : {}),
       }));
       if (this.roomCode) touchRoomSession(this.roomCode);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, msg.roomCode);
-    } else if (msg.type === 'car_state') {
-      if (msg.peerId === this.localPeerId) return;
-      this.callbacks.onRemoteCarState(msg);
-    } else if (msg.type === 'player_pose') {
-      if (msg.peerId === this.localPeerId) return;
-      this.poseHandler?.(msg);
     } else if (msg.type === 'lift_state') {
       this.callbacks.onLiftState(msg);
     } else if (msg.type === 'chat') {
@@ -1402,6 +1541,11 @@ export class MultiplayerManager {
     } else if (msg.type === 'env_state') {
       // Host is authoritative for time of day & weather (sanitized in envState)
       applyHostEnvState(msg.env);
+    } else if (msg.type === 'traffic') {
+      if (typeof msg.clock === 'number' && Number.isFinite(msg.clock) && msg.clock > 0 && msg.clock < 1e11) setTrafficClock(msg.clock);
+      if (typeof msg.on === 'boolean') applyHostTraffic(msg.on);
+      if (msg.cars !== undefined) applyReports(sanitizeReports(msg.cars));
+      this.startTraffic();
     } else if (msg.type === 'layout') {
       // Defensive: never go back to an older revision
       if (typeof msg.rev !== 'number' || msg.rev < this.layoutRev) return;

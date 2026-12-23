@@ -495,7 +495,8 @@ export function setLineSpeed(v: number): void {
 /** [towing car, its x, z, rotation, trailer's rotation] */
 export type RigPacket = [string, number, number, number, number];
 
-const RIG_TIMEOUT_MS = 1500;
+/** Someone far away is heard of twice a second, and packets get lost */
+const RIG_TIMEOUT_MS = 2500;
 let remote: { towId: string; x: number; z: number; rotY: number; yaw: number; at: number } | null = null;
 
 export function receiveRig(raw: unknown): void {

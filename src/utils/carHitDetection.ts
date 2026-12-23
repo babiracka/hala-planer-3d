@@ -3,6 +3,8 @@ import { bogdanRuntime } from './bogdanShuttle';
 import type { DriftFxFrameData } from './driftPhysics';
 import { clampWalkthroughPosition } from './geometry';
 import type { RemoteCarLiveState } from './multiplayer';
+import { forTrafficNear } from '../traffic/trafficSim';
+import { localPlayerPose } from './playerPresence';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
 /**
@@ -19,8 +21,6 @@ export const HIT_MIN_SPEED = 2.5;
 const PUSH_MIN_SPEED = 0.15;
 /** A remote driver silent for this long no longer hits anyone: the last known speed is stale */
 const REMOTE_STALE_MS = 400;
-/** Remote cars are taken where they are now, not where the smoothed mesh lags behind (s) */
-const MAX_EXTRAPOLATION_S = 0.12;
 
 export interface CarThreat {
   id: string;
@@ -118,10 +118,9 @@ export function updateCarThreats(
         }
       }
       if (!spec) continue;
-      const lead = Math.min(age / 1000, MAX_EXTRAPOLATION_S);
       report(
         rc.carId, spec.width, spec.length,
-        rc.targetX + rc.vx * lead, rc.targetZ + rc.vz * lead, rc.targetRotY,
+        rc.interpX, rc.interpZ, rc.interpRotY, // where one sees it
         rc.vx, rc.vz, delta
       );
     }
@@ -134,6 +133,8 @@ export function updateCarThreats(
   if (rig.exists && rig.stillFor === 0) {
     report('trailer', TRAILER_W, TRAILER_L, rig.x, rig.z, rig.yaw, rig.vx, rig.vz, delta);
   }
+  const me = localPlayerPose;
+  forTrafficNear(me.x, me.z, 60, (c) => { report(c.id, c.width, c.length, c.x, c.z, c.yaw, c.vx, c.vz, delta); });
   for (const t of threats.values()) if (t.frame !== frame) threats.delete(t.id);
 }
 

@@ -17,6 +17,12 @@ export const PLAYER_PALETTE = [
   '#ff8f1f', // orange
   '#1b2a6b', // navy
   '#9b5d3a', // brown
+  '#3fc1e0', // cyan
+  '#8c1c2f', // burgundy
+  '#c5d86d', // lime
+  '#5d6d7e', // slate
+  '#c9a6e8', // lilac
+  '#f2e3c6', // cream
 ] as const;
 
 function hashString(s: string): number {
