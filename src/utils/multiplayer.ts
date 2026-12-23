@@ -1060,6 +1060,12 @@ export class MultiplayerManager {
 
     peer.on('open', (id) => {
       if (this.peer !== peer) return;
+      // Signaling can reopen on the same Peer while the room's data channels stay alive.
+      if (this.localPeerId === id && this.race) {
+        this.callbacks.onStatusChange('connected', null);
+        this.callbacks.onRaceState?.(this.race.snapshot());
+        return;
+      }
       this.clearRetryTimers();
       this.reconnectDeadline = 0;
       this.retryAttempt = 0;

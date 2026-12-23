@@ -167,3 +167,26 @@ test('drag requires a forward crossing within the lane', () => {
   host.sample('a', 'a', p(410), 20, 9000, 0);
   assert.equal(state().phase, 'finished');
 });
+
+test('short jumps cannot reclaim the same burst allowance with each packet', () => {
+  for (const speed of [0, 80]) {
+    const { host, state, stage, act } = lobby();
+    stage('a');
+    assert.equal(act('host', 'start'), null);
+    for (let i = 1; i <= 24; i++) host.sample('a', 'a', p(5 * i), speed, 3000 + 33 * i, 0);
+    assert.equal(state().drivers[0].status, 'dnf');
+    assert.equal(state().drivers[0].passed, 0);
+  }
+});
+
+test('host allows delayed samples to arrive in a burst after packet loss', () => {
+  const { host, state, stage, act } = lobby();
+  stage('a');
+  assert.equal(act('host', 'start'), null);
+  // 80 m/s. Only every third 30 Hz packet arrives, with consecutive arrivals bunched together.
+  for (let i = 1; i <= 7; i++) {
+    host.sample('a', 'a', p(16 * i - 8), 80, 3000 + i * 200 - 1, 0);
+    host.sample('a', 'a', p(16 * i), 80, 3000 + i * 200, 0);
+  }
+  assert.equal(state().drivers[0].status, 'finished');
+});

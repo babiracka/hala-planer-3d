@@ -129,11 +129,19 @@ function dragEntry(a: RacePoint, b: RacePoint, start: RacePoint, finish: RacePoi
   return Math.abs(side) <= GATE_RADIUS ? t : null;
 }
 
-// Match netCodec's jump threshold, tightening it for slow cars. A few metres of slack
-// accommodate packets delivered in a burst, even when the host timestamps coincide.
-function jumped(a: Sample, b: Sample, elapsedMs: number): boolean {
-  const maxSpeed = Math.min(120, Math.max(a.speed, b.speed) * 1.5 + 10);
-  return a.jump !== b.jump || distance(a, b) > 6 + maxSpeed * Math.min(1, elapsedMs / 1000);
+interface GridEntry {
+  start: Sample;
+  spareMetres: number;
+}
+
+// Only host time replenishes the travel allowance. Bank up to 150 ms for packets
+// arriving together, without giving a fresh distance bonus to every sample.
+function jumped(grid: GridEntry, a: Sample, b: Sample, elapsedMs: number): boolean {
+  const maxSpeed = Math.min(120, Math.max(a.speed, b.speed) * 1.5 + 1);
+  const burst = 0.15 * maxSpeed;
+  const available = Math.min(burst, grid.spareMetres) + maxSpeed * Math.min(1, elapsedMs / 1000);
+  grid.spareMetres = Math.min(burst, available - distance(a, b));
+  return a.jump !== b.jump || grid.spareMetres < 0;
 }
 
 const rank = { finished: 0, racing: 1, joined: 2, dnf: 3, falseStart: 4 };
@@ -142,7 +150,7 @@ let round = 0;
 export class RaceHost {
   private race: RaceState | null = null;
   private samples = new Map<string, Sample>();
-  private grid = new Map<string, Sample>();
+  private grid = new Map<string, GridEntry>();
 
   get active(): boolean {
     return !!this.race;
@@ -199,7 +207,7 @@ export class RaceHost {
         race.startAt = now + 3000;
         for (const d of race.drivers) {
           const start = this.samples.get(d.peerId)!;
-          this.grid.set(d.peerId, start);
+          this.grid.set(d.peerId, { start, spareMetres: 6 });
           if (race.route.mode === 'drag') d.dragFinish = laneFinish(race.route, start);
           d.distance = distance(start, d.dragFinish ?? nextTarget(race.route, 0));
         }
@@ -273,13 +281,14 @@ export class RaceHost {
       this.stage(d, race.route, now);
       return;
     }
-    const start = this.grid.get(peerId)!;
+    const grid = this.grid.get(peerId)!;
+    const { start } = grid;
     const since = Math.max(prev?.at ?? now, race.startAt);
     if (!prev || carId !== d.carId || now - prev.at > 5000 || now - race.startAt > MAX_TIME) {
       d.status = 'dnf';
     } else if (now < race.startAt) {
       if (current.speed > STATIONARY || distance(start, current) > 0.5 || current.jump !== start.jump) d.status = 'falseStart';
-    } else if (jumped(prev, current, now - since)) {
+    } else if (jumped(grid, prev, current, now - since)) {
       d.status = 'dnf';
     } else {
       this.progress(d, race, start, prev, current, since);
