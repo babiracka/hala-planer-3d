@@ -598,6 +598,18 @@ export interface DriftCarState extends SuspensionState {
   impactDirZ: number;
   impactOtherId: string | null;
   impactKind: ImpactMaterial;
+  /** Vertical jump height above the road from speed bumps (m, 0..0.5) */
+  airHeight: number;
+  /** Vertical jump velocity (m/s) */
+  airVy: number;
+  /** Peak height reached during current jump (m) */
+  airPeakHeight: number;
+  /** Cooldown before next speed-bump launch (s) */
+  bumpCooldown: number;
+  /** Underbody scrape intensity on speed bumps for lowered cars (0..1) */
+  bumpScrape: number;
+  /** One-shot landing impact loudness (0..1, consumed by CarAudio) */
+  bumpLandingImpact: number;
 }
 
 export function createInitialDriftState(
@@ -640,6 +652,12 @@ export function createInitialDriftState(
     impactDirZ: 0,
     impactOtherId: null,
     impactKind: 'concrete',
+    airHeight: 0,
+    airVy: 0,
+    airPeakHeight: 0,
+    bumpCooldown: 0,
+    bumpScrape: 0,
+    bumpLandingImpact: 0,
   };
 }
 
