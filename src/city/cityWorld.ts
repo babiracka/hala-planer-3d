@@ -1,5 +1,5 @@
 import { HALL_ELEVATION } from '../utils/geometry';
-import { areaAt, areaDistance, isLevel, isOldCircuit, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
+import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { furniture } from './furniture';
@@ -78,7 +78,6 @@ export function isCityReady(x: number, z: number, r: number): boolean {
 }
 
 function rasterAt(x: number, z: number): number {
-  if (isOldCircuit(x, z)) return R_GRASS;
   const ix = Math.floor(x / TILE_SIZE);
   const iz = Math.floor(z / TILE_SIZE);
   const key = tileKey(ix, iz);

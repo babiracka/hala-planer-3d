@@ -76,19 +76,12 @@ export const SITE_RECTS: ReadonlyArray<readonly [number, number, number, number]
   [60, 250, 235, 318], // west end of the race track with its paddock
 ];
 
-/**
- * Level meadow (height 0) where Tor Poznań used to stand, also cut out of the tiles of Wrocław. To be dropped, with
- * everything that uses it, as soon as those tiles are built again: the builder no longer leaves this place out.
- */
-export const OLD_CIRCUIT: readonly [number, number, number, number] = [-21966, 2190, -20466, 3860];
-
-/** Everything the tiles leave out: the hall's own map, the circuit and the place it was moved from */
-export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE, OLD_CIRCUIT];
+/** Everything the tiles leave out: the hall's own map and the circuit */
+export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE];
 export const isKept = (x: number, z: number): boolean => isOnSite(x, z) || isLevel(x, z);
 const within = (r: readonly [number, number, number, number], x: number, z: number): boolean => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
-export const isOldCircuit = (x: number, z: number): boolean => within(OLD_CIRCUIT, x, z);
 /** Ground of exactly height 0 away from the hall */
-export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z) || isOldCircuit(x, z);
+export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z);
 
 export function isOnSite(x: number, z: number): boolean {
   for (let i = 0; i < SITE_RECTS.length; i++) {

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { CameraMode } from '../types';
-import { OLD_CIRCUIT } from '../city/bounds';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { POZNAN_BOUNDS } from '../utils/poznanTrack';
@@ -31,7 +30,7 @@ function meadow(r: Rect): { geometry: THREE.BufferGeometry; x: number; z: number
 }
 
 /** The land the tiles leave out, and on it the circuit */
-const Land: React.FC<{ rect: Rect; circuit?: boolean }> = ({ rect, circuit = false }) => {
+const Land: React.FC<{ rect: Rect }> = ({ rect }) => {
   const a = useMemo(() => ({ mats: makeAwayMaterials(), grass: meadow(rect) }), [rect]);
   useEffect(() => {
     const m = a.mats;
@@ -47,7 +46,7 @@ const Land: React.FC<{ rect: Rect; circuit?: boolean }> = ({ rect, circuit = fal
   return (
     <>
       <mesh position={[a.grass.x, Y0, a.grass.z]} geometry={a.grass.geometry} material={a.mats.grass} receiveShadow />
-      {circuit && <Circuit mats={a.mats} />}
+      <Circuit mats={a.mats} />
     </>
   );
 };
@@ -64,13 +63,8 @@ const Nearby: React.FC<{ rect: Rect; on: boolean; children: React.ReactNode }> =
   return <group ref={ref} visible={false}>{built && children}</group>;
 };
 
-/** Tor Poznań, and the empty meadow where it stood before (see OLD_CIRCUIT) */
+/** Tor Poznań */
 export const PoznanWorld: React.FC<{ cameraMode: CameraMode }> = React.memo(({ cameraMode }) => {
   const on = cameraMode === 'walkthrough';
-  return (
-    <>
-      <Nearby rect={PLATE} on={on}><Land rect={PLATE} circuit /></Nearby>
-      <Nearby rect={OLD_CIRCUIT} on={on}><Land rect={OLD_CIRCUIT} /></Nearby>
-    </>
-  );
+  return <Nearby rect={PLATE} on={on}><Land rect={PLATE} /></Nearby>;
 });
