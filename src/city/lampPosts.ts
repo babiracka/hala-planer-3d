@@ -26,6 +26,8 @@ export class Posts {
   private requested = false;
   /** On phones every other one may be left out, for the eye and the bumper alike */
   private every = 1;
+  /** Told when a car knocks one over: the post at `i` of `l`, and the car */
+  onFell: ((l: Float64Array, i: number, c: MovingCar) => void) | null = null;
   /** Radius and half length at most */
   private readonly reach: number;
 
@@ -127,6 +129,7 @@ export class Posts {
         if (!this.inBox(l, i, c.x + ux * s, c.z + uz * s, cos, sin, hw, hl)) continue;
         if (!this.stands(l, i, c.y)) break;
         this.fallen.set(nameOf(l[i], l[i + 1]), { x: l[i], z: l[i + 1], since: now, yaw: Math.atan2(ux, uz), until: now + LIE, rising: false });
+        this.onFell?.(l, i, c);
         any = true;
         break;
       }
