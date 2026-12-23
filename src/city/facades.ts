@@ -248,6 +248,17 @@ const FRAGMENT = /* glsl */ `
     vec2 size = vec2(${(1 / COLS).toFixed(4)}, low ? 1.0 : 0.5);
     vec2 gx = dFdx(vFacade), gy = dFdy(vFacade);
     vec4 f = textureGrad(facades, vec3(vec2(vFacade.x, max(vFacade.y, 0.01)) * size, float(layer)), gx * size, gy * size);
+    // Windows, doors and shop fronts lie deeper than the wall: seen from the side, their edge covers a part of them.
+    // reliefAt and what it needs come with the pavement (paveTexture.ts)
+#ifdef CITY_RELIEF
+    if (paveRelief > 0.0 && f.a > 0.1 && reliefFar < 45.0) {
+      Relief r = reliefAt(reliefX, reliefY, gx, gy, vViewPosition / reliefFar, 2.0);
+      vec2 at = vFacade + r.slide * 0.14 * (1.0 - smoothstep(25.0, 45.0, reliefFar));
+      if (low) at.y = clamp(at.y, 0.01, 0.99);
+      vec4 deep = textureGrad(facades, vec3(at * size, float(layer)), gx * size, gy * size);
+      f = mix(f, mix(vec4(0.62, 0.61, 0.6, 0.0), deep, smoothstep(0.1, 0.35, deep.a)), smoothstep(0.1, 0.35, f.a));
+    }
+#endif
     diffuseColor.rgb *= f.rgb * mix(vColor.rgb, vec3(1.0), min(1.0, f.a * 2.0));
     // Each window has a light of its own; far away, where they merge, the average of all
     float share = low && (cityWall & 15) == ${GROUND.shops} ? 0.75 : 0.3;

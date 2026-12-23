@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { currentSky } from '../utils/skyQuality';
 import { LAYER, MESH_STEP, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
 
 /**
@@ -7,13 +8,17 @@ import { LAYER, MESH_STEP, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
  *
  * Every layer is a multiplier with a mean of exactly 1 (stored as 128): the hue comes from the vertex colours, and
  * the mipmaps fade to that flat colour with distance, so nothing shimmers. A vertex tells its layer by its alpha.
+ *
+ * The alpha of the texture is the height of the stone, 1 = its top: near the camera the view ray is followed down
+ * into the joints (parallax), and the sun falls on the slopes of the stones.
  */
 const SIZE = 256;
 /** Metres per repeat; has to divide the 500 m of a tile, or its edges would show */
 const REPEAT = 2.5;
 const MACRO_SIZE = 512;
 
-type Paint = (x: number, y: number, out: [number, number, number]) => void;
+/** Colour and height of a texel */
+type Paint = (x: number, y: number, out: [number, number, number, number]) => void;
 
 let seed = 23;
 const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -39,6 +44,7 @@ function stones(n: number, jitter: number, joint: number, depth: number, contras
     out[0] = v * (1 + best[3]);
     out[1] = v;
     out[2] = v * (1 - best[3]);
+    out[3] = edge * (2 - edge) * (1 - Math.min(0.35, d1 * d1 * 0.7)) * Math.min(1, 0.45 + best[2] * 0.5);
   };
 }
 
@@ -53,6 +59,7 @@ function pavers(): Paint {
     // Distance to the nearest joint, in short sides of a block
     const edge = Math.min(Math.min(x % 1, 1 - (x % 1)) * 2, Math.min(y % 1, 1 - (y % 1)));
     out[0] = out[1] = out[2] = tint[row * cols + (Math.floor(x) % cols)] * (0.62 + 0.38 * Math.min(1, edge / 0.12)) * (0.95 + random() * 0.1);
+    out[3] = Math.min(1, edge / 0.22) * (0.8 + 0.2 * Math.min(1, tint[row * cols + (Math.floor(x) % cols)]));
   };
 }
 
@@ -65,6 +72,7 @@ function slabs(cols: number, rows: number): Paint {
     const x = ((px + 0.5) / SIZE) * cols + (row & 1) * 0.5;
     const edge = Math.min(Math.min(x % 1, 1 - (x % 1)) * (SIZE / cols), Math.min(y % 1, 1 - (y % 1)) * (SIZE / rows)); // px
     out[0] = out[1] = out[2] = tint[row * cols + (Math.floor(x) % cols)] * (edge < 1 ? 0.6 : edge < 2 ? 0.86 : 1) * (0.93 + random() * 0.14);
+    out[3] = Math.min(1, edge / 2.5);
   };
 }
 
@@ -139,12 +147,13 @@ function paveTexture(): THREE.DataArrayTexture {
     [LAYER.kerb, (_x, _y, out) => { out[0] = out[1] = out[2] = 0.9 + random() * 0.2; }],
   ];
   const px = new Float32Array(SIZE * SIZE * 3);
-  const c: [number, number, number] = [1, 1, 1];
+  const c: [number, number, number, number] = [1, 1, 1, 1];
   for (const [layer, paint] of paints) {
     const sum = [0, 0, 0];
     for (let i = 0; i < SIZE * SIZE; i++) {
       paint(i % SIZE, Math.floor(i / SIZE), c);
       for (let k = 0; k < 3; k++) { px[i * 3 + k] = c[k]; sum[k] += c[k]; }
+      data[(layer * SIZE * SIZE + i) * 4 + 3] = Math.max(0, Math.min(1, c[3])) * 255;
     }
     for (let i = 0; i < SIZE * SIZE; i++) {
       for (let k = 0; k < 3; k++) data[(layer * SIZE * SIZE + i) * 4 + k] = Math.min(255, Math.round((px[i * 3 + k] * 128 * SIZE * SIZE) / sum[k]));
@@ -198,7 +207,40 @@ const WEAR: Record<number, [number, number, number, number]> = {
   [LAYER.grass]: [0.7, 0.55, 0, 0], [LAYER.earth]: [0.6, 0.5, 0, 0], [LAYER.kerb]: [0.2, 0.2, 0, 0],
 };
 
+/** Depth of the joints (m); layers without one stay flat */
+const DEPTH: Record<number, number> = { [LAYER.setts]: 0.03, [LAYER.gravel]: 0.022, [LAYER.pavers]: 0.009, [LAYER.walk]: 0.009, [LAYER.slabs]: 0.008 };
+
+const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+/** 0 = flat, 1 = few steps close by, 2 = full; read anew with every upload, as the tier may step down */
+const relief = { get value(): number { return phone || currentSky.tier === 'low' ? 0 : currentSky.tier === 'medium' ? 1 : 2; } };
+
+/** Shared with the facades: how a texture coordinate changes per metre along a surface, and where the view ray goes behind it */
+const RELIEF = `
+uniform float paveRelief;
+struct Relief { vec3 u; vec3 v; vec3 normal; vec2 slide; float cosine; };
+// px, py = screen derivatives of the position, gx, gy = of the texture coordinate; slide = its shift per metre of depth
+Relief reliefAt(vec3 px, vec3 py, vec2 gx, vec2 gy, vec3 toEye, float limit) {
+  Relief r;
+  r.normal = normalize(cross(px, py));
+  if (dot(r.normal, toEye) < 0.0) r.normal = -r.normal;
+  vec3 a = cross(py, r.normal), b = cross(r.normal, px);
+  float det = dot(px, a);
+  a /= det; b /= det;
+  r.u = a * gx.x + b * gy.x;
+  r.v = a * gx.y + b * gy.y;
+  r.cosine = max(dot(toEye, r.normal), 0.05);
+  vec3 way = r.normal - toEye / r.cosine;
+  way *= min(1.0, limit / max(length(way), 0.001));
+  r.slide = vec2(dot(r.u, way), dot(r.v, way));
+  return r;
+}`;
+
 const FRAGMENT = `#include <map_fragment>
+#ifdef CITY_RELIEF
+  vec3 reliefBump = vec3(0.0);
+  float reliefFar = length(vViewPosition);
+  vec3 reliefX = -dFdx(vViewPosition), reliefY = -dFdy(vViewPosition);
+#endif
   float paveLayer = floor(${PLAIN}.5 - vColor.a * 255.0);
   if (paveLayer >= ${PAVE_LAYERS}.0) paveLayer = 0.0; // a facade
   // Slabs follow the houses around the Rynek; at just this angle (24:7) the pattern still meets at the edges of tiles
@@ -207,7 +249,35 @@ const FRAGMENT = `#include <map_fragment>
   // Rows of setts divide squares into fields of 5 m
   vec2 paveField = abs(fract(paveSquare * 0.5) - 0.5);
   float paveRow = paveLayer == ${LAYER.slabs}.0 ? step(0.469, max(paveField.x, paveField.y)) : 0.0;
-  vec3 pave = texture(paveMap, vec3(paveAt, paveRow > 0.5 ? ${LAYER.setts}.0 : paveLayer)).rgb * (255.0 / 128.0);
+  float paveStone = paveRow > 0.5 ? ${LAYER.setts}.0 : paveLayer;
+  vec3 pave = texture(paveMap, vec3(paveAt, paveStone)).rgb;
+#ifdef PAVE_RELIEF
+  vec2 paveX = dFdx(paveAt), paveY = dFdy(paveAt);
+  float paveDepth = PAVE_DEPTH[int(paveStone)];
+  float paveReach = paveRelief > 1.5 ? 20.0 : 11.0;
+  if (paveRelief > 0.0 && paveDepth > 0.0 && reliefFar < paveReach) {
+    paveDepth *= 1.0 - smoothstep(paveReach * 0.45, paveReach, reliefFar);
+    // At flat angles the shift is cut short, or the stones would smear
+    Relief r = reliefAt(reliefX, reliefY, paveX, paveY, vViewPosition / reliefFar, 2.5);
+    float lod = 0.25 * log2(dot(paveX, paveX) * dot(paveY, paveY)) + ${Math.log2(SIZE).toFixed(1)};
+    // Down to the stone in a fixed number of steps written out one by one: a loop of varying length costs
+    // every pixel of the city, even where it never runs
+    vec2 stride = r.slide * paveDepth;
+    float ray = 0.0, gap = 1.0 - textureLod(paveMap, vec3(paveAt, paveStone), lod).a, next = -1.0;
+    ${`next = 1.0 - textureLod(paveMap, vec3(paveAt + stride * (ray + 0.25), paveStone), lod).a - ray - 0.25;
+    if (next > 0.0) { ray += 0.25; gap = next; }
+    `.repeat(4)}// Once below the stone, the same place is looked up again: next stays that of the hit
+    paveAt += stride * (ray + 0.25 * clamp(gap / max(gap - next, 0.001), 0.0, 1.0));
+    // Slopes of the stone, for the light
+    const float texel = ${(1 / SIZE).toFixed(8)};
+    float here = textureLod(paveMap, vec3(paveAt, paveStone), lod).a;
+    float du = textureLod(paveMap, vec3(paveAt + vec2(texel, 0.0), paveStone), lod).a - here;
+    float dv = textureLod(paveMap, vec3(paveAt + vec2(0.0, texel), paveStone), lod).a - here;
+    reliefBump = -(r.u * du + r.v * dv) * paveDepth / texel * 0.7;
+    pave = textureGrad(paveMap, vec3(paveAt, paveStone), paveX, paveY).rgb;
+  }
+#endif
+  pave *= 255.0 / 128.0;
   // Two sizes of the same stains, one turned: together they repeat every 100 m only
   vec4 paveNear = texture2D(paveMacro, vPave * 0.2);
   vec4 paveFar = texture2D(paveMacro, vPave.yx * 0.125 + 0.37);
@@ -232,23 +302,32 @@ const FRAGMENT = `#include <map_fragment>
 
 let textures: { fine: THREE.DataArrayTexture; macro: THREE.DataTexture } | null = null;
 
-/** Lets a material of the city tiles show the pavement its vertices ask for */
-export function patchPavement(material: THREE.Material): void {
+/**
+ * Lets a material of the city tiles show the pavement its vertices ask for. `deep`: give the stones height, or the
+ * windows of the facades; only where it shows, as the mere code slows every pixel. Phones and weak devices do
+ * without it altogether.
+ */
+export function patchPavement(material: THREE.Material, deep: 'stones' | 'windows' | null = null): void {
+  if (relief.value === 0) deep = null;
   textures ??= { fine: paveTexture(), macro: macroTexture() };
   const [pave, macro] = [{ value: textures.fine }, { value: textures.macro }];
   const [compile, key] = [material.onBeforeCompile, material.customProgramCacheKey()];
   const wear = Array.from({ length: PAVE_LAYERS }, (_, i) => `vec4(${(WEAR[i] ?? [0, 0, 0, 0]).map((v) => v.toFixed(2)).join(', ')})`).join(', ');
+  const depth = Array.from({ length: PAVE_LAYERS }, (_, i) => (DEPTH[i] ?? 0).toFixed(3)).join(', ');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.paveMap = pave;
     shader.uniforms.paveMacro = macro;
+    shader.uniforms.paveRelief = relief;
     // From the vertex position (whole 2 cm steps): it is exact and runs on from tile to tile
+    if (deep) shader.defines = { ...shader.defines, CITY_RELIEF: '', ...(deep === 'stones' && { PAVE_RELIEF: '' }) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPave;\nvarying vec2 vAcross;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPave = position.xz * ${(MESH_STEP / REPEAT).toFixed(6)};\nvAcross = uv * ${UV_STEP.toFixed(6)};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});`)
+      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef PAVE_RELIEF\nnormal = normalize(normal + reliefBump);\n#endif')
       .replace('#include <map_fragment>', FRAGMENT);
   };
-  material.customProgramCacheKey = () => `city-pavement ${key}`;
+  material.customProgramCacheKey = () => `city-pavement ${deep} ${key}`;
 }
