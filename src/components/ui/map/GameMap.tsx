@@ -13,13 +13,14 @@ registerBuiltInMapLayers();
 interface GameMapProps extends MapSources {
   raceRoom: RaceRoom | null;
   showMinimap: boolean;
+  editRace: boolean;
   isMobile: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
 /** Minimap plus the big map behind the M key */
-export const GameMap: React.FC<GameMapProps> = ({ raceRoom, showMinimap, isMobile, open, onOpenChange, ...live }) => {
+export const GameMap: React.FC<GameMapProps> = ({ raceRoom, editRace, showMinimap, isMobile, open, onOpenChange, ...live }) => {
   const sources = useRef<MapSources>(live);
   sources.current = live;
   useDiscovery(sources);
@@ -43,8 +44,8 @@ export const GameMap: React.FC<GameMapProps> = ({ raceRoom, showMinimap, isMobil
 
   return (
     <>
-      {showMinimap && <Minimap sources={sources} isMobile={isMobile} onOpen={show} />}
-      {open && <WorldMap raceRoom={raceRoom} sources={sources} onClose={close} />}
+      {showMinimap && <Minimap raceRoom={raceRoom} sources={sources} isMobile={isMobile} onOpen={show} />}
+      {open && <WorldMap editRace={editRace} raceRoom={raceRoom} sources={sources} onClose={close} />}
     </>
   );
 };

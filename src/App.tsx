@@ -211,7 +211,7 @@ export function App() {
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
   const [raceStore] = useState(createRaceStore);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
@@ -1608,7 +1608,7 @@ export function App() {
   const openMap = useCallback(() => setMapOpen(true), []);
   const openRaceMap = () => {
     setMpOpen(false);
-    setMapOpen(true);
+    setMapOpen('race');
   };
 
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
@@ -1862,8 +1862,9 @@ export function App() {
           raceRoom={raceRoom}
           showMinimap={cameraMode === 'walkthrough'}
           isMobile={isMobile}
-          open={mapOpen}
+          open={!!mapOpen}
           onOpenChange={setMapOpen}
+          editRace={mapOpen === 'race'}
           objects={objects}
           players={mpPlayers}
           localPeerId={mpLocalPeerId}
