@@ -177,8 +177,8 @@ class CityLoader {
     const made = makeTile(tile, at[0], at[1]);
     this.live.set(key, made);
     this.root.add(made.group);
-    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems } = tile;
-    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems });
+    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps } = tile;
+    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps });
     requestShadowMapUpdate(1);
   }
 

@@ -3,7 +3,7 @@ import { s67Blocks, s67DeckY } from '../utils/s67';
 import { isOnSite } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { TILE_SIZE } from './tileFormat';
-import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -15,7 +15,7 @@ import { DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_DECK, R_GRASS, R_SURFA
  *
  * Two levels over one point: see level.ts. The S67 (s67.ts) runs above all of it.
  */
-type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems'>;
+type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps'>;
 
 const R_ASPHALT = 2;
 const HALF = TILE_SIZE / 2;
@@ -57,6 +57,26 @@ function rasterAt(x: number, z: number): number {
 /** Surface code of the deck found by the last `cityHeightAt`, -1 = it was the terrain */
 let onDeck = -1;
 
+/** What the speed bumps of a tile add to a street of height `h` at a point of it (m) */
+function bumpOn(t: Ground, lx: number, lz: number, h: number): number {
+  let up = 0;
+  for (let i = 0; i < t.bumps.length; i += BUMP_SIZE) {
+    if (Math.abs(t.bumps[i] - lx) > 12 || Math.abs(t.bumps[i + 1] - lz) > 12 || Math.abs(t.bumps[i + 7] - h) > 1.5) continue;
+    up = Math.max(up, bumpHeight(t.bumps, i, lx, lz));
+  }
+  return up;
+}
+
+/** Height of the speed bump under a point (m), 0 = there is none */
+export function cityBumpAt(x: number, z: number): number {
+  if (isOnSite(x, z)) return 0;
+  const ix = Math.floor(x / TILE_SIZE);
+  const iz = Math.floor(z / TILE_SIZE);
+  const t = tiles.get(tileKey(ix, iz));
+  if (!t || !(rasterAt(x, z) & R_BUMP)) return 0;
+  return bumpOn(t, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE, levelAt(x, z));
+}
+
 /** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
 export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
   onDeck = -1;
@@ -71,7 +91,8 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   const ground = terrainAt(t.heights, lx, lz);
   let h = ground;
   let off = 1;
-  if (!(t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)] & R_DECK)) return h;
+  const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
+  if (!(r & R_DECK)) return r & R_BUMP ? h + bumpOn(t, lx, lz, h) : h;
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
@@ -83,7 +104,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
     off = deckOffset;
     onDeck = t.decks[o + 7];
   }
-  return h;
+  return r & R_BUMP ? h + bumpOn(t, lx, lz, h) : h;
 }
 
 /**
