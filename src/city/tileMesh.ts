@@ -1,6 +1,6 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
-  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
+  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 
@@ -34,6 +34,8 @@ export const R_GRASS = 5;
 export const R_WATER = 15;
 export const R_BUILDING = 0x80;
 export const R_DECK = 0x40;
+/** A speed bump is about here */
+export const R_BUMP = 0x20;
 const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCLE_PATH, R_SIDEWALK] = [1, 2, 3, 4, 7, 8, 9, 10];
 /** Streets and pavements: no bridge pillars on them, and houses turn their front to them */
 const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
@@ -70,12 +72,15 @@ export interface TileResult {
   decks: Float32Array;
   deckStart: Uint32Array;
   deckItems: Uint16Array;
+  /** BUMP_SIZE numbers per speed bump: x, z, direction of the street dx, dz, half width, length, kind, height of the street there */
+  bumps: Float32Array;
   /** Terrain grid, see tileFormat.ts */
   heights: Float32Array;
   buildingCount: number;
 }
 
 export const DECK_SIZE = 8;
+export const BUMP_SIZE = 8;
 export const WALL_CELLS = 20;
 export const WALL_CELL = TILE_SIZE / WALL_CELLS;
 const HALF = TILE_SIZE / 2;
@@ -139,6 +144,10 @@ const CYCLEWAY = hex('8e5147');
 const BALLAST = hex('7a7067');
 const RAIL = hex('4a4544');
 const PAINT = hex('d8d8d4');
+const BUMP_YELLOW = hex('e0b020');
+const BUMP_BLACK = hex('2c2b2a');
+const BUMP_RED = hex('a8382c');
+const BUMP_PAVED = hex('96695c');
 
 const WALLS: Record<number, RGB[]> = {
   [BUILDING.block]: ['e6e0d2', 'd9d3c6', 'e8d9b8', 'd3dbd9', 'e3cfc0', 'dedede'].map(hex),
@@ -450,8 +459,8 @@ function laneMarks(l: TileLine): Array<[number, number, number, number]> {
   return out;
 }
 
-/** Zebras, stop lines and lane lines, left out where streets meet */
-function paintMarkings(b: Builder, lines: TileLine[]): void {
+/** Zebras, stop lines and lane lines, left out where streets meet. Returns the middles of the zebras: x, z */
+function paintMarkings(b: Builder, lines: TileLine[]): number[] {
   const CELL = 25;
   const cells = Math.ceil((TILE_SIZE + 200) / CELL);
   const roads: Array<[ax: number, az: number, dx: number, dz: number, len: number, line: TileLine]> = [];
@@ -522,6 +531,7 @@ function paintMarkings(b: Builder, lines: TileLine[]): void {
     return crossing(x, z, dx, dz, 1.5) === null;
   };
   for (const l of lines) if (l.flags & L_MARKED && l.pave !== PAVE.setts && l.pave !== PAVE.gravel) for (const [offset, on, gap, width] of laneMarks(l)) dashes(b, l.pts, on, gap, width, offset, free);
+  return zebras;
 }
 
 // --- raster -----------------------------------------------------------------
@@ -876,6 +886,76 @@ export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad
   return d[i + 4] + (d[i + 5] - d[i + 4]) * t;
 }
 
+/** Rises over `ramp` metres from both ends of 0..length */
+const ramps = (t: number, length: number, ramp: number): number => {
+  const k = Math.max(0, Math.min(1, Math.min(t, length - t) / ramp));
+  return k * k * (3 - 2 * k);
+};
+
+/** Height of a speed bump (m) at a place along and across the street, from its centre */
+function bumpProfile(kind: number, half: number, length: number, along: number, across: number): number {
+  const a = along + length / 2;
+  const c = Math.abs(across);
+  if (a <= 0 || a >= length || c >= half) return 0;
+  switch (kind) {
+    case BUMP.bump: return 0.055 * ramps(a, length, length / 2) * Math.min(1, (half - c) / 0.15);
+    case BUMP.hump: return 0.08 * ramps(a, length, length / 2) * Math.min(1, (half - c) / 0.3);
+    case BUMP.table: return 0.09 * ramps(a, length, 1.2) * Math.min(1, (half - c) / 0.3);
+    // One pillow in every lane, narrow enough for a bus to straddle
+    case BUMP.cushion: { const o = half < 2.4 ? c : Math.abs(c - half / 2); return o < CUSHION_HALF ? 0.065 * ramps(a, length, 0.6) * Math.min(1, (CUSHION_HALF - o) / 0.3) : 0; }
+    default: return 0.012 * Math.sin((a / length) * 3 * Math.PI) ** 2;
+  }
+}
+const CUSHION_HALF = 0.9;
+
+/** What the speed bump at `i` adds to the street at a point (m) */
+export function bumpHeight(b: Float32Array, i: number, x: number, z: number): number {
+  const [rx, rz] = [x - b[i], z - b[i + 1]];
+  return bumpProfile(b[i + 6], b[i + 4], b[i + 5], rx * b[i + 2] + rz * b[i + 3], rz * b[i + 2] - rx * b[i + 3]);
+}
+
+/** Speed bump as a solid body, in bands of two colours across the street */
+function drawBump(b: Builder, bumps: Float32Array, i: number, base: (x: number, z: number) => number, zebra: boolean): void {
+  const [x, z, dx, dz, half, length, kind] = bumps.subarray(i, i + BUMP_SIZE);
+  const bands = Math.max(2, Math.round((half * 2) / 0.5));
+  // Where the height bends: along the street
+  const cuts = kind === BUMP.table ? [0, 0.4, 0.8, 1.2, length - 1.2, length - 0.8, length - 0.4, length] : Array.from({ length: 9 }, (_, k) => (k * length) / 8);
+  const at = (a: number, c: number): [number, number, number] => {
+    const [px, pz] = [x + dx * a - dz * c, z + dz * a + dx * c];
+    return [px, base(px, pz) + bumpProfile(kind, half, length, a, c) + MESH_STEP, pz];
+  };
+  const corner = (a: number, c: number, color: RGB) => {
+    const h = (p: number, q: number) => bumpProfile(kind, half, length, p, q);
+    // Shaded twice as steep as it is: it has to be seen from a distance
+    const [sa, sc] = [(h(a + 0.05, c) - h(a - 0.05, c)) * 20, (h(a, c + 0.05) - h(a, c - 0.05)) * 20];
+    const l = Math.hypot(sa, 1, sc);
+    const [px, py, pz] = at(a, c);
+    return b.vert(px, py, pz, (-sa * dx + sc * dz) / l, 1 / l, (-sa * dz - sc * dx) / l, color, 1);
+  };
+  const strip = (c0: number, c1: number, color: (k: number) => RGB | null) => {
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const [a0, a1, paint] = [cuts[k] - length / 2, cuts[k + 1] - length / 2, color(k)];
+      if (paint) b.quad(corner(a0, c0, paint), corner(a0, c1, paint), corner(a1, c1, paint), corner(a1, c0, paint));
+    }
+  };
+  b.style = PLAIN - (kind === BUMP.table ? LAYER.pavers : LAYER.grain);
+  if (kind === BUMP.cushion) {
+    for (const o of half < 2.4 ? [0] : [-half / 2, half / 2]) for (const [c0, c1] of [[-CUSHION_HALF, -0.6], [-0.6, 0], [0, 0.6], [0.6, CUSHION_HALF]]) strip(o + c0, o + c1, (k) => (k === 1 || k === 6 ? PAINT : BUMP_RED));
+  } else {
+    for (let n = 0; n < bands; n++) {
+      const [c0, c1, even] = [(n / bands) * half * 2 - half, ((n + 1) / bands) * half * 2 - half, n % 2 === 0];
+      strip(c0, c1, (k) => {
+        if (kind === BUMP.bump) return even ? BUMP_YELLOW : BUMP_BLACK;
+        if (kind === BUMP.hump) return even ? BUMP_RED : PAINT;
+        if (kind === BUMP.rumble) return k % 3 === 1 ? PAINT : null;
+        // Ramps marked, the top paved, with the stripes of a zebra where people cross
+        return k === 3 ? (even && zebra ? PAINT : BUMP_PAVED) : even ? PAINT : BUMP_PAVED;
+      });
+    }
+  }
+  b.style = PLAIN;
+}
+
 /** Lists boxes (4 numbers of every `size`) in the cells of a WALL_CELLS grid they touch */
 function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => number): { start: Uint32Array; items: Uint16Array } {
   const cells: number[][] = Array.from({ length: WALL_CELLS * WALL_CELLS }, () => []);
@@ -1046,7 +1126,7 @@ export function buildTile(tile: CityTile): TileResult {
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
   }
   over.style = PLAIN - LAYER.grain;
-  paintMarkings(over, tile.lines);
+  const zebras = paintMarkings(over, tile.lines);
   over.style = PLAIN;
 
   const solid = new Builder();
@@ -1068,6 +1148,27 @@ export function buildTile(tile: CityTile): TileResult {
     return false;
   };
   for (const d of tile.decks) drawDeck(solid, d, heights, raster, joins, wall);
+
+  // The street may run on an embankment there, never on a bridge
+  const street = (x: number, z: number) => {
+    const ground = terrainAt(heights, x, z);
+    let y = ground;
+    const c = cellOf(z) * WALL_CELLS + cellOf(x);
+    for (let i = deckGrid.start[c]; i < deckGrid.start[c + 1]; i++) { const h = deckHeight(decks, deckGrid.items[i] * DECK_SIZE, x, z, 0.3); if (h > y && h < ground + 2.5) y = h; }
+    return y;
+  };
+  const bumps = new Float32Array(tile.bumps.length * BUMP_SIZE);
+  tile.bumps.forEach((q, k) => {
+    bumps.set([q.x, q.z, Math.cos(q.dir), Math.sin(q.dir), q.half, q.length, q.kind, street(q.x, q.z)], k * BUMP_SIZE);
+    const reach = Math.ceil(Math.hypot(q.half, q.length / 2)) + 1;
+    for (let v = Math.max(0, Math.floor(q.z + HALF) - reach); v <= Math.min(N - 1, Math.floor(q.z + HALF) + reach); v++) {
+      for (let u = Math.max(0, Math.floor(q.x + HALF) - reach); u <= Math.min(N - 1, Math.floor(q.x + HALF) + reach); u++) raster[v * N + u] |= R_BUMP;
+    }
+    if (Math.abs(q.x) > HALF || Math.abs(q.z) > HALF) return; // the neighbour's
+    let zebra = false;
+    for (let m = 0; m < zebras.length; m += 2) if (Math.hypot(zebras[m] - q.x, zebras[m + 1] - q.z) < 4) zebra = true;
+    drawBump(solid, bumps, k * BUMP_SIZE, street, zebra);
+  });
 
   for (const h of tile.buildings) {
     if (h.flags & (B_RAISED | B_SHELL)) continue;
@@ -1114,6 +1215,6 @@ export function buildTile(tile: CityTile): TileResult {
   return {
     base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
-    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, buildingCount: count,
+    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, buildingCount: count,
   };
 }
