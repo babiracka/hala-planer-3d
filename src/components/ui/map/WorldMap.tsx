@@ -241,7 +241,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       <div className="world-map-cards">
         <MapStops stop={stop} localPeerId={sources.current.localPeerId} picking={travelling} onClose={onClose}
           onNavigate={(to) => { setGpsGoal({ ...to.posts[0], name: to.name }); setStop(null); }} />
-        {!travelling && <GpsPanel center={center} distance={gpsDistance} />}
+        {!travelling && <GpsPanel center={center} distance={gpsDistance}
+          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
       </div>
 
       <div className="world-map-zoom">
