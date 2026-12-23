@@ -1,0 +1,17 @@
+{
+  "materials": { "nsx_window2": "pomin" },
+  "nodes": {
+    "foglights_a_SUB1": "lampa_biala",
+    "frontlight_l_SUB2": "lampa_biala",
+    "frontlight_r_SUB2": "lampa_biala",
+    "fender_f*_SUB2": "lampa_pomaranczowa"
+  },
+  "dane": {
+    "naped": "RWD",
+    "predkoscMaxKmh": 270,
+    "obrotyJalowe": 800,
+    "przelozenia": [3.071, 1.727, 1.23, 0.967, 0.771],
+    "przekladnieGlowna": 4.062,
+    "rozstawOsiM": 2.53
+  }
+}

@@ -30,6 +30,8 @@ const G = 9.81;
 const AXLE_TRACTION = 8.6;
 /** Centre of gravity height as a share of the body height */
 const CG_SHARE = 0.36;
+/** Share of the weight on the front axle of a front-engined car */
+export const FRONT_WEIGHT = 0.52;
 /** Weight of the engine and gearbox sits right on the driven axle of a front-wheel-drive car */
 const FWD_TRACTION = 1.2;
 /** A tyre spinning sideways grips this much less, so a slide under power keeps going until you lift */
@@ -144,10 +146,13 @@ export function stepTires(
   const rollF = clamp(lean * (spec.rollFront ?? 1), -0.92, 0.92);
   const rollR = clamp(lean * (spec.rollRear ?? 1), -0.92, 0.92);
   // Turning left (+) leans the car onto its right wheels
-  load[0] = (1 - pitch) * (1 - rollF);
-  load[1] = (1 - pitch) * (1 + rollF);
-  load[2] = (1 + pitch) * (1 - rollR);
-  load[3] = (1 + pitch) * (1 + rollR);
+  const weight = spec.frontWeight ?? FRONT_WEIGHT;
+  const front = (1 - pitch) * (weight / FRONT_WEIGHT);
+  const rear = (1 + pitch) * ((1 - weight) / (1 - FRONT_WEIGHT));
+  load[0] = front * (1 - rollF);
+  load[1] = front * (1 + rollF);
+  load[2] = rear * (1 - rollR);
+  load[3] = rear * (1 + rollR);
 
   const useF = Math.tanh(spec.frontStiffness * slipFront);
   const useR = Math.tanh(spec.rearStiffness * slipRear);
@@ -220,8 +225,9 @@ export function updateWheelSlip(
   halfTrack: number
 ): void {
   const out = ds.wheelSlip;
-  const lf = wheelbase * 0.48;
-  const lr = wheelbase * 0.52;
+  const weight = spec.frontWeight ?? FRONT_WEIGHT;
+  const lf = wheelbase * (1 - weight);
+  const lr = wheelbase * weight;
   // Sideways speed of each axle beyond what a rolling tyre covers with its normal slip angle
   const cs = Math.cos(ds.steer);
   const sn = Math.sin(ds.steer);
