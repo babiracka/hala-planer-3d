@@ -303,11 +303,10 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   };
   for (const p of getMapPlaces()) {
     const [x, y] = at(p.x, p.z);
-    if (isFogged(p.x, p.z)) continue;
     // Zoomed out, neighbours give way to the first one (the hall)
     if (!visible(x, y) || !free(x - 34, y - 13, x + 34, y + 30)) continue;
     drawPlace(ctx, x, y, 12, p.icon);
-    label(p.name, x, y + 15, 13);
+    if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
   if (race) drawRace(ctx, race, v.zoom, at);
