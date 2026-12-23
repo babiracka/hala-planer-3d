@@ -1,8 +1,9 @@
-import { stationHits } from '../fuel/stations';
+import { stationContact, stationHits } from '../fuel/stations';
 import { packTable } from '../data/packCar';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isOnSite } from '../city/bounds';
-import { hitsCityWall } from '../city/cityWorld';
+import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
+import { boxContact, deeper, type CarContact } from './carContact';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
@@ -255,86 +256,6 @@ function obbOverlapsObb(a: Float64Array, b: Float64Array): boolean {
   return testAxes(a) && testAxes(b);
 }
 
-export interface CarCollisionHit {
-  /** Unit push-out normal pointing AWAY from the hit car (towards our car) */
-  nx: number;
-  nz: number;
-  /** Overlap penetration depth in meters (> 0) */
-  penetration: number;
-  /** Hit car's live velocity (0, 0 for parked cars) */
-  otherVx: number;
-  otherVz: number;
-  /** Hit car's center X/Z */
-  otherX: number;
-  otherZ: number;
-  /** Hit car's scene object id */
-  otherId: string;
-}
-
-/**
- * Computes the Minimum Translation Vector (MTV) between two overlapping OBBs (a = our car, b = other car).
- * Returns null if separated, or { nx, nz, penetration } pointing from b toward a.
- */
-function obbOverlapMTV(
-  a: Float64Array,
-  ax: number,
-  az: number,
-  b: Float64Array,
-  bx: number,
-  bz: number
-): { nx: number; nz: number; penetration: number } | null {
-  let minOverlap = Infinity;
-  let bestNx = 0;
-  let bestNz = 0;
-
-  const testPolyAxes = (poly: Float64Array): boolean => {
-    for (let i = 0; i < 4; i += 2) {
-      const rawNx = -(poly[i + 3] - poly[i + 1]);
-      const rawNz = poly[i + 2] - poly[i];
-      const len = Math.hypot(rawNx, rawNz);
-      if (len < 1e-6) continue;
-      const nx = rawNx / len;
-      const nz = rawNz / len;
-
-      let minA = Infinity;
-      let maxA = -Infinity;
-      let minB = Infinity;
-      let maxB = -Infinity;
-      for (let k = 0; k < 8; k += 2) {
-        const pa = a[k] * nx + a[k + 1] * nz;
-        if (pa < minA) minA = pa;
-        if (pa > maxA) maxA = pa;
-        const pb = b[k] * nx + b[k + 1] * nz;
-        if (pb < minB) minB = pb;
-        if (pb > maxB) maxB = pb;
-      }
-
-      const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
-      if (overlap <= 0.01) {
-        return false; // Separating axis found
-      }
-      if (overlap < minOverlap) {
-        minOverlap = overlap;
-        bestNx = nx;
-        bestNz = nz;
-      }
-    }
-    return true;
-  };
-
-  if (!testPolyAxes(a) || !testPolyAxes(b)) return null;
-
-  // Ensure normal points from other car (b) toward our car (a)
-  const dirX = ax - bx;
-  const dirZ = az - bz;
-  if (dirX * bestNx + dirZ * bestNz < 0) {
-    bestNx = -bestNx;
-    bestNz = -bestNz;
-  }
-
-  return { nx: bestNx, nz: bestNz, penetration: minOverlap };
-}
-
 /**
  * Compute realistic 3-phase Ackermann exit path for a selected car:
  *   Phase 1: Pull straight forward (`straightDist` meters) to clear side obstacles
@@ -517,11 +438,40 @@ export function checkWallDrivingCollision(
   return false;
 }
 
-/**
- * Checks car-to-car SAT overlap against both parked cars AND live moving multiplayer cars.
- * Returns the deepest collision hit with MTV normal, penetration depth, and other car velocity.
- */
-export function findCarToCarOverlap(
+/** Middle of a car where it can never be: off the map or inside a building of the city */
+export function isCarOutOfBounds(x: number, z: number): boolean {
+  if (!isInWorld(x, z)) return true;
+  return !isInPoznan(x, z) && !isOnSite(x, z) && isClosedCity(x, z);
+}
+
+/** Deepest contact of a driven car with walls and other things that never move */
+export function findWallContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
+  const best = stationContact(x, z, rotY, width, length);
+  const away = isInPoznan(x, z);
+  if (!away && !isOnSite(x, z)) return deeper(best, findCityContact(x, z, rotY, width, length));
+  const walls = away ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  const sin = Math.sin(rotY);
+  const cos = Math.cos(rotY);
+  const hw = width / 2;
+  const hl = length / 2;
+  const rx = hw * Math.abs(cos) + hl * Math.abs(sin);
+  const rz = hw * Math.abs(sin) + hl * Math.abs(cos);
+  let deepest = best;
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    if (x + rx <= w.xMin || w.xMax <= x - rx || z + rz <= w.zMin || w.zMax <= z - rz) continue;
+    deepest = deeper(deepest, boxContact(
+      x, z, sin, cos, hw, hl, (w.xMin + w.xMax) / 2, (w.zMin + w.zMax) / 2, 0, 1, (w.xMax - w.xMin) / 2, (w.zMax - w.zMin) / 2
+    ));
+  }
+  return deepest;
+}
+
+/** Part of a blow our car takes: the other player's car takes the rest at theirs, traffic is thrown aside */
+const SHARE = { parked: 1, player: 0.5, traffic: 0.6, lorry: 0.85 };
+
+/** Deepest contact with other cars: parked, driven by other players or in the traffic, and the trailer */
+export function findCarContact(
   carId: string,
   x: number,
   z: number,
@@ -530,15 +480,17 @@ export function findCarToCarOverlap(
   length: number,
   allObjects: SceneObject[],
   remoteCars?: Map<string, RemoteCarLiveState>
-): CarCollisionHit | null {
+): CarContact | null {
   const hw = width * 0.5;
   const hl = length * 0.5;
-  const cos = Math.cos(rotY);
   const sin = Math.sin(rotY);
-  fillRectCorners(_carA, x, z, cos, sin, hw, hl);
-
+  const cos = Math.cos(rotY);
   const carRadius = Math.sqrt(hw * hw + hl * hl);
-  let deepest: CarCollisionHit | null = null;
+  let deepest: CarContact | null = null;
+  const test = (ox: number, oz: number, yaw: number, w: number, l: number, vx: number, vz: number, id: string, share: number): void => {
+    const c = boxContact(x, z, sin, cos, hw, hl, ox, oz, Math.sin(yaw), Math.cos(yaw), w / 2, l / 2);
+    if (c && (!deepest || c.pen > deepest.pen)) deepest = { ...c, otherVx: vx, otherVz: vz, otherId: id, share, kind: 'metal' };
+  };
 
   for (let i = 0; i < allObjects.length; i++) {
     const obj = allObjects[i];
@@ -546,53 +498,23 @@ export function findCarToCarOverlap(
     if (obj.id === carId || obj.id === rig.load) continue;
     const spec = CATALOG[obj.kind];
     if (spec.category !== 'car') continue;
-
     // Use live interpolated multiplayer pose when another player is driving this car
     const remote = remoteCars ? remoteCars.get(obj.id) : undefined;
     const ox = remote ? remote.interpX : obj.x;
     const oz = remote ? remote.interpZ : obj.z;
-    const oRotY = remote ? remote.interpRotY : obj.rotationY;
-
-    const dx = ox - x;
-    const dz = oz - z;
-    const maxDist = carRadius + 2.6;
-    if (dx * dx + dz * dz > maxDist * maxDist) continue;
-
-    const ohw = spec.width * 0.5;
-    const ohl = spec.length * 0.5;
-    fillRectCorners(_carB, ox, oz, Math.cos(oRotY), Math.sin(oRotY), ohw, ohl);
-    const mtv = obbOverlapMTV(_carA, x, z, _carB, ox, oz);
-    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
-      deepest = {
-        nx: mtv.nx,
-        nz: mtv.nz,
-        penetration: mtv.penetration,
-        otherVx: remote ? remote.vx : 0,
-        otherVz: remote ? remote.vz : 0,
-        otherX: ox,
-        otherZ: oz,
-        otherId: obj.id,
-      };
-    }
+    if (Math.hypot(ox - x, oz - z) > carRadius + 2.8) continue;
+    test(
+      ox, oz, remote ? remote.interpRotY : obj.rotationY, spec.width, spec.length,
+      remote ? remote.vx : 0, remote ? remote.vz : 0, obj.id, remote ? SHARE.player : SHARE.parked
+    );
   }
 
   const trailer = trailerObstacleFor(carId, x, z, rotY, width, length);
-  if (trailer) {
-    fillRectCorners(_carB, trailer.x, trailer.z, Math.cos(trailer.yaw), Math.sin(trailer.yaw), TRAILER_W / 2, TRAILER_L / 2);
-    const mtv = obbOverlapMTV(_carA, x, z, _carB, trailer.x, trailer.z);
-    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
-      deepest = {
-        ...mtv, otherVx: trailer.vx, otherVz: trailer.vz, otherX: trailer.x, otherZ: trailer.z, otherId: 'trailer',
-      };
-    }
-  }
+  if (trailer) test(trailer.x, trailer.z, trailer.yaw, TRAILER_W, TRAILER_L, trailer.vx, trailer.vz, 'trailer', SHARE.parked);
 
   forTrafficNear(x, z, carRadius + 3, (t) => {
-    fillRectCorners(_carB, t.x, t.z, Math.cos(t.yaw), Math.sin(t.yaw), t.width / 2, t.length / 2);
-    const mtv = obbOverlapMTV(_carA, x, z, _carB, t.x, t.z);
-    if (mtv && (!deepest || mtv.penetration > deepest.penetration)) {
-      deepest = { ...mtv, otherVx: t.vx, otherVz: t.vz, otherX: t.x, otherZ: t.z, otherId: t.id };
-    }
+    const share = !t.id.startsWith('traffic:') ? SHARE.parked : t.length > 7 ? SHARE.lorry : SHARE.traffic;
+    test(t.x, t.z, t.yaw, t.width, t.length, t.vx, t.vz, t.id, share);
   });
 
   return deepest;

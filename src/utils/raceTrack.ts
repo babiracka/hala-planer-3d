@@ -1,3 +1,4 @@
+import { resolveContact, wallContact, type ContactCar } from './carContact.ts';
 import type { Point2 } from './smardzowSite';
 
 /**
@@ -478,37 +479,18 @@ export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
   return cachedPropsLayout;
 }
 
-export interface BarrierBounceResult {
-  hit: boolean;
-  impactSpeed: number;
-  nx: number;
-  nz: number;
-}
-
 /**
  * Elastic rubber/plastic collision resolver against all Tor Krzywa tire walls, barrels & tire stacks.
  * Tests 3 circles along the car's body so corners never clip through barriers and the car bounces
  * realistically off tire walls and barrels with rubber restitution & angular spin kick.
  */
 export function resolveTorKrzywaBarrierBounce(
-  car: {
-    x: number;
-    z: number;
-    rotY: number;
-    vx: number;
-    vz: number;
-    vFwd: number;
-    vLat: number;
-    yawRate: number;
-    colliding: boolean;
-    impactSpeed: number;
-    impactKind?: 'metal' | 'concrete' | 'tire' | 'barrel';
-  },
+  car: ContactCar,
   carWidth: number,
   carLength: number
-): BarrierBounceResult {
+): boolean {
   // Fast AABB reject when car is nowhere near Tor Krzywa
-  if (car.x < 44) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
+  if (car.x < 44) return false;
 
   const layout = getTorKrzywaPropsLayout();
   const sinR = Math.sin(car.rotY);
@@ -598,45 +580,14 @@ export function resolveTorKrzywaBarrierBounce(
     testCircle(s.x, s.z, s.radius, 0.54, 'tire');
   }
 
-  if (deepestPen <= 0) return { hit: false, impactSpeed: 0, nx: 0, nz: 0 };
+  if (deepestPen <= 0) return false;
 
-  // Push car cleanly outside the barrier
-  car.x += bestNx * (deepestPen + 0.02);
-  car.z += bestNz * (deepestPen + 0.02);
-
-  // Reflect inward velocity with rubber bounce restitution & slight tangential scrape damping
-  const vn = car.vx * bestNx + car.vz * bestNz;
-  let impactSpeed = 0;
-  if (vn < 0) {
-    impactSpeed = -vn;
-    const impulse = -(1 + bestRestitution) * vn;
-    car.vx += bestNx * impulse;
-    car.vz += bestNz * impulse;
-    // Slight tangential friction against rubber tires
-    const tx = -bestNz;
-    const tz = bestNx;
-    const vt = car.vx * tx + car.vz * tz;
-    car.vx -= tx * vt * 0.14;
-    car.vz -= tz * vt * 0.14;
-
-    // Recompute car-local forward/lateral velocity components
-    car.vFwd = car.vx * sinR + car.vz * cosR;
-    car.vLat = car.vx * cosR - car.vz * sinR;
-
-    // Off-center front/rear hit spins the car slightly off the tire wall
-    if (Math.abs(bestLever) > 0.1) {
-      const sideCross = sinR * bestNz - cosR * bestNx;
-      car.yawRate += Math.sign(bestLever) * sideCross * Math.min(3.5, impactSpeed * 0.28);
-    }
-  }
-
-  car.colliding = true;
-  // Soften damage impact slightly vs concrete because tire walls absorb energy
-  const effectiveImpact = impactSpeed * 0.7;
-  if (effectiveImpact > car.impactSpeed) {
-    car.impactSpeed = effectiveImpact;
-    car.impactKind = bestKind;
-  }
-
-  return { hit: true, impactSpeed: effectiveImpact, nx: bestNx, nz: bestNz };
+  resolveContact(car, {
+    ...wallContact(bestNx, bestNz, deepestPen, car.x + sinR * bestLever - bestNx * carR, car.z + cosR * bestLever - bestNz * carR),
+    bounce: bestRestitution,
+    // Tyre walls absorb energy
+    hardness: 0.7,
+    kind: bestKind,
+  }, carWidth, carLength);
+  return true;
 }
