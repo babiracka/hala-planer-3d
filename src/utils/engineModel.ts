@@ -71,6 +71,8 @@ export interface EngineSpec {
   intake: IntakeId;
   /** Turbo vents through a valve ("tsuuu"); without one the air flutters back ("stututu") */
   blowOff: boolean;
+  /** Switch to the wild cam profile (rpm, 0 = none): harder pull and a sharper howl above it */
+  vtecRpm: number;
   /** Diesel combustion knock 0..1 (0 = petrol): loudest at idle and under load. No pops or blow-off either */
   clatter: number;
 }
@@ -104,6 +106,7 @@ const BASE: Omit<EngineSpec, 'name'> = {
   itb: 0,
   intake: INTAKE.stock,
   blowOff: false,
+  vtecRpm: 0,
   clatter: 0,
 };
 
@@ -335,6 +338,29 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.28,
     popChance: 0.2,
   },
+  // C30A: titanium rods, revs to eight thousand. Smooth and polite, until the second cam profile comes in
+  honda_nsx: {
+    ...BASE,
+    name: 'Honda C30A 3.0 V6 VTEC',
+    layout: 'v6',
+    cylinders: 6,
+    bodyHz: 240,
+    idleRpm: 800,
+    redlineRpm: 8000,
+    limiterRpm: 8300,
+    revRate: 10200,
+    lugBelow: 0.4,
+    crankTime: 0.7,
+    volume: 0.95,
+    rasp: 0.46,
+    brightness: 5,
+    uneven: 0.07,
+    rolloff: 0.78,
+    burble: 0.06,
+    breath: 0.5,
+    popChance: 0.3,
+    vtecRpm: 5800,
+  },
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,
@@ -429,6 +455,9 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   jz2ge: { ...M54, name: 'Toyota 2JZ-GE 3.0 I6', bodyHz: 160, redlineRpm: 6500, limiterRpm: 6700, gears: 5, volume: 0.95, rasp: 0.4 },
   // Iron-block twin turbo: deep six, loud whistle, blow-off on every lift
   jz2gte: { ...M54, name: 'Toyota 2JZ-GTE 3.0 I6 biturbo', bodyHz: 142, redlineRpm: 6800, limiterRpm: 7000, gears: 6, revRate: 7600, volume: 1.08, rasp: 0.55, brightness: 4, breath: 0.42, popChance: 0.6, turbo: 0.95 },
+  // 3.7 from the Acura TL, a common swap: more of everything low down, less of a scream
+  j37: { ...BASE, name: 'Honda J37 3.7 V6', layout: 'v6', cylinders: 6, bodyHz: 175, idleRpm: 720, redlineRpm: 6900, limiterRpm: 7100, gears: 6, revRate: 8200, lugBelow: 0.36, volume: 1.02, rasp: 0.5, brightness: 4.2, uneven: 0.08, rolloff: 0.88, burble: 0.1, breath: 0.42, popChance: 0.4, vtecRpm: 4900 },
+  k24t: { ...BASE, name: 'Honda K24 2.4 turbo', bodyHz: 225, idleRpm: 880, redlineRpm: 7800, limiterRpm: 8000, gears: 6, revRate: 9200, lugBelow: 0.44, volume: 1.02, rasp: 0.64, brightness: 4.6, uneven: 0.12, breath: 0.5, popChance: 0.6, turbo: 0.95, vtecRpm: 5600 },
   // Dry-sump 4.2 from the GranSport: revs high and fast, a hard metallic howl on top, crackles on lift-off
   f136: { ...V8, name: 'Maserati F136 4.2 V8', bodyHz: 250, idleRpm: 850, redlineRpm: 7300, limiterRpm: 7500, gears: 6, revRate: 9800, lugBelow: 0.45, shiftTime: 0.7, crankTime: 0.7, volume: 1.15, rasp: 0.72, brightness: 6.5, uneven: 0.07, rolloff: 0.62, burble: 0.07, breath: 0.45, popChance: 0.75 },
 };
@@ -758,6 +787,11 @@ function shiftManual(st: EngineState, spec: EngineSpec, input: EngineInput): voi
   }
 }
 
+/** 0 = tame cam profile, 1 = the wild one */
+export function vtecShare(spec: EngineSpec, rpm: number): number {
+  return spec.vtecRpm > 0 ? Math.max(0, Math.min(1, (rpm - spec.vtecRpm) / 250)) : 0;
+}
+
 /** What the drift physics gets: pull, wheelspin potential and engine braking of the current gear */
 function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput, cvt: boolean): void {
   const r = gearRatio(st, input.vFwd);
@@ -783,7 +817,9 @@ function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput
   const limit = holding ? 1 : Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
   // The limiter's bounce stays out of the physics
   const air = intakePull(spec.intake, st.onLimiter ? 1 : Math.min(1, st.rpm / spec.redlineRpm), st.boost);
-  st.driveForce = pull * limit * air * (st.shiftTimer > 0 ? 0.3 : 1);
+  // The average stays the same: a little less below the switch, more above it
+  const cam = spec.vtecRpm > 0 ? 0.96 + 0.11 * vtecShare(spec, st.onLimiter ? spec.limiterRpm : st.rpm) : 1;
+  st.driveForce = pull * limit * air * cam * (st.shiftTimer > 0 ? 0.3 : 1);
   st.traction = Math.min(1, pull / 0.6);
   st.engineBrake = input.manual ? Math.min(1.6, 0.55 + r) : 1;
 }

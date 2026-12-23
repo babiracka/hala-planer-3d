@@ -5,7 +5,7 @@ import type { CarCollisionHit } from './turningPath';
 import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
-import { DIFF_LOCK, Differential, DifferentialKind, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
+import { DIFF_LOCK, Differential, DifferentialKind, FRONT_WEIGHT, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
 
 export type DrivetrainType = 'RWD' | 'AWD' | 'FWD';
 export type DrivingCameraView = 'cockpit' | 'chase';
@@ -17,6 +17,8 @@ export interface CarDriftSpec {
    * pulling with constant power until air and rolling drag balance it (see `topSpeedOutside`)
    */
   maxSpeedOutside: number;
+  /** Share of the weight on the front axle (missing = FRONT_WEIGHT, a front-engined car) */
+  frontWeight?: number;
   /** Air drag: deceleration = aeroDrag * v^2 (1/m) */
   aeroDrag: number;
   /** Downforce of fitted aero parts: grip gained per (m/s)^2 on each axle (see downforceGrip in bodyKit.ts) */
@@ -375,6 +377,30 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspFreqHz: 2.05,
     suspZeta: 0.44,
     suspTravel: 0.055,
+  },
+  // Engine behind the seats: digs in and goes, hardly spins its wheels, turns in at once. Lets go late, but quickly
+  honda_nsx: {
+    drivetrain: 'RWD',
+    frontWeight: 0.42,
+    maxSpeedOutside: 22.2,
+    aeroDrag: 0.00026,
+    maxSpeedInside: 7.4,
+    maxReverseSpeed: 4.0,
+    engineAccel: 10.6,
+    brakeDecel: 14.0,
+    maxSteerNormal: 0.58,
+    maxSteerDrift: 0.82,
+    frontStiffness: 5.8,
+    rearStiffness: 4.9,
+    frontGrip: 1.23,
+    rearGrip: 1.28,
+    throttleOversteer: 0.54,
+    inertiaFactor: 0.8,
+    rollFactor: 0.0048,
+    pitchFactor: 0.004,
+    suspFreqHz: 2.2,
+    suspZeta: 0.48,
+    suspTravel: 0.05,
   },
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
@@ -930,8 +956,9 @@ export function stepDriftPhysics(
   const maxRev = insideHall ? Math.min(3.0, driftSpec.maxReverseSpeed) : driftSpec.maxReverseSpeed;
 
   const wheelbase = carSpec.length * 0.62;
-  const lf = wheelbase * 0.48; // Front axle distance from CG
-  const lr = wheelbase * 0.52; // Rear axle distance from CG
+  const frontWeight = driftSpec.frontWeight ?? FRONT_WEIGHT;
+  const lf = wheelbase * (1 - frontWeight); // Front axle distance from CG
+  const lr = wheelbase * frontWeight; // Rear axle distance from CG
 
   const steerInput = input.steerLeft - input.steerRight; // +1 left, -1 right
   const totalSpeed = Math.hypot(ds.vx, ds.vz);
@@ -1164,6 +1191,11 @@ export function stepDriftPhysics(
       // Load transfer, traction already used and wheelspin (tireModel.ts)
       rearGripMult *= tires.rearLat;
       frontGripMult *= tires.frontLat;
+      // The axle that carries more weight pushes harder
+      if (driftSpec.frontWeight) {
+        rearGripMult *= (1 - frontWeight) / (1 - FRONT_WEIGHT);
+        frontGripMult *= frontWeight / FRONT_WEIGHT;
+      }
       if (input.handbrake) rearGripMult *= 0.2; // Rear locks & steps out immediately on Space!
 
       // Smooth Pacejka-like saturating lateral tire forces (m/s^2 per unit mass)

@@ -22,6 +22,8 @@ export interface ShellSpec {
   cutPaint?: CutBox[];
   /** Materials of the car model that make up the cabin trim and get the colours below */
   trim: RegExp;
+  /** Materials left out in cockpit view: a detailed model's own steering wheel, mirror glass */
+  drop?: RegExp;
   /** The model has no cabin of its own: line the inside of the painted body instead */
   lineBody?: boolean;
   /** Everything of the trim above this height is roof lining / pillars */
@@ -78,6 +80,8 @@ export interface CockpitSpec {
   shell: ShellSpec;
   mirrors: { center: MirrorPlane; left: MirrorPlane; right: MirrorPlane; color: string };
   needle: string;
+  /** The model's own dashboard is good enough: no dash or mirror housings are built, `dash` stays unused */
+  ownDash?: boolean;
   /** Adds dials, vents, console, doors and seats specific to this car */
   build: (k: CockpitKit, dials: DialRig, spec: CockpitSpec) => void;
 }
@@ -1313,6 +1317,51 @@ const IS200: CockpitSpec = {
   },
 };
 
+/** Low, airy cabin with the dash and seats of the mod itself; only the wheel, live dials and mirrors are ours */
+const NSX: CockpitSpec = {
+  eye: [0.337, 0.985, -0.2],
+  scale: [1, 1, 1],
+  wheel: {
+    pos: [0.337, 0.7, 0.332], tilt: 0.33, radius: 0.175, tube: 0.0165, rim: '#141517',
+    spokes: [[14, 0.05, 0.04], [166, 0.05, 0.04], [-55, 0.045, 0.034], [-125, 0.045, 0.034]], spokeColor: '#1a1b1e',
+    hub: { w: 0.16, h: 0.13, r: 0.045, color: '#1c1d20' }, badgeR: 0.02,
+  },
+  ownDash: true,
+  dash: { halfWidth: 0.72, faceFrom: 1, cowlBend: 0.1, faceBend: 0.05, points: [{ z: 0.9, y: 0.75, color: BLACK }, { z: 0.6, y: 0.6, color: BLACK }] },
+  scuttle: { z: 1.0, y: 0.79, dz: 0.14, dy: 0.02 },
+  art: {
+    dial: { face: '#0b0c0e', ink: '#f2f3f4', red: '#e2362c' },
+    maxSpeed: 300, speedStep: 20, maxRpm: 10, redFrom: 8,
+    radio: { face: '#17181b', lcd: '#0a1410', text: '#7be3a0', lines: ['FM 98.8', 'BOSE'] },
+    climate: { face: '#1a1b1e', ink: '#e8eaed' },
+    badge: 'honda',
+  },
+  shell: {
+    cut: [],
+    // Live reflections lie right on the model's own mirrors
+    doorMirror: [9, 9, 9, 9, 9, 9],
+    // Keeps its own textures
+    trim: /^$/,
+    drop: /^(interior_steer|mirror_face)/i,
+    beltY: 0.8, floorY: 0.22, liner: '#26272a', door: '#1c1d20', doorInsert: '#2a2b2f', carpet: '#111214',
+    seatX: 0.62, seat: '#1b1c1f', seatInsert: '#2c2e33',
+  },
+  mirrors: {
+    center: { pos: [0.003, 1.02, 0.3], w: 0.198, h: 0.047, yaw: -0.25 },
+    left: { pos: [0.858, 0.808, 0.469], w: 0.168, h: 0.092, yaw: 0.356 },
+    right: { pos: [-0.858, 0.808, 0.469], w: 0.168, h: 0.092, yaw: -0.356 },
+    color: '#1a1b1d',
+  },
+  needle: '#ff5a2a',
+  build: (k, dials) => {
+    // Over the painted dials of the mod: its needles stand still and the speed is in mph
+    k.at([0.337, 0.698, 0.6885], [0.04, 0, 0], () => {
+      dials.dial('rpm', 0.0535, 0, 0.0475);
+      dials.dial('speed', -0.0545, 0, 0.0475);
+    });
+  },
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA_NA,
@@ -1329,6 +1378,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   nissan_300zx: Z32,
   mazda_929_hb: HB929,
   lexus_is200: IS200,
+  honda_nsx: NSX,
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {
@@ -1351,14 +1401,14 @@ export interface BuiltInterior {
 export function buildInterior(spec: CockpitSpec): BuiltInterior {
   const k = new CockpitKit();
   const dials = new DialRig(k);
-  k.dash(spec.dash);
   const { z, y, dz, dy } = spec.scuttle;
-  k.dash({
+  if (!spec.ownDash) k.dash(spec.dash);
+  if (!spec.ownDash) k.dash({
     halfWidth: spec.dash.halfWidth, faceFrom: 0, cowlBend: dz, faceBend: dz, dropY: dy,
     points: [{ z, y, color: '#0b0c0e' }, { z: z - 0.01, y: y - 0.3, color: '#0b0c0e' }],
   });
   spec.build(k, dials, spec);
-  mirrorHousings(k, spec);
+  if (!spec.ownDash) mirrorHousings(k, spec);
   const fixed = k.bake();
   const w = new CockpitKit();
   buildWheel(w, spec.wheel);

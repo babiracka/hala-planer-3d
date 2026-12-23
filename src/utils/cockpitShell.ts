@@ -146,7 +146,7 @@ export class CockpitShell {
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       const isPaint = !material.name;
-      if (material.transparent) {
+      if (material.transparent || shell.drop?.test(material.name)) {
         this.conceal(mesh);
         continue;
       }
