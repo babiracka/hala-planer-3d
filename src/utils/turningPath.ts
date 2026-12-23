@@ -49,6 +49,7 @@ export const CAR_TURN_RADIUS: Partial<Record<ObjectKind, number>> = {
   mini_cooper_2000: 4.3,
   mazda_mx5_nb: 4.55,
   mazda_mx5_na: 4.5,
+  mazda_mx5_na_stock: 4.5,
   trabant: 4.7,
   nissan_cube: 4.65,
   bmw_e46_compact: 5.15,

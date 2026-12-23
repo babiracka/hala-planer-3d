@@ -144,6 +144,48 @@ function compact(g) {
   return { pos: pick(g.pos, 3), nrm: pick(g.nrm, 3), uv: g.uv && pick(g.uv, 2), idx };
 }
 
+/** Piece number of every vertex. Vertices in one spot belong together, also when their normals differ */
+function piecesOf(g) {
+  const up = Int32Array.from({ length: g.pos.length / 3 }, (_, i) => i);
+  const find = (i) => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  const spots = new Map();
+  for (let i = 0; i < up.length; i++) {
+    const key = [0, 1, 2].map((k) => Math.round(g.pos[i * 3 + k] * 1e4)).join();
+    if (spots.has(key)) up[find(i)] = find(spots.get(key));
+    else spots.set(key, i);
+  }
+  for (let t = 0; t < g.idx.length; t += 3) {
+    up[find(g.idx[t + 1])] = find(g.idx[t]);
+    up[find(g.idx[t + 2])] = find(g.idx[t]);
+  }
+  return up.map((_, i) => find(i));
+}
+
+/**
+ * Thin flat strips (window seals) cost nothing to collapse in their own plane and end up as one big triangle
+ * across the glass. A piece that gained area from the thinning goes back to its original triangles.
+ */
+function undoSpread(g, piece, thin) {
+  const [a, b, c] = Array.from({ length: 3 }, () => new THREE.Vector3());
+  const areas = (idx) => {
+    const sum = new Map();
+    for (let t = 0; t < idx.length; t += 3) {
+      a.fromArray(g.pos, idx[t] * 3);
+      b.fromArray(g.pos, idx[t + 1] * 3).sub(a);
+      c.fromArray(g.pos, idx[t + 2] * 3).sub(a);
+      sum.set(piece[idx[t]], (sum.get(piece[idx[t]]) ?? 0) + b.cross(c).length() / 2);
+    }
+    return sum;
+  };
+  const [was, now] = [areas(g.idx), areas(thin)];
+  const spread = (v) => (now.get(piece[v]) ?? 0) > was.get(piece[v]) * 1.1 + 1e-5;
+  const pick = (idx, want) => idx.filter((_, i) => spread(idx[i - (i % 3)]) === want);
+  return Uint32Array.from([...pick(thin, false), ...pick(g.idx, true)]);
+}
+
 const triangles = (parts) => parts.reduce((s, p) => s + p.idx.length / 3, 0);
 
 /**
@@ -154,10 +196,11 @@ export async function simplifyAll(parts, limit) {
   await MeshoptSimplifier.ready;
   const before = triangles(parts);
   if (before <= limit) return { before, after: before, error: 0 };
-  const run = (error, flags) => parts.map((p) => {
+  const pieces = parts.map(piecesOf);
+  const run = (error, flags) => parts.map((p, i) => {
     const scale = MeshoptSimplifier.getScale(p.pos, 3);
     if (!(scale > 0)) return p.idx;
-    return MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, Math.min(1, (error * p.tolerance) / scale), flags)[0];
+    return undoSpread(p, pieces[i], MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, Math.min(1, (error * p.tolerance) / scale), flags)[0]);
   });
   const count = (r) => r.reduce((s, i) => s + i.length / 3, 0);
   // Open edges stay put as long as possible: moved ones open gaps between body panels

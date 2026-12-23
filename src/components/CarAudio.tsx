@@ -534,6 +534,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.speed = 0;
         tin.slip = 0;
         tin.isDrifting = false;
+        tin.scrape = 0;
         stepEngine(v.st, spec, ein, dt);
         flushPops(v.carId, v.st, spec, now);
         v.engine.update(v.st);
@@ -553,12 +554,20 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slip = Math.max(ds.rearWheelSlip, ds.frontWheelSlip);
         tin.slipAngleDeg = ds.slipAngleDeg;
         tin.isDrifting = ds.isDrifting;
+        tin.scrape = ds.bumpScrape;
         for (let i = 0; i < 4; i++) v.wheels[i] = ds.wheelSurfaces[i];
-        v.setPosition(ds.x, ds.roadY + 0.5, ds.z);
+        v.setPosition(ds.x, ds.roadY + ds.airHeight + 0.5, ds.z);
         // Impact speed along the hit normal (same value the damage model uses); glancing scrapes stay quiet
         if (ds.impactSpeed > 1.2 && v.impactCooldown <= 0) {
           v.tire.impact(ds.impactSpeed / 7, ds.impactKind);
           v.impactCooldown = 0.35;
+        }
+        // Heavy landing thud & chassis crunch after jumping off a speed bump
+        if (ds.bumpLandingImpact > 0) {
+          const hit = ds.bumpLandingImpact;
+          ds.bumpLandingImpact = 0;
+          v.tire.impact(hit, 'metal');
+          v.tire.impact(hit * 0.85, 'concrete');
         }
         // Each axle knocks as it meets a speed bump; at walking pace it only rolls over
         const [half, side] = [carWheelbase(CATALOG[v.kind as ObjectKind].length) / 2, carTrack(CATALOG[v.kind as ObjectKind].width) / 2];
@@ -578,6 +587,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slip = 0;
         tin.slipAngleDeg = 0;
         tin.isDrifting = false;
+        tin.scrape = 0;
       } else if (remoteMap) {
         const rc = remoteMap.get(v.carId);
         if (!rc) continue;
@@ -615,6 +625,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         }
         tin.speed = speed;
         tin.slip = Math.max(rc.rearWheelSlip, rc.frontWheelSlip);
+        tin.scrape = 0;
         tin.slipAngleDeg = speed > 1 ? Math.abs(Math.atan2(
           rc.vx * Math.cos(rc.interpRotY) - rc.vz * Math.sin(rc.interpRotY),
           Math.max(Math.abs(signed), 0.35)

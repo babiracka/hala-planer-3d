@@ -31,6 +31,7 @@ import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
+import { stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
@@ -2007,14 +2008,18 @@ const WalkthroughController: React.FC<{
         return;
       }
 
+      // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
+      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
+      if (ds.bumpScrape > 0.1) sparkUnderbody(ds, spec.width, spec.length, dt);
+
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       stepCarSuspension(ds, spec, driftSpec, dt);
 
-      // Apply 60 FPS transform (road pose + suspension deviation) directly to the car's Three.js Group
-      const carGroundY = ds.roadY;
+      // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
+      const carGroundY = ds.roadY + ds.airHeight;
       if (carGroup) {
-        // Wheels & contact shadow follow the road; only the sprung body moves on the springs
-        carGroup.position.set(ds.x, ds.roadY, ds.z);
+        // Wheels & contact shadow follow the road (+ airborne jump height); sprung body moves on the springs
+        carGroup.position.set(ds.x, carGroundY, ds.z);
         carGroup.rotation.order = 'YXZ';
         carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
         applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);

@@ -1,4 +1,5 @@
-import { packTable, type PackCar } from '../data/packCar';
+import { packTable, type ConvertedCarKind, type PackCar } from '../data/packCar';
+import { PACK_DIALS } from '../data/packDials';
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import { AtlasRegion, BakedParts, CockpitKit, DashShape, Vec3 } from './cockpitKit';
@@ -327,11 +328,19 @@ const MAZDA_NA: CockpitSpec = {
   shell: {
     ...MAZDA.shell,
     // The windscreen pane goes with its frame: this model has it in an ordinary material
-    cut: [...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72]],
-    cutPaint: [
-      [-0.74, 0.74, 0.93, 1.4, -1.5, 0.36],
-      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+    cut: [
+      ...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72],
+      [0.55, 0.78, 0.785, 1.3, 0.1, 0.75], [-0.78, -0.55, 0.785, 1.3, 0.1, 0.75],
     ],
+    doorMirror: [0.745, 1.1, 0.725, 1.0, -0.05, 0.25],
+    cutPaint: [
+      [-0.76, 0.76, 0.93, 1.4, -1.5, 0.36],
+      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+      // Feet of the windscreen frame, replaced by plain pillars
+      [-0.76, 0.76, 0.8, 1.4, 0, 0.72],
+    ],
+    // The sticker on the quarter-light would hang in the air without its glass
+    drop: /^decal_slow/i,
   },
   needle: '#f0642c',
   build: (k, dials, s) => {
@@ -1367,8 +1376,46 @@ const NSX: CockpitSpec = {
   },
 };
 
-/** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors are ours */
-function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
+/** Factory NA: the mod's own cabin, dash included */
+const MAZDA_NA_STOCK: CockpitSpec = {
+  ...MAZDA_NA,
+  eye: [0.35, 1.0, -0.3],
+  wheel: {
+    ...MAZDA_NA.wheel,
+    pos: [0.35, 0.747, 0.098], tilt: 0.316, radius: 0.168, tube: 0.0145,
+    spokes: [[8, 0.05, 0.04], [172, 0.05, 0.04], [-55, 0.045, 0.034], [-125, 0.045, 0.034]],
+    hub: { w: 0.17, h: 0.13, r: 0.03, color: '#1a1b1d' },
+  },
+  ownDash: true,
+  shell: {
+    ...MAZDA_NA.shell,
+    cut: [],
+    cutPaint: undefined,
+    // Live reflections lie right on the model's own mirrors
+    doorMirror: [9, 9, 9, 9, 9, 9],
+    // Keeps its own colours
+    trim: /^$/,
+    drop: /^(interior_steer|mirror_face)/i,
+  },
+  mirrors: {
+    center: { pos: [0.0015, 1.07, 0.088], w: 0.22, h: 0.044, yaw: -0.17 },
+    left: { pos: [0.822, 0.857, 0.046], w: 0.165, h: 0.1, yaw: 0.37 },
+    right: { pos: [-0.822, 0.857, 0.046], w: 0.165, h: 0.1, yaw: -0.37 },
+    color: '#1a1b1d',
+  },
+  build: (k, dials) => {
+    // Over the blank dials of the mod: its needles stand still
+    k.at([0.35, 0.776, 0.331], [0.2, 0, 0], () => {
+      dials.dial('rpm', 0.0695, 0, 0.0455);
+      dials.dial('speed', -0.0695, 0, 0.0455);
+      dials.dial('auxB', 0, 0.034, 0.02);
+      dials.dial('auxA', 0.142, -0.03, 0.02);
+    });
+  },
+};
+
+/** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors and dials are ours */
+function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
   const eye: Vec3 = [x, y + 0.27, z - 0.5];
   const box: CutBox = mirror ? [...mirror] : [width / 2 - 0.05, width / 2 + 0.3, y, y + 0.45, z + 0.1, z + 0.6];
   const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
@@ -1382,6 +1429,8 @@ function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, 
     dash: { ...E46.dash, points: E46.dash.points.map((p) => ({ ...p, z: p.z + z - E46.wheel.pos[2] })) },
     shell: {
       ...E46.shell, trim: /^$/, lineBody: true, lineAlso: livery ? /^part/ : undefined, doorMirror: box,
+      // A piece of its bodywork stands in front of the instruments
+      cutPaint: kind === 'dodge_charger_policja' ? [[-0.65, 0.65, 0.45, 1.02, 0.6, 0.8]] : undefined,
       // The model's own inside mirror
       cut: [[-0.17, 0.17, eye[1] - 0.02, eye[1] + 0.24, eye[2] + 0.35, eye[2] + 0.95]],
       beltY: y + 0.1, floorY: y - 0.5,
@@ -1390,7 +1439,24 @@ function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, 
       ...E46.mirrors,
       center: { ...E46.mirrors.center, pos: [0, eye[1] + 0.1, eye[2] + 0.62] }, left: glass(1, E46.mirrors.left), right: glass(-1, E46.mirrors.right),
     },
-    build: (k, _dials, spec) => mirrorHousings(k, spec),
+    art: {
+      ...E46.art,
+      dial: { face: '#0b0c0f', ink: '#eef2f6', accent: '#59616b' },
+      maxSpeed: hp < 200 ? 220 : hp < 450 ? 280 : 340, speedStep: 20,
+      maxRpm: Math.ceil(rpm / 1000 + 0.3), redFrom: Math.floor(rpm / 500) / 2,
+    },
+    needle: '#ff4a2a',
+    build: (k, dials, spec) => {
+      mirrorHousings(k, spec);
+      const own = PACK_DIALS[kind];
+      if (!own) return;
+      // The pack put a picture of an engine bay on the instruments of the A4
+      if (kind === 'audi_a4_2019') k.at([0.363, 0.876, 0.604], [own.speed[3], 0, 0], () => k.slab(0.33, 0.125, 0.004, 0.02, [0, 0, 0], '#0b0c0f'));
+      for (const region of ['speed', 'rpm'] as const) {
+        const d = own[region];
+        if (d) k.at([d[0], d[1], d[2]], [d[3], 0, 0], () => dials.dial(region, 0, 0, d[4]));
+      }
+    },
   };
 }
 
@@ -1426,6 +1492,7 @@ function borrowedE46({ cockpit: [dx, dy, dz], mirror }: PackCar): CockpitSpec {
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA_NA,
+  mazda_mx5_na_stock: MAZDA_NA_STOCK,
   bmw_e46_compact: E46,
   // Same GLB as the compact, stretched to the coupe's length and height (see GLB_CAR_CONFIGS)
   bmw_e46_coupe: { ...E46, scale: [4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26] },
@@ -1440,7 +1507,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_929_hb: HB929,
   lexus_is200: IS200,
   honda_nsx: NSX,
-  ...packTable((c) => (c.wheel ? ownCabin(c, c.wheel) : borrowedE46(c))),
+  ...packTable((c, kind) => (c.wheel ? ownCabin(kind, c, c.wheel) : borrowedE46(c))),
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {

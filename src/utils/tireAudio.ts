@@ -23,6 +23,8 @@ export interface TireInput {
   isDrifting: boolean;
   /** Surface under FL, FR, RL, RR */
   wheels: ArrayLike<Surface>;
+  /** Lowered car underbody scrape intensity on speed bumps (0..1) */
+  scrape?: number;
 }
 
 interface SurfaceSound {
@@ -81,6 +83,10 @@ export class TireVoice {
   private readonly kerbOsc: OscillatorNode;
   private readonly kerbLp: BiquadFilterNode;
   private readonly kerbGain: GainNode;
+  private readonly scrapeSrc: AudioBufferSourceNode;
+  private readonly scrapeBp: BiquadFilterNode;
+  private readonly scrapeOsc: OscillatorNode;
+  private readonly scrapeGain: GainNode;
   private wobble = Math.random() * 10;
   readonly debug = { squeal: 0, squealFreq: 0, crunch: 0, swish: 0, roll: 0, rollCutoff: 0, surface: 'hard' as string };
 
@@ -181,11 +187,31 @@ export class TireVoice {
     this.kerbLp.connect(this.kerbGain);
     this.kerbGain.connect(this.out);
 
+    // --- lowered underbody speed-bump scrape (metallic grind + asphalt grit) ---
+    this.scrapeSrc = startLoop(ctx, buffers.crackle);
+    this.scrapeBp = ctx.createBiquadFilter();
+    this.scrapeBp.type = 'bandpass';
+    this.scrapeBp.frequency.value = 1450;
+    this.scrapeBp.Q.value = 2.2;
+    this.scrapeOsc = ctx.createOscillator();
+    this.scrapeOsc.type = 'sawtooth';
+    this.scrapeOsc.frequency.value = 185;
+    const scrapeOscGain = ctx.createGain();
+    scrapeOscGain.gain.value = 0.22;
+    this.scrapeGain = ctx.createGain();
+    this.scrapeGain.gain.value = 0;
+    this.scrapeSrc.connect(this.scrapeBp);
+    this.scrapeBp.connect(this.scrapeGain);
+    this.scrapeOsc.connect(scrapeOscGain);
+    scrapeOscGain.connect(this.scrapeBp);
+    this.scrapeGain.connect(this.out);
+
     const t = ctx.currentTime;
     this.squealTone.start(t);
     this.squealVib.start(t);
     this.rattleOsc.start(t);
     this.kerbOsc.start(t);
+    this.scrapeOsc.start(t);
   }
 
   update(input: TireInput, dt: number): void {
@@ -266,6 +292,13 @@ export class TireVoice {
     this.kerbLp.frequency.setTargetAtTime(160 + speed * 14, t, 0.05);
     this.kerbGain.gain.setTargetAtTime(kerbGain, t, 0.025);
 
+    // Underbody metallic scrape over speed bumps (lowered cars)
+    const scrapeAmt = Number.isFinite(input.scrape) ? Math.min(1, Math.max(0, input.scrape!)) : 0;
+    this.scrapeGain.gain.setTargetAtTime(scrapeAmt * 0.42, t, scrapeAmt > 0.05 ? 0.018 : 0.06);
+    this.scrapeBp.frequency.setTargetAtTime(1150 + speedF * 1100, t, 0.04);
+    this.scrapeSrc.playbackRate.setTargetAtTime(0.85 + speedF * 1.1, t, 0.05);
+    this.scrapeOsc.frequency.setTargetAtTime(150 + speedF * 130, t, 0.05);
+
     const d = this.debug;
     d.squeal = squealGain;
     d.squealFreq = squealFreq;
@@ -284,6 +317,7 @@ export class TireVoice {
     this.swishGain.gain.setTargetAtTime(0, t, 0.05);
     this.rollGain.gain.setTargetAtTime(0, t, 0.05);
     this.kerbGain.gain.setTargetAtTime(0, t, 0.04);
+    this.scrapeGain.gain.setTargetAtTime(0, t, 0.04);
     this.debug.squeal = 0;
     this.debug.crunch = 0;
     this.debug.swish = 0;

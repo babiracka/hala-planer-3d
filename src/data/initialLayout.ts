@@ -646,7 +646,7 @@ export function createHalinaInitialObjects(): SceneObject[] {
     {
       id: 'halina-car-mx5-na',
       kind: 'mazda_mx5_na',
-      label: 'Halina – MX-5 NA おもしろい',
+      label: 'Halina – MX-5 NA Aliny',
       x: 9.4,
       z: 43.2,
       rotationY: Math.PI / 2,

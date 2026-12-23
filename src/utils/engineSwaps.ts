@@ -58,6 +58,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: 'bp18t', label: '1.8 R4 T', hint: 'Mazda BP z turbo, 220 KM', hp: 220, price: 21000 },
     F136,
   ],
+  mazda_mx5_na_stock: [
+    { id: null, label: '1.8 R4', hint: 'Fabryka, Mazda BP 131 KM', hp: 131, price: 0 },
+    { id: 'bp18t', label: '1.8 R4 T', hint: 'Mazda BP z turbo, 220 KM', hp: 220, price: 16000 },
+    { id: 'ls1', label: '5.7 V8', hint: 'Chevrolet LS1, 350 KM', hp: 350, price: 48000 },
+    F136,
+  ],
   bmw_e46_coupe: [
     { id: null, label: '2.2 R6', hint: 'Fabryka, 170 KM', hp: 170, price: 0 },
     { id: 'm54b30', label: '3.0 R6', hint: 'BMW M54B30, 231 KM', hp: 231, price: 9000 },

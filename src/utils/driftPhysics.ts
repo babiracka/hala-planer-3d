@@ -174,6 +174,29 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.5,
     suspTravel: 0.042,
   },
+  // Factory springs: rolls and dives more than the lowered one
+  mazda_mx5_na_stock: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 17.6,
+    aeroDrag: 0.000383, // -> ~197 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.1,
+    brakeDecel: 13,
+    maxSteerNormal: 0.62,
+    maxSteerDrift: 0.86,
+    frontStiffness: 5.7,
+    rearStiffness: 4.6,
+    frontGrip: 1.19,
+    rearGrip: 1.2,
+    throttleOversteer: 0.55,
+    inertiaFactor: 0.77,
+    rollFactor: 0.0072,
+    pitchFactor: 0.0056,
+    suspFreqHz: 1.9,
+    suspZeta: 0.45,
+    suspTravel: 0.065,
+  },
   // AWD Rally Powerslider
   subaru_forester_mk2: {
     drivetrain: 'AWD',
@@ -575,6 +598,18 @@ export interface DriftCarState extends SuspensionState {
   impactDirZ: number;
   impactOtherId: string | null;
   impactKind: ImpactMaterial;
+  /** Vertical jump height above the road from speed bumps (m, 0..0.5) */
+  airHeight: number;
+  /** Vertical jump velocity (m/s) */
+  airVy: number;
+  /** Peak height reached during current jump (m) */
+  airPeakHeight: number;
+  /** Cooldown before next speed-bump launch (s) */
+  bumpCooldown: number;
+  /** Underbody scrape intensity on speed bumps for lowered cars (0..1) */
+  bumpScrape: number;
+  /** One-shot landing impact loudness (0..1, consumed by CarAudio) */
+  bumpLandingImpact: number;
 }
 
 export function createInitialDriftState(
@@ -617,6 +652,12 @@ export function createInitialDriftState(
     impactDirZ: 0,
     impactOtherId: null,
     impactKind: 'concrete',
+    airHeight: 0,
+    airVy: 0,
+    airPeakHeight: 0,
+    bumpCooldown: 0,
+    bumpScrape: 0,
+    bumpLandingImpact: 0,
   };
 }
 

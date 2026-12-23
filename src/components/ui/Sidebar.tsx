@@ -93,6 +93,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
     title: 'Samochody (skala 1:1)',
     kinds: [
       'mazda_mx5_nb',
+      'mazda_mx5_na_stock',
       'mazda_mx5_na',
       'bmw_e46_coupe',
       'bmw_e46_compact',

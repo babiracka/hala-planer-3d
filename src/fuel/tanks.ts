@@ -7,6 +7,7 @@ export const TANK_SCALE = 0.5;
 const REAL_TANK_L: Partial<Record<ObjectKind, number>> = {
   mazda_mx5_nb: 50,
   mazda_mx5_na: 45, // ? 1.6; 48 in the later ones
+  mazda_mx5_na_stock: 48,
   bmw_e46_coupe: 63,
   bmw_e46_compact: 63,
   subaru_forester_mk2: 60,

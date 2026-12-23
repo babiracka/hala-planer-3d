@@ -207,7 +207,7 @@ export class CockpitShell {
           kept[keptCount++] = i2;
         }
         if ((!isTrim || removed) && !line) continue;
-        if (line && (cz > spec.dash.points[0].z || cy < shell.floorY - 0.02)) continue;
+        if (line && (cz > spec.dash.points[0].z || cy < shell.floorY - 0.02 || (removed && spec.ownWheel))) continue;
         // Body lining: the painted skin seen from behind, so flip winding and normals
         const order = line ? [i0, i2, i1] : [i0, i1, i2];
         const onSeat = Math.abs(cx) < shell.seatX;
