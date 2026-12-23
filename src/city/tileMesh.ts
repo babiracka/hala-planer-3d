@@ -912,6 +912,13 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
 // --- bridges and embankments --------------------------------------------------
 const CONCRETE = hex('9a978f');
 const PARAPET = hex('8d9094');
+const STEEL = hex('c4c6c5');
+const STEEL_DARK = hex('949796');
+/** Steel W-beam of a road barrier: [m in from the edge of the deck, height] */
+const BEAM = [[0, 0.44], [0.08, 0.5], [0, 0.6], [0.08, 0.7], [0, 0.76]] as const;
+/** Distance between the posts of road barriers and of footbridge railings (m) */
+const POST_GAP = 4;
+const RAILING_GAP = 2;
 const BANK = hex('66713f');
 const SLAB = 0.9;
 /** A drop higher than this off the edge of a deck gets a barrier (m) */
@@ -1059,6 +1066,7 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     b.quad(i, i + 1, i + 2, i + 3);
   };
   let sincePillar = 12;
+  const sincePost = [1, 1, 1];
   for (let i = 1; i < d.y.length; i++) {
     const [o, q] = [(i - 1) * 6, i * 6];
     const [mx, mz] = [(d.pts[i * 2 - 2] + d.pts[i * 2]) / 2, (d.pts[i * 2 - 1] + d.pts[i * 2 + 1]) / 2];
@@ -1095,8 +1103,44 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
         const [ya, yb] = [y0 + (y1 - y0) * t0, y0 + (y1 - y0) * t1];
         const w = [ax + (cx - ax) * t0, az + (cz - az) * t0, ax + (cx - ax) * t1, az + (cz - az) * t1];
         wall(w[0], w[1], w[2], w[3], bridge ? Math.min(ya, yb) - SLAB : -1000, Math.max(ya, yb) + 1);
-        if (d.kind !== LINE.tram) {
-          const [lo, hi] = [0, d.kind === LINE.rail ? 0.4 : 0.85];
+        const l = len * (t1 - t0);
+        const [tx, tz] = [dx / len, dz / len];
+        /** Point `m` metres along the stretch, `u` in from the edge, `h` above the deck */
+        const at = (m: number, u: number, h: number) => [w[0] + tx * m - nx * u, ya + ((yb - ya) * m) / l + h, w[1] + tz * m - nz * u];
+        /** Face from m0 to m1 between two points of a cross-section, seen from the road or from outside */
+        const band = (m0: number, m1: number, u0: number, h0: number, u1: number, h1: number, c: RGB, inward: boolean) => {
+          const f = inward ? -1 : 1;
+          const k = Math.hypot(u1 - u0, h1 - h0) * f;
+          const p = [at(m0, u0, h0), at(m0, u1, h1), at(m1, u1, h1), at(m1, u0, h0)];
+          quad((side === 0 !== inward ? p : p.reverse()).flat(), (nx * (h1 - h0)) / k, (u1 - u0) / k, (nz * (h1 - h0)) / k, c, 1);
+        };
+        const posts = (gap: number, half: number, u0: number, u1: number, lo: number, hi: number) => {
+          let m = gap - sincePost[side];
+          for (; m < l; m += gap) {
+            const [m0, m1] = [m - half, m + half];
+            band(m0, m1, u0, lo, u0, hi, STEEL_DARK, false);
+            band(m0, m1, u1, lo, u1, hi, STEEL_DARK, true);
+            for (const s2 of [1, -1]) {
+              const e2 = s2 > 0 ? m1 : m0;
+              const p = [at(e2, u0, lo), at(e2, u0, hi), at(e2, u1, hi), at(e2, u1, lo)];
+              quad(((side === 0) !== (s2 > 0) ? p.reverse() : p).flat(), tx * s2, 0, tz * s2, STEEL_DARK, 0.85);
+            }
+          }
+          sincePost[side] = l - (m - gap);
+        };
+        if (d.kind >= LINE.track) {
+          for (let j = 1; j < BEAM.length; j++) {
+            const [[u0, h0], [u1, h1]] = [BEAM[j - 1], BEAM[j]];
+            band(0, l, u0, h0, u1, h1, STEEL, true);
+            band(0, l, u0, h0, u1, h1, STEEL_DARK, false);
+          }
+          posts(POST_GAP, 0.05, -0.1, 0, -0.3, 0.72);
+        } else if (d.kind !== LINE.rail && d.kind !== LINE.tram) {
+          for (const h of [0.2, 0.62, 1.06]) for (const inward of [true, false]) band(0, l, inward ? 0.02 : -0.04, h, inward ? 0.02 : -0.04, h + 0.06, STEEL, inward);
+          band(0, l, 0.02, 1.12, -0.04, 1.12, STEEL, true);
+          posts(RAILING_GAP, 0.03, -0.04, 0.02, -0.3, 1.1);
+        } else if (d.kind === LINE.rail) {
+          const [lo, hi] = [0, 0.4];
           for (const f of [1, -1]) {
             const p = side === 0 === (f > 0) ? [w[0], ya + lo, w[1], w[0], ya + hi, w[1], w[2], yb + hi, w[3], w[2], yb + lo, w[3]] : [w[2], yb + lo, w[3], w[2], yb + hi, w[3], w[0], ya + hi, w[1], w[0], ya + lo, w[1]];
             quad(p, nx * f, 0, nz * f, PARAPET, 1);

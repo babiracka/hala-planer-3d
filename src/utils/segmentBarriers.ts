@@ -70,6 +70,8 @@ export interface SegmentBarrier {
   /** Half thickness (m) */
   r: number;
   kind: BarrierKind;
+  /** Which side of the road it stands on, seen along x0,z0 -> x1,z1: 1 = right, -1 = left */
+  side?: 1 | -1;
   /** Sample of the line next to it (render chunks) */
   i: number;
 }
@@ -230,7 +232,7 @@ export function barrierAlong(
   for (let n = 0; n < off.length - 1; n++) {
     const a = off[n];
     const b = off[n + 1];
-    if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) out.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], r, kind, i });
+    if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) out.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], r, kind, i, side: d < 0 ? -1 : 1 });
   }
   return out;
 }
