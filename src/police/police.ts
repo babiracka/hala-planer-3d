@@ -4,15 +4,17 @@ import { cityHeightAt, hitsCityWall, isCityBuilding } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { localPlayerPose } from '../utils/playerPresence';
+import { punctureTires } from '../utils/tirePuncture';
 import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
 import { signals } from '../traffic/signals';
 import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
 import { OFFENCES, speedFine, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
-import { stepGuest, tellRecord } from './policeNet';
+import { stepGuest, stepStrips, tellRecord } from './policeNet';
 import { addPoliceTotals, getPoliceView, resetPoliceView, setPoliceView, type Fine } from './policeStore';
 import { besideLane, hash, mannedNear } from './posts';
+import { layStrip, siteAhead, strips, wheelsOnSpikes } from './roadblock';
 import { addRecord, MAX_KMH, ownBest, RADARS } from './radars';
 import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units';
 
@@ -36,6 +38,8 @@ const STOP_NEAR = 11;
 const STOP_TIME = 2.5;
 const HOLD_TIME = 4;
 const TICKET_TIME = 8;
+/** Between two roadblocks (s) */
+const BLOCK_EVERY = 30;
 /** The gun and the cameras measure from here on (km/h) */
 const SLOWEST = 30;
 
@@ -51,6 +55,9 @@ let lastSeen = 0;
 let nextStar = 0;
 let nextUnit = 0;
 let unitNo = 0;
+let nextBlock = 0;
+/** The roadblock ahead: where, which way, and whether it is still to be passed */
+let block: { x: number; z: number; yaw: number; since: number } | null = null;
 let stopping = 0;
 let holdUntil = 0;
 let immuneUntil = 0;
@@ -86,7 +93,9 @@ export function setPoliceRacing(on: boolean): void { racing = on; if (on) dropCh
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 function dropChase(): void {
-  units.forEach((u) => { if (u.role === 'chase') sendHome(u); });
+  units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
+  block = null;
+  strips.delete('own');
   stars = 0;
   stopping = 0;
   fines.clear();
@@ -95,9 +104,11 @@ function dropChase(): void {
 
 export function clearPolice(): void {
   units.clear();
+  strips.clear();
+  block = null;
   stars = stopping = absent = 0;
   // The clock jumps on entering a room: no time from before may stay
-  holdUntil = ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextLook = nextPosts = 0;
+  holdUntil = ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
   fines.clear();
   quiet.clear();
   trail = [];
@@ -167,6 +178,7 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void 
     lastSeen = now;
     nextStar = now + 40;
     nextUnit = now + 6;
+    nextBlock = now + 12;
     stopping = 0;
   } else stars = Math.min(5, stars + (kind === 'ram' || !old ? 1 : 0));
   pursue(w);
@@ -366,6 +378,51 @@ function reinforce(view: TrafficView): void {
   }
 }
 
+/** From two stars on the road ahead is closed now and then: by cars across it, or by spikes with a car next to them */
+function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
+  if (block) {
+    const [dx, dz] = [me.x - block.x, me.z - block.z];
+    const passed = dx * Math.sin(block.yaw) + dz * Math.cos(block.yaw) > 12;
+    const d = Math.hypot(dx, dz);
+    // Went round it, or some other way
+    if (!(passed && d < 150) && d < 420 && now - block.since < 60) return;
+    let join = passed && more;
+    units.forEach((u) => {
+      if (u.role !== 'block') return;
+      if (join) { u.role = 'chase'; u.at = -1; join = false; } else sendHome(u);
+    });
+    strips.delete('own');
+    block = null;
+    nextBlock = now + BLOCK_EVERY;
+    return;
+  }
+  if (stars < 2 || now < nextBlock || unseen > 2 || !me.driving || me.v < 10) return;
+  nextBlock = now + 2;
+  const site = siteAhead(me.x, me.z, me.y, me.vx / me.v, me.vz / me.v);
+  if (!site || lanesNear(me.x, me.z, me.y, 4).length === 0) return;
+  const [fx, fz] = [Math.sin(site.yaw), Math.cos(site.yaw)];
+  const spikes = stars > 2 && hash(unitNo, 5) < 0.5;
+  const put = (x: number, z: number, y: number, yaw: number): void => { makeUnit(`police:${unitNo++}`, 'block', policeModel(hash(unitNo, 9) < 0.25), x, z, y, yaw, now); };
+  if (spikes) {
+    layStrip('own', site, now, false);
+    // Its car waits at the roadside behind the spikes; where there is no room for it they lie there alone
+    const spot = besideLane({ ...site.lane, x: site.lane.x + fx * 9, z: site.lane.z + fz * 9 }, 2.1, 5.6, 9);
+    if (spot) put(spot.x, spot.z, spot.y, site.yaw);
+  } else {
+    const n = Math.max(1, Math.round((site.half * 2) / 4.8));
+    for (let k = 0; k < n; k++) {
+      const side = ((k + 0.5) / n) * 2 * site.half - site.half;
+      const turn = Math.PI / 2 + (hash(unitNo, k) - 0.5) * 0.3;
+      // One a little further on than the next: their ends overlap
+      const on = n > 1 ? (k % 2 ? 1.3 : -1.3) : 0;
+      put(site.x - fz * side + fx * on, site.z + fx * side + fz * on, site.y, wrap(site.yaw + (k % 2 ? -turn : turn)));
+    }
+  }
+  // No traffic in the middle of it
+  cars.forEach((c, key) => { if (Math.hypot(c.x - site.x, c.z - site.z) < 9 && ((c.x - view.x) * view.fx + (c.z - view.z) * view.fz < 0 || c.dist > 150)) takeTrafficCar(key); });
+  block = { x: site.x, z: site.z, yaw: site.yaw, since: now };
+}
+
 function sendHome(u: Unit): void {
   u.role = 'home';
   u.siren = false;
@@ -412,7 +469,7 @@ function caught(): void {
   holdUntil = now + HOLD_TIME;
   immuneUntil = now + HOLD_TIME + 12;
   ticketUntil = now + TICKET_TIME;
-  units.forEach((u) => { if (u.role === 'chase') u.siren = false; });
+  units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') u.siren = false; });
   setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, card: null });
 }
 
@@ -432,6 +489,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
   let n = 0;
   let closest = Infinity;
   units.forEach((u) => {
+    if (u.role === 'block' && Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
     if (u.role !== 'chase') return;
     n++;
     if (Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
@@ -439,6 +497,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     if ((u.idle > 4 || u.dist > 320) && !(u.dist < view.fogFar && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz > 0)) units.delete(u.id);
   });
   if (n < Math.min(few ? 3 : 5, stars) && now > nextUnit && unseen < 3) { nextUnit = now + 5; reinforce(view); }
+  stepBlock(view, n < Math.min(few ? 3 : 5, stars), unseen);
   const still = me.onFoot ? closest < 7 : me.v < 2 && closest < STOP_NEAR;
   stopping = still ? stopping + dt : Math.max(0, stopping - dt * 2);
   if (stopping > STOP_TIME) { caught(); return; }
@@ -515,6 +574,11 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   last.x = me.x;
   last.z = me.z;
   leaveTrail();
+  stepStrips(now);
+  if (me.driving && strips.size) {
+    const wheels = wheelsOnSpikes(me);
+    if (wheels.length) { punctureTires(wheels); showCityNotice('Kolczatka!'); }
+  }
 
   if (now >= nextPosts || nextPosts - now > 1) { nextPosts = now + 0.5; manPosts(view); }
   if (now >= nextLook || nextLook - now > 1) {
@@ -525,7 +589,9 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   }
   if (holdUntil && (now > holdUntil || (!me.driving && !me.onFoot))) {
     holdUntil = 0;
-    units.forEach((u) => { if (u.role === 'chase') sendHome(u); });
+    units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
+    block = null;
+    strips.delete('own');
   }
   if (ticketUntil && now > ticketUntil) { ticketUntil = 0; setPoliceView({ ticket: null }); }
   if (cardUntil && now > cardUntil) { cardUntil = 0; setPoliceView({ card: null }); }
@@ -553,5 +619,5 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     const k = ((3.6 - d) / d) * Math.min(0.5, dt * 3);
     a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k;
   }));
-  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = { units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now), want: (n: number) => { stars = n; lastSeen = now; nextStar = now + 40; nextUnit = now; fines.set('red', OFFENCES.red); } };
+  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = { units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now), want: (n: number) => { stars = n; lastSeen = now; nextStar = now + 40; nextUnit = nextBlock = now; fines.set('red', OFFENCES.red); } };
 }

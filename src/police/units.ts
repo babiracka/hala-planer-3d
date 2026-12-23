@@ -4,8 +4,8 @@ import { FLEET } from '../traffic/trafficFleet';
 export interface Unit {
   /** Starts with `police:` */
   id: string;
-  /** patrol = parked at its post, chase = after the player here, home = done, guest = somebody else's chase */
-  role: 'patrol' | 'chase' | 'home' | 'guest';
+  /** patrol = parked at its post, chase = after the player here, block = across the road ahead of them, home = done, guest = somebody else's chase */
+  role: 'patrol' | 'chase' | 'block' | 'home' | 'guest';
   /** Place in the car pack of the traffic (trafficModels.ts) */
   model: number;
   width: number; length: number;
@@ -41,7 +41,7 @@ const MAX_STEP = 2.2;
 export function makeUnit(id: string, role: Unit['role'], model: number, x: number, z: number, y: number, yaw: number, now: number): Unit {
   const { width, length } = FLEET[model];
   const u: Unit = {
-    id, role, model, width, length, x, z, y, yaw, pitch: 0, vx: 0, vz: 0, v: 0, px: 0, pz: 0, siren: role === 'chase' || role === 'guest',
+    id, role, model, width, length, x, z, y, yaw, pitch: 0, vx: 0, vz: 0, v: 0, px: 0, pz: 0, siren: role !== 'patrol' && role !== 'home',
     braking: false, scale: 1, dist: 0, at: -1, idle: 0, onTrail: 0, lane: null, since: now,
   };
   units.set(id, u);

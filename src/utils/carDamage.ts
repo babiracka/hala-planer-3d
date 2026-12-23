@@ -99,6 +99,8 @@ export interface CarDamageState {
   /** Dents, DENT_STRIDE floats each (see DENT_STRIDE) */
   dents: Float32Array;
   dentCount: number;
+  /** Punctured tyres, bit i = wheel i (FL, FR, RL, RR), see tirePuncture.ts */
+  flatTires: number;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -155,6 +157,7 @@ function createState(kind: ObjectKind): CarDamageState {
     recentTime: new Float64Array(DAMAGE_ZONE_COUNT).fill(-1e9),
     dents: new Float32Array(MAX_DENTS * DENT_STRIDE),
     dentCount: 0,
+    flatTires: 0,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -352,6 +355,16 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   return true;
 }
 
+/** Puncture tyres (bit mask) of a car; false when they were all flat already */
+export function flattenTires(carId: string, kind: ObjectKind, mask: number): boolean {
+  if (!mask || ((states.get(carId)?.flatTires ?? 0) & mask) === mask) return false;
+  const s = getCarDamage(carId, kind);
+  s.flatTires |= mask;
+  s.version++;
+  notify();
+  return true;
+}
+
 /** Restore every part of a car */
 export function repairCar(carId: string): void {
   const s = states.get(carId);
@@ -363,6 +376,7 @@ export function repairCar(carId: string): void {
   s.recentTime.fill(-1e9);
   s.dents.fill(0);
   s.dentCount = 0;
+  s.flatTires = 0;
   s.dentVersion = ++dentSerial;
   s.version++;
   notify();
@@ -419,12 +433,15 @@ export function clearAllCarDamage(): void {
 export function isCarDamaged(carId: string): boolean {
   const s = states.get(carId);
   if (!s) return false;
-  if (s.dentCount > 0) return true;
+  if (s.dentCount > 0 || s.flatTires) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
   }
   return false;
 }
+
+/** What one flat tyre takes off the condition shown in the UI */
+const FLAT_TIRE_PERCENT = 5;
 
 /** 0..100 % overall condition for the UI */
 export function carConditionPercent(carId: string): number {
@@ -432,7 +449,9 @@ export function carConditionPercent(carId: string): number {
   if (!s) return 100;
   let sum = 0;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) sum += s.health[i];
-  return Math.round((sum / DAMAGE_PART_COUNT) * 100);
+  let flat = 0;
+  for (let i = 0; i < 4; i++) if (s.flatTires & (1 << i)) flat++;
+  return Math.max(0, Math.round((sum / DAMAGE_PART_COUNT) * 100) - flat * FLAT_TIRE_PERCENT);
 }
 
 export function subscribeCarDamage(listener: () => void): () => void {
@@ -456,6 +475,8 @@ export interface CarDamageSnapshot {
   status: number[];
   /** dentCount * DENT_STRIDE floats */
   dents: number[];
+  /** Flat tyres (bit mask). Missing = the sender knows nothing about them: keep ours */
+  tires?: number;
 }
 
 /** The latest impact, relative to now, so a receiver can launch parts the same way */
@@ -478,6 +499,7 @@ export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
     health: Array.from(s.health),
     status: Array.from(s.status),
     dents: Array.from(s.dents.subarray(0, s.dentCount * DENT_STRIDE)),
+    tires: s.flatTires,
   };
 }
 
@@ -532,6 +554,10 @@ export function importCarDamageState(
     s.dents.set(snap.dents.slice(0, count * DENT_STRIDE));
     s.dentCount = count;
     s.dentVersion = ++dentSerial;
+    visible = true;
+  }
+  if (snap.tires !== undefined && snap.tires !== s.flatTires) {
+    s.flatTires = snap.tires;
     visible = true;
   }
   if (visible && opts?.impact) {
