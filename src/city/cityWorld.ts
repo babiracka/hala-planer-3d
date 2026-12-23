@@ -3,7 +3,8 @@ import { s67Blocks, s67DeckY } from '../utils/s67';
 import { areaAt, areaDistance, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
-import { clampLamps, hitsLamp } from './lampPosts';
+import { furniture } from './furniture';
+import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
@@ -264,7 +265,8 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
   bl = length / 2;
   const rx = bw * Math.abs(bCos) + bl * Math.abs(bSin);
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
-  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || hitsLamp(x, z, wallFrom - 0.3, rotY, width, length);
+  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || lamps.hits(x, z, wallFrom - 0.3, rotY, width, length)
+    || furniture.hits(x, z, wallFrom - 0.3, rotY, width, length);
 }
 
 let [wx, wz, wr] = [0, 0, 0];
@@ -302,7 +304,8 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   out[0] = wx;
   out[1] = wz;
   pushOutOfMountainBarriers(radius, out);
-  clampLamps(out, wallFrom - 0.3, wr);
+  lamps.clamp(out, wallFrom - 0.3, wr);
+  furniture.clamp(out, wallFrom - 0.3, wr);
   return out;
 }
 

@@ -1,20 +1,17 @@
-import React, { MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CATALOG, type SceneObject } from '../types';
 import { additive, makeGradientTexture } from '../components/NightLights';
 import { merged, painted } from '../traffic/trafficModels';
-import type { DriftFxFrameData } from '../utils/driftPhysics';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
-import type { RemoteCarLiveState } from '../utils/multiplayer';
-import { bumpCar } from '../utils/playerKnockdown';
 import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
 import { cityHeightAt, cityKerbAt } from './cityWorld';
 import { LAMP, LAMP_SIZE } from './lampFormat';
-import { fallen, fellLamps, lampsMove, lampsReady, leanOf, loadLamps, raiseLamps, someLamp, type MovingCar } from './lampPosts';
+import { knockPosts, type KnockProps } from './knockPosts';
+import { lamps as posts } from './lampPosts';
 
 /**
  * Draws the street lamps around the player, instanced and without real lights: posts, glowing lamps, patches of
@@ -130,8 +127,8 @@ function layOut(ms: Meshes, v: View): void {
   const tint = dots.attributes.color as THREE.BufferAttribute;
   let halos = 0;
   const reach = v.night ? v.far : Math.min(v.far, POSTS);
-  const posts = v.mobile ? POSTS_MOBILE : POSTS;
-  someLamp(v.x - reach, v.z - reach, v.x + reach, v.z + reach, (l, i) => {
+  const visible = v.mobile ? POSTS_MOBILE : POSTS;
+  posts.some(v.x - reach, v.z - reach, v.x + reach, v.z + reach, (l, i) => {
     const [x, z, yaw, kind] = [l[i], l[i + 1], l[i + 3], l[i + 4]];
     const d = Math.hypot(x - v.x, z - v.z);
     if (d > reach || halos >= MAX) return halos >= MAX;
@@ -139,8 +136,8 @@ function layOut(ms: Meshes, v: View): void {
     const y = l[i + 2] - HALL_ELEVATION + cityKerbAt(x, z);
     const { height, arm } = LAMP_SIZE[kind];
     const [dx, dz] = [Math.sin(yaw), Math.cos(yaw)];
-    const lean = leanOf(x, z, v.now);
-    if (d < posts) {
+    const lean = posts.lean(x, z, v.now);
+    if (d < visible) {
       _q.setFromAxisAngle(UP, yaw);
       if (lean) _q.premultiply(_lean.setFromAxisAngle(_axis.set(Math.cos(lean.yaw), 0, -Math.sin(lean.yaw)), lean.angle));
       _m.compose(_p.set(x - v.ox, y, z - v.oz), _q, ONE);
@@ -169,14 +166,7 @@ function layOut(ms: Meshes, v: View): void {
   at.needsUpdate = tint.needsUpdate = true;
 }
 
-interface Props {
-  objects: SceneObject[];
-  drivingCarId: string | null;
-  driftFxRef: MutableRefObject<DriftFxFrameData>;
-  remoteCarStatesRef?: MutableRefObject<Map<string, RemoteCarLiveState>>;
-}
-
-export const StreetLamps: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCarStatesRef }) => {
+export const StreetLamps: React.FC<KnockProps> = ({ objects, drivingCarId, driftFxRef, remoteCarStatesRef }) => {
   const root = useRef<THREE.Group>(null);
   const meshes = useRef<Meshes | null>(null);
   const mobile = useMemo(detectMobileDevice, []);
@@ -191,44 +181,26 @@ export const StreetLamps: React.FC<Props> = ({ objects, drivingCarId, driftFxRef
       laid.current.x = NaN;
       return;
     }
-    loadLamps(mobile);
-    if (!lampsReady()) return;
+    posts.load(mobile);
+    if (!posts.ready) return;
     if (!meshes.current) { meshes.current = makeMeshes(); root.current.add(...meshes.current.all); }
     const ms = meshes.current;
     const now = performance.now() / 1000;
 
-    // Cars against posts
-    const remote = remoteCarStatesRef?.current;
-    const fx = driftFxRef.current;
-    const car: MovingCar = { x: fx.carX, z: fx.carZ, y: 0, vx: fx.vx, vz: fx.vz, rotY: fx.rotY, width: fx.carWidth, length: fx.carLength };
-    if (drivingCarId && fx.active && fx.speed > 5) {
-      car.y = cityHeightAt(car.x, car.z);
-      if (fellLamps(car, now)) bumpCar(drivingCarId);
-    }
-    remote?.forEach((r) => {
-      const own = objects.find((o) => o.id === r.carId);
-      if (own && Math.hypot(r.vx, r.vz) > 5) fellLamps({ x: r.interpX, z: r.interpZ, y: cityHeightAt(r.interpX, r.interpZ), vx: r.vx, vz: r.vz, rotY: r.interpRotY, width: CATALOG[own.kind].width, length: CATALOG[own.kind].length }, now);
-    });
-    if (fallen.size) raiseLamps(now, (x, z) => {
-      const close = (cx: number, cz: number) => Math.hypot(cx - x, cz - z) < 4;
-      if (close(fx.carX, fx.carZ) || close(camera.position.x, camera.position.z)) return true;
-      let near = false;
-      remote?.forEach((r) => { near ||= close(r.interpX, r.interpZ); });
-      return near || objects.some((o) => CATALOG[o.kind].category === 'car' && close(o.x, o.z));
-    });
+    knockPosts(posts, { objects, drivingCarId, driftFxRef, remoteCarStatesRef }, camera.position, now);
 
     const lamps = ENV.palette.lamps;
     const { x, z } = camera.position;
     const l = laid.current;
     const night = lamps > 0.02;
     const far = ENV.palette.fogFar;
-    const moving = lampsMove(now);
-    if (!(Math.hypot(x - l.x, z - l.z) < MOVE) || night !== l.night || Math.abs(far - l.far) > 20 || moving || l.moving || l.down !== fallen.size) {
+    const moving = posts.moving(now);
+    if (!(Math.hypot(x - l.x, z - l.z) < MOVE) || night !== l.night || Math.abs(far - l.far) > 20 || moving || l.moving || l.down !== posts.fallen.size) {
       const ox = Math.round(x / GRID) * GRID;
       const oz = Math.round(z / GRID) * GRID;
       root.current.position.set(ox, 0, oz);
       layOut(ms, { x, z, ox, oz, far, night, mobile, now });
-      Object.assign(l, { x, z, night, far, moving, down: fallen.size });
+      Object.assign(l, { x, z, night, far, moving, down: posts.fallen.size });
       ms.instanced.forEach((m) => { m.visible = m.count > 0; });
       ms.halos.visible = night;
     }
@@ -237,7 +209,7 @@ export const StreetLamps: React.FC<Props> = ({ objects, drivingCarId, driftFxRef
     // Off, the glass is dull grey
     const day = 0.35 * (1 - lamps) * Math.max(0.15, Math.min(1, ENV.sunAltDeg / 10));
     ms.bulb.forEach((m, k) => { const { color } = LIGHT[k]; m.color.setRGB(day + color.r * 2 * lamps, day + color.g * 2 * lamps, day + color.b * 2 * lamps); });
-    if (import.meta.env.DEV) (window as unknown as { __lamps?: unknown }).__lamps = { ms, fallen };
+    if (import.meta.env.DEV) (window as unknown as { __lamps?: unknown }).__lamps = { ms, fallen: posts.fallen };
   });
 
   return <group ref={root} name="street-lamps" />;
