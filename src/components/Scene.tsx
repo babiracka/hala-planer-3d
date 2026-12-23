@@ -81,6 +81,8 @@ import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { RaceMarker } from '../race/RaceMarker';
+import type { RaceStore } from '../race/RaceStore';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
@@ -479,6 +481,7 @@ interface SceneProps {
   workshopFocus?: WorkshopFocus | null;
   /** Multiplayer: other players as walking figures + sending our own pose */
   playerAvatars?: PlayerAvatarsProps;
+  raceStore?: RaceStore;
 }
 
 /**
@@ -2398,6 +2401,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   onLocalCarStateSample,
   workshopFocus = null,
   playerAvatars,
+  raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
@@ -2489,6 +2493,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
+      {cameraMode === 'walkthrough' && raceStore && playerAvatars?.localPeerId && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      )}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}

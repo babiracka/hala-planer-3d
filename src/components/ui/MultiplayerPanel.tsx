@@ -50,6 +50,7 @@ interface MultiplayerPanelProps {
   onRideCar: (carId: string) => void;
   onExitCar: () => void;
   /** Voice chat controls, shown while in a room */
+  raceSlot?: React.ReactNode;
   voiceSlot?: React.ReactNode;
   /** Players whose voice is currently heard (speaking indicator) */
   speakingPeerIds?: ReadonlySet<string>;
@@ -80,6 +81,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   onSelectCarToDrive,
   onRideCar,
   onExitCar,
+  raceSlot,
   voiceSlot,
   speakingPeerIds,
 }) => {
@@ -302,6 +304,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           </div>
 
+          {raceSlot}
           {voiceSlot}
 
           {/* Connected Players */}
