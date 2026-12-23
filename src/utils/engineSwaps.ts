@@ -25,7 +25,9 @@ export type EngineSwapId =
   | 'jz2ge'
   | 'jz2gte'
   | 'bp18'
-  | 'bp18t';
+  | 'bp18t'
+  | 'j37'
+  | 'k24t';
 
 export interface EngineSwap {
   id: EngineSwapId | null;
@@ -118,6 +120,12 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: null, label: '2.0 R6', hint: 'Fabryka, 1G-FE 155 KM', hp: 155, price: 0 },
     { id: 'jz2ge', label: '3.0 R6', hint: 'Toyota 2JZ-GE z IS300, 214 KM', hp: 214, price: 11000 },
     { id: 'jz2gte', label: '3.0 R6 BT', hint: 'Toyota 2JZ-GTE biturbo z Supry, 330 KM', hp: 330, price: 39000 },
+    F136,
+  ],
+  honda_nsx: [
+    { id: null, label: '3.0 V6 VTEC', hint: 'Fabryka, C30A 290 KM', hp: 290, price: 0 },
+    { id: 'j37', label: '3.7 V6 VTEC', hint: 'Honda J37 z Acury TL, 309 KM', hp: 309, price: 17000 },
+    { id: 'k24t', label: '2.4 R4 T', hint: 'Honda K24 z dużym turbo, 380 KM', hp: 380, price: 36000 },
     F136,
   ],
 };

@@ -137,6 +137,12 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.61, 0.72, 0.64, 0.73, -2.3, -1.9]],
     material: /^(glass_headlight|lamp_red|lamp_white)$/,
   },
+  honda_nsx: {
+    headParts: ['popup_l', 'popup_r'],
+    tail: [[0.151, 0.767, 0.662, 0.908, -2.115, -2.029]],
+    stop: [[-0.148, 0.148, 0.663, 0.908, -2.119, -2.075]],
+    material: /^(lamp_(white|red)|glass_taillight|headlight_lens)(_\d+)?$/,
+  },
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

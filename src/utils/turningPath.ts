@@ -59,6 +59,7 @@ export const CAR_TURN_RADIUS: Partial<Record<ObjectKind, number>> = {
   nissan_300zx: 5.2,
   mazda_929_hb: 5.1,
   lexus_is200: 5.1,
+  honda_nsx: 5.3,
 };
 
 /** Transform local (lx, lz) point to world (wx, wz) for car pose (x, z, rotY) */
