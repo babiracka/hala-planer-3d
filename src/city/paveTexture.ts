@@ -263,17 +263,15 @@ const FRAGMENT = `#include <map_fragment>
     // Down to the stone in a fixed number of steps written out one by one: a loop of varying length costs
     // every pixel of the city, even where it never runs
     vec2 stride = r.slide * paveDepth;
-    float ray = 0.0, gap = 1.0 - textureLod(paveMap, vec3(paveAt, paveStone), lod).a, next = -1.0;
-    ${`next = 1.0 - textureLod(paveMap, vec3(paveAt + stride * (ray + 0.25), paveStone), lod).a - ray - 0.25;
-    if (next > 0.0) { ray += 0.25; gap = next; }
-    `.repeat(4)}// Once below the stone, the same place is looked up again: next stays that of the hit
-    paveAt += stride * (ray + 0.25 * clamp(gap / max(gap - next, 0.001), 0.0, 1.0));
+    float down = (1.0 - textureLod(paveMap, vec3(paveAt, paveStone), lod).a) * 0.75;
+    ${`down += (1.0 - textureLod(paveMap, vec3(paveAt + stride * down, paveStone), lod).a - down) * 0.75;
+    `.repeat(2)}paveAt += stride * down;
     // Slopes of the stone, for the light
     const float texel = ${(1 / SIZE).toFixed(8)};
     float here = textureLod(paveMap, vec3(paveAt, paveStone), lod).a;
     float du = textureLod(paveMap, vec3(paveAt + vec2(texel, 0.0), paveStone), lod).a - here;
     float dv = textureLod(paveMap, vec3(paveAt + vec2(0.0, texel), paveStone), lod).a - here;
-    reliefBump = -(r.u * du + r.v * dv) * paveDepth / texel * 0.7;
+    reliefBump = -(r.u * du + r.v * dv) * paveDepth / texel;
     pave = textureGrad(paveMap, vec3(paveAt, paveStone), paveX, paveY).rgb;
   }
 #endif
