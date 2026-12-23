@@ -1,8 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { lonLatToHall } from '../src/city/geo';
-import { POZNAN_START } from '../src/utils/poznanTrack';
-import { S67_LINKS, s67Offset } from '../src/utils/s67';
+import { POZNAN_ACCESS, POZNAN_START } from '../src/utils/poznanTrack';
 import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, readGuidance, setGpsGoal, setGpsRoads } from '../src/gps/navigation';
 
 const hall = { x: 12, z: 7.25, name: 'Hala' };
@@ -11,19 +10,14 @@ const near = ([x, z]: readonly number[]) => (p: { x: number; z: number }) => Mat
 assert.equal(parseGpsCode(gpsCode(poznan))!.x, +poznan.x.toFixed(1));
 for (const text of ['GPS NaN 12', 'GPS 1 2 3', 'GPS 1500000 1', '[]', '1e3 7']) assert.equal(parseGpsCode(text), null);
 assert(!setGpsGoal({ ...hall, z: Infinity }));
+// No road leads to the circuit yet, but there is one from its gate to the start line
 setGpsGoal(poznan);
-const out = readGuidance(hall, false, 1)!;
-assert(out.distance > 21000);
-assert(out.path.some(near([21, 99.6])));
-assert(out.path.some(near(S67_LINKS.find((l) => l.name === 'exit')!.pts[5])));
-const [x, z] = s67Offset(1400, 7);
-const rerouted = readGuidance({ x, z }, true, 600)!;
-assert(rerouted.distance < out.distance - 10000);
-assert(!rerouted.path.some(near([21, 99.6])));
+assert.equal(readGuidance(hall, false, 1)!.path.length, 0);
+const gate = { x: POZNAN_ACCESS[0][0], z: POZNAN_ACCESS[0][1] };
+const lap = readGuidance(gate, false, 600)!;
+assert(lap.path.some(near(POZNAN_ACCESS[12])));
+assert(lap.distance > 900 && lap.distance < 6000);
 setGpsGoal(hall);
-const back = readGuidance(poznan, false, 700)!;
-assert(back.path.some(near(S67_LINKS.find((l) => l.name === 'entry')!.pts[5])));
-assert(back.path.some(near([21, 99.6])));
 assert(readGuidance(hall, true, 800)!.arrived);
 assert.equal(readGuidance(hall, true, 5000), null);
 assert.equal(getGpsGoal(), null);

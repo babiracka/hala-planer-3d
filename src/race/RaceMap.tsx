@@ -4,6 +4,7 @@ import { GATE_RADIUS, nextTarget, normalizeRoute, STAGE_RADIUS } from './engine'
 import { metres, modeNames, RacePanel } from './RaceHud';
 import { type RaceRoom, useRace } from './RaceStore';
 import type { RacePoint, RaceRoute } from './types';
+import { movedWithCircuit } from '../utils/oldCircuit';
 
 export interface MapRace {
   route: RaceRoute;
@@ -11,12 +12,24 @@ export interface MapRace {
   add?: (p: RacePoint) => void;
 }
 
-const SAVES = 'planer_hali_race_routes_v1';
+const SAVES = 'planer_hali_race_routes_v2';
+/** Drawn while Tor Poznań stood elsewhere: gates on it move along (oldCircuit.ts) */
+const OLD_SAVES = 'planer_hali_race_routes_v1';
+/** Marks codes of routes drawn since */
+const CODE_VERSION = 2;
 const empty: RaceRoute = { mode: 'sprint', name: 'Moja trasa', points: [], laps: 1 };
+
+function updateRoute(raw: unknown): unknown {
+  const points = (raw as Partial<RaceRoute> | null)?.points;
+  if (!Array.isArray(points)) return raw;
+  return { ...(raw as object), points: points.map((p) => (p && movedWithCircuit(p.x, p.z)) ?? p) };
+}
 
 function readRoutes(): RaceRoute[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(SAVES) ?? '[]');
+    const now = localStorage.getItem(SAVES);
+    const old = JSON.parse(now ?? localStorage.getItem(OLD_SAVES) ?? '[]');
+    const raw = now === null && Array.isArray(old) ? old.map(updateRoute) : old;
     return Array.isArray(raw) ? raw.slice(0, 40).map(normalizeRoute).filter((r): r is RaceRoute => !!r) : [];
   } catch {
     return [];
@@ -40,7 +53,7 @@ function Library({ route, onLoad }: { route: RaceRoute | null; onLoad?: (route: 
     }
   }
   async function copy() {
-    const data = JSON.stringify(route);
+    const data = JSON.stringify({ ...route, v: CODE_VERSION });
     try {
       await navigator.clipboard.writeText(data);
       setMessage('Skopiowano kod trasy.');
@@ -51,7 +64,8 @@ function Library({ route, onLoad }: { route: RaceRoute | null; onLoad?: (route: 
   }
   function load() {
     try {
-      const parsed = normalizeRoute(JSON.parse(code));
+      const raw = JSON.parse(code);
+      const parsed = normalizeRoute(raw?.v === CODE_VERSION ? raw : updateRoute(raw));
       if (parsed && onLoad) return onLoad(parsed);
     } catch { /* Invalid pasted JSON */ }
     setMessage('Nieprawidłowy kod trasy.');

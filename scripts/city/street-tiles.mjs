@@ -5,9 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isKept } from '../../src/city/bounds.ts';
+import { isOnSite } from '../../src/city/bounds.ts';
 import { AREA, B_RAISED, B_SHELL, decodeTile, HEIGHT_N, HEIGHT_STEP, L_CROSSING, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
-import { S67_ROUTE } from '../../src/utils/s67Route.ts';
 
 export const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = path.join(root, 'public/city');
@@ -73,18 +72,13 @@ export function deckAt(x, z, y) {
   return best;
 }
 
-/** The S67 in cells, for what stands under it */
-const S67 = new Set();
-for (let i = 0; i + 7 < S67_ROUTE.length; i += 4) for (let k = 0; k < 4; k++) S67.add(`${Math.round((S67_ROUTE[i] + ((S67_ROUTE[i + 4] - S67_ROUTE[i]) * k) / 4) / 16)},${Math.round((S67_ROUTE[i + 1] + ((S67_ROUTE[i + 5] - S67_ROUTE[i + 1]) * k) / 4) / 16)}`);
-const underS67 = (x, z) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (S67.has(`${Math.round(x / 16) + a},${Math.round(z / 16) + b}`)) return true; return false; };
 
 /**
  * What keeps a post of height `tall`, standing at height `y`, from this point: '' = nothing. Everything of the
  * street plan is measured as it is drawn.
  */
 export function blockedAt(x, z, y, tall, bridge = false) {
-  if (isKept(x, z)) return 'site';
-  if (underS67(x, z)) return 's67';
+  if (isOnSite(x, z)) return 'site';
   const t = tileOf(x, z);
   if (!t) return 'edge';
   const [lx, lz] = [x - t.ox, z - t.oz], c = t.at(lx, lz);

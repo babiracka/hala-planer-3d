@@ -10,7 +10,7 @@ import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
-import { isAway } from '../utils/s67';
+import { isInPoznan } from '../utils/poznanTrack';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
@@ -110,11 +110,11 @@ const _flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 
 
 /** How far a beam gets before the first wall (m). No walls outside the estate, only open road */
 function beamReach(x: number, z: number, dx: number, dz: number, yaw: number, gateOpen: boolean): number {
-  if (isAway(x, z)) return BEAM_LENGTH;
+  if (isInPoznan(x, z)) return BEAM_LENGTH;
   const blocked = (d: number) => {
     const px = x + dx * d;
     const pz = z + dz * d;
-    return !isAway(px, pz) && checkWallDrivingCollision(px, pz, yaw, 0.2, 1.5, gateOpen);
+    return !isInPoznan(px, pz) && checkWallDrivingCollision(px, pz, yaw, 0.2, 1.5, gateOpen);
   };
   for (let d = 0.75; d < BEAM_LENGTH; d += 1.5) {
     if (!blocked(d)) continue;
@@ -341,7 +341,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           _p.copy(lamp).applyMatrix4(space.matrixWorld);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
-          beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isAway(_p.x, _p.z) ? null : reachesPoint);
+          beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isInPoznan(_p.x, _p.z) ? null : reachesPoint);
         }
         if (flags && !(car.id === towId && trailerRig.current?.body)) {
           const back = car.length * 0.5 - 0.3;
@@ -402,6 +402,6 @@ function rearGlow(glows: GroundGlow, x: number, z: number, dx: number, dz: numbe
   const white = flags & LIGHT_REVERSE ? 0.28 * lamps : 0;
   glows.add(
     x, z, dx, dz, REAR_GLOW, REAR_GLOW, REAR_GLOW,
-    red + white, red * 0.06 + white, red * 0.03 + white, isAway(x, z) ? null : reachesPoint
+    red + white, red * 0.06 + white, red * 0.03 + white, isInPoznan(x, z) ? null : reachesPoint
   );
 }

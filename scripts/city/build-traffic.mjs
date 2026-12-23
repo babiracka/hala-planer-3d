@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isKept, POZNAN_FLAT, SITE_RECTS } from '../../src/city/bounds.ts';
+import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
 import { BUMP, decodeTile, HEIGHT_N, HEIGHT_STEP, L_ONEWAY, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -76,7 +76,7 @@ for (const f of fs.readdirSync(dir)) {
 // --- graph ----------------------------------------------------------------------
 const nodeOf = new Map(), pos = [];
 const node = (p) => { const k = key(...p); let n = nodeOf.get(k); if (n === undefined) { nodeOf.set(k, (n = pos.length)); pos.push(p); } return n; };
-const nearKept = (x, z, r) => SITE_RECTS.concat([POZNAN_FLAT]).some(([x0, z0, x1, z1]) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r);
+const nearKept = (x, z, r) => SITE_RECTS.some(([x0, z0, x1, z1]) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r);
 /** Directed edges */
 let edges = [];
 for (const s of segs.values()) {
@@ -279,7 +279,7 @@ const routes = loops.map(geometry).map(simplify);
 
 // --- checks -------------------------------------------------------------------------
 let gap = 0, kept = 0;
-for (const r of routes) r.forEach((p, i) => { const q = r[(i + 1) % r.length]; gap = Math.max(gap, Math.hypot(q[0] - p[0], q[1] - p[1])); if (isKept(p[0], p[1])) kept++; });
+for (const r of routes) r.forEach((p, i) => { const q = r[(i + 1) % r.length]; gap = Math.max(gap, Math.hypot(q[0] - p[0], q[1] - p[1])); if (isOnSite(p[0], p[1])) kept++; });
 if (kept) throw new Error(`${kept} points on the hall's map or at the circuit`);
 
 // --- write: per route its first point (int32 cm), then steps (int16 cm), height (int16 cm), left lane (0.1 m), speed (0.2 m/s)

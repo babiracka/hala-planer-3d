@@ -12,8 +12,9 @@
  * and a server that disagree do not talk: the room is then made without the server, for everybody alike.
  *
  * 2: races. 3: the mountains (bounds of the world, height of people on foot above 300 m).
+ * 4: Tor Poznań in its real place (bounds of the world, where the circuit is).
  */
-export const ROOM_PROTO = 3;
+export const ROOM_PROTO = 4;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../types';
+import { renderOrigin } from '../utils/renderOrigin';
 import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
 import { ENV } from '../utils/envState';
@@ -324,7 +325,7 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     const u = material.uniforms;
     u.uTime.value = clock.elapsedTime;
     u.uDensity.value = density;
-    u.uCam.value.copy(camera.position);
+    u.uCam.value.set(camera.position.x - renderOrigin.x, camera.position.y, camera.position.z - renderOrigin.z);
     u.uGroundY.value = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
     // Tint with the ambient light level (and lightning)
     const lvl = Math.min(1, ENV.palette.hemiIntensity * 1.1 + 0.08 + ENV.flash * 0.8);

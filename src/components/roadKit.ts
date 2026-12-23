@@ -4,10 +4,11 @@ import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { createAsphaltRoadTextures, createGrassTextures } from '../utils/textures';
 import { POZNAN_START, poznanOffset, type PoznanTree } from '../utils/poznanTrack';
 
-/** Building blocks shared by the S67 (S67Road.tsx) and Tor Poznań (TorPoznan.tsx) */
+/** Building blocks of Tor Poznań (TorPoznan.tsx) */
 
 /** World position of the group; geometry is relative to it, which keeps coordinates small */
 export const OX = POZNAN_START.x;
+export const OZ = POZNAN_START.z;
 export const Y0 = -HALL_ELEVATION;
 /** Ground layers (m, relative to the ground), at least 2 cm apart; polygonOffset separates them far away */
 export const Y_GRASS = -0.16;
@@ -41,9 +42,9 @@ export class GroundBuilder {
     const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     // Counter-clockwise seen from above
     for (const n of area < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
-      this.pos.push(p[n][0] - OX, typeof y === 'number' ? y : y[n], p[n][1]);
+      this.pos.push(p[n][0] - OX, typeof y === 'number' ? y : y[n], p[n][1] - OZ);
       if (along) this.uv.push(along[n < 2 ? 0 : 1] / this.tile, n === 0 || n === 3 ? 0.1 : 0.4);
-      else this.uv.push((p[n][0] - OX) / this.tile, -p[n][1] / this.tile);
+      else this.uv.push((p[n][0] - OX) / this.tile, -(p[n][1] - OZ) / this.tile);
       this.col.push(this.c.r, this.c.g, this.c.b);
     }
   }
@@ -111,7 +112,7 @@ export function buildTreeGeometry(): THREE.BufferGeometry {
 export function buildTrees(list: readonly PoznanTree[], geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh[] {
   const cells = new Map<string, PoznanTree[]>();
   for (const t of list) {
-    const key = `${Math.floor((t.x - OX) / 300)}|${Math.floor(t.z / 300)}`;
+    const key = `${Math.floor((t.x - OX) / 300)}|${Math.floor((t.z - OZ) / 300)}`;
     cells.set(key, [...(cells.get(key) ?? []), t]);
   }
   const m = new THREE.Matrix4();
@@ -123,7 +124,7 @@ export function buildTrees(list: readonly PoznanTree[], geometry: THREE.BufferGe
     const mesh = new THREE.InstancedMesh(geometry, material, cell.length);
     cell.forEach((t, i) => {
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.tone * 6.28);
-      m.compose(p.set(t.x - OX, 0, t.z), q, s.set(t.scale, t.scale * (0.9 + t.tone * 0.4), t.scale));
+      m.compose(p.set(t.x - OX, 0, t.z - OZ), q, s.set(t.scale, t.scale * (0.9 + t.tone * 0.4), t.scale));
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, col.setHSL(0.27 + t.tone * 0.05, 0.32, 0.2 + t.tone * 0.08));
     });
@@ -143,7 +144,7 @@ export function pbr(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughne
 
 export type AwayMaterials = ReturnType<typeof makeAwayMaterials>;
 
-/** One set of materials for the road and the circuit: nothing new to compile when the circuit comes into view */
+/** Materials of the circuit and the ground it stands on */
 export function makeAwayMaterials() {
   const flat = (layer: number) =>
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer * 4 });

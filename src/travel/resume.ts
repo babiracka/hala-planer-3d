@@ -1,7 +1,7 @@
 import type { SceneObject } from '../types';
 import type { DrivingCameraView } from '../utils/driftPhysics';
-import { isOnSite, POZNAN_ORIGIN } from '../city/bounds';
-import { isAway } from '../utils/s67';
+import { isOnSite } from '../city/bounds';
+import { movedWithCircuit } from '../utils/oldCircuit';
 import { getRoomCodeFromUrl } from '../utils/multiplayer';
 import { loadRoomSession } from '../utils/roomSession';
 import { sanitizeSceneObject } from '../utils/sanitizeLayout';
@@ -12,9 +12,8 @@ import { sanitizeSceneObject } from '../utils/sanitizeLayout';
  * says where the player is and turns their head.
  */
 
-/** Bump when streets or the S67 move, so that nobody comes back into a field. A move of Tor Poznań counts by itself */
-const MAP_EDITION = 1;
-const MAP = `${MAP_EDITION}:${POZNAN_ORIGIN.x}:${POZNAN_ORIGIN.z}`;
+/** Bump when streets or Tor Poznań move, so that nobody comes back into a field. 2: the circuit in its real place, no S67 */
+const MAP = '2';
 const KEY = 'smardzow_place_v1';
 const TTL_MS = 3 * 60 * 60 * 1000;
 
@@ -41,8 +40,7 @@ interface SavedPlace extends LivePlace {
   map: string;
   room: string;
   view: DrivingCameraView;
-  away: boolean;
-  cars: Array<Pick<SceneObject, 'id' | 'x' | 'z' | 'y' | 'rotationY' | 'trailer'> & { away: boolean }>;
+  cars: Array<Pick<SceneObject, 'id' | 'x' | 'z' | 'y' | 'rotationY' | 'trailer'>>;
   /** The whole car we are in: it may never have been saved with the layout */
   own: SceneObject | null;
 }
@@ -92,8 +90,7 @@ export function savePlace(live: LivePlace, objects: SceneObject[], isCar: (o: Sc
     map: MAP,
     room: loadRoomSession()?.roomCode ?? getRoomCodeFromUrl() ?? '',
     view,
-    away: isAway(live.x, live.z),
-    cars: cars.map(({ id, x, z, y, rotationY, trailer }) => ({ id, x, z, y, rotationY, trailer, away: isAway(x, z) })),
+    cars: cars.map(({ id, x, z, y, rotationY, trailer }) => ({ id, x, z, y, rotationY, trailer })),
     own: cars.find((o) => o.id === live.carId) ?? null,
   };
   try { sessionStorage.setItem(KEY, JSON.stringify(place)); } catch { /* full or private mode */ }
@@ -107,14 +104,20 @@ export function loadPlace(): ResumePlace | null {
     if (![p.x, p.z, p.y, p.rotY, p.yaw, p.pitch].every(Number.isFinite)) return null;
     // An invitation to another room wins
     if (p.room !== (getRoomCodeFromUrl() ?? loadRoomSession()?.roomCode ?? '')) return null;
-    const moved = p.map !== MAP;
-    const lost = moved && !isOnSite(p.x, p.z) && (p.away || isAway(p.x, p.z));
+    // Saved before the last change of the map: what stood on the circuit moves along with it, the S67 is gone
+    const old = p.map !== MAP;
+    const here = old ? movedWithCircuit(p.x, p.z) : null;
+    const wasAway = (o: object) => (o as { away?: boolean }).away === true;
     return {
       ...p,
+      ...here,
       mode: p.carId && (p.mode === 'drive' || p.mode === 'ride') ? p.mode : 'foot',
       view: p.view === 'chase' ? 'chase' : 'cockpit',
-      cars: moved ? p.cars.filter((c) => !c.away && !isAway(c.x, c.z)) : p.cars,
-      lost,
+      cars: old ? p.cars.flatMap((c) => {
+        const at = movedWithCircuit(c.x, c.z);
+        return at ? [{ ...c, ...at }] : wasAway(c) ? [] : [c];
+      }) : p.cars,
+      lost: old && !here && !isOnSite(p.x, p.z) && wasAway(p),
     };
   } catch {
     return null;

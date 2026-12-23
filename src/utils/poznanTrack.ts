@@ -1,6 +1,6 @@
 /**
- * Tor Poznań (Przeźmierowo): the 4,083 km car circuit at 1:1 scale, in its own region far north of the
- * estate, just beyond Wrocław, reached by driving the S67 (s67.ts).
+ * Tor Poznań (Przeźmierowo): the 4,083 km car circuit at 1:1 scale, in its real place (city/poznanSite.ts) with the
+ * real surroundings around it (public/city/poznan).
  *
  * The centreline is our own hand-placed point list, eyeballed from a public map view (corner order, names,
  * gravel traps and pit side as on OpenStreetMap, © OpenStreetMap contributors), smoothed and scaled to the
@@ -10,22 +10,16 @@
  * Everything (surface, barriers, lap gates, meshes) is derived from the centreline. No imports
  * from geometry / surfaces, which call into this one.
  */
-import { POZNAN_ORIGIN } from '../city/bounds';
-import { barrierAlong, LineIndex, makeBarrierSet, pushOutOfBarriers, resample, SegmentGrid, type SegmentBarrier } from './segmentBarriers';
+import { POZNAN_ACCESS_OFFSETS, POZNAN_ORIGIN, POZNAN_PLATE } from '../city/poznanSite.ts';
+import {
+  LineIndex, makeBarrierSet, pushOutOfBarriers, resample, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier,
+} from './segmentBarriers';
 
 export const POZNAN_LAP_LENGTH = 4083;
 export const POZNAN_HALF_WIDTH = 6;
 
-/**
- * Where the circuit stands is set in city/bounds.ts: moving it moves the circuit with its surfaces, collisions,
- * lights, timing and signs. The S67 and the city tiles then have to be built again (scripts/city).
- */
-export { POZNAN_ORIGIN };
-
-/** Drivable region (world X/Z) */
-export const POZNAN_BOUNDS = {
-  X_MIN: POZNAN_ORIGIN.x - 150, X_MAX: POZNAN_ORIGIN.x + 808, Z_MIN: POZNAN_ORIGIN.z - 640, Z_MAX: POZNAN_ORIGIN.z + 640,
-} as const;
+/** The circuit's own ground (world X/Z); the city tiles carry on right at its edge */
+export const POZNAN_BOUNDS = { X_MIN: POZNAN_PLATE[0], X_MAX: POZNAN_PLATE[2], Z_MIN: POZNAN_PLATE[1], Z_MAX: POZNAN_PLATE[3] } as const;
 
 export function isInPoznan(x: number, z: number): boolean {
   return x >= POZNAN_BOUNDS.X_MIN && x <= POZNAN_BOUNDS.X_MAX && z >= POZNAN_BOUNDS.Z_MIN && z <= POZNAN_BOUNDS.Z_MAX;
@@ -279,24 +273,11 @@ export const POZNAN_BOXES: readonly PoznanBox[] = [
 ];
 
 /**
- * Way in from the S67: through a gap in the outer rail, level across the start straight behind the grid and
- * into the paddock (the garages stand inside the lap and the world is flat). Ends at the edge of the region.
+ * The real way in: from the edge of the circuit's ground through a gap in the outer rail, level across the straight
+ * between turns 13 and 14 (in reality on a viaduct) and through the infield to the paddock.
  */
 export const POZNAN_ACCESS_HALF_WIDTH = 4;
-const ACCESS_Z = SZ + 190;
-/** The long leg beside the woods runs along Z at this X */
-export const POZNAN_ACCESS_X = SX - 104;
-export const POZNAN_ACCESS: ReadonlyArray<readonly [number, number]> = [
-  [SX + 48, SZ + 118], [SX + 48, ACCESS_Z - 30], ...arcPoints(SX + 18, ACCESS_Z - 30, 30, 0, 90),
-  ...arcPoints(POZNAN_ACCESS_X + 45, ACCESS_Z + 45, 45, -90, -180), [POZNAN_ACCESS_X, ORIGIN_Z + 640],
-];
-/** Points of an arc: centre, radius, angles in degrees (0 = +X, 90 = +Z) */
-function arcPoints(cx: number, cz: number, r: number, from: number, to: number): [number, number][] {
-  return Array.from({ length: 10 }, (_, i) => {
-    const a = ((from + ((to - from) * i) / 9) * Math.PI) / 180;
-    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
-  });
-}
+export const POZNAN_ACCESS: ReadonlyArray<readonly [number, number]> = POZNAN_ACCESS_OFFSETS.map(([x, z]) => [ORIGIN_X + x, ORIGIN_Z + z] as const);
 const accessIndex = new LineIndex(resample(POZNAN_ACCESS, 12));
 /** Distance from the middle of the access road (Infinity when nowhere near) */
 export function poznanAccessDistance(x: number, z: number): number {
@@ -378,12 +359,6 @@ function buildBarriers(): SegmentBarrier[] {
   for (let z = -120; z < 120; z += 12) {
     out.push({ x0: SX + 10.5, z0: SZ + z, x1: SX + 10.5, z1: SZ + z + 12, r: 0.25, kind: 'wall', i: wrap(POZNAN_START_I - Math.round(z / POZNAN_STEP)) });
   }
-  // Rails along the access road, from the gap in the outer rail to the edge of the region
-  const access = resample(POZNAN_ACCESS, 8);
-  for (const d of [1, -1]) {
-    out.push(...barrierAlong(access, d * (POZNAN_ACCESS_HALF_WIDTH + 1.2), 0.2, 'rail', POZNAN_START_I, (x, z) =>
-      x > SX || Math.abs(projectPoznan(x, z, proj).d) < RAIL_OFFSET - 1));
-  }
   return out;
 }
 export const POZNAN_BARRIERS: readonly SegmentBarrier[] = buildBarriers();
@@ -433,6 +408,8 @@ function buildTrees(): PoznanTree[] {
       const tree = { x, z, scale: 1.3 + rand() * 1.3, tone: rand() };
       const pad = POZNAN_PADDOCK;
       const nearPaddock = x > pad.xMin - 60 && x < pad.xMax + 8 && z > pad.zMin - 12 && z < pad.zMax + 12;
+      // The woods around the circuit's ground are the city's
+      if (!isInPoznan(x - 3, z - 3) || !isInPoznan(x + 3, z + 3)) continue;
       if (poznanAccessDistance(x, z) < 11 + tree.scale) continue;
       if (nearPaddock || Math.abs(projectPoznan(x, z, proj).d) < 34) continue;
       if (POZNAN_BOXES.some((b) => x > b.xMin - 8 && x < b.xMax + 8 && z > b.zMin - 8 && z < b.zMax + 8)) continue;
@@ -520,4 +497,9 @@ export function clampPoznanWalker(x: number, z: number, radius: number, out: [nu
   out[0] = px;
   out[1] = pz;
   return out;
+}
+
+/** Barriers and trees, for a driven car; the way since the last call is swept. Also counts just beyond the edge */
+export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): boolean {
+  return resolveSegmentBarriers(POZNAN_COLLIDERS, car, prevX, prevZ, width, length);
 }

@@ -5,6 +5,7 @@ import { CATALOG, SceneObject } from '../../types';
 import { ExhaustPop, popCursor, queueRemotePops, readPops } from '../../utils/exhaustPops';
 import { ExhaustTip, fittedExhaustTips } from '../../utils/exhaustTips';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
+import { renderOrigin } from '../../utils/renderOrigin';
 import { getSprungBody } from '../../utils/sprungBody';
 
 /** Flames alight at once in the whole scene; the oldest makes room for a new one */
@@ -44,7 +45,7 @@ function buildGeometry(): THREE.BufferGeometry {
 
 /**
  * `instanceMatrix` is not a transform here, it carries the flame's numbers:
- * column 0 = width, brightness, seed, age 0..1; column 2 = direction * length; column 3 = pipe end (world).
+ * column 0 = width, brightness, seed, age 0..1; column 2 = direction * length; column 3 = pipe end (from renderOrigin).
  */
 function buildMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -216,6 +217,8 @@ export const ExhaustFlames: React.FC<ExhaustFlamesProps> = React.memo(({ objects
       m[o + 2] = f.seed;
       m[o + 3] = age;
       _dir.toArray(m, o + 8);
+      _pipe.x -= renderOrigin.x;
+      _pipe.z -= renderOrigin.z;
       _pipe.toArray(m, o + 12);
       n++;
     }

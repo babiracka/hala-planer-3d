@@ -256,3 +256,36 @@ export const inTruss = (x: number, z: number): boolean => ([[TUMSKI, TUMSKI.side
   const t = ((x - ax) * (bz - az) - (z - az) * (bx - ax)) / l;
   return s > 0 && s < l && Math.abs(Math.abs(t) - side) < 0.5;
 });
+
+// --- Towers on Plac Grunwaldzki: outline from the first balconies up, and the foot below them ---
+export const SEDESOWCE = {
+  x: -8985, z: 1372, ground: -11,
+  towers: [
+    { ground: -9.9, outline: [-8926.9, 1414.6, -8948.3, 1425.6, -8956.4, 1410, -8934.7, 1399], core: [-8947.8, 1422.8, -8954, 1410.4, -8935.7, 1401.2, -8929.7, 1413.3] },
+    { ground: -11.79, outline: [-8989.4, 1295.9, -9010.8, 1307.1, -9018.6, 1291.9, -8997.1, 1280.9], core: [-9009.9, 1304.6, -9016.1, 1292.6, -8997.8, 1283.2, -8991.7, 1295.2] },
+    { ground: -9.54, outline: [-8918.4, 1483.3, -8939.8, 1494.5, -8947.6, 1479.3, -8926.2, 1468.3], core: [-8939, 1492, -8945.2, 1480, -8926.9, 1470.6, -8920.7, 1482.6] },
+    { ground: -11.07, outline: [-8977.8, 1460.1, -8999.1, 1471.3, -9006.9, 1456.2, -8985.5, 1445.1], core: [-8998.3, 1468.9, -9004.5, 1456.9, -8986.2, 1447.5, -8980, 1459.5] },
+    { ground: -10.51, outline: [-8967.9, 1394.4, -8989.3, 1405.6, -8997.1, 1390.5, -8975.6, 1379.4], core: [-8988.4, 1403.1, -8994.6, 1391.1, -8976.3, 1381.7, -8970.2, 1393.7] },
+    { ground: -12.03, outline: [-9037.1, 1268.7, -9058.5, 1279.9, -9066.3, 1264.8, -9044.8, 1253.7], core: [-9057.6, 1277.5, -9063.8, 1265.5, -9045.5, 1256, -9039.4, 1268] },
+  ],
+} as const;
+
+/** Several rings as one: joined by seams without width, which cancel out in the even-odd test of `inside` */
+export function joined(rings: ReadonlyArray<readonly number[]>): Ring {
+  const [x, z] = rings[0];
+  return rings.flatMap((r) => [x, z, ...r, r[0], r[1]]);
+}
+
+/** The ring, moved outwards from its middle by about `d` metres at the corners */
+export function grown(r: readonly number[], d: number): Ring {
+  const n = r.length / 2;
+  let [x, z] = [0, 0];
+  for (let i = 0; i < n; i++) { x += r[i * 2] / n; z += r[i * 2 + 1] / n; }
+  return Array.from({ length: n }, (_, i) => { const [dx, dz] = [r[i * 2] - x, r[i * 2 + 1] - z]; const f = 1 + d / Math.hypot(dx, dz); return [x + dx * f, z + dz * f]; }).flat();
+}
+
+// --- University: the carriage gate and the footway next to it, from the square to the river ---
+export const UNI_GATES = {
+  carriage: { half: 2.6, top: 5.2, pts: [-9234.1, 2947.7, -9251.6, 2957.7] },
+  foot: { half: 1.2, top: 3.8, pts: [-9231.9, 2951.6, -9249.4, 2961.6] },
+} as const;

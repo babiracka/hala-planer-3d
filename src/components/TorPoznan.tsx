@@ -7,7 +7,6 @@ import { requestShadowMapUpdate } from '../utils/renderControl';
 import {
   POZNAN_ACCESS,
   POZNAN_ACCESS_HALF_WIDTH,
-  POZNAN_ACCESS_X,
   POZNAN_BARRIERS,
   POZNAN_BOARD,
   POZNAN_CORNER_SIGNS,
@@ -29,22 +28,23 @@ import {
   POZNAN_TOWER,
   POZNAN_TREES,
   poznanOffset,
+  projectPoznan,
 } from '../utils/poznanTrack';
 import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
 import {
-  addSign, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
+  addSign, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
 } from './roadKit';
 
 /**
  * Tor Poznań: everything that is drawn of the circuit, generated from the centreline (poznanTrack.ts).
  *
- * Built when the player first drives out onto the S67 and hidden as a whole beyond the fog (S67Road.tsx), so it
- * costs nothing at the hall. Ground = one mesh per material for the whole lap; barriers and trees in chunks for frustum culling.
+ * Built when the player comes near and thrown away behind them (PoznanWorld.tsx), so it costs nothing at the hall. Ground = one mesh per material for the whole lap; barriers and trees in chunks for frustum culling.
  */
 
 const ACCESS = resample(POZNAN_ACCESS, 8);
+const beside = { s: 0, d: 0, i: -1 };
 
 function buildGround() {
   const road = new GroundBuilder(12);
@@ -91,7 +91,7 @@ function buildGround() {
     const [bx, bz] = POZNAN_PIT_LANE[i + 1];
     road.quad([ax - hw, az], [ax + hw, az], [bx + hw, bz], [bx - hw, bz], Y_PIT, '#c9c9c9', [az, bz]);
   }
-  // Road in from the S67, level across the start straight
+  // Road in, level across the straight between turns 13 and 14; no lines where it crosses
   for (let i = 0; i < ACCESS.length - 1; i++) {
     const side = (n: number, d: number): P2 => {
       const p = ACCESS[Math.max(0, n - 1)];
@@ -101,7 +101,7 @@ function buildGround() {
     };
     const h = POZNAN_ACCESS_HALF_WIDTH;
     road.quad(side(i, -h), side(i, h), side(i + 1, h), side(i + 1, -h), Y_PIT - 0.015, '#cfcfcf', [i * 8, i * 8 + 8]);
-    if (ACCESS[i][0] > POZNAN_START.x - 14) continue;
+    if (Math.abs(projectPoznan(ACCESS[i][0], ACCESS[i][1], beside).d) < W + 6) continue;
     for (const d of [h - 0.25, 0.25 - h]) paint.quad(side(i, d - 0.07), side(i, d + 0.07), side(i + 1, d + 0.07), side(i + 1, d - 0.07), Y_PAINT, '#eef0ee');
     if (i % 2) paint.quad(side(i, -0.07), side(i, 0.07), side(i + 1, 0.07), side(i + 1, -0.07), Y_PAINT, '#eef0ee');
   }
@@ -140,10 +140,10 @@ function buildBarriers(): THREE.BufferGeometry[] {
     const len = Math.hypot(dx, dz);
     const rot = Math.atan2(dx, dz);
     const x = (b.x0 + b.x1) / 2 - OX;
-    const z = (b.z0 + b.z1) / 2;
+    const z = (b.z0 + b.z1) / 2 - OZ;
     if (b.kind === 'rail') {
       out.addBox(0.1, 0.34, len, x, 0.58, z, n % 2 ? '#a9afb5' : '#b4bac0', 0, rot, 0);
-      out.addBox(0.12, 0.75, 0.12, b.x0 - OX, 0.3, b.z0, '#6f767d', 0, rot, 0);
+      out.addBox(0.12, 0.75, 0.12, b.x0 - OX, 0.3, b.z0 - OZ, '#6f767d', 0, rot, 0);
     } else if (b.kind === 'tire') {
       // Stacked tyres behind a painted conveyor belt
       out.addBox(1.05, 0.85, len + 0.1, x, 0.35, z, '#1b1d21', 0, rot, 0);
@@ -164,13 +164,13 @@ const LAMPS: ReadonlyArray<P2> = [
   ...POZNAN_CORNER_SIGNS.map((s): P2 => [s.x, s.z]),
 ];
 const LAMP_H = 9;
-/** Welcome board, facing cars that come from the S67 */
-const ENTRANCE = { x: POZNAN_ACCESS_X + 11, z: POZNAN_START.z + 420 };
+/** Welcome board beside the road in, facing cars that arrive */
+const ENTRANCE = { x: POZNAN_START.x + 317, z: POZNAN_START.z + 474 };
 
 function buildBuildings(): THREE.BufferGeometry {
   const b = new MergedGeometryBuilder();
   const at = (r: { xMin: number; xMax: number; zMin: number; zMax: number }) => ({
-    x: (r.xMin + r.xMax) / 2 - OX, z: (r.zMin + r.zMax) / 2, w: r.xMax - r.xMin, d: r.zMax - r.zMin,
+    x: (r.xMin + r.xMax) / 2 - OX, z: (r.zMin + r.zMax) / 2 - OZ, w: r.xMax - r.xMin, d: r.zMax - r.zMin,
   });
 
   // Garages: white block, blue band, roller doors towards the pit lane, terrace on the roof
@@ -213,9 +213,9 @@ function buildBuildings(): THREE.BufferGeometry {
   const board = at(POZNAN_BOARD);
   b.addBox(0.3, 5.4, board.d + 0.3, board.x, 4, board.z, '#2a3037');
   for (const z of [-7, 0, 7]) b.addBox(0.4, 4, 0.4, board.x, 1.5, board.z + z, '#3a4048');
-  for (const x of [-3, 3]) b.addBox(0.2, 4.2, 0.2, ENTRANCE.x - OX + x, 2, ENTRANCE.z, '#3a4048');
-  for (const c of POZNAN_CORNER_SIGNS) b.addBox(0.1, 2.2, 0.1, c.x - OX, 1, c.z, '#5b6269');
-  for (const [x, z] of LAMPS) b.addCylinder(0.07, 0.12, LAMP_H, 6, x - OX, LAMP_H / 2 - 0.2, z, '#6b7279');
+  for (const x of [-3, 3]) b.addBox(0.2, 4.2, 0.2, ENTRANCE.x - OX + x, 2, ENTRANCE.z - OZ, '#3a4048');
+  for (const c of POZNAN_CORNER_SIGNS) b.addBox(0.1, 2.2, 0.1, c.x - OX, 1, c.z - OZ, '#5b6269');
+  for (const [x, z] of LAMPS) b.addCylinder(0.07, 0.12, LAMP_H, 6, x - OX, LAMP_H / 2 - 0.2, z - OZ, '#6b7279');
   return b.build();
 }
 
@@ -256,18 +256,18 @@ function makeSignTexture(): THREE.CanvasTexture {
 
 function buildSigns(): THREE.BufferGeometry {
   const parts: Sign[] = [];
-  const z = POZNAN_START.z;
+  const z = POZNAN_START.z - OZ;
   // Gantry (both ways) and the big board opposite the garages
   addSign(parts, 5.8, 1.4, 0, 5.6, z + 0.17, 0, 0, 0, 1, 0.5);
   addSign(parts, 5.8, 1.4, 0, 5.6, z - 0.17, Math.PI, 0, 0, 1, 0.5);
-  addSign(parts, 19.6, 4.9, POZNAN_BOARD.xMax - OX + 0.02, 4.1, (POZNAN_BOARD.zMin + POZNAN_BOARD.zMax) / 2, Math.PI / 2, 0, 0, 1, 0.5);
+  addSign(parts, 19.6, 4.9, POZNAN_BOARD.xMax - OX + 0.02, 4.1, (POZNAN_BOARD.zMin + POZNAN_BOARD.zMax) / 2 - OZ, Math.PI / 2, 0, 0, 1, 0.5);
   // Welcome board beside the road in
-  addSign(parts, 7.2, 1.8, ENTRANCE.x - OX, 3.4, ENTRANCE.z + 0.12, 0, 0, 0, 1, 0.5);
+  addSign(parts, 7.2, 1.8, ENTRANCE.x - OX, 3.4, ENTRANCE.z - OZ + 0.12, 0, 0, 0, 1, 0.5);
   for (const s of POZNAN_CORNER_SIGNS) {
     const n = s.corner - 1;
     const u = (n % 7) * (146 / 1024);
     const v = 0.5 + Math.floor(n / 7) * 0.25;
-    addSign(parts, 1.5, 1.3, s.x - OX + Math.sin(s.rotY) * 0.08, 2.4, s.z + Math.cos(s.rotY) * 0.08, s.rotY, u, v, u + 146 / 1024, v + 0.25);
+    addSign(parts, 1.5, 1.3, s.x - OX + Math.sin(s.rotY) * 0.08, 2.4, s.z - OZ + Math.cos(s.rotY) * 0.08, s.rotY, u, v, u + 146 / 1024, v + 0.25);
   }
   return mergeSigns(parts);
 }
@@ -296,8 +296,8 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
     LAMPS.forEach(([x, z], i) => {
       // Along the start straight the light has to reach across the track
       const size = i < STRAIGHT_LAMPS ? 72 : 46;
-      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x - OX, 0.03, z), flat, new THREE.Vector3(size, size, 1)));
-      heads.setMatrixAt(i, m.makeTranslation(x - OX, LAMP_H - 0.2, z));
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x - OX, 0.03, z - OZ), flat, new THREE.Vector3(size, size, 1)));
+      heads.setMatrixAt(i, m.makeTranslation(x - OX, LAMP_H - 0.2, z - OZ));
     });
     pools.computeBoundingSphere();
     heads.computeBoundingSphere();
@@ -323,7 +323,7 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
   });
 
   return (
-    <group position={[OX, Y0, 0]}>
+    <group position={[OX, Y0, OZ]}>
       <mesh geometry={a.ground.base} material={mats.base} receiveShadow />
       <mesh geometry={a.ground.road} material={mats.road} receiveShadow />
       <mesh geometry={a.ground.paint} material={mats.paint} receiveShadow />
