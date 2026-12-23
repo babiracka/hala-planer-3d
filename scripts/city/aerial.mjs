@@ -122,6 +122,16 @@ function tiles(list) {
   return out.length > list.length * 0.25 ? out : list;
 }
 
+/** Of paved ground only what is not green: trees over a square are not its colour */
+function paved(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i += 3) {
+    const [r, g, b] = [0, 1, 2].map((k) => (list[i + k] - HAZE[k]) * GAIN[k]);
+    if (g < r * 0.95 || g < b * 1.15) out.push(list[i], list[i + 1], list[i + 2]);
+  }
+  return out;
+}
+
 /**
  * Typical colour of a set of pixels: the fullest cell of a coarse colour histogram (with its neighbours), and
  * the mean of what lies there. Chimneys, dormers and what is left of shadows end up in other cells.
@@ -176,10 +186,10 @@ function findLean(photo, buildings, cx, cz) {
  */
 const HAZE = [18, 40, 62], GAIN = [0.92, 1.08, 1.2];
 const CHROMA = 1.45;
-function pack(c) {
+function pack(c, chroma = CHROMA) {
   if (!c) return 0;
   const lit = c.map((v, i) => (v - HAZE[i]) * GAIN[i]), grey = lum(...lit);
-  const [r, g, blue] = lit.map((v) => Math.max(0, Math.min(255, grey + (v - grey) * CHROMA)));
+  const [r, g, blue] = lit.map((v) => Math.max(0, Math.min(255, grey + (v - grey) * chroma)));
   const b = Math.min(blue, g * 1.12); // no roof is purple: that is red in half shadow
   return Math.max(1, (Math.round(r / 8.226) << 11) | (Math.round(g / 4.048) << 5) | Math.round(b / 8.226));
 }
@@ -246,8 +256,9 @@ for (const a of done) for (const [di, dj] of [[1, 0], [0, 1]]) {
     });
   });
 }
+const HARD = new Set([AREA.built, AREA.parking, AREA.plaza]);
 for (const t of done) {
-  const areas = t.tile.areas.map((a, k) => (a.kind === AREA.water || a.kind === AREA.bridge ? 0 : pack(typical(t.areas[k], 60))));
+  const areas = t.tile.areas.map((a, k) => (a.kind === AREA.water || a.kind === AREA.bridge ? 0 : HARD.has(a.kind) ? pack(typical(paved(t.areas[k]), 60), 1) : pack(typical(t.areas[k], 60))));
   const out = appendPhoto(t.plain, areas, t.tile.buildings.map((b, k) => (b.flags & B_RAISED ? 0 : pack(t.roofs[k]))));
   fs.writeFileSync(t.file, out);
   console.log(`${t.i}_${t.j}: ${t.plain.length} -> ${out.length} B, areas ${areas.filter(Boolean).length} of ${areas.length}`);

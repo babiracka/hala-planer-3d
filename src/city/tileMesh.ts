@@ -943,7 +943,8 @@ export function buildTile(tile: CityTile): TileResult {
     // A sizeable part without a type of its own looks like the building it belongs to
     const whole = h.kind === BUILDING.plain && h.flags & B_SHELL && !(h.flags & B_PYRAMID) && h.height - h.minHeight > 5 && Math.abs(signedArea(r)) > 50
       ? outlines.find((o) => inRing((r[0] + r[2] + r[4]) / 3, (r[1] + r[3] + r[5]) / 3, o.rings[0])) : undefined;
-    drawBuilding(solid, tile, whole ? { ...h, kind: whole.kind, variant: whole.variant } : h, raster);
+    // Towers and halls of a town hall or a station are no office floors: they stay plain
+    drawBuilding(solid, tile, whole && whole.kind !== BUILDING.public ? { ...h, kind: whole.kind, variant: whole.variant } : h, raster);
   }
   for (const p of tile.passages) paintLine(raster, p.pts, p.half + 0.5, R_BUILDING, 'clear');
 
