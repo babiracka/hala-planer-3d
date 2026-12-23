@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Fuel } from 'lucide-react';
 import type { FuelView } from './refuel';
 import { mobileDriveInput } from '../utils/mobileControls';
@@ -19,16 +19,22 @@ export const FuelGauge: React.FC<{ fuel: FuelView }> = ({ fuel }) => {
   );
 };
 
+const hold = (down: boolean) => (e: React.PointerEvent) => {
+  e.preventDefault();
+  mobileDriveInput.fuel = down;
+};
+const HoldButton: React.FC<{ text: string }> = ({ text }) => {
+  // It goes away with a full tank, the finger still on it: no pointerup comes then
+  useEffect(() => () => { mobileDriveInput.fuel = false; }, []);
+  return (
+    <button type="button" className="fuel-hold" onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)}
+      onPointerLeave={hold(false)} onContextMenu={(e) => e.preventDefault()}>{text}</button>
+  );
+};
+
 /** What the fuel key does right now. `keyLabel` null: a button to hold instead, for touch */
 export const FuelPromptCard: React.FC<{ fuel: FuelView; keyLabel: string | null }> = ({ fuel, keyLabel }) => {
-  const button = (text: string) => {
-    if (keyLabel) return <kbd>{keyLabel}</kbd>;
-    const set = (down: boolean) => (e: React.PointerEvent) => { e.preventDefault(); mobileDriveInput.fuel = down; };
-    return (
-      <button type="button" className="fuel-hold" onPointerDown={set(true)} onPointerUp={set(false)} onPointerCancel={set(false)}
-        onPointerLeave={set(false)} onContextMenu={(e) => e.preventDefault()}>{text}</button>
-    );
-  };
+  const key = <kbd>{keyLabel}</kbd>;
   if (!fuel.on || (!fuel.prompt && !fuel.empty)) return null;
   const share = fuel.prompt === 'can' ? fuel.filling : fuel.litres / fuel.capacity;
   return (
@@ -36,13 +42,13 @@ export const FuelPromptCard: React.FC<{ fuel: FuelView; keyLabel: string | null 
       <Fuel size={18} />
       {fuel.prompt === 'pump' && (fuel.filling > 0
         ? <span>Tankowanie: <strong>{litres(fuel.filling, 1)} l</strong> (w baku {litres(fuel.litres, 1)} z {litres(fuel.capacity, 1)})</span>
-        : <span>{keyLabel ? 'Przytrzymaj' : 'Stacja paliw'} {keyLabel && button('')} {keyLabel && ', żeby zatankować'}</span>)}
+        : <span>{keyLabel ? 'Przytrzymaj' : 'Stacja paliw'} {keyLabel && <>{key}, żeby zatankować</>}</span>)}
       {fuel.prompt === 'can' && (fuel.filling > 0
         ? <span>Dolewasz z kanistra…</span>
-        : <span>Pusty bak. {keyLabel && <>Przytrzymaj {button('')}, żeby dolać 5 l z kanistra</>}</span>)}
-      {fuel.prompt === 'gps' && <span>Rezerwa. {keyLabel && <>Naciśnij {button('')}: </>}najbliższa stacja{keyLabel ? ' w GPS' : ''}</span>}
+        : <span>Pusty bak. {keyLabel && <>Przytrzymaj {key}, żeby dolać 5 l z kanistra</>}</span>)}
+      {fuel.prompt === 'gps' && <span>Rezerwa. {keyLabel && <>Naciśnij {key}: </>}najbliższa stacja{keyLabel ? ' w GPS' : ''}</span>}
       {!fuel.prompt && <span>Pusty bak. Zatrzymaj auto, żeby dolać z kanistra</span>}
-      {!keyLabel && fuel.prompt && button(fuel.prompt === 'pump' ? 'Trzymaj: tankuj' : fuel.prompt === 'can' ? 'Trzymaj: dolej' : 'Prowadź')}
+      {!keyLabel && fuel.prompt && <HoldButton text={fuel.prompt === 'pump' ? 'Trzymaj: tankuj' : fuel.prompt === 'can' ? 'Trzymaj: dolej' : 'Prowadź'} />}
       {fuel.filling > 0 && <span className="fuel-progress"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>}
     </div>
   );

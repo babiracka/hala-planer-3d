@@ -2,7 +2,7 @@ import { getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { isFuelOn } from './fuelSettings';
 import { addFuel, getLiveFuel, saveFuel } from './fuelState';
 import { setPumpSound } from './pumpSound';
-import { nearestStation, pumpAt, stationGoal } from './stations';
+import { nearestStation, pumpAt, STATIONS, stationGoal } from './stations';
 import { RESERVE } from './tanks';
 
 /** One key does it all: at a pump it fills, with a dry tank it pours from the canister, on reserve it leads to a station */
@@ -31,6 +31,12 @@ let prompt: FuelPrompt = '';
 let filling = 0;
 let wasHeld = false;
 
+/** Any other goal gives way: it is no use without fuel */
+const leadsToStation = (): boolean => {
+  const goal = getGpsGoal();
+  return !!goal && STATIONS.some((s) => s.name === goal.name);
+};
+
 export const getFuelPrompt = (): FuelPrompt => prompt;
 
 function stop(): void {
@@ -54,9 +60,9 @@ export function stepRefuel(x: number, z: number, speed: number, held: boolean | 
   if (live && isFuelOn() && held !== null) {
     const still = Math.abs(speed) < STILL;
     // A sip short of full: no offer to top up a car that has just been filled
-    if (still && pumpAt(x, z) && (live.litres < live.capacity - 0.3 || (filling > 0 && live.litres < live.capacity))) next = 'pump';
+    if (still && pumpAt(x, z) && (filling > 0 || live.litres < live.capacity - 0.3)) next = 'pump';
     else if (still && (live.litres <= 0 || (prompt === 'can' && filling > 0))) next = 'can';
-    else if (live.litres < live.capacity * RESERVE && live.litres > 0 && !getGpsGoal()) next = 'gps';
+    else if (live.litres < live.capacity * RESERVE && live.litres > 0 && !leadsToStation()) next = 'gps';
   }
   if (next !== prompt || !held) stop();
   prompt = next;
@@ -64,6 +70,8 @@ export function stepRefuel(x: number, z: number, speed: number, held: boolean | 
   if (prompt === 'pump') {
     filling += addFuel((live.capacity / FILL_S) * dt);
     setPumpSound(true);
+    // Full: done, or the idling engine would have it topped up for ever
+    if (live.litres >= live.capacity) stop();
   } else if (prompt === 'can') {
     filling += dt / CAN_S;
     if (filling < 1) return;
