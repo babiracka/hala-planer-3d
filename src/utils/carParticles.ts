@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DriftCarState } from './driftPhysics';
 import { getGroundY } from './geometry';
+import { Surface } from './surfaces';
 
 /**
  * Sparks, water spray, thrown snow and leaves of all cars: one ring buffer of fixed size, one draw call
@@ -127,4 +128,31 @@ export function sparkOwnContact(ds: DriftCarState, preVx: number, preVz: number,
     n += whole;
   }
   if (n > 0) emitSparks(n, impactSpeed, ds.x, ds.z, ds.rotY, getGroundY(ds.x, ds.z), width, length, dx, dz, preVx, preVz);
+}
+
+let underScrape = 0;
+
+/** A slammed car drags its belly over kerbs and bumps: sparks from under it, no damage */
+export function sparkUnderbody(ds: DriftCarState, width: number, length: number, dt: number): void {
+  const speed = Math.hypot(ds.vx, ds.vz);
+  if (speed < 2 || particleBudget.amount <= 0) return;
+  const kerb = ds.wheelSurfaces.includes(Surface.Kerb);
+  // Only a jolt from the road moves the body this fast, braking and cornering do not
+  if (!kerb && Math.abs(ds.heaveVel) < 0.2) return;
+  underScrape += Math.min(60, speed * 6) * particleBudget.amount * dt;
+  const n = Math.floor(underScrape);
+  underScrape -= n;
+  const c = Math.cos(ds.rotY);
+  const s = Math.sin(ds.rotY);
+  const groundY = getGroundY(ds.x, ds.z);
+  for (let i = 0; i < n; i++) {
+    const px = spread(width * 0.4);
+    const pz = spread(length * 0.45);
+    spawnParticle(
+      Particle.Spark,
+      ds.x + px * c + pz * s, groundY + 0.03, ds.z - px * s + pz * c,
+      ds.vx * 0.3 + spread(0.6), 0.4 + Math.random(), ds.vz * 0.3 + spread(0.6),
+      0.25 + Math.random() * 0.35, 0.014 + Math.random() * 0.012, groundY, 1
+    );
+  }
 }

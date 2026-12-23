@@ -1,0 +1,27 @@
+/* Discovery counter of the big map, under the close button (FogPanel.tsx) */
+.discovery-panel {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 54px);
+  right: max(16px, env(safe-area-inset-right));
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  max-width: min(260px, 60vw);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(20, 22, 27, 0.86);
+  color: #f1f3f7;
+  font: 600 13px/1.3 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  pointer-events: none;
+}
+
+.discovery-panel span {
+  color: #b9c0cc;
+  font-weight: 500;
+}
+
+.discovery-panel span:empty {
+  display: none;
+}

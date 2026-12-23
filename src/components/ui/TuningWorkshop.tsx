@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Sticker, Wind, Wrench, X } from 'lucide-react';
+import { CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Sticker, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
 import {
@@ -27,6 +27,7 @@ import {
   TIRE_COMPOUNDS,
   TUNING_LIMITS,
   tuningPrice,
+  fittedRideHeightMm,
 } from '../../utils/carTuning';
 import { BODY_KIT_MOUNTS, DRIFT_VARIANT, fittedVariant, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId, kitVariantsFor } from '../../utils/bodyKit';
 import {
@@ -39,7 +40,7 @@ import {
   styleSupported,
 } from '../../utils/carStyle';
 import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
-import { fittedDesign, getStockRim, getWheelRanges, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
+import { fittedDesign, flushSpacerMm, getStockRim, getWheelRanges, rideFloorMm, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
 import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, takesBlowOff } from '../../utils/intakes';
@@ -174,7 +175,7 @@ function buildRimRows(kind: SceneObject['kind'], t: CarTuning, fits: Record<'fro
   ];
 }
 
-function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind'], swap: number): Row[] {
+function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind'], swap: number, rideFloor: number): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -182,7 +183,8 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
         key: 'rideHeightMm',
         label: 'Prześwit',
         hint: isLowerOnlyCar(carId) ? 'Tylko w dół: szybciej w zakręcie' : 'Niżej: szybciej w zakręcie, gorzej na trawie',
-        range: getRideHeightRange(carId),
+        // Lower on some cars than on others, and it depends on the parts fitted
+        range: { ...getRideHeightRange(carId), min: rideFloor },
         format: (v) => `${signed(v / 10, 1)} cm`,
       },
       { type: 'num', key: 'springRate', label: 'Sprężyny', hint: 'Twardo: szybciej reaguje, gorzej na trawie', range: TUNING_LIMITS.springRate, format: (v) => `${signed(v)}%` },
@@ -326,9 +328,17 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   const fits = useMemo(() => {
     const spec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
     const at = (front: boolean) =>
-      wheelFit(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, spec.suspTravel);
+      wheelFit(
+        car.kind,
+        getStockTire(car.kind),
+        getTireSize(car.kind, tuning),
+        { ...tuning, rideHeightMm: fittedRideHeightMm(car.kind, tuning) },
+        front,
+        spec.suspTravel
+      );
     return { front: at(true), rear: at(false) };
   }, [car.kind, car.tuning, tuning]);
+  const rideFloor = rideFloorMm(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, TUNING_LIMITS.rideHeightMm.min);
   const categories = useMemo(
     () => CATEGORIES.filter((c) => BODY_KIT_MOUNTS[car.kind] || !LOOK_CATEGORIES.includes(c.id)),
     [car.kind]
@@ -336,8 +346,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   // The tab left open on another car may not exist here
   const category = categories.some((c) => c.id === wanted) ? wanted : categories[0].id;
   const allRows = useMemo(
-    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind, tuning.engineSwap)),
-    [category, car.id, car.kind, tuning, fits]
+    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind, tuning.engineSwap, rideFloor)),
+    [category, car.id, car.kind, tuning, fits, rideFloor]
   );
   const rows = allRows.filter((row) => !('hidden' in row && row.hidden?.(tuning)));
   const rootRef = useRef<HTMLDivElement>(null);
@@ -408,6 +418,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     },
     [car.id, car.label, car.tuning, onChange, showError, tuning]
   );
+
+  /** Spacers that put both axles level with the fenders (or the flares); null for cars not measured */
+  const flush = (front: boolean) =>
+    flushSpacerMm(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, TUNING_LIMITS.spacerFrontMm);
+  const pokes = flush(true) !== null;
+  const fitToArches = () =>
+    onChange(patchTuning(car.tuning, { spacerFrontMm: flush(true) ?? 0, spacerRearMm: flush(false) ?? 0 }, car.id));
 
   const step = useCallback(
     (row: Row, dir: 1 | -1) => {
@@ -689,6 +706,11 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               </div>
             );
           })}
+          {category === 'suspension' && pokes && (
+            <button type="button" className="tw-reset" onClick={fitToArches}>
+              <MoveHorizontal size={14} /> Dopasuj do nadkoli
+            </button>
+          )}
           <button type="button" className="tw-reset" onClick={resetCategory}>
             <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
           </button>

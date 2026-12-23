@@ -163,7 +163,7 @@ export const EnvironmentPanel: React.FC = () => {
             </p>
           )}
 
-          <div className="env-label">Ruch uliczny (miasto i S67)</div>
+          <div className="env-label">Ruch: auta, tramwaje i pociągi</div>
           <div className="env-segment env-segment-2">
             {[true, false].map((on) => (
               <button

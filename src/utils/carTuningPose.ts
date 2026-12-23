@@ -1,15 +1,21 @@
 import type * as THREE from 'three';
 import type { ObjectKind } from '../types';
-import { CarTuning, getStockTire, getTireSize, resolveTuning, tireOuterDiameterMm, TireSize } from './carTuning';
+import { CarTuning, fittedRideHeightMm, getStockTire, getTireSize, resolveTuning, tireOuterDiameterMm, TireSize } from './carTuning';
 import { applyTireShapes, getWheelProfiles, TireShape, WheelProfile } from './tireStretch';
 import { applyRims, RimFit } from './rimRig';
-import { fittedDesign, lipExtraMm, rimHalfGainMm, tireStretchAmount, wheelTrackMm } from './wheelFitment';
+import { fittedDesign, lipExtraMm, pokeMm, rimHalfGainMm, tireStretchAmount, wheelTrackMm } from './wheelFitment';
 import { setWheelOffsets, wheelIsFront, WheelRig } from './wheelRig';
 
 const DEG = Math.PI / 180;
 const INCH = 0.0254;
 /** Model rims are a hair too big for their tyres: this keeps the lip from cutting through the bead */
 const RIM_SEAT = 0.97;
+/** Past the old limits (80 mm down, 35 mm spacers) the wheels are drawn leaning in and turning less */
+const OLD_LOW_MM = 80;
+const OLD_SPACER_MM = 35;
+const TUCK_CAMBER_DEG = 8;
+
+const unit = (v: number) => Math.max(0, Math.min(1, v));
 
 const sidewallMm = (s: TireSize) => (s.widthMm * s.profile) / 100;
 
@@ -71,7 +77,10 @@ export function applyTuningPose(
   tuningIn: CarTuning | undefined
 ): void {
   const t = resolveTuning(tuningIn);
-  const rideHeight = t.rideHeightMm / 1000;
+  const rideMm = fittedRideHeightMm(kind, t);
+  const rideHeight = rideMm / 1000;
+  /** 0 = not lower than before, 1 = the wheel is well up in its arch */
+  const tuck = unit((-rideMm - OLD_LOW_MM) / 30);
   if (!rig) {
     root.position.y = rideHeight;
     return;
@@ -107,6 +116,8 @@ export function applyTuningPose(
       };
     })
   );
+  const wide = unit((t.spacerFrontMm - OLD_SPACER_MM) / (130 - OLD_SPACER_MM));
+  rig.steerScale = (1 - 0.35 * tuck) * (1 - 0.2 * wide);
   // Model without a separate tyre or rim: the whole wheel is scaled
   const kWhole = tireOuterDiameterMm(tire) / tireOuterDiameterMm(stock);
 
@@ -123,8 +134,11 @@ export function applyTuningPose(
     const front = wheelIsFront(w.index);
     const p = profiles[w.index];
     const shape = shapes[w.index];
+    // A wheel sticking out from under a slammed fender would go through it: lean it in (looks only)
+    const poke = tuck > 0 ? Math.max(0, pokeMm(kind, stock, tire, t, front) ?? 0) : 0;
+    const lean = tuck * Math.min(TUCK_CAMBER_DEG, Math.atan(poke / (p ? p.rOuter * 1000 : 300)) / DEG);
     setWheelOffsets(rig, w.index, {
-      camber: (front ? t.camberFrontDeg : t.camberRearDeg) * DEG,
+      camber: ((front ? t.camberFrontDeg : t.camberRearDeg) - lean) * DEG,
       toe: (front ? t.toeFrontDeg : t.toeRearDeg) * DEG,
       track: wheelTrackMm(t, front) / 1000,
       hubY: rises[w.index] - bodyLift,

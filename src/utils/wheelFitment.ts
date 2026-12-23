@@ -1,5 +1,6 @@
 import type { ObjectKind } from '../types';
 import type { CarTuning, NumericRange, TireSize } from './carTuning';
+import { bodyLowMm, flareEdgeMm } from './bodyClearance';
 import { RIM_COLORS, RIM_DESIGNS, RimDesign } from './rimDesigns';
 
 /**
@@ -162,6 +163,55 @@ const ARCHES: Partial<Record<ObjectKind, { front: [number, number]; rear: [numbe
   honda_nsx: { front: [15, 30], rear: [13, 48] },
 };
 
+/** Lowest point of a slammed car above the road (mm) */
+const GROUND_MM = 15;
+/** Every car could always go this low (mm), so no save may end up higher */
+const ALWAYS_MM = -80;
+
+const outerMm = (s: TireSize) => s.rimIn * INCH_MM + (2 * s.widthMm * s.profile) / 100;
+
+/**
+ * Ride height that fits under this car (mm): the stored one, stopped just before the body, its kit parts
+ * included, reaches the road. `wheelRiseMm` = how much the fitted wheels lift the car.
+ */
+export function rideFloorMm(kind: ObjectKind, stock: TireSize, tire: TireSize, t: CarTuning, min: number): number {
+  const low = bodyLowMm(kind, t);
+  if (low === null) return ALWAYS_MM;
+  const rise = (outerMm(tire) - outerMm(stock)) / 2;
+  return clamp(Math.ceil((GROUND_MM - low - rise) / 5) * 5, min, ALWAYS_MM);
+}
+
+/** Spacer of an axle that puts the wheel level with the fender, or with the flare over it (mm) */
+export function flushSpacerMm(
+  kind: ObjectKind,
+  stock: TireSize,
+  tire: TireSize,
+  t: CarTuning,
+  front: boolean,
+  range: NumericRange
+): number | null {
+  const poke = pokeMm(kind, stock, tire, t, front);
+  if (poke === null) return null;
+  const spacer = (front ? t.spacerFrontMm : t.spacerRearMm) - poke;
+  return clamp(Math.round(spacer / range.step) * range.step, range.min, range.max);
+}
+
+/** Half width of the wheel (tyre or rim lip, whichever is wider) */
+function halfMm(tireWidthMm: number, rimIn: number): number {
+  return Math.max(tireWidthMm / 2, (rimIn * INCH_MM) / 2 + 9);
+}
+
+/** Top of the wheel against the fender edge (mm), positive = sticks out; null for cars without measurements */
+export function pokeMm(kind: ObjectKind, stock: TireSize, tire: TireSize, t: CarTuning, front: boolean): number | null {
+  const arch = ARCHES[kind]?.[front ? 'front' : 'rear'];
+  if (!arch) return null;
+  const half = halfMm(tire.widthMm, rimWidthIn(kind, stock, tire, t, front));
+  const stockHalf = halfMm(stock.widthMm, getStockRim(kind).widthIn);
+  const camber = ((front ? t.camberFrontDeg : t.camberRearDeg) * Math.PI) / 180;
+  const edge = flareEdgeMm(kind, t, front) ?? arch[0];
+  return wheelTrackMm(t, front) + half - stockHalf + (Math.sin(camber) * outerMm(tire)) / 2 - edge;
+}
+
 export interface WheelFit {
   /** Top of the wheel against the fender edge (mm), positive = sticks out */
   pokeMm: number;
@@ -178,22 +228,18 @@ export function wheelFit(
   suspTravel: number
 ): WheelFit | null {
   const arch = ARCHES[kind]?.[front ? 'front' : 'rear'];
-  if (!arch) return null;
-  const outer = (s: TireSize) => s.rimIn * INCH_MM + (2 * s.widthMm * s.profile) / 100;
-  const radius = outer(tire) / 2;
-  const lipHalf = (widthIn: number) => (widthIn * INCH_MM) / 2 + 9;
-  const half = Math.max(tire.widthMm / 2, lipHalf(rimWidthIn(kind, stock, tire, t, front)));
-  const stockHalf = Math.max(stock.widthMm / 2, lipHalf(getStockRim(kind).widthIn));
-  const camber = ((front ? t.camberFrontDeg : t.camberRearDeg) * Math.PI) / 180;
+  const poke = pokeMm(kind, stock, tire, t, front);
+  if (!arch || poke === null) return null;
+  const half = halfMm(tire.widthMm, rimWidthIn(kind, stock, tire, t, front));
+  const stockHalf = halfMm(stock.widthMm, getStockRim(kind).widthIn);
   const out = wheelTrackMm(t, front) + half - stockHalf;
-  const poke = out + Math.sin(camber) * radius - arch[0];
-  const gap = arch[1] + t.rideHeightMm - (outer(tire) - outer(stock)) / 2;
+  const gap = arch[1] + t.rideHeightMm - (outerMm(tire) - outerMm(stock)) / 2;
   const inward = half - stockHalf - wheelTrackMm(t, front);
   let warning: string | null = null;
   // The factory car clears its arches, whatever the model measures
   if (out > 0 && poke > -8 && gap < suspTravel * 1000) warning = 'Ociera o błotnik przy ugięciu';
   else if (front && out > 25 && poke > 0) warning = 'Ociera o nadkole przy skręcie';
-  else if (gap < 10 && gap < arch[1]) warning = 'Koło dotyka nadkola';
+  else if (gap < 10 && gap < arch[1]) warning = t.rideHeightMm < ALWAYS_MM ? 'Rant schowany w nadkolu' : 'Koło dotyka nadkola';
   else if (inward > 35) warning = front ? 'Przy skręcie ociera od środka' : 'Ociera od środka';
   return { pokeMm: Math.round(poke), warning };
 }
