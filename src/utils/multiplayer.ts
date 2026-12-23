@@ -1,5 +1,7 @@
 import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClock } from '../traffic/trafficSim';
 import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
+import { RaceHost, readRaceState } from '../race/engine';
+import type { RaceAction, RaceState } from '../race/types';
 import type { RigPacket } from './trailer';
 import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
@@ -61,6 +63,8 @@ const HOST_RETRY_MAX_MS = 4_000;
 const STATE_CHANNEL_ID = 100;
 /** More than this still waiting to go out (bytes): skip this position, a newer one follows */
 const STATE_BACKLOG = 2500;
+/** Judge every car sample, publish changes to the standings at 5 Hz or immediately on host commands. */
+const RACE_UPDATE_MS = 200;
 /** Peer errors after which a reloaded host simply tries again (old peer not expired yet, flaky net) */
 const HOST_RETRYABLE_ERRORS = new Set([
   'unavailable-id',
@@ -237,6 +241,9 @@ type WireMessage =
     }
   /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
   | { type: 'env_state'; env: unknown }
+  | { type: 'race_action'; action: unknown }
+  | { type: 'race_state'; state: RaceState | null; hostNow: number }
+  | { type: 'race_error'; error: string }
   /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
   | ({ type: 'lap_update' } & LapStats)
   /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
@@ -294,6 +301,8 @@ export interface DamageSyncHandler {
 }
 
 export interface MultiplayerCallbacks {
+  onRaceState?: (state: RaceState | null) => void;
+  onRaceError?: (error: string) => void;
   /**
    * `message`: error text for `error`, progress notice for `reconnecting`.
    * `takenCode`: the error is "this code already has a host", which the player can join instead.
@@ -404,6 +413,14 @@ export class MultiplayerManager {
   /** Our own lines; the host checks each guest a bit more loosely, as the network bunches packets */
   private ownChatLimit = createRateLimiter(5, 5000);
   private guestChatLimit = createRateLimiter(8, 5000);
+
+  private race: RaceHost | null = null;
+  private raceLimit = createRateLimiter(8, 2000);
+  private raceSamples = new Map<string, { t: number; at: number }>();
+  private lastRaceUpdate = -Infinity;
+  private lastRaceState = 'null';
+  private sentRaceStates = new WeakMap<DataConnection, string>();
+  private raceClockOffset = Infinity;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -544,6 +561,60 @@ export class MultiplayerManager {
     this.chatHandler?.(packet);
   }
 
+  public sendRaceAction(action: RaceAction): void {
+    if (this.localPeerId && this.race) {
+      const error = this.race.action(this.localPeerId, true, action, this.players, performance.now());
+      if (error) this.callbacks.onRaceError?.(error);
+      else this.flushRace(true);
+    } else if (this.localPeerId && this.hostConn?.open) {
+      if (!this.raceLimit.allow(this.localPeerId)) {
+        this.callbacks.onRaceError?.('Zbyt wiele zgłoszeń. Spróbuj ponownie za chwilę.');
+        return;
+      }
+      this.hostConn.send({ type: 'race_action', action } satisfies WireMessage);
+    } else {
+      this.callbacks.onRaceError?.('Najpierw połącz się z pokojem.');
+    }
+  }
+
+  private clearRace(): void {
+    this.race = null;
+    this.raceSamples.clear();
+    this.sentRaceStates = new WeakMap();
+    this.raceLimit.clear();
+    this.lastRaceUpdate = -Infinity;
+    this.lastRaceState = 'null';
+    this.raceClockOffset = Infinity;
+    this.callbacks.onRaceState?.(null);
+  }
+
+  private flushRace(force = false): void {
+    if (!this.race || (!this.race.active && this.lastRaceState === 'null')) return;
+    const hostNow = performance.now();
+    if (!force && hostNow - this.lastRaceUpdate < RACE_UPDATE_MS) return;
+    this.lastRaceUpdate = hostNow;
+    this.race.tick(this.players, hostNow);
+    const state = this.race.snapshot();
+    const key = JSON.stringify(state);
+    // A late joiner gets a snapshot even when nobody moves. Skip intermediate standings on
+    // congested links, but always deliver the cancellation (there will be no next tick).
+    for (const player of this.players) {
+      const conn = this.guestConns.get(player.peerId);
+      if (!conn?.open || this.sentRaceStates.get(conn) === key) continue;
+      if (state && conn.dataChannel?.bufferedAmount > STATE_BACKLOG) continue;
+      try {
+        conn.send({ type: 'race_state', state, hostNow } satisfies WireMessage);
+        this.sentRaceStates.set(conn, key);
+      } catch {
+        // Retry with the newest standings on the next tick.
+      }
+    }
+    if (key !== this.lastRaceState) {
+      this.lastRaceState = key;
+      this.callbacks.onRaceState?.(state);
+    }
+  }
+
   private listenForCalls(peer: Peer): void {
     peer.on('call', (call) => {
       if (this.peer !== peer || !this.callHandler) {
@@ -652,6 +723,7 @@ export class MultiplayerManager {
     // The TTL of the stored room counts from the moment the page was left
     if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
+    this.clearRace();
     this.stopHostTimers();
     this.clearRetryTimers();
     this.teardownPeer();
@@ -686,6 +758,9 @@ export class MultiplayerManager {
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
     const now = performance.now();
     const jump = this.carJumps.next(state.carId, state.x, state.z, now);
+    if (this.race && this.players.find((p) => p.peerId === this.localPeerId)?.carId === state.carId) {
+      this.race.sample(this.localPeerId, state.carId, state, state.speed, now, jump);
+    }
     this.sendState('car', encodeCar(state.carId, state, Math.round(now), jump), state, jump);
   }
 
@@ -736,6 +811,7 @@ export class MultiplayerManager {
    * tab in the background run only once a second.
    */
   private flushRelay(): void {
+    this.flushRace();
     const guests = this.players.filter((p) => !p.isHost).map((p) => p.peerId);
     this.relay.flush(performance.now(), guests, (to, bytes) => {
       const conn = this.guestConns.get(to);
@@ -760,6 +836,15 @@ export class MultiplayerManager {
       const { car } = entry;
       if (car.rig && !car.rig[0]) car.rig[0] = carId;
       if (senderId) {
+        // The lossy channel may reorder samples. Use the wrapping 16-bit sender time only
+        // for ordering; race times and deadlines always use the host's monotonic clock.
+        const now = performance.now();
+        const last = this.raceSamples.get(peerId);
+        const step = last ? (entry.t - last.t) & 0xffff : 0;
+        if (!last || now - last.at > 0x7fff || (step > 0 && step < 0x8000)) {
+          this.raceSamples.set(peerId, { t: entry.t, at: now });
+          this.race?.sample(peerId, carId, car, car.speed, now, entry.jump);
+        }
         this.lastKnownCarPose.set(carId, { x: car.x, z: car.z, rotY: car.rotY });
         this.relay.note(peerId, player.slot ?? 0, 'car', entry.bytes, car, entry.jump);
       }
@@ -878,6 +963,7 @@ export class MultiplayerManager {
    */
   public disconnect(destroyDelayMs = 0): void {
     this.stopHostTimers();
+    this.clearRace();
     clearHostEnvState();
     leaveTrafficRoom();
     this.damageHandler?.onRoleChange(null);
@@ -978,6 +1064,7 @@ export class MultiplayerManager {
       this.reconnectDeadline = 0;
       this.retryAttempt = 0;
       this.localPeerId = id;
+      this.race = new RaceHost();
       if (this.usesCustomCode) saveCustomRoomCode(code);
       this.players = [
         {
@@ -1078,6 +1165,7 @@ export class MultiplayerManager {
   private handleHostIncoming(conn: DataConnection, msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     const senderId = conn.peer;
+    if (this.guestConns.get(senderId) !== conn) return;
     this.receiveState(msg, senderId);
 
     if (msg.type === 'join') {
@@ -1147,6 +1235,11 @@ export class MultiplayerManager {
       if (this.damageHandler) {
         conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
       }
+    } else if (msg.type === 'race_action') {
+      if (!this.race || !this.players.some((p) => p.peerId === senderId && !p.isHost)) return;
+      if (!this.raceLimit.allow(senderId)) return;
+      const error = this.race.action(senderId, false, msg.action, this.players, performance.now());
+      if (error) conn.send({ type: 'race_error', error } satisfies WireMessage);
     } else if (msg.type === 'car_damage') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       const result = this.damageHandler?.onRemoteDamage(msg.data);
@@ -1286,6 +1379,8 @@ export class MultiplayerManager {
     this.guestClientIds.delete(peerId);
     this.relay.forget(peerId);
     this.guestChatLimit.forget(peerId);
+    this.raceLimit.forget(peerId);
+    this.raceSamples.delete(peerId);
     delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
     if (idx === -1) return;
@@ -1307,6 +1402,8 @@ export class MultiplayerManager {
 
   private broadcastRoster(): void {
     if (!this.roomCode) return;
+    // Catch even a release followed by an immediate reclaim between race updates.
+    this.race?.tick(this.players, performance.now());
     const msg: WireMessage = {
       type: 'roster',
       roomCode: this.roomCode,
@@ -1423,6 +1520,7 @@ export class MultiplayerManager {
   /** The host went away (most likely reloading): wait for it instead of leaving the room */
   private startHostLostWait(): void {
     this.hostConn = null;
+    this.clearRace();
     this.damageHandler?.onRoleChange(null);
     this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
     this.retryAttempt = 0;
@@ -1486,6 +1584,21 @@ export class MultiplayerManager {
       }));
       if (this.roomCode) touchRoomSession(this.roomCode);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, msg.roomCode);
+    } else if (msg.type === 'race_error') {
+      const error = sanitizeChatText(msg.error);
+      if (error) this.callbacks.onRaceError?.(error);
+    } else if (msg.type === 'race_state') {
+      if (msg.state === null) {
+        this.callbacks.onRaceState?.(null);
+        return;
+      }
+      const state = readRaceState(msg.state);
+      if (!state || !Number.isFinite(msg.hostNow) || msg.hostNow < 0 || msg.hostNow > 1e11) return;
+      if (state.startAt < 0 || state.startAt > msg.hostNow + 3000) return;
+      // Use the fastest packet on this connection so delayed standings never rewind the clock.
+      this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
+      if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;
+      this.callbacks.onRaceState?.(state);
     } else if (msg.type === 'lift_state') {
       this.callbacks.onLiftState(msg);
     } else if (msg.type === 'chat') {
