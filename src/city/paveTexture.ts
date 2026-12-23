@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYER, MESH_STEP } from './tileMesh';
+import { LAYER, MESH_STEP, PAVE_LAYERS, PLAIN } from './tileMesh';
 
 /**
  * Pavers, setts, gravel and asphalt grain, drawn here once and shared by all city tiles as one texture array.
@@ -10,7 +10,6 @@ import { LAYER, MESH_STEP } from './tileMesh';
 const SIZE = 256;
 /** Metres per repeat; has to divide the 500 m of a tile, or its edges would show */
 const REPEAT = 2.5;
-const LAYERS = 5;
 
 type Paint = (x: number, y: number, out: [number, number, number]) => void;
 
@@ -56,7 +55,7 @@ function pavers(): Paint {
 }
 
 function paveTexture(): THREE.DataArrayTexture {
-  const data = new Uint8Array(SIZE * SIZE * 4 * LAYERS).fill(128);
+  const data = new Uint8Array(SIZE * SIZE * 4 * PAVE_LAYERS).fill(128);
   const paints: Array<[number, Paint]> = [
     [LAYER.pavers, pavers()],
     [LAYER.setts, stones(16, 0.4, 0.2, 0.4, 0.5, 0.1)], // 16 cm stones; an even number, as rows alternate
@@ -75,7 +74,7 @@ function paveTexture(): THREE.DataArrayTexture {
       for (let k = 0; k < 3; k++) data[(layer * SIZE * SIZE + i) * 4 + k] = Math.min(255, Math.round((px[i * 3 + k] * 128 * SIZE * SIZE) / sum[k]));
     }
   }
-  const t = new THREE.DataArrayTexture(data, SIZE, SIZE, LAYERS);
+  const t = new THREE.DataArrayTexture(data, SIZE, SIZE, PAVE_LAYERS);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -90,7 +89,9 @@ let texture: THREE.DataArrayTexture | null = null;
 /** Lets a material of the city tiles show the pavement its vertices ask for */
 export function patchPavement(material: THREE.Material): void {
   const pave = { value: (texture ??= paveTexture()) };
-  material.onBeforeCompile = (shader) => {
+  const [compile, key] = [material.onBeforeCompile, material.customProgramCacheKey()];
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
     shader.uniforms.paveMap = pave;
     // From the vertex position (whole 2 cm steps): the uv of the ground is far too coarse for single stones
     shader.vertexShader = shader.vertexShader
@@ -98,7 +99,10 @@ export function patchPavement(material: THREE.Material): void {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPave = position.xz * ${(MESH_STEP / REPEAT).toFixed(6)};`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray paveMap;\nvarying vec2 vPave;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= texture(paveMap, vec3(vPave, floor((1.0 - vColor.a) * 255.0 + 0.5))).rgb * (255.0 / 128.0);');
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float paveLayer = floor(${PLAIN}.5 - vColor.a * 255.0);
+  if (paveLayer >= ${PAVE_LAYERS}.0) paveLayer = 0.0; // a facade
+  diffuseColor.rgb *= texture(paveMap, vec3(vPave, paveLayer)).rgb * (255.0 / 128.0);`);
   };
-  material.customProgramCacheKey = () => 'city-pavement';
+  material.customProgramCacheKey = () => `city-pavement ${key}`;
 }

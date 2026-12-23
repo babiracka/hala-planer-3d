@@ -47,7 +47,12 @@ export const L_BRIDGE = 4;
 
 export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centre, not closed
 
-export interface TileArea { kind: number; rings: Ring[] }
+export interface TileArea {
+  kind: number;
+  rings: Ring[];
+  /** RGB565 from the aerial photo, 0 = the usual colour of its kind */
+  photo?: number;
+}
 export interface TileLine { kind: number; pave: number; flags: number; width: number; pts: Ring }
 /** Road, path or railway above the terrain: a bridge (L_BRIDGE, open underneath) or the embankment leading to it */
 export interface TileDeck extends TileLine { y: number[] }
@@ -65,6 +70,8 @@ export interface TileBuilding {
   /** RGB565 from the map, 0 = pick from the palette of its kind */
   wall: number;
   roof: number;
+  /** RGB565 of the roof on the aerial photo, 0 = unknown */
+  photo?: number;
   rings: Ring[];
 }
 /** Way through a building (archway): walls within `half` metres of it do not collide */
@@ -81,6 +88,20 @@ export interface CityTile {
   buildings: TileBuilding[];
   passages: TilePassage[];
   trees: Ring;
+}
+
+const PHOTO = 0x4850; // "PH"
+
+/**
+ * Colours read off the aerial photo (`scripts/city/aerial.mjs`), appended to a finished tile: the tile itself
+ * stays as it is byte for byte. Tiles without them end after the trees.
+ */
+export function appendPhoto(tile: Uint8Array, areas: number[], roofs: number[]): Uint8Array {
+  const out = new Uint8Array(tile.length + 2 * (1 + areas.length + roofs.length));
+  out.set(tile);
+  const buf = new DataView(out.buffer, tile.length);
+  [PHOTO, ...areas, ...roofs].forEach((v, i) => buf.setUint16(i * 2, v, true));
+  return out;
 }
 
 export function encodeTile(t: CityTile): Uint8Array {
@@ -120,7 +141,7 @@ export function decodeTile(data: ArrayBuffer): CityTile {
   const pts = (): Ring => { const n = u16() * 2; const out: Ring = new Array(n); for (let i = 0; i < n; i++) out[i] = i16() * POINT_STEP; return out; };
   const rings = (): Ring[] => { const n = u8(); const out: Ring[] = []; for (let i = 0; i < n; i++) out.push(pts()); return out; };
   if (u16() !== MAGIC) throw new Error('not a city tile');
-  return {
+  const tile: CityTile = {
     cells: list(() => [i16(), i16(), i16(), i16()].map((v) => v * POINT_STEP)),
     heights: Float32Array.from({ length: HEIGHT_N * HEIGHT_N }, () => i16() / 100),
     areas: list(() => ({ kind: u8(), rings: rings() })),
@@ -133,4 +154,9 @@ export function decodeTile(data: ArrayBuffer): CityTile {
     passages: list(() => ({ half: u8() / 20, pts: pts() })),
     trees: pts(),
   };
+  if (o + 2 <= data.byteLength && u16() === PHOTO) {
+    for (const a of tile.areas) a.photo = u16();
+    for (const b of tile.buildings) b.photo = u16();
+  }
+  return tile;
 }

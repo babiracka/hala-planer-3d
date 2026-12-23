@@ -1,5 +1,5 @@
 import { CarAudioBuffers, startLoop } from './carAudioBuffers';
-import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder } from './engineModel';
+import { cycleHz, EngineSpec, EngineState, firingHz, firingOrder, vtecShare } from './engineModel';
 
 /**
  * Synthesised engine voice (Web Audio, no samples).
@@ -357,17 +357,19 @@ export class EngineVoice {
 
     // Running factor: fades the combustion sound in as the engine catches and out as it stops
     const runF = st.mode === 'run' ? 1 : Math.min(1, Math.max(0, (rpm - 250) / Math.max(1, spec.idleRpm * 0.7)));
+    // The second cam profile of a VTEC: louder, harder and brighter at once
+    const cam = vtecShare(spec, rpm) * (0.35 + 0.65 * load);
     // Engine braking: quieter than on the gas, but clearly there
     const overrunGain = st.overrun ? 1.35 : 1;
     const level =
-      (st.ignitionCut ? 0.12 : 1) * spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac);
-    const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0);
+      (st.ignitionCut ? 0.12 : 1) * spec.volume * 0.32 * runF * overrunGain * (0.42 + 0.58 * load) * (0.6 + 0.55 * rpmFrac) * (1 + 0.22 * cam);
+    const drive = 0.45 + spec.rasp * (0.25 + 2.6 * load) + (st.overrun ? spec.rasp * 0.5 : 0) + 0.55 * cam;
     const cutoff = Math.min(
       9500,
       // Floor keeps the idle audible on small speakers (fundamental is often < 40 Hz)
-      Math.max(380 + 500 * load, firing * spec.brightness * (0.4 + 1.0 * load + 0.25 * rpmFrac))
+      Math.max(380 + 500 * load, firing * spec.brightness * (0.4 + 1.0 * load + 0.25 * rpmFrac) * (1 + 0.45 * cam))
     );
-    const noise = (st.ignitionCut ? 0.25 : 1) * spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac);
+    const noise = (st.ignitionCut ? 0.25 : 1) * spec.breath * runF * (0.08 + 0.5 * load + (st.overrun ? 0.4 : 0)) * (0.4 + 0.6 * rpmFrac) * (1 + 0.5 * cam);
 
     if (!Number.isFinite(cycle) || !Number.isFinite(firing) || !Number.isFinite(level) || !Number.isFinite(cutoff)) {
       return;

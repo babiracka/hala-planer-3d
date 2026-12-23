@@ -22,6 +22,7 @@ export type ObjectKind =
   | 'nissan_300zx'
   | 'mazda_929_hb'
   | 'lexus_is200'
+  | 'honda_nsx'
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -364,6 +365,18 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#a9b0b7',
     doorSwing: 0.85,
     description: '4,40 × 1,72 × 1,42 m • Srebrny • Drzwi +0,85 m/str.',
+  },
+  honda_nsx: {
+    kind: 'honda_nsx',
+    name: 'Honda NSX (NA1, 1991)',
+    shortName: 'NSX',
+    category: 'car',
+    width: 1.79,
+    length: 4.41,
+    height: 1.162,
+    defaultColor: '#b3121b',
+    doorSwing: 0.95,
+    description: '4,41 × 1,79 × 1,16 m • Czerwona, V6 VTEC za fotelami, podnoszone lampy • Drzwi +0,95 m/str.',
   },
   workbench: {
     kind: 'workbench',

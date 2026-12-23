@@ -179,6 +179,8 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   nissan_300zx: { widthMm: 225, profile: 50, rimIn: 16 },
   mazda_929_hb: { widthMm: 185, profile: 70, rimIn: 14 },
   lexus_is200: { widthMm: 215, profile: 45, rimIn: 17 },
+  // The rear ones; the front is 205/50 R15
+  honda_nsx: { widthMm: 225, profile: 50, rimIn: 16 },
 };
 
 const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
@@ -449,6 +451,7 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   nissan_300zx: 283,
   mazda_929_hb: 120,
   lexus_is200: 155,
+  honda_nsx: 290,
 };
 
 /** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */
