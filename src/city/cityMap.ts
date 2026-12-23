@@ -1,6 +1,7 @@
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
-import { CITY_BOUNDS } from './bounds';
+import { CITY_BOUNDS, SOWIE } from './bounds';
+import { areaUrl, loadMountains, type AreaIndex } from './mountains';
 
 /** The city on the minimap and the big map: outlines read from the same tiles the 3D city is built from */
 
@@ -16,16 +17,22 @@ function lineKind(kind: number): MapLineKind | null {
   return kind < LINE.secondary ? 'street' : 'road';
 }
 
-interface Index { v: string; rows: Record<string, number[]> }
-let index: Promise<Index> | null = null;
-const base = () => `${import.meta.env.BASE_URL}city/`;
-const loadIndex = (): Promise<Index> => (index ??= fetch(`${base()}index.json`).then((r) => r.json() as Promise<Index>).catch((e) => { index = null; throw e; }));
+const indexes = new Map<string, Promise<AreaIndex>>();
+/** `dir`: folder of the region, see WorldArea */
+function loadIndex(dir = ''): Promise<AreaIndex> {
+  let p = indexes.get(dir);
+  if (!p) {
+    p = fetch(areaUrl(dir, 'index.json')).then((r) => r.json() as Promise<AreaIndex>).catch((e) => { indexes.delete(dir); throw e; });
+    indexes.set(dir, p);
+  }
+  return p;
+}
 
 /** One 500 m square: x from ix * 500, z from iz * 500. Null where the city has nothing; rejects when offline */
-async function loadTile(ix: number, iz: number): Promise<MapFeatures | null> {
-  const { v, rows } = await loadIndex();
+async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures | null> {
+  const { v, rows } = await loadIndex(dir);
   if (!rows[ix]?.includes(iz)) return null;
-  const res = await fetch(`${base()}${ix}_${iz}.bin?${v}`);
+  const res = await fetch(areaUrl(dir, `${ix}_${iz}.bin?${v}`));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const tile = decodeTile(await res.arrayBuffer());
   const ox = (ix + 0.5) * TILE_SIZE;
@@ -44,7 +51,7 @@ async function loadTile(ix: number, iz: number): Promise<MapFeatures | null> {
 /** Main roads, railways and large waters of the whole city in one small file, for the zoomed-out map */
 async function loadOverview(): Promise<MapFeatures> {
   const { v } = await loadIndex();
-  const o = await fetch(`${base()}overview.json?${v}`).then((r) => r.json() as Promise<{ roads: number[][]; rails: number[][]; water: number[][] }>);
+  const o = await fetch(areaUrl('', `overview.json?${v}`)).then((r) => r.json() as Promise<{ roads: number[][]; rails: number[][]; water: number[][] }>);
   const pts = (p: number[], from: number): MapPoint[] => Array.from({ length: (p.length - from) / 2 }, (_, i) => [p[from + i * 2], p[from + i * 2 + 1]] as const);
   return {
     areas: o.water.map((p): MapArea => ({ kind: 'water', pts: pts(p, 0) })),
@@ -59,6 +66,20 @@ export function registerCityMap(): void {
   registered = true;
   const { X_MIN: x0, X_MAX: x1, Z_MIN: z0, Z_MAX: z1 } = CITY_BOUNDS;
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
+  registerMapTileLayer({
+    id: 'sowie', tileSize: TILE_SIZE, bounds: { x0: SOWIE.X_MIN, x1: SOWIE.X_MAX, z0: SOWIE.Z_MIN, z1: SOWIE.Z_MAX }, maxMpp: 12,
+    load: (ix, iz) => { pass(); return loadTile(ix, iz, SOWIE.dir); },
+  });
+  // The road over the pass is not in the tiles; fetched when somebody looks there
+  let asked = false;
+  const pass = () => {
+    if (asked) return;
+    asked = true;
+    loadMountains().then(({ index: { road } }) => {
+      const pts = Array.from({ length: road.n }, (_, i): MapPoint => [road.xz[i * 2], road.xz[i * 2 + 1]]);
+      registerMapLayer({ id: 'sowie-road', features: { lines: [{ kind: 'road', width: 7, pts }] } });
+    }).catch(() => window.setTimeout(() => { asked = false; pass(); }, 15_000));
+  };
   const overview = () => {
     loadOverview().then((features) => registerMapLayer({ id: 'wroclaw-main', features })).catch(() => window.setTimeout(overview, 15_000));
   };

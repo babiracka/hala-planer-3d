@@ -109,9 +109,12 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
-import { isOnSite } from '../city/bounds';
+import { isInMountains, isOnSite } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { trackCityLevel } from '../city/cityWorld';
+import { playerLevel } from '../city/level';
+import { Mountains } from '../city/MountainScene';
+import { getMountains, lanePose, resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { stepRoadRescue } from '../city/roadRescue';
@@ -124,7 +127,7 @@ import {
   finishTripHome,
   POZNAN_RETURN_SPOTS,
   resetPoznanTravel,
-  takeTripHome,
+  takeTrip,
   trackPoznanPresence,
 } from '../utils/poznanTravel';
 import { PaintBayTracker } from './objects/PaintContainer';
@@ -257,12 +260,14 @@ function getShadowFocus(
     out.y = 0;
     return out;
   }
+  // The ground lies 600 m up in the mountains
+  const ground = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
-  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, -pos.y / _camDir.y));
+  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, (ground - pos.y) / _camDir.y));
   out.copy(pos).addScaledVector(_camDir, t);
-  out.y = 0;
+  out.y = ground;
   return out;
 }
 
@@ -915,6 +920,34 @@ const WalkthroughController: React.FC<{
     finishTripHome();
   }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
 
+  /** From the map to the start of the stage Walim - Rościszów, at the wheel of the car we are in */
+  const carryOutTripToMountains = useCallback(() => {
+    const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
+    const region = getMountains();
+    if (car && region && !isBogdanCarryingPlayer()) {
+      const spec = CATALOG[car.kind];
+      // One behind the other in the right-hand lane, so friends who come together do not land in one another
+      const spots = Array.from({ length: 10 }, (_, i) => lanePose(region.start - i * 4));
+      const spot = spots.find((s) => !checkCarDrivingCollision(
+        car.id, s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
+      )) ?? spots[0];
+      driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
+      trackCityLevel(spot.x, spot.z);
+      if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
+      updateSurfaceContact(driveState.current, spec);
+      awayCarId.current = car.id;
+      lookOffsetYaw.current = 0;
+      lastTelemetryKey.current = '';
+      nextNetSendTime.current = 0;
+      smoothDriftLookYaw.current = 0;
+      chaseCam.current.ready = false;
+      resetTrackTimer();
+      stopPoznanTimer();
+      requestShadowMapUpdate(3);
+    }
+    finishTripHome();
+  }, [remoteCarStatesRef]);
+
   /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
     const period = 1 / SEND_HZ.car;
@@ -1472,15 +1505,17 @@ const WalkthroughController: React.FC<{
     }
 
     // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
-    if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
+    const trip = isLocalKnockedDown() ? null : takeTrip();
+    if (trip === 'home') carryOutTripHome();
+    else if (trip === 'mountains') carryOutTripToMountains();
     const drivenId = driveState.current.carId;
     if (drivenId) {
-      trackPoznanPresence(driveState.current.x, driveState.current.z);
+      trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
       if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
-      trackPoznanPresence(camera.position.x, camera.position.z);
+      trackPoznanPresence(camera.position.x, camera.position.z, false);
     }
 
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
@@ -1755,8 +1790,9 @@ const WalkthroughController: React.FC<{
             ),
           // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of the S67 and Tor Poznań
           (d) => {
-            if (!isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
-            const hit = resolveAwayBarriers(d, stepX, stepZ, spec.width, spec.length);
+            const mountains = isInMountains(d.x, d.z);
+            if (!mountains && !isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            const hit = (mountains ? resolveMountainBarriers : resolveAwayBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
             return hit;
@@ -2590,6 +2626,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <Mountains cameraMode={cameraMode} />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights

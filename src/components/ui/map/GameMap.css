@@ -123,6 +123,16 @@
   background: rgba(52, 57, 69, 0.95);
 }
 
+.world-map-places button.world-map-travel {
+  background: #b45309;
+}
+
+.world-map-places button.world-map-travel:disabled {
+  background: rgba(20, 22, 27, 0.86);
+  color: rgba(255, 255, 255, 0.7);
+  cursor: default;
+}
+
 .world-map-btn {
   display: flex;
   align-items: center;

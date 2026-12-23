@@ -1,3 +1,5 @@
+import { STAGE_START } from '../city/mountains';
+import { requestTripToMountains } from './poznanTravel';
 import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
@@ -211,6 +213,7 @@ export function registerBuiltInMapLayers(): void {
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
   registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
+  registerMapPlace({ id: 'walim', name: 'Walim – Rościszów', ...STAGE_START, icon: 'flag', travel: requestTripToMountains });
   registerMapPlace({ id: 'tor-poznan', name: 'Tor Poznań', x: POZNAN_START.x, z: POZNAN_START.z, icon: 'flag' });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });

@@ -1,3 +1,6 @@
+import { isInMountains } from '../city/bounds';
+import { loadMountains } from '../city/mountains';
+import { showCityNotice } from '../city/cityNotice';
 import { isInPoznan } from './poznanTrack';
 import { isAway } from './s67';
 
@@ -5,17 +8,25 @@ import { isAway } from './s67';
  * Being away from the estate: at Tor Poznań or on the S67 that leads there. One drives there and back; the only
  * transfer is the emergency way home with a short fade ("Do hali"), for a wrecked car or somebody left on foot.
  *
+ * The mountains (the stage Walim - Rościszów) are too far to drive to: the big map takes a car there and the same way
+ * home brings it back.
+ *
  * The HUD asks for the trip, `WalkthroughController` carries it out on its next frame (it owns the car and the
  * camera). geometry.ts imports the sign posts from here.
  */
 
+export type Trip = 'home' | 'mountains';
+
 export interface PoznanTravelSnapshot {
   /** The local player is at Tor Poznań */
   atTrack: boolean;
-  /** Outside the estate: on the road or at the circuit */
+  /** Outside the estate: on the road, at the circuit or in the mountains */
   away: boolean;
-  /** Fading out / moving home right now */
-  goingHome: boolean;
+  inMountains: boolean;
+  /** At the wheel of a car that may be taken somewhere */
+  driving: boolean;
+  /** Fading out / moving there right now */
+  trip: Trip | null;
 }
 
 /** Sign gantry across the west end of ul. Mikołaja Reja, where the way to the S67 begins */
@@ -33,7 +44,7 @@ export const POZNAN_RETURN_SPOTS: ReadonlyArray<{ x: number; z: number; rotY: nu
 const FADE_MS = 380;
 const REVEAL_MS = 160;
 
-let snapshot: PoznanTravelSnapshot = { atTrack: false, away: false, goingHome: false };
+let snapshot: PoznanTravelSnapshot = { atTrack: false, away: false, inMountains: false, driving: false, trip: null };
 let ready = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -55,17 +66,31 @@ export function subscribePoznanTravel(fn: () => void): () => void {
 }
 
 export function requestTripHome(): void {
-  if (snapshot.goingHome || !snapshot.away) return;
-  patch({ goingHome: true });
+  if (snapshot.trip || !snapshot.away) return;
+  patch({ trip: 'home' });
   clearTimeout(timer);
   timer = setTimeout(() => {
     ready = true;
   }, FADE_MS);
 }
 
-/** For the frame loop: true once, when the trip home is to be carried out */
-export function takeTripHome(): boolean {
-  const t = ready;
+/** To the start of the stage, only at the wheel. The screen stays dark until the road is there to stand on */
+export function requestTripToMountains(): void {
+  if (snapshot.trip || !snapshot.driving) return;
+  patch({ trip: 'mountains' });
+  clearTimeout(timer);
+  Promise.all([loadMountains(), new Promise((r) => { setTimeout(r, FADE_MS); })]).then(() => {
+    if (snapshot.trip === 'mountains') ready = true;
+  }).catch(() => {
+    if (snapshot.trip !== 'mountains') return;
+    patch({ trip: null });
+    showCityNotice('Nie udało się wczytać przełęczy. Spróbuj ponownie.');
+  });
+}
+
+/** For the frame loop: where to, once, when the trip is to be carried out */
+export function takeTrip(): Trip | null {
+  const t = ready ? snapshot.trip : null;
   ready = false;
   return t;
 }
@@ -73,19 +98,20 @@ export function takeTripHome(): boolean {
 /** The frame loop has moved the player: fade back in */
 export function finishTripHome(): void {
   clearTimeout(timer);
-  timer = setTimeout(() => patch({ goingHome: false }), REVEAL_MS);
+  timer = setTimeout(() => patch({ trip: null }), REVEAL_MS);
 }
 
 /** Walkthrough mode closed: nobody is anywhere */
 export function resetPoznanTravel(): void {
   clearTimeout(timer);
   ready = false;
-  if (snapshot.away || snapshot.goingHome) patch({ atTrack: false, away: false, goingHome: false });
+  patch({ atTrack: false, away: false, inMountains: false, driving: false, trip: null });
 }
 
 /** Called every frame with the local player's position */
-export function trackPoznanPresence(x: number, z: number): void {
-  const away = isAway(x, z);
-  const atTrack = away && isInPoznan(x, z);
-  if (away !== snapshot.away || atTrack !== snapshot.atTrack) patch({ away, atTrack });
+export function trackPoznanPresence(x: number, z: number, driving: boolean): void {
+  const inMountains = isInMountains(x, z);
+  const away = inMountains || isAway(x, z);
+  const atTrack = away && !inMountains && isInPoznan(x, z);
+  if (away !== snapshot.away || atTrack !== snapshot.atTrack || inMountains !== snapshot.inMountains || driving !== snapshot.driving) patch({ away, atTrack, inMountains, driving });
 }

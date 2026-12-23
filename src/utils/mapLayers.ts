@@ -50,6 +50,8 @@ export interface MapPlace {
   x: number;
   z: number;
   icon: 'home' | 'flag' | 'paint' | 'pin';
+  /** Offers a transfer there instead of a drive */
+  travel?: () => void;
   /** Stays on the edge of the minimap when out of view */
   pinned?: boolean;
 }

@@ -133,7 +133,7 @@ export function citySurfaceAt(x: number, z: number): number {
 
 export function isCityWater(x: number, z: number): boolean {
   const r = rasterAt(x, z);
-  if ((r & R_SURFACE) !== R_WATER) return false;
+  if ((r & R_SURFACE) !== R_WATER || !Number.isNaN(mountainHeight(x, z))) return false;
   cityHeightAt(x, z);
   return onDeck < 0;
 }
