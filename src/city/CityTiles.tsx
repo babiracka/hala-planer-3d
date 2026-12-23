@@ -213,8 +213,8 @@ class CityLoader {
     this.stats.workerMs += ms;
     if (far(at[0], at[1])) return;
     // The bushes ask it what grows there
-    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems } = tile;
-    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems });
+    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
+    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
     const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
     this.live.set(key, made);
     this.root.add(made.group);

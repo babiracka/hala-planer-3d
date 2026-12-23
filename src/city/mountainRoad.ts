@@ -284,6 +284,20 @@ export class RoadIndex {
     return NaN;
   }
 
+  /** Is the point in a ditch, at least `deep` metres below the verge? */
+  isDitch(x: number, z: number, deep: number): boolean {
+    const { i, t, d } = this.locate(x, z);
+    if (i < 0) return false;
+    const s = d < 0 ? 0 : 1;
+    const { half, edge, flags } = this.road;
+    // As in `sectionSide`: the ditch runs out towards a section without one
+    const own = (k: number) => (flags[k] & (s ? F_DITCH_R : F_DITCH_L) && edge[k * 2 + s] > half[k] + VERGE + DITCH.end + 0.5 ? 1 : 0);
+    const full = own(i) * (1 - t) + own(i + 1) * t;
+    const w = Math.abs(d) - (half[i] + (half[i + 1] - half[i]) * t) - VERGE;
+    if (!full || w <= 0 || w >= DITCH.end) return false;
+    return full * DITCH.depth * (w < DITCH.bottom ? w / DITCH.bottom : (DITCH.end - w) / (DITCH.end - DITCH.bottom)) >= deep;
+  }
+
   get lastSpot(): Readonly<RoadSpot> { return this.spot; }
 
   /** `Surface` of the asphalt or setts under a point, -1 beside the carriageway */

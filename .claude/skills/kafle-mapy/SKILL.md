@@ -23,6 +23,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`
 7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
 8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie)
+9. `build-ditches.mjs` (rowy przy drogach we wszystkich trzech regionach; na końcu, bo omija wszystko, co stoi przy drodze)
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
 

@@ -3,6 +3,7 @@ import {
   AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
+import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 
 /**
@@ -81,6 +82,10 @@ export interface TileResult {
   kerbs: Float32Array;
   kerbStart: Uint32Array;
   kerbItems: Uint16Array;
+  /** Ditches beside the roads, DITCH_SIZE numbers per piece (ditches.ts), and a DITCH_CELLS grid of lists of them. Not in `heights` */
+  ditches: Float32Array;
+  ditchStart: Uint32Array;
+  ditchItems: Uint16Array;
   /** Terrain grid, see tileFormat.ts */
   heights: Float32Array;
   /** Height at which the meshes and trees are to be placed: in the mountains 16-bit vertices would not reach. The rest of the numbers here has it added already */
@@ -190,6 +195,8 @@ const ROOFS: Record<number, RGB[]> = {
 /** The colours above are sRGB, vertex colours are linear */
 const LINEAR = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4)));
 
+interface Ditches { list: Float32Array; start: Uint32Array; items: Uint16Array }
+
 /** Growing vertex buffer */
 class Builder {
   private cap = 4096;
@@ -235,6 +242,7 @@ class Builder {
   private b = new Float64Array(32);
   private c = new Float64Array(32);
   private d = new Float64Array(32);
+  private e = new Float64Array(64);
 
   /**
    * Street the next ground vertices belong to: a point on its axis, its direction and half width. The uv then holds the
@@ -244,6 +252,9 @@ class Builder {
 
   /** What lies on the terrain here is this much higher (m) */
   raise: ((x: number, z: number) => number) | null = null;
+
+  /** The ground is sunk along these */
+  ditches: Ditches | null = null;
 
   /** Starts a new surface: its pieces share vertices */
   surface(): void { this.from = this.n; }
@@ -311,8 +322,13 @@ class Builder {
         let m = clip(this.c, n, 0, 1, -z0, this.b);
         m = clip(this.b, m, 0, -1, z0 + S, this.d);
         if (m < 3) continue;
-        this.fan(clip(this.d, m, 1, -1, z0 - x0, this.b), color);
-        this.fan(clip(this.d, m, -1, 1, x0 - z0, this.b), color);
+        const g = last + 1 === DITCH_CELLS ? this.ditches : null;
+        const cell = j * DITCH_CELLS + i;
+        const sunk = g !== null && g.start[cell + 1] > g.start[cell];
+        for (const s of [1, -1]) {
+          const k = clip(this.d, m, s, -s, s * (z0 - x0), this.b);
+          if (sunk) this.sink(k, g, cell, color); else this.fan(k, color);
+        }
       }
     }
   }
@@ -327,6 +343,52 @@ class Builder {
       if (prev !== first && next !== prev && next !== first) this.index.push(first, prev, next);
       prev = next;
     }
+  }
+
+  /** Like `fan` where a ditch passes: what lies in it is cut out along its folds and laid on its sides and bottom */
+  private sink(n: number, g: Ditches, cell: number, color: RGB): void {
+    if (n < 3) return;
+    let level: Float64Array[] = [this.b.slice(0, n * 2)];
+    const h = this.heights;
+    for (let i = g.start[cell]; i < g.start[cell + 1]; i++) {
+      const at = g.items[i] * DITCH_SIZE;
+      const [ax, az, bx, bz, mx, mz, qx, qz, sa, sb] = g.list.subarray(at, at + DITCH_SIZE);
+      for (const [o0, o1] of [[-DITCH_HALF, -DITCH_BOTTOM], [-DITCH_BOTTOM, DITCH_BOTTOM], [DITCH_BOTTOM, DITCH_HALF]]) {
+        const r = [ax + mx * o0 * sa, az + mz * o0 * sa, bx + qx * o0 * sb, bz + qz * o0 * sb, bx + qx * o1 * sb, bz + qz * o1 * sb, ax + mx * o1 * sa, az + mz * o1 * sa];
+        const rest: Float64Array[] = [];
+        for (const p of level) {
+          let inside = p;
+          for (let e = 0; e < 8 && inside.length; e += 2) {
+            const f = (e + 2) % 8;
+            const [ex, ez] = [r[f] - r[e], r[f + 1] - r[e + 1]];
+            if (ex * ex + ez * ez < 1e-6) continue; // the pointed end
+            const c = ez * r[e] - ex * r[e + 1];
+            const m = inside.length / 2;
+            const out = this.e.slice(0, 2 * clip(inside, m, ez, -ex, -c, this.e));
+            if (Math.abs(signedArea(out as unknown as Ring)) > 1e-3) rest.push(out);
+            inside = this.e.slice(0, 2 * clip(inside, m, -ez, ex, c, this.e));
+          }
+          if (inside.length < 6 || Math.abs(signedArea(inside as unknown as Ring)) < 1e-3) continue;
+          const m = inside.length / 2;
+          const y = Array.from({ length: m }, (_, k) => terrainAt(h, inside[k * 2], inside[k * 2 + 1]) - ditchAt(g.list, g.start, g.items, inside[k * 2], inside[k * 2 + 1]));
+          let [nx, ny, nz] = [0, 0, 0];
+          for (let k = 0, j = m - 1; k < m; j = k++) {
+            const [x0, z0, x1, z1] = [inside[j * 2], inside[j * 2 + 1], inside[k * 2], inside[k * 2 + 1]];
+            nx += (y[j] - y[k]) * (z0 + z1);
+            ny += (z0 - z1) * (x0 + x1);
+            nz += (x0 - x1) * (y[j] + y[k]);
+          }
+          const l = Math.hypot(nx, ny, nz) || 1;
+          // Damp and less open to the sky than the lawn around it
+          const shade = o0 === -DITCH_BOTTOM ? 0.58 : 0.78;
+          const first = this.n;
+          for (let k = 0; k < m; k++) this.vert(inside[k * 2], y[k], inside[k * 2 + 1], nx / l, ny / l, nz / l, color, shade);
+          for (let k = 2; k < m; k++) this.index.push(first, first + k - 1, first + k);
+        }
+        level = rest;
+      }
+    }
+    for (const p of level) { this.b.set(p); this.fan(p.length / 2, color); }
   }
 
   /** Hem hanging from the edges of the tile: a neighbour with another grid step leaves slits a few millimetres wide */
@@ -373,7 +435,7 @@ class Builder {
 }
 
 /** Part of a convex polygon with a x + b z + c >= 0 */
-function clip(src: Float64Array, n: number, a: number, b: number, c: number, out: Float64Array): number {
+function clip(src: ArrayLike<number>, n: number, a: number, b: number, c: number, out: Float64Array): number {
   let m = 0;
   if (n < 3) return 0;
   let px = src[n * 2 - 2];
@@ -1300,12 +1362,16 @@ function drawRaised(b: Builder, tile: CityTile, kerbs: Float32Array, grid: { sta
 }
 
 // --- the whole tile ---------------------------------------------------------
-export function buildTile(tile: CityTile): TileResult {
+/** `ditches`: pieces in this tile (ditches.ts) */
+export function buildTile(tile: CityTile, ditches: number[] = []): TileResult {
   const { heights } = tile;
   const raster = new Uint8Array(N * N).fill(R_GRASS);
   const base = new Builder();
   const over = new Builder();
   base.heights = over.heights = heights;
+  const ditchList = Float32Array.from(ditches);
+  const ditchGrid = bucket(ditchList, DITCH_SIZE, () => DITCH_HALF * 1.5, DITCH_CELLS);
+  if (ditchList.length) base.ditches = over.ditches = { list: ditchList, ...ditchGrid };
   base.style = PLAIN - LAYER.grass;
   const ground = hex(MEADOW);
   for (const [x0, z0, x1, z1] of tile.cells) {
@@ -1454,7 +1520,7 @@ export function buildTile(tile: CityTile): TileResult {
   const trees = new Float32Array(tile.trees.length * 2);
   for (let i = 0; i < tile.trees.length; i += 2) {
     const [x, z] = [tile.trees[i], tile.trees[i + 1]];
-    const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z);
+    const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z) - ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z);
     trees.set([x, y, z, 0.75 + (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * 0.6], i * 2);
     wall(x - 0.22, z, x + 0.22, z, y - 1, y + 3);
     wall(x, z - 0.22, x, z + 0.22, y - 1, y + 3);
@@ -1476,6 +1542,6 @@ export function buildTile(tile: CityTile): TileResult {
   return {
     base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
-    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, buildingCount: count,
+    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, ditches: ditchList, ditchStart: ditchGrid.start, ditchItems: ditchGrid.items, buildingCount: count,
   };
 }
