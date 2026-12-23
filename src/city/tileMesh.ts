@@ -28,12 +28,19 @@ const facade = (floor: number, ground: number) => floor * 16 + ground;
 /** Clear height of archways */
 const ARCH = 4;
 
-/** Raster values: 0..6 = Surface enum of surfaces.ts, then water; the top bits mark buildings and decks above */
+/** Raster values: the low four bits = Surface enum of surfaces.ts, or water; the top bits mark buildings and decks above */
+export const R_SURFACE = 15;
 export const R_GRASS = 5;
-export const R_WATER = 7;
+export const R_WATER = 15;
 export const R_BUILDING = 0x80;
 export const R_DECK = 0x40;
-const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL] = [1, 2, 3, 4];
+const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCLE_PATH, R_SIDEWALK] = [1, 2, 3, 4, 7, 8, 9, 10];
+/** Streets and pavements: no bridge pillars on them, and houses turn their front to them */
+const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
+
+/** Layers of the pavement texture (paveTexture.ts). A vertex carries PLAIN - layer as its alpha; facades stay below */
+export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4 } as const;
+export const PAVE_LAYERS = 5;
 
 export interface MeshArrays {
   pos: Int16Array; // x, y, z, 0
@@ -115,14 +122,15 @@ const AREA_RASTER: Record<number, number> = {
   [AREA.water]: R_WATER, [AREA.bridge]: R_CONCRETE,
 };
 const PAVE_RASTER: Record<number, number> = {
-  [PAVE.asphalt]: R_ASPHALT, [PAVE.concrete]: R_CONCRETE, [PAVE.setts]: R_PAVING, [PAVE.gravel]: R_GRAVEL,
+  [PAVE.asphalt]: R_ASPHALT, [PAVE.concrete]: R_CONCRETE, [PAVE.setts]: R_SETTS, [PAVE.gravel]: R_GRAVEL_ROAD, [PAVE.pavers]: R_PAVING,
 };
 const PAVE_COLOR: Record<number, RGB> = {
-  [PAVE.asphalt]: hex('5d5e62'), [PAVE.concrete]: hex('8e8c87'), [PAVE.setts]: hex('86807a'), [PAVE.gravel]: hex('9a8c70'),
+  [PAVE.asphalt]: hex('5d5e62'), [PAVE.concrete]: hex('8e8c87'), [PAVE.setts]: hex('7f7a75'), [PAVE.gravel]: hex('968b78'), [PAVE.pavers]: hex('918f8b'),
 };
+const PAVE_LAYER: Record<number, number> = { [PAVE.setts]: LAYER.setts, [PAVE.gravel]: LAYER.gravel, [PAVE.pavers]: LAYER.pavers };
 const MAIN_ROAD = hex('505156');
 const FOOTWAY = hex('9d9890');
-const CYCLEWAY = hex('8a5f55');
+const CYCLEWAY = hex('8e5147');
 const BALLAST = hex('7a7067');
 const RAIL = hex('4a4544');
 const PAINT = hex('d8d8d4');
@@ -163,7 +171,7 @@ class Builder {
   uv = new Int16Array(this.cap * 2);
   index: number[] = [];
   n = 0;
-  /** Facade of the vertices to come */
+  /** Facade or pavement of the vertices to come */
   style = PLAIN;
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, c: RGB, shade: number, u = 0, v = 0): number {
@@ -495,7 +503,7 @@ function sideOf(raster: Uint8Array, x: number, z: number, nx: number, nz: number
     if (ix < 0 || iz < 0 || ix >= N || iz >= N) return Side.street;
     const v = raster[iz * N + ix];
     if (v & R_BUILDING) return d < 2 ? Side.party : Side.yard;
-    if ((v & 7) === R_ASPHALT || (v & 7) === R_PAVING) return Side.street;
+    if (STREETS.has(v & R_SURFACE)) return Side.street;
   }
   return Side.yard;
 }
@@ -718,9 +726,23 @@ const SLAB = 0.9;
 /** A drop higher than this off the edge of a deck gets a barrier (m) */
 const DROP = 0.4;
 
-const lineColor = (l: TileLine): RGB =>
-  l.kind === LINE.rail ? BALLAST : l.kind === LINE.tram ? MAIN_ROAD
-    : l.kind === LINE.cycleway ? CYCLEWAY : l.kind === LINE.footway ? FOOTWAY : l.kind >= LINE.tertiary && l.pave === PAVE.asphalt ? MAIN_ROAD : PAVE_COLOR[l.pave];
+/** Pavement of blocks; older tiles do not tell concrete ones from stone */
+const isSidewalk = (l: TileLine): boolean => l.kind === LINE.footway && (l.pave === PAVE.pavers || l.pave === PAVE.setts);
+
+/** Colour and texture of a line */
+function lineLook(l: TileLine): [RGB, number] {
+  if (l.kind === LINE.rail) return [BALLAST, LAYER.none];
+  if (l.kind === LINE.tram) return [MAIN_ROAD, LAYER.none];
+  if (l.kind === LINE.cycleway) return [CYCLEWAY, LAYER.grain];
+  if (isSidewalk(l)) return [FOOTWAY, LAYER.pavers];
+  if (l.kind === LINE.footway && l.pave !== PAVE.gravel) return [FOOTWAY, LAYER.none];
+  if (l.kind >= LINE.tertiary && l.pave === PAVE.asphalt) return [MAIN_ROAD, LAYER.none];
+  return [PAVE_COLOR[l.pave] ?? PAVE_COLOR[PAVE.asphalt], PAVE_LAYER[l.pave] ?? LAYER.none];
+}
+
+/** Raster value of a line: what the wheels feel */
+const lineSurface = (l: TileLine): number =>
+  l.kind === LINE.rail ? R_GRAVEL : l.kind === LINE.cycleway ? R_CYCLE_PATH : isSidewalk(l) ? R_SIDEWALK : PAVE_RASTER[l.pave] ?? R_ASPHALT;
 
 /** How far off its axis the last `deckHeight` hit was, 0..1 of the half width */
 export let deckOffset = 0;
@@ -761,7 +783,7 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8Array, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
-  const color = lineColor(d);
+  const [color, layer] = lineLook(d);
   const lift = d.kind * 0.003; // crossing decks: the bigger road on top
   const quad = (p: number[], nx: number, ny: number, nz: number, c: RGB, shade: number) => {
     const i = b.n;
@@ -776,7 +798,9 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     const len = Math.hypot(dx, dz);
     if (len < 0.05 || mx < -HALF || mx >= HALF || mz < -HALF || mz >= HALF) continue; // the neighbour's
     const [y0, y1] = [d.y[i - 1] + lift, d.y[i] + lift];
+    b.style = PLAIN - layer;
     quad([e[o], y0, e[o + 1], e[o + 2], y0, e[o + 3], e[q + 2], y1, e[q + 3], e[q], y1, e[q + 1]], 0, 1, 0, color, 1);
+    b.style = PLAIN;
     if (bridge) quad([e[o + 2], y0 - SLAB, e[o + 3], e[o], y0 - SLAB, e[o + 1], e[q], y1 - SLAB, e[q + 1], e[q + 2], y1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
     for (const side of [0, 2]) {
       const s = side ? 1 : -1;
@@ -817,8 +841,8 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     sincePillar += len;
     const g = terrainAt(heights, mx, mz);
     if (!bridge || sincePillar < 24 || (y0 + y1) / 2 - g < 3.5) continue;
-    const under = raster[Math.min(N - 1, Math.floor(mz + HALF)) * N + Math.min(N - 1, Math.floor(mx + HALF))] & 7;
-    if (under === R_ASPHALT || under === R_PAVING) continue;
+    const under = raster[Math.min(N - 1, Math.floor(mz + HALF)) * N + Math.min(N - 1, Math.floor(mx + HALF))] & R_SURFACE;
+    if (STREETS.has(under)) continue;
     sincePillar = 0;
     const [ux, uz] = [(dx / len) * 0.5, (dz / len) * 0.5];
     const [vx, vz] = [(-dz / len) * d.width * 0.32, (dx / len) * d.width * 0.32];
@@ -872,7 +896,9 @@ export function buildTile(tile: CityTile): TileResult {
   for (const a of tile.areas) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
+    if (a.kind === AREA.plaza) over.style = PLAIN - LAYER.pavers;
     flat(over, a.rings, null, a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    over.style = PLAIN;
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
   }
@@ -887,8 +913,11 @@ export function buildTile(tile: CityTile): TileResult {
       if (l.kind === LINE.rail) { ribbon(over, l.pts, l.width, BALLAST, false); paintLine(raster, l.pts, l.width / 2, R_GRAVEL); }
       continue; // the rails themselves go on top of the streets
     }
-    ribbon(over, l.pts, l.width, lineColor(l), l.kind > LINE.cycleway);
-    paintLine(raster, l.pts, Math.max(0.75, l.width / 2), PAVE_RASTER[l.pave]);
+    const [color, layer] = lineLook(l);
+    over.style = PLAIN - layer;
+    ribbon(over, l.pts, l.width, color, l.kind > LINE.cycleway);
+    over.style = PLAIN;
+    paintLine(raster, l.pts, Math.max(0.75, l.width / 2), lineSurface(l));
   }
   for (const l of tile.lines) {
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
@@ -902,7 +931,7 @@ export function buildTile(tile: CityTile): TileResult {
 
   const deckList: number[] = [];
   for (const d of tile.decks) {
-    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, d.kind === LINE.rail ? R_GRAVEL : PAVE_RASTER[d.pave]);
+    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d));
     paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
   }
   const decks = new Float32Array(deckList);
