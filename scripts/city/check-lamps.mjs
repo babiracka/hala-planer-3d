@@ -2,7 +2,7 @@
  * Does any lamp of public/lamps-city.bin stand where it must not? Independent of build-lamps.mjs: looks at the
  * tiles as the game paints them (raster and walls of tileMesh.ts) and at the lanes of the traffic.
  *
- *   node scripts/city/check-lamps.mjs
+ *   node scripts/city/check-lamps.mjs [furniture-city.bin]        (benches and bins have the same format)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ const lanes = new Map(), ck = (x, z) => Math.floor(x / 50) * 65536 + Math.floor(
   }
 }
 const signs = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
-for (const [key, l] of decodeLamps(buf('lamps-city.bin'))) {
+for (const [key, l] of decodeLamps(buf(process.argv[2] ?? 'lamps-city.bin'))) {
   const [i, j] = key.split('_').map(Number), tile = decodeTile(buf(`city/${key}.bin`)), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   for (let k = 0; k < l.length; k += LAMP_N) {
     n++;
