@@ -1,4 +1,3 @@
-import { isAway, projectS67, s67Direction } from '../utils/s67';
 import { isInPoznan, POZNAN_LINE } from '../utils/poznanTrack';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { isBogdanCarryingPlayer } from '../utils/bogdanShuttle';
@@ -96,12 +95,6 @@ function headingAt(x: number, z: number, fits: (s: Surface) => boolean): number 
       const next = (at + 1) % lx.length;
       return Math.atan2(lx[next] - lx[at], lz[next] - lz[at]);
     }
-  } else if (isAway(x, z)) {
-    const { i, d } = projectS67(x, z);
-    if (i >= 0 && Math.abs(d) < 14) {
-      const [dx, dz] = s67Direction(i);
-      return d > 0 ? Math.atan2(dx, dz) : Math.atan2(-dx, -dz);
-    }
   }
   let best = 0;
   let rotY = 0;
@@ -130,7 +123,7 @@ export function findStreetSpot(
         const a = (i / n) * Math.PI * 2;
         const x = to.x + Math.cos(a) * r;
         const z = to.z + Math.sin(a) * r;
-        if (!isOnSite(x, z) && !isAway(x, z) && !isCityOpen(x, z)) continue;
+        if (!isOnSite(x, z) && !isInPoznan(x, z) && !isCityOpen(x, z)) continue;
         if (!fits(getSurfaceAt(x, z)) || passed.some((p) => Math.hypot(p.x - x, p.z - z) < gap)) continue;
         const rotY = headingAt(x, z, fits);
         if (rotY === null) continue;

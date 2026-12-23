@@ -2953,7 +2953,7 @@ body:has(.poznan-home-btn) .f1-tower.mobile {
   font-weight: 700;
 }
 
-/* S67 and Tor Poznań: fade while the player is moved back to the hall */
+/* Fade while the player is moved between regions */
 .poznan-fade {
   position: fixed;
   inset: 0;

@@ -94,11 +94,11 @@ export const PoznanHUD: React.FC<{
         </div>
       )}
 
-      {away && !atTrack && (!driving || region) && !passenger && (
+      {region && !atTrack && !passenger && (
         <div className="track-timer-overlay">
           <div className="track-timer-bar armed">
             <span className="track-timer-armed-text">
-              <strong>{region ? region.name : 'S67'}</strong>
+              <strong>{region.name}</strong>
             </span>
             {homeButton}
           </div>

@@ -1,6 +1,5 @@
 import { HALL_ELEVATION } from '../utils/geometry';
-import { s67Blocks, s67DeckY } from '../utils/s67';
-import { areaAt, areaDistance, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
+import { areaAt, areaDistance, isLevel, isOldCircuit, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { furniture } from './furniture';
@@ -18,7 +17,7 @@ import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, liftAt, R_BUI
  *
  * In the mountains the road (mountains.ts) lies on top of the tiles.
  *
- * Two levels over one point: see level.ts. The S67 (s67.ts) runs above all of it.
+ * Two levels over one point: see level.ts.
  */
 type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems'>;
 
@@ -79,6 +78,7 @@ export function isCityReady(x: number, z: number, r: number): boolean {
 }
 
 function rasterAt(x: number, z: number): number {
+  if (isOldCircuit(x, z)) return R_GRASS;
   const ix = Math.floor(x / TILE_SIZE);
   const iz = Math.floor(z / TILE_SIZE);
   const key = tileKey(ix, iz);
@@ -129,8 +129,7 @@ export function cityKerbAt(x: number, z: number): number {
 /** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
 export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
   onDeck = -1;
-  const s67 = s67DeckY(x, z);
-  if (s67 === s67 && !(s67 > near + STEP_UP)) { onDeck = R_ASPHALT; return s67; }
+  if (isLevel(x, z)) return 0;
   const road = mountainHeight(x, z);
   if (road === road) { onDeck = mountainSurface(x, z); return road; }
   const ix = Math.floor(x / TILE_SIZE);
@@ -255,7 +254,7 @@ function wallCrossesBox(ax: number, az: number, cx: number, cz: number): boolean
 
 /** A car (rectangle) against the city's buildings and trees */
 export function hitsCityWall(x: number, z: number, rotY: number, width: number, length: number): boolean {
-  if (isBeyondCity(x, z) || isCityBuilding(x, z) || s67Blocks(x, z)) return true;
+  if (isBeyondCity(x, z) || isCityBuilding(x, z)) return true;
   wallFrom = cityHeightAt(x, z) + 0.3;
   bx = x;
   bz = z;
@@ -297,7 +296,7 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   wz = z;
   wr = radius;
   // Back to where we stood; somebody else further off is not to be moved to us
-  if ((isBeyondCity(x, z) || s67Blocks(x, z)) && Math.hypot(x - playerLevel.x, z - playerLevel.z) < 3) { out[0] = playerLevel.x; out[1] = playerLevel.z; return out; }
+  if (isBeyondCity(x, z) && Math.hypot(x - playerLevel.x, z - playerLevel.z) < 3) { out[0] = playerLevel.x; out[1] = playerLevel.z; return out; }
   wallFrom = cityHeightAt(x, z) + 0.3;
   if (isCityWater(wx, wz) || isInsideBuilding(wx, wz)) stepToDryLand();
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);

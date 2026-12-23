@@ -2,6 +2,7 @@
  * World limits and the seam between the hand-made hall map (`smardzowSite.ts`) and the city tiles.
  * Leaf module: used by the tile builder, physics, sanitizers and rendering alike.
  */
+import { POZNAN_ORIGIN, POZNAN_PLATE } from './poznanSite.ts';
 
 /** What a car or a walker may reach from the hall: Wrocław within its administrative limits plus the way there */
 export const CITY_BOUNDS = { X_MIN: -23500, X_MAX: 1600, Z_MIN: -8600, Z_MAX: 19600 } as const;
@@ -34,8 +35,13 @@ export const SOWIE: WorldArea = {
   id: 'sowie', dir: 'sowie/', name: 'Walim – Rościszów', X_MIN: 34000, X_MAX: 43500, Z_MIN: 33500, Z_MAX: 43500,
   start: { x: 38842, z: 42577 }, road: true, mountains: true,
 };
+/** Tor Poznań and a kilometre around it, 155 km from the hall as in reality; the start is its paddock */
+export const POZNAN: WorldArea = {
+  id: 'poznan', dir: 'poznan/', name: 'Tor Poznań', X_MIN: -155500, X_MAX: -151500, Z_MIN: 23000, Z_MAX: 27500,
+  start: { x: POZNAN_ORIGIN.x + 58, z: POZNAN_ORIGIN.z + 65 },
+};
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>
@@ -69,19 +75,18 @@ export const SITE_RECTS: ReadonlyArray<readonly [number, number, number, number]
 ];
 
 /**
- * Where Tor Poznań stands: the middle of its start straight. About 7° west of due north, as in reality, but only
- * ten minutes of driving away. The circuit itself is in utils/poznanTrack.ts, the road there in utils/s67.ts.
+ * Level meadow (height 0) where Tor Poznań used to stand, also cut out of the tiles of Wrocław. To be dropped, with
+ * everything that uses it, as soon as those tiles are built again: the builder no longer leaves this place out.
  */
-export const POZNAN_ORIGIN = { x: -21296, z: 2850 } as const;
+export const OLD_CIRCUIT: readonly [number, number, number, number] = [-21966, 2190, -20466, 3860];
 
-/** Level ground (height 0) with the circuit and the junction of the S67, also cut out of the tiles */
-export const POZNAN_FLAT: readonly [number, number, number, number] = [
-  POZNAN_ORIGIN.x - 670, POZNAN_ORIGIN.z - 660, POZNAN_ORIGIN.x + 830, POZNAN_ORIGIN.z + 1010,
-];
-
-/** Everything the tiles leave out: the hall's own map and the circuit */
-export const KEPT_RECTS = [...SITE_RECTS, POZNAN_FLAT];
-export const isKept = (x: number, z: number): boolean => KEPT_RECTS.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+/** Everything the tiles leave out: the hall's own map, the circuit and the place it was moved from */
+export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE, OLD_CIRCUIT];
+export const isKept = (x: number, z: number): boolean => isOnSite(x, z) || isLevel(x, z);
+const within = (r: readonly [number, number, number, number], x: number, z: number): boolean => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
+export const isOldCircuit = (x: number, z: number): boolean => within(OLD_CIRCUIT, x, z);
+/** Ground of exactly height 0 away from the hall */
+export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z) || isOldCircuit(x, z);
 
 export function isOnSite(x: number, z: number): boolean {
   for (let i = 0; i < SITE_RECTS.length; i++) {
@@ -95,9 +100,9 @@ export function isInWorld(x: number, z: number): boolean {
   return areaAt(x, z) !== null;
 }
 
-/** Distance (m) from the places kept level (the hall's own map, the circuit), 0 on them */
+/** Distance (m) from the hall's own map, 0 on it: the ground around it is levelled (scripts/city/heights.mjs) */
 export function siteDistance(x: number, z: number): number {
   let best = Infinity;
-  for (const [x0, z0, x1, z1] of KEPT_RECTS) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
+  for (const [x0, z0, x1, z1] of SITE_RECTS) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
   return best;
 }

@@ -8,8 +8,7 @@ import {
   isOnHalinaChillPlatform,
 } from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
-import { POZNAN_ROAD_SIGN_POSTS } from './poznanTravel';
-import { clampAwayWalker, isAwayOpen } from './s67';
+import { clampPoznanWalker, isInPoznan } from './poznanTrack';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -79,7 +78,6 @@ export const EXTERIOR_OBSTACLES: WallBox2D[] = [
   { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
   ...SITE_OBSTACLES,
   ...PAINT_CONTAINER_OBSTACLES,
-  ...POZNAN_ROAD_SIGN_POSTS,
 ];
 
 /**
@@ -267,8 +265,7 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
-  // On the S67 (at its level) or at the circuit; also just short of the edge, or nobody could walk across it
-  if (isAwayOpen(x, z)) return clampAwayWalker(x, z, radius, out);
+  if (isInPoznan(x, z)) return clampPoznanWalker(x, z, radius, out);
   clampR = radius;
   [clampX, clampZ] = clampToWorld(x, z, radius);
   if (!isOnSite(clampX, clampZ)) return clampCityWalker(clampX, clampZ, radius, out);

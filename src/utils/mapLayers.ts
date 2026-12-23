@@ -2,7 +2,7 @@
  * Registry of what the minimap and the big map draw. Regions add their data here, the renderers only read it,
  * and nothing assumes a world size:
  *
- *   registerMapLayer({ id: 's67', features: { lines: [{ kind: 'road', width: 12, pts }] } });
+ *   registerMapLayer({ id: 'bypass', features: { lines: [{ kind: 'road', width: 12, pts }] } });
  *   registerMapTileLayer({ id: 'wroclaw', tileSize: 500, bounds, maxMpp: 6, load: (ix, iz) => fetchTile(ix, iz) });
  *
  * All coordinates are world metres [x, z] (-X = North, -Z = East). Each call returns its undo function.

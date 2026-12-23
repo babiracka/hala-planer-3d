@@ -68,7 +68,7 @@ export function readRaceState(raw: unknown): RaceState | null {
     const { peerId, carId, status, passed, timeMs, ready, distance } = v;
     const nickname = sanitizeChatText(v.nickname);
     if (!id(peerId) || !id(carId) || !nickname || drivers.some(d => d.peerId === peerId || d.carId === carId)) return null;
-    if (typeof ready !== 'boolean' || !inRange(distance, 40_000) || distance < 0) return null;
+    if (typeof ready !== 'boolean' || !inRange(distance, 200_000) || distance < 0) return null;
     if (!inRange(passed, count) || !Number.isInteger(passed) || passed < 0) return null;
     if (status !== 'joined' && status !== 'racing' && status !== 'finished' && status !== 'falseStart' && status !== 'dnf') return null;
     if (status === 'finished') {

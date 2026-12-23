@@ -4,8 +4,10 @@ import { useFrame } from '@react-three/fiber';
 import { CameraMode, CATALOG, SceneObject } from '../../types';
 import { peekCarDamage } from '../../utils/carDamage';
 import {
+  clearParticles,
   emitSparks, liveParticleSlots, MAX_PARTICLES, ownHit, Particle, particleBudget, particleBuffer, particleNow, spawnParticle,
 } from '../../utils/carParticles';
+import { renderOrigin, renderOriginVersion } from '../../utils/renderOrigin';
 import type { DriftFxFrameData } from '../../utils/driftPhysics';
 import { ENV } from '../../utils/envState';
 import { detectMobileDevice } from '../../utils/mobileControls';
@@ -81,7 +83,7 @@ function buildMaterial(): THREE.ShaderMaterial {
         q = vec3(q.x * uBoxRot.y - q.z * uBoxRot.x, q.y, q.x * uBoxRot.x + q.z * uBoxRot.y);
         if (all(lessThan(abs(q), uBoxHalf))) return;
 
-        // Relative to the camera first: exact also tens of kilometres from the hall
+        // Relative to the camera first: exact also far from the origin
         vec3 c = mat3(viewMatrix) * (p - cameraPosition);
         vec2 corner = position.xy;
         if (streak) {
@@ -292,6 +294,7 @@ export const CarParticles: React.FC<CarParticlesProps> = React.memo(
     const cars = useMemo(() => new Map(objects.filter((o) => CATALOG[o.kind]?.category === 'car').map((o) => [o.id, o])), [objects]);
     const mobile = useMemo(() => detectMobileDevice(), []);
     const emitters = useRef(new Map<string, Emitter>());
+    const origin = useRef(renderOriginVersion());
 
     useFrame(({ camera }, delta) => {
       const tier = currentSky.tier;
@@ -302,6 +305,7 @@ export const CarParticles: React.FC<CarParticlesProps> = React.memo(
       mesh.visible = amount > 0;
       if (amount <= 0) return;
 
+      if (origin.current !== renderOriginVersion()) { origin.current = renderOriginVersion(); clearParticles(); }
       const dt = Math.min(delta, 0.05);
       const now = particleNow();
       const nowSec = performance.now() / 1000;
@@ -336,7 +340,7 @@ export const CarParticles: React.FC<CarParticlesProps> = React.memo(
           const [c, s] = [Math.cos(rotY), Math.sin(rotY)];
           const [dx, dz] = [cam.x - x, cam.z - z];
           if (Math.abs(dx * c - dz * s) < width / 2 && Math.abs(dx * s + dz * c) < length / 2 && cam.y > y && cam.y < y + height + 0.1) {
-            u.uBoxPos.value.set(x, y + height / 2, z);
+            u.uBoxPos.value.set(x - renderOrigin.x, y + height / 2, z - renderOrigin.z);
             u.uBoxHalf.value.set(width / 2 + 0.12, height / 2 + 0.4, length / 2 + 0.3);
             u.uBoxRot.value.set(s, c);
           }
