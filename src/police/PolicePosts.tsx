@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { cityHeightAt } from '../city/cityWorld';
 import { cityState } from '../city/CityTiles';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { merged, painted } from '../traffic/trafficModels';
@@ -9,12 +10,16 @@ import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceView } from './policeStore';
 import { besideLane } from './posts';
 import { RADARS, type Radar } from './radars';
+import { strips } from './roadblock';
 import { units } from './units';
 
 /** Speed cameras and officers with a speed gun around the player. Nothing to bump into */
 const REACH = 420;
 const CAMERAS = 4;
 const OFFICERS = 8;
+/** Strips of spikes drawn at once, in pieces of a metre */
+const STRIPS = 3;
+const PIECES = 20;
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string): THREE.BufferGeometry =>
   painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
@@ -44,6 +49,15 @@ const officerGeometry = (): THREE.BufferGeometry => merged([
   box(0.05, 0.16, 0.06, 0.06, 1.28, 0.5, '#111827'),
 ]);
 
+/** A metre of spikes across the road */
+const spikesGeometry = (): THREE.BufferGeometry => merged([
+  box(1, 0.05, 0.5, 0, 0.03, 0, '#15181d'),
+  box(0.5, 0.055, 0.51, 0.25, 0.03, 0, '#e0b400'),
+  ...[-0.4, -0.2, 0, 0.2, 0.4].flatMap((x) => [-0.13, 0.13].map((z) =>
+    painted(new THREE.ConeGeometry(0.035, 0.14, 4).translate(x, 0.12, z), '#e8edf2'))),
+]);
+
+const place = new THREE.Object3D();
 export function PolicePosts() {
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const police = useSyncExternalStore(subscribePolice, isPoliceOn);
@@ -54,10 +68,10 @@ function Posts() {
   const spots = useRef(new Map<Radar, { x: number; z: number; y: number } | null>());
   const next = useRef(0);
   const flash = useRef({ seen: getPoliceView().flash, until: 0 });
-  const { root, cameras, officers, light, dispose } = useMemo(() => {
+  const { root, cameras, officers, spikes, light, dispose } = useMemo(() => {
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
     const white = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
-    const [cam, man, lamp] = [cameraGeometry(), officerGeometry(), new THREE.BoxGeometry(0.5, 0.3, 0.06)];
+    const [cam, man, strip, lamp] = [cameraGeometry(), officerGeometry(), spikesGeometry(), new THREE.BoxGeometry(0.5, 0.3, 0.06)];
     const group = new THREE.Group();
     const some = (n: number, g: THREE.BufferGeometry) => Array.from({ length: n }, () => {
       const m = new THREE.Mesh(g, material);
@@ -65,12 +79,18 @@ function Posts() {
       group.add(m);
       return m;
     });
+    const laid = Array.from({ length: STRIPS }, () => {
+      const m = new THREE.InstancedMesh(strip, material, PIECES);
+      m.visible = m.frustumCulled = false;
+      group.add(m);
+      return m;
+    });
     const flashing = new THREE.Mesh(lamp, white);
     flashing.visible = false;
     group.add(flashing);
     return {
-      root: group, cameras: some(CAMERAS, cam), officers: some(OFFICERS, man), light: flashing,
-      dispose: () => [cam, man, lamp, material, white].forEach((d) => d.dispose()),
+      root: group, cameras: some(CAMERAS, cam), officers: some(OFFICERS, man), spikes: laid, light: flashing,
+      dispose: () => [cam, man, strip, ...laid, lamp, material, white].forEach((d) => d.dispose()),
     };
   }, []);
   useEffect(() => dispose, [dispose]);
@@ -122,6 +142,27 @@ function Posts() {
       m.visible = true;
     });
     for (; n < CAMERAS + OFFICERS; n++) officers[n - CAMERAS].visible = false;
+    n = 0;
+    strips.forEach((s) => {
+      if (n >= STRIPS || Math.hypot(s.x - x, s.z - z) > REACH) return;
+      const m = spikes[n++];
+      const pieces = Math.min(PIECES, Math.max(1, Math.round(s.half * 2)));
+      const wide = (s.half * 2) / pieces;
+      for (let i = 0; i < pieces; i++) {
+        const side = (i + 0.5) * wide - s.half;
+        const [px, pz] = [Math.cos(s.yaw) * side, -Math.sin(s.yaw) * side];
+        place.position.set(px, cityHeightAt(s.x + px, s.z + pz, s.y + 0.5) - s.y, pz);
+        place.rotation.y = s.yaw;
+        place.scale.set(wide, 1, 1);
+        place.updateMatrix();
+        m.setMatrixAt(i, place.matrix);
+      }
+      m.count = pieces;
+      m.instanceMatrix.needsUpdate = true;
+      m.position.set(s.x, s.y - HALL_ELEVATION, s.z);
+      m.visible = true;
+    });
+    for (; n < STRIPS; n++) spikes[n].visible = false;
   });
 
   return <primitive object={root} name="police-posts" />;

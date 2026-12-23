@@ -3,17 +3,20 @@ import { CATALOG, type SceneObject } from '../types';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { trafficClock } from '../traffic/trafficSim';
 import { addRecord, MAX_KMH, ownRecords, RADARS } from './radars';
+import { layStrip, strips } from './roadblock';
 import { makeUnit, policeModel, units } from './units';
 
 /**
  * Chases and speed records travel as extra rows of the traffic's `cars`: the room server passes on any rows of
  * numbers up to ten long, and builds that do not know these drop them for their length and their key.
  *   chase:  [CHASE + sender's slot * 8 + car, x, z, y, yaw, vx, vz, van]
+ *   spikes: [SPIKES + sender's slot, x, z, y, yaw, half of the width]
  *   record: [RECORD + sender's slot, camera, km/h, place of the car in CATALOG]
  */
 export type PoliceRow = number[];
 const CHASE = 65536 * 64;
 const RECORD = CHASE + 8192;
+const SPIKES = RECORD + 8192;
 const SLOTS = 64;
 const KINDS = Object.keys(CATALOG) as Array<keyof typeof CATALOG>;
 /** Nothing heard of a car for this long: it is gone (s) */
@@ -44,8 +47,10 @@ export function takePoliceRows(): PoliceRow[] {
   const out: PoliceRow[] = [];
   let n = 0;
   units.forEach((u) => {
-    if (u.role === 'chase' && n < 8) out.push([CHASE + slot * 8 + n++, r2(u.x), r2(u.z), r2(u.y), r2(u.yaw), r2(u.vx), r2(u.vz), u.model === policeModel(true) ? 1 : 0]);
+    if ((u.role === 'chase' || u.role === 'block') && n < 8) out.push([CHASE + slot * 8 + n++, r2(u.x), r2(u.z), r2(u.y), r2(u.yaw), r2(u.vx), r2(u.vz), u.model === policeModel(true) ? 1 : 0]);
   });
+  const own = strips.get('own');
+  if (own) out.push([SPIKES + slot, r2(own.x), r2(own.z), r2(own.y), r2(own.yaw), r2(own.half)]);
   const now = trafficClock();
   // Again now and then, a few at a time, for those who came later
   if (now >= nextRepeat || nextRepeat - now > REPEAT) {
@@ -66,6 +71,9 @@ export function sanitizePoliceRows(raw: unknown): PoliceRow[] {
       return row[0] >= CHASE && row[0] < CHASE + SLOTS * 8 && isInWorld(row[1], row[2]) && Math.abs(row[3]) < 1000 && Math.abs(row[4]) < 1000
         && Math.abs(row[5]) < 120 && Math.abs(row[6]) < 120;
     }
+    if (row.length === 6) {
+      return row[0] >= SPIKES && row[0] < SPIKES + SLOTS && isInWorld(row[1], row[2]) && Math.abs(row[3]) < 1000 && Math.abs(row[4]) < 1000 && row[5] > 0 && row[5] < 10;
+    }
     return row.length === 4 && row[0] >= RECORD && row[0] < RECORD + SLOTS && RADARS[row[1]] !== undefined && row[2] > 0 && row[2] <= MAX_KMH && KINDS[row[3]] !== undefined;
   });
 }
@@ -76,6 +84,10 @@ export function applyPoliceRows(rows: PoliceRow[]): void {
     if (row.length === 4) {
       const who = players.find((p) => p.slot === row[0] - RECORD);
       if (who && who.peerId !== localId) addRecord(row[1], { name: who.nickname, kmh: Math.round(row[2]), car: CATALOG[KINDS[row[3]]].shortName, me: false });
+      continue;
+    }
+    if (row.length === 6) {
+      layStrip(`g${row[0] - SPIKES}`, { x: row[1], z: row[2], y: row[3], yaw: row[4], half: row[5] }, now, true);
       continue;
     }
     const [key, x, z, y, yaw, vx, vz, van] = row;
@@ -91,6 +103,11 @@ export function applyPoliceRows(rows: PoliceRow[]): void {
     u.at = yaw;
     u.since = now;
   }
+}
+
+/** Spikes of the others go when nothing is heard of them */
+export function stepStrips(now: number): void {
+  strips.forEach((s, id) => { if (s.guest && now - s.since > SILENT) strips.delete(id); });
 }
 
 export function stepGuest(id: string, dt: number, now: number): void {
