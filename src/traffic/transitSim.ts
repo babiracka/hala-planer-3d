@@ -1,7 +1,7 @@
 import { cityHeightAt } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { FREIGHT_COLORS, TRAINS, type Section } from './transitModels';
-import { decodeTransit, progressAt, timetableOf, trackAt, trackOf, TRANSIT_SPEC, type Progress, type Timetable, type TrackPoint, type TransitKind, type TransitLine, type TransitTrack } from './transitRoute';
+import { decodeTransit, PT, progressAt, timetableOf, trackAt, trackOf, TRANSIT_SPEC, type Progress, type Timetable, type TrackPoint, type TransitKind, type TransitLine, type TransitTrack } from './transitRoute';
 
 /**
  * Trams and trains around the player. They run strictly to their timetable (transitRoute.ts) and give way to nobody:
@@ -41,6 +41,7 @@ export interface TransitVehicle {
 export const vehicles = new Map<number, TransitVehicle>();
 const services: Service[] = [];
 let requested = false;
+let rails: Float32Array[] | null = null;
 let stamp = 0;
 let nextScan = 0;
 const KEYS = 4096;
@@ -52,6 +53,7 @@ export function loadTransit(): void {
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
     .then((b) => {
       const { chains, lines } = decodeTransit(b);
+      rails = chains;
       const next = () => {
         const line = lines.shift();
         if (!line) return;
@@ -63,6 +65,25 @@ export function loadTransit(): void {
       next();
     })
     .catch(() => window.setTimeout(() => { requested = false; }, 10_000));
+}
+
+export const hasRails = (): boolean => rails !== null;
+
+/** Stretches of track that come within `r` of a point, as x, z, x, z */
+export function railsNear(x: number, z: number, r: number): number[][] {
+  const out: number[][] = [];
+  for (const c of rails ?? []) {
+    for (let i = 0; i + PT < c.length; i += PT) {
+      const s = [c[i], c[i + 1], c[i + PT], c[i + PT + 1]];
+      if (railDistance(s, x, z) < r) out.push(s);
+    }
+  }
+  return out;
+}
+export function railDistance([ax, az, bx, bz]: number[], x: number, z: number): number {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(ax + dx * t - x, az + dz * t - z);
 }
 
 const probe: Progress = { s: 0, v: 0, i: 0 };

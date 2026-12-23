@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
 import { drawFog } from '../../../discovery/fog';
 import { FogPanel } from '../../../discovery/FogPanel';
 import { isFogged } from '../../../discovery/progress';
+import { getPoznanTravel, subscribePoznanTravel } from '../../../utils/poznanTravel';
 import { registerCityMap } from '../../../city/cityMap';
-import { getMapPlaces } from '../../../utils/mapLayers';
+import { getMapPlaces, type MapPlace } from '../../../utils/mapLayers';
 import {
   drawArrow,
   drawCar,
@@ -20,8 +21,14 @@ import { drawMapGround, MAP_AREA_COLORS, MAP_COLORS, MAP_LINE_COLORS, mapE, mapS
 import { resetMobileDriveInput } from '../../../utils/mobileControls';
 import { acquireUiModal } from '../../../utils/uiModal';
 
+import { GpsPanel } from '../../../gps/GpsPanel';
+import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
+import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
+import type { Stop } from '../../../travel/stops';
+import { getTravel } from '../../../travel/travel';
 
 const REFRESH_MS = 32;
 /** Pixels per metre */
@@ -42,20 +49,31 @@ const LEGEND: Array<{ color: string; label: string; round?: boolean }> = [
   { color: MAP_AREA_COLORS.grass, label: 'Zieleń' },
 ];
 
+function navigateTo(p: MapPlace) {
+  setGpsGoal({ ...p, radius: p.id === 'tor-krzywa' ? 40 : p.id === 'hall' ? 18 : 12 });
+}
+
 interface WorldMapProps {
   raceRoom: RaceRoom | null;
+  editRace: boolean;
   sources: React.MutableRefObject<MapSources>;
   onClose: () => void;
 }
 
 /** Full-screen map: north up, drag / wheel / pinch, live positions */
-export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }) => {
+export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources, onClose }) => {
+  const gpsDistance = useRef<HTMLSpanElement>(null);
+  const center = (p: { x: number; z: number }) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) });
   const race = useRef<MapRace | null>(null);
+  /** Opened from the list of stops, to pick where to travel */
+  const [travelling] = useState(() => getTravel().picking);
+  const [stop, setStop] = useState<Stop | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
   const [places] = useState(getMapPlaces);
   const [hasPlayer] = useState(() => readMapPlayer(sources.current) !== null);
+  const { driving, region } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -122,12 +140,12 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
       const [a, b] = [all[0], all[1] ?? all[0]];
       return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) };
     };
-    // A drag, pinch, cancellation or release outside the canvas never adds a gate.
+    // A drag, pinch, cancellation or release outside the canvas never places a pin or gate.
     let tap: [number, number] | null = null;
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       fingers.set(e.pointerId, local(e));
-      tap = fingers.size === 1 && race.current?.add ? local(e) : null;
+      tap = fingers.size === 1 ? local(e) : null;
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -151,12 +169,26 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
         const [x, y] = local(e);
         const { e: east, s, zoom } = view.current;
         if (Math.hypot(x - tap[0], y - tap[1]) <= 6 && Math.abs(x) < canvas.clientWidth / 2 && Math.abs(y) < canvas.clientHeight / 2) {
-          race.current?.add?.({ x: s + y / zoom, z: -east - x / zoom });
+          const point = { x: s + y / zoom, z: -east - x / zoom };
+          // One meaning per tap: a gate of the race being laid out, a stop, or else a GPS pin
+          if (race.current?.add) {
+            race.current.add(point);
+          } else {
+            const off = (p: MapPlace) => Math.hypot(point.x - p.x, point.z - p.z) * zoom;
+            const place = travelling ? undefined : places.find((p) => off(p) <= 12);
+            const near = stopNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2, place ? off(place) : undefined);
+            setStop(near);
+            if (!near && !travelling && !race.current) {
+              if (place) navigateTo(place);
+              else setGpsGoal({ ...point, name: 'Pinezka' });
+            }
+          }
         }
       }
       tap = null;
     };
     const onWheel = (e: WheelEvent) => {
+      tap = null;
       e.preventDefault();
       const lines = e.deltaMode === 1 ? 24 : 1;
       zoomBy(Math.exp(-Math.max(-240, Math.min(240, e.deltaY * lines)) * (e.ctrlKey ? 0.01 : 0.0022)), ...local(e));
@@ -173,7 +205,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
       raf = requestAnimationFrame(loop);
       if (now - last < REFRESH_MS) return;
       last = now;
-      drawWorldMap(canvas, view.current, sources.current, race.current);
+      drawWorldMap(canvas, view.current, sources.current, race.current, gpsDistance.current);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -190,13 +222,23 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
     <div className="world-map" role="dialog" aria-modal="true" aria-label="Mapa">
       <canvas ref={canvasRef} />
 
-      {raceRoom && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
-        center={(p) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) })} />}
+      {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
+        center={center} editRace={editRace} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
         {places.map((p) => (
-          <button key={p.id} type="button" onClick={() => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) })}>
+          <button key={p.id} type="button" onClick={() => {
+            center(p);
+            if (!race.current && !travelling) navigateTo(p);
+          }}>
             {p.name}
+          </button>
+        ))}
+        {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
+          <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
+            title={driving ? 'Przenosi ciebie i auto na miejsce' : 'Najpierw wsiądź za kierownicę'}
+            onClick={() => { p.travel!(); onClose(); }}>
+            {driving ? 'Jedź:' : 'Wsiądź do auta, aby jechać:'} {p.name}
           </button>
         ))}
       </nav>
@@ -205,6 +247,12 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
         <X size={20} />
       </button>
       <FogPanel canvas={canvasRef} view={view} />
+      <div className="world-map-cards">
+        <MapStops stop={stop} localPeerId={sources.current.localPeerId} picking={travelling} onClose={onClose}
+          onNavigate={(to) => { setGpsGoal({ ...to.posts[0], name: to.name }); setStop(null); }} />
+        {!travelling && <GpsPanel center={center} distance={gpsDistance}
+          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
+      </div>
 
       <div className="world-map-zoom">
         <button type="button" className="world-map-btn" onClick={() => zoomBy(1.6)} aria-label="Przybliż">
@@ -248,7 +296,7 @@ const LegendIcon: React.FC<{ draw: (ctx: CanvasRenderingContext2D) => void }> = 
   return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
 };
 
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -269,6 +317,14 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   drawMapGround(ctx, { x0: v.s - halfS, x1: v.s + halfS, z0: -(v.e + halfE), z1: -(v.e - halfE) }, 1 / k, 12);
   drawFog(ctx, v, dpr);
   trimMapTiles(TILES_KEPT_OPEN);
+  const me = readMapPlayer(src);
+  const goal = !race && getGpsGoal();
+  const gps = goal && me ? readGuidance(me, false) : null;
+  if (gps && me) drawRoute(ctx, me, gps, v.zoom);
+  if (distance) {
+    const text = gps ? gpsLabel(gps) : '';
+    if (distance.textContent !== text) distance.textContent = text;
+  }
 
   // Everything above the ground in screen pixels
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -309,6 +365,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
+  drawStops(ctx, v.zoom, at, visible, free, label);
   if (race) drawRace(ctx, race, v.zoom, at);
 
   for (const p of readMapPlayers(src)) {
@@ -317,10 +374,14 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     drawArrow(ctx, x, y, 10, angle(p), p.color);
     label(p.name, x, y + 13, 12);
   }
-  const me = readMapPlayer(src);
+  if (goal) drawPin(ctx, ...at(goal.x, goal.z), 10);
   if (me) {
     const [x, y] = at(me.x, me.z);
     drawArrow(ctx, x, y, 12, angle(me));
+    if (gps && !gps.arrived) {
+      const bearing = angle({ fx: gps.ahead.x - me.x, fz: gps.ahead.z - me.z });
+      drawArrow(ctx, x + Math.sin(bearing) * 25, y - Math.cos(bearing) * 25, 10, bearing, '#b51b8b');
+    }
   }
 
   // Scale bar and north, bottom right

@@ -70,6 +70,7 @@ import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
+import { TravelHud } from './travel/TravelHud';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -83,6 +84,8 @@ import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { loadPlace, withSavedCars } from './travel/resume';
+import { ResumeFade, useResume } from './travel/useResume';
 import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
@@ -97,6 +100,8 @@ import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useGamepad, usePadHints } from './utils/gamepad';
+import { PhotoMode } from './photo/PhotoMode';
+import { usePhotoActive } from './photo/photoState';
 import { useTuningWorkshop } from './components/ui/useTuningWorkshop';
 import { detectMobileDevice, useIsMobile } from './utils/mobileControls';
 import {
@@ -193,14 +198,17 @@ function loadSavedInitialState(): {
 export function App() {
   const initial = useMemo(() => {
     const loaded = loadSavedInitialState();
+    // Refreshed: back to where we were. A shared layout is a fresh start
+    const place = loaded.fromUrl ? null : loadPlace();
+    if (place) loaded.objects = withSavedCars(loaded.objects, place);
     setAllLiftRestHeights(loaded.objects);
-    return loaded;
+    return { ...loaded, place };
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
   objectsRef.current = objects;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('3d');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
@@ -210,7 +218,7 @@ export function App() {
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
   const [raceStore] = useState(createRaceStore);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
 
@@ -257,7 +265,7 @@ export function App() {
   const [kebabsRemaining, setKebabsRemaining] = useState<number>(3);
   const [eatKebabSeq, setEatKebabSeq] = useState<number>(0);
   const [drivingCameraView, setDrivingCameraView] = useState<DrivingCameraView>(() =>
-    detectMobileDevice() ? 'chase' : 'cockpit'
+    initial.place?.view ?? (detectMobileDevice() ? 'chase' : 'cockpit')
   );
 
   // === PEERJS WEBRTC P2P MULTIPLAYER STATE (up to 16 players, serverless on Vercel) ===
@@ -274,7 +282,7 @@ export function App() {
     }
   }
   const [mpOpen, setMpOpen] = useState<boolean>(
-    () => Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)
+    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !(initial.place && detectMobileDevice())
   );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
   const [mpError, setMpError] = useState<string | null>(null);
@@ -347,6 +355,7 @@ export function App() {
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
   const mpConnectingRef = useRef(false);
+  const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
   function clearJoinTimeout() {
@@ -366,6 +375,7 @@ export function App() {
   // Guest lost the host (or is rejoining after its own reload): the host's layout will replace ours
   // once it's back, so local edits made meanwhile are dropped rather than merged.
   function beginRoomResync() {
+    if (!awaitingRoomLayoutRef.current) savePlaceRef.current();
     clearJoinTimeout(); // the manager has its own, longer deadline while reconnecting
     awaitingRoomLayoutRef.current = true;
     pendingEditsRef.current = [];
@@ -973,6 +983,34 @@ export function App() {
     }
   }, [cameraMode, seatedCarId]);
 
+  // Driven cars where they are, not where their drivers got in
+  const getLiveObjects = useCallback(() => {
+    const now = withLiveLiftHeights(objectsRef.current);
+    return now.reduce((all, o) => {
+      const live = rig.load === o.id ? null : getLiveCarPose(o.id);
+      return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
+    }, now);
+  }, [getLiveCarPose]);
+
+  const { dark: resuming, saveNow } = useResume({
+    place: initial.place,
+    cameraMode,
+    view: drivingCameraView,
+    seatedCarId,
+    room: () => {
+      if (resumeRoomSessionRef.current || mpConnectingRef.current || awaitingRoomLayoutRef.current) return 'wait';
+      return mpManagerRef.current?.isInRoom() ? 'in' : 'solo';
+    },
+    objects: () => objectsRef.current,
+    liveObjects: getLiveObjects,
+    enterCar: handleEnterCar,
+    claimSeat: (carId) => mpManagerRef.current?.claimSeat(carId),
+    onUnreachable: () => {
+      if (!loadRoomSession()) editObjects((prev) => bringTrailerHome(parkAwayCarsAtHome(prev)));
+    },
+  });
+  savePlaceRef.current = saveNow;
+
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
     const manager = new MultiplayerManager({
@@ -1194,14 +1232,7 @@ export function App() {
     }, 0);
 
     // Reload / close: drop the connection at once (frees the host's id, guests notice immediately)
-    // Driven cars go into the host's snapshot where they are, not where their drivers got in.
-    const onPageHide = () =>
-      manager.releaseForUnload({
-        objects: withLiveLiftHeights(objectsRef.current).reduce((all, o) => {
-          const live = rig.load === o.id ? null : getLiveCarPose(o.id);
-          return live ? parkCar(all, o.id, live, remoteCarStatesRef.current.has(o.id)) : all;
-        }, withLiveLiftHeights(objectsRef.current)),
-      });
+    const onPageHide = () => manager.releaseForUnload({ objects: getLiveObjects() });
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted && loadRoomSession()) window.location.reload();
     };
@@ -1216,7 +1247,7 @@ export function App() {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast, settleReleasedCar, getLiveCarPose, handleParkCar]);
+  }, [showToast, settleReleasedCar, getLiveObjects, handleParkCar]);
 
   // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
   usePlayerPresence({
@@ -1587,6 +1618,7 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
+  const photoActive = usePhotoActive();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
@@ -1604,9 +1636,10 @@ export function App() {
       setMpOpen(true);
     },
   } : null;
+  const openMap = useCallback(() => setMapOpen(true), []);
   const openRaceMap = () => {
     setMpOpen(false);
-    setMapOpen(true);
+    setMapOpen('race');
   };
 
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
@@ -1656,7 +1689,7 @@ export function App() {
   }, [workshopOpen]);
 
   return (
-    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''}`}>
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
@@ -1683,6 +1716,7 @@ export function App() {
 
       <main className="viewport-wrap">
         <CityHud />
+        <ResumeFade on={resuming} />
         {!isMobileDriving && (
           <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
             <span ref={fpsRef}>60 FPS</span>
@@ -1790,6 +1824,12 @@ export function App() {
 
         <WheelPanel />
 
+        <PhotoMode
+          available={cameraMode === 'walkthrough'}
+          inRoom={mpRoomCode !== null}
+          context={`${cameraMode}:${drivingCarId}:${ride?.carId}:${sittingSofaId}`}
+        />
+
         <MultiplayerPanel
           open={mpOpen}
           isMobile={isMobile}
@@ -1846,12 +1886,23 @@ export function App() {
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
 
+        <TravelHud
+          active={cameraMode === 'walkthrough'}
+          drivingCarId={drivingCarId}
+          passenger={Boolean(ridingCar)}
+          localPeerId={mpLocalPeerId}
+          raceStore={raceStore}
+          getLiveCarPose={getLiveCarPose}
+          onOpenMap={openMap}
+        />
+
         <GameMap
           raceRoom={raceRoom}
           showMinimap={cameraMode === 'walkthrough'}
           isMobile={isMobile}
-          open={mapOpen}
+          open={!!mapOpen}
           onOpenChange={setMapOpen}
+          editRace={mapOpen === 'race'}
           objects={objects}
           players={mpPlayers}
           localPeerId={mpLocalPeerId}
@@ -1860,7 +1911,7 @@ export function App() {
         />
 
         {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
-        {isMobileDriving && drivingCar && !mapOpen && (
+        {isMobileDriving && drivingCar && !mapOpen && !photoActive && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}

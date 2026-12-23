@@ -17,6 +17,9 @@ let stuck = 0;
 
 export type RescueReason = 'water' | 'stuck';
 
+/** The car was moved elsewhere: the way it came is no way back */
+export function forgetRoadTrail(): void { trail = []; stuck = 0; }
+
 /** Once per frame while driving. Returns where to put the car, or null when all is well */
 export function stepRoadRescue(
   carId: string,

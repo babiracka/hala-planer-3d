@@ -1,6 +1,6 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
-  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
+  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 
@@ -76,6 +76,8 @@ export interface TileResult {
   bumps: Float32Array;
   /** Terrain grid, see tileFormat.ts */
   heights: Float32Array;
+  /** Height at which the meshes and trees are to be placed: in the mountains 16-bit vertices would not reach. The rest of the numbers here has it added already */
+  lift: number;
   buildingCount: number;
 }
 
@@ -85,18 +87,23 @@ export const WALL_CELLS = 20;
 export const WALL_CELL = TILE_SIZE / WALL_CELLS;
 const HALF = TILE_SIZE / 2;
 
+/** Nodes along a side of a terrain grid: HEIGHT_N in the city, more in the mountains */
+const gridSize = (h: Float32Array): number => (h.length === HEIGHT_N * HEIGHT_N ? HEIGHT_N : Math.round(Math.sqrt(h.length)));
+
 /** Height of the terrain grid at a point (m from the tile centre); outside the tile: of its edge */
 export function terrainAt(h: Float32Array, x: number, z: number): number {
-  const u = Math.max(0, Math.min(HEIGHT_N - 1, (x + HALF) / HEIGHT_STEP));
-  const v = Math.max(0, Math.min(HEIGHT_N - 1, (z + HALF) / HEIGHT_STEP));
-  const i = Math.min(HEIGHT_N - 2, Math.floor(u));
-  const j = Math.min(HEIGHT_N - 2, Math.floor(v));
+  const n = gridSize(h);
+  const step = TILE_SIZE / (n - 1);
+  const u = Math.max(0, Math.min(n - 1, (x + HALF) / step));
+  const v = Math.max(0, Math.min(n - 1, (z + HALF) / step));
+  const i = Math.min(n - 2, Math.floor(u));
+  const j = Math.min(n - 2, Math.floor(v));
   const fu = u - i;
   const fv = v - j;
-  const at = i * HEIGHT_N + j;
+  const at = i * n + j;
   const p = h[at];
-  const s = h[at + HEIGHT_N + 1];
-  if (fu > fv) { const q = h[at + HEIGHT_N]; return p + (q - p) * fu + (s - q) * fv; }
+  const s = h[at + n + 1];
+  if (fu > fv) { const q = h[at + n]; return p + (q - p) * fu + (s - q) * fv; }
   const r = h[at + 1];
   return p + (r - p) * fv + (s - r) * fu;
 }
@@ -254,8 +261,8 @@ class Builder {
     const turn = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
     if (Math.abs(turn) < 1e-5) return;
     if (turn > 0) [bx, bz, cx, cz] = [cx, cz, bx, bz];
-    const S = HEIGHT_STEP;
-    const last = HEIGHT_N - 2;
+    const last = gridSize(this.heights) - 2;
+    const S = TILE_SIZE / (last + 1);
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + HALF) / S));
     const i1 = Math.min(last, Math.floor((Math.max(ax, bx, cx) + HALF - 1e-6) / S));
     const { a } = this;
@@ -289,6 +296,25 @@ class Builder {
       const next = this.ground(p[k * 2], p[k * 2 + 1], color);
       if (prev !== first && next !== prev && next !== first) this.index.push(first, prev, next);
       prev = next;
+    }
+  }
+
+  /** Hem hanging from the edges of the tile: a neighbour with another grid step leaves slits a few millimetres wide */
+  skirt(c: RGB): void {
+    const n = gridSize(this.heights);
+    for (const s of [-HALF, HALF]) {
+      for (const alongX of [true, false]) {
+        let last = -1;
+        for (let i = 0; i < n; i++) {
+          const v = (i * TILE_SIZE) / (n - 1) - HALF;
+          const [x, z] = alongX ? [v, s] : [s, v];
+          const y = terrainAt(this.heights, x, z);
+          const top = this.vert(x, y, z, 0, 1, 0, c, 1);
+          const low = this.vert(x, y - 0.6, z, 0, 1, 0, c, 1);
+          if (last >= 0) { this.quad(last, last + 1, low, top); this.quad(last, top, low, last + 1); }
+          last = top;
+        }
+      }
     }
   }
 
@@ -1091,13 +1117,15 @@ export function buildTile(tile: CityTile): TileResult {
     base.drape(x0, z0, x0, z1, x1, z1, ground);
     base.drape(x0, z0, x1, z1, x1, z0, ground);
   }
+  if (tile.base) base.skirt(ground);
   // Water stays level: it lies on the lowest ground around, and banks rise out of it
   const level = heights.slice();
-  for (let i = 0; i < HEIGHT_N; i++) {
-    for (let j = 0; j < HEIGHT_N; j++) {
+  const gn = gridSize(heights);
+  for (let i = 0; i < gn; i++) {
+    for (let j = 0; j < gn; j++) {
       let v = Infinity;
-      for (let p = Math.max(0, i - 1); p <= Math.min(HEIGHT_N - 1, i + 1); p++) for (let q = Math.max(0, j - 1); q <= Math.min(HEIGHT_N - 1, j + 1); q++) v = Math.min(v, heights[p * HEIGHT_N + q]);
-      level[i * HEIGHT_N + j] = v;
+      for (let p = Math.max(0, i - 1); p <= Math.min(gn - 1, i + 1); p++) for (let q = Math.max(0, j - 1); q <= Math.min(gn - 1, j + 1); q++) v = Math.min(v, heights[p * gn + q]);
+      level[i * gn + j] = v;
     }
   }
   for (const a of tile.areas) {
@@ -1224,8 +1252,16 @@ export function buildTile(tile: CityTile): TileResult {
     wall(x, z - 0.22, x, z + 0.22, y - 1, y + 3);
   }
   const wallGrid = bucket(walls, 4, () => 0);
+  // Meshes are done; physics works with heights above the hall
+  const lift = tile.base ?? 0;
+  if (lift) {
+    for (let i = 0; i < heights.length; i++) heights[i] += lift;
+    for (let i = 0; i < wallY.length; i++) wallY[i] += lift;
+    for (let i = 0; i < decks.length; i += DECK_SIZE) { decks[i + 4] += lift; decks[i + 5] += lift; }
+    for (let i = 0; i < bumps.length; i += BUMP_SIZE) bumps[i + 7] += lift;
+  }
   return {
-    base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights,
+    base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
     decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, buildingCount: count,
   };

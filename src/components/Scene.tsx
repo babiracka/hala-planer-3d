@@ -60,8 +60,12 @@ import {
 } from './CockpitInterior';
 import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
-import { createChaseCamera, stepChaseCamera } from '../utils/chaseCamera';
+import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
+import { filterMouse } from '../utils/mouseFilter';
+import { PhotoSelf } from '../photo/PhotoSelf';
+import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
+import { usePhotoRig } from '../photo/usePhotoRig';
 import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
@@ -90,7 +94,8 @@ import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { Transit } from '../traffic/Transit';
-import { hitTraffic } from '../traffic/trafficSim';
+import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
+import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
 import { updateTvScreenAnimation } from '../utils/textures';
@@ -110,19 +115,27 @@ import {
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
-import { isOnSite } from '../city/bounds';
+import { Landmarks } from '../city/landmarks/Landmarks';
+import { StreetLamps } from '../city/StreetLamps';
+import { isInMountains, isOnSite } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
-import { trackCityLevel } from '../city/cityWorld';
+import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
+import { playerLevel } from '../city/level';
+import { Mountains } from '../city/MountainScene';
+import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
-import { stepRoadRescue } from '../city/roadRescue';
+import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
+import { offerPlace, takeLook } from '../travel/resume';
+import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
+import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
 import { AwayWorld } from './S67Road';
 import { isInPoznan } from '../utils/poznanTrack';
 import { isAway, resolveAwayBarriers } from '../utils/s67';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
-  finishTripHome,
+  finishTrip,
   POZNAN_RETURN_SPOTS,
   resetPoznanTravel,
   takeTripHome,
@@ -134,7 +147,7 @@ import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { CarDrivers } from './CarDrivers';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
-import { pickFreeExit, stepWalker } from '../utils/walkCollision';
+import { findStandSpot, pickFreeExit, stepWalker } from '../utils/walkCollision';
 import { applyGestureCamera, endGestureView, getGestureEye, restoreEye } from '../utils/gestureView';
 import { closeWheel, getWheel, nudgeWheel, openWheel, pointWheel } from '../utils/gestureWheel';
 import {
@@ -258,12 +271,14 @@ function getShadowFocus(
     out.y = 0;
     return out;
   }
+  // The ground lies 600 m up in the mountains
+  const ground = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
-  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, -pos.y / _camDir.y));
+  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, (ground - pos.y) / _camDir.y));
   out.copy(pos).addScaledVector(_camDir, t);
-  out.y = 0;
+  out.y = ground;
   return out;
 }
 
@@ -696,6 +711,14 @@ const RemoteCarsAnimator: React.FC<{
 const WALK_FOV = 68;
 /** Wider lens in the car, so the dash, the road and the door mirrors fit in one view */
 const COCKPIT_FOV = 76;
+/** As far as a head in a seat turns: enough to see out of the rear window (rad) */
+const HEAD_YAW_MAX = 2.7;
+const HEAD_PITCH_MAX = 0.75;
+const clampHeadYaw = (yaw: number) => Math.max(-HEAD_YAW_MAX, Math.min(HEAD_YAW_MAX, yaw));
+/** Looking back, the head leans to the middle of the cabin, or the seat and the pillar fill the view */
+const leanToSeeBack = (eye: THREE.Vector3, yaw: number) => {
+  eye.x *= 1 - 0.85 * THREE.MathUtils.smoothstep(Math.abs(yaw), 1.5, HEAD_YAW_MAX);
+};
 
 function setCameraFov(camera: THREE.Camera, fov: number): void {
   const persp = camera as THREE.PerspectiveCamera;
@@ -840,7 +863,7 @@ const WalkthroughController: React.FC<{
   const awayCarId = useRef<string | null>(null);
 
   /** First free place in the yard for a car (or a walker) coming home */
-  const findHomeSpot = useCallback((car: SceneObject | null) => {
+  const findHomeSpot = useCallback((car: SceneObject | null, skip = 0) => {
     const spec = CATALOG[car?.kind ?? 'bmw_e46_coupe'];
     const isFree = (x: number, z: number, rotY: number, width: number, length: number) => !checkCarDrivingCollision(
       car?.id ?? '', x, z, rotY, width, length, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
@@ -848,12 +871,12 @@ const WalkthroughController: React.FC<{
     const free = POZNAN_RETURN_SPOTS.filter((s) => isFree(s.x, s.z, s.rotY, spec.width + 0.4, spec.length + 0.6));
     // The trailer comes along and needs room behind the car
     const withRoom = car && rig.hitch === car.id
-      ? free.find((s) => {
+      ? free.filter((s) => {
           const t = poseBehind(car.kind, s, 0);
           return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
         })
-      : undefined;
-    return withRoom ?? free[0] ?? POZNAN_RETURN_SPOTS[0];
+      : [];
+    return withRoom[skip] ?? withRoom[0] ?? free[skip] ?? free[0] ?? POZNAN_RETURN_SPOTS[0];
   }, [remoteCarStatesRef]);
 
   /** Leave the car we were driving, or being driven in: Bogdan stays where his shuttle got to */
@@ -884,6 +907,86 @@ const WalkthroughController: React.FC<{
     grp.rotation.set(pose.pitch, spot.rotY, pose.roll);
   }, []);
 
+  /** Put the car we drive, standing still, somewhere else, a hitched trailer straight behind it */
+  const moveDrivenCar = useCallback((car: SceneObject, spot: Pose2D) => {
+    driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
+    if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
+    trackCityLevel(spot.x, spot.z);
+    updateSurfaceContact(driveState.current, CATALOG[car.kind]);
+    forgetRoadTrail();
+    lookOffsetYaw.current = 0;
+    lastTelemetryKey.current = '';
+    nextNetSendTime.current = 0;
+    smoothDriftLookYaw.current = 0;
+    chaseCam.current.ready = false;
+  }, []);
+
+  /** Fast travel, as soon as the ground there is loaded */
+  const carryOutTeleport = useCallback((to: Jump) => {
+    const driven = driveState.current.carId;
+    const blocked = teleportBlock(driven, rideRef.current !== null);
+    if (blocked || !isCityReady(to.x, to.z, ARRIVAL_RADIUS)) {
+      if (!blocked && !isTeleportLate()) return;
+      clearTeleport();
+      if (to.onFail) to.onFail();
+      else showCityNotice(blocked ?? 'Nie udało się wczytać tego miejsca');
+      return;
+    }
+    clearTeleport();
+    if (driven) {
+      const car = objectsRef.current.find((o) => o.id === driven);
+      if (!car) return;
+      const { width, length } = CATALOG[car.kind];
+      // Where the trams are over there
+      clearTransit();
+      stepTransit(trafficClock(), to.x, to.z, 200, false);
+      const isFree = (x: number, z: number, rotY: number, w: number, l: number) => {
+        if (isPositionInsideHall(x, z) || insideTransit(x, z, getGroundY(x, z), w, l, rotY) || checkCarDrivingCollision(
+          car.id, x, z, rotY, w, l, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
+        )) return false;
+        // Rails and tyre walls push a car away: try it on a copy
+        const probe = createInitialDriftState(car.id, x, z, rotY);
+        return isAway(x, z) ? !resolveAwayBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
+      };
+      const fits = (x: number, z: number, rotY: number) => {
+        if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
+        if (rig.hitch !== car.id) return true;
+        const t = poseBehind(car.kind, { x, z, rotY }, 0);
+        return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+      };
+      const spot = to.home || isPositionInsideHall(to.x, to.z) ? findHomeSpot(car, to.skip)
+        : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
+      if (!spot) return showCityNotice('W pobliżu nie ma miejsca na drodze');
+      moveDrivenCar(car, spot);
+      camera.position.set(spot.x, getGroundY(spot.x, spot.z) + 2, spot.z);
+    } else {
+      const at: [number, number] = [0, 0];
+      const step = to.skip ? 1.6 : 0;
+      // On the bridge or under it, as before
+      if (to.exact) trackCityLevel(to.x, to.z, to.exact.y);
+      const found = findStandSpot(to.x + Math.cos(to.skip ?? 0) * step, to.z + Math.sin(to.skip ?? 0) * step, gateOpenRef.current, at);
+      const [x, z] = at;
+      const inCity = !isOnSite(x, z) && !isAway(x, z);
+      const bad = to.exact ? inCity && !isCityOpen(x, z) : !found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)));
+      if (bad) {
+        return to.onFail ? to.onFail() : showCityNotice('W pobliżu nie ma gdzie stanąć');
+      }
+      if (sittingSofaIdRef.current) {
+        preSitPosRef.current = null;
+        standUpSofaRef.current();
+      }
+      endGestureView(camera);
+      resetLocalMoves();
+      trackCityLevel(x, z);
+      camera.position.set(x, getGroundY(x, z) + 1.7, z);
+    }
+    clearTraffic();
+    resetTrackTimer();
+    stopPoznanTimer();
+    requestShadowMapUpdate(3);
+    to.onArrive?.();
+  }, [camera, remoteCarStatesRef, findHomeSpot, moveDrivenCar]);
+
   /** The short way home from the S67 or Tor Poznań: the driven car (or the walker) turns up in the yard */
   const carryOutTripHome = useCallback(() => {
     const driven = drivingCarIdRef.current;
@@ -893,14 +996,7 @@ const WalkthroughController: React.FC<{
     const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
-      driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
-      if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
-      updateSurfaceContact(driveState.current, CATALOG[car.kind]);
-      lookOffsetYaw.current = 0;
-      lastTelemetryKey.current = '';
-      nextNetSendTime.current = 0;
-      smoothDriftLookYaw.current = 0;
-      chaseCam.current.ready = false;
+      moveDrivenCar(car, spot);
     } else {
       if (car) parkCarAtHome(car, spot);
       const [x, z] = clampWalkthroughPosition(spot.x + 2.4, spot.z, 0.35, gateOpenRef.current);
@@ -913,8 +1009,30 @@ const WalkthroughController: React.FC<{
     resetTrackTimer();
     stopPoznanTimer();
     requestShadowMapUpdate(3);
-    finishTripHome();
-  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
+    finishTrip();
+  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome, moveDrivenCar]);
+
+  /** Where we are, to come back to after a refresh. Not while flying or on Bogdan's trailer */
+  useEffect(() => offerPlace(() => {
+    if (isLocalKnockedDown() || isBogdanCarryingPlayer()) return null;
+    const ds = driveState.current;
+    const seat = { yaw: lookOffsetYaw.current, pitch: pitch.current, awayCarId: awayCarId.current };
+    if (ds.carId) {
+      const y = ds.roadReady ? ds.roadY : getGroundY(ds.x, ds.z);
+      noteCarLevel(ds.carId, y);
+      return { mode: 'drive', carId: ds.carId, x: ds.x, z: ds.z, y, rotY: ds.rotY, ...seat };
+    }
+    const at = ridePose.current;
+    if (rideRef.current) {
+      const { carId } = rideRef.current;
+      const y = carGroupRefs.current[carId]?.position.y ?? 0;
+      return at.kind ? { mode: 'ride', carId, x: at.x, z: at.z, y, rotY: at.rotY, ...seat } : null;
+    }
+    // In photo mode the camera is off on its own, we stand where we were
+    if (photo.active) return null;
+    const { x, z } = getGestureEye()?.eye ?? camera.position;
+    return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
+  }), [camera, carGroupRefs]);
 
   /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
@@ -988,10 +1106,20 @@ const WalkthroughController: React.FC<{
     pitch.current = -0.06;
   };
 
-  /** Further round than the driver: a passenger may look at the people in the back */
-  const turnRiderHead = (dx: number, dy: number) => {
-    lookOffsetYaw.current = Math.max(-2.4, Math.min(2.4, lookOffsetYaw.current - dx));
-    pitch.current = Math.max(-0.75, Math.min(0.75, pitch.current - dy));
+  /** Is the view from behind the car? The Trabant's driver stays inside */
+  const isChaseView = () => drivingCameraViewRef.current === 'chase' &&
+    !(drivingCarIdRef.current && activeCarRef.current?.kind === 'trabant');
+
+  /** Mouse, finger or stick in a car (rad, + = right / down): all the way round outside, as far as a neck goes inside */
+  const turnCarView = (dx: number, dy: number) => {
+    if (isChaseView()) {
+      lookOffsetYaw.current = wrapAngle(lookOffsetYaw.current - dx);
+      const cam = chaseCam.current;
+      cam.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, cam.tilt + dy));
+    } else {
+      lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current - dx);
+      pitch.current = Math.max(-HEAD_PITCH_MAX, Math.min(HEAD_PITCH_MAX, pitch.current - dy));
+    }
   };
 
   /**
@@ -1019,19 +1147,19 @@ const WalkthroughController: React.FC<{
     trackCityLevel(x, z, carGroup.position.y);
 
     // Unlike the driver's, a passenger's view stays where the stick has left it
-    if (pad.lookX || pad.lookY) turnRiderHead(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
+    if (pad.lookX || pad.lookY) turnCarView(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
 
     const spec = CATALOG[car.kind];
     const live = remoteCarStatesRef?.current?.get(at.carId);
-    if (drivingCameraViewRef.current === 'chase') {
+    if (drivingCameraViewRef.current === 'chase' || photo.outside) {
       hideCockpit();
       stepChaseCamera(chaseCam.current, {
         towing: rig.hitch === car.id, height: spec.height, x, groundY: y, z, rotY, vx: live?.vx ?? 0, vz: live?.vz ?? 0,
         lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(x, z),
       }, dt);
-      camera.position.copy(chaseCam.current.pos);
+      camera.position.copy(chaseCam.current.eye);
       clampCameraToPaintBay(x, z, camera.position);
-      camera.lookAt(chaseCam.current.look);
+      camera.lookAt(chaseCam.current.target);
       return;
     }
 
@@ -1052,6 +1180,8 @@ const WalkthroughController: React.FC<{
     } else {
       getSeatEye(getCarSeats(car.kind)[at.seat] ?? getCarSeats(car.kind)[1], eye);
     }
+    lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
+    leanToSeeBack(eye, lookOffsetYaw.current);
     camera.position.copy(eye.applyMatrix4(body.matrixWorld));
     euler.current.set(
       pitch.current - _carTilt.x * 0.45, rotY + Math.PI + lookOffsetYaw.current, -_carTilt.z * 0.55, 'YXZ'
@@ -1132,6 +1262,7 @@ const WalkthroughController: React.FC<{
         lookOffsetYaw.current = 0;
         pitch.current = -0.06;
         chaseCam.current.ready = false;
+        chaseCam.current.tilt = 0;
         smoothDriftLookYaw.current = 0;
         publishDrivingTelemetry({
           ...INITIAL_DRIVING_TELEMETRY,
@@ -1152,6 +1283,7 @@ const WalkthroughController: React.FC<{
       lookOffsetYaw.current = 0;
       pitch.current = -0.06;
       chaseCam.current.ready = false;
+      chaseCam.current.tilt = 0;
     } else if (prev && !drivingCarIdRef.current) {
       hideCockpit();
       const at = ridePose.current;
@@ -1281,19 +1413,24 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (photo.active) return;
       // The mouse picks a gesture; while one plays, the view we come back to must not turn
       if (getWheel().open || getGestureEye()) {
         lastMouse.current = { x: e.clientX, y: e.clientY };
         if (!getWheel().open || getWheel().touch) return;
-        if (isLocked.current) nudgeWheel(e.movementX, e.movementY);
-        else pointWheel(e.clientX, e.clientY);
+        if (isLocked.current) {
+          const move = filterMouse(e.movementX, e.movementY);
+          if (move) nudgeWheel(move.dx, move.dy);
+        } else pointWheel(e.clientX, e.clientY);
         return;
       }
       let dx = 0;
       let dy = 0;
       if (isLocked.current) {
-        dx = e.movementX * 0.0022;
-        dy = e.movementY * 0.0022;
+        const move = filterMouse(e.movementX, e.movementY);
+        if (!move) return;
+        dx = move.dx * 0.0022;
+        dy = move.dy * 0.0022;
       } else if (isDragging.current) {
         dx = (e.clientX - lastMouse.current.x) * 0.0032;
         dy = (e.clientY - lastMouse.current.y) * 0.0032;
@@ -1302,11 +1439,8 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      if (drivingCarIdRef.current) {
-        lookOffsetYaw.current = Math.max(-1.85, Math.min(1.85, lookOffsetYaw.current - dx));
-        pitch.current = Math.max(-0.55, Math.min(0.65, pitch.current - dy));
-      } else if (rideRef.current) {
-        turnRiderHead(dx, dy);
+      if (drivingCarIdRef.current || rideRef.current) {
+        turnCarView(dx, dy);
       } else {
         yaw.current -= dx;
         pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
@@ -1321,6 +1455,8 @@ const WalkthroughController: React.FC<{
     // Release all held keys when focus leaves the page (Alt-Tab, switching tabs) so the car doesn't keep going
     const releaseAllKeys = () => {
       for (const code of Object.keys(keys.current)) keys.current[code] = false;
+      // The button may come up outside the window: a drag left on would jump from where it began
+      isDragging.current = false;
       closeWheel(false);
     };
     const onVisibilityChange = () => {
@@ -1368,6 +1504,8 @@ const WalkthroughController: React.FC<{
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.current[e.code] = false;
+      // macOS never reports keys let go while Cmd is down (a screenshot, Cmd+Tab): W would stay pressed for good
+      if (e.key === 'Meta') for (const code of Object.keys(keys.current)) keys.current[code] = false;
       if (e.code === 'KeyG' && !getWheel().touch) closeWheel(true);
       // Firefox presses a focused button on keyup
       if (e.code === 'Space' && !drivingCarIdRef.current && !isUiModalOpen() && !isTypingTarget(e.target)) e.preventDefault();
@@ -1375,8 +1513,16 @@ const WalkthroughController: React.FC<{
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
     const detachTouchLook = attachTouchLook(
-      dom, () => Boolean(rideRef.current && !drivingCarIdRef.current), turnRiderHead
+      dom, () => Boolean(drivingCarIdRef.current || rideRef.current), turnCarView
     );
+    // The wheel moves the outside camera closer or further
+    const handleWheel = (e: WheelEvent) => {
+      if (!(drivingCarIdRef.current || rideRef.current) || !isChaseView()) return;
+      e.preventDefault();
+      const cam = chaseCam.current;
+      cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom * Math.exp(e.deltaY * (e.deltaMode ? 0.03 : 0.001))));
+    };
+    dom.addEventListener('wheel', handleWheel, { passive: false });
     dom.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('mousemove', handleMouseMove);
@@ -1420,6 +1566,7 @@ const WalkthroughController: React.FC<{
       resetLocalMoves();
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       detachTouchLook();
+      dom.removeEventListener('wheel', handleWheel);
       dom.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('mousemove', handleMouseMove);
@@ -1433,6 +1580,7 @@ const WalkthroughController: React.FC<{
       resetMobileDriveInput();
       stopPoznanTimer();
       resetPoznanTravel();
+      clearTeleport();
       onPointerLockChange(false);
       onNearbyCarChange(null);
       onNearbySofaChange(null);
@@ -1474,14 +1622,26 @@ const WalkthroughController: React.FC<{
 
     // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
     if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
+    const jump = getTeleport();
+    if (jump) {
+      if (isLocalKnockedDown()) clearTeleport();
+      else carryOutTeleport(jump);
+    }
+    // Back after a refresh: look the way we did
+    const look = takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null);
+    if (look) {
+      (look.carId ? lookOffsetYaw : yaw).current = look.yaw;
+      pitch.current = look.pitch;
+      awayCarId.current = look.awayCarId;
+    }
     const drivenId = driveState.current.carId;
     if (drivenId) {
-      trackPoznanPresence(driveState.current.x, driveState.current.z);
+      trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
       if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
-      trackPoznanPresence(camera.position.x, camera.position.z);
+      trackPoznanPresence(camera.position.x, camera.position.z, false);
     }
 
     // === MODE A: DRIVING INSIDE A CAR (2D Slip-Angle Drift Physics) ===
@@ -1499,26 +1659,47 @@ const WalkthroughController: React.FC<{
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
 
-      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
-      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
+      let throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
+      let brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
       const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft;
       const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight;
       const steerAnalog = !keyLeft && !keyRight && pad.steer !== 0;
-      const steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
-      const steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
+      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
+      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
-      const steerDirect = wheelAt === null ? null : -wheelAt;
-      const handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
-      const clutchKick =
+      let steerDirect = wheelAt === null ? null : -wheelAt;
+      let handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
+      let clutchKick =
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
-      padLookInCar(lookOffsetYaw, pitch, dt);
+      // Framing a picture: the car brakes to a stop, whatever the pedals say
+      if (photo.active) {
+        const moving = Math.abs(driveState.current.vFwd) > 0.6;
+        throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
+        brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
+        handbrake = moving ? 0 : 1;
+        steerLeft = steerRight = clutchKick = 0;
+        steerDirect = null;
+      }
+      padLookInCar(lookOffsetYaw, pitch, dt, isChaseView() ? chaseCam.current : null, HEAD_YAW_MAX);
       const now = clock.getElapsedTime();
 
       let crankShakeX = 0;
       let crankShakeY = 0;
       publishLocalCarLights(activeCarId, 0);
+
+      // Alone in photo mode: the car stays as it is, mid-drift included, and goes on from there
+      if (isWorldFrozen()) {
+        driftFxRef.current.active = false;
+        const cockpit = wheelGroupRef.current;
+        if (photo.outside) hideCockpit();
+        else if (cockpit && carGroup && (isBrokenTrabant || drivingCameraViewRef.current === 'cockpit')) {
+          cockpit.visible = true;
+          cockpitShell.show(carGroup, getCockpitSpec(car.kind));
+        }
+        return;
+      }
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
@@ -1756,8 +1937,9 @@ const WalkthroughController: React.FC<{
             ),
           // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of the S67 and Tor Poznań
           (d) => {
-            if (!isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
-            const hit = resolveAwayBarriers(d, stepX, stepZ, spec.width, spec.length);
+            const mountains = isInMountains(d.x, d.z);
+            if (!mountains && !isAway(d.x, d.z)) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            const hit = (mountains ? resolveMountainBarriers : resolveAwayBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
             return hit;
@@ -1838,7 +2020,7 @@ const WalkthroughController: React.FC<{
         markReflectorDirty();
       }
 
-      const viewMode = isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
+      const viewMode = photo.outside ? 'chase' : isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
       const cosR = Math.cos(ds.rotY);
       const sinR = Math.sin(ds.rotY);
 
@@ -1850,9 +2032,9 @@ const WalkthroughController: React.FC<{
           towing: rig.hitch === car.id, height: spec.height, x: ds.x, groundY: carGroundY, z: ds.z, rotY: ds.rotY, vx: ds.vx, vz: ds.vz,
           lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(ds.x, ds.z),
         }, dt);
-        camera.position.copy(chaseCam.current.pos);
+        camera.position.copy(chaseCam.current.eye);
         clampCameraToPaintBay(ds.x, ds.z, camera.position);
-        camera.lookAt(chaseCam.current.look);
+        camera.lookAt(chaseCam.current.target);
       } else {
         // === 1ST-PERSON COCKPIT VIEW (with look-into-drift & suspension feel) ===
         chaseCam.current.ready = false;
@@ -1867,6 +2049,7 @@ const WalkthroughController: React.FC<{
         const body = carGroup ? (getSprungBody(carGroup) ?? carGroup) : null;
         const eye = getDriverEye(car.kind, driverEye.current);
         setCameraFov(camera, COCKPIT_FOV);
+        leanToSeeBack(eye, lookOffsetYaw.current);
         if (cockpit && body && carGroup) {
           cockpit.visible = true;
           cockpitShell.show(carGroup, getCockpitSpec(car.kind));
@@ -1885,6 +2068,7 @@ const WalkthroughController: React.FC<{
 
         // The neck soaks up part of the body heave
         camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
+        lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
           pitch.current - ds.chassisPitch * 0.45,
@@ -2205,6 +2389,12 @@ const WalkthroughController: React.FC<{
     }
   });
 
+  // Must follow the walking and driving step above: it replaces the camera for the render
+  usePhotoRig(
+    () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
+    () => drivingCameraViewRef.current === 'cockpit' || activeCarRef.current?.kind === 'trabant'
+  );
+
   return (
     <CockpitInterior
       kind={cockpitKind}
@@ -2406,6 +2596,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const photoActive = usePhotoActive();
+  const photoOutside = usePhotoOutside();
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
   const handleBackgroundClick = React.useCallback(() => {
     if (cameraMode !== 'walkthrough') onSelect(null);
@@ -2429,6 +2621,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   return (
     <Canvas
       shadows
+      className="scene-canvas"
       dpr={rayTracing ? [1, 1.25] : [1, 1.5]}
       style={{ width: '100%', height: '100%', display: 'block' }}
       camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: 800 }}
@@ -2495,7 +2688,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      {cameraMode === 'walkthrough' && raceStore && playerAvatars?.localPeerId && drivingCarId && (
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
         <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
       )}
       <RemoteCarsAnimator
@@ -2507,7 +2700,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CarDrivers
         objects={objects}
         drivingCarId={drivingCarId}
-        firstPerson={cameraMode === 'walkthrough' && drivingCameraView === 'cockpit'}
+        firstPerson={cameraMode === 'walkthrough' && drivingCameraView === 'cockpit' && !photoOutside}
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
         carGroupRefs={carGroupRefs}
@@ -2540,6 +2733,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
       <GestureDirector
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+      />
+      <PhotoSelf
+        onFoot={cameraMode === 'walkthrough' && !drivingCarId && !ride && !sittingSofaId}
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
@@ -2592,6 +2790,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <Mountains cameraMode={cameraMode} />
+      <Landmarks />
+      <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
+      {cameraMode === 'walkthrough' && <StopPosts />}
       <Transit />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 

@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import type { RaceRoom } from '../../../race/RaceStore';
+import { readGuidance } from '../../../gps/navigation';
 import { Maximize2 } from 'lucide-react';
 import { MINIMAP_MARGIN, MinimapRenderer } from '../../../utils/minimapRenderer';
 import { readMapCars, readMapPlayer, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
@@ -13,13 +15,16 @@ const HEIGHT_PER_SPEED = 3.4;
 const MAX_SPEED = 60;
 
 interface MinimapProps {
+  raceRoom: RaceRoom | null;
   sources: React.MutableRefObject<MapSources>;
   isMobile: boolean;
   onOpen: () => void;
 }
 
 /** GTA-style minimap in the corner. Draws itself outside React, straight from the live positions */
-export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, onOpen }) => {
+export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, onOpen, raceRoom }) => {
+  const race = useRef(raceRoom);
+  race.current = raceRoom;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -48,8 +53,13 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, 
       if (!player) return;
       const target = src.drivingCarId ? HEIGHT_DRIVE + HEIGHT_PER_SPEED * Math.min(player.speed, MAX_SPEED) : HEIGHT_WALK;
       height += (target - height) * (1 - Math.exp(-1.6 * dt));
+      const room = race.current;
+      const active = room?.store.getSnapshot().state;
+      const racing = active && (active.phase === 'running' || active.phase === 'countdown')
+        && active.drivers.some((d) => d.peerId === room?.localId && (d.status === 'joined' || d.status === 'racing'));
       renderer.draw(canvasRef.current, w, h, Math.min(2, window.devicePixelRatio || 1), {
         player,
+        gps: racing ? null : readGuidance(player, true, now),
         height,
         cars: readMapCars(src),
         players: readMapPlayers(src),

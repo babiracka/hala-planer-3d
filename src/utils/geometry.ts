@@ -1,4 +1,4 @@
-import { CITY_BOUNDS, isOnSite } from '../city/bounds';
+import { clampToWorld, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import {
@@ -270,8 +270,7 @@ export function clampWalkthroughPosition(
   // On the S67 (at its level) or at the circuit; also just short of the edge, or nobody could walk across it
   if (isAwayOpen(x, z)) return clampAwayWalker(x, z, radius, out);
   clampR = radius;
-  clampX = Math.max(CITY_BOUNDS.X_MIN + radius, Math.min(CITY_BOUNDS.X_MAX - radius, x));
-  clampZ = Math.max(CITY_BOUNDS.Z_MIN + radius, Math.min(CITY_BOUNDS.Z_MAX - radius, z));
+  [clampX, clampZ] = clampToWorld(x, z, radius);
   if (!isOnSite(clampX, clampZ)) return clampCityWalker(clampX, clampZ, radius, out);
 
   // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65

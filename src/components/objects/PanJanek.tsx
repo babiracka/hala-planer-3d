@@ -887,7 +887,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
         <SpriteLabel position={[0, 2.08, 0]} text="Pan Janek" subtext="Mechanik" height={0.42} />
 
         {/* Comic speech bubble above head (visible for 10s when stopped) */}
-        <sprite ref={bubbleSpriteRef} position={[0, 2.58, 0]} scale={[2.35, 0.53, 1]} visible={false}>
+        <sprite ref={bubbleSpriteRef} position={[0, 2.58, 0]} scale={[2.35, 0.53, 1]} visible={false} renderOrder={20}>
           <spriteMaterial map={speechBubble.texture} transparent depthTest={false} />
         </sprite>
 

@@ -1,3 +1,4 @@
+import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
 import { isInPoznan } from './poznanTrack';
 import { isAway } from './s67';
 
@@ -5,17 +6,26 @@ import { isAway } from './s67';
  * Being away from the estate: at Tor Poznań or on the S67 that leads there. One drives there and back; the only
  * transfer is the emergency way home with a short fade ("Do hali"), for a wrecked car or somebody left on foot.
  *
+ * The other regions (WORLD_AREAS) are too far to drive to: the big map takes a car there (travel/regionTrip.ts) and the
+ * same way home brings it back.
+ *
  * The HUD asks for the trip, `WalkthroughController` carries it out on its next frame (it owns the car and the
  * camera). geometry.ts imports the sign posts from here.
  */
 
+export type Trip = 'home' | WorldArea;
+
 export interface PoznanTravelSnapshot {
   /** The local player is at Tor Poznań */
   atTrack: boolean;
-  /** Outside the estate: on the road or at the circuit */
+  /** Outside the estate: on the road, at the circuit or in another region */
   away: boolean;
-  /** Fading out / moving home right now */
-  goingHome: boolean;
+  /** The region the player is in, null = the one with the hall */
+  region: WorldArea | null;
+  /** At the wheel of a car that may be taken somewhere */
+  driving: boolean;
+  /** Fading out / moving there right now */
+  trip: Trip | null;
 }
 
 /** Sign gantry across the west end of ul. Mikołaja Reja, where the way to the S67 begins */
@@ -30,10 +40,10 @@ export const POZNAN_RETURN_SPOTS: ReadonlyArray<{ x: number; z: number; rotY: nu
   Array.from({ length: 9 }, (_, i) => ({ x, z: 42 + i * 6, rotY: Math.PI }))
 );
 
-const FADE_MS = 380;
+export const FADE_MS = 380;
 const REVEAL_MS = 160;
 
-let snapshot: PoznanTravelSnapshot = { atTrack: false, away: false, goingHome: false };
+let snapshot: PoznanTravelSnapshot = { atTrack: false, away: false, region: null, driving: false, trip: null };
 let ready = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -55,37 +65,47 @@ export function subscribePoznanTravel(fn: () => void): () => void {
 }
 
 export function requestTripHome(): void {
-  if (snapshot.goingHome || !snapshot.away) return;
-  patch({ goingHome: true });
+  if (snapshot.trip || !snapshot.away) return;
+  patch({ trip: 'home' });
   clearTimeout(timer);
   timer = setTimeout(() => {
     ready = true;
   }, FADE_MS);
 }
 
+/** Towards a region, only at the wheel (travel/regionTrip.ts). False = not now */
+export function beginTrip(to: WorldArea): boolean {
+  if (snapshot.trip || !snapshot.driving) return false;
+  patch({ trip: to });
+  clearTimeout(timer);
+  return true;
+}
+
 /** For the frame loop: true once, when the trip home is to be carried out */
 export function takeTripHome(): boolean {
-  const t = ready;
+  const r = ready;
   ready = false;
-  return t;
+  return r;
 }
 
 /** The frame loop has moved the player: fade back in */
-export function finishTripHome(): void {
+export function finishTrip(): void {
   clearTimeout(timer);
-  timer = setTimeout(() => patch({ goingHome: false }), REVEAL_MS);
+  timer = setTimeout(() => patch({ trip: null }), REVEAL_MS);
 }
 
 /** Walkthrough mode closed: nobody is anywhere */
 export function resetPoznanTravel(): void {
   clearTimeout(timer);
   ready = false;
-  if (snapshot.away || snapshot.goingHome) patch({ atTrack: false, away: false, goingHome: false });
+  patch({ atTrack: false, away: false, region: null, driving: false, trip: null });
 }
 
 /** Called every frame with the local player's position */
-export function trackPoznanPresence(x: number, z: number): void {
-  const away = isAway(x, z);
-  const atTrack = away && isInPoznan(x, z);
-  if (away !== snapshot.away || atTrack !== snapshot.atTrack) patch({ away, atTrack });
+export function trackPoznanPresence(x: number, z: number, driving: boolean): void {
+  const area = areaAt(x, z);
+  const region = area === HOME_AREA ? null : area;
+  const away = region !== null || isAway(x, z);
+  const atTrack = away && !region && isInPoznan(x, z);
+  if (away !== snapshot.away || atTrack !== snapshot.atTrack || region !== snapshot.region || driving !== snapshot.driving) patch({ away, atTrack, region, driving });
 }

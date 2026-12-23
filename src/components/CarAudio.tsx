@@ -26,6 +26,7 @@ import { sampleWheelSurfaces, Surface } from '../utils/surfaces';
 import { cityBumpAt } from '../city/cityWorld';
 import { carTrack, carWheelbase } from '../utils/suspensionPhysics';
 import { TireInput, TireVoice } from '../utils/tireAudio';
+import { isWorldFrozen } from '../photo/photoState';
 
 /**
  * Car sounds: engine + tires for the locally driven car and for other players' cars.
@@ -458,6 +459,8 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
     }
     const ctx = bus.context as AudioContext;
     const mix = mixRef.current as GainNode;
+    // A frozen world is silent: the car would otherwise hold its last skid for as long as the picture takes
+    mix.gain.setTargetAtTime(isWorldFrozen() ? 0 : 0.25, ctx.currentTime, 0.05);
 
     // --- listener follows the camera ---
     camera.getWorldPosition(camPos);
