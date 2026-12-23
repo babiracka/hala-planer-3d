@@ -98,8 +98,3 @@ export function wheelsOnSpikes(car: { x: number; z: number; y: number; rotY: num
   });
   return out;
 }
-
-const listeners = new Set<(wheels: readonly number[]) => void>();
-/** The player's own car drove over spikes with these wheels */
-export function onSpikes(fn: (wheels: readonly number[]) => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
-export const tellSpikes = (wheels: readonly number[]): void => listeners.forEach((fn) => fn(wheels));

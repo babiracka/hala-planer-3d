@@ -4,6 +4,7 @@ import { cityHeightAt, hitsCityWall, isCityBuilding } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { localPlayerPose } from '../utils/playerPresence';
+import { punctureTires } from '../utils/tirePuncture';
 import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
 import { signals } from '../traffic/signals';
@@ -13,7 +14,7 @@ import { lanesNear, tauAt, type Lane } from './lanes';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
 import { addPoliceTotals, getPoliceView, resetPoliceView, setPoliceView, type Fine } from './policeStore';
 import { besideLane, hash, mannedNear } from './posts';
-import { layStrip, siteAhead, strips, tellSpikes, wheelsOnSpikes } from './roadblock';
+import { layStrip, siteAhead, strips, wheelsOnSpikes } from './roadblock';
 import { addRecord, MAX_KMH, ownBest, RADARS } from './radars';
 import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units';
 
@@ -576,7 +577,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   stepStrips(now);
   if (me.driving && strips.size) {
     const wheels = wheelsOnSpikes(me);
-    if (wheels.length) { tellSpikes(wheels); showCityNotice('Kolczatka!'); }
+    if (wheels.length) { punctureTires(wheels); showCityNotice('Kolczatka!'); }
   }
 
   if (now >= nextPosts || nextPosts - now > 1) { nextPosts = now + 0.5; manPosts(view); }
