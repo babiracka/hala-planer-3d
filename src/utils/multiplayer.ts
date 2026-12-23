@@ -653,7 +653,7 @@ export class MultiplayerManager {
     return this.hostConn instanceof RoomServerLink && this.isInRoom();
   }
 
-  /** The host's rights and duties that are not about running the room: weather, traffic, the trailer */
+  /** The host's rights and duties that are not about running the room: weather, traffic, races, the trailer */
   public isRoomLeader(): boolean {
     return this.isRoomHost() || this.leaderOff !== null;
   }
@@ -1173,6 +1173,8 @@ export class MultiplayerManager {
 
   private onServerWelcome(code: string, msg: Welcome): void {
     this.clearRetryTimers();
+    // Perhaps a restarted server: it knows no race of before, and its clock began anew
+    this.clearRace();
     this.reconnectDeadline = 0;
     this.retryAttempt = 0;
     // The roster says who has the host's rights now
