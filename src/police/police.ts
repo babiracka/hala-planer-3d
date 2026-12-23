@@ -95,7 +95,9 @@ function dropChase(): void {
 
 export function clearPolice(): void {
   units.clear();
-  stars = stopping = holdUntil = 0;
+  stars = stopping = absent = 0;
+  // The clock jumps on entering a room: no time from before may stay
+  holdUntil = ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextLook = nextPosts = 0;
   fines.clear();
   quiet.clear();
   trail = [];
@@ -154,7 +156,7 @@ function pursue(w: Witness): void {
 // ---------------------------------------------------------------------------
 
 function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void {
-  if (now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
+  if (racing || now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
   quiet.set(kind, now + (kind === 'ram' ? 5 : 25));
   const old = fines.get(kind);
   // Once per kind, the worst of it; ramming adds up
@@ -250,7 +252,7 @@ function watch(dt: number): void {
   if (!w || !me.driving) return;
   const over = kmh - limit;
   if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over) }, over > 50 ? 2 : 1);
-  if (wrongFor > 2) offence('wrongWay', w);
+  if (wrongFor > 3.5) offence('wrongWay', w);
 }
 
 // ---------------------------------------------------------------------------
@@ -487,8 +489,8 @@ export interface PolicePlayer { own: OwnCar; car: string; length: number; few: b
 export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   const before = now;
   now = trafficClock();
-  const dt = now - before;
-  if (dt < 0 || dt > 3) { clearPolice(); return; }
+  if (now < before || now - before > 3) { clearPolice(); return; }
+  const dt = Math.min(0.1, now - before);
   const { own } = player;
   const pose = localPlayerPose;
   me.driving = own.active;

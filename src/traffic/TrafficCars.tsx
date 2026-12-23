@@ -151,7 +151,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     if (!root.current) return;
     if (!cityState.awake) {
       if (cars.size) clearTraffic();
-      if (units.size) clearPolice();
+      if (!policeOff.current) { policeOff.current = true; clearPolice(); }
       setSiren(Infinity);
       meshes.current?.all.forEach((m) => { m.count = 0; });
       return;

@@ -87,5 +87,6 @@
   .police-hud { z-index: 60; }
   .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: max(10px, env(safe-area-inset-left)); }
   .police-card, .police-bar.wanted ~ .police-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; width: 250px; padding: 10px 12px; transform: translateX(-50%); }
+  .police-wanted { min-width: 140px; }
   .police-card .police-total { display: none; }
 }
