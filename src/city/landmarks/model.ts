@@ -10,6 +10,7 @@ export interface Model {
   signs?: Sign[];
 }
 
-export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centennial' | 'townHall' | 'cathedral' | 'grunwaldzki';
+export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centennial' | 'townHall' | 'cathedral' | 'grunwaldzki'
+  | 'sedesowce' | 'university' | 'renoma' | 'nfm' | 'elizabeth' | 'krucza' | 'inzynierska' | 'karmelkowa';
 export interface ModelRequest { id: LandmarkId; far: boolean }
 export interface ModelReply extends ModelRequest { model: Model; ms: number }

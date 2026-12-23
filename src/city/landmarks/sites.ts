@@ -1,7 +1,7 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, inTruss, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -97,6 +97,37 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     // The hidden piers of the map go on stopping cars, everything above the deck is out of their way
     site: { within: box(-8838, 1580, -8755, 1708), solid: bridgeAnchors().map((r) => ({ rings: [r], y: BRIDGE.deck, height: 1.4 })) },
   },
+  {
+    id: 'sedesowce', x: SEDESOWCE.x, z: SEDESOWCE.z, tall: { from: 18, reach: 3200 },
+    site: {
+      within: joined(SEDESOWCE.towers.map((t) => grown(t.outline, 1))),
+      // The map leaves the space under the first balconies open: only the foot stops cars
+      solid: SEDESOWCE.towers.map((t) => ({ rings: [[...t.core]], y: t.ground, height: 4 })),
+    },
+  },
+  {
+    id: 'university', x: -9230, z: 2978, tall: { from: 24, reach: 2400 },
+    site: {
+      within: [-9280, 2903.7, -9266.5, 2895.4, -9246, 2930.6, -9234, 2918.6, -9236.8, 2909.2, -9219.4, 2908.9, -9215.9, 2922.6, -9236.5, 2942.4, -9230, 2952.3, -9208.6, 2991.3, -9201, 3004.6, -9200, 3009.5, -9181, 3047.3, -9193.8, 3055, -9217.2, 3014.8, -9225.5, 3001.2, -9250.8, 2956],
+      closed: true,
+      passages: [UNI_GATES.carriage, UNI_GATES.foot].map((g) => ({ half: g.half, pts: [...g.pts] })),
+    },
+  },
+  {
+    id: 'renoma', x: -8070, z: 3067,
+    site: { within: [-8120, 3057, -8116, 3129, -8110, 3136.2, -8055, 3149.2, -8047, 3144, -8034, 3091, -8021.6, 2993.6, -8058, 2979, -8064, 2979, -8083.8, 2985, -8092, 3046.8, -8104, 3046.3, -8103.4, 3058.8], closed: true },
+  },
+  {
+    id: 'nfm', x: -8432, z: 3454,
+    site: { within: [-8485.8, 3480, -8431, 3396.8, -8418, 3405, -8379, 3421.2, -8412, 3475.6, -8417.6, 3473, -8429, 3498.2, -8443.5, 3511.4], keep: [[-8485, 3412, 12]] },
+  },
+  {
+    id: 'elizabeth', x: -8958, z: 3207, tall: { from: 24, reach: 3000 },
+    site: { within: [-8951.6, 3243, -8936, 3245.6, -8934, 3229.4, -8939.8, 3227, -8939.6, 3213, -8934, 3207, -8933.8, 3198, -8936, 3194, -8935.6, 3178.8, -8939, 3174.6, -8950, 3168.8, -8957, 3168.2, -8969.6, 3171.6, -8977, 3173.4, -8979.6, 3201, -8978.4, 3222.6, -8984.6, 3224.6, -8983.4, 3235.6, -8967, 3239], closed: true },
+  },
+  { id: 'krucza', x: -6950, z: 4208, site: { within: [-6956, 4234, -6966.6, 4186.6, -6943.4, 4181.8, -6933.4, 4229.2] } },
+  { id: 'inzynierska', x: -6961, z: 6005, site: { within: [-6962.4, 5976.6, -6948.8, 5979.2, -6959.7, 6033.6, -6973.3, 6031] } },
+  { id: 'karmelkowa', x: -4105, z: 7230, site: { within: [-4118.8, 7236, -4099.8, 7210.2, -4087.4, 7219.2, -4110.4, 7250.9, -4123, 7241.6] } },
 ];
 
 const SITES = LANDMARKS.map((l) => l.site);

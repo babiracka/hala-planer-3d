@@ -1,15 +1,24 @@
+import { inzynierska, karmelkowa, krucza } from './addresses';
 import { arena } from './arena';
 import { cathedral } from './cathedral';
 import { centennial } from './centennial';
+import { elizabeth } from './elizabeth';
 import { grunwaldzki } from './grunwaldzki';
 import type { LandmarkId, Model, ModelReply, ModelRequest } from './model';
+import { nfm } from './nfm';
 import { olympic } from './olympic';
+import { renoma } from './renoma';
+import { sedesowce } from './sedesowce';
 import { skyTower } from './skyTower';
 import { station } from './station';
 import { townHall } from './townHall';
+import { university } from './university';
 
 /** Builds the models off the main thread; the browser fetches this code when the player first gets near one */
-const MODELS: Record<LandmarkId, (far: boolean) => Model> = { skyTower, station, arena, olympic, centennial, townHall, cathedral, grunwaldzki };
+const MODELS: Record<LandmarkId, (far: boolean) => Model> = {
+  skyTower, station, arena, olympic, centennial, townHall, cathedral, grunwaldzki,
+  sedesowce, university, renoma, nfm, elizabeth, krucza, inzynierska, karmelkowa,
+};
 
 self.onmessage = (e: MessageEvent<ModelRequest>) => {
   const { id, far } = e.data;
