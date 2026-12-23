@@ -158,7 +158,7 @@ export function station(): Model {
   shed(k);
   return {
     near: k.arrays(), ground: G,
-    signs: [{ text: 'WROCŁAW GŁÓWNY', at: [-7593.35 + FRONT[0] * 1.1, G + 15.35, 2702.6 + FRONT[1] * 1.1], along: [-0.153, 0.988], height: 1.35, color: '#ff4a2e', glow: 1.3 }],
+    signs: [{ text: 'WROCŁAW GŁÓWNY', at: [-7593.35 + FRONT[0] * 5.95, G + 15.35, 2702.6 + FRONT[1] * 5.95], along: [-0.153, 0.988], height: 1.35, color: '#ff4a2e', glow: 1.3 }],
   };
 }
 
