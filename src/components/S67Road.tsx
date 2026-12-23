@@ -31,7 +31,7 @@ import { S67_PILLARS } from '../utils/s67Route';
 import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
 import {
-  addSign, GroundBuilder, makeAwayMaterials, mergeSigns, OX, Y0, Y_GRASS, Y_PAINT, Y_ROAD,
+  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, GroundBuilder, makeAwayMaterials, mergeSigns, OX, Y0, Y_GRASS, Y_PAINT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
 } from './roadKit';
 import { Circuit } from './TorPoznan';
@@ -203,41 +203,6 @@ interface Kit {
   headGeometry: THREE.BufferGeometry;
 }
 
-/** Bars with sloping ends and upright walls: what follows the road up and down */
-class BarBuilder {
-  private pos: number[] = [];
-  private col: number[] = [];
-  private c = new THREE.Color();
-
-  private quad(p: number[][], color: string): void {
-    this.c.set(color);
-    for (const n of [0, 1, 2, 0, 2, 3]) {
-      this.pos.push(...p[n]);
-      this.col.push(this.c.r, this.c.g, this.c.b);
-    }
-  }
-
-  /** From (x0, z0) to (x1, z1), `w` wide, between heights `lo` and `hi` at each end */
-  bar(x0: number, z0: number, lo0: number, hi0: number, x1: number, z1: number, lo1: number, hi1: number, w: number, color: string, under = false): void {
-    const l = Math.hypot(x1 - x0, z1 - z0) || 1;
-    const nx = (-(z1 - z0) / l) * (w / 2);
-    const nz = ((x1 - x0) / l) * (w / 2);
-    const at = (e: number, s: number, y: number) => [(e ? x1 : x0) + nx * s - OX, y, (e ? z1 : z0) + nz * s];
-    this.quad([at(0, 1, lo0), at(1, 1, lo1), at(1, 1, hi1), at(0, 1, hi0)], color);
-    this.quad([at(1, -1, lo1), at(0, -1, lo0), at(0, -1, hi0), at(1, -1, hi1)], color);
-    this.quad([at(0, 1, hi0), at(1, 1, hi1), at(1, -1, hi1), at(0, -1, hi0)], color);
-    if (under) this.quad([at(0, -1, lo0), at(1, -1, lo1), at(1, 1, lo1), at(0, 1, lo0)], color);
-  }
-
-  build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeVertexNormals();
-    return g;
-  }
-}
-
 const SLAB = 1.1;
 
 function buildChunk(from: number, to: number, kit: Kit): Chunk {
@@ -304,12 +269,9 @@ function buildChunk(from: number, to: number, kit: Kit): Chunk {
     const [y0, y1] = [S67_Y[first], S67_Y[b.i === S67_JUNCTION_I ? first : Math.min(LAST, first + 1)]];
     const bar = (lo: number, hi: number, w: number, color: string) => bars.bar(b.x0, b.z0, y0 + lo, y0 + hi, b.x1, b.z1, y1 + lo, y1 + hi, w, color);
     if (b.kind === 'rail') {
-      bar(0.41, 0.75, 0.1, '#aeb4ba');
-      solid.addBox(0.12, 0.85, 0.12, b.x0 - OX, y0 + 0.25, b.z0, '#6f767d', 0, Math.atan2(dx, dz), 0);
-      if (n % 4 === 0) solid.addBox(0.13, 0.1, 0.13, b.x0 - OX, y0 + 0.8, b.z0, '#d8482f', 0, Math.atan2(dx, dz), 0);
+      addGuardrail(bars, b, y0, y1, barrierEnds(b), n % 2 === 0);
     } else if (b.kind === 'wall') {
-      bar(-0.1, 0.3, 0.56, '#a9adaf');
-      bar(0.3, 0.9, 0.26, '#b9bdc0');
+      addJersey(bars, b, y0, y1, barrierEnds(b));
     } else {
       bar(-0.1, 0.88, 1.05, '#1b1d21');
       for (let k = 0; k < 6; k++) {

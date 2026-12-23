@@ -33,7 +33,7 @@ import {
 import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
 import {
-  addSign, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
+  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
 } from './roadKit';
 
@@ -133,6 +133,7 @@ const CHUNK = 85;
 
 function buildBarriers(): THREE.BufferGeometry[] {
   const chunks = Array.from({ length: Math.ceil(POZNAN_N / CHUNK) }, () => new MergedGeometryBuilder());
+  const bars = chunks.map(() => new BarBuilder());
   POZNAN_BARRIERS.forEach((b, n) => {
     const out = chunks[Math.floor(b.i / CHUNK)];
     const dx = b.x1 - b.x0;
@@ -142,18 +143,16 @@ function buildBarriers(): THREE.BufferGeometry[] {
     const x = (b.x0 + b.x1) / 2 - OX;
     const z = (b.z0 + b.z1) / 2;
     if (b.kind === 'rail') {
-      out.addBox(0.1, 0.34, len, x, 0.58, z, n % 2 ? '#a9afb5' : '#b4bac0', 0, rot, 0);
-      out.addBox(0.12, 0.75, 0.12, b.x0 - OX, 0.3, b.z0, '#6f767d', 0, rot, 0);
+      addGuardrail(bars[Math.floor(b.i / CHUNK)], b, 0, 0, barrierEnds(b), n % 3 === 0);
     } else if (b.kind === 'tire') {
       // Stacked tyres behind a painted conveyor belt
       out.addBox(1.05, 0.85, len + 0.1, x, 0.35, z, '#1b1d21', 0, rot, 0);
       out.addBox(1.12, 0.3, len + 0.1, x, 0.5, z, n % 2 ? '#e3e5e4' : '#c5211f', 0, rot, 0);
     } else {
-      out.addBox(0.5, 1.1, len, x, 0.45, z, '#b9bdc0', 0, rot, 0);
-      out.addBox(0.52, 0.2, len, x, 0.9, z, n % 2 ? '#e3e5e4' : '#c5211f', 0, rot, 0);
+      addJersey(bars[Math.floor(b.i / CHUNK)], b, 0, 0, barrierEnds(b), n % 2 ? '#e3e5e4' : '#c5211f');
     }
   });
-  return chunks.map((c) => c.build());
+  return [...chunks, ...bars].map((c) => c.build()).filter((g) => g.hasAttribute('position') && g.getAttribute('position').count > 0);
 }
 
 const STRAIGHT_LAMPS = 9;

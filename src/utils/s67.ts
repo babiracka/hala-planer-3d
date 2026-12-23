@@ -208,13 +208,13 @@ export const S67_CLOSURE = { x: AX + 130, z0: FAR_Z - 12.6, z1: FAR_Z - 1.4 } as
 function buildBarriers(): SegmentBarrier[] {
   const out: SegmentBarrier[] = [];
   const nearLink = (x: number, z: number) => s67LinkDistance(x, z) < 0.5;
-  for (const side of [1, -1]) {
+  for (const side of [1, -1] as const) {
     let prev: [number, number] | null = null;
     for (let i = 0; i < N; i++) {
       const p = s67Offset(i, side * (s67Section(i).outer + 1.2));
       // None along the first metres, where the street to the city forks off
       const cur = i * S67_STEP < RAILS_FROM || nearLink(p[0], p[1]) ? null : p;
-      if (prev && cur) out.push({ x0: prev[0], z0: prev[1], x1: cur[0], z1: cur[1], r: 0.2, kind: 'rail', i });
+      if (prev && cur) out.push({ x0: prev[0], z0: prev[1], x1: cur[0], z1: cur[1], r: 0.2, kind: 'rail', i, side });
       prev = cur;
     }
   }

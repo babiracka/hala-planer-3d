@@ -371,7 +371,7 @@ function buildBarriers(): SegmentBarrier[] {
       const b = pts[wrap(i + 1)];
       if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) > 14) continue;
       const tire = gravel[i] > 0 || L.k[i] * sign < -1 / 130;
-      out.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], r: tire ? 0.55 : 0.2, kind: tire ? 'tire' : 'rail', i });
+      out.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], r: tire ? 0.55 : 0.2, kind: tire ? 'tire' : 'rail', i, side: sign });
     }
   }
   // Concrete pit wall between the straight and the pit lane
