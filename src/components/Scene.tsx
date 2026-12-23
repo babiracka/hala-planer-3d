@@ -60,7 +60,7 @@ import {
 } from './CockpitInterior';
 import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
-import { createChaseCamera, stepChaseCamera } from '../utils/chaseCamera';
+import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
 import { filterMouse } from '../utils/mouseFilter';
 import { getSeatEye } from './objects/seatedDriver';
@@ -700,6 +700,10 @@ const RemoteCarsAnimator: React.FC<{
 const WALK_FOV = 68;
 /** Wider lens in the car, so the dash, the road and the door mirrors fit in one view */
 const COCKPIT_FOV = 76;
+/** As far as a head in a seat turns: enough to see out of the rear window (rad) */
+const HEAD_YAW_MAX = 2.7;
+const HEAD_PITCH_MAX = 0.75;
+const clampHeadYaw = (yaw: number) => Math.max(-HEAD_YAW_MAX, Math.min(HEAD_YAW_MAX, yaw));
 
 function setCameraFov(camera: THREE.Camera, fov: number): void {
   const persp = camera as THREE.PerspectiveCamera;
@@ -1059,10 +1063,20 @@ const WalkthroughController: React.FC<{
     pitch.current = -0.06;
   };
 
-  /** Further round than the driver: a passenger may look at the people in the back */
-  const turnRiderHead = (dx: number, dy: number) => {
-    lookOffsetYaw.current = Math.max(-2.4, Math.min(2.4, lookOffsetYaw.current - dx));
-    pitch.current = Math.max(-0.75, Math.min(0.75, pitch.current - dy));
+  /** Is the view from behind the car? The Trabant's driver stays inside */
+  const isChaseView = () => drivingCameraViewRef.current === 'chase' &&
+    !(drivingCarIdRef.current && activeCarRef.current?.kind === 'trabant');
+
+  /** Mouse, finger or stick in a car (rad, + = right / down): all the way round outside, as far as a neck goes inside */
+  const turnCarView = (dx: number, dy: number) => {
+    if (isChaseView()) {
+      lookOffsetYaw.current = wrapAngle(lookOffsetYaw.current - dx);
+      const cam = chaseCam.current;
+      cam.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, cam.tilt + dy));
+    } else {
+      lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current - dx);
+      pitch.current = Math.max(-HEAD_PITCH_MAX, Math.min(HEAD_PITCH_MAX, pitch.current - dy));
+    }
   };
 
   /**
@@ -1090,7 +1104,7 @@ const WalkthroughController: React.FC<{
     trackCityLevel(x, z, carGroup.position.y);
 
     // Unlike the driver's, a passenger's view stays where the stick has left it
-    if (pad.lookX || pad.lookY) turnRiderHead(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
+    if (pad.lookX || pad.lookY) turnCarView(pad.lookX * 2.6 * dt, pad.lookY * 1.8 * dt);
 
     const spec = CATALOG[car.kind];
     const live = remoteCarStatesRef?.current?.get(at.carId);
@@ -1100,9 +1114,9 @@ const WalkthroughController: React.FC<{
         towing: rig.hitch === car.id, height: spec.height, x, groundY: y, z, rotY, vx: live?.vx ?? 0, vz: live?.vz ?? 0,
         lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(x, z),
       }, dt);
-      camera.position.copy(chaseCam.current.pos);
+      camera.position.copy(chaseCam.current.eye);
       clampCameraToPaintBay(x, z, camera.position);
-      camera.lookAt(chaseCam.current.look);
+      camera.lookAt(chaseCam.current.target);
       return;
     }
 
@@ -1124,6 +1138,7 @@ const WalkthroughController: React.FC<{
       getSeatEye(getCarSeats(car.kind)[at.seat] ?? getCarSeats(car.kind)[1], eye);
     }
     camera.position.copy(eye.applyMatrix4(body.matrixWorld));
+    lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
     euler.current.set(
       pitch.current - _carTilt.x * 0.45, rotY + Math.PI + lookOffsetYaw.current, -_carTilt.z * 0.55, 'YXZ'
     );
@@ -1203,6 +1218,7 @@ const WalkthroughController: React.FC<{
         lookOffsetYaw.current = 0;
         pitch.current = -0.06;
         chaseCam.current.ready = false;
+        chaseCam.current.tilt = 0;
         smoothDriftLookYaw.current = 0;
         publishDrivingTelemetry({
           ...INITIAL_DRIVING_TELEMETRY,
@@ -1223,6 +1239,7 @@ const WalkthroughController: React.FC<{
       lookOffsetYaw.current = 0;
       pitch.current = -0.06;
       chaseCam.current.ready = false;
+      chaseCam.current.tilt = 0;
     } else if (prev && !drivingCarIdRef.current) {
       hideCockpit();
       const at = ridePose.current;
@@ -1377,11 +1394,8 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      if (drivingCarIdRef.current) {
-        lookOffsetYaw.current = Math.max(-1.85, Math.min(1.85, lookOffsetYaw.current - dx));
-        pitch.current = Math.max(-0.55, Math.min(0.65, pitch.current - dy));
-      } else if (rideRef.current) {
-        turnRiderHead(dx, dy);
+      if (drivingCarIdRef.current || rideRef.current) {
+        turnCarView(dx, dy);
       } else {
         yaw.current -= dx;
         pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
@@ -1454,8 +1468,16 @@ const WalkthroughController: React.FC<{
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
     const detachTouchLook = attachTouchLook(
-      dom, () => Boolean(rideRef.current && !drivingCarIdRef.current), turnRiderHead
+      dom, () => Boolean(drivingCarIdRef.current || rideRef.current), turnCarView
     );
+    // The wheel moves the outside camera closer or further
+    const handleWheel = (e: WheelEvent) => {
+      if (!(drivingCarIdRef.current || rideRef.current) || !isChaseView()) return;
+      e.preventDefault();
+      const cam = chaseCam.current;
+      cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom * Math.exp(e.deltaY * (e.deltaMode ? 0.03 : 0.001))));
+    };
+    dom.addEventListener('wheel', handleWheel, { passive: false });
     dom.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('mousemove', handleMouseMove);
@@ -1499,6 +1521,7 @@ const WalkthroughController: React.FC<{
       resetLocalMoves();
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       detachTouchLook();
+      dom.removeEventListener('wheel', handleWheel);
       dom.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('mousemove', handleMouseMove);
@@ -1598,7 +1621,7 @@ const WalkthroughController: React.FC<{
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
-      padLookInCar(lookOffsetYaw, pitch, dt);
+      padLookInCar(lookOffsetYaw, pitch, dt, isChaseView() ? chaseCam.current : null, HEAD_YAW_MAX);
       const now = clock.getElapsedTime();
 
       let crankShakeX = 0;
@@ -1935,9 +1958,9 @@ const WalkthroughController: React.FC<{
           towing: rig.hitch === car.id, height: spec.height, x: ds.x, groundY: carGroundY, z: ds.z, rotY: ds.rotY, vx: ds.vx, vz: ds.vz,
           lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(ds.x, ds.z),
         }, dt);
-        camera.position.copy(chaseCam.current.pos);
+        camera.position.copy(chaseCam.current.eye);
         clampCameraToPaintBay(ds.x, ds.z, camera.position);
-        camera.lookAt(chaseCam.current.look);
+        camera.lookAt(chaseCam.current.target);
       } else {
         // === 1ST-PERSON COCKPIT VIEW (with look-into-drift & suspension feel) ===
         chaseCam.current.ready = false;
@@ -1970,6 +1993,7 @@ const WalkthroughController: React.FC<{
 
         // The neck soaks up part of the body heave
         camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
+        lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
           pitch.current - ds.chassisPitch * 0.45,
