@@ -119,7 +119,7 @@ for (const d of railWays) {
 }
 /** Where the lines leave the map (m), named after where they go */
 const EDGES = {
-  Strzelin: [-1040, -2990], Jelcz: [-6970, -7290], Olesnica: [-15460, -6030], Trzebnica: [-17002, -1209], Poznan: [-20500, 9180],
+  Strzelin: [2000, -6260], Siechnice: [-958, -9008], Jelcz: [-6970, -7290], Olesnica: [-15460, -6030], Trzebnica: [-17002, -1209], Poznan: [-20500, 9180],
   Glogow: [-18395, 15036], Legnica: [-16060, 19012], Walbrzych: [-4926, 11560], Sobotka: [-1501, 6332],
 };
 const nearEdge = (n, [x, z]) => Math.hypot(railGraph.pos[n][0] - x, railGraph.pos[n][1] - z) < 160;
@@ -134,7 +134,7 @@ function trainWay(from, to, freight) {
 }
 const services = [
   ['emu', 'Legnica', 'Strzelin'], ['emu', 'Strzelin', 'Legnica'], ['emu', 'Poznan', 'Jelcz'], ['emu', 'Jelcz', 'Poznan'],
-  ['emu', 'Walbrzych', 'Olesnica'], ['emu', 'Olesnica', 'Walbrzych'], ['emu', 'Glogow', 'Strzelin'], ['emu', 'Strzelin', 'Glogow'],
+  ['emu', 'Walbrzych', 'Olesnica'], ['emu', 'Olesnica', 'Walbrzych'], ['emu', 'Glogow', 'Siechnice'], ['emu', 'Siechnice', 'Glogow'],
   ['emu', 'Sobotka', 'Trzebnica'],
   ['freight', 'Legnica', 'Strzelin'], ['freight', 'Strzelin', 'Poznan'], ['freight', 'Olesnica', 'Walbrzych'], ['freight', 'Walbrzych', 'Strzelin'],
 ];

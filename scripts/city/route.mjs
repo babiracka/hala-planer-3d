@@ -38,7 +38,7 @@ export function route({ P, E }, from, to) {
     if (n === t) break;
     for (const [m, w, way] of E[n]) if (d + w < (dist.get(m) ?? Infinity)) { dist.set(m, d + w); prev.set(m, [n, way]); push([d + w, m]); }
   }
-  const out = [], names = [];
-  for (let n = t; n !== undefined;) { out.push(P[n]); const p = prev.get(n); if (p) { const nm = p[1].tags.name ?? p[1].tags.ref ?? p[1].tags.highway; if (names[names.length - 1] !== nm) names.push(nm); } n = p?.[0]; }
-  return { pts: out.reverse(), names: names.reverse() };
+  const out = [], names = [], used = new Set();
+  for (let n = t; n !== undefined;) { out.push(P[n]); const p = prev.get(n); if (p) { used.add(p[1].id); const nm = p[1].tags.name ?? p[1].tags.ref ?? p[1].tags.highway; if (names[names.length - 1] !== nm) names.push(nm); } n = p?.[0]; }
+  return { pts: out.reverse(), names: names.reverse(), ways: used };
 }
