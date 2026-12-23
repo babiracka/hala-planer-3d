@@ -4,3 +4,9 @@ dist/
 .vercel
 .env*
 
+
+# Assetto Corsa mods and what scripts/assetto makes of them: other people's work, never commit
+*.kn5
+*.acd
+/scripts/assetto/out/
+/scripts/assetto/mods/
