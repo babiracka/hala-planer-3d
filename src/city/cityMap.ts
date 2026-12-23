@@ -1,7 +1,10 @@
 import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
-import { CITY_BOUNDS } from './bounds';
+import { isUiModalOpen } from '../utils/uiModal';
+import { CITY_BOUNDS, HOME_AREA, isInArea, WORLD_AREAS, type WorldArea } from './bounds';
+import { playerLevel } from './level';
+import { areaUrl, fetchRoad, type AreaIndex } from './mountains';
 
 /** The city on the minimap and the big map: outlines read from the same tiles the 3D city is built from */
 
@@ -17,16 +20,22 @@ function lineKind(kind: number): MapLineKind | null {
   return kind < LINE.secondary ? 'street' : 'road';
 }
 
-interface Index { v: string; rows: Record<string, number[]> }
-let index: Promise<Index> | null = null;
-const base = () => `${import.meta.env.BASE_URL}city/`;
-const loadIndex = (): Promise<Index> => (index ??= fetch(`${base()}index.json`).then((r) => r.json() as Promise<Index>).catch((e) => { index = null; throw e; }));
+const indexes = new Map<string, Promise<AreaIndex>>();
+/** `dir`: folder of the region, see WorldArea */
+function loadIndex(dir = ''): Promise<AreaIndex> {
+  let p = indexes.get(dir);
+  if (!p) {
+    p = fetch(areaUrl(dir, 'index.json')).then((r) => r.json() as Promise<AreaIndex>).catch((e) => { indexes.delete(dir); throw e; });
+    indexes.set(dir, p);
+  }
+  return p;
+}
 
 /** One 500 m square: x from ix * 500, z from iz * 500. Null where the city has nothing; rejects when offline */
-async function loadTile(ix: number, iz: number): Promise<MapFeatures | null> {
-  const { v, rows } = await loadIndex();
+async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures | null> {
+  const { v, rows } = await loadIndex(dir);
   if (!rows[ix]?.includes(iz)) return null;
-  const res = await fetch(`${base()}${ix}_${iz}.bin?${v}`);
+  const res = await fetch(areaUrl(dir, `${ix}_${iz}.bin?${v}`));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const tile = decodeTile(await res.arrayBuffer());
   const ox = (ix + 0.5) * TILE_SIZE;
@@ -45,12 +54,41 @@ async function loadTile(ix: number, iz: number): Promise<MapFeatures | null> {
 /** Main roads, railways and large waters of the whole city in one small file, for the zoomed-out map */
 async function loadOverview(): Promise<MapFeatures> {
   const { v } = await loadIndex();
-  const o = await fetch(`${base()}overview.json?${v}`).then((r) => r.json() as Promise<{ roads: number[][]; rails: number[][]; water: number[][] }>);
+  const o = await fetch(areaUrl('', `overview.json?${v}`)).then((r) => r.json() as Promise<{ roads: number[][]; rails: number[][]; water: number[][] }>);
   const pts = (p: number[], from: number): MapPoint[] => Array.from({ length: (p.length - from) / 2 }, (_, i) => [p[from + i * 2], p[from + i * 2 + 1]] as const);
   return {
     areas: o.water.map((p): MapArea => ({ kind: 'water', pts: pts(p, 0) })),
     lines: [...o.roads.map((p): MapLine => ({ kind: 'road', width: p[0], pts: pts(p, 1) })), ...o.rails.map((p): MapLine => ({ kind: 'rail', width: 3, pts: pts(p, 0) }))],
   };
+}
+
+/** Another region: fetched when somebody looks there, let go once the map is closed and the player is elsewhere */
+function registerRegion(area: WorldArea): void {
+  const { id, dir, X_MIN: x0, X_MAX: x1, Z_MIN: z0, Z_MAX: z1 } = area;
+  let undo: Array<() => void> | null = null;
+  // Its own road is not in the tiles
+  const road = () => {
+    const mine: Array<() => void> = undo = [];
+    if (!area.road) return;
+    loadIndex(dir).then(({ v }) => fetchRoad(area, v)).then(({ n, xz }) => {
+      if (undo !== mine) return;
+      const pts = Array.from({ length: n }, (_, i): MapPoint => [xz[i * 2], xz[i * 2 + 1]]);
+      mine.push(registerMapLayer({ id: `${id}-road`, features: { lines: [{ kind: 'road', width: 7, pts }] } }));
+    }).catch(() => window.setTimeout(() => { if (undo === mine) road(); }, 15_000));
+  };
+  const layer = () => registerMapTileLayer({
+    id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 12,
+    load: (ix, iz) => { if (!undo) road(); return loadTile(ix, iz, dir); },
+  });
+  let unregister = layer();
+  window.setInterval(() => {
+    if (!undo || isUiModalOpen() || isInArea(area, playerLevel.x, playerLevel.z)) return;
+    undo.forEach((fn) => fn());
+    undo = null;
+    indexes.delete(dir);
+    unregister();
+    unregister = layer();
+  }, 10_000);
 }
 
 let registered = false;
@@ -60,6 +98,7 @@ export function registerCityMap(): void {
   registered = true;
   const { X_MIN: x0, X_MAX: x1, Z_MIN: z0, Z_MAX: z1 } = CITY_BOUNDS;
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
+  WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
     loadOverview().then((features) => {
       registerMapLayer({ id: 'wroclaw-main', features });

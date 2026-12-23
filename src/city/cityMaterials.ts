@@ -23,12 +23,32 @@ function treeGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Spruce about 9 m tall in 16 triangles: there are thousands of them */
+function spruceGeometry(): THREE.BufferGeometry {
+  const parts: Array<[THREE.BufferGeometry, string]> = [
+    [new THREE.ConeGeometry(1.75, 5.2, 6, 1, true).translate(0, 3.7, 0), '#465c3c'],
+    [new THREE.ConeGeometry(1.2, 4.6, 5, 1, true).rotateY(0.5).translate(0, 6.6, 0), '#546b49'],
+    [new THREE.CylinderGeometry(0.13, 0.2, 1.6, 3, 1, true).translate(0, 0.7, 0), '#53443a'],
+  ];
+  return mergeGeometries(parts.map(([geo, hex]) => {
+    const g = geo.toNonIndexed();
+    g.computeVertexNormals();
+    const c = new THREE.Color(hex).toArray();
+    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: g.attributes.position.count * 3 }, (_, i) => c[i % 3]), 3));
+    g.deleteAttribute('uv');
+    return g;
+  }))!;
+}
+
 export interface CityMaterials {
   base: THREE.Material;
   overlay: THREE.Material;
   buildings: THREE.MeshLambertMaterial;
   trees: THREE.Material;
   treeGeometry: THREE.BufferGeometry;
+  /** The mountains: roads that are not part of a tile, and their trees */
+  road: THREE.MeshLambertMaterial;
+  spruceGeometry: THREE.BufferGeometry;
 }
 
 let shared: CityMaterials | null = null;
@@ -44,7 +64,10 @@ export function getCityMaterials(): CityMaterials {
     buildings: facadeMaterial(),
     trees: new THREE.MeshLambertMaterial({ vertexColors: true }),
     treeGeometry: treeGeometry(),
+    road: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    spruceGeometry: spruceGeometry(),
   };
+  patchPavement(shared.road);
   // Bridges and embankments are part of the building mesh
   patchPavement(shared.base);
   patchPavement(shared.overlay, 'stones');

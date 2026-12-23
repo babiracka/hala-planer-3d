@@ -1,3 +1,4 @@
+import { applyFog } from '../city/mountainView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -153,9 +154,8 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
       lastVersion.current = ENV.paletteVersion;
       projectProbe(probe.sh);
       baseL0.copy(probe.sh.coefficients[0]);
-      fog.near = p.fogNear;
-      fog.far = p.fogFar;
     }
+    applyFog(fog, p.fogNear, p.fogFar, cam.position.x, cam.position.z, dt);
     // RT adds the sky reflections of every surface on top, so it needs less flat fill
     probe.intensity = rayTracing ? 0.48 : 1;
     // Lightning: an even, bluish burst on top of the sky light

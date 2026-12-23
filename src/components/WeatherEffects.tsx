@@ -1,3 +1,5 @@
+import { isInMountains } from '../city/bounds';
+import { playerLevel } from '../city/level';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -323,6 +325,7 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     u.uTime.value = clock.elapsedTime;
     u.uDensity.value = density;
     u.uCam.value.copy(camera.position);
+    u.uGroundY.value = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
     // Tint with the ambient light level (and lightning)
     const lvl = Math.min(1, ENV.palette.hemiIntensity * 1.1 + 0.08 + ENV.flash * 0.8);
     if (config.snow) u.uColor.value.setRGB(0.95 * lvl, 0.96 * lvl, 1.0 * lvl);
