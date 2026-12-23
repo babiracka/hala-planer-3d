@@ -937,6 +937,10 @@ const lineSurface = (l: TileLine): number =>
 
 /** How far off its axis the last `deckHeight` hit was, 0..1 of the half width */
 export let deckOffset = 0;
+/** How far beyond the end of the stretch it was, 0..1 of the half width; 0 = beside it */
+export let deckPast = 0;
+/** Added to the surface of a deck people walk or cycle on */
+export const DECK_FOOT = 16;
 
 /** Height of the deck stretch at `i` under a point widened by `pad`, or NaN if the point is not on it */
 export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad: number): number {
@@ -944,13 +948,15 @@ export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad
   const az = d[i + 1];
   const dx = d[i + 2] - ax;
   const dz = d[i + 3] - az;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9)));
+  const along = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9);
+  const t = Math.max(0, Math.min(1, along));
   const ex = x - ax - t * dx;
   const ez = z - az - t * dz;
   const r = d[i + 6] + pad;
   const e2 = ex * ex + ez * ez;
   if (e2 > r * r) return NaN;
   deckOffset = Math.sqrt(e2) / r;
+  deckPast = Math.min(1, (Math.abs(along - t) * Math.hypot(dx, dz)) / r);
   return d[i + 4] + (d[i + 5] - d[i + 4]) * t;
 }
 
@@ -1325,7 +1331,7 @@ export function buildTile(tile: CityTile): TileResult {
 
   const deckList: number[] = [];
   for (const d of tile.decks) {
-    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d));
+    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d) + (d.kind >= LINE.path && d.kind <= LINE.cycleway ? DECK_FOOT : 0));
     paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
   }
   const decks = new Float32Array(deckList);
