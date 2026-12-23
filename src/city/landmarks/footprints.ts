@@ -1,0 +1,112 @@
+import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Ring, type TileBuilding } from '../tileFormat';
+
+/**
+ * Where landmark models stand: takes the plain blocks of the city tiles off their places and gives physics the
+ * shapes of the models instead. Runs in the tile worker, so nothing here may import three.js.
+ *
+ * Found by place, not by number: rebuilt tiles need no changes here. All coordinates are those of the hall's map.
+ */
+export interface Site {
+  /** Blocks whose outline lies mostly within are not drawn; they go on stopping cars */
+  within: Ring;
+  /** ... do not even that: `solid` does it */
+  open?: boolean;
+  /** Blocks around this place stay (x, z, radius) */
+  keep?: ReadonlyArray<readonly [number, number, number]>;
+  /** Invisible walls of the model, on the ground at height `y` */
+  solid?: ReadonlyArray<{ rings: Ring[]; y: number; height: number }>;
+  /** Ways through those walls: half of the width, points */
+  passages?: ReadonlyArray<{ half: number; pts: Ring }>;
+  /** Archways of the map that the model does not have */
+  closed?: boolean;
+  /** Lawns and squares, painted over the others */
+  grounds?: ReadonlyArray<{ kind: number; ring: Ring; color?: number }>;
+  /** No trees in here */
+  clear?: Ring;
+  /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
+  level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
+}
+
+export const box = (x0: number, z0: number, x1: number, z1: number): Ring => [x0, z0, x1, z0, x1, z1, x0, z1];
+export const rgb565 = (hex: number): number => ((hex >> 19) & 31) << 11 | ((hex >> 10) & 63) << 5 | ((hex >> 3) & 31);
+
+export function inside(x: number, z: number, r: Ring): boolean {
+  let hit = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) hit = !hit;
+  }
+  return hit;
+}
+
+function bounds(r: Ring): [number, number, number, number] {
+  const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < r.length; i += 2) { b[0] = Math.min(b[0], r[i]); b[1] = Math.min(b[1], r[i + 1]); b[2] = Math.max(b[2], r[i]); b[3] = Math.max(b[3], r[i + 1]); }
+  return b;
+}
+
+/** Cuts a ring down to the square of the tile */
+function crop(r: Ring, half: number): Ring {
+  let p = r;
+  for (const [axis, sign] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
+    const out: Ring = [];
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const [a, b] = [half - p[j + axis] * sign, half - p[i + axis] * sign];
+      if (a >= 0 !== b >= 0) { const t = a / (a - b); out.push(p[j] + (p[i] - p[j]) * t, p[j + 1] + (p[i + 1] - p[j + 1]) * t); }
+      if (b >= 0) out.push(p[i], p[i + 1]);
+    }
+    p = out;
+  }
+  return p;
+}
+
+export function applySites(tile: CityTile, ix: number, iz: number, sites: readonly Site[]): CityTile {
+  const [ox, oz] = [(ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE];
+  const half = TILE_SIZE / 2;
+  const local = (r: Ring): Ring => r.map((v, i) => v - (i % 2 ? oz : ox));
+  for (const s of sites) {
+    const [x0, z0, x1, z1] = bounds(s.within);
+    if (x1 < ox - half - 300 || x0 > ox + half + 300 || z1 < oz - half - 300 || z0 > oz + half + 300) continue;
+    const covered = (b: TileBuilding): boolean => {
+      const r = b.rings[0];
+      let n = 0;
+      let [mx, mz] = [0, 0];
+      for (let i = 0; i < r.length; i += 2) {
+        if (inside(r[i] + ox, r[i + 1] + oz, s.within)) n++;
+        mx += (r[i] * 2) / r.length;
+        mz += (r[i + 1] * 2) / r.length;
+      }
+      return n > r.length / 4 && !s.keep?.some(([x, z, d]) => Math.hypot(mx + ox - x, mz + oz - z) < d);
+    };
+    if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
+    else for (const b of tile.buildings) if (covered(b)) b.flags |= B_HIDDEN;
+    if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));
+    for (const w of s.solid ?? []) {
+      const [a, b, c, d] = bounds(w.rings[0]);
+      if (c < ox - half || a > ox + half || d < oz - half || b > oz + half) continue;
+      tile.buildings.push({ ground: w.y, drop: 1, kind: BUILDING.plain, flags: B_HIDDEN, variant: 0, height: w.height, minHeight: 0, roofHeight: 0, wall: 0, roof: 0, rings: w.rings.map(local) });
+    }
+    for (const p of s.passages ?? []) tile.passages.push({ half: p.half, pts: local(p.pts) });
+    for (const g of s.grounds ?? []) {
+      const ring = crop(local(g.ring), half);
+      if (ring.length >= 6) tile.areas.push({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });
+    }
+    if (s.clear) {
+      const trees: Ring = [];
+      for (let i = 0; i < tile.trees.length; i += 2) if (!inside(tile.trees[i] + ox, tile.trees[i + 1] + oz, s.clear)) trees.push(tile.trees[i], tile.trees[i + 1]);
+      tile.trees = trees;
+    }
+    if (s.level) {
+      const { x, z, rx, rz, fade, y } = s.level;
+      for (let i = 0; i < HEIGHT_N; i++) for (let j = 0; j < HEIGHT_N; j++) {
+        const [px, pz] = [ox - half + i * HEIGHT_STEP - x, oz - half + j * HEIGHT_STEP - z];
+        const l = Math.hypot(px, pz) || 1;
+        // Distance from the edge of the ellipse, roughly
+        const edge = l * (1 - 1 / Math.max(1e-6, Math.hypot(px / rx, pz / rz)));
+        const k = Math.max(0, Math.min(1, 1 - edge / fade));
+        const at = i * HEIGHT_N + j;
+        tile.heights[at] += (y - tile.heights[at]) * k;
+      }
+    }
+  }
+  return tile;
+}
