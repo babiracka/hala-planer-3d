@@ -174,7 +174,8 @@ export function carLightFlags(throttle: number, brake: number, vFwd: number, gea
   const reverse = gear === -1;
   // The gas also brakes while the car still rolls against the chosen direction
   let braking = gas && (manual && reverse ? vFwd > ROLLING : vFwd < -ROLLING);
-  if (pedal) braking ||= manual || vFwd > ROLLING || (!reverse && vFwd < -ROLLING);
+  // Both pedals: the car is held on the brakes, also standing still
+  if (pedal) braking ||= manual || gas || vFwd > ROLLING || (!reverse && vFwd < -ROLLING);
   return (braking ? LIGHT_BRAKE : 0) | (reverse && (manual || !braking) ? LIGHT_REVERSE : 0);
 }
 

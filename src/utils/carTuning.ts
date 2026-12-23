@@ -3,6 +3,7 @@ import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
 import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
 import { carStylePrice, CarStyleFields, cleanBannerText, DEFAULT_STYLE, OWN_TEXT, STYLE_KEYS, STYLE_OPTIONS, StyleChoiceKey } from './carStyle';
+import { bodyLowMm } from './bodyClearance';
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
 import { BLOW_OFF_PRICE, fittedIntake, INTAKE, INTAKE_OPTIONS, takesBlowOff } from './intakes';
 import { DIFF_LOCK } from './tireModel';
@@ -10,7 +11,7 @@ import type { DifferentialKind } from './tireModel';
 import { PAINT_FINISHES, sanitizePaintFinish } from './paintFinish';
 import type { PaintFinish } from './paintFinish';
 import { RIM_COLORS } from './rimDesigns';
-import { DEFAULT_WHEEL_FIELDS, fittedDesign, tireStretchAmount, WHEEL_LIMITS, WheelFields, wheelTrackMm } from './wheelFitment';
+import { DEFAULT_WHEEL_FIELDS, fittedDesign, rideFloorMm, tireStretchAmount, WHEEL_LIMITS, WheelFields, wheelTrackMm } from './wheelFitment';
 
 /**
  * Warsztat modyfikacji aut. Wszystkie wartości to ODCHYŁKI od stanu fabrycznego, dzięki czemu
@@ -114,14 +115,15 @@ const STYLE_LIMITS = Object.fromEntries(STYLE_KEYS.map((k) => [k, variantRange(S
 
 /** Twarde limity (walidacja importu / linku / multiplayera i suwaki w menu) */
 export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
-  rideHeightMm: { min: -80, max: 60, step: 5 },
+  // Per car the floor is higher: see fittedRideHeightMm
+  rideHeightMm: { min: -160, max: 60, step: 5 },
   camberFrontDeg: { min: -8, max: 2, step: 0.5 },
   camberRearDeg: { min: -8, max: 2, step: 0.5 },
   // Real alignment is ±0.5°; the range is exaggerated so the wheels visibly point in / out
   toeFrontDeg: { min: -5, max: 5, step: 0.25 },
   toeRearDeg: { min: -5, max: 5, step: 0.25 },
-  spacerFrontMm: { min: 0, max: 35, step: 5 },
-  spacerRearMm: { min: 0, max: 35, step: 5 },
+  spacerFrontMm: { min: 0, max: 130, step: 5 },
+  spacerRearMm: { min: 0, max: 130, step: 5 },
   tireWidthDeltaMm: { min: -40, max: 80, step: 10 },
   tireProfileDelta: { min: -30, max: 15, step: 5 },
   rimDeltaIn: { min: -2, max: 4, step: 1 },
@@ -241,6 +243,21 @@ export function tireOuterDiameterMm(s: TireSize): number {
 }
 
 /**
+ * Ride height as fitted (mm). Saves and links keep the value they were given; a car whose body or kit
+ * parts would reach the road is held just above it.
+ */
+export function fittedRideHeightMm(kind: ObjectKind, t: CarTuning): number {
+  const floor = rideFloorMm(kind, getStockTire(kind), getTireSize(kind, t), t, TUNING_LIMITS.rideHeightMm.min);
+  return Math.max(t.rideHeightMm, floor);
+}
+
+/** Room left under the lowest part of a car at rest (mm) */
+function clearanceMm(kind: ObjectKind, t: CarTuning): number {
+  const rise = (tireOuterDiameterMm(getTireSize(kind, t)) - tireOuterDiameterMm(getStockTire(kind))) / 2;
+  return (bodyLowMm(kind, t) ?? 100) + fittedRideHeightMm(kind, t) + rise;
+}
+
+/**
  * Roof height of a tuned car (m): factory height + ride height + half the change of wheel diameter.
  * Used for the lift ceiling check.
  */
@@ -250,7 +267,7 @@ export function tunedCarHeight(kind: ObjectKind, t: CarTuning | undefined): numb
   // A wing or roof spoiler can stand higher than the roof
   const kit = bodyKitExtraHeight(kind, base, t);
   const wheelRise = (tireOuterDiameterMm(getTireSize(kind, t)) - tireOuterDiameterMm(getStockTire(kind))) / 2000;
-  return base + kit + t.rideHeightMm / 1000 + wheelRise;
+  return base + kit + fittedRideHeightMm(kind, t) / 1000 + wheelRise;
 }
 
 export function formatTireSize(s: TireSize): string {
@@ -535,8 +552,12 @@ function trackMm(t: CarTuning, front: boolean): number {
 }
 
 /** Everything the suspension tab does to the car. All factors are exactly 1 (or 0) for the factory setup. */
-function suspensionSetup(t: CarTuning, holdsDrift: boolean, tyres: { front: number; rear: number }) {
-  const low = -t.rideHeightMm;
+/** Below the old limit every millimetre counts for a quarter: a slammed car is harsh, but still drives */
+const SLAM_FROM_MM = 80;
+const SLAM_SHARE = 0.25;
+
+function suspensionSetup(t: CarTuning, rideMm: number, holdsDrift: boolean, tyres: { front: number; rear: number }) {
+  const low = -rideMm <= SLAM_FROM_MM ? -rideMm : SLAM_FROM_MM + (-rideMm - SLAM_FROM_MM) * SLAM_SHARE;
   const spring = t.springRate / 100;
   // 0..1.5: too low for its springs, the car rides on the bump stops
   const bottoming = Math.max(0, low - 50 - 25 * spring) / 30;
@@ -626,7 +647,8 @@ export function applyTuningToDriftSpec(
   tuning: CarTuning | undefined
 ): CarDriftSpec {
   if (!tuning) return base;
-  const key = `${kind}|${DRIVING_KEYS.map((k) => Number(tuning[k])).join()}`;
+  // Kit parts set how low the car may sit
+  const key = `${kind}|${bodyLowMm(kind, tuning)}|${DRIVING_KEYS.map((k) => Number(tuning[k])).join()}`;
   let perBase = driftSpecCache.get(base);
   if (!perBase) {
     perBase = new Map();
@@ -650,7 +672,10 @@ export function applyTuningToDriftSpec(
   const stretchStiff = (amount: number) => 1 + 0.08 * amount;
   const compound = TIRE_COMPOUNDS[t.tireCompound];
   const fwd = base.drivetrain === 'FWD';
-  const susp = suspensionSetup(t, !fwd && t.differential !== 0, compound);
+  const ride = fittedRideHeightMm(kind, t);
+  const slammed = ride < -SLAM_FROM_MM;
+  const clearance = clearanceMm(kind, t) / 1000;
+  const susp = suspensionSetup(t, ride, !fwd && t.differential !== 0, compound);
   const trackLean = 1 - (trackMm(t, true) + trackMm(t, false)) * 0.002;
 
   const tuned: CarDriftSpec = {
@@ -688,7 +713,11 @@ export function applyTuningToDriftSpec(
     pitchFactor: base.pitchFactor * susp.lean,
     // A lowered car rides on shorter springs (bump stops come sooner)
     suspFreqHz: base.suspFreqHz * susp.freq,
-    suspTravel: base.suspTravel * clamp(1 + t.rideHeightMm / 200, 0.6, 1.3),
+    // Slammed: the stops come before the body reaches the road (the bumpers stick out past the wheels)
+    suspTravel: slammed
+      ? Math.min(base.suspTravel * 0.6, Math.max(0.008, clearance * 0.6))
+      : base.suspTravel * clamp(1 + ride / 200, 0.6, 1.3),
+    scrapeClearance: slammed ? clearance : undefined,
   };
   perBase.set(key, tuned);
   return tuned;

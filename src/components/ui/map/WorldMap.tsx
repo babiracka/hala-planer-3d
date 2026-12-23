@@ -23,6 +23,8 @@ import { acquireUiModal } from '../../../utils/uiModal';
 
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawStops, MapStops } from '../../../travel/MapStops';
+import { getTravel } from '../../../travel/travel';
 
 const REFRESH_MS = 32;
 /** Pixels per metre */
@@ -52,6 +54,7 @@ interface WorldMapProps {
 /** Full-screen map: north up, drag / wheel / pinch, live positions */
 export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }) => {
   const race = useRef<MapRace | null>(null);
+  const [travelling] = useState(() => getTravel().picking);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
@@ -192,7 +195,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
     <div className="world-map" role="dialog" aria-modal="true" aria-label="Mapa">
       <canvas ref={canvasRef} />
 
-      {raceRoom && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
+      {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
         center={(p) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) })} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
@@ -214,6 +217,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }
         <X size={20} />
       </button>
       <FogPanel canvas={canvasRef} view={view} />
+      <MapStops canvas={canvasRef} race={race} localPeerId={sources.current.localPeerId} picking={travelling} onClose={onClose} />
 
       <div className="world-map-zoom">
         <button type="button" className="world-map-btn" onClick={() => zoomBy(1.6)} aria-label="Przybliż">
@@ -318,6 +322,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
+  drawStops(ctx, v.zoom, at, visible, free, label);
   if (race) drawRace(ctx, race, v.zoom, at);
 
   for (const p of readMapPlayers(src)) {

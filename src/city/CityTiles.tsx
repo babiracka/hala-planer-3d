@@ -14,6 +14,7 @@ import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
+import { getTeleport } from '../travel/teleport';
 
 /**
  * Wrocław or the mountains around the player: loads the 500 m tiles the fog does not hide, drops the ones left behind.
@@ -142,25 +143,28 @@ class CityLoader {
       .catch(() => window.setTimeout(() => { this.requested.delete(area); }, 4000));
   }
 
-  /** Once per frame: (x, z) = camera, (ax, az) = where it will be in a moment */
-  update(x: number, z: number, ax: number, az: number): void {
-    this.area = areaAt(x, z) ?? this.area;
+  /** Once per frame: (x, z) = camera, (ax, az) = where it will be in a moment; `jump`: far away, so that place comes first */
+  update(x: number, z: number, ax: number, az: number, jump: boolean): void {
+    this.area = (jump ? areaAt(ax, az) : areaAt(x, z)) ?? this.area;
     this.wake();
     const reply = this.ready.shift();
-    if (reply) this.accept(reply, x, z);
+    const far = (ix: number, iz: number) => tileDistance(x, z, ix, iz) > DROP_RADIUS && !(jump && tileDistance(ax, az, ix, iz) <= DROP_RADIUS);
+    if (reply) this.accept(reply, far);
     this.live.forEach((t, key) => {
       const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
-      if (tileDistance(x, z, ix, iz) > DROP_RADIUS) this.drop(key, t);
+      if (far(ix, iz)) this.drop(key, t);
     });
     const index = this.indexes.get(this.area);
     if (!this.worker || !index || this.pending.size >= 2) return;
     let best = Infinity;
     let [bx, bz] = [0, 0];
-    for (let ix = Math.floor((Math.min(x, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(x, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
-      for (let iz = Math.floor((Math.min(z, az) - LOAD_RADIUS) / TILE_SIZE); iz <= Math.floor((Math.max(z, az) + LOAD_RADIUS) / TILE_SIZE); iz++) {
+    const [fx, fz] = jump ? [ax, az] : [x, z];
+    for (let ix = Math.floor((Math.min(fx, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(fx, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
+      for (let iz = Math.floor((Math.min(fz, az) - LOAD_RADIUS) / TILE_SIZE); iz <= Math.floor((Math.max(fz, az) + LOAD_RADIUS) / TILE_SIZE); iz++) {
         const key = tileKey(ix, iz);
         if (!index.keys.has(key) || this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
-        const d = Math.min(tileDistance(x, z, ix, iz), tileDistance(ax, az, ix, iz) + 1);
+        const ahead = tileDistance(ax, az, ix, iz);
+        const d = jump ? ahead : Math.min(tileDistance(x, z, ix, iz), ahead + 1);
         if (d < LOAD_RADIUS && d < best) { best = d; bx = ix; bz = iz; }
       }
     }
@@ -171,7 +175,7 @@ class CityLoader {
     this.worker.postMessage({ key, url } satisfies TileRequest);
   }
 
-  private accept({ key, tile, bytes, ms }: TileReply, x: number, z: number): void {
+  private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {
     const at = this.pending.get(key);
     this.pending.delete(key);
     if (!at) return;
@@ -179,7 +183,7 @@ class CityLoader {
     this.stats.tiles++;
     this.stats.bytes += bytes;
     this.stats.workerMs += ms;
-    if (tileDistance(x, z, at[0], at[1]) > DROP_RADIUS) return;
+    if (far(at[0], at[1])) return;
     const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
     this.live.set(key, made);
     this.root.add(made.group);
@@ -236,8 +240,9 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const awake = loader.current?.awake ?? false;
     const outside = !isOnSite(x, z);
     const near = exitDistance(x, z);
+    const jump = getTeleport();
     // The race track (x > 60) lies next to an exit, but one leaves only along the street
-    const wanted = cameraMode === 'walkthrough' && (outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
+    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
@@ -246,7 +251,8 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     if (!root.current) return;
     if (!awake) { cropSiteMeadow(scene, true); registerCityMap(); }
     loader.current ??= new CityLoader(root.current);
-    loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD);
+    if (jump) loader.current.update(x, z, jump.x, jump.z, true);
+    else loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD, false);
     // Lit windows from dusk to dawn
     getCityMaterials().buildings.emissiveIntensity = 0.85 * THREE.MathUtils.smoothstep(-ENV.sunAltDeg, -3, 5);
     if (import.meta.env.DEV) (window as unknown as { __city?: CityLoader }).__city = loader.current;

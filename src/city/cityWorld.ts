@@ -1,6 +1,6 @@
 import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
-import { areaAt, isInMountains, isOnSite } from './bounds';
+import { areaAt, isInMountains, isOnSite, KEPT_RECTS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { TILE_SIZE } from './tileFormat';
@@ -28,6 +28,10 @@ const existing = new Map<string, Set<number>>();
 
 export const tileKey = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
 export const setCityIndex = (area: string, keys: Set<number>): void => { existing.set(area, keys); };
+const indexAt = (x: number, z: number): Set<number> | undefined => {
+  const area = areaAt(x, z);
+  return area ? existing.get(area.id) : undefined;
+};
 const listeners = new Set<() => void>();
 export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); listeners.forEach((fn) => fn()); };
 export const removeCityGround = (key: number): void => { tiles.delete(key); listeners.forEach((fn) => fn()); };
@@ -46,6 +50,26 @@ export function cityGroundStamp(x: number, z: number): number {
     stamp = stamp * 2 + (tiles.has(tileKey(Math.floor((x + dx) / TILE_SIZE), Math.floor((z + dz) / TILE_SIZE))) ? 1 : 0);
   }
   return stamp;
+}
+
+/** A loaded tile one may enter */
+export function isCityOpen(x: number, z: number): boolean {
+  const key = tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
+  return tiles.has(key) && !!indexAt(x, z)?.has(key);
+}
+
+/** Is everything within `r` of a point known: loaded, outside the city or on the hand-made maps? */
+export function isCityReady(x: number, z: number, r: number): boolean {
+  if (KEPT_RECTS.some(([x0, z0, x1, z1]) => x - r >= x0 && x + r <= x1 && z - r >= z0 && z + r <= z1)) return true;
+  const index = indexAt(x, z);
+  if (!index) return false;
+  for (let ix = Math.floor((x - r) / TILE_SIZE); ix <= Math.floor((x + r) / TILE_SIZE); ix++) {
+    for (let iz = Math.floor((z - r) / TILE_SIZE); iz <= Math.floor((z + r) / TILE_SIZE); iz++) {
+      const key = tileKey(ix, iz);
+      if (index.has(key) && !tiles.has(key)) return false;
+    }
+  }
+  return true;
 }
 
 function rasterAt(x: number, z: number): number {
