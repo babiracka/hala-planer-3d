@@ -1,8 +1,9 @@
 import { CatalogItem, SceneObject } from '../types';
 import { cityBumpAt } from '../city/cityWorld';
-import { applyCarImpact } from './carDamage';
+import { applyCarImpact, popTire } from './carDamage';
 import type { CarDriftSpec, DriftCarState } from './driftPhysics';
 import { carTrack, carWheelbase } from './suspensionPhysics';
+import { pickStretchedWheel, TIRE_OFF_KMH } from './tireOff';
 
 const GRAVITY = 9.81;
 /** Speed above which hitting a speed bump launches the car into the air (km/h) */
@@ -11,6 +12,9 @@ const JUMP_MIN_KMH = 30;
 const JUMP_MAX_KMH = 110;
 /** Hard maximum vertical jump height (meters) */
 export const MAX_SPEED_BUMP_JUMP_M = 0.5;
+
+/** This jump began too fast for a stretched tyre */
+let tireAtRisk = false;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -25,6 +29,7 @@ function clamp(v: number, min: number, max: number): number {
  *  3. Landing from a jump:
  *     - suspension compression + landing impact audio (`ds.bumpLandingImpact`)
  *     - vehicle damage scaled by jump peak height (`applyCarImpact`).
+ *     - a stretched tyre comes off its rim after a jump at more than TIRE_OFF_KMH (tireOff.ts).
  */
 export function stepSpeedBumpPhysics(
   ds: DriftCarState,
@@ -110,6 +115,8 @@ export function stepSpeedBumpPhysics(
     ds.airHeight = 0.01;
     ds.airPeakHeight = 0.01;
     ds.bumpCooldown = 0.45;
+    // As it was before the belly scraped along the bump
+    tireAtRisk = speed * 3.6 > TIRE_OFF_KMH;
     // Nose-up pitch kick on takeoff
     ds.pitchVel -= clamp(0.55 + targetHeight * 2.2, 0.55, 1.65);
   }
@@ -131,6 +138,8 @@ export function stepSpeedBumpPhysics(
       ds.airHeight = 0;
       ds.airVy = 0;
       ds.airPeakHeight = 0;
+      const wheelOff = tireAtRisk ? pickStretchedWheel(car) : -1;
+      tireAtRisk = false;
 
       if (peak > 0.03) {
         // Hard suspension bottom-out + nose dive on landing
@@ -169,6 +178,7 @@ export function stepSpeedBumpPhysics(
           );
         }
       }
+      if (wheelOff >= 0) popTire(car.id, car.kind, wheelOff);
     }
   }
 }

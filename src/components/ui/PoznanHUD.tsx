@@ -5,6 +5,7 @@ import { formatLapTime } from '../../utils/trackTimer';
 import { LapSplitsStrip } from './LapSplitsStrip';
 import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../utils/poznanTimer';
 import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../utils/poznanTravel';
+import { getTireOffView, subscribeTireOff } from '../../utils/tireOff';
 import { isUiModalOpen } from '../../utils/uiModal';
 
 function isTyping(target: EventTarget | null): boolean {
@@ -20,6 +21,7 @@ export const PoznanHUD: React.FC<{
   passenger: boolean;
 }> = React.memo(({ active, driving, passenger }) => {
   const { atTrack, away, region, trip } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
+  const { stranded } = useSyncExternalStore(subscribeTireOff, getTireOffView);
   const padHints = usePadHints();
   const [timer, setTimer] = useState(getPoznanTimer);
   useEffect(() => subscribePoznanTimer(setTimer), []);
@@ -28,18 +30,18 @@ export const PoznanHUD: React.FC<{
   }, [active, driving, atTrack]);
 
   useEffect(() => {
-    if (!active || !away || passenger) return;
+    if (!active || !away || passenger || stranded) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || isUiModalOpen() || isTyping(e.target)) return;
       if (e.code === 'KeyH') requestTripHome();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, away, passenger]);
+  }, [active, away, passenger, stranded]);
 
   if (!active) return null;
 
-  const homeButton = !passenger && (
+  const homeButton = !passenger && !stranded && (
     <button className="btn-secondary small poznan-home-btn" onClick={requestTripHome} title="Wróć do hali na skróty (H)">
       <Home size={13} />
       <span>Do hali [{padHints ? 'View' : 'H'}]</span>

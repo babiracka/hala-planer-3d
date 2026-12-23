@@ -5,6 +5,7 @@ import { rig } from '../utils/trailer';
 import { isOnSite } from '../city/bounds';
 import { isCityOpen } from '../city/cityWorld';
 import { showCityNotice } from '../city/cityNotice';
+import { isStranded } from '../utils/tireOff';
 
 /**
  * Moving the player, with the car, the trailer and the passengers, anywhere in the world. Somebody asks for it;
@@ -66,6 +67,7 @@ export function requestTeleport(jump: Jump, notice: string | null = 'Teleportacj
 /** Why the player cannot be moved right now, or null */
 export function teleportBlock(drivenCarId: string | null, passenger: boolean): string | null {
   if (passenger) return 'Jedziesz jako pasażer';
+  if (drivenCarId && isStranded()) return 'Spadł naciąg: poczekaj na ziomka albo lawetę';
   if (drivenCarId && isBogdanCarryingPlayer()) return 'Bogdan wiezie auto';
   if (drivenCarId && rig.hitch === drivenCarId && rig.guest) return 'Auto na lawecie nie jest zabezpieczone';
   return null;

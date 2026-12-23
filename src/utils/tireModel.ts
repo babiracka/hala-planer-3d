@@ -142,7 +142,9 @@ export function stepTires(
   carHeight: number,
   dt: number
 ): typeof TIRES {
-  const diff = spec.differential ?? Differential.Open;
+  // A bare rim takes away its own grip, not the other wheel's: with an open diff the car would not move at all
+  const rimDriven = ds.bareRim >= 0 && ds.bareRim >> 1 === (spec.drivetrain === 'FWD' ? 0 : 1);
+  const diff = rimDriven ? (Math.max(spec.differential ?? 0, Differential.Limited) as DifferentialKind) : spec.differential ?? Differential.Open;
   const cg = carHeight * CG_SHARE * (spec.cgScale ?? 1);
   const pitch = clamp((ds.loadLong * 2 * cg) / (G * wheelbase), -0.4, 0.4);
   const lean = (ds.loadLat * cg) / (G * halfTrack);

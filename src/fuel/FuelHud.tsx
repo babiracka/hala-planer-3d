@@ -23,7 +23,7 @@ const hold = (down: boolean) => (e: React.PointerEvent) => {
   e.preventDefault();
   mobileDriveInput.fuel = down;
 };
-const HoldButton: React.FC<{ text: string }> = ({ text }) => {
+export const HoldButton: React.FC<{ text: string }> = ({ text }) => {
   // It goes away with a full tank, the finger still on it: no pointerup comes then
   useEffect(() => () => { mobileDriveInput.fuel = false; }, []);
   return (

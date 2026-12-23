@@ -33,6 +33,7 @@ import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamep
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
+import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../utils/tireOff';
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
@@ -47,6 +48,7 @@ import { TrailerRig } from './objects/TrailerRig';
 import { applySprungPose, getSprungBody, resetSprungPose } from '../utils/sprungBody';
 import { FAR_CAR, showFarCar, showNearCar } from '../utils/farCar';
 import { SEND_HZ } from '../utils/netTiers';
+import { wheelSide } from '../utils/wheelRig';
 import { updateDrivenCarWheels, updateRemoteCarWheels } from '../utils/wheelMotion';
 import {
   CarRoadPose,
@@ -84,7 +86,7 @@ import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarParticles } from './objects/CarParticles';
-import { sparkOwnContact, sparkUnderbody } from '../utils/carParticles';
+import { emitSparks, sparkOwnContact, sparkUnderbody } from '../utils/carParticles';
 import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
@@ -703,7 +705,8 @@ const RemoteCarsAnimator: React.FC<{
         grp.position.set(rc.interpX, susp.roadY, rc.interpZ);
         grp.rotation.order = 'YXZ';
         grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
-        applySprungPose(grp, susp.heave, susp.bodyPitch, susp.bodyRoll);
+        const lean = rimLean(carId);
+        applySprungPose(grp, susp.heave + lean.heave, susp.bodyPitch + lean.pitch, susp.bodyRoll + lean.roll);
         // Rolling / steering wheels only within sight (spin angle is not visible from afar)
         if (distance < 80) {
           updateRemoteCarWheels(grp, rc, signedSpeed, turned / Math.max(delta, 1e-3), entry.spec.drivetrain, dt);
@@ -1260,6 +1263,7 @@ const WalkthroughController: React.FC<{
 
       driveState.current = createInitialDriftState();
       resetRefuel();
+      resetTireOff();
       resetLocalDrivetrain();
       activeCarRef.current = null;
       driftFxRef.current.active = false;
@@ -1706,6 +1710,9 @@ const WalkthroughController: React.FC<{
         steerLeft = steerRight = clutchKick = 0;
         steerDirect = null;
       }
+      // A tyre is off its rim: that wheel hardly grips
+      const rimWheel = tireOffWheel(activeCarId);
+      driveState.current.bareRim = rimSlot(rimWheel);
       padLookInCar(lookOffsetYaw, pitch, dt, isChaseView() ? chaseCam.current : null, HEAD_YAW_MAX);
       const now = clock.getElapsedTime();
 
@@ -1992,6 +1999,15 @@ const WalkthroughController: React.FC<{
 
       // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
       stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
+      if (rimWheel >= 0) {
+        const rimSpeed = Math.hypot(ds.vx, ds.vz);
+        if (rimSpeed > 1) {
+          ds.bumpScrape = Math.max(ds.bumpScrape, Math.min(0.9, 0.3 + rimSpeed / 25));
+          const side = wheelSide(rimWheel);
+          emitSparks(Math.random() < dt * 45 ? 2 : 0, 2, ds.x, ds.z, ds.rotY, ds.roadY - 0.25, spec.width, spec.length,
+            Math.cos(ds.rotY) * side, -Math.sin(ds.rotY) * side, ds.vx, ds.vz);
+        }
+      }
       if (ds.bumpScrape > 0.1) sparkUnderbody(ds, spec.width, spec.length, dt);
 
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
@@ -2004,7 +2020,8 @@ const WalkthroughController: React.FC<{
         carGroup.position.set(ds.x, carGroundY, ds.z);
         carGroup.rotation.order = 'YXZ';
         carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
-        applySprungPose(carGroup, ds.heave, ds.bodyPitch, ds.bodyRoll);
+        const lean = rimLean(activeCarId);
+        applySprungPose(carGroup, ds.heave + lean.heave, ds.bodyPitch + lean.pitch, ds.bodyRoll + lean.roll);
         updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
       }
 
@@ -2199,7 +2216,8 @@ const WalkthroughController: React.FC<{
 
       // In the paint shop X belongs to the colour panel
       const fuelKey = getPaintBayCarId() === activeCarId ? null : Boolean(keys.current['KeyX'] || mobileDriveInput.fuel);
-      stepRefuel(ds.x, ds.z, Math.hypot(ds.vx, ds.vz), isBrokenTrabant ? null : fuelKey, dt);
+      stepRefuel(ds.x, ds.z, Math.hypot(ds.vx, ds.vz), isBrokenTrabant || rimWheel >= 0 ? null : fuelKey, dt);
+      stepTireOff(activeCarId, ds, fuelKey === true, remoteCarStatesRef?.current, dt);
 
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {

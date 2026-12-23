@@ -8,6 +8,7 @@ import {
   repairCar,
   subscribeCarDamage,
 } from '../../utils/carDamage';
+import { canRepairTire } from '../../utils/tireOff';
 
 interface CarRepairButtonProps {
   carId: string;
@@ -21,10 +22,11 @@ interface CarRepairButtonProps {
 export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact = false, onRepaired }) => {
   useSyncExternalStore(subscribeCarDamage, getCarDamageVersion);
   const padHints = usePadHints();
-  if (!isCarDamaged(carId)) return null;
+  // On the road a tyre that has come off is a job for a friend or the tow truck
+  if (!isCarDamaged(carId, compact && !canRepairTire())) return null;
   const condition = carConditionPercent(carId);
   const repair = () => {
-    repairCar(carId);
+    repairCar(carId, compact && !canRepairTire());
     onRepaired?.(carId);
   };
   // Keep the key away from the driving controls (Space / WASD) after clicking

@@ -586,6 +586,8 @@ export interface DriftCarState extends SuspensionState {
   colliding: boolean;
   /** Surface under each wheel, FL, FR, RL, RR (written in place every frame) */
   wheelSurfaces: Surface[];
+  /** Wheel on a bare rim, in the same order (its tyre has come off, tireOff.ts); -1 = none */
+  bareRim: number;
   /** Surface under most wheels (HUD) */
   surface: Surface;
   /**
@@ -654,6 +656,7 @@ export function createInitialDriftState(
     driftGraceTimer: 0,
     colliding: false,
     wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
+    bareRim: -1,
     surface: Surface.Concrete,
     impactSpeed: 0,
     impactDirX: 0,
@@ -924,6 +927,9 @@ function surfacesFor(offroad = 0): readonly SurfaceParams[] {
   return table;
 }
 
+/** Grip a wheel keeps without its tyre */
+const BARE_RIM_GRIP = 0.1;
+
 /** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
 export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
   const ws = ds.wheelSurfaces;
@@ -933,13 +939,14 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   const fr = params[ws[1]] ?? SURFACE_PARAMS[Surface.Concrete];
   const rl = params[ws[2]] ?? SURFACE_PARAMS[Surface.Concrete];
   const rr = params[ws[3]] ?? SURFACE_PARAMS[Surface.Concrete];
+  const kept = (i: number) => (i === ds.bareRim ? BARE_RIM_GRIP : 1);
   // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
-  const flLong = fl.longGrip * (WEATHER_GRIP_LONG[ws[0]] ?? 1);
-  const frLong = fr.longGrip * (WEATHER_GRIP_LONG[ws[1]] ?? 1);
-  const rlLong = rl.longGrip * (WEATHER_GRIP_LONG[ws[2]] ?? 1);
-  const rrLong = rr.longGrip * (WEATHER_GRIP_LONG[ws[3]] ?? 1);
-  SURF.frontLat = (fl.latGrip * (WEATHER_GRIP_LAT[ws[0]] ?? 1) + fr.latGrip * (WEATHER_GRIP_LAT[ws[1]] ?? 1)) * 0.5;
-  SURF.rearLat = (rl.latGrip * (WEATHER_GRIP_LAT[ws[2]] ?? 1) + rr.latGrip * (WEATHER_GRIP_LAT[ws[3]] ?? 1)) * 0.5;
+  const flLong = fl.longGrip * (WEATHER_GRIP_LONG[ws[0]] ?? 1) * kept(0);
+  const frLong = fr.longGrip * (WEATHER_GRIP_LONG[ws[1]] ?? 1) * kept(1);
+  const rlLong = rl.longGrip * (WEATHER_GRIP_LONG[ws[2]] ?? 1) * kept(2);
+  const rrLong = rr.longGrip * (WEATHER_GRIP_LONG[ws[3]] ?? 1) * kept(3);
+  SURF.frontLat = (fl.latGrip * (WEATHER_GRIP_LAT[ws[0]] ?? 1) * kept(0) + fr.latGrip * (WEATHER_GRIP_LAT[ws[1]] ?? 1) * kept(1)) * 0.5;
+  SURF.rearLat = (rl.latGrip * (WEATHER_GRIP_LAT[ws[2]] ?? 1) * kept(2) + rr.latGrip * (WEATHER_GRIP_LAT[ws[3]] ?? 1) * kept(3)) * 0.5;
   SURF.frontLong = (flLong + frLong) * 0.5;
   SURF.rearLong = (rlLong + rrLong) * 0.5;
   SURF.frontStiff = (fl.stiffness * (WEATHER_GRIP_STIFF[ws[0]] ?? 1) + fr.stiffness * (WEATHER_GRIP_STIFF[ws[1]] ?? 1)) * 0.5;

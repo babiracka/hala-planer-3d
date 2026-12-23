@@ -99,6 +99,8 @@ export interface CarDamageState {
   /** Dents, DENT_STRIDE floats each (see DENT_STRIDE) */
   dents: Float32Array;
   dentCount: number;
+  /** Wheel (wheelRig.ts index) whose tyre has come off the rim, -1 = all are on. See tireOff.ts */
+  tireOff: number;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -155,6 +157,7 @@ function createState(kind: ObjectKind): CarDamageState {
     recentTime: new Float64Array(DAMAGE_ZONE_COUNT).fill(-1e9),
     dents: new Float32Array(MAX_DENTS * DENT_STRIDE),
     dentCount: 0,
+    tireOff: -1,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -352,10 +355,28 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   return true;
 }
 
-/** Restore every part of a car */
-export function repairCar(carId: string): void {
+/** A tyre comes off its rim; one at a time is enough to stop a car */
+export function popTire(carId: string, kind: ObjectKind, wheel: number): void {
+  const s = getCarDamage(carId, kind);
+  if (s.tireOff >= 0) return;
+  s.tireOff = wheel;
+  s.version++;
+  notify();
+}
+
+export function fixTire(carId: string): void {
+  const s = states.get(carId);
+  if (!s || s.tireOff < 0) return;
+  s.tireOff = -1;
+  s.version++;
+  notify();
+}
+
+/** Restore every part of a car. `keepTire`: a tyre that has come off stays off */
+export function repairCar(carId: string, keepTire = false): void {
   const s = states.get(carId);
   if (!s) return;
+  if (!keepTire) s.tireOff = -1;
   s.health.fill(1);
   s.status.fill(PartStatus.Attached);
   s.zoneDamage.fill(0);
@@ -416,9 +437,11 @@ export function clearAllCarDamage(): void {
   states.forEach((_, id) => repairCar(id));
 }
 
-export function isCarDamaged(carId: string): boolean {
+/** `keepTire`: is there anything to do for a repair that leaves the tyre alone */
+export function isCarDamaged(carId: string, keepTire = false): boolean {
   const s = states.get(carId);
   if (!s) return false;
+  if (!keepTire && s.tireOff >= 0) return true;
   if (s.dentCount > 0) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
@@ -456,6 +479,8 @@ export interface CarDamageSnapshot {
   status: number[];
   /** dentCount * DENT_STRIDE floats */
   dents: number[];
+  /** Wheel without its tyre, -1 = none */
+  tireOff: number;
 }
 
 /** The latest impact, relative to now, so a receiver can launch parts the same way */
@@ -478,6 +503,7 @@ export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
     health: Array.from(s.health),
     status: Array.from(s.status),
     dents: Array.from(s.dents.subarray(0, s.dentCount * DENT_STRIDE)),
+    tireOff: s.tireOff,
   };
 }
 
@@ -521,6 +547,10 @@ export function importCarDamageState(
       s.zoneDamage[z] = v;
       any = true;
     }
+  }
+  if (s.tireOff !== snap.tireOff) {
+    s.tireOff = snap.tireOff;
+    visible = true;
   }
   const count = Math.min(MAX_DENTS, Math.floor(snap.dents.length / DENT_STRIDE));
   let dentsDiffer = count !== s.dentCount;

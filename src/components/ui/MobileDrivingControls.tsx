@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
+import { TireOffCard } from './TireOffCard';
 import { SceneObject } from '../../types';
 import { hasPopups, toggleLocalPopups } from '../../utils/carLights';
 import { DrivingCameraView } from '../../utils/driftPhysics';
@@ -323,7 +324,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
       </div>
 
       <div className="fuel-mobile"><FuelGauge fuel={telemetry.fuel} /></div>
-      <FuelPromptCard fuel={telemetry.fuel} keyLabel={null} />
+      <TireOffCard keyLabel={null}><FuelPromptCard fuel={telemetry.fuel} keyLabel={null} /></TireOffCard>
 
       {/* Bottom Asphalt-Style Multi-Touch Controls */}
       {!isBrokenTrabant && (

@@ -15,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
+import { TireOffCard } from './TireOffCard';
 import { hasPopups } from '../../utils/carLights';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
@@ -169,7 +170,11 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
         </div>
       )}
 
-      {drivingCar && <FuelPromptCard fuel={drivingTelemetry.fuel} keyLabel={padHints ? '✚↓' : 'X'} />}
+      {drivingCar && (
+        <TireOffCard keyLabel={padHints ? '✚↓' : 'X'}>
+          <FuelPromptCard fuel={drivingTelemetry.fuel} keyLabel={padHints ? '✚↓' : 'X'} />
+        </TireOffCard>
+      )}
 
       <div className="walkthrough-hud">
         {/* === DRIVING MODE HUD === */}

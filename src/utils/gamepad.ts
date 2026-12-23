@@ -2,7 +2,8 @@ import { getFuelPrompt } from '../fuel/refuel';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
-import { isCarDamaged, repairCar } from './carDamage';
+import { isCarDamaged } from './carDamage';
+import { canRepairTire, isStranded, repairDrivenCar } from './tireOff';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
@@ -209,7 +210,8 @@ function keyFor(b: number, c: PadContext): string | null {
         if (inPaintBay) return 'Enter';
         // On reserve a repair comes before the way to a station; at a pump the fuel does
         if (getFuelPrompt() === 'pump' || getFuelPrompt() === 'can') return 'KeyX';
-        if (isCarDamaged(c.drivingCarId)) repairCar(c.drivingCarId);
+        if (isStranded() && !canRepairTire()) return 'KeyX';
+        if (isCarDamaged(c.drivingCarId, !canRepairTire())) repairDrivenCar(c.drivingCarId);
         else if (getFuelPrompt() === 'gps') return 'KeyX';
         return null;
       case LEFT: return inPaintBay ? 'KeyZ' : 'KeyK'; // trailer: hitch, unhitch, strap

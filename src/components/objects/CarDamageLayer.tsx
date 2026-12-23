@@ -21,6 +21,7 @@ import {
 import { checkWallDrivingCollision } from '../../utils/turningPath';
 import { markReflectorDirty, requestShadowMapUpdate } from '../../utils/renderControl';
 import { getCarDamageRig, lastDeformTiming } from './carDamageRig';
+import { clearLooseTires, syncTireOff } from './looseTires';
 import { setDebrisPoseProvider } from '../../utils/damageSync';
 
 interface CarDamageLayerProps {
@@ -47,6 +48,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     const g = containerRef.current;
     setDebrisContainer(g);
     return () => {
+      clearLooseTires(true);
       setDebrisContainer(null);
     };
   }, []);
@@ -80,6 +82,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
       if (!group) return;
       const rig = getCarDamageRig(group, frame.nowMs);
       if (rig && rig.syncedVersion !== state.version) rig.sync(state, frame.nowSec);
+      syncTireOff(state, carId, group, frame.nowSec);
     },
     [carGroupRefs, frame]
   );
@@ -88,6 +91,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     frame.nowMs = performance.now();
     frame.nowSec = frame.nowMs / 1000;
     forEachCarDamage(syncOne);
+    clearLooseTires();
     if (stepDebris(delta) && frame.nowMs - lastRefresh.current > 33) {
       lastRefresh.current = frame.nowMs;
       requestShadowMapUpdate(1);
