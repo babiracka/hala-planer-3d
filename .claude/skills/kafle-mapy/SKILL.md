@@ -1,0 +1,33 @@
+---
+name: kafle-mapy
+description: Kolejność przebudowy danych mapy (kafle, kolory z lotu ptaka, ruch, tramwaje, latarnie, światła, ławki, stacje) i skrypty sprawdzające. Używaj przed uruchomieniem lub zmianą czegokolwiek w scripts/city albo danych w public/city.
+---
+
+# Przebudowa danych mapy
+
+Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nagłówek przed uruchomieniem. Potrzebny Node 22.18+.
+
+## Zanim zaczniesz
+
+- Wejść nie ma w repo: wyciąg OSM (`.osm.pbf`, potem `.v8`), wysokości z GUGiK (adres w `scripts/city/heights.mjs`), próbki zdjęć lotniczych. Zapytaj, czy ktoś już je ma, zanim pobierzesz je od nowa.
+- Buduj do osobnego katalogu i podmieniaj tylko kafle, które naprawdę się zmieniły. Te same wejścia dają te same pliki, więc nieoczekiwane różnice oznaczają nowszy wyciąg OSM albo błąd.
+- **Nowe kafle nie mają kolorów ze zdjęć.** Po skopiowaniu uruchom `aerial.mjs sample` dla zmienionych kafli, a potem `aerial.mjs apply`.
+
+## Kolejność dla Wrocławia
+
+1. `osm-extract.mjs`
+2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`
+3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`
+4. `build-lamps.mjs`, potem `check-lamps.mjs`
+5. `build-signals.mjs`, potem `check-signals.mjs`
+6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`
+7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
+
+Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
+
+## Inne regiony
+
+- `build-tiles.mjs --region poznan` lub `--region trasa`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli Wrocławia i Poznania w `public/city`.
+- Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
+- Góry Sowie: `build-region.mjs`, a widok gór w oddali `far-terrain.mjs`.
+- Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).
