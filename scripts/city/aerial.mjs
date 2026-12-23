@@ -13,7 +13,6 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import v8 from 'node:v8';
 import zlib from 'node:zlib';
@@ -225,8 +224,6 @@ async function sample() {
     sum.done++; sum.MB += got.bytes / 1e6; sum.waitS += got.s; sum.sampleS += (performance.now() - t) / 1000;
     const spent = (performance.now() - t0) / 1000;
     console.log(`${got.key}: ${n + 1}/${todo.length}, leans ${s.sure}/4 ${s.leans.map((l) => `${l.u.toFixed(2)}/${l.v.toFixed(2)}`).join(' ')}, photo ${got.s.toFixed(1)} s, ${Math.round(((spent / (n + 1)) * (todo.length - n - 1)) / 60)} min left`);
-    // Leave room for other work on this machine
-    while (os.loadavg()[0] > 12) await sleep(15000);
   }
   console.log({ ...sum, totalS: (performance.now() - t0) / 1000 });
 }
