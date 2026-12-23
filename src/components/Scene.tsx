@@ -118,6 +118,7 @@ import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { StreetFurniture } from '../city/StreetFurniture';
+import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
 import { areaAt, isInMountains, isOnSite, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
@@ -2806,6 +2807,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Landmarks />
       <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
+      <BinRats />
       {cameraMode === 'walkthrough' && <StopPosts />}
       <Transit />
       <TrafficSignals />

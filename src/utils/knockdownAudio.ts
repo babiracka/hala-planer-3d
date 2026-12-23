@@ -82,3 +82,27 @@ export function playKnockdownSound(x: number, z: number, power: number, landS: n
   boing(c, bus, t + 0.07, gain * 0.45);
   thump(c, bus, t + Math.max(0.2, landS), 120, 50, 0.18, gain * 0.6);
 }
+
+/** Rats out of a bin: three short high chirps */
+export function playSqueak(x: number, z: number): void {
+  const level = carAudioBusGain(getCarAudioSettings());
+  if (level <= 0) return;
+  const c = getAudioContext();
+  if (!c || !isAudioRunning()) return;
+  bus ??= createAudioBus(1);
+  const d = localPlayerPose.valid ? Math.hypot(x - localPlayerPose.x, z - localPlayerPose.z) : 0;
+  const gain = (level * 0.12) / (1 + (d / 9) ** 2);
+  if (!bus || !(gain > 0.002)) return;
+  for (let k = 0; k < 3; k++) {
+    const t = c.currentTime + 0.12 + k * 0.11 + Math.random() * 0.04;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.frequency.setValueAtTime(2300 + Math.random() * 500, t);
+    osc.frequency.exponentialRampToValueAtTime(3600, t + 0.07);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    osc.connect(g).connect(bus);
+    osc.start(t);
+    osc.stop(t + 0.09);
+  }
+}
