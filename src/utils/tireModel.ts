@@ -111,13 +111,13 @@ function driveAxle(ds: DriftCarState, left: number, pull: number, diff: number, 
   const spin = ds.wheelSpin;
   spin[weakI] += (spinWeak - spin[weakI]) * blend;
   spin[strongI] += (spinStrong - spin[strongI]) * blend;
-  useSideGrip(weakI, fWeak, spin[weakI], sideLoss);
-  useSideGrip(strongI, fStrong, spin[strongI], sideLoss);
+  spendSideGrip(weakI, fWeak, spin[weakI], sideLoss);
+  spendSideGrip(strongI, fStrong, spin[strongI], sideLoss);
   return fWeak + fStrong;
 }
 
 /** Friction ellipse: what pulling leaves for cornering; a spinning tyre keeps only a floor */
-function useSideGrip(i: number, force: number, spin: number, sideLoss: number): void {
+function spendSideGrip(i: number, force: number, spin: number, sideLoss: number): void {
   const used = clamp(force / Math.max(cap[i], 0.01), 0, 1);
   const rolling = Math.sqrt(1 - 0.5 * used * used);
   lat[i] = rolling + (1 - sideLoss - rolling) * clamp(spin * 2, 0, 1);

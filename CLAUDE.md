@@ -15,7 +15,8 @@ Hobbystyczna gra 3D dla znajomych. Repozytorium jest publiczne.
 ## Komendy
 
 - `npm run build` to też jedyne sprawdzenie typów (`tsc && vite build`). Nie obejmuje `scripts/` ani `server/`.
-- Nie ma lintera, formattera, CI ani `npm test`. Sprawdzenia uruchamia się pojedynczo, komenda jest na początku pliku: `scripts/check-*.ts`, `scripts/city/check-*.mjs`.
+- `npm run lint` (ESLint, `eslint.config.js`) pilnuje tylko błędów, nie stylu; nie jest częścią `build`. Ma kończyć się bez błędów, ostrzeżenia są dopuszczalne.
+- Nie ma formattera, CI ani `npm test`. Sprawdzenia uruchamia się pojedynczo, komenda jest na początku pliku: `scripts/check-*.ts`, `scripts/city/check-*.mjs`.
 - `server/` to osobny pakiet, który importuje pliki gry z `src/`. Po zmianie importowanych plików: `cd server && npm run check` (wymaga `npm install` w obu katalogach).
 - Skrypty w `scripts/city/` wymagają Node 22.18+.
 
