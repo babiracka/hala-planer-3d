@@ -588,6 +588,8 @@ export interface DriftCarState extends SuspensionState {
   wheelSurfaces: Surface[];
   /** Surface under most wheels (HUD) */
   surface: Surface;
+  /** Punctured tyres, bit i = wheel i (FL, FR, RL, RR); set by the driving loop (tirePuncture.ts) */
+  flatTires: number;
   /**
    * Strongest impact of the last step (car damage & audio input): closing speed along the contact
    * normal (m/s, 0 = none), world-space unit direction from the car towards the contact,
@@ -655,6 +657,7 @@ export function createInitialDriftState(
     colliding: false,
     wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
     surface: Surface.Concrete,
+    flatTires: 0,
     impactSpeed: 0,
     impactDirX: 0,
     impactDirZ: 0,
@@ -875,6 +878,9 @@ interface SurfaceContact {
   loose: number;
   /** Mean torque-curve multiplier of the 4 wheels (not a speed limit) */
   topSpeed: number;
+  /** Flat tyres: share of the engine's pull left at this speed, and how far the front ones steer by themselves (rad) */
+  flatPull: number;
+  flatSteer: number;
 }
 
 const SURF: SurfaceContact = {
@@ -895,6 +901,8 @@ const SURF: SurfaceContact = {
   brakeLong: 1,
   loose: 0,
   topSpeed: 1,
+  flatPull: 1,
+  flatSteer: 0,
 };
 const SURFACE_COUNTS = SURFACE_PARAMS.map(() => 0);
 
@@ -995,6 +1003,44 @@ function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
   sc.rearLong *= k;
   for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
   sc.brakeLong *= roughLoss > 0 && sc.roughness < PAVED_ROUGHNESS ? 1 - roughLoss * rough * ROUGH_BRAKE_SHARE : k;
+}
+
+/** Cornering grip of an axle with 0, 1 or 2 flat tyres; the rear loses more, so the tail swings out easily */
+const FLAT_FRONT_LAT = [1, 0.62, 0.38];
+const FLAT_REAR_LAT = [1, 0.55, 0.34];
+const FLAT_STIFFNESS = 0.8;
+/** Pull and braking of a flat tyre */
+const FLAT_LONG = 0.5;
+/** The front wheels turn towards a flat tyre by themselves (rad) */
+const FLAT_STEER = 0.022;
+/** Speed (m/s) at which the engine starts to lose against 0..4 flat tyres; FLAT_FADE above it nothing is left */
+const FLAT_SPEED = [Infinity, 15, 12, 9, 7];
+const FLAT_FADE = 7;
+/** Drag of one flat tyre (m/s^2), and of all of them above that speed: per m/s and at most */
+const FLAT_ROLL = 0.35;
+const FLAT_FAST_DRAG = 0.25;
+const FLAT_FAST_MAX = 3;
+
+/** Punctured tyres: less grip on their axle, drag on their side, and only a slow way home */
+function applyFlatTires(sc: SurfaceContact, mask: number, speed: number): void {
+  sc.flatPull = 1;
+  sc.flatSteer = 0;
+  if (!mask) return;
+  const [fl, fr, rl, rr] = [mask & 1, (mask >> 1) & 1, (mask >> 2) & 1, (mask >> 3) & 1];
+  const count = fl + fr + rl + rr;
+  sc.frontLat *= FLAT_FRONT_LAT[fl + fr];
+  sc.rearLat *= FLAT_REAR_LAT[rl + rr];
+  sc.frontStiff *= FLAT_STIFFNESS ** (fl + fr);
+  sc.rearStiff *= FLAT_STIFFNESS ** (rl + rr);
+  for (let i = 0; i < 4; i++) if (mask & (1 << i)) sc.wheelLong[i] *= FLAT_LONG;
+  sc.brakeLong *= 1 - ((1 - FLAT_LONG) * count) / 4;
+  const over = Math.max(0, speed - FLAT_SPEED[count]);
+  const fast = Math.min(FLAT_FAST_MAX, over * FLAT_FAST_DRAG);
+  // surfaceDrag takes the mean of both sides
+  sc.leftRoll += 2 * FLAT_ROLL * (fl + rl) + fast;
+  sc.rightRoll += 2 * FLAT_ROLL * (fr + rr) + fast;
+  sc.flatPull = clamp(1 - over / FLAT_FADE, 0, 1);
+  sc.flatSteer = FLAT_STEER * (fl - fr);
 }
 
 /**
@@ -1100,6 +1146,7 @@ export function stepDriftPhysics(
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec);
   if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
+  applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
   const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : DIFF_LOCK[driftSpec.differential ?? 0];
@@ -1231,7 +1278,7 @@ export function stepDriftPhysics(
         // Progressive torque curve (stronger launch / mid-range punch for drifting)
         // Soft ground lowers the effective top speed: torque fades earlier, rolling drag wins
         const curveEnd = refFwd * sc.topSpeed;
-        aFwd = drivenAxleAccel(driftSpec, drive, curveEnd, speedMag, insideHall) * clutchBoost * throttle;
+        aFwd = drivenAxleAccel(driftSpec, drive, curveEnd, speedMag, insideHall) * clutchBoost * throttle * sc.flatPull;
         // RWD/AWD keeps driving forward along the angled nose through a drift
         if (ds.isDrifting && speedMag < refFwd * 0.92) {
           aFwd *= 1 + SLIDE_PULL * diffLock;
@@ -1266,7 +1313,7 @@ export function stepDriftPhysics(
 
     // === Wheel loads, differential and grip budget: how much of the engine's pull reaches the ground ===
     const vDenom = Math.max(Math.abs(vFwd), 2.0);
-    const slipFront = ds.steer - Math.atan2(vLat + omega * lf, vDenom);
+    const slipFront = ds.steer + sc.flatSteer - Math.atan2(vLat + omega * lf, vDenom);
     const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
     // Held on the brakes with the gas down: the rear wheels spin, the fronts keep the car in place
     const burnout = bothPedals && pull > 0 && driftSpec.drivetrain !== 'FWD' && speedMag < BURNOUT_SPEED ? 0.8 * Math.min(input.throttle, input.brakeRev) : 0;

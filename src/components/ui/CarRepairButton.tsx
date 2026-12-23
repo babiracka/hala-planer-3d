@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react';
-import { Wrench } from 'lucide-react';
+import { AlertTriangle, Wrench } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import {
   carConditionPercent,
@@ -8,6 +8,7 @@ import {
   repairCar,
   subscribeCarDamage,
 } from '../../utils/carDamage';
+import { flatTiresLabel, flatTiresOf } from '../../utils/tirePuncture';
 
 interface CarRepairButtonProps {
   carId: string;
@@ -23,6 +24,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
   const padHints = usePadHints();
   if (!isCarDamaged(carId)) return null;
   const condition = carConditionPercent(carId);
+  const flat = flatTiresLabel(flatTiresOf(carId));
   const repair = () => {
     repairCar(carId);
     onRepaired?.(carId);
@@ -32,17 +34,25 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
 
   if (compact) {
     return (
-      <button
-        className="btn-secondary small"
-        onClick={(e) => {
-          repair();
-          blurAfter(e);
-        }}
-        title={`Stan auta: ${condition}% — napraw i przykręć wszystkie części`}
-      >
-        <Wrench size={13} />
-        <span>Napraw ({condition}%){padHints ? ' [✚↓]' : ''}</span>
-      </button>
+      <>
+        {flat && (
+          <span className="drive-collision-tag" title="Auto słabiej trzyma się drogi i jedzie wolniej. Pomoże „Napraw”.">
+            <AlertTriangle size={13} />
+            <span>{flat}</span>
+          </span>
+        )}
+        <button
+          className="btn-secondary small"
+          onClick={(e) => {
+            repair();
+            blurAfter(e);
+          }}
+          title={`Stan auta: ${condition}% — napraw i przykręć wszystkie części`}
+        >
+          <Wrench size={13} />
+          <span>Napraw ({condition}%){padHints ? ' [✚↓]' : ''}</span>
+        </button>
+      </>
     );
   }
   return (
@@ -56,7 +66,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
       title="Przykręć z powrotem wszystkie części, które odpadły lub wiszą"
     >
       <Wrench size={14} />
-      <span>Napraw auto (stan {condition}%)</span>
+      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''})</span>
     </button>
   );
 };

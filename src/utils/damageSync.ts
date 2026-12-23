@@ -71,6 +71,8 @@ interface DamageWireEntry extends DamageStamp {
   parts: Record<string, [number, number]>;
   /** Car-local dents, integers: see DENT_WIRE_SCALE */
   dents: number[];
+  /** Flat tyres, bit mask (tirePuncture.ts). Older builds leave it out; they and the room server pass it on as it is */
+  tires?: number;
   impact?: CarImpactInfo;
   /** partId -> pose (7: lying still; 13: launch with velocity), debris container space */
   debris?: Record<string, number[]>;
@@ -190,6 +192,7 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
     zones,
     parts,
     dents,
+    tires: typeof r.tires === 'number' ? Math.floor(num(r.tires, 0, 15)) : undefined,
     impact,
     debris,
   };
@@ -231,7 +234,7 @@ function sanitizeSnapshot(raw: unknown): DamageWireEntry[] | null {
 function signature(snap: CarDamageSnapshot | null): string {
   if (!snap) return '';
   const intact =
-    snap.dents.length === 0 && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
+    snap.dents.length === 0 && !snap.tires && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
   return intact ? '' : JSON.stringify(snap);
 }
 
@@ -253,6 +256,7 @@ function toEntry(carId: string, snap: CarDamageSnapshot, stamp: DamageStamp): Da
     zones: snap.zones.map((z) => round(z, 1e4)),
     parts,
     dents: snap.dents.map((v) => Math.round(v * DENT_WIRE_SCALE)),
+    tires: snap.tires ?? 0,
   };
 }
 
@@ -272,7 +276,7 @@ function fromEntry(e: DamageWireEntry): { snap: CarDamageSnapshot; debris: (Debr
       debris[i] = { pose };
     }
   });
-  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents }, debris };
+  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents, tires: e.tires }, debris };
 }
 
 const NO_STAMP: DamageStamp = { gen: 0, rev: 0, origin: '' };
@@ -308,6 +312,8 @@ function applyEntry(e: DamageWireEntry, force: boolean): boolean {
   const stamp = { gen: e.gen, rev: e.rev, origin: e.origin };
   if (!force && !isNewerDamage(stamp, stamps.get(e.carId))) return false;
   const { snap, debris } = fromEntry(e);
+  // An older build says nothing about tyres: only its repair (a new gen) or a whole room's state clears them
+  if (force || e.gen !== (stamps.get(e.carId)?.gen ?? 0)) snap.tires ??= 0;
   applyingRemote = true;
   try {
     importCarDamageState(e.carId, snap, performance.now() / 1000, { impact: e.impact ?? null, debris });

@@ -105,6 +105,7 @@ import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
+import { forgetDrivenTires, trackDrivenTires } from '../utils/tirePuncture';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
 import {
@@ -1236,6 +1237,7 @@ const WalkthroughController: React.FC<{
     resetLocalMoves();
     const prevId = drivingCarIdRef.current;
     drivingCarIdRef.current = drivingCarId;
+    forgetDrivenTires();
 
     // Exiting a car: commit final live pose to React state and place player safely beside driver door
     if (prevId && prevId !== drivingCarId && driveState.current.carId === prevId) {
@@ -1680,6 +1682,7 @@ const WalkthroughController: React.FC<{
       const spec = CATALOG[car.kind];
       const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
       const ds = driveState.current;
+      ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = car.kind === 'trabant';
       const prevCarX = ds.x;
       const prevCarZ = ds.z;
