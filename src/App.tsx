@@ -70,6 +70,7 @@ import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
+import { TravelHud } from './travel/TravelHud';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -1604,6 +1605,7 @@ export function App() {
       setMpOpen(true);
     },
   } : null;
+  const openMap = useCallback(() => setMapOpen(true), []);
   const openRaceMap = () => {
     setMpOpen(false);
     setMapOpen(true);
@@ -1845,6 +1847,16 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
+
+        <TravelHud
+          active={cameraMode === 'walkthrough'}
+          drivingCarId={drivingCarId}
+          passenger={Boolean(ridingCar)}
+          localPeerId={mpLocalPeerId}
+          raceStore={raceStore}
+          getLiveCarPose={getLiveCarPose}
+          onOpenMap={openMap}
+        />
 
         <GameMap
           raceRoom={raceRoom}

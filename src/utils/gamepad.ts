@@ -7,6 +7,7 @@ import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
+import { canOpenTravel } from '../travel/travel';
 import { isWheelDevice, looksLikeWheel, refresh, releaseWheel, stepWheels, type WheelPress } from './wheel';
 
 /**
@@ -189,6 +190,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
     switch (b) {
       case X: return 'KeyC';
       case MENU: return 'KeyL';
@@ -223,6 +225,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
+    case RIGHT: return canOpenTravel() ? 'KeyT' : null;
     case MENU: return 'KeyU';
     default: return null;
   }
