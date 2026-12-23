@@ -1,0 +1,42 @@
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { lonLatToHall } from '../src/city/geo';
+import { POZNAN_START } from '../src/utils/poznanTrack';
+import { S67_LINKS, s67Offset } from '../src/utils/s67';
+import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, readGuidance, setGpsGoal, setGpsRoads } from '../src/gps/navigation';
+
+const hall = { x: 12, z: 7.25, name: 'Hala' };
+const poznan = { ...POZNAN_START, name: 'Tor Poznań' };
+const near = ([x, z]: readonly number[]) => (p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z) < 1;
+assert.equal(parseGpsCode(gpsCode(poznan))!.x, +poznan.x.toFixed(1));
+for (const text of ['GPS NaN 12', 'GPS 1 2 3', 'GPS 1500000 1', '[]', '1e3 7']) assert.equal(parseGpsCode(text), null);
+assert(!setGpsGoal({ ...hall, z: Infinity }));
+setGpsGoal(poznan);
+const out = readGuidance(hall, false, 1)!;
+assert(out.distance > 21000);
+assert(out.path.some(near([21, 99.6])));
+assert(out.path.some(near(S67_LINKS.find((l) => l.name === 'exit')!.pts[5])));
+const [x, z] = s67Offset(1400, 7);
+const rerouted = readGuidance({ x, z }, true, 600)!;
+assert(rerouted.distance < out.distance - 10000);
+assert(!rerouted.path.some(near([21, 99.6])));
+setGpsGoal(hall);
+const back = readGuidance(poznan, false, 700)!;
+assert(back.path.some(near(S67_LINKS.find((l) => l.name === 'entry')!.pts[5])));
+assert(back.path.some(near([21, 99.6])));
+assert(readGuidance(hall, true, 800)!.arrived);
+assert.equal(readGuidance(hall, true, 5000), null);
+assert.equal(getGpsGoal(), null);
+const [rx, rz] = lonLatToHall(17.0322, 51.1097);
+setGpsGoal({ x: rx, z: rz, name: 'Rynek' });
+assert.equal(readGuidance(hall, false)!.path.length, 0);
+const { roads } = JSON.parse(readFileSync(process.argv.includes('--stdin') ? 0 : 'public/city/overview.json', 'utf8'));
+setGpsRoads(roads.map(([width, ...points]: number[]) => ({
+  kind: 'road', width, pts: Array.from({ length: points.length / 2 }, (_, i) => [points[i * 2], points[i * 2 + 1]]),
+})));
+const city = readGuidance(hall, false)!;
+assert(city.path.some(near([-36, 394])));
+assert(city.distance > 9000 && city.distance < 16000);
+clearGpsGoal();
+assert.equal(readGuidance(hall, true), null);
+console.log('GPS OK');
