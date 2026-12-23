@@ -1368,6 +1368,8 @@ const WalkthroughController: React.FC<{
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.current[e.code] = false;
+      // macOS never reports keys let go while Cmd is down (a screenshot, Cmd+Tab): W would stay pressed for good
+      if (e.key === 'Meta') for (const code of Object.keys(keys.current)) keys.current[code] = false;
       if (e.code === 'KeyG' && !getWheel().touch) closeWheel(true);
       // Firefox presses a focused button on keyup
       if (e.code === 'Space' && !drivingCarIdRef.current && !isUiModalOpen() && !isTypingTarget(e.target)) e.preventDefault();

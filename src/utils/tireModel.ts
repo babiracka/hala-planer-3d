@@ -52,6 +52,9 @@ const LOAD_RATE = 9;
 /** Cornering (m/s^2) at which the suspension setup shows its full effect on grip (`loadGripFront` / `loadGripRear`) */
 const FULL_LOAD_LAT = 10;
 
+/** Slip of the front tyres under full braking, for the sound */
+const BRAKE_SLIP = 0.4;
+
 /** Result of the last `stepTires` call (module scratch, valid until the next one) */
 export const TIRES = {
   /** Engine pull that reaches the ground (m/s^2) */
@@ -220,6 +223,8 @@ export function updateWheelSlip(
   ds: DriftCarState,
   spec: CarDriftSpec,
   handbrake: boolean,
+  /** Brake pedal 0..1 of a car rolling forward */
+  brake: number,
   speed: number,
   wheelbase: number,
   halfTrack: number
@@ -244,11 +249,14 @@ export function updateWheelSlip(
     speed > 0.8
       ? 0.3 * DIFF_SCRUB[spec.differential ?? 0] * Math.min(1, (Math.abs(ds.yawRate) * halfTrack) / Math.max(speed, 1) / 0.12)
       : 0;
+  // Hard braking: the front tyres squeal at the edge of locking up, too little for smoke or marks
+  const brakeF = clamp((brake - 0.6) / 0.4, 0, 1) * clamp((speed - 3) / 6, 0, 1) * BRAKE_SLIP;
   const tiedFront = spec.drivetrain === 'FWD';
   for (let i = 0; i < 4; i++) {
     const front = i < 2;
     let s = Math.max(front ? latF : Math.max(latR, locked), ds.wheelSpin[i] * 0.95);
     if (front === tiedFront) s = Math.max(s, scrub);
+    if (front) s = Math.max(s, brakeF);
     out[i] = clamp(s, 0, 1);
   }
   ds.frontWheelSlip = Math.max(out[0], out[1]);

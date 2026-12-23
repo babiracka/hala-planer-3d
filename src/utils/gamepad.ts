@@ -332,7 +332,7 @@ function pollPad(gp: Gamepad, c: PadContext | null, mute: boolean): void {
     pad.steer = shape(lx, STICK_DEAD, STICK_FULL, 1.5);
     const gas = shape(buttons[RT]?.value ?? 0, TRIGGER_DEAD, 0.98, 1.25);
     pad.brake = shape(buttons[LT]?.value ?? 0, TRIGGER_DEAD, 0.98, 1.25);
-    // The physics takes gas over brake: a finger resting on RT must not switch the brakes off
+    // A finger resting on RT must not weaken the brakes or keep the car out of reverse
     pad.throttle = pad.brake > gas ? 0 : gas;
     pad.handbrake = down[A];
     pad.clutchKick = down[B];
