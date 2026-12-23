@@ -79,9 +79,9 @@ export function deckAt(x, z, y) {
 
 /**
  * What keeps a post of height `tall`, standing at height `y`, from this point: '' = nothing. Everything of the
- * street plan is measured as it is drawn.
+ * street plan is measured as it is drawn. `under`: roofs on posts do not count, one stands under them.
  */
-export function blockedAt(x, z, y, tall, bridge = false) {
+export function blockedAt(x, z, y, tall, bridge = false, under = false) {
   if (isOnSite(x, z)) return 'site';
   const t = tileOf(x, z);
   if (!t) return 'edge';
@@ -98,6 +98,7 @@ export function blockedAt(x, z, y, tall, bridge = false) {
     if (s.kind === LINE.stream && d < s.w / 2 + 0.3 && !bridge) return 'water';
   }
   for (const h of c.houses) {
+    if (under && h.raised) continue;
     if (inRing(lx, lz, h.rings[0]) && !h.rings.slice(1).some((r) => inRing(lx, lz, r))) return 'building';
     for (const r of h.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (near(lx, lz, { ax: r[j], az: r[j + 1], bx: r[i], bz: r[i + 1] })[0] < 0.25) return 'building';
   }
@@ -111,4 +112,14 @@ export function housesNear(x, z) {
   const seen = new Set();
   for (const a of [-CELL, 0, CELL]) for (const b of [-CELL, 0, CELL]) { const t = tileOf(x + a, z + b); if (t) for (const h of t.at(x + a - t.ox, z + b - t.oz).houses) seen.add(h); }
   return seen.size;
+}
+
+/** Outlines of the roofs on posts (petrol stations, carports) that reach within some 50 m of a point, in world coordinates */
+export function roofsNear(x, z) {
+  const seen = new Map();
+  for (let a = -50; a <= 50; a += CELL) for (let b = -50; b <= 50; b += CELL) {
+    const t = tileOf(x + a, z + b);
+    if (t) for (const h of t.at(x + a - t.ox, z + b - t.oz).houses) if (h.raised) seen.set(h, h.rings[0].map((v, i) => v + (i % 2 ? t.oz : t.ox)));
+  }
+  return [...seen.values()];
 }

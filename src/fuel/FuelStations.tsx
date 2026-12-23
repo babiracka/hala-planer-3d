@@ -8,7 +8,7 @@ import { ENV } from '../utils/envState';
 import { getGroundY } from '../utils/geometry';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isInPoznan } from '../utils/poznanTrack';
-import { ISLAND, SIGN, SIGN_Z, STATIONS, type Brand, type Station } from './stations';
+import { ISLAND, SIGN, STATIONS, type Brand, type Station } from './stations';
 
 /** Petrol stations around the player: one draw call for each kind of part, and a sign with the name for the nearest */
 const RADIUS = 450;
@@ -52,7 +52,9 @@ function islandGeometry(roof: boolean): THREE.BufferGeometry {
 function lampGeometry(roof: boolean): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (const z of [-1.1, 1.1]) for (const side of [-1, 1]) parts.push(new THREE.BoxGeometry(0.02, 0.28, 0.6).translate(side * 0.26, 1.38, z));
-  if (roof) for (const x of [-2.1, 2.1]) for (const z of [-1.9, 1.9]) parts.push(new THREE.BoxGeometry(1.2, 0.04, 1.2).translate(x, ROOF_Y - 0.01, z));
+  // The roofs of the map have no lamps: a light over the pumps instead
+  if (!roof) parts.push(new THREE.BoxGeometry(0.34, 0.16, 3.6).translate(0, 1.9, 0));
+  else for (const x of [-2.1, 2.1]) for (const z of [-1.9, 1.9]) parts.push(new THREE.BoxGeometry(1.2, 0.04, 1.2).translate(x, ROOF_Y - 0.01, z));
   return mergeGeometries(parts);
 }
 
@@ -84,7 +86,7 @@ function build() {
   const group = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
   const lit = new THREE.MeshStandardMaterial({ color: '#dfe6ea', emissive: '#fff4d6', emissiveIntensity: 0, roughness: 0.5 });
-  const many = (g: THREE.BufferGeometry, m: THREE.Material, count = MAX * 2) => {
+  const many = (g: THREE.BufferGeometry, m: THREE.Material, count = MAX * 3) => {
     const mesh = new THREE.InstancedMesh(g, m, count);
     mesh.count = 0;
     // Spread around the player: always some in view
@@ -190,8 +192,8 @@ export function FuelStations() {
           if (s.roof) put(parts.roofs, s.brand.color);
         }
         dummy.position.set(s.x - base.x, y, s.z - base.z);
-        dummy.translateX(s.islands[0]);
-        dummy.translateZ(SIGN_Z);
+        dummy.translateX(s.sign[0]);
+        dummy.translateZ(s.sign[1]);
         dummy.updateMatrix();
         put(parts.poles);
         sign.mesh.position.set(dummy.position.x + base.x, y, dummy.position.z + base.z);

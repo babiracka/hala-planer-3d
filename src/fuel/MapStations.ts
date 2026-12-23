@@ -2,7 +2,7 @@ import { drawPlace } from '../utils/mapMarkers';
 import { STATIONS, type Station } from './stations';
 
 /** Pixels per metre: further out only a few would fit */
-const ZOOM = 0.02;
+const ZOOM = 0.05;
 let drawn: Array<{ station: Station; x: number; y: number }> = [];
 
 /** Petrol stations on the big map, after everything that matters more */
