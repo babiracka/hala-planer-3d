@@ -635,7 +635,6 @@ for (const [k, t] of tiles) {
     cells: cells.map((c) => [c[0] - ox, c[1] - oz, c[2] - ox, c[3] - oz]), areas: outAreas, lines: outLines, passages, trees, bumps: t.bumps.map((b) => ({ ...b, x: b.x - ox, z: b.z - oz })),
     buildings: t.buildings.map(([b, own]) => ({ kind: b.kind, ground: b.ground, drop: b.drop, flags: own ? b.flags : b.flags | B_HIDDEN, variant: b.variant, height: b.h, minHeight: b.minHeight, roofHeight: b.roofHeight, wall: b.wall, roof: b.roof, rings: [b.outer, ...b.holes].slice(0, 255).map(local) })),
   };
-  if (region?.leaveOut?.(i, j)) continue;
   const data = encodeTile(tile);
   fs.writeFileSync(path.join(outDir, `${k}.bin`), data);
   index.push([i, j]);
@@ -662,7 +661,7 @@ function crosses([ax, az, bx, bz], ring) {
 }
 // Tile list as rows: { x index: "z indices" }, plus a stamp that renews cached tiles after a rebuild
 const rows = {}, edge = {};
-for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) && !region?.isEnd?.(i, j) ? rows : edge)[i] ??= []).push(j);
+for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) ? rows : edge)[i] ??= []).push(j);
 // Main roads, railways and large waters for the zoomed-out map: whole metres, 12 m tolerance
 {
   const round = (p) => p.map((v) => Math.round(v)), inWorld = (p) => core.has(key(Math.floor(p[0] / T), Math.floor(p[1] / T)));

@@ -11,6 +11,8 @@ interface Junction extends Position {
   remaining: number;
   next?: Junction;
   queued?: boolean;
+  /** On a carriageway */
+  lane?: boolean;
 }
 
 type AddRoad = (points: readonly MapPoint[], step?: number, oneWay?: boolean) => void;
@@ -84,6 +86,7 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
   // Their ends join what is there already; a dead end is where one turns round
   const ends = carriageways.map((line) => [line[0], line[line.length - 1]].map(([x, z]) => closest({ x, z }, 100)));
   for (const n of ends.flat()) if (n) junctions.set(n.x + ',' + n.z, n);
+  const others = nodes.length;
   carriageways.forEach((line, i) => {
     road(line, 8, true); // close enough together to tell one carriageway from the other
     const [from, to] = ends[i];
@@ -91,6 +94,17 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
     if (to) road([line[line.length - 1], [to.x, to.z]]);
     else road([line[line.length - 1], carriageways[(i + 1) % carriageways.length][0]], 24, true);
   });
+
+  const lanes = nodes.slice(others);
+  for (const n of lanes) n.lane = true;
+  /** Two carriageways can be a lane apart: of those about as near as the nearest, the one that leads there sooner */
+  function onRoad(p: Position) {
+    let found = closest(p);
+    if (!found?.lane) return found;
+    const reach = distance(p, found) + 9;
+    for (const n of lanes) if (Math.abs(n.x - p.x) < reach && distance(p, n) < reach && n.remaining + 30 < found!.remaining) found = n;
+    return found;
+  }
 
   // Propagate costs backwards once per destination. Driving off course then only needs a new snap.
   return (goal: Position) => {
@@ -112,7 +126,7 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
     }
     return (from: Position): Position[] => {
       const path: Position[] = [];
-      let n = closest(from);
+      let n = onRoad(from);
       if (!n?.next || distance(from, goal) < 15) return path;
       if (distance(from, n.next) < distance(n, n.next)) n = n.next;
       while (n) { path.push(n); n = n.next; }
