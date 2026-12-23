@@ -2,8 +2,8 @@
  * OpenStreetMap -> petrol stations (src/fuel/stations.json, read by src/fuel/stations.ts). After the tiles, lamps and
  * furniture; reads them, changes none.
  *
- *   curl -o fuel.osm.json https://overpass-api.de/api/interpreter --data-urlencode \
- *     'data=[out:json];(nwr["amenity"="fuel"](50.9,16.45,51.7,17.3);nwr["amenity"="fuel"](52.386,16.755,52.448,16.855););out center tags;'
+ *   node scripts/city/build-fuel.mjs > fuel.txt        (the question to Overpass: 10 km squares with tiles one can drive on)
+ *   curl -o fuel.osm.json https://overpass-api.de/api/interpreter --data-urlencode data@fuel.txt
  *   node scripts/city/build-fuel.mjs fuel.osm.json
  *
  * Under a roof that is on the map already only pumps and the price sign go up; elsewhere a small station with a roof of
@@ -12,8 +12,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { areaAt } from '../../src/city/bounds.ts';
-import { lonLatToHall } from '../../src/city/geo.ts';
+import { areaAt, WORLD_AREAS } from '../../src/city/bounds.ts';
+import { HALL_LAT, HALL_LON, lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, roofsNear, root, useRegions } from './street-tiles.mjs';
@@ -27,6 +27,26 @@ const open = (x, z) => {
   if (!lists.has(dir)) lists.set(dir, JSON.parse(fs.readFileSync(path.join(root, 'public/city', dir, 'index.json'), 'utf8')).rows);
   return !!lists.get(dir)[Math.floor(x / TILE_SIZE)]?.includes(Math.floor(z / TILE_SIZE));
 };
+if (!process.argv[2]) {
+  const squares = new Map();
+  for (const a of WORLD_AREAS) for (const [i, js] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'public/city', a.dir, 'index.json'), 'utf8')).rows)) for (const j of js) {
+    const k = `${Math.floor(i / 20)},${Math.floor(j / 20)}`, [x, z] = [i * TILE_SIZE, j * TILE_SIZE], b = squares.get(k) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    squares.set(k, [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x + TILE_SIZE), Math.max(b[3], z + TILE_SIZE)]);
+  }
+  /** lonLatToHall the other way round, by small corrections: -X is north, -Z is east */
+  const lonLat = (x, z) => {
+    let [lon, lat] = [HALL_LON, HALL_LAT];
+    for (let n = 0; n < 12; n++) { const [px, pz] = lonLatToHall(lon, lat); lat += (px - x) / 111250; lon += (pz - z) / 69000; }
+    return [lon, lat];
+  };
+  const boxes = [...squares.values()].map(([x0, z0, x1, z1]) => {
+    const at = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]].map((p) => lonLat(...p)), lon = at.map((p) => p[0]), lat = at.map((p) => p[1]);
+    return [Math.min(...lat), Math.min(...lon), Math.max(...lat), Math.max(...lon)].map((v) => v.toFixed(4)).join(',');
+  });
+  process.stdout.write(`[out:json][timeout:90];(${boxes.map((b) => `nwr["amenity"="fuel"](${b});`).join('')});out center tags;`);
+  process.exit();
+}
+
 /** Between two islands: a car on each side; see ISLAND and BAY in src/fuel/stations.ts */
 const APART = 7;
 const BAY = 2.1;
