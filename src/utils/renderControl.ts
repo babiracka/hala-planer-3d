@@ -1,3 +1,4 @@
+import { NO_FUEL, type FuelView } from '../fuel/refuel';
 import { DrivetrainType } from './driftPhysics';
 import { Surface } from './surfaces';
 
@@ -65,6 +66,7 @@ export interface DrivingTelemetryData {
   bestDriftScore: number;
   /** Surface under most wheels */
   surface: Surface;
+  fuel: FuelView;
 }
 
 export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
@@ -82,6 +84,7 @@ export const INITIAL_DRIVING_TELEMETRY: DrivingTelemetryData = {
   driftScore: 0,
   bestDriftScore: 0,
   surface: Surface.HallFloor,
+  fuel: NO_FUEL,
 };
 
 type TelemetryListener = (data: DrivingTelemetryData) => void;

@@ -11,6 +11,7 @@ import {
 } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
+import { isFuelLocked, isFuelOn, setFuelOn, subscribeFuel } from '../../fuel/fuelSettings';
 import './EnvironmentPanel.css';
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
@@ -52,6 +53,8 @@ export const EnvironmentPanel: React.FC = () => {
   const locked = env.hostControlled;
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
+  const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
+  const fuelLocked = useSyncExternalStore(subscribeFuel, isFuelLocked);
   const isNight = env.sunAltDeg < -4;
   const WeatherIcon = WEATHER_ICON[env.weather];
   const TimeIcon = isNight ? Moon : env.sunAltDeg < 8 ? Sunrise : Sun;
@@ -179,6 +182,23 @@ export const EnvironmentPanel: React.FC = () => {
             ))}
           </div>
           {trafficLocked && <p className="env-hint">Ruch włącza i wyłącza host pokoju.</p>}
+
+          <div className="env-label">Zużycie paliwa</div>
+          <div className="env-segment env-segment-2">
+            {[true, false].map((on) => (
+              <button
+                key={String(on)}
+                type="button"
+                className={fuel === on ? 'active' : ''}
+                disabled={fuelLocked}
+                onClick={() => setFuelOn(on)}
+                title={fuelLocked ? 'W pokoju zużycie paliwa włącza i wyłącza host' : undefined}
+              >
+                {on ? 'Włączone' : 'Wyłączone'}
+              </button>
+            ))}
+          </div>
+          {fuelLocked && <p className="env-hint">Zużycie paliwa włącza i wyłącza host pokoju.</p>}
         </div>
       )}
     </>

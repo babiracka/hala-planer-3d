@@ -1,3 +1,5 @@
+import { FuelStations } from '../fuel/FuelStations';
+import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -1248,6 +1250,7 @@ const WalkthroughController: React.FC<{
       }
 
       driveState.current = createInitialDriftState();
+      resetRefuel();
       resetLocalDrivetrain();
       activeCarRef.current = null;
       driftFxRef.current.active = false;
@@ -2207,6 +2210,10 @@ const WalkthroughController: React.FC<{
       }
       updateTrailerHud(ds, car, objectsRef.current, gateOpenRef.current, autopilotReason);
 
+      // In the paint shop X belongs to the colour panel
+      const fuelKey = getPaintBayCarId() === activeCarId ? null : Boolean(keys.current['KeyX'] || mobileDriveInput.fuel);
+      stepRefuel(ds.x, ds.z, Math.hypot(ds.vx, ds.vz), isBrokenTrabant ? null : fuelKey, dt);
+
       // Throttled & deduplicated HUD telemetry update (only triggers React when displayed values change)
       if (now - lastTelemetryTime.current > 0.085) {
         lastTelemetryTime.current = now;
@@ -2220,7 +2227,8 @@ const WalkthroughController: React.FC<{
         const slipDeg = Math.round(ds.slipAngleDeg);
         const hb = Boolean(handbrake);
         const ck = Boolean(clutchKick && throttle);
-        const tKey = `${kmh}|${gear}|${revsHigh}|${shiftDenied}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
+        const fuel = isBrokenTrabant ? NO_FUEL : readFuelView();
+        const tKey = `${Object.values(fuel).join()}|${kmh}|${gear}|${revsHigh}|${shiftDenied}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
         if (tKey !== lastTelemetryKey.current) {
           lastTelemetryKey.current = tKey;
           publishDrivingTelemetry({
@@ -2238,6 +2246,7 @@ const WalkthroughController: React.FC<{
             driftScore: ds.driftScore,
             bestDriftScore: ds.bestDriftScore,
             surface: ds.surface,
+            fuel,
           });
         }
       }
@@ -2809,6 +2818,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <BinRats />
       {cameraMode === 'walkthrough' && <StopPosts />}
+      <FuelStations />
       <Transit />
       <TrafficSignals />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />

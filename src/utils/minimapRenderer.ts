@@ -3,6 +3,7 @@
  * standing up from it. Plain 2D canvas: the cached ground tiles are copied heading-up into a flat buffer, the
  * buffer is laid down strip by strip, and only the buildings near the player are projected point by point.
  */
+import { STATIONS } from '../fuel/stations';
 import { gpsLabel, type Guidance } from '../gps/navigation';
 import { drawPin, drawRoute } from '../gps/draw';
 import { getMapPlaces, queryMapFeatures, type MapBuilding, type MapPoint, type MapRect } from './mapLayers';
@@ -179,6 +180,11 @@ export class MinimapRenderer {
     for (const place of getMapPlaces()) {
       const at = locate(place.x, place.z);
       if (at.inside || (place.pinned && !gps)) drawPlace(ctx, at.x, at.y, 7, place.icon);
+    }
+    for (const s of STATIONS) {
+      if (Math.abs(s.x - me.x) > 2500 || Math.abs(s.z - me.z) > 2500) continue;
+      const at = locate(s.x, s.z);
+      if (at.inside) drawPlace(ctx, at.x, at.y, 6.5, 'fuel');
     }
     const [nx, ny] = toEdge(-1, 0);
     drawNorth(ctx, nx, ny, 6);

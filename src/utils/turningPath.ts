@@ -1,3 +1,4 @@
+import { stationHits } from '../fuel/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { hitsCityWall } from '../city/cityWorld';
@@ -485,7 +486,7 @@ export function checkWallDrivingCollision(
   gateOpen: boolean
 ): boolean {
   const away = isInPoznan(x, z);
-  if (!isInWorld(x, z)) return true;
+  if (!isInWorld(x, z) || stationHits(x, z, rotY, width, length)) return true;
   if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
 
   const hw = width * 0.5;

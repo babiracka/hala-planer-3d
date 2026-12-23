@@ -1,4 +1,4 @@
-import type { SceneObject } from '../types';
+import { CATALOG, type SceneObject } from '../types';
 import { CarDriftSpec, DriftCarState, DriveInput, isPositionInsideHall } from './driftPhysics';
 import {
   createEngineState,
@@ -8,9 +8,12 @@ import {
   prepareEngine,
   startEngine,
   stepEngine,
+  stopEngine,
 } from './engineModel';
+import { bindFuel, burnFuel, isSputtering, isTankEmpty, releaseFuel } from '../fuel/fuelState';
 import { getPaintBayCarId } from './paintContainer';
 import { countLocalPops, flushPops } from './exhaustPops';
+import { rig } from './trailer';
 import { clearShiftRequests, isManualGearbox, takeShiftRequest } from './gearboxSettings';
 
 /**
@@ -53,12 +56,19 @@ function assistInPaintBay(carId: string, gear: number, shift: number): boolean {
   return bayAssist === 'on';
 }
 
+/** Roughly (kg), with the trailer and the car on it */
+function massOf(car: SceneObject): number {
+  const { width, length } = CATALOG[car.kind];
+  return width * length * 180 + (rig.exists && rig.hitch === car.id ? (rig.load ? 2000 : 700) : 0);
+}
+
 let boundCarId: string | null = null;
 let boundTuning: SceneObject['tuning'];
 
 /** Driver got out: the next car (or the same one) is started again */
 export function resetLocalDrivetrain(): void {
   boundCarId = null;
+  releaseFuel();
 }
 
 export function stepLocalDrivetrain(
@@ -81,7 +91,8 @@ export function stepLocalDrivetrain(
     Object.assign(st, createEngineState());
     prepareEngine(st, car.kind, spec, car.tuning);
     clearShiftRequests();
-    if (!broken) startEngine(st);
+    bindFuel(car);
+    if (!broken && !isTankEmpty()) startEngine(st);
     // Ready to go: just press the gas
     if (manualChosen) st.gear = 1;
   } else if (boundTuning !== car.tuning) {
@@ -120,7 +131,18 @@ export function stepLocalDrivetrain(
   // CarAudio empties these every frame; with the sound off nobody does
   st.pendingCoughs = 0;
   st.pendingBlowOff = 0;
+  const missing = !broken && isSputtering(performance.now());
+  if (missing) {
+    input.throttle = 0;
+    if (!localDrive.dead) st.pendingCoughs = 1;
+  }
   stepEngine(st, spec, input, dt);
+  if (!broken) {
+    burnFuel(car, st, spec, massOf(car), ds.vFwd, ds.isDrifting || input.driveSlip > 0.35, dt);
+    if (isTankEmpty()) stopEngine(st);
+    // Refuelled, or the host has switched the consumption off
+    else if (st.mode === 'off') startEngine(st);
+  }
   countLocalPops(flushPops(car.id, st, spec, performance.now()));
 
   localDrive.manual = manual;
@@ -128,4 +150,10 @@ export function stepLocalDrivetrain(
   localDrive.force = st.driveForce;
   localDrive.traction = st.traction;
   localDrive.engineBrake = st.engineBrake;
+  localDrive.dead = missing || (!broken && st.mode === 'off');
+  if (localDrive.dead) {
+    localDrive.force = localDrive.traction = 0;
+    // Rolls on as if out of gear
+    localDrive.engineBrake = 0.15;
+  }
 }

@@ -26,6 +26,8 @@ import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/nav
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
+import { stationGoal } from '../../../fuel/stations';
 import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
@@ -178,8 +180,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const place = travelling ? undefined : places.find((p) => off(p) <= 12);
             const near = stopNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2, place ? off(place) : undefined);
             setStop(near);
+            const pump = near || place ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !travelling && !race.current) {
               if (place) navigateTo(place);
+              else if (pump) setGpsGoal(stationGoal(pump));
               else setGpsGoal({ ...point, name: 'Pinezka' });
             }
           }
@@ -366,6 +370,8 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   }
 
   drawStops(ctx, v.zoom, at, visible, free, label);
+  if (!getTravel().picking && !race) drawStations(ctx, v.zoom, at, visible, free, label);
+  else forgetStations();
   if (race) drawRace(ctx, race, v.zoom, at);
 
   for (const p of readMapPlayers(src)) {

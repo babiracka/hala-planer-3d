@@ -1,0 +1,123 @@
+.fuel-gauge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fuel-gauge.low {
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.fuel-gauge em {
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.fuel-bar,
+.fuel-progress {
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.3);
+}
+
+.fuel-bar {
+  width: 38px;
+  height: 6px;
+}
+
+.fuel-bar i,
+.fuel-progress i {
+  display: block;
+  height: 100%;
+  background: #4ade80;
+}
+
+.low .fuel-bar i {
+  background: #f59e0b;
+}
+
+/* No room in the phone's top bar: right below it */
+.fuel-mobile {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 46px);
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 61;
+}
+
+.fuel-prompt {
+  position: fixed;
+  left: 50%;
+  top: 112px;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+}
+
+.fuel-prompt.empty {
+  border-color: #ef4444;
+}
+
+.fuel-prompt kbd {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.fuel-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+}
+
+.fuel-hold {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #f59e0b;
+  color: #111827;
+  font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (pointer: coarse) {
+  .fuel-prompt {
+    z-index: 61;
+    top: calc(max(10px, env(safe-area-inset-top)) + 82px);
+    pointer-events: auto;
+  }
+}
+
+/* The open side panel owns the right edge */
+@media (min-width: 900px) {
+  .viewport-wrap:has(> .sidebar:not(.collapsed)) .fuel-prompt {
+    left: calc(50% - 200px);
+  }
+}

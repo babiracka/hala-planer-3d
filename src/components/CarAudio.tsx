@@ -38,6 +38,8 @@ import { isWorldFrozen } from '../photo/photoState';
  */
 
 const MAX_REMOTE_VOICES = 6;
+/** Fewer revs than a starter gives: the engine stands */
+const DEAD_RPM = 60;
 
 interface CarAudioProps {
   drivingCarId: string | null;
@@ -488,7 +490,11 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       for (let i = 0; i < MAX_REMOTE_VOICES; i++) {
         if (!nearIds[i]) break;
         const v = acquireVoice(pool, nearIds[i], false, ctx, mix, kindByIdRef.current);
-        if (v && v.st.mode === 'off' && !v.dying) startEngine(v.st);
+        if (!v || v.dying) continue;
+        // Out of fuel: its driver sends no revs at all, less than a starter gives
+        const sent = remoteMap.get(nearIds[i])?.engine;
+        if (sent && sent[1] < DEAD_RPM) stopEngine(v.st);
+        else if (v.st.mode === 'off') startEngine(v.st);
       }
     }
 

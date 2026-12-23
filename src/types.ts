@@ -86,6 +86,8 @@ export interface SceneObject {
   trailer?: TrailerState;
   /** Lifts only: height at rest (m, absent = 0). The live one while moving is getLiftHeight(id) in liftMotion.ts */
   liftHeight?: number;
+  /** Cars only: litres in the tank (absent = full). The one of the car driven here is in fuel/fuelState.ts */
+  fuel?: number;
 }
 
 /** Shared state of the car trailer. Write it only through `withTrailer` */
