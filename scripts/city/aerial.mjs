@@ -1,22 +1,44 @@
 /**
  * Aerial photo -> colours of roofs and ground, appended to finished tiles in public/city.
  *
- *   node scripts/city/aerial.mjs photo-folder public/city -19..-17 5..6 [--overlay]
+ *   node scripts/city/aerial.mjs sample public/city samples [i..i j..j | i_j ...]
+ *   node scripts/city/aerial.mjs apply public/city samples
+ *   node scripts/city/aerial.mjs overlay public/city folder i_j ...     (draws the outlines as sampled over the photo)
  *
- * Photo: orthophoto map of GUGiK (geoportal.gov.pl, 25 cm), fetched per tile into photo-folder, which does not
- * belong in the repository. Only the colours go into the tiles, everything else in them stays byte for byte.
- * Can be run again. `--overlay` draws the outlines it sampled into photo-folder/*.ppm.
+ * `sample` fetches the orthophoto map of GUGiK (geoportal.gov.pl) tile by tile, one request at a time, and keeps
+ * only colour histograms of every roof and area in `samples`, which does not belong in the repository. The photo
+ * itself is never written to disk. Stopped, it carries on where it was; tiles whose outlines changed are done again.
+ * `apply` works offline: it turns the histograms into colours and appends them, everything else in the tiles stays
+ * byte for byte. It can be run again, and a tile without samples keeps the colours it has.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
 import zlib from 'node:zlib';
+import sharp from 'sharp';
 import { HALL_LAT, HALL_LON, lonLatToHall } from '../../src/city/geo.ts';
-import { appendPhoto, AREA, B_HIDDEN, B_RAISED, decodeTile, encodeTile, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { appendPhoto, AREA, B_HIDDEN, B_RAISED, decodeTile, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 
-const [, , photoDir, cityDir, iRange, jRange, ...opts] = process.argv;
-const range = (s) => { const [a, b = a] = s.split('..').map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); };
+const [, , mode, cityDir, sampleDir, ...only] = process.argv;
 const WMS = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution';
-const T = TILE_SIZE, STEP = 0.25, MARGIN = 60, N = (T + 2 * MARGIN) / STEP; // photo grid: N x N, square with the tile
+const T = TILE_SIZE, STEP = 0.5, MARGIN = 60, N = (T + 2 * MARGIN) / STEP; // photo grid: N x N, square with the tile
+const PAUSE = 400; // ms between requests
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A tile, its bytes without the colours of an earlier run, and a mark of the outlines the samples belong to */
+function readTile(key) {
+  const raw = fs.readFileSync(path.join(cityDir, `${key}.bin`)), tile = decodeTile(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+  const coloured = [...tile.areas, ...tile.buildings].some((a) => a.photo !== undefined);
+  const plain = coloured ? raw.subarray(0, raw.length - 2 * (1 + tile.areas.length + tile.buildings.length)) : raw;
+  if (coloured && raw.readUInt16LE(plain.length) !== 0x4850) throw new Error(`${key}: colours are not the last section`);
+  const shape = [tile.areas.map((a) => [a.kind, a.rings]), tile.buildings.map((b) => [b.flags, b.height, b.minHeight, b.roofHeight, b.rings])];
+  return { key, tile, plain, hash: crypto.createHash('sha1').update(JSON.stringify(shape)).digest('hex') };
+}
+const allKeys = () => fs.readdirSync(cityDir).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4));
+const sampleFile = (key) => path.join(sampleDir, `${key}.gz`);
+const readSample = (key) => (fs.existsSync(sampleFile(key)) ? v8.deserialize(zlib.gunzipSync(fs.readFileSync(sampleFile(key)))) : null);
 
 // --- hall metres -> PUWG 1992 (EPSG:2180) -------------------------------------
 const RAD = Math.PI / 180, A = 6378137, E2 = 0.00669437999014, EP2 = E2 / (1 - E2);
@@ -39,61 +61,41 @@ function hallToLonLat(x, z) {
 }
 
 // --- photo --------------------------------------------------------------------
-/** 8 bit RGB(A) PNG without interlacing -> { w, h, ch, px } */
-function decodePng(d) {
-  let o = 8, w = 0, h = 0, ch = 3;
-  const idat = [];
-  while (o < d.length) {
-    const n = d.readUInt32BE(o), type = d.toString('latin1', o + 4, o + 8), c = d.subarray(o + 8, o + 8 + n);
-    if (type === 'IHDR') { w = c.readUInt32BE(0); h = c.readUInt32BE(4); ch = { 2: 3, 6: 4 }[c[9]]; if (c[8] !== 8 || !ch || c[12]) throw new Error('unexpected kind of PNG'); }
-    if (type === 'IDAT') idat.push(c);
-    o += n + 12;
-  }
-  const raw = zlib.inflateSync(Buffer.concat(idat)), row = w * ch, px = new Uint8Array(row * h);
-  for (let y = 0; y < h; y++) {
-    const f = raw[y * (row + 1)];
-    for (let i = 0; i < row; i++) {
-      const at = y * row + i, a = i >= ch ? px[at - ch] : 0, b = y ? px[at - row] : 0, c = y && i >= ch ? px[at - row - ch] : 0;
-      let p = 0;
-      if (f === 1) p = a; else if (f === 2) p = b; else if (f === 3) p = (a + b) >> 1;
-      else if (f === 4) { const q = a + b - c, [u, v, r] = [Math.abs(q - a), Math.abs(q - b), Math.abs(q - c)]; p = u <= v && u <= r ? a : v <= r ? b : c; }
-      px[at] = raw[y * (row + 1) + 1 + i] + p;
-    }
-  }
-  return { w, h, ch, px };
-}
-
-const stats = { downloadedMB: 0, downloadS: 0 };
 /** Photo of a tile and MARGIN around it, turned to the axes of the hall: N x N x RGB, index (iz * N + ix) * 3 */
-async function loadPhoto(i, j) {
-  const [x0, z0] = [i * T - MARGIN, j * T - MARGIN], S = T + 2 * MARGIN;
+async function loadPhoto(key) {
+  const [i, j] = key.split('_').map(Number), [x0, z0] = [i * T - MARGIN, j * T - MARGIN], S = T + 2 * MARGIN;
   const at = (x, z) => puwg(...hallToLonLat(x, z));
-  const [o, u, v, w] = [at(x0, z0), at(x0 + S, z0), at(x0, z0 + S), at(x0 + S, z0 + S)]; // straight to within centimetres
-  const e0 = Math.floor(Math.min(o[0], u[0], v[0], w[0])) - 1, n0 = Math.floor(Math.min(o[1], u[1], v[1], w[1])) - 1;
-  const size = Math.ceil(Math.max(o[0], u[0], v[0], w[0], e0 + o[1] - n0, e0 + u[1] - n0, e0 + v[1] - n0, e0 + w[1] - n0) - e0) + 1;
-  const file = path.join(photoDir, `${i}_${j}.png`), side = size / STEP;
-  if (!fs.existsSync(file)) {
-    const t0 = performance.now();
-    let data = null;
-    // A busy server answers with a white picture and HTTP 200: a real photo of this size takes megabytes
-    for (let n = 0; !data; n++) {
-      const res = await fetch(`${WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=Raster&STYLES=&CRS=EPSG:2180&BBOX=${[n0, e0, n0 + size, e0 + size]}&WIDTH=${side}&HEIGHT=${side}&FORMAT=image/png`);
-      const got = Buffer.from(await res.arrayBuffer());
-      if (res.ok && got.readUInt32BE(0) === 0x89504e47 && got.length > side * side * 0.2) data = got;
-      else if (n === 5) throw new Error(`photo ${i}_${j}: HTTP ${res.status}, ${got.length} B`);
-      else await new Promise((r) => setTimeout(r, 1500 * (n + 1)));
-    }
-    fs.writeFileSync(file, data);
-    stats.downloadedMB += data.length / 1e6; stats.downloadS += (performance.now() - t0) / 1000;
+  const c = [at(x0, z0), at(x0 + S, z0), at(x0, z0 + S), at(x0 + S, z0 + S)], [o, u, v] = c; // straight to within centimetres
+  const e0 = Math.floor(Math.min(...c.map((p) => p[0]))) - 1, n0 = Math.floor(Math.min(...c.map((p) => p[1]))) - 1;
+  const size = Math.ceil(Math.max(...c.map((p) => Math.max(p[0] - e0, p[1] - n0)))) + 1, side = size / STEP;
+  const url = `${WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=Raster&STYLES=&CRS=EPSG:2180&BBOX=${[n0, e0, n0 + size, e0 + size]}&WIDTH=${side}&HEIGHT=${side}&FORMAT=image/jpeg`;
+  for (let n = 0; ; n++) {
+    let why;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(60000) }), got = Buffer.from(await res.arrayBuffer());
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) why = `HTTP ${res.status}`;
+      else {
+        const { data, info } = await sharp(got).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        // A busy server answers with a white picture and HTTP 200
+        let white = 0;
+        for (let q = 0; q < data.length; q += 3 * 97) if (data[q] > 250 && data[q + 1] > 250 && data[q + 2] > 250) white++;
+        if (info.width !== side || info.channels !== 3) why = 'unexpected kind of picture';
+        else if (white > (data.length / (3 * 97)) * 0.5) why = 'white picture';
+        else {
+          const out = new Uint8Array(N * N * 3);
+          for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
+            const a = (ix + 0.5) / N, b = (iz + 0.5) / N;
+            const px = Math.floor((o[0] + (u[0] - o[0]) * a + (v[0] - o[0]) * b - e0) / STEP), py = Math.floor((n0 + size - o[1] - (u[1] - o[1]) * a - (v[1] - o[1]) * b) / STEP);
+            const q = (py * side + px) * 3, r = (iz * N + ix) * 3;
+            out[r] = data[q]; out[r + 1] = data[q + 1]; out[r + 2] = data[q + 2];
+          }
+          return { photo: out, bytes: got.length };
+        }
+      }
+    } catch (e) { why = e.message; }
+    if (n === 5) throw new Error(why);
+    await sleep(2000 * 2 ** n);
   }
-  const png = decodePng(fs.readFileSync(file)), out = new Uint8Array(N * N * 3);
-  for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
-    const a = (ix + 0.5) / N, b = (iz + 0.5) / N;
-    const px = Math.floor((o[0] + (u[0] - o[0]) * a + (v[0] - o[0]) * b - e0) / STEP), py = Math.floor((n0 + size - o[1] - (u[1] - o[1]) * a - (v[1] - o[1]) * b) / STEP);
-    const q = (py * png.w + px) * png.ch, r = (iz * N + ix) * 3;
-    out[r] = png.px[q]; out[r + 1] = png.px[q + 1]; out[r + 2] = png.px[q + 2];
-  }
-  return out;
 }
 
 // --- sampling -------------------------------------------------------------------
@@ -115,68 +117,155 @@ const lum = (r, g, b) => r * 0.3 + g * 0.59 + b * 0.11;
 /** Shadows on this photo: dark and bluish */
 const shaded = (r, g, b) => lum(r, g, b) < 66 || (lum(r, g, b) < 112 && b > r * 1.03);
 
-/** Of a roof only the tiled part, if there is a fair share of it: that is what one sees from the street */
-function tiles(list) {
-  const out = [];
-  for (let i = 0; i < list.length; i += 3) if (list[i] > list[i + 1] * 1.22 && list[i] > list[i + 2] * 1.22) out.push(list[i], list[i + 1], list[i + 2]);
-  return out.length > list.length * 0.25 ? out : list;
+/** Colour histogram of photo cells: { k: bin, n: cells in it, c: their mean colour }, all filters come later */
+const Q = 10, W = 26;
+function histogram(photo, cells) {
+  const bins = new Map();
+  for (const q of cells) {
+    const [r, g, b] = [photo[q * 3], photo[q * 3 + 1], photo[q * 3 + 2]];
+    if (r > 253 && g > 253 && b > 253) continue; // no photo here
+    const k = (Math.floor(r / Q) * W + Math.floor(g / Q)) * W + Math.floor(b / Q);
+    let s = bins.get(k);
+    if (!s) bins.set(k, (s = [0, 0, 0, 0]));
+    s[0]++; s[1] += r; s[2] += g; s[3] += b;
+  }
+  const h = { k: new Uint16Array(bins.size), n: new Uint32Array(bins.size), c: new Uint8Array(bins.size * 3) };
+  let i = 0;
+  for (const [k, s] of bins) { h.k[i] = k; h.n[i] = s[0]; for (let a = 0; a < 3; a++) h.c[i * 3 + a] = Math.round(s[a + 1] / s[0]); i++; }
+  return h;
 }
 
-/** Of paved ground only what is not green: trees over a square are not its colour */
-function paved(list) {
-  const out = [];
-  for (let i = 0; i < list.length; i += 3) {
-    const [r, g, b] = [0, 1, 2].map((k) => (list[i + k] - HAZE[k]) * GAIN[k]);
-    if (g < r * 0.95 || g < b * 1.15) out.push(list[i], list[i + 1], list[i + 2]);
+/**
+ * The photo is not a true orthophoto: roofs lean away from the point under the plane. How far per metre of height,
+ * around a place in the tile: the shift with which the outlines hold the most roof tiles and the least shadow
+ * and sunlit wall. Null where the buildings do not tell.
+ */
+function findLean(photo, buildings, cx, cz) {
+  const far = (b) => Math.hypot(b.rings[0][0] - cx, b.rings[0][1] - cz);
+  const tall = buildings.filter((b) => !(b.flags & B_HIDDEN) && b.minHeight === 0 && b.height > 5.5 && Math.abs(b.rings[0][0]) < T / 2 && Math.abs(b.rings[0][1]) < T / 2)
+    .sort((p, q) => (q.height > 8) - (p.height > 8) || far(p) - far(q)).slice(0, 45);
+  if (tall.length < 6) return null;
+  const kind = (i) => { const [r, g, b] = [photo[i * 3], photo[i * 3 + 1], photo[i * 3 + 2]]; return shaded(r, g, b) || lum(r, g, b) > 200 ? -1 : r > g * 1.25 && r > b * 1.25 ? 1 : 0; };
+  const score = (u, v) => {
+    let sum = 0, n = 0;
+    for (const b of tall) { const h = b.height + b.roofHeight / 2; scan(b.rings, u * h, v * h, (i) => { n++; sum += kind(i); }, 2); }
+    return sum / (n || 1);
+  };
+  const straight = score(0, 0);
+  let best = [straight, 0, 0];
+  for (const [span, step] of [[0.6, 0.1], [0.075, 0.025]]) {
+    const [, u0, v0] = best;
+    for (let u = u0 - span; u <= u0 + span + 1e-9; u += step) for (let v = v0 - span; v <= v0 + span + 1e-9; v += step) if (Math.hypot(u, v) < 0.55) { const s = score(u, v); if (s > best[0] + 1e-9) best = [s, u, v]; }
   }
-  return out;
+  return best[0] - straight > 0.03 ? { u: best[1], v: best[2] } : null;
 }
+
+function sampleTile({ key, tile, hash }, photo) {
+  const found = [-T / 4, T / 4].flatMap((x) => [-T / 4, T / 4].map((z) => findLean(photo, tile.buildings, x, z)));
+  const sure = found.filter(Boolean), mean = (k) => sure.reduce((s, l) => s + l[k], 0) / (sure.length || 1);
+  const leans = found.map((l) => l ?? { u: mean('u'), v: mean('v') });
+  // What one sees at each point of the ground: which area, or something else on top
+  const top = new Int16Array(N * N).fill(-1);
+  tile.areas.forEach((a, k) => scan(a.rings, 0, 0, (q) => { top[q] = k; }));
+  const roofs = tile.buildings.map((b) => {
+    const lean = leans[(b.rings[0][0] > 0 ? 2 : 0) + (b.rings[0][1] > 0 ? 1 : 0)], h = b.height + b.roofHeight / 2, [dx, dz] = [lean.u * h, lean.v * h], cells = [];
+    if (!(b.flags & B_HIDDEN)) scan(b.rings, dx, dz, (q) => cells.push(q));
+    for (let k = 0; k <= 4; k++) scan(b.rings, (dx * k) / 4, (dz * k) / 4, (q) => { top[q] = -1; });
+    return cells;
+  });
+  // Streets hide the ground; the middle of the paved ones shows how this photo renders a known grey
+  const road = [], strip = (p, half, fn) => {
+    for (let k = 2; k < p.length; k += 2) {
+      const [ax, az, bx, bz] = p.slice(k - 2, k + 2), len = Math.hypot(bx - ax, bz - az) || 1, [nx, nz] = [(-(bz - az) / len) * half, ((bx - ax) / len) * half];
+      scan([[ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, ax - nx, az - nz]], 0, 0, fn);
+    }
+  };
+  for (const l of tile.lines) if (l.kind >= LINE.residential && l.pave === PAVE.asphalt) strip(l.pts, l.width / 4, (q) => { if (top[q] !== -1 || !tile.areas.length) road.push(q); });
+  for (const l of [...tile.lines, ...tile.decks]) if (l.kind !== LINE.stream) strip(l.pts, l.width / 2 + 0.5, (q) => { top[q] = -1; });
+  const areas = tile.areas.map(() => []), [lo, hi] = [MARGIN / STEP, N - MARGIN / STEP];
+  for (let z = lo; z < hi; z++) for (let x = lo; x < hi; x++) { const k = top[z * N + x]; if (k >= 0) areas[k].push(z * N + x); }
+  const h = (cells) => histogram(photo, cells);
+  return { key, hash, leans, sure: sure.length, road: h(road), roofs: roofs.map(h), areas: areas.map(h) };
+}
+
+/** To look at: outlines on the ground (blue) and moved to where the roofs are on the photo (yellow) */
+async function overlay() {
+  fs.mkdirSync(sampleDir, { recursive: true });
+  for (const key of only) {
+    const { photo } = await loadPhoto(key), t = readTile(key), { leans } = sampleTile(t, photo), img = Buffer.from(photo);
+    const dot = (x, z, c) => { const [ix, iz] = [Math.floor(cellOf(x)), Math.floor(cellOf(z))]; if (ix >= 0 && iz >= 0 && ix < N && iz < N) img.set(c, (iz * N + ix) * 3); };
+    for (const b of t.tile.buildings) if (!(b.flags & B_HIDDEN)) for (const r of b.rings) for (let a = 0, k = r.length - 2; a < r.length; k = a, a += 2) for (let s = 0; s <= 1; s += 0.004) {
+      const [x, z] = [r[k] + (r[a] - r[k]) * s, r[k + 1] + (r[a + 1] - r[k + 1]) * s], lean = leans[(r[0] > 0 ? 2 : 0) + (r[1] > 0 ? 1 : 0)];
+      dot(x, z, [0, 90, 255]); dot(x + lean.u * b.height, z + lean.v * b.height, [255, 255, 0]);
+    }
+    await sharp(img, { raw: { width: N, height: N, channels: 3 } }).jpeg().toFile(path.join(sampleDir, `${key}.jpg`));
+    await sleep(PAUSE);
+  }
+}
+
+async function sample() {
+  fs.mkdirSync(sampleDir, { recursive: true });
+  let keys = allKeys();
+  if (only[0]?.includes('..')) { const [[a, b], [c, d]] = only.map((s) => s.split('..').map(Number)); keys = keys.filter((k) => { const [i, j] = k.split('_').map(Number); return i >= a && i <= b && j >= c && j <= d; }); }
+  else if (only.length) keys = only;
+  const todo = keys.map(readTile).filter((t) => t.tile.areas.length + t.tile.buildings.length && readSample(t.key)?.hash !== t.hash).map((t) => t.key);
+  console.log(`${todo.length} of ${keys.length} tiles to do`);
+  const t0 = performance.now(), sum = { done: 0, failed: [], MB: 0, waitS: 0, sampleS: 0 };
+  // The next photo is on its way while a tile is being worked on, never more than one at a time
+  const get = async (key) => { const t = performance.now(); try { return { key, ...(await loadPhoto(key)), s: (performance.now() - t) / 1000 }; } catch (e) { return { key, error: e.message }; } };
+  let next = todo.length ? get(todo[0]) : null;
+  for (let n = 0; n < todo.length; n++) {
+    const got = await next;
+    await sleep(PAUSE);
+    next = n + 1 < todo.length ? get(todo[n + 1]) : null;
+    if (got.error) { sum.failed.push(got.key); console.log(`${got.key}: ${got.error}`); continue; }
+    const t = performance.now(), s = sampleTile(readTile(got.key), got.photo);
+    fs.writeFileSync(`${sampleFile(got.key)}.part`, zlib.gzipSync(v8.serialize(s), { level: 4 }));
+    fs.renameSync(`${sampleFile(got.key)}.part`, sampleFile(got.key));
+    sum.done++; sum.MB += got.bytes / 1e6; sum.waitS += got.s; sum.sampleS += (performance.now() - t) / 1000;
+    const spent = (performance.now() - t0) / 1000;
+    console.log(`${got.key}: ${n + 1}/${todo.length}, leans ${s.sure}/4 ${s.leans.map((l) => `${l.u.toFixed(2)}/${l.v.toFixed(2)}`).join(' ')}, photo ${got.s.toFixed(1)} s, ${Math.round(((spent / (n + 1)) * (todo.length - n - 1)) / 60)} min left`);
+    // Leave room for other work on this machine
+    while (os.loadavg()[0] > 12) await sleep(15000);
+  }
+  console.log({ ...sum, totalS: (performance.now() - t0) / 1000 });
+}
+
+// --- colours --------------------------------------------------------------------
+/** Bins of one or more histograms as rows: n, r, g, b */
+const rows = (hs) => hs.flatMap((h) => Array.from(h.n, (n, i) => [n, h.c[i * 3], h.c[i * 3 + 1], h.c[i * 3 + 2]]));
+const count = (list) => list.reduce((s, r) => s + r[0], 0);
+
+/** Of a roof only the tiled part, if there is a fair share of it: that is what one sees from the street */
+function tiled(list) {
+  const out = list.filter(([, r, g, b]) => r > g * 1.22 && r > b * 1.22);
+  return count(out) > count(list) * 0.25 ? out : list;
+}
+/** Of paved ground only what is not green: trees over a square are not its colour */
+const paved = (list) => list.filter(([, ...c]) => { const [r, g, b] = c.map((v, k) => (v - HAZE[k]) * GAIN[k]); return g < r * 0.95 || g < b * 1.15; });
 
 /**
  * Typical colour of a set of pixels: the fullest cell of a coarse colour histogram (with its neighbours), and
  * the mean of what lies there. Chimneys, dormers and what is left of shadows end up in other cells.
  */
 function typical(list, least) {
-  const Q = 20, W = 14, bins = new Map();
+  const C = 20, V = 14, bins = new Map();
   let kept = 0;
-  for (let i = 0; i < list.length; i += 3) {
-    const [r, g, b] = [list[i], list[i + 1], list[i + 2]];
+  for (const [n, r, g, b] of list) {
     if (shaded(r, g, b)) continue;
-    kept++;
-    const k = Math.floor(r / Q) * W * W + Math.floor(g / Q) * W + Math.floor(b / Q), c = bins.get(k) ?? [0, 0, 0, 0];
-    c[0]++; c[1] += r; c[2] += g; c[3] += b;
+    kept += n;
+    const k = (Math.floor(r / C) * V + Math.floor(g / C)) * V + Math.floor(b / C), c = bins.get(k) ?? [0, 0, 0, 0];
+    c[0] += n; c[1] += r * n; c[2] += g * n; c[3] += b * n;
     bins.set(k, c);
   }
   if (kept < least) return null;
   let best = null;
   for (const k of bins.keys()) {
     const s = [0, 0, 0, 0];
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) bins.get(k + a * W * W + b * W + c)?.forEach((v, i) => (s[i] += v));
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) bins.get(k + (a * V + b) * V + c)?.forEach((v, i) => (s[i] += v));
     if (!best || s[0] > best[0]) best = s;
   }
   return best.slice(1).map((v) => v / best[0]);
-}
-
-/**
- * The photo is not a true orthophoto: roofs lean away from the point under the plane. How far per metre of height,
- * around a place in the tile: the shift with which the outlines hold the most roof tiles and the least shadow
- * and sunlit wall.
- */
-function findLean(photo, buildings, cx, cz) {
-  const far = (b) => Math.hypot(b.rings[0][0] - cx, b.rings[0][1] - cz);
-  const tall = buildings.filter((b) => !(b.flags & B_HIDDEN) && b.minHeight === 0 && b.height > 8 && Math.abs(b.rings[0][0]) < T / 2 && Math.abs(b.rings[0][1]) < T / 2).sort((p, q) => far(p) - far(q)).slice(0, 45);
-  const kind = (i) => { const [r, g, b] = [photo[i * 3], photo[i * 3 + 1], photo[i * 3 + 2]]; return shaded(r, g, b) || lum(r, g, b) > 200 ? -1 : r > g * 1.25 && r > b * 1.25 ? 1 : 0; };
-  const score = (u, v) => {
-    let sum = 0, n = 0;
-    for (const b of tall) { const h = b.height + b.roofHeight / 2; scan(b.rings, u * h, v * h, (i) => { if (i & 1) return; n++; sum += kind(i); }, 4); }
-    return sum / (n || 1);
-  };
-  let best = [-Infinity, 0, 0];
-  for (const [span, step] of [[0.7, 0.1], [0.075, 0.025]]) {
-    const [, u0, v0] = best;
-    for (let u = u0 - span; u <= u0 + span + 1e-9; u += step) for (let v = v0 - span; v <= v0 + span + 1e-9; v += step) { const s = score(u, v); if (s > best[0]) best = [s, u, v]; }
-  }
-  return { u: best[1], v: best[2], score: best[0], straight: score(0, 0) };
 }
 
 /**
@@ -194,76 +283,53 @@ function pack(c, chroma = CHROMA) {
   return Math.max(1, (Math.round(r / 8.226) << 11) | (Math.round(g / 4.048) << 5) | Math.round(b / 8.226));
 }
 
-// --- tiles ----------------------------------------------------------------------
-fs.mkdirSync(photoDir, { recursive: true });
-const done = [];
-const keys = range(iRange).flatMap((i) => range(jRange).map((j) => [i, j]));
-const photos = [];
-for (const [i, j] of keys) photos.push(await loadPhoto(i, j)); // one at a time, see above
-const t0 = performance.now();
-keys.forEach(([i, j], n) => {
-  const photo = photos[n], file = path.join(cityDir, `${i}_${j}.bin`), raw = fs.readFileSync(file);
-  const tile = decodeTile(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
-  const plain = raw.subarray(0, encodeTile(tile).length); // without the colours of an earlier run
-  const leans = [-T / 4, T / 4].flatMap((x) => [-T / 4, T / 4].map((z) => findLean(photo, tile.buildings, x, z)));
-  const leanAt = (b) => leans[(b.rings[0][0] > 0 ? 2 : 0) + (b.rings[0][1] > 0 ? 1 : 0)];
-  const px = (list) => (q) => list.push(photo[q * 3], photo[q * 3 + 1], photo[q * 3 + 2]);
-  // What one sees at each point of the ground: which area, or something else on top
-  const top = new Int16Array(N * N).fill(-1);
-  tile.areas.forEach((a, k) => scan(a.rings, 0, 0, (q) => { top[q] = k; }));
-  const roofs = tile.buildings.map((b) => {
-    const lean = leanAt(b), [dx, dz] = [lean.u * (b.height + b.roofHeight / 2), lean.v * (b.height + b.roofHeight / 2)], list = [];
-    if (!(b.flags & B_HIDDEN)) scan(b.rings, dx, dz, px(list));
-    for (let k = 0; k <= 4; k++) scan(b.rings, (dx * k) / 4, (dz * k) / 4, (q) => { top[q] = -1; });
-    return typical(tiles(list), 40);
-  });
-  for (const l of [...tile.lines, ...tile.decks]) {
-    if (l.kind === LINE.stream) continue;
-    for (let k = 2; k < l.pts.length; k += 2) {
-      const [ax, az, bx, bz] = l.pts.slice(k - 2, k + 2), len = Math.hypot(bx - ax, bz - az) || 1, w = l.width / 2 + 0.5, [nx, nz] = [(-(bz - az) / len) * w, ((bx - ax) / len) * w];
-      scan([[ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, ax - nx, az - nz]], 0, 0, (q) => { top[q] = -1; });
+/** Areas are cut at the edges of tiles: the pieces of one lawn share their pixels, or a seam would show */
+function joinAreas(tiles) {
+  const root = new Map(), find = (a) => { while (root.get(a) !== a) { root.set(a, root.get(root.get(a))); a = root.get(a); } return a; };
+  for (const t of tiles.values()) for (const a of t.tile.areas) root.set(a, a);
+  const H = T / 2 - 0.05, near = (r, axis, side) => { const s = []; for (let i = 0; i < r.length; i += 2) if (r[i + axis] * side > H) s.push(r[i + 1 - axis]); return s.length > 1 ? [Math.min(...s), Math.max(...s)] : null; };
+  for (const [key, a] of tiles) for (const [di, dj] of [[1, 0], [0, 1]]) {
+    const [i, j] = key.split('_').map(Number), b = tiles.get(`${i + di}_${j + dj}`), axis = di ? 0 : 1;
+    if (!b) continue;
+    const there = b.tile.areas.map((q) => [q, near(q.rings[0], axis, -1)]).filter(([, f]) => f);
+    for (const p of a.tile.areas) {
+      const e = near(p.rings[0], axis, 1);
+      if (e) for (const [q, f] of there) if (q.kind === p.kind && Math.min(e[1], f[1]) - Math.max(e[0], f[0]) >= 2) root.set(find(q), find(p));
     }
   }
-  const areas = tile.areas.map(() => []);
-  for (let q = 0; q < top.length; q++) {
-    const k = top[q], x = q % N, z = Math.floor(q / N);
-    if (k >= 0 && x >= MARGIN / STEP && z >= MARGIN / STEP && x < N - MARGIN / STEP && z < N - MARGIN / STEP) px(areas[k])(q);
-  }
-  done.push({ i, j, file, plain, tile, roofs, areas, group: areas.map((_, k) => ({ tile: n, k })) });
-  console.log(`${i}_${j}: lean per m ${leans.map((l) => `${l.u.toFixed(2)}/${l.v.toFixed(2)} (${l.straight.toFixed(2)} -> ${l.score.toFixed(2)})`).join(' ')}, roofs ${roofs.filter(Boolean).length} of ${tile.buildings.filter((b) => !(b.flags & B_HIDDEN)).length}`);
-  if (opts.includes('--overlay')) {
-    const img = Buffer.from(photo);
-    const dot = (x, z, c) => { const [ix, iz] = [Math.floor(cellOf(x)), Math.floor(cellOf(z))]; if (ix >= 0 && iz >= 0 && ix < N && iz < N) img.set(c, (iz * N + ix) * 3); };
-    for (const b of tile.buildings) if (!(b.flags & B_HIDDEN)) for (const r of b.rings) for (let a = 0, k = r.length - 2; a < r.length; k = a, a += 2) for (let s = 0; s <= 1; s += 0.004) {
-      const [x, z] = [r[k] + (r[a] - r[k]) * s, r[k + 1] + (r[a + 1] - r[k + 1]) * s];
-      dot(x, z, [0, 90, 255]); dot(x + leanAt(b).u * b.height, z + leanAt(b).v * b.height, [255, 255, 0]);
-    }
-    fs.writeFileSync(path.join(photoDir, `${i}_${j}.ppm`), Buffer.concat([Buffer.from(`P6 ${N} ${N} 255\n`), img]));
-  }
-});
-// Areas are cut at the edges of tiles: the pieces of one lawn share their pixels, or a seam would show
-const H = T / 2 - 0.05, near = (r, axis, side) => { const s = []; for (let i = 0; i < r.length; i += 2) if (r[i + axis] * side > H) s.push(r[i + 1 - axis]); return s.length > 1 ? [Math.min(...s), Math.max(...s)] : null; };
-for (const a of done) for (const [di, dj] of [[1, 0], [0, 1]]) {
-  const b = done.find((t) => t.i === a.i + di && t.j === a.j + dj);
-  if (!b) continue;
-  a.tile.areas.forEach((p, k) => {
-    const e = near(p.rings[0], di ? 0 : 1, 1);
-    if (e) b.tile.areas.forEach((q, m) => {
-      const f = q.kind === p.kind && near(q.rings[0], di ? 0 : 1, -1);
-      if (!f || Math.min(e[1], f[1]) - Math.max(e[0], f[0]) < 2 || a.areas[k] === b.areas[m]) return;
-      const [one, two] = [a.areas[k], b.areas[m]], both = one.concat(two);
-      for (const t of done) t.areas.forEach((l, s) => { if (l === one || l === two) t.areas[s] = both; });
-    });
-  });
+  return find;
 }
+
 const HARD = new Set([AREA.built, AREA.parking, AREA.plaza]);
-for (const t of done) {
-  const areas = t.tile.areas.map((a, k) => (a.kind === AREA.water || a.kind === AREA.bridge ? 0 : HARD.has(a.kind) ? pack(typical(paved(t.areas[k]), 60), 1) : pack(typical(t.areas[k], 60))));
-  const out = appendPhoto(t.plain, areas, t.tile.buildings.map((b, k) => (b.flags & B_RAISED ? 0 : pack(t.roofs[k]))));
-  fs.writeFileSync(t.file, out);
-  console.log(`${t.i}_${t.j}: ${t.plain.length} -> ${out.length} B, areas ${areas.filter(Boolean).length} of ${areas.length}`);
+function apply() {
+  const tiles = new Map();
+  let stale = 0;
+  for (const key of allKeys()) {
+    const t = readTile(key), s = readSample(key);
+    if (s && s.hash === t.hash) tiles.set(key, { ...t, s }); else if (s) stale++;
+  }
+  const find = joinAreas(tiles), pieces = new Map();
+  for (const t of tiles.values()) t.tile.areas.forEach((a, k) => { const r = find(a); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push(t.s.areas[k]); });
+  const colour = new Map();
+  for (const [r, hs] of pieces) {
+    if (r.kind === AREA.water || r.kind === AREA.bridge) continue;
+    colour.set(r, HARD.has(r.kind) ? pack(typical(paved(rows(hs)), 15), 1) : pack(typical(rows(hs), 15)));
+  }
+  const sum = { tiles: 0, stale, areas: 0, ofAreas: 0, roofs: 0, ofRoofs: 0, grownB: 0 };
+  for (const t of tiles.values()) {
+    const areas = t.tile.areas.map((a) => colour.get(find(a)) ?? 0);
+    const roofs = t.tile.buildings.map((b, k) => (b.flags & (B_RAISED | B_HIDDEN) ? 0 : pack(typical(tiled(rows([t.s.roofs[k]])), 10))));
+    const out = appendPhoto(t.plain, areas, roofs);
+    fs.writeFileSync(path.join(cityDir, `${t.key}.bin`), out);
+    sum.tiles++; sum.areas += areas.filter(Boolean).length; sum.ofAreas += areas.length; sum.roofs += roofs.filter(Boolean).length; sum.ofRoofs += roofs.length; sum.grownB += out.length - t.plain.length;
+  }
+  // A new stamp, so that browsers fetch the tiles again
+  const index = path.join(cityDir, 'index.json');
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/"v":"[^"]*"/, `"v":"${Date.now().toString(36)}"`));
+  console.log(sum);
 }
-// A new stamp, so that browsers fetch the tiles again
-const index = path.join(cityDir, 'index.json');
-fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/"v":"[^"]*"/, `"v":"${Date.now().toString(36)}"`));
-console.log({ ...stats, sampleS: +((performance.now() - t0) / 1000).toFixed(1) });
+
+if (mode === 'sample') await sample();
+else if (mode === 'overlay') await overlay();
+else if (mode === 'apply') apply();
+else throw new Error('sample or apply?');
