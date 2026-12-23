@@ -1,5 +1,7 @@
 import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClock } from '../traffic/trafficSim';
 import { applyHostFuel, enterFuelRoom, isFuelOn, leaveFuelRoom, subscribeFuel } from '../fuel/fuelSettings';
+import { applyPoliceRows, sanitizePoliceRows, takePoliceRows } from '../police/policeNet';
+import { applyHostPolice, enterPoliceRoom, isPoliceOn, leavePoliceRoom, subscribePolice } from '../police/policeSettings';
 import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
 import { RaceHost, readRaceState } from '../race/engine';
 import type { RaceAction, RaceState } from '../race/types';
@@ -364,8 +366,8 @@ export function buildRoomShareUrl(roomCode: string): string {
   return url.toString();
 }
 
-/** Time and weather for the room, and whether its cars use fuel */
-const hostEnv = () => ({ ...getEnvStatePayload(), fuel: isFuelOn() });
+/** Time and weather for the room, and whether its cars use fuel and there is police */
+const hostEnv = () => ({ ...getEnvStatePayload(), fuel: isFuelOn(), police: isPoliceOn() });
 
 /**
  * Multiplayer manager. A room is in one of two places:
@@ -467,6 +469,7 @@ export class MultiplayerManager {
     this.trafficHeartbeat = setInterval(sendTraffic, 4000);
     this.trafficUnsub = subscribeTraffic(sendTraffic);
     this.fuelUnsub = subscribeFuel(send);
+    this.policeUnsub = subscribePolice(send);
     this.startTraffic();
   }
 
@@ -474,6 +477,7 @@ export class MultiplayerManager {
   private trafficTimer: ReturnType<typeof setInterval> | null = null;
   private trafficUnsub: (() => void) | null = null;
   private fuelUnsub: (() => void) | null = null;
+  private policeUnsub: (() => void) | null = null;
 
   private hostTraffic(): WireMessage {
     return { type: 'traffic', clock: trafficClock(), on: isTrafficOn() };
@@ -482,7 +486,7 @@ export class MultiplayerManager {
   /** Tells the others about the cars we decide about; a guest starts once the host has shown it knows of traffic */
   private startTraffic(): void {
     this.trafficTimer ??= setInterval(() => {
-      const cars = this.localPeerId ? takeReports(this.localPeerId) : [];
+      const cars = this.localPeerId ? [...takePoliceRows(), ...takeReports(this.localPeerId)].slice(0, 40) : [];
       if (!cars.length) return;
       if (this.isHost) this.broadcastFromHost({ type: 'traffic', cars });
       else if (this.hostConn?.open) this.hostConn.send({ type: 'traffic', cars } satisfies WireMessage);
@@ -497,6 +501,8 @@ export class MultiplayerManager {
     this.trafficUnsub = null;
     this.fuelUnsub?.();
     this.fuelUnsub = null;
+    this.policeUnsub?.();
+    this.policeUnsub = null;
     setTrafficClock(null);
   }
 
@@ -696,6 +702,7 @@ export class MultiplayerManager {
     this.roomCode = code;
     enterTrafficRoom(code, true);
     enterFuelRoom(code, true);
+    enterPoliceRoom(true);
     this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
     if (resume) {
       this.reconnectDeadline = Date.now() + HOST_RECLAIM_MS;
@@ -742,6 +749,7 @@ export class MultiplayerManager {
     this.roomCode = code;
     enterTrafficRoom(code, false);
     enterFuelRoom(code, false);
+    enterPoliceRoom(false);
     this.localNickname = nickname.trim() || 'Gracz';
     if (opts?.resume) {
       this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
@@ -1025,6 +1033,7 @@ export class MultiplayerManager {
     clearHostEnvState();
     leaveTrafficRoom();
     leaveFuelRoom();
+    leavePoliceRoom();
     this.damageHandler?.onRoleChange(null);
     this.clearRetryTimers();
     this.teardownPeer(destroyDelayMs);
@@ -1273,11 +1282,13 @@ export class MultiplayerManager {
       this.leaderOff?.();
       enterTrafficRoom(this.roomCode, false);
       enterFuelRoom(this.roomCode, false);
+      enterPoliceRoom(false);
       return;
     }
     adoptHostEnvState();
     enterTrafficRoom(this.roomCode, true);
     enterFuelRoom(this.roomCode, true);
+    enterPoliceRoom(true);
     const send = (msg: WireMessage) => {
       if (this.hostConn?.open) this.hostConn.send(msg);
     };
@@ -1285,6 +1296,7 @@ export class MultiplayerManager {
     const timer = window.setInterval(sendEnv, 4000);
     const envUnsub = onEnvSettingsChange(sendEnv);
     const fuelUnsub = subscribeFuel(sendEnv);
+    const policeUnsub = subscribePolice(sendEnv);
     const trafficUnsub = subscribeTraffic(() => send({ type: 'traffic', on: isTrafficOn() }));
     this.leaderOff = () => {
       this.leaderOff = null;
@@ -1292,6 +1304,7 @@ export class MultiplayerManager {
       envUnsub();
       trafficUnsub();
       fuelUnsub();
+      policeUnsub();
     };
   }
 
@@ -1530,9 +1543,11 @@ export class MultiplayerManager {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       // Only the cars: the clock and the switch are the host's own
       const cars = sanitizeReports(msg.cars);
-      if (!cars.length || !isTrafficOn()) return;
+      const police = sanitizePoliceRows(msg.cars);
+      if (!(cars.length || police.length) || !isTrafficOn()) return;
       applyReports(cars);
-      this.broadcastFromHost({ type: 'traffic', cars }, senderId);
+      applyPoliceRows(police);
+      this.broadcastFromHost({ type: 'traffic', cars: [...cars, ...police] }, senderId);
     } else if (msg.type === 'chat') {
       if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
     } else if (msg.type === 'lap_update') {
@@ -1898,11 +1913,15 @@ export class MultiplayerManager {
       if (!this.leaderOff) {
         applyHostEnvState(msg.env);
         applyHostFuel(msg.env);
+        applyHostPolice(msg.env);
       }
     } else if (msg.type === 'traffic') {
       if (typeof msg.clock === 'number' && Number.isFinite(msg.clock) && msg.clock > 0 && msg.clock < 1e11) setTrafficClock(msg.clock);
       if (typeof msg.on === 'boolean') applyHostTraffic(msg.on);
-      if (msg.cars !== undefined) applyReports(sanitizeReports(msg.cars));
+      if (msg.cars !== undefined) {
+        applyReports(sanitizeReports(msg.cars));
+        applyPoliceRows(sanitizePoliceRows(msg.cars));
+      }
       this.startTraffic();
     } else if (msg.type === 'layout') {
       // Defensive: never go back to an older revision

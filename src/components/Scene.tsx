@@ -95,6 +95,8 @@ import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
+import { policeHolds, reportPlayerHit } from '../police/police';
+import { PolicePosts } from '../police/PolicePosts';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -537,7 +539,7 @@ function reportCarImpact(
   applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
 
   const otherId = ds.impactOtherId;
-  if (!otherId || otherId.startsWith('traffic:') || otherId.startsWith('rail:')) return;
+  if (!otherId || otherId.startsWith('traffic:') || otherId.startsWith('police:') || otherId.startsWith('rail:')) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
   const remote = remoteCars?.get(otherId);
@@ -1690,8 +1692,8 @@ const WalkthroughController: React.FC<{
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
-      // Framing a picture: the car brakes to a stop, whatever the pedals say
-      if (photo.active) {
+      // Framing a picture, or being written a ticket: the car brakes to a stop, whatever the pedals say
+      if (photo.active || policeHolds()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -1968,7 +1970,11 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
-        if (ds.impactOtherId?.startsWith('traffic:')) hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
+        if (ds.impactOtherId?.startsWith('traffic:')) {
+          reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
+          hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
+        }
+        else if (ds.impactOtherId?.startsWith('police:')) reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
@@ -2829,6 +2835,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <FuelStations />
       <Transit />
       <TrafficSignals />
+      <PolicePosts />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights
