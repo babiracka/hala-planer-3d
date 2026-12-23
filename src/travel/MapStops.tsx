@@ -1,5 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from 'react';
-import type { MapRace } from '../race/RaceMap';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { isStopOpen, STOPS, stopColor, stopIcon, type Stop } from './stops';
 import { StopIcon } from './TravelHud';
 import { getTravel, setTravel, subscribeTravel, travelTo } from './travel';
@@ -45,50 +44,32 @@ export function drawStops(
   }
 }
 
-/** Tapping a stop on the big map: its name and, for somebody standing at another stop, the way there */
+/** The drawn stop closest to a point of the map (CSS px from its corner) */
+export function stopNear(x: number, y: number, reach = REACH): Stop | null {
+  let best = reach;
+  let found: Stop | null = null;
+  for (const d of drawn) {
+    const off = Math.hypot(d.x - x, d.y - y);
+    if (off < best) { best = off; found = d.stop; }
+  }
+  return found;
+}
+
+/** The stop tapped on the big map: its name and, for somebody standing at another stop, the way there */
 export const MapStops: React.FC<{
-  canvas: RefObject<HTMLCanvasElement>;
-  race: MutableRefObject<MapRace | null>;
+  stop: Stop | null;
   localPeerId: string | null;
   /** Opened from the list of stops */
   picking: boolean;
+  onNavigate: (stop: Stop) => void;
   onClose: () => void;
-}> = ({ canvas, race, localPeerId, picking, onClose }) => {
-  const [stop, setStop] = useState<Stop | null>(null);
+}> = ({ stop, localPeerId, picking, onNavigate, onClose }) => {
   const { at, blocked } = useSyncExternalStore(subscribeTravel, getTravel);
-
   useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    let tap: { id: number; x: number; y: number } | null = null;
-    const onDown = (e: PointerEvent) => {
-      // Laying out a race course, a tap adds a gate
-      tap = !tap && e.isPrimary && e.button === 0 && !race.current?.add ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
-    };
-    const onUp = (e: PointerEvent) => {
-      const from = tap;
-      tap = null;
-      if (!from || e.type !== 'pointerup' || from.id !== e.pointerId || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 6) return;
-      const r = el.getBoundingClientRect();
-      let best = REACH;
-      chosen = null;
-      for (const d of drawn) {
-        const off = Math.hypot(d.x - e.clientX + r.left, d.y - e.clientY + r.top);
-        if (off < best) { best = off; chosen = d.stop; }
-      }
-      setStop(chosen);
-    };
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
-    return () => {
-      chosen = null;
-      setTravel({ picking: false });
-      el.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointercancel', onUp);
-    };
-  }, []);
+    chosen = stop;
+    return () => { chosen = null; };
+  }, [stop]);
+  useEffect(() => () => setTravel({ picking: false }), []);
 
   if (!stop) return picking ? <div className="map-stop">Wybierz przystanek na mapie</div> : null;
   return (
@@ -101,6 +82,7 @@ export const MapStops: React.FC<{
       {at && at !== stop && !blocked && (
         <button type="button" onClick={() => { onClose(); travelTo(stop, localPeerId); }}>Jedź</button>
       )}
+      {!picking && at !== stop && <button type="button" onClick={() => onNavigate(stop)}>Prowadź</button>}
     </div>
   );
 };
