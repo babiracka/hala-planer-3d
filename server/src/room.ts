@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
+import { RaceHost } from '../../src/race/engine';
 import { firstFreeSeat, sanitizeRide } from '../../src/utils/carSeats';
 import { createRateLimiter, sanitizeChatText } from '../../src/utils/chat';
 import { isNewerDamage, type DamageStamp } from '../../src/utils/damageStamp';
@@ -33,6 +34,8 @@ const MAX_ID = 128;
 const LIFT_SILENT_MS = 1000;
 /** More of our messages than this not sent yet: this player will not catch up */
 const MAX_BACKLOG = 8 * 1024 * 1024;
+/** Race standings go out this often at most, except right after somebody's action */
+const RACE_UPDATE_MS = 200;
 
 type Obj = Record<string, unknown>;
 type Outgoing = WireMessage | ServerMessage;
@@ -65,6 +68,21 @@ interface Player {
   /** Packets of positions sent and confirmed, both modulo 65536 */
   sent: number;
   acked: number;
+  /** The race as this player last got it, JSON */
+  raceSent: string;
+}
+
+/** The newest position of a car, waiting for the referee */
+interface RaceSample {
+  carId: string;
+  x: number;
+  z: number;
+  speed: number;
+  jump: number;
+  /** Sender's clock, modulo 65536: only for the order. Races are timed by `at`, our own */
+  t: number;
+  at: number;
+  judged: boolean;
 }
 
 interface LiftMotion {
@@ -86,6 +104,11 @@ export class Room {
   private poses = new Map<string, { x: number; z: number; rotY: number; y?: number }>();
   private relay = new StateRelay();
   private chatLimit = createRateLimiter(8, 5000);
+  /** Everything about races runs on performance.now(), which the players translate to their own clocks */
+  private race = new RaceHost();
+  private raceLimit = createRateLimiter(8, 2000);
+  private raceSamples = new Map<string, RaceSample>();
+  private raceUpdatedAt = -Infinity;
   private version: string;
   private buildTime: number;
   /** Whose rights the host's are: the player who made the room, until they leave it for good */
@@ -163,7 +186,7 @@ export class Room {
       isHost: false,
       slot: this.freeSlot(),
     };
-    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0 };
+    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0, raceSent: '' };
     // Back after a restart of the server: in the same car, unless somebody was quicker
     const ride = sanitizeRide(req.ride);
     if (isId(req.carId) && !this.driverOf(req.carId)) info.carId = req.carId;
@@ -195,6 +218,8 @@ export class Room {
     if (!forGood) this.keepUntil = Date.now() + EMPTY_KEPT_MS;
     this.relay.forget(peerId);
     this.chatLimit.forget(peerId);
+    this.raceLimit.forget(peerId);
+    this.raceSamples.delete(peerId);
     delete this.acks[peerId];
     this.endLifts((m) => m.state.ownerId === peerId);
     // The new leader first: it is them who work out what a car left behind means for the trailer
@@ -240,6 +265,9 @@ export class Room {
     this.sendTo(p, this.roster());
     this.sendTo(p, this.layout());
     for (const m of this.lifts.values()) this.sendTo(p, m.state);
+    // Also when there is none: it may have been cancelled during the break
+    p.raceSent = '';
+    this.flushRace(performance.now(), true);
     // One by one after a break: a snapshot would undo what this player is about to send again
     const cars = Array.from(this.damage.values(), (d) => ({ ...d, impact: undefined }));
     if (back) for (const data of cars) this.sendTo(p, { type: 'car_damage', data });
@@ -285,6 +313,14 @@ export class Room {
       case 'chat': {
         const text = this.chatLimit.allow(peerId) ? sanitizeChatText(msg.text) : '';
         if (text) this.broadcast({ type: 'chat', peerId, nickname: p.info.nickname, text });
+        break;
+      }
+      case 'race_action': {
+        if (!this.raceLimit.allow(peerId)) break;
+        const now = performance.now();
+        const error = this.race.action(peerId, p.info.isHost, msg.action, this.infos(), now);
+        if (error) this.sendTo(p, { type: 'race_error', error });
+        else this.flushRace(now, true);
         break;
       }
       case 'car_damage': {
@@ -453,11 +489,20 @@ export class Room {
         const { x, z, rotY, y } = e.car;
         this.poses.set(carId, { x, z, rotY, y });
         this.relay.note(peerId, slot, 'car', e.bytes, e.car, e.jump);
+        const now = performance.now();
+        const last = this.raceSamples.get(peerId);
+        const step = last ? (e.t - last.t) & 0xffff : 0;
+        if (!last || now - last.at > 0x7fff || (step > 0 && step < 0x8000)) {
+          this.raceSamples.set(peerId, { carId, x, z, speed: e.car.speed, jump: e.jump, t: e.t, at: now, judged: false });
+        }
       }
     }
   }
 
+  /** `now`: performance.now() */
   public flush(now: number): void {
+    this.judgeSamples();
+    this.flushRace(now);
     const online = new Map(this.players.filter((p) => p.ws).map((p) => [p.info.peerId, p]));
     this.relay.flush(now, online.keys(), (to, bytes) => {
       const p = online.get(to)!;
@@ -466,6 +511,34 @@ export class Room {
       p.ws!.send(bytes, { compress: false });
       return true;
     });
+  }
+
+  // === Races (the host's part of multiplayer.ts) ===
+
+  /**
+   * Only the newest position since the last time. After a hiccup of the line TCP delivers all the late ones at
+   * once, and judged one by one, with no time between them, they would look like a teleport.
+   */
+  private judgeSamples(): void {
+    for (const [peerId, s] of this.raceSamples) {
+      if (s.judged) continue;
+      s.judged = true;
+      if (this.driverOf(s.carId)?.info.peerId === peerId) this.race.sample(peerId, s.carId, s, s.speed, s.at, s.jump);
+    }
+  }
+
+  private flushRace(now: number, force = false): void {
+    if (!force && now - this.raceUpdatedAt < RACE_UPDATE_MS) return;
+    this.raceUpdatedAt = now;
+    this.race.tick(this.infos(), now);
+    const state = this.race.snapshot();
+    const key = JSON.stringify(state);
+    for (const p of this.players) {
+      // On a line that got stuck old standings must not pile up; the newest go out once it is free
+      if (!p.ws || p.raceSent === key || ((p.sent - p.acked) & 0xffff) > MAX_IN_FLIGHT) continue;
+      this.sendTo(p, { type: 'race_state', state, hostNow: now });
+      p.raceSent = key;
+    }
   }
 
   // === Clockwork ===
@@ -497,7 +570,13 @@ export class Room {
     return { type: 'roster', roomCode: this.code, players: this.players.map((p) => p.info) };
   }
 
+  private infos(): MultiplayerPlayer[] {
+    return this.players.map((p) => p.info);
+  }
+
   private broadcastRoster(except?: Player): void {
+    // Who got out of the car is out of the race, even if they are back in it before the next standings
+    this.race.tick(this.infos(), performance.now());
     this.broadcast(this.roster(), except);
   }
 

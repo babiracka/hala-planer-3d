@@ -2,15 +2,18 @@
  * What the game and the room server (server/) say to each other on top of the messages of multiplayer.ts.
  *
  * In a server room everybody is a guest, the player who made it too: the server is the host. One player has the
- * host's rights (weather, traffic): the one with `isHost` in the roster. Text frames are JSON, binary frames are
+ * host's rights (weather, traffic, races): the one with `isHost` in the roster. Text frames are JSON, binary frames are
  * positions (netCodec.ts), except for the very short ones, which are acks.
  */
 
 /**
- * Bump when a message or the format of the positions changes so that an older server cannot take part. The game
+ * Bump when a message or the format of the positions changes so that an older server cannot take part, and when
+ * the rules of races (src/race/engine.ts) or the bounds of the world do: the server is the referee. The game
  * and a server that disagree do not talk: the room is then made without the server, for everybody alike.
+ *
+ * 2: races.
  */
-export const ROOM_PROTO = 1;
+export const ROOM_PROTO = 2;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

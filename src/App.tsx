@@ -1592,7 +1592,7 @@ export function App() {
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
     localId: mpLocalPeerId,
-    isHost: Boolean(mpManagerRef.current?.isRoomHost()),
+    isHost: Boolean(mpManagerRef.current?.isRoomLeader()),
     drivingCarId,
     getLiveCarPose,
     send: (action) => {
