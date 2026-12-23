@@ -82,3 +82,6 @@ export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile 
 
 /** In or right in front of a gateway through a landmark, where the map puts a street lamp and cars drive */
 export const isGateway = (x: number, z: number): boolean => SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+
+/** On the grounds of a landmark, which has its own things standing about */
+export const isLandmark = (x: number, z: number): boolean => SITES.some((s) => inside(x, z, s.within));
