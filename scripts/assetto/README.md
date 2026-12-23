@@ -93,6 +93,7 @@ Najpierw sprawdź w raporcie autora i licencję: repozytorium jest publiczne.
 | `src/utils/engineSwaps.ts` | `ENGINE_OPTIONS`, pierwszy wpis to silnik fabryczny | ręcznie, moc z JSON |
 | `src/utils/intakes.ts` | `FACTORY_TURBO` albo warunek dla diesla w `factoryAir` | tylko auta z turbo lub dieslem |
 | `src/utils/carTuning.ts` | `STOCK_TIRES` i `STOCK_POWER_HP` | JSON |
+| `src/fuel/tanks.ts` | `REAL_TANK_L`: prawdziwa pojemność baku w litrach (gra dzieli ją na pół; bez wpisu 50 l) | ręcznie |
 | `src/utils/wheelFitment.ts` | `STOCK_RIMS` i `ARCHES` | ręcznie |
 | `src/utils/turningPath.ts` | `CAR_TURN_RADIUS` | JSON |
 | `src/utils/carLights.ts` | `CAR_LIGHTS` (`material` zapisać jako wyrażenie regularne, bez cudzysłowu) | JSON, sprawdzić w nocy |
