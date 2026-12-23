@@ -6,9 +6,10 @@
  *
  * poznan: the surroundings of Tor Poznań. Map: osm-overpass.mjs 52.386,16.755,52.448,16.855; heights: squares 505_345,
  *   505_350, 510_345 and 510_350 (address in heights.mjs).
- * trasa (so far as far as TRASA_END): the strip along the road from Wrocław to it (trasa-line.json: the quickest way there and
+ * trasa: the strip along the road from Wrocław to it (trasa-line.json: the quickest way there and
  *   back on the map, in decimetres, with the OSM ways it runs on), between the tiles of these two, which have to
- *   be in public/city already. Map: osm-extract.mjs dolnoslaskie.osm.pbf trasa.v8 16.68,51.16,17.14,51.66.
+ *   be in public/city already. Map: osm-extract.mjs dolnoslaskie.osm.pbf a.v8 16.68,51.16,17.14,51.66 and
+ *   wielkopolskie.osm.pbf b.v8 16.33,51.50,17.05,52.50, put together by osm-join.mjs. Heights: every square under it.
  *
  * The same input gives the same files.
  */
@@ -45,8 +46,6 @@ function poznan() {
 // --- the road from Wrocław to Tor Poznań --------------------------------------
 /** How far one may leave the road, and how far tiles are loaded around a player (CityTiles.tsx) */
 const OPEN = 60, SEEN = 520;
-/** The road is added piece by piece: its last column of tiles so far, which one sees but cannot enter */
-export const TRASA_END = -123;
 /** The road's own height reaches so far beyond it, and has faded into the terrain there (m) */
 const FLAT = 36, FADE = 72;
 /** The 41 m between the heights of the two ends are spread between these X */
@@ -86,11 +85,7 @@ function oldGround() {
 
 export function readRoute() {
   const d = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'trasa-line.json'), 'utf8'));
-  return [d.there, d.back].map(({ pts, ways }) => {
-    const all = { pts: pts.map((v) => v / 10), ways: ways.flatMap(([id, n]) => new Array(n).fill(id)) };
-    const last = TRASA_END * T - 200, on = all.ways.map((_, i) => all.pts[i * 2] > last && all.pts[i * 2 + 2] > last), a = on.indexOf(true), b = on.lastIndexOf(true);
-    return { pts: all.pts.slice(a * 2, b * 2 + 4), ways: all.ways.slice(a, b + 1) };
-  });
+  return [d.there, d.back].map(({ pts, ways }) => ({ pts: pts.map((v) => v / 10), ways: ways.flatMap(([id, n]) => new Array(n).fill(id)) }));
 }
 
 function trasa() {
@@ -140,7 +135,7 @@ function trasa() {
     skip: (x, z) => !inTrasa(x, z) && !inTrasa(x - 1, z) && !inTrasa(x, z - 1) && !inTrasa(x - 1, z - 1),
     fine: (raw) => { const f = at(raw); return (x, z) => { if (!inTrasa(x, z)) return 0; const h = f(x, z); return Number.isNaN(h) ? 0 : h; }; },
     /** Short tunnels under crossings for animals, which the tiles cannot show: an open cutting instead */
-    tagsOf: (w) => (mine.has(w.id) && (w.tags.tunnel || w.tags.covered) ? { ...w.tags, tunnel: undefined, covered: undefined, gap: true } : w.tags),
+    tagsOf: (w) => (mine.has(w.id) ? { ...w.tags, level: undefined, ...((w.tags.tunnel || w.tags.covered) && { tunnel: undefined, covered: undefined, gap: true }) } : w.tags),
     /** The height of the road: the real one, smoothed, with bridges and tunnels as straight gaps */
     prepare(roads, terrain) {
       const tags = new Map(roads.filter((w) => mine.has(w.id)).map((w) => [w.id, w]));
@@ -215,6 +210,8 @@ function trasa() {
           // What passes under a bridge of the route stays under it
           const over = nearest(p[i], p[i + 1]);
           if (over && over[2].gap && over[0] < 11) return over[1] - 5;
+          // What joins it does so at its height
+          if (over && !over[2].gap && over[0] < 8 && w.kind >= LINE.service) return over[1];
           const a = Math.max(0, i - 2), b = Math.min(p.length - 2, i + 2), dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], d = Math.hypot(dx, dz) || 1;
           const n = nearest(p[i], p[i + 1], (s) => Math.abs((s.bx - s.ax) * dx + (s.bz - s.az) * dz) / (d * (Math.hypot(s.bx - s.ax, s.bz - s.az) || 1)) > 0.9);
           return n && n[0] < 14 && w.kind >= LINE.service ? n[1] : undefined;
@@ -243,9 +240,7 @@ function trasa() {
     },
     addTiles(around) { for (const k of open) { const [i, j] = k.split('_').map(Number); around((i + 0.5) * T, (j + 0.5) * T, 1); } },
     addScenery(wanted) { for (const k of seen) wanted.add(k); },
-    ownTrees: true, // so that adding the next piece leaves the tiles of this one as they are
-    leaveOut: (i) => i < TRASA_END,
-    isEnd: (i) => i === TRASA_END,
+    ownTrees: true, // a tile does not depend on the others
   };
   function stopAt(p, a, b, way) {
     const i = way < 0 ? a : b;
@@ -276,7 +271,7 @@ function writeGps(outDir, lines) {
   };
   const out = lines.map(({ pts }) => {
     const p = [];
-    for (let i = 0; i < pts.length; i += 2) if (Math.floor(pts[i] / T) > TRASA_END) p.push([pts[i], pts[i + 1]]);
+    for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
     // From the junction with the S8 on: its slip roads are not in the overview.json of Wrocław
     const kept = p.filter(([x]) => x < GPS_FROM);
     const r = [kept[0]];
