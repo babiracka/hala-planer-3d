@@ -2,6 +2,8 @@
  * Petrol stations: where they are, what is solid there and where a car fills up. A leaf module without React or three.js.
  * Local axes: cars stand along Z, on both sides of an island with two pumps; the price sign stands at its +Z end.
  */
+import mapped from './stations.json';
+
 export interface Brand { name: string; color: string; price: string }
 /** All made up */
 export const BRANDS = {
@@ -10,6 +12,15 @@ export const BRANDS = {
   korek: { name: 'Pod Korek', color: '#e03131', price: '6,49' },
   kropla: { name: 'Ostatnia Kropla', color: '#1971c2', price: '6,99' },
 } satisfies Record<string, Brand>;
+const CITY_BRANDS: readonly Brand[] = [
+  { name: 'Pół Baku', color: '#2b8a3e', price: '6,37' },
+  { name: 'Lej Pan', color: '#e8590c', price: '6,44' },
+  { name: 'Full Gaz', color: '#c2255c', price: '6,55' },
+  { name: 'Złoty Dystrybutor', color: '#b08900', price: '7,02' },
+  { name: 'Sucha Rura', color: '#0b7285', price: '6,19' },
+  { name: 'Petro Zenek', color: '#364fc7', price: '6,33' },
+  { name: 'Oktan i Synowie', color: '#5f3dc4', price: '6,58' },
+];
 
 export interface Station {
   id: string;
@@ -21,11 +32,21 @@ export interface Station {
   rotY: number;
   /** Local x of each island */
   islands: readonly number[];
+  /** One of its own; false under a roof the map has already */
   roof: boolean;
+  /** Local x and z of the price sign */
+  sign: readonly [x: number, z: number];
 }
 
 const small = (id: string, brand: Brand, place: string, x: number, z: number, rotY = 0): Station =>
-  ({ id, brand, name: `Stacja ${brand.name}${place && `, ${place}`}`, x, z, rotY, islands: [0], roof: true });
+  ({ id, brand, name: `Stacja ${brand.name}${place && `, ${place}`}`, x, z, rotY, islands: [0], roof: true, sign: [0, 6.2] });
+
+/** Real places from OpenStreetMap, made by scripts/city/build-fuel.mjs */
+const real = (mapped as Array<[string, number, number, number, number[], number, [number, number]]>).map(
+  ([id, x, z, rotY, islands, roof, sign], i): Station => {
+    const brand = CITY_BRANDS[i % CITY_BRANDS.length];
+    return { id, brand, name: `Stacja ${brand.name}`, x, z, rotY, islands, roof: roof === 1, sign };
+  });
 
 export const STATIONS: readonly Station[] = [
   // The yard west of the hall, clear of Bogdan's way out and of the places cars return to
@@ -36,15 +57,14 @@ export const STATIONS: readonly Station[] = [
   small('poznan', BRANDS.korek, 'Tor Poznań', -153657.8, 25199.6),
   // The first level meadow by the road above Walim, 280 m from the start
   small('walim', BRANDS.kropla, 'Walim', 38838.7, 42295.2, 3.087),
+  ...real,
 ];
 
 export const ISLAND = { width: 1, length: 5.4 } as const;
-/** Local z of the price sign */
-export const SIGN_Z = 6.2;
 export const SIGN = { width: 1.7, depth: 0.35 } as const;
 /** From the middle of an island to the middle of a car next to it */
 const BAY = 2.1;
-const REACH = 20;
+const REACH = 32;
 const CELL = 64;
 
 const cells = new Map<string, Station[]>();
@@ -57,7 +77,7 @@ for (const s of STATIONS) {
   }
 }
 const NONE: readonly Station[] = [];
-/** Stations that may be within 20 m of a point */
+/** Stations that may have a part near a point */
 export const stationsAt = (x: number, z: number): readonly Station[] => cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? NONE;
 
 export interface SolidBox { x: number; z: number; rotY: number; width: number; length: number }
@@ -71,7 +91,7 @@ export function stationSolids(s: Station): readonly SolidBox[] {
   let boxes = solids.get(s);
   if (!boxes) {
     boxes = s.islands.map((lx) => ({ ...place(s, lx, 0), rotY: s.rotY, width: ISLAND.width, length: ISLAND.length }));
-    boxes.push({ ...place(s, s.islands[0], SIGN_Z), rotY: s.rotY, width: SIGN.width, length: SIGN.depth });
+    boxes.push({ ...place(s, ...s.sign), rotY: s.rotY, width: SIGN.width, length: SIGN.depth });
     solids.set(s, boxes);
   }
   return boxes;
