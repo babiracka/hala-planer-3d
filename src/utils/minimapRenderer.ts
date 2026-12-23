@@ -3,6 +3,8 @@
  * standing up from it. Plain 2D canvas: the cached ground tiles are copied heading-up into a flat buffer, the
  * buffer is laid down strip by strip, and only the buildings near the player are projected point by point.
  */
+import { gpsLabel, type Guidance } from '../gps/navigation';
+import { drawPin, drawRoute } from '../gps/draw';
 import { getMapPlaces, queryMapFeatures, type MapBuilding, type MapPoint, type MapRect } from './mapLayers';
 import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
 import { drawMapGround, MAP_COLORS, trimMapTiles } from './mapRaster';
@@ -39,6 +41,7 @@ const WALL_SHADES: Record<NonNullable<MapBuilding['style']> | 'building', { roof
 };
 
 export interface MinimapFrame {
+  gps: Guidance | null;
   player: MapPlayer;
   cars: readonly MapMarker[];
   players: readonly MapMarker[];
@@ -99,6 +102,8 @@ export class MinimapRenderer {
     fctx.imageSmoothingQuality = 'medium';
     drawMapGround(fctx, view, 1.25 / ppm, 4);
     trimMapTiles(140);
+    const gps = frame.gps;
+    if (gps) drawRoute(fctx, me, gps, ppm / dpr, 160);
 
     // 2. Lay it down inside the frame
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -173,7 +178,7 @@ export class MinimapRenderer {
     };
     for (const place of getMapPlaces()) {
       const at = locate(place.x, place.z);
-      if (at.inside || place.pinned) drawPlace(ctx, at.x, at.y, 7, place.icon);
+      if (at.inside || (place.pinned && !gps)) drawPlace(ctx, at.x, at.y, 7, place.icon);
     }
     const [nx, ny] = toEdge(-1, 0);
     drawNorth(ctx, nx, ny, 6);
@@ -181,7 +186,26 @@ export class MinimapRenderer {
       const at = locate(p.x, p.z);
       drawArrow(ctx, at.x, at.y, at.inside ? 7 : 6, angleOf(p.fx, p.fz), p.color);
     }
+    if (gps && !gps.arrived) {
+      const pin = locate(gps.goal.x, gps.goal.z);
+      if (pin.inside) drawPin(ctx, pin.x, pin.y, 7);
+    }
     drawArrow(ctx, px, py, 8.5, angleOf(me.fx, me.fz));
+    if (gps) {
+      ctx.save();
+      const label = gpsLabel(gps, true);
+      ctx.font = 'bold 11px system-ui';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#281328';
+      ctx.beginPath();
+      ctx.roundRect(4, 4, ctx.measureText(label).width + (gps.arrived ? 12 : 30), 20, 10);
+      ctx.fill();
+      if (!gps.arrived) drawArrow(ctx, 14, 14, 8, angleOf(gps.ahead.x - me.x, gps.ahead.z - me.z), '#b51b8b');
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, gps.arrived ? 10 : 27, 14);
+      ctx.restore();
+    }
   }
 
   private buildings(

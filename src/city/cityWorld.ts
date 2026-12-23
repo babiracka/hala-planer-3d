@@ -2,6 +2,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
 import { isOnSite, KEPT_RECTS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
+import { clampLamps, hitsLamp } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
@@ -229,7 +230,7 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
   bl = length / 2;
   const rx = bw * Math.abs(bCos) + bl * Math.abs(bSin);
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
-  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox);
+  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || hitsLamp(x, z, wallFrom - 0.3, rotY, width, length);
 }
 
 let [wx, wz, wr] = [0, 0, 0];
@@ -266,6 +267,7 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);
   out[0] = wx;
   out[1] = wz;
+  clampLamps(out, wallFrom - 0.3, wr);
   return out;
 }
 

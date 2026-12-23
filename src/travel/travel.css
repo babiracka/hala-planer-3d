@@ -219,10 +219,6 @@
 
 /* === The stop picked on the big map === */
 .map-stop {
-  position: absolute;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -232,7 +228,6 @@
   background: rgba(20, 22, 27, 0.95);
   color: #cbd5e1;
   font-size: 12px;
-  transform: translateX(-50%);
 }
 
 .map-stop strong {
@@ -261,11 +256,10 @@
   }
 }
 
-/* On a phone the legend takes the bottom edge, and the pedals the corners */
+/* On a phone the legend takes the bottom edge while there is no GPS panel */
 @media (max-width: 760px) {
-  .map-stop {
+  .world-map-cards:not(:has(.gps-panel)) {
     bottom: 190px;
-    width: max-content;
   }
 }
 
