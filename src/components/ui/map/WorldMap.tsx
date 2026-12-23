@@ -17,6 +17,9 @@ import { drawMapGround, MAP_AREA_COLORS, MAP_COLORS, MAP_LINE_COLORS, mapE, mapS
 import { resetMobileDriveInput } from '../../../utils/mobileControls';
 import { acquireUiModal } from '../../../utils/uiModal';
 
+import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
+import type { RaceRoom } from '../../../race/RaceStore';
+
 const REFRESH_MS = 32;
 /** Pixels per metre */
 const MIN_ZOOM = 0.02;
@@ -37,12 +40,14 @@ const LEGEND: Array<{ color: string; label: string; round?: boolean }> = [
 ];
 
 interface WorldMapProps {
+  raceRoom: RaceRoom | null;
   sources: React.MutableRefObject<MapSources>;
   onClose: () => void;
 }
 
 /** Full-screen map: north up, drag / wheel / pinch, live positions */
-export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
+export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, sources, onClose }) => {
+  const race = useRef<MapRace | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
@@ -73,6 +78,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
     if (lockedOn) document.exitPointerLock?.();
     resetMobileDriveInput();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) {
+        e.stopImmediatePropagation();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'KeyV') return; // browser shortcuts, push-to-talk
       e.stopImmediatePropagation();
       if (e.repeat) return;
@@ -110,9 +119,12 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
       const [a, b] = [all[0], all[1] ?? all[0]];
       return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) };
     };
+    // A drag, pinch, cancellation or release outside the canvas never adds a gate.
+    let tap: [number, number] | null = null;
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       fingers.set(e.pointerId, local(e));
+      tap = fingers.size === 1 && race.current?.add ? local(e) : null;
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -124,12 +136,23 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
       const a = grip();
       fingers.set(e.pointerId, local(e));
       const b = grip();
+      if (tap && Math.hypot(b.x - tap[0], b.y - tap[1]) > 6) tap = null;
       const v = view.current;
       v.e -= (b.x - a.x) / v.zoom;
       v.s -= (b.y - a.y) / v.zoom;
       if (fingers.size > 1 && a.d > 10 && b.d > 10) zoomBy(b.d / a.d, b.x, b.y);
     };
-    const onUp = (e: PointerEvent) => fingers.delete(e.pointerId);
+    const onUp = (e: PointerEvent) => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (tap && e.type === 'pointerup') {
+        const [x, y] = local(e);
+        const { e: east, s, zoom } = view.current;
+        if (Math.hypot(x - tap[0], y - tap[1]) <= 6 && Math.abs(x) < canvas.clientWidth / 2 && Math.abs(y) < canvas.clientHeight / 2) {
+          race.current?.add?.({ x: s + y / zoom, z: -east - x / zoom });
+        }
+      }
+      tap = null;
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const lines = e.deltaMode === 1 ? 24 : 1;
@@ -147,7 +170,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
       raf = requestAnimationFrame(loop);
       if (now - last < REFRESH_MS) return;
       last = now;
-      drawWorldMap(canvas, view.current, sources.current);
+      drawWorldMap(canvas, view.current, sources.current, race.current);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -163,6 +186,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ sources, onClose }) => {
   return (
     <div className="world-map" role="dialog" aria-modal="true" aria-label="Mapa">
       <canvas ref={canvasRef} />
+
+      {raceRoom && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
+        center={(p) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) })} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
         {places.map((p) => (
@@ -218,7 +244,7 @@ const LegendIcon: React.FC<{ draw: (ctx: CanvasRenderingContext2D) => void }> = 
   return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
 };
 
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -277,6 +303,8 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     drawPlace(ctx, x, y, 12, p.icon);
     label(p.name, x, y + 15, 13);
   }
+
+  if (race) drawRace(ctx, race, v.zoom, at);
 
   for (const p of readMapPlayers(src)) {
     const [x, y] = at(p.x, p.z);

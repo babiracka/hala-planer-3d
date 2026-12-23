@@ -1,6 +1,6 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
-  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_MARKED, L_ONEWAY, LINE, PAVE, TILE_SIZE,
+  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 
@@ -28,12 +28,19 @@ const facade = (floor: number, ground: number) => floor * 16 + ground;
 /** Clear height of archways */
 const ARCH = 4;
 
-/** Raster values: 0..6 = Surface enum of surfaces.ts, then water; the top bits mark buildings and decks above */
+/** Raster values: the low four bits = Surface enum of surfaces.ts, or water; the top bits mark buildings and decks above */
+export const R_SURFACE = 15;
 export const R_GRASS = 5;
-export const R_WATER = 7;
+export const R_WATER = 15;
 export const R_BUILDING = 0x80;
 export const R_DECK = 0x40;
-const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL] = [1, 2, 3, 4];
+const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCLE_PATH, R_SIDEWALK] = [1, 2, 3, 4, 7, 8, 9, 10];
+/** Streets and pavements: no bridge pillars on them, and houses turn their front to them */
+const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
+
+/** Layers of the pavement texture (paveTexture.ts). A vertex carries PLAIN - layer as its alpha; facades stay below */
+export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4, asphalt: 5, worn: 6, slabs: 7, grass: 8, earth: 9, walk: 10, kerb: 11 } as const;
+export const PAVE_LAYERS = 12;
 
 export interface MeshArrays {
   pos: Int16Array; // x, y, z, 0
@@ -115,14 +122,20 @@ const AREA_RASTER: Record<number, number> = {
   [AREA.water]: R_WATER, [AREA.bridge]: R_CONCRETE,
 };
 const PAVE_RASTER: Record<number, number> = {
-  [PAVE.asphalt]: R_ASPHALT, [PAVE.concrete]: R_CONCRETE, [PAVE.setts]: R_PAVING, [PAVE.gravel]: R_GRAVEL,
+  [PAVE.asphalt]: R_ASPHALT, [PAVE.concrete]: R_CONCRETE, [PAVE.setts]: R_SETTS, [PAVE.gravel]: R_GRAVEL_ROAD, [PAVE.pavers]: R_PAVING,
 };
 const PAVE_COLOR: Record<number, RGB> = {
-  [PAVE.asphalt]: hex('5d5e62'), [PAVE.concrete]: hex('8e8c87'), [PAVE.setts]: hex('86807a'), [PAVE.gravel]: hex('9a8c70'),
+  [PAVE.asphalt]: hex('7a7875'), [PAVE.concrete]: hex('8e8c87'), [PAVE.setts]: hex('7f7a75'), [PAVE.gravel]: hex('968b78'), [PAVE.pavers]: hex('918f8b'),
 };
-const MAIN_ROAD = hex('505156');
+const PAVE_LAYER: Record<number, number> = { [PAVE.setts]: LAYER.setts, [PAVE.gravel]: LAYER.gravel, [PAVE.pavers]: LAYER.pavers, [PAVE.asphalt]: LAYER.worn, [PAVE.concrete]: LAYER.grain };
+const AREA_LAYER: Record<number, number> = {
+  [AREA.residential]: LAYER.grass, [AREA.built]: LAYER.grain, [AREA.farmland]: LAYER.earth, [AREA.wetland]: LAYER.grass, [AREA.park]: LAYER.grass, [AREA.grass]: LAYER.grass,
+  [AREA.scrub]: LAYER.grass, [AREA.wood]: LAYER.grass, [AREA.sand]: LAYER.gravel, [AREA.pitch]: LAYER.grass, [AREA.parking]: LAYER.worn, [AREA.plaza]: LAYER.slabs, [AREA.bridge]: LAYER.grain,
+};
+const MAIN_ROAD = hex('6c6c6b');
+const KERB = hex('b5b1a8');
 const FOOTWAY = hex('9d9890');
-const CYCLEWAY = hex('8a5f55');
+const CYCLEWAY = hex('8e5147');
 const BALLAST = hex('7a7067');
 const RAIL = hex('4a4544');
 const PAINT = hex('d8d8d4');
@@ -151,8 +164,6 @@ const ROOFS: Record<number, RGB[]> = {
 };
 /** The colours above are sRGB, vertex colours are linear */
 const LINEAR = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4)));
-/** Size of one repeat of the ground's noise texture (m) */
-const GROUND_REPEAT = 10;
 
 /** Growing vertex buffer */
 class Builder {
@@ -163,7 +174,7 @@ class Builder {
   uv = new Int16Array(this.cap * 2);
   index: number[] = [];
   n = 0;
-  /** Facade of the vertices to come */
+  /** Facade or pavement of the vertices to come */
   style = PLAIN;
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, c: RGB, shade: number, u = 0, v = 0): number {
@@ -200,6 +211,12 @@ class Builder {
   private c = new Float64Array(32);
   private d = new Float64Array(32);
 
+  /**
+   * Street the next ground vertices belong to: a point on its axis, its direction and half width. The uv then holds the
+   * distance from the axis and that half width (for wheel tracks and kerbs), or the distance along if half is negative
+   */
+  axis: readonly [x: number, z: number, dx: number, dz: number, half: number] | null = null;
+
   /** Starts a new surface: its pieces share vertices */
   surface(): void { this.from = this.n; }
 
@@ -214,7 +231,13 @@ class Builder {
     const gx = (terrainAt(h, x + 10, z) - terrainAt(h, x - 10, z)) / 20;
     const gz = (terrainAt(h, x, z + 10) - terrainAt(h, x, z - 10)) / 20;
     const l = Math.hypot(gx, 1, gz);
-    return (this.seen[slot] = this.vert(x, terrainAt(h, x, z), z, -gx / l, 1 / l, -gz / l, c, 1, x / GROUND_REPEAT, z / GROUND_REPEAT));
+    let [u, v] = [0, 0];
+    if (this.axis) {
+      const [ax, az, dx, dz, half] = this.axis;
+      u = (z - az) * dx - (x - ax) * dz;
+      v = half < 0 ? (x - ax) * dx + (z - az) * dz : half;
+    }
+    return (this.seen[slot] = this.vert(x, terrainAt(h, x, z), z, -gx / l, 1 / l, -gz / l, c, 1, u, v));
   }
 
   /** Triangle laid on the terrain: cut along the grid, and to the tile */
@@ -361,13 +384,20 @@ function edges(p: Ring, width: number, offset: number): number[] {
   return out;
 }
 
-/** Strip along a line, lying on the terrain, with rounded ends */
-function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offset = 0): void {
+/** Strip along a line, lying on the terrain, with rounded ends. `axis`: see Builder.axis, 0 = none */
+function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offset = 0, axis = 0): void {
   const e = edges(p, width, offset);
   const last = e.length - 6;
   const half = width / 2;
   b.surface();
   for (let i = 0; i <= last; i += 6) {
+    if (axis) {
+      const k = Math.max(0, i / 3 - 2);
+      const [dx, dz] = [p[k + 2] - p[k], p[k + 3] - p[k + 1]];
+      const l = Math.hypot(dx, dz) || 1;
+      b.axis = [p[k], p[k + 1], dx / l, dz / l, axis];
+      if (axis < 0) b.surface(); // the distance along jumps from piece to piece
+    }
     if (i > 0) {
       b.drape(e[i - 6], e[i - 5], e[i - 4], e[i - 3], e[i + 2], e[i + 3], c);
       b.drape(e[i - 6], e[i - 5], e[i + 2], e[i + 3], e[i], e[i + 1], c);
@@ -382,10 +412,11 @@ function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offse
       for (let k = 2; k < 8; k += 2) b.drape(q[0], q[1], q[k], q[k + 1], q[k + 2], q[k + 3], c);
     }
   }
+  b.axis = null;
 }
 
-/** Dashed line down the middle of a road; only dashes whose middle lies in this tile */
-function dashes(b: Builder, p: Ring, on: number, gap: number, width: number): void {
+/** Dashed (or with no gap: solid) line along a road; only pieces whose middle lies in this tile and is `free` */
+function dashes(b: Builder, p: Ring, on: number, gap: number, width: number, offset: number, free: (x: number, z: number, dx: number, dz: number) => boolean): void {
   let left = gap;
   for (let i = 0; i + 3 < p.length; i += 2) {
     const len = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
@@ -393,14 +424,104 @@ function dashes(b: Builder, p: Ring, on: number, gap: number, width: number): vo
     const dx = (p[i + 2] - p[i]) / len;
     const dz = (p[i + 3] - p[i + 1]) / len;
     let s = left;
-    for (; s + on <= len; s += on + gap) {
-      const x = p[i] + dx * (s + on / 2);
-      const z = p[i + 1] + dz * (s + on / 2);
-      if (Math.abs(x) > HALF || Math.abs(z) > HALF) continue;
-      ribbon(b, [x - (dx * on) / 2, z - (dz * on) / 2, x + (dx * on) / 2, z + (dz * on) / 2], width, PAINT, false);
+    for (; gap ? s + on <= len : s < len - 0.05; s += on + gap) {
+      const half = Math.min(on, len - s) / 2;
+      const x = p[i] + dx * (s + half) - dz * offset;
+      const z = p[i + 1] + dz * (s + half) + dx * offset;
+      if (Math.abs(x) > HALF || Math.abs(z) > HALF || !free(x, z, dx, dz)) continue;
+      ribbon(b, [x - dx * half, z - dz * half, x + dx * half, z + dz * half], width, PAINT, false);
     }
-    left = Math.max(0, s - len);
+    left = gap ? Math.max(0, s - len) : 0;
   }
+}
+
+/** Lines painted along a road of this width: [offset, dash, gap, width]. A dash without a gap makes a solid line */
+function laneMarks(l: TileLine): Array<[number, number, number, number]> {
+  const out: Array<[number, number, number, number]> = [];
+  const one = (l.flags & L_ONEWAY) !== 0;
+  const lanes = Math.max(one ? 1 : 2, Math.round(l.width / 3.4));
+  const lane = l.width / lanes;
+  for (let i = 1; i < lanes; i++) {
+    const middle = !one && i * 2 === lanes;
+    if (middle && lanes > 2) out.push([-0.14, 8, 0, 0.12], [0.14, 8, 0, 0.12]);
+    else out.push([i * lane - l.width / 2, middle ? 4 : 2, middle ? 4 : 4, 0.14]);
+  }
+  if (l.kind >= LINE.trunk || (l.kind >= LINE.secondary && !(l.flags & L_KERB))) for (const s of [-1, 1]) out.push([s * (l.width / 2 - 0.3), 8, 0, 0.14]);
+  return out;
+}
+
+/** Zebras, stop lines and lane lines, left out where streets meet */
+function paintMarkings(b: Builder, lines: TileLine[]): void {
+  const CELL = 25;
+  const cells = Math.ceil((TILE_SIZE + 200) / CELL);
+  const roads: Array<[ax: number, az: number, dx: number, dz: number, len: number, line: TileLine]> = [];
+  const grid: number[][] = Array.from({ length: cells * cells }, () => []);
+  const cell = (v: number) => Math.max(0, Math.min(cells - 1, Math.floor((v + HALF + 100) / CELL)));
+  for (const l of lines) {
+    if (l.kind < LINE.living) continue;
+    for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      const [ax, az, bx, bz] = [l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3]];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const pad = l.width / 2 + 1;
+      for (let q = cell(Math.min(ax, bx) - pad); q <= cell(Math.max(ax, bx) + pad); q++) for (let r = cell(Math.min(az, bz) - pad); r <= cell(Math.max(az, bz) + pad); r++) grid[q * cells + r].push(roads.length);
+      roads.push([ax, az, (bx - ax) / len, (bz - az) / len, len, l]);
+    }
+  }
+  /** Distance to the nearest street that crosses the direction dx, dz within `reach` of its edge, and where along dx, dz it lies */
+  const crossing = (x: number, z: number, dx: number, dz: number, reach: number): number | null => {
+    let [best, where]: [number, number | null] = [reach, null];
+    for (let q = cell(x - reach); q <= cell(x + reach); q++) for (let r = cell(z - reach); r <= cell(z + reach); r++) for (const k of grid[q * cells + r]) {
+      const [ax, az, ex, ez, len, l] = roads[k];
+      if (Math.abs(ex * dz - ez * dx) < 0.4) continue;
+      const t = Math.max(0, Math.min(len, (x - ax) * ex + (z - az) * ez));
+      const [px, pz] = [ax + ex * t - x, az + ez * t - z];
+      const d = Math.hypot(px, pz) - l.width / 2;
+      if (d < best) { best = d; where = px * dx + pz * dz; }
+    }
+    return where;
+  };
+  const zebras: number[] = [];
+  const bar = (x: number, z: number, dx: number, dz: number, length: number, width: number) => ribbon(b, [x - (dx * length) / 2, z - (dz * length) / 2, x + (dx * length) / 2, z + (dz * length) / 2], width, PAINT, false);
+  for (const f of lines) {
+    if (!(f.flags & L_CROSSING)) continue;
+    for (let i = 0; i + 3 < f.pts.length; i += 2) {
+      const [px, pz] = [f.pts[i], f.pts[i + 1]];
+      const [fx, fz] = [f.pts[i + 2] - px, f.pts[i + 3] - pz];
+      for (let q = cell(Math.min(px, px + fx)); q <= cell(Math.max(px, px + fx)); q++) for (let r = cell(Math.min(pz, pz + fz)); r <= cell(Math.max(pz, pz + fz)); r++) for (const k of grid[q * cells + r]) {
+        const [ax, az, dx, dz, len, l] = roads[k];
+        const det = fx * dz - fz * dx;
+        if (Math.abs(det) < 0.5 * Math.hypot(fx, fz)) continue;
+        const t = ((ax - px) * dz - (az - pz) * dx) / det; // along the footway
+        const s = ((ax - px) * fz - (az - pz) * fx) / det; // along the street
+        // Points shared by two pieces belong to one of them; the ends of ways are rounded to 2 cm
+        if (t < -0.02 || t > 1.02 || s < -0.05 || s > len + 0.05) continue;
+        const [x, z] = [px + fx * t, pz + fz * t];
+        let seen = false;
+        for (let m = 0; m < zebras.length; m += 2) if (Math.hypot(zebras[m] - x, zebras[m + 1] - z) < 1.5) seen = true;
+        if (seen) continue;
+        zebras.push(x, z);
+        const half = l.width / 2;
+        const long = l.kind >= LINE.tertiary ? 4 : 3;
+        const skew = (fx * dx + fz * dz) / (fx * -dz + fz * dx); // the footway may cross at an angle
+        const n = Math.max(2, Math.floor(l.width - 0.7));
+        for (let m = 0; m < n; m++) { const o = m - (n - 1) / 2; bar(x - dz * o + dx * o * skew, z + dx * o + dz * o * skew, dx, dz, long, 0.5); }
+        if (!(f.flags & L_SIGNALS) || l.kind < LINE.tertiary) continue;
+        const back = long / 2 + 1.5;
+        const stop = (side: number, o: number, w: number) => bar(x - dx * back * side - dz * o, z - dz * back * side + dx * o, -dz, dx, w, 0.4);
+        if (l.flags & L_ONEWAY) { stop(1, 0, l.width - 0.4); continue; }
+        // One waits before the zebra that lies before the junction
+        const junction = crossing(x, z, dx, dz, 22);
+        if (junction === null || junction >= 0) stop(1, half / 2, half - 0.4);
+        if (junction === null || junction < 0) stop(-1, -half / 2, half - 0.4);
+      }
+    }
+  }
+  const free = (x: number, z: number, dx: number, dz: number) => {
+    for (let m = 0; m < zebras.length; m += 2) if (Math.abs((x - zebras[m]) * dx + (z - zebras[m + 1]) * dz) < 5.5 && Math.abs((z - zebras[m + 1]) * dx - (x - zebras[m]) * dz) < 9) return false;
+    return crossing(x, z, dx, dz, 1.5) === null;
+  };
+  for (const l of lines) if (l.flags & L_MARKED && l.pave !== PAVE.setts && l.pave !== PAVE.gravel) for (const [offset, on, gap, width] of laneMarks(l)) dashes(b, l.pts, on, gap, width, offset, free);
 }
 
 // --- raster -----------------------------------------------------------------
@@ -495,7 +616,7 @@ function sideOf(raster: Uint8Array, x: number, z: number, nx: number, nz: number
     if (ix < 0 || iz < 0 || ix >= N || iz >= N) return Side.street;
     const v = raster[iz * N + ix];
     if (v & R_BUILDING) return d < 2 ? Side.party : Side.yard;
-    if ((v & 7) === R_ASPHALT || (v & 7) === R_PAVING) return Side.street;
+    if (STREETS.has(v & R_SURFACE)) return Side.street;
   }
   return Side.yard;
 }
@@ -718,9 +839,23 @@ const SLAB = 0.9;
 /** A drop higher than this off the edge of a deck gets a barrier (m) */
 const DROP = 0.4;
 
-const lineColor = (l: TileLine): RGB =>
-  l.kind === LINE.rail ? BALLAST : l.kind === LINE.tram ? MAIN_ROAD
-    : l.kind === LINE.cycleway ? CYCLEWAY : l.kind === LINE.footway ? FOOTWAY : l.kind >= LINE.tertiary && l.pave === PAVE.asphalt ? MAIN_ROAD : PAVE_COLOR[l.pave];
+/** Pavement of blocks; older tiles do not tell concrete ones from stone */
+const isSidewalk = (l: TileLine): boolean => l.kind === LINE.footway && (l.pave === PAVE.pavers || l.pave === PAVE.setts);
+
+/** Colour and texture of a line */
+function lineLook(l: TileLine): [RGB, number] {
+  if (l.kind === LINE.rail) return [BALLAST, LAYER.none];
+  if (l.kind === LINE.tram) return [MAIN_ROAD, LAYER.none];
+  if (l.kind === LINE.cycleway) return [CYCLEWAY, LAYER.grain];
+  if (isSidewalk(l)) return [FOOTWAY, LAYER.walk];
+  if (l.kind === LINE.footway && l.pave !== PAVE.gravel) return [FOOTWAY, LAYER.grain];
+  if (l.kind >= LINE.tertiary && l.pave === PAVE.asphalt) return [MAIN_ROAD, LAYER.asphalt];
+  return [PAVE_COLOR[l.pave] ?? PAVE_COLOR[PAVE.asphalt], PAVE_LAYER[l.pave] ?? LAYER.none];
+}
+
+/** Raster value of a line: what the wheels feel */
+const lineSurface = (l: TileLine): number =>
+  l.kind === LINE.rail ? R_GRAVEL : l.kind === LINE.cycleway ? R_CYCLE_PATH : isSidewalk(l) ? R_SIDEWALK : PAVE_RASTER[l.pave] ?? R_ASPHALT;
 
 /** How far off its axis the last `deckHeight` hit was, 0..1 of the half width */
 export let deckOffset = 0;
@@ -761,11 +896,12 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8Array, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
-  const color = lineColor(d);
+  const [color, layer] = lineLook(d);
+  const w = d.width / 2;
   const lift = d.kind * 0.003; // crossing decks: the bigger road on top
-  const quad = (p: number[], nx: number, ny: number, nz: number, c: RGB, shade: number) => {
+  const quad = (p: number[], nx: number, ny: number, nz: number, c: RGB, shade: number, uv?: number[]) => {
     const i = b.n;
-    for (let k = 0; k < 12; k += 3) b.vert(p[k], p[k + 1], p[k + 2], nx, ny, nz, c, shade);
+    for (let k = 0; k < 4; k++) b.vert(p[k * 3], p[k * 3 + 1], p[k * 3 + 2], nx, ny, nz, c, shade, uv?.[k * 2], uv?.[k * 2 + 1]);
     b.quad(i, i + 1, i + 2, i + 3);
   };
   let sincePillar = 12;
@@ -776,7 +912,9 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     const len = Math.hypot(dx, dz);
     if (len < 0.05 || mx < -HALF || mx >= HALF || mz < -HALF || mz >= HALF) continue; // the neighbour's
     const [y0, y1] = [d.y[i - 1] + lift, d.y[i] + lift];
-    quad([e[o], y0, e[o + 1], e[o + 2], y0, e[o + 3], e[q + 2], y1, e[q + 3], e[q], y1, e[q + 1]], 0, 1, 0, color, 1);
+    b.style = PLAIN - layer;
+    quad([e[o], y0, e[o + 1], e[o + 2], y0, e[o + 3], e[q + 2], y1, e[q + 3], e[q], y1, e[q + 1]], 0, 1, 0, color, 1, d.kind > LINE.track ? [-w, w, w, w, w, w, -w, w] : [-w, 0, w, 0, w, len, -w, len]);
+    b.style = PLAIN;
     if (bridge) quad([e[o + 2], y0 - SLAB, e[o + 3], e[o], y0 - SLAB, e[o + 1], e[q], y1 - SLAB, e[q + 1], e[q + 2], y1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
     for (const side of [0, 2]) {
       const s = side ? 1 : -1;
@@ -817,8 +955,8 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     sincePillar += len;
     const g = terrainAt(heights, mx, mz);
     if (!bridge || sincePillar < 24 || (y0 + y1) / 2 - g < 3.5) continue;
-    const under = raster[Math.min(N - 1, Math.floor(mz + HALF)) * N + Math.min(N - 1, Math.floor(mx + HALF))] & 7;
-    if (under === R_ASPHALT || under === R_PAVING) continue;
+    const under = raster[Math.min(N - 1, Math.floor(mz + HALF)) * N + Math.min(N - 1, Math.floor(mx + HALF))] & R_SURFACE;
+    if (STREETS.has(under)) continue;
     sincePillar = 0;
     const [ux, uz] = [(dx / len) * 0.5, (dz / len) * 0.5];
     const [vx, vz] = [(-dz / len) * d.width * 0.32, (dx / len) * d.width * 0.32];
@@ -844,7 +982,7 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
     }
   };
   if (d.kind === LINE.rail || d.kind === LINE.tram) for (const off of [-0.72, 0.72]) strip(0, d.y.length - 1, 0.12, off, RAIL);
-  else if (d.flags & L_MARKED) for (let i = 0; i < d.y.length - 1; i += 2) strip(i, i + 1, 0.16, 0, PAINT);
+  else if (d.flags & L_MARKED && d.pave !== PAVE.setts) for (let i = 0; i < d.y.length - 1; i += 2) strip(i, i + 1, 0.16, 0, PAINT);
 }
 
 // --- the whole tile ---------------------------------------------------------
@@ -854,6 +992,7 @@ export function buildTile(tile: CityTile): TileResult {
   const base = new Builder();
   const over = new Builder();
   base.heights = over.heights = heights;
+  base.style = PLAIN - LAYER.grass;
   const ground = hex(MEADOW);
   for (const [x0, z0, x1, z1] of tile.cells) {
     base.surface();
@@ -872,7 +1011,9 @@ export function buildTile(tile: CityTile): TileResult {
   for (const a of tile.areas) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
+    over.style = PLAIN - (AREA_LAYER[a.kind] ?? LAYER.none);
     flat(over, a.rings, null, a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    over.style = PLAIN;
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
   }
@@ -881,19 +1022,32 @@ export function buildTile(tile: CityTile): TileResult {
     const [x, z] = [(i % N) + 0.5 - HALF, Math.floor(i / N) + 0.5 - HALF];
     if (terrainAt(heights, x, z) - terrainAt(level, x, z) > 0.4) raster[i] = R_GRASS;
   }
+  // Kerbs go over the pavements and under all streets, so that side streets stay open. They do not reach the wheels
+  let kerbs = false;
+  const drawKerbs = () => {
+    kerbs = true;
+    over.style = PLAIN - LAYER.kerb;
+    for (const l of tile.lines) if (l.flags & L_KERB) ribbon(over, l.pts, l.width + 0.5, KERB, false, 0, l.width / 2);
+  };
   for (const l of tile.lines) {
+    if (!kerbs && l.kind > LINE.cycleway) drawKerbs();
     if (l.kind === LINE.stream) { ribbon(over, l.pts, l.width, AREA_COLOR[AREA.water], false); continue; }
     if (l.kind === LINE.rail || l.kind === LINE.tram) {
       if (l.kind === LINE.rail) { ribbon(over, l.pts, l.width, BALLAST, false); paintLine(raster, l.pts, l.width / 2, R_GRAVEL); }
       continue; // the rails themselves go on top of the streets
     }
-    ribbon(over, l.pts, l.width, lineColor(l), l.kind > LINE.cycleway);
-    paintLine(raster, l.pts, Math.max(0.75, l.width / 2), PAVE_RASTER[l.pave]);
+    const [color, layer] = lineLook(l);
+    over.style = PLAIN - layer;
+    ribbon(over, l.pts, l.width, color, l.kind > LINE.cycleway, 0, layer === LAYER.walk ? -1 : l.kind > LINE.track ? l.width / 2 : 0);
+    over.style = PLAIN;
+    paintLine(raster, l.pts, Math.max(0.75, l.width / 2), lineSurface(l));
   }
   for (const l of tile.lines) {
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
-    else if (l.flags & L_MARKED) dashes(over, l.pts, l.flags & L_ONEWAY ? 2 : 4, l.flags & L_ONEWAY ? 6 : 8, 0.16);
   }
+  over.style = PLAIN - LAYER.grain;
+  paintMarkings(over, tile.lines);
+  over.style = PLAIN;
 
   const solid = new Builder();
   const walls: number[] = [];
@@ -902,7 +1056,7 @@ export function buildTile(tile: CityTile): TileResult {
 
   const deckList: number[] = [];
   for (const d of tile.decks) {
-    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, d.kind === LINE.rail ? R_GRAVEL : PAVE_RASTER[d.pave]);
+    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d));
     paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
   }
   const decks = new Float32Array(deckList);

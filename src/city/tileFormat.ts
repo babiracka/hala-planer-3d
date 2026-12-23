@@ -23,8 +23,8 @@ export const LINE = {
   residential: 9, tertiary: 10, secondary: 11, primary: 12, trunk: 13, motorway: 14,
 } as const;
 
-/** What a line is made of */
-export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3 } as const;
+/** What a line is made of: setts = natural stone, pavers = concrete blocks and bricks (part of `setts` in older tiles) */
+export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3, pavers: 4 } as const;
 
 export const BUILDING = {
   block: 0, tenement: 1, house: 2, industrial: 3, garage: 4, public: 5, office: 6, church: 7, plain: 8,
@@ -44,6 +44,14 @@ export const B_PYRAMID = 16;
 export const L_ONEWAY = 1;
 export const L_MARKED = 2;
 export const L_BRIDGE = 4;
+/** Street with a pavement beside it: drawn with kerbs (older tiles lack this flag and the next two) */
+export const L_KERB = 8;
+/** Footway across a street with a zebra on it; with traffic lights */
+export const L_CROSSING = 16;
+export const L_SIGNALS = 32;
+
+/** Speed bumps, `traffic_calming` in OpenStreetMap */
+export const BUMP = { bump: 0, hump: 1, table: 2, cushion: 3, rumble: 4 } as const;
 
 export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centre, not closed
 
@@ -77,6 +85,9 @@ export interface TileBuilding {
 /** Way through a building (archway): walls within `half` metres of it do not collide */
 export interface TilePassage { half: number; pts: Ring }
 
+/** Speed bump across a street: centre, direction of the street (radians, 0..pi, from +x towards +z), half of the street's width, length along the street (m) */
+export interface TileBump { x: number; z: number; dir: number; half: number; length: number; kind: number }
+
 export interface CityTile {
   /** Ground rectangles x0, z0, x1, z1: the whole tile, less the area of the hall's own map */
   cells: number[][];
@@ -88,13 +99,17 @@ export interface CityTile {
   buildings: TileBuilding[];
   passages: TilePassage[];
   trees: Ring;
+  /** Also listed by a neighbouring tile that the bump reaches into */
+  bumps: TileBump[];
 }
 
+// Optional sections after the trees, each with a mark of its own; older tiles end before them
 const PHOTO = 0x4850; // "PH"
+const BUMPS = 0x5542; // "BU"
 
 /**
  * Colours read off the aerial photo (`scripts/city/aerial.mjs`), appended to a finished tile: the tile itself
- * stays as it is byte for byte. Tiles without them end after the trees.
+ * stays as it is byte for byte.
  */
 export function appendPhoto(tile: Uint8Array, areas: number[], roofs: number[]): Uint8Array {
   const out = new Uint8Array(tile.length + 2 * (1 + areas.length + roofs.length));
@@ -128,6 +143,7 @@ export function encodeTile(t: CityTile): Uint8Array {
   for (const b of t.buildings) { u8(b.kind); u8(b.flags); i16(b.ground * 100); u8(Math.min(25, b.drop) * 10); u8(b.variant); u16(b.height * 10); u16(b.minHeight * 10); u8(b.roofHeight * 4); u16(b.wall); u16(b.roof); rings(b.rings); }
   u16(t.passages.length); for (const p of t.passages) { u8(p.half * 20); pts(p.pts); }
   pts(t.trees);
+  if (t.bumps.length) { u16(BUMPS); u16(t.bumps.length); for (const b of t.bumps) { i16(b.x / POINT_STEP); i16(b.z / POINT_STEP); u8(((b.dir / Math.PI) * 256) & 255); u8(b.half * 10); u8(Math.min(25.5, b.length) * 10); u8(b.kind); } }
   return new Uint8Array(buf.buffer, 0, o);
 }
 
@@ -153,10 +169,15 @@ export function decodeTile(data: ArrayBuffer): CityTile {
     buildings: list(() => ({ kind: u8(), flags: u8(), ground: i16() / 100, drop: u8() / 10, variant: u8(), height: u16() / 10, minHeight: u16() / 10, roofHeight: u8() / 4, wall: u16(), roof: u16(), rings: rings() })),
     passages: list(() => ({ half: u8() / 20, pts: pts() })),
     trees: pts(),
+    bumps: [],
   };
-  if (o + 2 <= data.byteLength && u16() === PHOTO) {
-    for (const a of tile.areas) a.photo = u16();
-    for (const b of tile.buildings) b.photo = u16();
+  while (o + 2 <= data.byteLength) {
+    const mark = u16();
+    if (mark === BUMPS) tile.bumps = list(() => ({ x: i16() * POINT_STEP, z: i16() * POINT_STEP, dir: (u8() / 256) * Math.PI, half: u8() / 10, length: u8() / 10, kind: u8() }));
+    else if (mark === PHOTO) {
+      for (const a of tile.areas) a.photo = u16();
+      for (const b of tile.buildings) b.photo = u16();
+    } else break;
   }
   return tile;
 }

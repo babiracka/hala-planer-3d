@@ -1,10 +1,10 @@
 /**
- * Cuts the Wrocław area out of a Geofabrik .osm.pbf extract (no dependencies, runs on all cores).
+ * Cuts the Wrocław area out of a Geofabrik .osm.pbf extract (no dependencies, runs on up to 8 cores; JOBS=4 for fewer).
  *
  *   curl -L -o dolnoslaskie.osm.pbf https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
  *
- * Output (v8.serialize): { trees: Float64Array[lon, lat, ...], ways: [{ id, tags, ll: Float64Array[lon, lat, ...] , closed }], rels: [{ id, tags, members }] }
+ * Output (v8.serialize): { trees: Float64Array[lon, lat, ...], calming: [[lon, lat, traffic_calming]], ways: [{ id, tags, ll: Float64Array[lon, lat, ...] , closed }], rels: [{ id, tags, members }] }
  * Data © OpenStreetMap contributors, ODbL. Neither the input nor this output belongs in the repository.
  */
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ function readBlock(fd, [at, size], onGroup) {
 function workNodes({ file, blobs }) {
   const fd = fs.openSync(file, 'r'), out = [];
   for (const [i, blob] of blobs) {
-    const ids = [], ll = [], trees = [];
+    const ids = [], ll = [], trees = [], calming = [];
     readBlock(fd, blob, (end, strs, { gran, lat0, lon0 }) => {
       fields(end, (f, t, e) => {
         if (f !== 2) return;
@@ -86,16 +86,19 @@ function workNodes({ file, blobs }) {
         fields(e, (g, u, x) => { if (g === 1) I = packed(x, true); else if (g === 8) A = packed(x, true); else if (g === 9) O = packed(x, true); else if (g === 10) T = packed(x); });
         let id = 0, la = 0, lo = 0, q = 0;
         for (let k = 0; k < I.length; k++) {
-          let tree = false;
-          for (; T.length && T[q] !== 0; q += 2) if (strs[T[q]] === 'natural' && strs[T[q + 1]] === 'tree') tree = true;
+          let tree = false, calm = '';
+          for (; T.length && T[q] !== 0; q += 2) {
+            if (strs[T[q]] === 'natural' && strs[T[q + 1]] === 'tree') tree = true;
+            if (strs[T[q]] === 'traffic_calming') calm = strs[T[q + 1]];
+          }
           q++;
           id += I[k]; la += A[k]; lo += O[k];
           const lat = (lat0 + gran * la) * 1e-9, lon = (lon0 + gran * lo) * 1e-9;
-          if (lon >= BBOX.w && lon <= BBOX.e && lat >= BBOX.s && lat <= BBOX.n) { ids.push(id); ll.push(lon, lat); if (tree) trees.push(lon, lat); }
+          if (lon >= BBOX.w && lon <= BBOX.e && lat >= BBOX.s && lat <= BBOX.n) { ids.push(id); ll.push(lon, lat); if (tree) trees.push(lon, lat); if (calm) calming.push([lon, lat, calm]); }
         }
       });
     });
-    if (ids.length) out.push([i, Float64Array.from(ids), Float64Array.from(ll), trees]);
+    if (ids.length) out.push([i, Float64Array.from(ids), Float64Array.from(ll), trees, calming]);
   }
   return out;
 }
@@ -149,7 +152,7 @@ if (!isMainThread) {
   const [, , file, outFile] = process.argv;
   const fd = fs.openSync(file, 'r');
   const blobs = listBlobs(fd).map((x, i) => [i, x]);
-  const N = Math.max(2, Math.min(8, os.cpus().length - 2));
+  const N = Math.max(2, Math.min(Number(process.env.JOBS) || 8, os.cpus().length - 2));
   const run = (extra) => Promise.all(Array.from({ length: N }, (_, w) => new Promise((ok, bad) => {
     const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { file, blobs: blobs.filter((_, i) => i % N === w), ...extra } });
     wk.once('message', ok); wk.once('error', bad);
@@ -167,6 +170,6 @@ if (!isMainThread) {
   const have = new Set(ways.map((w) => w.id));
   const rels = parts.flatMap((x) => x.rels).filter((r) => r.members.some((m) => have.has(m[0]))).sort((x, y) => x.id - y.id);
   console.timeEnd('ways');
-  fs.writeFileSync(outFile, v8.serialize({ ways, rels, trees: Float64Array.from(chunks.flatMap((c) => c[3])) }));
+  fs.writeFileSync(outFile, v8.serialize({ ways, rels, trees: Float64Array.from(chunks.flatMap((c) => c[3])), calming: chunks.flatMap((c) => c[4]) }));
   console.log(`${total} nodes, ${ways.length} ways, ${rels.length} relations`);
 }

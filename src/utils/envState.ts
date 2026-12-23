@@ -344,6 +344,15 @@ export function applyHostEnvState(raw: unknown): void {
   if (changed) notify();
 }
 
+/** The host's rights passed to us: go on from the weather and time the room has now */
+export function adoptHostEnvState(): void {
+  if (!host) return;
+  const { timeMode, season, weather } = host.payload;
+  local = { timeMode, hour: host.hour, season, weather };
+  saveSettingsSoon();
+  clearHostEnvState();
+}
+
 /** Guest left the room: back to the local settings */
 export function clearHostEnvState(): void {
   if (!host) return;

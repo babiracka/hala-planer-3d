@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FLOOR, FLOOR_LAYERS, GROUND, PLAIN, UV_STEP } from './tileMesh';
+import { FLOOR, FLOOR_LAYERS, GROUND, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
 
 /**
  * Facades by type of building: one texture array, drawn here on a canvas. A layer holds four window modules side
@@ -241,7 +241,7 @@ function facadeArray(): THREE.DataArrayTexture {
 const FRAGMENT = /* glsl */ `
   float cityLit = 0.0;
   int cityWall = int(vColor.a * 255.0 + 0.5);
-  if (cityWall == ${PLAIN}) diffuseColor.rgb *= vColor.rgb;
+  if (cityWall > ${PLAIN - PAVE_LAYERS}) diffuseColor.rgb *= vColor.rgb;
   else {
     bool low = vFacade.y < 1.0;
     int layer = low ? ${FLOOR_LAYERS} + (cityWall & 15) : cityWall >> 4;

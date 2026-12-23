@@ -1,45 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facadeMaterial } from './facades';
-import { UV_STEP } from './tileMesh';
+import { patchPavement } from './paveTexture';
 
-/** The few materials all city tiles share: one draw call each per tile, textures drawn here on small canvases */
-
-function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  return [c, c.getContext('2d')!];
-}
-
-function repeating(c: HTMLCanvasElement, repeat: number): THREE.CanvasTexture {
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.repeat.set(repeat, repeat);
-  t.anisotropy = 4;
-  return t;
-}
-
-/** Faint blotches, so that lawns and asphalt are not perfectly flat */
-function groundTexture(): THREE.Texture {
-  const [c, g] = canvas(128);
-  const img = g.createImageData(128, 128);
-  let seed = 11;
-  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const coarse = Float32Array.from({ length: 256 }, random);
-  const at = (x: number, y: number) => coarse[(y & 15) * 16 + (x & 15)];
-  for (let y = 0; y < 128; y++) {
-    for (let x = 0; x < 128; x++) {
-      const [fx, fy] = [(x % 8) / 8, (y % 8) / 8];
-      const [ix, iy] = [x >> 3, y >> 3];
-      const soft = (at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy;
-      const v = 214 + soft * 26 + random() * 15;
-      img.data.set([v, v, v, 255], (y * 128 + x) * 4);
-    }
-  }
-  g.putImageData(img, 0, 0);
-  return repeating(c, UV_STEP);
-}
+/** The few materials all city tiles share: one draw call each per tile */
 
 /** Low-poly tree about 7 m tall: a trunk and two lumps of leaves */
 function treeGeometry(): THREE.BufferGeometry {
@@ -72,15 +36,18 @@ let shared: CityMaterials | null = null;
 /** Created when the player first leaves for the city */
 export function getCityMaterials(): CityMaterials {
   if (shared) return shared;
-  const ground = groundTexture();
   shared = {
-    base: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
+    base: new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
     // Painted straight over the base in the order of its triangles: roads over lawns over estates, no z-fighting.
     // The base is pushed back a little, so that only hills in front hide the paint
-    overlay: new THREE.MeshLambertMaterial({ map: ground, vertexColors: true, depthWrite: false }),
+    overlay: new THREE.MeshLambertMaterial({ vertexColors: true, depthWrite: false }),
     buildings: facadeMaterial(),
     trees: new THREE.MeshLambertMaterial({ vertexColors: true }),
     treeGeometry: treeGeometry(),
   };
+  // Bridges and embankments are part of the building mesh
+  patchPavement(shared.base);
+  patchPavement(shared.overlay);
+  patchPavement(shared.buildings);
   return shared;
 }

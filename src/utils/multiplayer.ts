@@ -1,7 +1,9 @@
 import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClock } from '../traffic/trafficSim';
 import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
+import { RaceHost, readRaceState } from '../race/engine';
+import type { RaceAction, RaceState } from '../race/types';
 import type { RigPacket } from './trailer';
-import { applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
+import { adoptHostEnvState, applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 import type { LiftMotionPacket, LiftStatePacket } from './liftMotion';
 import type { PlayerPose } from './playerPresence';
@@ -24,11 +26,13 @@ import {
   saveCustomRoomCode,
 } from './roomCode';
 import { createRateLimiter, sanitizeChatText } from './chat';
-import { readSectorStats, type SectorStats } from './lapSplits';
+import { readSectorStats, sanitizeLapStats, type SectorStats } from './lapSplits';
 import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
 import { carTag, decodeEntries, encodeCar, encodePose, JumpCounter, type SampleTiming } from './netCodec';
 import type { Playback } from './netPlayback';
 import { RELAY_TICK_MS, StateRelay } from './netRelay';
+import { ROOM_PROTO, type JoinRequest } from './roomProtocol';
+import { ROOM_SERVER_URL, RoomServerLink, type LinkEnd, type Welcome } from './roomServer';
 
 export { sanitizeRoomCode };
 
@@ -54,6 +58,8 @@ const ATTEMPT_TIMEOUT_MS = 6_000;
 /** Guests retry quickly (each attempt already waits on the server); the host backs off further */
 const GUEST_RETRY_MAX_MS = 1_500;
 const HOST_RETRY_MAX_MS = 4_000;
+/** Is this code already in use without the server? PeerJS usually answers much sooner */
+const PEER_CODE_CHECK_MS = 2_500;
 /**
  * Positions have a channel of their own next to PeerJS's: unordered, never repeated. Both ends open it under
  * this number, so PeerJS (which takes any announced channel for its own) does not notice.
@@ -61,6 +67,8 @@ const HOST_RETRY_MAX_MS = 4_000;
 const STATE_CHANNEL_ID = 100;
 /** More than this still waiting to go out (bytes): skip this position, a newer one follows */
 const STATE_BACKLOG = 2500;
+/** Judge every car sample, publish changes to the standings at 5 Hz or immediately on host commands. */
+const RACE_UPDATE_MS = 200;
 /** Peer errors after which a reloaded host simply tries again (old peer not expired yet, flaky net) */
 const HOST_RETRYABLE_ERRORS = new Set([
   'unavailable-id',
@@ -204,7 +212,7 @@ export interface RemoteCarLiveState {
   lastUpdateMs: number;
 }
 
-type WireMessage =
+export type WireMessage =
   | { type: 'join'; nickname: string; clientId?: string; version?: string; buildTime?: number }
   /** Host -> guest: different build, the guest is not admitted */
   | { type: 'version_mismatch'; hostVersion: string; hostBuildTime: number }
@@ -214,8 +222,11 @@ type WireMessage =
   | { type: 'replaced' }
   /** `last`: where exactly the car being left stands (its last position packet may not have made it) */
   | { type: 'claim_car'; carId: string | null; last?: { x: number; z: number; rotY: number } }
-  /** Guest -> host: get in as a passenger; the host picks the seat and answers with the roster */
-  | { type: 'claim_seat'; carId: string }
+  /**
+   * Guest -> host: get in as a passenger; the host picks the seat and answers with the roster.
+   * `seats`: how many passengers fit in, for the room server, which does not know the cars
+   */
+  | { type: 'claim_seat'; carId: string; seats?: number }
   | { type: 'seat_rejected'; carId: string }
   | { type: 'roster'; roomCode: string; players: MultiplayerPlayer[] }
   | { type: 'car_released'; carId: string; x?: number; z?: number; rotY?: number }
@@ -237,6 +248,9 @@ type WireMessage =
     }
   /** Host -> guests: time of day & weather (on join, on change and every few seconds) */
   | { type: 'env_state'; env: unknown }
+  | { type: 'race_action'; action: unknown }
+  | { type: 'race_state'; state: RaceState | null; hostNow: number }
+  | { type: 'race_error'; error: string }
   /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
   | ({ type: 'lap_update' } & LapStats)
   /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
@@ -294,6 +308,8 @@ export interface DamageSyncHandler {
 }
 
 export interface MultiplayerCallbacks {
+  onRaceState?: (state: RaceState | null) => void;
+  onRaceError?: (error: string) => void;
   /**
    * `message`: error text for `error`, progress notice for `reconnecting`.
    * `takenCode`: the error is "this code already has a host", which the player can join instead.
@@ -348,7 +364,16 @@ export function buildRoomShareUrl(roomCode: string): string {
 }
 
 /**
- * Serverless WebRTC P2P multiplayer manager powered by PeerJS (star topology: 1 Host + up to 15 Guests = 16 players).
+ * Multiplayer manager. A room is in one of two places:
+ *
+ * - On the room server (server/), when VITE_ROOM_SERVER_URL is set and it answers. The server is the host and every
+ *   player a guest of it, the one who made the room too; one of them has the host's rights (`isRoomLeader`).
+ *   PeerJS then only carries the voice.
+ * - Otherwise at the player who made it: WebRTC P2P with PeerJS (star topology: 1 Host + up to 15 Guests = 16 players).
+ *   The rest of this comment is about these rooms.
+ *
+ * So that nobody ends up alone in the other place: whoever makes or joins a room asks the server first, and goes
+ * to PeerJS when it is silent or (joining) has no such room. A room never moves, and a reload returns to the same place.
  *
  * Two channels per guest: PeerJS's reliable one for everything that must arrive, and a lossy one for positions,
  * which the host passes on to each guest as often as that guest needs them (netTiers.ts, netRelay.ts).
@@ -367,7 +392,14 @@ export class MultiplayerManager {
   private closingUntil = 0;
   private localPeerId: string | null = null;
   private localNickname = 'Kierowca';
-  private hostConn: DataConnection | null = null;
+  /** Guest: the way to the host, or to the room server */
+  private hostConn: DataConnection | RoomServerLink | null = null;
+  /** Room server: we have been in this room, so it is worth waiting for */
+  private wasInServerRoom = false;
+  /** It did not answer when we joined: worth saying if the room is nowhere to be found */
+  private serverSilent = false;
+  /** Room server: what to undo when the host's rights go to somebody else; null = we don't have them */
+  private leaderOff: (() => void) | null = null;
   private guestConns = new Map<string, DataConnection>();
   /** Host: peerId -> clientId of each guest, to recognise a guest that reloaded */
   private guestClientIds = new Map<string, string>();
@@ -404,6 +436,14 @@ export class MultiplayerManager {
   /** Our own lines; the host checks each guest a bit more loosely, as the network bunches packets */
   private ownChatLimit = createRateLimiter(5, 5000);
   private guestChatLimit = createRateLimiter(8, 5000);
+
+  private race: RaceHost | null = null;
+  private raceLimit = createRateLimiter(8, 2000);
+  private raceSamples = new Map<string, { t: number; at: number }>();
+  private lastRaceUpdate = -Infinity;
+  private lastRaceState = 'null';
+  private sentRaceStates = new WeakMap<DataConnection, string>();
+  private raceClockOffset = Infinity;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -544,6 +584,60 @@ export class MultiplayerManager {
     this.chatHandler?.(packet);
   }
 
+  public sendRaceAction(action: RaceAction): void {
+    if (this.localPeerId && this.race) {
+      const error = this.race.action(this.localPeerId, true, action, this.players, performance.now());
+      if (error) this.callbacks.onRaceError?.(error);
+      else this.flushRace(true);
+    } else if (this.localPeerId && this.hostConn?.open) {
+      if (!this.raceLimit.allow(this.localPeerId)) {
+        this.callbacks.onRaceError?.('Zbyt wiele zgłoszeń. Spróbuj ponownie za chwilę.');
+        return;
+      }
+      this.hostConn.send({ type: 'race_action', action } satisfies WireMessage);
+    } else {
+      this.callbacks.onRaceError?.('Najpierw połącz się z pokojem.');
+    }
+  }
+
+  private clearRace(): void {
+    this.race = null;
+    this.raceSamples.clear();
+    this.sentRaceStates = new WeakMap();
+    this.raceLimit.clear();
+    this.lastRaceUpdate = -Infinity;
+    this.lastRaceState = 'null';
+    this.raceClockOffset = Infinity;
+    this.callbacks.onRaceState?.(null);
+  }
+
+  private flushRace(force = false): void {
+    if (!this.race || (!this.race.active && this.lastRaceState === 'null')) return;
+    const hostNow = performance.now();
+    if (!force && hostNow - this.lastRaceUpdate < RACE_UPDATE_MS) return;
+    this.lastRaceUpdate = hostNow;
+    this.race.tick(this.players, hostNow);
+    const state = this.race.snapshot();
+    const key = JSON.stringify(state);
+    // A late joiner gets a snapshot even when nobody moves. Skip intermediate standings on
+    // congested links, but always deliver the cancellation (there will be no next tick).
+    for (const player of this.players) {
+      const conn = this.guestConns.get(player.peerId);
+      if (!conn?.open || this.sentRaceStates.get(conn) === key) continue;
+      if (state && conn.dataChannel?.bufferedAmount > STATE_BACKLOG) continue;
+      try {
+        conn.send({ type: 'race_state', state, hostNow } satisfies WireMessage);
+        this.sentRaceStates.set(conn, key);
+      } catch {
+        // Retry with the newest standings on the next tick.
+      }
+    }
+    if (key !== this.lastRaceState) {
+      this.lastRaceState = key;
+      this.callbacks.onRaceState?.(state);
+    }
+  }
+
   private listenForCalls(peer: Peer): void {
     peer.on('call', (call) => {
       if (this.peer !== peer || !this.callHandler) {
@@ -552,6 +646,16 @@ export class MultiplayerManager {
       }
       this.callHandler(call);
     });
+  }
+
+  /** We are in a room on the room server */
+  public isServerRoom(): boolean {
+    return this.hostConn instanceof RoomServerLink && this.isInRoom();
+  }
+
+  /** The host's rights and duties that are not about running the room: weather, traffic, the trailer */
+  public isRoomLeader(): boolean {
+    return this.isRoomHost() || this.leaderOff !== null;
   }
 
   /** True for a host, also while a reloaded host is still reclaiming its room (not yet in it) */
@@ -590,6 +694,14 @@ export class MultiplayerManager {
     } else {
       this.callbacks.onStatusChange('connecting', null);
     }
+    if (!resume && ROOM_SERVER_URL) {
+      void this.createOnServer(code);
+      return;
+    }
+    this.openHostPeerSoon();
+  }
+
+  private openHostPeerSoon(): void {
     // Re-creating right after leaving: our own old peer may still hold this very code
     const closingMs = this.closingUntil - Date.now();
     if (closingMs > 0) {
@@ -606,7 +718,7 @@ export class MultiplayerManager {
    * Join a room as a guest. `resume`: rejoin after this tab reloaded; a room that isn't there
    * (yet) is retried for a while instead of failing at once.
    */
-  public joinRoom(rawCode: string, nickname: string, opts?: { resume?: boolean }): void {
+  public joinRoom(rawCode: string, nickname: string, opts?: { resume?: boolean; via?: 'server' }): void {
     const code = sanitizeRoomCode(rawCode);
     if (!isValidRoomCode(code)) {
       this.callbacks.onStatusChange('error', ROOM_CODE_TOO_SHORT);
@@ -616,17 +728,20 @@ export class MultiplayerManager {
     this.disconnect();
     if (!opts?.resume) clearRoomSession();
     this.isHost = false;
+    this.usesCustomCode = false;
+    this.serverSilent = false;
     this.roomCode = code;
     enterTrafficRoom(code, false);
     this.localNickname = nickname.trim() || 'Gracz';
     if (opts?.resume) {
       this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
       this.callbacks.onStatusChange('reconnecting', `Łączę ponownie z pokojem ${code}…`);
-      this.armAttemptTimeout();
+      if (opts.via !== 'server') this.armAttemptTimeout();
     } else {
       this.callbacks.onStatusChange('connecting', null);
     }
-    this.openGuestPeer();
+    if (ROOM_SERVER_URL && (opts?.via === 'server' || !opts?.resume)) this.openServerLink(false);
+    else this.openGuestPeer();
   }
 
   /** "Opuść pokój": forget the room for good (no rejoin after a reload) and tell the others */
@@ -638,6 +753,7 @@ export class MultiplayerManager {
       this.closingUntil = Date.now() + 400;
       this.disconnect(400);
     } else {
+      if (this.hostConn instanceof RoomServerLink) this.hostConn.send({ type: 'leave' });
       this.disconnect();
     }
   }
@@ -652,6 +768,7 @@ export class MultiplayerManager {
     // The TTL of the stored room counts from the moment the page was left
     if (this.roomCode) touchRoomSession(this.roomCode);
     this.unloading = true;
+    this.clearRace();
     this.stopHostTimers();
     this.clearRetryTimers();
     this.teardownPeer();
@@ -677,7 +794,7 @@ export class MultiplayerManager {
     if (this.isHost) {
       if (!this.hostProcessSeat(this.localPeerId, carId)) this.callbacks.onSeatRejected(carId);
     } else if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ type: 'claim_seat', carId } satisfies WireMessage);
+      this.hostConn.send({ type: 'claim_seat', carId, seats: this.callbacks.getPassengerSeats(carId) } satisfies WireMessage);
     }
   }
 
@@ -686,6 +803,9 @@ export class MultiplayerManager {
     this.lastKnownCarPose.set(state.carId, { x: state.x, z: state.z, rotY: state.rotY });
     const now = performance.now();
     const jump = this.carJumps.next(state.carId, state.x, state.z, now);
+    if (this.race && this.players.find((p) => p.peerId === this.localPeerId)?.carId === state.carId) {
+      this.race.sample(this.localPeerId, state.carId, state, state.speed, now, jump);
+    }
     this.sendState('car', encodeCar(state.carId, state, Math.round(now), jump), state, jump);
   }
 
@@ -717,7 +837,8 @@ export class MultiplayerManager {
   }
 
   /** False: not now, the line is busy */
-  private postState(conn: DataConnection, bytes: Uint8Array<ArrayBuffer>): boolean {
+  private postState(conn: DataConnection | RoomServerLink, bytes: Uint8Array<ArrayBuffer>): boolean {
+    if (conn instanceof RoomServerLink) return conn.sendState(bytes);
     const own = this.stateChannels.get(conn);
     const ready = own?.readyState === 'open';
     const channel = ready ? own : conn.dataChannel;
@@ -736,6 +857,7 @@ export class MultiplayerManager {
    * tab in the background run only once a second.
    */
   private flushRelay(): void {
+    this.flushRace();
     const guests = this.players.filter((p) => !p.isHost).map((p) => p.peerId);
     this.relay.flush(performance.now(), guests, (to, bytes) => {
       const conn = this.guestConns.get(to);
@@ -760,6 +882,15 @@ export class MultiplayerManager {
       const { car } = entry;
       if (car.rig && !car.rig[0]) car.rig[0] = carId;
       if (senderId) {
+        // The lossy channel may reorder samples. Use the wrapping 16-bit sender time only
+        // for ordering; race times and deadlines always use the host's monotonic clock.
+        const now = performance.now();
+        const last = this.raceSamples.get(peerId);
+        const step = last ? (entry.t - last.t) & 0xffff : 0;
+        if (!last || now - last.at > 0x7fff || (step > 0 && step < 0x8000)) {
+          this.raceSamples.set(peerId, { t: entry.t, at: now });
+          this.race?.sample(peerId, carId, car, car.speed, now, entry.jump);
+        }
         this.lastKnownCarPose.set(carId, { x: car.x, z: car.z, rotY: car.rotY });
         this.relay.note(peerId, player.slot ?? 0, 'car', entry.bytes, car, entry.jump);
       }
@@ -878,6 +1009,9 @@ export class MultiplayerManager {
    */
   public disconnect(destroyDelayMs = 0): void {
     this.stopHostTimers();
+    this.leaderOff?.();
+    this.wasInServerRoom = false;
+    this.clearRace();
     clearHostEnvState();
     leaveTrafficRoom();
     this.damageHandler?.onRoleChange(null);
@@ -965,6 +1099,185 @@ export class MultiplayerManager {
     this.callbacks.onStatusChange('error', message);
   }
 
+  // === Room server ===
+
+  private async createOnServer(code: string): Promise<void> {
+    // An own code may already be a room of somebody who made it while the server was down
+    if (this.usesCustomCode && !(await this.isPeerCodeFree(code))) {
+      if (this.roomCode !== code || this.hostConn || this.peer) return;
+      this.disconnect();
+      this.callbacks.onStatusChange('error', roomCodeTakenMessage(code), code);
+      return;
+    }
+    if (this.roomCode === code && !this.hostConn && !this.peer) this.openServerLink(true);
+  }
+
+  private isPeerCodeFree(code: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const probe = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
+      const done = (free: boolean) => {
+        window.clearTimeout(timer);
+        probe.destroy();
+        resolve(free);
+      };
+      const timer = window.setTimeout(() => done(true), PEER_CODE_CHECK_MS);
+      probe.on('open', () => done(true));
+      probe.on('error', (err) => done(err?.type !== 'unavailable-id'));
+    });
+  }
+
+  private openServerLink(create: boolean): void {
+    const code = this.roomCode;
+    if (!code) return;
+    // On the server everybody is a guest
+    this.isHost = false;
+    const current = () => this.hostConn === link;
+    const link: RoomServerLink = new RoomServerLink({
+      request: (kind) => this.joinRequest(code, create && kind === 'first', kind),
+      onWelcome: (msg) => current() && this.onServerWelcome(code, msg),
+      onMessage: (msg) => current() && this.handleGuestIncoming(msg),
+      onState: (bytes) => current() && this.receiveState(bytes, null),
+      onEnd: (reason) => current() && this.onServerEnd(code, create, reason),
+    });
+    this.hostConn = link;
+  }
+
+  private joinRequest(code: string, create: boolean, kind: 'first' | 'resume' | 'again'): JoinRequest {
+    const me = this.players.find((p) => p.peerId === this.localPeerId);
+    return {
+      type: 'join',
+      proto: ROOM_PROTO,
+      code,
+      nickname: this.localNickname,
+      clientId: getClientId(),
+      version: APP_VERSION,
+      buildTime: APP_BUILD_TIME,
+      ...(create ? { create } : {}),
+      ...(kind !== 'first' && this.localPeerId ? { resume: this.localPeerId } : {}),
+      ...(kind === 'again' ? { carId: me?.carId ?? null, ride: me?.ride ?? null } : {}),
+      // Also a player who waited for the server to come back: nobody else may have the hall
+      ...(create || (kind !== 'resume' && this.wasInServerRoom)
+        ? {
+            leader: this.leaderOff !== null,
+            seed: {
+              objects: this.callbacks.getLocalLayout().objects,
+              rev: this.layoutRev,
+              damage: this.damageHandler?.getDamageSnapshot(),
+              env: getEnvStatePayload(),
+              traffic: isTrafficOn(),
+            },
+          }
+        : {}),
+    };
+  }
+
+  private onServerWelcome(code: string, msg: Welcome): void {
+    this.clearRetryTimers();
+    this.reconnectDeadline = 0;
+    this.retryAttempt = 0;
+    // The roster says who has the host's rights now
+    this.setLeader(false);
+    this.wasInServerRoom = true;
+    this.layoutRev = 0;
+    this.localPeerId = msg.peerId;
+    this.openVoicePeer(msg.peerId);
+    this.damageHandler?.onRoleChange('guest');
+    if (this.usesCustomCode) saveCustomRoomCode(code);
+    saveRoomSession({ roomCode: code, role: 'guest', via: 'server', nickname: this.localNickname, layoutRev: 0 });
+    this.callbacks.onStatusChange('connected', null);
+  }
+
+  private onServerEnd(code: string, create: boolean, reason: LinkEnd): void {
+    this.hostConn = null;
+    if (this.wasInServerRoom || this.reconnectDeadline > 0) {
+      if (this.reconnectDeadline === 0) {
+        this.damageHandler?.onRoleChange(null);
+        this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
+        this.callbacks.onStatusChange('reconnecting', 'Brak połączenia z serwerem pokoi, łączę ponownie…');
+      }
+      if (Date.now() >= this.reconnectDeadline) {
+        this.failReconnect(
+          reason === 'no_room'
+            ? `Pokój ${code} już nie istnieje. Stwórz nowy pokój.`
+            : `Nie udało się wrócić do pokoju ${code}: serwer pokoi nie odpowiada. Stwórz nowy pokój.`
+        );
+        return;
+      }
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        this.openServerLink(false);
+      }, this.nextBackoffMs(GUEST_RETRY_MAX_MS));
+      return;
+    }
+    if (reason === 'code_taken') {
+      this.disconnect();
+      this.callbacks.onStatusChange('error', roomCodeTakenMessage(code), code);
+      return;
+    }
+    // Not there, or no such room there: without it, as if it did not exist
+    this.serverSilent = reason === 'unreachable';
+    this.isHost = create;
+    if (create) this.openHostPeerSoon();
+    else this.openGuestPeer();
+  }
+
+  /** Only for calls: whatever happens to it, the room goes on */
+  private openVoicePeer(id: string): void {
+    if (this.peer?.id === id && !this.peer.destroyed) return;
+    const old = this.peer;
+    const peer = this.newPeer(id);
+    old?.destroy();
+    let again = false;
+    const later = (ms: number, fn: () => void) => {
+      if (again) return;
+      again = true;
+      window.setTimeout(() => {
+        again = false;
+        if (this.peer === peer && !this.unloading) fn();
+      }, ms);
+    };
+    peer.on('disconnected', () => {
+      later(3000, () => {
+        if (!peer.destroyed && peer.disconnected) peer.reconnect();
+      });
+    });
+    peer.on('error', (err) => {
+      if (err?.type === 'peer-unavailable') return;
+      later(5000, () => {
+        // Never got on: once more from the start
+        if (!peer.destroyed && peer.open) return;
+        peer.destroy();
+        this.peer = null;
+        this.openVoicePeer(id);
+      });
+    });
+  }
+
+  /** The host's rights came to us or went to somebody else: from now on our weather and traffic count, or not */
+  private setLeader(leader: boolean): void {
+    if (!this.roomCode || leader === (this.leaderOff !== null)) return;
+    if (!leader) {
+      this.leaderOff?.();
+      enterTrafficRoom(this.roomCode, false);
+      return;
+    }
+    adoptHostEnvState();
+    enterTrafficRoom(this.roomCode, true);
+    const send = (msg: WireMessage) => {
+      if (this.hostConn?.open) this.hostConn.send(msg);
+    };
+    const sendEnv = () => send({ type: 'env_state', env: getEnvStatePayload() });
+    const timer = window.setInterval(sendEnv, 4000);
+    const envUnsub = onEnvSettingsChange(sendEnv);
+    const trafficUnsub = subscribeTraffic(() => send({ type: 'traffic', on: isTrafficOn() }));
+    this.leaderOff = () => {
+      this.leaderOff = null;
+      window.clearInterval(timer);
+      envUnsub();
+      trafficUnsub();
+    };
+  }
+
   // === Host ===
 
   private openHostPeer(): void {
@@ -974,10 +1287,17 @@ export class MultiplayerManager {
 
     peer.on('open', (id) => {
       if (this.peer !== peer) return;
+      // Signaling can reopen on the same Peer while the room's data channels stay alive.
+      if (this.localPeerId === id && this.race) {
+        this.callbacks.onStatusChange('connected', null);
+        this.callbacks.onRaceState?.(this.race.snapshot());
+        return;
+      }
       this.clearRetryTimers();
       this.reconnectDeadline = 0;
       this.retryAttempt = 0;
       this.localPeerId = id;
+      this.race = new RaceHost();
       if (this.usesCustomCode) saveCustomRoomCode(code);
       this.players = [
         {
@@ -1078,6 +1398,7 @@ export class MultiplayerManager {
   private handleHostIncoming(conn: DataConnection, msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     const senderId = conn.peer;
+    if (this.guestConns.get(senderId) !== conn) return;
     this.receiveState(msg, senderId);
 
     if (msg.type === 'join') {
@@ -1147,6 +1468,11 @@ export class MultiplayerManager {
       if (this.damageHandler) {
         conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
       }
+    } else if (msg.type === 'race_action') {
+      if (!this.race || !this.players.some((p) => p.peerId === senderId && !p.isHost)) return;
+      if (!this.raceLimit.allow(senderId)) return;
+      const error = this.race.action(senderId, false, msg.action, this.players, performance.now());
+      if (error) conn.send({ type: 'race_error', error } satisfies WireMessage);
     } else if (msg.type === 'car_damage') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       const result = this.damageHandler?.onRemoteDamage(msg.data);
@@ -1195,23 +1521,12 @@ export class MultiplayerManager {
     } else if (msg.type === 'lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
-      player.bestLapMs = typeof msg.bestLapMs === 'number' && Number.isFinite(msg.bestLapMs) ? msg.bestLapMs : null;
-      player.lastLapMs = typeof msg.lastLapMs === 'number' && Number.isFinite(msg.lastLapMs) ? msg.lastLapMs : null;
-      player.lapsCompleted = typeof msg.lapsCompleted === 'number' && msg.lapsCompleted >= 0 ? Math.floor(msg.lapsCompleted) : 0;
-      player.timingActive = Boolean(msg.timingActive);
-      Object.assign(player, readSectorStats(msg));
+      Object.assign(player, sanitizeLapStats(msg));
       this.broadcastRoster();
     } else if (msg.type === 'poznan_lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
-      const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-      player.poznan = {
-        bestLapMs: time(msg.bestLapMs),
-        lastLapMs: time(msg.lastLapMs),
-        lapsCompleted: Math.max(0, Math.floor(time(msg.lapsCompleted) ?? 0)),
-        timingActive: Boolean(msg.timingActive),
-        ...readSectorStats(msg),
-      };
+      player.poznan = sanitizeLapStats(msg);
       this.broadcastRoster();
     } else if (msg.type === 'layout_edit') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
@@ -1286,6 +1601,8 @@ export class MultiplayerManager {
     this.guestClientIds.delete(peerId);
     this.relay.forget(peerId);
     this.guestChatLimit.forget(peerId);
+    this.raceLimit.forget(peerId);
+    this.raceSamples.delete(peerId);
     delete this.editAcks[peerId];
     const idx = this.players.findIndex((p) => p.peerId === peerId);
     if (idx === -1) return;
@@ -1307,6 +1624,8 @@ export class MultiplayerManager {
 
   private broadcastRoster(): void {
     if (!this.roomCode) return;
+    // Catch even a release followed by an immediate reclaim between race updates.
+    this.race?.tick(this.players, performance.now());
     const msg: WireMessage = {
       type: 'roster',
       roomCode: this.roomCode,
@@ -1354,7 +1673,7 @@ export class MultiplayerManager {
       }
       const msg =
         err?.type === 'peer-unavailable'
-          ? `Pokój "${code}" nie istnieje lub host jest offline`
+          ? `Pokój "${code}" nie istnieje lub host jest offline${this.serverSilent ? '. Serwer pokoi nie odpowiada' : ''}`
           : err?.message || 'Błąd połączenia WebRTC';
       this.callbacks.onStatusChange('error', msg);
     });
@@ -1423,6 +1742,7 @@ export class MultiplayerManager {
   /** The host went away (most likely reloading): wait for it instead of leaving the room */
   private startHostLostWait(): void {
     this.hostConn = null;
+    this.clearRace();
     this.damageHandler?.onRoleChange(null);
     this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
     this.retryAttempt = 0;
@@ -1485,7 +1805,25 @@ export class MultiplayerManager {
         ...(p.poznan ? { poznan: { ...p.poznan, ...readSectorStats(p.poznan) } } : {}),
       }));
       if (this.roomCode) touchRoomSession(this.roomCode);
+      if (this.hostConn instanceof RoomServerLink) {
+        this.setLeader(this.players.some((p) => p.isHost && p.peerId === this.localPeerId));
+      }
       this.callbacks.onRosterChange([...this.players], this.localPeerId, msg.roomCode);
+    } else if (msg.type === 'race_error') {
+      const error = sanitizeChatText(msg.error);
+      if (error) this.callbacks.onRaceError?.(error);
+    } else if (msg.type === 'race_state') {
+      if (msg.state === null) {
+        this.callbacks.onRaceState?.(null);
+        return;
+      }
+      const state = readRaceState(msg.state);
+      if (!state || !Number.isFinite(msg.hostNow) || msg.hostNow < 0 || msg.hostNow > 1e11) return;
+      if (state.startAt < 0 || state.startAt > msg.hostNow + 3000) return;
+      // Use the fastest packet on this connection so delayed standings never rewind the clock.
+      this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
+      if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;
+      this.callbacks.onRaceState?.(state);
     } else if (msg.type === 'lift_state') {
       this.callbacks.onLiftState(msg);
     } else if (msg.type === 'chat') {
@@ -1540,7 +1878,7 @@ export class MultiplayerManager {
       this.damageHandler?.onDamageSnapshot(msg.data);
     } else if (msg.type === 'env_state') {
       // Host is authoritative for time of day & weather (sanitized in envState)
-      applyHostEnvState(msg.env);
+      if (!this.leaderOff) applyHostEnvState(msg.env);
     } else if (msg.type === 'traffic') {
       if (typeof msg.clock === 'number' && Number.isFinite(msg.clock) && msg.clock > 0 && msg.clock < 1e11) setTrafficClock(msg.clock);
       if (typeof msg.on === 'boolean') applyHostTraffic(msg.on);
