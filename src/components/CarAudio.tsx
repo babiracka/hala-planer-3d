@@ -1,3 +1,4 @@
+import { flatTiresOf } from '../utils/tirePuncture';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -90,6 +91,9 @@ class CarVoice {
   impactCooldown = 0;
   /** Front and rear axle on a speed bump */
   readonly onBump = [false, false];
+  /** Flat tyres heard so far, and how far the flapping one has turned (0..1) */
+  flatTires = 0;
+  flapTurn = 0;
 
   private readonly ctx: AudioContext;
   private readonly bus: GainNode;
@@ -132,6 +136,7 @@ class CarVoice {
     this.engine.setSpec(spec);
     this.lastSpeed = 0;
     this.accel = 0;
+    this.flatTires = flatTiresOf(carId);
     if (!this.connected) {
       this.panner.connect(this.bus);
       this.connected = true;
@@ -257,6 +262,25 @@ function driveRigEngine(v: CarVoice, ein: EngineInput, dt: number): void {
   ein.driveSlip = 0;
   ein.drifting = false;
   v.setPosition(bx, 0.5, bz);
+}
+
+/** Metres between two slaps of a flat tyre: one turn of the wheel, but never a drum roll */
+const FLAP_DISTANCE = 1.9;
+const MAX_FLAPS_PER_SEC = 8;
+
+/** A bang when a tyre goes, then the loose rubber slaps the road on every turn */
+function soundFlatTires(v: CarVoice, speed: number, dt: number): void {
+  const flat = flatTiresOf(v.carId as string);
+  if (flat & ~v.flatTires) {
+    v.tire.impact(1, 'tire');
+    v.tire.impact(1, 'concrete');
+  }
+  v.flatTires = flat;
+  if (!flat || speed < 0.8) return;
+  v.flapTurn += Math.min(speed / FLAP_DISTANCE, MAX_FLAPS_PER_SEC) * dt;
+  if (v.flapTurn < 1) return;
+  v.flapTurn %= 1;
+  v.tire.impact(Math.min(0.45, 0.12 + speed / 50), 'tire');
 }
 
 // Nearest-N insertion (module-level callback: no closure allocated per frame)
@@ -641,6 +665,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
       flushPops(v.carId, v.st, spec, now);
       v.engine.update(v.st);
       v.tire.update(tin, dt);
+      soundFlatTires(v, tin.speed, dt);
     }
 
     popPool = pool;

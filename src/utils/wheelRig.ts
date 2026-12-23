@@ -323,6 +323,8 @@ export interface RigWheel {
   /** Stock rolling radius (m) */
   radius: number;
   offsets: WheelStaticOffsets;
+  /** Flat tyre: how far the hub sits below its place (m), see flatTirePose.ts */
+  sink: number;
   /** Live state written by wheelMotion */
   steer: number;
   spinAngle: number;
@@ -389,6 +391,7 @@ export function createWheelRig(root: THREE.Group, zones: WheelZone[]): WheelRig 
       hubLocal: new THREE.Vector3(z.cx, z.cy, z.cz),
       radius: wheelZoneRadius(z),
       offsets: { ...DEFAULT_OFFSETS },
+      sink: 0,
       steer: 0,
       spinAngle: 0,
       spinRate: 0,
@@ -471,7 +474,7 @@ export function addMeshToWheelRig(
 export function applyWheelStatic(wheel: RigWheel): void {
   const o = wheel.offsets;
   const s = wheel.sideSign;
-  wheel.pivot.position.set(wheel.hubLocal.x + s * o.track, wheel.hubLocal.y + o.hubY, wheel.hubLocal.z);
+  wheel.pivot.position.set(wheel.hubLocal.x + s * o.track, wheel.hubLocal.y + o.hubY - wheel.sink, wheel.hubLocal.z);
   wheel.static.rotation.set(0, -s * o.toe, -s * o.camber);
 }
 
