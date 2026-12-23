@@ -720,6 +720,10 @@ const SLIDE_CATCH_FROM = 0.65;
 const SLIDE_CATCH = 20;
 /** Pull in reverse gear (m/s^2) */
 const REVERSE_ACCEL = 4.2;
+/** Both pedals down: how much of the engine's pull the brake pedal takes away once the car rolls */
+const BRAKE_CUTS_PULL = 0.85;
+/** Below this speed (m/s) the engine keeps its full pull against the brakes: burnout on the spot */
+const BURNOUT_SPEED = 1.5;
 /** Longest distance the car may move between two collision tests (m) */
 const MAX_STEP_DIST = 0.25;
 
@@ -742,6 +746,8 @@ interface SurfaceContact {
   leftRollDrag: number;
   rightRollDrag: number;
   roughness: number;
+  /** Mean longitudinal grip for the service brakes: on pavers and setts a slammed car keeps most of it */
+  brakeLong: number;
   /** Mean torque-curve multiplier of the 4 wheels (not a speed limit) */
   topSpeed: number;
 }
@@ -761,6 +767,7 @@ const SURF: SurfaceContact = {
   leftRollDrag: 0,
   rightRollDrag: 0,
   roughness: 0,
+  brakeLong: 1,
   topSpeed: 1,
 };
 const SURFACE_COUNTS = SURFACE_PARAMS.map(() => 0);
@@ -822,6 +829,7 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   SURF.leftRollDrag = (fl.rollDrag + rl.rollDrag) * 0.5;
   SURF.rightRollDrag = (fr.rollDrag + rr.rollDrag) * 0.5;
   SURF.roughness = (fl.roughness + fr.roughness + rl.roughness + rr.roughness) * 0.25;
+  SURF.brakeLong = (SURF.frontLong + SURF.rearLong) * 0.5;
   SURF.topSpeed = (fl.topSpeed + fr.topSpeed + rl.topSpeed + rr.topSpeed) * 0.25;
 
   // Majority surface for the HUD (ties go to the rear wheels, which are sampled last)
@@ -842,6 +850,11 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
 /** Roughness of brushed concrete: up to here the suspension setup does not matter, from ruts (grass) on it matters fully */
 const SMOOTH_ROUGHNESS = 0.04;
 const RUTS_ROUGHNESS = 0.8;
+/** Pavers and setts are below this, gravel, grass and kerbs above */
+const PAVED_ROUGHNESS = 0.55;
+
+/** Share of that loss the brakes feel: all of it only in ruts, on paved streets a slammed car must still stop */
+const ROUGH_BRAKE_SHARE = 0.35;
 
 /** Low, stiff cars skip over bumps and lose contact, high and soft ones keep their wheels on the ground */
 function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
@@ -853,6 +866,7 @@ function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
   sc.frontLong *= k;
   sc.rearLong *= k;
   for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
+  sc.brakeLong *= roughLoss > 0 && sc.roughness < PAVED_ROUGHNESS ? 1 - roughLoss * rough * ROUGH_BRAKE_SHARE : k;
 }
 
 /**
@@ -1057,7 +1071,9 @@ export function stepDriftPhysics(
     let aFwd = 0;
     let isBraking = false;
     let pull = 0;
-    const surfaceBrakeGrip = Math.min(1, (sc.frontLong + sc.rearLong) * 0.5);
+    const surfaceBrakeGrip = Math.min(1, sc.brakeLong);
+    // Brake pedal together with the gas: the brakes work on their own, below, after the engine
+    const bothPedals = input.throttle > 0 && input.brakeRev > 0 && !(drive.manual && drive.gear === 0);
     // The kick is a low-speed trick: fades out above the torque curve, so Shift is no permanent nitro
     const kickFade = insideHall ? 1 : clamp(2 - speedMag / Math.max(refFwd, 0.1), 0, 1);
     const clutchBoost = input.clutchKick && throttle ? 1 + 0.35 * kickFade : 1.0;
@@ -1083,6 +1099,7 @@ export function stepDriftPhysics(
         if (ds.isDrifting && speedMag < refFwd * 0.92) {
           aFwd *= 1 + SLIDE_PULL * diffLock;
         }
+        if (input.brakeRev) aFwd *= 1 - BRAKE_CUTS_PULL * input.brakeRev * clamp(Math.abs(vFwd) / BURNOUT_SPEED - 1, 0, 1);
         pull = aFwd;
       }
     } else if (input.brakeRev) {
@@ -1114,11 +1131,15 @@ export function stepDriftPhysics(
     const vDenom = Math.max(Math.abs(vFwd), 2.0);
     const slipFront = ds.steer - Math.atan2(vLat + omega * lf, vDenom);
     const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
+    // Held on the brakes with the gas down: the rear wheels spin, the fronts keep the car in place
+    const burnout = bothPedals && pull > 0 && driftSpec.drivetrain !== 'FWD' && speedMag < BURNOUT_SPEED ? 0.8 * Math.min(input.throttle, input.brakeRev) : 0;
     const tires = stepTires(
-      ds, driftSpec, sc.wheelLong, pull, input.handbrake > 0, pull > 0 && input.clutchKick ? kickFade : 0, vFwd, omega,
+      ds, driftSpec, sc.wheelLong, pull, input.handbrake > 0, pull > 0 && input.clutchKick ? kickFade : burnout, vFwd, omega,
       slipFront, slipRear, wheelbase, halfTrack, carSpec.height, subDt
     );
     if (pull > 0) aFwd = tires.thrust;
+    const brakeUnderGas = bothPedals && !isBraking;
+    if (brakeUnderGas) isBraking = Math.abs(vFwd) > 0.25;
 
     // Surface rolling resistance (soft grass / gravel bog the car down) + left/right drag imbalance
     const rollRes = surfaceDrag(sc, vFwd, isBraking, driftSpec.brakeDecel, halfTrack) + (driftSpec.toeDrag ?? 0);
@@ -1140,6 +1161,12 @@ export function stepDriftPhysics(
     if (Math.abs(vLat) > 0.6) {
       const scrubFactor = throttle ? 0.14 : 0.34;
       aFwd -= Math.sign(vFwd || 1) * Math.min(3.0, Math.abs(vLat) * scrubFactor);
+    }
+
+    if (brakeUnderGas) {
+      // Works like friction: slows the car whichever way it rolls and then holds it, never pushes it back
+      const grab = driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
+      aFwd -= clamp(vFwd / subDt + aFwd, -grab, grab);
     }
 
     // === 2. LATERAL & YAW DYNAMICS (Hybrid Low-Speed Ackermann + Energy-Exact 2D Slip-Angle Drift) ===
@@ -1423,7 +1450,8 @@ export function stepDriftPhysics(
   ds.slipAngleDeg = Math.abs(slipRad) * (180 / Math.PI);
 
   // Per-wheel slip (0..1) for tire smoke, skid marks & sound
-  updateWheelSlip(ds, driftSpec, input.handbrake > 0, finalSpeed, wheelbase, halfTrack);
+  const braking = ds.vFwd > 0.25 ? input.brakeRev : 0;
+  updateWheelSlip(ds, driftSpec, input.handbrake > 0, braking, finalSpeed, wheelbase, halfTrack);
 
   // Active drift state & drift score accumulation
   // The rear axle itself must slide: the nose also points off the path in a tight, slow, grippy corner

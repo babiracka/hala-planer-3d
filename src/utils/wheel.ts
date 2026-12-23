@@ -241,7 +241,7 @@ export function stepWheels(
   }
   const turned = Math.max(0, Math.abs(wheelRaw.steer) - STEER_DEAD) / (saved.turn - STEER_DEAD);
   wheel.steer = Math.sign(wheelRaw.steer) * Math.min(1, turned);
-  // The physics takes gas over brake, so the harder pressed pedal wins, as on a pad
+  // The harder pressed pedal wins, as on a pad; with more gas than brake the physics applies both
   wheel.throttle = wheelRaw.brake > wheelRaw.throttle ? 0 : wheelRaw.throttle;
   wheel.brake = wheelRaw.brake;
   wheel.handbrake = handbrake > 0.5;
