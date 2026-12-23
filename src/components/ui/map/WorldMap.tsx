@@ -17,7 +17,7 @@ import { drawMapGround, MAP_AREA_COLORS, MAP_COLORS, MAP_LINE_COLORS, mapE, mapS
 import { resetMobileDriveInput } from '../../../utils/mobileControls';
 import { acquireUiModal } from '../../../utils/uiModal';
 
-import { GpsPanel } from '../../../gps/GpsPanel';
+import { GpsPanel, type TeleportOption } from '../../../gps/GpsPanel';
 import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
@@ -49,12 +49,13 @@ function navigateTo(p: MapPlace) {
 interface WorldMapProps {
   raceRoom: RaceRoom | null;
   editRace: boolean;
+  teleport: TeleportOption | null;
   sources: React.MutableRefObject<MapSources>;
   onClose: () => void;
 }
 
 /** Full-screen map: north up, drag / wheel / pinch, live positions */
-export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources, onClose }) => {
+export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, teleport, sources, onClose }) => {
   const gpsDistance = useRef<HTMLSpanElement>(null);
   const center = (p: { x: number; z: number }) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) });
   const race = useRef<MapRace | null>(null);
@@ -206,7 +207,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
 
       {raceRoom && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
         center={center} editRace={editRace} />}
-      <GpsPanel center={center} distance={gpsDistance} />
+      <GpsPanel center={center} distance={gpsDistance} teleport={teleport} onClose={onClose} />
 
       <nav className="world-map-places" aria-label="Miejsca">
         {places.map((p) => (

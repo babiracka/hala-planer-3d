@@ -1,11 +1,17 @@
 import React, { useState, useSyncExternalStore } from 'react';
-import { MapPin, Share2, X } from 'lucide-react';
+import { MapPin, Share2, X, Zap } from 'lucide-react';
 import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, setGpsGoal, subscribeGps } from './navigation';
 import type { Position } from './roads';
+import { requestTeleport } from './teleport';
 
-export function GpsPanel({ center, distance }: {
+/** For the host of a room; `blocked` = why not now */
+export interface TeleportOption { blocked: string | null }
+
+export function GpsPanel({ center, distance, teleport, onClose }: {
   center: (p: Position) => void;
   distance: React.RefObject<HTMLSpanElement>;
+  teleport: TeleportOption | null;
+  onClose: () => void;
 }) {
   const goal = useSyncExternalStore(subscribeGps, getGpsGoal);
   const [sharing, setSharing] = useState(false);
@@ -28,6 +34,9 @@ export function GpsPanel({ center, distance }: {
       {goal ? <>
         <button onClick={() => center(goal)} title="Pokaż cel"><MapPin size={15} />{goal.name}</button>
         <span ref={distance} />
+        {teleport && <button disabled={teleport.blocked !== null} title={teleport.blocked ?? 'Przenieś się do celu'}
+          onClick={() => { requestTeleport(goal); onClose(); }}><Zap size={15} />Teleportuj</button>}
+        {teleport?.blocked && <small>{teleport.blocked}</small>}
         <button onClick={clearGpsGoal} aria-label="Usuń cel GPS" title="Usuń cel GPS"><X size={15} /></button>
       </> : <strong>GPS · Wybierz miejsce lub wskaż punkt na mapie</strong>}
       <button aria-expanded={sharing} title="Udostępnij lub wklej pinezkę" onClick={() => {

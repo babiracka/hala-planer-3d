@@ -70,6 +70,7 @@ import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
+import { teleportBlock } from './gps/teleport';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
 import { useRoomChat } from './utils/useRoomChat';
@@ -1853,6 +1854,8 @@ export function App() {
           open={!!mapOpen}
           onOpenChange={setMapOpen}
           editRace={mapOpen === 'race'}
+          teleport={raceRoom && cameraMode === 'walkthrough' && mpManagerRef.current?.isRoomLeader()
+            ? { blocked: teleportBlock(drivingCarId, Boolean(ride)) } : null}
           objects={objects}
           players={mpPlayers}
           localPeerId={mpLocalPeerId}

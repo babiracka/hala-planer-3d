@@ -89,7 +89,7 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { TrafficCars } from '../traffic/TrafficCars';
-import { hitTraffic } from '../traffic/trafficSim';
+import { clearTraffic, hitTraffic } from '../traffic/trafficSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
 import { updateTvScreenAnimation } from '../utils/textures';
@@ -111,10 +111,12 @@ import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
 import { isOnSite } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
-import { trackCityLevel } from '../city/cityWorld';
+import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
-import { stepRoadRescue } from '../city/roadRescue';
+import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
+import { clearGpsGoal } from '../gps/navigation';
+import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock } from '../gps/teleport';
 import { applySlope } from '../city/slope';
 import { AwayWorld } from './S67Road';
 import { isInPoznan } from '../utils/poznanTrack';
@@ -133,7 +135,7 @@ import { PlayerPresenceProbe } from './PlayerPresenceProbe';
 import { CarDrivers } from './CarDrivers';
 import { KnockdownDirector, stepKnockdownCamera } from './KnockdownDirector';
 import { applyHitBump, isLocalKnockedDown } from '../utils/playerKnockdown';
-import { pickFreeExit, stepWalker } from '../utils/walkCollision';
+import { findStandSpot, pickFreeExit, stepWalker } from '../utils/walkCollision';
 import { applyGestureCamera, endGestureView, getGestureEye, restoreEye } from '../utils/gestureView';
 import { closeWheel, getWheel, nudgeWheel, openWheel, pointWheel } from '../utils/gestureWheel';
 import {
@@ -883,6 +885,76 @@ const WalkthroughController: React.FC<{
     grp.rotation.set(pose.pitch, spot.rotY, pose.roll);
   }, []);
 
+  /** Put the car we drive, standing still, somewhere else, a hitched trailer straight behind it */
+  const moveDrivenCar = useCallback((car: SceneObject, spot: Pose2D) => {
+    driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
+    if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
+    trackCityLevel(spot.x, spot.z);
+    updateSurfaceContact(driveState.current, CATALOG[car.kind]);
+    forgetRoadTrail();
+    lookOffsetYaw.current = 0;
+    lastTelemetryKey.current = '';
+    nextNetSendTime.current = 0;
+    smoothDriftLookYaw.current = 0;
+    chaseCam.current.ready = false;
+  }, []);
+
+  /** The room host's jump to the GPS goal, as soon as the ground there is loaded */
+  const carryOutTeleport = useCallback((to: { x: number; z: number }) => {
+    const driven = driveState.current.carId;
+    const blocked = teleportBlock(driven, rideRef.current !== null);
+    if (blocked || !isCityReady(to.x, to.z, ARRIVAL_RADIUS)) {
+      if (!blocked && !isTeleportLate()) return;
+      clearTeleport();
+      showCityNotice(blocked ?? 'Nie udało się wczytać tego miejsca');
+      return;
+    }
+    clearTeleport();
+    if (driven) {
+      const car = objectsRef.current.find((o) => o.id === driven);
+      if (!car) return;
+      const { width, length } = CATALOG[car.kind];
+      const isFree = (x: number, z: number, rotY: number, w: number, l: number) => {
+        if (isPositionInsideHall(x, z) || checkCarDrivingCollision(
+          car.id, x, z, rotY, w, l, objectsRef.current, gateOpenRef.current, remoteCarStatesRef?.current
+        )) return false;
+        // Rails and tyre walls push a car away: try it on a copy
+        const probe = createInitialDriftState(car.id, x, z, rotY);
+        return isAway(x, z) ? !resolveAwayBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
+      };
+      const spot = isPositionInsideHall(to.x, to.z) ? findHomeSpot(car) : findStreetSpot(to, (x, z, rotY) => {
+        if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
+        if (rig.hitch !== car.id) return true;
+        const t = poseBehind(car.kind, { x, z, rotY }, 0);
+        return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+      });
+      if (!spot) return showCityNotice('W pobliżu nie ma miejsca na drodze');
+      moveDrivenCar(car, spot);
+      camera.position.set(spot.x, getGroundY(spot.x, spot.z) + 2, spot.z);
+    } else {
+      const at: [number, number] = [0, 0];
+      const found = findStandSpot(to.x, to.z, gateOpenRef.current, at);
+      const [x, z] = at;
+      const inCity = !isOnSite(x, z) && !isAway(x, z);
+      if (!found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)))) {
+        return showCityNotice('W pobliżu nie ma gdzie stanąć');
+      }
+      if (sittingSofaIdRef.current) {
+        preSitPosRef.current = null;
+        standUpSofaRef.current();
+      }
+      endGestureView(camera);
+      resetLocalMoves();
+      trackCityLevel(x, z);
+      camera.position.set(x, getGroundY(x, z) + 1.7, z);
+    }
+    clearTraffic();
+    resetTrackTimer();
+    stopPoznanTimer();
+    requestShadowMapUpdate(3);
+    clearGpsGoal();
+  }, [camera, remoteCarStatesRef, findHomeSpot, moveDrivenCar]);
+
   /** The short way home from the S67 or Tor Poznań: the driven car (or the walker) turns up in the yard */
   const carryOutTripHome = useCallback(() => {
     const driven = drivingCarIdRef.current;
@@ -892,14 +964,7 @@ const WalkthroughController: React.FC<{
     const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
-      driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
-      if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
-      updateSurfaceContact(driveState.current, CATALOG[car.kind]);
-      lookOffsetYaw.current = 0;
-      lastTelemetryKey.current = '';
-      nextNetSendTime.current = 0;
-      smoothDriftLookYaw.current = 0;
-      chaseCam.current.ready = false;
+      moveDrivenCar(car, spot);
     } else {
       if (car) parkCarAtHome(car, spot);
       const [x, z] = clampWalkthroughPosition(spot.x + 2.4, spot.z, 0.35, gateOpenRef.current);
@@ -913,7 +978,7 @@ const WalkthroughController: React.FC<{
     stopPoznanTimer();
     requestShadowMapUpdate(3);
     finishTripHome();
-  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome]);
+  }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome, moveDrivenCar]);
 
   /** WebRTC multiplayer car state, 30 times a second (zero React re-renders) */
   const sendCarSample = (ds: DriftCarState, carId: string, now: number, vx: number, vz: number) => {
@@ -1432,6 +1497,7 @@ const WalkthroughController: React.FC<{
       resetMobileDriveInput();
       stopPoznanTimer();
       resetPoznanTravel();
+      clearTeleport();
       onPointerLockChange(false);
       onNearbyCarChange(null);
       onNearbySofaChange(null);
@@ -1473,6 +1539,8 @@ const WalkthroughController: React.FC<{
 
     // === S67 & TOR POZNAŃ: short way home, presence for the HUD ===
     if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
+    const jump = getTeleport();
+    if (jump && !isLocalKnockedDown()) carryOutTeleport(jump);
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z);
