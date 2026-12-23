@@ -243,7 +243,7 @@ function emitFromWheels(
   }
 
   if (speed < 5) return;
-  e.leaves += air.leaves * Math.min(48, speed * 2) * amount * dt;
+  e.leaves += air.leaves * Math.min(80, speed * 3.5) * amount * dt;
   while (e.leaves >= 1) {
     e.leaves--;
     // Up to 3.5 m to either side: also from the verge and from under the trees along a street
