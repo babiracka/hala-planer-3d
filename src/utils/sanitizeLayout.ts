@@ -9,7 +9,8 @@ import {
   TrailerState,
   WIDTH_SPECS,
 } from '../types';
-import { CITY_BOUNDS } from '../city/bounds';
+import { MAX_LEVEL } from '../city/carLevel';
+import { clampToWorld } from '../city/bounds';
 import { isAwayOpen } from './s67';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 
@@ -29,10 +30,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Keeps a position within the city around the hall, or as it is on the S67 and at Tor Poznań */
+/** Keeps a position within the regions of the world, or as it is on the S67 and at Tor Poznań */
 function clampSite(x: number, z: number): { x: number; z: number } {
   if (isAwayOpen(x, z)) return { x, z };
-  return { x: clamp(x, CITY_BOUNDS.X_MIN, CITY_BOUNDS.X_MAX), z: clamp(z, CITY_BOUNDS.Z_MIN, CITY_BOUNDS.Z_MAX) };
+  const [cx, cz] = clampToWorld(x, z);
+  return { x: cx, z: cz };
 }
 
 export function isKnownKind(kind: unknown): kind is ObjectKind {
@@ -67,7 +69,7 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
   if (CATALOG[kind].category === 'car') {
-    if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -500, 500);
+    if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -MAX_LEVEL, MAX_LEVEL);
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
   }

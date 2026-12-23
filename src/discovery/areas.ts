@@ -2,6 +2,7 @@
  * The areas the map is discovered by (areas.json comes from scripts/city/build-districts.mjs). Painting order: where
  * two overlap the later one wins. Progress is stored by `id`, so new regions can be added without touching it.
  */
+import { SOWIE } from '../city/bounds';
 import data from './areas.json';
 
 export interface DiscoveryArea {
@@ -15,7 +16,13 @@ export interface DiscoveryArea {
   z1: number;
 }
 
-export const AREAS: DiscoveryArea[] = (data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>).map((a) => {
+/** Away from the districts around the hall: the whole region with the stage Walim - Rościszów */
+const PASS = {
+  id: 'gory-sowie/przelecz-walimska', name: 'Przełęcz Walimska',
+  parts: [[[SOWIE.X_MIN, SOWIE.Z_MIN, SOWIE.X_MAX, SOWIE.Z_MIN, SOWIE.X_MAX, SOWIE.Z_MAX, SOWIE.X_MIN, SOWIE.Z_MAX]]],
+};
+
+export const AREAS: DiscoveryArea[] = [...(data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>), PASS].map((a) => {
   const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
   for (const ring of a.parts.flat()) {
     for (let i = 0; i < ring.length; i += 2) {
