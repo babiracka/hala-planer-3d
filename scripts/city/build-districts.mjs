@@ -89,7 +89,7 @@ function clip(ring) {
 }
 
 const slug = (s) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-const area = (id, name, parts) => ({ id, name, parts: parts.map((part) => part.map(clip).filter((r) => r.length > 2)).filter((part) => part.length) });
+const area = (id, name, parts, cut = clip) => ({ id, name, parts: parts.map((part) => part.map(cut).filter((r) => r.length > 2)).filter((part) => part.length) });
 const rect = ([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p) => p.map(Math.round));
 
 const rels = raw.elements.filter((e) => e.type === 'relation');
@@ -104,7 +104,8 @@ if (!village) throw new Error('no Smardzów');
 // SITE_RECTS: the estate with the hall and Tor Krzywa
 const special = [
   area('wroclaw/hala', 'Hala i Smardzów', [village, ...SITE_RECTS.map((r) => [rect(r)])]),
-  area('poznan/tor', 'Tor Poznań', [[rect(POZNAN_FLAT)]]),
+  // Follows the circuit wherever it is moved (never cut to the world); the gmina underneath stays whole, progress keeps the id
+  area('poznan/tor', 'Tor Poznań', [[rect(POZNAN_FLAT)]], (r) => r),
 ];
 
 // --- check, and fold away what nobody can reach -------------------------------
