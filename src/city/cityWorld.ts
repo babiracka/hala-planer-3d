@@ -5,7 +5,7 @@ import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountain
 import { furniture } from './furniture';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
-import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -141,18 +141,24 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   const ground = terrainAt(t.heights, lx, lz);
   let h = ground;
   let off = 1;
+  let foot = false;
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
   if (!(r & R_DECK)) return h + groundLift(t, lx, lz, h, r);
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
-    const y = deckHeight(t.decks, o, lx, lz, 0.4);
+    let y = deckHeight(t.decks, o, lx, lz, 0.4);
     if (!(y > h - 0.4) || y > near + STEP_UP || y < ground) continue;
-    // Of decks that touch (lanes, a joining street) the one whose axis is nearer: no steps while following it
-    if (onDeck >= 0 && y < h + 0.4 && deckOffset >= off) continue;
+    // The round end of a low embankment runs out onto the terrain, where the street goes on
+    y -= (y - ground) * deckPast * Math.max(0, Math.min(1, (0.6 - (y - ground)) * 5));
+    // Of decks that touch, the street before the crossing or ramp for those on foot that joins it, as it is drawn;
+    // else (lanes, a joining street) the one whose axis is nearer: no steps while following it
+    const walk = t.decks[o + 7] >= DECK_FOOT;
+    if (onDeck >= 0 && y < h + 0.4 && (walk === foot ? deckOffset >= off : walk)) continue;
     h = y;
     off = deckOffset;
-    onDeck = t.decks[o + 7];
+    foot = walk;
+    onDeck = t.decks[o + 7] % DECK_FOOT;
   }
   return h + groundLift(t, lx, lz, h, onDeck < 0 ? r : r & ~R_KERB);
 }
