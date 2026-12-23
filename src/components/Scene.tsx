@@ -76,7 +76,7 @@ import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarParticles } from './objects/CarParticles';
-import { sparkOwnContact } from '../utils/carParticles';
+import { sparkOwnContact, sparkUnderbody } from '../utils/carParticles';
 import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
@@ -1771,6 +1771,7 @@ const WalkthroughController: React.FC<{
 
         if (ds.impactOtherId?.startsWith('traffic:')) hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
+        if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
