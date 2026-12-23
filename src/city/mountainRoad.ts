@@ -233,9 +233,9 @@ export class RoadIndex {
       const a = i * 2;
       const u = (x - xz[a]) * dir[a] + (z - xz[a + 1]) * dir[a + 1];
       const v = (xz[a + 2] - x) * dir[a + 2] + (xz[a + 3] - z) * dir[a + 3];
-      if (u < 0 || v < 0 || u + v < 1e-9 || u + v > 40) continue;
+      if (u < -1e-6 || v < -1e-6 || u + v < 1e-9 || u + v > 40) continue;
       // The point lies on the line between equal offsets of both sections: solve for the share of the way
-      let t = u / (u + v);
+      let t = Math.max(0, Math.min(1, u / (u + v)));
       let d = 0;
       for (let q = 0; q < 2; q++) {
         const px = x - (xz[a] + (xz[a + 2] - xz[a]) * t);

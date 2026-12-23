@@ -16,7 +16,7 @@ export function hallToLonLat(x, z) {
   return [lon, lat];
 }
 
-/** Returns height(x, z): metres above the hall at a hall position. Outside the data: NaN; small holes are filled */
+/** Returns height(x, z): metres above the hall at a hall position. Outside the data and in large holes: NaN */
 export function loadRegionTerrain(dir) {
   const files = fs.readdirSync(dir).filter((q) => /^\d+_\d+\.tif$/.test(q)).map((q) => {
     const b = fs.readFileSync(path.join(dir, q)), o = b.readUInt32LE(4), tag = {};
@@ -36,9 +36,10 @@ export function loadRegionTerrain(dir) {
       for (let x = 0; x < w; x++) { const v = b.readFloatLE(at + x * 4); src[(top + y) * W + left + x] = v > 40 && v < 1700 ? v : NaN; }
     }
   }
-  // Holes (and what lies across the border): from the nearest known neighbours, ring by ring
+  // The server leaves whole sheets blank when a request covers too many: only small gaps are filled, from the
+  // nearest known neighbours, ring by ring. The rest stays NaN, for the caller to notice
   let holes = 0;
-  for (let pass = 0; pass < 400; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     const fill = [];
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       if (!Number.isNaN(src[j * W + i])) continue;
