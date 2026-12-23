@@ -157,7 +157,7 @@ export function olympic(far: boolean): Model {
   return {
     near: k.arrays(), ground: G,
     signs: [
-      { text: 'SPARTA', at: m, along: [(q[0] - p[0]) / l, (q[2] - p[2]) / l], tilt: 1.23, height: 9, color: '#ffffff', glow: 0.2 },
+      { text: 'SPARTA', at: m, along: [(p[0] - q[0]) / l, (p[2] - q[2]) / l], tilt: 1.23, height: 9, color: '#ffffff', glow: 0.2 },
       { text: 'STADION OLIMPIJSKI', at: [-9920.6, G + 9.75, -1406.95], along: [-0.126, -0.992], height: 0.7, color: '#3c3c3a', glow: 0.1 },
     ],
   };

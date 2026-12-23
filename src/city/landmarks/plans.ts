@@ -210,3 +210,12 @@ export function olympicGrounds(): Ground[] {
   for (let i = 0; i <= 20; i++) { const u = end + ((1 - 2 * end) * i) / 20; line(u, 0, u, 1); }
   return out;
 }
+
+/** Feet of the lattice masts: a car passes between them */
+export function mastLegs(): Array<[number, number]> {
+  return OLYMPIC.masts.flatMap(([x, z]) => {
+    const l = Math.hypot(OLYMPIC.x - x, OLYMPIC.z - z);
+    const [dx, dz] = [((OLYMPIC.x - x) / l) * 4.5, ((OLYMPIC.z - z) / l) * 4.5];
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]): [number, number] => [x + dx * u - dz * v, z + dz * u + dx * v]);
+  });
+}
