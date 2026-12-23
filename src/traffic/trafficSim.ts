@@ -374,11 +374,12 @@ function look(c: TrafficCar): number {
       if (way < c.length / 2 && (o.x - c.x) * ux + (o.z - c.z) * uz < 0.5) continue;
       limit(way - c.length / 2 - side, o.vx * ux + o.vz * uz, traffic);
     }
-    if (allowed < Infinity) break;
+    // The light also counts for those behind somebody who still gets past it
+    if (allowed < Infinity && red === Infinity) break;
     if (time - tau >= red) {
       const g = way - (time - tau - red) * path.v - 0.3;
-      allowed = g <= 0 ? 0 : Math.sqrt(2 * COMFORT * g);
-      atRed = true;
+      const a = g <= 0 ? 0 : Math.sqrt(2 * COMFORT * g);
+      if (a < allowed) { allowed = a; atRed = true; forTraffic = null; }
       break;
     }
   }

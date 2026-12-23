@@ -102,7 +102,7 @@ export const TrafficSignals: React.FC = () => {
   const root = useRef<THREE.Group>(null);
   const meshes = useRef<Meshes | null>(null);
   const mobile = useMemo(detectMobileDevice, []);
-  const laid = useRef({ x: NaN, z: NaN, ox: 0, oz: 0, next: 0 });
+  const laid = useRef({ x: NaN, z: NaN, ox: 0, oz: 0, next: 0, clock: NaN });
   const here = useRef<Head[]>([]);
 
   useEffect(() => () => { meshes.current?.dispose(); meshes.current = null; }, []);
@@ -135,9 +135,11 @@ export const TrafficSignals: React.FC = () => {
       ms.fixed.forEach((m) => { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; });
     }
     const now = performance.now();
-    if (now < l.next || isWorldFrozen()) return;
+    if (now < l.next) return;
     l.next = now + LENS_MS;
-    const clock = trafficClock();
+    // Alone in photo mode the lights stay as they are, but the camera may fly on to others
+    if (!isWorldFrozen() || Number.isNaN(l.clock)) l.clock = trafficClock();
+    const clock = l.clock;
     const at = ms.halos.geometry.attributes.position as THREE.BufferAttribute;
     const tint = ms.halos.geometry.attributes.color as THREE.BufferAttribute;
     ms.lenses.count = 0;
