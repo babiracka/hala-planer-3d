@@ -173,6 +173,29 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.5,
     suspTravel: 0.042,
   },
+  // Factory springs: rolls and dives more than the lowered one
+  mazda_mx5_na_stock: {
+    drivetrain: 'RWD',
+    maxSpeedOutside: 17.6,
+    aeroDrag: 0.000383, // -> ~197 km/h
+    maxSpeedInside: 7.2,
+    maxReverseSpeed: 4.0,
+    engineAccel: 8.1,
+    brakeDecel: 13,
+    maxSteerNormal: 0.62,
+    maxSteerDrift: 0.86,
+    frontStiffness: 5.7,
+    rearStiffness: 4.6,
+    frontGrip: 1.19,
+    rearGrip: 1.2,
+    throttleOversteer: 0.55,
+    inertiaFactor: 0.77,
+    rollFactor: 0.0072,
+    pitchFactor: 0.0056,
+    suspFreqHz: 1.9,
+    suspZeta: 0.45,
+    suspTravel: 0.065,
+  },
   // AWD Rally Powerslider
   subaru_forester_mk2: {
     drivetrain: 'AWD',

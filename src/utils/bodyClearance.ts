@@ -22,7 +22,12 @@ const SHAPES: Partial<Record<ObjectKind, CarShape>> = {
     kit: { frontLip: [196, 184, 184, 121, 121, 130, 135], rearLip: [265, 228, 193, 235, 234, 235], sideSkirts: [180, 174, 174, 136, 136, 180, 150, 135], fenders: [220, 217] },
     flare: [[102, 82], [112, 92]],
   },
-  mazda_mx5_na: { low: 97 },
+  mazda_mx5_na: { low: 122 },
+  mazda_mx5_na_stock: {
+    low: 136,
+    kit: { frontLip: [186, 174, 174, 111, 111], rearLip: [224, 183, 148, 190, 189], sideSkirts: [150, 144, 144, 106, 106], fenders: [180, 175] },
+    flare: [[86, 68], [96, 75]],
+  },
   bmw_e46_coupe: {
     low: 161,
     kit: { frontLip: [146, 134, 134, 101, 101], rearLip: [165, 146, 111, 153, 152], sideSkirts: [150, 144, 144, 106, 106], fenders: [177, 172] },

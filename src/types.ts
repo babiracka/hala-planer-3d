@@ -10,6 +10,7 @@ export type ObjectKind =
   | 'ravaglioli_kps32'
   | 'mazda_mx5_nb'
   | 'mazda_mx5_na'
+  | 'mazda_mx5_na_stock'
   | 'bmw_e46_coupe'
   | 'bmw_e46_compact'
   | 'subaru_forester_mk2'
@@ -214,15 +215,28 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
   },
   mazda_mx5_na: {
     kind: 'mazda_mx5_na',
-    name: 'Mazda MX-5 NA (HKS / Bomex)',
-    shortName: 'MX-5 NA Bomex',
+    name: 'Mazda MX-5 NA Aliny',
+    shortName: 'MX-5 NA Aliny',
     category: 'car',
     width: 1.68,
-    length: 3.97,
-    height: 1.23,
+    // The model's own length: it is drawn 1:1 (see GLB_CAR_CONFIGS). The aerial sticks out above the height
+    length: 3.893,
+    height: 1.17,
     defaultColor: '#14161b',
     doorSwing: 0.8,
-    description: '3,97 × 1,68 × 1,23 m • Czarna, zderzak HKS, progi Bomex, srebrne おもしろい, koła Advan SA3R • Klawisz 1: pop-upy',
+    description: '3,89 × 1,68 × 1,17 m • Czarna, zderzak HKS, progi Bomex, srebrne おもしろい, koła Advan SA3R • Klawisz 1: pop-upy',
+  },
+  mazda_mx5_na_stock: {
+    kind: 'mazda_mx5_na_stock',
+    name: 'Mazda MX-5 NA',
+    shortName: 'MX-5 NA',
+    category: 'car',
+    width: 1.679,
+    length: 3.952,
+    height: 1.193,
+    defaultColor: '#b0151c',
+    doorSwing: 0.8,
+    description: '3,95 × 1,68 × 1,19 m • Seryjna, czerwona, 1.8 R4 • Klawisz 1: podnoszone lampy • Drzwi +0,8 m/str.',
   },
   bmw_e46_coupe: {
     kind: 'bmw_e46_coupe',

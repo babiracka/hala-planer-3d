@@ -69,14 +69,24 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     paintKeywords: ['carpaint'],
     keepMirrorWidth: true,
   },
+  // Alina's car. The kind has no owner in its name because old saves and links point to it
   mazda_mx5_na: {
     url: '/models/miata_na_DW7LL88_lights_closed.glb',
     yawOffset: 0,
     paintKeywords: ['paint_glossblack'],
-    keepMirrorWidth: true,
+    // Authored in metres. Fitting the height would squash the car: its aerial reaches 1.55 m
+    uniformScale: true,
     popup: { mesh: 'popup_', hinge: 'popup_l', angle: 0.838, closed: true },
     tireMaterial: 'tyre_rubber',
     preciseBounds: true,
+  },
+  // Made by scripts/assetto from the "Mazda Miata NA" v1.1 mod (corrections in scripts/assetto/cars)
+  mazda_mx5_na_stock: {
+    url: '/models/mazda_mx5_na_stock.glb',
+    yawOffset: 0,
+    paintKeywords: ['carpaint'],
+    keepMirrorWidth: true,
+    popup: { mesh: 'popup_', hinge: { y: 0.697, z: 1.486 }, angle: 0.96, closed: true },
   },
   bmw_e46_compact: {
     url: '/models/bmw_318ti_e46_compact.glb',
@@ -186,6 +196,7 @@ const DRACO_DECODER_PATH = '/draco/';
 // Preload all shared GLB assets immediately with self-hosted Draco decoder
 useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/miata_na_DW7LL88_lights_closed.glb', DRACO_DECODER_PATH);
+useGLTF.preload('/models/mazda_mx5_na_stock.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
 useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
@@ -581,6 +592,8 @@ function getOrBuildCarTemplate(
       aoMap: origStd.aoMap ?? null,
       transparent: isGlass,
       opacity,
+      // Stickers are cut out, not blended: everything transparent counts as window glass (damage, cockpit)
+      alphaTest: matName.startsWith('decal') ? 0.4 : 0,
       depthWrite: !isGlass,
       side: origStd.side,
       envMapIntensity: isGlass ? 0.85 : 0.45,

@@ -30,6 +30,7 @@ const MX5: CarSeats = { driver: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline
 /** Measured on each GLB: cushion, backrest, roof above the head, wheel */
 const CARS: Partial<Record<ObjectKind, CarSeats>> = {
   mazda_mx5_na: MX5,
+  mazda_mx5_na_stock: { driver: { hip: [0.35, 0.387, -0.43], scale: 0.8, recline: 0.12, wheel: [0.35, 0.747, 0.12] } },
   mazda_mx5_nb: MX5,
   bmw_e46_compact: {
     driver: { hip: [0.36, 0.5, -0.17], scale: 0.82, recline: 0.08, wheel: [0.36, 0.81, 0.33] },

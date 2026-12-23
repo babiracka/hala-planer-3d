@@ -322,11 +322,19 @@ const MAZDA_NA: CockpitSpec = {
   shell: {
     ...MAZDA.shell,
     // The windscreen pane goes with its frame: this model has it in an ordinary material
-    cut: [...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72]],
-    cutPaint: [
-      [-0.74, 0.74, 0.93, 1.4, -1.5, 0.36],
-      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+    cut: [
+      ...MAZDA.shell.cut, [-0.76, 0.76, 0.825, 1.3, -0.2, 0.72],
+      [0.55, 0.78, 0.785, 1.3, 0.1, 0.75], [-0.78, -0.55, 0.785, 1.3, 0.1, 0.75],
     ],
+    doorMirror: [0.745, 1.1, 0.725, 1.0, -0.05, 0.25],
+    cutPaint: [
+      [-0.76, 0.76, 0.93, 1.4, -1.5, 0.36],
+      [-0.72, 0.72, 0.86, 1.4, -1.4, -0.48],
+      // Feet of the windscreen frame, replaced by plain pillars
+      [-0.76, 0.76, 0.8, 1.4, 0, 0.72],
+    ],
+    // The sticker on the quarter-light would hang in the air without its glass
+    drop: /^decal_slow/i,
   },
   needle: '#f0642c',
   build: (k, dials, s) => {
@@ -1362,9 +1370,48 @@ const NSX: CockpitSpec = {
   },
 };
 
+/** Factory NA: the mod's own cabin, dash included */
+const MAZDA_NA_STOCK: CockpitSpec = {
+  ...MAZDA_NA,
+  eye: [0.35, 1.0, -0.3],
+  wheel: {
+    ...MAZDA_NA.wheel,
+    pos: [0.35, 0.747, 0.098], tilt: 0.316, radius: 0.168, tube: 0.0145,
+    spokes: [[8, 0.05, 0.04], [172, 0.05, 0.04], [-55, 0.045, 0.034], [-125, 0.045, 0.034]],
+    hub: { w: 0.17, h: 0.13, r: 0.03, color: '#1a1b1d' },
+  },
+  ownDash: true,
+  shell: {
+    ...MAZDA_NA.shell,
+    cut: [],
+    cutPaint: undefined,
+    // Live reflections lie right on the model's own mirrors
+    doorMirror: [9, 9, 9, 9, 9, 9],
+    // Keeps its own colours
+    trim: /^$/,
+    drop: /^(interior_steer|mirror_face)/i,
+  },
+  mirrors: {
+    center: { pos: [0.0015, 1.07, 0.088], w: 0.22, h: 0.044, yaw: -0.17 },
+    left: { pos: [0.822, 0.857, 0.046], w: 0.165, h: 0.1, yaw: 0.37 },
+    right: { pos: [-0.822, 0.857, 0.046], w: 0.165, h: 0.1, yaw: -0.37 },
+    color: '#1a1b1d',
+  },
+  build: (k, dials) => {
+    // Over the blank dials of the mod: its needles stand still
+    k.at([0.35, 0.776, 0.331], [0.2, 0, 0], () => {
+      dials.dial('rpm', 0.0695, 0, 0.0455);
+      dials.dial('speed', -0.0695, 0, 0.0455);
+      dials.dial('auxB', 0, 0.034, 0.02);
+      dials.dial('auxA', 0.142, -0.03, 0.02);
+    });
+  },
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA_NA,
+  mazda_mx5_na_stock: MAZDA_NA_STOCK,
   bmw_e46_compact: E46,
   // Same GLB as the compact, stretched to the coupe's length and height (see GLB_CAR_CONFIGS)
   bmw_e46_coupe: { ...E46, scale: [4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26] },

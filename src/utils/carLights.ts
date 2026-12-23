@@ -58,14 +58,20 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
   mazda_mx5_na: {
     headParts: ['popup_l', 'popup_r'],
     tail: [
-      [0.3, 0.72, 0.55, 0.61, -1.95, -1.6],
-      [0.3, 0.72, 0.44, 0.49, -1.95, -1.6],
-      [0.46, 0.53, 0.49, 0.55, -1.95, -1.6],
-      [0.3, 0.38, 0.49, 0.55, -1.95, -1.6],
+      [0.294, 0.706, 0.691, 0.767, -1.912, -1.569],
+      [0.294, 0.706, 0.553, 0.616, -1.912, -1.569],
+      [0.451, 0.52, 0.616, 0.691, -1.912, -1.569],
+      [0.294, 0.373, 0.616, 0.691, -1.912, -1.569],
     ],
-    reverse: [[0.38, 0.46, 0.49, 0.55, -1.95, -1.6]],
-    stop: [[-0.12, 0.12, 0.58, 0.65, -1.95, -1.75]],
+    reverse: [[0.373, 0.451, 0.616, 0.691, -1.912, -1.569]],
+    stop: [[-0.118, 0.118, 0.729, 0.817, -1.912, -1.716]],
     material: /^(headlight_lens|bulb|lamps)$/,
+  },
+  mazda_mx5_na_stock: {
+    headParts: ['popup_l', 'popup_r'],
+    tail: [[0.329, 0.776, 0.422, 0.753, -1.873, -1.479]],
+    // `lamp_white` is the black housing round the pop-up lamp here
+    material: /^(glass_taillight|headlight_lens)(_\d+)?$/,
   },
   bmw_e46_compact: E46,
   bmw_e46_coupe: scaled(E46, 4.49 / 4.26, 1.37 / 1.41, 4.49 / 4.26),

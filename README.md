@@ -2,4 +2,6 @@
 
 ## Autorzy modeli
 
+- **Mazda MX-5 NA Aliny**: na bazie [„Mazda Miata MX-5 NA”](https://sketchfab.com/3d-models/mazda-miata-mx-5-na-d51fcd44b74f4daf8012c41e0400c041), autor Lexyc16, licencja CC-BY-4.0. Mocno zmieniona: lakier, naklejki, zderzak, koła, pałąk, spojler, wydech, lampy.
+- **Mazda MX-5 NA** (seryjna): mod do Assetto Corsa „Mazda Miata NA” v1.1, plik moda nie podaje autora. Użyty za zgodą, odchudzony konwerterem ze `scripts/assetto`.
 - **Honda NSX 1991**: Siim Annuk, Modek, Arch, [mod do Assetto Corsa](https://www.overtake.gg/downloads/honda-nsx.4768/). Użyty za zgodą, odchudzony konwerterem ze `scripts/assetto`.

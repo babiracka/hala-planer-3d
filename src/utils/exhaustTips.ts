@@ -14,7 +14,8 @@ export type ExhaustTip = readonly [x: number, y: number, z: number, yaw?: number
  */
 const EXHAUST_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[]>> = {
   mazda_mx5_nb: [[-0.494, 0.312, -1.87]],
-  mazda_mx5_na: [[0.47, 0.168, -1.985], [-0.465, 0.168, -1.985]],
+  mazda_mx5_na: [[0.461, 0.211, -1.946], [-0.456, 0.211, -1.946]],
+  mazda_mx5_na_stock: [[-0.489, 0.271, -1.834]],
   bmw_e46_coupe: [[0.507, 0.21, -2.188], [0.427, 0.21, -2.188]],
   bmw_e46_compact: [[0.481, 0.216, -2.076], [0.405, 0.216, -2.076]],
   subaru_forester_mk2: [[0.353, 0.365, -2.185]],
