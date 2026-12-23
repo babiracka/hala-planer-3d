@@ -1,7 +1,7 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, mastLegs, NEEDLE, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, inTruss, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -77,7 +77,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     id: 'centennial', x: -8600, z: -60, tall: { from: 14, reach: 3200 },
     site: {
       within: [-8606, -33, -8618, -29.5, -8631, -40, -8641, -70, -8645, -84, -8653, -108, -8653, -117, -8662, -121, -8655, -145, -8637, -146, -8612, -156, -8587, -167, -8573, -168, -8569, -176, -8546, -169, -8541, -161, -8536, -134, -8523, -100, -8523, -88, -8515, -84, -8513, -75, -8521, -59.5, -8537, -58, -8565, -49, -8590, -38],
-      solid: NEEDLE.feet.map(([x, z]) => ({ rings: [square(x, z, 0.8)], y: NEEDLE.ground, height: 5 })),
+      solid: needleLegs().map((r) => ({ rings: [r], y: NEEDLE.ground, height: 5 })),
       clear: square(NEEDLE.x, NEEDLE.z, 13),
     },
   },
@@ -89,6 +89,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     id: 'cathedral', x: -9295, z: 2110, tall: { from: 14, reach: 3600 },
     site: {
       within: [-9303, 2133, -9271, 2128.5, -9271, 2110, -9281, 2048, -9286, 2033, -9318, 2033, -9334, 2046, -9334, 2058, -9323, 2065, -9313, 2108, -9313, 2120],
+      solid: [{ rings: [CATHEDRAL_PORCH], y: -8.8, height: 9 }],
     },
   },
   {
@@ -103,5 +104,5 @@ const SITES = LANDMARKS.map((l) => l.site);
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
 
-/** In or right in front of a gateway through a landmark, where the map puts a street lamp and cars drive */
-export const isGateway = (x: number, z: number): boolean => SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+/** In or right in front of a gateway through a landmark, or in the steel of one: no place for a street lamp of the map */
+export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));

@@ -1,7 +1,7 @@
 import { area, Kit, lerp, noise, ring, type Openings, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, circle, dome, edges, helm, pitched, scale, up } from './parts';
-import { TUMSKI } from './plans';
+import { CATHEDRAL_PORCH, TUMSKI } from './plans';
 
 /**
  * The cathedral on Ostrów Tumski: two brick towers of 98 m with dark copper spires, the long green roof with its
@@ -35,7 +35,7 @@ const EAST = {
   end: ring('-9306,2046 -9312.7,2047.8 -9315.9,2036.6 -9309.1,2034.8'),
 };
 const TWINS: Array<readonly [P2, P2, P2, P2]> = [[[-9293.3, 2054.5], [-9295.3, 2047.4], [-9303.4, 2049.7], [-9301.3, 2057.1]], [[-9310.1, 2059.5], [-9312.2, 2052.1], [-9320.2, 2054.4], [-9318.1, 2061.8]]];
-const PORCH = ring('-9290.9,2128.8 -9289.9,2132.4 -9287.6,2131.7 -9288,2130.3 -9281.9,2128.7 -9281.5,2130 -9279.4,2129.5 -9280.4,2126.6 -9282.7,2124.5 -9287.8,2124.1');
+const PORCH: P2[] = Array.from({ length: CATHEDRAL_PORCH.length / 2 }, (_, i) => [CATHEDRAL_PORCH[i * 2], CATHEDRAL_PORCH[i * 2 + 1]]);
 
 export function cathedral(far: boolean): Model {
   const k = new Kit(-9295, 2100);
