@@ -10,8 +10,8 @@ const SETTLE_MS = 100;
 const SPIKE_PX = 150;
 /** ...and this many times the one before is suspicious */
 const JUMP = 4;
-/** How soon the next event has to back it up (ms) */
-const CONFIRM_MS = 150;
+/** How soon the next event has to back it up (ms): generous, the game may run at a few frames a second */
+const CONFIRM_MS = 400;
 
 export interface Movement {
   dx: number;

@@ -1396,6 +1396,8 @@ const WalkthroughController: React.FC<{
     // Release all held keys when focus leaves the page (Alt-Tab, switching tabs) so the car doesn't keep going
     const releaseAllKeys = () => {
       for (const code of Object.keys(keys.current)) keys.current[code] = false;
+      // The button may come up outside the window: a drag left on would jump from where it began
+      isDragging.current = false;
       closeWheel(false);
     };
     const onVisibilityChange = () => {
