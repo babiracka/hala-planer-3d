@@ -6,9 +6,10 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { areaDistance, HOME_AREA, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
+import { bushesAround, bushMesh } from './bushes';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
-import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
+import { addCityGround, cityGrassAt, removeCityGround, setCityIndex, tileKey } from './cityWorld';
 import { areaUrl, loadMountains, releaseMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
@@ -88,6 +89,10 @@ function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): Live
     trees.computeBoundingSphere();
     owned.push(trees);
     group.add(trees);
+    const [cx, cz] = [group.position.x, group.position.z];
+    const spots = Array.from({ length: n }, (_, i) => [t.trees[i * 4], t.trees[i * 4 + 2]] as const);
+    const bushes = bushMesh(bushesAround(spots, (x, z) => cityGrassAt(x + cx, z + cz) - t.lift + GROUND_Y));
+    if (bushes) { owned.push(bushes); group.add(bushes); }
   }
   group.updateMatrixWorld(true);
   group.traverse((o) => { o.matrixAutoUpdate = false; });
@@ -207,11 +212,12 @@ class CityLoader {
     this.stats.bytes += bytes;
     this.stats.workerMs += ms;
     if (far(at[0], at[1])) return;
+    // The bushes ask it what grows there
+    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems } = tile;
+    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems });
     const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
     this.live.set(key, made);
     this.root.add(made.group);
-    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems } = tile;
-    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems });
     requestShadowMapUpdate(1);
   }
 

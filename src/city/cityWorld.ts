@@ -181,6 +181,22 @@ export function citySurfaceAt(x: number, z: number): number {
   return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
 }
 
+/** Height of the ground where grass grows, NaN elsewhere: on streets, water and bridges, under them and in buildings */
+export function cityGrassAt(x: number, z: number): number {
+  const road = mountainSurface(x, z);
+  if (road >= 0) return road === R_GRASS ? mountainHeight(x, z) : NaN;
+  const ix = Math.floor(x / TILE_SIZE);
+  const iz = Math.floor(z / TILE_SIZE);
+  const t = tiles.get(tileKey(ix, iz));
+  if (!t) return NaN;
+  const r = rasterAt(x, z);
+  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS) return NaN;
+  const lx = x - (ix + 0.5) * TILE_SIZE;
+  const lz = z - (iz + 0.5) * TILE_SIZE;
+  const h = terrainAt(t.heights, lx, lz);
+  return h + groundLift(t, lx, lz, h, r);
+}
+
 export function isCityWater(x: number, z: number): boolean {
   const r = rasterAt(x, z);
   if ((r & R_SURFACE) !== R_WATER || !Number.isNaN(mountainHeight(x, z))) return false;

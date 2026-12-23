@@ -120,6 +120,7 @@ import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
+import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
@@ -2820,6 +2821,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CityTiles cameraMode={cameraMode} />
       <Mountains cameraMode={cameraMode} />
       <Landmarks />
+      <Foliage active={cameraMode === 'walkthrough'} inCar={Boolean(drivingCarId || ride)} />
       <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <BinRats />
