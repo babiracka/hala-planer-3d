@@ -11,7 +11,10 @@ const slopeOf = (kind) => (kind === LINE.rail ? 0.03 : kind <= LINE.cycleway && 
 const clearance = (kind) => (kind === LINE.rail ? 5.8 : kind === LINE.tram ? 5 : kind >= LINE.service ? 4.8 : 2.8);
 const RAISED = 0.06;
 
-/** `ways`: [{ pts, kind, flags, layer, width }] in hall metres. Adds `y` (same length / 2) to the raised ones */
+/**
+ * `ways`: [{ pts, kind, flags, layer, width }] in hall metres; those with `fixed` (heights of some or all points) keep to it.
+ * Adds `y` (same length / 2) to the raised ones
+ */
 export function raiseBridges(ways, ground, fine, waterLevel) {
   const ids = new Map(), P = [], adj = [];
   const node = (x, z) => { const k = `${Math.round(x * 100)},${Math.round(z * 100)}`; let i = ids.get(k); if (i === undefined) { i = P.length; ids.set(k, i); P.push([x, z]); adj.push([]); } return i; };
@@ -26,8 +29,11 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
     }
   }
   const G = P.map(([x, z]) => ground(x, z)), H = Float64Array.from(G);
+  const F = [];
+  const whole = (w) => w.fixed.filter((v) => v !== undefined).length / w.fixed.length; // these have the last word where the two kinds meet
+  for (const w of ways.filter((q) => q.fixed && q.n).sort((p, q) => whole(p) - whole(q))) w.n.forEach((n, i) => { if (w.fixed[i] !== undefined) F[n] = H[n] = w.fixed[i]; });
   const banks = new Set();
-  for (const w of ways) if (w.bank && w.n) for (const i of w.n) { const f = fine(...P[i]); if (f - G[i] > 0.4) { H[i] = Math.max(H[i], f); banks.add(i); } }
+  for (const w of ways) if (w.bank && w.n) for (const i of w.n) if (F[i] === undefined) { const f = fine(...P[i]); if (f - G[i] > 0.4) { H[i] = Math.max(H[i], f); banks.add(i); } }
   const bridges = ways.filter((w) => w.n && w.flags & L_BRIDGE);
   const onBridge = new Uint8Array(P.length);
   for (const w of bridges) for (const i of w.n) onBridge[i] = 1;
@@ -54,7 +60,7 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
     });
     for (const i of group) {
       const near = dist.get(i).sort((p, q) => p[0] - q[0]);
-      if (!near.length) continue;
+      if (!near.length || F[i] !== undefined) continue;
       const [p, q] = [near[0], near[1] ?? near[0]];
       H[i] = Math.max(p[0] + q[0] < 0.01 ? Math.max(p[1], q[1]) : (p[1] * q[0] + q[1] * p[0]) / (p[0] + q[0]), G[i]);
     }
@@ -73,7 +79,7 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
     while (heap.length) {
       const [h, i] = pop();
       if (h < H[i] - 1e-9) continue;
-      for (const [j, d, s] of adj[i]) { const v = h - s * d; if (v > H[j] + 0.01) { H[j] = v; push([v, j]); } }
+      for (const [j, d, s] of adj[i]) { const v = h - s * d; if (v > H[j] + 0.01 && F[j] === undefined) { H[j] = v; push([v, j]); } }
     }
   };
   const levels = [...new Set(bridges.map((w) => w.layer))].sort((p, q) => p - q);
@@ -99,14 +105,14 @@ export function raiseBridges(ways, ground, fine, waterLevel) {
       } });
       const wl = waterLevel((ax + bx) / 2, (az + bz) / 2);
       if (wl !== null) need = Math.max(need, wl + 3);
-      if (need > H[p] || need > H[q]) { lifted++; H[p] = Math.max(H[p], need); H[q] = Math.max(H[q], need); }
+      if (need > H[p] || need > H[q]) { lifted++; for (const e of [p, q]) if (F[e] === undefined) H[e] = Math.max(H[e], need); }
     }
     spread(sources);
   }
   let raised = 0;
   for (const w of ways) {
     if (!w.n) continue;
-    if (w.flags & L_BRIDGE || w.n.some((i) => H[i] - G[i] > RAISED)) { w.y = w.n.map((i) => H[i]); raised++; }
+    if (w.fixed || w.flags & L_BRIDGE || w.n.some((i) => H[i] - G[i] > RAISED)) { w.y = w.n.map((i) => H[i]); raised++; }
     delete w.n;
   }
   return { bridges: bridges.length, raised, lifted };

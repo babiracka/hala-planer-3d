@@ -40,8 +40,10 @@ export const POZNAN: WorldArea = {
   id: 'poznan', dir: 'poznan/', name: 'Tor Poznań', X_MIN: -155500, X_MAX: -151500, Z_MIN: 23000, Z_MAX: 27500,
   start: { x: POZNAN_ORIGIN.x + 58, z: POZNAN_ORIGIN.z + 65 },
 };
+/** The road between the two, 1:1. After them in the list: where the rectangles overlap, theirs counts */
+export const TRASA: WorldArea = { id: 'trasa', dir: 'trasa/', name: 'Trasa Wrocław – Poznań', X_MIN: -153500, X_MAX: -23000, Z_MIN: 1500, Z_MAX: 45500 };
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>

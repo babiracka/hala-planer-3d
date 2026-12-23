@@ -10,7 +10,7 @@ import { isInArea, POZNAN } from '../city/bounds';
  * throw away what it has written before once `renderOriginVersion()` changes.
  */
 
-/** x, z of the point; 0, 0 around the hall and in the mountains */
+/** x, z of the point; 0, 0 around the hall, in Wrocław and in the mountains */
 export const renderOrigin = { x: 0, z: 0 };
 let version = 0;
 export const renderOriginVersion = (): number => version;
@@ -18,9 +18,19 @@ export const renderOriginVersion = (): number => version;
 /** Beyond the region's edge, so that nothing there gets the coordinates of the hall, whose light differs (skyMaterialPatch.ts) */
 const NEAR_POZNAN = { x: POZNAN.X_MIN - 1500, z: POZNAN.Z_MIN - 1500 };
 
+/**
+ * On the road there the point moves along, a square of `CELL` at a time and not back at once: every move wipes the skid
+ * marks. It stays `OFF` m or more outside the square, again because of the light of the hall.
+ */
+const FAR = -30000;
+const [CELL, OFF, BACK] = [8000, 1500, 300];
+const along = (v: number, now: number): number =>
+  (now !== 0 && v - now > OFF - BACK && v - now < OFF + CELL + BACK ? now : Math.floor(v / CELL) * CELL - OFF);
+
 /** Once per frame, before anything is written for drawing */
 export function updateRenderOrigin(x: number, z: number): void {
-  const at = isInArea(POZNAN, x, z) ? NEAR_POZNAN : { x: 0, z: 0 };
+  const at = isInArea(POZNAN, x, z) ? NEAR_POZNAN
+    : x < FAR - (renderOrigin.x ? 0 : BACK) ? { x: along(x, renderOrigin.x), z: along(z, renderOrigin.z) } : { x: 0, z: 0 };
   if (at.x === renderOrigin.x && at.z === renderOrigin.z) return;
   renderOrigin.x = at.x;
   renderOrigin.z = at.z;

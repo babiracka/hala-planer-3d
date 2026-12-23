@@ -1,5 +1,5 @@
 import { isInWorld } from '../city/bounds';
-import type { MapLine } from '../utils/mapLayers';
+import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { buildRoads, distance, type Position } from './roads';
 
 export interface GpsGoal extends Position { name: string; radius?: number }
@@ -12,6 +12,7 @@ export interface Guidance {
 }
 
 let city: readonly MapLine[] = [];
+let carriageways: ReadonlyArray<readonly MapPoint[]> = [];
 let roads: ReturnType<typeof buildRoads> | undefined;
 let route: ((from: Position) => Position[]) | undefined;
 let goal: GpsGoal | null = null;
@@ -20,8 +21,10 @@ let last: Position | undefined;
 let refresh = 0;
 let arrivedAt = 0;
 
-export function setGpsRoads(lines: readonly MapLine[]) {
+/** `oneWay`: carriageways of a dual road leading out of the city, there and back */
+export function setGpsRoads(lines: readonly MapLine[], oneWay: ReadonlyArray<readonly MapPoint[]> = []) {
   city = lines;
+  carriageways = oneWay;
   roads = route = undefined;
 }
 
@@ -71,7 +74,7 @@ export function readGuidance(me: Position, driving: boolean, now = performance.n
     return { goal, ahead: goal, path: [], arrived: true, distance: 0 };
   }
   if (route && guidance && last && (now < refresh || distance(me, last) < 1)) return guidance;
-  roads ??= buildRoads(city);
+  roads ??= buildRoads(city, carriageways);
   route ??= roads(goal);
   refresh = now + 140;
   last = { x: me.x, z: me.z };

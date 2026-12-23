@@ -8,20 +8,25 @@
  * way there, and Siechnice with Radwanice, Święta Katarzyna and the roads to them. `--slice` writes only the
  * corridor and the centre. Existing tiles come out byte for byte from the same input, but without the colours of
  * the aerial photo: build into another folder, copy, and run `aerial.mjs apply` (samples: see there). Needs Node 22.18+ (imports .ts directly).
+ * With `--region poznan` or `--region trasa` it builds that region instead, see regions.mjs.
  * Data © OpenStreetMap contributors, ODbL; terrain heights: GUGiK (open data).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
+import * as hall from '../../src/city/bounds.ts';
 import { AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, encodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { raiseBridges } from './decks.mjs';
 import { buildGrid, loadTerrain } from './heights.mjs';
+import { loadRegion } from './regions.mjs';
 import { buildGraph, route } from './route.mjs';
 
 const [, , input, nmtDir, outDir, ...opts] = process.argv;
 const SLICE = opts.includes('--slice');
+/** null = Wrocław */
+const region = opts.includes('--region') ? await loadRegion(opts[opts.indexOf('--region') + 1], outDir) : null;
+const { isOnSite, SITE_RECTS } = region ?? hall;
 const T = TILE_SIZE;
 const WROCLAW = 451516; // boundary relation
 const RYNEK = lonLatToHall(17.0322, 51.1097);
@@ -283,7 +288,7 @@ function addBumps(t, l, ll, pts) {
   }
 }
 for (const w of ways) {
-  const t = w.tags;
+  const t = region?.tagsOf?.(w) ?? w.tags;
   if (w.closed && (t.building || t['building:part'] || t.landuse || t.natural || t.leisure || t.amenity || t.waterway || t.man_made || t.highway || t.place)) {
     const ring = openRing(project(w.ll));
     if (t.building) { addBuilding(t, ring, [], w.id); if (t['building:part'] && t['building:part'] !== 'no') addBuilding({ ...t, building: t['building:part'] }, ring, [], w.id, true); continue; }
@@ -304,12 +309,12 @@ for (const r of rels) {
   if (!r.tags.building && areaKind(r.tags) < 0) continue;
   for (const { outer, holes } of assemble(r)) if (r.tags.building) addBuilding(r.tags, outer, holes, -r.id); else addArea(r.tags, outer, holes);
 }
-const admin = assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
-const graph = buildGraph(ways);
-const way = route(graph, GATE, RYNEK);
-console.log(`corridor: ${way.names.join(' > ')}`);
-const eastRings = EAST.flatMap((id) => assemble(rels.find((r) => r.id === id)).map((q) => q.outer));
-const eastWays = [...EAST_CENTRES.map((c) => [GATE, c]), [EAST_CENTRES[1], EAST_CENTRES[0]], [EAST_CENTRES[1], EAST_CENTRES[2]]].map(([a, b]) => route(graph, a, b));
+const admin = region ? [] : assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
+const graph = region ? null : buildGraph(ways);
+const way = graph && route(graph, GATE, RYNEK);
+if (way) console.log(`corridor: ${way.names.join(' > ')}`);
+const eastRings = region ? [] : EAST.flatMap((id) => assemble(rels.find((r) => r.id === id)).map((q) => q.outer));
+const eastWays = region ? [] : [...EAST_CENTRES.map((c) => [GATE, c]), [EAST_CENTRES[1], EAST_CENTRES[0]], [EAST_CENTRES[1], EAST_CENTRES[2]]].map(([a, b]) => route(graph, a, b));
 for (const w of eastWays) console.log(`east: ${w.names.join(' > ')}`);
 const grunwaldzki = ways.filter((w) => w.tags.name === 'most Grunwaldzki' && w.tags.highway === 'secondary').map((w) => project(w.ll))[0];
 const treePts = project(trees); // single trees and rows of them
@@ -340,7 +345,8 @@ console.timeEnd('features');
 
 // --- terrain, bridges ---------------------------------------------------------
 console.time('terrain');
-const terrain = loadTerrain(nmtDir);
+const terrain = loadTerrain(nmtDir, region);
+region?.prepare?.(roadWays, terrain);
 const W = 5, wet = new Map(); // 5 m cells under water, by 500 m block
 for (const a of areas) {
   if (a.kind !== AREA.water || areaOf(a.outer) < 400) continue;
@@ -363,18 +369,18 @@ for (const w of roadWays) if (w.kind >= LINE.service && !(w.flags & L_BRIDGE)) f
   const [ax, az, bx, bz] = w.pts.slice(i, i + 4), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
   for (let k = 0; k <= n; k++) paved.add(Math.round((ax + ((bx - ax) * k) / (n || 1)) / 20) * 65536 + Math.round((az + ((bz - az) * k) / (n || 1)) / 20));
 }
-const relief = buildGrid(terrain, isWater, (x, z) => paved.has(Math.round(x / 20) * 65536 + Math.round(z / 20)));
+const relief = buildGrid(terrain, isWater, (x, z) => paved.has(Math.round(x / 20) * 65536 + Math.round(z / 20)), region);
 console.timeEnd('terrain');
 console.time('decks');
 // Streets on dikes and river banks, where the 20 m terrain falls short of the real one, get their own height too
 for (const w of roadWays) {
-  if (w.kind < LINE.service || w.flags & L_BRIDGE) continue;
+  if (region?.setHeights?.(w, densify) || w.kind < LINE.service || w.flags & L_BRIDGE) continue;
   const p = densify(w.pts, 10);
   for (let i = 0; i < p.length; i += 2) if (terrain.fine(p[i], p[i + 1]) - relief.at(p[i], p[i + 1]) > 0.5) { w.pts = p; w.bank = true; break; }
 }
 const raise = raiseBridges(roadWays, relief.at, terrain.fine, (x, z) => (isWater(x, z) ? relief.at(x, z) : null));
 for (const w of roadWays) {
-  const { pts, y, bank, ...l } = w;
+  const { pts, y, bank, fixed, ...l } = w;
   if (!y) { for (const p of cutSite(densify(simplify(pts, 0.12)))) lines.push({ ...l, pts: p }); continue; }
   // Every 10 m, never under the terrain; stretches level with it are ordinary lines
   const q = [pts[0], pts[1]], h = [y[0]];
@@ -502,9 +508,12 @@ function gableSpan(r) { return Math.min(Math.hypot(r[2] - r[0], r[3] - r[1]), Ma
 const BEYOND = [[50,250], [-400,700], [-1100,600], [-1800,350], [-2500,200], [-3200,100], [-3900,100], [-4600,0], [-5300,-150], [-6050,-200], [-6750,-400], [-7450,-300], [-8150,-250], [-8850,-350], [-9550,-300], [-10250,-400], [-10900,-750], [-11500,-1100], [-12200,-1150], [-12900,-1050], [-13550,-700], [-14150,-300], [-14750,100], [-15300,500], [-15900,900], [-16500,1350], [-17050,1750], [-17650,2150], [-18200,2550], [-18800,2950], [-19400,3350], [-20000,3700], [-20700,3800], [-21450,3800]];
 const wanted = new Set(), key = (i, j) => `${i}_${j}`;
 const addAround = (x, z, r) => { for (let i = Math.floor((x - r) / T); i <= Math.floor((x + r) / T); i++) for (let j = Math.floor((z - r) / T); j <= Math.floor((z + r) / T); j++) wanted.add(key(i, j)); };
-for (const [x, z] of way.pts) addAround(x, z, 560);
-addAround(10, -70, 1000);
-for (const [x, z] of BEYOND) addAround(x, z, 700);
+if (region) region.addTiles(addAround);
+else {
+  for (const [x, z] of way.pts) addAround(x, z, 560);
+  addAround(10, -70, 1000);
+  for (const [x, z] of BEYOND) addAround(x, z, 700);
+}
 if (SLICE) addAround(RYNEK[0], RYNEK[1] - 900, 1500);
 else for (const ring of admin) addRing(ring);
 function addRing(ring) {
@@ -516,10 +525,10 @@ function addRing(ring) {
 // One more ring that can be seen but not entered, so that the world does not end in a void
 const core = new Set(wanted);
 const addEdge = (of) => { for (const k of of) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); } };
-addEdge(core);
+if (region?.addScenery) region.addScenery(wanted, key); else addEdge(core);
 // The east comes after all that: trees are scattered tile by tile, and those of the other tiles stay where they are
 const east = new Set();
-if (!SLICE) {
+if (!SLICE && !region) {
   const before = new Set(wanted);
   wanted.clear();
   for (const ring of eastRings) addRing(ring);
@@ -540,7 +549,8 @@ const tiles = new Map([...wanted].map((k) => [k, { areas: [], lines: [], decks: 
 const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Math.floor((q[2] + pad) / T); i++) for (let j = Math.floor((q[1] - pad) / T); j <= Math.floor((q[3] + pad) / T); j++) { const t = tiles.get(key(i, j)); if (t) fn(t, i, j); } };
 
 // --- trees: mapped ones, rows, and a scatter in the woods ------------------
-const rand = (() => { let a = 20261222; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+let seed = 20261222;
+const rand = () => { const a = (seed = (seed + 0x6d2b79f5) >>> 0); let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const MAX_WOOD = 420;
 
 // --- write ------------------------------------------------------------------
@@ -598,6 +608,7 @@ for (const [k, t] of tiles) {
     }
   }
   // A scatter of trees in the woods, off the roads
+  if (region?.ownTrees) seed = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0;
   let left = MAX_WOOD;
   for (const a of outAreas) {
     if (a.kind !== AREA.wood || left <= 0) continue;
@@ -624,6 +635,7 @@ for (const [k, t] of tiles) {
     cells: cells.map((c) => [c[0] - ox, c[1] - oz, c[2] - ox, c[3] - oz]), areas: outAreas, lines: outLines, passages, trees, bumps: t.bumps.map((b) => ({ ...b, x: b.x - ox, z: b.z - oz })),
     buildings: t.buildings.map(([b, own]) => ({ kind: b.kind, ground: b.ground, drop: b.drop, flags: own ? b.flags : b.flags | B_HIDDEN, variant: b.variant, height: b.h, minHeight: b.minHeight, roofHeight: b.roofHeight, wall: b.wall, roof: b.roof, rings: [b.outer, ...b.holes].slice(0, 255).map(local) })),
   };
+  if (region?.leaveOut?.(i, j)) continue;
   const data = encodeTile(tile);
   fs.writeFileSync(path.join(outDir, `${k}.bin`), data);
   index.push([i, j]);
@@ -650,7 +662,7 @@ function crosses([ax, az, bx, bz], ring) {
 }
 // Tile list as rows: { x index: "z indices" }, plus a stamp that renews cached tiles after a rebuild
 const rows = {}, edge = {};
-for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) ? rows : edge)[i] ??= []).push(j);
+for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.has(key(i, j)) && !region?.isEnd?.(i, j) ? rows : edge)[i] ??= []).push(j);
 // Main roads, railways and large waters for the zoomed-out map: whole metres, 12 m tolerance
 {
   const round = (p) => p.map((v) => Math.round(v)), inWorld = (p) => core.has(key(Math.floor(p[0] / T), Math.floor(p[1] / T)));
@@ -678,7 +690,7 @@ for (const [i, j] of index.sort((a, b) => a[0] - b[0] || a[1] - b[1])) ((core.ha
   }));
 }
 function lengthOf(p) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
-fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: Date.now().toString(36), rows, edge }));
+fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: region ? region.finish(outDir) : Date.now().toString(36), rows, edge }));
 console.timeEnd('write');
 console.log({ ...stats, roadsKm: Math.round(lines.reduce((s, l) => s + (l.kind >= LINE.service ? l.pts.reduce((q, v, i) => (i > 1 && i % 2 === 0 ? q + Math.hypot(v - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]) : q), 0) : 0), 0) / 1000), MB: +(stats.bytes / 1e6).toFixed(2), guessedHeights: guessed, allBuildings: buildings.length, skippedTiny, brokenRings, withParts });
 {

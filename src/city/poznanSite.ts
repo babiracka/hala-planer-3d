@@ -1,6 +1,6 @@
 /**
  * Where Tor Poznań really stands (Przeźmierowo, 155 km from the hall), worked out from OpenStreetMap
- * (© OpenStreetMap contributors). Also used by scripts/city/poznan-tiles.mjs: after a change here the tiles in
+ * (© OpenStreetMap contributors). Also used by scripts/city/regions.mjs: after a change here the tiles in
  * public/city/poznan have to be built again. No dependencies: Node runs this file as is.
  *
  * The circuit of utils/poznanTrack.ts fits its mapped raceway without any turning (the real start straight runs

@@ -2,7 +2,7 @@ import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
 import { isInPoznan } from './poznanTrack';
 
 /**
- * Being away in another region (WORLD_AREAS), Tor Poznań among them. They are too far to drive to: the big map takes a
+ * Being away in another region (WORLD_AREAS), Tor Poznań among them. They are far to drive to: the big map takes a
  * car there (travel/regionTrip.ts) and "Do hali", with a short fade, brings it back.
  *
  * The HUD asks for the trip, `WalkthroughController` carries it out on its next frame (it owns the car and the
