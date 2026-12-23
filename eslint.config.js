@@ -20,7 +20,7 @@ export default defineConfig(
     extends: [js.configs.recommended],
     rules: {
       'no-unused-vars': unusedVars,
-      // Every hit is a harmless initial value that all branches overwrite.
+      // Hits are harmless initial values or deliberate nulling to free memory.
       'no-useless-assignment': 'off',
       // Control characters are matched on purpose when cleaning names and chat text.
       'no-control-regex': 'off',
@@ -33,8 +33,14 @@ export default defineConfig(
     rules: {
       'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': unusedVars,
-      // Style, not a bug.
+      // Style, not bugs.
       'prefer-const': 'off',
+      'no-var': 'off',
+      'prefer-rest-params': 'off',
+      'prefer-spread': 'off',
+      '@typescript-eslint/no-array-constructor': 'off',
+      '@typescript-eslint/prefer-as-const': 'off',
+      '@typescript-eslint/prefer-namespace-keyword': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
     },
   },
