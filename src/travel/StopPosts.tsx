@@ -8,7 +8,7 @@ import { hasRails, railDistance, railsNear } from '../traffic/transitSim';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isAway } from '../utils/s67';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
-import { STOPS, stopColor, TRAM, type Post, type Stop } from './stops';
+import { STOPS, stopColor, TRAIN, TRAM, type Post, type Stop } from './stops';
 
 /** Posts and shelters of the stops around the player. Nothing to bump into: they stand clear of the road and of the trams */
 const RADIUS = 260;
@@ -43,7 +43,8 @@ function settle(stop: Stop, post: Post): Spot | null {
   let { x, z } = post;
   const rails = railsNear(x, z, 14);
   const offTrack = (px: number, pz: number) => rails.every((r) => railDistance(r, px, pz) > TRACK);
-  if (stop.kind !== 0 && !(isClearAround(x, z) && offTrack(x, z))) {
+  // A station's post was placed with care, and checked (check-stations.mjs)
+  if (stop.kind !== 0 && stop.kind !== TRAIN && !(isClearAround(x, z) && offTrack(x, z))) {
     let found = false;
     for (let r = 1; r <= 6 && !found; r++) {
       for (let i = 0; i < 12 && !found; i++) {
@@ -98,7 +99,7 @@ function drawSign(canvas: HTMLCanvasElement, stop: Stop): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '800 50px system-ui, sans-serif';
-  ctx.fillText(stop.kind === 0 ? 'PRZYSTANEK' : stop.kind === 3 ? 'TRAM + BUS' : stop.kind & TRAM ? 'TRAMWAJ' : 'AUTOBUS', 180, 49, 336);
+  ctx.fillText(stop.kind === 0 ? 'PRZYSTANEK' : stop.kind === TRAIN ? 'POCIĄG' : stop.kind === 3 ? 'TRAM + BUS' : stop.kind & TRAM ? 'TRAMWAJ' : 'AUTOBUS', 180, 49, 336);
   ctx.fillStyle = '#12161f';
   // Two lines at most
   const words = stop.name.split(' ');

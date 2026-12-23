@@ -1,15 +1,17 @@
 /**
- * Where fast travel goes: the important places and the real bus and tram stops (stops.json comes from
- * scripts/city/build-stops.mjs, © OpenStreetMap contributors). A new important place is one entry in `PLACES`.
+ * Where fast travel goes: the important places the real bus and tram stops and the railway stations
+ * (stops.json comes from scripts/city/build-stops.mjs, stations.json from scripts/city/build-stations.mjs; © OpenStreetMap contributors). A new important place is one entry in `PLACES`.
  */
 import { areaAt } from '../discovery/areas';
 import { isFound } from '../discovery/progress';
 import { isKept } from '../city/bounds';
 import { POZNAN_PADDOCK } from '../utils/poznanTrack';
 import data from './stops.json';
+import stations from './stations.json';
 
 export const BUS = 1;
 export const TRAM = 2;
+export const TRAIN = 4;
 
 export interface Post {
   x: number;
@@ -21,7 +23,7 @@ export interface Stop {
   /** Stays the same for good */
   id: string;
   name: string;
-  /** BUS, TRAM or both; 0 = an important place */
+  /** BUS, TRAM or both, TRAIN = a railway station; 0 = an important place */
   kind: number;
   posts: Post[];
   /** The area to discover first; null = open from the start */
@@ -44,6 +46,11 @@ export const PLACES: readonly Stop[] = [
 
 export const STOPS: readonly Stop[] = [
   ...PLACES,
+  // Before the bus and tram stops: where icons would overlap on the map, the station is the one drawn
+  ...(stations as Array<[string, string, number, number]>).flatMap(([id, name, x, z]): Stop[] => {
+    const area = isKept(x, z) ? null : areaAt(x, z);
+    return area ? [{ id, name, kind: TRAIN, posts: [{ x, z, shelter: false }], area }] : [];
+  }),
   ...(data as Array<[string, string, number, number[]]>).flatMap(([id, name, kind, flat]): Stop[] => {
     const posts: Post[] = [];
     for (let i = 0; i < flat.length; i += 3) {
@@ -55,8 +62,10 @@ export const STOPS: readonly Stop[] = [
 ];
 
 export const isStopOpen = (s: Stop): boolean => !s.area || isFound(s.area.id);
-export const stopIcon = (s: Stop): string => (s.kind === 0 ? '★' : s.kind & TRAM ? 'T' : 'A');
-export const stopColor = (s: Stop): string => (s.kind === 0 ? '#e0a100' : s.kind & TRAM ? '#c8102e' : '#1d5fbf');
+export const stopIcon = (s: Stop): string => (s.kind === 0 ? '★' : s.kind === TRAIN ? '🚆' : s.kind & TRAM ? 'T' : 'A');
+export const stopColor = (s: Stop): string => (s.kind === 0 ? '#e0a100' : s.kind === TRAIN ? '#1b7a3d' : s.kind & TRAM ? '#c8102e' : '#1d5fbf');
+/** What else one may type to find a station */
+const STATION_WORDS = 'dworzec stacja kolejowa pociąg pkp';
 
 export function nearestPost(s: Stop, x: number, z: number): { post: Post; d: number } {
   let post = s.posts[0];
@@ -84,7 +93,7 @@ const texts = new Map<Stop, string>();
 /** Every word typed begins or sits in the name or the district; accents do not matter */
 export function matchesStop(s: Stop, query: string): boolean {
   let text = texts.get(s);
-  if (!text) texts.set(s, (text = plain(`${s.name} ${s.area?.name ?? ''}`)));
+  if (!text) texts.set(s, (text = plain(`${s.name} ${s.area?.name ?? ''} ${s.kind === TRAIN ? STATION_WORDS : ''}`)));
   return plain(query).split(/\s+/).every((w) => text!.includes(w));
 }
 
