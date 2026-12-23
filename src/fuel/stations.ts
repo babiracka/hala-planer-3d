@@ -2,6 +2,7 @@
  * Petrol stations: where they are, what is solid there and where a car fills up. A leaf module without React or three.js.
  * Local axes: cars stand along Z, on both sides of an island with two pumps; the price sign stands at its +Z end.
  */
+import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import mapped from './stations.json';
 
 export interface Brand { name: string; color: string; price: string }
@@ -114,6 +115,15 @@ function overlap(ax: number, az: number, aRot: number, aw: number, al: number, b
 export function stationHits(x: number, z: number, rotY: number, width: number, length: number): boolean {
   for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) if (overlap(x, z, rotY, width, length, b)) return true;
   return false;
+}
+
+/** Deepest contact of a car with the pumps and signs */
+export function stationContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
+  let best: CarContact | null = null;
+  for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) {
+    best = deeper(best, boxContact(x, z, Math.sin(rotY), Math.cos(rotY), width / 2, length / 2, b.x, b.z, Math.sin(b.rotY), Math.cos(b.rotY), b.width / 2, b.length / 2));
+  }
+  return best;
 }
 
 /** The station whose pump reaches a car standing at a point */

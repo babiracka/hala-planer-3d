@@ -1,3 +1,4 @@
+import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
@@ -287,6 +288,38 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
   return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || lamps.hits(x, z, wallFrom - 0.3, rotY, width, length)
     || furniture.hits(x, z, wallFrom - 0.3, rotY, width, length);
+}
+
+/** Places in the city the middle of a car cannot be in */
+export function isClosedCity(x: number, z: number): boolean {
+  return isBeyondCity(x, z) || isCityBuilding(x, z);
+}
+
+let touch: CarContact | null = null;
+
+function touchWall(ax: number, az: number, cx: number, cz: number): boolean {
+  const len = Math.hypot(cx - ax, cz - az);
+  if (len > 1e-6) {
+    touch = deeper(touch, boxContact(bx, bz, bSin, bCos, bw, bl, (ax + cx) / 2, (az + cz) / 2, (cx - ax) / len, (cz - az) / len, 0, len / 2));
+  }
+  return false;
+}
+
+/** Like hitsCityWall, but tells where and how deep: the deepest contact of the car, or null */
+export function findCityContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
+  wallFrom = cityHeightAt(x, z) + 0.3;
+  bx = x;
+  bz = z;
+  bCos = Math.cos(rotY);
+  bSin = Math.sin(rotY);
+  bw = width / 2;
+  bl = length / 2;
+  const rx = bw * Math.abs(bCos) + bl * Math.abs(bSin);
+  const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
+  touch = null;
+  someWall(x - rx, z - rz, x + rx, z + rz, touchWall);
+  touch = deeper(touch, lamps.contact(x, z, wallFrom - 0.3, rotY, width, length));
+  return deeper(touch, furniture.contact(x, z, wallFrom - 0.3, rotY, width, length));
 }
 
 let [wx, wz, wr] = [0, 0, 0];

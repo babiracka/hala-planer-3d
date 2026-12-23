@@ -8,8 +8,9 @@ import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types'
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import {
   checkCarDrivingCollision,
-  checkWallDrivingCollision,
-  findCarToCarOverlap,
+  findCarContact,
+  findWallContact,
+  isCarOutOfBounds,
   TurnDirection,
 } from '../utils/turningPath';
 import {
@@ -118,6 +119,7 @@ import {
   TRAILER_DECK_LOCAL_Z,
   updateBogdanSnapshot,
 } from '../utils/bogdanShuttle';
+import { deeper } from '../utils/carContact';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { CityTiles } from '../city/CityTiles';
@@ -536,7 +538,10 @@ function reportCarImpact(
   // World -> car-local (+X left, +Z front) for a car with yaw rotY
   let c = Math.cos(ds.rotY);
   let s = Math.sin(ds.rotY);
-  applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
+  applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ, ds.impactPointX, ds.impactPointZ);
+  // The same place in the world, for the car we ran into
+  const hitX = ds.x + ds.impactPointX * c + ds.impactPointZ * s;
+  const hitZ = ds.z - ds.impactPointX * s + ds.impactPointZ * c;
 
   const otherId = ds.impactOtherId;
   if (!otherId || otherId.startsWith('traffic:') || otherId.startsWith('police:') || otherId.startsWith('rail:')) return;
@@ -574,7 +579,9 @@ function reportCarImpact(
     preVx * 0.35,
     preVz * 0.35,
     -dirX,
-    -dirZ
+    -dirZ,
+    (hitX - other.x) * c - (hitZ - other.z) * s,
+    (hitX - other.x) * s + (hitZ - other.z) * c
   );
 }
 
@@ -964,7 +971,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l).hit;
+        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l);
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -1922,42 +1929,16 @@ const WalkthroughController: React.FC<{
           spec,
           driftSpec,
           dt,
-          (nx, nz, nRotY) =>
-            checkCarDrivingCollision(
-              activeCarId,
-              nx,
-              nz,
-              nRotY,
-              spec.width,
-              spec.length,
-              objectsRef.current,
-              gateOpenRef.current,
-              remoteCarStatesRef?.current
-            ),
-          (nx, nz, nRotY) =>
-            findCarToCarOverlap(
-              activeCarId,
-              nx,
-              nz,
-              nRotY,
-              spec.width,
-              spec.length,
-              objectsRef.current,
-              remoteCarStatesRef?.current
-            ),
-          (nx, nz, nRotY) =>
-            checkWallDrivingCollision(
-              nx,
-              nz,
-              nRotY,
-              spec.width,
-              spec.length,
-              gateOpenRef.current
-            ),
+          (x, z, rotY, wallsOnly) => {
+            const wall = findWallContact(x, z, rotY, spec.width, spec.length, gateOpenRef.current);
+            if (wallsOnly) return wall;
+            return deeper(wall, findCarContact(activeCarId, x, z, rotY, spec.width, spec.length, objectsRef.current, remoteCarStatesRef?.current));
+          },
+          isCarOutOfBounds,
           // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of Tor Poznań
           (d) => {
             const mountains = isInMountains(d.x, d.z);
-            if (!mountains && areaAt(d.x, d.z) !== POZNAN) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length).hit;
+            if (!mountains && areaAt(d.x, d.z) !== POZNAN) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length);
             const hit = (mountains ? resolveMountainBarriers : resolvePoznanBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;

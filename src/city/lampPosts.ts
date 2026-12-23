@@ -1,3 +1,4 @@
+import { deeper, postContact, type CarContact } from '../utils/carContact.ts';
 import { isGateway } from './landmarks/sites';
 import { decodeLamps, LAMP_N, LAMP_SIZE } from './lampFormat.ts';
 import { TILE_SIZE } from './tileFormat.ts';
@@ -90,6 +91,23 @@ export class Posts {
     const [cos, sin] = [Math.cos(rotY), Math.sin(rotY)];
     const r = Math.hypot(width, length) / 2 + this.reach;
     return this.some(x - r, z - r, x + r, z + r, (l, i) => this.inBox(l, i, x, z, cos, sin, width / 2, length / 2) && this.stands(l, i, y));
+  }
+
+  /** Deepest contact of a car (rectangle) at height `y` with those that stand */
+  contact(x: number, z: number, y: number, rotY: number, width: number, length: number): CarContact | null {
+    if (!this.tiles.size) return null;
+    const [cos, sin] = [Math.cos(rotY), Math.sin(rotY)];
+    const r = Math.hypot(width, length) / 2 + this.reach;
+    let best: CarContact | null = null;
+    this.some(x - r, z - r, x + r, z + r, (l, i) => {
+      if (!this.stands(l, i, y)) return false;
+      const { radius, half } = this.shapes[l[i + 4]];
+      for (let e = -half; e <= half; e += half || 1) {
+        best = deeper(best, postContact(x, z, sin, cos, width / 2, length / 2, l[i] + Math.cos(l[i + 3]) * e, l[i + 1] - Math.sin(l[i + 3]) * e, radius));
+      }
+      return false;
+    });
+    return best;
   }
 
   /** Pushes somebody on foot (a circle) out of them */

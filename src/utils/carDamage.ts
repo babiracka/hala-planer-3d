@@ -194,6 +194,7 @@ export function impactSeverity(closingSpeed: number): number {
  * Apply one impact. `localDirX/Z` is the unit direction from the car centre towards the
  * contact (car-local: +X left, +Z front). `carVx/Vz` is the car's world velocity just before
  * the hit and `worldDirX/Z` the same contact direction in world space (both for debris launch).
+ * `pointX/Z` is where the car was hit (car-local); without it the hit lands where the direction points.
  * Returns true when any part changed status (the renderer then re-syncs).
  */
 export function applyCarImpact(
@@ -206,7 +207,9 @@ export function applyCarImpact(
   carVx = 0,
   carVz = 0,
   worldDirX = 0,
-  worldDirZ = 0
+  worldDirZ = 0,
+  pointX?: number,
+  pointZ?: number
 ): boolean {
   const severity = impactSeverity(closingSpeed);
   if (severity <= 0) return false;
@@ -246,7 +249,9 @@ export function applyCarImpact(
   if (e0 + e1 + e2 + e3 <= 0) return false;
 
   // Dent the panel facing the contact, scaled by what this hit added on top of recent ones
-  const dented = addDent(s, kind, dx, dz, Math.max(e0, e1, e2, e3) / Math.max(w0, w1, w2, w3, 0.05));
+  const dented = addDent(s, kind, dx, dz, Math.max(e0, e1, e2, e3) / Math.max(w0, w1, w2, w3, 0.05), pointX, pointZ);
+  /** -1 (right) .. 1 (left): a corner hit leaves the lamp on the other side alone */
+  const side = pointX === undefined ? 0 : pointX / (CATALOG[kind].width * 0.5);
 
   let changed = dented;
   let worn = false;
@@ -257,6 +262,7 @@ export function applyCarImpact(
       const loss =
         e0 * def.sensitivity[0] + e1 * def.sensitivity[1] + e2 * def.sensitivity[2] + e3 * def.sensitivity[3];
       if (loss <= 0) continue;
+      if ((def.id === 'headlightL' && side < -0.4) || (def.id === 'headlightR' && side > 0.4)) continue;
       const h = Math.max(0, s.health[i] - loss);
       s.health[i] = h;
       worn = true;
@@ -287,11 +293,11 @@ export function applyCarImpact(
 }
 
 /**
- * Record a dent where the contact direction (car-local unit dx, dz) leaves the car's
- * footprint. `severity` is the impact severity in the hit zone. Returns true if the
+ * Record a dent at the point of contact or, when that is not known, where the contact direction
+ * (car-local unit dx, dz) leaves the car's footprint. `severity` is the impact severity in the hit zone. Returns true if the
  * dent list changed.
  */
-function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, severity: number): boolean {
+function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, severity: number, pointX?: number, pointZ?: number): boolean {
   if (!(severity > 0)) return false;
   const spec = CATALOG[kind];
   const halfW = spec.width * 0.5;
@@ -300,8 +306,8 @@ function addDent(s: CarDamageState, kind: ObjectKind, dx: number, dz: number, se
   const tx = Math.abs(dx) > 1e-6 ? halfW / Math.abs(dx) : Infinity;
   const tz = Math.abs(dz) > 1e-6 ? halfL / Math.abs(dz) : Infinity;
   const t = Math.min(tx, tz) * 0.97;
-  const cx = dx * t;
-  const cz = dz * t;
+  const cx = pointX === undefined ? dx * t : Math.max(-halfW, Math.min(halfW, pointX)) * 0.97;
+  const cz = pointZ === undefined ? dz * t : Math.max(-halfL, Math.min(halfL, pointZ)) * 0.97;
   // Bumpers / sills take most hits: a bit lower on the nose and tail than on the doors
   const cy = spec.height * (Math.abs(dz) > Math.abs(dx) ? 0.36 : 0.42);
   const depth = Math.min(MAX_DENT_DEPTH, 0.028 + 0.095 * severity);

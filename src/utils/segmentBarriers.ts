@@ -2,6 +2,7 @@
  * Barriers made of straight segments (rails, tyre walls, concrete) for places too long for the estate's box
  * lists: Tor Poznań and the mountain roads. Leaf module.
  */
+import { resolveContact, wallContact, type ContactCar } from './carContact.ts';
 
 const CELL = 40;
 const NONE = new Int32Array(0);
@@ -104,23 +105,7 @@ export function pushOutOfBarriers(set: BarrierSet, radius: number, out: [number,
   }
 }
 
-/** Fields of DriftCarState the barrier response touches */
-export interface BarrierCar {
-  x: number;
-  z: number;
-  rotY: number;
-  vx: number;
-  vz: number;
-  vFwd: number;
-  vLat: number;
-  yawRate: number;
-  colliding: boolean;
-  impactSpeed: number;
-  impactDirX: number;
-  impactDirZ: number;
-  impactOtherId: string | null;
-  impactKind: 'metal' | 'concrete' | 'tire' | 'barrel';
-}
+export type BarrierCar = ContactCar;
 
 /**
  * Car against rails, tire walls and the pit wall. The way travelled since the last call is swept, so a
@@ -189,30 +174,13 @@ export function resolveSegmentBarriers(set: BarrierSet, car: BarrierCar, prevX: 
   }
   if (pen <= 0) return false;
 
-  car.x += nx * (pen + 0.02);
-  car.z += nz * (pen + 0.02);
-  car.colliding = true;
-  const vn = car.vx * nx + car.vz * nz;
-  if (vn >= 0) return true;
   const soft = kind === 'tire';
-  const j = -(1 + (soft ? 0.45 : 0.22)) * vn;
-  car.vx += nx * j;
-  car.vz += nz * j;
-  // Scrape along the barrier
-  const vt = car.vx * -nz + car.vz * nx;
-  car.vx -= -nz * vt * 0.06;
-  car.vz -= nx * vt * 0.06;
-  car.vFwd = car.vx * sin + car.vz * cos;
-  car.vLat = car.vx * cos - car.vz * sin;
-  if (lever !== 0) car.yawRate += lever * (sin * nz - cos * nx) * -Math.min(2.5, -vn * 0.2);
-  const impact = -vn * (soft ? 0.6 : 0.9);
-  if (impact > car.impactSpeed) {
-    car.impactSpeed = impact;
-    car.impactDirX = -nx;
-    car.impactDirZ = -nz;
-    car.impactOtherId = null;
-    car.impactKind = soft ? 'tire' : kind === 'wall' ? 'concrete' : 'metal';
-  }
+  resolveContact(car, {
+    ...wallContact(nx, nz, pen, car.x + sin * half * lever - nx * carR, car.z + cos * half * lever - nz * carR),
+    bounce: soft ? 0.5 : 0.35,
+    hardness: soft ? 0.6 : 0.9,
+    kind: soft ? 'tire' : kind === 'wall' ? 'concrete' : 'metal',
+  }, width, length);
   return true;
 }
 

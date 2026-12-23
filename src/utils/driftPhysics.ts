@@ -2,7 +2,7 @@ import { packTable } from '../data/packCar';
 import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
-import type { CarCollisionHit } from './turningPath';
+import { resolveContact, type CarContact, type ImpactMaterial } from './carContact';
 import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
@@ -538,7 +538,7 @@ export interface DriveInput {
 
 const DIRECT_DRIVE: DriveInput = { manual: false, gear: 1, force: 1, traction: 1, engineBrake: 1 };
 
-export type ImpactMaterial = 'metal' | 'concrete' | 'tire' | 'barrel';
+export type { ImpactMaterial };
 
 export interface DriftCarState extends SuspensionState {
   carId: string | null;
@@ -596,6 +596,14 @@ export interface DriftCarState extends SuspensionState {
   impactSpeed: number;
   impactDirX: number;
   impactDirZ: number;
+  /** Where it was hit, car-local (+X left, +Z front) */
+  impactPointX: number;
+  impactPointZ: number;
+  /** What the car leans on or did a moment ago (carContact.ts), and how long ago (s) */
+  pressAge: number;
+  pressX: number;
+  pressZ: number;
+  pressSide: number;
   impactOtherId: string | null;
   impactKind: ImpactMaterial;
   /** Vertical jump height above the road from speed bumps (m, 0..0.5) */
@@ -650,6 +658,12 @@ export function createInitialDriftState(
     impactSpeed: 0,
     impactDirX: 0,
     impactDirZ: 0,
+    impactPointX: 0,
+    impactPointZ: 0,
+    pressAge: 1,
+    pressX: 0,
+    pressZ: 0,
+    pressSide: 0,
     impactOtherId: null,
     impactKind: 'concrete',
     airHeight: 0,
@@ -661,23 +675,70 @@ export function createInitialDriftState(
   };
 }
 
-/** Keep the strongest impact of a step (normal closing speed only, so scraping along a wall is not a crash) */
-function recordImpact(
-  ds: DriftCarState,
-  speed: number,
-  dirX: number,
-  dirZ: number,
-  otherId: string | null,
-  kind: ImpactMaterial = otherId ? 'metal' : 'concrete'
-): void {
-  if (!(speed > ds.impactSpeed)) return;
-  const len = Math.hypot(dirX, dirZ);
-  if (len < 1e-6) return;
-  ds.impactSpeed = speed;
-  ds.impactDirX = dirX / len;
-  ds.impactDirZ = dirZ / len;
-  ds.impactOtherId = otherId;
-  ds.impactKind = kind;
+/** Deepest contact first; walls have the last word, so another car cannot push ours through one */
+const CONTACT_PASSES = 5;
+const WALL_PASSES = 2;
+
+/** How fast a car held up by something turns to get past it, under power (rad/s) */
+const SLIP_OFF_RATE = 1.2;
+const SLIP_OFF_SPEED = 4;
+/** ...and how fast it shuffles sideways along it (m/s) */
+const SLIP_OFF_SHIFT = 1;
+/** A pushing car touches the obstacle only now and then: the contact counts for this long (s) */
+const PRESS_HOLD = 0.12;
+
+/**
+ * Which way (1 left, -1 right, less when moving) to turn a car whose engine pushes it against an obstacle: the way the driver steers, else away from
+ * the side that caught on a wall, post, gate or bumper. Only dead square into a wall it stays.
+ */
+function slipOff(ds: DriftCarState, drive: number, steer: number, fx: number, fz: number, speed: number): number {
+  const len = Math.hypot(ds.pressX, ds.pressZ);
+  if (ds.pressAge > PRESS_HOLD || len < 0.1 || speed > SLIP_OFF_SPEED) return 0;
+  const nx = ds.pressX / len;
+  const nz = ds.pressZ / len;
+  const into = -(fx * nx + fz * nz) * drive;
+  if (into < 0.2) return 0;
+  // Sine of the angle between the car and the obstacle's normal; > 0: turning left makes it grow
+  const lean = (fz * nx - fx * nz) * drive;
+  let turn = 0;
+  if (Math.abs(steer) > 0.05) turn = Math.sign(steer) * drive;
+  else if (Math.abs(ds.pressSide) > 0.003) turn = -Math.sign(ds.pressSide) * drive;
+  else if (Math.abs(lean) > 0.01) turn = Math.sign(lean);
+  return turn * (1 - speed / SLIP_OFF_SPEED);
+}
+
+/** The car has run off the map or into a building without a wall: back to where it was, bouncing off */
+function turnBack(ds: DriftCarState, x: number, z: number, isOutOfBounds: (x: number, z: number) => boolean): void {
+  let nx = 0;
+  let nz = 0;
+  for (let i = 0; i < 8; i++) {
+    const [ux, uz] = [Math.sin((i * Math.PI) / 4), Math.cos((i * Math.PI) / 4)];
+    if (isOutOfBounds(x + ux, z + uz)) { nx -= ux; nz -= uz; }
+  }
+  const len = Math.hypot(nx, nz);
+  const speed = Math.hypot(ds.vx, ds.vz);
+  ds.x = x;
+  ds.z = z;
+  ds.colliding = true;
+  // Already inside (a tile loaded on top of us): wait there for roadRescue.ts
+  if (isOutOfBounds(x, z)) { ds.vx = ds.vz = ds.yawRate = 0; return; }
+  if (len > 0.1) { nx /= len; nz /= len; }
+  else if (speed > 0) { nx = -ds.vx / speed; nz = -ds.vz / speed; }
+  ds.pressX += nx;
+  ds.pressZ += nz;
+  const vn = ds.vx * nx + ds.vz * nz;
+  if (vn >= 0) return;
+  ds.vx -= nx * vn * 1.3;
+  ds.vz -= nz * vn * 1.3;
+  if (-vn <= ds.impactSpeed) return;
+  ds.impactSpeed = -vn;
+  ds.impactDirX = -nx;
+  ds.impactDirZ = -nz;
+  // Far out: the damage model brings it back to the edge of the bodywork
+  ds.impactPointX = (-nx * Math.cos(ds.rotY) + nz * Math.sin(ds.rotY)) * 9;
+  ds.impactPointZ = (-nx * Math.sin(ds.rotY) - nz * Math.cos(ds.rotY)) * 9;
+  ds.impactOtherId = null;
+  ds.impactKind = 'concrete';
 }
 
 /** Shared live data channel from 60 FPS physics loop to 3D DriftEffects (zero React re-renders) */
@@ -1023,9 +1084,10 @@ export function stepDriftPhysics(
   carSpec: CatalogItem,
   driftSpec: CarDriftSpec,
   dt: number,
-  checkCollision: (nx: number, nz: number, nRotY: number) => boolean,
-  findCarOverlap?: (nx: number, nz: number, nRotY: number) => CarCollisionHit | null,
-  checkWallOnly?: (nx: number, nz: number, nRotY: number) => boolean,
+  /** Deepest contact of the car at a pose, with everything or with walls only */
+  findContact: (x: number, z: number, rotY: number, wallsOnly: boolean) => CarContact | null,
+  /** Places the middle of the car can never be in: inside a building, off the map */
+  isOutOfBounds: (x: number, z: number) => boolean,
   /** Pushes the car out of round track barriers after every substep; returns true on contact */
   resolveBarriers?: (ds: DriftCarState) => boolean
 ): void {
@@ -1125,7 +1187,9 @@ export function stepDriftPhysics(
   const SUBSTEPS = Math.max(4, Math.ceil(dt / 0.005), Math.ceil((totalSpeed * dt) / MAX_STEP_DIST));
   const subDt = dt / SUBSTEPS;
 
-  let hitAnyWall = false;
+  ds.colliding = false;
+  /** Cars that give way too get one blow a frame: they only move once this step is over */
+  let struck: string | null = null;
   ds.impactSpeed = 0;
   ds.impactOtherId = null;
 
@@ -1429,97 +1493,41 @@ export function stepDriftPhysics(
     nextVx *= air;
     nextVz *= air;
 
-    // Propose next pose
-    const nextRotY = ds.rotY + omega * subDt;
-    const nextX = ds.x + nextVx * subDt;
-    const nextZ = ds.z + nextVz * subDt;
+    const { x: fromX, z: fromZ } = ds;
+    const backing = !isBraking && vFwd <= 0.25 && (drive.manual ? drive.gear === -1 && input.throttle > 0 : !drive.dead && !throttle && input.brakeRev > 0);
+    const power = input.handbrake || input.brakeRev * input.throttle > 0 ? 0 : pull > 0 ? 1 : backing ? -1 : 0;
+    const slip = power ? slipOff(ds, power, ds.steer, fx, fz, speedMag) : 0;
+    ds.rotY += (omega + slip * SLIP_OFF_RATE) * subDt;
+    // Sideways as seen from the end of the car that pushes
+    ds.x += (nextVx + lx * slip * power * SLIP_OFF_SHIFT) * subDt;
+    ds.z += (nextVz + lz * slip * power * SLIP_OFF_SHIFT) * subDt;
+    const held = { x: ds.pressX, z: ds.pressZ, side: ds.pressSide };
+    ds.pressX = ds.pressZ = ds.pressSide = 0;
+    ds.vx = nextVx;
+    ds.vz = nextVz;
+    ds.yawRate = omega;
 
-    // === 3. COLLISION CHECK (CAR-TO-CAR BOUNCE/PUSH-OUT + SMOOTH WALL-SLIDING) ===
-    const carHit = findCarOverlap ? findCarOverlap(nextX, nextZ, nextRotY) : null;
-    if (carHit) {
-      hitAnyWall = true;
-      // Push our car cleanly out of the overlap along the SAT Minimum Translation Vector
-      const pushDist = carHit.penetration + 0.015;
-      const sepX = nextX + carHit.nx * pushDist;
-      const sepZ = nextZ + carHit.nz * pushDist;
-      if (!checkWallOnly || !checkWallOnly(sepX, sepZ, nextRotY)) {
-        ds.x = sepX;
-        ds.z = sepZ;
-        ds.rotY = nextRotY;
+    // === 3. CONTACTS: slide along what was hit and bounce off it ===
+    for (let pass = 0; pass < CONTACT_PASSES; pass++) {
+      const contact = findContact(ds.x, ds.z, ds.rotY, pass >= CONTACT_PASSES - WALL_PASSES);
+      if (!contact) {
+        if (pass < CONTACT_PASSES - WALL_PASSES) break;
+        continue;
       }
-
-      // Compute relative velocity along collision normal for realistic bumper bounce & door-to-door slide
-      const rvx = nextVx - carHit.otherVx;
-      const rvz = nextVz - carHit.otherVz;
-      const vn = rvx * carHit.nx + rvz * carHit.nz;
-      if (vn < 0) {
-        recordImpact(ds, -vn, -carHit.nx, -carHit.nz, carHit.otherId);
-        const restitution = 0.36;
-        const j = -(1 + restitution) * vn;
-        // Apply normal impulse + light tangential damping so tandem scrapes glide smoothly
-        const tx = -carHit.nz;
-        const tz = carHit.nx;
-        const vt = rvx * tx + rvz * tz;
-        ds.vx = nextVx + carHit.nx * j * 0.85 - tx * vt * 0.14;
-        ds.vz = nextVz + carHit.nz * j * 0.85 - tz * vt * 0.14;
-
-        // Glancing corner hit imparts a subtle realistic yaw spin
-        const relX = carHit.otherX - ds.x;
-        const relZ = carHit.otherZ - ds.z;
-        const torque = (relX * carHit.nz - relZ * carHit.nx) * Math.min(4.0, Math.abs(vn)) * 0.12;
-        ds.yawRate = clamp(omega * 0.65 + torque, -2.5, 2.5);
-      } else {
-        ds.vx = nextVx * 0.85;
-        ds.vz = nextVz * 0.85;
-        ds.yawRate = omega * 0.7;
-      }
-    } else if (Math.hypot(nextX - ds.x, nextZ - ds.z) > 1e-5 || Math.abs(nextRotY - ds.rotY) > 1e-5) {
-      if (!checkCollision(nextX, nextZ, nextRotY)) {
-        ds.x = nextX;
-        ds.z = nextZ;
-        ds.rotY = nextRotY;
-        ds.vx = nextVx;
-        ds.vz = nextVz;
-        ds.yawRate = omega;
-      } else {
-        hitAnyWall = true;
-        // Try sliding along X or Z independently so drifting near walls doesn't hard-lock the car!
-        if (!checkCollision(nextX, ds.z, ds.rotY)) {
-          // Blocked along Z: the normal part of the hit is the Z velocity
-          recordImpact(ds, Math.abs(nextVz), 0, nextVz, null);
-          ds.x = nextX;
-          ds.vx = nextVx * 0.6;
-          ds.vz = 0;
-          ds.yawRate *= 0.25;
-        } else if (!checkCollision(ds.x, nextZ, ds.rotY)) {
-          recordImpact(ds, Math.abs(nextVx), nextVx, 0, null);
-          ds.z = nextZ;
-          ds.vx = 0;
-          ds.vz = nextVz * 0.6;
-          ds.yawRate *= 0.25;
-        } else if (!checkCollision(ds.x, ds.z, nextRotY)) {
-          recordImpact(ds, Math.hypot(nextVx, nextVz) * 0.8, nextVx, nextVz, null);
-          ds.rotY = nextRotY;
-          ds.vx *= 0.2;
-          ds.vz *= 0.2;
-          ds.yawRate = omega * 0.4;
-        } else {
-          // Hard impact: stop cleanly
-          recordImpact(ds, Math.hypot(nextVx, nextVz), nextVx, nextVz, null);
-          ds.vx = 0;
-          ds.vz = 0;
-          ds.yawRate = 0;
-        }
-      }
-    } else {
-      // Sub-millimetre step (high FPS, traction-limited launch on grass): skip the collision test
-      // but keep integrating velocity, otherwise the car never builds up speed from rest
-      ds.vx = nextVx;
-      ds.vz = nextVz;
-      ds.yawRate = omega;
+      const givesWay = contact.share < 1;
+      resolveContact(ds, contact, carSpec.width, carSpec.length, givesWay && struck === contact.otherId);
+      if (givesWay) struck = contact.otherId;
     }
+    if (isOutOfBounds(ds.x, ds.z)) turnBack(ds, fromX, fromZ, isOutOfBounds);
 
-    if (resolveBarriers?.(ds)) hitAnyWall = true;
+    if (resolveBarriers?.(ds)) ds.colliding = true;
+    if (ds.pressX || ds.pressZ) ds.pressAge = 0;
+    else {
+      ds.pressAge += subDt;
+      ds.pressX = held.x;
+      ds.pressZ = held.z;
+      ds.pressSide = held.side;
+    }
   }
 
   // Recompute final car-frame velocity & telemetry metrics
@@ -1529,7 +1537,6 @@ export function stepDriftPhysics(
   const lz = -Math.sin(ds.rotY);
   ds.vFwd = ds.vx * fx + ds.vz * fz;
   ds.vLat = ds.vx * lx + ds.vz * lz;
-  ds.colliding = hitAnyWall;
 
   const finalSpeed = Math.hypot(ds.vx, ds.vz);
   const slipRad =
