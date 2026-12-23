@@ -135,6 +135,18 @@ function saveSettingsSoon(): void {
   }, 300);
 }
 
+/** Write a pending change right away (the page is closing) */
+export function flushEnvSettings(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
+  } catch {
+    // storage full / disabled
+  }
+}
+
 /** Host override while a guest in a multiplayer room (null = use local settings) */
 interface HostOverride {
   payload: EnvStatePayload;

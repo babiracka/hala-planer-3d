@@ -63,6 +63,9 @@ import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
 import { filterMouse } from '../utils/mouseFilter';
+import { PhotoSelf } from '../photo/PhotoSelf';
+import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
+import { usePhotoRig } from '../photo/usePhotoRig';
 import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
@@ -704,6 +707,10 @@ const COCKPIT_FOV = 76;
 const HEAD_YAW_MAX = 2.7;
 const HEAD_PITCH_MAX = 0.75;
 const clampHeadYaw = (yaw: number) => Math.max(-HEAD_YAW_MAX, Math.min(HEAD_YAW_MAX, yaw));
+/** Looking back, the head leans to the middle of the cabin, or the seat and the pillar fill the view */
+const leanToSeeBack = (eye: THREE.Vector3, yaw: number) => {
+  eye.x *= 1 - 0.85 * THREE.MathUtils.smoothstep(Math.abs(yaw), 1.5, HEAD_YAW_MAX);
+};
 
 function setCameraFov(camera: THREE.Camera, fov: number): void {
   const persp = camera as THREE.PerspectiveCamera;
@@ -1108,7 +1115,7 @@ const WalkthroughController: React.FC<{
 
     const spec = CATALOG[car.kind];
     const live = remoteCarStatesRef?.current?.get(at.carId);
-    if (drivingCameraViewRef.current === 'chase') {
+    if (drivingCameraViewRef.current === 'chase' || photo.outside) {
       hideCockpit();
       stepChaseCamera(chaseCam.current, {
         towing: rig.hitch === car.id, height: spec.height, x, groundY: y, z, rotY, vx: live?.vx ?? 0, vz: live?.vz ?? 0,
@@ -1137,8 +1144,9 @@ const WalkthroughController: React.FC<{
     } else {
       getSeatEye(getCarSeats(car.kind)[at.seat] ?? getCarSeats(car.kind)[1], eye);
     }
-    camera.position.copy(eye.applyMatrix4(body.matrixWorld));
     lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
+    leanToSeeBack(eye, lookOffsetYaw.current);
+    camera.position.copy(eye.applyMatrix4(body.matrixWorld));
     euler.current.set(
       pitch.current - _carTilt.x * 0.45, rotY + Math.PI + lookOffsetYaw.current, -_carTilt.z * 0.55, 'YXZ'
     );
@@ -1369,6 +1377,7 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (photo.active) return;
       // The mouse picks a gesture; while one plays, the view we come back to must not turn
       if (getWheel().open || getGestureEye()) {
         lastMouse.current = { x: e.clientX, y: e.clientY };
@@ -1607,26 +1616,47 @@ const WalkthroughController: React.FC<{
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
 
-      const throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
-      const brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
+      let throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
+      let brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
       const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft;
       const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight;
       const steerAnalog = !keyLeft && !keyRight && pad.steer !== 0;
-      const steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
-      const steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
+      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
+      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
-      const steerDirect = wheelAt === null ? null : -wheelAt;
-      const handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
-      const clutchKick =
+      let steerDirect = wheelAt === null ? null : -wheelAt;
+      let handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
+      let clutchKick =
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
+      // Framing a picture: the car brakes to a stop, whatever the pedals say
+      if (photo.active) {
+        const moving = Math.abs(driveState.current.vFwd) > 0.6;
+        throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
+        brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
+        handbrake = moving ? 0 : 1;
+        steerLeft = steerRight = clutchKick = 0;
+        steerDirect = null;
+      }
       padLookInCar(lookOffsetYaw, pitch, dt, isChaseView() ? chaseCam.current : null, HEAD_YAW_MAX);
       const now = clock.getElapsedTime();
 
       let crankShakeX = 0;
       let crankShakeY = 0;
       publishLocalCarLights(activeCarId, 0);
+
+      // Alone in photo mode: the car stays as it is, mid-drift included, and goes on from there
+      if (isWorldFrozen()) {
+        driftFxRef.current.active = false;
+        const cockpit = wheelGroupRef.current;
+        if (photo.outside) hideCockpit();
+        else if (cockpit && carGroup && (isBrokenTrabant || drivingCameraViewRef.current === 'cockpit')) {
+          cockpit.visible = true;
+          cockpitShell.show(carGroup, getCockpitSpec(car.kind));
+        }
+        return;
+      }
 
       // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
@@ -1946,7 +1976,7 @@ const WalkthroughController: React.FC<{
         markReflectorDirty();
       }
 
-      const viewMode = isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
+      const viewMode = photo.outside ? 'chase' : isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
       const cosR = Math.cos(ds.rotY);
       const sinR = Math.sin(ds.rotY);
 
@@ -1975,6 +2005,7 @@ const WalkthroughController: React.FC<{
         const body = carGroup ? (getSprungBody(carGroup) ?? carGroup) : null;
         const eye = getDriverEye(car.kind, driverEye.current);
         setCameraFov(camera, COCKPIT_FOV);
+        leanToSeeBack(eye, lookOffsetYaw.current);
         if (cockpit && body && carGroup) {
           cockpit.visible = true;
           cockpitShell.show(carGroup, getCockpitSpec(car.kind));
@@ -2314,6 +2345,12 @@ const WalkthroughController: React.FC<{
     }
   });
 
+  // Must follow the walking and driving step above: it replaces the camera for the render
+  usePhotoRig(
+    () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
+    () => drivingCameraViewRef.current === 'cockpit' || activeCarRef.current?.kind === 'trabant'
+  );
+
   return (
     <CockpitInterior
       kind={cockpitKind}
@@ -2515,6 +2552,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const photoActive = usePhotoActive();
+  const photoOutside = usePhotoOutside();
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
   const handleBackgroundClick = React.useCallback(() => {
     if (cameraMode !== 'walkthrough') onSelect(null);
@@ -2538,6 +2577,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   return (
     <Canvas
       shadows
+      className="scene-canvas"
       dpr={rayTracing ? [1, 1.25] : [1, 1.5]}
       style={{ width: '100%', height: '100%', display: 'block' }}
       camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: 800 }}
@@ -2604,7 +2644,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      {cameraMode === 'walkthrough' && raceStore && playerAvatars?.localPeerId && drivingCarId && (
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
         <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
       )}
       <RemoteCarsAnimator
@@ -2616,7 +2656,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CarDrivers
         objects={objects}
         drivingCarId={drivingCarId}
-        firstPerson={cameraMode === 'walkthrough' && drivingCameraView === 'cockpit'}
+        firstPerson={cameraMode === 'walkthrough' && drivingCameraView === 'cockpit' && !photoOutside}
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
         carGroupRefs={carGroupRefs}
@@ -2649,6 +2689,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
       <GestureDirector
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+      />
+      <PhotoSelf
+        onFoot={cameraMode === 'walkthrough' && !drivingCarId && !ride && !sittingSofaId}
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />

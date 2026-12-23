@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cityState } from '../city/CityTiles';
+import { isWorldFrozen, photo } from '../photo/photoState';
 import { additive, makeGradientTexture } from '../components/NightLights';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
@@ -108,7 +109,9 @@ const Running: React.FC = () => {
     loadTransit();
     const { x, z } = camera.position;
     const far = ENV.palette.fogFar;
-    stepTransit(trafficClock(), x, z, far, mobile);
+    // Alone in photo mode: trams and trains wait, in silence, then are back on their timetable
+    const frozen = isWorldFrozen();
+    if (!frozen) stepTransit(trafficClock(), x, z, far, mobile);
     if (!vehicles.size && !meshes.current) return;
     if (!meshes.current) { meshes.current = makeMeshes(); root.current.add(...meshes.current.all); }
     const ms = meshes.current;
@@ -124,8 +127,9 @@ const Running: React.FC = () => {
     vehicles.forEach((v) => {
       if (!nearest || v.dist < nearest.dist) nearest = v;
       v.bodies.forEach((b, i) => {
-        // Behind the camera or in the fog
-        if (!b.here || b.dist > far + 20 || (b.x - x) * _forward.x + (b.z - z) * _forward.z < -b.length - 25) return;
+        // Behind the camera or in the fog. The photo camera looks where it likes, so there only the fog counts
+        const behind = !photo.active && (b.x - x) * _forward.x + (b.z - z) * _forward.z < -b.length - 25;
+        if (!b.here || b.dist > far + 20 || behind) return;
         draw(v, b, i, ms, ox, oz, night);
       });
     });
@@ -143,7 +147,8 @@ const Running: React.FC = () => {
       const reach = v?.kind === 'tram' ? 38 : 190;
       w.on = !!v && v.dist < reach + 20 && v.at.v > 0.5 && freeTrack(v, reach, blocksTrack) < reach;
     }
-    playTransit(nearest, w.on);
+    if (frozen) silenceTransit();
+    else playTransit(nearest, w.on);
     if (import.meta.env.DEV) (window as unknown as { __transit?: unknown }).__transit = { vehicles, clock: trafficClock };
   });
 
