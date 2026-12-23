@@ -1,0 +1,114 @@
+# Konwerter aut z Assetto Corsa
+
+Robi z moda lekkie auto do gry: plik GLB, plik JSON z danymi i raport po polsku. Działa lokalnie, na folderze z Twojego dysku.
+
+> Na razie sprawdzony tylko na sztucznym modzie z `make-test-mod.mjs`. Na prawdziwym modzie jeszcze nie był używany.
+
+## Uruchomienie
+
+1. Raz: `npm install` (potrzebny Node 20.9 lub nowszy).
+2. Konwersja:
+
+```bash
+node scripts/assetto/convert.mjs ~/Downloads/moje_auto scripts/assetto/out
+```
+
+3. Przeczytaj w raporcie część „Do sprawdzenia”.
+
+Folder moda to ten, w którym leży plik `.kn5` auta (może być też folder wyżej, jeśli jest w nim jedno auto). Archiwum `.zip` / `.7z` trzeba najpierw rozpakować. Katalog `scripts/assetto/out` i pliki `.kn5` są w `.gitignore`: **nie commituj modów ani wyników**, dopóki nie ma zgody autora.
+
+### Opcje
+
+| Opcja | Znaczenie |
+|---|---|
+| `--id nazwa` | nazwa plików i auta, np. `nissan_s14` |
+| `--trojkaty 120000` | limit trójkątów |
+| `--tekstura 1024` | najdłuższy bok tekstury (wnętrze dostaje połowę) |
+| `--cel-mb 5` | docelowy rozmiar GLB, tekstury zmniejszają się same |
+| `--poprawki plik.json` | ręczne poprawki rozpoznanych części |
+| `--obrot 180` | przód jest z tyłu |
+| `--skala 0.01` | auto ma zły rozmiar |
+| `--lustro` | napisy na aucie są odwrócone |
+
+### Poprawki
+
+Gdy raport pokazuje, że coś jest źle rozpoznane, wpisz nazwę materiału albo węzła z moda i kategorię. `*` oznacza dowolny tekst, węzeł obejmuje wszystko, co jest pod nim, i ma pierwszeństwo przed materiałem.
+
+```json
+{
+  "materials": { "Material_12": "lakier", "chrome*": "inne" },
+  "nodes": { "g_front_lamp": "klosz_przod", "Spoiler_B": "pomin" }
+}
+```
+
+Kategorie: `lakier`, `szyba`, `opona`, `felga`, `tarcza`, `zacisk`, `zawieszenie`, `lampa_biala`, `lampa_czerwona`, `lampa_pomaranczowa`, `klosz_przod`, `klosz_tyl`, `lusterko`, `kierownica`, `wnetrze`, `inne`, `pomin`.
+
+## Czego narzędzie nie robi
+
+- **Nie obchodzi zabezpieczeń.** Zabezpieczony `.kn5` odrzuca z komunikatem, a `data.acd` tylko wykrywa. Bez otwartego folderu `data/` bierze moc, masę i prędkość z `ui/ui_car.json`, a resztę domyślnie. Raport to zaznacza.
+- **Nie przenosi półprzezroczystych naklejek.** Gra rysuje jako przezroczyste tylko szyby, więc naklejka byłaby pełną płytą.
+- **Nie przenosi malowania.** Gra sama maluje materiał `carpaint` na wybrany kolor.
+- Nie przenosi animacji, dźwięków, map wypukłości ani osobnych skórek.
+
+## Dodanie auta do gry
+
+Najpierw sprawdź w raporcie autora i licencję: repozytorium jest publiczne.
+
+1. Skopiuj GLB do `public/models/`.
+2. Uzupełnij pliki z tabeli. Gotowe liczby są w pliku JSON w polu `propozycja`, pod tymi samymi nazwami tabel.
+3. Sprawdź `npm run build`, a potem auto w grze: wygląd, jazda, światła w nocy, widok z kokpitu.
+
+### Bez tego projekt się nie zbuduje
+
+| Plik | Co dodać |
+|---|---|
+| `src/types.ts` | nazwę w `ObjectKind` i wpis w `CATALOG` (wymiary z JSON: gra dopasowuje do nich model) |
+| `src/utils/driftPhysics.ts` | `CAR_DRIFT_SPECS` |
+
+### Bez tego auta nie widać albo nie da się go wstawić
+
+| Plik | Co dodać |
+|---|---|
+| `src/components/objects/GlbCarModel.tsx` | `GLB_CAR_CONFIGS` i linię `useGLTF.preload(...)` |
+| `src/components/ui/Sidebar.tsx` | nazwę na liście aut |
+| `src/data/initialLayout.ts` | miejsce auta w hali (tylko jeśli ma stać od początku) |
+
+### Bez tego działa, ale z wartościami zastępczymi
+
+| Plik | Co dodać | Skąd |
+|---|---|---|
+| `src/utils/engineModel.ts` | `ENGINE_SPECS`: `{ ...BASE, name, ... }` | JSON; brzmienie dobrać ręcznie |
+| `src/utils/engineSwaps.ts` | `ENGINE_OPTIONS`, pierwszy wpis to silnik fabryczny | ręcznie, moc z JSON |
+| `src/utils/intakes.ts` | `FACTORY_TURBO` albo warunek dla diesla w `factoryAir` | tylko auta z turbo lub dieslem |
+| `src/utils/carTuning.ts` | `STOCK_TIRES` i `STOCK_POWER_HP` | JSON |
+| `src/utils/wheelFitment.ts` | `STOCK_RIMS` i `ARCHES` | ręcznie |
+| `src/utils/turningPath.ts` | `CAR_TURN_RADIUS` | JSON |
+| `src/utils/carLights.ts` | `CAR_LIGHTS` (`material` zapisać jako wyrażenie regularne, bez cudzysłowu) | JSON, sprawdzić w nocy |
+| `src/utils/carSeats.ts` | `CARS` | JSON (`CARS_carSeats`), tylko kierowca i w przybliżeniu; tylną kanapę dodać ręcznie |
+| `src/utils/exhaustTips.ts` | `EXHAUST_TIPS` | JSON, jeśli wydech dał się rozpoznać |
+| `src/utils/cockpitSpecs.ts` | opis kokpitu i wpis w `SPECS` (bez niego jest kokpit E46) | ręcznie; w `shell` użyć `trim: /^interior/i` |
+| `src/utils/bodyKit.ts` | `BODY_KIT_MOUNTS` (bez niego nie ma części nadwozia) | ręcznie |
+
+Opcjonalnie: `TOW_HOOKS` w `src/utils/trailer.ts` (auto z hakiem) i `UNSUPPORTED` / `VISIBLE_CALIPERS` w `src/utils/carStyle.ts`.
+
+`src/utils/carDamageParts.ts` nie ma wpisów dla poszczególnych aut. Gdy drzwi albo klapa odcinają się w złym miejscu, ustaw `doorTop` lub `tailgate` w `GLB_CAR_CONFIGS`.
+
+## Skąd liczby
+
+- Wymiary, koła, kierownica, lampy i wydech są zmierzone na gotowym modelu. Układ: +Z przód, +X lewa strona, y = 0 na ziemi, metry.
+- `zModa` w JSON to dane z moda w prawdziwych jednostkach, `skadDane` mówi, z którego pliku. `krzywaMomentu` ma doliczone turbo.
+- `propozycja.CAR_DRIFT_SPECS` nie jest kopią danych z moda. Jazda w grze jest zręcznościowa, więc moc na tonę trafia na linię poprowadzoną przez auta, które już są w grze. Przyczepność, hamulce i skręt są typowe dla gry.
+
+## Sprawdzenie narzędzia
+
+```bash
+node scripts/assetto/check.mjs
+```
+
+Tworzy sztuczny mod, konwertuje go, szuka kół kodem gry (`wheelRig.ts`) i podaje czytnikowi 300 uszkodzonych plików.
+
+## Źródła
+
+- Układ pliku `.kn5`: na podstawie źródeł [AcTools](https://github.com/gro-ove/actools) (MS-PL). Czytnik jest napisany od nowa, bez ich kodu.
+- Dekodowanie BC1-BC5 i BC7: przeniesione z [bcdec](https://github.com/iOrange/bcdec) (MIT / Unlicense).
+- Zależności tylko dla skryptów (dev): `sharp` (Apache-2.0), `draco3d` (Apache-2.0), `meshoptimizer` (MIT).
