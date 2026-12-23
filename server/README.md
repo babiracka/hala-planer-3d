@@ -1,0 +1,117 @@
+# Serwer pokoi
+
+Mały program Node, który zastępuje hosta w pokojach multiplayer. Pokój nie zależy już od karty i łącza jednego
+gracza i działa dalej, gdy jego twórca wyjdzie.
+
+- Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń
+  oraz przekazuje pozycje.
+- Głos idzie bezpośrednio między graczami (PeerJS), nie przez serwer.
+- Pokoje są tylko w pamięci. Nie ma bazy danych ani kont.
+- Bez serwera gra działa jak dawniej: pokój jest u gracza, który go stworzył.
+
+## Czego potrzebujesz
+
+- **VPS:** 1 vCPU, 1 GB RAM, Ubuntu 24.04, publiczny adres IPv4. Najtańszy wariant wystarczy. Najlepiej w Polsce
+  albo w Niemczech, bo od odległości zależy opóźnienie.
+- **Domena** albo subdomena, np. `pokoje.twojadomena.pl`. Certyfikat HTTPS nie powstanie dla samego numeru IP.
+- **Transfer:** pełny pokój (16 osób blisko siebie) to ok. 2 Mbit/s wychodzące, czyli ok. 1 GB na godzinę.
+
+## Od pustego VPS-a do działającego adresu
+
+1. U operatora domeny dodaj rekord **A**: nazwa `pokoje`, wartość = adres IP serwera.
+2. Zaloguj się na serwer: `ssh root@ADRES_IP`
+3. Zainstaluj Dockera i gita:
+
+   ```bash
+   curl -fsSL https://get.docker.com | sh && apt-get install -y git
+   ```
+
+4. Jeśli masz włączoną zaporę (`ufw status`), otwórz porty: `ufw allow 80,443/tcp`. Zaporę w panelu operatora VPS-a
+   ustaw tak samo.
+5. Pobierz grę:
+
+   ```bash
+   git clone --depth 1 https://github.com/babiracka/hala-planer-3d.git && cd hala-planer-3d/server
+   ```
+
+6. Wpisz domenę (podmień adres na swój):
+
+   ```bash
+   cp env.example .env && sed -i 's/pokoje.example.com/pokoje.twojadomena.pl/' .env
+   ```
+
+7. Uruchom. Pierwszy raz trwa parę minut:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+8. Otwórz w przeglądarce `https://pokoje.twojadomena.pl/health`. Powinno być widać `"ok":true`.
+
+Po restarcie VPS-a serwer wstaje sam.
+
+## Co ustawić na Vercelu
+
+1. Project → Settings → Environment Variables → dodaj:
+   - nazwa: `VITE_ROOM_SERVER_URL`
+   - wartość: `wss://pokoje.twojadomena.pl`
+   - środowisko: tylko **Production**
+2. Deployments → ostatnie wdrożenie z `main` → **Redeploy**. Zmienna działa dopiero w nowym buildzie.
+3. Stwórz pokój w grze. Na dole panelu powinno być „pokój na serwerze”.
+
+Żeby wyłączyć serwer w grze, usuń zmienną i zrób Redeploy.
+
+## Na co dzień
+
+Polecenia uruchamiaj w `hala-planer-3d/server`.
+
+| Co | Polecenie |
+| --- | --- |
+| Aktualizacja | `git pull && docker compose up -d --build` |
+| Logi | `docker compose logs -f rooms` |
+| Logi certyfikatu | `docker compose logs caddy` |
+| Restart | `docker compose restart rooms` |
+| Zużycie | `docker stats` |
+| Zatrzymanie | `docker compose down` |
+
+**Kiedy aktualizować:** nie po każdej zmianie w grze. Serwer nie zna aut ani tuningu, więc nowe modele działają od
+razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Do tego czasu gra sama tworzy
+pokoje bez serwera.
+
+Aktualizacja w trakcie gry to kilka sekund przerwy: gracze łączą się sami i odtwarzają pokój.
+
+## Jak to działa
+
+**Ten sam kod, ten sam pokój.** Kto tworzy albo dołącza, najpierw pyta serwer:
+
+- Tworzenie: pokój powstaje na serwerze, a gdy ten nie odpowiada w 4 s, u gracza (PeerJS). Przy własnym kodzie gra
+  sprawdza też, czy nie ma już takiego pokoju w PeerJS.
+- Dołączanie: gdy serwer nie zna kodu albo milczy, gra szuka pokoju w PeerJS. Dołączanie nigdy nie tworzy pokoju.
+- Pokój nigdy się nie przenosi, a po odświeżeniu strony gracz wraca w to samo miejsce.
+- Zostaje jeden rzadki przypadek: ktoś, komu serwer nie odpowiada, tworzy w PeerJS pokój z kodem, który na serwerze już
+  jest. Powstają wtedy dwa pokoje.
+
+**Prawa hosta** (pogoda, ruch uliczny) ma twórca. Gdy wyjdzie, dostaje je gracz, który jest w pokoju najdłużej. Po
+samym odświeżeniu strony twórca je odzyskuje.
+
+**Zerwane połączenie.** Gra łączy się po cichu przez 12 s, a serwer trzyma miejsce, auto i fotel przez 20 s. Potem gra
+próbuje jeszcze minutę, ale gracz wysiada z auta. Pusty pokój czeka na powrót 5 minut, chyba że wszyscy wyszli
+przyciskiem „Opuść pokój”: wtedy znika od razu.
+
+**Restart serwera.** Pokój odtwarza pierwszy gracz, który wróci: hala, uszkodzenia, pogoda i ruch. Każdy wraca do swojego
+auta. Czasy okrążeń w tabeli pokoju zaczynają się od nowa.
+
+**Pozycje** nie czekają w kolejce. Gdy łącze gracza nie nadąża, serwer pomija stare i wysyła najnowszą.
+
+**Limity:** 16 graczy w pokoju, 50 pokojów (`MAX_ROOMS`), 2 MB na wiadomość, 2000 obiektów w hali.
+
+## Praca nad serwerem
+
+```bash
+npm install        # w katalogu server
+npm run dev        # ws://127.0.0.1:8787
+npm run check      # typy (potrzebne też npm install w głównym katalogu)
+npm run load       # 16 sztucznych graczy, serwer musi już działać
+```
+
+Gra z lokalnym serwerem: `VITE_ROOM_SERVER_URL=ws://127.0.0.1:8787 npm run dev` w głównym katalogu.

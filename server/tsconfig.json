@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "ws"],
+    "typeRoots": ["node_modules/@types", "../node_modules/@types"]
+  },
+  "include": ["src", "../src/vite-env.d.ts"]
+}
