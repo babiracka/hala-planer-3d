@@ -2,7 +2,8 @@
 import { showCityNotice } from '../city/cityNotice';
 import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { clearTeleport, getTeleport, requestTeleport, subscribeTeleport } from './teleport';
-import { nearestPost, type Stop } from './stops';
+import { nearestPost, TRAIN, type Stop } from './stops';
+import { isOffRails } from './offRails';
 
 export interface TravelState {
   /** The stop we stand at */
@@ -64,7 +65,7 @@ export function travelTo(stop: Stop, localId: string | null): void {
       setTravel({ going: null });
       return;
     }
-    requestTeleport({ x: post.x, z: post.z, home: stop.home, yard: stop.kind === 0, skip, onArrive: () => { landed = stop; } }, null);
+    requestTeleport({ x: post.x, z: post.z, home: stop.home, yard: stop.kind === 0, clear: stop.kind === TRAIN ? isOffRails : undefined, skip, onArrive: () => { landed = stop; } }, null);
   }, FADE_MS);
 }
 
