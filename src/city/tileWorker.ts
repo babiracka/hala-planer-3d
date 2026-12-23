@@ -15,7 +15,7 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     const t0 = performance.now();
     const tile = buildTile(decodeTile(data));
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
-      tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer];
+      tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer];
     for (const m of [tile.base, tile.overlay, tile.buildings] as Array<MeshArrays | null>) {
       if (m) moved.push(m.pos.buffer, m.norm.buffer, m.color.buffer, m.uv.buffer, m.index.buffer);
     }

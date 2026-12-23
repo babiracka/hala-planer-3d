@@ -3,8 +3,8 @@
 Mały program Node, który zastępuje hosta w pokojach multiplayer. Pokój nie zależy już od karty i łącza jednego
 gracza i działa dalej, gdy jego twórca wyjdzie.
 
-- Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń
-  oraz przekazuje pozycje.
+- Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń,
+  sędziuje wyścigi oraz przekazuje pozycje.
 - Głos idzie bezpośrednio między graczami (PeerJS), nie przez serwer.
 - Pokoje są tylko w pamięci. Nie ma bazy danych ani kont.
 - Bez serwera gra działa jak dawniej: pokój jest u gracza, który go stworzył.
@@ -78,6 +78,14 @@ Polecenia uruchamiaj w `hala-planer-3d/server`.
 razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Do tego czasu gra sama tworzy
 pokoje bez serwera.
 
+| `ROOM_PROTO` | Co doszło |
+| --- | --- |
+| 1 | pierwsza wersja |
+| 2 | wyścigi: starszy serwer nie zna ich wiadomości |
+
+Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
+podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.
+
 Aktualizacja w trakcie gry to kilka sekund przerwy: gracze łączą się sami i odtwarzają pokój.
 
 ## Jak to działa
@@ -91,7 +99,7 @@ Aktualizacja w trakcie gry to kilka sekund przerwy: gracze łączą się sami i 
 - Zostaje jeden rzadki przypadek: ktoś, komu serwer nie odpowiada, tworzy w PeerJS pokój z kodem, który na serwerze już
   jest. Powstają wtedy dwa pokoje.
 
-**Prawa hosta** (pogoda, ruch uliczny) ma twórca. Gdy wyjdzie, dostaje je gracz, który jest w pokoju najdłużej. Po
+**Prawa hosta** (pogoda, ruch uliczny, wyścigi) ma twórca. Gdy wyjdzie, dostaje je gracz, który jest w pokoju najdłużej. Po
 samym odświeżeniu strony twórca je odzyskuje.
 
 **Zerwane połączenie.** Gra łączy się po cichu przez 12 s, a serwer trzyma miejsce, auto i fotel przez 20 s. Potem gra
@@ -99,7 +107,7 @@ próbuje jeszcze minutę, ale gracz wysiada z auta. Pusty pokój czeka na powró
 przyciskiem „Opuść pokój”: wtedy znika od razu.
 
 **Restart serwera.** Pokój odtwarza pierwszy gracz, który wróci: hala, uszkodzenia, pogoda i ruch. Każdy wraca do swojego
-auta. Czasy okrążeń w tabeli pokoju zaczynają się od nowa.
+auta. Czasy okrążeń w tabeli pokoju zaczynają się od nowa, a trwający wyścig przepada.
 
 **Pozycje** nie czekają w kolejce. Gdy łącze gracza nie nadąża, serwer pomija stare i wysyła najnowszą.
 

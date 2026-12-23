@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isKept, POZNAN_FLAT, SITE_RECTS } from '../../src/city/bounds.ts';
-import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_ONEWAY, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { BUMP, decodeTile, HEIGHT_N, HEIGHT_STEP, L_ONEWAY, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = path.join(root, 'public/city');
@@ -30,13 +30,14 @@ function terrainAt(h, x, z) { // as in tileMesh.ts
 const heights = new Map();
 const ground = (x, z) => { const i = Math.floor(x / T), j = Math.floor(z / T), h = heights.get(`${i}_${j}`); return h ? terrainAt(h, x - (i + 0.5) * T, z - (j + 0.5) * T) : 0; };
 const key = (x, z) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
-const segs = new Map(), cut = [];
+const segs = new Map(), cut = [], bumps = [];
 for (const f of fs.readdirSync(dir)) {
   const m = f.match(/^(-?\d+)_(-?\d+)\.bin$/);
   if (!m) continue;
   const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, f));
   const tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   heights.set(`${i}_${j}`, tile.heights);
+  for (const q of tile.bumps) if (q.kind !== BUMP.rumble && Math.abs(q.x) <= HALF && Math.abs(q.z) <= HALF) bumps.push([q.x + ox, q.z + oz, Math.cos(q.dir), Math.sin(q.dir), q.length]);
   for (const [list, deck] of [[tile.lines, false], [tile.decks, true]]) for (const l of list) {
     if (l.kind < LINE.tertiary) continue;
     for (let q = 0; q + 3 < l.pts.length; q += 2) {
@@ -194,7 +195,24 @@ loops = loops.filter((l) => l.reduce((s, e) => s + e.len, 0) >= 1500);
 // --- geometry -----------------------------------------------------------------------
 /** Metres right of the axis, and how much further left the second lane of a wide one-way street lies */
 const laneOf = ({ one, w }) => (!one ? [w / 4, 0] : w >= 6.2 ? [w / 4, Math.min(3.6, w / 2)] : [0, 0]);
+/** Over speed bumps (m/s) */
+const BUMP_SPEED = 5.6;
+const BUMP_CELL = 50, bumpCells = new Map(), bumpKey = (x, z) => `${Math.floor(x / BUMP_CELL)},${Math.floor(z / BUMP_CELL)}`;
+for (const q of bumps) { const k = bumpKey(q[0], q[1]); if (!bumpCells.has(k)) bumpCells.set(k, []); bumpCells.get(k).push(q); }
+/** Stretches of an edge that lie on speed bumps: from, to (m), in order */
+function bumpsOn(e) {
+  const [ux, uz] = dirOf(e), [ax, az] = pos[e.a], [bx, bz] = pos[e.b], out = [];
+  for (let i = Math.floor(Math.min(ax, bx) / BUMP_CELL) - 1; i <= Math.floor(Math.max(ax, bx) / BUMP_CELL) + 1; i++) for (let j = Math.floor(Math.min(az, bz) / BUMP_CELL) - 1; j <= Math.floor(Math.max(az, bz) / BUMP_CELL) + 1; j++) {
+    for (const [x, z, dx, dz, length] of bumpCells.get(`${i},${j}`) ?? []) {
+      const s = (x - ax) * ux + (z - az) * uz;
+      if (s < 0 || s > e.len || Math.abs((x - ax) * uz - (z - az) * ux) > 1.5 || Math.abs(dx * ux + dz * uz) < 0.9) continue;
+      out.push([s - length / 2 - 1, s + length / 2 + 1]);
+    }
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
 const SPEED = { [LINE.tertiary]: 12, [LINE.secondary]: 13, [LINE.primary]: 14, [LINE.trunk]: 18, [LINE.motorway]: 25 };
+let slowed = 0;
 function geometry(loop) {
   const out = []; // x, z, y, left, speed
   const parts = loop.map((e) => {
@@ -206,14 +224,20 @@ function geometry(loop) {
     const prev = parts[(i + parts.length - 1) % parts.length], next = parts[(i + 1) % parts.length];
     const trim = (t) => Math.min(p.e.len * 0.45, 0.3 + 8 * Math.sin(Math.min(t, Math.PI / 2)));
     const s0 = trim(turn(prev.e, p.e)), t1 = turn(p.e, next.e), s1 = p.e.len - trim(t1);
-    const put = (q, left = p.left) => out.push([q[0], q[1], q[2], left, p.v]);
+    const put = (q, left = p.left, v = p.v) => out.push([q[0], q[1], q[2], left, v]);
     put(p.at(s0));
     // Points in between only where the ground bends
     let from = s0;
+    const slow = bumpsOn(p.e).map(([a, b]) => [Math.max(s0 + 0.3, a), Math.min(s1 - 0.3, b)]).filter(([a, b]) => b - a > 0.5);
+    slowed += slow.length;
+    const past = (s) => { while (slow.length && slow[0][0] <= s) { const [a, b] = slow.shift(); if (a <= from) continue; put(p.at(a), p.left, BUMP_SPEED); put(p.at(b)); from = b; } };
     for (let s = s0 + 10; s < s1 - 5; s += 10) {
+      past(s);
+      if (from >= s) continue;
       const [a, m, b] = [p.at(from)[2], p.at(s)[2], p.at(Math.min(s1, s + 10))[2]], k = (s - from) / (Math.min(s1, s + 10) - from);
       if (Math.abs(a + (b - a) * k - m) > 0.12) { put(p.at(s)); from = s; }
     }
+    past(s1);
     const a = p.at(s1);
     put(a);
     if (t1 < 0.15) return;
@@ -276,4 +300,4 @@ for (const r of routes) {
 }
 fs.writeFileSync(path.join(root, 'public/traffic-city.bin'), new Uint8Array(buf.buffer));
 const km = (es) => +(es.reduce((s, e) => s + e.len, 0) / 1000).toFixed(1);
-console.log({ cut: cut.length, edges: [before, edges.length], laneKm: km(edges), twiceKm: km(twice), loops: loops.length, loopKm: loops.map(km).sort((a, b) => b - a).slice(0, 12), uTurns: edges.filter((e) => e.a === e.next.b).length, points: routes.reduce((s, r) => s + r.length, 0), longestStep: +gap.toFixed(1), kB: Math.round(size / 1000) });
+console.log({ slowed, cut: cut.length, edges: [before, edges.length], laneKm: km(edges), twiceKm: km(twice), loops: loops.length, loopKm: loops.map(km).sort((a, b) => b - a).slice(0, 12), uTurns: edges.filter((e) => e.a === e.next.b).length, points: routes.reduce((s, r) => s + r.length, 0), longestStep: +gap.toFixed(1), kB: Math.round(size / 1000) });
