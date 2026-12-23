@@ -1,0 +1,92 @@
+.police-hud { position: absolute; inset: 0; z-index: 43; pointer-events: none; }
+
+.police-flash { position: absolute; inset: 0; background: #fff; animation: police-flash 0.45s ease-out forwards; }
+@keyframes police-flash { from { opacity: 0.75; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .police-flash { background: rgba(255, 255, 255, 0.35); } }
+
+.police-bar {
+  position: absolute;
+  top: 128px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.police-bar.wanted {
+  padding: 8px 14px 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+}
+
+.police-limit {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 5px solid #d4141c;
+  border-radius: 50%;
+  background: #fff;
+  color: #111827;
+  font: 800 16px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.police-limit.over { background: #d4141c; color: #fff; }
+
+.police-wanted { display: grid; gap: 4px; min-width: 176px; color: #f8fafc; font-size: 12.5px; }
+.police-stars { display: flex; gap: 3px; }
+.police-stars svg { fill: rgba(148, 163, 184, 0.25); stroke: none; }
+.police-stars svg.on { fill: #facc15; }
+.police-state { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.police-state em { margin-left: auto; color: #fca5a5; font-style: normal; font-variant-numeric: tabular-nums; }
+.police-meter { height: 5px; overflow: hidden; border-radius: 3px; background: rgba(148, 163, 184, 0.3); }
+.police-meter b { display: block; height: 100%; background: #60a5fa; transition: width 0.15s linear; }
+.police-meter.stop b { background: #ef4444; }
+
+.police-card {
+  position: absolute;
+  top: 190px;
+  left: 14px;
+  width: 290px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+  font-size: 13px;
+}
+.police-bar.wanted ~ .police-card { top: 214px; }
+.police-card h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; color: #f8fafc; font-size: 14px; }
+.police-card p { margin: 0 0 8px; }
+.police-card ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.police-card ul li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.police-card strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.police-card .police-total { margin: 0; color: #a3b1c6; font-size: 12px; }
+.police-speed { display: flex; align-items: baseline; gap: 6px; color: #f8fafc; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.police-speed small { font-size: 14px; font-weight: 600; }
+.police-speed.over { color: #fca5a5; }
+.police-speed mark { margin-left: auto; padding: 3px 8px; border-radius: 6px; background: #facc15; color: #1c1917; font-size: 12px; font-weight: 700; }
+
+.police-ranking { margin: 0; padding: 0; list-style: none; }
+.police-ranking li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
+.police-ranking li.me { background: rgba(250, 204, 21, 0.16); color: #fde68a; }
+.police-ranking b { width: 20px; font-weight: 600; }
+.police-ranking span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.police-ranking small { margin-left: 6px; opacity: 0.7; }
+.police-ranking strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.police-empty { margin: 0; color: #a3b1c6; font-size: 13px; }
+
+.police-map-card { width: 300px; max-width: 100%; padding: 12px 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.95); color: #e2e8f0; pointer-events: auto; }
+.police-map-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.police-map-card header strong { flex: 1; }
+.police-map-card header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.police-map-card .police-limit { width: 36px; height: 36px; border-width: 4px; font-size: 13px; }
+.police-go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 38px; margin-top: 10px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; }
+
+/* Phones: the pedals and the wheel own the lower half */
+@media (pointer: coarse) {
+  .police-hud { z-index: 60; }
+  .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: max(10px, env(safe-area-inset-left)); }
+  .police-card, .police-bar.wanted ~ .police-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; width: 250px; padding: 10px 12px; transform: translateX(-50%); }
+  .police-wanted { min-width: 140px; }
+  .police-card .police-total { display: none; }
+}

@@ -15,6 +15,8 @@ export interface Route {
   /** How much further left the second lane lies (m), 0 = there is none */
   left: Float32Array;
   v: Float32Array;
+  /** Speed limit from every point on (km/h) */
+  limit: Uint8Array;
   /** Time of arrival at every point (s) */
   t: Float64Array;
   /** Once round (s) */
@@ -34,6 +36,9 @@ const BRAKING = 2.2;
 
 type Pt = [x: number, z: number, y: number, left: number, v: number];
 
+/** Speed limit by how fast the traffic goes on a street (build-traffic.mjs); a speed bump has none of its own */
+const limitOf = (v: number): number => (v > 20 ? 120 : v > 16 ? 70 : v > 10 ? 50 : 0);
+
 export function makeRoute(src: Pt[], headway: number): Route {
   const count = src.length;
   let n = 1;
@@ -44,11 +49,14 @@ export function makeRoute(src: Pt[], headway: number): Route {
     return k;
   });
   const [x, z, y, left, v] = Array.from({ length: 5 }, () => new Float32Array(n));
+  const limit = new Uint8Array(n);
+  let sign = limitOf(src.find((p) => limitOf(p[4]))?.[4] ?? 12);
   let o = 0;
   for (let i = 0; i <= count; i++) {
     const p = src[i % count];
     const q = src[(i + 1) % count];
     const k = i === count ? 1 : parts[i];
+    sign = limitOf(p[4]) || sign;
     for (let j = 0; j < k; j++, o++) {
       const f = j / k;
       x[o] = p[0] + (q[0] - p[0]) * f;
@@ -56,6 +64,7 @@ export function makeRoute(src: Pt[], headway: number): Route {
       y[o] = p[2] + (q[2] - p[2]) * f;
       left[o] = Math.min(p[3], q[3]);
       v[o] = p[4];
+      limit[o] = sign;
     }
   }
   const len = new Float32Array(n);
@@ -91,7 +100,7 @@ export function makeRoute(src: Pt[], headway: number): Route {
     }
     boxes.set([x0, z0, x1, z1], c);
   }
-  return { n, x, z, y, left, v, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), boxes, plan: null };
+  return { n, x, z, y, left, v, limit, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), boxes, plan: null };
 }
 
 /** The raw points of every route; making the routes out of them is spread over a few frames */

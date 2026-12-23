@@ -68,6 +68,8 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
+import { PoliceHud } from './police/PoliceHud';
+import { setPoliceRoster } from './police/policeNet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
@@ -1050,6 +1052,7 @@ export function App() {
       },
       onRosterChange: (players, localId, code) => {
         setMpPlayers(players);
+        setPoliceRoster(players, localId);
         setMpLocalPeerId(localId);
         setMpRoomCode(code);
         dropLiftOwnerNotIn(players.map((p) => p.peerId));
@@ -1890,6 +1893,8 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
+
+        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} />
 
         <TravelHud
           active={cameraMode === 'walkthrough'}

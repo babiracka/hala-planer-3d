@@ -8,6 +8,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import type { BarrierCar } from '../utils/segmentBarriers';
+import { forPoliceNear, units as police } from '../police/units';
 import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
@@ -299,6 +300,11 @@ function collectTransit(): void {
   transit.forEach((v) => { for (const b of v.bodies) if (b.here) obstacle(b.x, b.z, b.y, b.yaw, b.width, b.length, b.vx, b.vz); });
 }
 
+/** Police cars on the street: the others keep their distance and stop behind them */
+function collectPolice(): void {
+  police.forEach((u) => { if (u.role !== 'patrol') obstacle(u.x, u.z, u.y, u.yaw, u.width, u.length, u.vx, u.vz); });
+}
+
 /** Does a player's car or somebody on foot stand on the track at this point? */
 export function blocksTrack(x: number, z: number, y: number): boolean {
   for (let i = 0; i < players; i++) {
@@ -518,7 +524,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); }
+  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); }
   cars.forEach((c) => {
     keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
@@ -542,6 +548,14 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   });
 }
 
+/** Takes a car out of the traffic: from now on somebody else drives it */
+export function takeTrafficCar(key: number): TrafficCar | null {
+  const c = cars.get(key) ?? null;
+  cars.delete(key);
+  gone.set(key, now + 120);
+  return c;
+}
+
 /** No traffic, for now */
 export function clearTraffic(): void {
   cars.clear();
@@ -555,12 +569,13 @@ export function clearTraffic(): void {
 // Players' cars and people against the traffic
 // ---------------------------------------------------------------------------
 
-/** What cars and people run into: a car of the traffic, or one of a tram or train */
+/** What cars and people run into: a car of the traffic or of the police, or one of a tram or train */
 export type TrafficBody = Pick<TrafficCar, 'id' | 'x' | 'z' | 'yaw' | 'width' | 'length' | 'vx' | 'vz'>;
 
 /** Calls `fn` with the cars, trams and trains within `radius` on the player's own level */
 export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficBody) => void): void {
   if (transit.size) forTransitNear(x, z, radius, fn);
+  if (police.size) forPoliceNear(x, z, playerLevel.y, radius, fn);
   if (!cars.size) return;
   cars.forEach((c) => {
     if (c.scale === 1 && !c.ghost && Math.abs(c.x - x) < radius && Math.abs(c.z - z) < radius && sameLevel(c.y, playerLevel.y)) fn(c);

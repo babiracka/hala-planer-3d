@@ -1,0 +1,103 @@
+import { isInWorld } from '../city/bounds';
+import { CATALOG, type SceneObject } from '../types';
+import type { MultiplayerPlayer } from '../utils/multiplayer';
+import { trafficClock } from '../traffic/trafficSim';
+import { addRecord, MAX_KMH, ownRecords, RADARS } from './radars';
+import { makeUnit, policeModel, units } from './units';
+
+/**
+ * Chases and speed records travel as extra rows of the traffic's `cars`: the room server passes on any rows of
+ * numbers up to ten long, and builds that do not know these drop them for their length and their key.
+ *   chase:  [CHASE + sender's slot * 8 + car, x, z, y, yaw, vx, vz, van]
+ *   record: [RECORD + sender's slot, camera, km/h, place of the car in CATALOG]
+ */
+export type PoliceRow = number[];
+const CHASE = 65536 * 64;
+const RECORD = CHASE + 8192;
+const SLOTS = 64;
+const KINDS = Object.keys(CATALOG) as Array<keyof typeof CATALOG>;
+/** Nothing heard of a car for this long: it is gone (s) */
+const SILENT = 1.6;
+const REPEAT = 20;
+
+let players: readonly MultiplayerPlayer[] = [];
+let localId: string | null = null;
+export function setPoliceRoster(list: readonly MultiplayerPlayer[], local: string | null): void { players = list; localId = local; }
+
+const r2 = (v: number): number => Math.round(v * 100) / 100;
+const kindOf = (car: string): number => Math.max(0, KINDS.findIndex((k) => CATALOG[k].shortName === car));
+export const carLabel = (objects: readonly SceneObject[], id: string | null): string => {
+  const o = objects.find((c) => c.id === id);
+  return o ? CATALOG[o.kind].shortName : '';
+};
+
+const fresh: Array<{ radar: number; kmh: number; car: string }> = [];
+let nextRepeat = 0;
+let turn = 0;
+/** Our own new record, for the others */
+export const tellRecord = (radar: number, kmh: number, car: string): void => { if (localId) fresh.push({ radar, kmh, car }); };
+
+/** What the others should know now */
+export function takePoliceRows(): PoliceRow[] {
+  const slot = players.find((p) => p.peerId === localId)?.slot;
+  if (slot === undefined || slot >= SLOTS) return [];
+  const out: PoliceRow[] = [];
+  let n = 0;
+  units.forEach((u) => {
+    if (u.role === 'chase' && n < 8) out.push([CHASE + slot * 8 + n++, r2(u.x), r2(u.z), r2(u.y), r2(u.yaw), r2(u.vx), r2(u.vz), u.model === policeModel(true) ? 1 : 0]);
+  });
+  const now = trafficClock();
+  // Again now and then, a few at a time, for those who came later
+  if (now >= nextRepeat || nextRepeat - now > REPEAT) {
+    nextRepeat = now + REPEAT;
+    const all = ownRecords();
+    for (let i = 0; i < Math.min(8, all.length); i++) fresh.push(all[turn++ % all.length]);
+  }
+  for (const f of fresh.splice(0, 8)) out.push([RECORD + slot, f.radar, f.kmh, kindOf(f.car)]);
+  return out;
+}
+
+/** Untrusted list from the network: only the rows of the police, checked */
+export function sanitizePoliceRows(raw: unknown): PoliceRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 40).filter((row): row is PoliceRow => {
+    if (!Array.isArray(row) || !row.every((v) => typeof v === 'number' && Number.isFinite(v)) || !Number.isInteger(row[0])) return false;
+    if (row.length === 8) {
+      return row[0] >= CHASE && row[0] < CHASE + SLOTS * 8 && isInWorld(row[1], row[2]) && Math.abs(row[3]) < 1000 && Math.abs(row[4]) < 1000
+        && Math.abs(row[5]) < 120 && Math.abs(row[6]) < 120;
+    }
+    return row.length === 4 && row[0] >= RECORD && row[0] < RECORD + SLOTS && RADARS[row[1]] !== undefined && row[2] > 0 && row[2] <= MAX_KMH && KINDS[row[3]] !== undefined;
+  });
+}
+
+export function applyPoliceRows(rows: PoliceRow[]): void {
+  const now = trafficClock();
+  for (const row of rows) {
+    if (row.length === 4) {
+      const who = players.find((p) => p.slot === row[0] - RECORD);
+      if (who && who.peerId !== localId) addRecord(row[1], { name: who.nickname, kmh: Math.round(row[2]), car: CATALOG[KINDS[row[3]]].shortName, me: false });
+      continue;
+    }
+    const [key, x, z, y, yaw, vx, vz, van] = row;
+    const id = `police:g${key - CHASE}`;
+    const u = units.get(id) ?? makeUnit(id, 'guest', policeModel(van === 1), x, z, y, yaw, now);
+    // What it is off by is worked off as a shove over the next quarter of a second
+    const [dx, dz] = [x - u.x, z - u.z];
+    const far = Math.hypot(dx, dz) > 12;
+    if (far) { u.x = x; u.z = z; u.y = y; u.yaw = yaw; }
+    u.px = far ? 0 : dx * 4;
+    u.pz = far ? 0 : dz * 4;
+    u.vx = vx; u.vz = vz;
+    u.at = yaw;
+    u.since = now;
+  }
+}
+
+export function stepGuest(id: string, dt: number, now: number): void {
+  const u = units.get(id)!;
+  if (now - u.since > SILENT) { units.delete(id); return; }
+  const k = now - u.since < 0.25 ? 1 : 0;
+  u.x += (u.vx + u.px * k) * dt;
+  u.z += (u.vz + u.pz * k) * dt;
+  u.yaw += Math.atan2(Math.sin(u.at - u.yaw), Math.cos(u.at - u.yaw)) * Math.min(1, dt * 8);
+}
