@@ -8,7 +8,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import type { BarrierCar } from '../utils/segmentBarriers';
-import { COLORS, MODELS } from './trafficModels';
+import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
 import { FIRST_ROUTE, CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
@@ -118,8 +118,7 @@ const slotTime = (r: Route, slot: number, key: number): number => now + ((slot +
 function makeCar(ri: number, slot: number): TrafficCar {
   const key = keyOf(ri, slot);
   const route = routes[ri];
-  const m = hash(key, 2);
-  const model = m < 0.32 ? 0 : m < 0.62 ? 1 : m < 0.87 ? 2 : 3;
+  const model = pickModel(hash(key, 2));
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
