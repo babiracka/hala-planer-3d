@@ -718,6 +718,23 @@ const SLIDE_PULL = 0.15;
 /** Beyond this angle (rad) a power slide leans back instead of spinning round: keys have no half throttle */
 const SLIDE_CATCH_FROM = 0.65;
 const SLIDE_CATCH = 20;
+/**
+ * Power slide: sideways tyres eat the speed much faster than the engine can give it back, so a drift would die out.
+ * On the gas the car gets back up to SLIDE_BUDGET x the engine's pull, until it gains SLIDE_GAIN x that pull.
+ * Tied to the pull, so a weak car still slides slower than a strong one.
+ */
+const SLIDE_BUDGET = 1.4;
+const SLIDE_GAIN = 0.12;
+/** Share of it left with an open differential */
+const SLIDE_OPEN_DIFF = 0.55;
+/** Rear axle slip (rad) at which it fades in, body angle at which it fades out (38 to 50 degrees) */
+const SLIDE_FROM = 0.16;
+const SLIDE_FULL = 0.32;
+const SLIDE_WIDE = 0.66;
+const SLIDE_TOO_WIDE = 0.87;
+/** Pavers and setts take a little speed (m/s^2 at roughness 1), loose ground takes most of the help */
+const SLIDE_ROUGH_LOSS = 0.8;
+const SLIDE_LOOSE_LOSS = 0.85;
 /** Pull in reverse gear (m/s^2) */
 const REVERSE_ACCEL = 4.2;
 /** Both pedals down: how much of the engine's pull the brake pedal takes away once the car rolls */
@@ -748,6 +765,8 @@ interface SurfaceContact {
   roughness: number;
   /** Mean longitudinal grip for the service brakes: on pavers and setts a slammed car keeps most of it */
   brakeLong: number;
+  /** Share of the wheels on gravel or grass, 0..1 */
+  loose: number;
   /** Mean torque-curve multiplier of the 4 wheels (not a speed limit) */
   topSpeed: number;
 }
@@ -768,6 +787,7 @@ const SURF: SurfaceContact = {
   rightRollDrag: 0,
   roughness: 0,
   brakeLong: 1,
+  loose: 0,
   topSpeed: 1,
 };
 const SURFACE_COUNTS = SURFACE_PARAMS.map(() => 0);
@@ -830,6 +850,8 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   SURF.rightRollDrag = (fr.rollDrag + rr.rollDrag) * 0.5;
   SURF.roughness = (fl.roughness + fr.roughness + rl.roughness + rr.roughness) * 0.25;
   SURF.brakeLong = (SURF.frontLong + SURF.rearLong) * 0.5;
+  SURF.loose =
+    ((fl.fx === 'rubber' ? 0 : 1) + (fr.fx === 'rubber' ? 0 : 1) + (rl.fx === 'rubber' ? 0 : 1) + (rr.fx === 'rubber' ? 0 : 1)) * 0.25;
   SURF.topSpeed = (fl.topSpeed + fr.topSpeed + rl.topSpeed + rr.topSpeed) * 0.25;
 
   // Majority surface for the HUD (ties go to the rear wheels, which are sampled last)
@@ -889,6 +911,11 @@ function surfaceDrag(
   const dir = vFwd >= 0 ? 1 : -1;
   SURF_PULL.yaw = absV > 0.5 ? (left - right) * halfTrack * 0.75 * dir : 0;
   return (sc.leftRoll + sc.rightRoll) * 0.5 + (sc.leftRollDrag + sc.rightRollDrag) * 0.5 * absV;
+}
+
+function smoothstep(from: number, to: number, v: number): number {
+  const t = clamp((v - from) / (to - from), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 /** Signed slip angle (rad): direction of travel relative to the nose, + = towards the car's left */
@@ -1299,9 +1326,26 @@ export function stepDriftPhysics(
         yawAccel += stab * (HIGH_SPEED_ALIGN * clamp(velSlip(vLat, vFwd), -0.35, 0.35) - 2 * omega);
       }
 
+      // Power slide: give back part of the speed the sideways tyres take. Along the direction of travel,
+      // so neither the line nor the angle of the drift changes
+      let slideKeep = 0;
+      if (pull > 0 && !input.handbrake && !insideHall && driftSpec.drivetrain !== 'FWD') {
+        const gate =
+          smoothstep(SLIDE_FROM, SLIDE_FULL, Math.abs(slipRear)) *
+          (1 - smoothstep(SLIDE_WIDE, SLIDE_TOO_WIDE, currentSlipAbs)) *
+          (1 - SLIDE_LOOSE_LOSS * sc.loose) *
+          (1 - input.brakeRev);
+        if (gate > 0) {
+          const along = (aFwd * vFwd + aLat * vLat) / speedMag - driftSpec.aeroDrag * speedMag * speedMag;
+          const wanted = SLIDE_GAIN * pull - SLIDE_ROUGH_LOSS * sc.roughness;
+          const budget = SLIDE_BUDGET * pull * (SLIDE_OPEN_DIFF + (1 - SLIDE_OPEN_DIFF) * diffLock);
+          slideKeep = (gate * clamp(wanted - along, 0, budget)) / speedMag;
+        }
+      }
+
       // Integrate world-frame velocity directly (exact Coriolis energy conservation!)
-      const dynVx = ds.vx + (aFwd * fx + aLat * lx) * subDt;
-      const dynVz = ds.vz + (aFwd * fz + aLat * lz) * subDt;
+      const dynVx = ds.vx + (aFwd * fx + aLat * lx + slideKeep * ds.vx) * subDt;
+      const dynVz = ds.vz + (aFwd * fz + aLat * lz + slideKeep * ds.vz) * subDt;
       const dynOmega = clamp(omega + yawAccel * subDt, -3.8, 3.8);
 
       // Blend smoothly from low-speed kinematic to high-speed dynamic
