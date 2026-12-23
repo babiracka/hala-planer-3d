@@ -1,3 +1,4 @@
+import { packTable, type PackCar } from '../data/packCar';
 import * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import { AtlasRegion, BakedParts, CockpitKit, DashShape, Vec3 } from './cockpitKit';
@@ -26,6 +27,8 @@ export interface ShellSpec {
   drop?: RegExp;
   /** The model has no cabin of its own: line the inside of the painted body instead */
   lineBody?: boolean;
+  /** Other body materials to line, when a livery is not the game's paint */
+  lineAlso?: RegExp;
   /** Everything of the trim above this height is roof lining / pillars */
   beltY: number;
   floorY: number;
@@ -82,6 +85,8 @@ export interface CockpitSpec {
   needle: string;
   /** The model's own dashboard is good enough: no dash or mirror housings are built, `dash` stays unused */
   ownDash?: boolean;
+  /** The model's own steering wheel (material `interior_steer`) turns instead of a built one */
+  ownWheel?: boolean;
   /** Adds dials, vents, console, doors and seats specific to this car */
   build: (k: CockpitKit, dials: DialRig, spec: CockpitSpec) => void;
 }
@@ -1362,6 +1367,62 @@ const NSX: CockpitSpec = {
   },
 };
 
+/** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors are ours */
+function ownCabin({ mirror, livery, width }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
+  const eye: Vec3 = [x, y + 0.27, z - 0.5];
+  const box: CutBox = mirror ? [...mirror] : [width / 2 - 0.05, width / 2 + 0.3, y, y + 0.45, z + 0.1, z + 0.6];
+  const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
+    ({ ...plane, pos: [side * ((box[0] + box[1]) / 2 + 0.03), (box[2] + box[3]) / 2, box[4] + 0.05] });
+  return {
+    ...E46,
+    eye,
+    wheel: { ...E46.wheel, pos: [x, y, z], tilt },
+    ownDash: true,
+    ownWheel: true,
+    dash: { ...E46.dash, points: E46.dash.points.map((p) => ({ ...p, z: p.z + z - E46.wheel.pos[2] })) },
+    shell: {
+      ...E46.shell, trim: /^$/, lineBody: true, lineAlso: livery ? /^part/ : undefined, doorMirror: box,
+      // The model's own inside mirror
+      cut: [[-0.17, 0.17, eye[1] - 0.02, eye[1] + 0.24, eye[2] + 0.35, eye[2] + 0.95]],
+      beltY: y + 0.1, floorY: y - 0.5,
+    },
+    mirrors: {
+      ...E46.mirrors,
+      center: { ...E46.mirrors.center, pos: [0, eye[1] + 0.1, eye[2] + 0.62] }, left: glass(1, E46.mirrors.left), right: glass(-1, E46.mirrors.right),
+    },
+    build: (k, _dials, spec) => mirrorHousings(k, spec),
+  };
+}
+
+/** The E46 cockpit moved to where this car's driver sits. The car's own simple cabin gives way to it */
+function borrowedE46({ cockpit: [dx, dy, dz], mirror }: PackCar): CockpitSpec {
+  const at = ([x, y, z]: Vec3): Vec3 => [x + Math.sign(x) * dx, y + dy, z + dz];
+  const { dash, scuttle, shell, mirrors, wheel } = E46;
+  // The live mirrors stand where the model has its own
+  const box: CutBox = mirror ? [...mirror] : [0.79 + dx, 1.2 + dx, 0.8 + dy, 1.17 + dy, 0.25 + dz, 0.87 + dz];
+  const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
+    ({ ...plane, pos: mirror ? [side * ((mirror[0] + mirror[1]) / 2 + 0.03), (mirror[2] + mirror[3]) / 2, mirror[4] + 0.05] : at(plane.pos) });
+  return {
+    ...E46,
+    eye: at(E46.eye),
+    wheel: { ...wheel, pos: at(wheel.pos), metalSpokes: false, spokeColor: '#1d1e21' },
+    dash: { ...dash, halfWidth: dash.halfWidth + dx, points: dash.points.map((p) => ({ ...p, y: p.y + dy, z: p.z + dz })) },
+    scuttle: { ...scuttle, y: scuttle.y + dy, z: scuttle.z + dz },
+    art: { ...E46.art, maxSpeed: 280, badge: 'none', radio: { ...E46.art.radio, lines: ['RADIO', 'FM  TP  91.0'] } },
+    shell: {
+      ...shell, cut: [[-0.66, 0.66, 0.3, 1.02 + dy, -1.6 + dz, 0.95 + dz]], trim: /^$/, drop: /^interior/i, lineBody: true,
+      doorMirror: box,
+      beltY: shell.beltY + dy, floorY: shell.floorY + dy,
+    },
+    mirrors: {
+      ...mirrors,
+      center: { ...mirrors.center, pos: at(mirrors.center.pos) }, left: glass(1, mirrors.left), right: glass(-1, mirrors.right),
+    },
+    // Built in the E46's own coordinates, moved as a whole
+    build: (k, dials) => k.at([dx, dy, dz], [0, 0, 0], () => E46.build(k, dials, E46)),
+  };
+}
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA_NA,
@@ -1379,6 +1440,7 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_929_hb: HB929,
   lexus_is200: IS200,
   honda_nsx: NSX,
+  ...packTable((c) => (c.wheel ? ownCabin(c, c.wheel) : borrowedE46(c))),
 };
 
 export function getCockpitSpec(kind: ObjectKind | null | undefined): CockpitSpec {
@@ -1411,6 +1473,6 @@ export function buildInterior(spec: CockpitSpec): BuiltInterior {
   if (!spec.ownDash) mirrorHousings(k, spec);
   const fixed = k.bake();
   const w = new CockpitKit();
-  buildWheel(w, spec.wheel);
+  if (!spec.ownWheel) buildWheel(w, spec.wheel);
   return { fixed, wheel: w.bake(), speed: dials.speed, rpm: dials.rpm };
 }

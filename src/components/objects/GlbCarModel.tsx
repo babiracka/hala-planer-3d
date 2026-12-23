@@ -1,3 +1,4 @@
+import { packTable } from '../../data/packCar';
 import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -179,6 +180,8 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     popup: { mesh: 'popup_', hinge: { y: 0.687, z: 1.594 }, angle: 0.364, closed: true },
     doorTop: 0.7,
   },
+  // Made by scripts/assetto/pack-cars.mjs. Not preloaded: each is fetched when it is put in the scene
+  ...packTable((_, kind): GlbCarConfig => ({ url: `/models/pack/${kind}.glb`, yawOffset: 0, paintKeywords: ['carpaint'], keepMirrorWidth: true, doorTop: 0.7 })),
 };
 
 const DRACO_DECODER_PATH = '/draco/';

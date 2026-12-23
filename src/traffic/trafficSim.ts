@@ -118,7 +118,7 @@ const slotTime = (r: Route, slot: number, key: number): number => now + ((slot +
 function makeCar(ri: number, slot: number): TrafficCar {
   const key = keyOf(ri, slot);
   const route = routes[ri];
-  const model = pickModel(hash(key, 2));
+  const model = pickModel(hash(key, 2), slot % 2 === 0); // two long ones in a row would not fit in a queue
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
@@ -155,7 +155,7 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 function placeInLane(c: TrafficCar, dt: number): void {
   const tau = tauOf(c);
   pointAt(c.route, tau, c.lane, c.at);
-  const h = 1.3 / Math.max(2, c.at.v);
+  const h = Math.max(1.3, c.length * 0.28) / Math.max(2, c.at.v);
   front.i = rear.i = c.at.i;
   pointAt(c.route, tau + h, c.lane, front);
   pointAt(c.route, tau - h, c.lane, rear);
@@ -249,7 +249,7 @@ function scan(view: TrafficView): void {
     const c = makeCar(f.ri, f.slot);
     // Not into somebody who is late
     let free = true;
-    cars.forEach((o) => { if (Math.hypot(o.x - c.x, o.z - c.z) < 9 && Math.abs(o.y - c.y) < 2) free = false; });
+    cars.forEach((o) => { if (Math.hypot(o.x - c.x, o.z - c.z) < Math.max(9, (o.length + c.length) / 2 + 3) && Math.abs(o.y - c.y) < 2) free = false; });
     if (free) cars.set(c.key, c);
   }
   if (routesReady()) filled = true;

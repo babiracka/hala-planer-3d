@@ -1,3 +1,4 @@
+import { packTable, type PackEngine } from '../data/packCar';
 import type { ObjectKind, SceneObject } from '../types';
 import { applyTuningToDriftSpec, CarTuning } from './carTuning';
 import { CAR_DRIFT_SPECS, topSpeedOutside } from './driftPhysics';
@@ -183,6 +184,26 @@ const WANKEL: EngineSpec = {
   turbo: 0.75,
 };
 
+/** Engines of the pack's cars (src/data/packCars.ts); revs and gears come from the car */
+const PACK_ENGINES: Record<PackEngine, Partial<EngineSpec>> = {
+  i3t: { cylinders: 3, bodyHz: 250, volume: 0.65, rasp: 0.35, uneven: 0.24, brightness: 3.4, turbo: 0.35 },
+  i4: { bodyHz: 225, volume: 0.68, rasp: 0.28, brightness: 3.4, breath: 0.26, popChance: 0.05 },
+  i4t: { bodyHz: 205, volume: 0.74, rasp: 0.34, brightness: 3.4, turbo: 0.45 },
+  i4d: { bodyHz: 170, idleRpm: 800, revRate: 4600, lugBelow: 0.34, volume: 0.8, rasp: 0.32, brightness: 2.8, turbo: 0.5, clatter: 0.6, popChance: 0 },
+  i6t: { layout: 'inline6', cylinders: 6, bodyHz: 180, idleRpm: 700, volume: 0.9, rasp: 0.38, brightness: 4.4, uneven: 0.04, rolloff: 1.02, turbo: 0.55, popChance: 0.4 },
+  v6: { layout: 'v6', cylinders: 6, bodyHz: 190, idleRpm: 700, volume: 0.8, rasp: 0.32, brightness: 4, uneven: 0.07 },
+  v6t: { layout: 'v6', cylinders: 6, bodyHz: 165, idleRpm: 700, volume: 0.88, rasp: 0.42, brightness: 4, uneven: 0.08, turbo: 0.55, popChance: 0.35 },
+  v6d: { layout: 'v6', cylinders: 6, bodyHz: 150, idleRpm: 700, revRate: 4600, lugBelow: 0.32, volume: 0.85, rasp: 0.3, brightness: 2.8, turbo: 0.5, clatter: 0.45, popChance: 0 },
+  v8: { layout: 'v8', cylinders: 8, bodyHz: 120, idleRpm: 700, revRate: 6500, lugBelow: 0.36, volume: 1, rasp: 0.45, uneven: 0.2, burble: 0.12, popChance: 0.3 },
+  v8t: { layout: 'v8', cylinders: 8, bodyHz: 125, idleRpm: 700, revRate: 6800, lugBelow: 0.36, volume: 1, rasp: 0.5, uneven: 0.2, burble: 0.14, turbo: 0.6, popChance: 0.6 },
+  v8d: { layout: 'v8', cylinders: 8, bodyHz: 115, idleRpm: 650, revRate: 4400, lugBelow: 0.3, volume: 0.9, rasp: 0.3, brightness: 2.8, turbo: 0.55, clatter: 0.45, popChance: 0 },
+  // No ten cylinders here: an even, bright eight that revs comes closest
+  v10: { layout: 'v8', cylinders: 8, bodyHz: 250, idleRpm: 900, revRate: 10500, volume: 1, rasp: 0.55, brightness: 5.4, uneven: 0.05, rolloff: 0.75, breath: 0.5, popChance: 0.5 },
+  b6t: { layout: 'boxer6', cylinders: 6, bodyHz: 200, idleRpm: 800, revRate: 9500, volume: 0.95, rasp: 0.48, brightness: 4.8, turbo: 0.5, popChance: 0.45 },
+  // Electric: next to no sound, pulls from standstill, no gear changes
+  ev: { gearbox: 'cvt', bodyHz: 420, idleRpm: 700, revRate: 9000, lugBelow: 0.05, volume: 0.14, rasp: 0, brightness: 2.2, uneven: 0, rolloff: 1.5, breath: 0.05, popChance: 0 },
+};
+
 /** Factory engines */
 export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
   // 1.8 BP-ZE: eager, bright, a bit of induction rasp, likes to pop on lift-off
@@ -361,6 +382,9 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     popChance: 0.3,
     vtecRpm: 5800,
   },
+  ...packTable((c): EngineSpec => ({
+    ...BASE, ...PACK_ENGINES[c.engine], name: c.name, gears: c.gears, limiterRpm: c.rpm, redlineRpm: c.rpm - 200,
+  })),
   // P601 two-stroke twin: fires every revolution, ring-ding buzz, blue smoke not included
   trabant: {
     ...BASE,

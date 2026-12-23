@@ -20,6 +20,23 @@ const REAL_TANK_L: Partial<Record<ObjectKind, number>> = {
   mazda_929_hb: 60,
   lexus_is200: 70,
   honda_nsx: 70,
+  // Cars of the 2real pack: rounded, from memory and not checked; the ones left out hold about 50
+  smart_fortwo: 35,
+  audi_a6_c8: 65,
+  audi_s4_avant: 60,
+  audi_q5: 65,
+  audi_r8: 75,
+  mercedes_e63: 65,
+  mercedes_s_w223: 75,
+  mercedes_g63: 100,
+  porsche_panamera: 90,
+  porsche_911_targa: 65,
+  toyota_land_cruiser_200: 95,
+  fiat_toro: 60,
+  fiat_ducato: 90,
+  audi_rs6_policja: 75,
+  mercedes_sprinter_policja: 70,
+  dodge_charger_policja: 70,
 };
 
 /** Tank of a car in the game (l) */

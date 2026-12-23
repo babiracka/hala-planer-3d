@@ -1,3 +1,4 @@
+import { packTable } from '../data/packCar';
 import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
@@ -183,6 +184,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   lexus_is200: { widthMm: 215, profile: 45, rimIn: 17 },
   // The rear ones; the front is 205/50 R15
   honda_nsx: { widthMm: 225, profile: 50, rimIn: 16 },
+  ...packTable((c) => c.tyre),
 };
 
 const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
@@ -469,6 +471,7 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   mazda_929_hb: 120,
   lexus_is200: 155,
   honda_nsx: 290,
+  ...packTable((c) => c.hp),
 };
 
 /** Fully tuned factory engine; what an engine swap adds on top of this mostly ends up as wheelspin */

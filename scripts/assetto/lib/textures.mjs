@@ -27,10 +27,11 @@ export class Textures {
   /**
    * { mean: [r, g, b], flat, jpeg(side) } or null when the picture is missing or unreadable.
    * `under` = colour of the detail texture: it shows where the picture's alpha is low.
+   * `isPaint([r, g, b])` = pixels to take out, or their colour bleeds over the trim next to them when the picture shrinks.
    */
-  async get(name, side, cutOut, under = null) {
-    const key = `${name.toLowerCase()}|${cutOut}|${under ?? ''}`;
-    if (!this.cache.has(key)) this.cache.set(key, this.load(key, name, side, cutOut ? HOLE : under));
+  async get(name, side, cutOut, under = null, isPaint = null) {
+    const key = `${name.toLowerCase()}|${cutOut}|${under ?? ''}${isPaint ? '|trim' : ''}`;
+    if (!this.cache.has(key)) this.cache.set(key, this.load(key, name, side, cutOut ? HOLE : under, isPaint));
     return this.cache.get(key);
   }
 
@@ -47,7 +48,22 @@ export class Textures {
     }
   }
 
-  async load(key, name, side, under) {
+  /** Reads the colour at a UV place: (u, v) => [r, g, b], or null */
+  async color(name) {
+    const file = this.files.get(name.toLowerCase());
+    if (!file?.length) return null;
+    const { width, height, data } = await pixels(file, 1024);
+    const wrap = (v, n) => ((v % n) + n) % n;
+    return (u, v) => {
+      const [x, y] = [u * width - 0.5, v * height - 0.5];
+      const [i, j] = [Math.floor(x), Math.floor(y)];
+      const [s, t] = [x - i, y - j];
+      const px = (a, b, k) => data[(wrap(b, height) * width + wrap(a, width)) * 4 + k];
+      return [0, 1, 2].map((k) => (px(i, j, k) * (1 - s) + px(i + 1, j, k) * s) * (1 - t) + (px(i, j + 1, k) * (1 - s) + px(i + 1, j + 1, k) * s) * t);
+    };
+  }
+
+  async load(key, name, side, under, isPaint) {
     const file = this.files.get(name.toLowerCase());
     if (!file?.length) {
       this.problems.set(name, 'nie ma jej w pliku modelu');
@@ -61,6 +77,9 @@ export class Textures {
       return null;
     }
     const { width, height, data } = img;
+    if (isPaint) {
+      for (let i = 0; i < data.length; i += 4) if (isPaint([data[i], data[i + 1], data[i + 2]])) data.set([46, 46, 48], i);
+    }
     const rgb = Buffer.alloc(width * height * 3);
     const total = [0, 0, 0];
     const square = [0, 0, 0];
@@ -82,7 +101,7 @@ export class Textures {
       if (!jpegs.has(limit)) {
         jpegs.set(limit, sharp(rgb, { raw: { width, height, channels: 3 } })
           .resize({ width: limit, height: limit, fit: 'inside', withoutEnlargement: true })
-          .jpeg({ quality: 80, mozjpeg: true }).toBuffer());
+          .jpeg({ quality: 80, mozjpeg: true, ...(isPaint ? { chromaSubsampling: '4:4:4' } : {}) }).toBuffer());
       }
       return jpegs.get(limit);
     };

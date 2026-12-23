@@ -1,3 +1,4 @@
+import { PACK_CAR_KINDS } from '../../data/packCars';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -107,6 +108,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'honda_nsx',
     ],
   },
+  { title: 'Samochody z paczki 2real', kinds: PACK_CAR_KINDS },
   {
     title: 'Podnośnik',
     kinds: ['ravaglioli_kps32'],

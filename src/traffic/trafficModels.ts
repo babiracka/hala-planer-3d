@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLEET } from './trafficFleet';
 
 export interface TrafficModel {
   /** Without the mirrors (m) */
@@ -9,34 +10,22 @@ export interface TrafficModel {
 }
 
 /**
- * The cars in public/models/traffic-cars.bin, in the same order (scripts/assetto/traffic.mjs prints the sizes;
- * the widths of the Tesla, the R8, the Ducato and the lorry are corrected by hand).
- * Every player has to pick the same car from the same number, so this table does not wait for the file.
+ * The cars in public/models/traffic-cars.bin. Every player has to pick the same car from the same number, so this
+ * table does not wait for the file.
  */
-export const MODELS: readonly TrafficModel[] = [
-  { width: 1.76, length: 4.2, share: 6 }, // VW Golf
-  { width: 1.57, length: 2.57, share: 3 }, // Smart Fortwo
-  { width: 1.77, length: 4.67, share: 6 }, // Toyota Corolla
-  { width: 1.8, length: 4.73, share: 4 }, // Audi A6
-  { width: 1.8, length: 4.6, share: 4 }, // Audi S4 Avant
-  { width: 1.81, length: 4.69, share: 3 }, // Mercedes E63
-  { width: 1.92, length: 4.69, share: 3 }, // Tesla Model Y
-  { width: 1.85, length: 4.74, share: 1.5 }, // Porsche Panamera
-  { width: 1.79, length: 4.37, share: 1 }, // Porsche 911 Targa
-  { width: 1.94, length: 4.71, share: 0.7 }, // Audi R8
-  { width: 1.91, length: 4.71, share: 4 }, // Audi Q5
-  { width: 1.85, length: 4.78, share: 2 }, // Toyota Land Cruiser
-  { width: 1.98, length: 5.38, share: 4 }, // Fiat Ducato
-  { width: 2.1, length: 6.22, share: 2 }, // lorry
-];
+export const MODELS: readonly TrafficModel[] = FLEET;
 export const COLORS = ['#d9dce0', '#e9e9e6', '#8d949c', '#4b525b', '#363b43', '#7d1f22', '#24406e', '#3f5a4a', '#9b8f7a', '#b5552a'] as const;
 
-const total = MODELS.reduce((s, m) => s + m.share, 0);
+/** Lorries and buses longer than this (m) need room */
+const LONG = 7;
+const sum = (list: readonly TrafficModel[]) => list.reduce((s, m) => s + m.share, 0);
+const total = sum(MODELS);
+const totalShort = sum(MODELS.filter((m) => m.length < LONG));
 
-/** 0-1 -> model */
-export function pickModel(r: number): number {
-  let left = r * total;
-  const i = MODELS.findIndex((m) => (left -= m.share) < 0);
+/** 0-1 -> model. `long`: may it be a lorry or a bus */
+export function pickModel(r: number, long: boolean): number {
+  let left = r * (long ? total : totalShort);
+  const i = MODELS.findIndex((m) => (long || m.length < LONG) && (left -= m.share) < 0);
   return i < 0 ? 0 : i;
 }
 

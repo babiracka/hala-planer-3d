@@ -54,6 +54,16 @@ Gdy mod nie ma otwartego folderu `data/`, znane dane fabryczne wpisz w części 
 
 Dozwolone też: `masaKg`, `mocKM`, `obrotyLimit`, `obrotyJalowe`, `skretKolStopnie`, `opona_przod`, `opona_tyl`.
 
+## Auta do jeżdżenia z paczki 2real
+
+```bash
+node scripts/assetto/pack-cars.mjs <rozpakowana paczka>/apps/lua/TrafficTool/data
+```
+
+Robi naraz 24 auta: modele w `public/models/pack` i dane w `src/data/packCars.ts`, z których gra sama wypełnia wszystkie tabele. Lista aut jest na górze skryptu (`CARS`). Po nazwach na końcu polecenia przerobi tylko wybrane.
+
+Kierownicę skrypt wycina z wnętrza po kształcie. Auta bez wnętrza (Golf, Smart, Panamera, 911 Targa, Model Y) i Ducato dostają kokpit E46.
+
 ## Czego narzędzie nie robi
 
 - **Nie obchodzi zabezpieczeń.** Zabezpieczony `.kn5` odrzuca z komunikatem, a `data.acd` tylko wykrywa. Bez otwartego folderu `data/` bierze moc, masę i prędkość z `ui/ui_car.json`, a resztę domyślnie. Raport to zaznacza.
@@ -111,10 +121,10 @@ Opcjonalnie: `TOW_HOOKS` w `src/utils/trailer.ts` (auto z hakiem) i `UNSUPPORTED
 Paczki TrafficTool (foldery `traffic_*`) mają osobny skrypt. Robi jeden plik ze wszystkimi autami z listy `CARS` w skrypcie:
 
 ```bash
-node scripts/assetto/traffic.mjs <rozpakowana paczka>/apps/lua/TrafficTool/data/2real_cars_new public/models/traffic-cars.bin
+node scripts/assetto/traffic.mjs <rozpakowana paczka>/apps/lua/TrafficTool/data
 ```
 
-Nowe auto: dopisz je w `CARS` i w tej samej kolejności w `MODELS` (`src/traffic/trafficModels.ts`), z wymiarami, które wypisze skrypt. Szerokość jest przybliżona (liczona poniżej lusterek): Tesla, R8, Ducato i ciężarówka mają ją poprawioną ręcznie.
+Zapisuje `public/models/traffic-cars.bin` i `src/traffic/trafficFleet.ts` (wymiary i częstość). Nowe auto: dopisz je w `CARS` i uruchom skrypt. Szerokość jest liczona poniżej lusterek; gdy wyjdzie zła, podaj `width`.
 
 ## Skąd liczby
 

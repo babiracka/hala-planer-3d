@@ -235,11 +235,12 @@ export const CockpitInterior: React.FC<{
   kind: ObjectKind | null;
   cockpitRef: React.RefObject<THREE.Group>;
   shellGroup: THREE.Group;
+  steeringGroup: THREE.Group;
   wheelRimRef: React.RefObject<THREE.Group>;
   speedNeedleRef: React.RefObject<THREE.Group>;
   rpmNeedleRef: React.RefObject<THREE.Group>;
   mirrorRig: MirrorRenderRig;
-}> = React.memo(({ kind, cockpitRef, shellGroup, wheelRimRef, speedNeedleRef, rpmNeedleRef, mirrorRig }) => {
+}> = React.memo(({ kind, cockpitRef, shellGroup, steeringGroup, wheelRimRef, speedNeedleRef, rpmNeedleRef, mirrorRig }) => {
   const mirrorGeo = useMemo(() => createMirroredPlaneGeometry(1, 1), []);
   useEffect(() => () => mirrorGeo.dispose(), [mirrorGeo]);
 
@@ -269,6 +270,7 @@ export const CockpitInterior: React.FC<{
           <group position={spec.wheel.pos} rotation={[spec.wheel.tilt, 0, 0]}>
             <group ref={wheelRimRef}>
               <Baked parts={interior.built.wheel} decals={interior.decals} />
+              <primitive object={steeringGroup} />
             </group>
           </group>
           <MirrorGlass plane={spec.mirrors.center} geometry={mirrorGeo} texture={mirrorRig.centerRT.texture} />
