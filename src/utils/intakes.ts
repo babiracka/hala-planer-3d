@@ -1,3 +1,4 @@
+import { PACK_CARS, PACK_CAR_KINDS } from '../data/packCars';
 import type { ObjectKind } from '../types';
 import { fittedEngine } from './engineSwaps';
 
@@ -37,7 +38,9 @@ const FITS: Record<FactoryAir, readonly IntakeId[]> = {
 };
 
 /** Petrol cars that leave the factory with a turbo */
-const FACTORY_TURBO: readonly ObjectKind[] = ['mazda_rx7_fc', 'nissan_300zx'];
+const FACTORY_TURBO: readonly ObjectKind[] = ['mazda_rx7_fc', 'nissan_300zx', ...PACK_CAR_KINDS.filter((k) => PACK_CARS[k].engine.endsWith('t'))];
+
+const PACK_DIESELS: readonly ObjectKind[] = PACK_CAR_KINDS.filter((k) => PACK_CARS[k].engine.endsWith('d'));
 
 function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
   switch (fittedEngine(kind, swap)?.id) {
@@ -59,7 +62,7 @@ function factoryAir(kind: ObjectKind, swap: number | undefined): FactoryAir {
       return 'diesel';
     case null:
       if (FACTORY_TURBO.includes(kind)) return 'turbo';
-      return kind === 'bmw_f11_laweta' || kind === 'range_rover_p38' ? 'diesel' : 'plain';
+      return kind === 'bmw_f11_laweta' || kind === 'range_rover_p38' || PACK_DIESELS.includes(kind) ? 'diesel' : 'plain';
     default:
       return 'plain';
   }

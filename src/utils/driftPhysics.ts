@@ -1,3 +1,4 @@
+import { packTable } from '../data/packCar';
 import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
@@ -427,6 +428,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.48,
     suspTravel: 0.05,
   },
+  ...packTable((c) => c.drift),
   // Fallback entries for non-car kinds & broken Trabant
   trabant: {
     drivetrain: 'FWD',

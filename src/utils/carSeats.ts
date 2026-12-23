@@ -1,3 +1,4 @@
+import { packTable } from '../data/packCar';
 import type { ObjectKind } from '../types';
 
 /**
@@ -76,6 +77,10 @@ const CARS: Partial<Record<ObjectKind, CarSeats>> = {
   },
   // Two seats, the engine is right behind them
   honda_nsx: { driver: { hip: [0.337, 0.36, -0.12], scale: 0.72, recline: 0.24, wheel: [0.337, 0.699, 0.396] } },
+  // Behind their own steering wheel, or like in the E46, whose cockpit the ones without a cabin borrow
+  ...packTable(({ cockpit: [x, y, z], wheel: w }): CarSeats => ({
+    driver: w ? { hip: [w[0], w[1] - 0.36, w[2] - 0.55], scale: 0.78, recline: 0.12, wheel: [w[0], w[1], w[2]] } : { hip: [0.36 + x, 0.47 + y, -0.2 + z], scale: 0.78, recline: 0.12, wheel: [0.36 + x, 0.805 + y, 0.3 + z] },
+  })),
 };
 
 const cache = new Map<ObjectKind, SeatSpec[]>();

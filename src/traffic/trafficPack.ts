@@ -15,7 +15,7 @@ async function readCar(file: ArrayBuffer, base: number, { count, indices, spans 
   geometry.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(new Int8Array(file, nrm, count * 3), (v) => v / 127), 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(file, uv, count * 2), 2, true));
   // Brightness of the paint (0 = not painted) and 1 headlight / 2 tail light
-  geometry.setAttribute('mark', new THREE.BufferAttribute(Float32Array.from(new Uint8Array(file, mark, count * 2), (v, i) => (i % 2 ? v : v / 100)), 2));
+  geometry.setAttribute('mark', new THREE.BufferAttribute(Float32Array.from(new Uint8Array(file, mark, count * 2), (v, i) => (i % 2 ? v : v / 50)), 2));
   geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(file, idx, indices), 1));
 
   const url = URL.createObjectURL(new Blob([new Uint8Array(file, base + imageAt, imageSize)], { type: 'image/webp' }));
@@ -37,7 +37,7 @@ export function loadTrafficPack(): Promise<TrafficBody[]> {
   pack ??= (async () => {
     const res = await fetch(`${import.meta.env.BASE_URL}models/traffic-cars.bin`);
     if (!res.ok) throw new Error(`traffic-cars.bin: ${res.status}`);
-    const file = await res.arrayBuffer();
+    const file = await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const size = new DataView(file).getUint32(0, true);
     const heads = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, size))) as Head[];
     if (heads.length !== MODELS.length) throw new Error('traffic-cars.bin does not match MODELS');

@@ -44,13 +44,14 @@ function lampBox(meshes, test) {
   return [[b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z].map(r3)];
 }
 
-export function measureLamps(byCategory) {
+/** `top`: lamps above it (light bars, third brake lights of vans) are no head or tail lamps */
+export function measureLamps(byCategory, top = Infinity) {
   const [white, red, frontGlass, rearGlass] = ['lampa_biala', 'lampa_czerwona', 'klosz_przod', 'klosz_tyl'].map(byCategory);
   const front = [...frontGlass, ...white].filter((m) => m.geometry.center[2] > 0);
   const rear = red.length ? red : rearGlass;
   return {
-    head: lampBox(front, ([x, , z]) => x > 0.15 && z > 0.5),
-    tail: lampBox(rear, ([x, , z]) => x > 0.15 && z < -0.5),
+    head: lampBox(front, ([x, y, z]) => x > 0.15 && z > 0.5 && y < top),
+    tail: lampBox(rear, ([x, y, z]) => x > 0.15 && z < -0.5 && y < top),
     stop: lampBox(red, ([x, , z]) => Math.abs(x) <= 0.15 && z < -0.3),
     reverse: lampBox(white, ([x, , z]) => x > 0.05 && z < -0.5),
   };
@@ -76,6 +77,25 @@ export function measureSteering(meshes) {
   const b = box();
   for (const m of meshes) b.union(new THREE.Box3().setFromArray(m.geometry.pos));
   return b.getCenter(new THREE.Vector3()).toArray().map(r3);
+}
+
+/** How far the steering wheel leans away from upright (rad): the long axis of its side view */
+export function measureTilt(meshes) {
+  const all = [...points(meshes)];
+  const [my, mz] = [1, 2].map((k) => all.reduce((s, p) => s + p[k], 0) / all.length);
+  let [yy, zz, yz] = [0, 0, 0];
+  for (const [, y, z] of all) { yy += (y - my) ** 2; zz += (z - mz) ** 2; yz += (y - my) * (z - mz); }
+  return r3(Math.atan2(2 * yz, yy - zz) / 2);
+}
+
+/** Box round the left door mirror: what stands out beside the body in front of the driver, or null */
+export function measureMirror(meshes, width, height) {
+  const b = box();
+  for (const p of points(meshes)) {
+    if (p[0] > width / 2 + 0.015 && p[1] > height * 0.45 && p[1] < height * 0.85 && p[2] > 0 && p[2] < 1.9) b.expandByPoint(new THREE.Vector3(...p));
+  }
+  if (b.isEmpty()) return null;
+  return [width / 2 - 0.09, b.max.x + 0.01, b.min.y - 0.04, b.max.y + 0.03, b.min.z - 0.03, b.max.z + 0.05].map(r3);
 }
 
 /** Width of the body itself: the mirrors stand out above the lower half of the car */

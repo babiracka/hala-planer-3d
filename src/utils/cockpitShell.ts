@@ -46,6 +46,19 @@ function zoneColor(s: ShellSpec, x: number, y: number, z: number): string {
   return t > 0.45 && t < 0.8 ? s.doorInsert : s.door;
 }
 
+/** The pack paints its cabins for a look through tinted glass: from the seat they need more light */
+const CABIN_GAIN = 2.6;
+const brightened = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+function brighten(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  let m = brightened.get(source);
+  if (!m) {
+    m = source.clone();
+    m.color.multiplyScalar(CABIN_GAIN);
+    brightened.set(source, m);
+  }
+  return m;
+}
+
 interface SwappedMesh {
   source: THREE.Mesh;
   copy: THREE.Mesh;
@@ -55,6 +68,8 @@ interface SwappedMesh {
 export class CockpitShell {
   /** Add to the cockpit group: its space is the sprung body's space */
   readonly group = new THREE.Group();
+  /** The model's own steering wheel around its middle: goes into the group that turns */
+  readonly steering = new THREE.Group();
   private hidden: THREE.Mesh[] = [];
   private swapped: SwappedMesh[] = [];
   private lined: THREE.BufferGeometry | null = null;
@@ -100,7 +115,7 @@ export class CockpitShell {
     for (const m of this.hidden) m.layers.set(0);
     this.hidden = [];
     for (const s of this.swapped) {
-      this.group.remove(s.copy);
+      s.copy.removeFromParent();
       // Vertex buffers belong to the car model: detach them so only the index is freed
       for (const name of Object.keys(s.copy.geometry.attributes)) s.copy.geometry.deleteAttribute(name);
       s.copy.geometry.dispose();
@@ -146,6 +161,17 @@ export class CockpitShell {
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       const isPaint = !material.name;
+      if (spec.ownWheel && /^interior_steer/.test(material.name)) {
+        this.conceal(mesh);
+        const copy = new THREE.Mesh(mesh.geometry.clone(), brighten(material));
+        const { pos: at, tilt } = spec.wheel;
+        copy.matrixAutoUpdate = false;
+        copy.matrix.makeRotationX(tilt).setPosition(...at).invert().multiply(toBody).multiply(mesh.matrixWorld);
+        copy.frustumCulled = false;
+        this.steering.add(copy);
+        this.swapped.push({ source: mesh, copy, sourceGeometry: mesh.geometry });
+        continue;
+      }
       if (material.transparent || shell.drop?.test(material.name)) {
         this.conceal(mesh);
         continue;
@@ -156,8 +182,9 @@ export class CockpitShell {
       const index = g.index;
       const triCount = (index ? index.count : p.count) / 3;
       _m.multiplyMatrices(toBody, mesh.matrixWorld);
+      const ownCabin = Boolean(spec.ownWheel) && /^interior/.test(material.name);
       const isTrim = !isPaint && shell.trim.test(material.name);
-      const line = isPaint && Boolean(shell.lineBody);
+      const line = isPaint ? Boolean(shell.lineBody) : Boolean(shell.lineAlso?.test(material.name));
       const kept = new Uint32Array(triCount * 3);
       let keptCount = 0;
       const boxes = isPaint ? cutPaint : cut;
@@ -201,12 +228,12 @@ export class CockpitShell {
 
       if (isTrim) {
         this.conceal(mesh);
-      } else if (keptCount < triCount * 3) {
+      } else if (ownCabin || keptCount < triCount * 3) {
         this.conceal(mesh);
         const copyGeo = new THREE.BufferGeometry();
         for (const name of Object.keys(g.attributes)) copyGeo.setAttribute(name, g.getAttribute(name));
         copyGeo.setIndex(new THREE.BufferAttribute(kept.slice(0, keptCount), 1));
-        const copy = new THREE.Mesh(copyGeo, material);
+        const copy = new THREE.Mesh(copyGeo, ownCabin ? brighten(material) : material);
         copy.matrixAutoUpdate = false;
         copy.matrix.copy(_m);
         copy.frustumCulled = false;

@@ -1,3 +1,5 @@
+import { packTable } from './data/packCar';
+import type { PackCarKind } from './data/packCars';
 import type { CarTuning } from './utils/carTuning';
 
 export type CameraMode = '3d' | '2d' | 'walkthrough';
@@ -24,6 +26,7 @@ export type ObjectKind =
   | 'mazda_929_hb'
   | 'lexus_is200'
   | 'honda_nsx'
+  | PackCarKind
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'
@@ -394,6 +397,10 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     doorSwing: 0.95,
     description: '4,41 × 1,79 × 1,16 m • Czerwona, V6 VTEC za fotelami, podnoszone lampy • Drzwi +0,95 m/str.',
   },
+  ...packTable((c, kind): CatalogItem => ({
+    kind, name: c.name, shortName: c.short, category: 'car', width: c.width, length: c.length, height: c.height, defaultColor: c.color, doorSwing: 0.95,
+    description: `${[c.length, c.width, c.height].map((v) => v.toFixed(2).replace('.', ',')).join(' × ')} m • ${c.hp} KM • Drzwi +0,95 m/str.`,
+  })),
   workbench: {
     kind: 'workbench',
     name: 'Stół warsztatowy ze ścianką',

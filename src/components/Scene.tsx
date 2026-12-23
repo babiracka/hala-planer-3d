@@ -2421,6 +2421,7 @@ const WalkthroughController: React.FC<{
       kind={cockpitKind}
       cockpitRef={wheelGroupRef}
       shellGroup={cockpitShell.group}
+      steeringGroup={cockpitShell.steering}
       wheelRimRef={rimRef}
       speedNeedleRef={speedNeedleRef}
       rpmNeedleRef={rpmNeedleRef}
