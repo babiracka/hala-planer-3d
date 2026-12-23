@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Sticker, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
+import { Bookmark, CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Cog, LifeBuoy, Sticker, Trash2, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
-import { CAR_DRIFT_SPECS, topSpeedOutside } from '../../utils/driftPhysics';
+import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
+import { GEAR_KEYS, GEARBOX_OPTIONS } from '../../utils/carSetup';
+import { engineSoundParams, gearedTopSpeed, gearPulls } from '../../utils/engineModel';
+import { hasSetup, loadSetups, MAX_SETUPS, READY_SETUPS, SavedSetup, Setup, SETUP_NAME_MAX, setupOf, storeSetups } from '../../utils/setups';
+import { GearChart, PowerCharts } from './DynoCharts';
 import {
   applyTuningToDriftSpec,
   CarTuning,
@@ -43,11 +47,11 @@ import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
 import { fittedDesign, flushSpacerMm, getStockRim, getWheelRanges, rideFloorMm, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
-import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, takesBlowOff } from '../../utils/intakes';
+import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, isTurbocharged, takesBlowOff } from '../../utils/intakes';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
-export type TuningCategory = 'suspension' | 'tires' | 'rims' | 'engine' | 'lips' | 'aero' | 'glass';
+export type TuningCategory = 'suspension' | 'steering' | 'tires' | 'rims' | 'engine' | 'gearbox' | 'lips' | 'aero' | 'glass' | 'setups';
 
 interface NumRow {
   type: 'num';
@@ -56,6 +60,9 @@ interface NumRow {
   hint: string;
   range: NumericRange;
   format: (v: number) => string;
+  hidden?: (t: CarTuning) => boolean;
+  /** Why the row does nothing now, or null */
+  locked?: (t: CarTuning) => string | null;
 }
 interface ToggleRow {
   type: 'toggle';
@@ -67,7 +74,7 @@ interface ToggleRow {
 }
 interface ChoiceRow {
   type: 'choice';
-  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'intake' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey | StyleChoiceKey;
+  key: 'engineStage' | 'exhaust' | 'engineSwap' | 'intake' | 'gearbox' | 'differential' | 'tireCompound' | 'rimDesign' | 'rimColor' | KitPartId | KitFinishKey | StyleChoiceKey;
   label: string;
   /** Not shown now (e.g. finish of a part that is not fitted) */
   hidden?: (t: CarTuning) => boolean;
@@ -83,16 +90,30 @@ interface TextRow {
   label: string;
   hidden: (t: CarTuning) => boolean;
 }
-type Row = NumRow | ToggleRow | ChoiceRow | TextRow;
+/** A whole setup put on with Enter or a click */
+interface SetupRow {
+  type: 'setup';
+  key: string;
+  label: string;
+  hint: string;
+  setup: Setup;
+  /** Position on the player's own list */
+  own?: number;
+}
+type TuningRow = NumRow | ToggleRow | ChoiceRow | TextRow;
+type Row = TuningRow | SetupRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny', icon: <Wrench size={18} /> },
-  { id: 'tires', label: 'Opony', sub: 'Rozmiar, naciąg', icon: <Disc3 size={18} /> },
+  { id: 'steering', label: 'Skręt', sub: 'Geometria, hamulce', icon: <LifeBuoy size={18} /> },
+  { id: 'tires', label: 'Opony', sub: 'Rozmiar, ciśnienie', icon: <Disc3 size={18} /> },
   { id: 'rims', label: 'Felgi', sub: 'Wzór, szerokość, ET', icon: <CircleDot size={18} /> },
-  { id: 'engine', label: 'Napęd', sub: 'Szpera, swap, dolot', icon: <CircleGauge size={18} /> },
+  { id: 'engine', label: 'Silnik', sub: 'Hamownia, swap, dolot', icon: <CircleGauge size={18} /> },
+  { id: 'gearbox', label: 'Napęd', sub: 'Skrzynia, szpera', icon: <Cog size={18} /> },
   { id: 'lips', label: 'Zderzaki', sub: 'Progi, nadkola', icon: <CarFront size={18} /> },
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, wlot', icon: <Wind size={18} /> },
   { id: 'glass', label: 'Dodatki', sub: 'Naklejki, zaciski, neon', icon: <Sticker size={18} /> },
+  { id: 'setups', label: 'Setupy', sub: 'Gotowe i własne', icon: <Bookmark size={18} /> },
 ];
 
 /** Universal body kit parts of each category, in menu order */
@@ -175,7 +196,45 @@ function buildRimRows(kind: SceneObject['kind'], t: CarTuning, fits: Record<'fro
   ];
 }
 
-function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: SceneObject['kind'], swap: number, rideFloor: number): Row[] {
+const clicks = (v: number) => signed(v);
+const bar = (v: number) => `${signed(v, 1)} bar`;
+const percent = (v: number) => `${signed(v)}%`;
+
+function buildSetupRows(kind: SceneObject['kind'], tuning: CarTuning, own: readonly SavedSetup[]): Row[] {
+  const { drivetrain } = CAR_DRIFT_SPECS[kind];
+  // A stepless gearbox has no gears to change: do not sell it another one
+  const fit = (setup: Setup): Setup => (engineSoundParams({ kind, tuning }).gearbox === 'cvt' ? { ...setup, gearbox: 0 } : setup);
+  return [
+    ...READY_SETUPS.map((s): Row => ({ type: 'setup', key: s.id, label: s.label, hint: s.hint, setup: fit(s.build(drivetrain)) })),
+    ...own.map((s, i): Row => ({ type: 'setup', key: `own-${s.name}`, label: s.name, hint: 'Twój setup', setup: fit(s.setup), own: i })),
+  ];
+}
+
+function buildGearboxRows(kind: SceneObject['kind'], t: CarTuning): Row[] {
+  const { drivetrain } = CAR_DRIFT_SPECS[kind];
+  const spec = engineSoundParams({ kind, tuning: t });
+  const stepless = spec.gearbox === 'cvt' ? 'Skrzynia bezstopniowa: brak biegów' : null;
+  const plates = (d: CarTuning) => (d.differential === 1 ? null : 'Tylko ze szperą');
+  return [
+    { type: 'choice', key: 'gearbox', label: 'Skrzynia', options: GEARBOX_OPTIONS, locked: () => stepless },
+    {
+      type: 'num', key: 'finalDrive', label: 'Przełożenie główne', hint: 'Na plus mocniej ciągnie, wcześniej kończy', range: TUNING_LIMITS.finalDrive, format: percent,
+      locked: (d) => stepless ?? (d.gearbox ? null : 'Wymaga skrzyni sportowej'),
+    },
+    ...GEAR_KEYS.slice(0, stepless ? 0 : spec.gears).map(
+      (key, i): Row => ({ type: 'num', key, label: `Bieg ${i + 1}`, hint: 'Na plus krótszy', range: TUNING_LIMITS[key], format: percent, hidden: (d) => d.gearbox !== 2 })
+    ),
+    { type: 'choice', key: 'differential', label: DIFF_ROW_LABEL[drivetrain], options: drivetrain === 'FWD' ? FWD_DIFFERENTIAL_OPTIONS : DIFFERENTIAL_OPTIONS },
+    { type: 'num', key: 'diffAccel', label: 'Blokada na gazie', hint: 'Więcej: oba koła ciągną razem', range: TUNING_LIMITS.diffAccel, format: (v) => `${v}%`, locked: plates },
+    { type: 'num', key: 'diffDecel', label: 'Blokada bez gazu', hint: 'Więcej: stabilnie, ale mniej skręca', range: TUNING_LIMITS.diffDecel, format: (v) => `${v}%`, locked: plates },
+    { type: 'num', key: 'diffPreload', label: 'Napięcie wstępne', hint: 'Ile trzyma, gdy jedno koło traci grunt', range: TUNING_LIMITS.diffPreload, format: (v) => `${v} Nm`, locked: plates },
+    ...(drivetrain === 'AWD'
+      ? [{ type: 'num', key: 'awdSplit', label: 'Podział napędu', hint: 'Na plus więcej na tył', range: TUNING_LIMITS.awdSplit, format: percent } as const]
+      : []),
+  ];
+}
+
+function buildRows(cat: Exclude<TuningCategory, 'rims' | 'gearbox' | 'setups'>, carId: string, kind: SceneObject['kind'], swap: number, rideFloor: number): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -187,14 +246,31 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
         range: { ...getRideHeightRange(carId), min: rideFloor },
         format: (v) => `${signed(v / 10, 1)} cm`,
       },
-      { type: 'num', key: 'springRate', label: 'Sprężyny', hint: 'Twardo: szybciej reaguje, gorzej na trawie', range: TUNING_LIMITS.springRate, format: (v) => `${signed(v)}%` },
-      { type: 'num', key: 'rollBalance', label: 'Stabilizatory', hint: 'Na plus spokojniej, na minus zwinniej', range: TUNING_LIMITS.rollBalance, format: (v) => signed(v) },
+      { type: 'num', key: 'springRate', label: 'Sprężyny przód', hint: 'Twardo: spokojniej, gorzej na trawie', range: TUNING_LIMITS.springRate, format: percent },
+      { type: 'num', key: 'springRateRear', label: 'Sprężyny tył', hint: 'Twardo: zwinniej, gorzej rusza', range: TUNING_LIMITS.springRateRear, format: percent },
+      { type: 'num', key: 'arbFront', label: 'Stabilizator przód', hint: 'Twardo: mniej się kładzie, szerzej jedzie', range: TUNING_LIMITS.arbFront, format: clicks },
+      { type: 'num', key: 'arbRear', label: 'Stabilizator tył', hint: 'Twardo: tył chętniej wychodzi', range: TUNING_LIMITS.arbRear, format: clicks },
+      { type: 'num', key: 'bumpFront', label: 'Dobicie przód', hint: 'Twardo: szybciej dociąża przód w hamowaniu', range: TUNING_LIMITS.bumpFront, format: clicks },
+      { type: 'num', key: 'bumpRear', label: 'Dobicie tył', hint: 'Twardo: szybciej dociąża tył na gazie', range: TUNING_LIMITS.bumpRear, format: clicks },
+      { type: 'num', key: 'reboundFront', label: 'Odbicie przód', hint: 'Twardo: spokojne przerzuty', range: TUNING_LIMITS.reboundFront, format: clicks },
+      { type: 'num', key: 'reboundRear', label: 'Odbicie tył', hint: 'Twardo: tył ucieka w przerzutach', range: TUNING_LIMITS.reboundRear, format: clicks },
+      { type: 'num', key: 'spacerFrontMm', label: 'Dystanse przód', hint: 'Szerzej: mocniej trzyma przód', range: TUNING_LIMITS.spacerFrontMm, format: (v) => `${v} mm` },
+      { type: 'num', key: 'spacerRearMm', label: 'Dystanse tył', hint: 'Szerzej: mocniej trzyma tył', range: TUNING_LIMITS.spacerRearMm, format: (v) => `${v} mm` },
+    ];
+  }
+  if (cat === 'steering') {
+    const lock = (CAR_DRIFT_SPECS[kind].maxSteerDrift * 180) / Math.PI;
+    return [
+      { type: 'num', key: 'steerAngleDeg', label: 'Kąt skrętu', hint: 'Więcej ratuje większy bok, z klawiatury trudniej', range: TUNING_LIMITS.steerAngleDeg, format: (v) => `${Math.round(lock + v)}°` },
+      { type: 'num', key: 'casterDeg', label: 'Caster', hint: 'Więcej: koła same kontrują, kierownica cięższa', range: TUNING_LIMITS.casterDeg, format: (v) => `${signed(v, 1)}°` },
+      { type: 'num', key: 'ackermann', label: 'Ackermann', hint: 'Na plus ciasne zakręty, na minus szybkie', range: TUNING_LIMITS.ackermann, format: percent },
       { type: 'num', key: 'camberFrontDeg', label: 'Camber przód', hint: 'Do −3° lepiej skręca, zawsze gorzej hamuje', range: TUNING_LIMITS.camberFrontDeg, format: (v) => `${signed(v, 1)}°` },
       { type: 'num', key: 'camberRearDeg', label: 'Camber tył', hint: 'Do −3° pewniejszy tył, dalej buksuje', range: TUNING_LIMITS.camberRearDeg, format: (v) => `${signed(v, 1)}°` },
       { type: 'num', key: 'toeFrontDeg', label: 'Toe przód', hint: 'Na minus ostrzej skręca, dużo = wolniej', range: TUNING_LIMITS.toeFrontDeg, format: (v) => `${signed(v, 1)}°` },
       { type: 'num', key: 'toeRearDeg', label: 'Toe tył', hint: 'Na plus stabilnie, na minus tył ucieka', range: TUNING_LIMITS.toeRearDeg, format: (v) => `${signed(v, 1)}°` },
-      { type: 'num', key: 'spacerFrontMm', label: 'Dystanse przód', hint: 'Szerzej: mocniej trzyma przód', range: TUNING_LIMITS.spacerFrontMm, format: (v) => `${v} mm` },
-      { type: 'num', key: 'spacerRearMm', label: 'Dystanse tył', hint: 'Szerzej: mocniej trzyma tył', range: TUNING_LIMITS.spacerRearMm, format: (v) => `${v} mm` },
+      { type: 'num', key: 'brakeForce', label: 'Siła hamulców', hint: 'Za dużo: koła się blokują i nie skręca', range: TUNING_LIMITS.brakeForce, format: percent },
+      { type: 'num', key: 'brakeBias', label: 'Balans hamulców', hint: 'Na plus przód, na minus tył zarzuca', range: TUNING_LIMITS.brakeBias, format: percent },
+      { type: 'num', key: 'handbrakeForce', label: 'Ręczny', hint: 'Mocniej: szybciej łamie tył', range: TUNING_LIMITS.handbrakeForce, format: percent },
     ];
   }
   if (cat === 'tires') {
@@ -202,6 +278,8 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
     const ranges = getTireRanges(kind);
     return [
       { type: 'choice', key: 'tireCompound', label: 'Mieszanka', options: CAR_DRIFT_SPECS[kind].drivetrain === 'FWD' ? FWD_TIRE_COMPOUNDS : TIRE_COMPOUNDS },
+      { type: 'num', key: 'pressureFront', label: 'Ciśnienie przód', hint: 'Trochę mniej = najlepiej trzyma', range: TUNING_LIMITS.pressureFront, format: bar },
+      { type: 'num', key: 'pressureRear', label: 'Ciśnienie tył', hint: 'Na plus tył się ślizga', range: TUNING_LIMITS.pressureRear, format: bar },
       { type: 'num', key: 'tireWidthDeltaMm', label: 'Szerokość', hint: `Fabryka ${stock.widthMm} mm`, range: ranges.tireWidthDeltaMm, format: (v) => `${stock.widthMm + v} mm` },
       { type: 'num', key: 'tireProfileDelta', label: 'Profil', hint: `Fabryka ${stock.profile}%`, range: ranges.tireProfileDelta, format: (v) => `${stock.profile + v}%` },
       { type: 'num', key: 'rimDeltaIn', label: 'Felga', hint: `Fabryka R${stock.rimIn}`, range: ranges.rimDeltaIn, format: (v) => `R${stock.rimIn + v}` },
@@ -229,19 +307,20 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
         return key === 'banner' ? [row, { type: 'text', key: 'bannerText', label: 'Twój napis', hidden: (t) => t.banner !== OWN_TEXT }] : [row];
       });
   }
-  const drivetrain = CAR_DRIFT_SPECS[kind].drivetrain;
   const engines = engineOptions(kind);
   const intakes = intakesFor(kind, swap);
   return [
-    {
-      type: 'choice',
-      key: 'differential',
-      label: DIFF_ROW_LABEL[drivetrain],
-      options: drivetrain === 'FWD' ? FWD_DIFFERENTIAL_OPTIONS : DIFFERENTIAL_OPTIONS,
-    },
     ...(engines.length > 0 ? [{ type: 'choice', key: 'engineSwap', label: 'Silnik', options: engines } as const] : []),
     { type: 'choice', key: 'engineStage', label: 'Mapa i osprzęt', options: ENGINE_STAGES },
     { type: 'choice', key: 'intake', label: 'Dolot', options: intakes.map((i) => INTAKE_OPTIONS[i]), values: intakes },
+    {
+      type: 'num', key: 'boost', label: 'Doładowanie', hint: 'Więcej mocy, dłuższa turbodziura', range: TUNING_LIMITS.boost, format: bar,
+      locked: (t) => (isTurbocharged(kind, t.engineSwap, t.intake) ? null : 'Wymaga turbo'),
+    },
+    {
+      type: 'num', key: 'revLimit', label: 'Odcinka', hint: 'Wyżej: dłuższe biegi, na końcu brak tchu', range: TUNING_LIMITS.revLimit, format: (v) => `${signed(v)} obr.`,
+      locked: (t) => (t.engineStage ? null : 'Wymaga mapy Stage 1'),
+    },
     {
       type: 'toggle',
       key: 'blowOff',
@@ -253,15 +332,15 @@ function buildRows(cat: Exclude<TuningCategory, 'rims'>, carId: string, kind: Sc
   ];
 }
 
-function rowRange(row: Row): NumericRange {
+function rowRange(row: TuningRow): NumericRange {
   if (row.type === 'num') return row.range;
   if (row.type === 'choice') return { min: 0, max: row.options.length - 1, step: 1 };
   return { min: 0, max: 1, step: 1 };
 }
 
-const lockReason = (row: Row, t: CarTuning): string | null => ((row.type === 'choice' || row.type === 'toggle') && row.locked?.(t)) || null;
+const lockReason = (row: Row, t: CarTuning): string | null => ('locked' in row && row.locked?.(t)) || null;
 
-function rowValue(row: Row, t: CarTuning): number {
+function rowValue(row: TuningRow, t: CarTuning): number {
   if (row.type === 'text') return 0;
   const v = t[row.key];
   if (row.type === 'choice' && row.values) return Math.max(0, row.values.indexOf(Number(v)));
@@ -271,6 +350,42 @@ function rowValue(row: Row, t: CarTuning): number {
   if (row.type === 'num') return Math.max(row.range.min, Math.min(row.range.max, Number(v)));
   return Number(v);
 }
+
+/** Saves the setup of the car on this device under a name */
+const SetupNameInput: React.FC<{ onSave: (name: string) => void }> = ({ onSave }) => {
+  const [name, setName] = useState('');
+  return (
+    <form
+      className="tw-save"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        onSave(name.trim());
+        setName('');
+      }}
+    >
+      <input
+        className="tw-text"
+        type="text"
+        value={name}
+        maxLength={SETUP_NAME_MAX}
+        placeholder="Nazwa setupu"
+        aria-label="Nazwa setupu"
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="done"
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          e.nativeEvent.stopImmediatePropagation();
+          if (e.key === 'Escape') e.currentTarget.blur();
+        }}
+      />
+      <button type="submit" className="tw-reset" disabled={!name.trim()}>
+        <Bookmark size={14} /> Zapisz
+      </button>
+    </form>
+  );
+};
 
 /** Own text for the windscreen strip. Written to the car on Enter or when the field loses focus. */
 const BannerTextInput: React.FC<{ value: string; onCommit: (text: string) => void }> = ({ value, onCommit }) => {
@@ -321,7 +436,7 @@ interface Props {
 /**
  * Car tuning workshop menu (car on the Ravaglioli lift). Changes apply live to the car object,
  * so they are saved, exported, shared by link and visible to other players.
- * Keyboard: ↑↓/W S row, ←→/A D value, 1–7 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
+ * Keyboard: ↑↓/W S row, ←→/A D value, 1–9, 0 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
 export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose, cars, onSwitchCar }) => {
   const tuning = resolveTuning(car.tuning);
@@ -345,10 +460,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   );
   // The tab left open on another car may not exist here
   const category = categories.some((c) => c.id === wanted) ? wanted : categories[0].id;
-  const allRows = useMemo(
-    () => (category === 'rims' ? buildRimRows(car.kind, tuning, fits) : buildRows(category, car.id, car.kind, tuning.engineSwap, rideFloor)),
-    [category, car.id, car.kind, tuning, fits, rideFloor]
-  );
+  const [ownSetups, setOwnSetups] = useState(loadSetups);
+  const allRows = useMemo(() => {
+    if (category === 'rims') return buildRimRows(car.kind, tuning, fits);
+    if (category === 'gearbox') return buildGearboxRows(car.kind, tuning);
+    if (category === 'setups') return buildSetupRows(car.kind, tuning, ownSetups);
+    return buildRows(category, car.id, car.kind, tuning.engineSwap, rideFloor);
+  }, [category, car.id, car.kind, tuning, fits, rideFloor, ownSetups]);
   const rows = allRows.filter((row) => !('hidden' in row && row.hidden?.(tuning)));
   const rootRef = useRef<HTMLDivElement>(null);
   /** Set by the keyboard only: hovering must not scroll the list */
@@ -392,7 +510,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   }, []);
 
   const setValue = useCallback(
-    (row: Row, value: number) => {
+    (row: TuningRow, value: number) => {
       const r = rowRange(row);
       const clamped = Math.max(r.min, Math.min(r.max, value));
       // Wąski's coilovers only go down: any attempt above factory height is refused
@@ -419,6 +537,17 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     [car.id, car.label, car.tuning, onChange, showError, tuning]
   );
 
+  const applySetup = useCallback((setup: Setup) => onChange(patchTuning(car.tuning, setup, car.id)), [car.id, car.tuning, onChange]);
+  const keepSetups = (list: SavedSetup[]) => {
+    setOwnSetups(list);
+    if (!storeSetups(list)) showError('Przeglądarka nie zapisała setupu', 'setups');
+  };
+  const saveSetup = (name: string) => {
+    const rest = ownSetups.filter((s) => s.name !== name);
+    if (rest.length >= MAX_SETUPS) showError(`Najwyżej ${MAX_SETUPS} setupów, usuń któryś`, 'setups');
+    else keepSetups([...rest, { name, setup: setupOf(tuning) }]);
+  };
+
   /** Spacers that put both axles level with the fenders (or the flares); null for cars not measured */
   const flush = (front: boolean) =>
     flushSpacerMm(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, TUNING_LIMITS.spacerFrontMm);
@@ -428,7 +557,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
 
   const step = useCallback(
     (row: Row, dir: 1 | -1) => {
-      if (row.type === 'text') return;
+      if (row.type === 'text' || row.type === 'setup') return;
       if (row.type === 'toggle') {
         setValue(row, dir > 0 ? 1 : 0);
         return;
@@ -442,7 +571,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
 
   const resetCategory = useCallback(() => {
     const patch: Partial<CarTuning> = {};
-    for (const row of allRows) (patch as Record<string, unknown>)[row.key] = DEFAULT_TUNING[row.key];
+    for (const row of allRows) if (row.type !== 'setup') (patch as Record<string, unknown>)[row.key] = DEFAULT_TUNING[row.key];
     onChange(patchTuning(car.tuning, patch, car.id));
   }, [allRows, car.tuning, car.id, onChange]);
 
@@ -483,11 +612,12 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         case 'Space':
           if (row?.type === 'toggle') setValue(row, rowValue(row, tuning) ? 0 : 1);
           else if (row?.type === 'choice') setValue(row, (rowValue(row, tuning) + 1) % row.options.length);
+          else if (row?.type === 'setup') applySetup(row.setup);
           else if (row?.type === 'text') rootRef.current?.querySelector<HTMLInputElement>('.tw-text')?.focus();
           break;
         case 'Backspace':
         case 'Delete':
-          if (row) setValue(row, rowValue(row, DEFAULT_TUNING));
+          if (row && row.type !== 'setup') setValue(row, rowValue(row, DEFAULT_TUNING));
           break;
         case 'Tab':
           selectCategory(order[(ci + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
@@ -505,8 +635,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         case 'Digit5':
         case 'Digit6':
         case 'Digit7':
-          if (order[Number(e.code.slice(-1)) - 1]) selectCategory(order[Number(e.code.slice(-1)) - 1]);
+        case 'Digit8':
+        case 'Digit9':
+        case 'Digit0': {
+          const next = order[(Number(e.code.slice(-1)) + 9) % 10];
+          if (next) selectCategory(next);
           break;
+        }
         default:
           // Swallow other plain keys too, so planner / walkthrough shortcuts stay inactive
           handled = e.key.length === 1;
@@ -518,7 +653,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [rows, rowIdx, category, categories, step, setValue, tuning, onClose, selectCategory]);
+  }, [rows, rowIdx, category, categories, step, setValue, tuning, onClose, selectCategory, applySetup]);
 
   // Stats: factory vs tuned
   const stats = useMemo(() => {
@@ -528,6 +663,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
       const g = corneringGrip(s);
       return (g.front + g.rear) / 2;
     };
+    const pulls = gearPulls(engineSoundParams({ kind: car.kind, tuning }), [], tuning);
+    const gearing = pulls.reduce((sum, p) => sum + p, 0) / pulls.length;
     const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
     const hp = estimatePowerHp(car.kind, tuning);
     return [
@@ -536,11 +673,11 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         label: 'Przyspieszenie',
         unit: '%',
         stock: 100,
-        now: base.engineAccel > 0 ? (tuned.engineAccel / base.engineAccel) * 100 : 100,
+        now: base.engineAccel > 0 ? (tuned.engineAccel / base.engineAccel) * gearing * 100 : 100,
         max: 200,
         digits: 0,
       },
-      { label: 'V-max (plac)', unit: 'km/h', stock: topSpeedOutside(base) * 3.6, now: topSpeedOutside(tuned) * 3.6, max: 280, digits: 0 },
+      { label: 'V-max (plac)', unit: 'km/h', stock: gearedTopSpeed(car.kind) * 3.6, now: gearedTopSpeed(car.kind, car.tuning) * 3.6, max: 280, digits: 0 },
       { label: 'Przyczepność', unit: '%', stock: 100, now: (grip(tuned) / grip(base)) * 100, max: 140, digits: 0 },
     ];
   }, [car.kind, car.tuning, tuning]);
@@ -606,7 +743,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               className={`tw-cat ${c.id === category ? 'is-active' : ''}`}
               onClick={() => selectCategory(c.id)}
             >
-              <span className="tw-cat-key">{i + 1}</span>
+              <span className="tw-cat-key">{(i + 1) % 10}</span>
               <span className="tw-cat-icon">{c.icon}</span>
               <span className="tw-cat-text">
                 <span className="tw-cat-label">{c.label}</span>
@@ -622,7 +759,28 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         </nav>
 
         <section className="tw-rows" aria-label="Opcje">
+          {category === 'engine' && <PowerCharts kind={car.kind} tuning={tuning} />}
+          {category === 'gearbox' && engineSoundParams({ kind: car.kind, tuning }).gearbox !== 'cvt' && <GearChart kind={car.kind} tuning={tuning} />}
           {rows.map((row, i) => {
+            if (row.type === 'setup') {
+              const on = hasSetup(tuning, row.setup);
+              return (
+                <div key={row.key} className={`tw-row tw-setup ${i === activeRow ? 'is-active' : ''}`} onMouseEnter={() => setRowIdx(i)}>
+                  <div>
+                    <div className="tw-row-label">{row.label}</div>
+                    <div className="tw-row-hint">{row.hint}</div>
+                  </div>
+                  {row.own !== undefined && (
+                    <button type="button" className="tw-step" onClick={() => keepSetups(ownSetups.filter((_, k) => k !== row.own))} aria-label={`Usuń setup ${row.label}`}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                  <button type="button" className="tw-reset" disabled={on} onClick={() => applySetup(row.setup)}>
+                    {on ? 'Założony' : 'Załóż'}
+                  </button>
+                </div>
+              );
+            }
             const value = rowValue(row, tuning);
             const r = rowRange(row);
             const stockValue = rowValue(row, DEFAULT_TUNING);
@@ -635,8 +793,8 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
             let display: string;
             let hint: string;
             if (row.type === 'num') {
-              display = row.format(value);
-              hint = row.hint;
+              display = locked ? '—' : row.format(value);
+              hint = locked ?? row.hint;
             } else if (row.type === 'toggle') {
               display = locked ? '—' : value ? 'TAK' : 'NIE';
               hint = locked ?? row.hint;
@@ -711,10 +869,14 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               <MoveHorizontal size={14} /> Dopasuj do nadkoli
             </button>
           )}
-          <button type="button" className="tw-reset" onClick={resetCategory}>
-            <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
-          </button>
-          {(category === 'rims' || category === 'suspension' || category === 'tires') &&
+          {category === 'setups' ? (
+            <SetupNameInput onSave={saveSetup} />
+          ) : (
+            <button type="button" className="tw-reset" onClick={resetCategory}>
+              <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
+            </button>
+          )}
+          {(category === 'rims' || category === 'suspension' || category === 'steering' || category === 'tires') &&
             (['front', 'rear'] as const).map(
               (axle) =>
                 fits[axle]?.warning && (
@@ -777,7 +939,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
           <>
             <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
             <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
-            <span><kbd>1</kbd>–<kbd>{categories.length}</kbd> / <kbd>Tab</kbd> kategoria</span>
+            <span><kbd>1</kbd>–<kbd>{categories.length % 10}</kbd> / <kbd>Tab</kbd> kategoria</span>
             <span><kbd>⌫</kbd> fabryka</span>
             <span><kbd>Esc</kbd> zamknij</span>
           </>

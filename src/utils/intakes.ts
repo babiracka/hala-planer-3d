@@ -85,6 +85,12 @@ export function takesBlowOff(kind: ObjectKind, swap: number | undefined, intake:
   return air === 'turbo' || fittedIntake(kind, swap, intake) === INTAKE.turbo;
 }
 
+/** Is there a turbo whose pressure can be changed? */
+export function isTurbocharged(kind: ObjectKind, swap: number | undefined, intake: unknown): boolean {
+  const air = factoryAir(kind, swap);
+  return air === 'turbo' || air === 'diesel' || fittedIntake(kind, swap, intake) === INTAKE.turbo;
+}
+
 /** Share of the average pull at this point: `revs` 0..1 of the redline, `boost` 0..1 of a turbo */
 export function intakePull(intake: IntakeId, revs: number, boost: number): number {
   switch (intake) {

@@ -29,12 +29,15 @@ interface Options {
 type View = WorkshopFocus['view'];
 const CATEGORY_VIEW: Record<TuningCategory, View> = {
   suspension: 'overview',
+  steering: 'wheel',
   tires: 'wheel',
   rims: 'wheel',
   engine: 'front',
+  gearbox: 'overview',
   lips: 'front',
   aero: 'rear',
   glass: 'front',
+  setups: 'overview',
 };
 /** The camera goes to the body kit part that was just changed */
 const KIT_VIEW: Record<KitPartId, View> = {
