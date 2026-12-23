@@ -1,3 +1,4 @@
+import { isCarStuck } from '../qte/carRescue';
 import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
 import { isInPoznan } from './poznanTrack';
 
@@ -54,6 +55,7 @@ export function subscribePoznanTravel(fn: () => void): () => void {
 }
 
 export function requestTripHome(): void {
+  if (isCarStuck()) return;
   if (snapshot.trip || !snapshot.away) return;
   patch({ trip: 'home' });
   clearTimeout(timer);

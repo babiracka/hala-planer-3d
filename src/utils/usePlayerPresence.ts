@@ -1,4 +1,5 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
+import { onRescueMessage, setRescueLink } from '../qte/carRescue';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import { SEND_HZ } from './netTiers';
 import {
@@ -43,12 +44,14 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       const event = sanitizeKnockdown(packet);
       if (event) startRemoteKnockdown(packet.peerId, event);
     });
+    manager.setRescueHandler(onRescueMessage);
     setKnockdownSender((event) => {
       if (manager.isInRoom()) manager.sendKnockdown(event);
     });
     return () => {
       manager.setPlayerPoseHandler(null);
       manager.setKnockdownHandler(null);
+      manager.setRescueHandler(null);
       setKnockdownSender(null);
       clearRemoteKnockdowns();
       clearRemotePlayerPoses();
@@ -63,6 +66,12 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     }
     pruneRemotePlayerPoses(players.filter((p) => p.peerId !== localPeerId).map((p) => p.peerId));
   }, [players, localPeerId, roomCode]);
+
+  useEffect(() => {
+    if (!roomCode || !localPeerId) return;
+    setRescueLink(localPeerId, (data) => managerRef.current?.sendRescue(data));
+    return () => setRescueLink(null, null);
+  }, [managerRef, roomCode, localPeerId]);
 
   // setInterval (not rAF): keeps going in background tabs
   useEffect(() => {

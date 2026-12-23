@@ -6,7 +6,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { areaDistance, HOME_AREA, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
-import { bushesAround, bushMesh } from './bushes';
+import { bushesAround, bushMesh, plantBushes } from './bushes';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, cityGrassAt, removeCityGround, setCityIndex, tileKey } from './cityWorld';
@@ -91,8 +91,9 @@ function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): Live
     group.add(trees);
     const [cx, cz] = [group.position.x, group.position.z];
     const spots = Array.from({ length: n }, (_, i) => [t.trees[i * 4], t.trees[i * 4 + 2]] as const);
-    const bushes = bushMesh(bushesAround(spots, (x, z) => cityGrassAt(x + cx, z + cz) - t.lift + GROUND_Y));
-    if (bushes) { owned.push(bushes); group.add(bushes); }
+    const grown = bushesAround(spots, (x, z) => cityGrassAt(x + cx, z + cz) - t.lift + GROUND_Y);
+    const bushes = bushMesh(grown);
+    if (bushes) { owned.push(bushes, { dispose: plantBushes(cx, cz, grown) }); group.add(bushes); }
   }
   group.updateMatrixWorld(true);
   group.traverse((o) => { o.matrixAutoUpdate = false; });

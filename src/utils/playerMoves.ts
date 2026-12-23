@@ -9,7 +9,7 @@ import { canStandAt, headroomAt } from './walkCollision';
  * and play the same gesture / jump arc themselves. Poses live in components/objects/avatarMoves.ts.
  */
 
-export type GestureId = 'wave' | 'thumb' | 'clap' | 'dance' | 'squat' | 'facepalm' | 'point' | 'come';
+export type GestureId = 'wave' | 'thumb' | 'clap' | 'dance' | 'squat' | 'facepalm' | 'point' | 'come' | 'push';
 
 export interface GestureDef {
   id: GestureId;
@@ -21,6 +21,8 @@ export interface GestureDef {
   camAngle: number;
   camDist: number;
   lookY: number;
+  /** Not in the wheel: the game itself starts it */
+  hidden?: boolean;
 }
 
 /** In wheel order: clockwise, the first one at the top */
@@ -34,7 +36,10 @@ export const GESTURES: readonly GestureDef[] = [
   // From behind the shoulder: one has to see what is being pointed at
   { id: 'point', label: 'O, tam!', icon: '👉', duration: 3.2, camAngle: 2.6, camDist: 2.4, lookY: 1.3 },
   { id: 'come', label: 'Chodź tu', icon: '🫴', duration: 3.4, camAngle: 0.5, camDist: 2.3, lookY: 1.1 },
+  // Stuck cars (qte/carRescue.ts). The order goes over the wire: new ones at the end
+  { id: 'push', label: 'Pchanie', icon: '💪', duration: 60, camAngle: 2.2, camDist: 4.2, lookY: 1, hidden: true },
 ];
+export const WHEEL_GESTURES = GESTURES.filter((g) => !g.hidden);
 
 const BY_ID = new Map<string, GestureDef>(GESTURES.map((g) => [g.id, g]));
 
