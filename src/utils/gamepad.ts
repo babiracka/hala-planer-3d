@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
+import { TILT_MAX, TILT_MIN } from './chaseCamera';
 import { isCarDamaged, repairCar } from './carDamage';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
@@ -7,6 +8,7 @@ import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
+import { canOpenTravel } from '../travel/travel';
 import { isWheelDevice, looksLikeWheel, refresh, releaseWheel, stepWheels, type WheelPress } from './wheel';
 
 /**
@@ -189,6 +191,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
     switch (b) {
       case X: return 'KeyC';
       case MENU: return 'KeyL';
@@ -223,6 +226,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
+    case RIGHT: return canOpenTravel() ? 'KeyT' : null;
     case MENU: return 'KeyU';
     default: return null;
   }
@@ -332,7 +336,7 @@ function pollPad(gp: Gamepad, c: PadContext | null, mute: boolean): void {
     pad.steer = shape(lx, STICK_DEAD, STICK_FULL, 1.5);
     const gas = shape(buttons[RT]?.value ?? 0, TRIGGER_DEAD, 0.98, 1.25);
     pad.brake = shape(buttons[LT]?.value ?? 0, TRIGGER_DEAD, 0.98, 1.25);
-    // The physics takes gas over brake: a finger resting on RT must not switch the brakes off
+    // A finger resting on RT must not weaken the brakes or keep the car out of reverse
     pad.throttle = pad.brake > gas ? 0 : gas;
     pad.handbrake = down[A];
     pad.clutchKick = down[B];
@@ -370,16 +374,30 @@ export function padLookOnFoot(yaw: AngleRef, pitch: AngleRef, dt: number): void 
 const DRIVER_PITCH = -0.06;
 let headTurned = false;
 
-/** Head follows the stick and returns with it; without the stick the mouse keeps its own view */
-export function padLookInCar(yawOffset: AngleRef, pitch: AngleRef, dt: number): void {
-  if (pad.lookX || pad.lookY) headTurned = true;
+/**
+ * Head follows the stick and returns with it; without the stick the mouse keeps its own view.
+ * Outside the car (`orbit`) the stick turns the camera round and round, and letting go brings it back
+ * behind the car the short way.
+ */
+export function padLookInCar(
+  yawOffset: AngleRef, pitch: AngleRef, dt: number, orbit: { tilt: number } | null, headMax: number
+): void {
+  const held = Boolean(pad.lookX || pad.lookY);
+  if (held) headTurned = true;
   if (!headTurned) return;
   const k = 1 - Math.exp(-9 * dt);
-  const dYaw = -pad.lookX * 1.85 - yawOffset.current;
-  const dPitch = DRIVER_PITCH - pad.lookY * 0.5 - pitch.current;
+  if (orbit && held) {
+    const next = yawOffset.current - pad.lookX * 3.1 * dt;
+    yawOffset.current = Math.atan2(Math.sin(next), Math.cos(next));
+    orbit.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, orbit.tilt + pad.lookY * 1.4 * dt));
+    return;
+  }
+  const dYaw = (orbit ? 0 : -pad.lookX * headMax) - yawOffset.current;
+  const dPitch = orbit ? -orbit.tilt : DRIVER_PITCH - pad.lookY * 0.5 - pitch.current;
   yawOffset.current += dYaw * k;
-  pitch.current += dPitch * k;
-  if (!pad.lookX && !pad.lookY && Math.abs(dYaw) + Math.abs(dPitch) < 0.005) headTurned = false;
+  if (orbit) orbit.tilt += dPitch * k;
+  else pitch.current += dPitch * k;
+  if (!held && Math.abs(dYaw) + Math.abs(dPitch) < 0.005) headTurned = false;
 }
 
 // === Rumble ===

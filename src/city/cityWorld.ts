@@ -1,6 +1,6 @@
 import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
-import { isOnSite } from './bounds';
+import { isOnSite, KEPT_RECTS } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { clampLamps, hitsLamp } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
@@ -44,6 +44,25 @@ export function cityGroundStamp(x: number, z: number): number {
     stamp = stamp * 2 + (tiles.has(tileKey(Math.floor((x + dx) / TILE_SIZE), Math.floor((z + dz) / TILE_SIZE))) ? 1 : 0);
   }
   return stamp;
+}
+
+/** A loaded tile one may enter */
+export function isCityOpen(x: number, z: number): boolean {
+  const key = tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
+  return tiles.has(key) && !!existing?.has(key);
+}
+
+/** Is everything within `r` of a point known: loaded, outside the city or on the hand-made maps? */
+export function isCityReady(x: number, z: number, r: number): boolean {
+  if (KEPT_RECTS.some(([x0, z0, x1, z1]) => x - r >= x0 && x + r <= x1 && z - r >= z0 && z + r <= z1)) return true;
+  if (!existing) return false;
+  for (let ix = Math.floor((x - r) / TILE_SIZE); ix <= Math.floor((x + r) / TILE_SIZE); ix++) {
+    for (let iz = Math.floor((z - r) / TILE_SIZE); iz <= Math.floor((z + r) / TILE_SIZE); iz++) {
+      const key = tileKey(ix, iz);
+      if (existing.has(key) && !tiles.has(key)) return false;
+    }
+  }
+  return true;
 }
 
 function rasterAt(x: number, z: number): number {

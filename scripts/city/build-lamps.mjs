@@ -2,7 +2,7 @@
  * Street lamps -> public/lamps-city.bin (format: src/city/lampFormat.ts, read by src/city/lampPosts.ts).
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
- *   node scripts/city/build-lamps.mjs wroclaw.v8        (after build-tiles.mjs; needs Node 22.18+)
+ *   node scripts/city/build-lamps.mjs wroclaw.v8        (after build-tiles.mjs and build-stops.mjs; needs Node 22.18+)
  *
  * Lamps mapped in OpenStreetMap stand where they are; the other lit streets (lit=yes, or without the tag where there
  * are houses) get one every 34 m or so. Each is checked against the finished tiles: never on a street, a track, a
@@ -24,6 +24,10 @@ const inOld = (x, z) => OLD.some(([a, b, r]) => Math.hypot(x - a, z - b) < r);
 const lamps = [], cells = new Map(), C = 50, ck = (x, z) => Math.floor(x / C) * 65536 + Math.floor(z / C);
 function around(x, z, fn) { for (const a of [-C, 0, C]) for (const b of [-C, 0, C]) for (const l of cells.get(ck(x + a, z + b)) ?? []) if (fn(l)) return true; return false; }
 function add(x, z, y, yaw, kind) { const l = { x, z, y, yaw, kind }, k = ck(x, z); lamps.push(l); (cells.get(k) ?? cells.set(k, []).get(k)).push(l); }
+// Stops of the fast travel (build-stops.mjs): a sign, or a shelter that may stand on either side of it
+const STOPS = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')), stops = new Map();
+for (const [, , , p] of STOPS) for (let i = 0; i < p.length; i += 3) { const k = ck(p[i], p[i + 1]); (stops.get(k) ?? stops.set(k, []).get(k)).push([p[i], p[i + 1], p[i + 2] ? 4.6 : 1]); }
+function byStop(x, z) { for (const a of [-C, 0, C]) for (const b of [-C, 0, C]) for (const [sx, sz, r] of stops.get(ck(x + a, z + b)) ?? []) if (Math.hypot(sx - x, sz - z) < r) return true; return false; }
 const why = {};
 /** Puts a lamp there if nothing is in the way. `road`: the street it lights, from linesAt */
 function place(x, z, road, yaw, kind) {
@@ -34,7 +38,7 @@ function place(x, z, road, yaw, kind) {
     if (deck !== null) y = deck;
     else if (road.y - ground > 1) { y = road.y - 0.5; bridge = true; } // on the outside of the parapet
   }
-  const no = blockedAt(x, z, y, LAMP_SIZE[kind].height, bridge);
+  const no = blockedAt(x, z, y, LAMP_SIZE[kind].height, bridge) || (byStop(x, z) && 'stop');
   if (no) { why[no] = (why[no] ?? 0) + 1; return false; }
   add(x, z, y, yaw, kind);
   return true;

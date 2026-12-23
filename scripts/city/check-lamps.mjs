@@ -14,7 +14,7 @@ const buf = (f) => { const b = fs.readFileSync(path.join(root, 'public', f)); re
 const dist = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9))); return [Math.hypot(x - ax - k * dx, z - az - k * dz), k]; };
 const inRing = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
 
-const bad = { street: 0, track: 0, zebra: 0, building: 0, lane: 0 }, where = [];
+const bad = { street: 0, track: 0, zebra: 0, building: 0, lane: 0, stop: 0 }, where = [];
 let n = 0;
 const note = (what, x, z) => { bad[what]++; if (where.length < 8) where.push([what, +x.toFixed(1), +z.toFixed(1)]); };
 
@@ -33,6 +33,7 @@ const lanes = new Map(), ck = (x, z) => Math.floor(x / 50) * 65536 + Math.floor(
     }
   }
 }
+const signs = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
 for (const [key, l] of decodeLamps(buf('lamps-city.bin'))) {
   const [i, j] = key.split('_').map(Number), tile = decodeTile(buf(`city/${key}.bin`)), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   for (let k = 0; k < l.length; k += LAMP_N) {
@@ -51,6 +52,7 @@ for (const [key, l] of decodeLamps(buf('lamps-city.bin'))) {
       const [d, f] = dist(x, z, s.pts[q], s.pts[q + 1], s.pts[q + 2], s.pts[q + 3]);
       if (Math.abs(s.y[q / 2] + (s.y[q / 2 + 1] - s.y[q / 2]) * f - y) < 1.4 && s.kind >= LINE.service && d < s.width / 2) note('street', wx, wz);
     }
+    if (signs.some(([a, b, roof]) => Math.hypot(a - wx, b - wz) < (roof ? 4.5 : 0.9))) note('stop', wx, wz);
     for (const b of tile.buildings) if (inRing(x, z, b.rings[0]) && !b.rings.slice(1).some((r) => inRing(x, z, r))) note('building', wx, wz);
     for (const [p, q] of lanes.get(ck(wx, wz)) ?? []) { const [d, f] = dist(wx, wz, p[0], p[1], q[0], q[1]); if (d < 1.05 && Math.abs(p[2] + (q[2] - p[2]) * f - y) < 2.5) { note('lane', wx, wz); break; } }
   }
