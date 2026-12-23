@@ -61,6 +61,8 @@ export interface CarDriftSpec {
   loadGripRear?: number;
   /** Share of grip lost on ruts, grass and gravel; negative = better than the factory car (missing = 0) */
   roughLoss?: number;
+  /** Room under a slammed car (m); unset for every other one */
+  scrapeClearance?: number;
   /** Rolling resistance of wheels that do not point straight ahead (m/s^2, missing = 0) */
   toeDrag?: number;
   /** How much cornering grip a rear tyre loses while it spins under power (0..1) */
@@ -881,7 +883,9 @@ function velSlip(vLat: number, vFwd: number): number {
 }
 
 /** Small random body shake on rough ground + raised-kerb roll lift & rumble kick. */
-function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number): void {
+function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, clearance?: number): void {
+  // A slammed car rolls less on a kerb, or its sills would go through the road
+  const give = clearance === undefined ? 1 : clamp(clearance / 0.08, 0.25, 1);
   const ws = ds.wheelSurfaces;
   const leftKerb = (ws[0] === Surface.Kerb ? 0.5 : 0) + (ws[2] === Surface.Kerb ? 0.5 : 0);
   const rightKerb = (ws[1] === Surface.Kerb ? 0.5 : 0) + (ws[3] === Surface.Kerb ? 0.5 : 0);
@@ -889,16 +893,16 @@ function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: numb
 
   if (anyKerb > 0) {
     // Kerb sits physically higher than the asphalt: tilts the car away from the raised side
-    ds.bodyRoll += (rightKerb - leftKerb) * 0.036;
+    ds.bodyRoll += (rightKerb - leftKerb) * 0.036 * give;
     if (speed > 0.6) {
       const rumble = Math.sin(performance.now() * 0.045 * Math.min(18, speed)) * Math.min(1, speed / 8);
-      ds.bodyPitch += rumble * 0.011 * anyKerb;
-      ds.bodyRoll += rumble * 0.013 * anyKerb;
+      ds.bodyPitch += rumble * 0.011 * anyKerb * give;
+      ds.bodyRoll += rumble * 0.013 * anyKerb * give;
     }
   }
 
   if (roughness <= 0.01 || speed < 0.5) return;
-  const amp = roughness * Math.min(1, speed / 9);
+  const amp = roughness * Math.min(1, speed / 9) * give;
   ds.bodyRoll += (Math.random() - 0.5) * 0.012 * amp;
   ds.bodyPitch += (Math.random() - 0.5) * 0.009 * amp;
 }
@@ -1457,7 +1461,7 @@ export function stepDriftPhysics(
 
   // Rough ground (paving, grass ruts) rattles the body: a small disturbance of the sprung
   // state, which stepCarSuspension then lets the springs absorb
-  applySurfaceBodyShake(ds, sc.roughness, finalSpeed);
+  applySurfaceBodyShake(ds, sc.roughness, finalSpeed, driftSpec.scrapeClearance);
 }
 
 /**
