@@ -89,6 +89,7 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { TrafficCars } from '../traffic/TrafficCars';
+import { Transit } from '../traffic/Transit';
 import { hitTraffic } from '../traffic/trafficSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
@@ -505,7 +506,7 @@ function reportCarImpact(
   applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ);
 
   const otherId = ds.impactOtherId;
-  if (!otherId || otherId.startsWith('traffic:')) return;
+  if (!otherId || otherId.startsWith('traffic:') || otherId.startsWith('rail:')) return;
   const other = objects.find((o) => o.id === otherId);
   if (!other) return;
   const remote = remoteCars?.get(otherId);
@@ -2590,6 +2591,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <AwayWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <Transit />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights
