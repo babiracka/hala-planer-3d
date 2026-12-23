@@ -1,7 +1,7 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
 import type { LandmarkId } from './model';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, mastLegs, NEEDLE, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip, TUMSKI, tumskiTrusses } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, mastLegs, NEEDLE, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, shedColumns, shift, square, strip } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -89,7 +89,6 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     id: 'cathedral', x: -9295, z: 2110, tall: { from: 14, reach: 3600 },
     site: {
       within: [-9303, 2133, -9271, 2128.5, -9271, 2110, -9281, 2048, -9286, 2033, -9318, 2033, -9334, 2046, -9334, 2058, -9323, 2065, -9313, 2108, -9313, 2120],
-      solid: tumskiTrusses().map((r) => ({ rings: [r], y: TUMSKI.deck, height: 3 })),
     },
   },
   {

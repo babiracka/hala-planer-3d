@@ -243,5 +243,4 @@ export function bridgeAnchors(): Ring[] {
 export const NEEDLE = { x: -8655.2, z: 33.6, ground: -12.7, height: 96, feet: [[-8661.2, 34.3], [-8650.4, 39.5], [-8651.2, 27.5]] as ReadonlyArray<readonly [number, number]> };
 
 // --- Tumski Bridge: trusses between roadway and footways ---
-export const TUMSKI = { from: [-9340.3, 2366], to: [-9344.3, 2415.5], deck: -9.3, side: 2.85 } as const;
-export const tumskiTrusses = (): Ring[] => [-1, 1].map((s) => strip(...TUMSKI.from, ...TUMSKI.to, s * TUMSKI.side - 0.15, s * TUMSKI.side + 0.15));
+export const TUMSKI = { from: [-9340.3, 2366], to: [-9344.3, 2415.5], deck: -9.3, side: 2.5 } as const;
