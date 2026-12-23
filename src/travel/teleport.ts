@@ -19,6 +19,8 @@ export interface Jump {
   home?: boolean;
   /** Any hard ground will do, no need to look for a street further on */
   yard?: boolean;
+  /** A car looking for a street takes no place this rejects */
+  clear?: (x: number, z: number, rotY: number) => boolean;
   /** How many free places to leave to others who jump together with us */
   skip?: number;
   /** Asked for once the ground is loaded: a car goes to the first free one of these, if any */
@@ -134,7 +136,7 @@ export function findStreetSpot(
         if (rotY === null) continue;
         // Both sides of the car on it, not just the middle
         const [sx, sz] = [Math.cos(rotY) * 1.1, -Math.sin(rotY) * 1.1];
-        if (!fits(getSurfaceAt(x + sx, z + sz)) || !fits(getSurfaceAt(x - sx, z - sz)) || !isFree(x, z, rotY)) continue;
+        if (!fits(getSurfaceAt(x + sx, z + sz)) || !fits(getSurfaceAt(x - sx, z - sz)) || !isFree(x, z, rotY) || (to.clear && !to.clear(x, z, rotY))) continue;
         if (passed.length >= (to.skip ?? 0)) return { x, z, rotY };
         passed.push({ x, z, rotY });
       }
