@@ -232,33 +232,48 @@ async function sample() {
 }
 
 // --- colours --------------------------------------------------------------------
-/** Bins of one or more histograms as rows: n, r, g, b */
-const rows = (hs) => hs.flatMap((h) => Array.from(h.n, (n, i) => [n, h.c[i * 3], h.c[i * 3 + 1], h.c[i * 3 + 2]]));
-const count = (list) => list.reduce((s, r) => s + r[0], 0);
+/**
+ * Air between the plane and the ground adds light, blue the most: HAZE is taken off, GAIN brings what is left to
+ * the level of the game's own palette (it lights its colours itself, the photo is in full sun). Set by eye and by
+ * three things of known colour: red roof tiles, lawns, stone slabs.
+ */
+const HAZE = [18, 40, 62], GAIN = [0.92, 1.08, 1.2];
+/** How bright asphalt comes out around the Rynek, where the above was set; other flights are brought to that */
+const ROAD = 112;
+/** The game's own ground colours (AREA_COLOR in src/city/tileMesh.ts), and how far the photo may move them */
+const SOFT = {
+  [AREA.residential]: ['7d8263', 0.5], [AREA.farmland]: ['8b8558', 0.8], [AREA.wetland]: ['5f6d48', 0.5], [AREA.park]: ['62753f', 0.5], [AREA.grass]: ['6b7d45', 0.6],
+  [AREA.scrub]: ['55683a', 0.5], [AREA.wood]: ['43572f', 0.35], [AREA.sand]: ['b0a27f', 0.6], [AREA.pitch]: ['5f8a4a', 0.6],
+};
+const FAR = 30;
+const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-/** Of a roof only the tiled part, if there is a fair share of it: that is what one sees from the street */
-function tiled(list) {
-  const out = list.filter(([, r, g, b]) => r > g * 1.22 && r > b * 1.22);
-  return count(out) > count(list) * 0.25 ? out : list;
+/** Bins of a histogram as rows n, r, g, b: shadows left out, haze taken off, times `ex` */
+function lit(h, ex, keepShade = false) {
+  const out = [];
+  for (let i = 0; i < h.n.length; i++) {
+    const c = [h.c[i * 3], h.c[i * 3 + 1], h.c[i * 3 + 2]];
+    if (keepShade || !shaded(...c)) out.push([h.n[i], ...c.map((v, k) => Math.max(0, (v - HAZE[k]) * GAIN[k] * ex))]);
+  }
+  return out;
 }
-/** Of paved ground only what is not green: trees over a square are not its colour */
-const paved = (list) => list.filter(([, ...c]) => { const [r, g, b] = c.map((v, k) => (v - HAZE[k]) * GAIN[k]); return g < r * 0.95 || g < b * 1.15; });
+const count = (list) => list.reduce((s, r) => s + r[0], 0);
+const leafy = ([, r, g, b]) => g > r * 1.03 && g > b * 1.15;
+/** Brick red to orange, as roof tiles */
+const tile = (r, g, b) => r > g * 1.22 && r > b * 1.22;
 
 /**
  * Typical colour of a set of pixels: the fullest cell of a coarse colour histogram (with its neighbours), and
  * the mean of what lies there. Chimneys, dormers and what is left of shadows end up in other cells.
  */
 function typical(list, least) {
-  const C = 20, V = 14, bins = new Map();
-  let kept = 0;
+  const C = 20, V = 20, bins = new Map();
+  if (count(list) < least) return null;
   for (const [n, r, g, b] of list) {
-    if (shaded(r, g, b)) continue;
-    kept += n;
     const k = (Math.floor(r / C) * V + Math.floor(g / C)) * V + Math.floor(b / C), c = bins.get(k) ?? [0, 0, 0, 0];
     c[0] += n; c[1] += r * n; c[2] += g * n; c[3] += b * n;
     bins.set(k, c);
   }
-  if (kept < least) return null;
   let best = null;
   for (const k of bins.keys()) {
     const s = [0, 0, 0, 0];
@@ -267,20 +282,32 @@ function typical(list, least) {
   }
   return best.slice(1).map((v) => v / best[0]);
 }
+const median = (list) => { const v = list.filter((x) => x !== undefined).sort((a, b) => a - b); return v[v.length >> 1]; };
 
-/**
- * Air between the plane and the ground adds light, blue the most: HAZE is taken off, GAIN brings what is left to
- * the level of the game's own palette (it lights its colours itself, the photo is in full sun). Set by eye and by
- * three things of known colour: red roof tiles, lawns, stone slabs.
- */
-const HAZE = [18, 40, 62], GAIN = [0.92, 1.08, 1.2];
-const CHROMA = 1.45;
-function pack(c, chroma = CHROMA) {
-  if (!c) return 0;
-  const lit = c.map((v, i) => (v - HAZE[i]) * GAIN[i]), grey = lum(...lit);
-  const [r, g, blue] = lit.map((v) => Math.max(0, Math.min(255, grey + (v - grey) * chroma)));
-  const b = Math.min(blue, g * 1.12); // no roof is purple: that is red in half shadow
+function pack(c) {
+  const [r, g, b] = c.map((v) => Math.max(0, Math.min(255, v)));
   return Math.max(1, (Math.round(r / 8.226) << 11) | (Math.round(g / 4.048) << 5) | Math.round(b / 8.226));
+}
+/** Colour strength times `k`, glaring white and pitch black held back */
+function tone(c, k) {
+  const grey = lum(...c), level = grey > 150 ? 150 + (grey - 150) * 0.4 : grey < 90 ? 90 - (90 - grey) * 0.4 : grey;
+  return c.map((v) => level + (v - grey) * k);
+}
+function roofColour(h, ex) {
+  const all = lit(h, ex), clear = all.filter((r) => !leafy(r)); // trees hang over many roofs
+  if (count(clear) < count(all) * 0.25) return 0;
+  // Only the tiled part, if there is a fair share of it: that is what one sees from the street
+  const red = clear.filter(([, ...c]) => tile(...c)), c = typical(count(red) > count(clear) * 0.25 ? red : clear, 10);
+  if (!c) return 0;
+  if (tile(...c)) { const [r, g, b] = tone(c, 1.35); return pack([r, Math.max(g, r * 0.4), Math.min(b, Math.max(g, r * 0.4) * 0.9)]); }
+  const [r, g, b] = tone(c, 0.9);
+  return pack([Math.min(r, g * 1.16), g, Math.min(b, g * 1.05)]); // no roof is purple: that is red in half shadow
+}
+const hardColour = (list) => { const c = typical(list.filter((r) => !leafy(r)), 15); return c ? pack(tone(c, 0.5)) : 0; };
+/** The photo says how this lawn or field differs from the usual one around (`ref`), the game's palette what that one is */
+function softColour(kind, c, ref) {
+  const [hex, k] = SOFT[kind], d = c.map((v, i) => (v - ref[i]) * k), far = Math.hypot(...d);
+  return pack(rgb(hex).map((v, i) => v + d[i] * Math.min(1, FAR / (far || 1))));
 }
 
 /** Areas are cut at the edges of tiles: the pieces of one lawn share their pixels, or a seam would show */
@@ -308,17 +335,26 @@ function apply() {
     const t = readTile(key), s = readSample(key);
     if (s && s.hash === t.hash) tiles.set(key, { ...t, s }); else if (s) stale++;
   }
-  const find = joinAreas(tiles), pieces = new Map();
-  for (const t of tiles.values()) t.tile.areas.forEach((a, k) => { const r = find(a); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push(t.s.areas[k]); });
-  const colour = new Map();
-  for (const [r, hs] of pieces) {
+  // Brightness of the photo around each tile, from its asphalt
+  const around = (key, far, get) => { const [i, j] = key.split('_').map(Number), out = []; for (let a = -far; a <= far; a++) for (let b = -far; b <= far; b++) { const t = tiles.get(`${i + a}_${j + b}`); if (t) out.push(get(t)); } return out; };
+  for (const t of tiles.values()) { const c = typical(lit(t.s.road, 1), 200); t.road = c ? lum(...c) : undefined; }
+  for (const t of tiles.values()) t.ex = Math.max(0.8, Math.min(1.2, (ROAD / (median(around(t.key, 2, (o) => o.road)) ?? ROAD)) ** 0.4)); // in part it is the asphalt itself that is paler
+  // The usual colour of each kind of ground there: flights differ in season, too
+  for (const t of tiles.values()) { t.usual = {}; for (const kind of Object.keys(SOFT)) t.usual[kind] = typical(t.tile.areas.flatMap((a, k) => (a.kind === +kind ? lit(t.s.areas[k], t.ex, a.kind === AREA.wood) : [])), 200); }
+  for (const t of tiles.values()) { t.ref = {}; for (const kind of Object.keys(SOFT)) { const near = around(t.key, 4, (o) => o.usual[kind]).filter(Boolean); if (near.length) t.ref[kind] = [0, 1, 2].map((i) => median(near.map((c) => c[i]))); } }
+  const find = joinAreas(tiles), pieces = new Map(), colour = new Map();
+  for (const t of tiles.values()) t.tile.areas.forEach((a, k) => { const r = find(a); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push([t, t.s.areas[k]]); });
+  for (const [r, list] of pieces) {
     if (r.kind === AREA.water || r.kind === AREA.bridge) continue;
-    colour.set(r, HARD.has(r.kind) ? pack(typical(paved(rows(hs)), 15), 1) : pack(typical(rows(hs), 15)));
+    const px = list.flatMap(([t, h]) => lit(h, t.ex, r.kind === AREA.wood));
+    if (HARD.has(r.kind)) { colour.set(r, hardColour(px)); continue; }
+    const c = typical(px, 15), refs = list.map(([t]) => t.ref[r.kind]).filter(Boolean);
+    colour.set(r, c && refs.length ? softColour(r.kind, c, [0, 1, 2].map((i) => refs.reduce((s, v) => s + v[i], 0) / refs.length)) : 0);
   }
   const sum = { tiles: 0, stale, areas: 0, ofAreas: 0, roofs: 0, ofRoofs: 0, grownB: 0 };
   for (const t of tiles.values()) {
     const areas = t.tile.areas.map((a) => colour.get(find(a)) ?? 0);
-    const roofs = t.tile.buildings.map((b, k) => (b.flags & (B_RAISED | B_HIDDEN) ? 0 : pack(typical(tiled(rows([t.s.roofs[k]])), 10))));
+    const roofs = t.tile.buildings.map((b, k) => (b.flags & (B_RAISED | B_HIDDEN) ? 0 : roofColour(t.s.roofs[k], t.ex)));
     const out = appendPhoto(t.plain, areas, roofs);
     fs.writeFileSync(path.join(cityDir, `${t.key}.bin`), out);
     sum.tiles++; sum.areas += areas.filter(Boolean).length; sum.ofAreas += areas.length; sum.roofs += roofs.filter(Boolean).length; sum.ofRoofs += roofs.length; sum.grownB += out.length - t.plain.length;
