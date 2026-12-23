@@ -26,8 +26,8 @@ function treeGeometry(): THREE.BufferGeometry {
 /** Spruce about 9 m tall in 16 triangles: there are thousands of them */
 function spruceGeometry(): THREE.BufferGeometry {
   const parts: Array<[THREE.BufferGeometry, string]> = [
-    [new THREE.ConeGeometry(1.75, 5.2, 6, 1, true).translate(0, 3.7, 0), '#33482a'],
-    [new THREE.ConeGeometry(1.2, 4.6, 5, 1, true).rotateY(0.5).translate(0, 6.6, 0), '#3f5632'],
+    [new THREE.ConeGeometry(1.75, 5.2, 6, 1, true).translate(0, 3.7, 0), '#465c3c'],
+    [new THREE.ConeGeometry(1.2, 4.6, 5, 1, true).rotateY(0.5).translate(0, 6.6, 0), '#546b49'],
     [new THREE.CylinderGeometry(0.13, 0.2, 1.6, 3, 1, true).translate(0, 0.7, 0), '#53443a'],
   ];
   return mergeGeometries(parts.map(([geo, hex]) => {

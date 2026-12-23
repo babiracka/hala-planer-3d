@@ -299,6 +299,25 @@ class Builder {
     }
   }
 
+  /** Hem hanging from the edges of the tile: a neighbour with another grid step leaves slits a few millimetres wide */
+  skirt(c: RGB): void {
+    const n = gridSize(this.heights);
+    for (const s of [-HALF, HALF]) {
+      for (const alongX of [true, false]) {
+        let last = -1;
+        for (let i = 0; i < n; i++) {
+          const v = (i * TILE_SIZE) / (n - 1) - HALF;
+          const [x, z] = alongX ? [v, s] : [s, v];
+          const y = terrainAt(this.heights, x, z);
+          const top = this.vert(x, y, z, 0, 1, 0, c, 1);
+          const low = this.vert(x, y - 0.6, z, 0, 1, 0, c, 1);
+          if (last >= 0) { this.quad(last, last + 1, low, top); this.quad(last, top, low, last + 1); }
+          last = top;
+        }
+      }
+    }
+  }
+
   quad(a: number, b: number, c: number, d: number): void {
     this.index.push(a, b, c, a, c, d);
   }
@@ -1086,6 +1105,7 @@ export function buildTile(tile: CityTile): TileResult {
     base.drape(x0, z0, x0, z1, x1, z1, ground);
     base.drape(x0, z0, x1, z1, x1, z0, ground);
   }
+  if (tile.base) base.skirt(ground);
   // Water stays level: it lies on the lowest ground around, and banks rise out of it
   const level = heights.slice();
   const gn = gridSize(heights);

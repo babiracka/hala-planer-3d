@@ -28,7 +28,7 @@ const rgb = (hex: string) => new THREE.Color(hex).toArray().map((v) => Math.roun
 const ASPHALT = rgb('#6f6e6c');
 const SETTS = rgb('#7f7a75');
 /** From the edge of the asphalt outwards: dust, verge, ditch, lip, slope, rim, skirt */
-const SIDE = ['#7d745c', '#75744d', '#5d6539', '#667340', '#5d6d39', '#5b6b38', '#4a5a30'].map(rgb);
+const SIDE = ['#857c66', '#7e7d5c', '#69704b', '#6f7a4e', '#6c794b', '#6b7a49', '#6b7a49'].map(rgb);
 
 interface Span { from: number; to: number; x: number; z: number; r: number }
 interface Piece { group: THREE.Group; dispose: () => void }
