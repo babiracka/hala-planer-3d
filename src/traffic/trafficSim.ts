@@ -10,6 +10,7 @@ import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/p
 import { resolveAwayBarriers, s67DeckY } from '../utils/s67';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { COLORS, MODELS } from './trafficModels';
+import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
 
 /**
@@ -50,6 +51,8 @@ export interface TrafficCar {
   /** 1 = there; shrinks when it has to go in sight */
   scale: number;
   leaving: boolean;
+  /** A tram or train runs through it: neither drawn nor solid meanwhile */
+  ghost: boolean;
   waited: number;
   /** Has waited for other traffic long enough: drives through it until then */
   pushyUntil: number;
@@ -111,7 +114,7 @@ function makeCar(ri: number, slot: number): TrafficCar {
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
     width: MODELS[model].width, length: MODELS[model].length, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
-    braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, waited: 0, pushyUntil: 0, toldAt: -Infinity, dist: 0,
+    braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, ghost: false, waited: 0, pushyUntil: 0, toldAt: -Infinity, dist: 0,
     at: { x: 0, z: 0, y: 0, v: 0, i: 0 },
   };
   placeInLane(car, 0);
@@ -223,6 +226,8 @@ function scan(view: TrafficView): void {
 
 interface Obstacle { x: number; z: number; y: number; cos: number; sin: number; hw: number; hl: number; vx: number; vz: number }
 const obstacles: Obstacle[] = [];
+/** The first so many of them are players, the rest trams and trains */
+let players = 0;
 
 function obstacle(x: number, z: number, y: number, yaw: number, width: number, length: number, vx: number, vz: number): void {
   if (isOnSite(x, z)) return;
@@ -251,6 +256,21 @@ function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<strin
   for (const p of remotePlayerPosesRef.current.values()) {
     if (p.mode === 'walk' && performance.now() - p.lastUpdateMs < POSE_STALE_MS) obstacle(p.x, p.z, p.y + HALL_ELEVATION - 1.7, 0, 0.7, 0.7, 0, 0);
   }
+}
+
+/** Trams and trains, for the cars behind them and at crossings */
+function collectTransit(): void {
+  transit.forEach((v) => { for (const b of v.bodies) if (b.here) obstacle(b.x, b.z, b.y, b.yaw, b.width, b.length, b.vx, b.vz); });
+}
+
+/** Does a player's car or somebody on foot stand on the track at this point? */
+export function blocksTrack(x: number, z: number, y: number): boolean {
+  for (let i = 0; i < players; i++) {
+    const o = obstacles[i];
+    const [dx, dz] = [x - o.x, z - o.z];
+    if (Math.abs(dx * o.cos - dz * o.sin) < o.hw + 1.4 && Math.abs(dx * o.sin + dz * o.cos) < o.hl + 1.4 && sameLevel(o.y, y)) return true;
+  }
+  return false;
 }
 
 const COMFORT = 4.5;
@@ -436,7 +456,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); }
+  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); }
   cars.forEach((c) => {
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
     if (c.leaving) {
@@ -444,6 +464,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
       const seen = c.dist < view.fogFar && (c.x - view.x) * view.fx + (c.z - view.z) * view.fz > 0;
       c.scale -= seen ? dt * 2.5 : 1;
     }
+    if (looking) c.ghost = transit.size > 0 && insideTransit(c.x, c.z, c.y, c.width, c.length, c.yaw);
     if (c.scale <= 0 || c.dist > view.fogFar + MARGIN + 30) {
       if (c.scale <= 0 || Math.abs(c.lag) > 3 || c.hit) gone.set(c.key, now + 40);
       cars.delete(c.key);
@@ -463,6 +484,7 @@ export function clearTraffic(): void {
   cars.clear();
   gone.clear();
   obstacles.length = 0;
+  players = 0;
   filled = false;
 }
 
@@ -470,11 +492,15 @@ export function clearTraffic(): void {
 // Players' cars and people against the traffic
 // ---------------------------------------------------------------------------
 
-/** Calls `fn` with the cars within `radius` on the player's own level */
-export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficCar) => void): void {
+/** What cars and people run into: a car of the traffic, or one of a tram or train */
+export type TrafficBody = Pick<TrafficCar, 'id' | 'x' | 'z' | 'yaw' | 'width' | 'length' | 'vx' | 'vz'>;
+
+/** Calls `fn` with the cars, trams and trains within `radius` on the player's own level */
+export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficBody) => void): void {
+  if (transit.size) forTransitNear(x, z, radius, fn);
   if (!cars.size) return;
   cars.forEach((c) => {
-    if (c.scale === 1 && Math.abs(c.x - x) < radius && Math.abs(c.z - z) < radius && sameLevel(c.y, playerLevel.y)) fn(c);
+    if (c.scale === 1 && !c.ghost && Math.abs(c.x - x) < radius && Math.abs(c.z - z) < radius && sameLevel(c.y, playerLevel.y)) fn(c);
   });
 }
 

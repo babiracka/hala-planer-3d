@@ -47,7 +47,7 @@ export function getCityMaterials(): CityMaterials {
   };
   // Bridges and embankments are part of the building mesh
   patchPavement(shared.base);
-  patchPavement(shared.overlay);
-  patchPavement(shared.buildings);
+  patchPavement(shared.overlay, 'stones');
+  patchPavement(shared.buildings, 'windows');
   return shared;
 }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CameraMode, HALL } from '../types';
 import { requestShadowMapUpdate } from '../utils/renderControl';
+import { photo } from '../photo/photoState';
 
 /** Name of the group in Hall.tsx holding everything that can only be seen from inside or through an opening */
 export const HALL_INTERIOR_GROUP = 'hall-interior';
@@ -96,8 +97,10 @@ export const InteriorCulling: React.FC<{
     const hidden = hiddenRef.current;
     const cx = camera.position.x;
     const cz = camera.position.z;
-    // The ceiling is one-sided, so a camera above the walls looks straight into the hall
+    // The ceiling is one-sided, so a camera above the walls looks straight into the hall.
+    // The photo camera may fly out of the hall the player stands in, or into it: then draw everything
     const outside =
+      !photo.active &&
       camera.position.y < HALL.HEIGHT &&
       (cx < -WALL_CLEARANCE ||
         cx > HALL.LENGTH + WALL_CLEARANCE ||
