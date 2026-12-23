@@ -67,6 +67,8 @@ import { HIT_MIN_SPEED } from './utils/carHitDetection';
 import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
+import { createRaceStore, type RaceRoom } from './race/RaceStore';
+import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
 import { ChatPanel } from './components/ui/ChatPanel';
@@ -207,6 +209,7 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const [raceStore] = useState(createRaceStore);
   const [mapOpen, setMapOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
   const fpsRef = useRef<HTMLSpanElement>(null);
@@ -973,7 +976,10 @@ export function App() {
   // Initialize PeerJS MultiplayerManager once
   useEffect(() => {
     const manager = new MultiplayerManager({
+      onRaceState: raceStore.onRaceState,
+      onRaceError: raceStore.onRaceError,
       onStatusChange: (status, err, takenCode) => {
+        if (status !== 'connected') raceStore.onRaceState(null);
         setMpTakenCode(takenCode ?? null);
         mpConnectingRef.current = status === 'connecting' || status === 'reconnecting';
         // The room began, ended or lost its host: nobody is there to stop a moving lift
@@ -1583,6 +1589,26 @@ export function App() {
 
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
+  const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
+    store: raceStore,
+    localId: mpLocalPeerId,
+    isHost: Boolean(mpManagerRef.current?.isRoomHost()),
+    drivingCarId,
+    getLiveCarPose,
+    send: (action) => {
+      raceStore.onRaceError(null);
+      mpManagerRef.current?.sendRaceAction(action);
+    },
+    chooseCar: () => {
+      setMapOpen(false);
+      setMpOpen(true);
+    },
+  } : null;
+  const openRaceMap = () => {
+    setMpOpen(false);
+    setMapOpen(true);
+  };
+
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
   const clearSelection = useCallback(() => setSelectedId(null), []);
   const workshop = useTuningWorkshop({
@@ -1718,6 +1744,7 @@ export function App() {
         )}
 
         <Scene
+          raceStore={raceStore}
           objects={objects}
           selectedId={selectedId}
           onSelect={handleSelectObject}
@@ -1787,6 +1814,7 @@ export function App() {
           onSelectCarToDrive={handleDriveSelectedCar}
           onRideCar={handleRideCar}
           onExitCar={drivingCarId ? handleExitCar : handleLeaveRide}
+          raceSlot={raceRoom && <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
           speakingPeerIds={voice.speaking}
         />
@@ -1813,7 +1841,12 @@ export function App() {
           />
         )}
 
+        {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
+          <RaceHud room={raceRoom} onOpen={openRaceMap} />
+        )}
+
         <GameMap
+          raceRoom={raceRoom}
           showMinimap={cameraMode === 'walkthrough'}
           isMobile={isMobile}
           open={mapOpen}
