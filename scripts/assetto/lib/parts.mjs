@@ -117,7 +117,8 @@ export function markPopups(meshes, turns, orient) {
   let popup = null;
   for (const m of meshes) {
     const node = m.path.find((n) => turns.get(n.name.toUpperCase()) > 0.09);
-    if (!node) continue;
+    // The same animation may turn the light stalk by the steering wheel
+    if (!node || m.path.some((n) => /^COCKPIT_/i.test(n.name))) continue;
     m.popup = true;
     const at = node.world.elements.slice(12, 15);
     popup ??= { node: node.name, angle: turns.get(node.name.toUpperCase()), at: orient(at) };
@@ -144,6 +145,8 @@ export function readOverrides(raw) {
   };
   return {
     find: (mesh) => [mesh.node, ...[...mesh.path].reverse()].map((n) => hit(nodes, n.name)).find(Boolean) ?? hit(materials, mesh.material.name),
+    /** Asked for by the name of its node: taken even when it would be left out */
+    named: (mesh) => [mesh.node, ...mesh.path].some((n) => hit(nodes, n.name)),
     unused: () => [...materials, ...nodes].map((r) => r[2]).filter((n) => !used.has(n)),
   };
 }

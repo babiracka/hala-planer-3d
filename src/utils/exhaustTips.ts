@@ -1,3 +1,4 @@
+import { packTable } from '../data/packCar';
 import type * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../types';
 
@@ -35,10 +36,12 @@ const EXHAUST_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[]>> = {
 /** Cars whose model has no tailpipe: a plain one of this radius (m) is added at their tips */
 export const ADDED_PIPE_RADIUS: Partial<Record<ObjectKind, number>> = { nissan_cube: 0.03 };
 
+const CONVERTED_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[] | undefined>> = packTable((c) => c.exhaust);
+
 const fallbackTips = new Map<ObjectKind, readonly ExhaustTip[]>();
 
 export function exhaustTips(kind: ObjectKind): readonly ExhaustTip[] {
-  const known = EXHAUST_TIPS[kind] ?? fallbackTips.get(kind);
+  const known = EXHAUST_TIPS[kind] ?? CONVERTED_TIPS[kind] ?? fallbackTips.get(kind);
   if (known) return known;
   const { width, length } = CATALOG[kind];
   const guess: readonly ExhaustTip[] = [[width * 0.28, 0.28, -length / 2 + 0.03]];

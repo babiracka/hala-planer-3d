@@ -64,6 +64,14 @@ Robi naraz 24 auta: modele w `public/models/pack` i dane w `src/data/packCars.ts
 
 Kierownicę skrypt wycina z wnętrza po kształcie. Auta bez wnętrza (Golf, Smart, Panamera, 911 Targa, Model Y) i Ducato dostają kokpit E46.
 
+## Auta do jeżdżenia z pojedynczych modów
+
+```bash
+node scripts/assetto/mod-cars.mjs <folder z rozpakowanymi modami> [auto ...]
+```
+
+Robi auta z grupy „Klasyki i sportowe”: modele w `public/models/mods` i dane w `src/data/modCars.ts`, które trafiają do tych samych tabel co paczka 2real. Nowe auto to jeden wpis w `CARS` na górze skryptu: folder moda, dane fabryczne i ewentualne poprawki (`fix` jak w `--poprawki`, `lights` dla źle znalezionych lamp). Gdy lampy i listwy są tylko narysowane na teksturze lakieru, dodaj `drawn: true`.
+
 ## Czego narzędzie nie robi
 
 - **Nie obchodzi zabezpieczeń.** Zabezpieczony `.kn5` odrzuca z komunikatem, a `data.acd` tylko wykrywa. Bez otwartego folderu `data/` bierze moc, masę i prędkość z `ui/ui_car.json`, a resztę domyślnie. Raport to zaznacza.

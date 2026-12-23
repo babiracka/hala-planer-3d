@@ -1,11 +1,14 @@
 import type { CarDriftSpec } from '../utils/driftPhysics';
 import type { LampBox } from '../utils/carLights';
+import type { GlbCarConfig } from '../components/objects/GlbCarModel';
+import type { ExhaustTip } from '../utils/exhaustTips';
+import { MOD_CARS, MOD_CAR_KINDS, type ModCarKind } from './modCars';
 import { PACK_CARS, PACK_CAR_KINDS, type PackCarKind } from './packCars';
 
 /** Sound and character of the engine, see PACK_ENGINES in utils/engineModel.ts */
-export type PackEngine = 'i3t' | 'i4' | 'i4t' | 'i4d' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'b6t' | 'ev';
+export type PackEngine = 'i3t' | 'i4' | 'i4t' | 'i4d' | 'b4t' | 'i6' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'v12' | 'b6' | 'b6t' | 'ev';
 
-/** One car of the TrafficTool pack: what the game's per-car tables need to know (scripts/assetto/pack-cars.mjs) */
+/** One converted car: what the game's per-car tables need to know (scripts/assetto/pack-cars.mjs and mod-cars.mjs) */
 export interface PackCar {
   name: string;
   short: string;
@@ -21,7 +24,7 @@ export interface PackCar {
   tyre: { widthMm: number; profile: number; rimIn: number };
   turnRadius: number;
   drift: CarDriftSpec;
-  lights: { head?: LampBox[]; tail: LampBox[]; stop?: LampBox[]; reverse?: LampBox[] };
+  lights: { head?: LampBox[]; headParts?: readonly [string, string]; tail: LampBox[]; stop?: LampBox[]; reverse?: LampBox[] };
   /** Middle of the cabin's own steering wheel and its lean (rad), or null when the model has no cabin */
   wheel: [number, number, number, number] | null;
   /** For those without a cabin: how far the E46 cockpit moves to fit: out to the side, up, forward (m) */
@@ -30,9 +33,23 @@ export interface PackCar {
   mirror: LampBox | null;
   /** Painted in a livery: the body keeps its texture, only the rest takes the chosen colour */
   livery: boolean;
+  /** The rear lamps are only drawn on the texture of the body */
+  lampsOnBody?: boolean;
+  /** Pop-up headlights */
+  popup?: GlbCarConfig['popup'];
+  exhaust?: ExhaustTip[];
 }
 
-/** The pack's share of a per-car table */
-export function packTable<T>(value: (car: PackCar, kind: PackCarKind) => T): Record<PackCarKind, T> {
-  return Object.fromEntries(PACK_CAR_KINDS.map((k) => [k, value(PACK_CARS[k], k)])) as Record<PackCarKind, T>;
+export type ConvertedCarKind = PackCarKind | ModCarKind;
+const CONVERTED_CARS: Readonly<Record<ConvertedCarKind, PackCar>> = { ...PACK_CARS, ...MOD_CARS };
+const CONVERTED_KINDS: readonly ConvertedCarKind[] = [...PACK_CAR_KINDS, ...MOD_CAR_KINDS];
+
+/** Converted cars the test holds for */
+export function packKinds(test: (car: PackCar) => boolean): ConvertedCarKind[] {
+  return CONVERTED_KINDS.filter((k) => test(CONVERTED_CARS[k]));
+}
+
+/** The converted cars' share of a per-car table */
+export function packTable<T>(value: (car: PackCar, kind: ConvertedCarKind) => T): Record<ConvertedCarKind, T> {
+  return Object.fromEntries(CONVERTED_KINDS.map((k) => [k, value(CONVERTED_CARS[k], k)])) as Record<ConvertedCarKind, T>;
 }

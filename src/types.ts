@@ -1,5 +1,4 @@
-import { packTable } from './data/packCar';
-import type { PackCarKind } from './data/packCars';
+import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
 
 export type CameraMode = '3d' | '2d' | 'walkthrough';
@@ -25,7 +24,7 @@ export type ObjectKind =
   | 'mazda_929_hb'
   | 'lexus_is200'
   | 'honda_nsx'
-  | PackCarKind
+  | ConvertedCarKind
   | 'workbench'
   | 'tool_cabinet'
   | 'tire_rack'

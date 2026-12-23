@@ -190,6 +190,9 @@ const PACK_ENGINES: Record<PackEngine, Partial<EngineSpec>> = {
   i4: { bodyHz: 225, volume: 0.68, rasp: 0.28, brightness: 3.4, breath: 0.26, popChance: 0.05 },
   i4t: { bodyHz: 205, volume: 0.74, rasp: 0.34, brightness: 3.4, turbo: 0.45 },
   i4d: { bodyHz: 170, idleRpm: 800, revRate: 4600, lugBelow: 0.34, volume: 0.8, rasp: 0.32, brightness: 2.8, turbo: 0.5, clatter: 0.6, popChance: 0 },
+  // Boxer with unequal headers: the rumble
+  b4t: { layout: 'boxer4', bodyHz: 165, volume: 0.84, rasp: 0.42, brightness: 3.6, uneven: 0.3, burble: 0.3, turbo: 0.5, popChance: 0.35 },
+  i6: { layout: 'inline6', cylinders: 6, bodyHz: 210, idleRpm: 700, volume: 0.84, rasp: 0.34, brightness: 4.6, uneven: 0.04, rolloff: 1, breath: 0.32, popChance: 0.2 },
   i6t: { layout: 'inline6', cylinders: 6, bodyHz: 180, idleRpm: 700, volume: 0.9, rasp: 0.38, brightness: 4.4, uneven: 0.04, rolloff: 1.02, turbo: 0.55, popChance: 0.4 },
   v6: { layout: 'v6', cylinders: 6, bodyHz: 190, idleRpm: 700, volume: 0.8, rasp: 0.32, brightness: 4, uneven: 0.07 },
   v6t: { layout: 'v6', cylinders: 6, bodyHz: 165, idleRpm: 700, volume: 0.88, rasp: 0.42, brightness: 4, uneven: 0.08, turbo: 0.55, popChance: 0.35 },
@@ -199,6 +202,9 @@ const PACK_ENGINES: Record<PackEngine, Partial<EngineSpec>> = {
   v8d: { layout: 'v8', cylinders: 8, bodyHz: 115, idleRpm: 650, revRate: 4400, lugBelow: 0.3, volume: 0.9, rasp: 0.3, brightness: 2.8, turbo: 0.55, clatter: 0.45, popChance: 0 },
   // No ten cylinders here: an even, bright eight that revs comes closest
   v10: { layout: 'v8', cylinders: 8, bodyHz: 250, idleRpm: 900, revRate: 10500, volume: 1, rasp: 0.55, brightness: 5.4, uneven: 0.05, rolloff: 0.75, breath: 0.5, popChance: 0.5 },
+  // Same with twelve: two smooth sixes
+  v12: { layout: 'inline6', cylinders: 6, bodyHz: 270, idleRpm: 900, revRate: 9500, volume: 1, rasp: 0.5, brightness: 5.6, uneven: 0.03, rolloff: 0.78, breath: 0.45, popChance: 0.4 },
+  b6: { layout: 'boxer6', cylinders: 6, bodyHz: 215, idleRpm: 850, revRate: 10000, volume: 0.98, rasp: 0.52, brightness: 5.2, breath: 0.5, popChance: 0.4 },
   b6t: { layout: 'boxer6', cylinders: 6, bodyHz: 200, idleRpm: 800, revRate: 9500, volume: 0.95, rasp: 0.48, brightness: 4.8, turbo: 0.5, popChance: 0.45 },
   // Electric: next to no sound, pulls from standstill, no gear changes
   ev: { gearbox: 'cvt', bodyHz: 420, idleRpm: 700, revRate: 9000, lugBelow: 0.05, volume: 0.14, rasp: 0, brightness: 2.2, uneven: 0, rolloff: 1.5, breath: 0.05, popChance: 0 },

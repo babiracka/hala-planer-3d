@@ -20,7 +20,17 @@ const REAL_TANK_L: Partial<Record<ObjectKind, number>> = {
   mazda_929_hb: 60,
   lexus_is200: 70,
   honda_nsx: 70,
-  // Cars of the 2real pack: rounded, from memory and not checked; the ones left out hold about 50
+  // Converted cars (2real pack and single mods): rounded, from memory and not checked; the ones left out hold about 50
+  nissan_laurel_c33: 65,
+  toyota_sera: 40,
+  honda_prelude_88: 60,
+  peugeot_106_rallye: 45,
+  subaru_impreza_gg: 60,
+  bmw_e46_sedan: 63,
+  corvette_c6: 68,
+  ferrari_512tr: 100,
+  lamborghini_diablo_vt: 100,
+  porsche_911_singer: 75,
   smart_fortwo: 35,
   audi_a6_c8: 65,
   audi_s4_avant: 60,

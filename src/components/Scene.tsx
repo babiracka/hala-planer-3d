@@ -1101,7 +1101,7 @@ const WalkthroughController: React.FC<{
     };
   }, [mirrorRig, cockpitShell]);
 
-  /** Put the camera on foot next to a car: out of the door on `side` (1 = driver's), else another free place */
+  /** Put the camera on foot next to a car: out of the door on `side` (1 = the car's left), else another free place */
   const stepOut = (kind: SceneObject['kind'], x: number, z: number, rotY: number, side: 1 | -1) => {
     const spec = CATALOG[kind];
     const c = Math.cos(rotY);
@@ -1246,7 +1246,7 @@ const WalkthroughController: React.FC<{
       }
 
       if (car) {
-        stepOut(car.kind, ds.x, ds.z, ds.rotY, 1);
+        stepOut(car.kind, ds.x, ds.z, ds.rotY, getCarSeats(car.kind)[0].hip[0] < 0 ? -1 : 1);
       }
 
       driveState.current = createInitialDriftState();

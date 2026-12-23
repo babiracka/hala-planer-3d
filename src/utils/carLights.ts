@@ -144,7 +144,7 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     stop: [[-0.148, 0.148, 0.663, 0.908, -2.119, -2.075]],
     material: /^(lamp_(white|red)|glass_taillight|headlight_lens)(_\d+)?$/,
   },
-  ...packTable((c): CarLightSpec => ({ ...c.lights, material: /^(lamp_(white|red)|glass_(headlight|taillight))(_\d+)?$/ })),
+  ...packTable((c): CarLightSpec => ({ ...c.lights, material: c.lampsOnBody ? /^(lamp_white|glass_headlight|part)(_\d+)?$/ : /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens)(_\d+)?$/ })),
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

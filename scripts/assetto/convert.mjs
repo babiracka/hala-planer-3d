@@ -236,6 +236,20 @@ async function splitDrawnOn(meshes, textures) {
   return out;
 }
 
+/** Lamps and trim drawn on the paint of a plain body, big triangles and all: cuts along the alpha that hides the colour */
+async function splitByAlpha(meshes, textures) {
+  const out = [];
+  for (const m of meshes) {
+    const alpha = m.category === 'lakier' && m.material.maps.has('txDiffuse') ? await textures.alpha(m.material.maps.get('txDiffuse')) : null;
+    if (!alpha) { out.push(m); continue; }
+    const cut = cutAlong(m.geometry, (u, v) => alpha(u, v) < 0.5);
+    const geometry = { ...m.geometry, ...cut.points };
+    if (cut.inside.length) out.push(cutOf(m, cut.inside, 'lakier', { geometry }));
+    if (cut.outside.length) out.push(cutOf(m, cut.outside, 'inne', { bare: true, geometry }));
+  }
+  return out;
+}
+
 /** Traffic cars: tyre and rim are one mesh. The outer ring of every wheel is the tyre */
 function splitTyres(meshes, wheelOf) {
   const boxes = new Map();
@@ -290,7 +304,9 @@ async function buildParts(meshes, textures, side, sharpCabin = false) {
     const n = (counts[g.category] = (counts[g.category] ?? 0) + 1);
     // The game merges materials that look the same and keeps one name, so every one needs its own colour
     const color = [...g.color];
-    for (let i = 0; colors.has(String(color)); i++) color[2 - (i % 3)] += color[2 - (i % 3)] > 127 ? -1 : 1;
+    // The way each channel moves is fixed: decided again every time, 127 and 128 would swap for ever
+    const step = color.map((v) => (v > 127 ? -1 : 1));
+    for (let i = 0; colors.has(String(color)); i++) color[2 - (i % 3)] += step[2 - (i % 3)];
     colors.add(String(color));
     // The game makes a pop-up's glass see-through when its name has "lens"
     const base = g.popup && g.category === 'klosz_przod' ? 'headlight_lens' : CATEGORIES[g.category];
@@ -335,12 +351,13 @@ function openModel(mod) {
 const inCockpit = (m) => m.path.some((n) => /^COCKPIT_/i.test(n.name));
 
 /** Meshes of a model in car space, with their materials */
-function loadMeshes(mod, kn5, options) {
+function loadMeshes(mod, kn5, options, overrides) {
   placeNodes(kn5.root);
   const orient = orientation(kn5.root, options);
   markPaint(kn5.materials, mod.skinTextures);
   const blurred = new Set([...mod.ini('blurred_objects.ini').values()].filter((s) => parseFloat(s.get('MIN_SPEED')) > 0).map((s) => s.get('NAME')?.toUpperCase()));
   const { meshes, skipped } = collectMeshes(kn5.root, blurred);
+  for (const m of overrides ? skipped.filter(overrides.named) : []) meshes.push(...skipped.splice(skipped.indexOf(m), 1));
   for (const m of [...meshes, ...skipped]) m.material = kn5.materials[m.node.material];
   for (const m of meshes) m.geometry = bake(m, orient.matrix);
   return { orient, meshes, skipped };
@@ -358,7 +375,7 @@ function swapCockpit(dir, kn5, meshes, options) {
   return [...meshes.filter((m) => !inCockpit(m)), ...donor];
 }
 
-/** `traffic`: a car made for street traffic (pack-cars.mjs), 'drawn' = with windows drawn on its paint. Other options: triangles, texture (longest side), targetMb, id, overrides (parsed JSON), cockpit (mod folder), yaw, scale, mirror */
+/** `traffic`: a car made for street traffic (pack-cars.mjs), 'drawn' = with windows drawn on its paint. `sharpCabin`: the cabin keeps full-size textures, `drawn`: lamps or trim are only drawn on the paint. Other options: triangles, texture (longest side), targetMb, id, overrides (parsed JSON), cockpit (mod folder), yaw, scale, mirror */
 export async function convert(modDir, outDir, options = {}) {
   const { triangles = 120_000, texture = 1024, targetMb = 5 } = options;
   const mod = openMod(modDir);
@@ -374,7 +391,7 @@ export async function convert(modDir, outDir, options = {}) {
   const before = { textures: kn5.textures.size, bytes: [...kn5.textures.values()].reduce((s, b) => s + b.length, 0) };
   const overrides = readOverrides(options.overrides);
   const extra = checkExtra(options.overrides?.dane);
-  const { orient, skipped, ...own } = loadMeshes(mod, kn5, options);
+  const { orient, skipped, ...own } = loadMeshes(mod, kn5, options, overrides);
   const meshes = options.cockpit ? swapCockpit(options.cockpit, kn5, own.meshes, options) : own.meshes;
   warnings.push(...orient.notes);
   const popup = markPopups(meshes, mod.lightTurns, (at) => new THREE.Vector3(...at).applyMatrix4(orient.matrix).toArray());
@@ -385,7 +402,7 @@ export async function convert(modDir, outDir, options = {}) {
     wheelOf: (m) => m.path.findIndex((n) => /^WHEEL_/i.test(n.name)),
   });
   const textures = new Textures(kn5.textures);
-  sorted.kept = await splitBarePaint(sorted.kept, textures);
+  sorted.kept = await (options.drawn ? splitByAlpha : splitBarePaint)(sorted.kept, textures);
   if (options.traffic) sorted.kept = splitTyres(sorted.kept, (m) => m.path.findIndex((n) => /^WHEEL_/i.test(n.name)));
   if (options.traffic) sorted.kept = splitSteering(sorted.kept);
   if (options.traffic === 'drawn') sorted.kept = await splitDrawnOn(sorted.kept, textures);
@@ -410,7 +427,7 @@ export async function convert(modDir, outDir, options = {}) {
   else if (Math.max(...wheels.wheels.map((w) => w.dol)) > 0.03) warnings.push('Coś wystaje poniżej opon, więc auto będzie wisieć nad ziemią. Pomiń tę część w pliku poprawek.');
   if (sorted.paintShare < 0.15) warnings.push('Lakier zajmuje mało powierzchni nadwozia: pewnie wybrany jest zły materiał.');
 
-  const { parts, paintColor } = await buildParts(kept, textures, texture, Boolean(options.traffic));
+  const { parts, paintColor } = await buildParts(kept, textures, texture, Boolean(options.traffic || options.sharpCabin));
   const thinned = await simplifyAll(parts, triangles);
   if (thinned.after > triangles) warnings.push(`Nie udało się zejść do ${triangles} trójkątów bez psucia kształtu (jest ${thinned.after}).`);
   const { glb, side } = await pack(parts.filter((p) => p.idx.length), targetMb * MB);

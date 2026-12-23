@@ -1,3 +1,4 @@
+import { MOD_CAR_KINDS } from '../../data/modCars';
 import { PACK_CAR_KINDS } from '../../data/packCars';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -108,6 +109,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'honda_nsx',
     ],
   },
+  { title: 'Klasyki i sportowe', kinds: MOD_CAR_KINDS },
   { title: 'Samochody z paczki 2real', kinds: PACK_CAR_KINDS },
   {
     title: 'Podnośnik',
