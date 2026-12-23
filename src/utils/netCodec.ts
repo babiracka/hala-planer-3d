@@ -43,6 +43,9 @@ const RIG_OTHER = 16;
 const LIMITER = 32;
 const CROUCH = 4;
 const EMOTE = 8;
+/** On foot in the mountains: 16 bits of centimetres end at 327 m, so `y` counts from HIGH_FROM */
+const HIGH = 16;
+const HIGH_FROM = 600;
 
 const scratch = new DataView(new ArrayBuffer(256));
 const textEncoder = new TextEncoder();
@@ -121,11 +124,13 @@ export function encodePose(p: PoseFields, t: number, jump: number): Uint8Array<A
   const v = scratch;
   const emote = p.emote ? GESTURES.findIndex((g) => g.id === p.emote) : -1;
   v.setUint8(0, 0x80);
-  v.setUint8(1, MODES.indexOf(p.mode) | (p.crouch ? CROUCH : 0) | (emote >= 0 ? EMOTE : 0) | ((jump & 3) << 6));
+  const y = p.y ?? 0;
+  const high = y > 300;
+  v.setUint8(1, MODES.indexOf(p.mode) | (p.crouch ? CROUCH : 0) | (high ? HIGH : 0) | (emote >= 0 ? EMOTE : 0) | ((jump & 3) << 6));
   v.setUint16(2, t & 0xffff);
   v.setInt32(4, mm(p.x));
   v.setInt32(8, mm(p.z));
-  v.setInt16(12, int16((p.y ?? 0) * 100));
+  v.setInt16(12, int16((high ? y - HIGH_FROM : y) * 100));
   v.setUint16(14, angle(p.rotY));
   v.setInt8(16, Math.round(clamp((p.pitch ?? 0) / (Math.PI / 2), -1, 1) * 127));
   v.setUint16(17, Math.round(clamp(p.speed ?? 0, 0, 600) * 100));
@@ -158,7 +163,7 @@ export function decodeEntries(raw: ArrayBuffer | ArrayBufferView): NetEntry[] {
       if (head & 0x80) {
         const pose: PoseFields = {
           x, z,
-          y: v.getInt16(at + 12) / 100,
+          y: v.getInt16(at + 12) / 100 + (flags & HIGH ? HIGH_FROM : 0),
           rotY: unangle(v.getUint16(at + 14)),
           pitch: (v.getInt8(at + 16) / 127) * (Math.PI / 2),
           mode: MODES[flags & 3] ?? 'walk',

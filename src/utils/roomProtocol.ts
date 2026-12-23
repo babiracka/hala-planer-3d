@@ -11,9 +11,9 @@
  * the rules of races (src/race/engine.ts) or the bounds of the world do: the server is the referee. The game
  * and a server that disagree do not talk: the room is then made without the server, for everybody alike.
  *
- * 2: races.
+ * 2: races. 3: the mountains (bounds of the world, height of people on foot above 300 m).
  */
-export const ROOM_PROTO = 2;
+export const ROOM_PROTO = 3;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

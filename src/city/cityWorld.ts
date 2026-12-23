@@ -1,7 +1,8 @@
 import { HALL_ELEVATION } from '../utils/geometry';
 import { s67Blocks, s67DeckY } from '../utils/s67';
-import { isOnSite } from './bounds';
+import { areaAt, isInMountains, isOnSite } from './bounds';
 import { levelAt, playerLevel, STEP_UP } from './level';
+import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
@@ -13,6 +14,8 @@ import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R
  * The world ends where the tiles do (its outermost ring is only scenery); a tile that is still on its way
  * counts as open asphalt.
  *
+ * In the mountains the road (mountains.ts) lies on top of the tiles.
+ *
  * Two levels over one point: see level.ts. The S67 (s67.ts) runs above all of it.
  */
 type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps'>;
@@ -20,11 +23,11 @@ type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallS
 const R_ASPHALT = 2;
 const HALF = TILE_SIZE / 2;
 const tiles = new Map<number, Ground>();
-/** Tiles one may enter */
-let existing: Set<number> | null = null;
+/** Tiles one may enter, per region (WorldArea); none for a region whose index is still on its way */
+const existing = new Map<string, Set<number>>();
 
 export const tileKey = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
-export const setCityIndex = (keys: Set<number>): void => { existing = keys; };
+export const setCityIndex = (area: string, keys: Set<number>): void => { existing.set(area, keys); };
 const listeners = new Set<() => void>();
 export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); listeners.forEach((fn) => fn()); };
 export const removeCityGround = (key: number): void => { tiles.delete(key); listeners.forEach((fn) => fn()); };
@@ -50,7 +53,7 @@ function rasterAt(x: number, z: number): number {
   const iz = Math.floor(z / TILE_SIZE);
   const key = tileKey(ix, iz);
   const t = tiles.get(key);
-  if (!t) return existing && !existing.has(key) ? R_GRASS : R_ASPHALT;
+  if (!t) return isBeyondCity(x, z) ? R_GRASS : R_ASPHALT;
   return t.raster[Math.floor(z - iz * TILE_SIZE) * TILE_SIZE + Math.floor(x - ix * TILE_SIZE)];
 }
 
@@ -82,6 +85,8 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   onDeck = -1;
   const s67 = s67DeckY(x, z);
   if (s67 === s67 && !(s67 > near + STEP_UP)) { onDeck = R_ASPHALT; return s67; }
+  const road = mountainHeight(x, z);
+  if (road === road) { onDeck = mountainSurface(x, z); return road; }
   const ix = Math.floor(x / TILE_SIZE);
   const iz = Math.floor(z / TILE_SIZE);
   const t = tiles.get(tileKey(ix, iz));
@@ -119,6 +124,8 @@ export function trackCityLevel(x: number, z: number, worldY?: number): void {
 
 /** Value of the `Surface` enum under a point off the hall's own map */
 export function citySurfaceAt(x: number, z: number): number {
+  const road = mountainSurface(x, z);
+  if (road >= 0) return road;
   const r = rasterAt(x, z);
   if (r & R_DECK) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
   return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
@@ -138,7 +145,11 @@ export function isCityBuilding(x: number, z: number): boolean {
   return onDeck < 0;
 }
 
-const isBeyondCity = (x: number, z: number): boolean => !!existing && !existing.has(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
+function isBeyondCity(x: number, z: number): boolean {
+  const area = areaAt(x, z);
+  const known = area && existing.get(area.id);
+  return !!known && !known.has(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
+}
 
 /** Height from which walls are felt: a little above the ground at the one who bumps into them */
 let wallFrom = 0;
@@ -247,6 +258,7 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);
   out[0] = wx;
   out[1] = wz;
+  pushOutOfMountainBarriers(radius, out);
   return out;
 }
 
@@ -274,6 +286,7 @@ function stepToDryLand(): void {
 
 /** Nearest place on a street with room for a car, or null */
 export function findCityRoad(x: number, z: number, width: number, length: number): { x: number; z: number; rotY: number } | null {
+  if (isInMountains(x, z)) return nearestMountainRoad(x, z);
   for (let r = 0; r <= 120; r += 2) {
     const n = Math.max(1, Math.round(r * 2));
     for (let i = 0; i < n; i++) {

@@ -5,17 +5,18 @@ import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
-import { isOnSite } from './bounds';
+import { areaAt, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
+import { areaUrl, loadMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
 
 /**
- * Wrocław around the player: loads the 500 m tiles the fog does not hide, drops the ones left behind.
+ * Wrocław or the mountains around the player: loads the 500 m tiles the fog does not hide, drops the ones left behind.
  * Asleep (no worker, no downloads, nothing drawn) until somebody on foot or in a car heads out of the hall's
  * own map. Tiles are built in a worker and handed to the GPU one per frame.
  */
@@ -30,7 +31,7 @@ const SLEEP_DISTANCE = 280;
 const GROUND_Y = -HALL_ELEVATION - 0.01;
 const BASE_Y = GROUND_Y - 0.05;
 
-/** Is the city awake? The traffic sleeps along with it */
+/** Is the city awake? The traffic sleeps along with it. There is none in the mountains */
 export const cityState = { awake: false };
 
 interface LiveTile { group: THREE.Group; dispose: () => void }
@@ -46,10 +47,10 @@ function geometryOf(m: MeshArrays): THREE.BufferGeometry {
   return g;
 }
 
-function makeTile(t: TileResult, ix: number, iz: number): LiveTile {
+function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): LiveTile {
   const mat = getCityMaterials();
   const group = new THREE.Group();
-  group.position.set((ix + 0.5) * TILE_SIZE, 0, (iz + 0.5) * TILE_SIZE);
+  group.position.set((ix + 0.5) * TILE_SIZE, t.lift, (iz + 0.5) * TILE_SIZE);
   const owned: Array<{ dispose: () => void }> = [];
   const add = (m: MeshArrays | null, material: THREE.Material, y: number, order: number, shadows: boolean) => {
     if (!m) return;
@@ -68,7 +69,7 @@ function makeTile(t: TileResult, ix: number, iz: number): LiveTile {
   add(t.buildings, mat.buildings, GROUND_Y, 0, true);
   const n = t.trees.length / 4;
   if (n > 0) {
-    const trees = new THREE.InstancedMesh(mat.treeGeometry, mat.trees, n);
+    const trees = new THREE.InstancedMesh(spruces ? mat.spruceGeometry : mat.treeGeometry, mat.trees, n);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -104,9 +105,10 @@ class CityLoader {
   /** For measurements */
   readonly stats = { tiles: 0, bytes: 0, workerMs: 0, pending: 0 };
   private worker: Worker | null = null;
-  private index: Set<number> | null = null;
-  private version = '';
-  private indexRequested = false;
+  /** Tiles per region, once its index is here */
+  private indexes = new Map<WorldArea, { keys: Set<number>; version: string }>();
+  private requested = new Set<WorldArea>();
+  private area: WorldArea = WORLD_AREAS[0];
   private pending = new Map<number, [number, number]>();
   private ready: TileReply[] = [];
   private failed = new Map<number, number>();
@@ -123,23 +125,26 @@ class CityLoader {
       // Its script did not load or it crashed: no reply would ever come, so start again in a while
       this.worker.onerror = () => { this.stopWorker(); this.restartAt = performance.now() + 4000; };
     }
-    if (this.indexRequested) return;
-    this.indexRequested = true;
-    fetch(`${import.meta.env.BASE_URL}city/index.json`)
+    const { area } = this;
+    if (this.requested.has(area)) return;
+    this.requested.add(area);
+    // The road of the mountains comes first: whoever stands on it does not need the tiles
+    (area.id === 'sowie' ? loadMountains() : Promise.resolve())
+      .then(() => fetch(areaUrl(area.dir, 'index.json')))
       .then((r) => r.json())
-      .then((j: { v: string; rows: Record<string, number[]>; edge: Record<string, number[]> }) => {
+      .then((j: AreaIndex) => {
         const all = new Set<number>();
         for (const ix in j.rows) for (const iz of j.rows[ix]) all.add(tileKey(Number(ix), iz));
-        setCityIndex(new Set(all));
+        setCityIndex(area.id, new Set(all));
         for (const ix in j.edge) for (const iz of j.edge[ix]) all.add(tileKey(Number(ix), iz));
-        this.version = j.v;
-        this.index = all;
+        this.indexes.set(area, { keys: all, version: j.v });
       })
-      .catch(() => window.setTimeout(() => { this.indexRequested = false; }, 4000));
+      .catch(() => window.setTimeout(() => { this.requested.delete(area); }, 4000));
   }
 
   /** Once per frame: (x, z) = camera, (ax, az) = where it will be in a moment */
   update(x: number, z: number, ax: number, az: number): void {
+    this.area = areaAt(x, z) ?? this.area;
     this.wake();
     const reply = this.ready.shift();
     if (reply) this.accept(reply, x, z);
@@ -147,13 +152,14 @@ class CityLoader {
       const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
       if (tileDistance(x, z, ix, iz) > DROP_RADIUS) this.drop(key, t);
     });
-    if (!this.worker || !this.index || this.pending.size >= 2) return;
+    const index = this.indexes.get(this.area);
+    if (!this.worker || !index || this.pending.size >= 2) return;
     let best = Infinity;
     let [bx, bz] = [0, 0];
     for (let ix = Math.floor((Math.min(x, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(x, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
       for (let iz = Math.floor((Math.min(z, az) - LOAD_RADIUS) / TILE_SIZE); iz <= Math.floor((Math.max(z, az) + LOAD_RADIUS) / TILE_SIZE); iz++) {
         const key = tileKey(ix, iz);
-        if (!this.index.has(key) || this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
+        if (!index.keys.has(key) || this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
         const d = Math.min(tileDistance(x, z, ix, iz), tileDistance(ax, az, ix, iz) + 1);
         if (d < LOAD_RADIUS && d < best) { best = d; bx = ix; bz = iz; }
       }
@@ -161,7 +167,7 @@ class CityLoader {
     if (best === Infinity) return;
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
-    const url = new URL(`${import.meta.env.BASE_URL}city/${bx}_${bz}.bin?${this.version}`, window.location.href).href;
+    const url = new URL(areaUrl(this.area.dir, `${bx}_${bz}.bin?${index.version}`), window.location.href).href;
     this.worker.postMessage({ key, url } satisfies TileRequest);
   }
 
@@ -174,7 +180,7 @@ class CityLoader {
     this.stats.bytes += bytes;
     this.stats.workerMs += ms;
     if (tileDistance(x, z, at[0], at[1]) > DROP_RADIUS) return;
-    const made = makeTile(tile, at[0], at[1]);
+    const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
     this.live.set(key, made);
     this.root.add(made.group);
     const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps } = tile;
@@ -232,7 +238,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const near = exitDistance(x, z);
     // The race track (x > 60) lies next to an exit, but one leaves only along the street
     const wanted = cameraMode === 'walkthrough' && (outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
-    cityState.awake = wanted;
+    cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
       return;

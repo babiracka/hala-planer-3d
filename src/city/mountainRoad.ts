@@ -19,7 +19,7 @@ export const FILL = 1 / 1.5;
 export const REACH = 32;
 
 /** Surface of a stretch (numbers of the `Surface` enum in utils/surfaces.ts) */
-export const ROAD_SURFACE = { asphalt: 2, setts: 3 } as const;
+export const ROAD_SURFACE = { asphalt: 2, setts: 7 } as const;
 
 export const F_SETTS = 1;
 /** Among houses: no ditch, narrow verge, level with the gardens */
