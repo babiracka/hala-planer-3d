@@ -1,8 +1,8 @@
-import { GESTURES, startGesture } from './playerMoves';
+import { WHEEL_GESTURES, startGesture } from './playerMoves';
 
 /**
  * State of the gesture wheel, shared by the walkthrough controller (key + mouse) and the
- * overlay (drawing + touch). `selected` = index into GESTURES, -1 = nothing (cancels).
+ * overlay (drawing + touch). `selected` = index into WHEEL_GESTURES, -1 = nothing (cancels).
  */
 
 export interface WheelState {
@@ -47,7 +47,7 @@ export function openWheel(touch = false): void {
 function select(): void {
   let selected = -1;
   if (Math.hypot(vx, vy) >= DEAD_ZONE) {
-    const n = GESTURES.length;
+    const n = WHEEL_GESTURES.length;
     selected = ((Math.round((Math.atan2(vx, -vy) / (Math.PI * 2)) * n) % n) + n) % n;
   }
   if (selected !== state.selected) set({ ...state, selected });
@@ -76,5 +76,5 @@ export function closeWheel(commit: boolean): void {
   if (!state.open) return;
   const { selected } = state;
   set(CLOSED);
-  if (commit && selected >= 0) startGesture(GESTURES[selected].id);
+  if (commit && selected >= 0) startGesture(WHEEL_GESTURES[selected].id);
 }

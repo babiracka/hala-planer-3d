@@ -2,19 +2,19 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUp, ChevronsDown, Hand } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { closeWheel, getWheel, openWheel, pointWheel, subscribeWheel } from '../../utils/gestureWheel';
-import { askJump, GESTURES, localMoves } from '../../utils/playerMoves';
+import { askJump, WHEEL_GESTURES, localMoves } from '../../utils/playerMoves';
 import './OnFootControls.css';
 
 const R_OUT = 178;
 const R_IN = 66;
 const R_ICON = 124;
-const STEP = (Math.PI * 2) / GESTURES.length;
+const STEP = (Math.PI * 2) / WHEEL_GESTURES.length;
 /** Finger travel (px) that turns a tap on the button into "hold and slide" */
 const SLIDE = 14;
 
 const at = (r: number, a: number): string => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
 
-const SEGMENTS = GESTURES.map((_, i) => {
+const SEGMENTS = WHEEL_GESTURES.map((_, i) => {
   const a0 = (i - 0.5) * STEP + 0.015;
   const a1 = (i + 0.5) * STEP - 0.015;
   return `M${at(R_IN, a0)} L${at(R_OUT, a0)} A${R_OUT} ${R_OUT} 0 0 1 ${at(R_OUT, a1)} L${at(R_IN, a1)} A${R_IN} ${R_IN} 0 0 0 ${at(R_IN, a0)}Z`;
@@ -24,7 +24,7 @@ const GestureWheel: React.FC = () => {
   const { open, touch, selected } = useSyncExternalStore(subscribeWheel, getWheel);
   const padHints = usePadHints();
   if (!open) return null;
-  const chosen = selected >= 0 ? GESTURES[selected] : null;
+  const chosen = selected >= 0 ? WHEEL_GESTURES[selected] : null;
   return (
     <div
       className={`gesture-wheel ${touch ? 'touch' : ''}`}
@@ -37,7 +37,7 @@ const GestureWheel: React.FC = () => {
     >
       <svg viewBox="-190 -190 380 380">
         <circle className="hub" r={R_IN - 5} />
-        {GESTURES.map((g, i) => {
+        {WHEEL_GESTURES.map((g, i) => {
           const a = i * STEP;
           return (
             <g key={g.id} className={i === selected ? 'segment selected' : 'segment'}>

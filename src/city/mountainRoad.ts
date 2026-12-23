@@ -293,6 +293,17 @@ export class RoadIndex {
     return this.road.flags[i] & F_SETTS ? ROAD_SURFACE.setts : ROAD_SURFACE.asphalt;
   }
 
+  /** Between the verge and the far lip of a ditch */
+  inDitch(x: number, z: number): boolean {
+    const { i, d } = this.locate(x, z);
+    if (i < 0) return false;
+    const { half, edge, flags } = this.road;
+    const s = d < 0 ? 0 : 1;
+    const from = half[i] + VERGE;
+    const w = Math.abs(d);
+    return (flags[i] & (s ? F_DITCH_R : F_DITCH_L)) !== 0 && edge[i * 2 + s] > from + DITCH.end + 0.5 && w > from && w < from + DITCH.end;
+  }
+
   /**
    * Hillside beside the road: `natural` cut back or filled up to every stretch within reach. Legs of a hairpin
    * too close for both slopes share the difference by distance (a steep bank or a wall).
