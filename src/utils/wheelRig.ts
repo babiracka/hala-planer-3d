@@ -339,6 +339,8 @@ export interface WheelRig {
   wheelbase: number;
   /** Front hub-to-hub distance (m) */
   frontTrack: number;
+  /** Share of the steering angle the wheels are drawn with (tuning: a slammed or wide car shows less) */
+  steerScale: number;
 }
 
 const DEFAULT_OFFSETS: WheelStaticOffsets = { camber: 0, toe: 0, track: 0, hubY: 0, radiusScale: 1 };
@@ -400,6 +402,7 @@ export function createWheelRig(root: THREE.Group, zones: WheelZone[]): WheelRig 
     wheels,
     wheelbase: Math.max(0.5, front - rear),
     frontTrack: Math.max(0.5, Math.abs(zones[3].cx - zones[2].cx)),
+    steerScale: 1,
   };
   root.userData.wheelRig = rig;
   if (import.meta.env.DEV) registerDevRig(rig);
