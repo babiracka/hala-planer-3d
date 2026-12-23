@@ -5,7 +5,7 @@ import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { clampLamps, hitsLamp } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
-import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -19,7 +19,7 @@ import { BUMP_SIZE, bumpHeight, DECK_SIZE, deckHeight, deckOffset, R_BUILDING, R
  *
  * Two levels over one point: see level.ts. The S67 (s67.ts) runs above all of it.
  */
-type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps'>;
+type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems'>;
 
 const R_ASPHALT = 2;
 const HALF = TILE_SIZE / 2;
@@ -99,6 +99,12 @@ function bumpOn(t: Ground, lx: number, lz: number, h: number): number {
   return up;
 }
 
+/** The same with raised pavements, for a point on the terrain; `r` = its raster value */
+function groundLift(t: Ground, lx: number, lz: number, h: number, r: number): number {
+  const kerb = r & R_KERB ? liftAt(t.kerbs, t.kerbStart, t.kerbItems, lx, lz) : 0;
+  return r & R_BUMP ? Math.max(kerb, bumpOn(t, lx, lz, h)) : kerb;
+}
+
 /** Height of the speed bump under a point (m), 0 = there is none */
 export function cityBumpAt(x: number, z: number): number {
   if (isOnSite(x, z)) return 0;
@@ -107,6 +113,16 @@ export function cityBumpAt(x: number, z: number): number {
   const t = tiles.get(tileKey(ix, iz));
   if (!t || !(rasterAt(x, z) & R_BUMP)) return 0;
   return bumpOn(t, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE, levelAt(x, z));
+}
+
+/** How far the pavement under a point is raised off the terrain (m); 0 on bridges */
+export function cityKerbAt(x: number, z: number): number {
+  const r = rasterAt(x, z);
+  if (!(r & R_KERB) || r & R_DECK) return 0;
+  const ix = Math.floor(x / TILE_SIZE);
+  const iz = Math.floor(z / TILE_SIZE);
+  const t = tiles.get(tileKey(ix, iz));
+  return t ? liftAt(t.kerbs, t.kerbStart, t.kerbItems, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE) : 0;
 }
 
 /** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
@@ -126,7 +142,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   let h = ground;
   let off = 1;
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
-  if (!(r & R_DECK)) return r & R_BUMP ? h + bumpOn(t, lx, lz, h) : h;
+  if (!(r & R_DECK)) return h + groundLift(t, lx, lz, h, r);
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
@@ -138,7 +154,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
     off = deckOffset;
     onDeck = t.decks[o + 7];
   }
-  return r & R_BUMP ? h + bumpOn(t, lx, lz, h) : h;
+  return h + groundLift(t, lx, lz, h, onDeck < 0 ? r : r & ~R_KERB);
 }
 
 /**
@@ -322,14 +338,14 @@ export function findCityRoad(x: number, z: number, width: number, length: number
       const a = (i / n) * Math.PI * 2;
       const px = x + Math.cos(a) * r;
       const pz = z + Math.sin(a) * r;
-      if (rasterAt(px, pz) !== R_ASPHALT) continue;
+      if ((rasterAt(px, pz) & ~R_KERB) !== R_ASPHALT) continue;
       // Along the street: the heading in which it goes on the longest
       let best = 0;
       let rotY = 0;
       for (let k = 0; k < 12; k++) {
         const h = (k / 12) * Math.PI;
         let run = 0;
-        for (const s of [1, -1]) for (let d = 1; d <= 24 && rasterAt(px + Math.sin(h) * d * s, pz + Math.cos(h) * d * s) === R_ASPHALT; d++) run++;
+        for (const s of [1, -1]) for (let d = 1; d <= 24 && (rasterAt(px + Math.sin(h) * d * s, pz + Math.cos(h) * d * s) & ~R_KERB) === R_ASPHALT; d++) run++;
         if (run > best) { best = run; rotY = h; }
       }
       if (best >= 12 && !hitsCityWall(px, pz, rotY, width + 0.6, length + 1)) return { x: px, z: pz, rotY };

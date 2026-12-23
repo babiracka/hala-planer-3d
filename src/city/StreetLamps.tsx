@@ -12,7 +12,7 @@ import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { bumpCar } from '../utils/playerKnockdown';
 import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
-import { cityHeightAt } from './cityWorld';
+import { cityHeightAt, cityKerbAt } from './cityWorld';
 import { LAMP, LAMP_SIZE } from './lampFormat';
 import { fallen, fellLamps, lampsMove, lampsReady, leanOf, loadLamps, raiseLamps, someLamp, type MovingCar } from './lampPosts';
 
@@ -132,9 +132,11 @@ function layOut(ms: Meshes, v: View): void {
   const reach = v.night ? v.far : Math.min(v.far, POSTS);
   const posts = v.mobile ? POSTS_MOBILE : POSTS;
   someLamp(v.x - reach, v.z - reach, v.x + reach, v.z + reach, (l, i) => {
-    const [x, z, y, yaw, kind] = [l[i], l[i + 1], l[i + 2] - HALL_ELEVATION, l[i + 3], l[i + 4]];
+    const [x, z, yaw, kind] = [l[i], l[i + 1], l[i + 3], l[i + 4]];
     const d = Math.hypot(x - v.x, z - v.z);
     if (d > reach || halos >= MAX) return halos >= MAX;
+    // The file knows the terrain and the bridges, not the raised pavements
+    const y = l[i + 2] - HALL_ELEVATION + cityKerbAt(x, z);
     const { height, arm } = LAMP_SIZE[kind];
     const [dx, dz] = [Math.sin(yaw), Math.cos(yaw)];
     const lean = leanOf(x, z, v.now);

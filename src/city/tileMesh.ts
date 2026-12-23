@@ -3,6 +3,7 @@ import {
   AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
+import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 
 /**
  * City tile -> vertex arrays, 1 m surface raster and collision walls. Pure functions, run in the tile worker.
@@ -36,6 +37,8 @@ export const R_BUILDING = 0x80;
 export const R_DECK = 0x40;
 /** A speed bump is about here */
 export const R_BUMP = 0x20;
+/** A raised pavement is near: ask `kerbLift` */
+export const R_KERB = 0x10;
 const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCLE_PATH, R_SIDEWALK] = [1, 2, 3, 4, 7, 8, 9, 10];
 /** Streets and pavements: no bridge pillars on them, and houses turn their front to them */
 const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
@@ -74,6 +77,10 @@ export interface TileResult {
   deckItems: Uint16Array;
   /** BUMP_SIZE numbers per speed bump: x, z, direction of the street dx, dz, half width, length, kind, height of the street there */
   bumps: Float32Array;
+  /** Raised pavements, KERB_SIZE numbers per piece (kerbs.ts), and a KERB_CELLS grid of lists of them */
+  kerbs: Float32Array;
+  kerbStart: Uint32Array;
+  kerbItems: Uint16Array;
   /** Terrain grid, see tileFormat.ts */
   heights: Float32Array;
   /** Height at which the meshes and trees are to be placed: in the mountains 16-bit vertices would not reach. The rest of the numbers here has it added already */
@@ -85,6 +92,8 @@ export const DECK_SIZE = 8;
 export const BUMP_SIZE = 8;
 export const WALL_CELLS = 20;
 export const WALL_CELL = TILE_SIZE / WALL_CELLS;
+/** Cells along a tile's side to find raised pavements by */
+export const KERB_CELLS = 50;
 const HALF = TILE_SIZE / 2;
 
 /** Nodes along a side of a terrain grid: HEIGHT_N in the city, more in the mountains */
@@ -233,6 +242,9 @@ class Builder {
    */
   axis: readonly [x: number, z: number, dx: number, dz: number, half: number] | null = null;
 
+  /** What lies on the terrain here is this much higher (m) */
+  raise: ((x: number, z: number) => number) | null = null;
+
   /** Starts a new surface: its pieces share vertices */
   surface(): void { this.from = this.n; }
 
@@ -253,7 +265,7 @@ class Builder {
       u = (z - az) * dx - (x - ax) * dz;
       v = half < 0 ? (x - ax) * dx + (z - az) * dz : half;
     }
-    return (this.seen[slot] = this.vert(x, terrainAt(h, x, z), z, -gx / l, 1 / l, -gz / l, c, 1, u, v));
+    return (this.seen[slot] = this.vert(x, terrainAt(h, x, z) + (this.raise ? this.raise(x, z) : 0), z, -gx / l, 1 / l, -gz / l, c, 1, u, v));
   }
 
   /** Triangle laid on the terrain: cut along the grid, and to the tile */
@@ -261,15 +273,33 @@ class Builder {
     const turn = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
     if (Math.abs(turn) < 1e-5) return;
     if (turn > 0) [bx, bz, cx, cz] = [cx, cz, bx, bz];
-    const last = gridSize(this.heights) - 2;
-    const S = TILE_SIZE / (last + 1);
-    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + HALF) / S));
-    const i1 = Math.min(last, Math.floor((Math.max(ax, bx, cx) + HALF - 1e-6) / S));
     const { a } = this;
     a[0] = ax; a[1] = az; a[2] = bx; a[3] = bz; a[4] = cx; a[5] = cz;
+    this.cut(3, Math.min(ax, bx, cx), Math.max(ax, bx, cx), color);
+  }
+
+  /** The same for a convex polygon of n points, whichever way round */
+  drapePolygon(p: ArrayLike<number>, n: number, color: RGB): void {
+    let area = 0;
+    let [x0, x1] = [Infinity, -Infinity];
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      area += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1];
+      x0 = Math.min(x0, p[i * 2]);
+      x1 = Math.max(x1, p[i * 2]);
+    }
+    if (Math.abs(area) < 1e-3) return;
+    for (let i = 0; i < n; i++) { const k = area > 0 ? n - 1 - i : i; this.a[i * 2] = p[k * 2]; this.a[i * 2 + 1] = p[k * 2 + 1]; }
+    this.cut(n, x0, x1, color);
+  }
+
+  private cut(count: number, x0: number, x1: number, color: RGB): void {
+    const last = gridSize(this.heights) - 2;
+    const S = TILE_SIZE / (last + 1);
+    const i0 = Math.max(0, Math.floor((x0 + HALF) / S));
+    const i1 = Math.min(last, Math.floor((x1 + HALF - 1e-6) / S));
     for (let i = i0; i <= i1; i++) {
       const x0 = i * S - HALF;
-      let n = clip(a, 3, 1, 0, -x0, this.b);
+      let n = clip(this.a, count, 1, 0, -x0, this.b);
       n = clip(this.b, n, -1, 0, x0 + S, this.c);
       if (n < 3) continue;
       let lo = Infinity;
@@ -563,7 +593,7 @@ function paintMarkings(b: Builder, lines: TileLine[]): number[] {
 // --- raster -----------------------------------------------------------------
 const N = TILE_SIZE;
 
-function fillPolygon(out: Uint8Array, rings: Ring[], value: number, or = false): void {
+function fillPolygon(out: Uint8Array | Int16Array, rings: Ring[], value: number, or = false): void {
   let z0 = Infinity;
   let z1 = -Infinity;
   for (let i = 1; i < rings[0].length; i += 2) { z0 = Math.min(z0, rings[0][i]); z1 = Math.max(z1, rings[0][i]); }
@@ -994,17 +1024,17 @@ function drawBump(b: Builder, bumps: Float32Array, i: number, base: (x: number, 
   b.style = PLAIN;
 }
 
-/** Lists boxes (4 numbers of every `size`) in the cells of a WALL_CELLS grid they touch */
-function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => number): { start: Uint32Array; items: Uint16Array } {
-  const cells: number[][] = Array.from({ length: WALL_CELLS * WALL_CELLS }, () => []);
-  const at = (v: number) => Math.max(0, Math.min(WALL_CELLS - 1, Math.floor((v + HALF) / WALL_CELL)));
+/** Lists boxes (4 numbers of every `size`) in the cells of a grid they touch */
+function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => number, side = WALL_CELLS): { start: Uint32Array; items: Uint16Array } {
+  const cells: number[][] = Array.from({ length: side * side }, () => []);
+  const at = (v: number) => Math.max(0, Math.min(side - 1, Math.floor(((v + HALF) * side) / TILE_SIZE)));
   for (let i = 0; i < items.length / size; i++) {
     const o = i * size;
     const r = pad(o);
     const [x0, x1] = [Math.min(items[o], items[o + 2]) - r, Math.max(items[o], items[o + 2]) + r];
     const [z0, z1] = [Math.min(items[o + 1], items[o + 3]) - r, Math.max(items[o + 1], items[o + 3]) + r];
     if (x1 < -HALF || x0 > HALF || z1 < -HALF || z0 > HALF) continue;
-    for (let cz = at(z0); cz <= at(z1); cz++) for (let cx = at(x0); cx <= at(x1); cx++) cells[cz * WALL_CELLS + cx].push(i);
+    for (let cz = at(z0); cz <= at(z1); cz++) for (let cx = at(x0); cx <= at(x1); cx++) cells[cz * side + cx].push(i);
   }
   const start = new Uint32Array(cells.length + 1);
   cells.forEach((c, i) => (start[i + 1] = start[i] + c.length));
@@ -1103,6 +1133,122 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, raster: Uint8A
   else if (d.flags & L_MARKED && d.pave !== PAVE.setts) for (let i = 0; i < d.y.length - 1; i += 2) strip(i, i + 1, 0.16, 0, PAINT);
 }
 
+// --- raised pavements ---------------------------------------------------------
+/** How far a raised pavement lifts a point of the tile off the terrain (m) */
+export function liftAt(kerbs: Float32Array, start: Uint32Array, items: Uint16Array, x: number, z: number): number {
+  if (!kerbs.length) return 0;
+  const cell = (v: number) => Math.max(0, Math.min(KERB_CELLS - 1, Math.floor(((v + HALF) * KERB_CELLS) / TILE_SIZE)));
+  const c = cell(z) * KERB_CELLS + cell(x);
+  let up = 0;
+  for (let i = start[c]; i < start[c + 1]; i++) up = Math.max(up, kerbLift(kerbs, items[i] * KERB_SIZE, x, z));
+  return up;
+}
+
+const FACE = hex('a8a49b');
+/** Width of the kerbstone (m) */
+const STONE = 0.2;
+
+/** Lays the ground beside the streets once more, higher: verges, the pavements on them, the kerbstones */
+function drawRaised(b: Builder, tile: CityTile, kerbs: Float32Array, grid: { start: Uint32Array; items: Uint16Array }, areaAt: (x: number, z: number) => number, meadow: RGB): void {
+  if (!kerbs.length) return;
+  b.raise = (x, z) => liftAt(kerbs, grid.start, grid.items, x, z);
+  const [p, q] = [new Float64Array(32), new Float64Array(32)];
+  /** The four-cornered part of a piece between two distances from the road; clockwise or not, it is convex */
+  const part = (i: number, a0: number, a1: number, b0: number, b1: number): number[] => {
+    const [ax, az, bx, bz, mx, mz, nx, nz] = kerbs.subarray(i, i + 8);
+    return [ax + mx * a0, az + mz * a0, bx + nx * b0, bz + nz * b0, bx + nx * b1, bz + nz * b1, ax + mx * a1, az + mz * a1];
+  };
+  const lay = (r: number[], c: RGB) => b.drapePolygon(r, 4, c);
+  const parts: number[][] = [];
+  b.surface();
+  for (let i = 0; i < kerbs.length; i += KERB_SIZE) {
+    const [wa, wb] = [kerbs[i + 8], kerbs[i + 9]];
+    for (const [a0, a1, b0, b1, probe] of [[0, wa, 0, wb, 0.4], [wa, wa + KERB_BACK, wb, wb + KERB_BACK, (wa + wb) / 2 + 0.5]]) {
+      const r = part(i, a0, a1, b0, b1);
+      parts.push(r);
+      const [mx, mz] = [(kerbs[i + 4] + kerbs[i + 6]) / 2, (kerbs[i + 5] + kerbs[i + 7]) / 2];
+      const id = areaAt((kerbs[i] + kerbs[i + 2]) / 2 + mx * probe, (kerbs[i + 1] + kerbs[i + 3]) / 2 + mz * probe);
+      const a = id < 0 ? null : tile.areas[id];
+      b.style = PLAIN - (a ? AREA_LAYER[a.kind] ?? LAYER.none : LAYER.grass);
+      lay(r, !a ? meadow : a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    }
+  }
+  // Pavements and paths, cut to those parts
+  const boxes = new Float32Array(parts.length * 4);
+  parts.forEach((r, i) => boxes.set([Math.min(r[0], r[2], r[4], r[6]), Math.min(r[1], r[3], r[5], r[7]), Math.max(r[0], r[2], r[4], r[6]), Math.max(r[1], r[3], r[5], r[7])], i * 4));
+  const near = bucket(boxes, 4, () => 0, KERB_CELLS);
+  const cell = (v: number) => Math.max(0, Math.min(KERB_CELLS - 1, Math.floor(((v + HALF) * KERB_CELLS) / TILE_SIZE)));
+  const done = new Int32Array(parts.length).fill(-1);
+  let turn = 0;
+  for (const l of tile.lines) {
+    if (l.kind < LINE.path || l.kind > LINE.cycleway) continue;
+    const [color, layer] = lineLook(l);
+    const e = edges(l.pts, l.width, 0);
+    b.style = PLAIN - layer;
+    for (let i = 6; i < e.length; i += 6) {
+      const s = [e[i - 6], e[i - 5], e[i - 4], e[i - 3], e[i + 2], e[i + 3], e[i], e[i + 1]];
+      const [x0, z0, x1, z1] = [Math.min(s[0], s[2], s[4], s[6]), Math.min(s[1], s[3], s[5], s[7]), Math.max(s[0], s[2], s[4], s[6]), Math.max(s[1], s[3], s[5], s[7])];
+      if (x1 < -HALF || x0 > HALF || z1 < -HALF || z0 > HALF) continue;
+      turn++;
+      const k = i / 3 - 2;
+      const [dx, dz] = [l.pts[k + 2] - l.pts[k], l.pts[k + 3] - l.pts[k + 1]];
+      const len = Math.hypot(dx, dz) || 1;
+      b.axis = layer === LAYER.walk ? [l.pts[k], l.pts[k + 1], dx / len, dz / len, -1] : null;
+      b.surface();
+      for (let cz = cell(z0); cz <= cell(z1); cz++) for (let cx = cell(x0); cx <= cell(x1); cx++) {
+        const c = cz * KERB_CELLS + cx;
+        for (let n = near.start[c]; n < near.start[c + 1]; n++) {
+          const o = near.items[n];
+          if (done[o] === turn || boxes[o * 4] > x1 || boxes[o * 4 + 2] < x0 || boxes[o * 4 + 1] > z1 || boxes[o * 4 + 3] < z0) continue;
+          done[o] = turn;
+          let [from, to] = [p, q];
+          from.set(s);
+          let m = 4;
+          const r = parts[o];
+          for (let v = 0; v < 8 && m > 2; v += 2) {
+            const w = (v + 2) % 8;
+            const [ex, ez] = [r[w] - r[v], r[w + 1] - r[v + 1]];
+            if (ex * ex + ez * ez < 1e-6) continue;
+            m = clip(from, m, -ez, ex, ez * r[v] - ex * r[v + 1], to);
+            [from, to] = [to, from];
+          }
+          if (m > 2) b.drapePolygon(from, m, color);
+        }
+      }
+    }
+  }
+  // Kerbstones last: the top, then the face towards the street
+  b.style = PLAIN - LAYER.kerb;
+  for (let i = 0; i < kerbs.length; i += KERB_SIZE) {
+    const [ax, az, bx, bz] = kerbs.subarray(i, i + 4);
+    const len = Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bx - ax) / len, (bz - az) / len];
+    b.axis = [ax + dz * 0.5, az - dx * 0.5, dx, dz, 0.3]; // reads as a place well on the stone, see paveTexture.ts
+    b.surface();
+    lay(part(i, 0, STONE, 0, STONE), KERB);
+  }
+  b.axis = null;
+  for (let i = 0; i < kerbs.length; i += KERB_SIZE) {
+    const [ax, az, bx, bz] = kerbs.subarray(i, i + 4);
+    const len = Math.hypot(bx - ax, bz - az);
+    const [nx, nz] = [(bz - az) / len, -(bx - ax) / len];
+    // Along the folds of the terrain
+    const n = Math.max(1, Math.ceil(len / 6));
+    let last = -1;
+    for (let k = 0; k <= n; k++) {
+      const [x, z] = [ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n];
+      if (Math.abs(x) > HALF || Math.abs(z) > HALF) { last = -1; continue; }
+      const y = terrainAt(b.heights, x, z);
+      const low = b.vert(x, y, z, nx, 0, nz, FACE, 1, 0.5, 0.3);
+      b.vert(x, y + b.raise(x, z), z, nx, 0, nz, FACE, 1, 0.5, 0.3);
+      if (last >= 0) b.quad(last, last + 1, low + 1, low);
+      last = low;
+    }
+  }
+  b.style = PLAIN;
+  b.raise = null;
+}
+
 // --- the whole tile ---------------------------------------------------------
 export function buildTile(tile: CityTile): TileResult {
   const { heights } = tile;
@@ -1120,6 +1266,8 @@ export function buildTile(tile: CityTile): TileResult {
   if (tile.base) base.skirt(ground);
   // Water stays level: it lies on the lowest ground around, and banks rise out of it
   const level = heights.slice();
+  // Which ground area is on top, for what is laid over it once more
+  const topArea = new Int16Array(N * N).fill(-1);
   const gn = gridSize(heights);
   for (let i = 0; i < gn; i++) {
     for (let j = 0; j < gn; j++) {
@@ -1128,7 +1276,7 @@ export function buildTile(tile: CityTile): TileResult {
       level[i * gn + j] = v;
     }
   }
-  for (const a of tile.areas) {
+  for (const [k, a] of tile.areas.entries()) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
     over.style = PLAIN - (AREA_LAYER[a.kind] ?? LAYER.none);
@@ -1136,21 +1284,22 @@ export function buildTile(tile: CityTile): TileResult {
     over.style = PLAIN;
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
+    fillPolygon(topArea, a.rings, k);
   }
   for (let i = 0; i < raster.length; i++) {
     if (raster[i] !== R_WATER) continue;
     const [x, z] = [(i % N) + 0.5 - HALF, Math.floor(i / N) + 0.5 - HALF];
     if (terrainAt(heights, x, z) - terrainAt(level, x, z) > 0.4) raster[i] = R_GRASS;
   }
-  // Kerbs go over the pavements and under all streets, so that side streets stay open. They do not reach the wheels
-  let kerbs = false;
+  // Kerbs go over the pavements and under all streets, so that side streets stay open. Where the pavement is raised (`drawRaised`), it hides them
+  let painted = false;
   const drawKerbs = () => {
-    kerbs = true;
+    painted = true;
     over.style = PLAIN - LAYER.kerb;
     for (const l of tile.lines) if (l.flags & L_KERB) ribbon(over, l.pts, l.width + 0.5, KERB, false, 0, l.width / 2);
   };
   for (const l of tile.lines) {
-    if (!kerbs && l.kind > LINE.cycleway) drawKerbs();
+    if (!painted && l.kind > LINE.cycleway) drawKerbs();
     if (l.kind === LINE.stream) { ribbon(over, l.pts, l.width, AREA_COLOR[AREA.water], false); continue; }
     if (l.kind === LINE.rail || l.kind === LINE.tram) {
       if (l.kind === LINE.rail) { ribbon(over, l.pts, l.width, BALLAST, false); paintLine(raster, l.pts, l.width / 2, R_GRAVEL); }
@@ -1210,6 +1359,15 @@ export function buildTile(tile: CityTile): TileResult {
     drawBump(solid, bumps, k * BUMP_SIZE, street, zebra);
   });
 
+  // Raised pavements lie over everything painted so far. Bridges and the hall's own map stay as they are
+  const areaAt = (x: number, z: number) => (Math.abs(x) < HALF && Math.abs(z) < HALF ? topArea[Math.floor(z + HALF) * N + Math.floor(x + HALF)] : -1);
+  const kerbs = raisePavements(tile, edges, (x, z) => {
+    if (Math.abs(x) >= HALF || Math.abs(z) >= HALF) return false;
+    return (raster[Math.floor(z + HALF) * N + Math.floor(x + HALF)] & R_DECK) !== 0 || !tile.cells.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  }, areaAt);
+  const kerbGrid = bucket(kerbs, KERB_SIZE, (i) => Math.max(kerbs[i + 8], kerbs[i + 9]) + KERB_BACK + 0.5, KERB_CELLS);
+  drawRaised(over, tile, kerbs, kerbGrid, areaAt, ground);
+
   for (const h of tile.buildings) {
     if (h.flags & (B_RAISED | B_SHELL)) continue;
     fillPolygon(raster, h.rings, R_BUILDING, true);
@@ -1246,10 +1404,15 @@ export function buildTile(tile: CityTile): TileResult {
   const trees = new Float32Array(tile.trees.length * 2);
   for (let i = 0; i < tile.trees.length; i += 2) {
     const [x, z] = [tile.trees[i], tile.trees[i + 1]];
-    const y = terrainAt(heights, x, z);
+    const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z);
     trees.set([x, y, z, 0.75 + (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * 0.6], i * 2);
     wall(x - 0.22, z, x + 0.22, z, y - 1, y + 3);
     wall(x, z - 0.22, x, z + 0.22, y - 1, y + 3);
+  }
+  for (let i = 0; i < kerbs.length; i += KERB_SIZE) {
+    const w = Math.max(kerbs[i + 8], kerbs[i + 9]) + KERB_BACK;
+    const [mx, mz] = [((kerbs[i + 4] + kerbs[i + 6]) * w) / 4, ((kerbs[i + 5] + kerbs[i + 7]) * w) / 4];
+    paintLine(raster, [kerbs[i] + mx, kerbs[i + 1] + mz, kerbs[i + 2] + mx, kerbs[i + 3] + mz], w / 2 + 1.1, R_KERB, 'or');
   }
   const wallGrid = bucket(walls, 4, () => 0);
   // Meshes are done; physics works with heights above the hall
@@ -1263,6 +1426,6 @@ export function buildTile(tile: CityTile): TileResult {
   return {
     base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
-    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, buildingCount: count,
+    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, buildingCount: count,
   };
 }
