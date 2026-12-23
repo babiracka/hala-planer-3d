@@ -61,6 +61,7 @@ export function isCityOpen(x: number, z: number): boolean {
 /** Is everything within `r` of a point known: loaded, outside the city or on the hand-made maps? */
 export function isCityReady(x: number, z: number, r: number): boolean {
   if (KEPT_RECTS.some(([x0, z0, x1, z1]) => x - r >= x0 && x + r <= x1 && z - r >= z0 && z + r <= z1)) return true;
+  if (!areaAt(x, z)) return true;
   const index = indexAt(x, z);
   if (!index) return false;
   for (let ix = Math.floor((x - r) / TILE_SIZE); ix <= Math.floor((x + r) / TILE_SIZE); ix++) {
