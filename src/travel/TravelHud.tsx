@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Bus, Lock, Map as MapIcon, Search, Star, TramFront, X } from 'lucide-react';
+import { Bus, Lock, Map as MapIcon, Search, Star, TrainFront, TramFront, X } from 'lucide-react';
 import { progressVersion, subscribeProgress } from '../discovery/progress';
 import type { RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -9,7 +9,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { getTrackTimerSnapshot } from '../utils/trackTimer';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { showCityNotice } from '../city/cityNotice';
-import { isStopOpen, lockedCount, matchesStop, nearestPost, PLACES, stopAt, stopColor, STOPS, TRAM, type Stop } from './stops';
+import { isStopOpen, lockedCount, matchesStop, nearestPost, PLACES, stopAt, stopColor, STOPS, TRAIN, TRAM, type Stop } from './stops';
 import { teleportBlock } from './teleport';
 import { cancelTravel, canOpenTravel, getTravel, setTravel, subscribeTravel, travelTo } from './travel';
 import './travel.css';
@@ -37,7 +37,7 @@ const isTyping = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
 export const StopIcon: React.FC<{ stop: Stop }> = ({ stop }) => {
-  const Icon = stop.kind === 0 ? Star : stop.kind & TRAM ? TramFront : Bus;
+  const Icon = stop.kind === 0 ? Star : stop.kind === TRAIN ? TrainFront : stop.kind & TRAM ? TramFront : Bus;
   return <i className="travel-icon" style={{ background: stopColor(stop) }}><Icon size={15} /></i>;
 };
 
@@ -199,7 +199,7 @@ const TravelList: React.FC<{ at: Stop; localPeerId: string | null; onOpenMap: ()
         <div className="travel-tools">
           <label>
             <Search size={16} />
-            <input type="search" value={query} placeholder="Szukaj przystanku" aria-label="Szukaj przystanku"
+            <input type="search" value={query} placeholder="Szukaj przystanku lub dworca" aria-label="Szukaj przystanku lub dworca"
               // A phone would cover the list with its keyboard
               autoFocus={!window.matchMedia?.('(pointer: coarse)').matches}
               onChange={(e) => { setQuery(e.target.value); setPicked(0); }} />
@@ -216,7 +216,7 @@ const TravelList: React.FC<{ at: Stop; localPeerId: string | null; onOpenMap: ()
               </button>
             </li>
           ))}
-          {!stops.length && <li className="travel-note">Brak odkrytego przystanku o tej nazwie</li>}
+          {!stops.length && <li className="travel-note">Brak odkrytego przystanku ani dworca o tej nazwie</li>}
           {total > stops.length && <li className="travel-note">I jeszcze {total - stops.length}. Wpisz nazwę, aby je znaleźć</li>}
         </ul>
         {locked > 0 && <footer><Lock size={14} />Nieodkryte przystanki: {locked}. Odwiedź nowe miejsca, aby je odblokować</footer>}
