@@ -62,6 +62,7 @@ import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
+import { filterMouse } from '../utils/mouseFilter';
 import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
@@ -1355,15 +1356,19 @@ const WalkthroughController: React.FC<{
       if (getWheel().open || getGestureEye()) {
         lastMouse.current = { x: e.clientX, y: e.clientY };
         if (!getWheel().open || getWheel().touch) return;
-        if (isLocked.current) nudgeWheel(e.movementX, e.movementY);
-        else pointWheel(e.clientX, e.clientY);
+        if (isLocked.current) {
+          const move = filterMouse(e.movementX, e.movementY);
+          if (move) nudgeWheel(move.dx, move.dy);
+        } else pointWheel(e.clientX, e.clientY);
         return;
       }
       let dx = 0;
       let dy = 0;
       if (isLocked.current) {
-        dx = e.movementX * 0.0022;
-        dy = e.movementY * 0.0022;
+        const move = filterMouse(e.movementX, e.movementY);
+        if (!move) return;
+        dx = move.dx * 0.0022;
+        dy = move.dy * 0.0022;
       } else if (isDragging.current) {
         dx = (e.clientX - lastMouse.current.x) * 0.0032;
         dy = (e.clientY - lastMouse.current.y) * 0.0032;
