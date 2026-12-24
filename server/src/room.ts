@@ -12,8 +12,9 @@ import type { LiftMotionPacket, LiftStatePacket } from '../../src/utils/liftMoti
 import type { MultiplayerPlayer, WireMessage } from '../../src/utils/multiplayer';
 import { carTag, decodeEntries } from '../../src/utils/netCodec';
 import { StateRelay } from '../../src/utils/netRelay';
-import { decodeAck, MAX_IN_FLIGHT, PLACE_KEPT_MS, type JoinRequest, type ServerMessage } from '../../src/utils/roomProtocol';
+import { decodeAck, MAX_IN_FLIGHT, PLACE_KEPT_MS, type HallInfo, type JoinRequest, type ServerMessage } from '../../src/utils/roomProtocol';
 import type { SceneObject } from '../../src/types';
+import type { HallFile, HallState } from './halls';
 
 /**
  * One room: what the host does in a room without the server (multiplayer.ts), for players who are all guests.
@@ -122,12 +123,18 @@ export class Room {
   /** Brought back by the players after a restart of the server: the first one to come need not be the leader */
   private restored: boolean;
 
-  constructor(public readonly code: string, req: JoinRequest) {
-    const seed: Obj = isObj(req.seed) ? req.seed : {};
+  /** Kept on the disk (halls.ts) */
+  public hall = false;
+  /** Nobody was here for a while: the next one to come is told, once */
+  public away = false;
+
+  /** `saved`: a hall from the disk, whatever the player thinks it looks like */
+  constructor(public readonly code: string, req: JoinRequest, saved: HallFile | null = null) {
+    const seed: Obj = saved ? { ...saved, rev: 0, damage: { cars: saved.damage } } : isObj(req.seed) ? req.seed : {};
     this.version = req.version;
     this.buildTime = req.buildTime;
     this.owner = req.clientId;
-    this.restored = !req.create;
+    this.restored = saved !== null || !req.create;
     this.objects = cleanObjects(seed.objects);
     this.rev = count(seed.rev) + 1;
     this.traffic = seed.traffic !== false;
@@ -140,10 +147,24 @@ export class Room {
     return this.players.length;
   }
 
+  /** For the disk. Cars being driven stand where they were last seen */
+  public state(): HallState {
+    const ids = new Set(this.objects.map((o) => o.id));
+    return {
+      objects: this.objects.map((o) => {
+        const pose = this.poses.get(o.id);
+        return pose ? { ...o, x: pose.x, z: pose.z, y: pose.y, rotationY: pose.rotY } : o;
+      }),
+      damage: Array.from(this.damage.values()).filter((d) => ids.has(d.carId)).map((d) => ({ ...d, impact: undefined })),
+      env: this.env,
+      traffic: this.traffic,
+    };
+  }
+
   // === Coming and going ===
 
-  /** False: refused, and told why. The connection may try again */
-  public join(ws: WebSocket, req: JoinRequest): boolean {
+  /** False: refused, and told why. The connection may try again. `existed`: the room was not made by this request */
+  public join(ws: WebSocket, req: JoinRequest, existed: boolean): boolean {
     if (req.version !== this.version) {
       // Same as when a host reloads to get a new version: the rest has to follow. Anybody else has to wait for them
       const upgrade = req.buildTime > this.buildTime && (this.players.length === 0 || req.clientId === this.owner);
@@ -163,7 +184,7 @@ export class Room {
       known.ws = ws;
       known.sent = known.acked = 0;
       old?.terminate();
-      this.sendTo(known, { type: 'welcome', peerId: known.info.peerId, resumed: true, got: known.got });
+      this.sendTo(known, { type: 'welcome', peerId: known.info.peerId, resumed: true, got: known.got, ...this.hallInfo(existed) });
       this.sendRoom(known, true);
       return true;
     }
@@ -199,11 +220,18 @@ export class Room {
     this.players.push(player);
     if (req.leader && this.restored) this.owner = req.clientId;
 
-    this.sendTo(player, { type: 'welcome', peerId: info.peerId, resumed: false, got: 0 });
+    this.sendTo(player, { type: 'welcome', peerId: info.peerId, resumed: false, got: 0, ...this.hallInfo(existed) });
     this.pickLeader();
     this.sendRoom(player, false);
     this.broadcastRoster(player);
     return true;
+  }
+
+  private hallInfo(existed: boolean): { hall?: HallInfo } {
+    if (!this.hall) return {};
+    const { away } = this;
+    this.away = false;
+    return { hall: { away, existed } };
   }
 
   /** The connection is gone. `abnormal`: nobody closed it, so the player may be back in a moment */

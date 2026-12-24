@@ -135,6 +135,7 @@ import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
 import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
+import { stepSlipstream } from '../utils/slipstream';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
@@ -2013,6 +2014,7 @@ const WalkthroughController: React.FC<{
         let stepX = ds.x;
         let stepZ = ds.z;
         setLineSpeed(Math.hypot(ds.vx, ds.vz));
+        stepSlipstream(ds, spec.length, remoteCarStatesRef?.current, dt);
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
