@@ -254,7 +254,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
 
       <nav className="world-map-places" aria-label="Miejsca">
         {!travelling && !editRace && (
-          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setStage(null); setMeets((on) => !on); }}>Niedzielny spot</button>
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setStage(null); setMeets((on) => !on); }}>Czwartkowy spot</button>
         )}
         {places.map((p) => (
           <button key={p.id} type="button" onClick={() => {
