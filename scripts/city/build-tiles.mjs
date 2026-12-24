@@ -206,6 +206,7 @@ function lineOf(t) {
     return { kind: LINE.stream, pave: 0, flags: 0, width: Math.min(8, num(t.width) || (t.waterway === 'stream' ? 1.6 : 4)) };
   }
   const link = /_link$/.test(t.highway ?? ''), kind = ROADS[(t.highway ?? '').replace('_link', '')];
+  // Tunnels under other streets: src/city/underpass.ts
   if (kind === undefined || t.area === 'yes' || (t.tunnel === 'yes' && num(t.layer) < 0) || num(t.level) > 0 || t.indoor === 'yes') return null;
   const one = t.oneway === 'yes' || t.junction === 'roundabout', lanes = num(t.lanes);
   let width = link ? 4.6 : WIDTH[kind];
