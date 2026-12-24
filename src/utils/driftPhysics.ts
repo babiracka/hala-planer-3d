@@ -684,12 +684,6 @@ export interface DriftCarState extends SuspensionState {
   pressSide: number;
   impactOtherId: string | null;
   impactKind: ImpactMaterial;
-  /** Vertical jump height above the road from speed bumps (m, 0..0.5) */
-  airHeight: number;
-  /** Vertical jump velocity (m/s) */
-  airVy: number;
-  /** Peak height reached during current jump (m) */
-  airPeakHeight: number;
   /** Cooldown before next speed-bump launch (s) */
   bumpCooldown: number;
   /** Underbody scrape intensity on speed bumps for lowered cars (0..1) */
@@ -747,9 +741,6 @@ export function createInitialDriftState(
     pressSide: 0,
     impactOtherId: null,
     impactKind: 'concrete',
-    airHeight: 0,
-    airVy: 0,
-    airPeakHeight: 0,
     bumpCooldown: 0,
     bumpScrape: 0,
     bumpLandingImpact: 0,
@@ -1639,6 +1630,14 @@ export function stepDriftPhysics(
           nextVz *= s;
         }
       }
+    }
+
+    // Wheels in the air push nothing: the car flies on as it left the road
+    if (ds.airborne) {
+      aFwd = aLat = 0;
+      nextVx = ds.vx;
+      nextVz = ds.vz;
+      omega = ds.yawRate;
     }
 
     settleLoads(ds, driftSpec, aFwd, aLat, subDt);

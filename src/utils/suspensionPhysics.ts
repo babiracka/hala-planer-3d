@@ -29,6 +29,28 @@ export interface SuspensionState {
   chassisY: number;
   chassisPitch: number;
   chassisRoll: number;
+  /** Wheels off the road: over a crest, an edge or a speed bump */
+  airborne: boolean;
+  /** Height of the wheels above the road (m) */
+  airHeight: number;
+  /** World vertical velocity of the car (m/s), on the ground that of the road under it */
+  airVy: number;
+  /** What the pose in the air adds to that of the road (rad); fades out after landing */
+  airPitch: number;
+  airRoll: number;
+  /** One-shot: how hard the wheels hit the road this frame (m/s) */
+  landingSpeed: number;
+  /** Height the car would have if it flew freely, minus the road (m); the springs reach down the first part of it */
+  airGap: number;
+  airDroop: number;
+  /** Tied to a trailer: hills do not lift it */
+  tied: boolean;
+  flightX: number;
+  flightZ: number;
+  flightRoadY: number;
+  flightRoadVy: number;
+  flightPitch: number;
+  flightRoll: number;
 }
 
 export interface SuspensionSpec {
@@ -43,6 +65,16 @@ export interface SuspensionSpec {
   /** Static squat/dive gain (rad per m/s^2 longitudinal accel) */
   pitchFactor: number;
 }
+
+const GRAVITY = 9.81;
+/** How far the springs push the wheels down before they leave the road (m) */
+const WHEEL_DROOP = 0.05;
+/** The road's vertical velocity is averaged over this time (s): a kerb or a seam of the terrain is no ramp */
+const ROAD_VY_TIME = 0.06;
+/** A bigger step up, a deeper drop (m) or a longer way in one frame (m) is a teleport */
+const FLIGHT_STEP_UP = 0.35;
+const FLIGHT_DROP = 3;
+const FLIGHT_JUMP = 6;
 
 export function createSuspensionState(): SuspensionState {
   return {
@@ -62,6 +94,21 @@ export function createSuspensionState(): SuspensionState {
     chassisY: 0,
     chassisPitch: 0,
     chassisRoll: 0,
+    airborne: false,
+    airHeight: 0,
+    airVy: 0,
+    airPitch: 0,
+    airRoll: 0,
+    landingSpeed: 0,
+    airGap: 0,
+    airDroop: WHEEL_DROOP,
+    tied: false,
+    flightX: NaN,
+    flightZ: NaN,
+    flightRoadY: 0,
+    flightRoadVy: 0,
+    flightPitch: 0,
+    flightRoll: 0,
   };
 }
 
@@ -76,6 +123,75 @@ export function resetSuspension(s: SuspensionState): void {
   s.roadPitchVel = 0;
   s.roadRollVel = 0;
   s.roadReady = false;
+  groundCar(s);
+}
+
+function groundCar(s: SuspensionState): void {
+  s.airborne = false;
+  s.airHeight = s.airVy = s.airPitch = s.airRoll = s.airGap = s.flightRoadVy = 0;
+  s.airDroop = WHEEL_DROOP;
+  s.flightX = NaN;
+}
+
+/** Throws the car up from the road at `vy` (m/s) relative to it, e.g. off a speed bump */
+export function launchCar(s: SuspensionState, vy: number): void {
+  s.airborne = true;
+  s.airGap = 0;
+  s.airDroop = 0;
+  s.airVy = s.flightRoadVy + vy;
+}
+
+/**
+ * The car keeps its vertical velocity; the road can only push it up. Where the road falls away faster
+ * than gravity pulls (a crest taken quickly), the wheels leave it.
+ */
+function stepFlight(s: SuspensionState, x: number, z: number, dt: number): void {
+  s.landingSpeed = 0;
+  if (dt <= 0) return;
+  const moved = Math.hypot(x - s.flightX, z - s.flightZ);
+  const rise = s.roadY - s.flightRoadY;
+  const lost = !(moved < FLIGHT_JUMP) || rise > FLIGHT_STEP_UP || rise < -FLIGHT_DROP;
+  if (lost) groundCar(s);
+  s.flightX = x;
+  s.flightZ = z;
+  s.flightRoadY = s.roadY;
+  if (lost) return;
+
+  s.flightRoadVy += (rise / dt - s.flightRoadVy) * (1 - Math.exp(-dt / ROAD_VY_TIME));
+  s.airVy -= GRAVITY * dt;
+  s.airGap += s.airVy * dt - rise;
+  // The bump itself still rises under a car it has just thrown up
+  if (s.airGap < 0 && s.airDroop === 0 && s.airVy > s.flightRoadVy) s.airGap = 0;
+  else if (s.airGap <= 0 || (s.tied && s.airDroop > 0)) {
+    if (s.airborne) s.landingSpeed = Math.max(0, s.flightRoadVy - s.airVy);
+    s.airborne = false;
+    s.airGap = 0;
+    s.airDroop = WHEEL_DROOP;
+    s.airVy = s.flightRoadVy;
+  } else if (s.airGap > s.airDroop) {
+    s.airborne = true;
+  }
+
+  s.airHeight = s.airborne ? Math.max(0, s.airGap - s.airDroop) : 0;
+
+  if (s.airborne) {
+    // It leaves the road as it stood on it, then the nose slowly drops into the direction of flight
+    const flightPitch = -Math.atan2(s.airVy, Math.max(moved / dt, 5));
+    const pitch = s.flightPitch + (flightPitch - s.flightPitch) * (1 - Math.exp(-1.2 * dt));
+    s.airPitch = pitch - s.roadPitch;
+    s.airRoll = s.flightRoll - s.roadRoll;
+  } else {
+    const fade = Math.exp(-14 * dt);
+    s.airPitch *= fade;
+    s.airRoll *= fade;
+  }
+  s.flightPitch = s.roadPitch + s.airPitch;
+  s.flightRoll = s.roadRoll + s.airRoll;
+}
+
+/** Height of the wheels: the road's, or more while the car flies */
+export function wheelsY(s: SuspensionState): number {
+  return s.roadY + s.airHeight;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -194,9 +310,11 @@ function sampleRoad(
 
   // The body keeps its absolute momentum while the road under it changes rate,
   // so the deviation (body - road) receives the opposite velocity change.
-  s.heaveVel -= clamp((yVel - s.roadYVel) * ROAD_KICK_GAIN, -MAX_HEAVE_KICK, MAX_HEAVE_KICK);
-  s.pitchVel -= clamp((pVel - s.roadPitchVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
-  s.rollVel -= clamp((rVel - s.roadRollVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
+  if (!s.airborne) {
+    s.heaveVel -= clamp((yVel - s.roadYVel) * ROAD_KICK_GAIN, -MAX_HEAVE_KICK, MAX_HEAVE_KICK);
+    s.pitchVel -= clamp((pVel - s.roadPitchVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
+    s.rollVel -= clamp((rVel - s.roadRollVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
+  }
 
   s.roadY = roadY;
   s.roadPitch = roadPitch;
@@ -277,6 +395,12 @@ export function stepSuspension(
   impact = false
 ): void {
   sampleRoad(s, x, z, rotY, carLength, carWidth, dt);
+  stepFlight(s, x, z, dt);
+  if (s.landingSpeed > 0.4) {
+    // Springs bottom out and the nose dives
+    s.heaveVel -= clamp(0.3 + s.landingSpeed * 0.62, 0.55, 2.6);
+    s.pitchVel += clamp(0.2 + s.landingSpeed * 0.36, 0.4, 1.35);
+  }
 
   if (dt > 0) {
     // An acceleration beyond what tyres can sustain is an impact: its whole velocity change
@@ -296,7 +420,8 @@ export function stepSuspension(
     // Left turn (+aLat) leans the roof outward to the right => positive roll.
     const targetRoll = at * spec.rollFactor;
     // Hard braking / cornering loads the springs a touch (slight overall sink)
-    const targetHeave = -Math.min(0.012, (Math.abs(al) + Math.abs(at)) * 0.0008);
+    // Off the ground nothing presses on them: they stretch
+    const targetHeave = s.airborne ? spec.suspTravel * 0.6 : -Math.min(0.012, (Math.abs(al) + Math.abs(at)) * 0.0008);
 
     const w = 2 * Math.PI * spec.suspFreqHz;
     const w2 = w * w;
@@ -335,9 +460,9 @@ export function stepSuspension(
     }
   }
 
-  s.chassisY = s.roadY + s.heave;
-  s.chassisPitch = s.roadPitch + s.bodyPitch;
-  s.chassisRoll = s.roadRoll + s.bodyRoll;
+  s.chassisY = wheelsY(s) + s.heave;
+  s.chassisPitch = s.roadPitch + s.airPitch + s.bodyPitch;
+  s.chassisRoll = s.roadRoll + s.airRoll + s.bodyRoll;
 }
 
 /** Remote-car estimator state: smooths network-interpolated motion into chassis accelerations */

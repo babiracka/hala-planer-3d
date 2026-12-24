@@ -2,7 +2,7 @@ import { CatalogItem, SceneObject } from '../types';
 import { cityBumpAt } from '../city/cityWorld';
 import { applyCarImpact, popTire } from './carDamage';
 import type { CarDriftSpec, DriftCarState } from './driftPhysics';
-import { carTrack, carWheelbase } from './suspensionPhysics';
+import { carTrack, carWheelbase, launchCar } from './suspensionPhysics';
 import { pickStretchedWheel, TIRE_OFF_KMH } from './tireOff';
 
 const GRAVITY = 9.81;
@@ -15,6 +15,11 @@ export const MAX_SPEED_BUMP_JUMP_M = 0.5;
 
 /** This jump began too fast for a stretched tyre */
 let tireAtRisk = false;
+/** The car is in the air because of a bump, not a hill */
+let bumpJump = false;
+/** A landing off a hill damages the car from this height of a fall on, and as much as it can that much higher (m) */
+const HILL_DAMAGE_M = 0.6;
+const HILL_DAMAGE_RANGE_M = 3;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -26,9 +31,8 @@ function clamp(v: number, min: number, max: number): number {
  *     - scraping sound (`ds.bumpScrape`) and noticeable underside drag slowdown on speed bumps.
  *  2. Speed > 30 km/h on a speed bump:
  *     - launches the car into the air (higher with faster speed, capped at 0.50 m).
- *  3. Landing from a jump:
- *     - suspension compression + landing impact audio (`ds.bumpLandingImpact`)
- *     - vehicle damage scaled by jump peak height (`applyCarImpact`).
+ *  Flight itself is in suspensionPhysics.ts, the landing in `landJump`:
+ *     - impact audio (`ds.bumpLandingImpact`) and damage scaled by the height of the fall
  *     - a stretched tyre comes off its rim after a jump at more than TIRE_OFF_KMH (tireOff.ts).
  */
 export function stepSpeedBumpPhysics(
@@ -36,8 +40,7 @@ export function stepSpeedBumpPhysics(
   car: SceneObject,
   spec: CatalogItem,
   driftSpec: CarDriftSpec,
-  dt: number,
-  nowSec: number
+  dt: number
 ): void {
   if (dt <= 0) return;
 
@@ -95,8 +98,7 @@ export function stepSpeedBumpPhysics(
   // 2. Above 30 km/h: hitting a speed bump launches the car upward (up to 0.50 m)
   const effectiveSpeedKmh = Math.hypot(ds.vx, ds.vz) * 3.6;
   if (
-    ds.airHeight <= 0.005 &&
-    ds.airVy <= 0 &&
+    !ds.airborne &&
     ds.bumpCooldown <= 0 &&
     (bumpFront > 0.015 || maxBump > 0.018) &&
     effectiveSpeedKmh > JUMP_MIN_KMH
@@ -111,74 +113,40 @@ export function stepSpeedBumpPhysics(
       MAX_SPEED_BUMP_JUMP_M,
       (0.06 + 0.44 * Math.pow(speedFrac, 1.1)) * bumpScale
     );
-    ds.airVy = Math.sqrt(2 * GRAVITY * targetHeight);
-    ds.airHeight = 0.01;
-    ds.airPeakHeight = 0.01;
+    launchCar(ds, Math.sqrt(2 * GRAVITY * targetHeight));
+    bumpJump = true;
     ds.bumpCooldown = 0.45;
     // As it was before the belly scraped along the bump
     tireAtRisk = speed * 3.6 > TIRE_OFF_KMH;
     // Nose-up pitch kick on takeoff
     ds.pitchVel -= clamp(0.55 + targetHeight * 2.2, 0.55, 1.65);
   }
+}
 
-  // 3. Airborne ballistic integration + landing shock & height-scaled damage
-  if (ds.airHeight > 0 || ds.airVy > 0) {
-    ds.airVy -= GRAVITY * dt;
-    ds.airHeight += ds.airVy * dt;
-    if (ds.airHeight > MAX_SPEED_BUMP_JUMP_M) {
-      ds.airHeight = MAX_SPEED_BUMP_JUMP_M;
-      if (ds.airVy > 0) ds.airVy = 0;
-    }
-    if (ds.airHeight > ds.airPeakHeight) {
-      ds.airPeakHeight = ds.airHeight;
-    }
+/** After `stepCarSuspension`: sound, damage and a lost tyre when the car comes down */
+export function landJump(ds: DriftCarState, car: SceneObject, nowSec: number): void {
+  if (ds.landingSpeed <= 0) return;
+  const offBump = bumpJump;
+  const wheelOff = tireAtRisk ? pickStretchedWheel(car) : -1;
+  bumpJump = tireAtRisk = false;
 
-    if (ds.airHeight <= 0) {
-      const peak = ds.airPeakHeight;
-      ds.airHeight = 0;
-      ds.airVy = 0;
-      ds.airPeakHeight = 0;
-      const wheelOff = tireAtRisk ? pickStretchedWheel(car) : -1;
-      tireAtRisk = false;
+  // As hard as a fall from this height: landing on a downhill slope is soft
+  const fall = (ds.landingSpeed * ds.landingSpeed) / (2 * GRAVITY);
+  if (fall > 0.03) {
+    const heightFrac = clamp((fall - 0.03) / (MAX_SPEED_BUMP_JUMP_M - 0.03), 0, 1);
+    ds.bumpLandingImpact = clamp(0.28 + heightFrac * 0.72, 0.25, 1.0);
 
-      if (peak > 0.03) {
-        // Hard suspension bottom-out + nose dive on landing
-        ds.heaveVel -= clamp(0.55 + peak * 3.4, 0.55, 2.2);
-        ds.pitchVel += clamp(0.4 + peak * 2.0, 0.4, 1.35);
-
-        const heightFrac = clamp((peak - 0.03) / (MAX_SPEED_BUMP_JUMP_M - 0.03), 0, 1);
-        ds.bumpLandingImpact = clamp(0.28 + heightFrac * 0.72, 0.25, 1.0);
-
-        // Landing damage scales directly with jump peak height (0.04m -> light dent, 0.50m -> heavy damage)
-        const equivSpeed = 3.2 + heightFrac * 11.8;
-        applyCarImpact(
-          car.id,
-          car.kind,
-          0,
-          1,
-          equivSpeed,
-          nowSec,
-          ds.vx,
-          ds.vz,
-          sinR,
-          cosR
-        );
-        if (peak > 0.22) {
-          applyCarImpact(
-            car.id,
-            car.kind,
-            0,
-            -1,
-            equivSpeed * 0.62,
-            nowSec,
-            ds.vx,
-            ds.vz,
-            -sinR,
-            -cosR
-          );
-        }
+    // Off a bump it always hurts (0.04 m -> light dent, 0.50 m -> heavy damage), off a hill only a hard landing does
+    if (offBump || fall > HILL_DAMAGE_M) {
+      const harm = offBump ? heightFrac : clamp((fall - HILL_DAMAGE_M) / HILL_DAMAGE_RANGE_M, 0, 1);
+      const equivSpeed = 3.2 + harm * 11.8;
+      const sinR = Math.sin(ds.rotY);
+      const cosR = Math.cos(ds.rotY);
+      applyCarImpact(car.id, car.kind, 0, 1, equivSpeed, nowSec, ds.vx, ds.vz, sinR, cosR);
+      if (fall > 0.22) {
+        applyCarImpact(car.id, car.kind, 0, -1, equivSpeed * 0.62, nowSec, ds.vx, ds.vz, -sinR, -cosR);
       }
-      if (wheelOff >= 0) popTire(car.id, car.kind, wheelOff);
     }
   }
+  if (wheelOff >= 0) popTire(car.id, car.kind, wheelOff);
 }

@@ -35,7 +35,7 @@ import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
-import { stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
+import { landJump, stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
 import { AlarmLights } from '../qte/AlarmLights';
 import { cuttingSpot, isInTheft, noteCatOf, stopTheft } from '../qte/catTheft';
 import { isCarStuck, isHelping, isRocking, pushingSpot, stepStuckCar, stopHelping } from '../qte/carRescue';
@@ -46,7 +46,7 @@ import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } fr
 import { isUiModalOpen } from '../utils/uiModal';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
-  getTrailerHud, isOverDeck, placeBehind, poseBehind, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
+  getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
   takeTrailerAction, TRAILER_L, TRAILER_W, wrapAngle, type Pose2D, type TrailerPatch,
 } from '../utils/trailer';
 import { autopilotBlock, stepWithTrailer, towedSpec, updateTrailerHud } from '../utils/trailerDriving';
@@ -62,6 +62,7 @@ import {
   createRemoteSuspensionTracker,
   RemoteSuspensionTracker,
   stepRemoteSuspension,
+  wheelsY,
 } from '../utils/suspensionPhysics';
 import { Hall } from './Hall';
 import {
@@ -707,6 +708,7 @@ const RemoteCarsAnimator: React.FC<{
       }
       // No pitch/roll on the wire: estimate body motion from signed speed & yaw rate
       const signedSpeed = at.vx * Math.sin(at.rotY) + at.vz * Math.cos(at.rotY);
+      entry.tracker.susp.tied = remoteRig()?.towId === carId;
       stepRemoteSuspension(
         entry.tracker,
         entry.spec,
@@ -721,9 +723,9 @@ const RemoteCarsAnimator: React.FC<{
       const susp = entry.tracker.susp;
 
       if (grp) {
-        grp.position.set(rc.interpX, susp.roadY, rc.interpZ);
+        grp.position.set(rc.interpX, wheelsY(susp), rc.interpZ);
         grp.rotation.order = 'YXZ';
-        grp.rotation.set(susp.roadPitch, rc.interpRotY, susp.roadRoll);
+        grp.rotation.set(susp.roadPitch + susp.airPitch, rc.interpRotY, susp.roadRoll + susp.airRoll);
         const lean = rimLean(carId);
         applySprungPose(grp, susp.heave + lean.heave, susp.bodyPitch + lean.pitch, susp.bodyRoll + lean.roll);
         // Rolling / steering wheels only within sight (spin angle is not visible from afar)
@@ -2017,6 +2019,8 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.rearWheelSlip = ds.rearWheelSlip;
         driftFxRef.current.frontWheelSlip = ds.frontWheelSlip;
         driftFxRef.current.wheelSlip = ds.wheelSlip;
+        // No tyre marks or smoke in the air
+        if (ds.airborne) driftFxRef.current.active = false;
         driftFxRef.current.carWidth = spec.width;
         driftFxRef.current.carLength = spec.length;
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
@@ -2033,7 +2037,7 @@ const WalkthroughController: React.FC<{
 
       // The city: hills, bridges, and back to the street out of a river
       trackCityLevel(ds.x, ds.z);
-      applySlope(ds, throttle, dt);
+      if (!ds.airborne) applySlope(ds, throttle, dt);
       const rescue = isCarStuck() ? null : stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
       if (rescue) {
         driveState.current = createInitialDriftState(activeCarId, rescue.x, rescue.z, rescue.rotY);
@@ -2045,7 +2049,7 @@ const WalkthroughController: React.FC<{
       }
 
       // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
-      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
+      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt);
       if (rimWheel >= 0) {
         const rimSpeed = Math.hypot(ds.vx, ds.vz);
         if (rimSpeed > 1) {
@@ -2058,15 +2062,17 @@ const WalkthroughController: React.FC<{
       if (ds.bumpScrape > 0.1) sparkUnderbody(ds, spec.width, spec.length, dt);
 
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
+      ds.tied = rig.hitch === activeCarId;
       stepCarSuspension(ds, spec, driftSpec, dt);
+      landJump(ds, car, performance.now() / 1000);
 
       // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
-      const carGroundY = ds.roadY + ds.airHeight;
+      const carGroundY = wheelsY(ds);
       if (carGroup) {
         // Wheels & contact shadow follow the road (+ airborne jump height); sprung body moves on the springs
         carGroup.position.set(ds.x, carGroundY, ds.z);
         carGroup.rotation.order = 'YXZ';
-        carGroup.rotation.set(ds.roadPitch, ds.rotY, ds.roadRoll);
+        carGroup.rotation.set(ds.roadPitch + ds.airPitch, ds.rotY, ds.roadRoll + ds.airRoll);
         const lean = rimLean(activeCarId);
         applySprungPose(carGroup, ds.heave + lean.heave, ds.bodyPitch + lean.pitch, ds.bodyRoll + lean.roll);
         updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
