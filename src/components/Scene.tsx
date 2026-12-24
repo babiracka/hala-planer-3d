@@ -105,6 +105,7 @@ import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { RaceMarker } from '../race/RaceMarker';
 import type { RaceStore } from '../race/RaceStore';
+import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
@@ -2798,8 +2799,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
-        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
