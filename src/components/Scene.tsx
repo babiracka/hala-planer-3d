@@ -2,6 +2,7 @@ import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
 import { Scrapyards } from '../economy/ScrapyardModels';
+import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
 import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -2930,6 +2931,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <PoliceStations />
+      <DealerLot objects={objects} />
       <ExamSign />
       <ParkedCars objects={objects} />
       <Transit />

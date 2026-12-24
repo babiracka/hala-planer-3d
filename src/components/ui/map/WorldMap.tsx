@@ -26,6 +26,7 @@ import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/nav
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawOrder } from '../../../economy/MapOrder';
 import { drawScrapyards, forgetScrapyards, scrapyardNear } from '../../../economy/MapScrapyards';
 import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
@@ -412,6 +413,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     forgetScrapyards();
   }
   if (race) drawRace(ctx, race, v.zoom, at);
+  else drawOrder(ctx, v.zoom, at, label);
 
   for (const p of readMapPlayers(src)) {
     const [x, y] = at(p.x, p.z);

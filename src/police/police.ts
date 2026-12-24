@@ -14,6 +14,7 @@ import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
 import { examFault, examSpeed, isInExam } from '../licence/exam';
 import { addPoints, isLicenceTaken } from '../licence/licence';
+import { isHot } from '../dealer/past';
 import { faultsOf } from '../qte/faults';
 import { endArrest, isArrestOver, startArrest } from './arrest';
 import { OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
@@ -54,6 +55,9 @@ const STOP_TIME = 2.5;
 const TICKET_TIME = 5;
 /** From here a patrol makes out that a car has no papers (m) */
 const PAPERS_SIGHT = 40;
+/** How often they check a car that was stolen before it was bought (s), and how likely they look it up */
+const PLATES_EVERY = 45;
+const PLATES_CHANCE = 0.4;
 /** After being stopped there is time to have the car seen to (s) */
 const CAR_PEACE = 120;
 /** Between two roadblocks (s) */
@@ -336,6 +340,11 @@ function watch(dt: number): void {
   if (!me.object) return;
   if (leaksOil(me.object.id)) offence('oil', w);
   if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
+  // Bought on the used-car lot: now and then they run the plates of a car
+  if (isHot(me.object) && (w.d ?? Infinity) < PAPERS_SIGHT && now > (quiet.get('plates') ?? 0)) {
+    quiet.set('plates', now + PLATES_EVERY);
+    if (Math.random() < PLATES_CHANCE) offend('theft', w, { text: 'Auto figuruje jako kradzione', amount: 2000, points: 0 }, 2);
+  }
 }
 
 // ---------------------------------------------------------------------------

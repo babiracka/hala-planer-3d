@@ -1,5 +1,6 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile, Ring } from '../tileFormat';
+import { withKarmelkowaYard } from './karmelkowaYard';
 import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
@@ -215,7 +216,7 @@ const HALINA_SITE: Site = {
 const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
-export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
+export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);
 
 /** For the map, which otherwise shows the blocks as they are: only makes room for the old hall */
 export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE]);
