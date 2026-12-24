@@ -74,6 +74,7 @@ import { ExamHud } from './licence/ExamHud';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
+import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { GhostHud } from './ghost/GhostHud';
 import { TramHud } from './tramrace/TramHud';
@@ -2039,6 +2040,7 @@ export function App() {
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
         />
+        <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <GhostHud
           active={cameraMode === 'walkthrough' && !photoActive}

@@ -3,7 +3,7 @@ import type { CarDriftSpec, DriftCarState } from './driftPhysics';
 import type { RemoteCarLiveState } from './multiplayer';
 import {
   checkHitch, checkLoadLine, fitsTrailer, guideAlongRamps, remoteRig, resolveTrailer, rig, setTrailerHud,
-  STILL_SPEED, TOW_HOOKS, TRAILER_L, TRAILER_W, trailerPoint, wouldJackknife,
+  STILL_SPEED, TOW_HOOKS, trailerType, trailerPoint, wouldJackknife,
 } from './trailer';
 import { checkWallDrivingCollision } from './turningPath';
 
@@ -21,17 +21,18 @@ export function towedSpec(spec: CarDriftSpec, carId: string, kind: ObjectKind): 
   const own = kind === 'bmw_f11_laweta';
   const towing = rig.hitch === carId;
   if (!towing && !own) return spec;
-  const key = `${towing}|${rig.load !== null}|${own}`;
+  const key = `${towing}|${rig.load !== null}|${own}|${rig.type}`;
   let cache = towedSpecs.get(spec);
   if (!cache) towedSpecs.set(spec, (cache = new Map()));
   let out = cache.get(key);
   if (!out) {
     const state = rig.load ? 'loaded' : 'empty';
+    const type = towing ? trailerType().pull : 1;
     const base = own ? { pull: PULL.empty, brake: BRAKE.empty } : { pull: 1, brake: 1 };
     out = {
       ...spec,
-      engineAccel: spec.engineAccel * ((towing ? PULL[state] : 1) / base.pull),
-      brakeDecel: spec.brakeDecel * ((towing ? BRAKE[state] : 1) / base.brake),
+      engineAccel: spec.engineAccel * ((towing ? PULL[state] * type : 1) / base.pull),
+      brakeDecel: spec.brakeDecel * ((towing ? BRAKE[state] * type : 1) / base.brake),
       maxReverseSpeed: towing ? Math.min(MAX_TOW_REVERSE, spec.maxReverseSpeed) : spec.maxReverseSpeed,
       inertiaFactor: own ? (towing ? spec.inertiaFactor : 1.1) : spec.inertiaFactor * 1.3,
     };
@@ -87,7 +88,9 @@ export function autopilotBlock(
   if (remoteCars?.has(bogdan.id)) return 'ktoś siedzi za jego kierownicą';
   if (remoteRig()?.towId === bogdan.id) return 'właśnie wiezie kogoś innego';
   if (t.hitch !== bogdan.id) return t.hitch ? `laweta jest zapięta do: ${name(t.hitch)}` : 'laweta jest odpięta';
+  if (!trailerType().cars) return `zamiast lawety ma przyczepę: ${trailerType().name.toLowerCase()}`;
   if (t.load) return `na lawecie stoi już ${name(t.load)}`;
+  if (rig.cargo) return 'na lawecie są meble';
   if (rig.guest && rig.guest !== car.id) return `na lawecie stoi już ${name(rig.guest)}`;
   if (!fitsTrailer(car.kind)) return 'to auto jest za duże na lawetę';
   return null;
@@ -103,10 +106,10 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
 
   if (rig.hitch === car.id) {
     if (rig.guest) return setTrailerHud(null, `Auto na lawecie (${name(rig.guest)}) nie jest zabezpieczone: jego kierowca musi wysiąść albo zjechać`);
-    if (performance.now() < foldedUntil) return setTrailerHud(null, 'Laweta się składa: podjedź kawałek do przodu');
+    if (performance.now() < foldedUntil) return setTrailerHud(null, 'Przyczepa się składa: podjedź kawałek do przodu');
     if (speed > STILL_SPEED) return setTrailerHud(null, null);
-    if (checkWallDrivingCollision(rig.x, rig.z, rig.yaw, TRAILER_W, TRAILER_L, gateOpen)) {
-      return setTrailerHud(null, 'Tu nie odepniesz lawety: stoi w przeszkodzie');
+    if (checkWallDrivingCollision(rig.x, rig.z, rig.yaw, trailerType().w, trailerType().l, gateOpen)) {
+      return setTrailerHud(null, 'Tu nie odepniesz przyczepy: stoi w przeszkodzie');
     }
     return setTrailerHud('unhitch', rig.load ? `Na lawecie: ${name(rig.load)}` : null);
   }
@@ -115,7 +118,7 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
     const h = checkHitch(car.kind, ds.x, ds.z, ds.rotY);
     if (h.ready && speed < 1) return setTrailerHud('hitch', null);
     if (h.near) {
-      return setTrailerHud(null, h.past ? 'Za daleko: podjedź kawałek do przodu' : h.crooked ? 'Ustaw auto równo z dyszlem lawety' : `Cofnij hakiem do dyszla: ${metres(h.dist)} m`);
+      return setTrailerHud(null, h.past ? 'Za daleko: podjedź kawałek do przodu' : h.crooked ? 'Ustaw auto równo z dyszlem' : `Cofnij hakiem do dyszla: ${metres(h.dist)} m`);
     }
   }
 
@@ -130,11 +133,13 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
   // Behind the ramps, but something is in the way
   const foot = trailerPoint(0, -7);
   if (Math.hypot(ds.x - foot.x, ds.z - foot.z) < 3.2 && speed < 8) {
+    if (!trailerType().cars) return setTrailerHud(null, 'Ta przyczepa nie wozi aut. Lawetę wybierzesz przy niej: Przeprowadzki');
     const spec = CATALOG[car.kind];
     if (!fitsTrailer(car.kind)) {
       return setTrailerHud(null, `Za duże na lawetę: ${metres(spec.length, 2)} × ${metres(spec.width, 2)} m (mieści się do 4,80 × 1,90 m)`);
     }
     if (rig.load || rig.guest) return setTrailerHud(null, `Laweta zajęta: ${name(rig.load ?? rig.guest)}`);
+    if (rig.cargo) return setTrailerHud(null, 'Laweta zajęta: meble');
     return setTrailerHud(null, 'Wjedź prosto na najazdy lawety');
   }
   setTrailerHud(null, autopilot ? `Bogdan nie zawiezie Cię sam: ${autopilot}` : null);
