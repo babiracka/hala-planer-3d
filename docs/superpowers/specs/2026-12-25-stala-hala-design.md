@@ -1,6 +1,6 @@
 # Stała hala ekipy
 
-Status: do zatwierdzenia przez właściciela.
+Status: zatwierdzony przez właściciela 25.12.2026.
 Decyzje właściciela są oznaczone ✔. Punkty z ★ to propozycje autora, które właściciel widział w rozmowie i nie
 zgłosił uwag. Punkty z ◆ doszły przy spisywaniu.
 
