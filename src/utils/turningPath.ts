@@ -48,6 +48,8 @@ export interface TurningPathResult {
 
 /** Realistic minimum turning radius (rear-axle center, meters) per car model */
 export const CAR_TURN_RADIUS: Partial<Record<ObjectKind, number>> = {
+  gokart_rental: 2.1,
+  gokart_racing: 2.1,
   mini_cooper_2000: 4.3,
   mazda_mx5_nb: 4.55,
   mazda_mx5_na: 4.5,

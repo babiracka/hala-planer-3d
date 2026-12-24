@@ -4,12 +4,13 @@ import {
   CameraMode,
   CATALOG,
   HALL,
+  isKartKind,
   LIFT_SPECS,
   ObjectKind,
   SceneObject,
   TransformMode,
 } from './types';
-import { createHalinaInitialObjects, createInitialLayout } from './data/initialLayout';
+import { createHalinaInitialObjects, createInitialLayout, createKartObjects } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -201,6 +202,8 @@ function loadSavedInitialState(): {
         if (!hasHalina) {
           objs = [...objs, ...createHalinaInitialObjects()];
         }
+        // Saved before there were go-karts
+        if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
         return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
       }
     }

@@ -110,6 +110,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
       'honda_nsx',
     ],
   },
+  { title: 'Gokarty', kinds: ['gokart_rental', 'gokart_racing'] },
   { title: 'Klasyki i sportowe', kinds: MOD_CAR_KINDS },
   { title: 'Samochody z paczki 2real', kinds: PACK_CAR_KINDS },
   {

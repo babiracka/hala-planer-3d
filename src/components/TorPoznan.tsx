@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { POZNAN_KART } from '../utils/kartLine';
+import { KART_COURSES } from '../utils/kartTimer';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
@@ -15,6 +17,7 @@ import {
   POZNAN_GRAVEL_FROM,
   POZNAN_GRID_SLOTS,
   POZNAN_HALF_WIDTH,
+  POZNAN_KART_BARRIERS,
   POZNAN_KERB_WIDTH,
   POZNAN_KERBS,
   POZNAN_N,
@@ -32,6 +35,7 @@ import {
 } from '../utils/poznanTrack';
 import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
+import { addKartStart, addKartTrack, addKartTyres } from './kartKit';
 import {
   addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
@@ -46,6 +50,12 @@ import {
 const ACCESS = resample(POZNAN_ACCESS, 8);
 const beside = { s: 0, d: 0, i: -1 };
 
+/** Does the kart track leave or join here? */
+function onKartTrack(i: number, d: number): boolean {
+  const [x, z] = poznanOffset(i, d);
+  return Math.abs(POZNAN_KART.line.project(x, z, beside).d) < POZNAN_KART.half + 1;
+}
+
 function buildGround() {
   const road = new GroundBuilder(12);
   const paint = new GroundBuilder(1);
@@ -59,7 +69,7 @@ function buildGround() {
 
     // Kerbs: red and white teeth, rising a little towards the grass
     for (const [bit, s] of [[1, 1], [2, -1]] as const) {
-      if (!(POZNAN_KERBS[i] & bit)) continue;
+      if (!(POZNAN_KERBS[i] & bit) || onKartTrack(i, s * W)) continue;
       const a = [poznanOffset(i, s * (W - 0.05)), poznanOffset(i, s * (W + POZNAN_KERB_WIDTH))];
       const b = [poznanOffset(i + 1, s * (W - 0.05)), poznanOffset(i + 1, s * (W + POZNAN_KERB_WIDTH))];
       const mix = (p: P2, q: P2, t: number): P2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -83,6 +93,10 @@ function buildGround() {
       }
     }
   }
+
+  // Kart track: just under the circuit, without its lines where the two are one
+  addKartTrack(road, paint, POZNAN_KART, Y_ROAD - 0.02, Y_PAINT, '#d2d2d2', (x, z) => Math.abs(projectPoznan(x, z, beside).d) > W);
+  addKartStart(paint, KART_COURSES['poznan-kart'].lap, KART_COURSES['poznan-kart'].start, POZNAN_KART.half, Y_PAINT + 0.004);
 
   // Pit lane with its white edges, paddock slab
   const hw = POZNAN_PIT_WIDTH / 2;
@@ -152,7 +166,9 @@ function buildBarriers(): THREE.BufferGeometry[] {
       addJersey(bars[Math.floor(b.i / CHUNK)], b, 0, 0, barrierEnds(b), n % 2 ? '#e3e5e4' : '#c5211f');
     }
   });
-  return [...chunks, ...bars].map((c) => c.build()).filter((g) => g.hasAttribute('position') && g.getAttribute('position').count > 0);
+  const kart = new MergedGeometryBuilder();
+  addKartTyres(kart, POZNAN_KART_BARRIERS, OX, OZ, 0.85);
+  return [...chunks, ...bars, kart].map((c) => c.build()).filter((g) => g.hasAttribute('position') && g.getAttribute('position').count > 0);
 }
 
 const STRAIGHT_LAMPS = 9;

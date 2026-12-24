@@ -106,6 +106,8 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     { id: 'rover46', label: '4.6 V8', hint: 'Topowa benzyna z HSE, 225 KM', hp: 225, price: 17500 },
     F136,
   ],
+  gokart_rental: [{ id: null, label: '0.27 R1', hint: 'Fabryka, czterosuw 9 KM', hp: 9, price: 0 }],
+  gokart_racing: [{ id: null, label: '0.125 R1', hint: 'Fabryka, dwusuw 45 KM', hp: 45, price: 0 }],
   mazda_rx7_fc: [
     { id: null, label: '1.3 Wankel T', hint: 'Fabryka 13B turbo, 200 KM', hp: 200, price: 0 },
     { id: '13brew', label: '1.3 Wankel BT', hint: '13B-REW biturbo z RX-7 FD, 255 KM', hp: 255, price: 19000 },

@@ -1,3 +1,4 @@
+import { clampGokartWalker } from './kartLine';
 import { clampToWorld, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
@@ -302,5 +303,6 @@ export function clampWalkthroughPosition(
 
   out[0] = clampX;
   out[1] = clampZ;
+  clampGokartWalker(radius, out);
   return out;
 }

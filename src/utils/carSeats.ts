@@ -23,11 +23,15 @@ export interface SeatSpec {
 
 interface CarSeats {
   driver: SeatSpec;
+  /** No place for a passenger */
+  single?: boolean;
   /** Rear bench; `x`: one entry per place, the ones by the doors first */
   rear?: { x: number[]; y: number; z: number; scale: number; recline: number };
 }
 
 const MX5: CarSeats = { driver: { hip: [0.34, 0.43, -0.26], scale: 0.73, recline: 0.12 } };
+// Sitting on the floor with the legs stretched out
+const KART: CarSeats = { single: true, driver: { hip: [0, 0.17, -0.4], scale: 0.84, recline: 0.3, wheel: [0, 0.52, 0.12] } };
 /** Measured on each GLB: cushion, backrest, roof above the head, wheel */
 const CARS: Partial<Record<ObjectKind, CarSeats>> = {
   mazda_mx5_na: MX5,
@@ -53,6 +57,8 @@ const CARS: Partial<Record<ObjectKind, CarSeats>> = {
     driver: { hip: [0.38, 0.51, -0.08], scale: 0.86, recline: 0.14, seat: true },
     rear: { x: [-0.42, 0.42, 0], y: 0.54, z: -0.9, scale: 0.8, recline: 0.14 },
   },
+  gokart_rental: KART,
+  gokart_racing: KART,
   trabant: {
     driver: { hip: [0.32, 0.48, -0.14], scale: 0.77, recline: 0.12, seat: true },
     rear: { x: [-0.3, 0.3], y: 0.48, z: -0.88, scale: 0.73, recline: 0.12 },
@@ -89,9 +95,10 @@ const cache = new Map<ObjectKind, SeatSpec[]>();
 export function getCarSeats(kind: ObjectKind): readonly SeatSpec[] {
   let seats = cache.get(kind);
   if (!seats) {
-    const { driver, rear } = CARS[kind] ?? CARS.bmw_e46_compact!;
+    const { driver, rear, single } = CARS[kind] ?? CARS.bmw_e46_compact!;
     const { hip, scale, recline, seat } = driver;
     seats = [driver, { hip: [-hip[0], hip[1], hip[2]], scale, recline, seat }];
+    if (single) seats.length = 1;
     for (const x of rear?.x ?? []) {
       seats.push({ hip: [x, rear!.y, rear!.z], scale: rear!.scale, recline: rear!.recline, seat });
     }

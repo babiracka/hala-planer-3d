@@ -61,6 +61,8 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   subaru_forester_mk2: { widthIn: 6.5, etMm: 48 },
   nissan_cube: { widthIn: 5.5, etMm: 45 },
   bmw_f11_laweta: { widthIn: 8, etMm: 30 },
+  gokart_rental: { widthIn: 5, etMm: 0 },
+  gokart_racing: { widthIn: 5, etMm: 0 },
   trabant: { widthIn: 4, etMm: 30 },
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
   range_rover_p38: { widthIn: 7, etMm: 57 },
