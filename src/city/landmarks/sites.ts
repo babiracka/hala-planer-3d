@@ -1,9 +1,13 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile, Ring } from '../tileFormat';
+import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { MALLS } from './mallPlans';
+import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
+import { AREA } from '../tileFormat';
+import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
@@ -170,15 +174,54 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
   },
   { id: 'korona', x: -12545, z: -649, site: { within: grown(MALLS.korona, 1), closed: true } },
   { id: 'koronaGarage', x: koronaPark.x, z: koronaPark.z, site: { within: widened(koronaPark.floors[0].ring, 1), closed: true, clear: widened(koronaPark.floors[0].ring, 3), ...parked(koronaPark, [], 0, { x: -12594, z: -821, rx: 52, rz: 40 }) } },
+  {
+    id: 'mill', x: MILL.x, z: MILL.z, tall: { from: 14, reach: 2400 },
+    site: {
+      // The blocks of the map go on stopping cars
+      within: millBox(-32.6, -0.4, 145.6, 43.4),
+      solid: [
+        { rings: [square(...mill(MILL.chimney.s, MILL.chimney.d), 1.7)], y: MILL.ground, height: 30 },
+        { rings: [millBox(...MILL.ramp)], y: MILL.ground, height: 1.1 },
+        ...MILL.fences.flatMap((f) => f.slice(1).map((b, i) => ({ rings: [strip(...f[i], ...b, -0.15, 0.15)], y: MILL.ground, height: 2 }))),
+        ...MILL.pond.map((a, i) => ({ rings: [strip(...mill(...a), ...mill(...MILL.pond[(i + 1) % MILL.pond.length]), -0.1, 0.1)], y: MILL.ground, height: 1.2 })),
+        ...MILL.masts.map((m) => ({ rings: [square(...mill(...m), 0.3)], y: MILL.ground, height: 5 })),
+      ],
+      grounds: [
+        { kind: AREA.sand, ring: millRing(...MILL.yard), color: 0xb3a78f },
+        ...millBays().lines.map((ring) => ({ kind: AREA.plaza, ring, color: 0xeeeeea })),
+      ],
+      clear: millRing(...MILL.yard),
+      // The terrain grid is too coarse for the pond: two pits with next to no water in them
+      level: { x: -12320, z: -170, rx: 45, rz: 65, fade: 25, y: -12.1 },
+      park: millPark,
+    },
+  },
 ];
 
-const SITES = LANDMARKS.map((l) => l.site);
+/** The old hall takes the eastern end of a long building; its model is HalinaHall.tsx, its walls are in turningPath.ts and geometry.ts */
+const HALINA_WALL = { x: HALINA.X_MIN - HALINA.WALL_T, z: HALINA.Z_MIN - HALINA.WALL_T, end: HALINA.Z_MAX + HALINA.WALL_T };
+const HALINA_YARD = halinaRing(HALINA.GRAVEL_X_MIN, HALINA.GRAVEL_Z_MIN, HALINA.X_MIN, HALINA.GRAVEL_Z_MAX);
+const HALINA_SITE: Site = {
+  within: halinaRing(HALINA_WALL.x - 1, HALINA_WALL.z - 1, HALINA_WALL.x + 9.6, HALINA_WALL.z + 35),
+  // Not quite as deep as on the map (8.6 m), to leave the side door free
+  rest: halinaRing(HALINA_WALL.x, HALINA_WALL.end + 0.02, HALINA_WALL.x + 8.1, HALINA_WALL.z + 34.04),
+  grounds: [{ kind: AREA.sand, ring: HALINA_YARD, color: 0x8c8474 }],
+  clear: halinaRing(HALINA.GRAVEL_X_MIN - 1, HALINA.GRAVEL_Z_MIN, HALINA.X_MAX + 1.5, HALINA.GRAVEL_Z_MAX),
+  taken: [HALINA_YARD, halinaRing(HALINA.X_MIN, HALINA.Z_MIN, HALINA.X_MAX, HALINA.Z_MAX)],
+  // The ground falls by 40 cm under the floor
+  level: { x: HALINA_CENTRE.x, z: HALINA_CENTRE.z, rx: 12, rz: 12, fade: 20, y: -5.15 },
+};
+
+const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
 
-/** In or right in front of a gateway through a landmark, in the steel of one or in a car park: no place for a street lamp of the map */
-export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+/** For the map, which otherwise shows the blocks as they are: only makes room for the old hall */
+export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE]);
 
-/** On the grounds of a landmark, which has its own things standing about */
-export const isLandmark = (x: number, z: number): boolean => SITES.some((s) => inside(x, z, s.within));
+/** In or right in front of a gateway through a landmark, in the steel of one, in a car park or on the ramp of an underpass: no place for a street lamp of the map */
+export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || isUnderpassRamp(x, z, 0.4) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+
+/** On the grounds of a landmark, which has its own things standing about, or on the ramp of an underpass */
+export const isLandmark = (x: number, z: number): boolean => isUnderpassRamp(x, z, 0.4) || SITES.some((s) => inside(x, z, s.within));

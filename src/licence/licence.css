@@ -1,0 +1,114 @@
+.exam-card, .exam-panel, .exam-sheet {
+  position: fixed;
+  border-radius: 12px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.exam-card p, .exam-panel p, .exam-sheet p { margin: 0; }
+
+.exam-card {
+  top: 236px;
+  left: 14px;
+  z-index: 43;
+  display: grid;
+  gap: 6px;
+  width: 270px;
+  padding: 12px 14px;
+  background: rgba(15, 23, 42, 0.92);
+  pointer-events: none;
+}
+.exam-card h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: #f8fafc; font-size: 15px; }
+.exam-card h3 span { margin-left: auto; }
+.exam-card > p { color: #a3b1c6; font-size: 12px; }
+.exam-card > .exam-braking { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 14px; font-weight: 800; }
+
+.exam-faults { margin: 0; padding: 0; list-style: none; }
+.exam-faults li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.exam-faults li.bad { color: #fca5a5; font-weight: 600; }
+
+.exam-panel {
+  bottom: 118px;
+  left: 50%;
+  z-index: 62;
+  width: min(520px, calc(100vw - 24px));
+  padding: 12px 14px;
+  background: rgba(15, 23, 42, 0.95);
+  transform: translateX(-50%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.exam-panel header { display: flex; justify-content: space-between; margin-bottom: 8px; color: #f8fafc; font-size: 15px; }
+.exam-panel > p { margin-top: 8px; color: #a3b1c6; font-size: 12px; text-align: center; }
+.exam-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.exam-buttons button, .exam-pedals button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #334155;
+  color: #f8fafc;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.exam-buttons button:hover { background: #475569; }
+.exam-buttons button:last-child { grid-column: 1 / -1; }
+.exam-buttons button strong { margin-left: auto; }
+.exam-buttons button.noted { background: #92400e; }
+.exam-pedals { display: grid; grid-template-columns: 1.6fr 1fr; gap: 6px; margin-top: 6px; }
+.exam-pedals button { justify-content: center; min-height: 52px; touch-action: none; -webkit-touch-callout: none; }
+.exam-pedals .exam-brake { background: #b91c1c; font-size: 16px; font-weight: 800; }
+.exam-pedals .exam-brake.on { background: #fff; color: #b91c1c; }
+.exam-panel kbd, .exam-sheet kbd { font: inherit; padding: 1px 6px; border-radius: 5px; background: #f8fafc; color: #0f172a; font-weight: 800; }
+
+/* Paper, not another dark card */
+.exam-sheet {
+  top: 50%;
+  left: 50%;
+  z-index: 64;
+  display: grid;
+  gap: 10px;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 18px 20px;
+  background: #fdfbf3;
+  color: #1f2937;
+  transform: translate(-50%, -50%);
+}
+.exam-sheet h3 { margin: 0; font-size: 16px; }
+.exam-sheet .exam-stamp {
+  justify-self: center;
+  margin: 6px 0;
+  padding: 6px 14px;
+  border: 4px solid currentColor;
+  border-radius: 8px;
+  color: #b91c1c;
+  font-size: 26px;
+  font-weight: 900;
+  transform: rotate(-5deg);
+}
+.exam-sheet.passed .exam-stamp { color: #15803d; }
+.exam-sheet dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+.exam-sheet dt { color: #57534e; }
+.exam-sheet dd { margin: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
+.exam-sheet .exam-faults { padding: 8px 0; border-block: 1px solid #d6d3c4; }
+.exam-sheet .exam-faults li.bad { color: #b91c1c; }
+.exam-sheet .exam-good { color: #166534; font-weight: 700; }
+.exam-sheet button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 0; border-radius: 8px; background: #1f2937; color: #fff; font-weight: 700; cursor: pointer; }
+
+/* Phones: the pedals and the wheel own the lower half; a passenger has none */
+@media (pointer: coarse) {
+  .exam-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; z-index: 60; width: 250px; padding: 8px 12px; transform: translateX(-50%); }
+  .exam-card > p:last-child { display: none; }
+  /* Above the bar with the way out of the car */
+  .exam-panel { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 62px); padding: 8px 10px; }
+  .exam-panel header { margin-bottom: 4px; font-size: 13px; }
+  .exam-buttons { grid-template-columns: repeat(3, 1fr); }
+  .exam-buttons button:last-child { grid-column: auto; }
+  .exam-panel > p { display: none; }
+}

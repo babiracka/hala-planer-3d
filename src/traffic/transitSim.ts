@@ -8,7 +8,7 @@ import { decodeTransit, PT, progressAt, timetableOf, trackAt, trackOf, TRANSIT_S
  * Trams and trains around the player. They run strictly to their timetable (transitRoute.ts) and give way to nobody:
  * nothing about them is ever sent, and every player in a room sees them in the same place.
  */
-interface Service { line: TransitLine; track: TransitTrack; times: Timetable; /** Vehicles under way at the same time */ count: number }
+export interface Service { line: TransitLine; track: TransitTrack; times: Timetable; /** Vehicles under way at the same time */ count: number }
 
 /** One car of a tram or train: a box that hits cars and people */
 export interface TransitBody {
@@ -68,6 +68,8 @@ export function loadTransit(): void {
     .catch(() => window.setTimeout(() => { requested = false; }, 10_000));
 }
 
+/** All that runs to a timetable, near or far */
+export const transitServices = (): readonly Service[] => services;
 export const hasRails = (): boolean => rails !== null;
 
 /** Stretches of track that come within `r` of a point, as x, z, x, z */
