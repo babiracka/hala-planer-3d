@@ -61,10 +61,41 @@ export interface WheelProfile {
 
 function eachVertex(group: THREE.Group, visit: (x: number, r: number) => void): void {
   for (const child of group.children) {
+    if (child.name === TIRE_TREAD_NAME) continue;
     const pos = (child as THREE.Mesh).geometry?.getAttribute('position');
     if (!pos) continue;
     for (let i = 0; i < pos.count; i++) visit(pos.getX(i), Math.hypot(pos.getY(i), pos.getZ(i)));
   }
+}
+
+/** Half width of a tyre on one side by section height, `rInner`..`rOuter` */
+function measureEnvelope(tire: THREE.Group, sign: number, rInner: number, rOuter: number): number[] {
+  const raw = new Array<number>(BINS + 1).fill(0);
+  eachVertex(tire, (x, r) => {
+    const bin = Math.round(((r - rInner) / (rOuter - rInner)) * BINS);
+    raw[bin] = Math.max(raw[bin], x * sign);
+  });
+  // Low-poly tyres have only a few vertex rings: interpolate between the occupied bins
+  const known = raw.flatMap((v, i) => (v > 0 ? [i] : []));
+  return raw.map((v, i) => {
+    if (v > 0) return v;
+    const hi = known.find((k) => k > i) ?? known[known.length - 1];
+    const lo = known.filter((k) => k < i).pop() ?? hi;
+    return hi === lo ? raw[hi] : raw[lo] + ((raw[hi] - raw[lo]) * (i - lo)) / (hi - lo);
+  });
+}
+
+/** Sidewall of the tyre as it is now (after `applyTireShapes`): point at a section height, 0 = bead, 1 = tread */
+export function currentSidewall(wheel: RigWheel, sign: number): (s: number) => { x: number; r: number } {
+  let rInner = Infinity;
+  let rOuter = 0;
+  eachVertex(wheel.tire, (_x, r) => {
+    rInner = Math.min(rInner, r);
+    rOuter = Math.max(rOuter, r);
+  });
+  // Highest of the neighbours: a ridge between two samples must not stick out of what lies on the sidewall
+  const envelope = measureEnvelope(wheel.tire, sign, rInner, rOuter).map((v, i, all) => Math.max(v, all[i - 1] ?? 0, all[i + 1] ?? 0));
+  return (s) => ({ x: sample(envelope, s) * sign, r: rInner + (rOuter - rInner) * s });
 }
 
 /** Measures the stock tyre section and the rim lips. Null when the wheel has no separate tyre or rim. */
@@ -91,19 +122,7 @@ function measureWheel(wheel: RigWheel): WheelProfile | null {
   if (!(rOuter > rInner) || rimR <= 0) return null;
 
   const measureSide = (sign: 1 | -1): SideProfile => {
-    const raw = new Array<number>(BINS + 1).fill(0);
-    eachVertex(wheel.tire, (x, r) => {
-      const bin = Math.round(((r - rInner) / (rOuter - rInner)) * BINS);
-      raw[bin] = Math.max(raw[bin], x * sign);
-    });
-    // Low-poly tyres have only a few vertex rings: interpolate between the occupied bins
-    const known = raw.flatMap((v, i) => (v > 0 ? [i] : []));
-    const envelope = raw.map((v, i) => {
-      if (v > 0) return v;
-      const hi = known.find((k) => k > i) ?? known[known.length - 1];
-      const lo = known.filter((k) => k < i).pop() ?? hi;
-      return hi === lo ? raw[hi] : raw[lo] + ((raw[hi] - raw[lo]) * (i - lo)) / (hi - lo);
-    });
+    const envelope = measureEnvelope(wheel.tire, sign, rInner, rOuter);
 
     let lipX = 0;
     eachRimVertex((x, r) => {
