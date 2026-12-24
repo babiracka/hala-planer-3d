@@ -2,6 +2,7 @@ import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
+import { ghostPadKey } from '../ghost/ghostStore';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
@@ -9,6 +10,7 @@ import { isCarDamaged } from './carDamage';
 import { canRepairTire, isStranded, repairDrivenCar } from './tireOff';
 import { getRescueView, isCarStuck, isInRescue } from '../qte/carRescue';
 import { getTheftView, isInTheft } from '../qte/catTheft';
+import { getMovingView } from '../moving/moving';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
@@ -215,17 +217,22 @@ function keyFor(b: number, c: PadContext): string | null {
   if (b === Y) return 'KeyE';
   if (b === VIEW) return 'KeyH';
 
+  const ghostKey = b === UP || b === DOWN ? ghostPadKey(b === UP) : null;
+  if (c.drivingCarId && ghostKey) return ghostKey;
+
   if (c.drivingCarId) {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
+    if (b === RIGHT && !asked && !inPaintBay && getMovingView().action) return 'Digit5';
     switch (b) {
       case X: return 'KeyC';
       case MENU: return 'KeyL';
-      case L3: return canRaceTram() ? 'Digit5' : null;
+      case L3: return canRaceTram() ? 'Digit5' : 'KeyR'; // or flash the headlights
       case RB: requestShift(1); return null;
       case LB: requestShift(-1); return null;
       case UP:
@@ -261,7 +268,9 @@ function keyFor(b: number, c: PadContext): string | null {
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
-    case RIGHT: return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : null);
+    case RIGHT:
+      if (getMovingView().action?.near) return 'Digit5';
+      return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);
     case MENU: return 'KeyU';
     default: return null;
   }

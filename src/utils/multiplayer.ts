@@ -3,7 +3,7 @@ import { applyHostFuel, enterFuelRoom, isFuelOn, leaveFuelRoom, subscribeFuel } 
 import { applyPoliceRows, sanitizePoliceRows, takePoliceRows } from '../police/policeNet';
 import { applyHostPolice, enterPoliceRoom, isPoliceOn, leavePoliceRoom, subscribePolice } from '../police/policeSettings';
 import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
-import { RaceHost, readRaceState } from '../race/engine';
+import { RaceHost, readRaceState, SERVICE_MS } from '../race/engine';
 import type { RaceAction, RaceState } from '../race/types';
 import type { RigPacket } from './trailer';
 import { adoptHostEnvState, applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
@@ -268,7 +268,7 @@ export type WireMessage =
   | LiftMotionPacket
   | LiftStatePacket
   | PlayerKnockdownPacket
-  /** Pulling a stuck car out together: qte/carRescue.ts owns `data`. Untrusted on receipt */
+  /** Games of a few players, told apart by `data.op`: qte/carRescue.ts, qte/catTheft.ts, meet/meet.ts. Untrusted; the room server passes on 500 characters */
   | { type: 'rescue'; peerId: string; data: unknown }
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
   | { type: 'chat'; text: string; peerId?: string; nickname?: string }
@@ -1870,7 +1870,7 @@ export class MultiplayerManager {
       }
       const state = readRaceState(msg.state);
       if (!state || !Number.isFinite(msg.hostNow) || msg.hostNow < 0 || msg.hostNow > 1e11) return;
-      if (state.startAt < 0 || state.startAt > msg.hostNow + 3000) return;
+      if (state.startAt < 0 || state.startAt > msg.hostNow + (state.phase === 'service' ? SERVICE_MS : 3000)) return;
       // Use the fastest packet on this connection so delayed standings never rewind the clock.
       this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
       if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;

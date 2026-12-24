@@ -74,10 +74,14 @@ import { ExamHud } from './licence/ExamHud';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
+import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
+import { GhostHud } from './ghost/GhostHud';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
+import { DealerHud } from './dealer/DealerHud';
+import { isHot, isTestCar } from './dealer/past';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
@@ -86,7 +90,8 @@ import type { RentRoom } from './rent/useRent';
 import { keepRent, withoutRent } from './rent/rentItems';
 import { getRent, isHandedOver, isRoundOn, loadSoloRound, rentTravelBlock, setRentObjects } from './rent/rentStore';
 import { monthOf } from './rent/rules';
-import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId, stolenSince } from './economy/theft';
+import { closeOrder, quote } from './economy/orders';
+import { isAbandoned, isFence, isStolen, stealTarget, stolenId, stolenSince } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
 import { takeTrafficCar } from './traffic/trafficSim';
@@ -96,7 +101,12 @@ import { HALL_ELEVATION } from './utils/geometry';
 import { showCityNotice } from './city/cityNotice';
 import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
+import { MeetHud } from './meet/MeetHud';
+import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
+import { useSoloRace } from './race/soloRace';
+import { sayNoMap, StageEnv, useBlindDriver } from './rally/crew';
+import { RallyHud } from './rally/RallyHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
@@ -603,6 +613,7 @@ export function App() {
       };
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
+      delete dup.past; // only one was paid for
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -979,6 +990,9 @@ export function App() {
     window.setTimeout(() => editObjects((prev) => prev.filter((o) => o.id !== carId)), 150);
   }, [editObjects, handleExitCar]);
 
+  const isLayoutReady = useCallback(() => !mpConnectingRef.current && !awaitingRoomLayoutRef.current, []);
+  const isCarUsed = useCallback((carId: string) => mpPlayersRef.current.some((p) => p.carId === carId || p.ride?.carId === carId), []);
+
   const handleSellCar = useCallback(() => {
     const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
     const at = car && getLiveCarPose(car.id);
@@ -986,20 +1000,23 @@ export function App() {
     if (!car || !isStolen(car.id) || !station || !isFence(station)) return;
     const { round } = getRent();
     if (round && monthOf(round.month).fenceShut) return;
-    const price = fencePrice(car);
+    const offer = quote(car);
+    const { price } = offer;
+    closeOrder(offer);
     giveUpCar(car.id);
-    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`, round && !stolenSince(car.id, round.startsAt) ? 0 : price);
+    earn(price, `${offer.ordered ? 'Zlecenie' : 'Sprzedane'}: ${CATALOG[car.kind].shortName}`, round && !stolenSince(car.id, round.startsAt) ? 0 : price);
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
   // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps
   useEffect(() => onArrest((x, z) => {
     const id = drivingCarIdRef.current;
-    const kept = id !== null && isStolen(id) && isEconomyOn();
+    const hot = isHot(objectsRef.current.find((o) => o.id === id));
+    const kept = id !== null && (isTestCar(id) || ((isStolen(id) || hot) && isEconomyOn()));
     goToJail(x, z, kept ? null : id);
     if (id && kept) {
       giveUpCar(id);
-      showToast('Policja zabrała kradzione auto');
+      showToast(isTestCar(id) ? 'Auto wróciło na plac' : 'Policja zabrała kradzione auto');
     } else if (id) handleExitCar();
   }), [giveUpCar, handleExitCar, showToast]);
 
@@ -1525,14 +1542,20 @@ export function App() {
     }
   }, [mpRoomCode, showToast]);
 
+  const soloSampleRef = useRef<(sample: Omit<CarStatePacket, 'type' | 'peerId'>) => void>(() => {});
   const handleLocalCarStateSample = useCallback((sample: Omit<CarStatePacket, 'type' | 'peerId'>) => {
     localCarPoseRef.current = { carId: sample.carId, x: sample.x, z: sample.z, rotY: sample.rotY };
     mpManagerRef.current?.sendCarState(sample);
+    soloSampleRef.current(sample);
+    noteMeetCar(sample);
   }, []);
 
+  // With the titles won at meets, wherever nicknames are shown
+  const titles = useMeetTitles();
+  const titledPlayers = useMemo(() => mpPlayers.map((p) => withTitle(p, titles)), [mpPlayers, titles]);
   const playerAvatars = useMemo(
-    () => ({ players: mpPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
-    [mpPlayers, mpLocalPeerId, voice.speaking]
+    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
+    [titledPlayers, mpLocalPeerId, voice.speaking]
   );
 
   const allCars = useMemo(
@@ -1542,13 +1565,13 @@ export function App() {
 
   const carOccupants = useMemo(() => {
     const map: Record<string, { nickname: string; isLocal: boolean }> = {};
-    for (const p of mpPlayers) {
+    for (const p of titledPlayers) {
       if (p.carId) {
         map[p.carId] = { nickname: p.nickname, isLocal: p.peerId === mpLocalPeerId };
       }
     }
     return map;
-  }, [mpPlayers, mpLocalPeerId]);
+  }, [titledPlayers, mpLocalPeerId]);
 
   // The other players riding in each car, for the badge above it
   const carPassengers = useMemo(() => {
@@ -1763,6 +1786,8 @@ export function App() {
   const photoActive = usePhotoActive();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
+  const solo = useSoloRace({ store: raceStore, available: mpStatus === 'disconnected' && !mpRoomCode, drivingCarId, getLiveCarPose });
+  soloSampleRef.current = solo.sample;
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
     localId: mpLocalPeerId,
@@ -1777,9 +1802,14 @@ export function App() {
       setMapOpen(false);
       setMpOpen(true);
     },
-  } : null;
-  const openMap = useCallback(() => setMapOpen(true), []);
+  } : solo.room;
+  const racerId = raceRoom?.localId ?? mpLocalPeerId;
+  const blind = useBlindDriver(raceStore, racerId);
+  useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
+  const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
+  const openMap = useCallback(() => showMap(true), [showMap]);
   const openRaceMap = () => {
+    if (blind) return sayNoMap();
     setMpOpen(false);
     setMapOpen('race');
   };
@@ -1987,7 +2017,7 @@ export function App() {
           initialJoinCode={initialRoomFromUrl}
           nickname={mpNickname}
           onNicknameChange={handleMpNicknameChange}
-          players={mpPlayers}
+          players={titledPlayers}
           localPeerId={mpLocalPeerId}
           cars={allCars}
           drivingCarId={drivingCarId}
@@ -2028,9 +2058,22 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
+        {raceRoom && <StageEnv room={raceRoom} />}
+        {raceRoom && !mapOpen && !workshopOpen && cameraMode === 'walkthrough' && !photoActive && (
+          <RallyHud room={raceRoom} seatedCarId={seatedCarId} />
+        )}
 
-        <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
-        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <MeetHud
+          active={!photoActive && !workshopOpen && !mapOpen}
+          touch={isMobile}
+          objects={objects}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
+        <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
+        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
         <MoneyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}
@@ -2038,7 +2081,7 @@ export function App() {
           touch={isMobile}
           getLiveCarPose={getLiveCarPose}
           raceStore={raceStore}
-          localPeerId={mpLocalPeerId}
+          localPeerId={racerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
         />
@@ -2056,14 +2099,37 @@ export function App() {
           exitCar={handleExitCar}
         />
         <VitalsHud active={cameraMode === 'walkthrough' && !photoActive} onFoot={!seatedCarId && !sittingSofaId} />
+        <DealerHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          free={!seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          driving={drivingCar}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
+          isUsed={isCarUsed}
+          editObjects={editObjects}
+          onEnter={handleEnterCar}
+          onGiveUp={giveUpCar}
+          showToast={showToast}
+        />
         <BarHud
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
         />
+        <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
-        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={mpLocalPeerId} />
-        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
+        <GhostHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={!resuming}
+          cars={allCars}
+          drivingCarId={drivingCarId}
+          nickname={mpNickname}
+          onDrive={handleDriveSelectedCar}
+        />
+        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={racerId} />
+        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={racerId} drivingCarId={drivingCarId} />
         <ArrestHud />
         <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />
 
@@ -2071,7 +2137,7 @@ export function App() {
           active={cameraMode === 'walkthrough'}
           drivingCarId={drivingCarId}
           passenger={Boolean(ridingCar)}
-          localPeerId={mpLocalPeerId}
+          localPeerId={racerId}
           raceStore={raceStore}
           getLiveCarPose={getLiveCarPose}
           onOpenMap={openMap}
@@ -2079,10 +2145,10 @@ export function App() {
 
         <GameMap
           raceRoom={raceRoom}
-          showMinimap={cameraMode === 'walkthrough'}
+          showMinimap={cameraMode === 'walkthrough' && !blind}
           isMobile={isMobile}
           open={!!mapOpen}
-          onOpenChange={setMapOpen}
+          onOpenChange={showMap}
           editRace={mapOpen === 'race'}
           objects={hallObjects}
           players={mpPlayers}

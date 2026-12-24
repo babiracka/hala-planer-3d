@@ -104,6 +104,18 @@ export interface SceneObject {
   rent?: RentItem;
   /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
   bailiff?: true;
+  /** Cars from the used-car lot only (absent = none): dealer/past.ts */
+  past?: CarPast;
+}
+
+/** Where a bought car comes from. Bits of FAULT in dealer/past.ts */
+export interface CarPast {
+  /** What is still wrong with it */
+  faults: number;
+  /** What was wrong with it on the lot, repaired or not */
+  history: number;
+  /** Price on the lot (zł) */
+  paid: number;
 }
 
 /** Shared state of the car trailer. Write it only through `withTrailer` */
@@ -119,6 +131,8 @@ export interface TrailerState {
   x: number;
   z: number;
   rotY: number;
+  /** Index in TRAILERS (utils/trailerTypes.ts), absent = the car trailer */
+  type?: number;
   /** Grows with every change: the newest version wins when edits of two players meet */
   rev: number;
 }

@@ -15,8 +15,11 @@
  * 4: Tor Poznań in its real place (bounds of the world, where the circuit is).
  * 5: the road from Wrocław to Poznań (bounds of the world).
  * 6: `rescue`, pulling a stuck car out together.
+ * 7: the road from Wrocław to Góry Sowie and more roads there (bounds of the world).
+ * 8: rally stages (staggered start, splits, penalties). 9: the same for crews with a co-driver.
+ * 10: rallies of several stages with a service.
  */
-export const ROOM_PROTO = 6;
+export const ROOM_PROTO = 10;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

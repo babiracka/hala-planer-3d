@@ -35,8 +35,9 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Inne regiony
 
-- `build-tiles.mjs --region poznan` lub `--region trasa`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli Wrocławia i Poznania w `public/city`.
-- Po zbudowaniu trasy uruchom `lift-route.mjs` (podnosi autostradę nad drogami, które mają pod nią przechodzić; model wysokości jest starszy niż część S5), a potem `mend-tiles.mjs public/city/trasa` i `mend-tiles.mjs public/city/poznan`. `mend-tiles.mjs` uruchamiaj raz na świeżych kaflach.
+- `build-tiles.mjs --region poznan`, `trasa` lub `trasa-sowie`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli obu regionów, które łączy, i otwiera ich brzegowe kafle po drodze (zmienia ich `index.json`). Przebieg nowej trasy wyznacza `route-line.mjs`.
+- Po zbudowaniu trasy uruchom `lift-route.mjs` (podnosi autostradę nad drogami, które mają pod nią przechodzić; model wysokości jest starszy niż część S5), a potem `mend-tiles.mjs public/city/trasa` i `mend-tiles.mjs public/city/poznan`; po `trasa-sowie` samo `mend-tiles.mjs public/city/trasa-sowie`. `mend-tiles.mjs` uruchamiaj raz na świeżych kaflach.
 - Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
-- Góry Sowie: `build-region.mjs`, a widok gór w oddali `far-terrain.mjs`.
+- Góry Sowie: `build-region.mjs` (drogi: `MOUNTAIN_ROADS` w `mountain-road.mjs`, odcinki rajdowe: `STAGES`), a widok gór w oddali `far-terrain.mjs`. Po zmianie dróg przebuduj też `trasa-sowie`.
+- Gdy Geofabrik lub GUGiK nie odpowiada: wyciąg jest też na download.openstreetmap.fr, a wysokości GUGiK robi z kafli Mapterhorn `heights-mapterhorn.py`.
 - Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).

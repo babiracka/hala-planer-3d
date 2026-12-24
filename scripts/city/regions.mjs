@@ -3,6 +3,7 @@
  *
  *   node scripts/city/build-tiles.mjs poznan.v8 nmt-folder public/city/poznan --region poznan
  *   node scripts/city/build-tiles.mjs trasa.v8 nmt-folder public/city/trasa --region trasa
+ *   node scripts/city/build-tiles.mjs south.v8 nmt-folder public/city/trasa-sowie --region trasa-sowie
  *
  * poznan: the surroundings of Tor Poznań. Map: osm-overpass.mjs 52.386,16.755,52.448,16.855; heights: squares 505_345,
  *   505_350, 510_345 and 510_350 (address in heights.mjs).
@@ -10,6 +11,8 @@
  *   back on the map, in decimetres, with the OSM ways it runs on), between the tiles of these two, which have to
  *   be in public/city already. Map: osm-extract.mjs dolnoslaskie.osm.pbf a.v8 16.68,51.16,17.14,51.66 and
  *   wielkopolskie.osm.pbf b.v8 16.33,51.50,17.05,52.50, put together by osm-join.mjs. Heights: every square under it.
+ * trasa-sowie: the same along the way to Góry Sowie (trasa-sowie-line.json, made by route-line.mjs), between the tiles of
+ *   Wrocław and sowie (build-region.mjs), with its map and heights. Of these two it opens the outermost tiles on the way.
  *
  * The same input gives the same files.
  */
@@ -17,6 +20,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { POZNAN_LEVEL, POZNAN_PLATE } from '../../src/city/poznanSite.ts';
+import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { HALL_ZERO, siteWeight } from './heights.mjs';
 
@@ -43,53 +47,77 @@ function poznan() {
   };
 }
 
-// --- the road from Wrocław to Tor Poznań --------------------------------------
+// --- the roads from Wrocław to other regions ----------------------------------
 /** How far one may leave the road, and how far tiles are loaded around a player (CityTiles.tsx) */
 const OPEN = 60, SEEN = 520;
 /** The road's own height reaches so far beyond it, and has faded into the terrain there (m) */
 const FLAT = 36, FADE = 72;
-/** The 41 m between the heights of the two ends are spread between these X */
-const RAMP = [-24000, -151000];
+/** `old`: folders of the regions at both ends; `ramp`: the 41 m between the heights of the two ends are spread between these X; `gps`: where the GPS needs a line of its own; `city`: from and to which points of overview.json it uses streets missing there */
+const WAYS = {
+  // From the junction with the S8 on: its slip roads are not in the overview.json of Wrocław
+  trasa: { line: 'trasa-line.json', old: ['', 'poznan'], ramp: [-24000, -151000], gps: (x) => x < -14_400 },
+  // From the last street that is joined to the others in the overview.json of Wrocław to the roundabout in Pieszyce, where the roads of the mountains begin (gps.json there)
+  'trasa-sowie': { line: 'trasa-sowie-line.json', old: ['', 'sowie'], gps: (x, z) => x > -2100 && x < 36440 && (x > 500 || z > 6765), city: [[-36, 394], [-3266, 5288]] },
+};
 const smooth = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
-const levelAt = (x) => HALL_ZERO + POZNAN_LEVEL * Math.max(0, Math.min(1, (x - RAMP[0]) / (RAMP[1] - RAMP[0])));
 
-/** Heights of the tiles that are there already */
-function oldGround() {
-  const list = new Map(), cache = new Map(), key = (i, j) => `${i}_${j}`;
-  for (const dir of ['', 'poznan']) {
-    const { rows, edge } = JSON.parse(fs.readFileSync(path.join(CITY, dir, 'index.json'), 'utf8'));
-    for (const part of [rows, edge]) for (const i in part) for (const j of part[i]) list.set(key(i, j), dir);
+/** Heights of the tiles that are there already, and the roads of the mountains on them */
+function oldGround(dirs) {
+  const list = new Map(), edge = new Map(), cache = new Map(), key = (i, j) => `${i}_${j}`;
+  const read = (...f) => { const b = fs.readFileSync(path.join(CITY, ...f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  for (const dir of dirs) {
+    const index = JSON.parse(fs.readFileSync(path.join(CITY, dir, 'index.json'), 'utf8'));
+    for (const part of ['rows', 'edge']) for (const i in index[part]) for (const j of index[part][i]) { list.set(key(i, j), dir); if (part === 'edge') edge.set(key(i, j), dir); }
   }
-  const heights = (k) => {
-    let h = cache.get(k);
-    if (!h) { const b = fs.readFileSync(path.join(CITY, list.get(k), `${k}.bin`)); cache.set(k, (h = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).heights)); }
-    return h;
+  const roads = dirs.filter((d) => fs.existsSync(path.join(CITY, d, 'road.bin'))).map((d) => new RoadIndex(decodeRoad(read(d, 'road.bin'))));
+  /** Grid of a tile: { h, n nodes along a side, S metres between them } */
+  const grid = (k) => {
+    let g = cache.get(k);
+    if (!g) { const t = decodeTile(read(list.get(k), `${k}.bin`)), n = Math.round(Math.sqrt(t.heights.length)); cache.set(k, (g = { h: t.heights.map((v) => v + (t.base ?? 0)), n, S: T / (n - 1) })); }
+    return g;
   };
   /** NaN where no old tile has this node of the 20 m grid, its border included */
   const node = (x, z) => {
     const i = Math.floor(x / T), j = Math.floor(z / T);
-    for (const p of x % T ? [i] : [i, i - 1]) for (const q of z % T ? [j] : [j, j - 1]) if (list.has(key(p, q))) return heights(key(p, q))[Math.round((x - p * T) / HEIGHT_STEP) * HEIGHT_N + Math.round((z - q * T) / HEIGHT_STEP)];
+    for (const p of x % T ? [i] : [i, i - 1]) for (const q of z % T ? [j] : [j, j - 1]) if (list.has(key(p, q))) { const { h, n, S } = grid(key(p, q)); return h[Math.round((x - p * T) / S) * n + Math.round((z - q * T) / S)]; }
     return NaN;
   };
   const has = (x, z) => list.has(key(Math.floor(x / T), Math.floor(z / T)));
   /** The triangles the game drives on */
   const at = (x, z) => {
     if (!has(x, z)) return NaN;
-    const S = HEIGHT_STEP, u = x / S, v = z / S, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, p = node(i * S, j * S), s = node((i + 1) * S, (j + 1) * S);
-    if (fu > fv) { const q = node((i + 1) * S, j * S); return p + (q - p) * fu + (s - q) * fv; }
-    const r = node(i * S, (j + 1) * S);
+    for (const r of roads) { const h = r.heightAt(x, z); if (!Number.isNaN(h)) return h; }
+    const ti = Math.floor(x / T), tj = Math.floor(z / T), { h, n, S } = grid(key(ti, tj)), u = (x - ti * T) / S, v = (z - tj * T) / S, i = Math.min(n - 2, Math.floor(u)), j = Math.min(n - 2, Math.floor(v)), fu = u - i, fv = v - j, o = i * n + j, p = h[o], s = h[o + n + 1];
+    if (fu > fv) { const q = h[o + n]; return p + (q - p) * fu + (s - q) * fv; }
+    const r = h[o + 1];
     return p + (r - p) * fv + (s - r) * fu;
   };
-  return { node, has, at, tile: (i, j) => list.has(key(i, j)) };
+  /** The outermost tiles of a region are only scenery: those the way leads through become part of it */
+  const enter = (keys) => {
+    for (const dir of dirs) {
+      const f = path.join(CITY, dir, 'index.json'), index = JSON.parse(fs.readFileSync(f, 'utf8'));
+      for (const k of keys) {
+        const [i, j] = k.split('_').map(Number);
+        if (edge.get(k) !== dir || !index.edge[i]?.includes(j)) continue;
+        index.edge[i] = index.edge[i].filter((v) => v !== j);
+        if (!index.edge[i].length) delete index.edge[i];
+        index.rows[i] = [...(index.rows[i] ?? []), j].sort((a, b) => a - b);
+        console.log(`opened ${dir || 'wroclaw'} ${k}`);
+      }
+      fs.writeFileSync(f, JSON.stringify(index));
+    }
+  };
+  return { node, has, at, enter, tile: (i, j) => list.has(key(i, j)) };
 }
 
-export function readRoute() {
-  const d = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'trasa-line.json'), 'utf8'));
+export function readRoute(file) {
+  const d = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, file), 'utf8'));
   return [d.there, d.back].map(({ pts, ways }) => ({ pts: pts.map((v) => v / 10), ways: ways.flatMap(([id, n]) => new Array(n).fill(id)) }));
 }
 
-function trasa() {
-  const old = oldGround(), lines = readRoute(), mine = new Set();
+function along({ line, old: ends, ramp, gps, city }) {
+  const old = oldGround(ends), lines = readRoute(line), mine = new Set();
+  const levelAt = (x) => HALL_ZERO + (ramp ? POZNAN_LEVEL * Math.max(0, Math.min(1, (x - ramp[0]) / (ramp[1] - ramp[0]))) : 0);
   for (const { pts, ways } of lines) ways.forEach((id, i) => { if (!old.has(pts[i * 2], pts[i * 2 + 1]) || !old.has(pts[i * 2 + 2], pts[i * 2 + 3])) mine.add(id); });
   const walk = (step, fn) => {
     for (const { pts } of lines) for (let i = 0; i + 3 < pts.length; i += 2) {
@@ -123,6 +151,19 @@ function trasa() {
     }
     return best;
   };
+  /** Older tiles the way passes: some of them were only a view */
+  const doors = () => {
+    const set = new Set();
+    for (const { pts } of lines) {
+      const p = [];
+      for (let i = 0; i + 3 < pts.length; i += 2) { const [ax, az, bx, bz] = pts.slice(i, i + 4), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 10) || 1; for (let k = 0; k < n; k++) p.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]); }
+      p.forEach(([x, z]) => {
+        if (!old.has(x, z)) return;
+        for (const a of [-20, 20]) for (const b of [-20, 20]) set.add(`${Math.floor((x + a) / T)}_${Math.floor((z + b) / T)}`);
+      });
+    }
+    return set;
+  };
   const gauss = (y, sigma, step) => {
     const n = Math.round((sigma * 3) / step), k = Array.from({ length: 2 * n + 1 }, (_, i) => Math.exp(-(((i - n) * step) ** 2) / (2 * sigma * sigma)));
     // Beyond the ends the slope carries on
@@ -130,7 +171,7 @@ function trasa() {
     return y.map((_, i) => { let s = 0, w = 0; for (let q = -n; q <= n; q++) { s += get(i + q) * k[q + n]; w += k[q + n]; } return s / w; });
   };
   return {
-    SITE_RECTS: [], isOnSite: () => false, finish(outDir) { writeGps(outDir, lines); return finish(outDir); },
+    SITE_RECTS: [], isOnSite: () => false, finish(outDir) { writeGps(outDir, lines, gps, city); old.enter(doors()); return finish(outDir); },
     bounds: { X_MIN: Math.min(...xs) * T, X_MAX: (Math.max(...xs) + 1) * T, Z_MIN: Math.min(...zs) * T, Z_MAX: (Math.max(...zs) + 1) * T },
     skip: (x, z) => !inTrasa(x, z) && !inTrasa(x - 1, z) && !inTrasa(x, z - 1) && !inTrasa(x - 1, z - 1),
     fine: (raw) => { const f = at(raw); return (x, z) => { if (!inTrasa(x, z)) return 0; const h = f(x, z); return Number.isNaN(h) ? 0 : h; }; },
@@ -189,7 +230,7 @@ function trasa() {
         run.forEach((q, i) => {
           const o = run[Math.min(run.length - 1, i + 1)], l = run[Math.max(0, i - 1)], dx = o.x - l.x, dz = o.z - l.z, d = Math.hypot(dx, dz) || 1;
           const n = nearest(q.x, q.z, (s) => ((s.bx - s.ax) * dx + (s.bz - s.az) * dz) / (d * (Math.hypot(s.bx - s.ax, s.bz - s.az) || 1)) < -0.9 || s.way === q.way);
-          q.mix = n && Number.isNaN(q.old) && (n[0] > 5 || n[2].way === q.way) ? 1 - smooth((n[0] - 40) / 50) : 0;
+          q.mix = n && Number.isNaN(q.old) && (!ramp || n[0] > 5 || n[2].way === q.way) ? 1 - smooth((n[0] - 40) / 50) : 0;
           q.other = n?.[1] ?? 0;
         });
         const m = gauss(run.map((q) => q.mix), 40, STEP);
@@ -261,28 +302,22 @@ function trasa() {
 }
 
 /** What the GPS follows (gps.json): both carriageways outside the older tiles, whole metres, 3 m tolerance */
-const GPS_FROM = -14_400;
-function writeGps(outDir, lines) {
+function writeGps(outDir, lines, wanted, city) {
   const thin = (p, a, b, out) => {
     let far = 0, at = -1;
     const [ax, az] = p[a], [bx, bz] = p[b], l = Math.hypot(bx - ax, bz - az) || 1;
     for (let i = a + 1; i < b; i++) { const d = Math.abs((p[i][0] - ax) * (bz - az) - (p[i][1] - az) * (bx - ax)) / l; if (d > far) { far = d; at = i; } }
     if (far > 3) { thin(p, a, at, out); thin(p, at, b, out); } else out.push(p[b]);
   };
-  const out = lines.map(({ pts }) => {
-    const p = [];
-    for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
-    // From the junction with the S8 on: its slip roads are not in the overview.json of Wrocław
-    const kept = p.filter(([x]) => x < GPS_FROM);
-    const r = [kept[0]];
-    thin(kept, 0, kept.length - 1, r);
-    return r.flat().map(Math.round);
-  });
+  const line = (kept) => { const r = [kept[0]]; thin(kept, 0, kept.length - 1, r); return r.flat().map(Math.round); };
+  const all = lines.map(({ pts }) => Array.from({ length: pts.length / 2 }, (_, i) => [pts[i * 2], pts[i * 2 + 1]]));
+  const [there, back] = all.map((p) => line(p.filter(([x, z]) => wanted(x, z))));
+  const streets = city && line(all[0].slice(...city.map(([x, z], k) => k + all[0].findIndex((p) => Math.round(p[0]) === x && Math.round(p[1]) === z))));
   fs.rmSync(path.join(outDir, 'overview.json')); // gps.json is all the maps need
-  fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there: out[0], back: out[1] }));
+  fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan, trasa };
+const REGIONS = { poznan, trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first

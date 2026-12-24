@@ -2,6 +2,7 @@ import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
 import { Scrapyards } from '../economy/ScrapyardModels';
+import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
 import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -49,7 +50,7 @@ import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
-  takeTrailerAction, TRAILER_L, TRAILER_W, wrapAngle, type Pose2D, type TrailerPatch,
+  takeTrailerAction, trailerType, wrapAngle, type Pose2D, type TrailerPatch,
 } from '../utils/trailer';
 import { autopilotBlock, stepWithTrailer, towedSpec, updateTrailerHud } from '../utils/trailerDriving';
 import { TrailerRig } from './objects/TrailerRig';
@@ -106,7 +107,9 @@ import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { RaceMarker } from '../race/RaceMarker';
+import { StageScenery } from '../rally/StageScenery';
 import type { RaceStore } from '../race/RaceStore';
+import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
@@ -118,7 +121,9 @@ import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
+import { GhostRunner } from '../ghost/GhostRunner';
 import { TramRace } from '../tramrace/TramRace';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
@@ -127,6 +132,7 @@ import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
+import { wornSpec } from '../rally/wear';
 import { forgetDrivenTires, trackDrivenTires } from '../utils/tirePuncture';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
@@ -152,7 +158,7 @@ import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
-import { areaAt, isInMountains, isOnSite, POZNAN } from '../city/bounds';
+import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
@@ -318,8 +324,8 @@ function getShadowFocus(
     out.y = 0;
     return out;
   }
-  // The ground lies 600 m up in the mountains
-  const ground = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
+  // The ground lies up to 600 m up in the mountains
+  const ground = isInHills(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
@@ -929,7 +935,7 @@ const WalkthroughController: React.FC<{
     const withRoom = car && rig.hitch === car.id
       ? free.filter((s) => {
           const t = poseBehind(car.kind, s, 0);
-          return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+          return isFree(t.x, t.z, t.rotY, trailerType().w, trailerType().l);
         })
       : [];
     return withRoom[skip] ?? withRoom[0] ?? free[skip] ?? free[0] ?? POZNAN_RETURN_SPOTS[0];
@@ -1008,7 +1014,7 @@ const WalkthroughController: React.FC<{
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
         if (rig.hitch !== car.id) return true;
         const t = poseBehind(car.kind, { x, z, rotY }, 0);
-        return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+        return isFree(t.x, t.z, t.rotY, trailerType().w, trailerType().l);
       };
       const spot = to.home || (isPositionInsideHall(to.x, to.z) && isOnSite(to.x, to.z)) ? findHomeSpot(car, to.skip)
         : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
@@ -1163,7 +1169,7 @@ const WalkthroughController: React.FC<{
     const c = Math.cos(rotY);
     const s = Math.sin(rotY);
     // On the trailer: past the edge of its deck
-    const reach = (Math.max(spec.width, isOverDeck(x, z, rotY) ? TRAILER_W : 0) / 2 + 0.72) * side;
+    const reach = (Math.max(spec.width, isOverDeck(x, z, rotY) ? trailerType().w : 0) / 2 + 0.72) * side;
     const candidates: Array<[number, number]> = [
       [x + reach * c, z - reach * s],
       [x - reach * c, z + reach * s],
@@ -1728,7 +1734,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
+      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = car.kind === 'trabant';
@@ -2811,9 +2817,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
-        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}
+      {raceStore && <StageScenery store={raceStore} />}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
@@ -2932,12 +2939,14 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <PoliceStations />
+      <DealerLot objects={objects} />
       <ExamSign />
       <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />
       <PolicePosts />
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
+      <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <TramRace driftFxRef={driftFxRef} />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
@@ -2991,6 +3000,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carGroupRefs={carGroupRefs}
         remoteCarStatesRef={remoteCarStatesRef}
       />
+      <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
       <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>

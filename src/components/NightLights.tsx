@@ -5,13 +5,14 @@ import { CATALOG, HALL, SceneObject } from '../types';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
-import { CAR_LIGHTS, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
+import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, trailerLights } from '../utils/carLights';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isInPoznan } from '../utils/poznanTrack';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
+import { lampLost } from '../utils/carDamage';
 import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
 import { getCarDamageRig } from './objects/carDamageRig';
@@ -155,15 +156,45 @@ function isBogdanBraking(): boolean {
 }
 
 /** Colours in linear RGB. Position lights stay well below full red, so braking stands out at night too */
-function showLights(rig: CarLightRig, flags: number, lamps: number): void {
+function showLights(rig: CarLightRig, flags: number, lamps: number, flash = 0): void {
   const brake = (flags & LIGHT_BRAKE) !== 0;
   const reverse = (flags & LIGHT_REVERSE) !== 0;
   const night = lamps > 0.02 ? lamps : 0;
-  rig.set('head', 2.2 * night, 2.05 * night, 1.75 * night);
+  const head = flash ? flash * 3 : night;
+  rig.set('head', 2.2 * head, 2.05 * head, 1.75 * head);
   if (brake) rig.set('tail', 2, 0.1, 0.045);
   else rig.set('tail', 0.27 * night, 0.008 * night, 0.004 * night);
   rig.set('stop', brake ? 2 : 0, brake ? 0.1 : 0, brake ? 0.045 : 0);
   rig.set('reverse', reverse ? 1.3 : 0, reverse ? 1.25 : 0, reverse ? 1.15 : 0);
+}
+
+/** Glare of lamps that flash: a glowing lens alone is lost in daylight from across a car park */
+class FlashHalos {
+  readonly group = new THREE.Group();
+  private readonly material: THREE.SpriteMaterial;
+  private n = 0;
+  constructor(map: THREE.Texture) {
+    this.material = new THREE.SpriteMaterial({ map, color: '#fff4dc', blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    for (let i = 0; i < 8; i++) {
+      const s = new THREE.Sprite(this.material);
+      s.scale.setScalar(1.3);
+      s.visible = false;
+      s.raycast = () => undefined;
+      this.group.add(s);
+    }
+  }
+  begin(): void {
+    for (let i = 0; i < this.n; i++) this.group.children[i].visible = false;
+    this.n = 0;
+  }
+  add(x: number, y: number, z: number): void {
+    const s = this.group.children[this.n];
+    if (!s) return;
+    this.n++;
+    s.position.set(x, y, z);
+    s.visible = true;
+  }
+  dispose(): void { this.material.dispose(); }
 }
 
 interface NightLightsProps {
@@ -199,6 +230,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         box: new THREE.BoxGeometry(0.22, 0.12, 0.42),
         beams: new GroundGlow(beamMat, MAX_CARS * 2, 10),
         glows: new GroundGlow(glowMat, MAX_CARS + 1, 4),
+        halos: new FlashHalos(poolTex),
       };
     }, []);
     // Rigs (and their materials) are reused, so getting into a car compiles nothing after the first time
@@ -266,9 +298,10 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         assets.headMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.35 + 2.2 * lamps);
       }
 
-      const { beams, glows } = assets;
+      const { beams, glows, halos } = assets;
       beams.begin();
       glows.begin();
+      halos.begin();
       const lit = litRigs.current;
       const shuttle = bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt';
       const towId = trailerRigState.exists ? trailerRigState.hitch : null;
@@ -308,9 +341,10 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           : car.id === drivingCarId
             ? localCarLights.carId === car.id ? localCarLights.flags : 0
             : remoteCarStatesRef?.current.get(car.id)?.lights ?? 0;
-        showLights(rig, flags, lamps);
+        const flash = flashOf(car.id);
+        showLights(rig, flags, lamps, flash);
         entry.group = g;
-        g.userData.headlightsOn = on;
+        g.userData.headlightsOn = on || flash > 0;
         if (car.id === drivingCarId) publishLocalHeadlights(on);
         g.userData.popups = car.id !== drivingCarId
           ? remoteCarStatesRef?.current.get(car.id)?.popups ?? POPUP_AUTO
@@ -319,7 +353,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           towFlags = flags;
           towLit = true;
         }
-        if (!on) continue;
+        if (!on && !flash) continue;
 
         body.updateWorldMatrix(true, false);
         const e = g.matrixWorld.elements;
@@ -332,8 +366,8 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         for (let i = 0; i < 2; i++) {
           const lamp = rig.headlights[i];
           const space = rig.headSpace[i];
-          if (!lamp || !space) continue;
-          let k = 0.5 * lamps;
+          if (!lamp || !space || lampLost(car.id, i)) continue;
+          let k = flash || 0.5 * lamps;
           if (space !== body) {
             // A pop-up lamp throws its beam only once it is up and looks ahead
             space.updateWorldMatrix(true, false);
@@ -343,6 +377,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             if (k <= 0) continue;
           }
           _p.copy(lamp).applyMatrix4(space.matrixWorld);
+          if (flash > 0.5) halos.add(_p.x + dx * 0.3, _p.y, _p.z + dz * 0.3);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
           beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isInPoznan(_p.x, _p.z) ? null : reachesPoint);
@@ -369,13 +404,13 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       const model = trailerLights.model;
       if (model && towLit) {
         const rig = (trailerRig.current ??= new CarLightRig());
-        if (rig.body !== model) rig.build(model, TRAILER_LIGHTS, 0);
+        if (rig.body !== model) rig.build(model, trailerLights.spec, 0);
         showLights(rig, towFlags, lamps);
         if (on && towFlags) {
           model.updateWorldMatrix(true, false);
           const e = model.matrixWorld.elements;
           litInside = isPositionInsideHall(e[12], e[14]);
-          rearGlow(glows, e[12] - e[8] * 2.5, e[14] - e[10] * 2.5, -e[8], -e[10], towFlags & LIGHT_BRAKE, lamps);
+          rearGlow(glows, e[12] - e[8] * trailerLights.back, e[14] - e[10] * trailerLights.back, -e[8], -e[10], towFlags & LIGHT_BRAKE, lamps);
         }
       } else if (trailerRig.current?.body) {
         trailerRig.current.detach();
@@ -395,6 +430,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         <instancedMesh ref={headsRef} args={[assets.box, assets.headMat, YARD_LAMPS.length]} frustumCulled={false} />
         <primitive object={assets.beams.mesh} />
         <primitive object={assets.glows.mesh} />
+        <primitive object={assets.halos.group} />
       </>
     );
   }

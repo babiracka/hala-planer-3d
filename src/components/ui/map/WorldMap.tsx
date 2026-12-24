@@ -25,7 +25,10 @@ import { GpsPanel } from '../../../gps/GpsPanel';
 import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
+import { drawStage, MapStages, stageView } from '../../../race/MapStages';
+import type { RallyStage } from '../../../race/stages';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawOrder } from '../../../economy/MapOrder';
 import { drawScrapyards, forgetScrapyards, scrapyardNear } from '../../../economy/MapScrapyards';
 import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
@@ -33,6 +36,7 @@ import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
 import type { Radar } from '../../../police/radars';
 import { drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
+import { MapMeets } from '../../../meet/MapMeets';
 import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
@@ -71,6 +75,13 @@ interface WorldMapProps {
 export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources, onClose }) => {
   const gpsDistance = useRef<HTMLSpanElement>(null);
   const center = (p: { x: number; z: number }) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) });
+  const fit = (all: Array<{ x: number; z: number }>) => {
+    const [x, z] = [all.map((p) => p.x), all.map((p) => p.z)];
+    const [x0, x1, z0, z1] = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)];
+    center({ x: (x0 + x1) / 2, z: (z0 + z1) / 2 });
+    const { clientWidth: w, clientHeight: h } = canvasRef.current!;
+    view.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, 0.75 * Math.min(w / (z1 - z0 + 1), h / (x1 - x0 + 1))));
+  };
   const race = useRef<MapRace | null>(null);
   /** Opened from the list of stops, to pick where to travel */
   const [travelling] = useState(() => getTravel().picking);
@@ -78,6 +89,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   const [radar, setRadar] = useState<Radar | null>(null);
   /** Number of an average speed check, or the list of them all */
   const [zone, setZone] = useState<number | 'all' | null>(null);
+  const [stage, setStage] = useState<RallyStage | 'all' | null>(null);
+  const drawnStage = useRef(stage);
+  drawnStage.current = stage;
+  const [meets, setMeets] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
@@ -188,10 +203,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const place = travelling ? undefined : places.find((p) => off(p) <= 12);
             const near = stopNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2, place ? off(place) : undefined);
             setStop(near);
+            setStage(null);
             const camera = near || place ? null : radarNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             setRadar(camera);
             const check = near || place || camera ? null : zoneNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
-            setZone(check);
+            setZone(check); setMeets(false);
             const pump = near || place || camera || check !== null ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             const yard = near || place || camera || check !== null || pump ? null : scrapyardNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !camera && check === null && !travelling && !race.current) {
@@ -223,7 +239,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       raf = requestAnimationFrame(loop);
       if (now - last < REFRESH_MS) return;
       last = now;
-      drawWorldMap(canvas, view.current, sources.current, race.current, gpsDistance.current);
+      drawWorldMap(canvas, view.current, sources.current, race.current, gpsDistance.current, drawnStage.current);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -241,9 +257,12 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       <canvas ref={canvasRef} />
 
       {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
-        center={center} editRace={editRace} />}
+        center={center} fit={fit} editRace={editRace} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
+        {!travelling && !editRace && (
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setStage(null); setMeets((on) => !on); }}>Czwartkowy spot</button>
+        )}
         {places.map((p) => (
           <button key={p.id} type="button" onClick={() => {
             center(p);
@@ -253,7 +272,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           </button>
         ))}
         {!travelling && !editRace && (
-          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone((z) => (z === null ? 'all' : null)); }}>Strefy prędkości</button>
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setStage(null); setMeets(false); setZone((z) => (z === null ? 'all' : null)); }}>Strefy prędkości</button>
+        )}
+        {!travelling && !editRace && (
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setMeets(false); setStage((s) => (s === null ? 'all' : null)); }}>Odcinki rajdowe</button>
         )}
         {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
@@ -278,8 +300,14 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           if (id !== 'all') Object.assign(view.current, zoneView(id));
         }} onClose={() => setZone(null)}
           onNavigate={(to) => { setGpsGoal(zoneGoal(to)); setZone(null); }} />}
+        {stage !== null && !travelling && <MapStages stage={stage} driving={driving} onPick={(s) => {
+          setStage(s);
+          if (s !== 'all') Object.assign(view.current, stageView(s));
+        }} onClose={() => setStage(null)}
+          onNavigate={(s) => { setGpsGoal({ ...s.route.points[0], name: `Start: ${s.name}`, radius: 20 }); setStage(null); }} />}
+        {meets && <MapMeets from={readMapPlayer(sources.current)} onShow={center} onClose={() => setMeets(false)} onStarted={onClose} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
-          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
+          canTeleport={hasPlayer && !!raceRoom?.isHost && !raceRoom.solo} onClose={onClose} />}
       </div>
 
       <div className="world-map-zoom">
@@ -324,7 +352,7 @@ const LegendIcon: React.FC<{ draw: (ctx: CanvasRenderingContext2D) => void }> = 
   return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
 };
 
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: RallyStage | 'all' | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -406,6 +434,10 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     forgetScrapyards();
   }
   if (race) drawRace(ctx, race, v.zoom, at);
+  else {
+    drawOrder(ctx, v.zoom, at, label);
+    if (stage && stage !== 'all') drawStage(ctx, stage, at);
+  }
 
   for (const p of readMapPlayers(src)) {
     const [x, y] = at(p.x, p.z);

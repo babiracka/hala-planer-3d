@@ -441,7 +441,7 @@ function stepToDryLand(): void {
 
 /** Nearest place on a street with room for a car, or null */
 export function findCityRoad(x: number, z: number, width: number, length: number): { x: number; z: number; rotY: number } | null {
-  const own = nearestMountainRoad(x, z);
+  const own = nearestMountainRoad(x, z, 40);
   if (own) return own;
   for (let r = 0; r <= 120; r += 2) {
     const n = Math.max(1, Math.round(r * 2));
@@ -462,5 +462,5 @@ export function findCityRoad(x: number, z: number, width: number, length: number
       if (best >= 12 && !hitsCityWall(px, pz, rotY, width + 0.6, length + 1) && !isParkedAt(px, pz, length)) return { x: px, z: pz, rotY };
     }
   }
-  return null;
+  return nearestMountainRoad(x, z);
 }

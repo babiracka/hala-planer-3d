@@ -1,7 +1,9 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
 import { onRescueMessage, setRescueLink } from '../qte/carRescue';
 import { onTheftMessage, setTheftLink, setTheftPlayers } from '../qte/catTheft';
+import { onMovingMessage, setMovingLink, setMovingPlayers } from '../moving/moving';
 import { onExamMessage, setExamLink, setExamPlayers } from '../licence/exam';
+import { onMeetMessage, setMeetLink } from '../meet/meet';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import { SEND_HZ } from './netTiers';
 import {
@@ -34,7 +36,7 @@ interface UsePlayerPresenceArgs {
 export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }: UsePlayerPresenceArgs): void {
   const playersRef = useRef(players);
   playersRef.current = players;
-  useEffect(() => { setTheftPlayers(players); setExamPlayers(players); }, [players]);
+  useEffect(() => { setTheftPlayers(players); setMovingPlayers(players); setExamPlayers(players); }, [players]);
 
   useEffect(() => {
     const manager = managerRef.current;
@@ -47,11 +49,13 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       const event = sanitizeKnockdown(packet);
       if (event) startRemoteKnockdown(packet.peerId, event);
     });
-    // Three games, one message: each knows its own `op`s
+    // Four games, one message: each knows its own `op`s
     manager.setRescueHandler((peerId, data) => {
       onRescueMessage(peerId, data);
       onTheftMessage(peerId, data);
+      onMovingMessage(peerId, data);
       onExamMessage(peerId, data);
+      onMeetMessage(peerId, data);
     });
     setKnockdownSender((event) => {
       if (manager.isInRoom()) manager.sendKnockdown(event);
@@ -80,11 +84,15 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     const send = (data: unknown) => managerRef.current?.sendRescue(data);
     setRescueLink(localPeerId, send);
     setTheftLink(localPeerId, send);
+    setMovingLink(localPeerId, send);
     setExamLink(localPeerId, send);
+    setMeetLink(send);
     return () => {
       setRescueLink(null, null);
       setTheftLink(null, null);
+      setMovingLink(null, null);
       setExamLink(null, null);
+      setMeetLink(null);
     };
   }, [managerRef, roomCode, localPeerId]);
 

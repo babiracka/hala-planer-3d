@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUp, ChevronDown, ChevronUp, Flag, Map, Trophy } from 'lucide-react';
 import { formatLapTime } from '../utils/trackTimer';
-import { nextTarget, STAGE_RADIUS, targetCount } from './engine';
+import { driverStart, isRally, nextTarget, splitGates, stageRadius, targetCount, totalMs } from './engine';
+import { StageStart } from '../rally/StagePicker';
 import { useRace, type RaceRoom } from './RaceStore';
 import type { RaceDriver, RaceRoute, RaceState } from './types';
 import './Race.css';
 
-export const modeNames = { sprint: 'Sprint', drag: '¼ mili', circuit: 'Okrążenia' };
+export const modeNames = { sprint: 'Sprint', drag: '¼ mili', circuit: 'Okrążenia', rally: 'Rajd', pilot: 'Pilot' };
 
 export const metres = (distance: number) => distance >= 1000
   ? (distance / 1000).toFixed(2).replace('.', ',') + ' km'
@@ -16,9 +17,18 @@ function routeLabel(route: RaceRoute) {
   return route.mode === 'circuit' ? `${route.laps} okr.` : modeNames[route.mode];
 }
 
+/** Rallies: with the times of the stages before */
 function driverLabel(driver: RaceDriver, route: RaceRoute) {
+  const { splits, penaltyMs } = driver;
+  if (isRally(route) && splits) {
+    const penalty = penaltyMs ? ` (+${penaltyMs / 1000} s)` : '';
+    if (driver.status === 'joined') return totalMs(driver) ? formatLapTime(totalMs(driver)) : 'Czeka na start';
+    if (driver.status === 'finished') return formatLapTime(totalMs(driver)) + (route.legs ? '' : penalty);
+    if (driver.status === 'racing') return (splits.length ? `M${splits.length} ${formatLapTime(splits[splits.length - 1])}` : 'Na trasie') + penalty;
+  }
   switch (driver.status) {
-    case 'joined': return driver.ready ? 'Gotowy' : metres(driver.distance);
+    case 'joined': if (route.mode === 'pilot' && !driver.coDriver) return 'Bez pilota';
+      return driver.ready ? 'Gotowy' : metres(driver.distance);
     case 'dnf': return 'Nie ukończył';
     case 'falseStart': return 'Falstart';
     case 'finished': return formatLapTime(driver.timeMs ?? 0);
@@ -33,7 +43,7 @@ export function RaceRoomButton({ room, onOpen }: { room: RaceRoom; onOpen: () =>
     <button className="btn-primary full" onClick={onOpen}>
       <Flag size={14} />
       <span className="race-name">
-        {!state ? 'Zaplanuj wyścig na mapie' : `${state.phase === 'lobby' ? 'Zaproszenie' : 'Wyścig'} · ${state.route.name}`}
+        {!state ? 'Zaplanuj wyścig lub rajd na mapie' : `${state.phase === 'lobby' ? 'Zaproszenie' : 'Wyścig'} · ${state.route.name}`}
       </span>
     </button>
   );
@@ -45,14 +55,21 @@ function Guidance({ room, race, me }: { room: RaceRoom; race: RaceState; me: Rac
     const interval = window.setInterval(() => setNow(performance.now()), 50);
     return () => clearInterval(interval);
   }, []);
-  const { phase, route, startAt } = race;
-  const elapsed = now - startAt;
+  const { phase, route } = race;
+  const rally = isRally(route);
+  const elapsed = now - driverStart(race, me);
   const staged = phase === 'lobby';
   if (staged && me.ready) return <strong className="race-good">Na starcie · czekaj na sygnał</strong>;
-  if (phase === 'countdown' || (phase === 'running' && elapsed < 1000)) {
+  if (phase === 'service') return <strong className="race-good">Serwis · start za {Math.ceil(-elapsed / 1000)} s</strong>;
+  if (elapsed < -5000 && !staged) return <strong className="race-good">Twój start za {Math.ceil(-elapsed / 1000)} s · czekaj przed linią</strong>;
+  if (phase === 'countdown' || (!staged && elapsed < 1000)) {
     return <strong className={elapsed < 0 ? 'race-count' : 'race-count race-good'}>
       {elapsed < 0 ? `${Math.ceil(-elapsed / 1000)} · Nie ruszaj!` : 'START!'}
     </strong>;
+  }
+  // The driver of a crew has only the clock: the way is in the co-driver's notes
+  if (!staged && route.mode === 'pilot' && me.peerId === room.localId) {
+    return <div className="race-row race-guide"><strong>Słuchaj pilota</strong><time>{formatLapTime(elapsed + (me.penaltyMs ?? 0))}</time></div>;
   }
   const car = room.getLiveCarPose(me.carId);
   const target = staged ? route.points[0] : me.dragFinish ?? nextTarget(route, me.passed);
@@ -61,12 +78,12 @@ function Guidance({ room, race, me }: { room: RaceRoom; race: RaceState; me: Rac
   const lap = Math.floor(me.passed / route.points.length) + 1;
   const goal = staged ? 'Start' : me.passed + 1 === targetCount(route) ? 'Meta'
     : route.mode === 'circuit' ? `Okr. ${lap}/${route.laps} · ${(me.passed + 1) % route.points.length || 'S'}`
-    : `Punkt ${me.passed + 1}`;
+    : rally ? splitGates(route).includes(me.passed + 1) ? 'Międzyczas' : 'Dalej' : `Punkt ${me.passed + 1}`;
   return (
     <div className="race-row race-guide">
       {angle !== null && <ArrowUp size={22} strokeWidth={3} style={{ transform: `rotate(${angle}rad)` }} />}
       <strong>{goal} · {metres(distance)}</strong>
-      {!staged && <time>{formatLapTime(elapsed)}</time>}
+      {!staged && <time>{formatLapTime(elapsed + (me.penaltyMs ?? 0))}</time>}
     </div>
   );
 }
@@ -78,7 +95,9 @@ export function RacePanel({ room, race, onOpen, onClose }: {
   onClose?: () => void;
 }) {
   const { drivers, route, phase, id } = race;
-  const me = drivers.find((d) => d.peerId === room.localId);
+  const driver = drivers.find((d) => d.peerId === room.localId);
+  const reading = drivers.find((d) => d.coDriver?.peerId === room.localId);
+  const me = driver ?? reading;
   const { error } = useRace(room.store);
   const lobby = phase === 'lobby';
   const finished = phase === 'finished';
@@ -86,6 +105,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
   const [folded, setFolded] = useState(false);
   const ready = drivers.filter((d) => d.ready).length;
   const heading = finished ? 'Wyniki' : lobby ? me ? `Gotowi ${ready}/${drivers.length}` : 'Zaproszenie'
+    : active && isRally(route) ? route.legs ? `Etap ${race.leg! + 1}/${route.legs.length}` : modeNames[route.mode]
     : active ? `P${drivers.indexOf(me) + 1}/${drivers.length}` : 'Wyścig';
   return (
     <>
@@ -99,13 +119,18 @@ export function RacePanel({ room, race, onOpen, onClose }: {
         </button>
       </div>
       {active && <Guidance room={room} race={race} me={me} />}
-      {me && !active && <strong className="race-good">{me.status === 'finished' && 'Twój czas · '}{driverLabel(me, route)}</strong>}
+      {me && !active && <strong className="race-good">{me.status === 'finished' && (me.coDriver ? 'Wasz czas · ' : 'Twój czas · ')}{driverLabel(me, route)}</strong>}
       {!folded && <>
-        {lobby && !me?.ready && <p>Zatrzymaj auto do {STAGE_RADIUS} m od startu. Rusz na sygnał START.</p>}
+        {lobby && reading && <p>Jesteś pilotem. Tylko Ty zobaczysz mapę i notatki: czytaj je kierowcy z wyprzedzeniem. Włącz mikrofon w panelu pokoju.</p>}
+        {lobby && !reading && route.mode === 'pilot' && <p>Znajomy wsiada do Twojego auta jako pasażer i czyta zakręty. Ty nie masz mapy ani notatek.</p>}
+        {lobby && !me?.ready && !reading && <p>{isRally(route)
+          ? `Zatrzymaj auto przed linią startu (do ${stageRadius(route)} m). Startujecie co 15 s, najbliższy linii pierwszy.`
+          : `Zatrzymaj auto do ${stageRadius(route)} m od startu. Rusz na sygnał START.`}</p>}
+        {((phase === 'service' && active) || (lobby && !me?.ready)) && isRally(route) && <StageStart room={room} route={route} onGo={onClose} />}
         {drivers.length > 0 && <ol className="race-ranking">
           {drivers.map((d, i) => <li key={d.peerId} className={me === d ? 'race-good' : ''}>
             <span>{i + 1}</span>
-            <span className="race-name">{d.nickname}{me === d && ' (Ty)'}</span>
+            <span className="race-name">{d.nickname}{d.coDriver && ` + ${d.coDriver.nickname}`}{me === d && !room.solo && (reading ? ' (Wy)' : ' (Ty)')}</span>
             <b>{driverLabel(d, route)}</b>
           </li>)}
         </ol>}
@@ -116,7 +141,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
           {room.isHost && lobby && <button className="race-cta" disabled={!ready || ready !== drivers.length}
             onClick={() => { room.send({ type: 'start', id }); onClose?.(); }}>Start</button>}
           {room.isHost && finished && <button className="race-cta" onClick={() => room.send({ type: 'rematch', id })}>Rewanż</button>}
-          {active && (lobby || onClose) && <button onClick={() => room.send({ type: 'leave', id })}>{lobby ? 'Wypisz się' : 'Wycofaj się'}</button>}
+          {active && driver && (lobby || onClose) && <button onClick={() => room.send({ type: 'leave', id })}>{lobby ? 'Wypisz się' : 'Wycofaj się'}</button>}
           {room.isHost && (onClose || finished) && <button onClick={() => room.send({ type: 'cancel', id })}>
             {finished ? 'Zamknij wyniki' : 'Anuluj wyścig'}
           </button>}

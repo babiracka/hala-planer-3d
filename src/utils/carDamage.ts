@@ -112,6 +112,8 @@ export interface CarDamageState {
   oilLeak: boolean;
   /** Registration document: one of PAPERS. Not damage, but it belongs to the car and travels the same way */
   papers: number;
+  /** The faults the car was bought with are in here: see dealer/syncPast.ts. Not sent, everybody has them from the layout */
+  pastApplied: boolean;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -173,6 +175,7 @@ function createState(kind: ObjectKind): CarDamageState {
     noCat: false,
     oilLeak: false,
     papers: PAPERS.ok,
+    pastApplied: false,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -420,7 +423,17 @@ export function startOilLeak(carId: string, kind: ObjectKind): boolean {
   notify();
   return true;
 }
+/** Weaker than they look: the health of these parts, if it was better. Nothing to see until the next hit */
+export function wearParts(carId: string, kind: ObjectKind, parts: readonly number[], health: number): void {
+  const s = getCarDamage(carId, kind);
+  for (const i of parts) s.health[i] = Math.min(s.health[i], health);
+  notify();
+}
 export const leaksOil = (carId: string): boolean => states.get(carId)?.oilLeak ?? false;
+
+const LAMP_L = DAMAGE_PART_IDS.indexOf('headlightL');
+/** This headlight (0 = left, 1 = right) has been knocked out */
+export const lampLost = (carId: string, side: number): boolean => states.get(carId)?.status[LAMP_L + side] === PartStatus.Detached;
 
 export const papersOf = (carId: string): number => states.get(carId)?.papers ?? PAPERS.ok;
 export function setPapers(carId: string, kind: ObjectKind, papers: number): void {
@@ -452,6 +465,49 @@ export function repairCar(carId: string, keepTire = false): void {
   s.dentCount = 0;
   s.flatTires = 0;
   s.dentVersion = ++dentSerial;
+  s.version++;
+  notify();
+}
+
+/** Jobs of the service zone of a rally (rally/Service.tsx) */
+export type RepairJob = 'tire' | 'front' | 'suspension' | 'oil' | 'lights' | 'body';
+const LAMPS: readonly DamagePartId[] = ['headlightL', 'headlightR'];
+const partsOf = (job: RepairJob): number[] => (job === 'lights' || job === 'body'
+  ? DAMAGE_PART_IDS.flatMap((id, i) => (LAMPS.includes(id) === (job === 'lights') ? [i] : [])) : []);
+
+/** How much of this job there is on a car: number of tyres, or accumulated damage; 0 = nothing to do */
+export function repairNeed(carId: string, job: RepairJob): number {
+  const s = states.get(carId);
+  if (!s) return 0;
+  const [front, rear, left, right] = s.zoneDamage;
+  switch (job) {
+    case 'tire': return [1, 2, 4, 8].filter((bit) => s.flatTires & bit).length + (s.tireOff >= 0 ? 1 : 0);
+    case 'front': return front;
+    case 'suspension': return rear + left + right;
+    case 'oil': return s.oilLeak ? 1 : 0;
+    default: return partsOf(job).reduce((sum, i) => sum + 1 - s.health[i], job === 'body' ? s.dentCount * 0.1 : 0);
+  }
+}
+
+/** One job done: for `tire` one tyre */
+export function repairPart(carId: string, job: RepairJob): void {
+  const s = states.get(carId);
+  if (!s) return;
+  if (job === 'tire') {
+    if (s.tireOff >= 0) s.tireOff = -1;
+    else s.flatTires &= s.flatTires - 1;
+  } else if (job === 'front') s.zoneDamage[0] = 0;
+  else if (job === 'suspension') s.zoneDamage.fill(0, 1);
+  else if (job === 'oil') s.oilLeak = false;
+  for (const i of partsOf(job)) {
+    s.health[i] = 1;
+    s.status[i] = PartStatus.Attached;
+  }
+  if (job === 'body') {
+    s.dents.fill(0);
+    s.dentCount = 0;
+    s.dentVersion = ++dentSerial;
+  }
   s.version++;
   notify();
 }
@@ -506,7 +562,10 @@ export function clearAllCarDamage(): void {
 /** As from the factory, papers included */
 export function renewCar(carId: string): void {
   const s = states.get(carId);
-  if (s) s.papers = PAPERS.ok;
+  if (s) {
+    s.papers = PAPERS.ok;
+    s.pastApplied = false;
+  }
   repairCar(carId);
 }
 
