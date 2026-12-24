@@ -38,6 +38,8 @@ export interface SuspensionState {
   /** What the pose in the air adds to that of the road (rad); fades out after landing */
   airPitch: number;
   airRoll: number;
+  /** How hard the road presses the car up compared with a flat one: less over a crest, more in a dip (1 = flat) */
+  gLoad: number;
   /** One-shot: how hard the wheels hit the road this frame (m/s) */
   landingSpeed: number;
   /** Height the car would have if it flew freely, minus the road (m); the springs reach down the first part of it */
@@ -71,6 +73,10 @@ const GRAVITY = 9.81;
 const WHEEL_DROOP = 0.05;
 /** The road's vertical velocity is averaged over this time (s): a kerb or a seam of the terrain is no ramp */
 const ROAD_VY_TIME = 0.06;
+/** ...and its change over this one (s), so that seams of the terrain do not rob the tyres of grip */
+const LOAD_TIME = 0.15;
+const MIN_LOAD = 0.35;
+const MAX_LOAD = 1.5;
 /** A bigger step up, a deeper drop (m) or a longer way in one frame (m) is a teleport */
 const FLIGHT_STEP_UP = 0.35;
 const FLIGHT_DROP = 3;
@@ -99,6 +105,7 @@ export function createSuspensionState(): SuspensionState {
     airVy: 0,
     airPitch: 0,
     airRoll: 0,
+    gLoad: 1,
     landingSpeed: 0,
     airGap: 0,
     airDroop: WHEEL_DROOP,
@@ -129,6 +136,7 @@ export function resetSuspension(s: SuspensionState): void {
 function groundCar(s: SuspensionState): void {
   s.airborne = false;
   s.airHeight = s.airVy = s.airPitch = s.airRoll = s.airGap = s.flightRoadVy = 0;
+  s.gLoad = 1;
   s.airDroop = WHEEL_DROOP;
   s.flightX = NaN;
 }
@@ -157,7 +165,9 @@ function stepFlight(s: SuspensionState, x: number, z: number, dt: number): void 
   s.flightRoadY = s.roadY;
   if (lost) return;
 
-  s.flightRoadVy += (rise / dt - s.flightRoadVy) * (1 - Math.exp(-dt / ROAD_VY_TIME));
+  const dVy = (rise / dt - s.flightRoadVy) * (1 - Math.exp(-dt / ROAD_VY_TIME));
+  s.flightRoadVy += dVy;
+  s.gLoad += (clamp(1 + dVy / dt / GRAVITY, MIN_LOAD, MAX_LOAD) - s.gLoad) * (1 - Math.exp(-dt / LOAD_TIME));
   s.airVy -= GRAVITY * dt;
   s.airGap += s.airVy * dt - rise;
   // The bump itself still rises under a car it has just thrown up
