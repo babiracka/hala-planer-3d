@@ -16,7 +16,7 @@ export function RaceMarker({ store, peerId, carId }: { store: RaceStore; peerId:
   if (!me || (me.status !== 'joined' && me.status !== 'racing')) return null;
 
   const { route } = state;
-  const staging = state.phase === 'lobby';
+  const staging = state.phase === 'lobby' || state.phase === 'service';
   const finish = !staging && me.passed + 1 === targetCount(route);
   const target = staging ? route.points[0] : me.dragFinish ?? nextTarget(route, me.passed);
   const [a, b] = route.points;

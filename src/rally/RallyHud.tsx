@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Undo2, Volume2, VolumeX } from 'lucide-react';
 import { showCityNotice } from '../city/cityNotice';
-import { driverStart, isRally, RECOVERY_MS } from '../race/engine';
+import { driverStart, isRally, RECOVERY_MS, totalMs } from '../race/engine';
 import { useRace, type RaceRoom } from '../race/RaceStore';
 import type { RaceDriver, RaceState } from '../race/types';
 import { teleportBlock } from '../travel/teleport';
@@ -11,6 +11,7 @@ import { NoteIcon } from './NoteIcon';
 import { callFrom, LINKED, roundGap, type Note } from './notes';
 import { getRecord, saveRecord, type StageRecord } from './records';
 import { placeOnStage, recover, stageRoadOf } from './stageRoad';
+import { Service } from './Service';
 import { getVoiceState, hush, say, subscribeVoice, toggleVoice } from './voice';
 import './rally.css';
 
@@ -35,15 +36,16 @@ export const RallyHud: React.FC<Props> = ({ room, seatedCarId }) => {
   const me = state && isRally(state.route) ? state.drivers.find((d) => d.carId === seatedCarId) : undefined;
   useNewRecord(state, me, room.localId);
   if (!state || !me || state.phase === 'lobby' || (me.status !== 'joined' && me.status !== 'racing')) return null;
-  return <Stage key={state.id} room={room} state={state} me={me} />;
+  if (state.phase === 'service') return me.peerId === room.localId ? <Service room={room} state={state} me={me} /> : null;
+  return <Stage key={`${state.id}/${state.leg}`} room={room} state={state} me={me} />;
 };
 
 function useNewRecord(state: RaceState | null, me: RaceDriver | undefined, localId: string): void {
   const saved = useRef('');
   useEffect(() => {
-    if (!state || !me || (me.peerId !== localId && me.coDriver?.peerId !== localId) || me.status !== 'finished' || saved.current === state.id) return;
+    if (!state || !me || (me.peerId !== localId && me.coDriver?.peerId !== localId) || me.status !== 'finished' || (state.route.legs && state.phase !== 'finished') || saved.current === state.id) return;
     saved.current = state.id;
-    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : 'odcinka'}: ${formatLapTime(me.timeMs ?? 0)}`);
+    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : state.route.legs ? 'rajdu' : 'odcinka'}: ${formatLapTime(totalMs(me))}`);
   }, [state, me, localId]);
 }
 
@@ -57,7 +59,7 @@ const Stage: React.FC<{ room: RaceRoom; state: RaceState; me: RaceDriver }> = ({
   const live = useRef({ room, state, me });
   live.current = { room, state, me };
   const [view, setView] = useState<View | null>(null);
-  const [record] = useState(() => getRecord(route));
+  const [record] = useState(() => (route.legs ? null : getRecord(route)));
   const voice = useSyncExternalStore(subscribeVoice, getVoiceState);
 
   useEffect(() => {

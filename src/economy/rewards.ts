@@ -24,6 +24,6 @@ export function racePrize(race: RaceState, peerId: string | null): { sum: number
   const loop = mode === 'circuit' ? [...points, points[0]] : points;
   const once = loop.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - loop[i].x, p.z - loop[i].z), 0);
   const metres = mode === 'drag' ? DRAG_M : once * (mode === 'circuit' ? laps : 1);
-  const pot = metres * PER_METRE + (race.drivers.length - 1) * PER_RIVAL;
+  const pot = metres * (race.route.legs?.length ?? 1) * PER_METRE + (race.drivers.length - 1) * PER_RIVAL;
   return { sum: Math.round((pot * (PLACE[place] ?? PLACE[3])) / 10) * 10, place: place + 1 };
 }

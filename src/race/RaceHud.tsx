@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUp, ChevronDown, ChevronUp, Flag, Map, Trophy } from 'lucide-react';
 import { formatLapTime } from '../utils/trackTimer';
-import { driverStart, isRally, nextTarget, splitGates, stageRadius, targetCount } from './engine';
+import { driverStart, isRally, nextTarget, splitGates, stageRadius, targetCount, totalMs } from './engine';
 import { StageStart } from '../rally/StagePicker';
 import { useRace, type RaceRoom } from './RaceStore';
 import type { RaceDriver, RaceRoute, RaceState } from './types';
@@ -17,12 +17,13 @@ function routeLabel(route: RaceRoute) {
   return route.mode === 'circuit' ? `${route.laps} okr.` : modeNames[route.mode];
 }
 
+/** Rallies: with the times of the stages before */
 function driverLabel(driver: RaceDriver, route: RaceRoute) {
   const { splits, penaltyMs } = driver;
   if (isRally(route) && splits) {
     const penalty = penaltyMs ? ` (+${penaltyMs / 1000} s)` : '';
-    if (driver.status === 'joined') return 'Czeka na start';
-    if (driver.status === 'finished') return formatLapTime(driver.timeMs ?? 0) + penalty;
+    if (driver.status === 'joined') return totalMs(driver) ? formatLapTime(totalMs(driver)) : 'Czeka na start';
+    if (driver.status === 'finished') return formatLapTime(totalMs(driver)) + (route.legs ? '' : penalty);
     if (driver.status === 'racing') return (splits.length ? `M${splits.length} ${formatLapTime(splits[splits.length - 1])}` : 'Na trasie') + penalty;
   }
   switch (driver.status) {
@@ -59,6 +60,7 @@ function Guidance({ room, race, me }: { room: RaceRoom; race: RaceState; me: Rac
   const elapsed = now - driverStart(race, me);
   const staged = phase === 'lobby';
   if (staged && me.ready) return <strong className="race-good">Na starcie · czekaj na sygnał</strong>;
+  if (phase === 'service') return <strong className="race-good">Serwis · start za {Math.ceil(-elapsed / 1000)} s</strong>;
   if (elapsed < -5000 && !staged) return <strong className="race-good">Twój start za {Math.ceil(-elapsed / 1000)} s · czekaj przed linią</strong>;
   if (phase === 'countdown' || (!staged && elapsed < 1000)) {
     return <strong className={elapsed < 0 ? 'race-count' : 'race-count race-good'}>
@@ -103,7 +105,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
   const [folded, setFolded] = useState(false);
   const ready = drivers.filter((d) => d.ready).length;
   const heading = finished ? 'Wyniki' : lobby ? me ? `Gotowi ${ready}/${drivers.length}` : 'Zaproszenie'
-    : active && isRally(route) ? modeNames[route.mode]
+    : active && isRally(route) ? route.legs ? `Etap ${race.leg! + 1}/${route.legs.length}` : modeNames[route.mode]
     : active ? `P${drivers.indexOf(me) + 1}/${drivers.length}` : 'Wyścig';
   return (
     <>
@@ -124,7 +126,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
         {lobby && !me?.ready && !reading && <p>{isRally(route)
           ? `Zatrzymaj auto przed linią startu (do ${stageRadius(route)} m). Startujecie co 15 s, najbliższy linii pierwszy.`
           : `Zatrzymaj auto do ${stageRadius(route)} m od startu. Rusz na sygnał START.`}</p>}
-        {lobby && isRally(route) && !me?.ready && <StageStart room={room} route={route} onGo={onClose} />}
+        {((phase === 'service' && active) || (lobby && !me?.ready)) && isRally(route) && <StageStart room={room} route={route} onGo={onClose} />}
         {drivers.length > 0 && <ol className="race-ranking">
           {drivers.map((d, i) => <li key={d.peerId} className={me === d ? 'race-good' : ''}>
             <span>{i + 1}</span>

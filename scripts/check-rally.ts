@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeRoad, F_LAST } from '../src/city/mountainRoad.ts';
-import { EARLY_MS, normalizeRoute, RaceHost, readRaceState, RECOVERY_MS, STAGGER_MS } from '../src/race/engine.ts';
+import { EARLY_MS, normalizeRoute, RaceHost, readRaceState, RECOVERY_MS, STAGGER_MS, totalMs } from '../src/race/engine.ts';
 import type { RaceRoute } from '../src/race/types.ts';
 import { buildNotes, callFrom, sectionAt, stagePath } from '../src/rally/notes.ts';
 import { stageRoute, STAGES, stageWays } from '../src/rally/stages.ts';
@@ -81,4 +81,42 @@ test('pilot: a crew needs somebody with the notes, from the start to the end', (
   assert.equal(me().status, 'racing');
   host.tick([driver, { ...mate, ride: null }], 3200);
   assert.equal(me().status, 'dnf');
+});
+
+test('a longer rally: service, the way back, summed times', () => {
+  const p = (x: number) => ({ x, z: 0 });
+  const legs = [{ hour: 14, weather: 'clear' as const }, { hour: 23, weather: 'fog' as const }];
+  const route: RaceRoute = { name: 'A – B', mode: 'rally', laps: 1, legs, points: [p(0), p(60), p(200), p(340), p(400)] };
+  assert.equal(normalizeRoute({ ...route, legs: [legs[0], { hour: 3, weather: 'frogs' }] }), null);
+  const players = ['a', 'b'].map((id) => ({ peerId: id, nickname: id, carId: id }));
+  const host = new RaceHost();
+  host.action('a', true, { type: 'create', route }, players, 0);
+  const { id } = host.snapshot()!;
+  const x: Record<string, number> = { a: -5, b: -15 };
+  for (const who of ['a', 'b']) { host.sample(who, who, p(x[who]), 0, 0, 0); host.action(who, who === 'a', { type: 'join', id }, players, 0); }
+  assert.equal(host.action('a', true, { type: 'start', id }, players, 0), null);
+  const seen = new Set<string>();
+  let service = 0;
+  // b is the faster one, so it opens the second stage; both stop 20 m past the line and go back from there
+  for (let t = 100; t <= 180_000; t += 100) {
+    const s = host.snapshot()!;
+    assert.ok(readRaceState(s), `${t} ${JSON.stringify(s)}`);
+    seen.add(`${s.phase}${s.leg}`);
+    if (s.phase === 'service') service ||= s.startAt;
+    for (const d of s.drivers) {
+      const v = d.peerId === 'a' ? 2 : 2.5;
+      const go = s.phase === 'running' && t > s.startAt + d.startMs!;
+      if (go && s.leg === 0 && x[d.peerId] < 420) x[d.peerId] += v;
+      if (go && s.leg === 1 && x[d.peerId] > -20) x[d.peerId] -= v;
+      host.sample(d.peerId, d.peerId, p(x[d.peerId]), 25, t, 0);
+    }
+  }
+  const end = host.snapshot()!;
+  assert.deepEqual([...seen], ['countdown0', 'running0', 'service1', 'running1', 'finished1']);
+  assert.ok(service > 60_000);
+  assert.deepEqual(end.drivers.map((d) => [d.peerId, d.status, d.legTimes!.length, d.startMs]), [['b', 'finished', 1, 0], ['a', 'finished', 1, STAGGER_MS]]);
+  assert.equal(end.route.name, 'B – A');
+  assert.ok(totalMs(end.drivers[0]) > 30_000 && totalMs(end.drivers[0]) < 40_000, String(totalMs(end.drivers[0])));
+  assert.equal(host.action('a', true, { type: 'rematch', id }, players, 180_000), null);
+  assert.equal(host.snapshot()!.route.name, 'A – B');
 });

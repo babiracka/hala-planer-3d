@@ -1,4 +1,5 @@
 import type { RaceDriver, RaceRoute } from '../race/types';
+import { totalMs } from '../race/engine';
 import { stageKey } from './stages';
 
 /** Best times on the stages, on this device */
@@ -18,13 +19,15 @@ function read(): Record<string, StageRecord> {
 export const getRecord = (route: RaceRoute): StageRecord | null => read()[stageKey(route)] ?? null;
 
 /** True: a new record */
-export function saveRecord(route: RaceRoute, { timeMs, splits = [] }: RaceDriver): boolean {
-  if (!timeMs) return false;
+export function saveRecord(route: RaceRoute, d: RaceDriver): boolean {
+  const ms = totalMs(d);
+  if (!ms) return false;
+  const splits = route.legs ? [] : d.splits ?? [];
   const all = read();
   const key = stageKey(route);
-  if (all[key] && all[key].ms <= timeMs) return false;
+  if (all[key] && all[key].ms <= ms) return false;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...all, [key]: { ms: timeMs, splits } }));
+    localStorage.setItem(KEY, JSON.stringify({ ...all, [key]: { ms, splits } }));
   } catch { /* no storage */ }
   return true;
 }

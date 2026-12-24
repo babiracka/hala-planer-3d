@@ -1,5 +1,5 @@
 import { type MountainRoad } from '../city/mountainRoad.ts';
-import type { RacePoint, RaceRoute } from '../race/types.ts';
+import type { RaceLeg, RacePoint, RaceRoute } from '../race/types.ts';
 import { nearestOn, sectionAt } from './notes.ts';
 
 /**
@@ -33,6 +33,14 @@ export const STAGES: readonly Stage[] = [
   { id: 'srebrna', name: 'Wolibórz – Srebrna Góra', back: 'Srebrna Góra – Wolibórz', a: { x: 51521, z: 31766 }, b: { x: 51850, z: 26339 } },
 ];
 
+/** What a rally of several stages meets on its way; as many of them as it has stages */
+export const LEGS: readonly RaceLeg[] = [
+  { hour: 14, weather: 'clear' },
+  { hour: 19, weather: 'rain' },
+  { hour: 23, weather: 'fog' },
+  { hour: 7, weather: 'snow' },
+];
+
 /** Both lines in metres along the road */
 export const stageWays = (road: MountainRoad, { a, b }: Stage): [number, number] => [road.way[nearestOn(road, a).i], road.way[nearestOn(road, b).i]];
 
@@ -56,6 +64,9 @@ export function stageRoute(road: MountainRoad, stage: Stage, back: boolean): Rac
   return { name: back ? stage.back : stage.name, mode: 'rally', points, laps: 1 };
 }
 
-/** The same stage in the same direction, whoever made it. Crews have records of their own */
-export const stageKey = ({ points, mode }: RaceRoute): string =>
-  (mode === 'pilot' ? 'pilot:' : '') + [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`).join('>');
+/** The same stage in the same direction, whoever made it. Crews and longer rallies have records of their own */
+export const stageKey = ({ points, mode, legs }: RaceRoute): string => {
+  const ends = [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`);
+  // A longer rally goes both ways, and turns its route as it goes
+  return (mode === 'pilot' ? 'pilot:' : '') + (legs ? `${legs.length}x${ends.sort().join('+')}` : ends.join('>'));
+};
