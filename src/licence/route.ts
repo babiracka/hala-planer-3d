@@ -36,3 +36,28 @@ export function advance(at: number, x: number, z: number): number {
 export const metresLeft = (at: number): number => ALONG[LAST] - ALONG[at];
 /** For GPS: what is still ahead */
 export const wayAhead = (at: number): Position[] => WAY.slice(Math.min(LAST, at + 1));
+
+const pointAt = (d: number): Position => {
+  const i = Math.max(1, ALONG.findIndex((a) => a >= Math.min(d, ALONG[LAST])));
+  const [a, b] = [WAY[i - 1], WAY[i]];
+  const t = Math.max(0, d - ALONG[i - 1]) / Math.max(0.01, ALONG[i] - ALONG[i - 1]);
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+};
+/** Sharper than this is worth a word (rad) */
+const TURN = 0.87;
+/** The turns of the way, `at` metres from the start */
+export const TURNS: ReadonlyArray<{ at: number; left: boolean }> = (() => {
+  const out: Array<{ at: number; end: number; bend: number }> = [];
+  for (let d = 16; d < ALONG[LAST] - 16; d += 2) {
+    const [a, b, c] = [pointAt(d - 16), pointAt(d), pointAt(d + 16)];
+    const turn = Math.atan2(c.x - b.x, c.z - b.z) - Math.atan2(b.x - a.x, b.z - a.z);
+    const bend = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.abs(bend) < TURN) continue;
+    const before = out[out.length - 1];
+    if (!before || d - before.end > 30) { out.push({ at: d, end: d, bend }); continue; }
+    before.end = d;
+    if (Math.abs(bend) > Math.abs(before.bend)) { before.at = d; before.bend = bend; }
+  }
+  return out.map(({ at, bend }) => ({ at, left: bend > 0 }));
+})();
+export const metresDone = (at: number): number => ALONG[at];
