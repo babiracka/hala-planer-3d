@@ -71,7 +71,7 @@ class BrakeWatch {
     const slowing = this.t - first.t > 0.2 ? (first.v - v) / (this.t - first.t) : 0;
     const pace = c.pace[at.i];
     if (at.s < c.from || at.s > c.finish) return (this.on = false);
-    this.crawl = v < pace * 0.42 ? this.crawl + dt : 0;
+    this.crawl = v < pace * 0.35 ? this.crawl + dt : 0;
     return (this.on = (slowing > 6 && v < pace * 0.8 && this.last.every(({ slip }) => slip < 20)) || this.crawl > 1.5);
   }
 }
@@ -163,7 +163,8 @@ export class LeadJudge {
 
   private finish(): void {
     const bend = Math.max(1, this.bend);
-    const smooth = clamp(this.sliding / bend / 0.85) * Math.max(0, 1 - this.breaks * 0.2 - this.jerks * 0.12);
+    // Mistakes weigh less on a course with more bends
+    const smooth = clamp(this.sliding / bend / 0.85) * Math.max(0, 1 - (this.breaks * 0.2 + this.jerks * 0.12) * Math.min(1, 150 / bend));
     const line = this.zones.reduce((a, b) => a + b, 0) / this.zones.length;
     this.score = {
       parts: [LEAD_MAX[0] * clamp(this.angle / bend / GOOD), LEAD_MAX[1] * smooth, LEAD_MAX[2] * line].map(Math.round) as Score['parts'],

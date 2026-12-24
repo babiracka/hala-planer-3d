@@ -68,7 +68,8 @@
   .tandem-live strong { font-size: 25px; }
   .tandem-count { z-index: 60; }
   .tandem-count strong { font-size: 44px; }
-  .tandem-card kbd { display: none; }
-  .tandem-card.race-hud { max-height: 60%; z-index: 62; }
+  .tandem-hint kbd, .tandem-card kbd { display: none; }
+  /* Beside the buttons at the left edge */
+  .tandem-card.race-hud { left: 86px; max-height: 60%; z-index: 62; }
   .tandem-card.race-card button { min-height: 40px; }
 }

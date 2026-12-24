@@ -42,6 +42,8 @@ export const ZONE_DEPTH = 2.4;
 const BEND = 150;
 /** Sideways and braking grip the pace is worked out with (m/s²) */
 const [CORNER_GRIP, BRAKE_GRIP] = [8, 6];
+/** An ordinary car picks up speed this well (m/s²), and nobody has to go faster than that (m/s) */
+const [PICK_UP, TOP_PACE] = [3, 28];
 
 interface Plan {
   id: string;
@@ -98,6 +100,8 @@ function build({ pts, start, watch, ...plan }: Plan): Course {
     // The slide starts a little before the bend and ends a little after it
     for (let o = -5; o <= 5; o++) if (curve[i + o] > 1 / BEND) c.bend[i] = 1;
   }
+  // Out of a bend it takes a while to be fast again
+  for (let i = 1; i < n; i++) c.pace[i] = Math.min(c.pace[i], TOP_PACE, Math.sqrt(c.pace[i - 1] ** 2 + 2 * PICK_UP * COURSE_STEP));
   c.slots = [slotAt(c, start, 1.8), slotAt(c, start - 8, -1.8)];
   c.watch = slotAt(c, watch.s, watch.d);
   return c;
