@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../../barn/trabant';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -246,7 +247,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
 
-  const isBrokenTrabant = drivingCar.kind === 'trabant';
+  const isBrokenTrabant = isDeadTrabant(drivingCar);
 
   return (
     <div className="mobile-drive-overlay" aria-label="Sterowanie dotykowe">

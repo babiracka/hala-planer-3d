@@ -18,7 +18,7 @@ import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
 import { CarStyleRig, carStyleMaterials } from './carStyleRig';
 import { applyCarPaint } from './carPaint';
 import type { CarTuning } from '../../utils/carTuning';
-import type { PaintFinish } from '../../utils/paintFinish';
+import type { PaintLook } from '../../utils/paintFinish';
 import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
@@ -765,7 +765,7 @@ interface GlbCarMeshProps {
   tuning?: CarTuning;
   /** Height of the car above the floor on a lift: light from under the car stays on the floor */
   liftElevation?: number;
-  paintFinish: PaintFinish;
+  paintFinish: PaintLook;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({

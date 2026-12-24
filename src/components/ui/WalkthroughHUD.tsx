@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../../barn/trabant';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
@@ -144,7 +145,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
   const useKey = padHints ? 'Y' : 'E';
 
-  const isBrokenTrabant = drivingCar?.kind === 'trabant';
+  const isBrokenTrabant = isDeadTrabant(drivingCar);
 
   return (
     <>

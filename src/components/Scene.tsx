@@ -2,6 +2,8 @@ import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
 import { Scrapyards } from '../economy/ScrapyardModels';
+import { isDeadTrabant } from '../barn/trabant';
+import { BarnWorld } from '../barn/BarnWorld';
 import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
 import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
@@ -1184,7 +1186,7 @@ const WalkthroughController: React.FC<{
 
   /** Is the view from behind the car? The Trabant's driver stays inside */
   const isChaseView = () => drivingCameraViewRef.current === 'chase' &&
-    !(drivingCarIdRef.current && activeCarRef.current?.kind === 'trabant');
+    !(drivingCarIdRef.current && isDeadTrabant(activeCarRef.current));
 
   /** Mouse, finger or stick in a car (rad, + = right / down): all the way round outside, as far as a neck goes inside */
   const turnCarView = (dx: number, dy: number) => {
@@ -1737,7 +1739,7 @@ const WalkthroughController: React.FC<{
       const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
-      const isBrokenTrabant = car.kind === 'trabant';
+      const isBrokenTrabant = isDeadTrabant(car);
       const prevCarX = ds.x;
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
@@ -2519,7 +2521,7 @@ const WalkthroughController: React.FC<{
   useArrestCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
-    () => drivingCameraViewRef.current === 'cockpit' || activeCarRef.current?.kind === 'trabant'
+    () => drivingCameraViewRef.current === 'cockpit' || isDeadTrabant(activeCarRef.current)
   );
 
   return (
@@ -3001,6 +3003,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
       />
       <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
+      <BarnWorld objects={objects} carGroupRefs={carGroupRefs} onTrailer={onTrailerChange} />
       <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>

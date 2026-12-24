@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../barn/trabant';
 import React, { useEffect, useRef, useState } from 'react';
 import { Flag, Ghost, RotateCcw, Send, X } from 'lucide-react';
 import { CATALOG, isKartKind, type SceneObject } from '../types';
@@ -176,8 +177,8 @@ function suggest(run: GhostRun, cars: readonly SceneObject[], drivingCarId: stri
 const Question: React.FC<{
   run: GhostRun; cars: readonly SceneObject[]; drivingCarId: string | null; onStart: (carId: string) => void;
 }> = ({ run, cars: all, drivingCarId, onStart }) => {
-  // The Trabant is broken and never leaves its place
-  const cars = all.filter((o) => o.kind !== 'trabant');
+  // A dead Trabant never leaves its place
+  const cars = all.filter((o) => !isDeadTrabant(o));
   const [picked, setPicked] = useState(() => cars[suggest(run, cars, drivingCarId)]?.id);
   const chosen = Math.max(0, cars.findIndex((o) => o.id === picked));
   const start = () => { if (cars[chosen]) onStart(cars[chosen].id); };

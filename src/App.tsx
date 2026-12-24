@@ -79,6 +79,8 @@ import { ZoneHud } from './speedzone/ZoneHud';
 import { GhostHud } from './ghost/GhostHud';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
+import { BarnHud } from './barn/BarnHud';
+import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
@@ -179,7 +181,9 @@ interface SavedPayload {
 
 /** Cars left at Tor Poznań or in the city are back in the yard after a restart. The old hall is a home too */
 function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
-  const atHome = (o: SceneObject) => isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z);
+  // A wreck stays where it was dropped, or nobody would tow it home. One on the trailer goes with that
+  const loaded = resolveTrailer(objects)?.load;
+  const atHome = (o: SceneObject) => isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z) || (isWreck(o) && o.id !== loaded);
   const taken = objects.filter(atHome);
   return objects.map((o) => {
     if (atHome(o)) return o;
@@ -614,6 +618,7 @@ export function App() {
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for
+      delete dup.barn; // only one was found
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -852,6 +857,8 @@ export function App() {
   const handleRideCar = useCallback((carId: string) => {
     if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
       showToast('Poczekaj, aż połączysz się z pokojem');
+    } else if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+      showToast('To jeszcze wrak: najpierw odbudowa');
     } else if (isOnRaisedLift(carId)) {
       showToast('Opuść podnośnik do 0 m, aby wsiąść');
     } else if (isCarMoving(carId)) {
@@ -888,6 +895,10 @@ export function App() {
       );
       if (otherOccupant) {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
+        return false;
+      }
+      if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+        showToast('To jeszcze wrak: najpierw odbudowa w hali');
         return false;
       }
       if (isHandedOver(carId)) {
@@ -1652,7 +1663,7 @@ export function App() {
   ]);
 
   const nearbyCar = useMemo(
-    () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId) ?? null : null),
+    () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId && !isWreck(o)) ?? null : null),
     [nearbyCarId, objects]
   );
   useEffect(() => {
@@ -2111,6 +2122,18 @@ export function App() {
           editObjects={editObjects}
           onEnter={handleEnterCar}
           onGiveUp={giveUpCar}
+          showToast={showToast}
+        />
+        <BarnHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
+          editObjects={editObjects}
+          onTrailer={handleTrailerChange}
           showToast={showToast}
         />
         <BarHud

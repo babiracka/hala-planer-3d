@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../../barn/trabant';
 import React, { useMemo, useState } from 'react';
 import { Car, Check, Crown, Link2, Loader2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
@@ -358,7 +359,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId || isRiding;
               const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
               const canRide = isTakenByOther && riders.length < passengerSeatCount(car.kind);
-              const isBroken = car.kind === 'trabant';
+              const isBroken = isDeadTrabant(car);
               const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
               return (
                 <div

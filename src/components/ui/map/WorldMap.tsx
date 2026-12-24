@@ -29,6 +29,7 @@ import { drawStage, MapStages, stageView } from '../../../race/MapStages';
 import type { RallyStage } from '../../../race/stages';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { drawOrder } from '../../../economy/MapOrder';
+import { drawBarnHint } from '../../../barn/mapHint';
 import { drawScrapyards, forgetScrapyards, scrapyardNear } from '../../../economy/MapScrapyards';
 import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
@@ -435,6 +436,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   }
   if (race) drawRace(ctx, race, v.zoom, at);
   else {
+    drawBarnHint(ctx, v.zoom, at, label);
     drawOrder(ctx, v.zoom, at, label);
     if (stage && stage !== 'all') drawStage(ctx, stage, at);
   }
