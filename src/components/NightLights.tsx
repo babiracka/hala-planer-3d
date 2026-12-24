@@ -5,7 +5,7 @@ import { CATALOG, HALL, SceneObject } from '../types';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
-import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
+import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, trailerLights } from '../utils/carLights';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
@@ -404,13 +404,13 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       const model = trailerLights.model;
       if (model && towLit) {
         const rig = (trailerRig.current ??= new CarLightRig());
-        if (rig.body !== model) rig.build(model, TRAILER_LIGHTS, 0);
+        if (rig.body !== model) rig.build(model, trailerLights.spec, 0);
         showLights(rig, towFlags, lamps);
         if (on && towFlags) {
           model.updateWorldMatrix(true, false);
           const e = model.matrixWorld.elements;
           litInside = isPositionInsideHall(e[12], e[14]);
-          rearGlow(glows, e[12] - e[8] * 2.5, e[14] - e[10] * 2.5, -e[8], -e[10], towFlags & LIGHT_BRAKE, lamps);
+          rearGlow(glows, e[12] - e[8] * trailerLights.back, e[14] - e[10] * trailerLights.back, -e[8], -e[10], towFlags & LIGHT_BRAKE, lamps);
         }
       } else if (trailerRig.current?.body) {
         trailerRig.current.detach();

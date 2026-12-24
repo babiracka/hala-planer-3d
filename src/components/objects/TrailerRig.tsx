@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, type CameraMode, type SceneObject } from '../../types';
 import { IBL_HOLDER } from '../../utils/lighting';
-import { trailerLights } from '../../utils/carLights';
+import { TRAILER_LIGHTS, trailerLights } from '../../utils/carLights';
 import { bogdanRuntime } from '../../utils/bogdanShuttle';
 import { getGroundY } from '../../utils/geometry';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
@@ -12,6 +12,8 @@ import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import {
   followCar, isGuest, loadPose, placeBehind, RAMP_FOOT_Z, RAMP_HINGE_Z, remoteRig, resolveTrailer, restOnGround, rig, wrapAngle,
 } from '../../utils/trailer';
+import { BuiltTrailer } from './BuiltTrailer';
+import { DeckCargo } from '../../moving/MovingWorld';
 import { GlbErrorBoundary, preloadModel, useModel } from './GlbCarModel';
 
 const TRAILER_MODEL_URL = '/models/car_trailer.glb';
@@ -57,7 +59,7 @@ const TrailerModel: React.FC = () => {
 
   // Tail lights: repeated from the towing car by NightLights
   useEffect(() => {
-    trailerLights.model = clone;
+    Object.assign(trailerLights, { model: clone, spec: TRAILER_LIGHTS, back: 2.5 });
     return () => {
       if (trailerLights.model === clone) trailerLights.model = null;
     };
@@ -86,16 +88,19 @@ const TrailerModel: React.FC = () => {
 export const TrailerRig: React.FC<TrailerRigProps> = (props) => {
   const groupRef = useRef<THREE.Group>(null);
   const rampsRef = useRef<THREE.Group>(null);
+  const type = resolveTrailer(props.objects)?.type ?? 0;
   const exists = props.objects.some((o) => o.kind === 'bmw_f11_laweta');
   return (
     <>
       <group ref={groupRef} visible={exists}>
         <GlbErrorBoundary fallback={null}>
           <Suspense fallback={null}>
-            <TrailerModel />
+            {type === 0 && <TrailerModel />}
           </Suspense>
         </GlbErrorBoundary>
-        <group ref={rampsRef} position={[0, HINGE_Y, RAMP_HINGE_Z]}>
+        {type > 0 && <BuiltTrailer key={type} type={type} />}
+        <DeckCargo />
+        <group ref={rampsRef} visible={type === 0} position={[0, HINGE_Y, RAMP_HINGE_Z]}>
           {[-0.72, 0.72].map((x) => (
             <group key={x} position={[x, 0, 0]}>
               {[-0.2, 0.2].map((dx) => (
@@ -143,7 +148,7 @@ const RigDriver: React.FC<TrailerRigProps & {
     const now = performance.now();
     const cars = carGroupRefs.current;
     const remoteCars = remoteCarStatesRef?.current;
-    const fresh = !rig.exists || rig.ownerId !== t.ownerId;
+    const fresh = !rig.exists || rig.type !== t.type || rig.ownerId !== t.ownerId;
     const px = rig.x;
     const pz = rig.z;
     const pyaw = rig.yaw;
@@ -152,6 +157,7 @@ const RigDriver: React.FC<TrailerRigProps & {
     rig.ownerId = t.ownerId;
     rig.hitch = t.hitch;
     rig.flip = t.flip;
+    rig.type = t.type;
 
     // === Where is it? ===
     const tow = t.hitch ? cars[t.hitch] : null;
@@ -233,7 +239,7 @@ const RigDriver: React.FC<TrailerRigProps & {
     rig.vz = vz;
     const moving = Math.hypot(vx, vz) > 0.08;
     rig.stillFor = moving ? 0 : fresh ? 1 : rig.stillFor + dt;
-    const wantRamps = !moving && !t.load && rig.stillFor > 0.5 ? 1 : 0;
+    const wantRamps = !moving && !t.load && !rig.cargo && rig.stillFor > 0.5 ? 1 : 0;
     const prevRamps = rig.ramps;
     rig.ramps = fresh ? wantRamps : rig.ramps + Math.max(-1.8 * dt, Math.min(1.8 * dt, wantRamps - rig.ramps));
 

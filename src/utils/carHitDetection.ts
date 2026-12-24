@@ -5,7 +5,7 @@ import { clampWalkthroughPosition } from './geometry';
 import type { RemoteCarLiveState } from './multiplayer';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { localPlayerPose } from './playerPresence';
-import { rig, TRAILER_L, TRAILER_W } from './trailer';
+import { rig, trailerType } from './trailer';
 
 /**
  * Moving cars that can hit somebody on foot. Only cars that are really being driven count (ours,
@@ -131,7 +131,7 @@ export function updateCarThreats(
     reportMeasured(b.bogdanId, spec.width, spec.length, b.bx, b.bz, b.bRotY, delta);
   }
   if (rig.exists && rig.stillFor === 0) {
-    report('trailer', TRAILER_W, TRAILER_L, rig.x, rig.z, rig.yaw, rig.vx, rig.vz, delta);
+    report('trailer', trailerType().w, trailerType().l, rig.x, rig.z, rig.yaw, rig.vx, rig.vz, delta);
   }
   const me = localPlayerPose;
   forTrafficNear(me.x, me.z, 60, (c) => { report(c.id, c.width, c.length, c.x, c.z, c.yaw, c.vx, c.vz, delta); });
