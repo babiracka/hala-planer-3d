@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Banknote, Dices, HandCoins, KeyRound, Landmark, Navigation, Recycle, X } from 'lucide-react';
+import { barGoal, nearestBar } from '../bar/places';
 import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
 import { casinoGoal, nearestCasino, venueAt, type Venue } from '../gambling/places';
@@ -120,10 +121,10 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
     return () => window.clearTimeout(timer);
   }, [last]);
 
-  const lead = (to: 'atm' | 'fence' | 'scrap' | 'casino') => {
+  const lead = (to: 'atm' | 'fence' | 'scrap' | 'casino' | 'bar') => {
     const { x, z } = localPlayerPose;
     setGpsGoal(
-      to === 'casino' ? casinoGoal(nearestCasino(x, z)) : to === 'scrap' ? scrapyardGoal(nearestScrapyard(x, z))
+      to === 'bar' ? barGoal(nearestBar(x, z)) : to === 'casino' ? casinoGoal(nearestCasino(x, z)) : to === 'scrap' ? scrapyardGoal(nearestScrapyard(x, z))
         : stationGoal(to === 'atm' ? nearestStation(x, z) : nearestFence(x, z)));
     setOpen(false);
   };
@@ -160,6 +161,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
             <button type="button" className="money-go" onClick={() => lead('scrap')}><Navigation size={14} /> Najbliższy skup złomu</button>
             <button type="button" className="money-go" onClick={() => lead('casino')}><Navigation size={14} /> Najbliższe kasyno</button>
+            <button type="button" className="money-go" onClick={() => lead('bar')}><Navigation size={14} /> Najbliższy bar z bilardem</button>
           </section>
         )}
       </div>
