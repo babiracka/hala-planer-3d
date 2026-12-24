@@ -88,6 +88,7 @@ pokoje bez serwera.
 | 6 | wyciąganie zakopanego auta we dwóch: starszy serwer nie zna tej wiadomości |
 | 7 | rajdy: starty co 15 s, międzyczasy i kary w zasadach wyścigów |
 | 8 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
+| 9 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

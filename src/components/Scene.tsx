@@ -127,6 +127,7 @@ import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
+import { wornSpec } from '../rally/wear';
 import { forgetDrivenTires, trackDrivenTires } from '../utils/tirePuncture';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
@@ -1727,7 +1728,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
+      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = car.kind === 'trabant';

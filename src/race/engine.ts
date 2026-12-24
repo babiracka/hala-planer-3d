@@ -1,6 +1,6 @@
 import { isInWorld } from '../city/bounds.ts';
 import { sanitizeChatText } from '../utils/chat.ts';
-import type { RaceDriver, RacePlayer, RacePoint, RaceRoute, RaceState } from './types.ts';
+import type { RaceDriver, RacePlayer, RacePoint, RaceLeg, RaceRoute, RaceState } from './types.ts';
 
 export const STAGE_RADIUS = 20;
 export const GATE_RADIUS = 12;
@@ -10,6 +10,10 @@ export const STAGGER_MS = 15_000;
 /** Setting off before one's own time, and being put back on the road */
 export const EARLY_MS = 10_000;
 export const RECOVERY_MS = 30_000;
+/** Between two stages of a rally: not enough to repair everything */
+export const SERVICE_MS = 60_000;
+const MAX_LEGS = 4;
+const WEATHER: readonly RaceLeg['weather'][] = ['clear', 'cloudy', 'rain', 'storm', 'fog', 'snow'];
 /** With this much of penalties the next jump ends the stage */
 const MAX_PENALTY = 10 * RECOVERY_MS;
 /** Put back further away than that: not a recovery but a teleport */
@@ -56,11 +60,28 @@ export function normalizeRoute(raw: unknown): RaceRoute | null {
   }
   const route: RaceRoute = { name, mode, points, laps };
   if (isRally(route) && inRange(raw.hour, 24) && raw.hour >= 0) route.hour = raw.hour;
+  if (isRally(route) && raw.legs !== undefined) {
+    if (!Array.isArray(raw.legs) || raw.legs.length < 2 || raw.legs.length > MAX_LEGS) return null;
+    route.legs = [];
+    for (const leg of raw.legs) {
+      const weather = WEATHER.find(w => record(leg) && w === leg.weather);
+      if (!weather || !inRange(leg.hour, 24) || leg.hour < 0) return null;
+      route.legs.push({ hour: leg.hour, weather });
+    }
+  }
   return route;
 }
 
 /** Against the clock on a mountain road, with a voice or with a friend reading the notes */
 export const isRally = (route: Pick<RaceRoute, 'mode'>): boolean => route.mode === 'rally' || route.mode === 'pilot';
+
+/** Time of all the stages so far */
+export const totalMs = (d: RaceDriver): number => (d.legTimes ?? []).reduce((sum, t) => sum + t, d.timeMs ?? 0);
+
+/** The same stage back */
+const turned = (route: RaceRoute): RaceRoute => ({
+  ...route, name: route.name.split(' – ').reverse().join(' – '), points: [...route.points].reverse(),
+});
 
 export function targetCount(route: RaceRoute): number {
   return route.mode === 'circuit' ? route.points.length * route.laps : route.points.length - 1;
@@ -91,10 +112,12 @@ export function pastStart(route: RaceRoute, p: RacePoint): number {
 export function readRaceState(raw: unknown): RaceState | null {
   if (!record(raw)) return null;
   const { phase, startAt, drivers: list } = raw;
-  if (phase !== 'lobby' && phase !== 'countdown' && phase !== 'running' && phase !== 'finished') return null;
+  if (phase !== 'lobby' && phase !== 'countdown' && phase !== 'running' && phase !== 'service' && phase !== 'finished') return null;
   if (!id(raw.id) || !inRange(startAt, Number.MAX_SAFE_INTEGER) || (phase === 'lobby' && startAt !== 0)) return null;
   const route = normalizeRoute(raw.route);
   if (!route || !Array.isArray(list) || list.length > MAX_PLAYERS || (!list.length && phase !== 'lobby')) return null;
+  const { leg } = raw;
+  if (route.legs ? !inRange(leg, route.legs.length - 1) || !Number.isInteger(leg) || leg < 0 : leg !== undefined || phase === 'service') return null;
   const drivers: RaceDriver[] = [];
   const count = targetCount(route);
   const rally = isRally(route);
@@ -112,7 +135,8 @@ export function readRaceState(raw: unknown): RaceState | null {
     if (ready && status !== 'joined') return null;
     if (phase === 'lobby' && status !== 'joined') return null;
     if (phase === 'countdown' && (status === 'racing' || status === 'finished')) return null;
-    if (status === 'joined' && phase !== 'lobby' && phase !== 'countdown' && !(rally && phase === 'running')) return null;
+    if (phase === 'service' && status === 'finished') return null;
+    if (status === 'joined' && phase !== 'lobby' && phase !== 'countdown' && phase !== 'service' && !(rally && phase === 'running')) return null;
     if (status === 'racing' && phase !== 'running') return null;
     if ((status === 'joined' || status === 'falseStart' || phase === 'countdown') && passed !== 0) return null;
     const driver: RaceDriver = { peerId, nickname, carId, status, passed, timeMs, ready, distance };
@@ -126,6 +150,11 @@ export function readRaceState(raw: unknown): RaceState | null {
       if (!inRange(startMs, MAX_TIME) || startMs < 0 || !inRange(penaltyMs, MAX_TIME) || penaltyMs < 0) return null;
       if (!Array.isArray(splits) || splits.length > 3 || !splits.every((t) => inRange(t, MAX_TIME) && t > 0)) return null;
       Object.assign(driver, { startMs, penaltyMs, splits: [...splits] });
+      if (route.legs) {
+        const { legTimes } = v;
+        if (!Array.isArray(legTimes) || legTimes.length > MAX_LEGS || !legTimes.every((t) => inRange(t, MAX_TIME) && t > 0)) return null;
+        driver.legTimes = [...legTimes];
+      }
     }
     if (route.mode === 'pilot' && record(v.coDriver)) {
       const name = sanitizeChatText(v.coDriver.nickname);
@@ -135,8 +164,8 @@ export function readRaceState(raw: unknown): RaceState | null {
     drivers.push(driver);
   }
   if (phase === 'running' && !drivers.some(d => d.status === 'racing' || (rally && d.status === 'joined'))) return null;
-  if (phase === 'countdown' && !drivers.some(d => d.status === 'joined')) return null;
-  return { id: raw.id, phase, route, drivers, startAt };
+  if ((phase === 'countdown' || phase === 'service') && !drivers.some(d => d.status === 'joined')) return null;
+  return { id: raw.id, phase, route, drivers, startAt, ...(route.legs && { leg: leg as number }) };
 }
 
 function laneFinish(route: RaceRoute, start: RacePoint): RacePoint {
@@ -192,10 +221,14 @@ function jumped(grid: GridEntry, a: Sample, b: Sample, elapsedMs: number): boole
 }
 
 const rank = { finished: 0, racing: 1, joined: 2, dnf: 3, falseStart: 4 };
+/** Times that count already, for the order of those with the same status */
+const settled = (d: RaceDriver): number => (d.status === 'finished' || d.status === 'joined' ? totalMs(d) : 0);
 let round = 0;
 
 export class RaceHost {
   private race: RaceState | null = null;
+  /** As it was announced: `race.route` turns round after every stage of a rally */
+  private base: RaceRoute | null = null;
   private samples = new Map<string, Sample>();
   private grid = new Map<string, GridEntry>();
 
@@ -206,14 +239,15 @@ export class RaceHost {
   snapshot(): RaceState | null {
     if (!this.race) return null;
     const state = structuredClone(this.race);
-    state.drivers.sort((a, b) => rank[a.status] - rank[b.status] || (a.timeMs ?? 0) - (b.timeMs ?? 0)
+    state.drivers.sort((a, b) => rank[a.status] - rank[b.status] || settled(a) - settled(b)
       || b.passed - a.passed || a.distance - b.distance);
     return state;
   }
 
   private open(route: RaceRoute): void {
     this.grid.clear();
-    this.race = { id: `${Date.now()}-${++round}`, route, phase: 'lobby', startAt: 0, drivers: [] };
+    this.race = { id: `${Date.now()}-${++round}`, route, phase: 'lobby', startAt: 0, drivers: [], ...(route.legs && { leg: 0 }) };
+    this.base = route;
   }
 
   action(peerId: string, isHost: boolean, raw: unknown, players: RacePlayer[], now: number): string | null {
@@ -255,7 +289,7 @@ export class RaceHost {
         // Whoever stands closest to the line goes first
         if (isRally(race.route)) {
           const past = (d: RaceDriver) => pastStart(race.route, this.samples.get(d.peerId)!);
-          [...race.drivers].sort((a, b) => past(b) - past(a)).forEach((d, i) => Object.assign(d, { startMs: i * STAGGER_MS, penaltyMs: 0, splits: [] }));
+          [...race.drivers].sort((a, b) => past(b) - past(a)).forEach((d, i) => Object.assign(d, { startMs: i * STAGGER_MS, penaltyMs: 0, splits: [], ...(race.route.legs && { legTimes: [] }) }));
         }
         for (const d of race.drivers) {
           const start = this.samples.get(d.peerId)!;
@@ -270,7 +304,7 @@ export class RaceHost {
         break;
       case 'rematch':
         if (race.phase !== 'finished') return 'Wyścig jeszcze trwa.';
-        this.open(race.route);
+        this.open(this.base!);
         break;
       default:
         return 'Nieznana akcja wyścigu.';
@@ -296,6 +330,7 @@ export class RaceHost {
 
   private advance(race: RaceState, now: number): void {
     if (race.phase === 'countdown' && now >= race.startAt) race.phase = 'running';
+    if (race.phase === 'service' && now >= race.startAt) this.leaveService(race);
     for (const d of race.drivers) {
       d.ready = false;
       if (d.status !== 'joined' && d.status !== 'racing') continue;
@@ -304,7 +339,34 @@ export class RaceHost {
       else if (race.phase === 'running' && now >= driverStart(race, d)) d.status = 'racing';
       d.ready = d.status === 'joined';
     }
-    if (!race.drivers.some(d => d.status === 'joined' || d.status === 'racing')) race.phase = 'finished';
+    if (race.drivers.some(d => d.status === 'joined' || d.status === 'racing')) return;
+    const { legs } = race.route;
+    if (legs && race.leg! + 1 < legs.length && race.drivers.some(d => d.status === 'finished')) this.enterService(race, now);
+    else race.phase = 'finished';
+  }
+
+  /** Everybody still in it is through the stage: the clock of the service starts for all at once */
+  private enterService(race: RaceState, now: number): void {
+    race.phase = 'service';
+    race.startAt = now + SERVICE_MS;
+    race.leg!++;
+    race.route = turned(race.route);
+    // The leader opens the road
+    race.drivers.filter(d => d.status === 'finished').sort((a, b) => totalMs(a) - totalMs(b)).forEach((d, i) => {
+      d.legTimes!.push(d.timeMs!);
+      Object.assign(d, { status: 'joined', passed: 0, timeMs: null, ready: true, startMs: i * STAGGER_MS, penaltyMs: 0, splits: [] });
+    });
+  }
+
+  private leaveService(race: RaceState): void {
+    race.phase = 'running';
+    for (const d of race.drivers) {
+      const start = this.samples.get(d.peerId);
+      if (d.status !== 'joined' || !start) continue;
+      this.grid.set(d.peerId, { start, spareMetres: 6 });
+      // Not back behind the line in time: the clock runs already
+      if (pastStart(race.route, start) > 0.5) Object.assign(d, { startMs: 0, penaltyMs: EARLY_MS });
+    }
   }
 
   tick(players: RacePlayer[], now: number): void {
@@ -345,6 +407,11 @@ export class RaceHost {
     if (!d || (d.status !== 'joined' && d.status !== 'racing')) return;
     if (race.phase === 'lobby') {
       this.stage(d, race.route, now);
+      return;
+    }
+    if (race.phase === 'service') {
+      d.distance = distance(current, race.route.points[0]);
+      this.advance(race, now);
       return;
     }
     const grid = this.grid.get(peerId)!;

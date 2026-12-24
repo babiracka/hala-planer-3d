@@ -1,5 +1,5 @@
 import { type MountainRoad } from '../city/mountainRoad.ts';
-import type { RacePoint, RaceRoute } from '../race/types.ts';
+import type { RaceLeg, RacePoint, RaceRoute } from '../race/types.ts';
 import { sectionAt } from './notes.ts';
 
 /**
@@ -21,6 +21,14 @@ export const STAGES: readonly Stage[] = [
   { id: 'calosc', name: 'Walim – Rościszów', back: 'Rościszów – Walim', from: 1040, to: 10060 },
 ];
 
+/** What a rally of several stages meets on its way; as many of them as it has stages */
+export const LEGS: readonly RaceLeg[] = [
+  { hour: 14, weather: 'clear' },
+  { hour: 19, weather: 'rain' },
+  { hour: 23, weather: 'fog' },
+  { hour: 7, weather: 'snow' },
+];
+
 /** The first gate is straight ahead of the start, the last but one straight ahead of the finish: they give both lines */
 const FIRST = 60;
 const SPACING = 330;
@@ -38,6 +46,9 @@ export function stageRoute(road: MountainRoad, stage: Stage, back: boolean): Rac
   return { name: back ? stage.back : stage.name, mode: 'rally', points, laps: 1 };
 }
 
-/** The same stage in the same direction, whoever made it. Crews have records of their own */
-export const stageKey = ({ points, mode }: RaceRoute): string =>
-  (mode === 'pilot' ? 'pilot:' : '') + [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`).join('>');
+/** The same stage in the same direction, whoever made it. Crews and longer rallies have records of their own */
+export const stageKey = ({ points, mode, legs }: RaceRoute): string => {
+  const ends = [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`);
+  // A longer rally goes both ways, and turns its route as it goes
+  return (mode === 'pilot' ? 'pilot:' : '') + (legs ? `${legs.length}x${ends.sort().join('+')}` : ends.join('>'));
+};

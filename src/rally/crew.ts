@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { showCityNotice } from '../city/cityNotice';
 import { useRace, type RaceRoom, type RaceStore } from '../race/RaceStore';
 import type { RaceState } from '../race/types';
+import { setRallyCar } from './wear';
 import { getEnvUiSnapshot, setEnvSettings, type EnvSettings } from '../utils/envState';
 
 const underWay = (s: RaceState | null): s is RaceState => !!s && (s.phase === 'countdown' || s.phase === 'running');
@@ -16,15 +17,29 @@ export function useBlindDriver(store: RaceStore, peerId: string | null): boolean
 }
 export const sayNoMap = (): void => showCityNotice('Mapę ma pilot. Zapytaj go o drogę');
 
-/** The host's game brings the time of day of the stage, and afterwards what was there before */
+/** What a stage changes outside the race itself. The host's game brings the time of day and the weather, and afterwards what was there before */
 export const StageEnv: React.FC<{ room: RaceRoom }> = ({ room }) => {
   const { state } = useRace(room.store);
-  const hour = room.isHost && state && state.phase !== 'finished' ? state.route.hour : undefined;
+  const on = room.isHost && state && state.phase !== 'finished' ? state : null;
+  const leg = on?.route.legs?.[on.leg ?? 0];
+  const hour = leg?.hour ?? on?.route.hour;
+  const weather = leg?.weather;
+  const touched = hour !== undefined;
   useEffect(() => {
-    if (hour === undefined) return;
+    if (!touched) return;
     const before: EnvSettings = getEnvUiSnapshot().settings;
-    setEnvSettings({ timeMode: 'manual', hour });
     return () => setEnvSettings(before);
-  }, [hour]);
+  }, [touched]);
+  useEffect(() => {
+    if (hour !== undefined) setEnvSettings({ timeMode: 'manual', hour, ...(weather && { weather }) });
+  }, [hour, weather]);
+
+  // From the first signal to the end only the service repairs our car
+  const mine = state?.route.legs && state.phase !== 'lobby' && state.phase !== 'finished'
+    ? state.drivers.find((d) => d.peerId === room.localId && d.status !== 'dnf')?.carId ?? null : null;
+  useEffect(() => {
+    setRallyCar(mine);
+    return () => setRallyCar(null);
+  }, [mine]);
   return null;
 };

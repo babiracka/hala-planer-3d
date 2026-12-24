@@ -88,6 +88,37 @@
 .rally-stages { display: grid; gap: 5px; }
 .race-card .rally-stages button { justify-content: space-between; }
 .rally-stages small { color: #94a3b8; }
+.rally-service {
+  display: block;
+  width: min(380px, calc(100vw - 24px));
+  padding: 12px 14px;
+  background: rgba(11, 18, 33, .94);
+  border: 1px solid #46566b;
+  border-radius: 12px;
+}
+.rally-service header { display: flex; gap: 8px; align-items: center; font-size: 16px; }
+.rally-service time { margin-left: auto; font-size: 22px; font-weight: 800; }
+.rally-service p { margin: 6px 0; color: #cbd5e1; font-size: 13px; }
+.rally-service ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.rally-service li button {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 9px 10px;
+  overflow: hidden;
+  color: #f8fafc;
+  font: 600 14px/1.2 Inter, system-ui, sans-serif;
+  background: #1b2638;
+  border: 1px solid #46566b;
+  border-radius: 8px;
+}
+.rally-service li button:hover { border-color: #7dd3fc; }
+.rally-service li button > * { position: relative; }
+.rally-service li button > i { position: absolute; inset: 0 auto 0 0; background: #15803d; }
+.rally-service small { color: #cbd5e1; font-weight: 500; }
+.rally-service li span { margin-left: auto; }
 @media (max-width: 740px), (max-height: 600px) {
   .rally-hud { top: max(8px, env(safe-area-inset-top)); left: auto; right: 8px; max-width: 46vw; transform: none; }
   .rally-notes li:nth-child(n + 3) { display: none; }

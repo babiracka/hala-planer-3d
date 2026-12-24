@@ -12,6 +12,7 @@ import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isInPoznan } from '../utils/poznanTrack';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
+import { lampLost } from '../utils/carDamage';
 import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
 import { getCarDamageRig } from './objects/carDamageRig';
@@ -332,7 +333,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         for (let i = 0; i < 2; i++) {
           const lamp = rig.headlights[i];
           const space = rig.headSpace[i];
-          if (!lamp || !space) continue;
+          if (!lamp || !space || lampLost(car.id, i)) continue;
           let k = 0.5 * lamps;
           if (space !== body) {
             // A pop-up lamp throws its beam only once it is up and looks ahead
