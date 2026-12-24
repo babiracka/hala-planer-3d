@@ -60,16 +60,22 @@ export const isFence = (s: Station): boolean => s.brand.name === FENCE;
 const FENCES = STATIONS.filter(isFence);
 export const nearestFence = (x: number, z: number): Station => nearestStation(x, z, FENCES);
 
-const KINDS = [...new Set(Object.values(DRIVABLE))];
+export const KINDS: readonly ObjectKind[] = [...new Set(Object.values(DRIVABLE))];
+/** Models of the traffic that can be sold as this car */
+export const modelsOf = (kind: ObjectKind): number[] => Object.keys(DRIVABLE).map(Number).filter((m) => DRIVABLE[m] === kind);
 const HOUR = 3_600_000;
 const ORDER_FACTOR = 2;
 /** What the fence is after this hour, the same for everybody */
 export const orderedKind = (): ObjectKind => KINDS[(Math.floor(Date.now() / HOUR) * 7) % KINDS.length];
 export const orderedName = (): string => CATALOG[orderedKind()].name;
 
+/** Without a scratch (zł) */
+export const fenceWorth = (kind: ObjectKind): number => (STOCK_POWER_HP[kind] ?? 120) ** 1.5 * 1.2;
+/** Part of the price that is left of a car as it stands */
+export const fenceState = (carId: string): number => Math.max(0.2, carConditionPercent(carId) / 100);
+export const roundPrice = (sum: number): number => Math.round(sum / 50) * 50;
+
 /** What the fence gives for a stolen car as it stands (zł) */
 export function fencePrice(car: SceneObject): number {
-  const worth = (STOCK_POWER_HP[car.kind] ?? 120) ** 1.5 * 1.2;
-  const state = Math.max(0.2, carConditionPercent(car.id) / 100);
-  return Math.round((worth * state * (car.kind === orderedKind() ? ORDER_FACTOR : 1)) / 50) * 50;
+  return roundPrice(fenceWorth(car.kind) * fenceState(car.id) * (car.kind === orderedKind() ? ORDER_FACTOR : 1));
 }

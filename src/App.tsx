@@ -78,10 +78,13 @@ import { ZoneHud } from './speedzone/ZoneHud';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
+import { DealerHud } from './dealer/DealerHud';
+import { isHot, isTestCar } from './dealer/past';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
-import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
+import { closeOrder, quote } from './economy/orders';
+import { isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
 import { takeTrafficCar } from './traffic/trafficSim';
@@ -574,6 +577,7 @@ export function App() {
       };
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
+      delete dup.past; // only one was paid for
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -945,25 +949,31 @@ export function App() {
     window.setTimeout(() => editObjects((prev) => prev.filter((o) => o.id !== carId)), 150);
   }, [editObjects, handleExitCar]);
 
+  const isLayoutReady = useCallback(() => !mpConnectingRef.current && !awaitingRoomLayoutRef.current, []);
+  const isCarUsed = useCallback((carId: string) => mpPlayersRef.current.some((p) => p.carId === carId || p.ride?.carId === carId), []);
+
   const handleSellCar = useCallback(() => {
     const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
     const at = car && getLiveCarPose(car.id);
     const station = at && atmAt(at.x, at.z);
     if (!car || !isStolen(car.id) || !station || !isFence(station)) return;
-    const price = fencePrice(car);
+    const offer = quote(car);
+    const { price } = offer;
+    closeOrder(offer);
     giveUpCar(car.id);
-    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`);
+    earn(price, `${offer.ordered ? 'Zlecenie' : 'Sprzedane'}: ${CATALOG[car.kind].shortName}`);
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
   // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps
   useEffect(() => onArrest((x, z) => {
     const id = drivingCarIdRef.current;
-    const kept = id !== null && isStolen(id) && isEconomyOn();
+    const hot = isHot(objectsRef.current.find((o) => o.id === id));
+    const kept = id !== null && (isTestCar(id) || ((isStolen(id) || hot) && isEconomyOn()));
     goToJail(x, z, kept ? null : id);
     if (id && kept) {
       giveUpCar(id);
-      showToast('Policja zabrała kradzione auto');
+      showToast(isTestCar(id) ? 'Auto wróciło na plac' : 'Policja zabrała kradzione auto');
     } else if (id) handleExitCar();
   }), [giveUpCar, handleExitCar, showToast]);
 
@@ -2010,6 +2020,20 @@ export function App() {
           onSell={handleSellCar}
         />
         <VitalsHud active={cameraMode === 'walkthrough' && !photoActive} onFoot={!seatedCarId && !sittingSofaId} />
+        <DealerHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          free={!seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          driving={drivingCar}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
+          isUsed={isCarUsed}
+          editObjects={editObjects}
+          onEnter={handleEnterCar}
+          onGiveUp={giveUpCar}
+          showToast={showToast}
+        />
         <BarHud
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}

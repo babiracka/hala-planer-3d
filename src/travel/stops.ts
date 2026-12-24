@@ -6,6 +6,7 @@ import { areaAt } from '../discovery/areas';
 import { isFound } from '../discovery/progress';
 import { isKept } from '../city/bounds';
 import { POZNAN_PADDOCK } from '../utils/poznanTrack';
+import { mill } from '../city/landmarks/millPlan';
 import data from './stops.json';
 import stations from './stations.json';
 
@@ -42,6 +43,7 @@ export const PLACES: readonly Stop[] = [
   place('hall', 'Hala', -14.5, 52, { home: true }),
   place('tor-krzywa', 'Tor Krzywa', 112, 296),
   place('tor-poznan', 'Tor Poznań', POZNAN_PADDOCK.xMin + 45, POZNAN_PADDOCK.zMin + 190),
+  place('mlyn-sulkowice', 'Zlot KSW – Młyn Sułkowice', ...mill(112.6, 48.5)),
 ];
 
 export const STOPS: readonly Stop[] = [
