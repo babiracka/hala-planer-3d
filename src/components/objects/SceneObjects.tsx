@@ -13,6 +13,8 @@ import { computeWallDistances, getGroundY, moveLimits } from '../../utils/geomet
 import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
+import { barnLook } from '../../barn/look';
+import { WreckParts } from '../../barn/WreckParts';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
@@ -260,7 +262,7 @@ const SingleSceneObject: React.FC<{
             <CarModel
               kind={obj.kind}
               color={preview?.color ?? obj.color}
-              paintFinish={preview?.finish}
+              paintFinish={preview?.finish ?? barnLook(obj)}
               showOpenDoors={showOpenDoors}
               driverDoorOpen={driverDoorOpen}
               selected={selected}
@@ -268,6 +270,7 @@ const SingleSceneObject: React.FC<{
               ceilingWarning={carCeilingWarning}
               tuning={obj.tuning}
             />
+            {obj.barn && <WreckParts kind={obj.kind} find={obj.barn} />}
             {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}

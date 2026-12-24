@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../../barn/trabant';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Car, CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Cog, LifeBuoy, Sticker, Trash2, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
@@ -759,7 +760,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
             : 'Uniwersalne';
   const tire = getTireSize(car.kind, car.tuning);
   const price = tuningPrice(car.kind, tuning);
-  const isBroken = car.kind === 'trabant';
+  const isBroken = isDeadTrabant(car);
   const activeRow = Math.min(rowIdx, rows.length - 1);
 
   return (

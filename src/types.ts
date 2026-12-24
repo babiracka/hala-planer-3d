@@ -106,6 +106,18 @@ export interface SceneObject {
   bailiff?: true;
   /** Cars from the used-car lot only (absent = none): dealer/past.ts */
   past?: CarPast;
+  /** Cars found in a barn only (absent = none): barn/wreck.ts */
+  barn?: BarnFind;
+}
+
+/** A car found in a barn */
+export interface BarnFind {
+  /** Index in PLACES of barn/places.ts */
+  place: number;
+  /** Steps of the rebuild done, of STEPS in barn/wreck.ts. All of them = it drives */
+  step: number;
+  /** When it was found, days since 1970 */
+  day: number;
 }
 
 /** Where a bought car comes from. Bits of FAULT in dealer/past.ts */

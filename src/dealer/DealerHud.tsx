@@ -190,6 +190,7 @@ export const DealerHud: React.FC<Props> = (props) => {
   };
   const askToSell = (): void => {
     if (!driving) return;
+    if (driving.barn) return showToast('„Auto z tabliczką? Pan je sobie zostawi.”');
     if (isStolen(driving.id)) return showToast('„Panie, tego nie widziałem.” Kradzione kupuje Petro Zenek');
     if (isEconomyOn() && hasBoughtNow()) return showToast('„Jedno już wziąłem.” Wróć, gdy zmieni się oferta');
     setSelling(driving);
