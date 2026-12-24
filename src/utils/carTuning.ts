@@ -741,8 +741,8 @@ export function applyTuningToDriftSpec(
     maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
     // Power alone sets the outdoor top speed, so the longer gearing pays off as a slightly higher V-max
     aeroDrag: (base.aeroDrag * aero.drag) / gearing,
-    downforceFront: aero.frontDown,
-    downforceRear: aero.rearDown,
+    downforceFront: (base.downforceFront ?? 0) + aero.frontDown,
+    downforceRear: (base.downforceRear ?? 0) + aero.rearDown,
     maxReverseSpeed: base.maxReverseSpeed,
     frontGrip: base.frontGrip * widthGrip * stretchGrip(stretchFront) * compound.front * susp.front,
     rearGrip: base.rearGrip * widthGrip * stretchGrip(stretchRear) * compound.rear * susp.rear,

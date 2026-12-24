@@ -4,6 +4,7 @@ import { onTheftMessage, setTheftLink, setTheftPlayers } from '../qte/catTheft';
 import { onMovingMessage, setMovingLink, setMovingPlayers } from '../moving/moving';
 import { onExamMessage, setExamLink, setExamPlayers } from '../licence/exam';
 import { onMeetMessage, setMeetLink } from '../meet/meet';
+import { onEventMessage, setEventLink } from '../events/events';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import { SEND_HZ } from './netTiers';
 import {
@@ -49,13 +50,14 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       const event = sanitizeKnockdown(packet);
       if (event) startRemoteKnockdown(packet.peerId, event);
     });
-    // Four games, one message: each knows its own `op`s
+    // Several games, one message: each knows its own `op`s
     manager.setRescueHandler((peerId, data) => {
       onRescueMessage(peerId, data);
       onTheftMessage(peerId, data);
       onMovingMessage(peerId, data);
       onExamMessage(peerId, data);
       onMeetMessage(peerId, data);
+      onEventMessage(peerId, data);
     });
     setKnockdownSender((event) => {
       if (manager.isInRoom()) manager.sendKnockdown(event);
@@ -87,12 +89,14 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     setMovingLink(localPeerId, send);
     setExamLink(localPeerId, send);
     setMeetLink(send);
+    setEventLink(send);
     return () => {
       setRescueLink(null, null);
       setTheftLink(null, null);
       setMovingLink(null, null);
       setExamLink(null, null);
       setMeetLink(null);
+      setEventLink(null);
     };
   }, [managerRef, roomCode, localPeerId]);
 

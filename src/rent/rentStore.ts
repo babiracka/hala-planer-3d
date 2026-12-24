@@ -74,8 +74,10 @@ export interface RentView {
   total: number;
   /** Cars in the hall that count */
   cars: ReadonlySet<string>;
+  /** The month a permanent hall is in; null = there is none, or nobody has played for the rent in it yet */
+  hallMonth: number | null;
 }
-const NOTHING: RentView = { round: null, result: null, items: [], total: 0, cars: new Set() };
+const NOTHING: RentView = { round: null, result: null, items: [], total: 0, cars: new Set(), hallMonth: null };
 let view = NOTHING;
 let signature = '';
 const listeners = new Set<() => void>();
@@ -89,7 +91,7 @@ export function setRentObjects(objects: readonly SceneObject[]): void {
   const safe = items.find((i) => i.t === 'safe');
   const round = safe?.t === 'safe' ? safe.round : null;
   view = items.length
-    ? { round, result: safe?.t === 'safe' ? safe.result : null, items, total: round ? safeTotal(items, round.id) : 0, cars: handedOverIds(objects) }
+    ? { round, result: safe?.t === 'safe' ? safe.result : null, items, total: round ? safeTotal(items, round.id) : 0, cars: handedOverIds(objects), hallMonth: (safe?.t === 'safe' ? safe.month : undefined) ?? null }
     : NOTHING;
   listeners.forEach((fn) => fn());
 }

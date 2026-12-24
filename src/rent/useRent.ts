@@ -14,7 +14,7 @@ import {
   claimRound, getMonth, getRent, hasBailiff, isInHall, newId, playerId, saveSoloRound, setBailiff, setMonth, useRent,
 } from './rentStore';
 import { beginRoundMoney, endRoundMoney, getRoundMoney, noteDropped } from './roundMoney';
-import { closeRound, countedBags, monthOf, refundOf, rentPerPlayer, roundHour, ROUND_S, safeCash, type Round, type RoundResult, type Slip } from './rules';
+import { closeRound, countedBags, monthAfter, monthOf, refundOf, rentPerPlayer, roundHour, ROUND_S, safeCash, type Round, type RoundResult, type Slip } from './rules';
 
 const TICK_MS = 1000;
 /** A bag dropped at the last moment still gets here */
@@ -24,7 +24,7 @@ const BACK_S = 10;
 /** How long the final board is news, and stays on the screen */
 export const BOARD_S = 60;
 
-export interface RentRoom { peer: string; peers: string[]; /** Writes the result: the host of the room, or whoever plays alone */ leader: boolean; solo: boolean }
+export interface RentRoom { peer: string; peers: string[]; /** Writes the result: the host of the room, or whoever plays alone */ leader: boolean; solo: boolean; /** Permanent, with a month of its own */ hall: boolean }
 export interface RentDeps {
   objects: () => SceneObject[];
   editObjects: (edit: (prev: SceneObject[]) => SceneObject[]) => SceneObject[];
@@ -38,8 +38,8 @@ export interface RentDeps {
 export interface RentActions { start(): void; callOwner(): void; dropCash(): void; handOver(): void }
 
 const isOver = (round: Round): boolean => trafficClock() >= round.endsAt;
-const withRound = (prev: SceneObject[], round: Round): SceneObject[] =>
-  [...prev.filter((o) => o.id !== SAFE_ID), rentObject(SAFE_ID, { t: 'safe', round, result: null })];
+const withRound = (prev: SceneObject[], round: Round, hall: boolean): SceneObject[] =>
+  [...prev.filter((o) => o.id !== SAFE_ID), rentObject(SAFE_ID, { t: 'safe', round, result: null, ...(hall ? { month: round.month } : {}) })];
 
 function withoutSticker(car: SceneObject): SceneObject {
   if (!car.bailiff) return car;
@@ -69,7 +69,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       return;
     }
     if (result) {
-      settle(result);
+      settle(result, getRent().hallMonth !== null);
       if (seen.current === result.round || trafficClock() - result.endedAt < BOARD_S) setBoard(result);
     }
     seen.current = null;
@@ -129,7 +129,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       if (on && came.round !== on.id) came = { round: on.id, at: now };
       // After the end too: whoever has just reloaded is somebody else to the room, and has to be found among the players
       if (on) writeSlip(on, room, nickname, live.current);
-      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S && now - came.at > BACK_S) editObjects((prev) => settled(prev, on, room.peers));
+      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S && now - came.at > BACK_S) editObjects((prev) => settled(prev, on, room.peers, room.hall));
       saveSoloRound(room.solo ? objects() : []);
     };
     tick();
@@ -160,16 +160,16 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
         if (!room || getRent().round) return;
         if (!isTrafficOn()) return say('Włącz ruch uliczny, bez niego nie ma jak zarobić na czynsz');
         if (!isPoliceOn()) return say('Włącz policję, bez niej właściciel nie przyjedzie');
-        const month = getMonth();
+        const month = (room.hall ? getRent().hallMonth : null) ?? getMonth();
         const now = trafficClock();
         const next: Round = {
           id: newId(), month, rent: rentPerPlayer(month) * room.peers.length, startsAt: now, endsAt: now + ROUND_S, startPeers: room.peers,
         };
-        edit((prev) => withRound(prev.filter((o) => !isRentObject(o)), next));
+        edit((prev) => withRound(prev.filter((o) => !isRentObject(o)), next, room.hall));
       },
       callOwner() {
         const now = open();
-        if (now && getRent().total >= now.rent) edit((prev) => withRound(prev, { ...now, endsAt: trafficClock() }));
+        if (now && getRent().total >= now.rent) edit((prev) => withRound(prev, { ...now, endsAt: trafficClock() }, live.current.room()?.hall ?? false));
       },
       dropCash() {
         const now = open();
@@ -208,7 +208,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       objects: () => live.current.objects(), edit: (change: (prev: SceneObject[]) => SceneObject[]) => live.current.editObjects(change),
       setEndsIn: (s: number) => {
         const now = getRent().round;
-        if (now) live.current.editObjects((prev) => withRound(prev, { ...now, endsAt: trafficClock() + s }));
+        if (now) live.current.editObjects((prev) => withRound(prev, { ...now, endsAt: trafficClock() + s }, live.current.room()?.hall ?? false));
       },
     };
     return () => { delete w.__rent; };
@@ -237,15 +237,16 @@ function writeSlip(round: Round, room: RentRoom, nickname: string, { objects, ed
 }
 
 /** The owner has counted: the safe keeps the result, everything else of the round is gone */
-function settled(prev: SceneObject[], round: Round, peers: string[]): SceneObject[] {
+function settled(prev: SceneObject[], round: Round, peers: string[], hall: boolean): SceneObject[] {
   const result = closeRound(round, rentItemsOf(prev), peers);
   const cars = handedOverIds(prev);
   const rest = prev.filter((o) => !isRentObject(o) && !cars.has(o.id));
-  return [...(result.won ? rest.map(withoutSticker) : rest), rentObject(SAFE_ID, { t: 'safe', round: null, result })];
+  const month = hall ? { month: monthAfter(round.month, result.won) } : {};
+  return [...(result.won ? rest.map(withoutSticker) : rest), rentObject(SAFE_ID, { t: 'safe', round: null, result, ...month })];
 }
 
-/** What the result means for this player, once */
-function settle(result: RoundResult): void {
+/** What the result means for this player, once. In a permanent hall (`hall`) the month is not theirs */
+function settle(result: RoundResult, hall: boolean): void {
   const me = playerId();
   if (!result.present.includes(me) || !claimRound(result.round)) return;
   if (result.won) {
@@ -253,7 +254,7 @@ function settle(result: RoundResult): void {
     // Also for somebody who has money switched off
     forceEconomy(true);
     if (refund > 0) earn(refund, 'Nadwyżka z czynszu');
-    setMonth(Math.max(getMonth(), result.month + 1));
+    if (!hall) setMonth(Math.max(getMonth(), result.month + 1));
     setBailiff(false);
   } else if (result.bailiff === me) {
     setBailiff(true);

@@ -121,6 +121,8 @@ import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
 import { isRoundOn } from '../rent/rentStore';
+import { noteOwnHit } from '../events/damage';
+import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -136,6 +138,7 @@ import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
 import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
+import { stepSlipstream } from '../utils/slipstream';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
@@ -2014,6 +2017,7 @@ const WalkthroughController: React.FC<{
         let stepX = ds.x;
         let stepZ = ds.z;
         setLineSpeed(Math.hypot(ds.vx, ds.vz));
+        stepSlipstream(ds, spec.length, remoteCarStatesRef?.current, dt);
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
@@ -2054,6 +2058,7 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
+        noteOwnHit(ds.impactOtherId, ds.impactSpeed);
         if (ds.impactOtherId && /^(traffic|police):/.test(ds.impactOtherId) && roundBump(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, preVx, preVz)) {
           // A round of "Kameleon": it has been judged there
         } else if (ds.impactOtherId?.startsWith('traffic:')) {
@@ -2977,6 +2982,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <TandemRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <TramRace driftFxRef={driftFxRef} />
+      <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
