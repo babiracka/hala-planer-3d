@@ -1,6 +1,6 @@
 import { isOnSite } from '../city/bounds';
 import { bushNear } from '../city/bushes';
-import { mountainDitch } from '../city/mountains';
+import { isDitch } from '../city/cityWorld';
 import { isInPoznan, poznanGroundAt } from '../utils/poznanTrack';
 
 export type Trap = 'gravel' | 'ditch' | 'bush';
@@ -15,7 +15,7 @@ export function trapAt(x: number, z: number, rotY: number, length: number): Trap
   for (const along of [0, 0.4, -0.4]) {
     const px = x + Math.sin(rotY) * length * along;
     const pz = z + Math.cos(rotY) * length * along;
-    if (mountainDitch(px, pz)) return 'ditch';
+    if (isDitch(px, pz)) return 'ditch';
     if (bushNear(px, pz, 0.8)) return 'bush';
   }
   return null;
