@@ -14,13 +14,13 @@ import {
   EngineInput,
   EngineSpec,
   EngineState,
-  engineSoundParams,
   followEngine,
   prepareEngine,
   startEngine,
   stepEngine,
   stopEngine,
 } from '../utils/engineModel';
+import { carEngineSpec } from '../utils/noCat';
 import { ExhaustPop, flushPops, popCursor, readPops } from '../utils/exhaustPops';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { sampleWheelSurfaces, Surface } from '../utils/surfaces';
@@ -206,14 +206,14 @@ function acquireVoice(
       if (local) v.local = true;
       // Workshop tuning may have changed since the voice was bound (cached object, so cheap)
       const tunedObj = cars.get(carId);
-      const tunedSpec = tunedObj ? engineSoundParams(tunedObj) : v.spec;
+      const tunedSpec = tunedObj ? carEngineSpec(tunedObj) : v.spec;
       if (tunedSpec && tunedSpec !== v.spec) {
         v.spec = tunedSpec;
         v.engine.setSpec(tunedSpec);
       }
       if (tunedObj && tunedObj.tuning !== v.tuning) {
         v.tuning = tunedObj.tuning;
-        prepareEngine(v.st, tunedObj.kind, engineSoundParams(tunedObj), tunedObj.tuning);
+        prepareEngine(v.st, tunedObj.kind, carEngineSpec(tunedObj), tunedObj.tuning);
       }
       if (v.dying) {
         // Got back in before it finished spinning down: restart
@@ -237,7 +237,7 @@ function acquireVoice(
     voice = new CarVoice(ctx, bus);
     pool.push(voice);
   }
-  voice.bind(carId, obj.kind, engineSoundParams(obj), obj.tuning, local);
+  voice.bind(carId, obj.kind, carEngineSpec(obj), obj.tuning, local);
   voice.wanted = true;
   return voice;
 }

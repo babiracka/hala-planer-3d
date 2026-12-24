@@ -68,6 +68,7 @@ import { Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
+import { setCatTarget } from './qte/catTheft';
 import { RescueHud } from './qte/RescueHud';
 import { PoliceHud } from './police/PoliceHud';
 import { onArrest, reportTheft } from './police/police';
@@ -1568,6 +1569,11 @@ export function App() {
     () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId) ?? null : null),
     [nearbyCarId, objects]
   );
+  useEffect(() => {
+    const id = nearbyCar?.id ?? '';
+    setCatTarget(nearbyCar, () => !isOnRaisedLift(id) && rig.load !== id && !isOnRemoteAutopilot(id, false)
+      && !(bogdanRuntime.bogdanId === id && bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt'));
+  }, [nearbyCar, isOnRaisedLift]);
   const drivingCar = useMemo(
     () => (drivingCarId ? objects.find((o) => o.id === drivingCarId) ?? null : null),
     [drivingCarId, objects]

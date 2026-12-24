@@ -4,6 +4,7 @@ import { usePadHints } from '../../utils/gamepad';
 import {
   carConditionPercent,
   getCarDamageVersion,
+  hasNoCat,
   isCarDamaged,
   repairCar,
   subscribeCarDamage,
@@ -30,6 +31,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
   if (!isCarDamaged(carId, compact && !canRepairTire())) return null;
   const condition = carConditionPercent(carId);
   const flat = flatTiresLabel(flatTiresOf(carId));
+  const noCat = hasNoCat(carId);
   const cost = repairCost(carId);
   const price = cost > 0 ? `, ${zl(cost)}` : '';
   const repair = () => {
@@ -47,6 +49,12 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
           <span className="drive-collision-tag" title="Auto słabiej trzyma się drogi i jedzie wolniej. Pomoże „Napraw”.">
             <AlertTriangle size={13} />
             <span>{flat}</span>
+          </span>
+        )}
+        {noCat && (
+          <span className="drive-collision-tag" title="„Napraw” w hali zakłada nowy katalizator">
+            <AlertTriangle size={13} />
+            <span>Brak katalizatora</span>
           </span>
         )}
         <button
@@ -74,7 +82,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
       title="Przykręć z powrotem wszystkie części, które odpadły lub wiszą"
     >
       <Wrench size={14} />
-      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''}{price})</span>
+      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''}{noCat ? ', brak katalizatora' : ''}{price})</span>
     </button>
   );
 };

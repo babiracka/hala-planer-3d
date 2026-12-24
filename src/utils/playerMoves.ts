@@ -9,7 +9,7 @@ import { canStandAt, headroomAt } from './walkCollision';
  * and play the same gesture / jump arc themselves. Poses live in components/objects/avatarMoves.ts.
  */
 
-export type GestureId = 'wave' | 'thumb' | 'clap' | 'dance' | 'squat' | 'facepalm' | 'point' | 'come' | 'push';
+export type GestureId = 'wave' | 'thumb' | 'clap' | 'dance' | 'squat' | 'facepalm' | 'point' | 'come' | 'push' | 'cut';
 
 export interface GestureDef {
   id: GestureId;
@@ -38,6 +38,8 @@ export const GESTURES: readonly GestureDef[] = [
   { id: 'come', label: 'Chodź tu', icon: '🫴', duration: 3.4, camAngle: 0.5, camDist: 2.3, lookY: 1.1 },
   // Stuck cars (qte/carRescue.ts). The order goes over the wire: new ones at the end
   { id: 'push', label: 'Pchanie', icon: '💪', duration: 60, camAngle: 2.2, camDist: 4.2, lookY: 1, hidden: true },
+  // A catalytic converter (qte/catTheft.ts)
+  { id: 'cut', label: 'Cięcie', icon: '🪚', duration: 60, camAngle: 2.3, camDist: 3.8, lookY: -0.1, hidden: true },
 ];
 export const WHEEL_GESTURES = GESTURES.filter((g) => !g.hidden);
 

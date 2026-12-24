@@ -103,6 +103,8 @@ export interface CarDamageState {
   tireOff: number;
   /** Punctured tyres, bit i = wheel i (FL, FR, RL, RR), see tirePuncture.ts */
   flatTires: number;
+  /** The catalytic converter has been cut out: see qte/catTheft.ts */
+  noCat: boolean;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -161,6 +163,7 @@ function createState(kind: ObjectKind): CarDamageState {
     dentCount: 0,
     tireOff: -1,
     flatTires: 0,
+    noCat: false,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -389,11 +392,24 @@ export function fixTire(carId: string): void {
   notify();
 }
 
-/** Restore every part of a car. `keepTire`: a tyre that has come off stays off */
+/** Somebody has cut the catalytic converter out */
+export function removeCat(carId: string, kind: ObjectKind): void {
+  const s = getCarDamage(carId, kind);
+  if (s.noCat) return;
+  s.noCat = true;
+  s.version++;
+  notify();
+}
+export const hasNoCat = (carId: string): boolean => states.get(carId)?.noCat ?? false;
+
+/** Restore every part of a car. `keepTire`: on the road, a tyre that has come off stays off and a missing cat missing */
 export function repairCar(carId: string, keepTire = false): void {
   const s = states.get(carId);
   if (!s) return;
-  if (!keepTire) s.tireOff = -1;
+  if (!keepTire) {
+    s.tireOff = -1;
+    s.noCat = false;
+  }
   s.health.fill(1);
   s.status.fill(PartStatus.Attached);
   s.zoneDamage.fill(0);
@@ -455,11 +471,11 @@ export function clearAllCarDamage(): void {
   states.forEach((_, id) => repairCar(id));
 }
 
-/** `keepTire`: is there anything to do for a repair that leaves the tyre alone */
+/** `keepTire`: is there anything to do for a repair on the road, see repairCar */
 export function isCarDamaged(carId: string, keepTire = false): boolean {
   const s = states.get(carId);
   if (!s) return false;
-  if (!keepTire && s.tireOff >= 0) return true;
+  if (!keepTire && (s.tireOff >= 0 || s.noCat)) return true;
   if (s.dentCount > 0 || s.flatTires) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
@@ -506,6 +522,7 @@ export interface CarDamageSnapshot {
   tireOff: number;
   /** Flat tyres (bit mask). Missing = the sender knows nothing about them: keep ours */
   tires?: number;
+  noCat: boolean;
 }
 
 /** The latest impact, relative to now, so a receiver can launch parts the same way */
@@ -530,6 +547,7 @@ export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
     dents: Array.from(s.dents.subarray(0, s.dentCount * DENT_STRIDE)),
     tireOff: s.tireOff,
     tires: s.flatTires,
+    noCat: s.noCat,
   };
 }
 
@@ -576,6 +594,10 @@ export function importCarDamageState(
   }
   if (s.tireOff !== snap.tireOff) {
     s.tireOff = snap.tireOff;
+    visible = true;
+  }
+  if (s.noCat !== snap.noCat) {
+    s.noCat = snap.noCat;
     visible = true;
   }
   const count = Math.min(MAX_DENTS, Math.floor(snap.dents.length / DENT_STRIDE));
