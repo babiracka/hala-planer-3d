@@ -8,6 +8,8 @@ import { setGpsGoal } from '../gps/navigation';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { isTestCar } from '../dealer/past';
 import { CATALOG, type SceneObject } from '../types';
+import { monthOf } from '../rent/rules';
+import { useRent } from '../rent/rentStore';
 import { usePadHints } from '../utils/gamepad';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -62,6 +64,7 @@ function useRacePrize(store: RaceStore, localPeerId: string | null): void {
 const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onSteal, onSell }) => {
   const { cash, bank, last } = useWallet();
   const converters = useConverters();
+  const { round } = useRent();
   const pad = usePadHints();
   const [open, setOpen] = useState(false);
   useEffect(() => offerWallet(() => setOpen(true)), []);
@@ -94,12 +97,13 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
   }, []);
 
   const canDeposit = spot.atm && cash > 0;
-  const canSell = spot.price > 0;
+  const shut = round && Boolean(monthOf(round.month).fenceShut);
+  const canSell = spot.price > 0 && !shut;
   const canGamble = spot.gamble !== null;
   // Nobody comes for an order with another stolen car: that one is sold first
   // On a test drive the 3 gives the car back to the lot, wherever we are
   const testing = driving !== null && isTestCar(driving.id);
-  const canOrder = spot.fence && !canSell && !testing;
+  const canOrder = spot.fence && !canSell && !testing && !shut;
   // Never both at once: a scrapyard is no petrol station
   const canScrap = spot.scrap && converters > 0 && !testing;
   useEffect(() => {
@@ -180,7 +184,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
         )}
       </div>
 
-      {(canDeposit || canSell || canOrder || canGamble || spot.scrap || spot.steal !== null) && (
+      {(canDeposit || spot.price > 0 || canOrder || canGamble || spot.scrap || spot.steal !== null) && (
         <div className="money-actions">
           {canSell && (
             <button type="button" onClick={act(onSell)}>
@@ -193,6 +197,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
               <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : '3')}
             </button>
           )}
+          {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
           {canScrap && (
             <button type="button" onClick={act(sellConverters)}>
               <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(converters * CONVERTER_PRICE)} {hint(pad ? '✚→' : '3')}

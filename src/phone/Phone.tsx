@@ -21,7 +21,7 @@ import { rig } from '../utils/trailer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { isBusy } from './busy';
 import { answer, ask, isUnread, PEOPLE, ping, readAll, stepMessages, useMessages, useUnread, type Who, type World } from './messages';
-import { buttonOf, lead, metresTo, MODES, placeOf, startMode, whyNot, type Mode, type PhoneContext } from './modes';
+import { buttonOf, CLOCK_GOAL, lead, metresTo, MODES, placeOf, startMode, whyNot, type Mode, type PhoneContext } from './modes';
 import { setPhone, usePhone, type Screen } from './phoneStore';
 import { suggest } from './suggest';
 import { PHONE_KEY, usePhoneKeys } from './usePhoneKeys';
@@ -316,6 +316,7 @@ const Contacts: React.FC<Props & { context: PhoneContext; go: Go; world: () => W
       })}
       {row('Zenek', 'skup aut i zlecenia', fence, PEOPLE.zenek.color, 'zenek')}
       {row('Bogdan', 'laweta', rig.exists ? { x: rig.x, z: rig.z, name: 'Laweta Bogdana', radius: 6 } : null, PEOPLE.bogdan.color, 'bogdan')}
+      {row('Właściciel hali', 'czynsz do 21:37', CLOCK_GOAL, PEOPLE.owner.color, 'owner')}
       {row('Igła i Syn', 'komis', lotGoal())}
       {row('WORD', 'egzaminy na prawo jazdy', { ...EXAM_START, radius: 12 })}
       <li className="phone-invite"><button type="button" className="phone-wide" onClick={() => go(onRoom)}><UserPlus size={16} /> {inRoom ? 'Pokój i zaproszenia' : 'Zaproś ekipę do pokoju'}</button></li>

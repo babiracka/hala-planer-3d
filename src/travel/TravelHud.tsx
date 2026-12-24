@@ -10,6 +10,7 @@ import { getTrackTimerSnapshot } from '../utils/trackTimer';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { showCityNotice } from '../city/cityNotice';
 import { isStopOpen, lockedCount, matchesStop, nearestPost, PLACES, stopAt, stopColor, STOPS, TRAIN, TRAM, type Stop } from './stops';
+import { rentTravelBlock } from '../rent/rentStore';
 import { teleportBlock } from './teleport';
 import { cancelTravel, canOpenTravel, getTravel, setTravel, subscribeTravel, travelTo } from './travel';
 import './travel.css';
@@ -57,7 +58,9 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
       const race = raceStore.getSnapshot().state;
       const racing = (race?.phase === 'countdown' || race?.phase === 'running')
         && race.drivers.some((d) => d.peerId === me && (d.status === 'joined' || d.status === 'racing'));
-      const why = racing ? 'W trakcie wyścigu nie ma szybkiej podróży' : teleportBlock(drivingCarId, passenger);
+      const why = racing ? 'W trakcie wyścigu nie ma szybkiej podróży' : teleportBlock(drivingCarId, passenger)
+        // Not on the way: that began in the hall
+        ?? (getTravel().going ? null : rentTravelBlock());
       const p = localPlayerPose;
       // At the wheel the camera trails the car
       const pose = (drivingCarId && getLiveCarPose(drivingCarId)) || p;

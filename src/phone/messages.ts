@@ -6,21 +6,25 @@ import { isEconomyOn, zl } from '../economy/wallet';
 import { stationGoal } from '../fuel/stations';
 import { beep } from '../gambling/sound';
 import { doMovingAction, getMovingView } from '../moving/moving';
+import { getMonth, getRent, hasBailiff, isRoundOn } from '../rent/rentStore';
+import { monthOf, rentPerPlayer } from '../rent/rules';
 import { isTrafficOn } from '../traffic/trafficSettings';
+import { trafficClock } from '../traffic/trafficSim';
 import { CATALOG, type SceneObject } from '../types';
 import { getBogdanShuttleSnapshot } from '../utils/bogdanShuttle';
 import { rig } from '../utils/trailer';
-import { lead } from './modes';
+import { CLOCK_GOAL, isZenekAway, lead, noRent } from './modes';
 import { getPhone, setPhone } from './phoneStore';
 
 /**
  * Messages from the people of the game. They stay on this device, there are few of them, and each is about something
  * that is there right now: a car Zenek pays for, Bogdan's trailer standing empty. The answers do what they say.
  */
-export type Who = 'zenek' | 'bogdan';
+export type Who = 'zenek' | 'bogdan' | 'owner';
 export const PEOPLE: Record<Who, { name: string; color: string }> = {
   zenek: { name: 'Zenek', color: '#748ffc' },
   bogdan: { name: 'Bogdan', color: '#ffa94d' },
+  owner: { name: 'Właściciel hali', color: '#63c5a0' },
 };
 
 interface Answer {
@@ -94,7 +98,7 @@ const REFUSED_MS = 25 * 60_000;
 /** Between any two messages */
 const APART_MS = 5 * 60_000;
 /** After coming into the game: first look around */
-const quiet: Record<Who, number> = { bogdan: Date.now() + 2 * 60_000, zenek: Date.now() + 4 * 60_000 };
+const quiet: Record<Who, number> = { bogdan: Date.now() + 2 * 60_000, zenek: Date.now() + 4 * 60_000, owner: Date.now() + 8 * 60_000 };
 let nextAny = 0;
 
 const later = (who: Who, back: string): Answer => ({ label: 'Nie dziś', run: () => { quiet[who] = Date.now() + REFUSED_MS; return back; } });
@@ -106,7 +110,7 @@ const TERMS: Record<Condition, string> = {
   quiet: 'Najpierw zgub policję, potem przyjeżdżaj',
 };
 function fromZenek({ x, z, driving }: World): Note | null {
-  if (!isEconomyOn()) return null;
+  if (!isEconomyOn() || isZenekAway()) return null;
   if (driving && isStolen(driving.id)) {
     if (hasOrder()) return null;
     const goal = stationGoal(nearestFence(x, z));
@@ -169,7 +173,20 @@ function fromBogdan({ x, z, driving, objects }: World): Note | null {
   };
 }
 
-const SOURCES: Record<Who, (w: World) => Note | null> = { zenek: fromZenek, bogdan: fromBogdan };
+/** The rent of the month this player has got to */
+function fromOwner(): Note | null {
+  if (isRoundOn() || noRent()) return null;
+  const month = getMonth();
+  return {
+    text: `Czynsz za ${monthOf(month).name.toLowerCase()} to ${zl(rentPerPlayer(month))} od osoby. ${hasBailiff() ? 'Zapłacicie, to komornik odklei się od auta.' : 'Jak zadzwonicie z hali, będę o 21:37.'}`,
+    answers: [
+      { label: 'Zbieramy', run: () => { lead(CLOCK_GOAL); return 'Zadzwoń spod zegara w hali, wtedy ruszam.'; } },
+      later('owner', 'Poczekam. Hala nie ucieknie, czynsz też nie.'),
+    ],
+  };
+}
+
+const SOURCES: Record<Who, (w: World) => Note | null> = { zenek: fromZenek, bogdan: fromBogdan, owner: fromOwner };
 
 /** Every few seconds while nothing more important goes on: maybe somebody has a reason to write */
 export function stepMessages(w: World): void {
@@ -177,7 +194,7 @@ export function stepMessages(w: World): void {
   if (messages.some((m) => m.answers.length && now - m.at > VALID_MS)) change(messages.map((m) => (now - m.at > VALID_MS ? { ...m, answers: [] } : m)));
   // Somebody still waits for an answer
   if (now < nextAny || messages.some((m) => m.answers.length)) return;
-  for (const who of ['bogdan', 'zenek'] as const) {
+  for (const who of ['bogdan', 'zenek', 'owner'] as const) {
     if (now < quiet[who]) continue;
     const note = SOURCES[who](w);
     if (!note) continue;
@@ -193,10 +210,17 @@ function write(who: Who, note: Note): void {
 
 const NOTHING: Record<Who, () => string> = {
   zenek: () => (!isEconomyOn() ? 'Za darmo to ja nie pracuję. Włącz pieniądze.'
-    : hasOrder() ? 'Masz już jedno zlecenie. Najpierw ono.'
+    : isZenekAway() ? 'Jestem na urlopie. Aut w tym miesiącu nie biorę.' : hasOrder() ? 'Masz już jedno zlecenie. Najpierw ono.'
       : !isTrafficOn() ? 'Pusto na ulicach, nie ma czego brać. Włącz ruch.' : 'Tutaj nic dla ciebie nie mam. Napisz, jak będziesz w mieście.'),
   bogdan: () => (!rig.exists ? 'Nie mam lawety, to i roboty nie ma.' : getMovingView().job ? 'Najpierw dowieź tamte meble.'
     : rig.load || rig.guest ? 'Na lawecie stoi auto. Jak zjedzie, to pogadamy.' : 'Laweta jest teraz za daleko. Zagadaj pod halą.'),
+  owner: () => {
+    const { round, total } = getRent();
+    if (!round) return 'Bez ruchu na ulicach i policji czynszu nie zbieram. Włącz jedno i drugie.';
+    const minutes = Math.ceil((round.endsAt - trafficClock()) / 60);
+    if (total >= round.rent) return 'Podobno macie całość. Zadzwoń spod zegara, przyjadę wcześniej.';
+    return minutes > 0 ? `Brakuje ${zl(round.rent - total)}. Będę za ${minutes} min.` : 'Już liczę.';
+  },
 };
 /** From the contacts: we ask first, so nobody waits for their time */
 export function ask(who: Who, w: World): void {
@@ -207,5 +231,5 @@ export function ask(who: Who, w: World): void {
 }
 
 if (import.meta.env.DEV) {
-  (window as unknown as { __phone?: unknown }).__phone = { messages: () => messages, hurry: () => { quiet.bogdan = quiet.zenek = nextAny = 0; } };
+  (window as unknown as { __phone?: unknown }).__phone = { messages: () => messages, hurry: () => { quiet.bogdan = quiet.zenek = quiet.owner = nextAny = 0; } };
 }

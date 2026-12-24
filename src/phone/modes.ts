@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, Headphones, KeyRound, MapPinned, Mountain, Recycle, Spade, Timer, TramFront,
-  Trophy, Users,
+  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, Recycle, Spade, Timer,
+  TramFront, Trophy, Users,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { isInArea, POZNAN, SOWIE } from '../city/bounds';
@@ -24,6 +24,7 @@ import { doMovingAction, getMovingView } from '../moving/moving';
 import { isPoliceOn } from '../police/policeSettings';
 import { RADARS, radarRecords } from '../police/radars';
 import { STAGES } from '../race/stages';
+import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
 import { zoneGoal } from '../speedzone/MapZones';
 import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
 import { pressTram, tramStartNear } from '../tramrace/tramRun';
@@ -93,7 +94,7 @@ const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uli
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
-const noTrip = (c: PhoneContext): string | null => (c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -107,6 +108,11 @@ const nearestTram = (c: At): GpsGoal | null => {
   const p = nearestOf(c, STOPS.flatMap((s) => (s.kind & TRAM ? s.posts.map(({ x, z }) => ({ x, z, name: s.name })) : [])));
   return p && { ...p, name: `Tramwaj: ${p.name}`, radius: 15 };
 };
+/** In front of the clock in the hall, where the owner is called (rent/RentHud.tsx) */
+export const CLOCK_GOAL: GpsGoal = { x: 1.5, z: 1.8, name: 'Zegar w hali', radius: 4 };
+export const noRent = (): string | null => noTraffic() ?? (isPoliceOn() ? null : 'Włącz policję');
+/** One month a year Zenek buys nothing */
+export const isZenekAway = (): boolean => roundMonth()?.fenceShut === true;
 const rally = {
   // Before the trip there is no way to lead along: the place only says how far it is
   place: (c: PhoneContext) => (inSowie(c) ? nearestStage(c) : { ...SOWIE.start!, name: SOWIE.name }),
@@ -169,10 +175,18 @@ export const MODES: readonly Mode[] = [
     },
   },
   {
+    id: 'rent', name: 'Czynsz do 21:37', icon: HandCoins, kind: 'ekipa',
+    text: 'Niecałe 22 minuty na uzbieranie czynszu. Do sejfu idzie gotówka z tej rundy, liczą się też kradzione auta w hali.',
+    place: () => CLOCK_GOAL,
+    blocked: noRent,
+    button: 'Do hali',
+    run: (c) => (isInHall(c.x, c.z) ? showCityNotice('Do właściciela dzwonisz przy zegarze nad kanapą') : lead(CLOCK_GOAL)),
+  },
+  {
     id: 'orders', name: 'Robota u Zenka', icon: KeyRound, kind: 'kasa', earns: true,
     text: 'Zenek szuka konkretnych aut i płaci gotówką. Zlecenia odbierasz na jego stacji.',
     place: (c) => stationGoal(nearestFence(c.x, c.z)),
-    blocked: () => (isEconomyOn() ? noTraffic() : 'Pieniądze są wyłączone'),
+    blocked: () => (!isEconomyOn() ? 'Pieniądze są wyłączone' : isZenekAway() ? 'Zenek jest na urlopie' : noTraffic()),
   },
   {
     id: 'converters', name: 'Katalizatory', icon: Recycle, kind: 'kasa', earns: true,
