@@ -101,6 +101,7 @@ import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
@@ -1981,6 +1982,7 @@ export function App() {
           onSteal={handleStealCar}
           onSell={handleSellCar}
         />
+        <VitalsHud active={cameraMode === 'walkthrough' && !photoActive} onFoot={!seatedCarId && !sittingSofaId} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
         <ArrestHud />

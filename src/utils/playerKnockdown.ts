@@ -12,6 +12,7 @@ import {
   type FlightPose,
   type KnockdownParams,
 } from './knockdownSim';
+import { hurtByCar } from '../vitals/vitals';
 import { findStandSpot, isBlocked } from './walkCollision';
 
 /**
@@ -100,6 +101,7 @@ export function startLocalKnockdown(base: KnockdownEvent): void {
     standX: flight.restX, standZ: flight.restZ, standReady: false,
   };
   noteHit(event, flight);
+  hurtByCar(Math.hypot(base.vx, base.vz));
   sender?.(event);
 }
 
