@@ -2,7 +2,9 @@ import { isInWorld } from '../city/bounds';
 import { CATALOG, type SceneObject } from '../types';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { trafficClock } from '../traffic/trafficSim';
-import { addRecord, MAX_KMH, ownRecords, RADARS } from './radars';
+import { zoneRecords, ZONES } from '../speedzone/zones';
+import { MAX_KMH } from '../utils/speedRecords';
+import { radarRecords, RADARS } from './radars';
 import { layStrip, strips } from './roadblock';
 import { makeUnit, policeModel, units } from './units';
 
@@ -12,11 +14,13 @@ import { makeUnit, policeModel, units } from './units';
  *   chase:  [CHASE + sender's slot * 8 + car, x, z, y, yaw, vx, vz, van]
  *   spikes: [SPIKES + sender's slot, x, z, y, yaw, half of the width]
  *   record: [RECORD + sender's slot, camera, km/h, place of the car in CATALOG]
+ *   zone:   [ZONE + sender's slot, average speed check, km/h, place of the car in CATALOG]
  */
 export type PoliceRow = number[];
 const CHASE = 65536 * 64;
 const RECORD = CHASE + 8192;
 const SPIKES = RECORD + 8192;
+const ZONE = SPIKES + 8192;
 const SLOTS = 64;
 const KINDS = Object.keys(CATALOG) as Array<keyof typeof CATALOG>;
 /** Nothing heard of a car for this long: it is gone (s) */
@@ -34,11 +38,12 @@ export const carLabel = (objects: readonly SceneObject[], id: string | null): st
   return o ? CATALOG[o.kind].shortName : '';
 };
 
-const fresh: Array<{ radar: number; kmh: number; car: string }> = [];
+const fresh: Array<{ key: number; place: number; kmh: number; car: string }> = [];
 let nextRepeat = 0;
 let turn = 0;
 /** Our own new record, for the others */
-export const tellRecord = (radar: number, kmh: number, car: string): void => { if (localId) fresh.push({ radar, kmh, car }); };
+export const tellRecord = (place: number, kmh: number, car: string): void => { if (localId) fresh.push({ key: RECORD, place, kmh, car }); };
+export const tellZone = (place: number, kmh: number, car: string): void => { if (localId) fresh.push({ key: ZONE, place, kmh, car }); };
 
 /** What the others should know now */
 export function takePoliceRows(): PoliceRow[] {
@@ -55,10 +60,10 @@ export function takePoliceRows(): PoliceRow[] {
   // Again now and then, a few at a time, for those who came later
   if (now >= nextRepeat || nextRepeat - now > REPEAT) {
     nextRepeat = now + REPEAT;
-    const all = ownRecords();
+    const all = [...zoneRecords.own().map((r) => ({ key: ZONE, ...r })), ...radarRecords.own().map((r) => ({ key: RECORD, ...r }))];
     for (let i = 0; i < Math.min(8, all.length); i++) fresh.push(all[turn++ % all.length]);
   }
-  for (const f of fresh.splice(0, 8)) out.push([RECORD + slot, f.radar, f.kmh, kindOf(f.car)]);
+  for (const f of fresh.splice(0, 8)) out.push([f.key + slot, f.place, f.kmh, kindOf(f.car)]);
   return out;
 }
 
@@ -74,7 +79,8 @@ export function sanitizePoliceRows(raw: unknown): PoliceRow[] {
     if (row.length === 6) {
       return row[0] >= SPIKES && row[0] < SPIKES + SLOTS && isInWorld(row[1], row[2]) && Math.abs(row[3]) < 1000 && Math.abs(row[4]) < 1000 && row[5] > 0 && row[5] < 10;
     }
-    return row.length === 4 && row[0] >= RECORD && row[0] < RECORD + SLOTS && RADARS[row[1]] !== undefined && row[2] > 0 && row[2] <= MAX_KMH && KINDS[row[3]] !== undefined;
+    const known = row[0] >= ZONE ? row[0] < ZONE + SLOTS && ZONES[row[1]] : row[0] >= RECORD && row[0] < RECORD + SLOTS && RADARS[row[1]];
+    return row.length === 4 && !!known && row[2] > 0 && row[2] <= MAX_KMH && KINDS[row[3]] !== undefined;
   });
 }
 
@@ -82,8 +88,10 @@ export function applyPoliceRows(rows: PoliceRow[]): void {
   const now = trafficClock();
   for (const row of rows) {
     if (row.length === 4) {
-      const who = players.find((p) => p.slot === row[0] - RECORD);
-      if (who && who.peerId !== localId) addRecord(row[1], { name: who.nickname, kmh: Math.round(row[2]), car: CATALOG[KINDS[row[3]]].shortName, me: false });
+      const zone = row[0] >= ZONE;
+      const who = players.find((p) => p.slot === row[0] - (zone ? ZONE : RECORD));
+      const kmh = zone ? Math.round(row[2] * 10) / 10 : Math.round(row[2]);
+      if (who && who.peerId !== localId) (zone ? zoneRecords : radarRecords).add(row[1], { name: who.nickname, kmh, car: CATALOG[KINDS[row[3]]].shortName, me: false });
       continue;
     }
     if (row.length === 6) {

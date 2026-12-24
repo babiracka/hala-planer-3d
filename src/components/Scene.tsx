@@ -109,6 +109,7 @@ import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { SpeedZones } from '../speedzone/SpeedZones';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -2891,6 +2892,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Transit />
       <TrafficSignals />
       <PolicePosts />
+      <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 

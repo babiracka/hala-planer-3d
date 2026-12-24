@@ -3,7 +3,7 @@ import { Navigation, X } from 'lucide-react';
 import { drawPlace } from '../utils/mapMarkers';
 import { isTrafficOn } from '../traffic/trafficSettings';
 import { isPoliceOn } from './policeSettings';
-import { RADARS, recordsOf, type Radar } from './radars';
+import { radarRecords, RADARS, type Radar } from './radars';
 import { Ranking } from './Ranking';
 import './police.css';
 
@@ -23,7 +23,7 @@ export function drawRadars(
     if (!visible(x, y) || !free(x - 11, y - 11, x + 11, y + 11)) continue;
     drawn.push({ radar, x, y });
     drawPlace(ctx, x, y, 10, 'radar');
-    const best = recordsOf(radar.id)[0];
+    const best = radarRecords.of(radar.id)[0];
     if (best && zoom >= 0.12) label(`${best.kmh} km/h`, x, y + 12, 11);
   }
 }
@@ -46,7 +46,7 @@ export const MapRadar: React.FC<{ radar: Radar; onClose: () => void; onNavigate:
       <strong>{radar.name}</strong>
       <button type="button" onClick={onClose} aria-label="Zamknij"><X size={16} /></button>
     </header>
-    <Ranking radar={radar.id} rows={8} />
+    <Ranking book={radarRecords} place={radar.id} rows={8} />
     <button type="button" className="police-go" onClick={onNavigate}><Navigation size={14} /> Prowadź</button>
   </section>
 );

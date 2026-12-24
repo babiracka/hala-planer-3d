@@ -1,18 +1,18 @@
 import React, { useSyncExternalStore } from 'react';
-import { recordsOf, recordsVersion, subscribeRecords } from './radars';
+import type { RecordBook } from '../utils/speedRecords';
 
-/** The fastest passes of one speed camera */
-export const Ranking: React.FC<{ radar: number; rows?: number }> = ({ radar, rows = 5 }) => {
-  useSyncExternalStore(subscribeRecords, recordsVersion);
-  const list = recordsOf(radar);
+/** The fastest at one place: a speed camera or an average speed check */
+export const Ranking: React.FC<{ book: RecordBook; place: number; rows?: number; format?: (kmh: number) => string }> = ({ book, place, rows = 5, format = String }) => {
+  useSyncExternalStore(book.subscribe, book.version);
+  const list = book.of(place);
   if (!list.length) return <p className="police-empty">Nikt tu jeszcze nie przejechał. Pobij pierwszy rekord.</p>;
   // Our own row always shows, further down too
-  const shown = list.map((r, i) => ({ r, place: i + 1 })).filter(({ r, place }) => place <= rows || r.me);
+  const shown = list.map((r, i) => ({ r, nth: i + 1 })).filter(({ r, nth }) => nth <= rows || r.me);
   return (
     <ol className="police-ranking">
-      {shown.map(({ r, place }) => (
+      {shown.map(({ r, nth }) => (
         <li key={`${r.me}-${r.name}`} className={r.me ? 'me' : ''}>
-          <b>{place}.</b><span>{r.me ? 'Ty' : r.name}<small>{r.car}</small></span><strong>{r.kmh} km/h</strong>
+          <b>{nth}.</b><span>{r.me ? 'Ty' : r.name}<small>{r.car}</small></span><strong>{format(r.kmh)} km/h</strong>
         </li>
       ))}
     </ol>

@@ -5,7 +5,7 @@ import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { setPoliceRacing } from './police';
 import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceTotals, usePoliceView } from './policeStore';
-import { RADARS } from './radars';
+import { radarRecords, RADARS } from './radars';
 import { Ranking } from './Ranking';
 import './police.css';
 
@@ -70,7 +70,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
             {(card.before === null || card.kmh > card.before) && <mark>{card.before === null ? 'Pierwszy wynik' : 'Twój rekord'}</mark>}
           </p>
           {card.fine > 0 && <p className="police-sum">Limit {card.limit} km/h. Mandat <strong>{zl(card.fine)}</strong></p>}
-          <Ranking radar={card.radar} />
+          <Ranking book={radarRecords} place={card.radar} />
         </section>
       )}
     </div>
