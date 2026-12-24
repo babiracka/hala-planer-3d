@@ -95,8 +95,8 @@ const ENGINE_OPTIONS: Partial<Record<ObjectKind, readonly EngineSwap[]>> = {
     F136,
   ],
   bmw_f11_laweta: [
-    { id: null, label: '3.0 R6 D', hint: 'Fabryka, diesel 258 KM', hp: 258, price: 0 },
-    { id: 'n57top', label: '3.0 R6 D BT', hint: 'Diesel biturbo z 535d, 313 KM', hp: 313, price: 15000 },
+    { id: null, label: '3.0 R6 D', hint: 'Fabryka z M550d, trzy turbo, 381 KM', hp: 381, price: 0 },
+    { id: 'n57top', label: '3.0 R6 D+', hint: 'Diesel z M550d na większych turbo, 430 KM', hp: 430, price: 15000 },
     { id: 'n63', label: '4.4 V8 T', hint: 'Benzyna z 550i, 450 KM', hp: 450, price: 42000 },
     F136,
   ],

@@ -121,7 +121,7 @@ const BASE: Omit<EngineSpec, 'name'> = {
 
 const BOGDAN_DIESEL: EngineSpec = {
   ...BASE,
-  name: 'BMW N57 3.0 R6 diesel',
+  name: 'BMW N57S 3.0 R6 triturbo diesel',
   layout: 'inline6',
   cylinders: 6,
   bodyHz: 105,
@@ -493,7 +493,7 @@ const SWAP_SPECS: Record<EngineSwapId, EngineSpec> = {
   b48: { ...BASE, name: 'Mini B48 2.0 turbo', bodyHz: 210, idleRpm: 780, redlineRpm: 6500, limiterRpm: 6700, revRate: 7500, lugBelow: 0.38, volume: 0.92, rasp: 0.5, brightness: 3.8, breath: 0.42, popChance: 0.6, turbo: 0.8 },
   mr18: { ...BASE, name: 'Nissan MR18 + CVT', gearbox: 'cvt', bodyHz: 180, idleRpm: 700, redlineRpm: 6200, limiterRpm: 6400, revRate: 5600, volume: 0.68, rasp: 0.26, brightness: 3, uneven: 0.07, rolloff: 1.15, breath: 0.24, popChance: 0 },
   sr20det: { ...BASE, name: 'Nissan SR20DET', bodyHz: 220, idleRpm: 850, redlineRpm: 7000, limiterRpm: 7200, revRate: 8200, volume: 0.92, rasp: 0.6, brightness: 4.2, uneven: 0.16, breath: 0.48, popChance: 0.5, turbo: 0.9 },
-  n57top: { ...BOGDAN_DIESEL, name: 'BMW N57 3.0 R6 biturbo diesel', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
+  n57top: { ...BOGDAN_DIESEL, name: 'BMW N57S 3.0 R6 triturbo diesel, większe turbo', redlineRpm: 4800, limiterRpm: 5000, revRate: 4300, volume: 1, rasp: 0.38, turbo: 0.6 },
   n63: { ...V8, name: 'BMW N63 4.4 V8 turbo', bodyHz: 130, redlineRpm: 6000, limiterRpm: 6200, gears: 8, shiftTime: 0.6, volume: 1.15, rasp: 0.42, burble: 0.24, turbo: 0.6 },
   rover40: { ...V8, name: 'Rover 4.0 V8', bodyHz: 125, idleRpm: 720, redlineRpm: 5300, limiterRpm: 5500, revRate: 5600, volume: 1.1, rasp: 0.4, brightness: 3, burble: 0.34, popChance: 0.25 },
   rover46: { ...V8, name: 'Rover 4.6 V8', bodyHz: 112, idleRpm: 680, redlineRpm: 5300, limiterRpm: 5500, revRate: 5900, volume: 1.2, rasp: 0.46, brightness: 3, burble: 0.38, popChance: 0.3 },

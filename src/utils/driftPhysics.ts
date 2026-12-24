@@ -339,12 +339,12 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspTravel: 0.08,
   },
   bmw_f11_laweta: {
-    drivetrain: 'RWD',
-    maxSpeedOutside: 18.5,
-    aeroDrag: 0.000244, // -> ~215 km/h
+    drivetrain: 'AWD', // M550d xDrive
+    maxSpeedOutside: 20,
+    aeroDrag: 0.000244, // -> ~241 km/h
     maxSpeedInside: 6.2,
     maxReverseSpeed: 3.4,
-    engineAccel: 6.8,
+    engineAccel: 8.6, // 381 KM
     brakeDecel: 10.5,
     maxSteerNormal: 0.52,
     maxSteerDrift: 0.7,

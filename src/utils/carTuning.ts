@@ -488,7 +488,7 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   bmw_e46_compact: 143,
   subaru_forester_mk2: 125,
   nissan_cube: 110,
-  bmw_f11_laweta: 258,
+  bmw_f11_laweta: 381,
   trabant: 26,
   gokart_rental: 9,
   gokart_racing: 45,
