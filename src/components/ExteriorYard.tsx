@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
+import { GOKART_ACCESS, GOKART_PLAZA } from '../utils/kartLine';
 import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, RACE_TRACK_LINES, RACE_TRACK_RUNWAY } from '../utils/raceTrack';
 import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
 import {
@@ -329,6 +330,9 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       ...RACE_TRACK_LINES.map((l) =>
         flatRibbon(l.pts, l.width, l.width > 12 ? -0.11 : l.width < 9 ? -0.09 : -0.07, 12, '#e4e4e4', 'plain')
       ),
+      // Kart track beside the runway: its plaza and the way there (the track itself is in GokartTrack.tsx)
+      flatPolygon(GOKART_PLAZA, -0.11, 12, '#8d8f92'),
+      flatRibbon(GOKART_ACCESS, 5, -0.09, 12, '#d6d6d6', 'strip'),
       flatRibbon(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, -0.08, 12, '#d6d6d6', 'strip'),
     ]);
     const field = flatPolygon(SITE_FIELD, -0.15, 8);

@@ -25,6 +25,8 @@ export type ObjectKind =
   | 'mazda_929_hb'
   | 'lexus_is200'
   | 'honda_nsx'
+  | 'gokart_rental'
+  | 'gokart_racing'
   | ConvertedCarKind
   | 'workbench'
   | 'tool_cabinet'
@@ -48,6 +50,10 @@ export type ObjectKind =
   | 'jdm_poster'
   | 'potted_plant'
   | 'corner_led_lamp';
+
+/** Go-karts: one seat, no cabin, no mirrors, no lamps */
+export const KART_KINDS: readonly ObjectKind[] = ['gokart_rental', 'gokart_racing'];
+export const isKartKind = (kind: ObjectKind | null | undefined): boolean => Boolean(kind) && KART_KINDS.includes(kind!);
 
 export interface CatalogItem {
   kind: ObjectKind;
@@ -347,6 +353,28 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     defaultColor: '#a3161c',
     doorSwing: 0.9,
     description: '4,31 × 1,69 × 1,26 m • Czerwona, Wankel 13B turbo, podnoszone lampy • Drzwi +0,9 m/str.',
+  },
+  gokart_rental: {
+    kind: 'gokart_rental',
+    name: 'Gokart halowy 9 KM',
+    shortName: 'Gokart halowy',
+    category: 'car',
+    width: 1.4,
+    length: 2,
+    height: 0.648,
+    defaultColor: '#1f5fd0',
+    description: '2,00 × 1,40 × 0,65 m • Z wypożyczalni, 9 KM, ok. 70 km/h • Zderzak dookoła',
+  },
+  gokart_racing: {
+    kind: 'gokart_racing',
+    name: 'Gokart wyścigowy 125',
+    shortName: 'Gokart 125',
+    category: 'car',
+    width: 1.395,
+    length: 1.841,
+    height: 0.648,
+    defaultColor: '#d3202a',
+    description: '1,84 × 1,40 × 0,65 m • Dwusuw 125, 6 biegów, 45 KM, ok. 120 km/h',
   },
   nissan_300zx: {
     kind: 'nissan_300zx',

@@ -134,6 +134,7 @@ import {
 import { deeper } from '../utils/carContact';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
+import { GokartTrack } from './GokartTrack';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
@@ -156,6 +157,8 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
+import { resolveGokartBarriers } from '../utils/kartLine';
+import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
   finishTrip,
@@ -987,7 +990,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l);
+        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveGokartBarriers(probe, x, z, w, l);
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -1024,6 +1027,7 @@ const WalkthroughController: React.FC<{
     clearTraffic();
     resetTrackTimer();
     stopPoznanTimer();
+    stopKartTimer();
     requestShadowMapUpdate(3);
     to.onArrive?.();
   }, [camera, remoteCarStatesRef, findHomeSpot, moveDrivenCar]);
@@ -1049,6 +1053,7 @@ const WalkthroughController: React.FC<{
     awayCarId.current = null;
     resetTrackTimer();
     stopPoznanTimer();
+    stopKartTimer();
     requestShadowMapUpdate(3);
     finishTrip();
   }, [camera, remoteCarStatesRef, findHomeSpot, parkCarAtHome, moveDrivenCar]);
@@ -1219,7 +1224,7 @@ const WalkthroughController: React.FC<{
       getDriverEye(car.kind, eye);
       eye.x = -eye.x;
     } else {
-      getSeatEye(getCarSeats(car.kind)[at.seat] ?? getCarSeats(car.kind)[1], eye);
+      getSeatEye(getCarSeats(car.kind)[at.seat] ?? getCarSeats(car.kind)[0], eye);
     }
     lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
     leanToSeeBack(eye, lookOffsetYaw.current);
@@ -1230,7 +1235,7 @@ const WalkthroughController: React.FC<{
     camera.quaternion.setFromEuler(euler.current);
 
     const { maxSteerDrift } = CAR_DRIFT_SPECS[car.kind];
-    if (rimRef.current) rimRef.current.rotation.z = -((live?.interpSteer ?? 0) / maxSteerDrift) * 4.2;
+    if (rimRef.current) rimRef.current.rotation.z = -((live?.interpSteer ?? 0) / maxSteerDrift) * (cockpitSpec.steerTurn ?? 4.2);
     if (speedNeedleRef.current) {
       const speedKmh = Math.hypot(live?.vx ?? 0, live?.vz ?? 0) * 3.6;
       speedNeedleRef.current.rotation.z = -2.35 + Math.min(1, speedKmh / cockpitSpec.art.maxSpeed) * 4.7;
@@ -1288,6 +1293,7 @@ const WalkthroughController: React.FC<{
       publishDrivingTelemetry(INITIAL_DRIVING_TELEMETRY);
       resetTrackTimer();
       stopPoznanTimer();
+      stopKartTimer();
       cancelBogdanShuttle();
       requestShadowMapUpdate(2);
       hideCockpit();
@@ -1623,6 +1629,7 @@ const WalkthroughController: React.FC<{
       }
       resetMobileDriveInput();
       stopPoznanTimer();
+      stopKartTimer();
       resetPoznanTravel();
       clearTeleport();
       onPointerLockChange(false);
@@ -1960,7 +1967,12 @@ const WalkthroughController: React.FC<{
           // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of Tor Poznań
           (d) => {
             const mountains = isInMountains(d.x, d.z);
-            if (!mountains && areaAt(d.x, d.z) !== POZNAN) return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length);
+            if (!mountains && areaAt(d.x, d.z) !== POZNAN) {
+              const tyres = resolveGokartBarriers(d, stepX, stepZ, spec.width, spec.length);
+              stepX = d.x;
+              stepZ = d.z;
+              return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length) || tyres;
+            }
             const hit = (mountains ? resolveMountainBarriers : resolvePoznanBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
@@ -2133,7 +2145,7 @@ const WalkthroughController: React.FC<{
 
         if (cockpit && rimRef.current) {
           // Steering wheel rotates ~1.5 turns from lock to lock
-          rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * 4.2;
+          rimRef.current.rotation.z = -(ds.steer / driftSpec.maxSteerDrift) * (getCockpitSpec(car.kind).steerTurn ?? 4.2);
 
           // Live analog speedometer & tachometer needles
           const speedKmh = Math.hypot(ds.vx, ds.vz) * 3.6;
@@ -2155,7 +2167,7 @@ const WalkthroughController: React.FC<{
           }
 
           // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
-          updateCockpitMirrors(
+          if (!getCockpitSpec(car.kind).noMirrors) updateCockpitMirrors(
             mirrorRig,
             gl,
             scene,
@@ -2175,7 +2187,8 @@ const WalkthroughController: React.FC<{
       sendCarSample(ds, activeCarId, now, ds.vx, ds.vz);
 
       // Update Tor Krzywa entry-chute prompt & roundabout lap timer (zero React overhead)
-      if (isInPoznan(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now());
+      if (stepKartTimer(ds.x, ds.z, performance.now())) stopPoznanTimer();
+      else if (isInPoznan(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now());
       else stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 
       // Detect pulling up to Bogdan's trailer near the hall -> show "Jedź na Krzywą [G]" prompt
@@ -2861,6 +2874,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         inMultiplayer={Boolean(playerAvatars && playerAvatars.players.length > 1)}
       />
 
+      <GokartTrack />
       <PoznanWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
       <Mountains cameraMode={cameraMode} />

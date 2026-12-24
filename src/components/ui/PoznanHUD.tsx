@@ -2,6 +2,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Flag, Home, Timer, TriangleAlert, Trophy } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { formatLapTime } from '../../utils/trackTimer';
+import { getKartTimer, KART_COURSES, stopKartTimer, subscribeKartTimer } from '../../utils/kartTimer';
 import { LapSplitsStrip } from './LapSplitsStrip';
 import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../utils/poznanTimer';
 import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../utils/poznanTravel';
@@ -13,7 +14,7 @@ function isTyping(target: EventTarget | null): boolean {
   return Boolean(el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable));
 }
 
-/** Everything on screen for Tor Poznań: lap clock, the short way home and its fade */
+/** Everything on screen for Tor Poznań and the kart tracks: lap clock, the short way home and its fade */
 export const PoznanHUD: React.FC<{
   active: boolean;
   driving: boolean;
@@ -22,9 +23,16 @@ export const PoznanHUD: React.FC<{
 }> = React.memo(({ active, driving, passenger }) => {
   const { atTrack, away, region, trip } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const { stranded } = useSyncExternalStore(subscribeTireOff, getTireOffView);
+  const kart = useSyncExternalStore(subscribeKartTimer, getKartTimer);
   const padHints = usePadHints();
-  const [timer, setTimer] = useState(getPoznanTimer);
-  useEffect(() => subscribePoznanTimer(setTimer), []);
+  const [poznan, setPoznan] = useState(getPoznanTimer);
+  useEffect(() => subscribePoznanTimer(setPoznan), []);
+  useEffect(() => {
+    if (!active || !driving) stopKartTimer();
+  }, [active, driving]);
+  // On a kart track its clock takes the place of the circuit's
+  const timer = kart.track ? kart : poznan;
+  const track = kart.track ? KART_COURSES[kart.track].name : 'Tor Poznań';
   useEffect(() => {
     if (!active || !driving || !atTrack) stopPoznanTimer();
   }, [active, driving, atTrack]);
@@ -50,14 +58,14 @@ export const PoznanHUD: React.FC<{
 
   return (
     <>
-      {atTrack && (
+      {(atTrack || kart.track) && (
         <div className="track-timer-overlay">
           <div className={`track-timer-bar poznan-bar ${timer.phase === 'running' ? 'running' : 'armed'}`}>
             {timer.phase === 'idle' ? (
               <>
                 <Flag size={16} className="track-timer-icon-amber" />
                 <span className="track-timer-armed-text">
-                  <strong>Tor Poznań</strong>
+                  <strong>{track}</strong>
                   {driving ? ' • Pomiar ruszy na linii startu' : ''}
                 </span>
               </>
@@ -85,14 +93,14 @@ export const PoznanHUD: React.FC<{
               </div>
             )}
             {timer.recordMs !== null && (
-              <div className="track-timer-split best" title="Twój rekord Toru Poznań">
+              <div className="track-timer-split best" title={`Twój rekord: ${track}`}>
                 <Trophy size={13} />
                 <strong>{formatLapTime(timer.recordMs)}</strong>
               </div>
             )}
-            {homeButton}
+            {atTrack && homeButton}
           </div>
-          {timer.phase === 'running' && <LapSplitsStrip splits={timer.splits} deltaMs={timer.deltaMs} />}
+          {!kart.track && poznan.phase === 'running' && <LapSplitsStrip splits={poznan.splits} deltaMs={poznan.deltaMs} />}
         </div>
       )}
 

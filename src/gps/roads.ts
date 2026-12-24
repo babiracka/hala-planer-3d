@@ -1,6 +1,7 @@
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { SITE_GATE_ROAD, SITE_ROAD } from '../utils/smardzowSite';
 import { RACE_TRACK_ACCESS } from '../utils/raceTrack';
+import { GOKART_ACCESS, POZNAN_KART_POINTS } from '../utils/kartLine';
 import { POZNAN_ACCESS, POZNAN_LINE, POZNAN_PIT_LANE, POZNAN_START } from '../utils/poznanTrack';
 
 export interface Position { x: number; z: number }
@@ -28,6 +29,8 @@ function addPoznan(road: AddRoad) {
   road([...POZNAN_ACCESS, [x + 45, z + 52], door]);
   road([joining(pit[0]), ...pit.slice(0, 4), door, ...pit.slice(4), joining(pit[pit.length - 1])], 7, true);
   road([...lap, lap[0]]);
+  const kart = POZNAN_KART_POINTS;
+  road([joining(kart[0]), ...kart, joining(kart[kart.length - 1])], 7, true);
 }
 
 /** Built on first use. Share only explicit junctions, never merge crossing roads at bridges. */
@@ -65,6 +68,7 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
   road([[-9, 7.25], [-9, 46.7], [-9, 99.6], SITE_GATE_ROAD[2]]);
   road([[-9, 46.7], [6, 46.7]]);
   road([...RACE_TRACK_ACCESS, [94, 170.7], [88, 185.4], [79.7, 191.9]]);
+  road(GOKART_ACCESS);
   // Reja carries on to the first main road (city tiles 0_0, -1_0).
   road([SITE_ROAD[0], [28, 301], [14, 327], [-23, 376], [-36, 394]]);
   // The other way, towards Siechnice, it goes on as the city's (overview.json)

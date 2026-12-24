@@ -20,6 +20,8 @@ const EXHAUST_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[]>> = {
   bmw_e46_coupe: [[0.507, 0.21, -2.188], [0.427, 0.21, -2.188]],
   bmw_e46_compact: [[0.481, 0.216, -2.076], [0.405, 0.216, -2.076]],
   subaru_forester_mk2: [[0.353, 0.365, -2.185]],
+  gokart_rental: [[-0.2, 0.3, -0.955]],
+  gokart_racing: [[-0.46, 0.29, -0.845]],
   mini_cooper_2000: [[0.046, 0.223, -1.815], [-0.053, 0.223, -1.815]],
   bmw_f11_laweta: [[0.59, 0.375, -2.388], [0.51, 0.375, -2.388]],
   range_rover_p38: [[-0.55, 0.39, -2.341]],

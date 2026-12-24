@@ -88,6 +88,10 @@ export interface CockpitSpec {
   ownDash?: boolean;
   /** The model's own steering wheel (material `interior_steer`) turns instead of a built one */
   ownWheel?: boolean;
+  /** Go-karts: nothing to look back with */
+  noMirrors?: boolean;
+  /** How far the wheel turns at full lock (rad, missing = 4.2) */
+  steerTurn?: number;
   /** Adds dials, vents, console, doors and seats specific to this car */
   build: (k: CockpitKit, dials: DialRig, spec: CockpitSpec) => void;
 }
@@ -1489,6 +1493,19 @@ function borrowedE46({ cockpit: [dx, dy, dz], mirror }: PackCar): CockpitSpec {
   };
 }
 
+/** Sitting in the open: everything there is to see is the car's own model (scripts/build-karts.mjs) */
+const KART: CockpitSpec = {
+  ...E46,
+  eye: [0, 0.79, -0.42],
+  wheel: { ...E46.wheel, pos: [0, 0.52, 0.12], tilt: 0.75, radius: 0.155 },
+  ownDash: true,
+  ownWheel: true,
+  noMirrors: true,
+  steerTurn: 1.7,
+  shell: { ...E46.shell, cut: [], doorMirror: [9, 9, 9, 9, 9, 9], trim: /^$/, drop: undefined, floorY: 0.06, beltY: 0.5 },
+  build: () => {},
+};
+
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,
   mazda_mx5_na: MAZDA_NA,
@@ -1507,6 +1524,8 @@ const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_929_hb: HB929,
   lexus_is200: IS200,
   honda_nsx: NSX,
+  gokart_rental: KART,
+  gokart_racing: KART,
   ...packTable((c, kind) => (c.wheel ? ownCabin(kind, c, c.wheel) : borrowedE46(c))),
 };
 

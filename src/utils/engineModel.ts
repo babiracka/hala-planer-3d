@@ -310,6 +310,16 @@ export const ENGINE_SPECS: Partial<Record<ObjectKind, EngineSpec>> = {
     breath: 0.35,
     popChance: 0.25,
   },
+  // Go-karts: a one-cylinder four-stroke with a centrifugal clutch, and a screaming 125 with six gears
+  gokart_rental: {
+    ...BASE, name: 'Kart 270 4T', cylinders: 1, bodyHz: 260, idleRpm: 1500, redlineRpm: 5200, limiterRpm: 5400, gearbox: 'cvt',
+    revRate: 7000, crankTime: 0.5, volume: 0.7, rasp: 0.5, brightness: 5.5, uneven: 0.1, rolloff: 0.8, breath: 0.3, popChance: 0.05,
+  },
+  gokart_racing: {
+    ...BASE, name: 'Kart KZ 125 2T', layout: 'twoStrokeTwin', cylinders: 1, strokes: 2, bodyHz: 480, idleRpm: 2600, redlineRpm: 13500,
+    limiterRpm: 14000, gears: 6, revRate: 24000, shiftTime: 0.35, crankTime: 0.45, volume: 0.9, rasp: 0.7, brightness: 5, uneven: 0.05,
+    rolloff: 0.72, breath: 0.2, popChance: 0.1,
+  },
   // Cooper 1.6 (Tritec W10): small, eager and a little nasal
   mini_cooper_2000: {
     ...BASE,

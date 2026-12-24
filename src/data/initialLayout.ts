@@ -1,3 +1,4 @@
+import { GOKART_PARKING } from '../utils/kartLine';
 import { CATALOG, HALL, SceneObject } from '../types';
 
 /**
@@ -416,6 +417,7 @@ export function createInitialLayout(): SceneObject[] {
 
     // === DRUGA HALA: STARA HALA „HALINA” (X: -1..13, Z: 38..50) ===
     ...createHalinaInitialObjects(),
+    ...createKartObjects(),
   ];
 }
 
@@ -423,6 +425,20 @@ export function createInitialLayout(): SceneObject[] {
  * Default editable interior layout for the old workshop hall "Halina" (X: -1..13, Z: 38..50).
  * Exported separately so older localStorage saves also receive Halina automatically on load.
  */
+/** Karts waiting at GoKart Poznań: two from the rental, two for racing */
+export function createKartObjects(): SceneObject[] {
+  const colors = ['#1f5fd0', '#e8b30c', '#d3202a', '#1b1d21'];
+  return GOKART_PARKING.map(({ x, z, rotY }, i) => ({
+    id: `gokart-${i + 1}`,
+    kind: i < 2 ? 'gokart_rental' : 'gokart_racing',
+    label: i < 2 ? `Gokart ${i + 1}` : `Gokart wyścigowy ${i + 1}`,
+    x: Math.round(x * 100) / 100,
+    z: Math.round(z * 100) / 100,
+    rotationY: rotY,
+    color: colors[i],
+  }));
+}
+
 export function createHalinaInitialObjects(): SceneObject[] {
   return [
     // 1. Strefa chill (po lewej od bramy, na podwyższonym podeście z płytami OSB)

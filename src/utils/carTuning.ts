@@ -182,6 +182,8 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   subaru_forester_mk2: { widthMm: 215, profile: 60, rimIn: 16 },
   nissan_cube: { widthMm: 185, profile: 65, rimIn: 15 },
   bmw_f11_laweta: { widthMm: 245, profile: 45, rimIn: 18 },
+  gokart_rental: { widthMm: 150, profile: 42, rimIn: 6 },
+  gokart_racing: { widthMm: 150, profile: 42, rimIn: 6 },
   trabant: { widthMm: 145, profile: 80, rimIn: 13 },
   mini_cooper_2000: { widthMm: 175, profile: 65, rimIn: 15 },
   range_rover_p38: { widthMm: 235, profile: 70, rimIn: 16 },
@@ -196,6 +198,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
 
 const FALLBACK_TIRE: TireSize = { widthMm: 195, profile: 55, rimIn: 15 };
 
+/** Factory sizes below the minimum (go-karts) are allowed for that car */
 const TIRE_ABS = {
   widthMm: { min: 125, max: 305 },
   profile: { min: 25, max: 85 },
@@ -221,9 +224,9 @@ export function getTireSize(kind: ObjectKind, t: CarTuning | undefined): TireSiz
   const stock = getStockTire(kind);
   if (!t) return stock;
   return {
-    widthMm: clamp(stock.widthMm + t.tireWidthDeltaMm, TIRE_ABS.widthMm.min, TIRE_ABS.widthMm.max),
-    profile: clamp(stock.profile + t.tireProfileDelta, TIRE_ABS.profile.min, TIRE_ABS.profile.max),
-    rimIn: clamp(stock.rimIn + t.rimDeltaIn, TIRE_ABS.rimIn.min, TIRE_ABS.rimIn.max),
+    widthMm: clamp(stock.widthMm + t.tireWidthDeltaMm, Math.min(TIRE_ABS.widthMm.min, stock.widthMm), TIRE_ABS.widthMm.max),
+    profile: clamp(stock.profile + t.tireProfileDelta, Math.min(TIRE_ABS.profile.min, stock.profile), TIRE_ABS.profile.max),
+    rimIn: clamp(stock.rimIn + t.rimDeltaIn, Math.min(TIRE_ABS.rimIn.min, stock.rimIn), TIRE_ABS.rimIn.max),
   };
 }
 
@@ -237,7 +240,7 @@ export function getTireRanges(
   const stock = getStockTire(kind);
   const fit = (r: NumericRange, abs: { min: number; max: number }, value: number): NumericRange => ({
     ...r,
-    min: Math.max(r.min, abs.min - value),
+    min: Math.max(r.min, Math.min(abs.min - value, 0)),
     max: Math.min(r.max, abs.max - value),
   });
   return {
@@ -479,6 +482,8 @@ export const STOCK_POWER_HP: Partial<Record<ObjectKind, number>> = {
   nissan_cube: 110,
   bmw_f11_laweta: 258,
   trabant: 26,
+  gokart_rental: 9,
+  gokart_racing: 45,
   mini_cooper_2000: 116,
   range_rover_p38: 136,
   mazda_rx7_fc: 200,
@@ -741,7 +746,8 @@ export function applyTuningToDriftSpec(
     steerRate: susp.steerRate,
     roughLoss: susp.roughLoss,
     toeDrag: susp.toeDrag,
-    differential: t.differential,
+    // A go-kart has a solid rear axle to begin with
+    differential: t.differential || base.differential || 0,
     driftTyres: t.tireCompound === 2,
     throttleOversteer: base.throttleOversteer * mix.breakaway,
     traction: widthGrip * stretchGrip(fwd ? stretchFront : stretchRear) * (fwd ? compound.front : compound.rear) * susp.traction * (1 - camberEdgeLoss(fwd ? t.camberFrontDeg : t.camberRearDeg)),

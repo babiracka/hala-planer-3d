@@ -119,6 +119,8 @@ export const STYLE_KEYS = Object.keys(STYLE_OPTIONS) as StyleChoiceKey[];
  */
 const UNSUPPORTED: Partial<Record<ObjectKind, readonly StyleChoiceKey[]>> = {
   trabant: ['windowTint', 'rearDecal'],
+  gokart_rental: ['windowTint', 'rearDecal'],
+  gokart_racing: ['windowTint', 'rearDecal'],
 };
 
 export function styleSupported(kind: ObjectKind, key: StyleChoiceKey): boolean {

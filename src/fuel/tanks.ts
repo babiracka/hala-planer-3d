@@ -13,6 +13,8 @@ const REAL_TANK_L: Partial<Record<ObjectKind, number>> = {
   subaru_forester_mk2: 60,
   nissan_cube: 45, // ? 41 given for the 1.4
   bmw_f11_laweta: 70,
+  gokart_rental: 16, // twice the real one, or halving would leave too little
+  gokart_racing: 17,
   trabant: 26,
   mini_cooper_2000: 50, // ? found only for its successor
   range_rover_p38: 90,

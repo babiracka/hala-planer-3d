@@ -108,7 +108,7 @@ export function findWheelZones(root: THREE.Object3D, tireMaterial?: string): Whe
     const ry = (b.max.y - b.min.y) * 0.5;
     const rz = (b.max.z - b.min.z) * 0.5;
     // Reject odd clusters that are not a plausible road wheel
-    if (ry < 0.15 || ry > 0.55 || rz < 0.15 || rz > 0.55 || b.min.y > 0.25) return [];
+    if (ry < 0.12 || ry > 0.55 || rz < 0.12 || rz > 0.55 || b.min.y > 0.25) return [];
     zones.push({
       cx: (b.min.x + b.max.x) * 0.5,
       cy: (b.min.y + b.max.y) * 0.5,

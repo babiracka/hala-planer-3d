@@ -53,6 +53,8 @@ const SHAPES: Partial<Record<ObjectKind, CarShape>> = {
     kit: { frontLip: [241, 229, 229, 166, 166], rearLip: [322, 243, 208, 250, 249], sideSkirts: [205, 199, 199, 161, 161], fenders: [238, 233] },
     flare: [[61, 67], [71, 77]],
   },
+  gokart_rental: { low: 45 },
+  gokart_racing: { low: 45 },
   trabant: {
     low: 190,
     kit: { frontLip: [256, 244, 244, 181, 101], rearLip: [302, 223, 188, 201, 159], sideSkirts: [185, 179, 179, 141, 141], fenders: [233, 231] },

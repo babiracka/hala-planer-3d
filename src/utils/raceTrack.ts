@@ -328,8 +328,9 @@ export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
   if (cachedPropsLayout) return cachedPropsLayout;
 
   const walls: TorKrzywaWallSegment[] = [
-    // Continuous right-side runway tire wall
-    { x0: 131.5, z0: 265.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
+    // Right-side runway tire wall, open opposite the access road: the way to the kart track (kartLine.ts)
+    { x0: 131.5, z0: 265.0, x1: 151.3, z1: 116.0, radius: 0.55, kind: 'tire_wall' },
+    { x0: 153.2, z0: 102.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
     // Far hairpin outer tire wall
     { x0: 221.0, z0: -427.0, x1: 192.0, z1: -428.5, radius: 0.55, kind: 'tire_wall' },
     // Paddock front barriers (entry chute X = 90..99 open + right service exit X = 119..129 open for Bogdan!)

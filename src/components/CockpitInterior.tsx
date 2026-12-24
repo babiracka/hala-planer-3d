@@ -273,9 +273,13 @@ export const CockpitInterior: React.FC<{
               <primitive object={steeringGroup} />
             </group>
           </group>
-          <MirrorGlass plane={spec.mirrors.center} geometry={mirrorGeo} texture={mirrorRig.centerRT.texture} />
-          <MirrorGlass plane={spec.mirrors.left} geometry={mirrorGeo} texture={mirrorRig.leftRT.texture} />
-          <MirrorGlass plane={spec.mirrors.right} geometry={mirrorGeo} texture={mirrorRig.rightRT.texture} />
+          {!spec.noMirrors && (
+            <>
+              <MirrorGlass plane={spec.mirrors.center} geometry={mirrorGeo} texture={mirrorRig.centerRT.texture} />
+              <MirrorGlass plane={spec.mirrors.left} geometry={mirrorGeo} texture={mirrorRig.leftRT.texture} />
+              <MirrorGlass plane={spec.mirrors.right} geometry={mirrorGeo} texture={mirrorRig.rightRT.texture} />
+            </>
+          )}
         </group>
       )}
     </group>

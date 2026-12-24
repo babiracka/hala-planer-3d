@@ -28,7 +28,7 @@ export class GroundBuilder {
   private col: number[] = [];
   private c = new THREE.Color();
 
-  constructor(private tile: number) {}
+  constructor(private tile: number, private ox = OX, private oz = OZ) {}
 
   /**
    * Corners in world X/Z, any winding; heights per corner or one for all. `along` = the way of the road at
@@ -43,9 +43,9 @@ export class GroundBuilder {
     const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     // Counter-clockwise seen from above
     for (const n of area < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
-      this.pos.push(p[n][0] - OX, typeof y === 'number' ? y : y[n], p[n][1] - OZ);
+      this.pos.push(p[n][0] - this.ox, typeof y === 'number' ? y : y[n], p[n][1] - this.oz);
       if (along) this.uv.push(along[n < 2 ? 0 : 1] / this.tile, n === 0 || n === 3 ? 0.1 : 0.4);
-      else this.uv.push((p[n][0] - OX) / this.tile, -(p[n][1] - OZ) / this.tile);
+      else this.uv.push((p[n][0] - this.ox) / this.tile, -(p[n][1] - this.oz) / this.tile);
       this.col.push(this.c.r, this.c.g, this.c.b);
     }
   }
