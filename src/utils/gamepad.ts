@@ -2,6 +2,7 @@ import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
+import { ghostPadKey } from '../ghost/ghostStore';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
@@ -215,6 +216,9 @@ function keyFor(b: number, c: PadContext): string | null {
   } else if (b === RIGHT && (getExamView().sheet || getExamView().offer)) return 'Digit4';
   if (b === Y) return 'KeyE';
   if (b === VIEW) return 'KeyH';
+
+  const ghostKey = b === UP || b === DOWN ? ghostPadKey(b === UP) : null;
+  if (c.drivingCarId && ghostKey) return ghostKey;
 
   if (c.drivingCarId) {
     const bogdan = getBogdanShuttleSnapshot().phase;
