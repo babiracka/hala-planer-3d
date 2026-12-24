@@ -75,6 +75,7 @@ import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { onArrest, reportTheft } from './police/police';
+import { BarHud } from './bar/BarHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
@@ -1980,6 +1981,11 @@ export function App() {
           localPeerId={mpLocalPeerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
+        />
+        <BarHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          touch={isMobile}
         />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
