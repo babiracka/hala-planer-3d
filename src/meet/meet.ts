@@ -118,6 +118,10 @@ const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return 
 const emit = (): void => { view = { meet }; listeners.forEach((fn) => fn()); };
 export const useMeet = (): MeetState | null => useSyncExternalStore(subscribe, () => view).meet;
 export const useMeetTitles = (): ReadonlyMap<string, number> => useSyncExternalStore(subscribe, () => titles);
+export const getMeet = (): MeetState | null => meet;
+/** A meet may be an event of the room (src/events): whoever did not sign up for it keeps their own goal in the GPS */
+let invited = (): boolean => true;
+export const setMeetInvite = (fn: () => boolean): void => { invited = fn; };
 export const useInRoom = (): boolean => useSyncExternalStore(subscribe, () => send !== null);
 
 const player = (slot: number): MultiplayerPlayer | undefined => world.players.find((p) => p.slot === slot);
@@ -350,8 +354,11 @@ function take(next: MeetState, end: number): void {
   if (fresh) {
     unmark?.();
     unmark = registerMapPlace({ id: 'meet', name: `Spot: ${lot.name}`, x: lot.x, z: lot.z, icon: 'flag', pinned: true });
-    if (setGpsGoal({ x: lot.x, z: lot.z, name: `Spot: ${lot.name}`, radius: lot.radius - 25 })) ownGoal = getGpsGoal();
-    showCityNotice(`Czwartkowy spot: ${lot.name}. GPS prowadzi`);
+    if (!invited()) showCityNotice(`Spot: ${lot.name}`);
+    else if (setGpsGoal({ x: lot.x, z: lot.z, name: `Spot: ${lot.name}`, radius: lot.radius - 25 })) {
+      ownGoal = getGpsGoal();
+      showCityNotice(`Czwartkowy spot: ${lot.name}. GPS prowadzi`);
+    }
   }
   if (next.win >= 0 && (next.phase === 'result' || next.phase === 'warn')) {
     const who = player(next.win)?.peerId;

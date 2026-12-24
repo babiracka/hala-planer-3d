@@ -117,6 +117,8 @@ import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
 import { isRoundOn } from '../rent/rentStore';
+import { noteOwnHit } from '../events/damage';
+import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -2030,6 +2032,7 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
+        noteOwnHit(ds.impactOtherId, ds.impactSpeed);
         if (ds.impactOtherId?.startsWith('traffic:')) {
           reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
           hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
@@ -2948,6 +2951,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
       <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <TramRace driftFxRef={driftFxRef} />
+      <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 

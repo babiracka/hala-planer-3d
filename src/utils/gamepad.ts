@@ -2,6 +2,7 @@ import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
+import { eventPadKey } from '../events/offerKey';
 import { ghostPadKey } from '../ghost/ghostStore';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
@@ -219,6 +220,9 @@ function keyFor(b: number, c: PadContext): string | null {
 
   const ghostKey = b === UP || b === DOWN ? ghostPadKey(b === UP) : null;
   if (c.drivingCarId && ghostKey) return ghostKey;
+  const asking = getBogdanShuttleSnapshot().phase === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
+  const eventKey = (b === UP || b === DOWN) && !asking && !(c.drivingCarId && getPaintBayCarId() === c.drivingCarId) ? eventPadKey(b === UP) : null;
+  if (eventKey) return eventKey;
 
   if (c.drivingCarId) {
     const bogdan = getBogdanShuttleSnapshot().phase;

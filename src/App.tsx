@@ -102,6 +102,7 @@ import { showCityNotice } from './city/cityNotice';
 import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
 import { MeetHud } from './meet/MeetHud';
+import { EventHud } from './events/EventHud';
 import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { useSoloRace } from './race/soloRace';
@@ -2070,6 +2071,15 @@ export function App() {
           players={mpPlayers}
           localPeerId={mpLocalPeerId}
           drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
+        <EventHud
+          active={!photoActive && !workshopOpen && !mapOpen}
+          touch={isMobile}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={cameraMode === 'walkthrough' ? drivingCarId : null}
+          raceRoom={raceRoom}
           getLiveCarPose={getLiveCarPose}
         />
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
