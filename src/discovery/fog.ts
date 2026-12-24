@@ -1,4 +1,5 @@
 /** The dark veil of the big map over everything not discovered yet */
+import type { MapPoint } from '../utils/mapLayers';
 import { mapE, mapS } from '../utils/mapRaster';
 import { AREAS, type DiscoveryArea } from './areas';
 import { isFound, isFresh, markRevealed, progressVersion } from './progress';
@@ -6,11 +7,22 @@ import { isFound, isFresh, markRevealed, progressVersion } from './progress';
 const VEIL = '#151a22';
 const BORDER = 'rgba(148, 163, 184, 0.28)';
 const FADE_MS = 1400;
+/** Clear strip along the roads between the regions: metres, and pixels at least when zoomed out */
+const ROUTE_WIDTH = 800;
+const ROUTE_MIN_PX = 7;
 
 let layer: HTMLCanvasElement | null = null;
 let painted = '';
 const fading = new Map<string, number>();
 const paths = new Map<DiscoveryArea, Path2D[]>();
+let routes: Path2D | null = null;
+
+/** Roads that lie in no area, so nothing could ever lift the veil from them. Areas they run into still cover them */
+export function setClearRoutes(lines: ReadonlyArray<readonly MapPoint[]>): void {
+  routes = new Path2D();
+  for (const pts of lines) pts.forEach(([x, z], i) => routes![i ? 'lineTo' : 'moveTo'](mapE(z), mapS(x)));
+  painted = '';
+}
 
 function pathsOf(a: DiscoveryArea): Path2D[] {
   let out = paths.get(a);
@@ -58,6 +70,11 @@ export function drawFog(target: CanvasRenderingContext2D, v: { e: number; s: num
     ctx.fillRect(0, 0, width, height);
     ctx.setTransform(k, 0, 0, k, width / 2 - v.e * k, height / 2 - v.s * k);
     ctx.lineJoin = 'round';
+    if (routes) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = Math.max(ROUTE_WIDTH, (ROUTE_MIN_PX * dpr) / k);
+      ctx.stroke(routes);
+    }
     for (const a of AREAS) {
       const open = isFound(a.id);
       const start = fading.get(a.id);
