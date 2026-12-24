@@ -362,6 +362,14 @@ export function App() {
     // Strapped onto the trailer: wherever that is
     return rig.exists && rig.load === carId ? loadPose() : null;
   }, []);
+  /** Getting into a car from a list is a jump to it: in the rent round the way back to the hall has to be driven */
+  const isTooFarToEnter = useCallback((carId: string): boolean => {
+    const block = localPlayerPose.mode === 'plan' ? null : rentTravelBlock();
+    const at = getLiveCarPose(carId) ?? objectsRef.current.find((o) => o.id === carId);
+    if (!block || !at || Math.hypot(at.x - localPlayerPose.x, at.z - localPlayerPose.z) < 10) return false;
+    showCityNotice(block);
+    return true;
+  }, [getLiveCarPose]);
   const liftCars = useLiftOccupancy(objects, getLiveCarPose);
   const liftCarsRef = useRef(liftCars);
   liftCarsRef.current = liftCars;
@@ -837,14 +845,14 @@ export function App() {
       showToast('Opuść podnośnik do 0 m, aby wsiąść');
     } else if (isCarMoving(carId)) {
       showToast('Poczekaj, aż auto się zatrzyma');
-    } else {
+    } else if (!isTooFarToEnter(carId)) {
       if (drivingCarIdRef.current) {
         drivingCarIdRef.current = null;
         setDrivingCarId(null);
       }
       mpManagerRef.current?.claimSeat(carId); // the host's roster brings the seat
     }
-  }, [showToast, isOnRaisedLift, isCarMoving]);
+  }, [showToast, isOnRaisedLift, isCarMoving, isTooFarToEnter]);
 
   const handleLeaveRide = useCallback(() => {
     const carId = rideCarIdRef.current;
@@ -914,7 +922,7 @@ export function App() {
     (carId: string) => {
       const car = objectsRef.current.find((o) => o.id === carId);
       if (!car || CATALOG[car.kind].category !== 'car') return;
-      if (!handleEnterCar(carId)) return;
+      if (isTooFarToEnter(carId) || !handleEnterCar(carId)) return;
       setNearbyCarId(null);
       setSelectedId(null);
       setCameraMode('walkthrough');
@@ -927,7 +935,7 @@ export function App() {
         showToast(`Wsiadłeś do: ${car.label} — E aby wysiąść`);
       }
     },
-    [handleEnterCar, showToast]
+    [handleEnterCar, isTooFarToEnter, showToast]
   );
   driveSelectedCarRef.current = handleDriveSelectedCar;
 

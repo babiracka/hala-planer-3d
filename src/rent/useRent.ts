@@ -19,6 +19,8 @@ import { closeRound, countedBags, monthOf, refundOf, rentPerPlayer, roundHour, R
 const TICK_MS = 1000;
 /** A bag dropped at the last moment still gets here */
 const CLOSE_AFTER_S = 3;
+/** Whoever writes the result and has just come back waits for the others to join again */
+const BACK_S = 10;
 /** How long the final board is news, and stays on the screen */
 export const BOARD_S = 60;
 
@@ -127,7 +129,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       if (on && came.round !== on.id) came = { round: on.id, at: now };
       // After the end too: whoever has just reloaded is somebody else to the room, and has to be found among the players
       if (on) writeSlip(on, room, nickname, live.current);
-      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S && now - came.at > CLOSE_AFTER_S) editObjects((prev) => settled(prev, on, room.peers));
+      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S && now - came.at > BACK_S) editObjects((prev) => settled(prev, on, room.peers));
       saveSoloRound(room.solo ? objects() : []);
     };
     tick();
@@ -141,9 +143,16 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
     /** The round, if something can still be put in the safe */
     const open = (): Round | null => {
       const now = getRent().round;
+      // The hall of the room is about to replace ours, a bag would be lost
+      if (now && !live.current.room()) {
+        say('Poczekaj, aż wróci połączenie z pokojem');
+        return null;
+      }
       if (now && isOver(now)) say('Za późno, właściciel już liczy');
       return now && !isOver(now) ? now : null;
     };
+    /** A payment may be followed by a reload at once */
+    const keep = (): void => { if (live.current.room()?.solo) saveSoloRound(live.current.objects()); };
     const player = () => ({ player: playerId(), name: live.current.nickname || 'Gracz' });
     return {
       start() {
@@ -171,6 +180,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
         if (!putInSafe(amount)) return;
         noteDropped(amount);
         edit((prev) => [...prev, rentObject(`rent-bag-${newId()}`, { t: 'bag', round: now.id, ...player(), amount, car: null })]);
+        keep();
       },
       handOver() {
         const { driving, getLiveCarPose, exitCar } = live.current;
@@ -183,6 +193,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
         const amount = carWorth(driving);
         const { id, kind } = driving;
         edit((prev) => [...prev, rentObject(`rent-bag-${newId()}`, { t: 'bag', round: now.id, ...player(), amount, car: { id, kind } })]);
+        keep();
         exitCar();
         say(`Auto poszło na czynsz: ${zl(amount)}`);
       },
