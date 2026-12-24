@@ -4,6 +4,8 @@ import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { MALLS } from './mallPlans';
 import type { LandmarkId } from './model';
+import { AREA } from '../tileFormat';
+import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
@@ -172,10 +174,27 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
   { id: 'koronaGarage', x: koronaPark.x, z: koronaPark.z, site: { within: widened(koronaPark.floors[0].ring, 1), closed: true, clear: widened(koronaPark.floors[0].ring, 3), ...parked(koronaPark, [], 0, { x: -12594, z: -821, rx: 52, rz: 40 }) } },
 ];
 
-const SITES = LANDMARKS.map((l) => l.site);
+/** The old hall takes the eastern end of a long building; its model is HalinaHall.tsx, its walls are in turningPath.ts and geometry.ts */
+const HALINA_WALL = { x: HALINA.X_MIN - HALINA.WALL_T, z: HALINA.Z_MIN - HALINA.WALL_T, end: HALINA.Z_MAX + HALINA.WALL_T };
+const HALINA_YARD = halinaRing(HALINA.GRAVEL_X_MIN, HALINA.GRAVEL_Z_MIN, HALINA.X_MIN, HALINA.GRAVEL_Z_MAX);
+const HALINA_SITE: Site = {
+  within: halinaRing(HALINA_WALL.x - 1, HALINA_WALL.z - 1, HALINA_WALL.x + 9.6, HALINA_WALL.z + 35),
+  // Not quite as deep as on the map (8.6 m), to leave the side door free
+  rest: halinaRing(HALINA_WALL.x, HALINA_WALL.end + 0.02, HALINA_WALL.x + 8.1, HALINA_WALL.z + 34.04),
+  grounds: [{ kind: AREA.sand, ring: HALINA_YARD, color: 0x8c8474 }],
+  clear: halinaRing(HALINA.GRAVEL_X_MIN - 1, HALINA.GRAVEL_Z_MIN, HALINA.X_MAX + 1.5, HALINA.GRAVEL_Z_MAX),
+  taken: [HALINA_YARD, halinaRing(HALINA.X_MIN, HALINA.Z_MIN, HALINA.X_MAX, HALINA.Z_MAX)],
+  // The ground falls by 40 cm under the floor
+  level: { x: HALINA_CENTRE.x, z: HALINA_CENTRE.z, rx: 12, rz: 12, fade: 20, y: -5.15 },
+};
+
+const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
+
+/** For the map, which otherwise shows the blocks as they are: only makes room for the old hall */
+export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE]);
 
 /** In or right in front of a gateway through a landmark, in the steel of one or in a car park: no place for a street lamp of the map */
 export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));

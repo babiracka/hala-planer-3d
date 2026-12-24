@@ -1,10 +1,13 @@
 /**
- * "Halina" — old post-industrial workshop hall placed on the Smardzów estate yard
- * next to the main hall (south-west of the western neighbor bay, facing -X onto the main plaza).
+ * "Halina" — the old post-industrial workshop hall at its real address in Wrocław (51.071284, 16.970344), 8 km from
+ * the main hall: the eastern end of a long workshop building, its gate facing north onto the lane.
+ *
+ * Everything in `HALINA` and the wall boxes is in the hall's OWN axes (front wall at X = -1, gate facing -X). They are
+ * turned against the world: `halinaToWorld` / `worldToHalina` convert, `HALINA_PLACE` says where it stands.
  *
  * Single source of truth for Halina's footprint, gate/door openings, chill platform,
  * gravel apron, green corrugated fence, landmark trees, and 2D collision walls.
- * Imported by geometry.ts, surfaces.ts, turningPath.ts, smardzowSite.ts, and HalinaHall.tsx.
+ * A leaf module: the tile worker imports it too.
  */
 import type { WallBox2D } from './geometry';
 
@@ -32,7 +35,7 @@ export const HALINA = {
   CHILL_Z_MAX: 43.8,
   CHILL_ELEVATION: 0.08,
   /** Gravel/dirt yard apron in front of Halina */
-  GRAVEL_X_MIN: -11.5,
+  GRAVEL_X_MIN: -6.8,
   GRAVEL_X_MAX: -1.0,
   GRAVEL_Z_MIN: 30.2,
   GRAVEL_Z_MAX: 57.0,
@@ -42,15 +45,41 @@ export const HALINA = {
   SPRUCE_TREE: { x: -5.8, z: 54.6, trunkRadius: 0.34 },
 } as const;
 
-/** Bounding box kept clear of procedural estate trees in smardzowSite.ts */
-export const HALINA_CLEAR_BOX = {
-  xMin: HALINA.GRAVEL_X_MIN - 1.5,
-  xMax: HALINA.X_MAX + 1.2,
-  zMin: 29.5,
-  zMax: HALINA.GRAVEL_Z_MAX + 2.0,
+const T = HALINA.WALL_T;
+
+/**
+ * Where the hall stands: its north-eastern outer corner is that of the building on the map (`corner`), turned so that
+ * the front follows the building's wall. `y`: floor above the yard of the main hall (m), just above the ground there.
+ */
+const CORNER = { x: -4284.26, z: 7192.14, lx: HALINA.X_MIN - T, lz: HALINA.Z_MIN - T };
+const ROT_Y = Math.atan2(-12.1, 31.82);
+const COS = Math.cos(ROT_Y);
+const SIN = Math.sin(ROT_Y);
+export const HALINA_PLACE = {
+  /** World position of the origin of the hall's own axes */
+  x: CORNER.x - CORNER.lx * COS - CORNER.lz * SIN,
+  z: CORNER.z + CORNER.lx * SIN - CORNER.lz * COS,
+  rotY: ROT_Y,
+  y: -5.08,
 } as const;
 
-const T = HALINA.WALL_T;
+export const halinaToWorld = (lx: number, lz: number): { x: number; z: number } =>
+  ({ x: HALINA_PLACE.x + lx * COS + lz * SIN, z: HALINA_PLACE.z - lx * SIN + lz * COS });
+const localX = (x: number, z: number): number => (x - HALINA_PLACE.x) * COS - (z - HALINA_PLACE.z) * SIN;
+const localZ = (x: number, z: number): number => (x - HALINA_PLACE.x) * SIN + (z - HALINA_PLACE.z) * COS;
+export const worldToHalina = (x: number, z: number): { x: number; z: number } => ({ x: localX(x, z), z: localZ(x, z) });
+
+/** Outline of a rectangle given in the hall's own axes, as world x0, z0, x1, z1 ... */
+export const halinaRing = (x0: number, z0: number, x1: number, z1: number): number[] =>
+  [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].flatMap(([lx, lz]) => { const p = halinaToWorld(lx, lz); return [p.x, p.z]; });
+
+/** Middle of the hall in the world */
+export const HALINA_CENTRE = halinaToWorld((HALINA.X_MIN + HALINA.X_MAX) / 2, (HALINA.Z_MIN + HALINA.Z_MAX) / 2);
+/** On the gravel in front of the gate: for the map, GPS and fast travel */
+export const HALINA_ARRIVAL = halinaToWorld(-5, (HALINA.GATE_Z_MIN + HALINA.GATE_Z_MAX) / 2);
+
+/** Cheap test asked for every wheel: may a thing of the usual size at a point touch the hall or its yard? */
+export const isNearHalina = (x: number, z: number): boolean => Math.abs(x - HALINA_CENTRE.x) < 32 && Math.abs(z - HALINA_CENTRE.z) < 32;
 
 /** Static walls & surroundings that never open (back, left, front-left, front-right, fence, trees) */
 const HALINA_COMMON_WALLS: WallBox2D[] = [
@@ -170,15 +199,39 @@ export const HALINA_CAR_WALLS_OPEN: WallBox2D[] = [
 
 /** True when world (x, z) lies inside Halina's interior footprint */
 export function isPositionInsideHalina(x: number, z: number): boolean {
-  return x >= HALINA.X_MIN && x <= HALINA.X_MAX && z >= HALINA.Z_MIN && z <= HALINA.Z_MAX;
+  if (!isNearHalina(x, z)) return false;
+  const lx = localX(x, z);
+  const lz = localZ(x, z);
+  return lx >= HALINA.X_MIN && lx <= HALINA.X_MAX && lz >= HALINA.Z_MIN && lz <= HALINA.Z_MAX;
 }
 
-/** True when world (x, z) lies on Halina's slightly raised chill-zone platform */
-export function isOnHalinaChillPlatform(x: number, z: number): boolean {
-  return (
-    x >= HALINA.CHILL_X_MIN &&
-    x <= HALINA.CHILL_X_MAX &&
-    z >= HALINA.CHILL_Z_MIN &&
-    z <= HALINA.CHILL_Z_MAX
-  );
+/** Floor under world (x, z), above the yard of the main hall (m); NaN outside the hall. Known without the city tile */
+export function halinaFloorAt(x: number, z: number): number {
+  if (!isNearHalina(x, z)) return NaN;
+  const lx = localX(x, z);
+  const lz = localZ(x, z);
+  if (lx < HALINA.X_MIN - T || lx > HALINA.X_MAX + T || lz < HALINA.Z_MIN - T || lz > HALINA.Z_MAX + T) return NaN;
+  const chill = lx >= HALINA.CHILL_X_MIN && lx <= HALINA.CHILL_X_MAX && lz >= HALINA.CHILL_Z_MIN && lz <= HALINA.CHILL_Z_MAX;
+  return HALINA_PLACE.y + (chill ? HALINA.CHILL_ELEVATION : 0);
+}
+
+type Placed = { id: string; x: number; z: number; rotationY: number };
+const cm = (v: number): number => Math.round(v * 100) / 100;
+
+/** An object given in the hall's own axes, put into the world */
+export function placeInHalina<O extends Placed>(o: O): O {
+  const p = halinaToWorld(o.x, o.z);
+  const turn = o.rotationY + ROT_Y;
+  return { ...o, x: cm(p.x), z: cm(p.z), rotationY: Math.atan2(Math.sin(turn), Math.cos(turn)) };
+}
+
+/**
+ * Until 24.12.2026 the hall stood in the yard of the main one, its own axes being those of the world. A layout from
+ * then (its furniture is still there) moves along with it: all that stands in the old building.
+ */
+export function moveHalinaToItsAddress<O extends Placed>(objects: O[]): O[] {
+  const inOld = (o: O): boolean => o.x >= HALINA.X_MIN && o.x <= HALINA.X_MAX && o.z >= HALINA.Z_MIN && o.z <= HALINA.Z_MAX;
+  // Cars alone prove nothing: anybody may park there now
+  if (!objects.some((o) => /^halina-(eq|banner|lift)/.test(o.id) && inOld(o))) return objects;
+  return objects.map((o) => (inOld(o) ? placeInHalina(o) : o));
 }
