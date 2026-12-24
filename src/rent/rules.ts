@@ -35,7 +35,8 @@ export interface RoundResult {
 
 /** What an object of the kind `rent` carries (see rentItems.ts) */
 export type RentItem =
-  | { t: 'safe'; round: Round | null; result: RoundResult | null }
+  /** `month`: the one the hall is in. Only in a permanent hall, elsewhere everybody has their own */
+  | { t: 'safe'; round: Round | null; result: RoundResult | null; month?: number }
   /** One for each player, changed by that player only */
   | { t: 'slip'; round: string; player: string; peer: string; name: string; start: boolean; banked: number }
   /** Money put in the safe, or a car handed over. Never changes */
@@ -118,6 +119,9 @@ export function closeRound(round: Round, items: readonly RentItem[], presentPeer
     bailiff: won || !least ? null : least.player,
   };
 }
+
+/** The month of the hall after a round */
+export const monthAfter = (month: number, won: boolean): number => (won ? month + 1 : month);
 
 /** What a player gets back of the surplus; 0 when lost */
 export function refundOf(result: RoundResult, player: string): number {

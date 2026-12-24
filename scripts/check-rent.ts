@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  closeRound, END_HOUR, monthOf, refundOf, rentPerPlayer, roundHour, ROUND_S, safeCash, safeTotal,
+  closeRound, END_HOUR, monthAfter, monthOf, refundOf, rentPerPlayer, roundHour, ROUND_S, safeCash, safeTotal,
   type RentItem, type Round,
 } from '../src/rent/rules.ts';
 
@@ -47,4 +47,7 @@ test('a draw is settled the same way for everybody', () => {
 });
 test('only money of this round fits in the safe', () => {
   assert.deepEqual([safeCash(10000, 5000, 0), safeCash(3000, 5000, 1000), safeCash(500, 200, 200)], [5000, 3000, 0]);
+});
+test('the hall moves on only after a win', () => {
+  assert.deepEqual([monthAfter(3, true), monthAfter(3, false), monthAfter(11, true)], [4, 3, 12]);
 });

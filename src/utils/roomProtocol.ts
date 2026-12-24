@@ -39,8 +39,10 @@ export interface JoinRequest {
   clientId: string;
   version: string;
   buildTime: number;
-  /** Make the room; refused with `code_taken` when somebody is in it */
+  /** Make the room; refused with `code_taken` when somebody is in it. A permanent hall is entered as it is */
   create?: boolean;
+  /** An own code: the hall is to be kept for good. With `create`, and with `seed` when coming back to such a hall */
+  keep?: boolean;
   /**
    * The connection dropped for a moment: carry on as this player. Refused with `gone` or `no_room` when the server
    * does not know them any more; then the same again with `seed`, which always lets them in
@@ -61,10 +63,16 @@ export interface JoinRequest {
  */
 export type RefusedReason = 'no_room' | 'code_taken' | 'gone' | 'proto' | 'busy' | 'bad_request';
 
+/** A permanent hall. `away`: this player is the first one after a break. `existed`: it was there before this request */
+export interface HallInfo {
+  away: boolean;
+  existed: boolean;
+}
+
 export type ServerMessage =
   | { type: 'refused'; reason: RefusedReason }
   /** `got`: how many of our messages have arrived so far; with `resumed` the rest is sent again */
-  | { type: 'welcome'; peerId: string; resumed: boolean; got: number }
+  | { type: 'welcome'; peerId: string; resumed: boolean; got: number; hall?: HallInfo }
   /** Every few seconds: silence means that the connection is dead */
   | { type: 'beat'; got: number };
 

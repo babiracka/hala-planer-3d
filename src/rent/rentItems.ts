@@ -31,6 +31,14 @@ export function roundObjects(objects: readonly SceneObject[]): SceneObject[] {
   return objects.filter((o) => isRentObject(o) || cars.has(o.id));
 }
 
+/** The round is off, without a result and so without a penalty. The month of the hall stays */
+export function cancelRound(objects: SceneObject[]): SceneObject[] {
+  const safe = objects.find((o) => o.id === SAFE_ID)?.rent;
+  if (safe?.t !== 'safe' || !safe.round) return objects;
+  const gone = new Set(roundObjects(objects).map((o) => o.id));
+  return [...objects.filter((o) => !gone.has(o.id)), rentObject(SAFE_ID, { ...safe, round: null, result: null })];
+}
+
 /** A whole new layout is put in place of the current one: the round and its cars stay */
 export function keepRent(next: SceneObject[], current: readonly SceneObject[]): SceneObject[] {
   const kept = roundObjects(current);
@@ -70,7 +78,12 @@ function readResult(raw: unknown): RoundResult | null {
 
 export function sanitizeRentItem(raw: unknown): RentItem | null {
   if (!isRaw(raw)) return null;
-  if (raw.t === 'safe') return { t: 'safe', round: readRound(raw.round), result: readResult(raw.result) };
+  if (raw.t === 'safe') {
+    return {
+      t: 'safe', round: readRound(raw.round), result: readResult(raw.result),
+      ...(typeof raw.month === 'number' ? { month: month(raw.month) } : {}),
+    };
+  }
   const [round, player, name] = [text(raw.round), text(raw.player), text(raw.name, 30)];
   if (!round || !player) return null;
   if (raw.t === 'slip') return { t: 'slip', round, player, peer: text(raw.peer), name, start: raw.start === true, banked: sum(raw.banked) };
