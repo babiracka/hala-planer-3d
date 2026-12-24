@@ -6,17 +6,21 @@ const KEY = 'planer_hali_katalizatory_lup_v1';
 export const CONVERTER_PRICE = 900;
 const MAX = 999;
 
+let count = 0;
+/** Without storage: only what this tab knows */
+let stored = true;
 function read(): number {
+  if (!stored) return count;
   try {
     const n = Number(localStorage.getItem(KEY));
     return Number.isInteger(n) && n > 0 ? Math.min(MAX, n) : 0;
-  } catch { return 0; }
+  } catch { return count; }
 }
-let count = read();
+count = read();
 const listeners = new Set<() => void>();
 function set(next: number): void {
   count = Math.min(MAX, next);
-  try { localStorage.setItem(KEY, String(count)); } catch { /* for this session only */ }
+  try { localStorage.setItem(KEY, String(count)); stored = true; } catch { stored = false; }
   listeners.forEach((fn) => fn());
 }
 
