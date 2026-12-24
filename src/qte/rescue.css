@@ -27,6 +27,16 @@
   bottom: 215px;
 }
 
+.rescue-game {
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.rescue-game.hot {
+  border-color: #fbbf24;
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.55);
+}
+.rescue-game.hot .rescue-head strong { color: #fbbf24; }
+.rescue-game.hot .rescue-bar:not(.bad) i { background: #b45309; }
+
 .rescue-head {
   display: flex;
   align-items: center;
@@ -37,6 +47,7 @@
 
 .rescue-said {
   font-weight: 800;
+  transform-origin: right center;
   animation: rescue-said 0.6s ease-out both;
 }
 .rescue-said.good { color: #4ade80; }

@@ -14,7 +14,7 @@ import {
   getInspectionFeedback, getInspectionTrack, getInspectionView, isInInspection, pressInspectionArrow, startInspection, stepInspection,
   stopInspection, subscribeInspection,
 } from './inspection';
-import { arrowAt, type Arrow, type RhythmTrack } from './rhythm';
+import { type Arrow, type RhythmTrack } from './rhythm';
 import './rescue.css';
 
 const KEYS: Record<string, Arrow> = {
@@ -50,7 +50,7 @@ function drawArrow(g: CanvasRenderingContext2D, arrow: Arrow, x: number, alpha: 
 }
 
 /** Arrows slide to the ring on the left; hit them when they are in it */
-function draw(canvas: HTMLCanvasElement, track: RhythmTrack): void {
+function draw(canvas: HTMLCanvasElement, track: RhythmTrack, hit: ReturnType<typeof getFeedback>): void {
   const g = canvas.getContext('2d');
   if (!g) return;
   const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -64,7 +64,7 @@ function draw(canvas: HTMLCanvasElement, track: RhythmTrack): void {
   const at = track.beatAt(now);
   const pulse = Math.max(0, 1 - (((at % 1) + 1) % 1) * 3);
   for (let beat = Math.max(0, Math.ceil(at - 1)); beat < at + (WIDTH - RING_X) / STEP + 0.5; beat++) {
-    const arrow = arrowAt(track.seed, track.who, beat);
+    const arrow = track.arrowAt(beat);
     if (arrow === null || track.isSettled(beat)) continue;
     drawArrow(g, arrow, RING_X + (beat - at) * STEP, beat < at ? 0.5 : 1);
   }
@@ -73,6 +73,16 @@ function draw(canvas: HTMLCanvasElement, track: RhythmTrack): void {
   g.beginPath();
   g.arc(RING_X, HEIGHT / 2, 30 + pulse * 2, 0, Math.PI * 2);
   g.stroke();
+  // A wave out of the ring after a hit or a miss
+  const age = hit ? (now - hit.at) / 280 : 1;
+  if (!hit || age >= 1) return;
+  g.globalAlpha = 1 - age;
+  g.lineWidth = 6 * (1 - age) + 1;
+  g.strokeStyle = hit.good ? '#4ade80' : '#f87171';
+  g.beginPath();
+  g.arc(RING_X, HEIGHT / 2, 30 + age * 28, 0, Math.PI * 2);
+  g.stroke();
+  g.globalAlpha = 1;
 }
 
 const isTyping = (t: EventTarget | null): boolean => {
@@ -90,15 +100,17 @@ interface PanelProps {
   isMobile: boolean;
   /** Above the taller panel of the driver */
   driver?: boolean;
+  /** A run of perfect hits: the panel glows */
+  hot?: boolean;
   bars: { label: string; value: number; bad?: boolean; /** Instead of the per cent */ text?: string }[];
   /** Null: there is no way out but to finish */
   leave: string | null;
   leaveHint: string;
 }
-const GamePanel: React.FC<PanelProps> = ({ title, said, canvas, isMobile, driver, bars, leave, leaveHint }) => {
+const GamePanel: React.FC<PanelProps> = ({ title, said, canvas, isMobile, driver, hot, bars, leave, leaveHint }) => {
   const padHints = usePadHints();
   return (
-    <div className={`rescue-game ${driver ? 'driver' : ''}`}>
+    <div className={`rescue-game ${driver ? 'driver' : ''} ${hot ? 'hot' : ''}`}>
       <div className="rescue-head">
         <strong>{title}</strong>
         {said && <span key={said.at} className={`rescue-said ${said.good ? 'good' : 'bad'}`}>{said.text}</span>}
@@ -151,7 +163,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
       stepTheft();
       stepInspection();
       const track = getInspectionTrack() ?? getTheftTrack() ?? getTrack();
-      if (track && canvas.current) draw(canvas.current, track);
+      if (track && canvas.current) draw(canvas.current, track, isInTheft() ? getTheftFeedback() : null);
       const next = getRescueView();
       const key = JSON.stringify(next);
       if (key !== shown) {
@@ -207,10 +219,11 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
   }
 
   if (theft.game) {
-    const { cutter, progress, noise } = theft.game;
+    const { cutter, progress, noise, combo } = theft.game;
+    const hot = cutter && combo >= 3;
     return (
       <GamePanel
-        title={cutter ? 'TNIJ!' : 'ZAGŁUSZAJ!'} said={said} canvas={canvas} isMobile={isMobile} leave={cutter ? 'Przerwij' : 'Zostaw'}
+        title={hot ? 'TNIESZ JAK MASŁO!' : cutter ? 'TNIJ!' : 'ZAGŁUSZAJ!'} hot={hot} said={said} canvas={canvas} isMobile={isMobile} leave={cutter ? 'Przerwij' : 'Zostaw'}
         leaveHint={cutter ? 'przerywa' : 'kończy pomoc'}
         bars={[{ label: 'Cięcie', value: progress }, { label: 'Hałas', value: noise, bad: true }]}
       />

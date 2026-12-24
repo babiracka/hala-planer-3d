@@ -9,7 +9,7 @@ import { isElectric } from '../utils/noCat';
 import { cancelGesture, currentGesture, startGesture } from '../utils/playerMoves';
 import { localPlayerPose } from '../utils/playerPresence';
 import { playBeat, playHit } from './beatSound';
-import { POINTS, RhythmTrack, type Arrow, type Verdict } from './rhythm';
+import { POINTS, RhythmTrack, type Arrow, type Tempo, type Verdict } from './rhythm';
 import { setAlarmSound, setGrinderSound } from './theftSound';
 
 /**
@@ -20,7 +20,14 @@ import { setAlarmSound, setGrinderSound } from './theftSound';
  * message, with an `op` of their own. That the car has no converter any more is part of its damage (carDamage.ts).
  */
 
-const TOGETHER = 1;
+/** Quicker than pulling a car out, and it speeds up */
+const TEMPO: Tempo = { fromMs: 500, toMs: 350, ramp: 20, rest: 0.2, goodMs: 140 };
+/** Progress per arrow. About 13 s with plain hits, 7 s with perfect ones only */
+const CUT: Record<Verdict, number> = { perfect: 6, good: 5, miss: -4 };
+/** More for every perfect hit in a row after the first, up to COMBO_MAX of them */
+const COMBO_BONUS = 2;
+const COMBO_MAX = 5;
+const TOGETHER = 2;
 const MISS_NOISE = 20;
 const COVER_HIT = 6;
 const COVER_MISS = 8;
@@ -63,6 +70,8 @@ let asked: { peerId: string; at: number } | null = null;
 let track: RhythmTrack | null = null;
 let feedback: { text: string; good: boolean; at: number } | null = null;
 let streak = 0;
+/** Perfect hits in a row */
+let combo = 0;
 let lastBeat = -Infinity;
 let steppedAt = 0;
 const others = new Map<string, { cut: Cut; at: number }>();
@@ -91,7 +100,7 @@ export function setTheftLink(peerId: string | null, sender: ((data: unknown) => 
 }
 
 export interface TheftView {
-  game: { cutter: boolean; progress: number; noise: number } | null;
+  game: { cutter: boolean; progress: number; noise: number; combo: number } | null;
   /** Somebody near is cutting and could use a dance */
   offer: boolean;
   /** The car next to us still has its converter, and nobody in it */
@@ -110,7 +119,7 @@ function refresh(): void {
   const cut = own ?? covering?.cut;
   const free = own || covering ? null : carToCut();
   const next: TheftView = {
-    game: cut && track ? { cutter: !!own, progress: Math.round(cut.progress), noise: Math.round(cut.noise) } : null,
+    game: cut && track ? { cutter: !!own, progress: Math.round(cut.progress), noise: Math.round(cut.noise), combo } : null,
     offer: !own && !covering && cutToCover() !== null,
     canCut: free !== null,
     parked: free !== null && isParkedId(free.carId),
@@ -127,9 +136,10 @@ export const forEachAlarm = (fn: (a: Alarm) => void): void => alarms.forEach(fn)
 
 function say(text: string, good: boolean): void { feedback = { text, good, at: performance.now() }; }
 function startTrack(seed: number, who: 0 | 1): void {
-  track = new RhythmTrack(seed, who, performance.now());
+  track = new RhythmTrack(seed, who, performance.now(), TEMPO);
   lastBeat = -Infinity;
   streak = 0;
+  combo = 0;
   feedback = null;
 }
 
@@ -311,9 +321,10 @@ export function stopTheft(): void {
 
 function settle(beat: number, verdict: Verdict): void {
   const points = POINTS[verdict];
-  say(verdict === 'perfect' ? 'IDEALNIE!' : verdict === 'good' ? 'Dobrze' : own ? 'HAŁAS!' : 'Pudło', points > 0);
-  playHit(points > 0);
-  if (own) score(own, 0, beat, points);
+  combo = verdict === 'perfect' ? combo + 1 : 0;
+  say(verdict === 'perfect' ? (combo > 1 ? `IDEALNIE! x${combo}` : 'IDEALNIE!') : verdict === 'good' ? 'Dobrze' : own ? 'HAŁAS!' : 'Pudło', points > 0);
+  playHit(points > 0, combo);
+  if (own) score(own, 0, beat, CUT[verdict] + COMBO_BONUS * Math.min(COMBO_MAX, Math.max(0, combo - 1)));
   else if (covering) send?.({ op: 'cat-hit', to: covering.peerId, seed: covering.cut.seed, beat, points });
 }
 

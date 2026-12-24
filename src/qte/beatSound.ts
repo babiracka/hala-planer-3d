@@ -26,4 +26,5 @@ export function playBeat(beat: number): void {
   if (beat & 1) blip('square', 1900, 700, 0.1, 0.05);
 }
 
-export const playHit = (good: boolean): void => (good ? blip('triangle', 660, 990, 0.35, 0.12) : blip('square', 130, 70, 0.2, 0.18));
+/** `combo`: hits in a row, each a bit higher */
+export const playHit = (good: boolean, combo = 0): void => (good ? blip('triangle', 660 * 2 ** (Math.min(combo, 12) / 12), 990 * 2 ** (Math.min(combo, 12) / 12), 0.35, 0.12) : blip('square', 130, 70, 0.2, 0.18));
