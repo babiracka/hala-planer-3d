@@ -6,6 +6,9 @@ export const DISCOVERY = 750;
 /** First, second and third star of an average speed check, each once (zł) */
 export const ZONE_STAR = [500, 1000, 2500];
 
+/** Best car of a meet (src/meet), by how many were judged */
+export const meetPrize = (cars: number): number => 500 + 500 * Math.min(8, cars);
+
 const PER_METRE = 0.8;
 const PER_RIVAL = 600;
 const PLACE = [1, 0.6, 0.4, 0.25];

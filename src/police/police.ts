@@ -226,6 +226,19 @@ export function reportTheft(): void {
   showCityNotice('Alarm! Policja już jedzie');
 }
 
+/** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
+export function raidMeet(): void {
+  if (stars || racing) return;
+  fines.set('meet', OFFENCES.meet);
+  stars = OFFENCES.meet.stars;
+  lastSeen = now + 10;
+  nextStar = now + 40;
+  nextUnit = now + 1;
+  nextBlock = now + 12;
+  stopping = 0;
+  showCityNotice('Policja na spocie! Uciekaj');
+}
+
 /** The player ran into something. `closing`: how fast; (dx, dz) points from them to it */
 export function reportPlayerHit(id: string, closing: number, dx: number, dz: number): void {
   const own = me.vx * dx + me.vz * dz;

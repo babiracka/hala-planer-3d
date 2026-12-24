@@ -1,6 +1,7 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
 import { onRescueMessage, setRescueLink } from '../qte/carRescue';
 import { onTheftMessage, setTheftLink, setTheftPlayers } from '../qte/catTheft';
+import { onMeetMessage, setMeetLink } from '../meet/meet';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import { SEND_HZ } from './netTiers';
 import {
@@ -46,10 +47,11 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       const event = sanitizeKnockdown(packet);
       if (event) startRemoteKnockdown(packet.peerId, event);
     });
-    // Two games, one message: each knows its own `op`s
+    // Three games, one message: each knows its own `op`s
     manager.setRescueHandler((peerId, data) => {
       onRescueMessage(peerId, data);
       onTheftMessage(peerId, data);
+      onMeetMessage(peerId, data);
     });
     setKnockdownSender((event) => {
       if (manager.isInRoom()) manager.sendKnockdown(event);
@@ -78,9 +80,11 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     const send = (data: unknown) => managerRef.current?.sendRescue(data);
     setRescueLink(localPeerId, send);
     setTheftLink(localPeerId, send);
+    setMeetLink(send);
     return () => {
       setRescueLink(null, null);
       setTheftLink(null, null);
+      setMeetLink(null);
     };
   }, [managerRef, roomCode, localPeerId]);
 

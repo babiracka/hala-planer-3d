@@ -212,6 +212,7 @@ function keyFor(b: number, c: PadContext): string | null {
     switch (b) {
       case X: return 'KeyC';
       case MENU: return 'KeyL';
+      case L3: return 'KeyR'; // flash the headlights
       case RB: requestShift(1); return null;
       case LB: requestShift(-1); return null;
       case UP:
