@@ -9,7 +9,7 @@ import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
-import { clearPolice, stepPolice, type PolicePlayer } from '../police/police';
+import { clearPolice, policeHolds, stepPolice, type PolicePlayer } from '../police/police';
 import { carLabel } from '../police/policeNet';
 import { isPoliceOn } from '../police/policeSettings';
 import { setSiren } from '../police/siren';
@@ -226,7 +226,8 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
       draw({ ...u, color: 0, hazard: false }, ms, ox, oz, night, blink);
       if (!u.siren) return;
       drawBlue(u.model, ms, u.dist);
-      siren = Math.min(siren, Math.hypot(u.x - v.x, u.z - v.z));
+      // At an arrest only the lights stay on
+      if (!policeHolds()) siren = Math.min(siren, Math.hypot(u.x - v.x, u.z - v.z));
     });
     setSiren(siren);
     ms.all.forEach((m) => {

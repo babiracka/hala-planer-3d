@@ -157,6 +157,15 @@ function reach(arm: THREE.Object3D, fore: THREE.Object3D, side: 1 | -1, h: Hand,
   fore.rotation.x += (-elbow - fore.rotation.x) * w;
 }
 
+const _hand: Hand = { w: 1, x: 0, y: 0, z: 0, px: 0, py: -1, pz: 0 };
+/** A hand to a place in torso space (m, x = outwards), for scenes with their own poses; p = where the elbow points */
+export function reachHand(
+  rig: AvatarRig, right: boolean, x: number, y: number, z: number, px: number, py: number, pz: number, w: number
+): void {
+  put(_hand, x, y, z, px, py, pz);
+  reach(right ? rig.armL : rig.armR, right ? rig.foreL : rig.foreR, right ? -1 : 1, _hand, w);
+}
+
 // --- gestures ------------------------------------------------------------------------------
 
 const hand = (): Hand => ({ w: 0, x: 0, y: 0, z: 0, px: 0, py: -1, pz: 0 });

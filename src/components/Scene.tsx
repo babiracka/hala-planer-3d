@@ -108,6 +108,7 @@ import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
+import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
 import { SpeedZones } from '../speedzone/SpeedZones';
@@ -1079,7 +1080,7 @@ const WalkthroughController: React.FC<{
     }
     // In photo mode the camera is off on its own, we stand where we were
     if (photo.active) return null;
-    const { x, z } = getGestureEye()?.eye ?? camera.position;
+    const { x, z } = (getArrestEye() ?? getGestureEye())?.eye ?? camera.position;
     return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
   }), [camera, carGroupRefs]);
 
@@ -1430,7 +1431,7 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0 || getWheel().open) return;
+      if (e.button !== 0 || getWheel().open || policeHolds()) return;
       // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
       if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
@@ -2092,7 +2093,7 @@ const WalkthroughController: React.FC<{
         markReflectorDirty();
       }
 
-      const viewMode = photo.outside ? 'chase' : isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
+      const viewMode = photo.outside || policeHolds() ? 'chase' : isBrokenTrabant ? 'cockpit' : drivingCameraViewRef.current;
       const cosR = Math.cos(ds.rotY);
       const sinR = Math.sin(ds.rotY);
 
@@ -2479,7 +2480,8 @@ const WalkthroughController: React.FC<{
     }
   });
 
-  // Must follow the walking and driving step above: it replaces the camera for the render
+  // Must follow the walking and driving step above: they replace the camera for the render
+  useArrestCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
     () => drivingCameraViewRef.current === 'cockpit' || activeCarRef.current?.kind === 'trabant'
@@ -2827,6 +2829,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <GestureDirector
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
+      />
+      <ArrestScene
+        players={playerAvatars?.players ?? NO_PLAYERS}
+        localPeerId={playerAvatars?.localPeerId ?? null}
+        carGroupRefs={carGroupRefs}
       />
       <PhotoSelf
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !ride && !sittingSofaId}

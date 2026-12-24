@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { SceneObject } from '../../types';
 import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
+import { isArrested } from '../../police/arrest';
 import { photo } from '../../photo/photoState';
 import { getGestureEye } from '../../utils/gestureView';
 import { isLocalKnockedDown } from '../../utils/playerKnockdown';
@@ -264,7 +265,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     const root = rootRef.current;
     if (!root) return;
     // Knocked down or making a gesture: the whole body is shown from outside instead
-    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye()) {
+    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye() || isArrested()) {
       root.visible = false;
       if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;

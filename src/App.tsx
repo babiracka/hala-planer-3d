@@ -71,6 +71,7 @@ import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
 import { RescueHud } from './qte/RescueHud';
+import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { onArrest, reportTheft } from './police/police';
@@ -944,14 +945,12 @@ export function App() {
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
-  // Stopped in a stolen car: the police keeps it, once the ticket has been written
+  // Stopped in a stolen car: the police keeps it, once the arrest is over
   useEffect(() => onArrest(() => {
     const id = drivingCarIdRef.current;
     if (!id || !isStolen(id) || !isEconomyOn()) return;
-    window.setTimeout(() => {
-      giveUpCar(id);
-      showToast('Policja zabrała kradzione auto');
-    }, 2500);
+    giveUpCar(id);
+    showToast('Policja zabrała kradzione auto');
   }), [giveUpCar, showToast]);
 
   // A car pose that every peer applies on its own (car released, driver went silent). It goes
@@ -1984,6 +1983,7 @@ export function App() {
         />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
+        <ArrestHud />
 
         <TravelHud
           active={cameraMode === 'walkthrough'}

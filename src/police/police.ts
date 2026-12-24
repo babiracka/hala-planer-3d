@@ -3,7 +3,7 @@ import { showCityNotice } from '../city/cityNotice';
 import { cityHeightAt, hitsCityWall, isCityBuilding } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
-import { localPlayerPose } from '../utils/playerPresence';
+import { localHeading, localPlayerPose } from '../utils/playerPresence';
 import { punctureTires } from '../utils/tirePuncture';
 import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
@@ -12,6 +12,7 @@ import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } fro
 import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
 import { faultsOf } from '../qte/faults';
+import { endArrest, isArrestOver, startArrest } from './arrest';
 import { OFFENCES, speedFine, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
@@ -42,8 +43,8 @@ const STEP = 3;
 const TRAIL = 500;
 const STOP_NEAR = 11;
 const STOP_TIME = 2.5;
-const HOLD_TIME = 4;
-const TICKET_TIME = 8;
+/** The ticket stays on the screen for a while after the arrest */
+const TICKET_TIME = 5;
 /** From here a patrol makes out that a car has no papers (m) */
 const PAPERS_SIGHT = 40;
 /** After being stopped there is time to have the car seen to (s) */
@@ -71,7 +72,7 @@ let nextBlock = 0;
 /** The roadblock ahead: where, which way, and whether it is still to be passed */
 let block: { x: number; z: number; yaw: number; since: number } | null = null;
 let stopping = 0;
-let holdUntil = 0;
+let held = false;
 let immuneUntil = 0;
 let ticketUntil = 0;
 /** Neither driving nor on foot since (s): getting out takes a moment */
@@ -98,7 +99,7 @@ const hopeless = new Set<number>();
 const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, driving: false, onFoot: false, car: '', object: undefined as SceneObject | undefined };
 
 /** Being written a ticket: the car stays where it is */
-export const policeHolds = (): boolean => holdUntil > 0;
+export const policeHolds = (): boolean => held;
 /** In a race nobody minds how one drives */
 export function setPoliceRacing(on: boolean): void { racing = on; if (on) dropChase(); }
 
@@ -122,7 +123,9 @@ export function clearPolice(): void {
   stars = stopping = absent = 0;
   chased = false;
   // The clock jumps on entering a room: no time from before may stay
-  holdUntil = ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
+  if (held) endArrest();
+  held = false;
+  ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
   fines.clear();
   quiet.clear();
   trail = [];
@@ -370,7 +373,7 @@ function chase(u: Unit, order: number, dt: number): void {
     const side = me.v > 5 && order ? (order % 2 ? 1.6 : -1.6) : 0;
     const [c, s] = [Math.cos(u.yaw), Math.sin(u.yaw)];
     const along = Math.max(0, me.vx * s + me.vz * c);
-    const want = holdUntil ? 0 : Math.max(0, Math.min(top, along + gap * 0.9));
+    const want = held ? 0 : Math.max(0, Math.min(top, along + gap * 0.9));
     if (steer(u, me.x + c * side, me.z - s * side, want, dt, d > 8)) u.onTrail = now + 3;
     u.at = -1;
     u.idle = 0;
@@ -467,7 +470,7 @@ function sendHome(u: Unit): void {
 
 const ahead: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 function goHome(u: Unit, dt: number): void {
-  if (!u.lane || holdUntil) { steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false); return; }
+  if (!u.lane || held) { steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false); return; }
   pointAt(routes[u.lane.route], u.lane.tau + 1.1, 0, ahead);
   u.lane.tau += dt * Math.min(1, u.v / Math.max(2, ahead.v) + 0.05);
   // Behind somebody it waits
@@ -495,7 +498,7 @@ function goHome(u: Unit, dt: number): void {
 }
 
 const arrestListeners = new Set<() => void>();
-/** The driver of a car was stopped */
+/** The driver of a car was stopped, and is about to be let go */
 export function onArrest(fn: () => void): () => void {
   arrestListeners.add(fn);
   return () => { arrestListeners.delete(fn); };
@@ -520,18 +523,15 @@ function caught(): void {
   const list = Array.from(fines.values());
   const sum = list.reduce((s, f) => s + f.amount, 0);
   addPoliceTotals({ fines: sum, caught: 1 });
-  payArrest(sum);
-  if (me.driving) arrestListeners.forEach((fn) => fn());
+  const seized = payArrest(sum);
   stars = stopping = 0;
   chased = false;
   fines.clear();
-  holdUntil = now + HOLD_TIME;
-  immuneUntil = now + HOLD_TIME + 12;
-  ticketUntil = now + TICKET_TIME;
+  held = true;
   quiet.set('oil', now + CAR_PEACE);
   quiet.set('papers', now + CAR_PEACE);
-  units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') u.siren = false; });
-  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, papers: checkCar(), card: null });
+  startArrest((me.driving && me.object) || null, me.x, me.y, me.z, me.driving ? me.rotY : localHeading());
+  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, papers: checkCar(), seized, card: null });
 }
 
 function stepWanted(view: TrafficView, dt: number, few: boolean): void {
@@ -648,11 +648,15 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   if (now >= nextLook || nextLook - now > 1) {
     const since = Math.min(0.5, now - nextLook + LOOK);
     nextLook = now + LOOK;
-    if (!racing && !holdUntil) watch(since);
+    if (!racing && !held) watch(since);
     else setPoliceView({ limit: 0, speeding: false });
   }
-  if (holdUntil && (now > holdUntil || (!me.driving && !me.onFoot))) {
-    holdUntil = 0;
+  if (held && (isArrestOver() || (!me.driving && !me.onFoot))) {
+    held = false;
+    endArrest();
+    immuneUntil = now + 12;
+    ticketUntil = now + TICKET_TIME;
+    if (me.driving) arrestListeners.forEach((fn) => fn());
     units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
     block = null;
     strips.delete('own');

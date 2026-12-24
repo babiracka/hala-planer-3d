@@ -93,3 +93,66 @@
 
 .police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 13px; font-weight: 700; }
 .police-card .police-papers { padding: 8px 10px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); color: #fde68a; font-weight: 600; }
+
+/* Being arrested: only the 3D view and this layer stay */
+.app-shell:has(.arrest-ui) > :not(.viewport-wrap),
+.app-shell:has(.arrest-ui) .viewport-wrap > :not(.scene-canvas):not(.arrest-ui),
+.app-shell:has(.arrest-ui) .scene-canvas div:not(:has(canvas)) { display: none !important; }
+
+.arrest-ui { position: absolute; inset: 0; z-index: 70; overflow: hidden; color: #f8fafc; }
+.arrest-ui::before, .arrest-ui::after { content: ''; position: absolute; right: 0; left: 0; height: 9%; background: #000; animation: arrest-bar 0.4s ease-out; }
+.arrest-ui::before { top: 0; }
+.arrest-ui::after { bottom: 0; }
+@keyframes arrest-bar { from { height: 0; } }
+
+.arrest-busted {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  padding: 0 6vw;
+  background: linear-gradient(90deg, rgba(4, 8, 20, 0.88), rgba(4, 8, 20, 0.5) 45%, transparent 75%);
+  animation: arrest-in 0.25s ease-out;
+}
+/* Blue light of the police cars sweeping over the picture */
+.arrest-busted::before { content: ''; position: absolute; inset: 0; background: #1d4ed8; mix-blend-mode: screen; opacity: 0; animation: arrest-blue 1.1s linear infinite; }
+.arrest-busted > * { position: relative; }
+.arrest-busted h2 {
+  margin: 0;
+  color: #fff;
+  font: 900 clamp(72px, 15vw, 210px)/0.86 Impact, 'Haettenschweiler', 'Arial Narrow Bold', 'Arial Black', sans-serif;
+  text-shadow: 0 0.03em 0 #b91c1c, 0 0.07em 0.18em rgba(0, 0, 0, 0.7);
+  animation: arrest-slam 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.arrest-bill { width: min(400px, 88vw); font-size: 15px; animation: arrest-in 0.4s 0.45s ease-out backwards; }
+.arrest-bill ul { margin: 0; padding: 0; list-style: none; }
+.arrest-bill li, .arrest-bill p { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 4px 0; }
+.arrest-bill strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.arrest-bill .arrest-sum { margin-top: 6px; padding-top: 10px; border-top: 2px solid rgba(248, 250, 252, 0.35); font-size: 20px; font-weight: 700; }
+.arrest-bill .arrest-papers { color: #fde68a; font-weight: 600; }
+
+.arrest-skip {
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(9% + 14px);
+  z-index: 1;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.arrest-skip kbd { margin-left: 6px; opacity: 0.7; font: inherit; font-size: 12px; }
+@keyframes arrest-in { from { opacity: 0; } }
+@keyframes arrest-slam { from { opacity: 0; transform: scale(2.4); } }
+@keyframes arrest-blue { 0%, 45%, 100% { opacity: 0; } 12%, 30% { opacity: 0.22; } 21% { opacity: 0.05; } }
+@media (pointer: coarse) { .arrest-skip kbd { display: none; } }
+@media (max-height: 520px) { .arrest-busted { gap: 8px; } .arrest-busted h2 { font-size: 84px; } .arrest-bill { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .arrest-ui *, .arrest-ui::before, .arrest-ui::after, .arrest-busted::before { animation: none; } }

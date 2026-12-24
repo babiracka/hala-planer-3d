@@ -263,6 +263,33 @@ export class CarDamageRig {
     for (const a of this.attachments) a.syncDamage(state, this.carrier);
   }
 
+  /** Open a front door by hand (rad, 0 = shut again and the car as its damage has it). A door that came off stays off */
+  swingDoor(state: CarDamageState, nowSec: number, left: boolean, angle: number): void {
+    const index = DAMAGE_PART_IDS.indexOf(left ? 'doorL' : 'doorR');
+    if (state.status[index] === PartStatus.Detached) return;
+    const mirror = this.parts[DAMAGE_PART_IDS.indexOf(left ? 'mirrorL' : 'mirrorR')];
+    if (angle === 0) {
+      if (mirror?.shown === PartStatus.Attached) this.restPose(mirror, false);
+      this.sync(state, nowSec);
+      return;
+    }
+    if (this.parts[index]?.shown !== PartStatus.Hanging || !this.rigGroup?.parent) {
+      // Drawn as if it hung loose: split off the body, with whatever is stuck to it
+      const status = state.status.slice();
+      status[index] = PartStatus.Hanging;
+      this.sync({ ...state, status }, nowSec);
+    }
+    const door = this.parts[index];
+    if (!door) return;
+    const turn = left ? -angle : angle;
+    door.pivot.rotation.set(0, turn, 0);
+    // The mirror is a part of its own, but it sits on the door
+    const m = this.parts[DAMAGE_PART_IDS.indexOf(left ? 'mirrorL' : 'mirrorR')];
+    if (m?.shown !== PartStatus.Attached) return;
+    m.pivot.rotation.set(0, turn, 0);
+    m.pivot.position.copy(m.restPos).sub(door.restPos).applyEuler(door.pivot.rotation).add(door.restPos);
+  }
+
   private syncBody(state: CarDamageState, nowSec: number): void {
     const firstSync = this.syncedVersion === -1;
     this.syncedVersion = state.version;

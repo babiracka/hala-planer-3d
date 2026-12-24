@@ -6,6 +6,7 @@ import { passengerSeatCount } from '../utils/carSeats';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import { POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
+import { isArrested, isDriverOut } from '../police/arrest';
 import { getSprungBody } from '../utils/sprungBody';
 import { getWheelRig } from '../utils/wheelRig';
 import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
@@ -113,7 +114,7 @@ const CarDriver: React.FC<Seat & Pick<CarDriversProps, 'firstPerson' | 'carGroup
     if (!car || !body) return;
     body.updateWorldMatrix(true, false);
     const distance = _p.copy(driver.eye).applyMatrix4(body.matrixWorld).distanceTo(camera.position);
-    if (distance > MAX_DISTANCE || (!peerId && (firstPerson || distance < OWN_HEAD_RADIUS))) return;
+    if (distance > MAX_DISTANCE || (!peerId && ((firstPerson && !isArrested()) || isDriverOut() || distance < OWN_HEAD_RADIUS))) return;
     root.visible = true;
     // Next to the car, not inside it: the cockpit view and the damage rig own the body's meshes
     root.matrix.copy(body.matrixWorld);

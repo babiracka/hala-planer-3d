@@ -28,12 +28,14 @@ export interface PoliceView {
   ticket: Fine[] | null;
   /** What came of looking at the car then, '' = nothing */
   papers: string;
+  /** Cash taken away then (zł) */
+  seized: number;
   card: RadarCard | null;
   /** Goes up with every picture a camera takes */
   flash: number;
 }
 
-const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', card: null, flash: 0 };
+const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', seized: 0, card: null, flash: 0 };
 let view = EMPTY;
 const listeners = new Set<() => void>();
 

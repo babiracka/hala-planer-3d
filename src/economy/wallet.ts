@@ -112,11 +112,13 @@ export function payFine(amount: number, text: string): void {
   if (view.on && sum > 0) change((s) => take(s, sum), -sum, text);
 }
 
-/** Stopped by the police: the cash is gone, the fine comes out of the bank */
-export function payArrest(fine: number): void {
-  if (!view.on) return;
-  const sum = view.cash + Math.min(view.bank, Math.round(fine));
+/** Stopped by the police: the cash is gone, the fine comes out of the bank. Returns the cash that was taken */
+export function payArrest(fine: number): number {
+  if (!view.on) return 0;
+  const { cash } = view;
+  const sum = cash + Math.min(view.bank, Math.round(fine));
   if (sum > 0) change((s) => { s.bank = Math.max(0, s.bank - Math.round(fine)); s.cash = 0; }, -sum, 'Zatrzymanie: mandat i cała gotówka');
+  return cash;
 }
 
 export function deposit(): void {
