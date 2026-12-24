@@ -1,5 +1,5 @@
 import { isInArea, type WorldArea } from './bounds';
-import { decodeRoad, RoadIndex, roadRails, type MountainRoad } from './mountainRoad';
+import { decodeRoad, F_LAST, RoadIndex, roadRails, type MountainRoad } from './mountainRoad';
 import { makeBarrierSet, pushOutOfBarriers, resolveSegmentBarriers, type BarrierCar, type BarrierSet, type SegmentBarrier } from '../utils/segmentBarriers';
 
 /**
@@ -8,7 +8,10 @@ import { makeBarrierSet, pushOutOfBarriers, resolveSegmentBarriers, type Barrier
  * everything is NaN, -1 or false without it.
  */
 
-/** The road ends behind a wall of concrete blocks this many sections (3 m each) before the end of its strip */
+/**
+ * Where the map ends, a road ends behind a wall of concrete blocks this many sections (3 m each) before the end of its
+ * strip: the first of the region at its beginning, the last one at its end. Elsewhere the streets of the tiles go on.
+ */
 const CLOSED = 8;
 /** Half length of that wall (m) */
 export const CLOSED_HALF = 7;
@@ -19,8 +22,6 @@ export interface MountainRegion {
   index: RoadIndex;
   /** Sections at which the road is closed */
   ends: readonly [number, number];
-  /** Section where the stage starts */
-  start: number;
   barriers: BarrierSet;
 }
 
@@ -54,8 +55,7 @@ export async function loadMountains(area: WorldArea, version: string): Promise<v
     const [x, z, dx, dz] = [road.xz[i * 2], road.xz[i * 2 + 1], road.dir[i * 2], road.dir[i * 2 + 1]];
     items.push({ x0: x + dz * CLOSED_HALF, z0: z - dx * CLOSED_HALF, x1: x - dz * CLOSED_HALF, z1: z + dx * CLOSED_HALF, r: 0.3, kind: 'wall', i });
   }
-  const start = area.start ? nearestSection(road.xz, area.start.x, area.start.z) : ends[0] + 4;
-  region = { area, version, index: new RoadIndex(road), ends, start, barriers: makeBarrierSet(items) };
+  region = { area, version, index: new RoadIndex(road), ends, barriers: makeBarrierSet(items) };
 }
 
 export function releaseMountains(area: WorldArea): void {
@@ -91,14 +91,29 @@ export function lanePose(section: number, back = false): { x: number; z: number;
   return { x: road.xz[i * 2] - dz * d, z: road.xz[i * 2 + 1] + dx * d, rotY: back ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz) };
 }
 
-/** Places for those who come from the map, one behind the other, so friends who come together do not land in one another */
-export const startLane = (): Array<{ x: number; z: number; rotY: number }> =>
-  (region ? Array.from({ length: 10 }, (_, i) => lanePose(region!.start - i * 4)) : []);
+/**
+ * Places at the start of a stage for those who come from the map, one behind the other, so friends who come together do
+ * not land in one another. `back`: it goes against the direction of the strip
+ */
+export function startLane(x: number, z: number, back = false): Array<{ x: number; z: number; rotY: number }> {
+  if (!region) return [];
+  const { flags } = region.index.road;
+  const out = [];
+  for (let i = nearestSection(region.index.road.xz, x, z), n = 0; i > region.ends[0] && i < region.ends[1] && n < 40; n++) {
+    if (n % 4 === 0) out.push(lanePose(i, back));
+    // The road behind may be another one
+    if (flags[back ? i : i - 1] & F_LAST) break;
+    i += back ? 1 : -1;
+  }
+  return out;
+}
 
-/** The road next to a point, for a car that has to be put back on it */
-export function nearestMountainRoad(x: number, z: number): { x: number; z: number; rotY: number } | null {
+/** The road next to a point, for a car that has to be put back on it; null when it is further than `reach` */
+export function nearestMountainRoad(x: number, z: number, reach = Infinity): { x: number; z: number; rotY: number } | null {
   if (!region || !isInArea(region.area, x, z)) return null;
-  const i = nearestSection(region.index.road.xz, x, z);
+  const { xz } = region.index.road;
+  const i = nearestSection(xz, x, z);
+  if (Math.hypot(xz[i * 2] - x, xz[i * 2 + 1] - z) > reach) return null;
   return lanePose(Math.max(region.ends[0] + 4, Math.min(region.ends[1] - 4, i)));
 }
 

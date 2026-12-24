@@ -1,10 +1,12 @@
 /**
- * OpenStreetMap + height model -> tiles of a mountain region around one road (format: src/city/tileFormat.ts), and
- * the road itself. One run writes both: the terrain is cut to fit the road.
+ * OpenStreetMap + height model -> tiles of a mountain region around its roads (format: src/city/tileFormat.ts), the
+ * roads themselves (MOUNTAIN_ROADS in mountain-road.mjs) and the rally stages on them (src/race/stages.json). One run writes all:
+ * the terrain is cut to fit the roads.
  *
- *   node scripts/city/build-region.mjs region.v8 nmt-folder public/city/sowie
+ *   node --max-old-space-size=9000 scripts/city/build-region.mjs region.v8 nmt-folder public/city/sowie
  *
- * Tiles touched by the road have a 5 m terrain grid, the others the usual 20 m. Replaces only its own files
+ * region.v8: osm-extract.mjs with the box 16.30,50.50,17.12,51.18; nmt-folder: 5 m squares (heights.mjs or
+ * heights-mapterhorn.py). Tiles touched by a road have a 5 m terrain grid, the others the usual 20 m. Replaces only its own files
  * ({x}_{z}.bin, index.json, road.bin); far.bin comes from far-terrain.mjs. Needs Node 22.18+.
  * Data © OpenStreetMap contributors, ODbL; terrain heights: GUGiK (open data).
  */
@@ -15,13 +17,28 @@ import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { AREA, B_GABLE, B_HIDDEN, BUILDING, encodeTile, HEIGHT_STEP, L_MARKED, LINE, PAVE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 import { decodeRoad, encodeRoad, REACH, RoadIndex } from '../../src/city/mountainRoad.ts';
-import { layRoad, WALIM_ROSCISZOW } from './mountain-road.mjs';
+import { chain, layRoads, MOUNTAIN_ROADS } from './mountain-road.mjs';
 import { loadRegionTerrain } from './region-heights.mjs';
+import { buildGraph, route } from './route.mjs';
 
 const [, , input, dir, outDir] = process.argv;
 const FINE = 5;
 /** One may walk and drive in tiles this close to the road (m); one more ring is only scenery */
 const OPEN = 200;
+/** Ordinary streets one drives along between the roads and to the way from Wrocław: through Pieszyce and Bielawa */
+const PIESZYCE = [36440, 32390];
+const LINKS = [[PIESZYCE, [37046, 34363]], [PIESZYCE, [38910, 34369]], [PIESZYCE, [39956, 30759]], [[39956, 30759], [42068, 31132]]];
+const LINK_OPEN = 60;
+/** From, over, to (points on one road), and the pass on the way. Each is driven both ways */
+const STAGES = [
+  ['walim-rosciszow', 'Walim – Rościszów', 'Przełęcz Walimska', [38842, 42577], [37090, 34420]],
+  ['kamionki-jugowska', 'Kamionki – Jugowska', 'Przełęcz Jugowska', [39500, 34830], [43209, 36421]],
+  ['jugowska-sokolec', 'Jugowska – Sokolec', 'Przełęcz Jugowska', [43209, 36421], [43600, 40190]],
+  ['sokolec-walim', 'Sokolec – Walim', 'Przełęcz Sokola', [43300, 40280], [40308, 42749]],
+  ['jugow-woliborz', 'Jugów – Wolibórz', 'Sitów', [47772, 36560], [50479, 32661]],
+  ['bielawa-woliborz', 'Bielawa – Wolibórz', 'Przełęcz Woliborska', [42469, 30990], [49557, 32285]],
+  ['woliborz-srebrna-gora', 'Wolibórz – Srebrna Góra', 'Przełęcz Srebrna', [51521, 31766], [51806, 26400]],
+];
 
 // --- geometry ---------------------------------------------------------------
 const project = (ll) => { const out = []; for (let i = 0; i < ll.length; i += 2) out.push(...lonLatToHall(ll[i], ll[i + 1])); return out; };
@@ -63,17 +80,25 @@ const densify = (p, step) => { const out = [p[0], p[1]]; for (let i = 2; i < p.l
 // --- the road and the terrain cut to it ---------------------------------------
 console.time('road');
 const data = v8.deserialize(fs.readFileSync(input)), byId = new Map(data.ways.map((w) => [w.id, w]));
-const { road: laid, grid } = layRoad(data, loadRegionTerrain(dir), WALIM_ROSCISZOW, FINE);
+const { road: laid, grid, parts, ways: ownWays } = layRoads(data, loadRegionTerrain(dir), MOUNTAIN_ROADS, FINE);
 const roadBytes = encodeRoad(laid), road = decodeRoad(roadBytes.buffer), index = new RoadIndex(road);
 console.timeEnd('road');
 const spots = []; for (let i = 0; i < road.n; i += 4) spots.push([road.xz[i * 2], road.xz[i * 2 + 1]]);
-/** Distance from a rectangle, or a point, to the axis */
-const roadFrom = (x0, z0, x1 = x0, z1 = z0) => { let d = Infinity; for (const [x, z] of spots) d = Math.min(d, (Math.max(x0 - x, 0, x - x1)) ** 2 + (Math.max(z0 - z, 0, z - z1)) ** 2); return Math.sqrt(d); };
+/** The points by 500 m squares: nobody asks about what is further than one of them */
+const near = new Map(); for (const p of spots) { const k = `${Math.floor(p[0] / T)}_${Math.floor(p[1] / T)}`; (near.get(k) ?? near.set(k, []).get(k)).push(p); }
+const around = (x0, z0, x1, z1) => { const out = []; for (let i = Math.floor(x0 / T) - 1; i <= Math.floor(x1 / T) + 1; i++) for (let j = Math.floor(z0 / T) - 1; j <= Math.floor(z1 / T) + 1; j++) out.push(...(near.get(`${i}_${j}`) ?? [])); return out; };
+/** Distance from a rectangle, or a point, to the nearest axis; `from`: the points to look at */
+const roadFrom = (x0, z0, x1 = x0, z1 = z0, from = around(x0, z0, x1, z1)) => { let d = Infinity; for (const [x, z] of from) d = Math.min(d, (Math.max(x0 - x, 0, x - x1)) ** 2 + (Math.max(z0 - z, 0, z - z1)) ** 2); return Math.sqrt(d); };
 
 // --- which tiles --------------------------------------------------------------
 const key = (i, j) => `${i}_${j}`, core = new Set(), wanted = new Set();
 const box = bbox(spots.flat()).map((v) => Math.floor(v / T));
 for (let i = box[0] - 1; i <= box[2] + 1; i++) for (let j = box[1] - 1; j <= box[3] + 1; j++) if (roadFrom(i * T, j * T, (i + 1) * T, (j + 1) * T) < OPEN) core.add(key(i, j));
+const graph = buildGraph(data.ways);
+for (const [a, b] of LINKS) {
+  const { pts } = route(graph, a, b);
+  for (let q = 1; q < pts.length; q++) { const n = Math.ceil(Math.hypot(pts[q][0] - pts[q - 1][0], pts[q][1] - pts[q - 1][1]) / 25) || 1; for (let m = 0; m <= n; m++) { const x = pts[q - 1][0] + ((pts[q][0] - pts[q - 1][0]) * m) / n, z = pts[q - 1][1] + ((pts[q][1] - pts[q - 1][1]) * m) / n; for (const p of [-LINK_OPEN, LINK_OPEN]) for (const r of [-LINK_OPEN, LINK_OPEN]) core.add(key(Math.floor((x + p) / T), Math.floor((z + r) / T))); } }
+}
 for (const k of core) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); }
 const tiles = new Map([...wanted].map((k) => { const [i, j] = k.split('_').map(Number); return [k, { i, j, fine: roadFrom(i * T, j * T, (i + 1) * T, (j + 1) * T) < REACH + 4, areas: [], lines: [], buildings: [], trees: [] }]; }));
 const bin = (q, pad, fn) => { for (let i = Math.floor((q[0] - pad) / T); i <= Math.floor((q[2] + pad) / T); i++) for (let j = Math.floor((q[1] - pad) / T); j <= Math.floor((q[3] + pad) / T); j++) { const t = tiles.get(key(i, j)); if (t) fn(t); } };
@@ -148,9 +173,9 @@ for (const w of data.ways) {
   const l = lineOf(t);
   if (!l) continue;
   // Where the cut road lies, its own line is left out
-  const p = densify(simplify(project(w.ll), 0.15), 40), own = t.ref === '383';
+  const p = densify(simplify(project(w.ll), 0.15), ownWays.has(w.id) ? 6 : 40), own = ownWays.has(w.id);
   for (let i = 0; i + 3 < p.length; i += 2) {
-    if (own) { const s = index.locate((p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2); if (s.i >= 0 && Math.abs(s.d) < 5) continue; }
+    if (own) { const under = [0.15, 0.5, 0.85].every((t) => { const s = index.locate(p[i] + (p[i + 2] - p[i]) * t, p[i + 1] + (p[i + 3] - p[i + 1]) * t); return s.i >= 0 && Math.abs(s.d) < 5; }); if (under) continue; }
     bin(bbox(p.slice(i, i + 4)), l.width / 2 + 1, (q) => { const last = q.lines.at(-1); if (last?.p === p && last.to === i) last.to = i + 2; else q.lines.push({ ...l, p, from: i, to: i + 2 }); });
   }
 }
@@ -201,9 +226,9 @@ for (const [k, t] of [...tiles].sort(([, a], [, b]) => a.i - b.i || a.j - b.j)) 
     seen.add(g); trees.push(x - ox, z - oz);
   };
   for (let q = 0; q < t.trees.length; q += 2) plant(t.trees[q], t.trees[q + 1], 3);
-  const woods = outAreas.filter((a) => a.kind === AREA.wood), far = roadFrom(...rect) > 260;
+  const woods = outAreas.filter((a) => a.kind === AREA.wood), far = roadFrom(...rect) > 260, beside = around(...rect);
   for (let x = rect[0]; x < rect[2]; x += 5.6) for (let z = rect[1]; z < rect[3]; z += 5.6) {
-    const px = x + rand() * 5.6, pz = z + rand() * 5.6, r = rand(), d = far ? 400 : roadFrom(px, pz);
+    const px = x + rand() * 5.6, pz = z + rand() * 5.6, r = rand(), d = far ? 400 : roadFrom(px, pz, px, pz, beside);
     if (px >= rect[2] || pz >= rect[3] || r > (d < 45 ? 0.95 : d < 110 ? 0.42 : d < 220 ? 0.18 : 0.1)) continue;
     if (woods.some((a) => inRing(px, pz, a.rings[0]) && !a.rings.slice(1).some((h) => inRing(px, pz, h)))) plant(px, pz, 2.4);
   }
@@ -227,3 +252,48 @@ if (fs.existsSync(path.join(outDir, 'far.bin'))) stamp.update(fs.readFileSync(pa
 fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ v: stamp.digest('hex').slice(0, 10), rows, edge }));
 console.timeEnd('write');
 console.log(stats, `x ${Math.min(...Object.keys(rows))}..${Math.max(...Object.keys(rows))}, z ${Math.min(...Object.values(rows).flat())}..${Math.max(...Object.values(rows).flat())}`);
+
+// --- what the GPS and the map of the whole region follow: metres, 4 m tolerance ----------------------------------------
+{
+  const lines = [...LINKS.map(([a, b]) => route(graph, a, b).pts), ...MOUNTAIN_ROADS.map((q) => chain(graph, { ...q, trim: undefined }).map((o) => o.p))].map((l) => l.map((p) => p.map(Math.round)));
+  // It turns only where two lines share a point: an end on another line stays a point of that one
+  const ends = new Set(lines.flatMap((l) => [l[0], l.at(-1)]).map(String));
+  const roads = lines.map((l) => {
+    const out = [...l[0]];
+    for (let i = 1, from = 0; i < l.length; i++) if (i === l.length - 1 || ends.has(String(l[i]))) { out.push(...simplify(l.slice(from, i + 1).flat(), 4).slice(2)); from = i; }
+    return out;
+  });
+  // A road that begins a few metres beside another one: that one goes through the point nearest to it, and it starts there
+  for (const l of roads) for (const last of [false, true]) {
+    const p = last ? l.slice(-2) : l.slice(0, 2);
+    if (roads.some((m) => m !== l && m.some((v, i) => i % 2 === 0 && v === p[0] && m[i + 1] === p[1]))) continue;
+    let best = { d: 40 };
+    for (const m of roads) if (m !== l) for (let i = 2; i < m.length; i += 2) {
+      const [ax, az, dx, dz] = [m[i - 2], m[i - 1], m[i] - m[i - 2], m[i + 1] - m[i - 1]], k = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1)));
+      const q = [Math.round(ax + k * dx), Math.round(az + k * dz)], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < best.d) best = { d, m, i, q };
+    }
+    if (!best.m) continue;
+    best.m.splice(best.i, 0, ...best.q);
+    if (last) l.push(...best.q); else l.unshift(...best.q);
+  }
+  fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ roads }));
+}
+
+// --- rally stages: gates of a race along the axis, no more of them than a race may have ------------------------------
+const GATES = 32, GAP = 45;
+const stages = STAGES.flatMap(([id, name, pass, from, to]) => {
+  const nearest = ([x, z], [a, b] = [0, road.n - 1]) => { let m = a; for (let i = a; i <= b; i++) if (Math.hypot(road.xz[i * 2] - x, road.xz[i * 2 + 1] - z) < Math.hypot(road.xz[m * 2] - x, road.xz[m * 2 + 1] - z)) m = i; return m; };
+  const s = nearest(from), part = parts.find(([a, b]) => s >= a && s <= b), e = nearest(to, part);
+  for (const [i, p] of [[s, from], [e, to]]) if (Math.hypot(road.xz[i * 2] - p[0], road.xz[i * 2 + 1] - p[1]) > 90) throw new Error(`${name}: ${p} is not on its road`);
+  if (e <= s) throw new Error(`${name}: runs against its road`);
+  const length = road.way[e] - road.way[s], n = Math.min(GATES, Math.floor(length / GAP) + 1), points = [];
+  for (let k = 0, i = s; k < n; k++) { while (i < e && road.way[i] - road.way[s] < (length * k) / (n - 1)) i++; points.push(Math.round(road.xz[i * 2]), Math.round(road.xz[i * 2 + 1])); }
+  const y = Array.from(road.y.slice(s, e + 1)), swap = [], back = name.split(' – ').reverse().join(' – ');
+  for (let k = points.length - 2; k >= 0; k -= 2) swap.push(points[k], points[k + 1]);
+  const climb = [0, 0]; let at = y[0]; for (const v of y) if (Math.abs(v - at) > 2) { climb[v > at ? 0 : 1] += Math.abs(v - at); at = v; }
+  const about = { pass, length: Math.round(length) };
+  return [{ id, name, ...about, climb: Math.round(climb[0]), points }, { id: `${id}-back`, name: back, ...about, climb: Math.round(climb[1]), points: swap }];
+});
+fs.writeFileSync(path.join(import.meta.dirname, '../../src/race/stages.json'), `[\n${stages.map((q) => JSON.stringify(q)).join(',\n')}\n]\n`);
+for (const q of stages) console.log(`${q.name}: ${q.length} m, up ${q.climb} m, ${q.points.length / 2} gates`);
