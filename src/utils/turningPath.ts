@@ -1,6 +1,7 @@
 import { stationContact, stationHits } from '../fuel/stations';
 import { packTable } from '../data/packCar';
 import { forParkedBeside } from '../city/parkedCars';
+import { shrugsOff } from '../chameleon/round';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
@@ -527,7 +528,7 @@ export function findCarContact(
     const remote = remoteCars ? remoteCars.get(obj.id) : undefined;
     const ox = remote ? remote.interpX : obj.x;
     const oz = remote ? remote.interpZ : obj.z;
-    if (Math.hypot(ox - x, oz - z) > carRadius + 2.8) continue;
+    if (Math.hypot(ox - x, oz - z) > carRadius + 2.8 || (remote && shrugsOff(carId, remote.vx, remote.vz))) continue;
     test(
       ox, oz, remote ? remote.interpRotY : obj.rotationY, spec.width, spec.length,
       remote ? remote.vx : 0, remote ? remote.vz : 0, obj.id, remote ? SHARE.player : SHARE.parked

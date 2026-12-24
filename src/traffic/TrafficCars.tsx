@@ -15,6 +15,8 @@ import { isPoliceOn } from '../police/policeSettings';
 import { setSiren } from '../police/siren';
 import { units } from '../police/units';
 import { stolenKey } from '../economy/theft';
+import { getDisguise, stepDisguised } from '../chameleon/disguise';
+import { insideTransit } from './transitSim';
 import { loadRoutes, routes } from './routes';
 import { COLORS, MODELS } from './trafficModels';
 import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
@@ -159,7 +161,10 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     }
   }, [objects]);
 
-  useFrame(({ camera }) => {
+  /** Model the round of "Kameleon" has filled the streets with */
+  const common = useRef<number | undefined>();
+
+  useFrame(({ camera }, delta) => {
     if (!root.current) return;
     if (!cityState.awake) {
       if (cars.size) clearTraffic();
@@ -196,6 +201,9 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     o.id = drivingCarId;
     o.active = fx.active;
     o.x = fx.carX; o.z = fx.carZ; o.rotY = fx.rotY; o.vx = fx.vx; o.vz = fx.vz;
+    if (common.current !== getDisguise()?.model) { common.current = getDisguise()?.model; clearTraffic(); }
+    const hidden = stepDisguised(v.x, v.z, v.fogFar + 15, delta);
+    if (hidden) hidden.ghost = insideTransit(hidden.x, hidden.z, hidden.y, hidden.width, hidden.length, hidden.yaw);
     stepTraffic(v, objects, o, remoteCarStatesRef?.current);
     if (isPoliceOn()) {
       policeOff.current = false;
@@ -220,6 +228,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     ms.glow.opacity = 0.5 * night;
     let n = 0;
     cars.forEach((c) => { if (!c.ghost && n++ < MAX) draw(c, ms, ox, oz, night, blink); });
+    if (hidden && !hidden.ghost) { n++; draw(hidden, ms, ox, oz, night, blink); }
     ms.halo.opacity = 0.25 + 0.55 * night;
     let siren = Infinity;
     units.forEach((u) => {
