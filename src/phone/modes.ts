@@ -1,9 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, Recycle, Spade, Timer,
-  TramFront, Trophy, Users,
+  TramFront, Trophy, Users, VenetianMask,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
+import { getChameleon, mineIn, sendChameleon } from '../chameleon/round';
+import type { RoundCar } from '../chameleon/types';
 import { isInArea, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
@@ -54,6 +56,8 @@ export interface PhoneContext {
   people: number;
   /** Opens the race editor on the big map */
   planRace: () => void;
+  /** The car we would bring to a round of "Kameleon" */
+  bringCar: () => RoundCar | null;
 }
 
 export interface Mode {
@@ -173,6 +177,17 @@ export const MODES: readonly Mode[] = [
       startMeet(LOTS.indexOf(lot));
       lead({ x: lot.x, z: lot.z, name: lot.name, radius: lot.radius });
     },
+  },
+  {
+    id: 'chameleon', name: 'Kameleon', icon: VenetianMask, kind: 'ekipa', people: 2,
+    text: 'Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia, reszta ma ją rozpoznać i stuknąć. Auta czekają na starcie.',
+    blocked: () => {
+      const { state } = getChameleon();
+      if (state && state.phase !== 'lobby' && state.phase !== 'finished') return 'Runda już trwa';
+      return mineIn(state) ? 'Jesteś już na liście' : null;
+    },
+    button: () => (getChameleon().state ? 'Dołącz' : 'Zagraj'),
+    run: (c) => sendChameleon({ type: 'join', car: c.bringCar() }),
   },
   {
     id: 'rent', name: 'Czynsz do 21:37', icon: HandCoins, kind: 'ekipa',

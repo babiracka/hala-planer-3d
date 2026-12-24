@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import {
   Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, UserPlus, Wallet, X,
 } from 'lucide-react';
+import type { RoundCar } from '../chameleon/types';
 import { lotGoal } from '../dealer/lot';
 import { useWallet } from '../economy/wallet';
 import { nearestFence } from '../economy/theft';
@@ -44,6 +45,7 @@ interface Props {
   raceStore: RaceStore;
   onMap: () => void;
   onRaceMap: () => void;
+  bringCar: () => RoundCar | null;
   onRoom: () => void;
   onSend: (text: string) => ChatSendResult;
 }
@@ -136,7 +138,7 @@ export const Phone: React.FC<Props> = (props) => {
 const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', contacts: 'Kontakty' };
 
 const Handset: React.FC<Props & { world: () => World }> = (props) => {
-  const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, onRoom } = props;
+  const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom } = props;
   const { screen, muted } = usePhone();
   const wallet = useWallet();
   const unread = useUnread();
@@ -155,7 +157,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
     </button>
   );
   const context: PhoneContext = {
-    x: localPlayerPose.x, z: localPlayerPose.z, carId: driving?.id ?? null, passenger, people: inRoom ? Math.max(1, players.length) : 1, planRace: onRaceMap,
+    x: localPlayerPose.x, z: localPlayerPose.z, carId: driving?.id ?? null, passenger, people: inRoom ? Math.max(1, players.length) : 1, planRace: onRaceMap, bringCar,
   };
   return (
     <div className={`phone ${touch ? 'touch' : ''} ${writing ? 'writing' : ''}`} role="dialog" aria-modal="true" aria-label="Telefon" tabIndex={-1} ref={panel}>
