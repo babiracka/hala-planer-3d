@@ -79,7 +79,8 @@ import { BarHud } from './bar/BarHud';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
-import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
+import { closeOrder, quote } from './economy/orders';
+import { isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
 import { takeTrafficCar } from './traffic/trafficSim';
@@ -943,9 +944,11 @@ export function App() {
     const at = car && getLiveCarPose(car.id);
     const station = at && atmAt(at.x, at.z);
     if (!car || !isStolen(car.id) || !station || !isFence(station)) return;
-    const price = fencePrice(car);
+    const offer = quote(car);
+    const { price } = offer;
+    closeOrder(offer);
     giveUpCar(car.id);
-    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`);
+    earn(price, `${offer.ordered ? 'Zlecenie' : 'Sprzedane'}: ${CATALOG[car.kind].shortName}`);
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
