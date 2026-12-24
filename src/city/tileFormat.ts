@@ -98,6 +98,8 @@ export interface CityTile {
   /** Mountain regions: spacing of `heights` (m), and what to add to every height in the tile */
   step?: number;
   base?: number;
+  /** Finer `heights` laid over a tile of the city: which cells of the usual grid (ix * 25 + iz) differ from it. Never in the file */
+  uneven?: Uint8Array;
   areas: TileArea[];
   decks: TileDeck[];
   lines: TileLine[];
