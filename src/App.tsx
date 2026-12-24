@@ -872,7 +872,7 @@ export function App() {
         return false;
       }
       if (isHandedOver(carId)) {
-        showToast('To auto poszło już na czynsz');
+        showCityNotice('To auto poszło już na czynsz');
         return false;
       }
       if (isOnRaisedLift(carId)) {
@@ -1494,7 +1494,7 @@ export function App() {
     const manager = mpManagerRef.current;
     const peer = mpLocalPeerIdRef.current;
     if (!manager?.isInRoom() || !peer) return { peer: 'solo', peers: ['solo'], leader: true, solo: true };
-    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomHost(), solo: false };
+    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomLeader(), solo: false };
   }, []);
 
   const handleMpLeaveRoom = useCallback(() => {
@@ -2046,7 +2046,6 @@ export function App() {
           room={getRentRoom}
           nickname={mpNickname}
           exitCar={handleExitCar}
-          notify={showToast}
         />
         <VitalsHud active={cameraMode === 'walkthrough' && !photoActive} onFoot={!seatedCarId && !sittingSofaId} />
         <BarHud

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { showCityNotice } from '../city/cityNotice';
 import { converterCount } from '../economy/converters';
 import { carWorth, isStolen, stolenSince } from '../economy/theft';
 import { earn, forceEconomy, getWallet, putInSafe, zl } from '../economy/wallet';
@@ -31,7 +32,6 @@ export interface RentDeps {
   nickname: string;
   driving: SceneObject | null;
   exitCar: () => void;
-  notify: (text: string) => void;
 }
 export interface RentActions { start(): void; callOwner(): void; dropCash(): void; handOver(): void }
 
@@ -67,7 +67,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       return;
     }
     if (result) {
-      settle(result, live.current.notify);
+      settle(result);
       if (seen.current === result.round || trafficClock() - result.endedAt < BOARD_S) setBoard(result);
     }
     seen.current = null;
@@ -102,12 +102,14 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       o.rent?.t === 'bag' && o.rent.round === round.id && o.rent.player === playerId() && o.rent.car !== null && !counted.has(o.rent.car.id);
     if (!live.current.objects().some(isLost)) return;
     live.current.editObjects((prev) => prev.filter((o) => !isLost(o)));
-    live.current.notify('Ktoś był szybszy z tym modelem');
+    showCityNotice('Ktoś był szybszy z tym modelem');
   }, [items, round]);
 
   // --- Once a second: our slip, the result, the copy of a round played alone ---
   useEffect(() => {
     let wasInRoom = false;
+    /** When we came to this round (s) */
+    let came = { round: '', at: 0 };
     const tick = (): void => {
       const { room: getRoom, objects, editObjects, nickname } = live.current;
       const room = getRoom();
@@ -121,8 +123,11 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
       }
       wasInRoom = !room.solo;
       const on = readRound(objects());
-      if (on && !isOver(on)) writeSlip(on, room, nickname, live.current);
-      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S) editObjects((prev) => settled(prev, on, room.peers));
+      const now = performance.now() / 1000;
+      if (on && came.round !== on.id) came = { round: on.id, at: now };
+      // After the end too: whoever has just reloaded is somebody else to the room, and has to be found among the players
+      if (on) writeSlip(on, room, nickname, live.current);
+      if (on && room.leader && trafficClock() > on.endsAt + CLOSE_AFTER_S && now - came.at > CLOSE_AFTER_S) editObjects((prev) => settled(prev, on, room.peers));
       saveSoloRound(room.solo ? objects() : []);
     };
     tick();
@@ -132,7 +137,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
 
   const actions = useMemo<RentActions>(() => {
     const edit = (change: (prev: SceneObject[]) => SceneObject[]) => live.current.editObjects(change);
-    const say = (text: string): void => live.current.notify(text);
+    const say = showCityNotice;
     /** The round, if something can still be put in the safe */
     const open = (): Round | null => {
       const now = getRent().round;
@@ -189,6 +194,7 @@ export function useRentRound(deps: RentDeps): { actions: RentActions; board: Rou
     const w = window as unknown as { __rent?: unknown };
     w.__rent = {
       get: getRent, money: getRoundMoney, actions, earn,
+      objects: () => live.current.objects(), edit: (change: (prev: SceneObject[]) => SceneObject[]) => live.current.editObjects(change),
       setEndsIn: (s: number) => {
         const now = getRent().round;
         if (now) live.current.editObjects((prev) => withRound(prev, { ...now, endsAt: trafficClock() + s }));
@@ -228,7 +234,7 @@ function settled(prev: SceneObject[], round: Round, peers: string[]): SceneObjec
 }
 
 /** What the result means for this player, once */
-function settle(result: RoundResult, notify: (text: string) => void): void {
+function settle(result: RoundResult): void {
   const me = playerId();
   if (!result.present.includes(me) || !claimRound(result.round)) return;
   if (result.won) {
@@ -240,6 +246,6 @@ function settle(result: RoundResult, notify: (text: string) => void): void {
     setBailiff(false);
   } else if (result.bailiff === me) {
     setBailiff(true);
-    notify('Komornik wchodzi na twoje auto');
+    showCityNotice('Komornik wchodzi na twoje auto');
   }
 }

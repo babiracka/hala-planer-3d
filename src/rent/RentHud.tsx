@@ -19,7 +19,7 @@ const CHECK_MS = 200;
 const LETTER_S = 8;
 /** The clock hangs over the sofa: this far one stands in front of it (m) */
 const CLOCK = { x: 0, z: 1.8, reach: 3.2 };
-const SAFE_REACH = 2;
+const SAFE_REACH = 2.6;
 
 interface Props extends RentDeps {
   active: boolean;
@@ -68,7 +68,7 @@ export const RentHud: React.FC<Props> = (props) => {
   const drop = money ? safeCash(cash, money.earned, money.dropped) : 0;
   // The owner can be called from the safe too, once there is nothing left to put in
   const key: MoneyKey | null = spot === 'car' ? 'Digit3'
-    : spot === 'safe' && !(ready && drop === 0) ? 'Digit2'
+    : spot === 'safe' && drop > 0 ? 'Digit2'
       : spot !== null && (!round || ready) ? 'Digit4' : null;
   useEffect(() => {
     setRentKey(key);
@@ -108,6 +108,9 @@ export const RentHud: React.FC<Props> = (props) => {
           <p>Będę po pieniądze o 21:37. Właściciel hali</p>
           {month.hook && <p><strong>{month.hook}</strong></p>}
         </section>
+      )}
+      {active && spot === 'safe' && !key && (
+        <div className="money-actions"><span className="money-no">Do sejfu wejdzie tylko to, co zarobisz w tej rundzie</span></div>
       )}
       {active && key && (
         <div className="money-actions">
