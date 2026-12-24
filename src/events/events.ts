@@ -192,7 +192,7 @@ function run(now: number, dt: number): void {
     if (!s.in.length) { finish('few'); return; }
     apply(defOf(s).run(s, now, dt));
     // Nobody scored, or an event without a board of its own has run out
-    if (ev?.phase === 'run' && now >= until) apply({ end: defOf(s).result && ev.score.length ? 'result' : 'few' });
+    if (ev?.phase === 'run' && now >= until) apply({ end: defOf(s).result && ev.score.length ? 'result' : 'empty' });
   } else if (now >= until) finish('done');
   if (ev && (ev.phase !== phase || now - toldAt > TELL_MS - 50)) tell();
 }
@@ -236,7 +236,7 @@ function take(next: EventState, end: number): void {
     if (isLeader()) tell();
     ended.add(next.id);
     if (mine && next.why !== 'done') {
-      showCityNotice(`${def.name}: ${next.why === 'few' ? 'za mało chętnych' : next.why === 'hold' ? 'przerwane, zaczyna się inny tryb' : 'odwołane'}`);
+      showCityNotice(`${def.name}: ${next.why === 'few' ? 'za mało chętnych' : next.why === 'empty' ? 'koniec, nikt nie zdobył punktów' : next.why === 'hold' ? 'przerwane, zaczyna się inny tryb' : 'odwołane'}`);
     }
     drop();
     return;

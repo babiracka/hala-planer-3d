@@ -5,6 +5,7 @@ import { getGroundY } from '../utils/geometry';
 import { amIn, getEvent, useEvents } from './events';
 import { cargoAt, carrierOf, hotCargo, stepPick } from './hotCargo';
 import { EVENTS } from './catalog';
+import { mySlot } from './world';
 
 const ID = EVENTS.indexOf(hotCargo);
 /** Over the road, and over the roof of whoever has it (m) */
@@ -21,6 +22,7 @@ export function EventCargo() {
 function Cargo() {
   const group = useRef<THREE.Group>(null);
   const model = useRef<THREE.Group>(null);
+  const beam = useRef<THREE.Mesh>(null);
   const [metal, glow] = useMemo(() => [
     new THREE.MeshStandardMaterial({ color: '#c9b17a', metalness: 0.7, roughness: 0.35, emissive: '#ff8a1f', emissiveIntensity: 0.35 }),
     new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: 0.32, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }),
@@ -32,6 +34,8 @@ function Cargo() {
     const { x, z } = cargoAt(s);
     const held = carrierOf(s) >= 0;
     group.current.position.set(x, getGroundY(x, z) + (held ? CARRIED : LIES + 0.15 * Math.sin(clock.elapsedTime * 2)), z);
+    // Ours would only be in the way
+    if (beam.current) beam.current.visible = carrierOf(s) !== mySlot();
     model.current.rotation.y = clock.elapsedTime * 1.5;
   });
   return (
@@ -45,7 +49,7 @@ function Cargo() {
           </group>
         ))}
       </group>
-      <mesh material={glow} position-y={20} raycast={noRaycast}><cylinderGeometry args={[0.35, 0.35, 40, 12, 1, true]} /></mesh>
+      <mesh ref={beam} material={glow} position-y={20} raycast={noRaycast}><cylinderGeometry args={[0.35, 0.35, 40, 12, 1, true]} /></mesh>
     </group>
   );
 }

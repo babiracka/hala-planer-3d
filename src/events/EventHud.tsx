@@ -86,7 +86,7 @@ export const EventHud: React.FC<Props> = ({ active, touch, ...world }) => {
       </header>
 
       {offered && <>
-        <p>{def.text(ev.p)}</p>
+        <p className="event-text">{def.text(ev.p)}</p>
         {def.detail && <p className="event-detail">{def.detail(ev.p)}</p>}
         <p className="event-facts">
           <span><Trophy size={13} /> {def.prize(count + 1)}</span>

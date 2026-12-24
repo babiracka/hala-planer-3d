@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export const PHASES = ['offer', 'run', 'result', 'over'] as const;
 export type EventPhase = (typeof PHASES)[number];
-export const WHY = ['done', 'cancel', 'few', 'hold'] as const;
+export const WHY = ['done', 'cancel', 'few', 'hold', 'empty'] as const;
 export type Why = (typeof WHY)[number];
 
 /** As it goes over the wire, every second. Players are slots of the roster: the whole message has 500 characters */

@@ -21,7 +21,9 @@
   .viewport-wrap:has(.event-hud) .meet-hud:not(.event-hud) { display: none; }
   .meet-hud ~ .event-hud { left: calc(max(10px, env(safe-area-inset-left)) + 236px); }
   .event-hud button { min-height: 44px; }
-  .event-hud.offer .meet-actions { flex-direction: column; }
+  /* Both buttons side by side, and without the rules: they are on the map too */
+  .viewport-wrap > .event-hud.event-hud.event-hud { width: 236px; }
+  .event-hud .event-text { display: none; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
   .meet-hud ~ .event-hud { left: 10px; }
