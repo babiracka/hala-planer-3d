@@ -1,4 +1,5 @@
 import type { RaceState } from '../race/types';
+import type { TandemState } from '../tandem/types';
 
 /** For each star at the moment the police loses us (zł) */
 export const ESCAPE_PER_STAR = 400;
@@ -10,6 +11,11 @@ export const TRAM_STAR = [300, 500, 1000];
 
 /** Best car of a meet (src/meet), by how many were judged */
 export const meetPrize = (cars: number): number => 500 + 500 * Math.min(8, cars);
+
+/** Drift in a pair (src/tandem): for every point, less for those chasing their own ghost, and for beating the other one */
+const [PAIR_POINT, SOLO_POINT, PAIR_WIN] = [5, 2, 800];
+export const tandemPrize = (match: TandemState, seat: number, points: number): number =>
+  Math.round((points * (match.solo ? SOLO_POINT : PAIR_POINT) + (!match.solo && !match.quit && match.winner === seat ? PAIR_WIN : 0)) / 10) * 10;
 
 const EVENT_PLACE = [1, 0.5, 0.3];
 /** An event for the room (src/events): place from 1, and how many took part */

@@ -1,11 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Spade, Timer,
-  TramFront, Trophy, Users, VenetianMask, Warehouse,
+  Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
-import { getChameleon, mineIn, sendChameleon } from '../chameleon/round';
+import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
 import { isInArea, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
@@ -33,6 +33,7 @@ import { STAGES } from '../race/stages';
 import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
 import { zoneGoal } from '../speedzone/MapZones';
 import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
+import { isInTandem, setTandem } from '../tandem/tandemStore';
 import { pressTram, tramStartNear } from '../tramrace/tramRun';
 import { getTramView } from '../tramrace/tramStore';
 import { isTrafficOn } from '../traffic/trafficSettings';
@@ -207,6 +208,12 @@ export const MODES: readonly Mode[] = [
     },
     button: () => (getChameleon().state ? 'Dołącz' : 'Zagraj'),
     run: (c) => sendChameleon({ type: 'join', car: c.bringCar() }),
+  },
+  {
+    id: 'tandem', name: 'Drift w parze', icon: Tornado, kind: 'tor', car: true, earns: true,
+    text: 'Jedna osoba prowadzi bokiem, druga trzyma się jak najbliżej, potem zamiana. Sam gonisz własnego ducha.',
+    blocked: (c) => (!c.carId ? 'Wsiądź za kierownicę, przeniesiemy cię na start' : isInTandem() ? 'Już jedziesz w parze' : isInRound() ? 'Trwa runda Kameleona' : null),
+    button: 'Wybierz tor', run: () => setTandem({ menu: true }),
   },
   {
     id: 'rent', name: 'Czynsz do 21:37', icon: HandCoins, kind: 'ekipa',

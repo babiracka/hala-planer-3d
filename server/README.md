@@ -4,7 +4,7 @@ Mały program Node, który zastępuje hosta w pokojach multiplayer. Pokój nie z
 gracza i działa dalej, gdy jego twórca wyjdzie.
 
 - Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń,
-  sędziuje wyścigi oraz przekazuje pozycje.
+  sędziuje wyścigi i drift w parze oraz przekazuje pozycje.
 - Głos idzie bezpośrednio między graczami (PeerJS), nie przez serwer.
 - Pokój z losowym kodem jest tylko w pamięci. Pokój z własnym kodem to **stała hala**, zapisana w pliku. Nie ma bazy danych
   ani kont.
@@ -95,8 +95,9 @@ nie zostaje.
 | 9 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
 | 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
 | 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
+| 12 | drift w parze: serwer sędziuje pojedynek, starszy nie zna jego wiadomości |
 
-Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
+Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`), driftu w parze (`src/tandem/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.
 
 Aktualizacja w trakcie gry to kilka sekund przerwy: gracze łączą się sami i odtwarzają pokój.

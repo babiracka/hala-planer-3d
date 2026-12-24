@@ -133,6 +133,9 @@ import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
 import { GhostRunner } from '../ghost/GhostRunner';
 import { TramRace } from '../tramrace/TramRace';
+import { noteTandemHit } from '../tandem/drive';
+import { TandemRunner } from '../tandem/TandemRunner';
+import { isTandemHeld } from '../tandem/tandemStore';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -1783,7 +1786,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isRoundHeld() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isTandemHeld() || isInInspection() || isKnockedOut()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2067,6 +2070,7 @@ const WalkthroughController: React.FC<{
         else if (ds.impactOtherId?.startsWith('police:')) reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
+        if (ds.impactOtherId) noteTandemHit(ds.impactOtherId, ds.impactSpeed, remoteCarStatesRef?.current);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
           if (Math.hypot(preVx, preVz) > 2) examFault('crash');
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
@@ -2978,6 +2982,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <PolicePosts />
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
       <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
+      <TandemRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <TramRace driftFxRef={driftFxRef} />
       <EventCargo />
       <AlarmLights />

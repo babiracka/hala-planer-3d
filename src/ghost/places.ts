@@ -1,3 +1,4 @@
+import { COURSES } from '../tandem/courses';
 import { avgText, ZONES } from '../speedzone/zones';
 import { GOKART } from '../utils/kartLine';
 import { KART_COURSES } from '../utils/kartTimer';
@@ -41,6 +42,8 @@ const PLACES = new Map<string, GhostPlace>([
   ...ZONES.map((zone): GhostPlace => ({
     id: `zone-${zone.id}`, name: `${zone.road} · ${zone.name}`, x: zone.x[0], z: zone.z[0], runUp: 250, length: zone.length,
   })),
+  // Runs of the leader in drift in a pair, saved in this browser (tandem/records.ts)
+  ...COURSES.map((c): GhostPlace => ({ id: c.id, name: `Drift w parze · ${c.name}`, x: c.slots[0].x, z: c.slots[0].z, runUp: 0, start: c.slots[0] })),
 ].map((p) => [p.id, p]));
 
 export const getPlace = (id: string): GhostPlace | undefined => PLACES.get(id);

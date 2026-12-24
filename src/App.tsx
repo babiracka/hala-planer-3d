@@ -115,6 +115,8 @@ import { EventHud } from './events/EventHud';
 import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { useSoloRace } from './race/soloRace';
+import { TandemHud, TandemRoomButton } from './tandem/TandemHud';
+import { connectTandem, onTandemError, onTandemState } from './tandem/tandemStore';
 import { sayNoMap, StageEnv, useBlindDriver } from './rally/crew';
 import { RallyHud } from './rally/RallyHud';
 import { GameMap } from './components/ui/map/GameMap';
@@ -1215,6 +1217,8 @@ export function App() {
       },
       onChameleonState,
       onChameleonError,
+      onTandemState,
+      onTandemError,
       onStatusChange: (status, err, takenCode) => {
         if (status !== 'connected') raceStore.onRaceState(null);
         setMpTakenCode(takenCode ?? null);
@@ -1876,6 +1880,8 @@ export function App() {
     },
   } : solo.room;
   const racerId = raceRoom?.localId ?? mpLocalPeerId;
+  const tandemId = mpStatus === 'connected' ? mpLocalPeerId : null;
+  useEffect(() => (tandemId ? connectTandem(tandemId, (action) => mpManagerRef.current?.sendTandemAction(action)) : undefined), [tandemId]);
   const blind = useBlindDriver(raceStore, racerId);
   useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
   const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
@@ -2108,6 +2114,7 @@ export function App() {
           raceSlot={raceRoom && <>
             <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />
             <ChameleonRoomButton bringCar={bringRoundCar} onDone={() => setMpOpen(false)} />
+            <TandemRoomButton onDone={() => setMpOpen(false)} />
           </>}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
           speakingPeerIds={voice.speaking}
@@ -2149,6 +2156,11 @@ export function App() {
             isMobile={isMobile} drivingCarId={drivingCarId} getLiveCarPose={getLiveCarPose} bringCar={bringRoundCar} onOpenMap={openMap}
           />
         )}
+
+        <TandemHud
+          active={cameraMode === 'walkthrough' && !photoActive && !mapOpen && !workshopOpen && !mpOpen}
+          drivingCarId={drivingCarId} car={objects.find((o) => o.id === drivingCarId)} raceStore={raceStore} localPeerId={racerId}
+        />
 
         <MeetHud
           active={!photoActive && !workshopOpen && !mapOpen}

@@ -8,6 +8,8 @@ import { onOurClock, readChameleonState } from '../chameleon/rules';
 import type { ChameleonAction, ChameleonState } from '../chameleon/types';
 import { RaceHost, readRaceState, SERVICE_MS } from '../race/engine';
 import type { RaceAction, RaceState } from '../race/types';
+import { readTandemState, TandemHost } from '../tandem/engine';
+import type { TandemAction, TandemState } from '../tandem/types';
 import type { RigPacket } from './trailer';
 import { adoptHostEnvState, applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
@@ -262,6 +264,9 @@ export type WireMessage =
   | { type: 'chameleon_action'; action: unknown }
   | { type: 'chameleon_state'; state: ChameleonState | null; hostNow: number }
   | { type: 'chameleon_error'; error: string }
+  | { type: 'tandem_action'; action: unknown }
+  | { type: 'tandem_state'; state: TandemState | null; hostNow: number }
+  | { type: 'tandem_error'; error: string }
   /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
   | ({ type: 'lap_update' } & LapStats)
   /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
@@ -329,6 +334,8 @@ export interface MultiplayerCallbacks {
   onRaceError?: (error: string) => void;
   onChameleonState?: (state: ChameleonState | null) => void;
   onChameleonError?: (error: string) => void;
+  onTandemState?: (state: TandemState | null) => void;
+  onTandemError?: (error: string) => void;
   /**
    * `message`: error text for `error`, progress notice for `reconnecting`.
    * `takenCode`: the error is "this code already has a host", which the player can join instead.
@@ -465,6 +472,9 @@ export class MultiplayerManager {
   private chameleon: ChameleonHost | null = null;
   private sentChameleon = new WeakMap<DataConnection, ChameleonState | null>();
   private lastChameleon: ChameleonState | null = null;
+  private tandem: TandemHost | null = null;
+  private sentTandem = new WeakMap<DataConnection, TandemState | null>();
+  private lastTandem: TandemState | null = null;
   private raceLimit = createRateLimiter(8, 2000);
   private raceSamples = new Map<string, { t: number; at: number }>();
   private lastRaceUpdate = -Infinity;
@@ -679,8 +689,44 @@ export class MultiplayerManager {
     this.callbacks.onChameleonState?.(state);
   }
 
+  public sendTandemAction(action: TandemAction): void {
+    if (this.localPeerId && this.tandem) {
+      const error = this.tandem.action(this.localPeerId, action, this.players, performance.now());
+      if (error) this.callbacks.onTandemError?.(error);
+      this.flushTandem();
+    } else if (this.localPeerId && this.hostConn?.open) {
+      this.hostConn.send({ type: 'tandem_action', action } satisfies WireMessage);
+    }
+  }
+
+  /** The same as with "Kameleon": a new object is a new state */
+  private flushTandem(): void {
+    if (!this.tandem || (!this.tandem.snapshot() && !this.lastTandem)) return;
+    const hostNow = performance.now();
+    this.tandem.tick(this.players, hostNow);
+    const state = this.tandem.snapshot();
+    for (const player of this.players) {
+      const conn = this.guestConns.get(player.peerId);
+      if (!conn?.open || (this.sentTandem.get(conn) ?? null) === state) continue;
+      if (state && conn.dataChannel?.bufferedAmount > STATE_BACKLOG) continue;
+      try {
+        conn.send({ type: 'tandem_state', state, hostNow } satisfies WireMessage);
+        this.sentTandem.set(conn, state);
+      } catch {
+        // Again with the next tick
+      }
+    }
+    if (state === this.lastTandem) return;
+    this.lastTandem = state;
+    this.callbacks.onTandemState?.(state);
+  }
+
   private clearRace(): void {
     this.race = null;
+    this.tandem = null;
+    this.sentTandem = new WeakMap();
+    this.lastTandem = null;
+    this.callbacks.onTandemState?.(null);
     this.chameleon = null;
     this.sentChameleon = new WeakMap();
     this.lastChameleon = null;
@@ -974,6 +1020,7 @@ export class MultiplayerManager {
   private flushRelay(): void {
     this.flushRace();
     this.flushChameleon();
+    this.flushTandem();
     const guests = this.players.filter((p) => !p.isHost).map((p) => p.peerId);
     this.relay.flush(performance.now(), guests, (to, bytes) => {
       const conn = this.guestConns.get(to);
@@ -1452,6 +1499,7 @@ export class MultiplayerManager {
         this.callbacks.onStatusChange('connected', null);
         this.callbacks.onRaceState?.(this.race.snapshot());
         this.callbacks.onChameleonState?.(this.chameleon?.snapshot() ?? null);
+        this.callbacks.onTandemState?.(this.tandem?.snapshot() ?? null);
         return;
       }
       this.clearRetryTimers();
@@ -1460,6 +1508,7 @@ export class MultiplayerManager {
       this.localPeerId = id;
       this.race = new RaceHost();
       this.chameleon = new ChameleonHost();
+      this.tandem = new TandemHost();
       if (this.usesCustomCode) saveCustomRoomCode(code);
       this.players = [
         {
@@ -1635,6 +1684,12 @@ export class MultiplayerManager {
       if (!this.raceLimit.allow(senderId)) return;
       const error = this.race.action(senderId, false, msg.action, this.players, performance.now());
       if (error) conn.send({ type: 'race_error', error } satisfies WireMessage);
+    } else if (msg.type === 'tandem_action') {
+      if (!this.tandem || !this.players.some((p) => p.peerId === senderId && !p.isHost)) return;
+      if (!this.raceLimit.allow(senderId)) return;
+      const error = this.tandem.action(senderId, msg.action, this.players, performance.now());
+      if (error) conn.send({ type: 'tandem_error', error } satisfies WireMessage);
+      this.flushTandem();
     } else if (msg.type === 'chameleon_action') {
       if (!this.chameleon || !this.players.some((p) => p.peerId === senderId && !p.isHost)) return;
       const error = this.chameleon.action(senderId, msg.action, this.players, performance.now());
@@ -2009,6 +2064,16 @@ export class MultiplayerManager {
       this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
       if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;
       this.callbacks.onRaceState?.(state);
+    } else if (msg.type === 'tandem_error') {
+      const error = sanitizeChatText(msg.error);
+      if (error) this.callbacks.onTandemError?.(error);
+    } else if (msg.type === 'tandem_state') {
+      const state = readTandemState(msg.state);
+      if (!state) return this.callbacks.onTandemState?.(null);
+      if (!Number.isFinite(msg.hostNow) || Math.abs(state.at - msg.hostNow) > 200_000) return;
+      this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
+      state.at += this.raceClockOffset;
+      this.callbacks.onTandemState?.(state);
     } else if (msg.type === 'lift_state') {
       this.callbacks.onLiftState(msg);
     } else if (msg.type === 'chat') {

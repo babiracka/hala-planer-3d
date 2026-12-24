@@ -19,8 +19,9 @@
  * 8: rally stages (staggered start, splits, penalties). 9: the same for crews with a co-driver.
  * 10: rallies of several stages with a service.
  * 11: rounds of "Kameleon" (src/chameleon/engine.ts), the server is their referee too.
+ * 12: drift in a pair (src/tandem/engine.ts), again with the server as the referee.
  */
-export const ROOM_PROTO = 11;
+export const ROOM_PROTO = 12;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

@@ -3,6 +3,8 @@ import type { WebSocket } from 'ws';
 import { ChameleonHost } from '../../src/chameleon/engine';
 import type { ChameleonState } from '../../src/chameleon/types';
 import { RaceHost } from '../../src/race/engine';
+import { TandemHost } from '../../src/tandem/engine';
+import type { TandemState } from '../../src/tandem/types';
 import { firstFreeSeat, sanitizeRide } from '../../src/utils/carSeats';
 import { createRateLimiter, sanitizeChatText } from '../../src/utils/chat';
 import { isNewerDamage, type DamageStamp } from '../../src/utils/damageStamp';
@@ -75,6 +77,8 @@ interface Player {
   raceSent: string;
   /** The same of the round of "Kameleon": states are replaced, never changed. undefined = send whatever there is */
   chameleonSent: ChameleonState | null | undefined;
+  /** And of the drift in a pair */
+  tandemSent: TandemState | null | undefined;
 }
 
 /** The newest position of a car, waiting for the referee */
@@ -112,6 +116,7 @@ export class Room {
   /** Everything about races runs on performance.now(), which the players translate to their own clocks */
   private race = new RaceHost();
   private chameleon = new ChameleonHost();
+  private tandem = new TandemHost();
   private raceLimit = createRateLimiter(8, 2000);
   private raceSamples = new Map<string, RaceSample>();
   private raceUpdatedAt = -Infinity;
@@ -212,7 +217,7 @@ export class Room {
       isHost: false,
       slot: this.freeSlot(),
     };
-    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0, raceSent: '', chameleonSent: undefined };
+    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0, raceSent: '', chameleonSent: undefined, tandemSent: undefined };
     // Back after a restart of the server: in the same car, unless somebody was quicker
     const ride = sanitizeRide(req.ride);
     if (isId(req.carId) && !this.driverOf(req.carId)) info.carId = req.carId;
@@ -301,8 +306,10 @@ export class Room {
     // Also when there is none: it may have been cancelled during the break
     p.raceSent = '';
     p.chameleonSent = undefined;
+    p.tandemSent = undefined;
     this.flushRace(performance.now(), true);
     this.flushChameleon(performance.now());
+    this.flushTandem(performance.now());
     // One by one after a break: a snapshot would undo what this player is about to send again
     const cars = Array.from(this.damage.values(), (d) => ({ ...d, impact: undefined }));
     if (back) for (const data of cars) this.sendTo(p, { type: 'car_damage', data });
@@ -364,6 +371,14 @@ export class Room {
         const error = this.chameleon.action(peerId, msg.action, this.infos(), now);
         if (error) this.sendTo(p, { type: 'chameleon_error', error });
         this.flushChameleon(now);
+        break;
+      }
+      case 'tandem_action': {
+        if (!this.raceLimit.allow(peerId)) break;
+        const now = performance.now();
+        const error = this.tandem.action(peerId, msg.action, this.infos(), now);
+        if (error) this.sendTo(p, { type: 'tandem_error', error });
+        this.flushTandem(now);
         break;
       }
       case 'car_damage': {
@@ -550,6 +565,7 @@ export class Room {
     this.judgeSamples();
     this.flushRace(now);
     this.flushChameleon(now);
+    this.flushTandem(now);
     const online = new Map(this.players.filter((p) => p.ws).map((p) => [p.info.peerId, p]));
     this.relay.flush(now, online.keys(), (to, bytes) => {
       const p = online.get(to)!;
@@ -597,6 +613,16 @@ export class Room {
       if (!p.ws || p.chameleonSent === state || ((p.sent - p.acked) & 0xffff) > MAX_IN_FLIGHT) continue;
       this.sendTo(p, { type: 'chameleon_state', state, hostNow: now });
       p.chameleonSent = state;
+    }
+  }
+
+  private flushTandem(now: number): void {
+    this.tandem.tick(this.infos(), now);
+    const state = this.tandem.snapshot();
+    for (const p of this.players) {
+      if (!p.ws || p.tandemSent === state || ((p.sent - p.acked) & 0xffff) > MAX_IN_FLIGHT) continue;
+      this.sendTo(p, { type: 'tandem_state', state, hostNow: now });
+      p.tandemSent = state;
     }
   }
 
