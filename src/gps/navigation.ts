@@ -58,6 +58,18 @@ export function clearGpsGoal() {
   listeners.forEach((notify) => notify());
 }
 
+/** Are the streets of the city here yet? */
+export const hasStreets = (): boolean => city.length > 0;
+
+/** The way by the streets between two places, whatever the pin says; [] = none, or the streets are not here yet */
+export function streetsBetween(from: Position, to: Position): Position[] {
+  if (!city.length) return [];
+  roads ??= buildRoads(city, carriageways);
+  // The network keeps the way to one goal at a time: that to the pin is worked out again
+  route = undefined;
+  return roads(to, true)(from);
+}
+
 export function gpsCode(p: Position) {
   return `GPS ${p.x.toFixed(1)} ${p.z.toFixed(1)}`;
 }

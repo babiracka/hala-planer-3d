@@ -16,6 +16,7 @@ import { getPaintBayCarId } from './paintContainer';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
 import { canOpenTravel } from '../travel/travel';
+import { canRaceTram } from '../tramrace/tramStore';
 import { isWheelDevice, looksLikeWheel, refresh, releaseWheel, stepWheels, type WheelPress } from './wheel';
 
 /**
@@ -224,6 +225,7 @@ function keyFor(b: number, c: PadContext): string | null {
     switch (b) {
       case X: return 'KeyC';
       case MENU: return 'KeyL';
+      case L3: return canRaceTram() ? 'Digit5' : null;
       case RB: requestShift(1); return null;
       case LB: requestShift(-1); return null;
       case UP:

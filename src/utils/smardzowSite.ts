@@ -1,5 +1,4 @@
 import type { WallBox2D } from './geometry';
-import { HALINA_CLEAR_BOX } from './halina';
 import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, TOR_KRZYWA_OBSTACLES } from './raceTrack';
 
 /**
@@ -251,7 +250,7 @@ const SCRUB_SHADES = ['#5b6b3a', '#4f6232', '#66713f', '#56663a'];
 const OWN_BUILDING_BOX = { xMin: -4.0, xMax: 25.0, zMin: -62.0, zMax: 30.5 };
 
 function clearOfStructures(x: number, z: number, margin: number): boolean {
-  const boxes = [...SITE_BUILDINGS, OWN_BUILDING_BOX, HALINA_CLEAR_BOX];
+  const boxes = [...SITE_BUILDINGS, OWN_BUILDING_BOX];
   for (const b of boxes) {
     if (x > b.xMin - margin && x < b.xMax + margin && z > b.zMin - margin && z < b.zMax + margin) return false;
   }

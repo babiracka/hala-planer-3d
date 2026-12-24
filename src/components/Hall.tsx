@@ -571,7 +571,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
         onBackgroundClick={onBackgroundClick}
       />
 
-      {/* Second workshop building: old hall "Halina" on the shared yard */}
+      {/* Second workshop building: old hall "Halina", at its own address in the city */}
       <HalinaHall
         showLabels={showLabels}
         gateOpen={gateOpen}
