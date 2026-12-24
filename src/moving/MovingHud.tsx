@@ -5,8 +5,9 @@ import { useWallet, zl } from '../economy/wallet';
 import { usePadHints } from '../utils/gamepad';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
+import { TRAILERS } from '../utils/trailerTypes';
 import {
-  cancelMoving, closeResult, doMovingAction, payText, startMoving, stepMoving, toggleStrap, useMoving, type MovingView, type Result,
+  cancelMoving, closeResult, doMovingAction, payText, repack, startMoving, stepMoving, toggleStrap, useMoving, type MovingView, type Result,
 } from './moving';
 import './moving.css';
 
@@ -15,7 +16,7 @@ const RESULT_MS = 16_000;
 const km = (m: number): string => `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 const gripText = (g: number): string => (g < 0.88 ? 'chybotliwe' : g < 1.15 ? 'tak sobie' : 'stoi pewnie');
 
-const PackPanel: React.FC<{ pack: NonNullable<MovingView['packing']>; touch: boolean }> = ({ pack, touch }) => {
+const PackPanel: React.FC<{ pack: NonNullable<MovingView['packing']>; touch: boolean; onTrailer: (type: number) => void }> = ({ pack, touch, onTrailer }) => {
   const { on } = useWallet();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,6 +51,16 @@ const PackPanel: React.FC<{ pack: NonNullable<MovingView['packing']>; touch: boo
         <h2>Przeprowadzka: {pack.to}</h2>
         <p>{km(pack.metres)} w linii prostej{on && <> · do <strong>{zl(pack.pay)}</strong>, jeśli wszystko dojedzie całe</>}</p>
       </header>
+      <div className="moving-trailers" role="group" aria-label="Przyczepa">
+        {TRAILERS.map((t, i) => (
+          <button key={t.name} type="button" aria-pressed={i === pack.trailer} onClick={() => {
+            if (i === pack.trailer) return;
+            onTrailer(i);
+            repack(i);
+          }}>{t.name}</button>
+        ))}
+      </div>
+      <p>{TRAILERS[pack.trailer].about[0].toUpperCase() + TRAILERS[pack.trailer].about.slice(1)}{on && <> · stawka {Math.round(TRAILERS[pack.trailer].pay * 100)}%</>}</p>
       <p className="moving-straps">Wybierz, co przypinasz. Wolne pasy: <strong>{pack.left} z {pack.straps}</strong></p>
       <div className="moving-items">
         {pack.items.map((it, i) => (
@@ -61,7 +72,7 @@ const PackPanel: React.FC<{ pack: NonNullable<MovingView['packing']>; touch: boo
       </div>
       <footer>
         <button type="button" className="moving-go" onClick={startMoving}>Ruszamy</button>
-        <button type="button" onClick={cancelMoving}>Zrezygnuj</button>
+        <button type="button" onClick={cancelMoving}>Bez zlecenia</button>
       </footer>
       {!touch && <p className="moving-keys">Strzałki wybierają, Enter zatwierdza</p>}
     </div>,
@@ -90,7 +101,7 @@ const ResultCard: React.FC<{ result: Result; keyLabel: string | null }> = ({ res
 };
 
 /** The offer by the trailer, the packing list, how the load is doing, and the bill */
-export const MovingHud: React.FC<{ active: boolean; touch: boolean }> = ({ active, touch }) => {
+export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (type: number) => void }> = ({ active, touch, onTrailer }) => {
   const { action, packing, job, result } = useMoving();
   const pad = usePadHints();
   const keyLabel = touch ? null : pad ? '✚→' : '5';
@@ -114,7 +125,7 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean }> = ({ activ
   }, [active, result]);
 
   if (!active) return null;
-  if (packing) return <PackPanel pack={packing} touch={touch} />;
+  if (packing) return <PackPanel pack={packing} touch={touch} onTrailer={onTrailer} />;
   if (result) return <ResultCard result={result} keyLabel={keyLabel} />;
   if (!job && !action) return null;
   return (
@@ -122,7 +133,7 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean }> = ({ activ
       {job && (
         <div className="moving-job">
           <PackageOpen size={16} aria-hidden />
-          <span><strong>{job.to}</strong> na lawecie {job.deck}/{job.all}
+          <span><strong>{job.to}</strong> na przyczepie {job.deck}/{job.all}
             {job.road > 0 && <b className="lost"> · na drodze {job.road}</b>}
             {job.carried > 0 && <> · niesione {job.carried}</>}
           </span>

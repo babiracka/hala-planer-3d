@@ -2000,7 +2000,7 @@ export function App() {
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
         />
-        <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} />
+        <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={mpLocalPeerId} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />

@@ -10,6 +10,7 @@ import { registerMapPlace } from '../utils/mapLayers';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { remotePlayerPosesRef } from '../utils/playerPresence';
 import { rig, trailerPoint, wrapAngle } from '../utils/trailer';
+import { TRAILERS } from '../utils/trailerTypes';
 import {
   DESTINATIONS, drawCargo, drawDestination, farePay, layOut, MOVABLES, payFor, strapsFor, type Destination, type Place,
 } from './cargo';
@@ -50,6 +51,8 @@ export interface Job {
   /** Null = us */
   holder: string | null;
   to: number;
+  /** Index in TRAILERS */
+  trailer: number;
   /** Straight from where it began (m) */
   metres: number;
   /** Who helped: a bit for each roster slot */
@@ -104,7 +107,7 @@ function tell(): void {
   sentAt = performance.now();
   if (!job || packing || !isMine() || sentAt < settledAt) return;
   send?.({
-    op: 'mv', j: [job.id, job.turn, job.to, Math.round(job.metres), job.crew],
+    op: 'mv', j: [job.id, job.turn, job.to, Math.round(job.metres), job.crew, job.trailer],
     i: job.items.map((it) => {
       const row = [it.kind, it.strapped ? 1 : 0, WHERE.indexOf(it.where), it.falls, Math.floor(it.loose * 9)];
       if (it.where === 'road') row.push(Math.round(it.x * 10) / 10, Math.round(it.z * 10) / 10, cm(it.y), cm(it.yaw));
@@ -133,12 +136,12 @@ function readItem(raw: unknown): Item | null {
 }
 function readJob(m: Record<string, unknown>, holder: string): Job | null {
   if (!Array.isArray(m.j) || !Array.isArray(m.i) || m.i.length < 1 || m.i.length > 8) return null;
-  const [id, turn, to, metres, crew] = m.j as unknown[];
+  const [id, turn, to, metres, crew, trailer] = m.j as unknown[];
   if (typeof id !== 'string' || id.length > 20 || !whole(turn, 0, 1e6) || !whole(to, 0, DESTINATIONS.length - 1)) return null;
-  if (!num(metres, 0, 1e6) || !whole(crew, 0, 2 ** 31 - 1)) return null;
+  if (!num(metres, 0, 1e6) || !whole(crew, 0, 2 ** 31 - 1) || !whole(trailer, 0, TRAILERS.length - 1)) return null;
   const items = m.i.map(readItem);
   if (items.some((it) => it === null)) return null;
-  return { id, turn, holder, to, metres, crew, items: items as Item[] };
+  return { id, turn, holder, to, trailer, metres, crew, items: items as Item[] };
 }
 
 /** Is what another player says about the job to be believed over what we have? */
@@ -161,7 +164,7 @@ export function onMovingMessage(peerId: string, raw: unknown): void {
     else if (!job) showCityNotice(`Przeprowadzka: ${DESTINATIONS[next.to].name}. Możesz pomóc!`);
     const kinds = next.items.map((it) => it.kind);
     if (job?.id !== next.id || kinds.join() !== job.items.map((it) => it.kind).join()) {
-      const at = layOut(kinds);
+      const at = layOut(kinds, next.trailer);
       if (!at) return;
       places = at;
     }
@@ -205,14 +208,20 @@ function drop(): void {
 
 export function openPacking(): void {
   if (job || view.action?.id !== 'offer') return;
-  const kinds = drawCargo();
-  const to = drawDestination();
-  places = layOut(kinds)!;
+  pack(rig.type, drawDestination());
+}
+/** Another trailer, still by the hall: other things to move, to the same place */
+export function repack(trailer: number): void {
+  if (job && packing) pack(trailer, job.to);
+}
+function pack(trailer: number, to: number): void {
+  const kinds = drawCargo(trailer);
+  places = layOut(kinds, trailer)!;
   result = null;
   packing = true;
   rig.cargo = true;
   job = {
-    id: Math.random().toString(36).slice(2, 10), turn: 0, holder: null, to,
+    id: Math.random().toString(36).slice(2, 10), turn: 0, holder: null, to, trailer,
     metres: Math.hypot(DESTINATIONS[to].x - rig.x, DESTINATIONS[to].z - rig.z), crew: 1 << mySlot(),
     items: kinds.map((kind) => ({ kind, strapped: false, where: 'deck', falls: 0, loose: 0, x: 0, y: 0, z: 0, yaw: 0, by: 0 })),
   };
@@ -248,7 +257,7 @@ export function cancelMoving(): void {
 function settle(falls: Array<number | null>, crew: number, of: number): void {
   if (!job) return;
   const kinds = job.items.map((it) => it.kind);
-  const pay = payFor(kinds, falls, job.metres);
+  const pay = payFor(kinds, falls, job.metres, job.trailer);
   const helped = (crew & (1 << mySlot())) !== 0;
   const mine = helped ? Math.round(pay / of) : 0;
   result = helped
@@ -324,7 +333,7 @@ export interface Action {
 }
 export interface MovingView {
   action: Action | null;
-  packing: { to: string; metres: number; pay: number; straps: number; left: number; items: Array<{ name: string; strapped: boolean; grip: number }> } | null;
+  packing: { to: string; trailer: number; metres: number; pay: number; straps: number; left: number; items: Array<{ name: string; strapped: boolean; grip: number }> } | null;
   job: {
     to: string; deck: number; road: number; carried: number; all: number;
     /** We drive the trailer: what is about to go */
@@ -362,7 +371,7 @@ function findAction(): Action | null {
   const still = trailerSpeed() < STANDS;
   if (!job) {
     if (toTrailer > OFFER_REACH + (me.driving ? 1.5 : 0) || !still || me.speed > STANDS || rig.load || rig.guest || !isOnSite(rig.x, rig.z)) return null;
-    return { id: 'offer', text: 'Przeprowadzka: weź zlecenie', near: true };
+    return { id: 'offer', text: 'Przeprowadzki i przyczepy', near: true };
   }
   if (packing) return null;
   const how = me.driving ? 'car' : 'foot';
@@ -383,12 +392,12 @@ function findAction(): Action | null {
     }
     if (own.length && toTrailer < LOAD_REACH[how] && still) {
       target = own[0];
-      return { id: 'load', text: `Odłóż na lawetę: ${MOVABLES[job.items[target].kind].name}`, near: true };
+      return { id: 'load', text: `Odłóż na przyczepę: ${MOVABLES[job.items[target].kind].name}`, near: true };
     }
     if (at >= 0 && reach < TAKE_REACH[how] + (me.towing ? 1 : 0)) {
       target = at;
       const { name } = MOVABLES[job.items[at].kind];
-      if (me.towing || toTrailer < LOAD_REACH[how]) return { id: 'load', text: `Wrzuć na lawetę: ${name}`, near: true };
+      if (me.towing || toTrailer < LOAD_REACH[how]) return { id: 'load', text: `Wrzuć na przyczepę: ${name}`, near: true };
       if (own.length < HANDS[how]) return { id: 'take', text: `${me.driving ? 'Weź na dach' : 'Podnieś'}: ${name}`, near: true };
       return null;
     }
@@ -425,7 +434,7 @@ function refresh(): void {
   const next: MovingView = {
     action: findAction(),
     packing: job && packing ? {
-      to: DESTINATIONS[job.to].name, metres: job.metres, pay: farePay(job.metres), straps: strapsFor(items.length), left: strapsLeft(),
+      to: DESTINATIONS[job.to].name, trailer: job.trailer, metres: job.metres, pay: farePay(job.metres, job.trailer), straps: strapsFor(items.length), left: strapsLeft(),
       items: items.map((it) => ({ name: MOVABLES[it.kind].name, strapped: it.strapped, grip: MOVABLES[it.kind].grip })),
     } : null,
     job: job && !packing ? {
@@ -540,11 +549,12 @@ export function stepRide(delta: number): void {
 
 /** `side`: which way the trailer is being pulled, to the left > 0. Things go the other way */
 export function shakeLoad(shake: number, side: number): void {
+  const hold = TRAILERS[job?.trailer ?? 0].hold;
   let fell = false;
   job?.items.forEach((it, i) => {
     if (it.where !== 'deck') return;
     // Not all at the same moment
-    it.loose += (shake * (0.7 + Math.random() * 0.6)) / (MOVABLES[it.kind].grip * (it.strapped ? STRAP : 1));
+    it.loose += (shake * (0.7 + Math.random() * 0.6)) / (MOVABLES[it.kind].grip * (it.strapped ? STRAP : 1) * hold);
     if (it.loose < 1) return;
     fallOff(it, places[i], Math.abs(side) > 0.12 ? -Math.sign(side) : Math.sign(places[i].x) || (Math.random() < 0.5 ? -1 : 1));
     fell = true;
@@ -556,12 +566,13 @@ export function shakeLoad(shake: number, side: number): void {
 
 const isBlocked = (x: number, z: number): boolean => !isOnSite(x, z) && (isCityBuilding(x, z) || isCityWater(x, z) || hitsCityWall(x, z, 0, 1, 1));
 function fallOff(it: Item, at: Place, side: number): void {
-  const from = trailerPoint(at.x, at.z);
+  const { closed, l } = TRAILERS[job?.trailer ?? 0];
+  const from = trailerPoint(at.x, closed ? -l / 2 - 0.9 : at.z);
   const [ox, oz] = [Math.cos(rig.yaw), -Math.sin(rig.yaw)];
   const t = 0.35;
   const [mx, mz] = [from.x + ride.vx * t, from.z + ride.vz * t];
   // Off that side, else off the other one, else right behind: never into a house or the river
-  const spots = [1.9 + Math.random() * 0.8, 1.6, -1.6, 0].map((d) => [mx + ox * side * d, mz + oz * side * d]);
+  const spots = (closed ? [0.4, 0] : [1.9 + Math.random() * 0.8, 1.6, -1.6, 0]).map((d) => [mx + ox * side * d, mz + oz * side * d]);
   const [x, z] = spots.find(([px, pz]) => !isBlocked(px, pz)) ?? [from.x, from.z];
   Object.assign(it, { where: 'road', strapped: false, loose: 0, falls: it.falls + 1, x, z, y: getGroundY(x, z, rig.y), yaw: wrapAngle(rig.yaw + Math.random() * 2 - 1) });
   playKnockdownSound(x, z, Math.min(1, 0.4 + MOVABLES[it.kind].grip * 0.4), 0.25);
@@ -578,7 +589,7 @@ function leaveBehind(from: { x: number; z: number }): void {
     const [x, z] = [from.x + Math.cos(a) * 1.8, from.z + Math.sin(a) * 1.8];
     Object.assign(it, { where: 'road', strapped: false, loose: 0, x, z, y: getGroundY(x, z), yaw: a });
   });
-  if (n) showCityNotice('Laweta przeniesiona, meble zostały na ulicy');
+  if (n) showCityNotice('Przyczepa przeniesiona, meble zostały na ulicy');
   tell();
 }
 

@@ -49,7 +49,7 @@ import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
-  takeTrailerAction, TRAILER_L, TRAILER_W, wrapAngle, type Pose2D, type TrailerPatch,
+  takeTrailerAction, trailerType, wrapAngle, type Pose2D, type TrailerPatch,
 } from '../utils/trailer';
 import { autopilotBlock, stepWithTrailer, towedSpec, updateTrailerHud } from '../utils/trailerDriving';
 import { TrailerRig } from './objects/TrailerRig';
@@ -929,7 +929,7 @@ const WalkthroughController: React.FC<{
     const withRoom = car && rig.hitch === car.id
       ? free.filter((s) => {
           const t = poseBehind(car.kind, s, 0);
-          return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+          return isFree(t.x, t.z, t.rotY, trailerType().w, trailerType().l);
         })
       : [];
     return withRoom[skip] ?? withRoom[0] ?? free[skip] ?? free[0] ?? POZNAN_RETURN_SPOTS[0];
@@ -1008,7 +1008,7 @@ const WalkthroughController: React.FC<{
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
         if (rig.hitch !== car.id) return true;
         const t = poseBehind(car.kind, { x, z, rotY }, 0);
-        return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
+        return isFree(t.x, t.z, t.rotY, trailerType().w, trailerType().l);
       };
       const spot = to.home || (isPositionInsideHall(to.x, to.z) && isOnSite(to.x, to.z)) ? findHomeSpot(car, to.skip)
         : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
@@ -1162,7 +1162,7 @@ const WalkthroughController: React.FC<{
     const c = Math.cos(rotY);
     const s = Math.sin(rotY);
     // On the trailer: past the edge of its deck
-    const reach = (Math.max(spec.width, isOverDeck(x, z, rotY) ? TRAILER_W : 0) / 2 + 0.72) * side;
+    const reach = (Math.max(spec.width, isOverDeck(x, z, rotY) ? trailerType().w : 0) / 2 + 0.72) * side;
     const candidates: Array<[number, number]> = [
       [x + reach * c, z - reach * s],
       [x - reach * c, z + reach * s],

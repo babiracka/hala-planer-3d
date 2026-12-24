@@ -7,13 +7,14 @@ import { getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { requestShadowMapUpdate } from '../utils/renderControl';
-import { DECK_PROFILE, rig, trailerPoint } from '../utils/trailer';
+import { rig, trailerType, trailerPoint } from '../utils/trailer';
 import { MOVABLES, type Place } from './cargo';
 import { getJob, getPlaces, peerInSlot, setMe, stepRide, useMoving, type Item } from './moving';
 
 /** The furniture: on the trailer, falling off it, on the road and with whoever carries it */
 
 const deckY = (z: number): number => {
+  const DECK_PROFILE = trailerType().profile;
   const i = Math.max(1, DECK_PROFILE.findIndex(([at]) => at >= z));
   const [[z0, y0], [z1, y1]] = [DECK_PROFILE[i - 1], DECK_PROFILE[i]];
   return z > z1 ? y1 : y0 + ((y1 - y0) * (z - z0)) / (z1 - z0);

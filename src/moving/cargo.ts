@@ -1,4 +1,5 @@
 import { CATALOG, type ObjectKind } from '../types';
+import { TRAILERS } from '../utils/trailerTypes';
 
 /** What gets moved, where to, and where each thing stands on the trailer. A leaf module: numbers only */
 
@@ -45,10 +46,6 @@ export const DESTINATIONS: readonly Destination[] = [
   { name: 'Tarczyński Arena', x: -11564, z: 9597 },
 ];
 
-/** Between the mudguards, from the front of the deck to its rear edge (m) */
-const DECK_W = 2.1;
-const DECK_FRONT = 2.65;
-const DECK_L = 5.25;
 const GAP = 0.06;
 
 export interface Place {
@@ -63,13 +60,15 @@ export interface Place {
 }
 
 /** Same answer for every player: a wide thing takes a row to itself, two narrow ones share it. Null when it does not all fit */
-export function layOut(kinds: readonly number[]): Place[] | null {
+export function layOut(kinds: readonly number[], trailer: number): Place[] | null {
+  const { w: DECK_W, l: DECK_L, front } = TRAILERS[trailer].deck;
   const boxes = kinds.map((k, i) => {
     const { width, length, height } = CATALOG[MOVABLES[k].kind];
     const half = DECK_W / 2;
-    const turned = width > half && length <= half && width <= 1.7;
+    const turned = width > DECK_W || (width > half && length <= half && width <= 1.7);
     return { i, turned, w: turned ? length : width, l: turned ? width : length, h: height };
   });
+  if (boxes.some((b) => b.w > DECK_W)) return null;
   const rows: Array<typeof boxes> = boxes.filter((b) => b.w > DECK_W / 2).map((b) => [b]);
   const narrow = boxes.filter((b) => b.w <= DECK_W / 2).sort((a, b) => b.l - a.l || a.i - b.i);
   for (let i = 0; i < narrow.length; i += 2) rows.push(narrow.slice(i, i + 2));
@@ -77,7 +76,7 @@ export function layOut(kinds: readonly number[]): Place[] | null {
   const total = lengths.reduce((a, b) => a + b + GAP, 0);
   if (total > DECK_L) return null;
   const out: Place[] = [];
-  let z = DECK_FRONT;
+  let z = front;
   rows.forEach((row, r) => {
     row.forEach(({ i, turned, w, l, h }, side) => {
       const x = row.length === 1 ? 0 : (side ? -1 : 1) * (w / 2 + (DECK_W / 2 - w) / 2);
@@ -94,16 +93,18 @@ const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list
 const SOFA = 0;
 /** The sofa takes more than half of the deck: left to chance alone it would hardly ever come */
 const SOFA_CHANCE = 0.4;
+const SOFA_DECK = 4.5;
 
-/** 5 to 8 different things that fit */
-export function drawCargo(): number[] {
-  const sofa = Math.random() < SOFA_CHANCE;
-  let n = sofa ? 5 : 5 + Math.floor(Math.random() * 4);
+/** Different things that fit, 5 to 8 on a big trailer */
+export function drawCargo(trailer: number): number[] {
+  const { items: [least, most], deck } = TRAILERS[trailer];
+  const sofa = deck.l > SOFA_DECK && Math.random() < SOFA_CHANCE;
+  let n = sofa ? least : least + Math.floor(Math.random() * (most - least + 1));
   for (let t = 1; ; t++) {
-    if (t % 200 === 0) n = Math.max(5, n - 1);
+    if (t % 200 === 0) n = Math.max(least, n - 1);
     const left = MOVABLES.map((_, i) => i).filter((i) => i !== SOFA);
     const kinds = Array.from({ length: n }, (_, i) => (sofa && i === 0 ? SOFA : left.splice(Math.floor(Math.random() * left.length), 1)[0]));
-    if (layOut(kinds)) return kinds;
+    if (layOut(kinds, trailer)) return kinds;
   }
 }
 export const drawDestination = (): number => DESTINATIONS.indexOf(pick(DESTINATIONS));
@@ -117,11 +118,11 @@ const BRUISE = 0.35;
 const LEAST = 0.2;
 
 /** For everything in one piece (zł) */
-export const farePay = (metres: number): number => Math.round((CALL_OUT + metres * PER_METRE) / 10) * 10;
+export const farePay = (metres: number, trailer: number): number => Math.round(((CALL_OUT + metres * PER_METRE) * TRAILERS[trailer].pay) / 10) * 10;
 /** `falls` null = never got there */
 export const shareOf = (falls: number | null): number => (falls === null ? 0 : Math.max(LEAST, 1 - BRUISE * falls));
-export function payFor(kinds: readonly number[], falls: ReadonlyArray<number | null>, metres: number): number {
+export function payFor(kinds: readonly number[], falls: ReadonlyArray<number | null>, metres: number, trailer: number): number {
   const all = kinds.reduce((sum, k) => sum + MOVABLES[k].worth, 0);
   const got = kinds.reduce((sum, k, i) => sum + MOVABLES[k].worth * shareOf(falls[i]), 0);
-  return Math.round((farePay(metres) * got) / all);
+  return Math.round((farePay(metres, trailer) * got) / all);
 }

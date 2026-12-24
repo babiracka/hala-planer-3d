@@ -112,6 +112,8 @@ export interface TrailerState {
   x: number;
   z: number;
   rotY: number;
+  /** Index in TRAILERS (utils/trailerTypes.ts), absent = the car trailer */
+  type?: number;
   /** Grows with every change: the newest version wins when edits of two players meet */
   rev: number;
 }

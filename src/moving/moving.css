@@ -72,6 +72,9 @@
 .moving-pack .moving-straps { margin: 12px 0 8px; color: #fdba74; }
 .moving-pack button, .moving-result button { border: 0; border-radius: 10px; background: #35302d; color: #fff; font: inherit; cursor: pointer; }
 .moving-pack button:focus-visible, .moving-result button:focus-visible { outline: 3px solid #fdba74; outline-offset: 1px; }
+.moving-trailers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 12px; }
+.moving-trailers button { min-height: 44px; padding: 0 2px; font-size: 13px; font-weight: 700; }
+.moving-trailers button[aria-pressed='true'] { background: #e7e5e4; color: #1c1917; }
 .moving-items { display: grid; gap: 5px; }
 .moving-items button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 12px; text-align: left; }
 .moving-items button[aria-pressed='true'] { background: #9a3412; }
