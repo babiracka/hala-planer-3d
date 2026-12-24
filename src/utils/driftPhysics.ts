@@ -925,6 +925,31 @@ const REVERSE_ACCEL = 4.2;
 const BRAKE_CUTS_PULL = 0.85;
 /** Below this speed (m/s) the engine keeps its full pull against the brakes: burnout on the spot */
 const BURNOUT_SPEED = 1.5;
+/**
+ * One grip budget for braking and cornering (friction ellipse). Squared share of the cornering grip that full braking
+ * takes from each axle: the front gives up more, so the car pushes wide instead of spinning round
+ */
+const BRAKE_TAKES_FRONT = 0.75;
+const BRAKE_TAKES_REAR = 0.6;
+/** ...and squared share of the braking force that tyres cornering at their limit have no grip for */
+const CORNER_TAKES_BRAKE = 0.45;
+/**
+ * Engine braking goes through the driven wheels only: the most one axle can hold back (m/s^2 at full grip), and how much
+ * of its cornering grip that takes. Lifting off in a corner tucks a rear-driven car in and pushes a front-driven one wide
+ */
+const COAST_LIMIT = 8.6;
+const COAST_TAKES_SIDE = 1.4;
+/** ...and never more than this (squared share): a downshift or snow must not spin a car steered with keys */
+const COAST_TAKES_MAX = 0.2;
+/**
+ * Breakaway: a tyre pushed past its best angle grips a little less, so the limit can be felt. In multiples of
+ * angle x stiffness; the steering assist holds the front tyres right where it starts (ASSIST_PEAK)
+ */
+const BREAK_FROM = 2.1;
+const BREAK_FULL = 4.5;
+const BREAK_FRONT = 0.14;
+/** The rear only when it slides without wheelspin: spinning wheels have paid already, and power slides stay as they are */
+const BREAK_REAR = 0.1;
 /** Longest distance the car may move between two collision tests (m) */
 const MAX_STEP_DIST = 0.25;
 
@@ -1101,6 +1126,21 @@ function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
   sc.brakeLong *= roughLoss > 0 && sc.roughness < PAVED_ROUGHNESS ? 1 - roughLoss * rough * ROUGH_BRAKE_SHARE : k;
 }
 
+/** Tyres gain a little less than the load they get, and lose a little less than it loses */
+const LOAD_EXPONENT = 0.85;
+
+/** Over a crest the car gets light and the tyres hold less, in a dip they hold more */
+function applyRoadLoad(sc: SurfaceContact, load: number): void {
+  if (Math.abs(load - 1) < 0.01) return;
+  const k = load ** LOAD_EXPONENT;
+  sc.frontLat *= k;
+  sc.rearLat *= k;
+  sc.frontLong *= k;
+  sc.rearLong *= k;
+  for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
+  sc.brakeLong *= k;
+}
+
 /** Cornering grip of an axle with 0, 1 or 2 flat tyres; the rear loses more, so the tail swings out easily */
 const FLAT_FRONT_LAT = [1, 0.62, 0.38];
 const FLAT_REAR_LAT = [1, 0.55, 0.34];
@@ -1164,6 +1204,11 @@ function surfaceDrag(
 function smoothstep(from: number, to: number, v: number): number {
   const t = clamp((v - from) / (to - from), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+/** Share of the grip left once a tyre is past its best angle */
+function breakaway(stiffSlip: number, drop: number): number {
+  return 1 - drop * smoothstep(BREAK_FROM, BREAK_FULL, Math.abs(stiffSlip));
 }
 
 /** Signed slip angle (rad): direction of travel relative to the nose, + = towards the car's left */
@@ -1242,6 +1287,7 @@ export function stepDriftPhysics(
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec, driftSpec);
   if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
+  applyRoadLoad(sc, ds.gLoad);
   applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
@@ -1351,7 +1397,17 @@ export function stepDriftPhysics(
     let aFwd = 0;
     let isBraking = false;
     let pull = 0;
+    // Cornering grip left on each axle by engine braking
+    let coastFront = 1;
+    let coastRear = 1;
     const surfaceBrakeGrip = Math.min(1, sc.brakeLong);
+    const vDenom = Math.max(Math.abs(vFwd), 2.0);
+    const slipFront = ds.steer + sc.flatSteer - Math.atan2(vLat + omega * lf, vDenom);
+    const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
+    // Share of their cornering grip the tyres are using right now: the brakes get what is left
+    const useFront = Math.tanh(driftSpec.frontStiffness * sc.frontStiff * slipFront);
+    const useRear = Math.tanh(driftSpec.rearStiffness * sc.rearStiff * slipRear);
+    const pedalGrip = surfaceBrakeGrip * Math.sqrt(1 - CORNER_TAKES_BRAKE * 0.5 * (useFront * useFront + useRear * useRear));
     // Brake pedal together with the gas: the brakes work on their own, below, after the engine
     const bothPedals = input.throttle > 0 && input.brakeRev > 0 && !(drive.manual && drive.gear === 0);
     // The kick is a low-speed trick: fades out above the torque curve, so Shift is no permanent nitro
@@ -1385,7 +1441,7 @@ export function stepDriftPhysics(
     } else if (input.brakeRev) {
       if (vFwd > 0.25) {
         // Service brakes (all 4 wheels), limited by surface grip
-        aFwd = -driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
+        aFwd = -driftSpec.brakeDecel * pedalGrip * input.brakeRev;
         isBraking = true;
       } else if (drive.manual || drive.dead) {
         // Manual: S never reverses, it brakes a rolling-back car and holds a standing one
@@ -1403,14 +1459,20 @@ export function stepDriftPhysics(
     } else {
       // Engine braking + rolling resistance
       if (Math.abs(vFwd) > 0.05) {
-        aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd)) * drive.engineBrake;
+        const wanted = (2.0 + 0.05 * Math.abs(vFwd)) * drive.engineBrake;
+        const toFront = driftSpec.drivetrain === 'FWD' ? 1 : driftSpec.drivetrain === 'AWD' ? 0.5 : 0;
+        // On snow or loose ground the driven wheels cannot hold the car back that hard
+        const limitF = COAST_LIMIT * Math.max(sc.frontLong, 0.05);
+        const limitR = COAST_LIMIT * Math.max(sc.rearLong, 0.05);
+        const holdF = Math.min(wanted * toFront, limitF);
+        const holdR = Math.min(wanted * (1 - toFront), limitR);
+        coastFront = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdF / limitF) ** 2));
+        coastRear = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdR / limitR) ** 2));
+        aFwd = -Math.sign(vFwd) * (holdF + holdR);
       }
     }
 
     // === Wheel loads, differential and grip budget: how much of the engine's pull reaches the ground ===
-    const vDenom = Math.max(Math.abs(vFwd), 2.0);
-    const slipFront = ds.steer + sc.flatSteer - Math.atan2(vLat + omega * lf, vDenom);
-    const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
     // Held on the brakes with the gas down: the rear wheels spin, the fronts keep the car in place
     const burnout = bothPedals && pull > 0 && driftSpec.drivetrain !== 'FWD' && speedMag < BURNOUT_SPEED ? 0.8 * Math.min(input.throttle, input.brakeRev) : 0;
     const tires = stepTires(
@@ -1432,7 +1494,8 @@ export function stepDriftPhysics(
       if (speedMag < 1.2 && !throttle) {
         parkingHandbrakeStop = true;
       } else {
-        const hbDrag = (throttle ? 2.2 : 5.2) * (1 + 0.4 * (driftSpec.handbrake ?? 0));
+        // Locked rear wheels slow the car only as much as the ground lets them
+        const hbDrag = (throttle ? 2.2 : 5.2) * (1 + 0.4 * (driftSpec.handbrake ?? 0)) * Math.min(1, sc.rearLong);
         aFwd -= Math.sign(vFwd || 1) * hbDrag;
       }
     }
@@ -1445,7 +1508,7 @@ export function stepDriftPhysics(
 
     if (brakeUnderGas) {
       // Works like friction: slows the car whichever way it rolls and then holds it, never pushes it back
-      const grab = driftSpec.brakeDecel * surfaceBrakeGrip * input.brakeRev;
+      const grab = driftSpec.brakeDecel * pedalGrip * input.brakeRev;
       aFwd -= clamp(vFwd / subDt + aFwd, -grab, grab);
     }
 
@@ -1500,16 +1563,17 @@ export function stepDriftPhysics(
       let rearGripMult = driftSpec.rearGrip * sc.rearLat * downforceGrip(driftSpec.downforceRear, speedMag);
       let frontGripMult = driftSpec.frontGrip * sc.frontLat * downforceGrip(driftSpec.downforceFront, speedMag);
       // Load transfer, traction already used and wheelspin (tireModel.ts)
-      rearGripMult *= tires.rearLat;
-      frontGripMult *= tires.frontLat;
+      rearGripMult *= tires.rearLat * coastRear;
+      frontGripMult *= tires.frontLat * coastFront;
       // The axle that carries more weight pushes harder
       if (driftSpec.frontWeight) {
         rearGripMult *= (1 - frontWeight) / (1 - FRONT_WEIGHT);
         frontGripMult *= frontWeight / FRONT_WEIGHT;
       }
       if (isBraking && input.brakeRev) {
-        frontGripMult *= 1 - (driftSpec.brakeLossFront ?? 0) * input.brakeRev;
-        rearGripMult *= 1 - (driftSpec.brakeLossRear ?? 0) * input.brakeRev;
+        const pedal = input.brakeRev * input.brakeRev;
+        frontGripMult *= Math.sqrt(1 - BRAKE_TAKES_FRONT * pedal) * (1 - (driftSpec.brakeLossFront ?? 0) * input.brakeRev);
+        rearGripMult *= Math.sqrt(1 - BRAKE_TAKES_REAR * pedal) * (1 - (driftSpec.brakeLossRear ?? 0) * input.brakeRev);
       }
       if (input.handbrake) rearGripMult *= 0.2 * (1 - 0.9 * (driftSpec.handbrake ?? 0)); // Rear locks & steps out immediately on Space!
 
@@ -1517,10 +1581,10 @@ export function stepDriftPhysics(
       const peakFrontLat = frontGripMult * g * 1.18;
       const peakRearLat = rearGripMult * g * 1.18;
 
-      const useFront = Math.tanh(driftSpec.frontStiffness * sc.frontStiff * slipFront);
       const assistGrip = 1 + ASSIST_GRIP * assist * useFront * useFront;
-      const fyFront = peakFrontLat * assistGrip * useFront;
-      const fyRear = peakRearLat * assistGrip * Math.tanh(driftSpec.rearStiffness * sc.rearStiff * slipRear);
+      const rearDrop = input.handbrake ? 0 : BREAK_REAR * (1 - tires.rearSpin);
+      const fyFront = peakFrontLat * assistGrip * useFront * breakaway(driftSpec.frontStiffness * sc.frontStiff * slipFront, BREAK_FRONT);
+      const fyRear = peakRearLat * assistGrip * useRear * breakaway(driftSpec.rearStiffness * sc.rearStiff * slipRear, rearDrop);
 
       // Total lateral acceleration from tires
       aLat = (fyFront + fyRear) * 0.5;

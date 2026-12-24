@@ -122,6 +122,7 @@ export const getMeet = (): MeetState | null => meet;
 /** A meet may be an event of the room (src/events): whoever did not sign up for it keeps their own goal in the GPS */
 let invited = (): boolean => true;
 export const setMeetInvite = (fn: () => boolean): void => { invited = fn; };
+export const isMeetOn = (): boolean => meet !== null;
 export const useInRoom = (): boolean => useSyncExternalStore(subscribe, () => send !== null);
 
 const player = (slot: number): MultiplayerPlayer | undefined => world.players.find((p) => p.slot === slot);

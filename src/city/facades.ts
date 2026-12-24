@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSkyUniforms, SKY_GLSL } from './skyReflection';
 import { FLOOR, FLOOR_LAYERS, GROUND, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
 
 /**
@@ -284,6 +285,8 @@ const FRAGMENT = /* glsl */ `
     }
 #endif
     diffuseColor.rgb *= f.rgb * mix(vColor.rgb, vec3(1.0), min(1.0, f.a * 2.0));
+    cityGlass = smoothstep(0.7, 1.0, f.a);
+    cityPane = floor(vFacade * vec2(2.0, 1.0));
     // Each window has a light of its own; far away, where they merge, the average of all
     float share = low && (cityWall & 15) == ${GROUND.shops} ? 0.75 : 0.3;
     float dice = fract(sin(dot(floor(vFacade), vec2(12.9898, 78.233))) * 43758.5453);
@@ -292,19 +295,34 @@ const FRAGMENT = /* glsl */ `
     cityGlow = mix(vec3(0.72, 0.8, 0.95), vec3(1.0, 0.66, 0.3), step(0.2, fract(dice * 57.0)));
   }`;
 
+/** The sky in the panes, each hung a little differently. In the lower storeys the houses across the street are in the way */
+const GLASS_SKY = /* glsl */ `
+  if (cityGlass > 0.0) {
+    vec3 eye = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz);
+    vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    vec2 hang = fract(sin(vec2(dot(cityPane, vec2(12.99, 78.23)), dot(cityPane, vec2(39.35, 11.14)))) * 43758.55) - 0.5;
+    vec3 back = reflect(-eye, normalize(out_ + vec3(hang.x, hang.y * 0.6, hang.x) * 0.05));
+    float open_ = smoothstep(-0.02, 0.3, back.y + max(vFacade.y - 2.0, 0.0) * 0.05);
+    float mirror = 0.14 + 0.86 * pow(1.0 - clamp(dot(eye, out_), 0.0, 1.0), 4.0);
+    outgoingLight = mix(outgoingLight, mix(uFogColor * 0.3, citySky(back), open_), mirror * cityGlass * (1.0 - 0.7 * cityLit * min(emissive.r, 1.0)));
+  }
+  #include <opaque_fragment>`;
+
 /** Lambert material whose walls look up their facade; the emissive intensity lights the windows */
 export function facadeMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0 });
   const facades = { value: facadeArray() };
   m.onBeforeCompile = (s) => {
     s.uniforms.facades = facades;
+    addSkyUniforms(s);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;')
       .replace('#include <color_vertex>', `#include <color_vertex>\nvFacade = uv * ${UV_STEP};`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;\nuniform highp sampler2DArray facades;')
-      .replace('#include <color_fragment>', `vec3 cityGlow = vec3(0.0);\n${FRAGMENT}`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= cityGlow * cityLit;');
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;\nuniform highp sampler2DArray facades;' + SKY_GLSL)
+      .replace('#include <color_fragment>', `vec3 cityGlow = vec3(0.0);\nfloat cityGlass = 0.0;\nvec2 cityPane = vec2(0.0);\n${FRAGMENT}`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= cityGlow * cityLit;')
+      .replace('#include <opaque_fragment>', GLASS_SKY);
   };
   m.customProgramCacheKey = () => 'city-facades';
   return m;

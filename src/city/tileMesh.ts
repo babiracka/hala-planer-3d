@@ -1,10 +1,13 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
   AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
-  type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
+  type CityTile, type Ring, type Span, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
 import { parkCars } from './parking.ts';
+import { drawCatenary } from './catenary';
+import { gardenTrees } from './gardens';
+import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 import { isUnderpassRamp, UNDER_CLEAR, underpassesOf, type UnderPiece } from './underpass';
 
@@ -47,8 +50,8 @@ const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCL
 const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
 
 /** Layers of the pavement texture (paveTexture.ts). A vertex carries PLAIN - layer as its alpha; facades stay below */
-export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4, asphalt: 5, worn: 6, slabs: 7, grass: 8, earth: 9, walk: 10, kerb: 11 } as const;
-export const PAVE_LAYERS = 12;
+export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4, asphalt: 5, worn: 6, slabs: 7, grass: 8, earth: 9, walk: 10, kerb: 11, tiles: 12, felt: 13, track: 14, water: 15 } as const;
+export const PAVE_LAYERS = 16;
 
 export interface MeshArrays {
   pos: Int16Array; // x, y, z, 0
@@ -126,7 +129,7 @@ export function terrainAt(h: Float32Array, x: number, z: number): number {
   return p + (r - p) * fv + (s - r) * fu;
 }
 
-type RGB = readonly [number, number, number];
+export type RGB = readonly [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 /** Colour from the map, toned down: mappers pick pure hues, real plaster is paler */
 const rgb565 = (v: number): RGB => {
@@ -161,6 +164,7 @@ const PAVE_LAYER: Record<number, number> = { [PAVE.setts]: LAYER.setts, [PAVE.gr
 const AREA_LAYER: Record<number, number> = {
   [AREA.residential]: LAYER.grass, [AREA.built]: LAYER.grain, [AREA.farmland]: LAYER.earth, [AREA.wetland]: LAYER.grass, [AREA.park]: LAYER.grass, [AREA.grass]: LAYER.grass,
   [AREA.scrub]: LAYER.grass, [AREA.wood]: LAYER.grass, [AREA.sand]: LAYER.gravel, [AREA.pitch]: LAYER.grass, [AREA.parking]: LAYER.worn, [AREA.plaza]: LAYER.slabs, [AREA.bridge]: LAYER.grain,
+  [AREA.water]: LAYER.water,
 };
 const MAIN_ROAD = hex('6c6c6b');
 const KERB = hex('b5b1a8');
@@ -169,6 +173,9 @@ const CYCLEWAY = hex('8e5147');
 const BALLAST = hex('7a7067');
 const RAIL = hex('4a4544');
 const PAINT = hex('d8d8d4');
+const FLASHING = hex('8a8d8f');
+const IRON = hex('4b4947');
+const IRON_RIM = hex('5f5d5a');
 const BUMP_YELLOW = hex('e0b020');
 const BUMP_BLACK = hex('2c2b2a');
 const BUMP_RED = hex('a8382c');
@@ -203,7 +210,7 @@ const LINEAR = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * (i / 
 interface Ditches { list: Float32Array; start: Uint32Array; items: Uint16Array }
 
 /** Growing vertex buffer */
-class Builder {
+export class Builder {
   private cap = 4096;
   pos = new Int16Array(this.cap * 4);
   norm = new Int8Array(this.cap * 4);
@@ -512,8 +519,8 @@ function inRing(x: number, z: number, r: Ring): boolean {
   return c;
 }
 
-/** Polygon with holes, facing up: level at height y, or lying on the terrain (null) */
-function flat(b: Builder, rings: Ring[], y: number | null, c: RGB): void {
+/** Polygon with holes, facing up: level at height y, or lying on the terrain (null). `along`: which way its texture runs */
+function flat(b: Builder, rings: Ring[], y: number | null, c: RGB, along?: readonly [number, number]): void {
   let pts = rings[0];
   let holes: number[] | undefined;
   if (rings.length > 1) {
@@ -528,7 +535,10 @@ function flat(b: Builder, rings: Ring[], y: number | null, c: RGB): void {
     return;
   }
   const at = b.n;
-  for (let i = 0; i < pts.length; i += 2) b.vert(pts[i], y, pts[i + 1], 0, 1, 0, c, 1);
+  for (let i = 0; i < pts.length; i += 2) {
+    const [x, z] = [pts[i], pts[i + 1]];
+    b.vert(x, y, z, 0, 1, 0, c, 1, along ? x * along[0] + z * along[1] : 0, along ? z * along[0] - x * along[1] : 0);
+  }
   for (let i = 0; i < tri.length; i += 3) {
     const [p, q, r] = [tri[i], tri[i + 1], tri[i + 2]];
     const cross = (pts[q * 2] - pts[p * 2]) * (pts[r * 2 + 1] - pts[p * 2 + 1]) - (pts[q * 2 + 1] - pts[p * 2 + 1]) * (pts[r * 2] - pts[p * 2]);
@@ -697,6 +707,32 @@ function paintMarkings(b: Builder, lines: TileLine[]): number[] {
     return crossing(x, z, dx, dz, 1.5) === null;
   };
   for (const l of lines) if (l.flags & L_MARKED && l.pave !== PAVE.setts && l.pave !== PAVE.gravel) for (const [offset, on, gap, width] of laneMarks(l)) dashes(b, l.pts, on, gap, width, offset, free);
+  // Manholes in the lane, drains at the kerb
+  for (const l of lines) {
+    if (l.kind < LINE.residential || l.kind > LINE.primary || l.pave === PAVE.gravel) continue;
+    let left = 14;
+    for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      const len = Math.hypot(l.pts[i + 2] - l.pts[i], l.pts[i + 3] - l.pts[i + 1]);
+      if (len < 0.05) continue;
+      const [dx, dz] = [(l.pts[i + 2] - l.pts[i]) / len, (l.pts[i + 3] - l.pts[i + 1]) / len];
+      for (; left < len; left += 31) {
+        const [x, z] = [l.pts[i] + dx * left, l.pts[i + 1] + dz * left];
+        if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5 || !free(x, z, dx, dz)) continue;
+        const o = l.width * (Math.abs(Math.round(x * 3 + z)) % 2 ? 0.22 : -0.27);
+        for (const [r, c] of [[0.38, IRON_RIM], [0.31, IRON]] as const) {
+          const ring = Array.from({ length: 16 }, (_, k) => (k % 2 ? z + dx * o : x - dz * o) + r * (k % 2 ? Math.sin : Math.cos)(((k >> 1) * Math.PI) / 4));
+          b.surface();
+          b.drapePolygon(ring, 8, c);
+        }
+        if (!(l.flags & L_KERB)) continue;
+        for (const s of [-1, 1]) {
+          const [gx, gz] = [x + dx * 7 - dz * s * (l.width / 2 - 0.24), z + dz * 7 + dx * s * (l.width / 2 - 0.24)];
+          if (left + 7 < len && free(gx, gz, dx, dz)) ribbon(b, [gx - dx * 0.25, gz - dz * 0.25, gx + dx * 0.25, gz + dz * 0.25], 0.34, IRON, false);
+        }
+      }
+      left -= len;
+    }
+  }
   return zebras;
 }
 
@@ -826,7 +862,7 @@ let balconies = 0;
  * Steep roof with a flat top on any outline: walls lean in by `run` over `rise`, but the ones shared with a
  * neighbour stay upright. False (and nothing drawn) where the outline is too narrow or winding for it.
  */
-function steepRoof(b: Builder, ring: Ring, flip: boolean, party: boolean[], y: number, run: number, rise: number, roof: RGB, wall: RGB): boolean {
+function steepRoof(b: Builder, ring: Ring, flip: boolean, party: boolean[], y: number, run: number, rise: number, roof: RGB, wall: RGB, cover: number): boolean {
   const n = ring.length / 2;
   const at = (i: number) => { const k = ((flip ? n - 1 - i : i) % n + n) % n; return [ring[k * 2], ring[k * 2 + 1]]; };
   const e = Array.from({ length: n }, (_, i) => {
@@ -860,13 +896,18 @@ function steepRoof(b: Builder, ring: Ring, flip: boolean, party: boolean[], y: n
     const l = Math.hypot(rise, w.off);
     const [nx, ny, nz] = [(w.dz * rise) / l, w.off / l, (-w.dx * rise) / l];
     const c = w.off ? roof : wall;
-    const v = b.vert(bx, y, bz, nx, ny, nz, c, 1);
-    b.vert(w.ax, y, w.az, nx, ny, nz, c, 1);
-    b.vert(top[i * 2], y + rise, top[i * 2 + 1], nx, ny, nz, c, 1);
-    b.vert(top[j * 2], y + rise, top[j * 2 + 1], nx, ny, nz, c, 1);
+    // Rows of tiles run along the eaves
+    const s = (k: number) => (top[k * 2] - w.ax) * w.dx + (top[k * 2 + 1] - w.az) * w.dz;
+    b.style = w.off ? cover : PLAIN;
+    const v = b.vert(bx, y, bz, nx, ny, nz, c, 1, w.len, 0);
+    b.vert(w.ax, y, w.az, nx, ny, nz, c, 1, 0, 0);
+    b.vert(top[i * 2], y + rise, top[i * 2 + 1], nx, ny, nz, c, 1, s(i), l);
+    b.vert(top[j * 2], y + rise, top[j * 2 + 1], nx, ny, nz, c, 1, s(j), l);
     b.quad(v, v + 1, v + 2, v + 3);
   }
-  flat(b, [top], y + rise, roof);
+  b.style = PLAIN - LAYER.felt;
+  flat(b, [top], y + rise, roof, [e[0].dx, e[0].dz]);
+  b.style = PLAIN;
   return true;
 }
 
@@ -905,6 +946,8 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
   const storey = (y1 - foot) / storeys;
   const v0 = h.minHeight > 2 ? 1 : 0;
   const party: boolean[] = [];
+  /** Outer walls with nothing right behind them: ax, az, dx, dz, length, and whether a street is there */
+  const eaves: Array<[number, number, number, number, number, boolean]> = [];
   const wallQuad = (ax: number, az: number, dx: number, dz: number, s0: number, s1: number, lo: number, hi: number, modules: number, len: number, shift: number) => {
     if (s1 - s0 < 0.02 || hi - lo < 0.02) return;
     const [nx, nz] = [dz, -dx];
@@ -948,6 +991,7 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       if (h.flags & B_SHELL && side === Side.party) side = Side.street;
       if (k > 0 && side === Side.street) side = Side.yard;
       if (k === 0) party[i / 2] = side === Side.party;
+      if (k === 0 && side !== Side.party) eaves.push([ax, az, dx, dz, len, side === Side.street]);
       const modules = Math.round(len / (look?.w ?? MODULE_W)) || (len > 1.8 ? 1 : 0);
       const front = side === Side.street;
       const [floor, ground] = look ? (front ? [look.floor, look.ground] : [look.backFloor, look.backGround]) : [-1, 0];
@@ -975,13 +1019,16 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
     }
   });
   const r = h.rings[0];
+  // Tiles on slopes, unless the building is a shed or a hall
+  const cover = PLAIN - (kind === BUILDING.garage || kind === BUILDING.industrial || kind === BUILDING.workshop ? LAYER.felt : LAYER.tiles);
+  const things = !(h.flags & (B_RAISED | B_PYRAMID)) && (!(h.flags & B_SHELL) || Math.abs(signedArea(r)) > 80);
   if (h.flags & B_GABLE && r.length === 8) {
     const long = Math.hypot(r[2] - r[0], r[3] - r[1]) >= Math.hypot(r[4] - r[2], r[5] - r[3]);
     const p = long ? r : [r[2], r[3], r[4], r[5], r[6], r[7], r[0], r[1]];
     // Ridge between the middles of the two short sides: p1-p2 and p3-p0
     const m = [(p[6] + p[0]) / 2, (p[7] + p[1]) / 2, (p[2] + p[4]) / 2, (p[3] + p[5]) / 2];
     const top = y1 + h.roofHeight;
-    const face = (pts: number[], c: RGB, shade: number) => {
+    const face = (pts: number[], c: RGB, shade: number, style = PLAIN) => {
       // pts: x, y, z ...; orient outwards, away from the middle of the house
       const [ux, uy, uz] = [pts[3] - pts[0], pts[4] - pts[1], pts[5] - pts[2]];
       const [vx, vy, vz] = [pts[6] - pts[0], pts[7] - pts[1], pts[8] - pts[2]];
@@ -991,13 +1038,20 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       const out = nx * (pts[0] - (m[0] + m[2]) / 2) + ny * 1 + nz * (pts[2] - (m[1] + m[3]) / 2) > 0;
       const s = out ? 1 : -1;
       const at = b.n;
-      for (let i = 0; i < pts.length; i += 3) b.vert(pts[i], pts[i + 1], pts[i + 2], nx * s, ny * s, nz * s, c, shade);
+      const run = Math.hypot(ux, uz) || 1;
+      b.style = style;
+      for (let i = 0; i < pts.length; i += 3) {
+        const u = ((pts[i] - pts[0]) * ux + (pts[i + 2] - pts[2]) * uz) / run;
+        b.vert(pts[i], pts[i + 1], pts[i + 2], nx * s, ny * s, nz * s, c, shade, u, Math.sqrt(Math.max(0, (pts[i] - pts[0]) ** 2 + (pts[i + 1] - pts[1]) ** 2 + (pts[i + 2] - pts[2]) ** 2 - u * u)));
+      }
+      b.style = PLAIN;
       for (let i = 1; i < pts.length / 3 - 1; i++) if (out) b.index.push(at, at + i, at + i + 1); else b.index.push(at, at + i + 1, at + i);
     };
-    face([p[0], y1, p[1], p[2], y1, p[3], m[2], top, m[3], m[0], top, m[1]], roof, 1);
-    face([p[4], y1, p[5], p[6], y1, p[7], m[0], top, m[1], m[2], top, m[3]], roof, 1);
+    face([p[0], y1, p[1], p[2], y1, p[3], m[2], top, m[3], m[0], top, m[1]], roof, 1, cover);
+    face([p[4], y1, p[5], p[6], y1, p[7], m[0], top, m[1], m[2], top, m[3]], roof, 1, cover);
     face([p[2], y1, p[3], p[4], y1, p[5], m[2], top, m[3]], wall, 1);
     face([p[6], y1, p[7], p[0], y1, p[1], m[0], top, m[1]], wall, 1);
+    if (things) drawRoofThings(b, kind, h.rings, y1, top, h.height, h.variant);
   } else if (h.flags & B_PYRAMID) {
     let [cx, cz] = [0, 0];
     for (let i = 0; i < r.length; i += 2) { cx += (r[i] * 2) / r.length; cz += (r[i + 1] * 2) / r.length; }
@@ -1017,8 +1071,20 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
   } else {
     const turn = signedArea(r) <= 0;
     const slopes = h.rings.length === 1 && !(h.flags & (B_RAISED | B_SHELL)) ? slopesOf(kind, h, roof, party) : [];
-    for (const [run, rise] of slopes) if (steepRoof(b, r, turn, party, y1, run, rise, roof, wall)) return;
-    flat(b, h.rings, y1, roof);
+    for (const [run, rise] of slopes) {
+      if (!steepRoof(b, r, turn, party, y1, run, rise, roof, wall, cover)) continue;
+      drawRoofThings(b, kind, h.rings, y1, y1 + rise, h.height, h.variant);
+      if (kind === BUILDING.tenement && run > 2) for (const [ax, az, dx, dz, len, street] of eaves) if (street) drawDormers(b, ax, az, dx, dz, len, y1, rise / run, look!.w, wall, roof, facade(FLOOR.house, GROUND.house), PLAIN, PLAIN - LAYER.felt);
+      return;
+    }
+    const long = eaves.reduce((a, e) => (e[4] > a[4] ? e : a), [0, 0, 1, 0, 0, false] as (typeof eaves)[number]);
+    b.style = PLAIN - LAYER.felt;
+    flat(b, h.rings, y1, roof, [long[2], long[3]]);
+    b.style = PLAIN;
+    if (!things) return;
+    // Sheet metal around the edge
+    if (kind !== BUILDING.workshop && h.height > 5) for (const [ax, az, dx, dz, len] of eaves) if (len > 2) ledge(ax, az, dx, dz, 0, len, y1 - 0.2, y1 + 0.02, 0.08, FLASHING, false);
+    drawRoofThings(b, kind, h.rings, y1, y1, h.height, h.variant);
   }
 }
 
@@ -1033,6 +1099,8 @@ const BEAM = [[0, 0.44], [0.08, 0.5], [0, 0.6], [0.08, 0.7], [0, 0.76]] as const
 const POST_GAP = 4;
 const RAILING_GAP = 2;
 const BANK = hex('66713f');
+/** Slopes of embankments: metres out for each metre down, and at most */
+const BANK_RUN = 1.3, BANK_FAR = 7;
 const SLAB = 0.9;
 /** A drop higher than this off the edge of a deck gets a barrier (m) */
 const DROP = 0.4;
@@ -1042,7 +1110,7 @@ const isSidewalk = (l: TileLine): boolean => l.kind === LINE.footway && (l.pave 
 
 /** Colour and texture of a line */
 function lineLook(l: TileLine): [RGB, number] {
-  if (l.kind === LINE.rail) return [BALLAST, LAYER.none];
+  if (l.kind === LINE.rail) return [BALLAST, LAYER.track];
   if (l.kind === LINE.tram) return [MAIN_ROAD, LAYER.none];
   if (l.kind === LINE.cycleway) return [CYCLEWAY, LAYER.grain];
   if (isSidewalk(l)) return [FOOTWAY, LAYER.walk];
@@ -1174,9 +1242,26 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 }
 
 /** `footing`: is there room for a pillar at a point, along a direction, this far to both sides, under a bridge of that height? */
-function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
+function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number, ex: number, ez: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void, spans: readonly Span[], room: (x: number, z: number, dx: number, dz: number, far: number) => number, abuts: (x: number, z: number) => boolean): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
+  // How far out the foot of an embankment lies at each point, left and right: as far as nothing stands in its way
+  const feet = bridge ? null : [0, 2].map((side) => {
+    const out = (k: number) => { const [x, z] = [e[k * 6 + side] - d.pts[k * 2], e[k * 6 + side + 1] - d.pts[k * 2 + 1]]; const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+    const run = d.y.map((y, k) => { const h = y - terrainAt(heights, e[k * 6 + side], e[k * 6 + side + 1]); return h > 0.5 ? Math.min(BANK_FAR, h * BANK_RUN) : 0; });
+    const most = [...run];
+    for (let i = 1; i < run.length; i++) {
+      const far = Math.max(run[i - 1], run[i]);
+      if (!far) continue;
+      const [[ux, uz], [vx, vz]] = [out(i - 1), out(i)];
+      const [ax, az, bx, bz] = [e[i * 6 - 6 + side], e[i * 6 - 5 + side], e[i * 6 + side], e[i * 6 + side + 1]];
+      let free = far;
+      for (let t = 0, n = Math.ceil(Math.hypot(bx - ax, bz - az) / 2) || 1; t <= n; t++) { const f = t / n; free = Math.min(free, room(ax + (bx - ax) * f, az + (bz - az) * f, ux + (vx - ux) * f, uz + (vz - uz) * f, free)); }
+      most[i - 1] = Math.min(most[i - 1], free);
+      most[i] = Math.min(most[i], free);
+    }
+    return most.map((r, k) => { const [x, z] = out(k); return r > 0.4 ? [x * r, z * r] : [0, 0]; });
+  });
   const [color, layer] = lineLook(d);
   const w = d.width / 2;
   const lift = d.kind * 0.003; // crossing decks: the bigger road on top
@@ -1201,6 +1286,16 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
     quad([e[o], l0, e[o + 1], e[o + 2], r0, e[o + 3], e[q + 2], r1, e[q + 3], e[q], l1, e[q + 1]], 0, 1, 0, color, 1, d.kind > LINE.track ? [-w, w, w, w, w, w, -w, w] : [-w, 0, w, 0, w, len, -w, len]);
     b.style = PLAIN;
     if (bridge) quad([e[o + 2], r0 - SLAB, e[o + 3], e[o], l0 - SLAB, e[o + 1], e[q], l1 - SLAB, e[q + 1], e[q + 2], r1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
+    // The end of an embankment under the first span of a bridge
+    if (!bridge) for (const [k, o2, l, r, s] of [[i - 1, o, l0, r0, -1], [i, q, l1, r1, 1]] as const) {
+      if ((s < 0 ? k !== 0 : k !== d.y.length - 1) || !abuts(d.pts[k * 2], d.pts[k * 2 + 1])) continue;
+      const [ax, az, bx, bz] = [e[o2], e[o2 + 1], e[o2 + 2], e[o2 + 3]];
+      const [ga, gb] = [terrainAt(heights, ax, az), terrainAt(heights, bx, bz)];
+      if ((l + r - ga - gb) / 2 < 1.5) continue;
+      const [la, lb] = [Math.min(l, ga) - 0.3, Math.min(r, gb) - 0.3];
+      quad(s > 0 ? [ax, la, az, ax, l, az, bx, r, bz, bx, lb, bz] : [bx, lb, bz, bx, r, bz, ax, l, az, ax, la, az], (dx / len) * s, 0, (dz / len) * s, CONCRETE, 0.85);
+      wall(ax, az, bx, bz, -1000, Math.min(l, r) - 0.9);
+    }
     for (const side of [0, 2]) {
       const s = side ? 1 : -1;
       const [nx, nz] = [(-dz / len) * s, (dx / len) * s];
@@ -1213,14 +1308,31 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
         quad(p, nx * f, 0, nz * f, c, shade);
       };
       if (bridge) face(s0 - SLAB, s0, s1 - SLAB, s1, CONCRETE, 0.95);
-      else face(Math.min(s0, terrainAt(heights, ax, az)) - 0.3, s0, Math.min(s1, terrainAt(heights, cx, cz)) - 0.3, s1, BANK, 0.95);
+      else {
+        const [fa, fb] = [feet![side / 2][i - 1], feet![side / 2][i]];
+        const run = (Math.hypot(...fa) + Math.hypot(...fb)) / 2;
+        const foot = (x: number, z: number, top: number) => Math.min(top, terrainAt(heights, x, z)) - 0.3;
+        const [px, pz, qx, qz] = [ax + fa[0], az + fa[1], cx + fb[0], cz + fb[1]];
+        const [la, lb] = [foot(px, pz, s0), foot(qx, qz, s1)];
+        const high = (s0 + s1 - la - lb) / 2;
+        const l = Math.hypot(run, high) || 1;
+        quad(side === 0 ? [px, la, pz, ax, s0, az, cx, s1, cz, qx, lb, qz] : [qx, lb, qz, cx, s1, cz, ax, s0, az, px, la, pz], (nx * high) / l, run / l, (nz * high) / l, BANK, 1);
+        // Where the slope of the next stretch starts from another foot
+        for (const [at, x, z, top, f] of [[0, ax, az, s0, fa], [d.y.length - 1, cx, cz, s1, fb]] as const) {
+          if ((at ? i !== at : i !== 1) || !(f[0] || f[1])) continue;
+          const [low, lo2] = [foot(x, z, top), foot(x + f[0], z + f[1], top)];
+          const [ex, ez] = at ? [dx / len, dz / len] : [-dx / len, -dz / len];
+          const p = [x, low, z, x, top, z, x + f[0], lo2, z + f[1], x + f[0], lo2, z + f[1]];
+          quad((side === 0) === !at ? [...p.slice(6, 9), ...p.slice(3, 6), ...p.slice(0, 3), ...p.slice(0, 3)] : p, ex, 0, ez, abuts(x - (e[at * 6 + side] - d.pts[at * 2]), z - (e[at * 6 + side + 1] - d.pts[at * 2 + 1])) ? CONCRETE : BANK, 0.9);
+        }
+      }
       // Barriers where there is something to fall off and nothing joins from the side
-      const n = Math.max(1, Math.round(len / 3));
+      const n = Math.max(1, Math.round(len)); // coarser steps leave ends of barriers standing in the street that joins
       let run = -1;
       for (let k = 0; k <= n; k++) {
         const t = (k + 0.5) / n;
         const [x, z, y] = [ax + (cx - ax) * t + nx * 0.6, az + (cz - az) * t + nz * 0.6, s0 + (s1 - s0) * t];
-        const guard = k < n && y - terrainAt(heights, x, z) > DROP && !open(x, z, y);
+        const guard = k < n && y - terrainAt(heights, x, z) > DROP && !open(x, z, y, x - nx * 0.6, z - nz * 0.6);
         if (guard && run < 0) run = k;
         if (guard || run < 0) continue;
         const [t0, t1] = [run / n, k / n];
@@ -1274,7 +1386,12 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
       }
     }
     // Pillars where nothing runs below: no street, track or lower bridge under any part of them
-    sincePillar += len;
+    const span = spans.find((q) => inRing(mx, mz, q.within));
+    if (span) {
+      // One of its own is due, or still waiting for room
+      const [s0, s1] = [i - 1, i].map((k) => (d.pts[k * 2] - span.x) * span.ux + (d.pts[k * 2 + 1] - span.z) * span.uz);
+      sincePillar = sincePillar > 24 || span.at.some((s) => s >= Math.min(s0, s1) && s < Math.max(s0, s1)) ? 99 : 0;
+    } else sincePillar += len;
     if (!bridge || sincePillar < 24) continue;
     const reach = d.width * 0.32;
     for (const t of [0.5, 0.25, 0.75]) {
@@ -1626,7 +1743,8 @@ function mendDecks(tile: CityTile): MendedDeck[] {
 
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
-export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0): TileResult {
+/** `bare`: no trees may be added there, seen from the tile centre */
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false): TileResult {
   const { heights } = tile;
   const tileDecks = mendDecks(tile);
   const raster = new Uint8Array(N * N).fill(R_GRASS);
@@ -1686,9 +1804,9 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   };
   for (const l of tile.lines) {
     if (!painted && l.kind > LINE.cycleway) drawKerbs();
-    if (l.kind === LINE.stream) { ribbon(over, l.pts, l.width, AREA_COLOR[AREA.water], false); continue; }
+    if (l.kind === LINE.stream) { over.style = PLAIN - LAYER.water; ribbon(over, l.pts, l.width, AREA_COLOR[AREA.water], false); over.style = PLAIN; continue; }
     if (l.kind === LINE.rail || l.kind === LINE.tram) {
-      if (l.kind === LINE.rail) { ribbon(over, l.pts, l.width, BALLAST, false); paintLine(raster, l.pts, l.width / 2, R_GRAVEL); }
+      if (l.kind === LINE.rail) { over.style = PLAIN - LAYER.track; ribbon(over, l.pts, l.width, BALLAST, false, 0, -1); over.style = PLAIN; paintLine(raster, l.pts, l.width / 2, R_GRAVEL); }
       continue; // the rails themselves go on top of the streets
     }
     const [color, layer] = lineLook(l);
@@ -1737,6 +1855,16 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     for (let i = deckGrid.start[c]; i < deckGrid.start[c + 1]; i++) if (Math.abs(deckHeight(decks, deckGrid.items[i] * DECK_SIZE, x, z, 0.3) - y) < 0.9) return true;
     return false;
   };
+  // Streets on the ground that run into an embankment, or along it at next to its height: no barrier across them
+  const roads = tileDecks.length ? new Uint8Array(N * N) : null;
+  if (roads) for (const l of tile.lines) if (l.kind >= LINE.service) paintLine(roads, l.pts, l.width / 2 - 0.3, 1);
+  const open = (x: number, z: number, y: number, ex: number, ez: number) => {
+    if (joins(x, z, y)) return true;
+    for (const [px, pz] of [[x, z], [ex, ez]]) {
+      if (Math.abs(px) < HALF && Math.abs(pz) < HALF && roads![Math.floor(pz + HALF) * N + Math.floor(px + HALF)] && y - terrainAt(heights, px, pz) < 1.3) return true;
+    }
+    return false;
+  };
   // Streets and tracks: no bridge pillars on them
   const taken = tileDecks.some((d) => d.flags & L_BRIDGE) ? new Uint8Array(N * N) : null;
   if (taken) for (const l of tile.lines) if (l.kind >= LINE.service || l.kind === LINE.rail || l.kind === LINE.tram) paintLine(taken, l.pts, l.width / 2 + 0.5, 1);
@@ -1753,7 +1881,25 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     }
     return true;
   };
-  for (const d of tileDecks) drawDeck(solid, d, heights, footing, joins, wall);
+  // Streets, tracks, houses and water: no foot of an embankment on them
+  const busy = tileDecks.some((d) => !(d.flags & L_BRIDGE)) ? new Uint8Array(N * N) : null;
+  if (busy) {
+    for (const a of tile.areas) if (a.kind === AREA.water) fillPolygon(busy, a.rings, 1);
+    for (const h of tile.buildings) if (h.minHeight < 3) fillPolygon(busy, h.rings, 1);
+    for (const l of [...tile.lines, ...tileDecks]) if (l.kind !== LINE.stream && !(l.flags & L_BRIDGE)) paintLine(busy, l.pts, l.width / 2, 1);
+    for (const u of under) fillPolygon(busy, [u.ring], 1);
+    for (const p of tile.plates ?? []) paintLine(busy, [p.ax, p.az, p.bx, p.bz], p.half, 1);
+  }
+  const room = (x: number, z: number, dx: number, dz: number, far: number): number => {
+    for (let r = 1; r < far + 0.5; r += 0.5) {
+      const [px, pz] = [x + dx * r, z + dz * r];
+      if (Math.abs(px) < HALF && Math.abs(pz) < HALF && busy![Math.floor(pz + HALF) * N + Math.floor(px + HALF)]) return Math.max(0, r - 1);
+    }
+    return far;
+  };
+  const endKey = (x: number, z: number) => Math.round(x * 5) * 65536 + Math.round(z * 5);
+  const ends = new Set(tileDecks.filter((d) => d.flags & L_BRIDGE).flatMap((d) => [endKey(d.pts[0], d.pts[1]), endKey(d.pts[d.pts.length - 2], d.pts[d.pts.length - 1])]));
+  for (const d of tileDecks) drawDeck(solid, d, heights, footing, open, wall, tile.spans ?? [], room, (x, z) => ends.has(endKey(x, z)));
 
   // The street may run on an embankment there, never on a bridge
   const street = (x: number, z: number) => {
@@ -1805,6 +1951,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   // Drawn once all outlines are in the raster: facades depend on what is next to them
   let count = 0;
   balconies = 0;
+  resetRoofs();
   const outlines = tile.buildings.filter((h) => h.flags & B_HIDDEN);
   for (const h of tile.buildings) {
     if (h.flags & B_HIDDEN) continue;
@@ -1818,9 +1965,40 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   }
   for (const p of tile.passages) paintLine(raster, p.pts, p.half + 0.5, R_BUILDING, 'clear');
 
-  const trees = new Float32Array(tile.trees.length * 2);
-  for (let i = 0; i < tile.trees.length; i += 2) {
-    const [x, z] = [tile.trees[i], tile.trees[i + 1]];
+  const surfaceAt = (x: number, z: number) => raster[Math.max(0, Math.min(N - 1, Math.floor(z + HALF))) * N + Math.max(0, Math.min(N - 1, Math.floor(x + HALF)))];
+  /** Level of the lowest deck that passes over a point at height y */
+  const above = (x: number, z: number, y: number) => {
+    let best = Infinity;
+    if (!(surfaceAt(x, z) & R_DECK)) return best;
+    const c = cellOf(z) * WALL_CELLS + cellOf(x);
+    for (let i = deckGrid.start[c]; i < deckGrid.start[c + 1]; i++) { const h = deckHeight(decks, deckGrid.items[i] * DECK_SIZE, x, z, 0.5); if (h > y + 2.5) best = Math.min(best, h - SLAB); }
+    return best;
+  };
+  if (tile.lines.some((l) => l.kind === LINE.tram) || tile.decks.some((d) => d.kind === LINE.tram)) {
+    // On lawns and pavements, off the zebras. The tracks themselves leave no trace in the raster
+    const off = new Uint8Array(N * N);
+    for (const l of tile.lines) if (l.kind === LINE.tram || l.kind === LINE.rail || l.kind >= LINE.track || l.flags & L_CROSSING) paintLine(off, l.pts, l.kind === LINE.tram ? 1.9 : l.width / 2 + 0.4, 1);
+    const stands = new Set([R_GRASS, R_CONCRETE, R_PAVING, R_SIDEWALK, R_GRAVEL]);
+    drawCatenary(solid, tile, {
+      at: (x, z) => terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z),
+      free: (x, z) => {
+        for (const [a, b] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) {
+          if (Math.abs(x + a) >= HALF || Math.abs(z + b) >= HALF) return false;
+          const v = surfaceAt(x + a, z + b);
+          if (v & (R_BUILDING | R_DECK | R_BUMP) || !stands.has(v & R_SURFACE) || off[Math.floor(z + b + HALF) * N + Math.floor(x + a + HALF)]) return false;
+        }
+        return !bare(x, z);
+      },
+      above, wall,
+    });
+  }
+
+  // Grass alone: no path, house, bridge or raised pavement
+  const lawn = (x: number, z: number) => surfaceAt(x, z) === R_GRASS && !bare(x, z) && ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z) === 0;
+  const spots = [...tile.trees, ...gardenTrees(tile, ix, iz, (x, z) => { const a = areaAt(x, z); return a < 0 ? -1 : tile.areas[a].kind; }, lawn)];
+  const trees = new Float32Array(spots.length * 2);
+  for (let i = 0; i < spots.length; i += 2) {
+    const [x, z] = [spots[i], spots[i + 1]];
     if (under.length && isUnderpassRamp(x + (ix + 0.5) * TILE_SIZE, z + (iz + 0.5) * TILE_SIZE, 1)) continue;
     const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z) - ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z);
     trees.set([x, y, z, 0.75 + (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * 0.6], i * 2);

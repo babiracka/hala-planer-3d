@@ -13,6 +13,7 @@ import { usePadHints } from '../../utils/gamepad';
 import { PAINT_FINISHES, PaintFinish } from '../../utils/paintFinish';
 import { useManualGearbox } from '../../utils/gearboxSettings';
 import { isUiModalOpen } from '../../utils/uiModal';
+import { colorName, sameColor, useWanted } from '../../police/memory';
 import './PaintShopPanel.css';
 
 const PAINT_COLORS = [
@@ -50,6 +51,7 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
   const savedFinish: PaintFinish = car.tuning?.paintFinish ?? 0;
   const current = preview?.color ?? savedColor;
   const finish = preview?.finish ?? savedFinish;
+  const lookedFor = useWanted(car);
   const changed = current !== savedColor || finish !== savedFinish;
   const padHints = usePadHints();
   const manualGearbox = useManualGearbox();
@@ -129,6 +131,13 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
           <strong>Lakiernia</strong>
           <span>{car.label}</span>
         </div>
+        {lookedFor && (
+          <div className="paint-shop-wanted" role="status">
+            {current === savedColor
+              ? `Policja szuka tego auta. Każdy kolor inny niż ${colorName(lookedFor.color)} kończy sprawę.`
+              : sameColor(current, lookedFor.color) ? 'Za podobny do starego, policja dalej pozna auto.' : 'Tego koloru policja nie szuka.'}
+          </div>
+        )}
         <div className="paint-shop-swatches">
           {PAINT_COLORS.map((c) => (
             <button

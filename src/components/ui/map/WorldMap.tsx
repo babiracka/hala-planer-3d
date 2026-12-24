@@ -1,3 +1,4 @@
+import { chameleonArea, drawChameleon } from '../../../chameleon/draw';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
 import { drawFog } from '../../../discovery/fog';
@@ -155,6 +156,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   useEffect(() => {
     const canvas = canvasRef.current!;
     centerOnPlayer();
+    const area = chameleonArea();
+    if (area) {
+      center(area);
+      view.current.zoom = Math.min(canvas.clientWidth, canvas.clientHeight) / area.size;
+    }
 
     const local = (e: { clientX: number; clientY: number }): [number, number] => {
       const r = canvas.getBoundingClientRect();
@@ -444,6 +450,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     drawOrder(ctx, v.zoom, at, label);
     if (stage && stage !== 'all') drawStage(ctx, stage, at);
   }
+  drawChameleon(ctx, v.zoom, at, label);
 
   for (const p of readMapPlayers(src)) {
     const [x, y] = at(p.x, p.z);
