@@ -26,6 +26,10 @@ export interface Site {
   /** Floors and ramps above the ground, and what stops cars on them */
   plates?: readonly Plate[];
   rails?: readonly Rail[];
+  /** All that of a car park and its bays (x, z, heading, height ...), worked out once a tile there is built */
+  park?: () => { plates: Plate[]; rails: Rail[]; bays: number[] };
+  /** No bridges, parked cars or street lamps of the map in here: the model has its own */
+  taken?: readonly Ring[];
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
 }
@@ -83,6 +87,11 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
     else for (const b of tile.buildings) if (covered(b)) b.flags |= B_HIDDEN;
     if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));
+    if (s.taken) tile.decks = tile.decks.filter((d) => { let n = 0; for (let i = 0; i < d.pts.length; i += 2) if (s.taken!.some((r) => inside(d.pts[i] + ox, d.pts[i + 1] + oz, r))) n++; return n < d.y.length / 2; });
+    for (const r of s.taken ?? []) {
+      const [a, b, c, d] = bounds(r);
+      if (c > ox - half && a < ox + half && d > oz - half && b < oz + half) (tile.taken ??= []).push(local(r));
+    }
     for (const w of s.solid ?? []) {
       const [a, b, c, d] = bounds(w.rings[0]);
       if (c < ox - half || a > ox + half || d < oz - half || b > oz + half) continue;
@@ -92,8 +101,13 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     const near = <T extends Plate | Rail>(list: readonly T[] | undefined, pad: number): T[] => (list ?? [])
       .map((p) => ({ ...p, ax: p.ax - ox, az: p.az - oz, bx: p.bx - ox, bz: p.bz - oz }))
       .filter((p) => Math.min(p.ax, p.bx) < half + pad && Math.max(p.ax, p.bx) > -half - pad && Math.min(p.az, p.bz) < half + pad && Math.max(p.az, p.bz) > -half - pad);
-    if (s.plates) (tile.plates ??= []).push(...near(s.plates, 12));
-    if (s.rails) (tile.rails ??= []).push(...near(s.rails, 1));
+    const { plates, rails, bays } = s.park?.() ?? { plates: s.plates, rails: s.rails, bays: [] };
+    if (plates) (tile.plates ??= []).push(...near(plates, 12));
+    if (rails) (tile.rails ??= []).push(...near(rails, 1));
+    for (let i = 0; i < bays.length; i += 4) {
+      const [x, z] = [bays[i] - ox, bays[i + 1] - oz];
+      if (Math.abs(x) < half && Math.abs(z) < half) (tile.bays ??= []).push(x, z, bays[i + 2], bays[i + 3]);
+    }
     for (const g of s.grounds ?? []) {
       const ring = crop(local(g.ring), half);
       if (ring.length >= 6) tile.areas.push({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });

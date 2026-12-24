@@ -1,7 +1,8 @@
 import { applySites, box, inside, type Site } from './footprints';
-import type { CityTile } from '../tileFormat';
-import { garageSite, TEST_GARAGE } from './garage';
-import { DRUMS, MALLS } from './mallPlans';
+import type { CityTile, Ring } from '../tileFormat';
+import { arc, carParkSite, widened, type CarPark } from './carPark';
+import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
+import { MALLS } from './mallPlans';
 import type { LandmarkId } from './model';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
@@ -17,6 +18,15 @@ export interface LandmarkPlace {
 
 const [gx, gz, hx, hz] = ARENA.gate.pts;
 const gateWall = (from: number, to: number) => strip(gx + (hx - gx) * 0.085, gz + (hz - gz) * 0.085, gx + (hx - gx) * 0.9, gz + (hz - gz) * 0.9, from, to);
+
+/** `walls`: outline of the building around the car park and the rooms in it, `height` metres high */
+const parked = (p: CarPark, walls: Ring[], height: number, level: { x: number; z: number; rx: number; rz: number }): Partial<Site> => {
+  let built: ReturnType<typeof carParkSite> | undefined;
+  return {
+    open: true, park: () => (built ??= carParkSite(p)), solid: walls.length ? [{ rings: walls, y: p.ground, height }] : [],
+    taken: [...p.floors.map((f) => f.ring), ...rampRings(p), ...p.gaps.filter((g) => g.y === 0).map((g) => arc(g.x, g.z, 17, 0, 330, 11))], level: { ...level, fade: 22, y: p.ground },
+  };
+};
 
 export const LANDMARKS: readonly LandmarkPlace[] = [
   {
@@ -130,13 +140,36 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
   { id: 'krucza', x: -6950, z: 4208, site: { within: [-6956, 4234, -6966.6, 4186.6, -6943.4, 4181.8, -6933.4, 4229.2] } },
   { id: 'inzynierska', x: -6961, z: 6005, site: { within: [-6962.4, 5976.6, -6948.8, 5979.2, -6959.7, 6033.6, -6973.3, 6031] } },
   { id: 'karmelkowa', x: -4105, z: 7230, site: { within: [-4118.8, 7236, -4099.8, 7210.2, -4087.4, 7219.2, -4110.4, 7250.9, -4123, 7241.6] } },
-  { id: 'wroclavia', x: -7287, z: 2843, site: { within: joined([grown(MALLS.wroclavia, 1), ...DRUMS.wroclavia.map(([x, z, r]) => square(x, z, r + 1))]), closed: true } },
+  // Physics of the malls with a car park: their outline up to its roof, and the floors, ramps and railings themselves
+  {
+    id: 'wroclavia', x: -7287, z: 2843, site: {
+      within: joined([grown(MALLS.wroclavia, 1), square(-7338, 2698, 11), square(-7249, 2698, 11)]), closed: true,
+      ...parked(wroclaviaPark, [MALLS.wroclavia, box(-7326.4, 2693.3, -7260, 2702.8)], 18.1, { x: -7293, z: 2700, rx: 65, rz: 25 }),
+      passages: [
+        { half: 3, pts: [-7298, 2685, -7298, 2698] }, { half: 3, pts: [-7289, 2685, -7289, 2698] },
+        { half: 4, pts: [-7334, 2697.7, -7320, 2697.7] }, { half: 4, pts: [-7252, 2697, -7266, 2697] },
+        { half: 3.4, pts: [-7345.2, 2703, -7345.2, 2716] }, { half: 3.4, pts: [-7241.8, 2703, -7241.8, 2716] },
+      ],
+    },
+  },
   { id: 'magnolia', x: -9658, z: 6098, site: { within: grown(MALLS.magnolia, 1), closed: true } },
-  { id: 'pasaz', x: -9169, z: 1181, site: { within: grown(MALLS.pasaz, 1), closed: true } },
+  { id: 'magnoliaDeck', x: magnoliaPark.x, z: magnoliaPark.z, site: { within: widened(magnoliaPark.floors[0].ring, 1), closed: true, clear: widened(magnoliaPark.floors[0].ring, 9), ...parked(magnoliaPark, [], 0, { x: -9505, z: 6321, rx: 106, rz: 66 }) } },
+  {
+    id: 'pasaz', x: -9169, z: 1181, site: {
+      within: grown(MALLS.pasaz, 1), closed: true, ...parked(pasazPark, [MALLS.pasaz, pasazRoom], 20, { x: -9210, z: 1245, rx: 78, rz: 65 }),
+      passages: [{ half: 3.5, pts: [-9132, 1262.2, -9150, 1254.2] }, { half: 3.6, pts: [-9272, 1180, -9259, 1194] }],
+    },
+  },
   // The hotel next door stays
-  { id: 'dominikanska', x: -8645, z: 2500, site: { within: grown(MALLS.dominikanska, 1), keep: [[-8678, 2551, 5], [-8669, 2540, 5], [-8675, 2580, 6]], closed: true } },
+  {
+    id: 'dominikanska', x: -8645, z: 2500, site: {
+      within: grown(MALLS.dominikanska, 1), keep: [[-8678, 2551, 5], [-8669, 2540, 5], [-8675, 2580, 6]], closed: true,
+      ...parked(dominikanskaPark, [MALLS.dominikanska], 15.6, { x: -8649, z: 2550, rx: 24, rz: 34 }),
+      passages: [{ half: 3.8, pts: [-8636, 2579.5, -8647, 2550.5] }, { half: 15.8, pts: [-8653, 2541, -8652.8, 2541] }],
+    },
+  },
   { id: 'korona', x: -12545, z: -649, site: { within: grown(MALLS.korona, 1), closed: true } },
-  ...(import.meta.env?.DEV ? [{ id: 'garageTest' as const, x: TEST_GARAGE.x, z: TEST_GARAGE.z, site: garageSite(TEST_GARAGE) }] : []),
+  { id: 'koronaGarage', x: koronaPark.x, z: koronaPark.z, site: { within: widened(koronaPark.floors[0].ring, 1), closed: true, clear: widened(koronaPark.floors[0].ring, 3), ...parked(koronaPark, [], 0, { x: -12594, z: -821, rx: 52, rz: 40 }) } },
 ];
 
 const SITES = LANDMARKS.map((l) => l.site);
@@ -145,7 +178,7 @@ const SITES = LANDMARKS.map((l) => l.site);
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
 
 /** In or right in front of a gateway through a landmark, in the steel of one or in a car park: no place for a street lamp of the map */
-export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => (s.plates && inside(x, z, s.within)) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
 
 /** On the grounds of a landmark, which has its own things standing about */
 export const isLandmark = (x: number, z: number): boolean => SITES.some((s) => inside(x, z, s.within));

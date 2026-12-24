@@ -109,6 +109,10 @@ export interface CityTile {
   /** Floors, ramps and railings of landmarks: for physics only, never in the file */
   plates?: Plate[];
   rails?: Rail[];
+  /** Their bays: x, z, heading, height ... */
+  bays?: number[];
+  /** Where nobody else parks because of them */
+  taken?: Ring[];
 }
 
 /** Stretch of a floor or ramp one can drive on: from a to b, heights at both ends, half of its width. Its ends are round */

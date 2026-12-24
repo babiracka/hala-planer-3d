@@ -1,3 +1,5 @@
+import type { CarPark } from './carPark';
+import { drawCarPark } from './carParkModel';
 import { inside } from './footprints';
 import { letters } from './facade';
 import { Kit, noise, outward, type P2, type Paint } from './kit';
@@ -32,9 +34,12 @@ export interface MallSpec {
   skylights: ReadonlyArray<readonly [P2, P2, number]>;
   /** Set-back floors on top */
   upper?: ReadonlyArray<{ ring: Ring; from: number; to: number }>;
-  drums?: ReadonlyArray<readonly [number, number, number]>;
-  drumTop?: number;
+  /** The car park inside and on the roof (carParks.ts), and the ways into it through the walls */
+  park?: CarPark;
+  portals?: readonly Portal[];
 }
+/** Opening in the outer wall: its middle, width, foot and head above the ground */
+export interface Portal { at: P2; width: number; y0: number; y1: number; sign?: string }
 
 const GLASS: Paint = { color: '#5f7680', glow: '#ffdca6', gloss: 0.75 };
 const TALL: Paint = { color: '#6d8791', glow: '#ffe3b4', gloss: 0.85 };
@@ -158,12 +163,11 @@ function skylight(k: Kit, a: P2, b: P2, width: number, y: number): void {
 }
 
 /** Machines on the flat roof, clear of its edge, the skylights and whatever else stands there */
-function machines(k: Kit, s: MallSpec, y: number): void {
+function machines(k: Kit, s: MallSpec, y: number, taken: readonly Ring[]): void {
   let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, z] of pairs(s.outline)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const free = (x: number, z: number) => [-7, 0, 7].every((i) => [-7, 0, 7].every((j) => inside(x + i, z + j, s.outline) && !s.upper?.some((u) => inside(x + i, z + j, u.ring))))
-    && !s.skylights.some(([a, b, w]) => { const l = axis(a, b); const [p, t] = l.of([x, z]); return p > -8 && p < l.length + 8 && Math.abs(t) < w / 2 + 7; })
-    && !s.drums?.some(([p, q, r]) => Math.hypot(p - x, q - z) < r + 7);
+  const free = (x: number, z: number) => [-7, 0, 7].every((i) => [-7, 0, 7].every((j) => inside(x + i, z + j, s.outline) && !s.upper?.some((u) => inside(x + i, z + j, u.ring)) && !taken.some((r) => inside(x + i, z + j, r))))
+    && !s.skylights.some(([a, b, w]) => { const l = axis(a, b); const [p, t] = l.of([x, z]); return p > -8 && p < l.length + 8 && Math.abs(t) < w / 2 + 7; });
   const turn = axis(s.skylights[0][0], s.skylights[0][1]);
   const [dx, dz] = [turn.at(1)[0] - turn.at(0)[0], turn.at(1)[1] - turn.at(0)[1]];
   for (let x = x0; x < x1; x += 17) for (let z = z0; z < z1; z += 17) {
@@ -178,16 +182,20 @@ function machines(k: Kit, s: MallSpec, y: number): void {
   }
 }
 
-/** Round ramp of a car park: open bands between solid ones */
-function drum(k: Kit, x: number, z: number, r: number, y0: number, y1: number, s: MallSpec): void {
-  const n = Math.max(2, Math.round((y1 - y0) / 3));
-  const h = (y1 - y0) / n;
-  for (let i = 0; i < n; i++) {
-    k.paint({ color: '#2f3234', glow: '#4d4026' }); k.column(x, z, r - 0.5, r - 0.5, y0 + i * h, y0 + (i + 1) * h, 28, false);
-    k.paint({ color: s.cladding[i % s.cladding.length], glow: '#14120f' }); k.column(x, z, r, r, y0 + i * h, y0 + i * h + h * 0.55, 28);
+/** Cuts a wall at the portals in it: pieces from s0 to s1 metres, with the heights that stay open */
+function pieces(a: P2, b: P2, portals: readonly Portal[]): Array<{ a: P2; b: P2; open?: Portal }> {
+  const l = axis(a, b);
+  const holes = portals.map((p) => ({ p, at: l.of(p.at) })).filter(({ at }) => Math.abs(at[1]) < 1.2)
+    .map(({ p, at }) => ({ p, s0: Math.max(0, at[0] - p.width / 2), s1: Math.min(l.length, at[0] + p.width / 2) })).filter((h) => h.s1 - h.s0 > 0.05).sort((p, q) => p.s0 - q.s0);
+  const out: Array<{ a: P2; b: P2; open?: Portal }> = [];
+  let s = 0;
+  for (const h of holes) {
+    if (h.s0 - s > 0.02) out.push({ a: l.at(s), b: l.at(h.s0) });
+    out.push({ a: l.at(h.s0), b: l.at(h.s1), open: h.p });
+    s = h.s1;
   }
-  k.paint({ color: s.accent }); k.column(x, z, r + 0.15, r + 0.15, y1 - 0.4, y1 + 0.5, 28, false);
-  k.paint(ROOF); k.column(x, z, r, r, y1 - 0.4, y1, 28);
+  if (l.length - s > 0.02) out.push({ a: l.at(s), b: l.at(l.length) });
+  return out;
 }
 
 export function mall(s: MallSpec, x: number, z: number): Model {
@@ -196,26 +204,37 @@ export function mall(s: MallSpec, x: number, z: number): Model {
   const accent: Paint = { color: s.accent, glow: '#1a140b', gloss: 0.2 };
   const walls = edges(pairs(s.outline));
   const signs: Sign[] = [];
-  walls.forEach(([a, b], i) => {
+  walls.forEach((w, i) => pieces(w[0], w[1], s.portals ?? []).forEach(({ a, b, open }) => {
     const l = axis(a, b);
     if (l.length < 0.02) return;
     const m = l.at(l.length / 2);
     const busy = s.entrances.some((e) => Math.hypot(e.at[0] - m[0], e.at[1] - m[1]) < BUSY + l.length / 2);
     const roofY = G + s.top;
-    k.paint(PLINTH); k.wall(a, b, G - 1.2, G + 0.35);
-    if (busy) {
-      k.windows(a, b, G + 0.35, G + s.shop - 0.7, FRAME, { bay: 5, w: 4.6, y0: G + 0.5, y1: G + s.shop - 1, glass: GLASS, frame: FRAME, bars: [3, 1], lit: 0.9, deep: 0.35 }, i);
-      k.paint({ color: s.accent, glow: '#5a4522' }); k.wall(a, b, G + s.shop - 0.7, G + s.shop);
-    } else cladding(k, a, b, G + 0.35, G + s.shop, { ...s, glazed: 0, fins: 0 }, i + 0.5);
-    cladding(k, a, b, G + s.shop, roofY - 0.4, busy ? s : { ...s, glazed: s.glazed * 0.3 }, i);
+    const [y0, y1] = open ? [open.y0, open.y1] : [0, 0];
+    if (!y0) {
+      if (!open) { k.paint(PLINTH); k.wall(a, b, G - 1.2, G + 0.35); }
+      if (open) {
+        k.paint(accent); k.wall(a, b, G + y1, G + Math.max(y1, s.shop));
+        // Once, though the way in may cross a bend of the wall
+        const [at] = l.of(open.at);
+        if (open.sign && at >= 0 && at < l.length) signs.push(letters(a, b, at, G + Math.max(y1, s.shop) + 0.7, open.sign, 1, s.sign, 1, 0.3));
+      }
+      else if (busy) {
+        k.windows(a, b, G + 0.35, G + s.shop - 0.7, FRAME, { bay: 5, w: 4.6, y0: G + 0.5, y1: G + s.shop - 1, glass: GLASS, frame: FRAME, bars: [3, 1], lit: 0.9, deep: 0.35 }, i);
+        k.paint({ color: s.accent, glow: '#5a4522' }); k.wall(a, b, G + s.shop - 0.7, G + s.shop);
+      } else cladding(k, a, b, G + 0.35, G + s.shop, { ...s, glazed: 0, fins: 0 }, i + 0.5);
+      cladding(k, a, b, G + Math.max(y1, s.shop), roofY - 0.4, busy ? s : { ...s, glazed: s.glazed * 0.3 }, i);
+    } else cladding(k, a, b, G + 0.35, G + y0, { ...s, glazed: 0, fins: 0 }, i);
+    if (y1 > s.top) return;
     // Coping and the inner side of the parapet
     const [c, d, e, f] = [l.at(0, 0.15), l.at(l.length, 0.15), l.at(0, -0.4), l.at(l.length, -0.4)];
     k.paint(accent); k.wall(c, d, roofY - 0.4, roofY); k.face([up(c, roofY), up(d, roofY), up(f, roofY), up(e, roofY)], [0, 1, 0]);
     k.face([up(a, roofY - 0.4), up(b, roofY - 0.4), up(d, roofY - 0.4), up(c, roofY - 0.4)], [0, -1, 0]);
     k.paint(ROOF, 0.9); k.wall(f, e, roofY - 1, roofY);
-  });
+  }));
   const flat = G + s.top - 0.9;
-  k.paint(ROOF); k.slab(outward(pairs(s.outline)), flat);
+  const onRoof = s.park?.floors.filter((f) => f.ceil === undefined).map((f) => f.ring) ?? [];
+  k.paint(ROOF); k.slab(outward(pairs(s.outline)), flat, true, onRoof.map(pairs));
 
   for (const e of s.entrances) {
     const w = wallAt(walls, e.at, e.width);
@@ -231,12 +250,12 @@ export function mall(s: MallSpec, x: number, z: number): Model {
     for (let i = 0; i < 8; i++) { k.paint({ color: '#7f868b' }, i % 2 ? 0.82 : 1); k.box(c[0], c[1], b[0] - a[0], b[1] - a[1], wide - 0.9, 0.8, G - 0.5 + i * 0.62, G + 0.12 + i * 0.62); }
   }
   for (const [a, b, w] of s.skylights) skylight(k, a, b, w, flat);
-  machines(k, s, flat);
+  if (s.skylights.length) machines(k, s, flat, onRoof);
   for (const u of s.upper ?? []) {
     const r = pairs(u.ring);
     edges(r).forEach(([a, b], i) => { cladding(k, a, b, G + u.from - 1, G + u.to - 0.4, { ...s, glazed: s.glazed * 1.5 }, i + 40); k.paint(accent); k.wall(a, b, G + u.to - 0.4, G + u.to); });
     k.paint(ROOF, 1.05); k.slab(r, G + u.to);
   }
-  for (const [p, q, r] of s.drums ?? []) drum(k, p, q, r, G - 0.5, G + (s.drumTop ?? s.top), s);
+  if (s.park) drawCarPark(k, s.park);
   return { near: k.arrays(), ground: G, signs };
 }

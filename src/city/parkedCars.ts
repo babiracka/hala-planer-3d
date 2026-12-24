@@ -53,11 +53,11 @@ export function addParked(key: number, list: Float32Array): void {
   const [ox, oz] = [(Math.floor(key / 1024) - 511.5) * TILE_SIZE, ((key % 1024) - 511.5) * TILE_SIZE];
   const made: ParkedCar[] = [];
   for (let i = 0; i < list.length; i += PARKED_SIZE) {
-    const [x, z, yaw, model] = [list[i] + ox, list[i + 1] + oz, list[i + 2], list[i + 3]];
+    const [x, z, yaw, model, floor] = [list[i] + ox, list[i + 1] + oz, list[i + 2], list[i + 3], list[i + 5]];
     const { width, length } = FLEET[model];
     const [s, c, half] = [Math.sin(yaw), Math.cos(yaw), length * 0.3];
     // From below: never on a bridge over the car park
-    const [front, rear] = [cityHeightAt(x + s * half, z + c * half, -1e6), cityHeightAt(x - s * half, z - c * half, -1e6)];
+    const [front, rear] = floor === floor ? [floor, floor] : [cityHeightAt(x + s * half, z + c * half, -1e6), cityHeightAt(x - s * half, z - c * half, -1e6)];
     const car: ParkedCar = {
       id: `${PREFIX}${key}:${i / PARKED_SIZE}`, x, z, y: (front + rear) / 2, yaw, pitch: -Math.atan2(front - rear, half * 2),
       width, length, model, color: list[i + 4], gone: false,
