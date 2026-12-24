@@ -58,7 +58,7 @@ function lampGeometry(roof: boolean): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
-/** The post of the sign is a cash machine */
+/** The post of the sign is a cash machine, with a slot machine at its side (within SIGN.width, which is solid) */
 function poleGeometry(): THREE.BufferGeometry {
   const parts = [box('#495057', 0.3, 2.2 + DEEP, 0.2, 0, (2.2 - DEEP) / 2, 0), box('#1f7a4d', 0.9, 1.75 + DEEP, 0.34, 0, (1.75 - DEEP) / 2, 0)];
   for (const s of [-1, 1]) {
@@ -67,6 +67,11 @@ function poleGeometry(): THREE.BufferGeometry {
       box('#dee2e6', 0.36, 0.04, 0.02, 0, 0.9, s * 0.175)
     );
   }
+  parts.push(
+    box('#9d174d', 0.38, 1.6 + DEEP, 0.34, 0.66, (1.6 - DEEP) / 2, 0), box('#fbbf24', 0.4, 0.14, 0.36, 0.66, 1.64, 0),
+    box('#f8fafc', 0.3, 0.2, 0.36, 0.66, 1.3, 0), box('#212529', 0.34, 0.05, 0.42, 0.66, 1.05, 0), box('#ef4444', 0.05, 0.3, 0.05, 0.83, 1.35, 0.2)
+  );
+  for (const x of [-0.05, 0.05]) parts.push(box('#212529', 0.012, 0.2, 0.365, 0.66 + x, 1.3, 0));
   return mergeGeometries(parts);
 }
 

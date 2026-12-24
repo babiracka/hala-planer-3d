@@ -103,6 +103,7 @@
 }
 .money-actions button { cursor: pointer; }
 .money-actions .steal { background: #b91c1c; }
+.money-actions .gamble { background: #7c2d5e; }
 .money-no { background: rgba(15, 23, 42, 0.88); font-weight: 600; }
 .money-actions kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
 
