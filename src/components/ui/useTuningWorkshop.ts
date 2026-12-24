@@ -39,6 +39,7 @@ const CATEGORY_VIEW: Record<TuningCategory, View> = {
   aero: 'rear',
   glass: 'front',
   setups: 'overview',
+  builds: 'overview',
 };
 /** The camera goes to the body kit part that was just changed */
 const KIT_VIEW: Record<KitPartId, View> = {
@@ -183,7 +184,8 @@ export function useTuningWorkshop({
       if (due <= 0) return;
       if (pay(due, 'Warsztat')) notePaidTuning(carId, covered + due);
       else {
-        onUpdateObject(carId, { tuning: before.tuning });
+        // A build brings its paint along
+        onUpdateObject(carId, { tuning: before.tuning, color: before.color ?? CATALOG[before.kind].defaultColor });
         showToast(`Brakuje ${zl(due - funds())}: nowe części wróciły na półkę`);
       }
     };
@@ -205,7 +207,7 @@ export function useTuningWorkshop({
   }, [carId, canOpen, open]);
 
   const updateTuning = useCallback(
-    (tuning: CarTuning | undefined) => {
+    (tuning: CarTuning | undefined, color?: string) => {
       if (!carId) return;
       const before = resolveTuning(car?.tuning);
       const after = resolveTuning(tuning);
@@ -213,7 +215,7 @@ export function useTuningWorkshop({
       if (changed.length === 1) setView(KIT_VIEW[changed[0].id]);
       const style = STYLE_KEYS.filter((key) => before[key] !== after[key]);
       if (changed.length === 0 && style.length === 1) setView(STYLE_VIEW[style[0]]);
-      onUpdateObject(carId, { tuning });
+      onUpdateObject(carId, color ? { tuning, color } : { tuning });
     },
     [car?.tuning, carId, onUpdateObject]
   );

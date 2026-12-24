@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Cog, LifeBuoy, Sticker, Trash2, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
+import { Bookmark, Car, CarFront, ChevronLeft, ChevronRight, CircleDot, CircleGauge, Disc3, RotateCcw, Cog, LifeBuoy, Sticker, Trash2, Wind, Wrench, X, MoveHorizontal } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
 import { GEAR_KEYS, GEARBOX_OPTIONS } from '../../utils/carSetup';
 import { engineSoundParams, gearedTopSpeed, gearPulls } from '../../utils/engineModel';
 import { hasSetup, loadSetups, MAX_SETUPS, READY_SETUPS, SavedSetup, Setup, SETUP_NAME_MAX, setupOf, storeSetups } from '../../utils/setups';
+import { loadBuilds, MAX_BUILDS, SavedBuild, storeBuilds } from '../../utils/builds';
 import { GearChart, PowerCharts } from './DynoCharts';
 import {
   applyTuningToDriftSpec,
@@ -28,8 +29,10 @@ import {
   NumericRange,
   patchTuning,
   resolveTuning,
+  sanitizeTuning,
   TIRE_COMPOUNDS,
   TUNING_LIMITS,
+  tuningEquals,
   tuningPrice,
   fittedRideHeightMm,
 } from '../../utils/carTuning';
@@ -52,7 +55,7 @@ import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, isTurbocharged, takesBlowOf
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
 
-export type TuningCategory = 'suspension' | 'steering' | 'tires' | 'rims' | 'engine' | 'gearbox' | 'lips' | 'aero' | 'glass' | 'setups';
+export type TuningCategory = 'suspension' | 'steering' | 'tires' | 'rims' | 'engine' | 'gearbox' | 'lips' | 'aero' | 'glass' | 'setups' | 'builds';
 
 interface NumRow {
   type: 'num';
@@ -101,8 +104,16 @@ interface SetupRow {
   /** Position on the player's own list */
   own?: number;
 }
+/** A whole saved car put on with Enter or a click */
+interface BuildRow {
+  type: 'build';
+  key: string;
+  label: string;
+  hint: string;
+  build: SavedBuild;
+}
 type TuningRow = NumRow | ToggleRow | ChoiceRow | TextRow;
-type Row = TuningRow | SetupRow;
+type Row = TuningRow | SetupRow | BuildRow;
 
 const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'suspension', label: 'Zawieszenie', sub: 'Gwint, sprężyny', icon: <Wrench size={18} /> },
@@ -115,6 +126,7 @@ const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: 
   { id: 'aero', label: 'Aero', sub: 'Skrzydło, wlot', icon: <Wind size={18} /> },
   { id: 'glass', label: 'Dodatki', sub: 'Naklejki, zaciski, neon', icon: <Sticker size={18} /> },
   { id: 'setups', label: 'Setupy', sub: 'Gotowe i własne', icon: <Bookmark size={18} /> },
+  { id: 'builds', label: 'Buildy', sub: 'Całe auto z lakierem', icon: <Car size={18} /> },
 ];
 
 /** Universal body kit parts of each category, in menu order */
@@ -211,6 +223,15 @@ function buildSetupRows(kind: SceneObject['kind'], tuning: CarTuning, own: reado
   ];
 }
 
+function buildBuildRows(kind: SceneObject['kind'], builds: readonly SavedBuild[]): Row[] {
+  return builds
+    .filter((b) => b.kind === kind)
+    .map((b) => {
+      const t = resolveTuning(b.tuning);
+      return { type: 'build', key: `build-${b.name}`, label: b.name, hint: `${estimatePowerHp(kind, t)} KM · ${zl(tuningPrice(kind, t))}`, build: b };
+    });
+}
+
 function buildGearboxRows(kind: SceneObject['kind'], t: CarTuning): Row[] {
   const { drivetrain } = CAR_DRIFT_SPECS[kind];
   const spec = engineSoundParams({ kind, tuning: t });
@@ -235,7 +256,7 @@ function buildGearboxRows(kind: SceneObject['kind'], t: CarTuning): Row[] {
   ];
 }
 
-function buildRows(cat: Exclude<TuningCategory, 'rims' | 'gearbox' | 'setups'>, carId: string, kind: SceneObject['kind'], swap: number, rideFloor: number): Row[] {
+function buildRows(cat: Exclude<TuningCategory, 'rims' | 'gearbox' | 'setups' | 'builds'>, carId: string, kind: SceneObject['kind'], swap: number, rideFloor: number): Row[] {
   if (cat === 'suspension') {
     return [
       {
@@ -353,7 +374,7 @@ function rowValue(row: TuningRow, t: CarTuning): number {
 }
 
 /** Saves the setup of the car on this device under a name */
-const SetupNameInput: React.FC<{ onSave: (name: string) => void }> = ({ onSave }) => {
+const NameInput: React.FC<{ what: 'setup' | 'build'; onSave: (name: string) => void }> = ({ what, onSave }) => {
   const [name, setName] = useState('');
   return (
     <form
@@ -370,8 +391,8 @@ const SetupNameInput: React.FC<{ onSave: (name: string) => void }> = ({ onSave }
         type="text"
         value={name}
         maxLength={SETUP_NAME_MAX}
-        placeholder="Nazwa setupu"
-        aria-label="Nazwa setupu"
+        placeholder={what === 'setup' ? 'Nazwa setupu' : 'Nazwa builda'}
+        aria-label={what === 'setup' ? 'Nazwa setupu' : 'Nazwa builda'}
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="done"
@@ -427,7 +448,8 @@ interface Props {
   car: SceneObject;
   category: TuningCategory;
   onCategoryChange: (c: TuningCategory) => void;
-  onChange: (tuning: CarTuning | undefined) => void;
+  /** `color` only when the paint changes too */
+  onChange: (tuning: CarTuning | undefined, color?: string) => void;
   onClose: () => void;
   /** null = everything is free */
   bill: { due: number; funds: number } | null;
@@ -464,12 +486,14 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   // The tab left open on another car may not exist here
   const category = categories.some((c) => c.id === wanted) ? wanted : categories[0].id;
   const [ownSetups, setOwnSetups] = useState(loadSetups);
+  const [builds, setBuilds] = useState(loadBuilds);
   const allRows = useMemo(() => {
     if (category === 'rims') return buildRimRows(car.kind, tuning, fits);
     if (category === 'gearbox') return buildGearboxRows(car.kind, tuning);
     if (category === 'setups') return buildSetupRows(car.kind, tuning, ownSetups);
+    if (category === 'builds') return buildBuildRows(car.kind, builds);
     return buildRows(category, car.id, car.kind, tuning.engineSwap, rideFloor);
-  }, [category, car.id, car.kind, tuning, fits, rideFloor, ownSetups]);
+  }, [category, car.id, car.kind, tuning, fits, rideFloor, ownSetups, builds]);
   const rows = allRows.filter((row) => !('hidden' in row && row.hidden?.(tuning)));
   const rootRef = useRef<HTMLDivElement>(null);
   /** Set by the keyboard only: hovering must not scroll the list */
@@ -551,6 +575,19 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     else keepSetups([...rest, { name, setup: setupOf(tuning) }]);
   };
 
+  const color = car.color ?? CATALOG[car.kind].defaultColor;
+  const applyBuild = useCallback((b: SavedBuild) => onChange(sanitizeTuning(b.tuning, car.id), b.color), [car.id, onChange]);
+  const hasBuild = (b: SavedBuild) => b.color.toLowerCase() === color.toLowerCase() && tuningEquals(sanitizeTuning(b.tuning, car.id), car.tuning);
+  const keepBuilds = (list: SavedBuild[]) => {
+    setBuilds(list);
+    if (!storeBuilds(list)) showError('Przeglądarka nie zapisała builda', 'builds');
+  };
+  const saveBuild = (name: string) => {
+    const rest = builds.filter((b) => b.kind !== car.kind || b.name !== name);
+    if (rest.filter((b) => b.kind === car.kind).length >= MAX_BUILDS) showError(`Najwyżej ${MAX_BUILDS} buildów na model, usuń któryś`, 'builds');
+    else keepBuilds([...rest, { name, kind: car.kind, color, tuning: car.tuning }]);
+  };
+
   /** Spacers that put both axles level with the fenders (or the flares); null for cars not measured */
   const flush = (front: boolean) =>
     flushSpacerMm(car.kind, getStockTire(car.kind), getTireSize(car.kind, tuning), tuning, front, TUNING_LIMITS.spacerFrontMm);
@@ -560,7 +597,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
 
   const step = useCallback(
     (row: Row, dir: 1 | -1) => {
-      if (row.type === 'text' || row.type === 'setup') return;
+      if (row.type === 'text' || row.type === 'setup' || row.type === 'build') return;
       if (row.type === 'toggle') {
         setValue(row, dir > 0 ? 1 : 0);
         return;
@@ -574,7 +611,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
 
   const resetCategory = useCallback(() => {
     const patch: Partial<CarTuning> = {};
-    for (const row of allRows) if (row.type !== 'setup') (patch as Record<string, unknown>)[row.key] = DEFAULT_TUNING[row.key];
+    for (const row of allRows) if (row.type !== 'setup' && row.type !== 'build') (patch as Record<string, unknown>)[row.key] = DEFAULT_TUNING[row.key];
     onChange(patchTuning(car.tuning, patch, car.id));
   }, [allRows, car.tuning, car.id, onChange]);
 
@@ -596,12 +633,12 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         case 'ArrowUp':
         case 'KeyW':
           revealRow.current = true;
-          setRowIdx((activeRow - 1 + rows.length) % rows.length);
+          setRowIdx((activeRow - 1 + rows.length) % (rows.length || 1));
           break;
         case 'ArrowDown':
         case 'KeyS':
           revealRow.current = true;
-          setRowIdx((activeRow + 1) % rows.length);
+          setRowIdx((activeRow + 1) % (rows.length || 1));
           break;
         case 'ArrowLeft':
         case 'KeyA':
@@ -616,11 +653,12 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
           if (row?.type === 'toggle') setValue(row, rowValue(row, tuning) ? 0 : 1);
           else if (row?.type === 'choice') setValue(row, (rowValue(row, tuning) + 1) % row.options.length);
           else if (row?.type === 'setup') applySetup(row.setup);
+          else if (row?.type === 'build') applyBuild(row.build);
           else if (row?.type === 'text') rootRef.current?.querySelector<HTMLInputElement>('.tw-text')?.focus();
           break;
         case 'Backspace':
         case 'Delete':
-          if (row && row.type !== 'setup') setValue(row, rowValue(row, DEFAULT_TUNING));
+          if (row && row.type !== 'setup' && row.type !== 'build') setValue(row, rowValue(row, DEFAULT_TUNING));
           break;
         case 'Tab':
           selectCategory(order[(ci + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
@@ -656,7 +694,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [rows, rowIdx, category, categories, step, setValue, tuning, onClose, selectCategory, applySetup]);
+  }, [rows, rowIdx, category, categories, step, setValue, tuning, onClose, selectCategory, applySetup, applyBuild]);
 
   // Stats: factory vs tuned
   const stats = useMemo(() => {
@@ -747,7 +785,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               className={`tw-cat ${c.id === category ? 'is-active' : ''}`}
               onClick={() => selectCategory(c.id)}
             >
-              <span className="tw-cat-key">{(i + 1) % 10}</span>
+              <span className="tw-cat-key">{i < 10 ? (i + 1) % 10 : ''}</span>
               <span className="tw-cat-icon">{c.icon}</span>
               <span className="tw-cat-text">
                 <span className="tw-cat-label">{c.label}</span>
@@ -780,6 +818,26 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
                     </button>
                   )}
                   <button type="button" className="tw-reset" disabled={on} onClick={() => applySetup(row.setup)}>
+                    {on ? 'Założony' : 'Załóż'}
+                  </button>
+                </div>
+              );
+            }
+            if (row.type === 'build') {
+              const on = hasBuild(row.build);
+              return (
+                <div key={row.key} className={`tw-row tw-setup ${i === activeRow ? 'is-active' : ''}`} onMouseEnter={() => setRowIdx(i)}>
+                  <div>
+                    <div className="tw-row-label">
+                      <i className="tw-swatch" style={{ background: row.build.color }} />
+                      {row.label}
+                    </div>
+                    <div className="tw-row-hint">{row.hint}</div>
+                  </div>
+                  <button type="button" className="tw-step" onClick={() => keepBuilds(builds.filter((b) => b !== row.build))} aria-label={`Usuń build ${row.label}`}>
+                    <Trash2 size={14} />
+                  </button>
+                  <button type="button" className="tw-reset" disabled={on} onClick={() => applyBuild(row.build)}>
                     {on ? 'Założony' : 'Załóż'}
                   </button>
                 </div>
@@ -873,8 +931,11 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
               <MoveHorizontal size={14} /> Dopasuj do nadkoli
             </button>
           )}
-          {category === 'setups' ? (
-            <SetupNameInput onSave={saveSetup} />
+          {category === 'builds' && rows.length === 0 && (
+            <p className="tw-note">Zapisz auto w obecnym stanie: części, ustawienia, naklejki i lakier. Build pasuje do każdego auta tego modelu.</p>
+          )}
+          {category === 'setups' || category === 'builds' ? (
+            <NameInput key={category} what={category === 'setups' ? 'setup' : 'build'} onSave={category === 'setups' ? saveSetup : saveBuild} />
           ) : (
             <button type="button" className="tw-reset" onClick={resetCategory}>
               <RotateCcw size={14} /> Przywróć fabryczne ({CATEGORIES.find((c) => c.id === category)?.label})
@@ -943,7 +1004,7 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
           <>
             <span><kbd>↑</kbd><kbd>↓</kbd> opcja</span>
             <span><kbd>←</kbd><kbd>→</kbd> zmiana</span>
-            <span><kbd>1</kbd>–<kbd>{categories.length % 10}</kbd> / <kbd>Tab</kbd> kategoria</span>
+            <span><kbd>1</kbd>–<kbd>{Math.min(categories.length, 10) % 10}</kbd> / <kbd>Tab</kbd> kategoria</span>
             <span><kbd>⌫</kbd> fabryka</span>
             <span><kbd>Esc</kbd> zamknij</span>
           </>
