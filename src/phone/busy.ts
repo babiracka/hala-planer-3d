@@ -9,7 +9,7 @@ import { getZoneView } from '../speedzone/zoneStore';
 import { isInTandem } from '../tandem/tandemStore';
 import { getTramView } from '../tramrace/tramStore';
 
-/** Racing, chased, in an exam, drifting in a pair in a round of "Kameleon" or asked to an event: whoever writes now waits until it is over */
+/** Racing, chased, in an exam, drifting in a pair, in a round of "Kameleon" or asked to an event: whoever writes now waits until it is over */
 export function isBusy(store: RaceStore, localPeerId: string | null): boolean {
   const { state } = store.getSnapshot();
   const me = state?.drivers.find((d) => d.peerId === localPeerId);
