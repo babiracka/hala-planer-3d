@@ -93,6 +93,8 @@ import { atmAt } from './fuel/stations';
 import { HALL_ELEVATION } from './utils/geometry';
 import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
+import { MeetHud } from './meet/MeetHud';
+import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { useSoloRace } from './race/soloRace';
 import { RallyHud } from './rally/RallyHud';
@@ -1493,11 +1495,15 @@ export function App() {
     localCarPoseRef.current = { carId: sample.carId, x: sample.x, z: sample.z, rotY: sample.rotY };
     mpManagerRef.current?.sendCarState(sample);
     soloSampleRef.current(sample);
+    noteMeetCar(sample);
   }, []);
 
+  // With the titles won at meets, wherever nicknames are shown
+  const titles = useMeetTitles();
+  const titledPlayers = useMemo(() => mpPlayers.map((p) => withTitle(p, titles)), [mpPlayers, titles]);
   const playerAvatars = useMemo(
-    () => ({ players: mpPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
-    [mpPlayers, mpLocalPeerId, voice.speaking]
+    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
+    [titledPlayers, mpLocalPeerId, voice.speaking]
   );
 
   const allCars = useMemo(
@@ -1507,13 +1513,13 @@ export function App() {
 
   const carOccupants = useMemo(() => {
     const map: Record<string, { nickname: string; isLocal: boolean }> = {};
-    for (const p of mpPlayers) {
+    for (const p of titledPlayers) {
       if (p.carId) {
         map[p.carId] = { nickname: p.nickname, isLocal: p.peerId === mpLocalPeerId };
       }
     }
     return map;
-  }, [mpPlayers, mpLocalPeerId]);
+  }, [titledPlayers, mpLocalPeerId]);
 
   // The other players riding in each car, for the badge above it
   const carPassengers = useMemo(() => {
@@ -1955,7 +1961,7 @@ export function App() {
           initialJoinCode={initialRoomFromUrl}
           nickname={mpNickname}
           onNicknameChange={handleMpNicknameChange}
-          players={mpPlayers}
+          players={titledPlayers}
           localPeerId={mpLocalPeerId}
           cars={allCars}
           drivingCarId={drivingCarId}
@@ -2000,6 +2006,15 @@ export function App() {
           <RallyHud room={raceRoom} seatedCarId={seatedCarId} />
         )}
 
+        <MeetHud
+          active={!photoActive && !workshopOpen && !mapOpen}
+          touch={isMobile}
+          objects={objects}
+          players={mpPlayers}
+          localPeerId={mpLocalPeerId}
+          drivingCarId={drivingCarId}
+          getLiveCarPose={getLiveCarPose}
+        />
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
         <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
         <MoneyHud
