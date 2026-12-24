@@ -4,8 +4,20 @@ import type { RaceDriver, RacePlayer, RacePoint, RaceRoute, RaceState } from './
 
 export const STAGE_RADIUS = 20;
 export const GATE_RADIUS = 12;
+/** Rally: cars queue up this far behind the start line, and set off one by one */
+export const QUEUE_RADIUS = 60;
+export const STAGGER_MS = 15_000;
+/** Setting off before one's own time, and being put back on the road */
+export const EARLY_MS = 10_000;
+export const RECOVERY_MS = 30_000;
+/** With this much of penalties the next jump ends the stage */
+const MAX_PENALTY = 10 * RECOVERY_MS;
+/** Put back further away than that: not a recovery but a teleport */
+const RECOVERY_REACH = 60;
 const QUARTER_MILE = 402.336;
 const MAX_TIME = 3_600_000;
+/** Leaves room for the penalties below MAX_TIME */
+const LONGEST = MAX_TIME - MAX_PENALTY - RECOVERY_MS;
 const MAX_PLAYERS = 16;
 const STATIONARY = 0.5;
 const distance = (a: RacePoint, b: RacePoint) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -22,7 +34,7 @@ export function normalizeRoute(raw: unknown): RaceRoute | null {
   if (!record(raw)) return null;
   const { mode, points: input, laps } = raw;
   const name = Array.from(sanitizeChatText(raw.name)).slice(0, 48).join('');
-  if (!name || (mode !== 'sprint' && mode !== 'drag' && mode !== 'circuit')) return null;
+  if (!name || (mode !== 'sprint' && mode !== 'drag' && mode !== 'circuit' && mode !== 'rally')) return null;
   if (!Array.isArray(input) || input.length < 2 || input.length > 32) return null;
   if (mode === 'drag' && input.length !== 2) return null;
   if (mode === 'circuit' && input.length < 3) return null;
@@ -53,6 +65,23 @@ export function nextTarget(route: RaceRoute, passed: number): RacePoint {
   return route.points[Math.min(passed + 1, targetCount(route)) % route.points.length];
 }
 
+export const stageRadius = (route: RaceRoute): number => (route.mode === 'rally' ? QUEUE_RADIUS : STAGE_RADIUS);
+
+/** Rally: numbers of gates (as in `passed`) at which split times are taken */
+export function splitGates(route: RaceRoute): number[] {
+  const count = targetCount(route);
+  return [1, 2, 3].map((k) => Math.round((count * k) / 4)).filter((g, i, all) => g > 0 && g < count && g !== all[i - 1]);
+}
+
+/** When this driver sets off, on the clock of `startAt` */
+export const driverStart = (race: RaceState, d: RaceDriver): number => race.startAt + (d.startMs ?? 0);
+
+/** Metres past the start line of a rally stage, negative behind it. The first gate stands straight ahead of it */
+export function pastStart(route: RaceRoute, p: RacePoint): number {
+  const [a, b] = route.points;
+  return ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / distance(a, b);
+}
+
 /** Rebuild only the fields used by the UI. Reject inconsistent progress or an impossible phase. */
 export function readRaceState(raw: unknown): RaceState | null {
   if (!record(raw)) return null;
@@ -63,6 +92,7 @@ export function readRaceState(raw: unknown): RaceState | null {
   if (!route || !Array.isArray(list) || list.length > MAX_PLAYERS || (!list.length && phase !== 'lobby')) return null;
   const drivers: RaceDriver[] = [];
   const count = targetCount(route);
+  const rally = route.mode === 'rally';
   for (const v of list) {
     if (!record(v)) return null;
     const { peerId, carId, status, passed, timeMs, ready, distance } = v;
@@ -77,7 +107,7 @@ export function readRaceState(raw: unknown): RaceState | null {
     if (ready && status !== 'joined') return null;
     if (phase === 'lobby' && status !== 'joined') return null;
     if (phase === 'countdown' && (status === 'racing' || status === 'finished')) return null;
-    if (status === 'joined' && phase !== 'lobby' && phase !== 'countdown') return null;
+    if (status === 'joined' && phase !== 'lobby' && phase !== 'countdown' && !(rally && phase === 'running')) return null;
     if (status === 'racing' && phase !== 'running') return null;
     if ((status === 'joined' || status === 'falseStart' || phase === 'countdown') && passed !== 0) return null;
     const driver: RaceDriver = { peerId, nickname, carId, status, passed, timeMs, ready, distance };
@@ -86,9 +116,15 @@ export function readRaceState(raw: unknown): RaceState | null {
       if (!finish || Math.hypot(finish.x - route.points[1].x, finish.z - route.points[1].z) > STAGE_RADIUS + 1e-6) return null;
       driver.dragFinish = finish;
     }
+    if (rally && phase !== 'lobby') {
+      const { startMs, penaltyMs, splits } = v;
+      if (!inRange(startMs, MAX_TIME) || startMs < 0 || !inRange(penaltyMs, MAX_TIME) || penaltyMs < 0) return null;
+      if (!Array.isArray(splits) || splits.length > 3 || !splits.every((t) => inRange(t, MAX_TIME) && t > 0)) return null;
+      Object.assign(driver, { startMs, penaltyMs, splits: [...splits] });
+    }
     drivers.push(driver);
   }
-  if (phase === 'running' && !drivers.some(d => d.status === 'racing')) return null;
+  if (phase === 'running' && !drivers.some(d => d.status === 'racing' || (rally && d.status === 'joined'))) return null;
   if (phase === 'countdown' && !drivers.some(d => d.status === 'joined')) return null;
   return { id: raw.id, phase, route, drivers, startAt };
 }
@@ -118,9 +154,10 @@ function gateEntry(a: RacePoint, b: RacePoint, gate: RacePoint): number | null {
   return entry >= 0 && entry <= 1 ? entry : null;
 }
 
-/** A drag finish is a line perpendicular to the lane, not the near side of a circle. */
-function dragEntry(a: RacePoint, b: RacePoint, start: RacePoint, finish: RacePoint): number | null {
-  const x = (finish.x - start.x) / QUARTER_MILE, z = (finish.z - start.z) / QUARTER_MILE;
+/** The finish of a drag or a rally is a line across the way there, not the near side of a circle. */
+function lineEntry(a: RacePoint, b: RacePoint, start: RacePoint, finish: RacePoint): number | null {
+  const length = distance(start, finish);
+  const x = (finish.x - start.x) / length, z = (finish.z - start.z) / length;
   const remaining = (p: RacePoint) => (finish.x - p.x) * x + (finish.z - p.z) * z;
   const before = remaining(a), after = remaining(b);
   if (before <= 0 || after > 0) return null;
@@ -205,6 +242,11 @@ export class RaceHost {
         if (!race.drivers.every(d => d.ready)) return 'Wszyscy kierowcy muszą zatrzymać się w strefie startu.';
         race.phase = 'countdown';
         race.startAt = now + 3000;
+        // Whoever stands closest to the line goes first
+        if (race.route.mode === 'rally') {
+          const past = (d: RaceDriver) => pastStart(race.route, this.samples.get(d.peerId)!);
+          [...race.drivers].sort((a, b) => past(b) - past(a)).forEach((d, i) => Object.assign(d, { startMs: i * STAGGER_MS, penaltyMs: 0, splits: [] }));
+        }
         for (const d of race.drivers) {
           const start = this.samples.get(d.peerId)!;
           this.grid.set(d.peerId, { start, spareMetres: 6 });
@@ -230,8 +272,8 @@ export class RaceHost {
   private stage(d: RaceDriver, route: RaceRoute, now: number): void {
     const s = this.samples.get(d.peerId);
     d.distance = s ? distance(s, route.points[0]) : 0;
-    d.ready = !!s && s.carId === d.carId && now - s.at <= 1000 && d.distance <= STAGE_RADIUS && s.speed <= STATIONARY
-      && (route.mode !== 'drag' || !!readPoint(laneFinish(route, s)));
+    d.ready = !!s && s.carId === d.carId && now - s.at <= 1000 && d.distance <= stageRadius(route) && s.speed <= STATIONARY
+      && (route.mode !== 'drag' || !!readPoint(laneFinish(route, s))) && (route.mode !== 'rally' || pastStart(route, s) <= 0);
   }
 
   private advance(race: RaceState, now: number): void {
@@ -240,8 +282,8 @@ export class RaceHost {
       d.ready = false;
       if (d.status !== 'joined' && d.status !== 'racing') continue;
       const s = this.samples.get(d.peerId);
-      if (!s || now - s.at > 5000 || now - race.startAt > MAX_TIME) d.status = 'dnf';
-      else if (race.phase === 'running') d.status = 'racing';
+      if (!s || now - s.at > 5000 || now - race.startAt > LONGEST) d.status = 'dnf';
+      else if (race.phase === 'running' && now >= driverStart(race, d)) d.status = 'racing';
       d.ready = d.status === 'joined';
     }
     if (!race.drivers.some(d => d.status === 'joined' || d.status === 'racing')) race.phase = 'finished';
@@ -283,35 +325,57 @@ export class RaceHost {
     }
     const grid = this.grid.get(peerId)!;
     const { start } = grid;
-    const since = Math.max(prev?.at ?? now, race.startAt);
-    if (!prev || carId !== d.carId || now - prev.at > 5000 || now - race.startAt > MAX_TIME) {
+    if (prev && race.route.mode === 'rally' && now < driverStart(race, d) && carId === d.carId) {
+      this.queue(d, race, prev, current);
+      this.advance(race, now);
+      return;
+    }
+    const since = Math.max(prev?.at ?? now, driverStart(race, d));
+    if (!prev || carId !== d.carId || now - prev.at > 5000 || now - race.startAt > LONGEST) {
       d.status = 'dnf';
     } else if (now < race.startAt) {
       if (current.speed > STATIONARY || distance(start, current) > 0.5 || current.jump !== start.jump) d.status = 'falseStart';
     } else if (jumped(grid, prev, current, now - since)) {
-      d.status = 'dnf';
+      // Rolled into the forest: back on the road for a penalty
+      if (race.route.mode === 'rally' && distance(prev, current) <= RECOVERY_REACH && (d.penaltyMs ?? 0) < MAX_PENALTY) {
+        d.penaltyMs = (d.penaltyMs ?? 0) + RECOVERY_MS;
+        this.grid.set(peerId, { start, spareMetres: 6 });
+      } else d.status = 'dnf';
     } else {
       this.progress(d, race, start, prev, current, since);
     }
     this.advance(race, now);
   }
 
+  /** Rally, before one's own start: free to move up in the queue, but crossing the line starts the clock and costs time */
+  private queue(d: RaceDriver, race: RaceState, a: Sample, b: Sample): void {
+    d.distance = distance(b, nextTarget(race.route, 0));
+    if (pastStart(race.route, a) > 0.5 || pastStart(race.route, b) <= 0.5) return;
+    // During the countdown the clock can only start together with the race
+    d.startMs = Math.max(0, b.at - race.startAt);
+    d.penaltyMs = EARLY_MS;
+  }
+
   private progress(d: RaceDriver, race: RaceState, start: Sample, a: Sample, b: Sample, since: number): void {
     const { route } = race;
     let last = -1;
+    const time = (t: number) => Math.max(1, Math.round(since + t * (b.at - since) - driverStart(race, d) + (d.penaltyMs ?? 0)));
     // A delayed sample may span several gates. Their crossing times must be increasing.
     while (d.passed < targetCount(route)) {
       const gate = d.dragFinish ?? nextTarget(route, d.passed);
-      const t = d.dragFinish ? dragEntry(a, b, start, gate) : gateEntry(a, b, gate);
+      const rallyFinish = route.mode === 'rally' && d.passed + 1 === targetCount(route);
+      const t = d.dragFinish ? lineEntry(a, b, start, gate)
+        : rallyFinish ? lineEntry(a, b, route.points[d.passed], gate) : gateEntry(a, b, gate);
       if (t === null || t <= last) {
         d.distance = distance(b, gate);
         return;
       }
       last = t;
       d.passed++;
+      if (d.splits && splitGates(route).includes(d.passed)) d.splits.push(time(last));
     }
     d.status = 'finished';
-    d.timeMs = Math.max(1, Math.round(since + last * (b.at - since) - race.startAt));
+    d.timeMs = time(last);
     d.distance = 0;
   }
 }

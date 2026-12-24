@@ -5,6 +5,8 @@ import { getGroundY } from '../utils/geometry';
 import { GATE_RADIUS, nextTarget, STAGE_RADIUS, targetCount } from './engine';
 import { useRace, type RaceStore } from './RaceStore';
 
+/** Half of a line across a mountain road (m) */
+const RALLY_LINE = 4.5;
 const ignoreRaycast = () => null;
 
 export function RaceMarker({ store, peerId, carId }: { store: RaceStore; peerId: string; carId: string }) {
@@ -18,6 +20,16 @@ export function RaceMarker({ store, peerId, carId }: { store: RaceStore; peerId:
   const finish = !staging && me.passed + 1 === targetCount(route);
   const target = staging ? route.points[0] : me.dragFinish ?? nextTarget(route, me.passed);
   const [a, b] = route.points;
+  if (route.mode === 'rally') {
+    // The road shows the way: only lines at both ends, and the gate that was missed by leaving the road
+    if (!finish && !staging && me.passed > 0) return null;
+    const [from, to] = finish ? route.points.slice(-2) : [a, b];
+    const line = finish ? to : a;
+    return (
+      <Gate x={line.x} z={line.z} radius={RALLY_LINE} lane={Math.atan2(to.x - from.x, to.z - from.z)}
+        label={finish ? 'META' : 'START'} color={finish ? '#ffcd49' : '#54f1a6'} />
+    );
+  }
   const number = (me.passed + 1) % route.points.length;
   return (
     <Gate

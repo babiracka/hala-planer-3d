@@ -16,8 +16,9 @@
  * 5: the road from Wrocław to Poznań (bounds of the world).
  * 6: `rescue`, pulling a stuck car out together.
  * 7: the road from Wrocław to Góry Sowie and more roads there (bounds of the world).
+ * 8: rally stages (staggered start, splits, penalties).
  */
-export const ROOM_PROTO = 7;
+export const ROOM_PROTO = 8;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

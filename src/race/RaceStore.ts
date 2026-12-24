@@ -36,6 +36,8 @@ export type RaceStore = ReturnType<typeof createRaceStore>;
 export interface RaceRoom {
   store: RaceStore;
   isHost: boolean;
+  /** Alone, outside a room (soloRace.ts) */
+  solo?: boolean;
   localId: string;
   drivingCarId: string | null;
   getLiveCarPose: MapSources['getLiveCarPose'];

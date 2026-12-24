@@ -5,7 +5,8 @@ export interface RacePoint {
 
 export interface RaceRoute {
   name: string;
-  mode: 'sprint' | 'drag' | 'circuit';
+  /** `rally`: one by one against the clock, along a road in the mountains (rally/stages.ts) */
+  mode: 'sprint' | 'drag' | 'circuit' | 'rally';
   points: RacePoint[];
   laps: number;
 }
@@ -21,6 +22,12 @@ export interface RaceDriver {
   distance: number;
   /** A quarter mile from this car on the grid, parallel to the drawn route. */
   dragFinish?: RacePoint;
+  /** Rally: own start, counted from the start of the race. Missing in the lobby */
+  startMs?: number;
+  /** Rally: added to the time so far, and included in `timeMs` and `splits` */
+  penaltyMs?: number;
+  /** Rally: times at the split points passed so far */
+  splits?: number[];
 }
 
 export interface RaceState {

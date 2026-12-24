@@ -66,7 +66,7 @@ export const MapStages: React.FC<Props> = ({ stage, driving, onPick, onClose, on
         {close}
       </header>
       <p className="zone-facts"><span>{stage.pass}</span><span>{stageFacts(stage)}</span></p>
-      <p className="zone-facts"><span>Na czas: w pokoju, „Zaplanuj wyścig” i odcinek z listy.</span></p>
+      <p className="zone-facts"><span>Na czas: „Zaplanuj wyścig”, tryb Rajd.</span></p>
       <button type="button" className="police-go" disabled={!driving}
         onClick={() => { requestTripToStage({ name: stage.name, ...start, back: stage.back }); onClose(); }}>
         <Flag size={14} /> {driving ? 'Jedź na start' : 'Wsiądź do auta, aby jechać na start'}

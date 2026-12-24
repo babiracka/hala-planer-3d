@@ -75,6 +75,13 @@ interface WorldMapProps {
 export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources, onClose }) => {
   const gpsDistance = useRef<HTMLSpanElement>(null);
   const center = (p: { x: number; z: number }) => Object.assign(view.current, { e: mapE(p.z), s: mapS(p.x) });
+  const fit = (all: Array<{ x: number; z: number }>) => {
+    const [x, z] = [all.map((p) => p.x), all.map((p) => p.z)];
+    const [x0, x1, z0, z1] = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)];
+    center({ x: (x0 + x1) / 2, z: (z0 + z1) / 2 });
+    const { clientWidth: w, clientHeight: h } = canvasRef.current!;
+    view.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, 0.75 * Math.min(w / (z1 - z0 + 1), h / (x1 - x0 + 1))));
+  };
   const race = useRef<MapRace | null>(null);
   /** Opened from the list of stops, to pick where to travel */
   const [travelling] = useState(() => getTravel().picking);
@@ -250,7 +257,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       <canvas ref={canvasRef} />
 
       {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
-        center={center} editRace={editRace} />}
+        center={center} fit={fit} editRace={editRace} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
         {!travelling && !editRace && (
@@ -300,7 +307,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           onNavigate={(s) => { setGpsGoal({ ...s.route.points[0], name: `Start: ${s.name}`, radius: 20 }); setStage(null); }} />}
         {meets && <MapMeets from={readMapPlayer(sources.current)} onShow={center} onClose={() => setMeets(false)} onStarted={onClose} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
-          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
+          canTeleport={hasPlayer && !!raceRoom?.isHost && !raceRoom.solo} onClose={onClose} />}
       </div>
 
       <div className="world-map-zoom">

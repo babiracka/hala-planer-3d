@@ -98,6 +98,8 @@ import { setPoliceRoster } from './police/policeNet';
 import { MeetHud } from './meet/MeetHud';
 import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
+import { useSoloRace } from './race/soloRace';
+import { RallyHud } from './rally/RallyHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
@@ -1490,9 +1492,11 @@ export function App() {
     }
   }, [mpRoomCode, showToast]);
 
+  const soloSampleRef = useRef<(sample: Omit<CarStatePacket, 'type' | 'peerId'>) => void>(() => {});
   const handleLocalCarStateSample = useCallback((sample: Omit<CarStatePacket, 'type' | 'peerId'>) => {
     localCarPoseRef.current = { carId: sample.carId, x: sample.x, z: sample.z, rotY: sample.rotY };
     mpManagerRef.current?.sendCarState(sample);
+    soloSampleRef.current(sample);
     noteMeetCar(sample);
   }, []);
 
@@ -1732,6 +1736,8 @@ export function App() {
   const photoActive = usePhotoActive();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
+  const solo = useSoloRace({ store: raceStore, available: mpStatus === 'disconnected' && !mpRoomCode, drivingCarId, getLiveCarPose });
+  soloSampleRef.current = solo.sample;
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
     localId: mpLocalPeerId,
@@ -1746,7 +1752,8 @@ export function App() {
       setMapOpen(false);
       setMpOpen(true);
     },
-  } : null;
+  } : solo.room;
+  const racerId = raceRoom?.localId ?? mpLocalPeerId;
   const openMap = useCallback(() => setMapOpen(true), []);
   const openRaceMap = () => {
     setMpOpen(false);
@@ -1997,6 +2004,9 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
+        {raceRoom && !mapOpen && !workshopOpen && cameraMode === 'walkthrough' && !photoActive && (
+          <RallyHud room={raceRoom} seatedCarId={seatedCarId} />
+        )}
 
         <MeetHud
           active={!photoActive && !workshopOpen && !mapOpen}
@@ -2007,8 +2017,8 @@ export function App() {
           drivingCarId={drivingCarId}
           getLiveCarPose={getLiveCarPose}
         />
-        <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
-        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
+        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
         <MoneyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}
@@ -2016,7 +2026,7 @@ export function App() {
           touch={isMobile}
           getLiveCarPose={getLiveCarPose}
           raceStore={raceStore}
-          localPeerId={mpLocalPeerId}
+          localPeerId={racerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
         />
@@ -2050,8 +2060,8 @@ export function App() {
           nickname={mpNickname}
           onDrive={handleDriveSelectedCar}
         />
-        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={mpLocalPeerId} />
-        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
+        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={racerId} />
+        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={racerId} drivingCarId={drivingCarId} />
         <ArrestHud />
         <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />
 
@@ -2059,7 +2069,7 @@ export function App() {
           active={cameraMode === 'walkthrough'}
           drivingCarId={drivingCarId}
           passenger={Boolean(ridingCar)}
-          localPeerId={mpLocalPeerId}
+          localPeerId={racerId}
           raceStore={raceStore}
           getLiveCarPose={getLiveCarPose}
           onOpenMap={openMap}
