@@ -14,8 +14,8 @@ import { COVER, decodeFar, encodeFar, farMesh } from '../../src/city/farTerrain.
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { loadRegionTerrain } from './region-heights.mjs';
 
-/** Region Góry Sowie: about 10 km around the stage */
-const BOX = { x0: 28500, z0: 26500, x1: 48000, z1: 50500 }, STEP = 125;
+/** Region Góry Sowie: about 8 km around its roads */
+const BOX = { x0: 28500, z0: 20000, x1: 58000, z1: 50500 }, STEP = 125;
 const [, , input, dir, out] = process.argv;
 const { ways, rels } = v8.deserialize(fs.readFileSync(input)), terrain = loadRegionTerrain(dir);
 const nx = (BOX.x1 - BOX.x0) / STEP + 1, nz = (BOX.z1 - BOX.z0) / STEP + 1;
