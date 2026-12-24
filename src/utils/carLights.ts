@@ -222,6 +222,20 @@ export function publishLocalHeadlights(on: boolean): void {
   localCarLights.popups = POPUP_AUTO;
 }
 
+/** Flashing the headlights: three blinks. Pop-up ones need a moment to rise, and stay up a little longer */
+const FLASH_MS = 1300;
+const BLINK_MS = 420;
+const flashes = new Map<string, number>();
+export function flashCar(carId: string): void { flashes.set(carId, performance.now()); }
+/** 0 = not flashing, else how bright the lamps are now (0.01 between two blinks) */
+export function flashOf(carId: string): number {
+  const at = flashes.get(carId);
+  if (at === undefined) return 0;
+  const t = performance.now() - at;
+  if (t > FLASH_MS) { flashes.delete(carId); return 0; }
+  return t % BLINK_MS < BLINK_MS * 0.6 ? 1 : 0.01;
+}
+
 /** Untrusted `popups` field of a car_state packet; missing (older build) or odd values = follow the lights */
 export function sanitizePopups(raw: unknown): number {
   return raw === POPUP_UP || raw === POPUP_DOWN ? raw : POPUP_AUTO;
