@@ -7,6 +7,7 @@ import { useGraphics } from '../utils/graphicsSettings';
 import { EXTERIOR_OBSTACLES, getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import { pointInPolygon, SITE_FIELD, SITE_TREES } from '../utils/smardzowSite';
+import { onForecourt } from '../fuel/canopy';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { isOnSite } from './bounds';
 import { bushMesh, bushesAround } from './bushes';
@@ -90,6 +91,7 @@ type Box = Pick<(typeof SITE_BOXES)[number], 'xMin' | 'xMax' | 'zMin' | 'zMax'>;
 
 /** Height of a lawn on any of the maps, NaN where no grass grows. `boxes`: what stands there on the hand-made maps */
 function lawnAt(x: number, z: number, boxes: readonly Box[]): number {
+  if (onForecourt(x, z)) return NaN;
   const site = isOnSite(x, z);
   if (!site && !isInPoznan(x, z)) return cityGrassAt(x, z) - HALL_ELEVATION;
   if (getSurfaceAt(x, z) !== Surface.Grass) return NaN;
