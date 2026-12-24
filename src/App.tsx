@@ -70,10 +70,12 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
+import { ExamHud } from './licence/ExamHud';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
 import { ZoneHud } from './speedzone/ZoneHud';
+import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
 import { goToJail } from './police/jail';
@@ -103,6 +105,7 @@ import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { isOnSite } from './city/bounds';
+import { isPositionInsideHalina } from './utils/halina';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { VitalsHud } from './vitals/VitalsHud';
@@ -159,11 +162,12 @@ interface SavedPayload {
   objects: SceneObject[];
 }
 
-/** Cars left at Tor Poznań or in the city are back in the yard after a restart */
+/** Cars left at Tor Poznań or in the city are back in the yard after a restart. The old hall is a home too */
 function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
-  const taken = objects.filter((o) => isOnSite(o.x, o.z));
+  const atHome = (o: SceneObject) => isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z);
+  const taken = objects.filter(atHome);
   return objects.map((o) => {
-    if (isOnSite(o.x, o.z)) return o;
+    if (atHome(o)) return o;
     const spot =
       POZNAN_RETURN_SPOTS.find((s) => taken.every((t) => Math.hypot(t.x - s.x, t.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0];
     const home = { ...o, x: spot.x, z: spot.z, y: undefined, rotationY: spot.rotY };
@@ -1980,6 +1984,7 @@ export function App() {
         )}
 
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
         <MoneyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}
@@ -1998,6 +2003,7 @@ export function App() {
           touch={isMobile}
         />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={mpLocalPeerId} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
         <ArrestHud />
         <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />

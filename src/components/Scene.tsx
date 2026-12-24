@@ -93,6 +93,8 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { examFault, examinerBrakes } from '../licence/exam';
+import { ExamSign } from '../licence/ExamSign';
 import { isInInspection, noteInspectedCar } from '../qte/inspection';
 import { OilStains } from './objects/OilStains';
 import { crackSump, LEAK_NOTICE } from '../utils/oil';
@@ -116,6 +118,7 @@ import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScen
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
 import { SpeedZones } from '../speedzone/SpeedZones';
+import { TramRace } from '../tramrace/TramRace';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -1006,7 +1009,7 @@ const WalkthroughController: React.FC<{
         const t = poseBehind(car.kind, { x, z, rotY }, 0);
         return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
       };
-      const spot = to.home || isPositionInsideHall(to.x, to.z) ? findHomeSpot(car, to.skip)
+      const spot = to.home || (isPositionInsideHall(to.x, to.z) && isOnSite(to.x, to.z)) ? findHomeSpot(car, to.skip)
         : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
       if (!spot) return showCityNotice('W pobliżu nie ma miejsca na drodze');
       moveDrivenCar(car, spot);
@@ -1753,6 +1756,13 @@ const WalkthroughController: React.FC<{
         handbrake = moving ? 0 : 1;
         steerLeft = steerRight = clutchKick = 0;
         steerDirect = null;
+      } else if (examinerBrakes()) {
+        // The same, but the wheel stays with the driver
+        const v = driveState.current.vFwd;
+        throttle = v < -0.6 ? 1 : 0;
+        brakeRev = v > 0.6 ? 1 : 0;
+        handbrake = Math.abs(v) > 0.6 ? 0 : 1;
+        clutchKick = 0;
       }
       // A tyre is off its rim: that wheel hardly grips
       const rimWheel = tireOffWheel(activeCarId);
@@ -2020,6 +2030,7 @@ const WalkthroughController: React.FC<{
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
+          if (Math.hypot(preVx, preVz) > 2) examFault('crash');
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
 
@@ -2919,11 +2930,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <PoliceStations />
+      <ExamSign />
       <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />
       <PolicePosts />
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
+      <TramRace driftFxRef={driftFxRef} />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 

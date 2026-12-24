@@ -2,7 +2,7 @@ import { isOnSite } from '../city/bounds';
 import { citySurfaceAt } from '../city/cityWorld';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
-import { HALINA } from './halina';
+import { isPositionInsideHalina } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
 import { GOKART, GOKART_ACCESS, GOKART_PLAZA, isAtGokart, kartGroundAt } from './kartLine';
 import { isInPoznan, poznanGroundAt, type PoznanGround } from './poznanTrack';
@@ -255,9 +255,6 @@ export const SURFACE_ZONES: readonly SurfaceZone[] = [
   { xMin: -RAMP_LENGTH, xMax: 0.0, zMin: RAMP_Z_MIN, zMax: RAMP_Z_MAX, surface: Surface.Concrete, name: 'Rampa' },
   // PaintContainer.tsx — paved driveway and floor of the paint shop on the lawn
   { ...PAINT_PAD_RECT, surface: Surface.Concrete, name: 'Podjazd do lakierni' },
-  // HalinaHall.tsx — checkerboard tiled floor inside Halina + gravel apron in front
-  { xMin: HALINA.X_MIN, xMax: HALINA.X_MAX, zMin: HALINA.Z_MIN, zMax: HALINA.Z_MAX, surface: Surface.HallFloor, name: 'Posadzka Haliny' },
-  { xMin: HALINA.GRAVEL_X_MIN, xMax: HALINA.GRAVEL_X_MAX, zMin: HALINA.GRAVEL_Z_MIN, zMax: HALINA.GRAVEL_Z_MAX, surface: Surface.Gravel, name: 'Plac żwirowy przed Haliną' },
 ];
 
 const ZONE_COUNT = SURFACE_ZONES.length;
@@ -379,6 +376,7 @@ export function getSurfaceAt(x: number, z: number): Surface {
   }
   // Its kerbs are half a metre wide, too little for the raster below
   if (isAtGokart(x, z) && kartGroundAt(GOKART, x, z) === 'kerb') return Surface.Kerb;
+  if (isPositionInsideHalina(x, z)) return Surface.HallFloor;
   if (!isOnSite(x, z)) return citySurfaceAt(x, z) as Surface;
   const ix = Math.floor((x - GRID_X0) / CELL);
   const iz = Math.floor((z - GRID_Z0) / CELL);

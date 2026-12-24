@@ -1,3 +1,4 @@
+import { placeInHalina } from '../utils/halina';
 import { GOKART_PARKING } from '../utils/kartLine';
 import { CATALOG, HALL, SceneObject } from '../types';
 
@@ -415,16 +416,12 @@ export function createInitialLayout(): SceneObject[] {
       color: '#ff2e97',
     },
 
-    // === DRUGA HALA: STARA HALA „HALINA” (X: -1..13, Z: 38..50) ===
+    // === DRUGA HALA: STARA HALA „HALINA”, pod swoim adresem we Wrocławiu ===
     ...createHalinaInitialObjects(),
     ...createKartObjects(),
   ];
 }
 
-/**
- * Default editable interior layout for the old workshop hall "Halina" (X: -1..13, Z: 38..50).
- * Exported separately so older localStorage saves also receive Halina automatically on load.
- */
 /** Karts waiting at GoKart Poznań: two from the rental, two for racing */
 export function createKartObjects(): SceneObject[] {
   const colors = ['#1f5fd0', '#e8b30c', '#d3202a', '#1b1d21'];
@@ -439,8 +436,12 @@ export function createKartObjects(): SceneObject[] {
   }));
 }
 
+/**
+ * Default editable interior layout for the old workshop hall "Halina", in the hall's own axes (X: -1..13, Z: 38..50).
+ * Exported separately so older localStorage saves also receive Halina automatically on load.
+ */
 export function createHalinaInitialObjects(): SceneObject[] {
-  return [
+  return ([
     // 1. Strefa chill (po lewej od bramy, na podwyższonym podeście z płytami OSB)
     {
       id: 'halina-eq-sofa',
@@ -668,5 +669,5 @@ export function createHalinaInitialObjects(): SceneObject[] {
       rotationY: Math.PI / 2,
       color: '#14161b',
     },
-  ];
+  ] satisfies SceneObject[] as SceneObject[]).map(placeInHalina);
 }

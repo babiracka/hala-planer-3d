@@ -9,7 +9,7 @@ import {
   SceneObject,
   TransformMode,
 } from '../../types';
-import { computeWallDistances, getGroundY, YARD } from '../../utils/geometry';
+import { computeWallDistances, getGroundY, moveLimits } from '../../utils/geometry';
 import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
@@ -135,8 +135,9 @@ const SingleSceneObject: React.FC<{
     const commitTransform = () => {
       const pos = groupObj.position;
       const rotY = groupObj.rotation.y;
-      const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
-      const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
+      const lim = moveLimits(obj);
+      const clampedX = Math.max(lim.X_MIN + 0.5, Math.min(lim.X_MAX - 0.5, pos.x));
+      const clampedZ = Math.max(lim.Z_MIN + 0.5, Math.min(lim.Z_MAX - 0.5, pos.z));
       // Commit the exact rounded pose that will be stored, so props and the live group agree
       const roundedX = Math.round(clampedX * 100) / 100;
       const roundedZ = Math.round(clampedZ * 100) / 100;
@@ -158,8 +159,9 @@ const SingleSceneObject: React.FC<{
 
     const handleChange = () => {
       const pos = groupObj.position;
-      const clampedX = Math.max(YARD.X_MIN + 0.5, Math.min(YARD.X_MAX - 0.5, pos.x));
-      const clampedZ = Math.max(YARD.Z_MIN + 0.5, Math.min(YARD.Z_MAX - 0.5, pos.z));
+      const lim = moveLimits(obj);
+      const clampedX = Math.max(lim.X_MIN + 0.5, Math.min(lim.X_MAX - 0.5, pos.x));
+      const clampedZ = Math.max(lim.Z_MIN + 0.5, Math.min(lim.Z_MAX - 0.5, pos.z));
       placeOnGround(clampedX, clampedZ);
       requestShadowMapUpdate(1);
       const now = performance.now();
