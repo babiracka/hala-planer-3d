@@ -1,4 +1,4 @@
-import { isInMountains } from '../city/bounds';
+import { isInHills } from '../city/bounds';
 import { playerLevel } from '../city/level';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -336,7 +336,7 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     u.uTime.value = clock.elapsedTime;
     u.uDensity.value = density;
     u.uCam.value.set(camera.position.x - renderOrigin.x, camera.position.y, camera.position.z - renderOrigin.z);
-    u.uGroundY.value = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
+    u.uGroundY.value = isInHills(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
     const s = policeStationNear(camera.position.x, camera.position.z);
     if (s) {
       const m = policeHouse(s);
