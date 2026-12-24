@@ -44,6 +44,8 @@ const STEP = 3;
 const TRAIL = 500;
 /** Slower than this the player is boxed in instead of rammed (m/s) */
 const SLOW = 4;
+/** How fast a police car goes (m/s): 166 km/h at one star, 223 at five. A tuned car gets away from it */
+const topSpeed = (): number => 42 + stars * 4;
 const STOP_NEAR = 11;
 const STOP_TIME = 2.5;
 /** The ticket stays on the screen for a while after the arrest */
@@ -336,7 +338,7 @@ function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls:
   const turn = wrap(Math.atan2(tx - u.x, tz - u.z) - u.yaw);
   const speed = Math.min(want, Math.abs(turn) > 0.35 ? Math.max(6, 11 / Math.abs(turn)) : want);
   u.braking = speed < u.v - 0.5 || (u.v < 0.3 && speed < 0.3);
-  u.v = speed > u.v ? Math.min(speed, u.v + 8.5 * dt) : Math.max(speed, u.v - 13 * dt);
+  u.v = speed > u.v ? Math.min(speed, u.v + Math.max(2.5, 7.5 - u.v * 0.1) * dt) : Math.max(speed, u.v - 13 * dt);
   const rate = Math.min(2.4, u.v * 0.4, 15 / Math.max(u.v, 1));
   u.yaw = wrap(u.yaw + Math.max(-rate * dt, Math.min(rate * dt, turn)));
   u.vx = Math.sin(u.yaw) * u.v + u.px;
@@ -396,7 +398,7 @@ function attack(u: Unit, dt: number): boolean {
   const both = (u.length + me.length) / 2;
   const beside = (u.width + me.width) / 2 + 0.3;
   const go = (ta: number, tl: number, want: number, lead: number): boolean =>
-    steer(u, me.x + fx * (ta + me.v * lead) + fz * tl, me.z + fz * (ta + me.v * lead) - fx * tl, Math.max(0, Math.min(46 + stars * 5, want)), dt, true);
+    steer(u, me.x + fx * (ta + me.v * lead) + fz * tl, me.z + fz * (ta + me.v * lead) - fx * tl, Math.max(0, Math.min(topSpeed(), want)), dt, true);
 
   if (me.v < SLOW) {
     // Nearly stopped: one across the nose, the others at the tail or the doors
@@ -421,7 +423,7 @@ function attack(u: Unit, dt: number): boolean {
   // Nose next to their rear wheel, then turn in
   if (a > -both + 0.8 && a < both * 0.4 && Math.abs(l) < beside + 1.2) return go(0, -Math.sign(l) * 0.5, me.v + 2, 0.4);
   const at = -both + 1.6;
-  return go(at, u.side * beside, me.v + Math.max(-9, Math.min(16, (at - a) * 0.9 + 2)), lead);
+  return go(at, u.side * beside, me.v + Math.max(-9, Math.min(11, (at - a) * 0.9 + 2)), lead);
 }
 
 /** The player's car is solid for them as well. A little overlap stays: from it the player's car takes the blow */
@@ -439,7 +441,7 @@ function touch(u: Unit): void {
 
 function chase(u: Unit, order: number, dt: number): void {
   const d = Math.hypot(me.x - u.x, me.z - u.z);
-  const top = 46 + stars * 5;
+  const top = topSpeed();
   const near = d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
   if (near) {
     u.at = -1;
