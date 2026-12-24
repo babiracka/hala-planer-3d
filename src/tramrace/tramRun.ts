@@ -124,6 +124,12 @@ function nextTram(x: number, z: number): Match | null {
   return best;
 }
 
+/** Nearest stop with a fair race from it, for the phone. Working out a course takes a moment, so only a few are tried */
+export function tramStartNear(x: number, z: number): { x: number; z: number; name: string } | null {
+  const far = (p: Spot): number => Math.hypot(p.x - x, p.z - z);
+  return transitServices().filter((s) => s.line.kind === 'tram').flatMap(spotsOf).sort((a, b) => far(a) - far(b)).slice(0, 12).find((p) => courseFrom(p)) ?? null;
+}
+
 function showOffer(m: Match): void {
   const { course } = m;
   const record = tramRecord(course.id);

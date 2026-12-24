@@ -2,8 +2,11 @@ import { applyReports, sanitizeReports, setTrafficClock, takeReports, trafficClo
 import { applyHostFuel, enterFuelRoom, isFuelOn, leaveFuelRoom, subscribeFuel } from '../fuel/fuelSettings';
 import { applyPoliceRows, sanitizePoliceRows, takePoliceRows } from '../police/policeNet';
 import { applyHostPolice, enterPoliceRoom, isPoliceOn, leavePoliceRoom, subscribePolice } from '../police/policeSettings';
-import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic } from '../traffic/trafficSettings';
-import { RaceHost, readRaceState } from '../race/engine';
+import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic, trafficSetting } from '../traffic/trafficSettings';
+import { ChameleonHost } from '../chameleon/engine';
+import { onOurClock, readChameleonState } from '../chameleon/rules';
+import type { ChameleonAction, ChameleonState } from '../chameleon/types';
+import { RaceHost, readRaceState, SERVICE_MS } from '../race/engine';
 import type { RaceAction, RaceState } from '../race/types';
 import type { RigPacket } from './trailer';
 import { adoptHostEnvState, applyHostEnvState, clearHostEnvState, getEnvStatePayload, onEnvSettingsChange } from './envState';
@@ -254,6 +257,9 @@ export type WireMessage =
   | { type: 'race_action'; action: unknown }
   | { type: 'race_state'; state: RaceState | null; hostNow: number }
   | { type: 'race_error'; error: string }
+  | { type: 'chameleon_action'; action: unknown }
+  | { type: 'chameleon_state'; state: ChameleonState | null; hostNow: number }
+  | { type: 'chameleon_error'; error: string }
   /** Guest -> host: player's Tor Krzywa lap timing stats (host merges into roster & broadcasts) */
   | ({ type: 'lap_update' } & LapStats)
   /** Guest -> host: the same for Tor Poznań (its own type, so an older host ignores it) */
@@ -315,6 +321,8 @@ export interface DamageSyncHandler {
 export interface MultiplayerCallbacks {
   onRaceState?: (state: RaceState | null) => void;
   onRaceError?: (error: string) => void;
+  onChameleonState?: (state: ChameleonState | null) => void;
+  onChameleonError?: (error: string) => void;
   /**
    * `message`: error text for `error`, progress notice for `reconnecting`.
    * `takenCode`: the error is "this code already has a host", which the player can join instead.
@@ -447,6 +455,9 @@ export class MultiplayerManager {
   private guestChatLimit = createRateLimiter(8, 5000);
 
   private race: RaceHost | null = null;
+  private chameleon: ChameleonHost | null = null;
+  private sentChameleon = new WeakMap<DataConnection, ChameleonState | null>();
+  private lastChameleon: ChameleonState | null = null;
   private raceLimit = createRateLimiter(8, 2000);
   private raceSamples = new Map<string, { t: number; at: number }>();
   private lastRaceUpdate = -Infinity;
@@ -483,7 +494,7 @@ export class MultiplayerManager {
   private policeUnsub: (() => void) | null = null;
 
   private hostTraffic(): WireMessage {
-    return { type: 'traffic', clock: trafficClock(), on: isTrafficOn() };
+    return { type: 'traffic', clock: trafficClock(), on: trafficSetting() };
   }
 
   /** Tells the others about the cars we decide about; a guest starts once the host has shown it knows of traffic */
@@ -629,8 +640,44 @@ export class MultiplayerManager {
     }
   }
 
+  public sendChameleonAction(action: ChameleonAction): void {
+    if (this.localPeerId && this.chameleon) {
+      const error = this.chameleon.action(this.localPeerId, action, this.players, performance.now());
+      if (error) this.callbacks.onChameleonError?.(error);
+      this.flushChameleon();
+    } else if (this.localPeerId && this.hostConn?.open) {
+      this.hostConn.send({ type: 'chameleon_action', action } satisfies WireMessage);
+    }
+  }
+
+  /** The state is replaced, never changed: whoever has got the very same object knows everything */
+  private flushChameleon(): void {
+    if (!this.chameleon || (!this.chameleon.active && !this.lastChameleon)) return;
+    const hostNow = performance.now();
+    this.chameleon.tick(this.players, hostNow);
+    const state = this.chameleon.snapshot();
+    for (const player of this.players) {
+      const conn = this.guestConns.get(player.peerId);
+      if (!conn?.open || (this.sentChameleon.get(conn) ?? null) === state) continue;
+      if (state && conn.dataChannel?.bufferedAmount > STATE_BACKLOG) continue;
+      try {
+        conn.send({ type: 'chameleon_state', state, hostNow } satisfies WireMessage);
+        this.sentChameleon.set(conn, state);
+      } catch {
+        // Again with the next tick
+      }
+    }
+    if (state === this.lastChameleon) return;
+    this.lastChameleon = state;
+    this.callbacks.onChameleonState?.(state);
+  }
+
   private clearRace(): void {
     this.race = null;
+    this.chameleon = null;
+    this.sentChameleon = new WeakMap();
+    this.lastChameleon = null;
+    this.callbacks.onChameleonState?.(null);
     this.raceSamples.clear();
     this.sentRaceStates = new WeakMap();
     this.raceLimit.clear();
@@ -838,6 +885,7 @@ export class MultiplayerManager {
     const jump = this.carJumps.next(state.carId, state.x, state.z, now);
     if (this.race && this.players.find((p) => p.peerId === this.localPeerId)?.carId === state.carId) {
       this.race.sample(this.localPeerId, state.carId, state, state.speed, now, jump);
+      this.chameleon?.sample(this.localPeerId, state.carId, state, now);
     }
     this.sendState('car', encodeCar(state.carId, state, Math.round(now), jump), state, jump);
   }
@@ -891,6 +939,7 @@ export class MultiplayerManager {
    */
   private flushRelay(): void {
     this.flushRace();
+    this.flushChameleon();
     const guests = this.players.filter((p) => !p.isHost).map((p) => p.peerId);
     this.relay.flush(performance.now(), guests, (to, bytes) => {
       const conn = this.guestConns.get(to);
@@ -923,6 +972,7 @@ export class MultiplayerManager {
         if (!last || now - last.at > 0x7fff || (step > 0 && step < 0x8000)) {
           this.raceSamples.set(peerId, { t: entry.t, at: now });
           this.race?.sample(peerId, carId, car, car.speed, now, entry.jump);
+          this.chameleon?.sample(peerId, carId, car, now);
         }
         this.lastKnownCarPose.set(carId, { x: car.x, z: car.z, rotY: car.rotY });
         this.relay.note(peerId, player.slot ?? 0, 'car', entry.bytes, car, entry.jump);
@@ -1199,7 +1249,7 @@ export class MultiplayerManager {
               rev: this.layoutRev,
               damage: this.damageHandler?.getDamageSnapshot(),
               env: hostEnv(),
-              traffic: isTrafficOn(),
+              traffic: trafficSetting(),
             },
           }
         : {}),
@@ -1312,7 +1362,7 @@ export class MultiplayerManager {
     const envUnsub = onEnvSettingsChange(sendEnv);
     const fuelUnsub = subscribeFuel(sendEnv);
     const policeUnsub = subscribePolice(sendEnv);
-    const trafficUnsub = subscribeTraffic(() => send({ type: 'traffic', on: isTrafficOn() }));
+    const trafficUnsub = subscribeTraffic(() => send({ type: 'traffic', on: trafficSetting() }));
     this.leaderOff = () => {
       this.leaderOff = null;
       window.clearInterval(timer);
@@ -1336,6 +1386,7 @@ export class MultiplayerManager {
       if (this.localPeerId === id && this.race) {
         this.callbacks.onStatusChange('connected', null);
         this.callbacks.onRaceState?.(this.race.snapshot());
+        this.callbacks.onChameleonState?.(this.chameleon?.snapshot() ?? null);
         return;
       }
       this.clearRetryTimers();
@@ -1343,6 +1394,7 @@ export class MultiplayerManager {
       this.retryAttempt = 0;
       this.localPeerId = id;
       this.race = new RaceHost();
+      this.chameleon = new ChameleonHost();
       if (this.usesCustomCode) saveCustomRoomCode(code);
       this.players = [
         {
@@ -1518,6 +1570,11 @@ export class MultiplayerManager {
       if (!this.raceLimit.allow(senderId)) return;
       const error = this.race.action(senderId, false, msg.action, this.players, performance.now());
       if (error) conn.send({ type: 'race_error', error } satisfies WireMessage);
+    } else if (msg.type === 'chameleon_action') {
+      if (!this.chameleon || !this.players.some((p) => p.peerId === senderId && !p.isHost)) return;
+      const error = this.chameleon.action(senderId, msg.action, this.players, performance.now());
+      if (error) conn.send({ type: 'chameleon_error', error } satisfies WireMessage);
+      this.flushChameleon();
     } else if (msg.type === 'car_damage') {
       if (!this.players.some((p) => p.peerId === senderId)) return;
       const result = this.damageHandler?.onRemoteDamage(msg.data);
@@ -1563,7 +1620,7 @@ export class MultiplayerManager {
       // Only the cars: the clock and the switch are the host's own
       const cars = sanitizeReports(msg.cars);
       const police = sanitizePoliceRows(msg.cars);
-      if (!(cars.length || police.length) || !isTrafficOn()) return;
+      if (!(cars.length || police.length) || !(isTrafficOn() || this.chameleon?.active)) return;
       applyReports(cars);
       applyPoliceRows(police);
       this.broadcastFromHost({ type: 'traffic', cars: [...cars, ...police] }, senderId);
@@ -1863,6 +1920,14 @@ export class MultiplayerManager {
     } else if (msg.type === 'race_error') {
       const error = sanitizeChatText(msg.error);
       if (error) this.callbacks.onRaceError?.(error);
+    } else if (msg.type === 'chameleon_error') {
+      const error = sanitizeChatText(msg.error);
+      if (error) this.callbacks.onChameleonError?.(error);
+    } else if (msg.type === 'chameleon_state') {
+      if (!Number.isFinite(msg.hostNow)) return;
+      const state = readChameleonState(msg.state);
+      this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
+      this.callbacks.onChameleonState?.(state && onOurClock(state, this.raceClockOffset));
     } else if (msg.type === 'race_state') {
       if (msg.state === null) {
         this.callbacks.onRaceState?.(null);
@@ -1870,7 +1935,7 @@ export class MultiplayerManager {
       }
       const state = readRaceState(msg.state);
       if (!state || !Number.isFinite(msg.hostNow) || msg.hostNow < 0 || msg.hostNow > 1e11) return;
-      if (state.startAt < 0 || state.startAt > msg.hostNow + 3000) return;
+      if (state.startAt < 0 || state.startAt > msg.hostNow + (state.phase === 'service' ? SERVICE_MS : 3000)) return;
       // Use the fastest packet on this connection so delayed standings never rewind the clock.
       this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
       if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;

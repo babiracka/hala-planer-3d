@@ -106,14 +106,20 @@ import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { ChameleonGoals } from '../chameleon/ChameleonGoals';
+import { isRoundHeld, roundBump } from '../chameleon/round';
+import { isRoundCar } from '../chameleon/rules';
 import { RaceMarker } from '../race/RaceMarker';
+import { StageScenery } from '../rally/StageScenery';
 import type { RaceStore } from '../race/RaceStore';
+import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
+import { isRoundOn } from '../rent/rentStore';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -129,6 +135,7 @@ import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
+import { wornSpec } from '../rally/wear';
 import { forgetDrivenTires, trackDrivenTires } from '../utils/tirePuncture';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
@@ -1063,7 +1070,8 @@ const WalkthroughController: React.FC<{
     const live = remoteCarStatesRef?.current;
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
     const own = objectsRef.current.find((o) => o.id === (driven ?? awayCarId.current));
-    const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
+    const left = own !== undefined && isRoundOn() && isStolen(own.id); // has to be driven
+    const car = own && (driven || (!left && !isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
       moveDrivenCar(car, spot);
@@ -1714,7 +1722,8 @@ const WalkthroughController: React.FC<{
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
-      if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
+      if (isRoundCar(drivenId)) { /* gone with its round: never the car we left somewhere */ }
+      else if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
@@ -1729,7 +1738,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
+      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = car.kind === 'trabant';
@@ -1752,7 +1761,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isInInspection() || isKnockedOut()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2025,7 +2034,9 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
-        if (ds.impactOtherId?.startsWith('traffic:')) {
+        if (ds.impactOtherId && /^(traffic|police):/.test(ds.impactOtherId) && roundBump(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, preVx, preVz)) {
+          // A round of "Kameleon": it has been judged there
+        } else if (ds.impactOtherId?.startsWith('traffic:')) {
           reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
           hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         }
@@ -2812,9 +2823,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
-      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
-        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      {cameraMode === 'walkthrough' && !photoActive && <ChameleonGoals />}
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}
+      {raceStore && <StageScenery store={raceStore} />}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}

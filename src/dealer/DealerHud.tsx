@@ -185,7 +185,8 @@ export const DealerHud: React.FC<Props> = (props) => {
     onGiveUp(car.id);
     if (!isEconomyOn()) return showToast('Auto oddane na plac');
     noteBought();
-    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`);
+    // In the rent round only the profit counts, or old money would get into the safe this way
+    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`, car.past ? Math.max(0, price - car.past.paid) : 0);
   };
   const askToSell = (): void => {
     if (!driving) return;

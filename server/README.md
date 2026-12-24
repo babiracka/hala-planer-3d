@@ -87,6 +87,10 @@ pokoje bez serwera.
 | 5 | Trasa Wrocław – Poznań: szersze granice mapy |
 | 6 | wyciąganie zakopanego auta we dwóch: starszy serwer nie zna tej wiadomości |
 | 7 | Trasa Wrocław – Góry Sowie i kolejne przełęcze: szersze granice mapy |
+| 8 | rajdy: starty co 15 s, międzyczasy i kary w zasadach wyścigów |
+| 9 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
+| 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
+| 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

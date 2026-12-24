@@ -118,6 +118,7 @@ const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return 
 const emit = (): void => { view = { meet }; listeners.forEach((fn) => fn()); };
 export const useMeet = (): MeetState | null => useSyncExternalStore(subscribe, () => view).meet;
 export const useMeetTitles = (): ReadonlyMap<string, number> => useSyncExternalStore(subscribe, () => titles);
+export const isMeetOn = (): boolean => meet !== null;
 export const useInRoom = (): boolean => useSyncExternalStore(subscribe, () => send !== null);
 
 const player = (slot: number): MultiplayerPlayer | undefined => world.players.find((p) => p.slot === slot);

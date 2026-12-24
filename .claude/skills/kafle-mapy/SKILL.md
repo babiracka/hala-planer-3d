@@ -23,7 +23,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`
 7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
 8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie)
-9. `build-ditches.mjs` (rowy przy drogach we wszystkich trzech regionach; na końcu, bo omija wszystko, co stoi przy drodze)
+9. `build-ditches.mjs` (rowy przy drogach w Wrocławiu, Poznaniu i na obu trasach; na końcu, bo omija wszystko, co stoi przy drodze; `--region trasa-sowie` robi tylko jeden region, a resztę pliku zostawia)
 10. `build-scrap.mjs` (skupy złomu; pyta OSM przez Overpass, a miejsca sprawdza na gotowych kaflach)
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
@@ -40,4 +40,5 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 - Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
 - Góry Sowie: `build-region.mjs` (drogi: `MOUNTAIN_ROADS` w `mountain-road.mjs`, odcinki rajdowe: `STAGES`), a widok gór w oddali `far-terrain.mjs`. Po zmianie dróg przebuduj też `trasa-sowie`.
 - Gdy Geofabrik lub GUGiK nie odpowiada: wyciąg jest też na download.openstreetmap.fr, a wysokości GUGiK robi z kafli Mapterhorn `heights-mapterhorn.py`.
+- Kolory `sowie` i `trasa-sowie` są z satelity Sentinel-2 (30.06.2025, `aerial.mjs satellite`), bo GUGiK nie odpowiadał: same pola, łąki i lasy, bez dachów. Gdy GUGiK działa, zrób `aerial.mjs sample` i `apply` dla tych katalogów. `trasa` nie ma kolorów wcale.
 - Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).

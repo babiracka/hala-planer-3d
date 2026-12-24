@@ -18,14 +18,18 @@ const FAR = 2.5, FAR_SERVICE = 1.2, KERB = 0.35;
 /** A street this far below the foot of a house does not touch it (m), nor one above its roof; archways are 4 m high */
 const LEVEL = 2.5;
 
+const encode = (t) => { const b = encodeTile(t); return t.areas.some((a) => a.photo !== undefined) || t.buildings.some((q) => q.photo !== undefined) ? appendPhoto(b, t.areas.map((a) => a.photo ?? 0), t.buildings.map((q) => q.photo ?? 0)) : b; };
 const tiles = new Map();
 for (const f of fs.readdirSync(dir)) {
   const m = /^(-?\d+)_(-?\d+)\.bin$/.exec(f);
   if (!m) continue;
   const data = fs.readFileSync(path.join(dir, f)), t = decodeTile(data.buffer.slice(data.byteOffset, data.byteOffset + data.length));
-  delete t.base; delete t.step;
+  const own = { base: t.base, step: t.step };
+  delete t.base; delete t.step; // encodeTile takes tiles without them for ordinary ones, not in the mountains
   const up = (list, ...keys) => { for (const q of list) for (const key of keys) q[key] += 1e-6; }; // see mend-tiles.mjs
   up(t.lines, 'width'); up(t.decks, 'width'); up(t.buildings, 'drop'); up(t.passages, 'half'); up(t.bumps, 'dir', 'half', 'length');
+  const same = () => Buffer.from(encode(t)).equals(data);
+  if (!same()) { Object.assign(t, own); if (!same()) throw new Error(`${f}: does not come out as it went in`); }
   tiles.set(`${m[1]}_${m[2]}`, { t, ox: (+m[1] + 0.5) * T, oz: (+m[2] + 0.5) * T, data, dirty: false });
 }
 
@@ -51,8 +55,8 @@ function over(x, z, level, pad, tall = 0) {
   return best;
 }
 function groundAt(h, x, z) {
-  const u = (x + T / 2) / 20, v = (z + T / 2) / 20, i = Math.max(0, Math.min(24, Math.floor(u))), j = Math.max(0, Math.min(24, Math.floor(v))), a = i * 26 + j, fu = u - i, fv = v - j;
-  return (h[a] * (1 - fu) + h[a + 26] * fu) * (1 - fv) + (h[a + 1] * (1 - fu) + h[a + 27] * fu) * fv;
+  const n = Math.round(Math.sqrt(h.length)), step = T / (n - 1), u = (x + T / 2) / step, v = (z + T / 2) / step, i = Math.max(0, Math.min(n - 2, Math.floor(u))), j = Math.max(0, Math.min(n - 2, Math.floor(v))), a = i * n + j, fu = u - i, fv = v - j;
+  return (h[a] * (1 - fu) + h[a + n] * fu) * (1 - fv) + (h[a + 1] * (1 - fu) + h[a + n + 1] * fu) * fv;
 }
 const cross = (ax, az, bx, bz, cx, cz, dx, dz) => { const r = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx); if (Math.abs(r) < 1e-9) return false; const s = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / r, t = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / r; return s >= 0 && s <= 1 && t >= 0 && t <= 1; };
 /** Does the middle of a street run through one of the walls? Then the house stays as it is: that is what archways are for */
@@ -136,7 +140,6 @@ for (const q of tiles.values()) {
   t.trees = keep;
 }
 
-const encode = (t) => { const b = encodeTile(t); return t.areas.some((a) => a.photo !== undefined) || t.buildings.some((q) => q.photo !== undefined) ? appendPhoto(b, t.areas.map((a) => a.photo ?? 0), t.buildings.map((q) => q.photo ?? 0)) : b; };
 let changed = 0;
 for (const [k, { t, data, dirty }] of tiles) if (dirty) { const b = Buffer.from(encode(t)); if (b.equals(data)) continue; changed++; if (!DRY) fs.writeFileSync(path.join(dir, `${k}.bin`), b); }
 console.log({ corners, arches, steps, trees, changed });
