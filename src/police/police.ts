@@ -14,6 +14,7 @@ import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
 import { examFault, examSpeed, isInExam } from '../licence/exam';
 import { addPoints, isLicenceTaken } from '../licence/licence';
+import { isHot } from '../dealer/past';
 import { faultsOf } from '../qte/faults';
 import { endArrest, isArrestOver, startArrest } from './arrest';
 import { OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
@@ -54,6 +55,9 @@ const STOP_TIME = 2.5;
 const TICKET_TIME = 5;
 /** From here a patrol makes out that a car has no papers (m) */
 const PAPERS_SIGHT = 40;
+/** How often they check a car that was stolen before it was bought (s), and how likely they look it up */
+const PLATES_EVERY = 45;
+const PLATES_CHANCE = 0.4;
 /** After being stopped there is time to have the car seen to (s) */
 const CAR_PEACE = 120;
 /** Between two roadblocks (s) */
@@ -228,6 +232,19 @@ export function reportTheft(): void {
   showCityNotice('Alarm! Policja już jedzie');
 }
 
+/** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
+export function raidMeet(): void {
+  if (stars || racing) return;
+  fines.set('meet', OFFENCES.meet);
+  stars = OFFENCES.meet.stars;
+  lastSeen = now + 10;
+  nextStar = now + 40;
+  nextUnit = now + 1;
+  nextBlock = now + 12;
+  stopping = 0;
+  showCityNotice('Policja na spocie! Uciekaj');
+}
+
 /** The player ran into something. `closing`: how fast; (dx, dz) points from them to it */
 export function reportPlayerHit(id: string, closing: number, dx: number, dz: number): void {
   const own = me.vx * dx + me.vz * dz;
@@ -323,6 +340,11 @@ function watch(dt: number): void {
   if (!me.object) return;
   if (leaksOil(me.object.id)) offence('oil', w);
   if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
+  // Bought on the used-car lot: now and then they run the plates of a car
+  if (isHot(me.object) && (w.d ?? Infinity) < PAPERS_SIGHT && now > (quiet.get('plates') ?? 0)) {
+    quiet.set('plates', now + PLATES_EVERY);
+    if (Math.random() < PLATES_CHANCE) offend('theft', w, { text: 'Auto figuruje jako kradzione', amount: 2000, points: 0 }, 2);
+  }
 }
 
 // ---------------------------------------------------------------------------

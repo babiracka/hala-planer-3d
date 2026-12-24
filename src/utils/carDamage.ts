@@ -112,6 +112,8 @@ export interface CarDamageState {
   oilLeak: boolean;
   /** Registration document: one of PAPERS. Not damage, but it belongs to the car and travels the same way */
   papers: number;
+  /** The faults the car was bought with are in here: see dealer/syncPast.ts. Not sent, everybody has them from the layout */
+  pastApplied: boolean;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -173,6 +175,7 @@ function createState(kind: ObjectKind): CarDamageState {
     noCat: false,
     oilLeak: false,
     papers: PAPERS.ok,
+    pastApplied: false,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -420,6 +423,12 @@ export function startOilLeak(carId: string, kind: ObjectKind): boolean {
   notify();
   return true;
 }
+/** Weaker than they look: the health of these parts, if it was better. Nothing to see until the next hit */
+export function wearParts(carId: string, kind: ObjectKind, parts: readonly number[], health: number): void {
+  const s = getCarDamage(carId, kind);
+  for (const i of parts) s.health[i] = Math.min(s.health[i], health);
+  notify();
+}
 export const leaksOil = (carId: string): boolean => states.get(carId)?.oilLeak ?? false;
 
 export const papersOf = (carId: string): number => states.get(carId)?.papers ?? PAPERS.ok;
@@ -506,7 +515,10 @@ export function clearAllCarDamage(): void {
 /** As from the factory, papers included */
 export function renewCar(carId: string): void {
   const s = states.get(carId);
-  if (s) s.papers = PAPERS.ok;
+  if (s) {
+    s.papers = PAPERS.ok;
+    s.pastApplied = false;
+  }
   repairCar(carId);
 }
 

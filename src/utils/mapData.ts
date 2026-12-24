@@ -7,6 +7,7 @@ import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
 import { GOKART, GOKART_ACCESS, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
+import { LOT, lotGoal } from '../dealer/lot';
 import { registerPoliceStations } from '../police/mapStations';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
@@ -203,4 +204,5 @@ export function registerBuiltInMapLayers(): void {
   registerCasinos();
   registerBars();
   registerPoliceStations();
+  registerMapPlace({ id: LOT.id, ...lotGoal(), icon: 'cars' });
 }

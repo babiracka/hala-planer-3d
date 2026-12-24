@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Banknote, Dices, HandCoins, KeyRound, Landmark, Navigation, Recycle, X } from 'lucide-react';
+import { Banknote, ClipboardList, Dices, HandCoins, KeyRound, Landmark, Navigation, Recycle, X } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
@@ -13,9 +13,11 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { CONVERTER_PRICE, sellConverters, useConverters } from './converters';
 import { setMoneyKey } from './moneyKey';
+import { colorName, CONDITIONS, quote, stepOrder, useOrder, type Quote } from './orders';
+import { clock, OrderPanel } from './OrderPanel';
 import { racePrize } from './rewards';
 import { nearestScrapyard, scrapyardAt, scrapyardGoal } from './scrapyards';
-import { fencePrice, isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
+import { isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
 import { claimRace, deposit, earn, useWallet, zl } from './wallet';
 import './money.css';
 
@@ -36,8 +38,9 @@ interface Props {
   onSteal: () => void;
   onSell: () => void;
 }
-interface Spot { atm: boolean; fence: boolean; scrap: boolean; /** For the car driven here, 0 = not for sale */ price: number; /** Name of the car to steal, '' = one that can't be */ steal: string | null; gamble: Venue | null }
-const NOWHERE: Spot = { atm: false, fence: false, scrap: false, price: 0, steal: null, gamble: null };
+interface Spot { atm: boolean; fence: boolean; scrap: boolean; /** For the car driven here, 0 = not for sale */ price: number; ordered: boolean; missing: string; /** Name of the car to steal, '' = one that can't be */ steal: string | null; gamble: Venue | null }
+const NO_QUOTE: Quote = { price: 0, ordered: false, missing: '' };
+const NOWHERE: Spot = { atm: false, fence: false, scrap: false, ...NO_QUOTE, steal: null, gamble: null };
 
 /** The wallet, and what can be done about money right here */
 export const MoneyHud: React.FC<Props> = (props) => {
@@ -61,6 +64,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
   const [open, setOpen] = useState(false);
   const [spot, setSpot] = useState(NOWHERE);
   const [playing, setPlaying] = useState<Venue | null>(null);
+  const [choosing, setChoosing] = useState(false);
 
   const live = useRef({ driving, canSteal, getLiveCarPose });
   live.current = { driving, canSteal, getLiveCarPose };
@@ -69,6 +73,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
     const timer = window.setInterval(() => {
       const now = live.current;
       const at = (now.driving && now.getLiveCarPose(now.driving.id)) ?? localPlayerPose;
+      stepOrder(at.x, at.z, now.driving);
       const still = Math.hypot(at.x - before.x, at.z - before.z) < (STILL * CHECK_MS) / 1000 || !now.driving;
       before = { x: at.x, z: at.z };
       const station = still ? atmAt(at.x, at.z) : null;
@@ -76,11 +81,11 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
       const target = now.canSteal && localPlayerPose.mode === 'walk' ? stealTarget(at.x, at.z) : null;
       const next: Spot = {
         atm: station !== null, fence, scrap: still && scrapyardAt(at.x, at.z) !== null,
-        price: fence && now.driving && isStolen(now.driving.id) ? fencePrice(now.driving) : 0,
+        ...(fence && now.driving && isStolen(now.driving.id) ? quote(now.driving) : NO_QUOTE),
         steal: target && (target.kind ? CATALOG[target.kind].name : ''),
         gamble: now.canSteal && !now.driving ? venueAt(at.x, at.z) : null,
       };
-      setSpot((old) => (old.atm === next.atm && old.fence === next.fence && old.scrap === next.scrap && old.price === next.price && old.steal === next.steal && old.gamble === next.gamble ? old : next));
+      setSpot((old) => (old.atm === next.atm && old.fence === next.fence && old.scrap === next.scrap && old.price === next.price && old.ordered === next.ordered && old.missing === next.missing && old.steal === next.steal && old.gamble === next.gamble ? old : next));
     }, CHECK_MS);
     return () => window.clearInterval(timer);
   }, []);
@@ -88,16 +93,18 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
   const canDeposit = spot.atm && cash > 0;
   const canSell = spot.price > 0;
   const canGamble = spot.gamble !== null;
+  // Nobody comes for an order with another stolen car: that one is sold first
+  const canOrder = spot.fence && !canSell;
   // Never both at once: a scrapyard is no petrol station
   const canScrap = spot.scrap && converters > 0;
   useEffect(() => {
-    setMoneyKey(canSell || canScrap ? 'Digit3' : canGamble ? 'Digit4' : canDeposit ? 'Digit2' : null);
+    setMoneyKey(canSell || canScrap || canOrder ? 'Digit3' : canGamble ? 'Digit4' : canDeposit ? 'Digit2' : null);
     return () => setMoneyKey(null);
-  }, [canSell, canScrap, canDeposit, canGamble]);
+  }, [canSell, canScrap, canOrder, canDeposit, canGamble]);
   const sell = useRef(onSell);
   sell.current = onSell;
   useEffect(() => {
-    if (!canDeposit && !canSell && !canScrap && !canGamble) return;
+    if (!canDeposit && !canSell && !canScrap && !canOrder && !canGamble) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
       const el = e.target as HTMLElement | null;
@@ -105,11 +112,12 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
       if (e.code === 'Digit2' && canDeposit) deposit();
       else if (e.code === 'Digit3' && canSell) sell.current();
       else if (e.code === 'Digit3' && canScrap) sellConverters();
+      else if (e.code === 'Digit3' && canOrder) setChoosing(true);
       else if (e.code === 'Digit4' && spot.gamble) setPlaying(spot.gamble);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canDeposit, canSell, canScrap, canGamble, spot.gamble]);
+  }, [canDeposit, canSell, canScrap, canOrder, canGamble, spot.gamble]);
 
   // The last change stays for a moment; not the one from before this HUD was there
   const first = useRef(last?.seq);
@@ -140,6 +148,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           <span className="money-cash"><Banknote size={15} aria-label="Gotówka" /> {zl(cash)}</span>
           <span className="money-bank"><Landmark size={13} aria-label="Bank" /> {zl(bank)}</span>
         </button>
+        <OrderCard />
         <div role="status">
           {shown && (
             <p key={shown.seq} className={`money-last ${shown.amount < 0 ? 'minus' : ''}`}>
@@ -154,7 +163,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
               <button type="button" onClick={() => setOpen(false)} aria-label="Zamknij portfel"><X size={16} /></button>
             </header>
             <p>Gotówka przepada, gdy zatrzyma cię policja. Wpłać ją w bankomacie pod szyldem każdej stacji.</p>
-            <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej.</p>
+            <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej. Ma też zlecenia na konkretne auta, dużo lepiej płatne.</p>
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
             <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Masz: <strong>{converters} szt.</strong></p>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
@@ -166,11 +175,17 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
         )}
       </div>
 
-      {(canDeposit || canSell || canGamble || spot.scrap || spot.steal !== null) && (
+      {(canDeposit || canSell || canOrder || canGamble || spot.scrap || spot.steal !== null) && (
         <div className="money-actions">
           {canSell && (
             <button type="button" onClick={act(onSell)}>
-              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{wanted && ' (zamówione)'} {hint(pad ? '✚→' : '3')}
+              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : '3')}
+            </button>
+          )}
+          {spot.missing && <span className="money-no">Zlecenie: {spot.missing}</span>}
+          {canOrder && (
+            <button type="button" className="order" onClick={act(() => setChoosing(true))}>
+              <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : '3')}
             </button>
           )}
           {canScrap && (
@@ -181,7 +196,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory z parkingów</span>}
           {canDeposit && (
             <button type="button" onClick={act(deposit)}>
-              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canGamble)) && hint(pad ? '✚→' : '2')}
+              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : '2')}
             </button>
           )}
           {spot.gamble && (
@@ -197,6 +212,20 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
         </div>
       )}
       {playing && <GamblePanel venue={playing} onClose={() => setPlaying(null)} />}
+      {choosing && <OrderPanel onClose={() => setChoosing(false)} />}
     </>
+  );
+};
+
+const OrderCard: React.FC = () => {
+  const { order, have, metres, left } = useOrder();
+  if (!order) return null;
+  const far = metres >= 1000 ? `${(metres / 1000).toFixed(1).replace('.', ',')} km` : `${metres} m`;
+  return (
+    <p className="order-card">
+      <strong>{CATALOG[order.kind].shortName}, {colorName(order)}</strong>
+      <span>{CONDITIONS[order.condition].name} · {clock(left)} · {zl(order.pay)}</span>
+      <span>{have ? `Zawieź do Zenka, ${far}` : `${order.area}, ${far}`}</span>
+    </p>
   );
 };

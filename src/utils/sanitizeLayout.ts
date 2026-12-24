@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { MAX_LEVEL } from '../city/carLevel';
 import { clampToWorld } from '../city/bounds';
+import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
@@ -74,6 +75,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
     if (typeof o.fuel === 'number' && Number.isFinite(o.fuel)) obj.fuel = clamp(o.fuel, 0, tankLitres(kind));
+    const past = sanitizePast(o.past);
+    if (past) obj.past = past;
   }
   if (kind === 'bmw_f11_laweta') {
     const trailer = sanitizeTrailer(o.trailer);
@@ -177,6 +180,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
     a.fuel === b.fuel &&
+    samePast(a.past, b.past) &&
     (a.liftHeight ?? 0) === (b.liftHeight ?? 0) &&
     tuningEquals(a.tuning, b.tuning) &&
     sameTrailer(a.trailer, b.trailer)
