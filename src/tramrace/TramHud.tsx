@@ -3,6 +3,7 @@ import { Camera, Car, TramFront, X } from 'lucide-react';
 import { zl } from '../economy/wallet';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { ZoneStars } from '../speedzone/ZoneHud';
+import { useMoving } from '../moving/moving';
 import { usePadHints } from '../utils/gamepad';
 import { isUiModalOpen } from '../utils/uiModal';
 import { pressTram, setTramBlocked } from './tramRun';
@@ -27,7 +28,9 @@ export const TramHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => 
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
   const racing = !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
-  useEffect(() => { setTramBlocked(racing); }, [racing]);
+  // Moving furniture has the same key. A friend's job does not end a race under way
+  const moving = useMoving().job !== null && run === null;
+  useEffect(() => { setTramBlocked(racing || moving); }, [racing, moving]);
 
   const usable = active && (offer !== null || run !== null);
   useEffect(() => {

@@ -15,6 +15,7 @@ import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
+import { TRAILERS } from './trailerTypes';
 
 const MAX_LABEL_LENGTH = 60;
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -100,6 +101,7 @@ function sanitizeTrailer(raw: unknown): TrailerState | null {
     flip: t.flip === true,
     angle: normalizeAngle(finiteOr(t.angle, 0)),
     ...pose,
+    type: clamp(Math.round(finiteOr(t.type, 0)), 0, TRAILERS.length - 1),
     rev: clamp(Math.round(finiteOr(t.rev, 1)), 1, 1e9),
   };
 }
@@ -108,7 +110,7 @@ function sameTrailer(a: TrailerState | undefined, b: TrailerState | undefined): 
   if (!a || !b) return a === b;
   return (
     a.rev === b.rev && a.hitch === b.hitch && a.load === b.load && a.flip === b.flip &&
-    a.angle === b.angle && a.x === b.x && a.z === b.z && a.rotY === b.rotY
+    a.angle === b.angle && a.x === b.x && a.z === b.z && a.rotY === b.rotY && (a.type ?? 0) === (b.type ?? 0)
   );
 }
 

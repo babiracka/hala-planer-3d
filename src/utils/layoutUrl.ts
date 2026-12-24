@@ -17,8 +17,8 @@ export interface SavedLayoutPayload {
   objects: SceneObject[];
 }
 
-/** Bogdan's trailer: hitch, load, flip, angle, x, z, rotY */
-type TrailerTuple = [string | null, string | null, 0 | 1, number, number, number, number];
+/** Bogdan's trailer: hitch, load, flip, angle, x, z, rotY, type */
+type TrailerTuple = [string | null, string | null, 0 | 1, number, number, number, number, number?];
 
 /** A car from the used-car lot: faults, history, paid */
 type PastTuple = [number, number, number];
@@ -98,7 +98,7 @@ export function buildShareableLayoutUrl(
         const t = obj.trailer;
         const r = (v: number) => Math.round(v * 1000) / 1000;
         if (!obj.tuning) tuple.push(null);
-        tuple.push([t.hitch, t.load, t.flip ? 1 : 0, r(t.angle), r(t.x), r(t.z), r(t.rotY)]);
+        tuple.push([t.hitch, t.load, t.flip ? 1 : 0, r(t.angle), r(t.x), r(t.z), r(t.rotY), t.type ?? 0]);
       }
       if (obj.kind === 'ravaglioli_kps32') {
         while (tuple.length < 12) tuple.push(null);
@@ -174,8 +174,8 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
       }
       if (Array.isArray(trailerTuple)) {
         // Raw: the caller runs the layout through sanitizeLayoutPayload
-        const [hitch, load, flip, angle, tx, tz, rotY] = trailerTuple;
-        objects[objects.length - 1].trailer = { hitch, load, flip: flip === 1, angle, x: tx, z: tz, rotY, rev: 1 };
+        const [hitch, load, flip, angle, tx, tz, rotY, type] = trailerTuple;
+        objects[objects.length - 1].trailer = { hitch, load, flip: flip === 1, angle, x: tx, z: tz, rotY, type, rev: 1 };
       }
     }
 
