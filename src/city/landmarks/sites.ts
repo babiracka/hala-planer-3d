@@ -1,5 +1,6 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile, Ring } from '../tileFormat';
+import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { MALLS } from './mallPlans';
@@ -177,8 +178,8 @@ const SITES = LANDMARKS.map((l) => l.site);
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
 
-/** In or right in front of a gateway through a landmark, in the steel of one or in a car park: no place for a street lamp of the map */
-export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+/** In or right in front of a gateway through a landmark, in the steel of one, in a car park or on the ramp of an underpass: no place for a street lamp of the map */
+export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || isUnderpassRamp(x, z, 0.4) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
 
-/** On the grounds of a landmark, which has its own things standing about */
-export const isLandmark = (x: number, z: number): boolean => SITES.some((s) => inside(x, z, s.within));
+/** On the grounds of a landmark, which has its own things standing about, or on the ramp of an underpass */
+export const isLandmark = (x: number, z: number): boolean => isUnderpassRamp(x, z, 0.4) || SITES.some((s) => inside(x, z, s.within));
