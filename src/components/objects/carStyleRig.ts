@@ -132,7 +132,9 @@ export interface CarStyleSources {
   scan: () => BodyScan;
 }
 
-const isCaliper = (m: THREE.Mesh) => /caliper|bremssattel|zacisk|porcelain_sat_red/i.test((m.material as THREE.Material).name);
+/** Also kept out of the merged wheel parts (GlbCarModel): calipers get their own paint */
+export const CALIPER_RE = /caliper|bremssattel|zacisk|porcelain_sat_red/i;
+const isCaliper = (m: THREE.Mesh) => CALIPER_RE.test((m.material as THREE.Material).name);
 
 /** Looks-only tuning of one car: stickers, window tint, calipers, underglow. Works on change only. */
 export class CarStyleRig implements DamageAttachment {

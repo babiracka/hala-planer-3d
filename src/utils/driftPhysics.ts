@@ -1,5 +1,5 @@
 import { packTable } from '../data/packCar';
-import { downforceGrip } from './bodyKit';
+import { downforceGrip, STOCK_DOWNFORCE } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
 import { resolveContact, type CarContact, type ImpactMaterial } from './carContact';
@@ -23,7 +23,7 @@ export interface CarDriftSpec {
   frontWeight?: number;
   /** Air drag: deceleration = aeroDrag * v^2 (1/m) */
   aeroDrag: number;
-  /** Downforce of fitted aero parts: grip gained per (m/s)^2 on each axle (see downforceGrip in bodyKit.ts) */
+  /** Downforce of the body and of fitted aero parts: grip gained per (m/s)^2 on each axle (see downforceGrip in bodyKit.ts) */
   downforceFront?: number;
   downforceRear?: number;
   /** Top forward speed inside the hall (m/s) */
@@ -501,29 +501,30 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspTravel: 0.05,
   },
   ...packTable((c) => c.drift),
-  // Fallback entries for non-car kinds & broken Trabant
+  // 26 KM. Only one rebuilt after a find in a barn ever moves (barn/trabant.ts)
   trabant: {
     drivetrain: 'FWD',
-    maxSpeedOutside: 0,
-    aeroDrag: 0.0004,
-    maxSpeedInside: 0,
-    maxReverseSpeed: 0,
-    engineAccel: 0,
+    maxSpeedOutside: 11.5,
+    aeroDrag: 0.00072, // -> ~115 km/h
+    maxSpeedInside: 6,
+    maxReverseSpeed: 3.2,
+    engineAccel: 4.4,
     brakeDecel: 10,
-    maxSteerNormal: 0.56,
-    maxSteerDrift: 0.56,
-    frontStiffness: 4.5,
-    rearStiffness: 4.5,
-    frontGrip: 1,
-    rearGrip: 1,
-    throttleOversteer: 0,
-    inertiaFactor: 1,
-    rollFactor: 0.008,
-    pitchFactor: 0.006,
+    maxSteerNormal: 0.6,
+    maxSteerDrift: 0.72,
+    frontStiffness: 4.7,
+    rearStiffness: 4.4,
+    frontGrip: 1.02,
+    rearGrip: 1.1,
+    throttleOversteer: 0.12,
+    inertiaFactor: 0.8,
+    rollFactor: 0.009,
+    pitchFactor: 0.0068,
     suspFreqHz: 1.3,
     suspZeta: 0.26,
     suspTravel: 0.07,
   },
+  // Fallback entries for non-car kinds
   ravaglioli_kps32: getDefaultDriftSpec(),
   workbench: getDefaultDriftSpec(),
   tool_cabinet: getDefaultDriftSpec(),
@@ -549,6 +550,12 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   wheel_wall_display: getDefaultDriftSpec(),
   halina_banner: getDefaultDriftSpec(),
 };
+
+for (const [kind, [front, rear]] of Object.entries(STOCK_DOWNFORCE)) {
+  const spec = CAR_DRIFT_SPECS[kind as ObjectKind];
+  spec.downforceFront = front;
+  spec.downforceRear = rear;
+}
 
 function getDefaultDriftSpec(): CarDriftSpec {
   return {
@@ -614,6 +621,8 @@ const DIRECT_DRIVE: DriveInput = { manual: false, gear: 1, force: 1, traction: 1
 export type { ImpactMaterial };
 
 export interface DriftCarState extends SuspensionState {
+  /** 0..1: how deep in the wake of another car (slipstream.ts) */
+  draft: number;
   carId: string | null;
   x: number;
   z: number;
@@ -701,6 +710,7 @@ export function createInitialDriftState(
 ): DriftCarState {
   return {
     ...createSuspensionState(),
+    draft: 0,
     suspPrevVx: 0,
     suspPrevVz: 0,
     carId,
@@ -1141,6 +1151,12 @@ function applyRoadLoad(sc: SurfaceContact, load: number): void {
   sc.brakeLong *= k;
 }
 
+/** Drag and downforce lost right behind another car */
+const DRAFT_DRAG = 0.35;
+const DRAFT_DOWNFORCE = 0.3;
+/** Extra drag of a car that travels sideways: its flank is bigger than its nose and not shaped for it */
+const SIDE_DRAG = 0.9;
+
 /** Cornering grip of an axle with 0, 1 or 2 flat tyres; the rear loses more, so the tail swings out easily */
 const FLAT_FRONT_LAT = [1, 0.62, 0.38];
 const FLAT_REAR_LAT = [1, 0.55, 0.34];
@@ -1289,6 +1305,13 @@ export function stepDriftPhysics(
   if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
   applyRoadLoad(sc, ds.gLoad);
   applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
+  // Wings work with the air along the car, so a slide takes their force away; brakes and drive get their share too
+  const downShare = 1 - DRAFT_DOWNFORCE * ds.draft;
+  const downFront = (driftSpec.downforceFront ?? 0) * downShare;
+  const downRear = (driftSpec.downforceRear ?? 0) * downShare;
+  const pressFront = downforceGrip(downFront, ds.vFwd);
+  const pressRear = downforceGrip(downRear, ds.vFwd);
+  for (let i = 0; i < 4; i++) sc.wheelLong[i] *= i < 2 ? pressFront : pressRear;
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;
   // Welded / limited-slip axles can hold a slide; the drift aids below fade out with an open one
   const diffLock = driftSpec.drivetrain === 'FWD' ? 0 : lockOf(driftSpec);
@@ -1400,7 +1423,7 @@ export function stepDriftPhysics(
     // Cornering grip left on each axle by engine braking
     let coastFront = 1;
     let coastRear = 1;
-    const surfaceBrakeGrip = Math.min(1, sc.brakeLong);
+    const surfaceBrakeGrip = Math.min(1, sc.brakeLong) * (pressFront + pressRear) * 0.5;
     const vDenom = Math.max(Math.abs(vFwd), 2.0);
     const slipFront = ds.steer + sc.flatSteer - Math.atan2(vLat + omega * lf, vDenom);
     const slipRear = -Math.atan2(vLat - omega * lr, vDenom);
@@ -1560,8 +1583,8 @@ export function stepDriftPhysics(
       nextVz = ds.vz + dVz * ease;
     } else {
       // Full 2D Bicycle Slip-Angle Physics with exact world-frame velocity integration!
-      let rearGripMult = driftSpec.rearGrip * sc.rearLat * downforceGrip(driftSpec.downforceRear, speedMag);
-      let frontGripMult = driftSpec.frontGrip * sc.frontLat * downforceGrip(driftSpec.downforceFront, speedMag);
+      let rearGripMult = driftSpec.rearGrip * sc.rearLat * downforceGrip(downRear, vFwd);
+      let frontGripMult = driftSpec.frontGrip * sc.frontLat * downforceGrip(downFront, vFwd);
       // Load transfer, traction already used and wheelspin (tireModel.ts)
       rearGripMult *= tires.rearLat * coastRear;
       frontGripMult *= tires.frontLat * coastFront;
@@ -1708,7 +1731,9 @@ export function stepDriftPhysics(
     settleLoads(ds, driftSpec, aFwd, aLat, subDt);
 
     // Air drag along the direction of travel: the only thing that bounds the speed outside
-    const air = Math.max(0, 1 - driftSpec.aeroDrag * speedMag * subDt);
+    const sideways = speedMag > 1 ? Math.min(1, (vLat / speedMag) ** 2) : 0;
+    const drag = driftSpec.aeroDrag * (1 - DRAFT_DRAG * ds.draft) * (1 + SIDE_DRAG * sideways);
+    const air = Math.max(0, 1 - drag * speedMag * subDt);
     nextVx *= air;
     nextVz *= air;
 

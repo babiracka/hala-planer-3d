@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../barn/trabant';
 import { carEngineSpec } from './noCat';
 import { CATALOG, type SceneObject } from '../types';
 import { CarDriftSpec, DriftCarState, DriveInput, isPositionInsideHall } from './driftPhysics';
@@ -84,7 +85,7 @@ export function stepLocalDrivetrain(
   const st = localEngine;
   const spec = carEngineSpec(car);
   const manualChosen = isManualGearbox();
-  const broken = car.kind === 'trabant';
+  const broken = isDeadTrabant(car);
   if (boundCarId !== car.id) {
     boundCarId = car.id;
     boundTuning = car.tuning;

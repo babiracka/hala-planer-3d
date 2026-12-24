@@ -1,3 +1,4 @@
+import { isDeadTrabant } from '../../barn/trabant';
 import React, { useMemo, useState } from 'react';
 import { Car, Check, Crown, Link2, Loader2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
@@ -9,6 +10,7 @@ import {
   MultiplayerPlayer,
   MultiplayerStatus,
 } from '../../utils/multiplayer';
+import type { HallMode } from '../../utils/halls';
 import { ROOM_SERVER_URL } from '../../utils/roomServer';
 import {
   isValidRoomCode,
@@ -32,6 +34,9 @@ interface MultiplayerPanelProps {
   appVersion?: string;
   /** The room is on the room server, not at a player's */
   viaServer?: boolean;
+  /** Permanent halls this browser has been to, the last one first */
+  halls: string[];
+  hallMode: HallMode;
   roomCode: string | null;
   initialJoinCode: string;
   nickname: string;
@@ -66,6 +71,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   notice = null,
   appVersion,
   viaServer = false,
+  halls,
+  hallMode,
   roomCode,
   initialJoinCode,
   nickname,
@@ -95,6 +102,15 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   const isConnected = status === 'connected' && roomCode !== null;
   const isReconnecting = status === 'reconnecting';
   const isConnecting = status === 'connecting' || isReconnecting;
+
+  const hallNote =
+    hallMode === 'server'
+      ? 'Stała hala: zapisuje się sama'
+      : hallMode === 'copy'
+        ? `Stała hala ${roomCode ?? ''} jest niedostępna. Gracie na kopii, zmiany nie zostaną`
+        : hallMode === 'unsaved'
+          ? viaServer ? 'Ta hala się nie zapisze' : 'Serwer nie odpowiada, ta hala się nie zapisze'
+          : null;
 
   const handleCopy = () => {
     onCopyRoomLink();
@@ -143,6 +159,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
         placeholder="puste = losowy"
       />
       {ownTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
+      {ROOM_SERVER_URL && <span className="mp-hint">Własny kod = stała hala, pusty = pokój na jeden wieczór</span>}
     </div>
   );
 
@@ -244,8 +261,23 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </>
           ) : (
             <>
+              {halls.map((code, i) => (
+                <button
+                  key={code}
+                  className={`${i === 0 ? 'btn-primary' : 'btn-secondary'} full`}
+                  onClick={() => onJoinRoom(code)}
+                  disabled={isConnecting || !nickname.trim()}
+                >
+                  Wróć do {code}
+                </button>
+              ))}
+              {halls.length > 0 && (
+                <div className="mp-divider">
+                  <span>lub stwórz</span>
+                </div>
+              )}
               {ownCodeField}
-              <button className="btn-primary full" onClick={createRoom} disabled={createDisabled}>
+              <button className={`${halls.length ? 'btn-secondary' : 'btn-primary'} full`} onClick={createRoom} disabled={createDisabled}>
                 <Users size={14} />
                 <span>{isConnecting ? 'Łączenie WebRTC...' : 'Stwórz pokój (Host)'}</span>
               </button>
@@ -304,6 +336,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           </div>
 
+          {hallNote && <div className={hallMode === 'server' ? 'mp-hint' : 'mp-error'}>{hallNote}</div>}
+
           {raceSlot}
           {voiceSlot}
 
@@ -358,7 +392,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId || isRiding;
               const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
               const canRide = isTakenByOther && riders.length < passengerSeatCount(car.kind);
-              const isBroken = car.kind === 'trabant';
+              const isBroken = isDeadTrabant(car);
               const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
               return (
                 <div

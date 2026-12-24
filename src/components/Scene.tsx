@@ -2,6 +2,8 @@ import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
 import { Scrapyards } from '../economy/ScrapyardModels';
+import { isDeadTrabant } from '../barn/trabant';
+import { BarnWorld } from '../barn/BarnWorld';
 import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
 import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
@@ -121,6 +123,8 @@ import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
 import { isRoundOn } from '../rent/rentStore';
+import { noteOwnHit } from '../events/damage';
+import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -136,6 +140,7 @@ import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
 import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
+import { stepSlipstream } from '../utils/slipstream';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
@@ -1207,7 +1212,7 @@ const WalkthroughController: React.FC<{
 
   /** Is the view from behind the car? The Trabant's driver stays inside */
   const isChaseView = () => drivingCameraViewRef.current === 'chase' &&
-    !(drivingCarIdRef.current && activeCarRef.current?.kind === 'trabant');
+    !(drivingCarIdRef.current && isDeadTrabant(activeCarRef.current));
 
   /** Mouse, finger or stick in a car (rad, + = right / down): all the way round outside, as far as a neck goes inside */
   const turnCarView = (dx: number, dy: number) => {
@@ -1761,7 +1766,7 @@ const WalkthroughController: React.FC<{
       const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
-      const isBrokenTrabant = car.kind === 'trabant';
+      const isBrokenTrabant = isDeadTrabant(car);
       const prevCarX = ds.x;
       const prevCarZ = ds.z;
       const prevCarRot = ds.rotY;
@@ -2014,6 +2019,7 @@ const WalkthroughController: React.FC<{
         let stepX = ds.x;
         let stepZ = ds.z;
         setLineSpeed(Math.hypot(ds.vx, ds.vz));
+        stepSlipstream(ds, spec.length, remoteCarStatesRef?.current, dt);
         stepDriftPhysics(
           ds,
           { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
@@ -2054,6 +2060,7 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
+        noteOwnHit(ds.impactOtherId, ds.impactSpeed);
         if (ds.impactOtherId && /^(traffic|police):/.test(ds.impactOtherId) && roundBump(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, preVx, preVz)) {
           // A round of "Kameleon": it has been judged there
         } else if (ds.impactOtherId?.startsWith('traffic:')) {
@@ -2546,7 +2553,7 @@ const WalkthroughController: React.FC<{
   useArrestCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
-    () => drivingCameraViewRef.current === 'cockpit' || activeCarRef.current?.kind === 'trabant'
+    () => drivingCameraViewRef.current === 'cockpit' || isDeadTrabant(activeCarRef.current)
   );
 
   return (
@@ -2977,6 +2984,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <TandemRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <TramRace driftFxRef={driftFxRef} />
+      <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
@@ -3030,6 +3038,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
       />
       <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
+      <BarnWorld objects={objects} carGroupRefs={carGroupRefs} onTrailer={onTrailerChange} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>

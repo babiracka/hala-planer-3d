@@ -6,6 +6,7 @@ import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
 import { forParkedBeside } from '../city/parkedCars';
 import { scrapSolids } from '../economy/scrapyards';
+import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
 import { policeWalls } from '../police/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
@@ -176,6 +177,7 @@ export function updateWalkObstacles(
   scrapSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   policeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   lotSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
+  barnSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   for (; n < stationBoxes.length; n++) stationBoxes[n].x = AWAY;
   for (const o of obstacles) {
     // The live height: React only knows where the lift last stood still

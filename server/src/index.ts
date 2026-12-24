@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isValidRoomCode, sanitizeRoomCode } from '../../src/utils/roomCode';
 import { BEAT_MS, ROOM_PROTO, type JoinRequest, type RefusedReason } from '../../src/utils/roomProtocol';
+import { HallStore } from './halls';
 import { Room, send } from './room';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -19,6 +20,14 @@ const rooms = new Map<string, Room>();
 const started = Date.now();
 const log = (text: string): void => console.log(`${new Date().toISOString()} ${text}`);
 
+const store = new HallStore(process.env.HALL_DIR || 'halls', log);
+
+/** `touch`: also when nothing changed, somebody was here */
+function saveHalls(touch = false): void {
+  rooms.forEach((r) => r.hall && store.save(r.code, r.state(), Date.now(), touch));
+}
+const sweepHalls = (): void => store.sweep(Date.now(), new Set(rooms.keys()));
+
 const http = createServer((req, res) => {
   if (req.url !== '/health') {
     res.writeHead(404).end();
@@ -30,6 +39,7 @@ const http = createServer((req, res) => {
   res.end(JSON.stringify({
     ok: true,
     proto: ROOM_PROTO,
+    halls: store.ok,
     rooms: rooms.size,
     players,
     uptimeS: Math.round((Date.now() - started) / 1000),
@@ -70,16 +80,28 @@ function admit(ws: WebSocket, m: Record<string, unknown>): Room | RefusedReason 
   let room = rooms.get(req.code);
   if (room && req.create) {
     if (room.size > 0) return 'code_taken';
-    room = undefined; // everybody dropped out of it
+    if (!room.hall) room = undefined; // everybody dropped out of it
   }
+  let existed = room !== undefined;
   if (!room) {
-    if (!req.seed) return 'no_room';
+    // They ask again with the seed in a moment, and that time they get in for sure
+    if (req.resume && !req.seed) return 'no_room';
     if (rooms.size >= MAX_ROOMS && !rooms.has(req.code)) return 'busy';
-    room = new Room(req.code, req);
+    const now = Date.now();
+    const saved = store.load(req.code, now);
+    if (!saved && !req.seed) return 'no_room';
+    room = new Room(req.code, req, saved?.hall);
+    if (saved) {
+      existed = true;
+      room.hall = store.ok;
+      room.away = saved.away;
+    } else if (req.keep) {
+      room.hall = store.save(req.code, room.state(), now);
+    }
     rooms.set(req.code, room);
-    log(`room ${req.code} ${req.create ? 'created' : 'restored'} (${rooms.size})`);
+    log(`room ${req.code} ${saved ? 'loaded' : req.create ? 'created' : 'restored'} (${rooms.size})`);
   }
-  return room.join(ws, req) ? room : null;
+  return room.join(ws, req, existed) ? room : null;
 }
 
 const alive = new WeakSet<WebSocket>();
@@ -136,6 +158,7 @@ function sweep(): void {
   const now = Date.now();
   for (const [code, room] of rooms) {
     if (!room.isOver(now)) continue;
+    if (room.hall) store.save(code, room.state(), now, true);
     rooms.delete(code);
     log(`room ${code} closed (${rooms.size})`);
   }
@@ -147,6 +170,9 @@ setInterval(() => {
   sweep();
 }, 1000);
 setInterval(() => rooms.forEach((r) => r.beat()), BEAT_MS);
+setInterval(saveHalls, 10_000);
+setInterval(sweepHalls, 24 * 60 * 60_000);
+sweepHalls();
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!alive.has(ws)) ws.terminate();
@@ -155,9 +181,11 @@ setInterval(() => {
   }
 }, 12_000);
 
-// Docker stops the server with SIGTERM: the players come back on their own and bring their rooms with them
+// Docker stops the server with SIGTERM: the players come back on their own and bring their rooms with them,
+// except for permanent halls, which are on the disk
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
+    saveHalls(true);
     for (const ws of wss.clients) ws.close(1012, 'restart');
     setTimeout(() => process.exit(0), 300);
   });

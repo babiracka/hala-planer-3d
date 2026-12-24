@@ -5,7 +5,7 @@ import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
 import { TOW_HOOKS } from '../../utils/trailer';
 import type { CarTuning } from '../../utils/carTuning';
-import type { PaintFinish } from '../../utils/paintFinish';
+import type { PaintLook } from '../../utils/paintFinish';
 import { applyCarPaint } from './carPaint';
 
 const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
@@ -59,11 +59,11 @@ interface CarModelProps {
   /** Workshop modifications (GLB models only; the procedural fallback stays stock) */
   tuning?: CarTuning;
   /** Overrides the saved finish while the paint shop previews another one */
-  paintFinish?: PaintFinish;
+  paintFinish?: PaintLook;
 }
 
 /** Procedural part in the car's paint */
-const CarPaintMaterial: React.FC<{ color: string; finish: PaintFinish }> = ({ color, finish }) => {
+const CarPaintMaterial: React.FC<{ color: string; finish: PaintLook }> = ({ color, finish }) => {
   const material = useMemo(() => new THREE.MeshStandardMaterial(), []);
   useLayoutEffect(() => applyCarPaint(material, new THREE.Color(color), finish), [material, color, finish]);
   useEffect(() => () => material.dispose(), [material]);

@@ -23,12 +23,15 @@ type TrailerTuple = [string | null, string | null, 0 | 1, number, number, number
 /** A car from the used-car lot: faults, history, paid */
 type PastTuple = [number, number, number];
 
+/** A car found in a barn: place, step, day */
+type BarnTuple = [number, number, number];
+
 /** One object. New slots only at the end: old links lack them */
 type ObjectTuple = [
   id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
-  fuel?: number | null, past?: PastTuple | null,
+  fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -112,6 +115,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 14) tuple.push(null);
         tuple.push([obj.past.faults, obj.past.history, obj.past.paid]);
       }
+      if (obj.barn) {
+        while (tuple.length < 15) tuple.push(null);
+        tuple.push([obj.barn.place, obj.barn.step, obj.barn.day]);
+      }
       return tuple;
     }),
   };
@@ -135,7 +142,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const parsedHeight =
@@ -168,6 +175,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         if (typeof fuel === 'number') objects[objects.length - 1].fuel = fuel;
         // Checked by the caller, as the trailer below
         if (Array.isArray(past)) objects[objects.length - 1].past = { faults: past[0], history: past[1], paid: past[2] };
+        if (Array.isArray(barn)) objects[objects.length - 1].barn = { place: barn[0], step: barn[1], day: barn[2] };
       }
       if (objKind === 'ravaglioli_kps32' && typeof liftHeight === 'number') {
         objects[objects.length - 1].liftHeight = liftHeight;

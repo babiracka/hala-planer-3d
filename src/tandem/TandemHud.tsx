@@ -98,7 +98,7 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, race
   }, [does]);
 
   if (!active && !menu) return null;
-  const kbd = <kbd>{pad ? '✚→' : '7'}</kbd>;
+  const kbd = <kbd>{pad ? '✚→' : '0'}</kbd>;
   const place = match && getCourse(match.place);
   const shown = match && place && match.id !== view.closed;
   return (
