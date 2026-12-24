@@ -351,7 +351,7 @@ function take(next: MeetState, end: number): void {
     unmark?.();
     unmark = registerMapPlace({ id: 'meet', name: `Spot: ${lot.name}`, x: lot.x, z: lot.z, icon: 'flag', pinned: true });
     if (setGpsGoal({ x: lot.x, z: lot.z, name: `Spot: ${lot.name}`, radius: lot.radius - 25 })) ownGoal = getGpsGoal();
-    showCityNotice(`Niedzielny spot: ${lot.name}. GPS prowadzi`);
+    showCityNotice(`Czwartkowy spot: ${lot.name}. GPS prowadzi`);
   }
   if (next.win >= 0 && (next.phase === 'result' || next.phase === 'warn')) {
     const who = player(next.win)?.peerId;
