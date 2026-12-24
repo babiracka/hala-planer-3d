@@ -15,6 +15,7 @@ import { isPoliceOn } from '../police/policeSettings';
 import { setSiren } from '../police/siren';
 import { units } from '../police/units';
 import { stolenKey } from '../economy/theft';
+import { moveCar, signalFor, type Motion } from './carMotion';
 import { getDisguise, stepDisguised } from '../chameleon/disguise';
 import { insideTransit } from './transitSim';
 import { loadRoutes, routes } from './routes';
@@ -25,7 +26,7 @@ import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 import { isWorldFrozen } from '../photo/photoState';
 
 /**
- * Draws the traffic: one InstancedMesh per model (its lamps glow in the shader), and one each for the shadow under
+ * Draws the traffic: one InstancedMesh per model (its lamps glow and its wheels turn in the shader), and one each for the shadow under
  * the car and the light on the road after dark. No real lights and no cast shadows: those would redraw the shadow map
  * every frame.
  */
@@ -63,9 +64,10 @@ function makeMeshes(pack: TrafficBody[]) {
   };
   const bodies = pack.map(({ geometry, map }) => {
     const lamps = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    const mesh = make(geometry.setAttribute('lamps', lamps), trafficMaterial(map));
+    const pose = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    const mesh = make(geometry.setAttribute('lamps', lamps).setAttribute('pose', pose), trafficMaterial(map, true));
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    return { mesh, lamps, roof: roofOf(geometry) };
+    return { mesh, lamps, pose, roof: roofOf(geometry) };
   });
   const shadows = make(flat, shade, 1);
   const beams = make(ahead, glow, 2);
@@ -104,13 +106,13 @@ function put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, sx: num
 }
 
 type Drawn = Pick<TrafficCar, 'model' | 'color' | 'x' | 'y' | 'z' | 'pitch' | 'yaw' | 'scale' | 'hazard' | 'braking' | 'dist'>;
-function draw(c: Drawn, meshes: Meshes, ox: number, oz: number, night: number, blink: boolean): void {
+function draw(c: Drawn, move: Motion, signal: number, meshes: Meshes, ox: number, oz: number, night: number, blink: boolean): void {
   const m = MODELS[c.model];
   _car.compose(_p.set(c.x - ox, c.y - HALL_ELEVATION, c.z - oz), _q.setFromEuler(_e.set(c.pitch, c.yaw, 0)), _s.setScalar(Math.max(0.001, c.scale)));
-  const { mesh, lamps } = meshes.bodies[c.model];
-  const amber = c.hazard && blink;
+  const { mesh, lamps, pose } = meshes.bodies[c.model];
   mesh.setColorAt(mesh.count, paints[c.color]);
-  lamps.setXYZ(mesh.count, 0.15 + night * 1.6, c.braking ? 2 : 0.1 + night * 0.6, amber ? 1 : 0);
+  lamps.setXYZ(mesh.count, 0.15 + night * 1.6, c.braking ? 2 : 0.1 + night * 0.6, blink ? (c.hazard ? 2 : signal) : 0);
+  pose.setXYZW(mesh.count, move.roll, move.steer, move.dive, move.lean);
   put(mesh, 0, 0, 0, 1, 1, 1);
   put(meshes.shadows, 0, 0.03, 0, m.width * 1.55, 1, m.length * 1.3);
   if (night > 0.02 && c.dist < 220) put(meshes.beams, 0, 0.06, m.length / 2, 5, 1, 17);
@@ -227,13 +229,23 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     ms.all.forEach((m) => { m.count = 0; });
     ms.glow.opacity = 0.5 * night;
     let n = 0;
-    cars.forEach((c) => { if (!c.ghost && n++ < MAX) draw(c, ms, ox, oz, night, blink); });
-    if (hidden && !hidden.ghost) { n++; draw(hidden, ms, ox, oz, night, blink); }
+    const dt = Math.min(0.1, delta);
+    // Nobody knows where the chameleon will turn: in its round no car indicates, or it would be the odd one out
+    const indicate = getDisguise() === null;
+    cars.forEach((c) => {
+      const move = moveCar(c, dt, c.hit !== null);
+      if (!c.ghost && n++ < MAX) draw(c, move, indicate && c.dist < 200 ? signalFor(c, move, performance.now()) : 0, ms, ox, oz, night, blink);
+    });
+    if (hidden) {
+      const move = moveCar(hidden, dt, false);
+      if (!hidden.ghost) { n++; draw(hidden, move, 0, ms, ox, oz, night, blink); }
+    }
     ms.halo.opacity = 0.25 + 0.55 * night;
     let siren = Infinity;
     units.forEach((u) => {
+      const move = moveCar(u, dt, false);
       if (n++ >= MAX) return;
-      draw({ ...u, color: 0, hazard: false }, ms, ox, oz, night, blink);
+      draw({ ...u, color: 0, hazard: false }, move, 0, ms, ox, oz, night, blink);
       if (!u.siren) return;
       drawBlue(u.model, ms, u.dist);
       // At an arrest only the lights stay on
@@ -245,8 +257,8 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.visible = m.count > 0;
     });
-    ms.bodies.forEach((b) => { b.lamps.needsUpdate = true; });
-    if (import.meta.env.DEV) (window as unknown as { __traffic?: unknown }).__traffic = { cars, routes };
+    ms.bodies.forEach((b) => { b.lamps.needsUpdate = true; b.pose.needsUpdate = true; });
+    if (import.meta.env.DEV) (window as unknown as { __traffic?: unknown }).__traffic = { cars, routes, meshes: ms };
   });
 
   return <group ref={root} name="traffic" />;
