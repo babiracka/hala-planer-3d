@@ -1,6 +1,7 @@
 import { CATALOG, type SceneObject } from '../types';
 import { bogdanRuntime } from './bogdanShuttle';
 import type { MultiplayerPlayer } from './multiplayer';
+import { isMarkerHidden } from '../chameleon/disguise';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
 import type { MapPlace } from './mapLayers';
 
@@ -78,7 +79,7 @@ export function readMapPlayers(src: MapSources): MapMarker[] {
   if (!poses.size) return out;
   const now = performance.now();
   for (const [id, pose] of poses) {
-    if (id === src.localPeerId || pose.mode === 'plan' || now - pose.lastUpdateMs > POSE_STALE_MS) continue;
+    if (id === src.localPeerId || isMarkerHidden(id) || pose.mode === 'plan' || now - pose.lastUpdateMs > POSE_STALE_MS) continue;
     const player = src.players.find((p) => p.peerId === id);
     const carId = player?.carId ?? player?.ride?.carId;
     const car = carId ? src.getLiveCarPose(carId) : null;

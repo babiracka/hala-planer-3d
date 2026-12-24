@@ -16,6 +16,8 @@ import { setSiren } from '../police/siren';
 import { units } from '../police/units';
 import { stolenKey } from '../economy/theft';
 import { moveCar, signalFor, type Motion } from './carMotion';
+import { getDisguise, stepDisguised } from '../chameleon/disguise';
+import { insideTransit } from './transitSim';
 import { loadRoutes, routes } from './routes';
 import { COLORS, MODELS } from './trafficModels';
 import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
@@ -161,6 +163,9 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     }
   }, [objects]);
 
+  /** Model the round of "Kameleon" has filled the streets with */
+  const common = useRef<number | undefined>();
+
   useFrame(({ camera }, delta) => {
     if (!root.current) return;
     if (!cityState.awake) {
@@ -198,6 +203,9 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     o.id = drivingCarId;
     o.active = fx.active;
     o.x = fx.carX; o.z = fx.carZ; o.rotY = fx.rotY; o.vx = fx.vx; o.vz = fx.vz;
+    if (common.current !== getDisguise()?.model) { common.current = getDisguise()?.model; clearTraffic(); }
+    const hidden = stepDisguised(v.x, v.z, v.fogFar + 15, delta);
+    if (hidden) hidden.ghost = insideTransit(hidden.x, hidden.z, hidden.y, hidden.width, hidden.length, hidden.yaw);
     stepTraffic(v, objects, o, remoteCarStatesRef?.current);
     if (isPoliceOn()) {
       policeOff.current = false;
@@ -222,10 +230,16 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     ms.glow.opacity = 0.5 * night;
     let n = 0;
     const dt = Math.min(0.1, delta);
+    // Nobody knows where the chameleon will turn: in its round no car indicates, or it would be the odd one out
+    const indicate = getDisguise() === null;
     cars.forEach((c) => {
       const move = moveCar(c, dt, c.hit !== null);
-      if (!c.ghost && n++ < MAX) draw(c, move, c.dist < 200 ? signalFor(c, move, performance.now()) : 0, ms, ox, oz, night, blink);
+      if (!c.ghost && n++ < MAX) draw(c, move, indicate && c.dist < 200 ? signalFor(c, move, performance.now()) : 0, ms, ox, oz, night, blink);
     });
+    if (hidden) {
+      const move = moveCar(hidden, dt, false);
+      if (!hidden.ghost) { n++; draw(hidden, move, 0, ms, ox, oz, night, blink); }
+    }
     ms.halo.opacity = 0.25 + 0.55 * night;
     let siren = Infinity;
     units.forEach((u) => {

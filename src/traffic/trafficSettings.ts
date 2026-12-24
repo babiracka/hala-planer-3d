@@ -9,10 +9,18 @@ const ROOM_KEY = 'planer_hali_traffic_room_v1';
 let own = true;
 try { own = localStorage.getItem(STORAGE_KEY) !== 'off'; } catch { /* private mode */ }
 let room: { code: string; host: boolean; on: boolean } | null = null;
+let forced = false;
 const listeners = new Set<() => void>();
 const notify = (): void => { listeners.forEach((fn) => fn()); };
 
-export const isTrafficOn = (): boolean => (room ? room.on : own);
+/** What the switch says; `isTrafficOn` also counts a round of "Kameleon", which needs the traffic and leaves the switch alone */
+export const trafficSetting = (): boolean => (room ? room.on : own);
+export const isTrafficOn = (): boolean => forced || trafficSetting();
+export function forceTraffic(on: boolean): void {
+  if (on === forced) return;
+  forced = on;
+  notify();
+}
 /** Somebody else's room: only its host may switch */
 export const isTrafficLocked = (): boolean => room !== null && !room.host;
 

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, Eye, EyeOff, FileX, IdCard, Star } from 'lucide-react';
 import { isInExam } from '../licence/exam';
 import { useLicence } from '../licence/licence';
+import { isInRound, useChameleonView } from '../chameleon/round';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { setPoliceRacing } from './police';
@@ -19,7 +20,8 @@ interface Props { active: boolean; raceStore: RaceStore; localPeerId: string | n
 export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, drivingCarId }) => {
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
-  const racing = !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
+  useChameleonView();
+  const racing = isInRound() || !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
   useEffect(() => { setPoliceRacing(racing); }, [racing]);
   const view = usePoliceView();
   const on = useSyncExternalStore(subscribePolice, isPoliceOn);
