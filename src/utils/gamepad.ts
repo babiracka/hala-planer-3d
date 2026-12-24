@@ -1,5 +1,6 @@
 import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
+import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
 import { ghostPadKey } from '../ghost/ghostStore';
@@ -224,7 +225,8 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
-    if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
+      if (b === RIGHT && getChameleonKey()) return getChameleonKey();
+      if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
@@ -269,6 +271,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
     case RIGHT:
+      if (getChameleonKey()) return getChameleonKey();
       if (getMovingView().action?.near) return 'Digit5';
       return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);
     case MENU: return 'KeyU';

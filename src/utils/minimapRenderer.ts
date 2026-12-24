@@ -6,6 +6,7 @@
 import { soughtCar } from '../economy/orders';
 import { STATIONS } from '../fuel/stations';
 import { gpsLabel, turnDistance, type Guidance } from '../gps/navigation';
+import { drawChameleonMini } from '../chameleon/draw';
 import { drawPin, drawRoute, drawTurn } from '../gps/draw';
 import { getMapPlaces, queryMapFeatures, type MapBuilding, type MapPoint, type MapRect } from './mapLayers';
 import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
@@ -187,6 +188,7 @@ export class MinimapRenderer {
       const at = locate(s.x, s.z);
       if (at.inside) drawPlace(ctx, at.x, at.y, 6.5, 'fuel');
     }
+    drawChameleonMini(ctx, locate);
     const [nx, ny] = toEdge(-1, 0);
     drawNorth(ctx, nx, ny, 6);
     for (const p of frame.players) {
