@@ -6,14 +6,15 @@ import { AREA, LINE, TILE_SIZE, type CityTile, type Ring } from './tileFormat.ts
  * room sees the same ones and nothing has to be downloaded: along the lanes that are mapped through a car park, else
  * in rows along its longest side. No three.js: numbers in, numbers out.
  */
-/** Numbers per car: x, z (m from the tile centre), heading, model (trafficFleet.ts), colour */
-export const PARKED_SIZE = 5;
+/** Numbers per car: x, z (m from the tile centre), heading, model (trafficFleet.ts), colour, height of its floor (NaN = on the ground) */
+export const PARKED_SIZE = 6;
 const BAY = 2.6;
 const DEPTH = 5;
 const AISLE = 6;
 /** How full: small ones in the city are busier than a field in front of a mall */
 const FULL = 0.6;
 const FULL_LARGE = 0.35;
+const FULL_FLOOR = 0.4;
 const LARGE = 120;
 /** Ordinary cars whose models are light enough to stand there by the dozen */
 const MODELS: readonly number[] = [0, 1, 6, 8, 10, 12, 14, 26, 28, 29, 30, 32, 34];
@@ -54,6 +55,14 @@ const BODY = [-0.95, 0, 0.95].flatMap((a) => [-2.25, 0, 2.25].map((b) => [a, b] 
 /** `free`: is there nothing but the car park at a point: no building, water, bridge or kerb */
 export function parkCars(tile: CityTile, ix: number, iz: number, free: (x: number, z: number) => boolean): Float32Array {
   const out: number[] = [];
+  const park = ([x, z, yaw]: Spot, full: number, group: number, n: number, y: number): void => {
+    const r = (k: number) => hash((ix + 512) * 1024 + iz + 512, group * 8 + k, n);
+    if (r(0) > full) return;
+    const back = r(1) < 0.3 ? Math.PI : 0;
+    const [s, c, shift] = [Math.sin(yaw), Math.cos(yaw), (r(2) - 0.5) * 0.3];
+    const deep = (r(3) - 0.5) * 0.3;
+    out.push(x + shift * c + deep * s, z - shift * s + deep * c, yaw + back + (r(4) - 0.5) * 0.05, pick(r(5)), Math.floor(r(6) * PARKED_COLORS), y);
+  };
   let lot = 0;
   for (const area of tile.areas) {
     if (area.kind !== AREA.parking) continue;
@@ -90,6 +99,7 @@ export function parkCars(tile: CityTile, ix: number, iz: number, free: (x: numbe
       for (const [a, b] of BODY) {
         const [px, pz] = [x + a * c + b * s, z - a * s + b * c];
         if (Math.abs(px) >= HALF || Math.abs(pz) >= HALF || !inRing(px, pz, ring) || !free(px, pz)) return false;
+        if (tile.taken?.some((r) => inRing(px, pz, r))) return false;
         for (let k = 1; k < area.rings.length; k++) if (inRing(px, pz, area.rings[k])) return false;
         for (const r of streets) if (toSegment(px, pz, r) < r.half + 0.1) return false;
         for (const [tx, tz] of trees) if (Math.hypot(tx - px, tz - pz) < 1.2) return false;
@@ -150,14 +160,10 @@ export function parkCars(tile: CityTile, ix: number, iz: number, free: (x: numbe
     }
 
     const full = taken.length > LARGE ? FULL_LARGE : FULL;
-    taken.forEach(([x, z, yaw], n) => {
-      const r = (k: number) => hash((ix + 512) * 1024 + iz + 512, lot * 8 + k, n);
-      if (r(0) > full) return;
-      const back = r(1) < 0.3 ? Math.PI : 0;
-      const [s, c, shift] = [Math.sin(yaw), Math.cos(yaw), (r(2) - 0.5) * 0.3];
-      const deep = (r(3) - 0.5) * 0.3;
-      out.push(x + shift * c + deep * s, z - shift * s + deep * c, yaw + back + (r(4) - 0.5) * 0.05, pick(r(5)), Math.floor(r(6) * PARKED_COLORS));
-    });
+    taken.forEach((spot, n) => park(spot, full, lot, n, NaN));
   }
+  // The floors of the shopping centres (landmarks/carParks.ts); last, so that the others keep their numbers
+  const bays = tile.bays ?? [];
+  for (let i = 0; i < bays.length; i += 4) park([bays[i], bays[i + 1], bays[i + 2]], FULL_FLOOR, 1000, i / 4, bays[i + 3]);
   return Float32Array.from(out);
 }
