@@ -238,6 +238,10 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
       if (i) ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d - 0.04);
       else ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d - 0.04);
     }
+  } else if (icon === 'exam') {
+    // The L of a learner
+    ctx.rect(-0.3, -0.55, 0.22, 1.1);
+    ctx.rect(-0.08, 0.33, 0.44, 0.22);
   } else if (icon === 'scrap') {
     // A magnet over a heap
     ctx.arc(0, -0.12, 0.42, Math.PI, 0);
