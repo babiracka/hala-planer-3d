@@ -24,6 +24,7 @@ function set(next: number): void {
   listeners.forEach((fn) => fn());
 }
 
+export const convertersHeld = (): number => count;
 export const useConverters = (): number => useSyncExternalStore(
   (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   () => count

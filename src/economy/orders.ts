@@ -59,6 +59,7 @@ let order = read();
 let view: OrderView = { order, x: 0, z: 0, metres: 0, have: false, left: 0 };
 wantTrafficCar(order?.key ?? null);
 const listeners = new Set<() => void>();
+export const hasOrder = (): boolean => order !== null;
 export const useOrder = (): OrderView => useSyncExternalStore(
   (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   () => view

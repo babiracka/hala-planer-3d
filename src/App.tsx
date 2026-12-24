@@ -77,6 +77,8 @@ import { PoliceHud } from './police/PoliceHud';
 import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { GhostHud } from './ghost/GhostHud';
+import { Phone } from './phone/Phone';
+import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
@@ -1735,6 +1737,7 @@ export function App() {
   }, [mpStatus, mpRoomCode]);
 
   const photoActive = usePhotoActive();
+  const phoneOpen = usePhoneOpen();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
 
   const solo = useSoloRace({ store: raceStore, available: mpStatus === 'disconnected' && !mpRoomCode, drivingCarId, getLiveCarPose });
@@ -2095,8 +2098,25 @@ export function App() {
           getLiveCarPose={getLiveCarPose}
         />
 
-        {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map */}
-        {isMobileDriving && drivingCar && !mapOpen && !photoActive && (
+        <Phone
+          active={cameraMode === 'walkthrough' && !photoActive && !workshopOpen && !mapOpen}
+          touch={isMobile}
+          inRoom={mpStatus === 'connected' && mpRoomCode !== null}
+          players={mpPlayers}
+          chatPeerId={mpLocalPeerId}
+          localPeerId={racerId}
+          objects={objects}
+          driving={drivingCar}
+          passenger={Boolean(ridingCar)}
+          raceStore={raceStore}
+          onMap={openMap}
+          onRaceMap={openRaceMap}
+          onRoom={() => setMpOpen(true)}
+          onSend={sendChat}
+        />
+
+        {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map, nor with the phone out */}
+        {isMobileDriving && drivingCar && !mapOpen && !photoActive && !phoneOpen && (
           <MobileDrivingControls
             drivingCar={drivingCar}
             drivingCameraView={drivingCameraView}

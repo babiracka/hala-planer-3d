@@ -1,0 +1,271 @@
+import type { LucideIcon } from 'lucide-react';
+import {
+  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, Headphones, KeyRound, MapPinned, Mountain, Recycle, Spade, Timer, TramFront,
+  Trophy, Users,
+} from 'lucide-react';
+import { barGoal, nearestBar } from '../bar/places';
+import { isInArea, POZNAN, SOWIE } from '../city/bounds';
+import { showCityNotice } from '../city/cityNotice';
+import { lotGoal } from '../dealer/lot';
+import { AREAS } from '../discovery/areas';
+import { isFound } from '../discovery/progress';
+import { convertersHeld } from '../economy/converters';
+import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
+import { nearestFence } from '../economy/theft';
+import { funds, isEconomyOn } from '../economy/wallet';
+import { nearestStation, stationGoal } from '../fuel/stations';
+import { casinoGoal, nearestCasino } from '../gambling/places';
+import { setGpsGoal, type GpsGoal } from '../gps/navigation';
+import { EXAM_FEE, getExamView } from '../licence/exam';
+import { EXAM_START } from '../licence/route';
+import { LOTS } from '../meet/lots';
+import { isMeetOn, startMeet } from '../meet/meet';
+import { doMovingAction, getMovingView } from '../moving/moving';
+import { isPoliceOn } from '../police/policeSettings';
+import { RADARS, radarRecords } from '../police/radars';
+import { STAGES } from '../race/stages';
+import { zoneGoal } from '../speedzone/MapZones';
+import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
+import { pressTram, tramStartNear } from '../tramrace/tramRun';
+import { getTramView } from '../tramrace/tramStore';
+import { isTrafficOn } from '../traffic/trafficSettings';
+import { transitServices } from '../traffic/transitSim';
+import { requestTripTo } from '../travel/regionTrip';
+import { STOPS, TRAM } from '../travel/stops';
+import { teleportBlock } from '../travel/teleport';
+import { GOKART_CENTER } from '../utils/kartLine';
+import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
+import { rig } from '../utils/trailer';
+
+/**
+ * Everything there is to do in the game, in one list. A new mode is one more entry in MODES: the phone lists it,
+ * suggests it when it fits, and its button does what `run` says (by default: GPS to `place`).
+ */
+
+/** What an entry may ask about; made afresh every time the list is looked at */
+export interface PhoneContext {
+  x: number;
+  z: number;
+  /** The car we are at the wheel of */
+  carId: string | null;
+  passenger: boolean;
+  /** People in the room, ourselves included: 1 = alone */
+  people: number;
+  /** Opens the race editor on the big map */
+  planRace: () => void;
+}
+
+export interface Mode {
+  id: string;
+  name: string;
+  /** One or two short sentences: what it is and how it starts once we are there */
+  text: string;
+  icon: LucideIcon;
+  /** Two of the same kind are rarely suggested together */
+  kind: 'jazda' | 'tor' | 'kasa' | 'luz' | 'ekipa';
+  /** How many people it takes; 1 when left out */
+  people?: number;
+  /** Not for a walk: a car is needed there */
+  car?: boolean;
+  /** The least money one needs (zł) */
+  money?: number;
+  /** Brings money in: suggested sooner to those who have none */
+  earns?: boolean;
+  /** Where it is, null = right here, wherever we are */
+  place?: (c: PhoneContext) => GpsGoal | null;
+  /** Why not now, null = go ahead. The number of people and the money are checked for every mode anyway */
+  blocked?: (c: PhoneContext) => string | null;
+  /** Label of the button; „Prowadź” when left out */
+  button?: string | ((c: PhoneContext) => string);
+  /** What the button does. The phone is already closed. When left out: GPS to `place` */
+  run?: (c: PhoneContext) => void;
+}
+
+type At = { x: number; z: number };
+const away = (c: At, p: At): number => Math.hypot(p.x - c.x, p.z - c.z);
+const nearestOf = <T extends At>(c: At, list: readonly T[]): T | null => list.reduce<T | null>((a, b) => (a && away(c, a) <= away(c, b) ? a : b), null);
+
+export function lead(goal: GpsGoal | null): void {
+  if (goal && setGpsGoal(goal)) showCityNotice(`GPS: ${goal.name}`);
+}
+
+const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
+const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
+const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
+/** A trip to another region goes only at the wheel */
+const noTrip = (c: PhoneContext): string | null => (c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+
+const nearestZone = (c: At) => {
+  const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
+  return nearestOf(c, all.filter((z) => z.stars < 3)) ?? nearestOf(c, all);
+};
+const nearestStage = (c: At): GpsGoal | null => {
+  const s = nearestOf(c, STAGES.map((stage) => ({ name: stage.name, ...stage.route.points[0] })));
+  return s && { x: s.x, z: s.z, name: `Start: ${s.name}`, radius: 20 };
+};
+const nearestTram = (c: At): GpsGoal | null => {
+  const p = nearestOf(c, STOPS.flatMap((s) => (s.kind & TRAM ? s.posts.map(({ x, z }) => ({ x, z, name: s.name })) : [])));
+  return p && { ...p, name: `Tramwaj: ${p.name}`, radius: 15 };
+};
+const rally = {
+  // Before the trip there is no way to lead along: the place only says how far it is
+  place: (c: PhoneContext) => (inSowie(c) ? nearestStage(c) : { ...SOWIE.start!, name: SOWIE.name }),
+  blocked: (c: PhoneContext) => (inSowie(c) ? null : noTrip(c)),
+  button: (c: PhoneContext) => (inSowie(c) ? 'Wybierz odcinek' : 'Jedź w góry'),
+  run: (c: PhoneContext) => (inSowie(c) ? c.planRace() : requestTripTo(SOWIE)),
+};
+/** The middle of a car park has rows of parked cars around it; the mill has none */
+const PARKED = LOTS.slice(1);
+
+export const MODES: readonly Mode[] = [
+  {
+    id: 'race', name: 'Wyścig', icon: Flag, kind: 'jazda', earns: true,
+    text: 'Stawiasz bramki na mapie i jedziesz: sprint, okrążenia albo ćwierć mili. Sam na czas albo ze znajomymi.',
+    button: 'Zaplanuj', run: (c) => c.planRace(),
+  },
+  {
+    id: 'zones', name: 'Odcinkowy pomiar', icon: Gauge, kind: 'jazda', car: true,
+    text: 'Średnia między kamerami, trzy gwiazdki do zdobycia. Po mecie możesz wysłać link ze swoim duchem.',
+    place: (c) => { const z = nearestZone(c); return z && zoneGoal(z.id); },
+  },
+  {
+    id: 'tram', name: 'Wyścig z tramwajem', icon: TramFront, kind: 'jazda', car: true, earns: true,
+    text: 'Stań autem przy przystanku, a motorniczy da ci znać, kiedy rusza. Czerwone światła kosztują sekundy.',
+    place: (c) => nearestTram(c),
+    blocked: noTraffic,
+    button: () => (getTramView().offer && !getTramView().waiting ? 'Ścigaj się' : 'Prowadź'),
+    run: (c) => {
+      const { offer, waiting, run } = getTramView();
+      if (waiting || run) return;
+      if (offer) return pressTram();
+      // Far from the city the timetables are not loaded yet: the nearest stop will do
+      if (!transitServices().length) return lead(nearestTram(c));
+      const from = tramStartNear(c.x, c.z);
+      if (from) lead({ x: from.x, z: from.z, name: `Tramwaj: ${from.name}`, radius: 15 });
+      else showCityNotice('Z okolicznych przystanków nie ma uczciwego wyścigu');
+    },
+  },
+  {
+    id: 'rally', name: 'Odcinek rajdowy', icon: Mountain, kind: 'jazda', car: true, earns: true,
+    text: 'Góry Sowie na czas, pilot czyta zakręty. Można połączyć kilka etapów z serwisem pomiędzy.',
+    ...rally,
+  },
+  {
+    id: 'pilot', name: 'Rajd z pilotem', icon: Headphones, kind: 'ekipa', people: 2, car: true,
+    text: 'Kierowca nie widzi mapy ani notatek. Kumpel z fotela obok dyktuje mu zakręty.',
+    ...rally,
+  },
+  {
+    id: 'meet', name: 'Spot na parkingu', icon: Users, kind: 'ekipa', people: 2, car: true,
+    text: 'Zwołujesz wszystkich z pokoju, głosujecie mrugając światłami. Hałas ściąga policję.',
+    place: (c) => { const l = nearestOf(c, LOTS); return l && { x: l.x, z: l.z, name: l.name, radius: l.radius }; },
+    blocked: () => (isMeetOn() ? 'Spot już trwa' : null),
+    button: 'Zwołaj',
+    run: (c) => {
+      const lot = nearestOf(c, LOTS);
+      if (!lot) return;
+      startMeet(LOTS.indexOf(lot));
+      lead({ x: lot.x, z: lot.z, name: lot.name, radius: lot.radius });
+    },
+  },
+  {
+    id: 'orders', name: 'Robota u Zenka', icon: KeyRound, kind: 'kasa', earns: true,
+    text: 'Zenek szuka konkretnych aut i płaci gotówką. Zlecenia odbierasz na jego stacji.',
+    place: (c) => stationGoal(nearestFence(c.x, c.z)),
+    blocked: () => (isEconomyOn() ? noTraffic() : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'converters', name: 'Katalizatory', icon: Recycle, kind: 'kasa', earns: true,
+    text: 'Pod zaparkowanym autem wytniesz katalizator. Skup złomu nie zadaje pytań.',
+    place: (c) => {
+      if (convertersHeld()) return scrapyardGoal(nearestScrapyard(c.x, c.z));
+      const lot = nearestOf(c, PARKED);
+      return lot && { x: lot.x, z: lot.z, name: `Parking: ${lot.name}`, radius: 30 };
+    },
+    blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+    button: () => (convertersHeld() ? 'Do skupu' : 'Na parking'),
+  },
+  {
+    id: 'moving', name: 'Przeprowadzka', icon: Armchair, kind: 'kasa', earns: true,
+    text: 'Meble na przyczepę, za mało pasów i kawałek miasta do przejechania. Zaczynasz przy przyczepie pod halą.',
+    place: () => (rig.exists ? { x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 } : null),
+    blocked: () => (!rig.exists ? 'Nie masz przyczepy' : getMovingView().job ? 'Meble już jadą' : rig.load || rig.guest ? 'Na przyczepie stoi auto' : null),
+    button: () => (getMovingView().action?.id === 'offer' ? 'Pakujemy' : 'Prowadź'),
+    run: () => (getMovingView().action?.id === 'offer' ? doMovingAction() : lead({ x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 })),
+  },
+  {
+    id: 'exam', name: 'Egzamin na prawko', icon: GraduationCap, kind: 'luz', car: true, money: EXAM_FEE,
+    text: 'Trasa po mieście z egzaminatorem na fotelu obok. Kumpel z pokoju może go zastąpić.',
+    place: () => ({ ...EXAM_START, radius: 12 }),
+    blocked: () => (getExamView().driving ? 'Właśnie zdajesz' : noTraffic() ?? (isPoliceOn() ? null : 'Włącz policję')),
+  },
+  {
+    id: 'dealer', name: 'Komis', icon: Car, kind: 'luz',
+    text: 'Igła i Syn. Obejrzyj, przejedź się i znajdź usterki, zanim zapłacisz. Swoje auto też tu sprzedasz.',
+    place: lotGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'casino', name: 'Kasyno', icon: Spade, kind: 'luz', money: 50,
+    text: 'Ruletka, blackjack i automaty. Żetony od 50 zł.',
+    place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'slots', name: 'Automat na stacji', icon: Dices, kind: 'luz', money: 10,
+    text: 'Jednoręki bandyta przy bankomacie. Żetony od 10 zł, podejdź do niego pieszo.',
+    place: (c) => stationGoal(nearestStation(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'bar', name: 'Bilard i lotki', icon: Beer, kind: 'luz',
+    text: 'Partia ze stałym bywalcem baru, o stawkę albo o nic.',
+    place: (c) => barGoal(nearestBar(c.x, c.z)),
+  },
+  {
+    id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true,
+    text: 'Czas okrążenia mierzysz, wjeżdżając między pachołki od strony padoku.',
+    place: () => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 }),
+  },
+  {
+    id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true,
+    text: 'Cała nitka w skali 1:1 i tor kartingowy obok.',
+    place: () => ({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }),
+    blocked: (c) => (inPoznan(c) ? null : noTrip(c)),
+    button: (c) => (inPoznan(c) ? 'Prowadź' : 'Jedź na tor'),
+    run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
+  },
+  {
+    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor',
+    text: 'Ciasny tor przy hali. Karty czekają na miejscu, czas liczy się sam.',
+    place: () => ({ x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: 'Gokarty', radius: 25 }),
+  },
+  {
+    id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true,
+    text: 'Każdy fotoradar pamięta twój rekord prędkości. Mandat też przyśle.',
+    place: (c) => {
+      const all = RADARS.map((r, i) => ({ x: r.x, z: r.z, i }));
+      const r = nearestOf(c, all.filter(({ i }) => radarRecords.ownBest(i) === null)) ?? nearestOf(c, all);
+      return r && { x: r.x, z: r.z, name: 'Fotoradar', radius: 20 };
+    },
+    blocked: () => (isPoliceOn() ? null : 'Włącz policję'),
+  },
+  {
+    id: 'discovery', name: 'Nowa okolica', icon: MapPinned, kind: 'luz', earns: true,
+    text: 'Wjedź tam, gdzie mapa jest jeszcze zamglona. Odkryte przystanki przydają się do szybkiej podróży.',
+    place: (c) => {
+      const a = nearestOf(c, AREAS.filter((area) => !isFound(area.id)).map((area) => ({ x: (area.x0 + area.x1) / 2, z: (area.z0 + area.z1) / 2, name: area.name })));
+      return a && { ...a, radius: 60 };
+    },
+    blocked: () => (AREAS.every((a) => isFound(a.id)) ? 'Znasz już każdy kąt' : null),
+  },
+];
+
+/** Why a mode is out of reach right now, null = it can be started */
+export function whyNot(m: Mode, c: PhoneContext): string | null {
+  if ((m.people ?? 1) > c.people) return c.people > 1 ? `Potrzeba ${m.people} osób w pokoju` : 'Potrzebny pokój ze znajomymi';
+  if (m.money && funds() < m.money) return `Potrzebujesz ${m.money} zł`;
+  return m.blocked?.(c) ?? null;
+}
+
+export const placeOf = (m: Mode, c: PhoneContext): GpsGoal | null => m.place?.(c) ?? null;
+export const metresTo = (m: Mode, c: PhoneContext): number => { const p = placeOf(m, c); return p ? away(c, p) : 0; };
+export const buttonOf = (m: Mode, c: PhoneContext): string => (typeof m.button === 'function' ? m.button(c) : m.button) ?? 'Prowadź';
+export const startMode = (m: Mode, c: PhoneContext): void => (m.run ? m.run(c) : lead(placeOf(m, c)));
