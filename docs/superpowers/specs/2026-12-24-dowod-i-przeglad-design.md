@@ -1,6 +1,6 @@
 # Dowód, przegląd, diagnosta i wyciek oleju, etap 3
 
-Status: czeka na akceptację. Wcześniej: `2026-12-24-wyciaganie-auta-qte-design.md` (etap 1),
+Status: zaakceptowany 24.12.2026. Wcześniej: `2026-12-24-wyciaganie-auta-qte-design.md` (etap 1),
 `2026-12-24-katalizatory-qte-design.md` (etap 2).
 
 ## Po co

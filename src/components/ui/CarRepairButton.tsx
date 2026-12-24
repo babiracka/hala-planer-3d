@@ -6,6 +6,7 @@ import {
   getCarDamageVersion,
   hasNoCat,
   isCarDamaged,
+  leaksOil,
   repairCar,
   subscribeCarDamage,
 } from '../../utils/carDamage';
@@ -32,6 +33,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
   const condition = carConditionPercent(carId);
   const flat = flatTiresLabel(flatTiresOf(carId));
   const noCat = hasNoCat(carId);
+  const leak = leaksOil(carId);
   const cost = repairCost(carId);
   const price = cost > 0 ? `, ${zl(cost)}` : '';
   const repair = () => {
@@ -49,6 +51,12 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
           <span className="drive-collision-tag" title="Auto słabiej trzyma się drogi i jedzie wolniej. Pomoże „Napraw”.">
             <AlertTriangle size={13} />
             <span>{flat}</span>
+          </span>
+        )}
+        {leak && (
+          <span className="drive-collision-tag" title="Zostawiasz śliskie plamy, a policja to widzi. Pomoże „Napraw”.">
+            <AlertTriangle size={13} />
+            <span>Cieknie olej</span>
           </span>
         )}
         {noCat && (
@@ -82,7 +90,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
       title="Przykręć z powrotem wszystkie części, które odpadły lub wiszą"
     >
       <Wrench size={14} />
-      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''}{noCat ? ', brak katalizatora' : ''}{price})</span>
+      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''}{noCat ? ', brak katalizatora' : ''}{leak ? ', cieknie olej' : ''}{price})</span>
     </button>
   );
 };

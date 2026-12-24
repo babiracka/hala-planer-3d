@@ -1,5 +1,5 @@
 /** What an offence costs (zł), after the Polish tariff, and how many stars it brings */
-export type OffenceKind = 'speed' | 'red' | 'wrongWay' | 'crash' | 'ram' | 'theft';
+export type OffenceKind = 'speed' | 'red' | 'wrongWay' | 'crash' | 'ram' | 'theft' | 'oil' | 'papers';
 
 /** Over the limit by less than this nobody minds, as with the real cameras (km/h) */
 export const TOLERANCE = 10;
@@ -14,5 +14,7 @@ export const OFFENCES: Record<Exclude<OffenceKind, 'speed'>, { text: string; amo
   wrongWay: { text: 'Jazda pod prąd', amount: 1500, stars: 1 },
   crash: { text: 'Spowodowanie kolizji', amount: 1500, stars: 2 },
   theft: { text: 'Kradzież samochodu', amount: 5000, stars: 2 },
+  oil: { text: 'Wyciek oleju na drogę', amount: 500, stars: 1 },
+  papers: { text: 'Jazda bez dowodu rejestracyjnego', amount: 1500, stars: 1 },
   ram: { text: 'Uderzenie w radiowóz', amount: 3000, stars: 2 },
 };

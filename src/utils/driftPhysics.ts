@@ -3,7 +3,8 @@ import { downforceGrip } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
 import { resolveContact, type CarContact, type ImpactMaterial } from './carContact';
-import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_TRACK_FACTOR } from './surfaces';
+import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_AXLE_FACTOR, WHEEL_TRACK_FACTOR } from './surfaces';
+import { oilGrip, stains } from './oil';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
 import { diffLock as lockOf, Differential, DifferentialKind, FRONT_WEIGHT, lowSpeedSteerShare, settleLoads, stepTires, updateWheelSlip } from './tireModel';
@@ -965,6 +966,8 @@ function surfacesFor(offroad = 0): readonly SurfaceParams[] {
 
 /** Grip a wheel keeps without its tyre */
 const BARE_RIM_GRIP = 0.1;
+/** What the oil on the road leaves each wheel */
+const OILED = [1, 1, 1, 1];
 
 /** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
 export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
@@ -975,7 +978,19 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
   const fr = params[ws[1]] ?? SURFACE_PARAMS[Surface.Concrete];
   const rl = params[ws[2]] ?? SURFACE_PARAMS[Surface.Concrete];
   const rr = params[ws[3]] ?? SURFACE_PARAMS[Surface.Concrete];
-  const kept = (i: number) => (i === ds.bareRim ? BARE_RIM_GRIP : 1);
+  // Same places as in sampleWheelSurfaces
+  const [sin, cos] = [Math.sin(ds.rotY), Math.cos(ds.rotY)];
+  const kept = (i: number) => {
+    if (i === ds.bareRim) return BARE_RIM_GRIP;
+    return stains.length ? OILED[i] : 1;
+  };
+  if (stains.length) {
+    for (let i = 0; i < 4; i++) {
+      const side = (i & 1 ? -1 : 1) * carSpec.width * WHEEL_TRACK_FACTOR;
+      const along = (i < 2 ? 1 : -1) * carSpec.length * WHEEL_AXLE_FACTOR;
+      OILED[i] = oilGrip(ds.x + side * cos + along * sin, ds.z - side * sin + along * cos);
+    }
+  }
   // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
   const flLong = fl.longGrip * (WEATHER_GRIP_LONG[ws[0]] ?? 1) * kept(0);
   const frLong = fr.longGrip * (WEATHER_GRIP_LONG[ws[1]] ?? 1) * kept(1);

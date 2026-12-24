@@ -9,6 +9,9 @@ import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
 import { signals } from '../traffic/signals';
 import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
+import type { SceneObject } from '../types';
+import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
+import { faultsOf } from '../qte/faults';
 import { OFFENCES, speedFine, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
@@ -40,6 +43,10 @@ const STOP_NEAR = 11;
 const STOP_TIME = 2.5;
 const HOLD_TIME = 4;
 const TICKET_TIME = 8;
+/** From here a patrol makes out that a car has no papers (m) */
+const PAPERS_SIGHT = 40;
+/** After being stopped there is time to have the car seen to (s) */
+const CAR_PEACE = 120;
 /** Between two roadblocks (s) */
 const BLOCK_EVERY = 30;
 /** The gun and the cameras measure from here on (km/h) */
@@ -87,7 +94,7 @@ const last = { x: NaN, z: NaN };
 const hopeless = new Set<number>();
 
 /** Player as the police sees them */
-const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, driving: false, onFoot: false, car: '' };
+const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, driving: false, onFoot: false, car: '', object: undefined as SceneObject | undefined };
 
 /** Being written a ticket: the car stays where it is */
 export const policeHolds = (): boolean => holdUntil > 0;
@@ -138,7 +145,7 @@ function clearLine(x: number, z: number): boolean {
 const sees = (x: number, z: number, y: number, reach: number): boolean =>
   Math.hypot(me.x - x, me.z - z) < reach && Math.abs(me.y - y) < 7 && clearLine(x, z);
 
-type Witness = { unit: Unit } | { key: number };
+type Witness = ({ unit: Unit } | { key: number }) & { d?: number };
 /** The closest police car that sees us, chasing or not */
 function witness(): Witness | null {
   let best = Infinity;
@@ -146,12 +153,12 @@ function witness(): Witness | null {
   units.forEach((u) => {
     if (u.role === 'home' || u.role === 'guest') return;
     const d = Math.hypot(me.x - u.x, me.z - u.z);
-    if (d < best && sees(u.x, u.z, u.y, u.role === 'chase' ? CHASE_SIGHT : PATROL_SIGHT)) { best = d; found = { unit: u }; }
+    if (d < best && sees(u.x, u.z, u.y, u.role === 'chase' ? CHASE_SIGHT : PATROL_SIGHT)) { best = d; found = { unit: u, d }; }
   });
   cars.forEach((c) => {
     if (!isPoliceModel(c.model) || c.hit || c.leaving) return;
     const d = Math.hypot(me.x - c.x, me.z - c.z);
-    if (d < best && sees(c.x, c.z, c.y, TRAFFIC_SIGHT)) { best = d; found = { key: c.key }; }
+    if (d < best && sees(c.x, c.z, c.y, TRAFFIC_SIGHT)) { best = d; found = { key: c.key, d }; }
   });
   return found;
 }
@@ -288,6 +295,9 @@ function watch(dt: number): void {
   const over = kmh - limit;
   if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over) }, over > 50 ? 2 : 1);
   if (wrongFor > 3.5) offence('wrongWay', w);
+  if (!me.object) return;
+  if (leaksOil(me.object.id)) offence('oil', w);
+  if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
 }
 
 // ---------------------------------------------------------------------------
@@ -490,6 +500,21 @@ export function onArrest(fn: () => void): () => void {
   return () => { arrestListeners.delete(fn); };
 }
 
+/** They look the car over as well. A bought stamp is good for once, and not for oil */
+function checkCar(): string {
+  const car = me.driving ? me.object : undefined;
+  if (!car) return '';
+  const faults = faultsOf(car);
+  const papers = papersOf(car.id);
+  if (!faults.length || papers === PAPERS.taken) return '';
+  if (papers === PAPERS.stamped && !leaksOil(car.id)) {
+    setPapers(car.id, car.kind, PAPERS.ok);
+    return 'Jest pieczątka? To szerokiej drogi. Następnym razem już nie przejdzie';
+  }
+  setPapers(car.id, car.kind, PAPERS.taken);
+  return `Zatrzymany dowód: ${faults.join(', ')}`;
+}
+
 function caught(): void {
   const list = Array.from(fines.values());
   const sum = list.reduce((s, f) => s + f.amount, 0);
@@ -502,8 +527,10 @@ function caught(): void {
   holdUntil = now + HOLD_TIME;
   immuneUntil = now + HOLD_TIME + 12;
   ticketUntil = now + TICKET_TIME;
+  quiet.set('oil', now + CAR_PEACE);
+  quiet.set('papers', now + CAR_PEACE);
   units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') u.siren = false; });
-  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, card: null });
+  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, papers: checkCar(), card: null });
 }
 
 function stepWanted(view: TrafficView, dt: number, few: boolean): void {
@@ -578,7 +605,7 @@ function settle(u: Unit, dt: number): void {
   u.pitch += (-Math.atan2(front - rear, 2 * h) - u.pitch) * k;
 }
 
-export interface PolicePlayer { own: OwnCar; car: string; length: number; few: boolean }
+export interface PolicePlayer { own: OwnCar; object: SceneObject | undefined; car: string; length: number; few: boolean }
 
 export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   const before = now;
@@ -597,6 +624,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   me.v = Math.hypot(me.vx, me.vz);
   me.rotY = own.rotY;
   me.car = player.car;
+  me.object = player.object;
   me.length = own.active ? player.length : 0.7;
 
   const moved = Math.hypot(me.x - last.x, me.z - last.z);
