@@ -20,7 +20,8 @@ import { earn, payArrest, payFine } from '../economy/wallet';
 import { addPoliceTotals, getPoliceView, resetPoliceView, setPoliceView, type Fine } from './policeStore';
 import { besideLane, hash, mannedNear } from './posts';
 import { layStrip, siteAhead, strips, wheelsOnSpikes } from './roadblock';
-import { addRecord, MAX_KMH, ownBest, RADARS } from './radars';
+import { MAX_KMH } from '../utils/speedRecords';
+import { radarRecords, RADARS } from './radars';
 import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units';
 
 /**
@@ -262,8 +263,8 @@ function passRadars(x0: number, z0: number): void {
     const key = `radar${r.id}`;
     if (kmh < SLOWEST || (quiet.get(key) ?? 0) > now) continue;
     quiet.set(key, now + 8);
-    const before = ownBest(r.id);
-    if (addRecord(r.id, { name: 'Ty', kmh, car: me.car, me: true })) tellRecord(r.id, kmh, me.car);
+    const before = radarRecords.ownBest(r.id);
+    if (radarRecords.add(r.id, { name: 'Ty', kmh, car: me.car, me: true })) tellRecord(r.id, kmh, me.car);
     const fine = racing ? 0 : speedFine(kmh - r.limit);
     if (fine) { addPoliceTotals({ fines: fine }); payFine(fine, 'Mandat z fotoradaru'); }
     cardUntil = now + 7;

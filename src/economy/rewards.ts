@@ -3,6 +3,8 @@ import type { RaceState } from '../race/types';
 /** For each star at the moment the police loses us (zł) */
 export const ESCAPE_PER_STAR = 400;
 export const DISCOVERY = 750;
+/** First, second and third star of an average speed check, each once (zł) */
+export const ZONE_STAR = [500, 1000, 2500];
 
 const PER_METRE = 0.8;
 const PER_RIVAL = 600;

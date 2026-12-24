@@ -72,6 +72,7 @@ import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
 import { RescueHud } from './qte/RescueHud';
 import { PoliceHud } from './police/PoliceHud';
+import { ZoneHud } from './speedzone/ZoneHud';
 import { onArrest, reportTheft } from './police/police';
 import { MoneyHud } from './economy/MoneyHud';
 import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
@@ -1981,6 +1982,7 @@ export function App() {
           onSteal={handleStealCar}
           onSell={handleSellCar}
         />
+        <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
 
         <TravelHud
