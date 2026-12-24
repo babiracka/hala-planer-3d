@@ -1,0 +1,58 @@
+/* Bottom left, above the frame rate and the weather */
+.vitals-hud {
+  position: absolute;
+  bottom: 60px;
+  left: 20px;
+  z-index: 43;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  pointer-events: none;
+}
+.vital { display: flex; align-items: center; gap: 7px; }
+.vital.health { color: #f87171; }
+.vital.stamina { color: #fbbf24; }
+.vital-bar { width: 130px; height: 7px; overflow: hidden; border-radius: 4px; background: rgba(148, 163, 184, 0.3); }
+.vital-bar i { display: block; height: 100%; background: currentColor; transform-origin: left; }
+.vital.low { animation: vital-low 0.7s ease-in-out infinite alternate; }
+@keyframes vital-low { to { opacity: 0.45; } }
+
+.vitals-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 42;
+  background: radial-gradient(circle, transparent 35%, rgba(185, 28, 28, 0.75));
+  opacity: 0;
+  pointer-events: none;
+  animation: vitals-flash 0.7s ease-out;
+}
+@keyframes vitals-flash { from { opacity: 1; } }
+
+/* Over everything in the view, buttons included */
+.vitals-out {
+  position: absolute;
+  inset: 0;
+  z-index: 69;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: rgba(2, 6, 23, 0.9);
+  color: #f8fafc;
+  animation: vitals-out 0.6s ease-out;
+}
+.vitals-out h2 { margin: 0; font: 900 clamp(56px, 11vw, 150px)/0.9 Impact, 'Arial Narrow Bold', 'Arial Black', sans-serif; }
+.vitals-out p { margin: 0; color: #cbd5e1; font-size: 16px; }
+@keyframes vitals-out { from { opacity: 0; } }
+
+/* No room next to the instructions at the bottom centre: sit above them, like the minimap */
+@media (max-width: 1360px) { .vitals-hud { bottom: 172px; } }
+@media (max-width: 1960px) { .viewport-wrap:has(> .sidebar:not(.collapsed)) > .vitals-hud { bottom: 172px; } }
+/* Touch: the bottom belongs to the pedals, below the fuel level there is room */
+@media (pointer: coarse) {
+  .vitals-hud { position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 82px); bottom: auto; left: max(10px, env(safe-area-inset-left)); z-index: 60; padding: 6px 8px; }
+  .vital-bar { width: 84px; }
+}
+@media (prefers-reduced-motion: reduce) { .vital.low, .vitals-out { animation: none; } }

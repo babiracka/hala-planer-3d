@@ -45,6 +45,7 @@ import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { isUiModalOpen } from '../utils/uiModal';
+import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
@@ -1649,6 +1650,7 @@ const WalkthroughController: React.FC<{
     if (isUiModalOpen()) {
       for (const code in keys.current) keys.current[code] = false;
     }
+    stepVitals(drivingCarIdRef.current ?? rideRef.current?.carId ?? null, dt);
 
     // === BOGDAN AUTO-RETURN TO HALL ENTRANCE (runs independently after dropping player at Tor Krzywa) ===
     if (bogdanRuntime.phase === 'returning' && bogdanRuntime.bogdanId) {
@@ -1730,8 +1732,8 @@ const WalkthroughController: React.FC<{
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
-      // Framing a picture, being written a ticket or inspected: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isInInspection()) {
+      // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
+      if (photo.active || policeHolds() || isInInspection() || isKnockedOut()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2372,9 +2374,6 @@ const WalkthroughController: React.FC<{
       return;
     }
 
-    const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run ? 6.2 : 3.4;
-    const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
-
     // Pushing somebody's car or cutting under it: our place is at the car, the keys play the game
     const push = pushingSpot() ?? cuttingSpot();
     if (push) yaw.current = push.yaw;
@@ -2405,6 +2404,9 @@ const WalkthroughController: React.FC<{
 
     if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
+    const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
+    const fullSpeed = trySprint(wantsRun && moving && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
+    const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt);
     stepLocalMoves(
       dt, Boolean(keys.current['KeyC']), moving || Boolean(keys.current['KeyQ']), camera.position.x, camera.position.z

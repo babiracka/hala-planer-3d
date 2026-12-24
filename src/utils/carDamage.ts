@@ -207,6 +207,8 @@ export function impactSeverity(closingSpeed: number): number {
   const s = over / IMPACT_SPEED_SCALE;
   return s * s;
 }
+/** The other way round (m/s) */
+export const closingSpeedOf = (severity: number): number => IMPACT_MIN_SPEED + IMPACT_SPEED_SCALE * Math.sqrt(severity);
 
 /**
  * Apply one impact. `localDirX/Z` is the unit direction from the car centre towards the
