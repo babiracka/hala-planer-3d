@@ -2,7 +2,12 @@ import { isInWorld } from '../city/bounds';
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { buildRoads, distance, type Position } from './roads';
 
-export interface GpsGoal extends Position { name: string; radius?: number }
+export interface GpsGoal extends Position {
+  name: string;
+  radius?: number;
+  /** A given way instead of the shortest one: what is left of it. Whoever set it says when it is over */
+  via?: () => Position[];
+}
 export interface Guidance {
   goal: GpsGoal;
   path: Position[];
@@ -38,7 +43,7 @@ export const getGpsGoal = () => goal;
 
 export function setGpsGoal(p: GpsGoal) {
   if (!isInWorld(p.x, p.z)) return false;
-  goal = { x: p.x, z: p.z, name: p.name, radius: p.radius };
+  goal = { x: p.x, z: p.z, name: p.name, radius: p.radius, via: p.via };
   guidance = null;
   route = undefined;
   arrivedAt = 0;
@@ -80,14 +85,16 @@ export function parseGpsCode(text: string): GpsGoal | null {
 export function readGuidance(me: Position, driving: boolean, now = performance.now()): Guidance | null {
   if (!goal) return null;
   const direct = distance(me, goal);
-  if (driving && !arrivedAt && direct <= (goal.radius ?? 12)) arrivedAt = now;
+  if (driving && !goal.via && !arrivedAt && direct <= (goal.radius ?? 12)) arrivedAt = now;
   if (arrivedAt) {
     if (now - arrivedAt > 3200) { clearGpsGoal(); return null; }
     return { goal, ahead: goal, path: [], arrived: true, distance: 0 };
   }
   if (route && guidance && last && (now < refresh || distance(me, last) < 1)) return guidance;
-  roads ??= buildRoads(city, carriageways);
-  route ??= roads(goal);
+  if (!goal.via) {
+    roads ??= buildRoads(city, carriageways);
+    route ??= roads(goal);
+  } else route = goal.via;
   refresh = now + 140;
   last = { x: me.x, z: me.z };
   const path = route(me);

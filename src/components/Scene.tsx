@@ -93,6 +93,8 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { examFault, examinerBrakes } from '../licence/exam';
+import { ExamSign } from '../licence/ExamSign';
 import { isInInspection, noteInspectedCar } from '../qte/inspection';
 import { OilStains } from './objects/OilStains';
 import { crackSump, LEAK_NOTICE } from '../utils/oil';
@@ -1754,6 +1756,13 @@ const WalkthroughController: React.FC<{
         handbrake = moving ? 0 : 1;
         steerLeft = steerRight = clutchKick = 0;
         steerDirect = null;
+      } else if (examinerBrakes()) {
+        // The same, but the wheel stays with the driver
+        const v = driveState.current.vFwd;
+        throttle = v < -0.6 ? 1 : 0;
+        brakeRev = v > 0.6 ? 1 : 0;
+        handbrake = Math.abs(v) > 0.6 ? 0 : 1;
+        clutchKick = 0;
       }
       // A tyre is off its rim: that wheel hardly grips
       const rimWheel = tireOffWheel(activeCarId);
@@ -2021,6 +2030,7 @@ const WalkthroughController: React.FC<{
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
+          if (Math.hypot(preVx, preVz) > 2) examFault('crash');
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
 
@@ -2920,6 +2930,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <PoliceStations />
+      <ExamSign />
       <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />

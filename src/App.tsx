@@ -70,6 +70,7 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
+import { ExamHud } from './licence/ExamHud';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
@@ -1980,6 +1981,7 @@ export function App() {
         )}
 
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
         <MoneyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}

@@ -1,3 +1,4 @@
+import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
@@ -200,6 +201,17 @@ function keyFor(b: number, c: PadContext): string | null {
       case B: return 'Escape';
     }
   }
+  if (isExaminer()) {
+    switch (b) {
+      case LT: return 'Space';
+      case UP: return 'Digit1';
+      case RIGHT: return 'Digit2';
+      case DOWN: return 'Digit3';
+      case LEFT: return 'Digit4';
+      case RB: return 'Digit5';
+      case B: return 'Digit0';
+    }
+  } else if (b === RIGHT && (getExamView().sheet || getExamView().offer)) return 'Digit4';
   if (b === Y) return 'KeyE';
   if (b === VIEW) return 'KeyH';
 
