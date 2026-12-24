@@ -24,6 +24,8 @@
   /* Both buttons side by side, and without the rules: they are on the map too */
   .viewport-wrap > .event-hud.event-hud.event-hud { width: 236px; }
   .event-hud .event-text { display: none; }
+  /* Above a note on the phone: it lies over the buttons */
+  .viewport-wrap > .event-hud.event-hud { z-index: 67; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
   .meet-hud ~ .event-hud { left: 10px; }
