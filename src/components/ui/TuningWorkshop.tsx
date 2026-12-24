@@ -33,11 +33,12 @@ import {
   sanitizeTuning,
   TIRE_COMPOUNDS,
   TUNING_LIMITS,
+  tuningAero,
   tuningEquals,
   tuningPrice,
   fittedRideHeightMm,
 } from '../../utils/carTuning';
-import { BODY_KIT_MOUNTS, DRIFT_VARIANT, fittedVariant, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId, kitVariantsFor } from '../../utils/bodyKit';
+import { BODY_KIT_MOUNTS, downforceGrip, DRIFT_VARIANT, fittedVariant, KIT_FINISHES, KIT_PARTS, KitFinishKey, kitFinishKey, KitPartId, kitVariantsFor } from '../../utils/bodyKit';
 import {
   BANNER_TEXT_MAX,
   calipersVisible,
@@ -464,6 +465,22 @@ interface Props {
  * so they are saved, exported, shared by link and visible to other players.
  * Keyboard: ↑↓/W S row, ←→/A D value, 1–9, 0 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
+/** Speed the downforce is quoted at (m/s) */
+const DOWNFORCE_AT = 50;
+const DOWN_HINT = 'O tyle więcej przyczepności daje powietrze przy 180 km/h';
+
+/** One bar at the bottom: the factory against the car as it stands */
+interface Stat {
+  label: string;
+  hint?: string;
+  unit: string;
+  stock: number;
+  now: number;
+  max: number;
+  digits: number;
+  lowerIsBetter?: boolean;
+}
+
 export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose, bill, cars, onSwitchCar }) => {
   const tuning = resolveTuning(car.tuning);
   const fits = useMemo(() => {
@@ -706,10 +723,11 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
       return (g.front + g.rear) / 2;
     };
     const pulls = gearPulls(engineSoundParams({ kind: car.kind, tuning }), [], tuning);
+    const down = (s: typeof base, end: 'downforceFront' | 'downforceRear') => (downforceGrip(s[end], DOWNFORCE_AT) - 1) * 100;
     const gearing = pulls.reduce((sum, p) => sum + p, 0) / pulls.length;
     const hpStock = estimatePowerHp(car.kind, DEFAULT_TUNING);
     const hp = estimatePowerHp(car.kind, tuning);
-    return [
+    const list: Stat[] = [
       { label: 'Moc', unit: 'KM', stock: hpStock, now: hp, max: 600, digits: 0 },
       {
         label: 'Przyspieszenie',
@@ -721,7 +739,11 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
       },
       { label: 'V-max (plac)', unit: 'km/h', stock: gearedTopSpeed(car.kind) * 3.6, now: gearedTopSpeed(car.kind, car.tuning) * 3.6, max: 280, digits: 0 },
       { label: 'Przyczepność', unit: '%', stock: 100, now: (grip(tuned) / grip(base)) * 100, max: 140, digits: 0 },
+      { label: 'Docisk przód', hint: DOWN_HINT, unit: '%', stock: down(base, 'downforceFront'), now: down(tuned, 'downforceFront'), max: 45, digits: 0 },
+      { label: 'Docisk tył', hint: DOWN_HINT, unit: '%', stock: down(base, 'downforceRear'), now: down(tuned, 'downforceRear'), max: 45, digits: 0 },
+      { label: 'Opór powietrza', unit: '%', stock: 100, now: tuningAero(car.kind, tuning).drag * 100, max: 140, digits: 0, lowerIsBetter: true },
     ];
+    return list;
   }, [car.kind, car.tuning, tuning]);
 
   const base = CAR_DRIFT_SPECS[car.kind];
@@ -959,14 +981,14 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
 
       <footer className="tw-stats">
         {stats.map((s) => {
-          const delta = s.now - s.stock;
+          const delta = (s.now - s.stock) * (s.lowerIsBetter ? -1 : 1);
           const good = delta > 0.001;
           const bad = delta < -0.001;
           const finite = Number.isFinite(s.now);
           const barFrac = finite ? Math.min(1, s.now / s.max) : 0;
           const stockFrac = Math.min(1, s.stock / s.max);
           return (
-            <div key={s.label} className="tw-stat">
+            <div key={s.label} className="tw-stat" title={s.hint}>
               <div className="tw-stat-top">
                 <span className="tw-stat-label">{s.label}</span>
                 <span className={`tw-stat-val ${good ? 'is-good' : bad ? 'is-bad' : ''}`}>
