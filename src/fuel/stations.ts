@@ -136,9 +136,21 @@ export function pumpAt(x: number, z: number): Station | null {
   return null;
 }
 
-export function nearestStation(x: number, z: number): Station {
-  return STATIONS.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+export function nearestStation(x: number, z: number, among: readonly Station[] = STATIONS): Station {
+  return among.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
 }
+
+/** Is somebody at the cash machine under the price sign, or in a car at a pump? */
+export function atmAt(x: number, z: number): Station | null {
+  for (const s of stationsAt(x, z)) {
+    const sign = place(s, ...s.sign);
+    if (Math.hypot(sign.x - x, sign.z - z) < ATM_REACH) return s;
+  }
+  return pumpAt(x, z);
+}
+const ATM_REACH = 5;
+
+export const litrePrice = (s: Station): number => Number(s.brand.price.replace(',', '.'));
 
 /** Where GPS leads: the place next to the pump, not the pump */
 export const stationGoal = (s: Station): { x: number; z: number; name: string; radius: number } =>

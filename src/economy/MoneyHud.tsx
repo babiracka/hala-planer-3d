@@ -1,0 +1,171 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Banknote, HandCoins, KeyRound, Landmark, Navigation, X } from 'lucide-react';
+import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
+import { setGpsGoal } from '../gps/navigation';
+import { useRace, type RaceStore } from '../race/RaceStore';
+import { CATALOG, type SceneObject } from '../types';
+import { usePadHints } from '../utils/gamepad';
+import type { MapSources } from '../utils/mapMarkers';
+import { localPlayerPose } from '../utils/playerPresence';
+import { isUiModalOpen } from '../utils/uiModal';
+import { setMoneyKey } from './moneyKey';
+import { racePrize } from './rewards';
+import { fencePrice, isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
+import { claimRace, deposit, earn, useWallet, zl } from './wallet';
+import './money.css';
+
+const CHECK_MS = 200;
+const LAST_MS = 4000;
+/** Slower than this counts as standing (m/s) */
+const STILL = 1;
+
+interface Props {
+  active: boolean;
+  driving: SceneObject | null;
+  /** On foot, and E has nothing else to do */
+  canSteal: boolean;
+  touch: boolean;
+  getLiveCarPose: MapSources['getLiveCarPose'];
+  raceStore: RaceStore;
+  localPeerId: string | null;
+  onSteal: () => void;
+  onSell: () => void;
+}
+interface Spot { atm: boolean; fence: boolean; /** For the car driven here, 0 = not for sale */ price: number; /** Name of the car to steal, '' = one that can't be */ steal: string | null }
+const NOWHERE: Spot = { atm: false, fence: false, price: 0, steal: null };
+
+/** The wallet, and what can be done about money right here */
+export const MoneyHud: React.FC<Props> = (props) => {
+  const wallet = useWallet();
+  useRacePrize(props.raceStore, props.localPeerId);
+  return wallet.on && props.active ? <Hud {...props} /> : null;
+};
+
+function useRacePrize(store: RaceStore, localPeerId: string | null): void {
+  const { state } = useRace(store);
+  useEffect(() => {
+    const prize = state && racePrize(state, localPeerId);
+    if (prize && claimRace(state.id)) earn(prize.sum, `Wyścig: ${prize.place}. miejsce`);
+  }, [state, localPeerId]);
+}
+
+const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onSteal, onSell }) => {
+  const { cash, bank, last } = useWallet();
+  const pad = usePadHints();
+  const [open, setOpen] = useState(false);
+  const [spot, setSpot] = useState(NOWHERE);
+
+  const live = useRef({ driving, canSteal, getLiveCarPose });
+  live.current = { driving, canSteal, getLiveCarPose };
+  useEffect(() => {
+    let before = { x: NaN, z: NaN };
+    const timer = window.setInterval(() => {
+      const now = live.current;
+      const at = (now.driving && now.getLiveCarPose(now.driving.id)) ?? localPlayerPose;
+      const still = Math.hypot(at.x - before.x, at.z - before.z) < (STILL * CHECK_MS) / 1000 || !now.driving;
+      before = { x: at.x, z: at.z };
+      const station = still ? atmAt(at.x, at.z) : null;
+      const fence = station !== null && isFence(station);
+      const target = now.canSteal && localPlayerPose.mode === 'walk' ? stealTarget(at.x, at.z) : null;
+      const next: Spot = {
+        atm: station !== null, fence,
+        price: fence && now.driving && isStolen(now.driving.id) ? fencePrice(now.driving) : 0,
+        steal: target && (target.kind ? CATALOG[target.kind].name : ''),
+      };
+      setSpot((old) => (old.atm === next.atm && old.fence === next.fence && old.price === next.price && old.steal === next.steal ? old : next));
+    }, CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const canDeposit = spot.atm && cash > 0;
+  const canSell = spot.price > 0;
+  useEffect(() => {
+    setMoneyKey(canSell ? 'Digit3' : canDeposit ? 'Digit2' : null);
+    return () => setMoneyKey(null);
+  }, [canSell, canDeposit]);
+  const sell = useRef(onSell);
+  sell.current = onSell;
+  useEffect(() => {
+    if (!canDeposit && !canSell) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      if (e.code === 'Digit2' && canDeposit) deposit();
+      else if (e.code === 'Digit3' && canSell) sell.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canDeposit, canSell]);
+
+  // The last change stays for a moment; not the one from before this HUD was there
+  const first = useRef(last?.seq);
+  const [shown, setShown] = useState<typeof last>(null);
+  useEffect(() => {
+    if (!last || last.seq === first.current) return;
+    setShown(last);
+    const timer = window.setTimeout(() => setShown(null), LAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [last]);
+
+  const lead = (to: 'atm' | 'fence') => {
+    const { x, z } = localPlayerPose;
+    setGpsGoal(stationGoal(to === 'atm' ? nearestStation(x, z) : nearestFence(x, z)));
+    setOpen(false);
+  };
+  // Keys belong to driving again after a click
+  const act = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
+  const hint = (key: string) => (touch ? null : <kbd>{key}</kbd>);
+  const wanted = spot.fence && driving?.kind === orderedKind();
+
+  return (
+    <>
+      <div className="money-hud">
+        <button type="button" className="money-pill" onClick={act(() => setOpen(!open))} aria-expanded={open} title="Portfel">
+          <span className="money-cash"><Banknote size={15} aria-label="Gotówka" /> {zl(cash)}</span>
+          <span className="money-bank"><Landmark size={13} aria-label="Bank" /> {zl(bank)}</span>
+        </button>
+        <div role="status">
+          {shown && (
+            <p key={shown.seq} className={`money-last ${shown.amount < 0 ? 'minus' : ''}`}>
+              {shown.amount !== 0 && <strong>{shown.amount > 0 ? '+' : '−'}{zl(Math.abs(shown.amount))}</strong>} {shown.text}
+            </p>
+          )}
+        </div>
+        {open && (
+          <section className="money-panel" aria-label="Portfel">
+            <header>
+              <strong>Portfel</strong>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Zamknij portfel"><X size={16} /></button>
+            </header>
+            <p>Gotówka przepada, gdy zatrzyma cię policja. Wpłać ją w bankomacie pod szyldem każdej stacji.</p>
+            <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej.</p>
+            <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
+            <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
+            <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
+          </section>
+        )}
+      </div>
+
+      {(canDeposit || canSell || spot.steal !== null) && (
+        <div className="money-actions">
+          {canSell && (
+            <button type="button" onClick={act(onSell)}>
+              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{wanted && ' (zamówione)'} {hint(pad ? '✚→' : '3')}
+            </button>
+          )}
+          {canDeposit && (
+            <button type="button" onClick={act(deposit)}>
+              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && canSell) && hint(pad ? '✚→' : '2')}
+            </button>
+          )}
+          {spot.steal ? (
+            <button type="button" className="steal" onClick={act(onSteal)}>
+              <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : 'E')}
+            </button>
+          ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
+        </div>
+      )}
+    </>
+  );
+};

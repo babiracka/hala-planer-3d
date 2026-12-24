@@ -1,4 +1,6 @@
 import { drawPlace } from '../utils/mapMarkers';
+import { isEconomyOn } from '../economy/wallet';
+import { isFence } from '../economy/theft';
 import { STATIONS, type Station } from './stations';
 
 /** Pixels per metre: further out only a few would fit */
@@ -18,7 +20,8 @@ export function drawStations(
     if (!visible(x, y) || !free(x - 11, y - 11, x + 11, y + 11)) continue;
     drawn.push({ station, x, y });
     drawPlace(ctx, x, y, 10, 'fuel');
-    if (zoom >= 0.45) label(station.brand.name, x, y + 12, 11);
+    const fence = isEconomyOn() && isFence(station);
+    if (zoom >= (fence ? 0.12 : 0.45)) label(fence ? `${station.brand.name} · skup aut` : station.brand.name, x, y + 12, 11);
   }
 }
 

@@ -47,6 +47,7 @@ import { RIM_COLORS, RIM_DESIGNS } from '../../utils/rimDesigns';
 import { fittedDesign, flushSpacerMm, getStockRim, getWheelRanges, rideFloorMm, rimWidthIn, WheelFit, wheelFit } from '../../utils/wheelFitment';
 import { usePadHints } from '../../utils/gamepad';
 import { engineOptions } from '../../utils/engineSwaps';
+import { zl } from '../../economy/wallet';
 import { BLOW_OFF_PRICE, INTAKE_OPTIONS, intakesFor, isTurbocharged, takesBlowOff } from '../../utils/intakes';
 import { acquireUiModal } from '../../utils/uiModal';
 import './TuningWorkshop.css';
@@ -428,6 +429,8 @@ interface Props {
   onCategoryChange: (c: TuningCategory) => void;
   onChange: (tuning: CarTuning | undefined) => void;
   onClose: () => void;
+  /** null = everything is free */
+  bill: { due: number; funds: number } | null;
   /** All cars standing on lifts: more than one can be switched between */
   cars: SceneObject[];
   onSwitchCar: (carId: string) => void;
@@ -438,7 +441,7 @@ interface Props {
  * so they are saved, exported, shared by link and visible to other players.
  * Keyboard: ↑↓/W S row, ←→/A D value, 1–9, 0 / Q E / Tab category, Enter toggle, Backspace reset row, Esc close.
  */
-export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose, cars, onSwitchCar }) => {
+export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCategoryChange, onChange, onClose, bill, cars, onSwitchCar }) => {
   const tuning = resolveTuning(car.tuning);
   const fits = useMemo(() => {
     const spec = applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning);
@@ -707,9 +710,10 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
           <span className="tw-car-label">{car.label}</span>
           <span className="tw-car-model">{CATALOG[car.kind].name}</span>
         </div>
-        <div className="tw-price" title="Orientacyjny koszt części i robocizny">
-          <span>Rachunek</span>
-          <strong>{price.toLocaleString('pl-PL')} zł</strong>
+        <div className="tw-price" title={bill ? 'Płacisz przy wyjściu z warsztatu. Części, które auto już miało, są za darmo' : 'Orientacyjny koszt części i robocizny'}>
+          <span>{bill ? 'Do zapłaty' : 'Rachunek'}</span>
+          <strong className={bill && bill.due > bill.funds ? 'tw-short' : ''}>{zl(bill ? bill.due : price)}</strong>
+          {bill && <span>Masz {zl(bill.funds)}</span>}
         </div>
         <button type="button" className="tw-close" onClick={onClose} title="Zamknij (Esc)">
           <X size={18} />

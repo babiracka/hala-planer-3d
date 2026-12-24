@@ -14,10 +14,11 @@ import { carLabel } from '../police/policeNet';
 import { isPoliceOn } from '../police/policeSettings';
 import { setSiren } from '../police/siren';
 import { units } from '../police/units';
+import { stolenKey } from '../economy/theft';
 import { loadRoutes, routes } from './routes';
 import { COLORS, MODELS } from './trafficModels';
 import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
-import { cars, clearTraffic, stepTraffic, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
+import { cars, clearTraffic, stepTraffic, takeTrafficCar, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 import { isWorldFrozen } from '../photo/photoState';
 
@@ -146,6 +147,17 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
   const policeOff = useRef(true);
 
   useEffect(() => () => { clearTraffic(); clearPolice(); setSiren(Infinity); meshes.current?.dispose(); meshes.current = null; }, []);
+
+  // Stolen by anybody in the room: it no longer drives along with the traffic
+  const stolen = useRef(new Set<string>());
+  useEffect(() => {
+    for (const o of objects) {
+      const key = stolenKey(o.id);
+      if (key === null || stolen.current.has(o.id)) continue;
+      stolen.current.add(o.id);
+      takeTrafficCar(key);
+    }
+  }, [objects]);
 
   useFrame(({ camera }) => {
     if (!root.current) return;

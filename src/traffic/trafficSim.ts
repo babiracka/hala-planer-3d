@@ -320,12 +320,23 @@ const HARD = 7;
 const path: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const sameLevel = (a: number, b: number): boolean => !(Math.abs(a - b) > 2.2);
 
+/** From the side of a car: near enough to open its door (m) */
+export const DOOR_REACH = 1.9;
+/** The player on foot stands right at this car: having stopped, it does not drive off next to them */
+function walkerBeside(c: TrafficCar): boolean {
+  const me = localPlayerPose;
+  if (!me.valid || me.mode !== 'walk' || !sameLevel(playerLevel.y, c.y)) return false;
+  const [dx, dz, cos, sin] = [me.x - c.x, me.z - c.z, Math.cos(c.yaw), Math.sin(c.yaw)];
+  return Math.abs(dx * cos - dz * sin) < c.width / 2 + DOOR_REACH && Math.abs(dx * sin + dz * cos) < c.length / 2 + DOOR_REACH;
+}
+
 /** How fast the car may go for what is ahead, as a part of the timetable's speed */
 function look(c: TrafficCar): number {
   const v = c.at.v * c.rate;
   const reach = Math.min(110, 9 + c.at.v * 0.6 + (Math.max(v, c.at.v * 0.5) ** 2) / (2 * COMFORT));
   const near: Array<{ o: Obstacle; traffic: TrafficCar | null }> = [];
   for (const o of obstacles) if (Math.hypot(o.x - c.x, o.z - c.z) < reach + 4 && sameLevel(o.y, c.y)) near.push({ o, traffic: null });
+  if (v < 2 && walkerBeside(c)) { c.queued = false; c.waited = 0; return 0; }
   const pushy = c.pushyUntil > now;
   let allowed = Infinity;
   let atRed = false;

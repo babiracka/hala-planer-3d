@@ -40,8 +40,10 @@ export const FuelPromptCard: React.FC<{ fuel: FuelView; keyLabel: string | null 
   return (
     <div className={`fuel-prompt ${fuel.empty ? 'empty' : ''}`} role="status">
       <Fuel size={18} />
-      {fuel.prompt === 'pump' && (fuel.filling > 0
-        ? <span>Tankowanie: <strong>{litres(fuel.filling, 1)} l</strong> (w baku {litres(fuel.litres, 1)} z {litres(fuel.capacity, 1)})</span>
+      {fuel.prompt === 'pump' && (fuel.broke && fuel.filling === 0
+        ? <span>Nie masz pieniędzy na paliwo</span>
+        : fuel.filling > 0
+        ? <span>Tankowanie: <strong>{litres(fuel.filling, 1)} l</strong> (w baku {litres(fuel.litres, 1)} z {litres(fuel.capacity, 1)}){fuel.cost > 0 && <> · <strong>{fuel.cost} zł</strong></>}</span>
         : <span>{keyLabel ? 'Przytrzymaj' : 'Stacja paliw'} {keyLabel && <>{key}, żeby zatankować</>}</span>)}
       {fuel.prompt === 'can' && (fuel.filling > 0
         ? <span>Dolewasz z kanistra…</span>

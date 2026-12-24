@@ -12,6 +12,8 @@ import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } fro
 import { OFFENCES, speedFine, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
+import { ESCAPE_PER_STAR } from '../economy/rewards';
+import { earn, payArrest, payFine } from '../economy/wallet';
 import { addPoliceTotals, getPoliceView, resetPoliceView, setPoliceView, type Fine } from './policeStore';
 import { besideLane, hash, mannedNear } from './posts';
 import { layStrip, siteAhead, strips, wheelsOnSpikes } from './roadblock';
@@ -51,6 +53,8 @@ let trailFrom = 0;
 let seenAt = -1;
 
 let stars = 0;
+/** Somebody really was after us: only then is getting away worth anything */
+let chased = false;
 let lastSeen = 0;
 let nextStar = 0;
 let nextUnit = 0;
@@ -96,6 +100,7 @@ function dropChase(): void {
   units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
   block = null;
   strips.delete('own');
+  chased = false;
   stars = 0;
   stopping = 0;
   fines.clear();
@@ -107,6 +112,7 @@ export function clearPolice(): void {
   strips.clear();
   block = null;
   stars = stopping = absent = 0;
+  chased = false;
   // The clock jumps on entering a room: no time from before may stay
   holdUntil = ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
   fines.clear();
@@ -185,6 +191,23 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void 
 }
 const offence = (kind: Exclude<OffenceKind, 'speed'>, w: Witness): void => offend(kind, w, OFFENCES[kind], OFFENCES[kind].stars);
 
+const ALARM = 0.4;
+/** A car of the traffic was stolen. Seen by the police they come at once; else its alarm may still call them */
+export function reportTheft(): void {
+  const w = witness();
+  if (w) { offence('theft', w); return; }
+  if (stars || racing || now < immuneUntil || Math.random() > ALARM) return;
+  fines.set('theft', OFFENCES.theft);
+  stars = OFFENCES.theft.stars;
+  // Until somebody gets here they know where we are
+  lastSeen = now + 10;
+  nextStar = now + 40;
+  nextUnit = now + 3;
+  nextBlock = now + 12;
+  stopping = 0;
+  showCityNotice('Alarm! Policja już jedzie');
+}
+
 /** The player ran into something. `closing`: how fast; (dx, dz) points from them to it */
 export function reportPlayerHit(id: string, closing: number, dx: number, dz: number): void {
   const own = me.vx * dx + me.vz * dz;
@@ -235,7 +258,7 @@ function passRadars(x0: number, z0: number): void {
     const before = ownBest(r.id);
     if (addRecord(r.id, { name: 'Ty', kmh, car: me.car, me: true })) tellRecord(r.id, kmh, me.car);
     const fine = racing ? 0 : speedFine(kmh - r.limit);
-    if (fine) addPoliceTotals({ fines: fine });
+    if (fine) { addPoliceTotals({ fines: fine }); payFine(fine, 'Mandat z fotoradaru'); }
     cardUntil = now + 7;
     setPoliceView({ card: { radar: r.id, kmh, limit: r.limit, fine, before }, flash: getPoliceView().flash + (fine ? 1 : 0) });
   }
@@ -460,11 +483,21 @@ function goHome(u: Unit, dt: number): void {
   else steer(u, ahead.x, ahead.z, want, dt, false);
 }
 
+const arrestListeners = new Set<() => void>();
+/** The driver of a car was stopped */
+export function onArrest(fn: () => void): () => void {
+  arrestListeners.add(fn);
+  return () => { arrestListeners.delete(fn); };
+}
+
 function caught(): void {
   const list = Array.from(fines.values());
   const sum = list.reduce((s, f) => s + f.amount, 0);
   addPoliceTotals({ fines: sum, caught: 1 });
+  payArrest(sum);
+  if (me.driving) arrestListeners.forEach((fn) => fn());
   stars = stopping = 0;
+  chased = false;
   fines.clear();
   holdUntil = now + HOLD_TIME;
   immuneUntil = now + HOLD_TIME + 12;
@@ -480,6 +513,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
   const unseen = now - lastSeen;
   if (unseen > patience) {
     addPoliceTotals({ escaped: 1 });
+    if (chased) earn(stars * ESCAPE_PER_STAR, 'Ucieczka przed policją');
     dropChase();
     immuneUntil = now + 3;
     showCityNotice('Zgubiłeś policję');
@@ -492,6 +526,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     if (u.role === 'block' && Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
     if (u.role !== 'chase') return;
     n++;
+    chased = true;
     if (Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
     // Fell behind, or got stuck: a fresh one comes instead
     if ((u.idle > 4 || u.dist > 320) && !(u.dist < view.fogFar && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz > 0)) units.delete(u.id);
