@@ -281,7 +281,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     </>
                   )}
                   <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
-                  {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>}
+                  {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>} • <kbd>R</kbd> mrugnij
                 </span>}
                 <div className="car-interact-actions">
                   <GearboxToggle />

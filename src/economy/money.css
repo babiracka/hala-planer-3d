@@ -104,6 +104,7 @@
 .money-actions button { cursor: pointer; }
 .money-actions .steal { background: #b91c1c; }
 .money-actions .gamble { background: #7c2d5e; }
+.money-actions .order { background: #1e3a8a; }
 .money-no { background: rgba(15, 23, 42, 0.88); font-weight: 600; }
 .money-actions kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
 
@@ -114,3 +115,33 @@
   .money-bank { font-size: 11px; }
   .money-actions { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 138px); }
 }
+
+/* The order under way, below the wallet */
+.order-card { display: grid; gap: 1px; max-width: 260px; margin: 0; padding: 7px 11px; border-radius: 10px; background: rgba(69, 10, 10, 0.88); color: #fee2e2; font-size: 13px; text-align: right; }
+.order-card strong { color: #fff; }
+.order-card span { font-variant-numeric: tabular-nums; }
+
+.order-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: rgba(2, 6, 23, 0.6);
+}
+.order-panel { width: min(520px, 100%); max-height: 100%; overflow: auto; border-radius: 14px; background: #131b2e; color: #dbe3f0; font-size: 14px; line-height: 1.45; outline: none; }
+.order-panel header { display: flex; align-items: center; padding: 8px 8px 8px 18px; }
+.order-panel h2 { flex: 1; margin: 0; color: #fff; font-size: 18px; }
+.order-panel article { padding: 14px 18px; border-top: 1px solid #2a3550; }
+.order-panel h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 6px; color: #fff; font-size: 16px; }
+.order-panel h3 b { color: #6ee7a0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-panel p { margin: 0 0 6px; }
+.order-panel button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #15803d; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.order-panel button:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+.order-panel button:disabled { background: #2a3550; color: #9aa7bf; cursor: default; }
+.order-panel .order-close { display: grid; place-items: center; width: 44px; padding: 0; background: none; }
+.order-panel .order-drop { background: #991b1b; }
+.order-panel .order-none { padding: 6px 18px 14px; }
+.order-panel footer { padding: 12px 18px 14px; border-top: 1px solid #2a3550; color: #9aa7bf; font-size: 13px; }

@@ -16,7 +16,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 ## Kolejność dla Wrocławia
 
 1. `osm-extract.mjs`
-2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`
+2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, na końcu `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych)
 3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`
 4. `build-lamps.mjs`, potem `check-lamps.mjs`
 5. `build-signals.mjs`, potem `check-signals.mjs`
@@ -28,9 +28,15 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
 
+## Bez wejść (OSM, GUGiK)
+
+- Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, potem `build-traffic.mjs` i `build-transit.mjs` (te dwa czytają tylko kafle).
+- Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
+
 ## Inne regiony
 
 - `build-tiles.mjs --region poznan`, `trasa` lub `trasa-sowie`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli obu regionów, które łączy, i otwiera ich brzegowe kafle po drodze (zmienia ich `index.json`). Przebieg nowej trasy wyznacza `route-line.mjs`.
+- Po zbudowaniu trasy uruchom `lift-route.mjs` (podnosi autostradę nad drogami, które mają pod nią przechodzić; model wysokości jest starszy niż część S5), a potem `mend-tiles.mjs public/city/trasa` i `mend-tiles.mjs public/city/poznan`; po `trasa-sowie` samo `mend-tiles.mjs public/city/trasa-sowie`. `mend-tiles.mjs` uruchamiaj raz na świeżych kaflach.
 - Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
 - Góry Sowie: `build-region.mjs` (drogi: `MOUNTAIN_ROADS` w `mountain-road.mjs`, odcinki rajdowe: `STAGES`), a widok gór w oddali `far-terrain.mjs`. Po zmianie dróg przebuduj też `trasa-sowie`.
 - Gdy Geofabrik lub GUGiK nie odpowiada: wyciąg jest też na download.openstreetmap.fr, a wysokości GUGiK robi z kafli Mapterhorn `heights-mapterhorn.py`.

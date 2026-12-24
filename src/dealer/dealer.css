@@ -1,0 +1,46 @@
+/* Where the bar's door is announced: they are never at the same place */
+.dealer-act {
+  position: absolute;
+  top: 220px;
+  left: 50%;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1d5f9e;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.dealer-act kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+/* On top of .order-panel (economy/money.css) */
+.dealer-panel .dealer-paint { width: 20px; height: 20px; margin-right: 10px; border: 2px solid #dbe3f0; border-radius: 50%; }
+.dealer-panel .dealer-ad { color: #fff; font-size: 15px; }
+.dealer-panel .dealer-who { margin: 0; color: #9aa7bf; }
+.dealer-panel h3 b.dealer-time { color: #ffd166; }
+.dealer-panel h3 s { color: #9aa7bf; font-weight: 500; }
+.dealer-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; }
+.dealer-panel small { opacity: 0.8; font-size: 12px; font-weight: 500; }
+.dealer-gauge { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.dealer-panel .dealer-gauge button { flex-wrap: wrap; gap: 2px 6px; padding: 4px 6px; background: #24406e; font-size: 13px; }
+.dealer-panel .dealer-gauge button:disabled { background: #2a3550; }
+.dealer-gauge span { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; min-height: 44px; border-radius: 10px; font-size: 13px; }
+.dealer-gauge .good { background: #14352a; color: #a7f3c8; }
+.dealer-gauge .bad { background: #4a1620; color: #fecdd3; }
+.dealer-checks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.dealer-panel .dealer-argue { background: #a16207; }
+.dealer-faults { margin: 0 0 8px; padding-left: 20px; color: #fecdd3; }
+
+@media (pointer: coarse) {
+  .dealer-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+}

@@ -2,8 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Banknote, X } from 'lucide-react';
 import { noteMoney, stakeCash, useWallet, winCash, zl } from '../economy/wallet';
-import { resetMobileDriveInput } from '../utils/mobileControls';
-import { acquireUiModal } from '../utils/uiModal';
+import { useModalPanel } from '../economy/useModalPanel';
 import {
   betSum, blackjackPayout, colorOf, drawCard, handValue, isBlackjack, OUTSIDE, playDealer, roulettePayout, slotFactor, spinRoulette,
   spinSlots, SYMBOLS, TWO_TYRES, WHEEL, type Card, type RouletteBets,
@@ -66,37 +65,7 @@ export const GamblePanel: React.FC<{ venue: Venue; onClose: () => void }> = ({ v
   const [game, setGame] = useState<Game>('slots');
   const [chip, setChip] = useState(venue.chips[0]);
   const table: Table = { ...useTable(venue), chip };
-  const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    const release = acquireUiModal();
-    const locked = document.pointerLockElement;
-    if (locked) document.exitPointerLock?.();
-    resetMobileDriveInput();
-    panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.code];
-      const on = document.activeElement;
-      if (e.code === 'Escape') close.current();
-      else if (step) {
-        const all = [...(panel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
-        const at = all.indexOf(on as HTMLButtonElement);
-        all[at < 0 ? 0 : (at + step + all.length) % all.length]?.focus();
-      } else if (e.code === 'Enter' && !e.isTrusted) {
-        // The pad's A: a real Enter clicks by itself
-        if (on instanceof HTMLButtonElement && panel.current?.contains(on)) on.click();
-      } else return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      release();
-    };
-  }, []);
+  const panel = useModalPanel(onClose);
 
   return createPortal(
     <div className="gamble-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>

@@ -12,6 +12,7 @@ import { cityHeightAt, cityKerbAt } from './cityWorld';
 import { LAMP, LAMP_SIZE } from './lampFormat';
 import { knockPosts, type KnockProps } from './knockPosts';
 import { lamps as posts } from './lampPosts';
+import { MILL, millLights } from './landmarks/millPlan';
 
 /**
  * Draws the street lamps around the player, instanced and without real lights: posts, glowing lamps, patches of
@@ -126,6 +127,19 @@ function layOut(ms: Meshes, v: View): void {
   const at = dots.attributes.position as THREE.BufferAttribute;
   const tint = dots.attributes.color as THREE.BufferAttribute;
   let halos = 0;
+  /** Light on the ground around (cx, cz), tilted along with it; `d`: distance to the eye */
+  const patch = (cx: number, cz: number, near: number, d: number, pool: number, color: THREE.Color, strength: number) => {
+    if (v.mobile || d > POOLS || ms.pools.count >= MAX_POOLS) return;
+    const h = cityHeightAt(cx, cz, near);
+    const r = pool * 0.3;
+    const slope = (ax: number, az: number) => { const k = (cityHeightAt(cx + ax * r, cz + az * r, near) - cityHeightAt(cx - ax * r, cz - az * r, near)) / (2 * r); return Math.abs(k) < 0.25 ? k : 0; };
+    _q.setFromUnitVectors(UP, _n.set(-slope(1, 0), 1, -slope(0, 1)).normalize());
+    _m.compose(_p.set(cx - v.ox, h - HALL_ELEVATION + 0.07, cz - v.oz), _q, _s.set(pool, 1, pool));
+    ms.pools.setColorAt(ms.pools.count, _c.copy(color).multiplyScalar(strength * Math.min(1, (POOLS - d) / 45)));
+    ms.pools.setMatrixAt(ms.pools.count++, _m);
+  };
+  // The light masts of the meets at the mill belong to its model; only their light is laid here
+  if (v.night) for (const [x, z] of millLights()) patch(x, z, MILL.ground + HALL_ELEVATION, Math.hypot(x - v.x, z - v.z), 44, LIGHT[1].color, 0.6);
   const reach = v.night ? v.far : Math.min(v.far, POSTS);
   const visible = v.mobile ? POSTS_MOBILE : POSTS;
   posts.some(v.x - reach, v.z - reach, v.x + reach, v.z + reach, (l, i) => {
@@ -149,16 +163,7 @@ function layOut(ms: Meshes, v: View): void {
     const { color, pool, strength } = LIGHT[kind];
     at.setXYZ(halos, x + dx * arm - v.ox, y + height, z + dz * arm - v.oz);
     tint.setXYZ(halos++, color.r, color.g, color.b);
-    if (v.mobile || d > POOLS || ms.pools.count >= MAX_POOLS) return false;
-    // On the ground below, tilted along with it
-    const [cx, cz, near] = [x + dx * (arm + pool * 0.1), z + dz * (arm + pool * 0.1), l[i + 2]];
-    const h = cityHeightAt(cx, cz, near);
-    const r = pool * 0.3;
-    const slope = (ax: number, az: number) => { const k = (cityHeightAt(cx + ax * r, cz + az * r, near) - cityHeightAt(cx - ax * r, cz - az * r, near)) / (2 * r); return Math.abs(k) < 0.25 ? k : 0; };
-    _q.setFromUnitVectors(UP, _n.set(-slope(1, 0), 1, -slope(0, 1)).normalize());
-    _m.compose(_p.set(cx - v.ox, h - HALL_ELEVATION + 0.07, cz - v.oz), _q, _s.set(pool, 1, pool));
-    ms.pools.setColorAt(ms.pools.count, _c.copy(color).multiplyScalar(strength * Math.min(1, (POOLS - d) / 45)));
-    ms.pools.setMatrixAt(ms.pools.count++, _m);
+    patch(x + dx * (arm + pool * 0.1), z + dz * (arm + pool * 0.1), l[i + 2], d, pool, color, strength);
     return false;
   });
   for (const m of ms.instanced) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }

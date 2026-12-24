@@ -1,0 +1,65 @@
+.meet-hud {
+  position: absolute;
+  top: 14px;
+  left: max(14px, env(safe-area-inset-left));
+  z-index: 54;
+  display: grid;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 290px;
+  max-height: 60%;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.meet-hud :is(p, h3, ul) { margin: 0; padding: 0; }
+.meet-hud header { display: flex; align-items: center; gap: 7px; color: #f8fafc; }
+.meet-hud header svg { flex: none; color: #facc15; }
+.meet-hud header time { margin-left: auto; font-weight: 700; white-space: nowrap; }
+.meet-hud h3 { color: #facc15; font-size: 16px; }
+.meet-car { display: grid; gap: 1px; }
+.meet-car strong { overflow: hidden; color: #f8fafc; font-size: 18px; text-overflow: ellipsis; }
+.meet-car small { display: flex; align-items: center; gap: 5px; color: #cbd5e1; font-size: 12px; }
+.meet-hint { display: flex; align-items: center; gap: 6px; color: #cbd5e1; font-size: 12px; }
+.meet-alarm { display: flex; align-items: center; gap: 8px; color: #fca5a5; font-size: 15px; font-weight: 700; }
+.meet-alarm svg { flex: none; }
+.meet-key { font-weight: 600; }
+.meet-key kbd { margin-right: 4px; padding: 1px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: 700 12px/1.5 system-ui, sans-serif; }
+.meet-hud ul { display: grid; gap: 3px; max-height: 132px; overflow: auto; list-style: none; }
+.meet-hud li { display: flex; justify-content: space-between; gap: 10px; }
+.meet-hud li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet-hud li em { flex: none; color: #a3b1c6; font-style: normal; }
+.meet-hud li.on span { color: #facc15; font-weight: 700; }
+.meet-risk { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.meet-risk i { flex: 1; height: 5px; overflow: hidden; border-radius: 3px; background: rgba(148, 163, 184, 0.3); }
+.meet-risk b { display: block; height: 100%; background: #ef4444; transition: width 0.5s linear; }
+.meet-actions { display: flex; gap: 8px; }
+.meet-hud button { flex: 1; min-height: 34px; border: 0; border-radius: 8px; background: rgba(148, 163, 184, 0.24); color: #f8fafc; font: 600 13px/1.2 system-ui, sans-serif; cursor: pointer; }
+.meet-hud button:hover { background: rgba(148, 163, 184, 0.36); }
+.meet-hud button.meet-flash { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; background: #facc15; color: #1c1917; }
+
+/* The same corner is used by others */
+.viewport-wrap:has(.meet-hud) > .f1-tower { display: none; }
+@media (pointer: fine) {
+  .viewport-wrap:has(.meet-hud) .police-bar { top: 14px; left: 318px; }
+  .viewport-wrap:has(.meet-hud) .police-card { top: 100px; left: 318px; }
+}
+.mp-panel ~ .meet-hud { left: 338px; }
+.viewport-wrap:has(> .race-hud) > .meet-hud { left: 336px; }
+
+/* Phones: between the speed and the buttons, and only what is needed at the moment */
+@media (pointer: coarse) {
+  .meet-hud, .mp-panel ~ .meet-hud, .viewport-wrap:has(> .race-hud) > .meet-hud { top: max(10px, env(safe-area-inset-top)); left: calc(max(10px, env(safe-area-inset-left)) + 236px); width: 186px; max-height: 56%; padding: 8px 10px; gap: 4px; font-size: 12px; }
+  .meet-car strong { font-size: 15px; }
+  .meet-hud h3 { font-size: 14px; }
+  .meet-alarm { font-size: 13px; }
+  .meet-hud ul { max-height: 54px; }
+  .meet-hud:is(.show, .last) :is(ul, .meet-actions, .meet-car small) { display: none; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .meet-hud, .mp-panel ~ .meet-hud, .viewport-wrap:has(> .race-hud) > .meet-hud { top: 190px; left: 10px; }
+}

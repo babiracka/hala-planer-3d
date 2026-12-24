@@ -10,7 +10,8 @@ import { furniture } from './furniture';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
-import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { underpassAt } from './underpass';
 
 /**
  * What physics knows about the city: heights, surfaces, water and walls of the tiles loaded around the player.
@@ -27,6 +28,8 @@ import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, de
 type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems' | 'ditches' | 'ditchStart' | 'ditchItems'>;
 
 const R_ASPHALT = 2;
+/** Asphalt, paving, setts */
+const STREET_BELOW = new Set([R_ASPHALT, 3, 7]);
 const HALF = TILE_SIZE / 2;
 const tiles = new Map<number, Ground>();
 /** Tiles one may enter, per region (WorldArea); none for a region whose index is still on its way */
@@ -94,6 +97,18 @@ function rasterAt(x: number, z: number): number {
 /** Surface code of the deck found by the last `cityHeightAt`, -1 = it was the terrain */
 let onDeck = -1;
 
+/** Decks closer than this are one surface, further apart two levels (m) */
+const LEVEL_GAP = 1.9;
+/** Differences up to this are evened out between decks that touch (m) */
+const BLEND = 1;
+/** What `cityHeightAt` found under a point */
+const HITS = 32;
+const hitY = new Float64Array(HITS);
+const hitWeight = new Float64Array(HITS);
+const hitRank = new Uint8Array(HITS);
+const hitSurface = new Uint8Array(HITS);
+const hitTop = new Float64Array(4);
+
 /** Terrain with its ditches, at a point of a tile */
 const groundOf = (t: Ground, lx: number, lz: number): number => terrainAt(t.heights, lx, lz) - ditchAt(t.ditches, t.ditchStart, t.ditchItems, lx, lz);
 
@@ -145,31 +160,50 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   const iz = Math.floor(z / TILE_SIZE);
   const t = tiles.get(tileKey(ix, iz));
   if (!t) return near === near ? near : 0;
+  const under = underpassAt(x, z, near);
+  if (under === under) { onDeck = R_ASPHALT; return under; }
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const ground = groundOf(t, lx, lz);
-  let h = ground;
-  let off = 1;
-  let foot = false;
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
-  if (!(r & R_DECK)) return policePlotHeight(x, z, h + groundLift(t, lx, lz, h, r));
+  if (!(r & R_DECK)) return policePlotHeight(x, z, ground + groundLift(t, lx, lz, ground, r));
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
-  for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
+  // The highest one per rank: past its end, beside it; those on foot below the street they cross or join
+  let n = 0;
+  hitTop.fill(-Infinity);
+  for (let i = t.deckStart[c]; i < t.deckStart[c + 1] && n < HITS; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
-    let y = deckHeight(t.decks, o, lx, lz, 0.4);
-    if (!(y > h - 0.4) || y > near + STEP_UP || y < ground) continue;
+    const y = deckHeight(t.decks, o, lx, lz, 0.4);
+    if (!(y >= ground) || y > near + STEP_UP) continue;
+    const surface = t.decks[o + 7];
+    const rank = (surface & DECK_FOOT ? 0 : 2) + (deckPast > 0.02 ? 0 : 1);
     // The round end of a low embankment runs out onto the terrain, where the street goes on
-    y -= (y - ground) * deckPast * Math.max(0, Math.min(1, (0.6 - (y - ground)) * 5));
-    // Of decks that touch, the street before the crossing or ramp for those on foot that joins it, as it is drawn;
-    // else (lanes, a joining street) the one whose axis is nearer: no steps while following it
-    const walk = t.decks[o + 7] >= DECK_FOOT;
-    if (onDeck >= 0 && y < h + 0.4 && (walk === foot ? deckOffset >= off : walk)) continue;
-    h = y;
-    off = deckOffset;
-    foot = walk;
-    onDeck = t.decks[o + 7] % DECK_FOOT;
+    let off = deckPast;
+    // So does its edge where another street lies underneath and comes up to it from the side
+    if (!(surface & DECK_BANK) && STREET_BELOW.has(r & R_SURFACE)) off = Math.max(off, (deckOffset - 0.6) / 0.4);
+    hitY[n] = y - (y - ground) * off * Math.max(0, Math.min(1, (1.5 - (y - ground)) * 2));
+    hitRank[n] = rank;
+    hitWeight[n] = 1.001 - deckOffset;
+    hitSurface[n] = surface % DECK_FOOT;
+    hitTop[rank] = Math.max(hitTop[rank], hitY[n++]);
   }
-  return h + groundLift(t, lx, lz, h, onDeck < 0 ? r : r & ~R_KERB);
+  if (!n) return ground + groundLift(t, lx, lz, ground, r);
+  // A better rank wins unless the other one is a level of its own above it
+  let best = 3;
+  for (let k = 2; k >= 0; k--) if (hitTop[k] > hitTop[best] + LEVEL_GAP) best = k;
+  // Decks that touch (lanes, trams, a joining street) blend into each other: no steps while changing over
+  let sum = 0;
+  let weight = 0;
+  let most = 0;
+  for (let i = 0; i < n; i++) {
+    if (hitRank[i] !== best) continue;
+    const w = hitWeight[i] * Math.max(0, 1 - (hitTop[best] - hitY[i]) / BLEND);
+    sum += hitY[i] * w;
+    weight += w;
+    if (w > most) { most = w; onDeck = hitSurface[i]; }
+  }
+  const h = sum / weight;
+  return h + groundLift(t, lx, lz, h, r & ~R_KERB);
 }
 
 /**

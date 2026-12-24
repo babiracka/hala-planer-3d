@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
@@ -6,6 +6,7 @@ import { passengerSeatCount } from '../utils/carSeats';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import { POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
+import { isAiRiding, subscribeExam } from '../licence/exam';
 import { isArrested, isDriverOut } from '../police/arrest';
 import { getSprungBody } from '../utils/sprungBody';
 import { getWheelRig } from '../utils/wheelRig';
@@ -56,6 +57,7 @@ export const CarDrivers: React.FC<CarDriversProps> = ({
     setBaked(true);
   }, [baked]);
 
+  const aiRiding = useSyncExternalStore(subscribeExam, isAiRiding);
   const seats = useMemo(() => {
     const colors = assignPlayerColors(players);
     const out: Seat[] = [];
@@ -70,6 +72,8 @@ export const CarDrivers: React.FC<CarDriversProps> = ({
       if (p.carId && !local) add(p.carId, p.peerId, colors[p.peerId]);
       else if (p.ride && !(local && drivingCarId)) add(p.ride.carId, local ? null : p.peerId, colors[p.peerId], p.ride.seat);
     }
+    // After the players: a friend's place is theirs
+    if (aiRiding && drivingCarId) add(drivingCarId, BOT, AI_COLOR, 1);
     if (DRIVER_BOTS) {
       objects.filter((o) => CATALOG[o.kind].category === 'car')
         .forEach((o, i) => {
@@ -78,7 +82,7 @@ export const CarDrivers: React.FC<CarDriversProps> = ({
         });
     }
     return out;
-  }, [objects, drivingCarId, players, localPeerId]);
+  }, [objects, drivingCarId, players, localPeerId, aiRiding]);
 
   if (!baked) return <PlayerAvatar ref={template} color={TEMPLATE_COLOR} hidden />;
   return (
@@ -136,6 +140,9 @@ const CarDriver: React.FC<Seat & Pick<CarDriversProps, 'firstPerson' | 'carGroup
 
 const isFront = (w: { axle: string }) => w.axle === 'front';
 
+/** Nobody's: just sits there */
 const BOT = 'driver-bot';
+/** The examiner's grey suit */
+const AI_COLOR = '#6b7280';
 const DRIVER_BOTS =
   import.meta.env.DEV ? new URLSearchParams(window.location.search).get('driverBots') : null;
