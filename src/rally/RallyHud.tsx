@@ -20,7 +20,7 @@ const LEAD_S = 5.5;
 const LEAD = [70, 230] as const;
 const SHOWN = 4;
 /** A friend reading them needs to look further ahead */
-const SHOWN_PILOT = 6;
+const SHOWN_PILOT = 5;
 const SPLIT_SHOWN_MS = 6000;
 /** Off the axis (m) or standing (m/s) for this long: offer the way back to the road */
 const OFF_ROAD = 7;
