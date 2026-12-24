@@ -16,9 +16,12 @@ import { examFault, examSpeed, isInExam } from '../licence/exam';
 import { addPoints, isLicenceTaken } from '../licence/licence';
 import { isHot } from '../dealer/past';
 import { faultsOf } from '../qte/faults';
+import { getJob } from '../moving/moving';
+import { getZoneView } from '../speedzone/zoneStore';
 import { endArrest, isArrestOver, startArrest } from './arrest';
 import { OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
+import { forgetAll, lookOf, remember, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
 import { ESCAPE_PER_STAR } from '../economy/rewards';
 import { earn, payArrest, payFine } from '../economy/wallet';
@@ -60,6 +63,19 @@ const PLATES_EVERY = 45;
 const PLATES_CHANCE = 0.4;
 /** After being stopped there is time to have the car seen to (s) */
 const CAR_PEACE = 120;
+/** A patrol recognises a wanted car from here on (m) */
+const STARE_SIGHT = 55;
+/** Out of its sight all it has made out is gone after this long (s) */
+const STARE_FADE = 4;
+/** To look up the plates of a car stolen before it was bought (s) */
+const PLATES_TIME = 4.5;
+/** After an escape, and between two patrols that take an interest in our car (s) */
+const FIRST_STARE = 60;
+const STARE_EVERY = 480;
+/** Stars when a wanted car is recognised */
+const KNOWN_STARS = 2;
+/** Around the hall nobody looks (m) */
+const HOME_PEACE = 700;
 /** Between two roadblocks (s) */
 const BLOCK_EVERY = 30;
 /** The gun and the cameras measure from here on (km/h) */
@@ -95,6 +111,13 @@ const fines = new Map<OffenceKind, Fine>();
 /** Nothing twice for the same thing right away */
 const quiet = new Map<string, number>();
 
+/** Our car as the police last saw it in this chase */
+let seenLook: Look | null = null;
+/** The patrol taking an interest in our car: why, and how far it has got (0-1) */
+let stare: { carId: string; look: Wanted | null; hot: boolean; got: number } | null = null;
+/** By the page's own clock: the room's may jump */
+let nextStare = 0;
+
 let now = 0;
 let nextLook = 0;
 let nextPosts = 0;
@@ -125,8 +148,10 @@ function dropChase(): void {
   chased = false;
   stars = 0;
   stopping = 0;
+  seenLook = null;
+  stare = null;
   fines.clear();
-  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0 });
+  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, stare: 0, pending: 0 });
 }
 
 export function clearPolice(): void {
@@ -135,6 +160,8 @@ export function clearPolice(): void {
   block = null;
   stars = stopping = absent = 0;
   chased = false;
+  seenLook = null;
+  stare = null;
   // The clock jumps on entering a room: no time from before may stay
   if (held) endArrest();
   held = false;
@@ -196,6 +223,15 @@ function pursue(w: Witness): void {
 // Offences
 // ---------------------------------------------------------------------------
 
+function startChase(worth: number): void {
+  stars = worth;
+  lastSeen = now;
+  nextStar = now + 40;
+  nextUnit = now + 6;
+  nextBlock = now + 12;
+  stopping = 0;
+}
+
 function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void {
   if (racing || isInExam() || now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
   quiet.set(kind, now + (kind === 'ram' ? 5 : 25));
@@ -203,14 +239,8 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void 
   // Once per kind, the worst of it; ramming adds up
   if (kind === 'ram' && old) fines.set(kind, { text: fine.text, amount: old.amount + fine.amount, points: fine.points });
   else if (!old || old.amount < fine.amount) fines.set(kind, fine);
-  if (!stars) {
-    stars = worth;
-    lastSeen = now;
-    nextStar = now + 40;
-    nextUnit = now + 6;
-    nextBlock = now + 12;
-    stopping = 0;
-  } else stars = Math.min(5, stars + (kind === 'ram' || !old ? 1 : 0));
+  if (!stars) startChase(worth);
+  else stars = Math.min(5, stars + (kind === 'ram' || !old ? 1 : 0));
   pursue(w);
 }
 const offence = (kind: Exclude<OffenceKind, 'speed'>, w: Witness): void => offend(kind, w, OFFENCES[kind], OFFENCES[kind].stars);
@@ -309,6 +339,50 @@ function passRadars(x0: number, z0: number): void {
   }
 }
 
+/** Nobody looks for our car at home, nor while something else is going on */
+const isLeftAlone = (): boolean => racing || isInExam() || now < immuneUntil || getJob()?.holder === null || getZoneView().run !== null
+  || isOnSite(me.x, me.z) || Math.hypot(me.x, me.z) < HOME_PEACE;
+
+/** A patrol takes its time over a car that is wanted for its looks, or whose plates it runs. In time one gets away from it */
+function stareAt(w: Witness | null, dt: number): void {
+  const car = me.driving ? me.object : undefined;
+  if (stars || !car || (stare && stare.carId !== car.id) || isLeftAlone()) {
+    stare = null;
+    setPoliceView({ stare: 0 });
+    return;
+  }
+  const near = w !== null && (w.d ?? Infinity) < STARE_SIGHT;
+  const clock = performance.now() / 1000;
+  if (!stare && near && clock > nextStare) {
+    const look = wantedAs(car);
+    // Bought on the used-car lot: now and then they run the plates of a car
+    let hot = false;
+    if (isHot(car) && now > (quiet.get('plates') ?? 0)) {
+      quiet.set('plates', now + PLATES_EVERY);
+      hot = Math.random() < PLATES_CHANCE;
+    }
+    if (look || hot) {
+      stare = { carId: car.id, look, hot, got: 0 };
+      nextStare = clock + STARE_EVERY;
+    }
+  }
+  if (!stare) return;
+  const time = Math.min(stare.hot ? PLATES_TIME : Infinity, stare.look ? timeToKnow(stare.look, car, me.x, me.z) : Infinity);
+  stare.got += near ? dt / time : -dt / STARE_FADE;
+  if (stare.got >= 1 && w) {
+    const { look, hot } = stare;
+    stare = null;
+    // Not a new offence: the old ones are still to be paid
+    look?.fines.forEach(([kind, fine]) => fines.set(kind, fine));
+    if (hot) fines.set('theft', { text: 'Auto figuruje jako kradzione', amount: 2000, points: 0 });
+    startChase(KNOWN_STARS);
+    seenLook = lookOf(car);
+    pursue(w);
+    showCityNotice(look ? 'Patrol rozpoznał auto' : 'Tablice sprawdzone: auto kradzione');
+  } else if (stare.got <= 0) stare = null;
+  setPoliceView({ stare: stare ? Math.max(1, Math.round(stare.got * 20)) : 0 });
+}
+
 /** A few times a second: the limit here, and what the police sees of it */
 function watch(dt: number): void {
   lanes = me.driving && !isOnSite(me.x, me.z) ? lanesNear(me.x, me.z, me.y, 10) : [];
@@ -330,8 +404,10 @@ function watch(dt: number): void {
   const w = witness();
   if (stars) {
     if (w) { lastSeen = now; seenAt = trailFrom + trail.length - 1; if (!('unit' in w)) pursue(w); }
+    if (w && me.driving && me.object) seenLook = lookOf(me.object);
     setPoliceView({ seen: w !== null });
   }
+  stareAt(w, dt);
   if (!w || !me.driving) return;
   const over = kmh - limit;
   if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1);
@@ -340,11 +416,6 @@ function watch(dt: number): void {
   if (!me.object) return;
   if (leaksOil(me.object.id)) offence('oil', w);
   if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
-  // Bought on the used-car lot: now and then they run the plates of a car
-  if (isHot(me.object) && (w.d ?? Infinity) < PAPERS_SIGHT && now > (quiet.get('plates') ?? 0)) {
-    quiet.set('plates', now + PLATES_EVERY);
-    if (Math.random() < PLATES_CHANCE) offend('theft', w, { text: 'Auto figuruje jako kradzione', amount: 2000, points: 0 }, 2);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -646,6 +717,8 @@ function caught(): void {
   stars = stopping = 0;
   chased = false;
   fines.clear();
+  seenLook = null;
+  forgetAll();
   held = true;
   quiet.set('oil', now + CAR_PEACE);
   quiet.set('papers', now + CAR_PEACE);
@@ -662,9 +735,15 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
   if (unseen > patience) {
     addPoliceTotals({ escaped: 1 });
     if (chased) earn(stars * ESCAPE_PER_STAR, 'Ucieczka przed policją');
+    const last = stars > 1 && seenLook;
+    if (last) {
+      const at = trail[Math.max(0, Math.min(trail.length - 1, seenAt - trailFrom))] ?? me;
+      remember(last, at.x, at.z, Array.from(fines));
+      nextStare = Math.max(nextStare, performance.now() / 1000 + FIRST_STARE);
+    }
     dropChase();
     immuneUntil = now + 3;
-    showCityNotice('Zgubiłeś policję');
+    showCityNotice(last ? 'Zgubiłeś policję. Zapamiętali auto: zmień kolor w lakierni' : 'Zgubiłeś policję');
     return;
   }
   if (unseen < 1 && now > nextStar) { nextStar = now + 40; stars = Math.min(4, stars + 1); }
@@ -774,7 +853,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     const since = Math.min(0.5, now - nextLook + LOOK);
     nextLook = now + LOOK;
     if (!racing && !held) watch(since);
-    else setPoliceView({ limit: 0, speeding: false });
+    else { stare = null; setPoliceView({ limit: 0, speeding: false, stare: 0 }); }
   }
   if (held && (isArrestOver() || (!me.driving && !me.onFoot))) {
     held = false;
@@ -812,5 +891,5 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     const k = ((3.6 - d) / d) * Math.min(0.5, dt * 3);
     a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k;
   }));
-  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = { units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now), want: (n: number) => { stars = n; lastSeen = now; nextStar = now + 40; nextUnit = nextBlock = now; fines.set('red', OFFENCES.red); } };
+  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = { units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now), want: (n: number) => { stars = n; lastSeen = now; nextStar = now + 40; nextUnit = nextBlock = now; fines.set('red', OFFENCES.red); }, stareNow: () => { nextStare = 0; } };
 }

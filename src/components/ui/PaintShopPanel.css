@@ -40,6 +40,16 @@
   white-space: nowrap;
 }
 
+.paint-shop-wanted {
+  padding: 6px 8px;
+  border-left: 3px solid #facc15;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.14);
+  color: #fde68a;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .paint-shop-swatches {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
