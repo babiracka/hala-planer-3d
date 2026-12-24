@@ -107,6 +107,7 @@ import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { RaceMarker } from '../race/RaceMarker';
+import { StageScenery } from '../rally/StageScenery';
 import type { RaceStore } from '../race/RaceStore';
 import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
@@ -2817,6 +2818,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
         <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}
+      {raceStore && <StageScenery store={raceStore} />}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
