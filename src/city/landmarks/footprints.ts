@@ -1,4 +1,4 @@
-import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Ring, type TileBuilding } from '../tileFormat';
+import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Plate, type Rail, type Ring, type TileBuilding } from '../tileFormat';
 
 /**
  * Where landmark models stand: takes the plain blocks of the city tiles off their places and gives physics the
@@ -23,6 +23,9 @@ export interface Site {
   grounds?: ReadonlyArray<{ kind: number; ring: Ring; color?: number }>;
   /** No trees in here */
   clear?: Ring;
+  /** Floors and ramps above the ground, and what stops cars on them */
+  plates?: readonly Plate[];
+  rails?: readonly Rail[];
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
 }
@@ -86,6 +89,11 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       tile.buildings.push({ ground: w.y, drop: 1, kind: BUILDING.plain, flags: B_HIDDEN, variant: 0, height: w.height, minHeight: 0, roofHeight: 0, wall: 0, roof: 0, rings: w.rings.map(local) });
     }
     for (const p of s.passages ?? []) tile.passages.push({ half: p.half, pts: local(p.pts) });
+    const near = <T extends Plate | Rail>(list: readonly T[] | undefined, pad: number): T[] => (list ?? [])
+      .map((p) => ({ ...p, ax: p.ax - ox, az: p.az - oz, bx: p.bx - ox, bz: p.bz - oz }))
+      .filter((p) => Math.min(p.ax, p.bx) < half + pad && Math.max(p.ax, p.bx) > -half - pad && Math.min(p.az, p.bz) < half + pad && Math.max(p.az, p.bz) > -half - pad);
+    if (s.plates) (tile.plates ??= []).push(...near(s.plates, 12));
+    if (s.rails) (tile.rails ??= []).push(...near(s.rails, 1));
     for (const g of s.grounds ?? []) {
       const ring = crop(local(g.ring), half);
       if (ring.length >= 6) tile.areas.push({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });

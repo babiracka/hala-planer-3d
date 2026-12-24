@@ -106,7 +106,15 @@ export interface CityTile {
   trees: Ring;
   /** Also listed by a neighbouring tile that the bump reaches into */
   bumps: TileBump[];
+  /** Floors, ramps and railings of landmarks: for physics only, never in the file */
+  plates?: Plate[];
+  rails?: Rail[];
 }
+
+/** Stretch of a floor or ramp one can drive on: from a to b, heights at both ends, half of its width. Its ends are round */
+export interface Plate { ax: number; az: number; bx: number; bz: number; ya: number; yb: number; half: number }
+/** Wall between two heights: passed under below `lo` and over above `hi` */
+export interface Rail { ax: number; az: number; bx: number; bz: number; lo: number; hi: number }
 
 // Optional sections after the trees, each with a mark of its own; older tiles end before them
 const PHOTO = 0x4850; // "PH"

@@ -1447,6 +1447,12 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d) + (d.kind >= LINE.path && d.kind <= LINE.cycleway ? DECK_FOOT : 0));
     paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
   }
+  // Floors of car parks: their model draws them
+  for (const p of tile.plates ?? []) {
+    deckList.push(p.ax, p.az, p.bx, p.bz, p.ya, p.yb, p.half, R_ASPHALT);
+    paintLine(raster, [p.ax, p.az, p.bx, p.bz], p.half + 1, R_DECK, 'or');
+  }
+  for (const r of tile.rails ?? []) wall(r.ax, r.az, r.bx, r.bz, r.lo, r.hi);
   const decks = new Float32Array(deckList);
   const deckGrid = bucket(decks, DECK_SIZE, (i) => decks[i + 6] + 1);
   const cellOf = (v: number) => Math.max(0, Math.min(WALL_CELLS - 1, Math.floor((v + HALF) / WALL_CELL)));

@@ -1,5 +1,7 @@
 import { applySites, box, inside, type Site } from './footprints';
 import type { CityTile } from '../tileFormat';
+import { garageSite, TEST_GARAGE } from './garage';
+import { DRUMS, MALLS } from './mallPlans';
 import type { LandmarkId } from './model';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
@@ -128,6 +130,13 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
   { id: 'krucza', x: -6950, z: 4208, site: { within: [-6956, 4234, -6966.6, 4186.6, -6943.4, 4181.8, -6933.4, 4229.2] } },
   { id: 'inzynierska', x: -6961, z: 6005, site: { within: [-6962.4, 5976.6, -6948.8, 5979.2, -6959.7, 6033.6, -6973.3, 6031] } },
   { id: 'karmelkowa', x: -4105, z: 7230, site: { within: [-4118.8, 7236, -4099.8, 7210.2, -4087.4, 7219.2, -4110.4, 7250.9, -4123, 7241.6] } },
+  { id: 'wroclavia', x: -7287, z: 2843, site: { within: joined([grown(MALLS.wroclavia, 1), ...DRUMS.wroclavia.map(([x, z, r]) => square(x, z, r + 1))]), closed: true } },
+  { id: 'magnolia', x: -9658, z: 6098, site: { within: grown(MALLS.magnolia, 1), closed: true } },
+  { id: 'pasaz', x: -9169, z: 1181, site: { within: grown(MALLS.pasaz, 1), closed: true } },
+  // The hotel next door stays
+  { id: 'dominikanska', x: -8645, z: 2500, site: { within: grown(MALLS.dominikanska, 1), keep: [[-8678, 2551, 5], [-8669, 2540, 5], [-8675, 2580, 6]], closed: true } },
+  { id: 'korona', x: -12545, z: -649, site: { within: grown(MALLS.korona, 1), closed: true } },
+  ...(import.meta.env?.DEV ? [{ id: 'garageTest' as const, x: TEST_GARAGE.x, z: TEST_GARAGE.z, site: garageSite(TEST_GARAGE) }] : []),
 ];
 
 const SITES = LANDMARKS.map((l) => l.site);
@@ -135,8 +144,8 @@ const SITES = LANDMARKS.map((l) => l.site);
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, SITES);
 
-/** In or right in front of a gateway through a landmark, or in the steel of one: no place for a street lamp of the map */
-export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
+/** In or right in front of a gateway through a landmark, in the steel of one or in a car park: no place for a street lamp of the map */
+export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || SITES.some((s) => (s.plates && inside(x, z, s.within)) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));
 
 /** On the grounds of a landmark, which has its own things standing about */
 export const isLandmark = (x: number, z: number): boolean => SITES.some((s) => inside(x, z, s.within));
