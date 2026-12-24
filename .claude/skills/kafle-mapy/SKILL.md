@@ -16,9 +16,9 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 ## Kolejność dla Wrocławia
 
 1. `osm-extract.mjs`
-2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, na końcu `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych)
+2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, dalej `lift-redzin.mjs` (niweleta i rozstaw jezdni A8 na Moście Rędzińskim), `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych) i na końcu `clear-streets.mjs` (cofa narożniki domów i usuwa drzewa z jezdni, dodaje bramy ulicom na nasypach)
 3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`
-4. `build-lamps.mjs`, potem `check-lamps.mjs`
+4. `build-lamps.mjs`, `lift-redzin.mjs --lamps` (latarnie na Moście Rędzińskim), potem `check-lamps.mjs`
 5. `build-signals.mjs`, potem `check-signals.mjs`
 6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`
 7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
@@ -30,7 +30,7 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Bez wejść (OSM, GUGiK)
 
-- Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, potem `build-traffic.mjs` i `build-transit.mjs` (te dwa czytają tylko kafle).
+- Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, a domy i drzewa na jezdni `clear-streets.mjs` (każdy region osobno; drugie uruchomienie nic nie zmienia), potem `build-traffic.mjs` i `build-transit.mjs` (te dwa czytają tylko kafle).
 - Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
 
 ## Inne regiony

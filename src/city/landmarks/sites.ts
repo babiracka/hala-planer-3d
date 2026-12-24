@@ -8,6 +8,7 @@ import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
+import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
 
@@ -32,6 +33,10 @@ const parked = (p: CarPark, walls: Ring[], height: number, level: { x: number; z
     taken: [...p.floors.map((f) => f.ring), ...rampRings(p), ...p.gaps.filter((g) => g.y === 0).map((g) => arc(g.x, g.z, 17, 0, 330, 11))], level: { ...level, fade: 22, y: p.ground },
   };
 };
+
+/** Rectangle on the Rędzin Bridge: along it and across */
+const redzin = (s0: number, s1: number, t0: number, t1: number): Ring => [...redzinAt(s0, t0), ...redzinAt(s1, t0), ...redzinAt(s1, t1), ...redzinAt(s0, t1)];
+const redzinBays = (from: number, to: number): number[] => Array.from({ length: Math.floor((to - from) / REDZIN.bay) }, (_, i) => from + (i + 1) * REDZIN.bay);
 
 export const LANDMARKS: readonly LandmarkPlace[] = [
   {
@@ -113,6 +118,21 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     id: 'grunwaldzki', x: (BRIDGE.from[0] + BRIDGE.to[0]) / 2, z: (BRIDGE.from[1] + BRIDGE.to[1]) / 2,
     // The hidden piers of the map go on stopping cars, everything above the deck is out of their way
     site: { within: box(-8838, 1580, -8755, 1708), solid: bridgeAnchors().map((r) => ({ rings: [r], y: BRIDGE.deck, height: 1.4 })) },
+  },
+  {
+    id: 'redzinski', x: REDZIN.x, z: REDZIN.z, tall: { from: 34, reach: 5500 },
+    site: {
+      // The map has the pylon as a house across the motorway
+      within: redzin(-8, 8, -29, 29), open: true,
+      solid: [
+        ...[-1, 1].map((e) => ({ rings: [redzin(-3.6, 3.6, e * 13.2, e * 21.4)], y: REDZIN.ground, height: 8 })),
+        ...REDZIN.piers.flatMap((s) => [-1, 1].map((e) => ({ rings: [redzin(s - 1, s + 1, e * (REDZIN.lane - 3), e * (REDZIN.lane + 3))], y: REDZIN.ground, height: 8 }))),
+      ],
+      spans: [{
+        within: redzin(REDZIN.north, REDZIN.south, -70, 70), x: REDZIN.x, z: REDZIN.z, ux: REDZIN.ux, uz: REDZIN.uz,
+        at: [...redzinBays(REDZIN.piers[3], REDZIN.south - 20), ...redzinBays(-REDZIN.piers[0], -REDZIN.north - 20).map((s) => -s)],
+      }],
+    },
   },
   {
     id: 'sedesowce', x: SEDESOWCE.x, z: SEDESOWCE.z, tall: { from: 18, reach: 3200 },

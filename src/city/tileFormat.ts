@@ -117,7 +117,11 @@ export interface CityTile {
   bays?: number[];
   /** Where nobody else parks because of them */
   taken?: Ring[];
+  spans?: Span[];
 }
+
+/** Bridges in here have piers only at these distances (m) from a point along a direction */
+export interface Span { within: Ring; x: number; z: number; ux: number; uz: number; at: readonly number[] }
 
 /** Stretch of a floor or ramp one can drive on: from a to b, heights at both ends, half of its width. Its ends are round */
 export interface Plate { ax: number; az: number; bx: number; bz: number; ya: number; yb: number; half: number }
