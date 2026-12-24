@@ -108,6 +108,7 @@ import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
 import { ChameleonGoals } from '../chameleon/ChameleonGoals';
 import { isRoundHeld, roundBump } from '../chameleon/round';
+import { isRoundCar } from '../chameleon/rules';
 import { RaceMarker } from '../race/RaceMarker';
 import type { RaceStore } from '../race/RaceStore';
 import { ChatBubbles } from './ChatBubbles';
@@ -1716,7 +1717,8 @@ const WalkthroughController: React.FC<{
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
-      if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
+      if (isRoundCar(drivenId)) { /* gone with its round: never the car we left somewhere */ }
+      else if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
