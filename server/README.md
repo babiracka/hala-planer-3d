@@ -90,7 +90,7 @@ pokoje bez serwera.
 | 8 | rajdy: starty co 15 s, międzyczasy i kary w zasadach wyścigów |
 | 9 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
 | 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
-| 11 | zajęte przez tryb Kameleon |
+| 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
 | 12 | auta ze stodół: starszy serwer gubi pole `barn`, więc wrak stałby się zwykłym autem |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też

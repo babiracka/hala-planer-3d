@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { NotebookPen, Wrench } from 'lucide-react';
+import { isInRound, useChameleonView } from '../chameleon/round';
 import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { CATALOG, HALL, type SceneObject } from '../types';
@@ -12,7 +13,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { POZNAN_RETURN_SPOTS } from '../utils/poznanTravel';
 import { isTrailerStill, rig, trailerPoint, trailerType, wrapAngle, type Pose2D, type TrailerPatch } from '../utils/trailer';
 import { isUiModalOpen } from '../utils/uiModal';
-import { setBarnNear } from './barnKey';
+import { setBarnNear, setNotebook as linkNotebook } from './barnKey';
 import { CluePanel } from './CluePanel';
 import { announce, onOwnFound, tellFound, tellWinch } from './net';
 import { getOut, ownOut, takeOffHood, updateOut } from './out';
@@ -72,7 +73,10 @@ function homeSpot(objects: readonly SceneObject[], self: string): Pose2D {
 
 /** Cars in barns: the clues, the find, the way home and the rebuild */
 export const BarnHud: React.FC<Props> = (props) => {
-  const { active, touch, editObjects, onTrailer, showToast } = props;
+  const { touch, editObjects, onTrailer, showToast } = props;
+  useChameleonView();
+  // In a round of "Kameleon" one looks for something else
+  const active = props.active && !isInRound();
   const pad = usePadHints();
   const barns = useBarns();
   const clues = useClueCount();
@@ -190,6 +194,10 @@ export const BarnHud: React.FC<Props> = (props) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active]);
+  useEffect(() => {
+    linkNotebook(active ? () => setNotebook(true) : null);
+    return () => linkNotebook(null);
+  }, [active]);
   const usable = active && deed !== null && deed.do !== 'none';
   useEffect(() => { setBarnNear(usable); return () => setBarnNear(false); }, [usable]);
 
@@ -210,10 +218,10 @@ export const BarnHud: React.FC<Props> = (props) => {
           {!touch && <kbd>{pad ? '✚→' : '7'}</kbd>}
         </button>
       ))}
-      {!notebook && !patient && (touch || fresh) && (
-        <button type="button" className={`barn-note ${fresh ? 'fresh' : ''}`} aria-label="Wskazówki: auta w stodołach" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
+      {!notebook && !patient && fresh && (
+        <button type="button" className="barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
           <NotebookPen size={17} />
-          {fresh && <span>Nowa wskazówka</span>}
+          <span>Nowa wskazówka</span>
           {!touch && <kbd>{pad ? '✚←' : '7'}</kbd>}
         </button>
       )}

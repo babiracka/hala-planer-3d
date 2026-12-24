@@ -45,19 +45,37 @@ interface ExteriorYardProps {
   onBackgroundClick: () => void;
 }
 
-/** Instanced layered deciduous trees & bushes: renders every site tree in just 3 GPU draw calls */
+const CROWN_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
+const CROWN_MATERIAL = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
+
+/** Side of the squares the crowns are grouped by (m) */
+const GROVE = 90;
+
+/**
+ * Instanced layered deciduous trees & bushes. The crowns are nearly all of their triangles, so they come in groves:
+ * those out of view, or out of the sun's shadow map, are skipped. Trunks and contact shadows are one draw call each.
+ */
 const InstancedYardTrees: React.FC<{
   trees: Array<{ pos: [number, number, number]; scale: number; shade: string }>;
 }> = React.memo(({ trees }) => {
   const shadowRef = useRef<THREE.InstancedMesh>(null);
   const trunkRef = useRef<THREE.InstancedMesh>(null);
-  const canopyRef = useRef<THREE.InstancedMesh>(null);
+  const canopyRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const groves = useMemo(() => {
+    const byCell = new Map<string, typeof trees>();
+    for (const t of trees) {
+      const key = `${Math.floor(t.pos[0] / GROVE)},${Math.floor(t.pos[2] / GROVE)}`;
+      const list = byCell.get(key);
+      if (list) list.push(t);
+      else byCell.set(key, [t]);
+    }
+    return [...byCell.values()];
+  }, [trees]);
 
   useEffect(() => {
     const shadow = shadowRef.current;
     const trunk = trunkRef.current;
-    const canopy = canopyRef.current;
-    if (!shadow || !trunk || !canopy) return;
+    if (!shadow || !trunk) return;
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
@@ -78,7 +96,11 @@ const InstancedYardTrees: React.FC<{
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       trunk.setMatrixAt(i, dummy.matrix);
+    });
 
+    const plant = (canopy: THREE.InstancedMesh, t: (typeof trees)[number], i: number) => {
+      const [x, y, z] = t.pos;
+      const s = t.scale;
       const lobes: Array<[number, number, number, number, string]> = [
         [0, 3.65, 0, 1.55, t.shade],
         [0.85, 3.15, 0.5, 1.05, '#4b7b3f'],
@@ -93,13 +115,19 @@ const InstancedYardTrees: React.FC<{
         canopy.setMatrixAt(i * 4 + li, dummy.matrix);
         canopy.setColorAt(i * 4 + li, color.set(hex));
       });
+    };
+    groves.forEach((grove, g) => {
+      const canopy = canopyRefs.current[g];
+      if (!canopy) return;
+      grove.forEach((t, i) => plant(canopy, t, i));
+      canopy.instanceMatrix.needsUpdate = true;
+      if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+      canopy.computeBoundingSphere();
     });
 
     shadow.instanceMatrix.needsUpdate = true;
     trunk.instanceMatrix.needsUpdate = true;
-    canopy.instanceMatrix.needsUpdate = true;
-    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
-  }, [trees]);
+  }, [trees, groves]);
 
   return (
     <group>
@@ -111,10 +139,15 @@ const InstancedYardTrees: React.FC<{
         <cylinderGeometry args={[0.15, 0.25, 2.75, 6]} />
         <meshStandardMaterial color="#59422e" roughness={0.95} />
       </instancedMesh>
-      <instancedMesh ref={canopyRef} args={[undefined, undefined, trees.length * 4]} castShadow receiveShadow>
-        <icosahedronGeometry args={[1.0, 1]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.88} />
-      </instancedMesh>
+      {groves.map((grove, g) => (
+        <instancedMesh
+          key={g}
+          ref={(m) => { canopyRefs.current[g] = m; }}
+          args={[CROWN_GEOMETRY, CROWN_MATERIAL, grove.length * 4]}
+          castShadow
+          receiveShadow
+        />
+      ))}
     </group>
   );
 });

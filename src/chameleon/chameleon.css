@@ -1,0 +1,12 @@
+.chameleon { border-top-color: #4ade80; }
+.chameleon.hiding { border-top-color: #a78bfa; }
+.chameleon kbd { font: inherit; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #11182733; border: 1px solid currentColor; }
+.chameleon time { font-weight: 700; font-size: 16px; }
+.chameleon p svg { vertical-align: -2px; }
+.chameleon-bad { color: #fca5a5; }
+.chameleon-goals { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.race-card .chameleon-goals button { width: 100%; justify-content: flex-start; text-align: left; }
+.race-card .chameleon-goals button:disabled { opacity: 1; color: #6ee7b7; }
+.chameleon-goals small { color: #cbd5e1; }
+/* One card in that corner at a time */
+.viewport-wrap:has(.chameleon) .race-hud:not(.chameleon), .viewport-wrap:has(.chameleon) > .f1-tower { display: none; }

@@ -1,5 +1,5 @@
 import type { Guidance } from './navigation';
-import type { Position } from './roads';
+import type { Position, Turn } from './roads';
 
 const color = '#ff60d2';
 
@@ -53,5 +53,58 @@ export function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, r: 
   ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
   ctx.fillStyle = '#fff';
   ctx.fill();
+  ctx.restore();
+}
+
+/** Sign of a turn, white, in a square of `size` around x, y */
+export function drawTurn(ctx: CanvasRenderingContext2D, turn: Turn, x: number, y: number, size: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 20, size / 20);
+  // Drawn as going right
+  if (turn.kind === 'left' || turn.kind === 'keep-left' || turn.kind === 'back') ctx.scale(-1, 1);
+  ctx.strokeStyle = ctx.fillStyle = '#fff';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const head = (hx: number, hy: number, angle: number) => {
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(4.5, 1.5);
+    ctx.lineTo(-4.5, 1.5);
+    ctx.fill();
+    ctx.restore();
+  };
+  ctx.beginPath();
+  if (turn.kind === 'ring') {
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = 'bold 10px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(turn.exit ?? ''), 0, 0.5);
+  } else if (turn.kind === 'back') {
+    ctx.moveTo(-5, 8);
+    ctx.lineTo(-5, -2);
+    ctx.arc(0, -2, 5, Math.PI, 0);
+    ctx.lineTo(5, 3);
+    ctx.stroke();
+    head(5, 4, Math.PI);
+  } else if (turn.kind === 'left' || turn.kind === 'right' || turn.kind === 'leave') {
+    ctx.moveTo(-5, 8);
+    ctx.lineTo(-5, 0);
+    ctx.quadraticCurveTo(-5, -3, -2, -3);
+    ctx.lineTo(3, -3);
+    ctx.stroke();
+    head(4, -3, Math.PI / 2);
+  } else {
+    ctx.moveTo(-3, 8);
+    ctx.lineTo(-3, 3);
+    ctx.lineTo(2, -3);
+    ctx.stroke();
+    head(3, -4, 0.7);
+  }
   ctx.restore();
 }

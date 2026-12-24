@@ -1,6 +1,7 @@
 import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { isBarnNear } from '../barn/barnKey';
+import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
 import { ghostPadKey } from '../ghost/ghostStore';
@@ -41,6 +42,7 @@ const RT = 7;
 const VIEW = 8;
 const MENU = 9;
 const L3 = 10;
+const R3 = 11;
 const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
@@ -177,6 +179,8 @@ function releaseAll(): void {
 
 /** What a button does right now: a key to press, or null when it has been dealt with here */
 function keyFor(b: number, c: PadContext): string | null {
+  // The phone, out of the pocket and back into it
+  if (b === R3) return c.walkthrough ? 'Tab' : null;
   if (isUiModalOpen()) {
     switch (b) {
       case A: return 'Enter';
@@ -225,6 +229,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && getChameleonKey()) return getChameleonKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && isBarnNear()) return 'Digit7';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
@@ -272,6 +277,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case UP: return 'KeyB';
     case LEFT: return 'Digit7'; // clues of the barns
     case RIGHT:
+      if (getChameleonKey()) return getChameleonKey();
       if (getMovingView().action?.near) return 'Digit5';
       if (isBarnNear()) return 'Digit7';
       return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);

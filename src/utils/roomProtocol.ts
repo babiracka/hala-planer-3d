@@ -18,7 +18,8 @@
  * 7: the road from Wrocław to Góry Sowie and more roads there (bounds of the world).
  * 8: rally stages (staggered start, splits, penalties). 9: the same for crews with a co-driver.
  * 10: rallies of several stages with a service.
- * 11: taken by "Kameleon" (PR 150). 12: cars found in barns, an older server would strip that off them and they would drive.
+ * 11: rounds of "Kameleon" (src/chameleon/engine.ts), the server is their referee too.
+ * 12: cars found in barns, an older server would strip that off them and they would drive.
  */
 export const ROOM_PROTO = 12;
 

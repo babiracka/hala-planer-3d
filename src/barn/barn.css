@@ -25,7 +25,8 @@
 
 .barn-note {
   position: absolute;
-  top: 250px;
+  /* Above the phone (phone/phone.css) */
+  top: calc(45% - 104px);
   left: 12px;
   z-index: 44;
   display: flex;
@@ -37,14 +38,13 @@
   padding: 0 12px;
   border: 0;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.8);
-  color: #f1dcb8;
+  background: #8a4b1f;
+  color: #fff;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
-.barn-note.fresh { background: #8a4b1f; color: #fff; }
 
 /* On top of .order-panel (economy/money.css) */
 .barn-panel { position: relative; }
@@ -74,7 +74,7 @@
 
 @media (pointer: coarse) {
   .barn-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
-  .barn-note { z-index: 60; top: calc(max(10px, env(safe-area-inset-top)) + 100px); right: max(12px, env(safe-area-inset-right)); }
+  .barn-note { z-index: 60; left: max(12px, env(safe-area-inset-left)); }
 }
 @media (max-height: 480px) {
   .barn-panel img { max-height: 46vh; }

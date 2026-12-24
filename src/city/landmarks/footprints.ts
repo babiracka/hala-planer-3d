@@ -1,4 +1,4 @@
-import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Plate, type Rail, type Ring, type TileBuilding } from '../tileFormat';
+import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Plate, type Rail, type Ring, type Span, type TileBuilding } from '../tileFormat';
 
 /**
  * Where landmark models stand: takes the plain blocks of the city tiles off their places and gives physics the
@@ -32,6 +32,8 @@ export interface Site {
   park?: () => { plates: Plate[]; rails: Rail[]; bays: number[] };
   /** No bridges, parked cars or street lamps of the map in here: the model has its own */
   taken?: readonly Ring[];
+  /** Bridges with piers of their own: where the map may put any under them */
+  spans?: readonly Span[];
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
 }
@@ -95,6 +97,7 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       const [a, b, c, d] = bounds(r);
       if (c > ox - half && a < ox + half && d > oz - half && b < oz + half) (tile.taken ??= []).push(local(r));
     }
+    for (const q of s.spans ?? []) (tile.spans ??= []).push({ ...q, within: local(q.within), x: q.x - ox, z: q.z - oz });
     for (const w of s.solid ?? []) {
       const [a, b, c, d] = bounds(w.rings[0]);
       if (c < ox - half || a > ox + half || d < oz - half || b > oz + half) continue;

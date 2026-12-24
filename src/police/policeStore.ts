@@ -19,6 +19,8 @@ export interface PoliceView {
   /** How far we are from having shaken them off, and from being stopped (0-20, steps of 5 %) */
   away: number;
   stop: number;
+  /** How well a patrol has already made out our wanted car (1-20), 0 = nobody looks */
+  stare: number;
   /** Speed limit here (km/h), 0 = unknown or not driving */
   limit: number;
   speeding: boolean;
@@ -37,7 +39,7 @@ export interface PoliceView {
   flash: number;
 }
 
-const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', seized: 0, card: null, flash: 0 };
+const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, stare: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', seized: 0, card: null, flash: 0 };
 let view = EMPTY;
 const listeners = new Set<() => void>();
 
