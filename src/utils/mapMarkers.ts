@@ -209,6 +209,16 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.rect(-0.45, -0.11, 0.6, 0.61);
     ctx.rect(0.15, 0.2, 0.2, 0.12);
     ctx.rect(0.33, -0.3, 0.12, 0.62);
+  } else if (icon === 'casino') {
+    // A spade
+    ctx.moveTo(0, -0.62);
+    ctx.bezierCurveTo(0.15, -0.3, 0.55, -0.12, 0.55, 0.15);
+    ctx.bezierCurveTo(0.55, 0.42, 0.2, 0.46, 0.07, 0.2);
+    ctx.lineTo(0.2, 0.58);
+    ctx.lineTo(-0.2, 0.58);
+    ctx.lineTo(-0.07, 0.2);
+    ctx.bezierCurveTo(-0.2, 0.46, -0.55, 0.42, -0.55, 0.15);
+    ctx.bezierCurveTo(-0.55, -0.12, -0.15, -0.3, 0, -0.62);
   } else if (icon === 'radar') {
     // A camera on its post
     ctx.rect(-0.45, -0.5, 0.9, 0.56);

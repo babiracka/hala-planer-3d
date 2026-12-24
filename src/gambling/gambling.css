@@ -1,0 +1,127 @@
+.gamble-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: rgba(8, 3, 6, 0.62);
+}
+.gamble-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  border-radius: 16px;
+  background: #2a0f1c;
+  color: #f3dfe6;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.gamble-panel button { border: 0; font: inherit; color: inherit; cursor: pointer; }
+.gamble-panel button:disabled { cursor: default; }
+.gamble-panel button:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+
+.gamble-panel header { display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 18px; }
+.gamble-panel h2 { flex: 1; min-width: 0; margin: 0; color: #fff; font-size: 18px; }
+.gamble-cash { display: flex; align-items: center; gap: 6px; color: #6ee7a0; font-size: 17px; font-weight: 800; white-space: nowrap; }
+.gamble-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: none; }
+
+.gamble-panel nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 16px 12px; }
+.gamble-panel nav button { min-height: 42px; border-radius: 10px; background: #431a2e; font-weight: 700; }
+.gamble-panel nav button[aria-pressed='true'] { background: #f3dfe6; color: #2a0f1c; }
+
+.gamble-table { display: grid; gap: 12px; padding: 18px 16px; background: #0c4a35; color: #e7f5ee; }
+.gamble-result { margin: 0; min-height: 26px; font-size: 17px; font-weight: 700; text-align: center; }
+.gamble-result.win { color: #ffd166; }
+.gamble-result.lose { color: #ffb4b4; }
+.gamble-row { display: flex; gap: 8px; }
+.gamble-row button { flex: 1; }
+.gamble-panel .gamble-main { min-height: 48px; border-radius: 12px; background: #ffc53d; color: #2a1a00; font-size: 16px; font-weight: 800; }
+.gamble-panel .gamble-main:disabled { background: #2b6450; color: #b8d6ca; }
+.gamble-panel .gamble-side { min-height: 48px; border-radius: 12px; background: #17664a; color: #fff; font-weight: 700; }
+.gamble-panel .gamble-side:disabled { color: #8fbcaa; }
+
+.gamble-panel footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 14px; }
+.gamble-panel footer p { width: 100%; margin: 2px 0 0; color: #cfa9b8; font-size: 13px; }
+.gamble-panel .gamble-chip {
+  width: 50px;
+  height: 50px;
+  border: 4px dashed #f3dfe6;
+  border-radius: 50%;
+  background: #7c2d5e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.gamble-panel .gamble-chip[aria-pressed='true'] { border-style: solid; border-color: #ffc53d; background: #ffc53d; color: #2a1a00; }
+
+.slots-reels { display: flex; justify-content: center; gap: 10px; }
+.slots-reels span {
+  display: grid;
+  place-items: center;
+  width: min(112px, 27vw);
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: #fffaf0;
+  font-size: min(64px, 15vw);
+}
+.slots-reels .spin { filter: blur(2px); }
+.slots-pays { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
+
+.wheel { position: relative; height: 56px; overflow: hidden; border-radius: 10px; background: #06281d; }
+.wheel::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: #ffd166; }
+.wheel div { position: absolute; left: 50%; display: flex; will-change: transform; }
+.wheel .moving { transition: transform 3.2s cubic-bezier(0.12, 0.7, 0.15, 1); }
+.wheel span { display: grid; flex: none; place-items: center; width: 52px; height: 56px; color: #fff; font-size: 19px; font-weight: 800; }
+.gamble-table .red { background: #c4213b; }
+.gamble-table .black { background: #17181c; }
+.gamble-table .zero { background: #16875c; }
+.gamble-table .plain { background: #17664a; }
+
+.roulette-board { display: grid; grid-template-columns: 38px 1fr; gap: 4px; }
+.roulette-numbers { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.roulette-outside { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.roulette-outside button { grid-column: span 3; }
+.roulette-outside button:nth-child(-n + 3) { grid-column: span 4; }
+.roulette-board button,
+.roulette-outside button { position: relative; min-width: 0; min-height: 40px; padding: 0; border-radius: 6px; color: #fff; font-weight: 700; }
+.gamble-table button.hit { box-shadow: 0 0 0 3px #ffd166; }
+.gamble-table button i {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  min-width: 22px;
+  padding: 2px 4px;
+  border-radius: 10px;
+  background: #ffc53d;
+  color: #2a1a00;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.cards { display: grid; gap: 6px; }
+.cards > div { display: flex; flex-wrap: wrap; gap: 8px; min-height: 84px; }
+.cards-who strong { margin-left: 8px; color: #fff; font-size: 17px; }
+.card { display: grid; place-content: center; justify-items: center; width: 60px; height: 84px; border-radius: 8px; background: #fffaf0; color: #17181c; font-size: 24px; font-weight: 800; line-height: 1; }
+.card small { font-size: 22px; }
+.gamble-table .card.red { background: #fffaf0; color: #c4213b; }
+.card.back { background: repeating-linear-gradient(45deg, #7c2d5e 0 6px, #5c1f45 6px 12px); }
+.card.empty { border: 2px dashed #3d8a6d; background: none; }
+
+@media (max-width: 520px) {
+  /* Upright, twelve in a row would be too narrow for a finger */
+  .roulette-numbers { grid-template-columns: repeat(6, 1fr); }
+  .roulette-numbers button { order: var(--n); }
+  .roulette-outside button { font-size: 12px; }
+  .gamble-panel footer { justify-content: space-between; gap: 6px; }
+  .gamble-panel footer > span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel .moving { transition: none; }
+  .slots-reels .spin { filter: none; }
+}
