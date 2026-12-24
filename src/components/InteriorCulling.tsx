@@ -58,24 +58,64 @@ function hitsBox(
   return boxHi > lo && boxLo < hi;
 }
 
+/** Slack on foot, where the camera is the only eye */
+const WALK_MARGIN = 0.15;
+
+/**
+ * The same test for a camera inside the hall: the partitions reach the ceiling, so another bay is seen only
+ * through their corridor gaps. Works with distances along X towards the box, whichever way it lies.
+ */
+function seenFromInside(cx: number, cz: number, x0: number, x1: number, z0: number, z1: number, margin: number): boolean {
+  if (x0 <= cx && x1 >= cx) return true;
+  const ahead = x0 > cx;
+  const near = ahead ? x0 - cx : cx - x1;
+  const far = ahead ? x1 - cx : cx - x0;
+  let lo = -Infinity;
+  let hi = Infinity;
+  const n = HALL.PARTITIONS.length;
+  for (let i = 0; i < n; i++) {
+    const p = HALL.PARTITIONS[ahead ? i : n - 1 - i];
+    const wall = ahead ? p.xMin - cx : cx - p.xMax;
+    if (wall <= 0) continue; // behind the camera, or it stands in this gap
+    if (wall >= far) break;
+    // The part of the box in front of this partition
+    if (near < wall && hitsRange(cz, lo, hi, near, wall, z0, z1, margin)) return true;
+    lo = Math.max(lo, (HALL.CORRIDOR_Z_MIN - margin - cz) / wall);
+    hi = Math.min(hi, (HALL.CORRIDOR_Z_MAX + margin - cz) / wall);
+    if (lo >= hi) return false;
+  }
+  return hitsRange(cz, lo, hi, near, far, z0, z1, margin);
+}
+
+function hitsRange(cz: number, lo: number, hi: number, near: number, far: number, z0: number, z1: number, margin: number): boolean {
+  const a = z0 - margin - cz;
+  const b = z1 + margin - cz;
+  return Math.max(b / near, b / far) > lo && Math.min(a / near, a / far) < hi;
+}
+
 interface CullEntry {
   box: THREE.Box3;
   x: number;
   z: number;
-  /** Toggling a group with a light inside would change the light count and recompile every material */
-  hasLight: boolean;
+  /**
+   * Never hidden: toggling a group with a light inside would change the light count and recompile every material,
+   * and the nickname above a player's car shows through walls
+   */
+  keep: boolean;
 }
 
 /**
  * Skips parked cars, furniture and interior walls while the player is outside and they are hidden
- * behind the hall's solid walls. The frustum alone cannot tell: from the yard all of it was still
+ * behind the hall's solid walls, and those in the other bays while the player is inside. The frustum alone cannot tell: from the yard all of it was still
  * drawn in the main pass, the mirrors and the shadow map. Only active in walkthrough / driving;
  * the planning views look into the hall from above.
  */
 export const InteriorCulling: React.FC<{
   cameraMode: CameraMode;
+  /** In a car: its mirrors look from up to ~1 m beside the camera */
+  inCar: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
-}> = ({ cameraMode, carGroupRefs }) => {
+}> = ({ cameraMode, inCar, carGroupRefs }) => {
   const scene = useThree((s) => s.scene);
   const entriesRef = useRef(new WeakMap<THREE.Object3D, CullEntry>());
   const hiddenRef = useRef(new Set<THREE.Object3D>());
@@ -106,6 +146,11 @@ export const InteriorCulling: React.FC<{
         cx > HALL.LENGTH + WALL_CLEARANCE ||
         cz < -WALL_CLEARANCE ||
         cz > HALL.WIDTH + WALL_CLEARANCE);
+    const inside =
+      !photo.active && camera.position.y < HALL.HEIGHT && cx > 0 && cx < HALL.LENGTH && cz > 0 && cz < HALL.WIDTH;
+    const margin = inCar ? MARGIN : WALK_MARGIN;
+    const seen = (x0: number, x1: number, z0: number, z1: number) =>
+      inside ? seenFromInside(cx, cz, x0, x1, z0, z1, margin) : seenFromOutside(cx, cz, x0, x1, z0, z1);
     let changed = false;
     const apply = (o: THREE.Object3D, hide: boolean) => {
       if (hide === hidden.has(o)) return;
@@ -119,7 +164,7 @@ export const InteriorCulling: React.FC<{
       changed = true;
     };
 
-    if (!outside) {
+    if (!outside && !inside) {
       if (hidden.size > 0) hidden.forEach((o) => apply(o, false));
     } else {
       if (!interiorRef.current?.parent) {
@@ -127,7 +172,7 @@ export const InteriorCulling: React.FC<{
       }
       const interior = interiorRef.current;
       if (interior) {
-        apply(interior, !seenFromOutside(cx, cz, 0, HALL.LENGTH, 0, HALL.WIDTH));
+        apply(interior, !inside && !seenFromOutside(cx, cz, 0, HALL.LENGTH, 0, HALL.WIDTH));
       }
       // Pan Janek is a ~40k triangle skinned mesh that is never frustum culled
       if (!mechanicRef.current?.parent) {
@@ -140,7 +185,7 @@ export const InteriorCulling: React.FC<{
         while (holder.parent && holder.parent !== scene) holder = holder.parent;
         const { x, z } = holder.position;
         const inHall = x > 1 && x < HALL.LENGTH - 1 && z > 1 && z < HALL.WIDTH - 1;
-        apply(mechanic, inHall && !seenFromOutside(cx, cz, x - 1, x + 1, z - 1, z + 1));
+        apply(mechanic, inHall && !seen(x - 1, x + 1, z - 1, z + 1));
       }
       // Every scene object is a direct child of the same parent as the cars
       let root: THREE.Object3D | null = null;
@@ -157,7 +202,7 @@ export const InteriorCulling: React.FC<{
           let e = entriesRef.current.get(o);
           const stale = !e || e.x !== o.position.x || e.z !== o.position.z;
           if (!e) {
-            e = { box: new THREE.Box3(), x: 0, z: 0, hasLight: false };
+            e = { box: new THREE.Box3(), x: 0, z: 0, keep: false };
             entriesRef.current.set(o, e);
           }
           if (stale || i === cursorRef.current) {
@@ -165,15 +210,15 @@ export const InteriorCulling: React.FC<{
             e.z = o.position.z;
             e.box.setFromObject(o);
             const entry = e;
-            entry.hasLight = false;
+            entry.keep = false;
             o.traverse((c) => {
-              if ((c as THREE.Light).isLight) entry.hasLight = true;
+              if ((c as THREE.Light).isLight || (c as THREE.Sprite).isSprite) entry.keep = true;
             });
           }
           const { min, max } = e.box;
           const inHall =
             !e.box.isEmpty() && min.x > 0 && max.x < HALL.LENGTH && min.z > 0 && max.z < HALL.WIDTH;
-          apply(o, inHall && !e.hasLight && !seenFromOutside(cx, cz, min.x, max.x, min.z, max.z));
+          apply(o, inHall && !e.keep && !seen(min.x, max.x, min.z, max.z));
         }
       }
     }

@@ -194,25 +194,46 @@ export function bodyKitPrice(kind: ObjectKind, t: BodyKitFields): number {
 export interface KitAero {
   frontDown: number;
   rearDown: number;
+  /** The part of it made under the car (lips, diffuser, skirts), which depends on the ride height */
+  frontUnder: number;
+  rearUnder: number;
   /** Multiplier of the car's air drag, 1 = stock */
   drag: number;
 }
 
+/** Parts that work with the air under the car */
+const UNDER_PARTS: readonly KitPartId[] = ['frontLip', 'rearLip', 'sideSkirts'];
+
 export function bodyKitAero(kind: ObjectKind, t: BodyKitFields): KitAero {
-  const out: KitAero = { frontDown: 0, rearDown: 0, drag: 1 };
+  const out: KitAero = { frontDown: 0, rearDown: 0, frontUnder: 0, rearUnder: 0, drag: 1 };
   for (const p of KIT_PARTS) {
     const v = p.variants[fittedVariant(kind, p, t)];
     out.frontDown += v.frontDown;
     out.rearDown += v.rearDown;
+    if (UNDER_PARTS.includes(p.id)) {
+      out.frontUnder += v.frontDown;
+      out.rearUnder += v.rearDown;
+    }
     out.drag += v.drag;
   }
   return out;
 }
 
 /** Top of the downforce curve (m/s): faster than this the grip gain stops growing */
-const DOWNFORCE_MAX_SPEED = 35;
+const DOWNFORCE_MAX_SPEED = 50;
 
-/** Grip multiplier of an axle at a speed; 1 for a car without aero parts */
+/** What the factory body of a sports car gives by itself, in the same units as the parts: [front, rear] */
+export const STOCK_DOWNFORCE: Partial<Record<ObjectKind, readonly [number, number]>> = {
+  audi_r8: [1.5e-5, 2e-5],
+  corvette_c6: [1e-5, 1.5e-5],
+  ferrari_512tr: [1e-5, 1.5e-5],
+  lamborghini_diablo_vt: [1e-5, 1.5e-5],
+  porsche_911_singer: [1e-5, 1.5e-5],
+  porsche_911_targa: [1e-5, 1.5e-5],
+  toyota_supra: [1e-5, 1.5e-5],
+};
+
+/** Grip multiplier of an axle at a speed along the car; 1 for a car without downforce */
 export function downforceGrip(down: number | undefined, speed: number): number {
   if (!down) return 1;
   const v = Math.min(Math.abs(speed), DOWNFORCE_MAX_SPEED);

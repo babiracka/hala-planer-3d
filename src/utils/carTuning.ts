@@ -2,7 +2,7 @@ import { packTable } from '../data/packCar';
 import { CATALOG } from '../types';
 import type { ObjectKind } from '../types';
 import type { CarDriftSpec } from './driftPhysics';
-import { bodyKitAero, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
+import { bodyKitAero, fittedVariant, bodyKitExtraHeight, BodyKitFields, bodyKitPrice, DEFAULT_BODY_KIT, KIT_FINISHES, KIT_PARTS, kitFinishKey } from './bodyKit';
 import { carStylePrice, CarStyleFields, cleanBannerText, DEFAULT_STYLE, OWN_TEXT, STYLE_KEYS, STYLE_OPTIONS, StyleChoiceKey } from './carStyle';
 import { bodyLowMm } from './bodyClearance';
 import { fittedEngine, swapPowerRatio } from './engineSwaps';
@@ -680,6 +680,33 @@ export function driftCharacter(base: CarDriftSpec, tuned: CarDriftSpec): number 
 }
 
 /** Fields that change how the car drives: a sticker does not make a new entry in the spec cache */
+/** Air under a lowered car: grip per (m/s)^2 on each axle at the best height, for any body */
+const GROUND_DOWNFORCE = 8e-6;
+/** This much lower (mm) the floor works best */
+const GROUND_BEST_MM = 50;
+/** Skirts keep the air under the car: a diffuser and a splitter get this much more out of it */
+const SKIRT_SEAL = 1.2;
+
+/**
+ * What the whole build does to the air. A lower car has less drag and more downforce from under the body, until it
+ * scrapes the road and the air no longer gets through; a lifted one loses both. Wide tyres and spacers stick out.
+ * `drag` is a multiplier, the rest is grip per (m/s)^2; a factory car gets exactly 1, 0, 0.
+ */
+export function tuningAero(kind: ObjectKind, t: CarTuning): { drag: number; front: number; rear: number } {
+  const kit = bodyKitAero(kind, t);
+  const low = clamp(-fittedRideHeightMm(kind, t) / GROUND_BEST_MM, -1, 1);
+  const flow = clamp((clearanceMm(kind, t) - 20) / 40, 0, 1);
+  const skirts = fittedVariant(kind, KIT_PARTS.find((p) => p.id === 'sideSkirts')!, t) > 0 ? SKIRT_SEAL : 1;
+  const under = (low > 0 ? 1 + 0.35 * low : 1 + 0.4 * low) * (0.5 + 0.5 * flow) * skirts;
+  const floor = Math.max(0, low) * flow * GROUND_DOWNFORCE;
+  const wide = 0.0004 * t.tireWidthDeltaMm + 0.0003 * (trackMm(t, true) + trackMm(t, false));
+  return {
+    drag: kit.drag + (low > 0 ? -0.04 : -0.06) * low + wide,
+    front: kit.frontDown + kit.frontUnder * (under - 1) + floor,
+    rear: kit.rearDown + kit.rearUnder * (under - 1) + floor,
+  };
+}
+
 const DRIVING_KEYS = TUPLE_KEYS.filter((k) => !(k in DEFAULT_STYLE));
 
 const driftSpecCache = new WeakMap<CarDriftSpec, Map<string, CarDriftSpec>>();
@@ -707,7 +734,7 @@ export function applyTuningToDriftSpec(
 
   const t = tuning;
   const eng = engineMultipliers(kind, t);
-  const aero = bodyKitAero(kind, t);
+  const aero = tuningAero(kind, t);
   const stock = getStockTire(kind);
   const tire = getTireSize(kind, t);
   // Bigger wheel = longer gearing: more top speed, less pull
@@ -741,8 +768,8 @@ export function applyTuningToDriftSpec(
     maxSpeedOutside: base.maxSpeedOutside * eng.vmax * gearing,
     // Power alone sets the outdoor top speed, so the longer gearing pays off as a slightly higher V-max
     aeroDrag: (base.aeroDrag * aero.drag) / gearing,
-    downforceFront: aero.frontDown,
-    downforceRear: aero.rearDown,
+    downforceFront: (base.downforceFront ?? 0) + aero.front,
+    downforceRear: (base.downforceRear ?? 0) + aero.rear,
     maxReverseSpeed: base.maxReverseSpeed,
     frontGrip: base.frontGrip * widthGrip * stretchGrip(stretchFront) * compound.front * susp.front,
     rearGrip: base.rearGrip * widthGrip * stretchGrip(stretchRear) * compound.rear * susp.rear,
