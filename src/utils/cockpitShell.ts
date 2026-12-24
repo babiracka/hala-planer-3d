@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isCarBatch, setBodyBatched } from './carBatch';
 import { getSprungBody } from './sprungBody';
 import { BODY_KIT_MESH_NAME } from './bodyKit';
 import { CAR_LIGHTS_NAME } from './carLights';
@@ -92,6 +93,7 @@ export class CockpitShell {
     const signature = meshes.map((m) => m.id).join();
     if (!same || signature !== this.signature) {
       this.hide();
+      setBodyBatched(body, false);
       this.body = body;
       this.spec = spec;
       this.signature = signature;
@@ -113,6 +115,7 @@ export class CockpitShell {
   hide(): void {
     if (!this.body) return;
     for (const m of this.hidden) m.layers.set(0);
+    setBodyBatched(this.body, true);
     this.hidden = [];
     for (const s of this.swapped) {
       s.copy.removeFromParent();
@@ -137,7 +140,7 @@ export class CockpitShell {
       const mesh = o as THREE.Mesh;
       // The invisible shadow proxy is the only body mesh that casts shadows; body kit parts sit outside
       // the cabin and stay as they are (a bonnet scoop is visible from the driver's seat)
-      if (mesh.isMesh && !mesh.castShadow && mesh.name !== BODY_KIT_MESH_NAME) out.push(mesh);
+      if (mesh.isMesh && !mesh.castShadow && mesh.name !== BODY_KIT_MESH_NAME && !isCarBatch(mesh)) out.push(mesh);
       for (const c of o.children) visit(c);
     };
     for (const c of body.children) visit(c);

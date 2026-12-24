@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { normalLayers } from './carBatch';
 import { CAR_LIGHTS_NAME } from './carLights';
 
 /**
@@ -10,6 +11,7 @@ export const FAR_CAR = { from: 220, until: 195 } as const;
 const NAME = 'far-car';
 /** Meshes are taken off every camera instead of `visible`, which has other owners (culling, damage, cockpit) */
 const HIDDEN = 0;
+const hidden = () => HIDDEN;
 
 const geometry = (() => {
   const body = new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.4, 0);
@@ -37,9 +39,9 @@ function boxMaterial(color: string): THREE.MeshStandardMaterial {
   return m;
 }
 
-function maskModel(o: THREE.Object3D, mask: number): void {
+function maskModel(o: THREE.Object3D, mask: (o: THREE.Object3D) => number): void {
   if (o.name === CAR_LIGHTS_NAME || o.name === NAME) return;
-  if ((o as THREE.Mesh).isMesh) o.layers.mask = mask;
+  if ((o as THREE.Mesh).isMesh) o.layers.mask = mask(o);
   for (const c of o.children) maskModel(c, mask);
 }
 
@@ -54,12 +56,12 @@ export function showFarCar(group: THREE.Group, size: { width: number; height: nu
     group.add(box);
   }
   box.material = boxMaterial(color);
-  maskModel(group, HIDDEN);
+  maskModel(group, hidden);
 }
 
 export function showNearCar(group: THREE.Group): void {
   const box = group.children.find((c) => c.name === NAME);
   if (!box) return;
   group.remove(box);
-  maskModel(group, 1);
+  maskModel(group, normalLayers);
 }
