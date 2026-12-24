@@ -2,12 +2,17 @@
  * Aerial photo -> colours of roofs and ground, appended to finished tiles in public/city.
  *
  *   node scripts/city/aerial.mjs sample public/city samples [i..i j..j | i_j ...]
+ *   node scripts/city/aerial.mjs satellite public/city/sowie samples a.tif b.tif ...
  *   node scripts/city/aerial.mjs apply public/city samples
  *   node scripts/city/aerial.mjs overlay public/city folder i_j ...     (draws the outlines as sampled over the photo)
  *
  * `sample` fetches the orthophoto map of GUGiK (geoportal.gov.pl) tile by tile, one request at a time, and keeps
  * only colour histograms of every roof and area in `samples`, which does not belong in the repository. The photo
  * itself is never written to disk. Stopped, it carries on where it was; tiles whose outlines changed are done again.
+ * `satellite` is for when the server of GUGiK cannot be reached: true colour pictures of Sentinel-2 (level 2A, TCI.tif
+ * from the open bucket sentinel-cogs on AWS; of one day, or fields change colour where two meet). At 10 m a pixel they
+ * tell fields, meadows and woods apart, nothing smaller: roofs, yards and squares keep the game's own colours.
+ * Samples of the aerial photo, once there, replace them. Credit: contains modified Copernicus Sentinel data [year].
  * `apply` works offline: it turns the histograms into colours and appends them, everything else in the tiles stays
  * byte for byte. It can be run again, and a tile without samples keeps the colours it has.
  */
@@ -35,17 +40,18 @@ function readTile(key) {
   const shape = [tile.areas.map((a) => [a.kind, a.rings]), tile.buildings.map((b) => [b.flags, b.height, b.minHeight, b.roofHeight, b.rings])];
   return { key, tile, plain, hash: crypto.createHash('sha1').update(JSON.stringify(shape)).digest('hex') };
 }
-const allKeys = () => fs.readdirSync(cityDir).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4));
+const allKeys = () => fs.readdirSync(cityDir).filter((f) => /^-?\d+_-?\d+\.bin$/.test(f)).map((f) => f.slice(0, -4));
 const sampleFile = (key) => path.join(sampleDir, `${key}.gz`);
 const readSample = (key) => (fs.existsSync(sampleFile(key)) ? v8.deserialize(zlib.gunzipSync(fs.readFileSync(sampleFile(key)))) : null);
 
 // --- hall metres -> PUWG 1992 (EPSG:2180) -------------------------------------
 const RAD = Math.PI / 180, A = 6378137, E2 = 0.00669437999014, EP2 = E2 / (1 - E2);
 const meridian = (p) => A * ((1 - E2 / 4 - (3 * E2 ** 2) / 64 - (5 * E2 ** 3) / 256) * p - ((3 * E2) / 8 + (3 * E2 ** 2) / 32 + (45 * E2 ** 3) / 1024) * Math.sin(2 * p) + ((15 * E2 ** 2) / 256 + (45 * E2 ** 3) / 1024) * Math.sin(4 * p) - ((35 * E2 ** 3) / 3072) * Math.sin(6 * p));
-function puwg(lon, lat) {
-  const p = lat * RAD, s = Math.sin(p), c = Math.cos(p), n = A / Math.sqrt(1 - E2 * s * s), t = (s / c) ** 2, k = EP2 * c * c, a = (lon - 19) * RAD * c;
-  return [500000 + 0.9993 * n * (a + ((1 - t + k) * a ** 3) / 6 + ((5 - 18 * t + t * t + 72 * k - 58 * EP2) * a ** 5) / 120),
-    -5300000 + 0.9993 * (meridian(p) + n * (s / c) * ((a * a) / 2 + ((5 - t + 9 * k + 4 * k * k) * a ** 4) / 24 + ((61 - 58 * t + t * t) * a ** 6) / 720))];
+const puwg = (lon, lat) => mercator(lon, lat, 19, 0.9993, -5300000);
+function mercator(lon, lat, middle, scale, north) {
+  const p = lat * RAD, s = Math.sin(p), c = Math.cos(p), n = A / Math.sqrt(1 - E2 * s * s), t = (s / c) ** 2, k = EP2 * c * c, a = (lon - middle) * RAD * c;
+  return [500000 + scale * n * (a + ((1 - t + k) * a ** 3) / 6 + ((5 - 18 * t + t * t + 72 * k - 58 * EP2) * a ** 5) / 120),
+    north + scale * (meridian(p) + n * (s / c) * ((a * a) / 2 + ((5 - t + 9 * k + 4 * k * k) * a ** 4) / 24 + ((61 - 58 * t + t * t) * a ** 6) / 720))];
 }
 /** Inverse of lonLatToHall by Newton steps */
 function hallToLonLat(x, z) {
@@ -187,6 +193,64 @@ function sampleTile({ key, tile, hash }, photo) {
   return { key, hash, leans, sure: sure.length, road: h(road), roofs: roofs.map(h), areas: areas.map(h) };
 }
 
+// --- satellite ------------------------------------------------------------------
+/** Its pixels are PX m wide and count for an area if at least PURE of what lies in the tile is of that area */
+const PX = 10, PURE = 0.8;
+/** Corner and UTM zone of a GeoTIFF; the pixels are left to sharp */
+function openPicture(file) {
+  const fd = fs.openSync(file), at = (o, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, o); return b; };
+  const head = at(0, 8);
+  if (head.toString('latin1', 0, 2) !== 'II' || head.readUInt16LE(2) !== 42) throw new Error(`${file}: unexpected kind of TIFF`);
+  const ifd = head.readUInt32LE(4), n = at(ifd, 2).readUInt16LE(0), tags = at(ifd + 2, n * 12), tag = {};
+  for (let i = 0; i < n; i++) tag[tags.readUInt16LE(i * 12)] = { count: tags.readUInt32LE(i * 12 + 4), v: tags.readUInt32LE(i * 12 + 8), short: tags.readUInt16LE(i * 12 + 8) };
+  const size = at(tag[33550].v, 8).readDoubleLE(0), tie = at(tag[33922].v, 48), keys = at(tag[34735].v, tag[34735].count * 2);
+  let epsg = 0;
+  for (let i = 4; i * 2 < keys.length; i += 4) if (keys.readUInt16LE(i * 2) === 3072) epsg = keys.readUInt16LE(i * 2 + 6);
+  fs.closeSync(fd);
+  if (size !== PX || epsg < 32601 || epsg > 32660) throw new Error(`${file}: not a 10 m picture in UTM`);
+  return { file, e: tie.readDoubleLE(24), n: tie.readDoubleLE(32), w: tag[256].short, h: tag[257].short, middle: (epsg - 32600) * 6 - 183 };
+}
+async function sampleSatellite({ key, tile, hash }, pictures) {
+  const [i, j] = key.split('_').map(Number), IN = T / STEP, M = MARGIN / STEP;
+  for (const s of pictures) {
+    const at = (x, z) => { const [e, n] = mercator(...hallToLonLat(x, z), s.middle, 0.9996, 0); return [(e - s.e) / PX, (s.n - n) / PX]; };
+    const c = [at(i * T, j * T), at((i + 1) * T, j * T), at(i * T, (j + 1) * T), at((i + 1) * T, (j + 1) * T)], [o, u, v] = c;
+    const [left, top, right, low] = [Math.floor(Math.min(...c.map((p) => p[0]))), Math.floor(Math.min(...c.map((p) => p[1]))), Math.floor(Math.max(...c.map((p) => p[0]))) + 1, Math.floor(Math.max(...c.map((p) => p[1]))) + 1];
+    if (left < 0 || top < 0 || right > s.w || low > s.h) continue;
+    const w = right - left, h = low - top, data = await sharp(s.file, { limitInputPixels: false }).extract({ left, top, width: w, height: h }).removeAlpha().raw().toBuffer();
+    if (data.some((_, q) => q % 3 === 0 && !(data[q] | data[q + 1] | data[q + 2]))) continue; // black: beyond the edge of the pass
+    const ground = groundOf(tile), all = new Uint16Array(w * h), own = new Map();
+    for (let iz = 0; iz < IN; iz++) for (let ix = 0; ix < IN; ix++) {
+      const a = (ix + 0.5) / IN, b = (iz + 0.5) / IN, p = Math.floor(o[1] - top + (u[1] - o[1]) * a + (v[1] - o[1]) * b) * w + Math.floor(o[0] - left + (u[0] - o[0]) * a + (v[0] - o[0]) * b);
+      const k = ground[(iz + M) * N + ix + M];
+      all[p]++;
+      if (k >= 0) { const id = k * w * h + p; own.set(id, (own.get(id) ?? 0) + 1); }
+    }
+    const areas = tile.areas.map(() => []);
+    for (const [id, n] of own) { const p = id % (w * h); if (n >= all[p] * PURE) for (let q = 0; q < n; q++) areas[Math.floor(id / (w * h))].push(p); }
+    const none = histogram(data, []);
+    return { key, hash, satellite: true, leans: [], sure: 0, road: none, roofs: tile.buildings.map(() => none), areas: areas.map((l) => histogram(data, l)) };
+  }
+  return null;
+}
+/** Which area one sees at each point of the ground, -1 = something else on top */
+function groundOf(tile) {
+  const top = new Int16Array(N * N).fill(-1);
+  tile.areas.forEach((a, k) => scan(a.rings, 0, 0, (q) => { top[q] = k; }));
+  for (const b of tile.buildings) scan(b.rings, 0, 0, (q) => { top[q] = -1; });
+  return top;
+}
+async function satellite() {
+  fs.mkdirSync(sampleDir, { recursive: true });
+  const pictures = only.map(openPicture), missing = [];
+  const todo = allKeys().map(readTile).filter((t) => { const s = readSample(t.key); return t.tile.areas.length && !(s?.hash === t.hash); });
+  for (const t of todo) {
+    const s = await sampleSatellite(t, pictures);
+    if (s) fs.writeFileSync(sampleFile(t.key), zlib.gzipSync(v8.serialize(s), { level: 4 })); else missing.push(t.key);
+  }
+  console.log({ done: todo.length - missing.length, missing });
+}
+
 /** To look at: outlines on the ground (blue) and moved to where the roofs are on the photo (yellow) */
 async function overlay() {
   fs.mkdirSync(sampleDir, { recursive: true });
@@ -207,7 +271,7 @@ async function sample() {
   let keys = allKeys();
   if (only[0]?.includes('..')) { const [[a, b], [c, d]] = only.map((s) => s.split('..').map(Number)); keys = keys.filter((k) => { const [i, j] = k.split('_').map(Number); return i >= a && i <= b && j >= c && j <= d; }); }
   else if (only.length) keys = only;
-  const todo = keys.map(readTile).filter((t) => t.tile.areas.length + t.tile.buildings.length && readSample(t.key)?.hash !== t.hash).map((t) => t.key);
+  const todo = keys.map(readTile).filter((t) => t.tile.areas.length + t.tile.buildings.length && (readSample(t.key)?.hash !== t.hash || readSample(t.key).satellite)).map((t) => t.key);
   console.log(`${todo.length} of ${keys.length} tiles to do`);
   const t0 = performance.now(), sum = { done: 0, failed: [], MB: 0, waitS: 0, sampleS: 0 };
   // The next photo is on its way while a tile is being worked on, never more than one at a time
@@ -245,9 +309,13 @@ const SOFT = {
 const FAR = 30;
 const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+/** The colours of satellite pictures lie further apart; times this as far as those of the photo do on the same fields (Wrocław, 2025) */
+const SPACE = 0.6;
+
 /** Bins of a histogram as rows n, r, g, b: shadows left out, haze taken off, times `ex` */
-function lit(h, ex, keepShade = false) {
+function lit(h, ex, keepShade = false, space = false) {
   const out = [];
+  if (space) { for (let i = 0; i < h.n.length; i++) out.push([h.n[i], h.c[i * 3], h.c[i * 3 + 1], h.c[i * 3 + 2]]); return out; } // no haze and no shadows to speak of
   for (let i = 0; i < h.n.length; i++) {
     const c = [h.c[i * 3], h.c[i * 3 + 1], h.c[i * 3 + 2]];
     if (keepShade || !shaded(...c)) out.push([h.n[i], ...c.map((v, k) => Math.max(0, (v - HAZE[k]) * GAIN[k] * ex))]);
@@ -302,8 +370,8 @@ function roofColour(h, ex) {
 }
 const hardColour = (list) => { const c = typical(list.filter((r) => !leafy(r)), 15); return c ? pack(tone(c, 0.5)) : 0; };
 /** The photo says how this lawn or field differs from the usual one around (`ref`), the game's palette what that one is */
-function softColour(kind, c, ref) {
-  const [hex, k] = SOFT[kind], d = c.map((v, i) => (v - ref[i]) * k), far = Math.hypot(...d);
+function softColour(kind, c, ref, more = 1) {
+  const [hex, k] = SOFT[kind], d = c.map((v, i) => (v - ref[i]) * k * more), far = Math.hypot(...d);
   return pack(rgb(hex).map((v, i) => v + d[i] * Math.min(1, FAR / (far || 1))));
 }
 
@@ -337,16 +405,17 @@ function apply() {
   for (const t of tiles.values()) { const c = typical(lit(t.s.road, 1), 200); t.road = c ? lum(...c) : undefined; }
   for (const t of tiles.values()) t.ex = Math.max(0.8, Math.min(1.2, (ROAD / (median(around(t.key, 2, (o) => o.road)) ?? ROAD)) ** 0.4)); // in part it is the asphalt itself that is paler
   // The usual colour of each kind of ground there: flights differ in season, too
-  for (const t of tiles.values()) { t.usual = {}; for (const kind of Object.keys(SOFT)) t.usual[kind] = typical(t.tile.areas.flatMap((a, k) => (a.kind === +kind ? lit(t.s.areas[k], t.ex, a.kind === AREA.wood) : [])), 200); }
+  for (const t of tiles.values()) { t.usual = {}; for (const kind of Object.keys(SOFT)) t.usual[kind] = typical(t.tile.areas.flatMap((a, k) => (a.kind === +kind ? lit(t.s.areas[k], t.ex, a.kind === AREA.wood, t.s.satellite) : [])), 200); }
   for (const t of tiles.values()) { t.ref = {}; for (const kind of Object.keys(SOFT)) { const near = around(t.key, 4, (o) => o.usual[kind]).filter(Boolean); if (near.length) t.ref[kind] = [0, 1, 2].map((i) => median(near.map((c) => c[i]))); } }
   const find = joinAreas(tiles), pieces = new Map(), colour = new Map();
   for (const t of tiles.values()) t.tile.areas.forEach((a, k) => { const r = find(a); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push([t, t.s.areas[k]]); });
   for (const [r, list] of pieces) {
     if (r.kind === AREA.water || r.kind === AREA.bridge) continue;
-    const px = list.flatMap(([t, h]) => lit(h, t.ex, r.kind === AREA.wood));
+    const px = list.flatMap(([t, h]) => lit(h, t.ex, r.kind === AREA.wood, t.s.satellite));
+    if (HARD.has(r.kind) && list.some(([t]) => t.s.satellite)) continue;
     if (HARD.has(r.kind)) { colour.set(r, hardColour(px)); continue; }
     const c = typical(px, 15), refs = list.map(([t]) => t.ref[r.kind]).filter(Boolean);
-    colour.set(r, c && refs.length ? softColour(r.kind, c, [0, 1, 2].map((i) => refs.reduce((s, v) => s + v[i], 0) / refs.length)) : 0);
+    colour.set(r, c && refs.length ? softColour(r.kind, c, [0, 1, 2].map((i) => refs.reduce((s, v) => s + v[i], 0) / refs.length), list.some(([t]) => t.s.satellite) ? SPACE : 1) : 0);
   }
   const sum = { tiles: 0, stale, areas: 0, ofAreas: 0, roofs: 0, ofRoofs: 0, grownB: 0 };
   for (const t of tiles.values()) {
@@ -363,6 +432,7 @@ function apply() {
 }
 
 if (mode === 'sample') await sample();
+else if (mode === 'satellite') await satellite();
 else if (mode === 'overlay') await overlay();
 else if (mode === 'apply') apply();
-else throw new Error('sample or apply?');
+else throw new Error('sample, satellite or apply?');

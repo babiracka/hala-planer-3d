@@ -334,7 +334,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           ))}
         </ul>
         <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • przeciągnij, aby przesunąć • kółko: zoom</p>
-        <p className="world-map-keys">© OpenStreetMap contributors · GUGiK (geoportal.gov.pl)</p>
+        <p className="world-map-keys">© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025</p>
       </div>
     </div>
   );
