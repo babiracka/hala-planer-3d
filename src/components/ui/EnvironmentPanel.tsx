@@ -11,6 +11,7 @@ import {
 } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
+import { setEconomyOn, useWallet } from '../../economy/wallet';
 import { isFuelLocked, isFuelOn, setFuelOn, subscribeFuel } from '../../fuel/fuelSettings';
 import { isPoliceLocked, isPoliceOn, setPoliceOn, subscribePolice } from '../../police/policeSettings';
 import './EnvironmentPanel.css';
@@ -58,6 +59,7 @@ export const EnvironmentPanel: React.FC = () => {
   const policeLocked = useSyncExternalStore(subscribePolice, isPoliceLocked);
   const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
   const fuelLocked = useSyncExternalStore(subscribeFuel, isFuelLocked);
+  const { on: economy } = useWallet();
   const isNight = env.sunAltDeg < -4;
   const WeatherIcon = WEATHER_ICON[env.weather];
   const TimeIcon = isNight ? Moon : env.sunAltDeg < 8 ? Sunrise : Sun;
@@ -220,6 +222,16 @@ export const EnvironmentPanel: React.FC = () => {
             ))}
           </div>
           {fuelLocked && <p className="env-hint">Zużycie paliwa włącza i wyłącza host pokoju.</p>}
+
+          <div className="env-label">Pieniądze</div>
+          <div className="env-segment env-segment-2">
+            {[true, false].map((on) => (
+              <button key={String(on)} type="button" className={economy === on ? 'active' : ''} onClick={() => setEconomyOn(on)}>
+                {on ? 'Włączone' : 'Wyłączone'}
+              </button>
+            ))}
+          </div>
+          <p className="env-hint">{economy ? 'Każdy ma własny portfel, także w pokoju.' : 'Wszystko jest za darmo. Portfel czeka na później.'}</p>
         </div>
       )}
     </>

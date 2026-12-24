@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../../types';
 import { isBogdanCarryingPlayer } from '../../utils/bogdanShuttle';
 import { isCarDamaged, repairCar } from '../../utils/carDamage';
+import { payRepair } from '../../economy/repair';
 import { ENV } from '../../utils/envState';
 import { HALL_ELEVATION } from '../../utils/geometry';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
@@ -385,7 +386,7 @@ export const PaintBayTracker: React.FC<{
         arrivedDamaged.current ??= isCarDamaged(drivingCarId);
         if (inside.current) {
           visitors.current.add(drivingCarId);
-          if (arrivedDamaged.current) {
+          if (arrivedDamaged.current && payRepair(drivingCarId)) {
             repairCar(drivingCarId);
             requestPaintMist('#e2e8f0');
             announcePaintBayRepair(drivingCarId);

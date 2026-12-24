@@ -3,7 +3,8 @@ import { CameraMode, CATALOG, SceneObject } from '../../types';
 import { liftOfCar, type LiftOccupancy, type LiveCarPoseLookup } from '../../utils/liftOccupancy';
 import { getGroundY } from '../../utils/geometry';
 import { localPlayerPose } from '../../utils/playerPresence';
-import { CarTuning, resolveTuning } from '../../utils/carTuning';
+import { funds, isEconomyOn, notePaidTuning, paidTuning, pay, useWallet, zl } from '../../economy/wallet';
+import { CarTuning, resolveTuning, tuningPrice } from '../../utils/carTuning';
 import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { STYLE_KEYS, StyleChoiceKey } from '../../utils/carStyle';
 import { isUiModalOpen } from '../../utils/uiModal';
@@ -162,6 +163,33 @@ export function useTuningWorkshop({
     }
   }, [carId, car, liftCars, drivingCarId, showToast]);
 
+  // Parts are tried on for free. Leaving the car pays for what is worth more than everything it ever had, or takes it off
+  const wallet = useWallet();
+  const objectsRef = useRef(objects);
+  objectsRef.current = objects;
+  const [paid, setPaid] = useState(0);
+  useEffect(() => {
+    const find = () => objectsRef.current.find((o) => o.id === carId);
+    const before = find();
+    if (!carId || !before) return;
+    const worth = (o: SceneObject) => tuningPrice(o.kind, resolveTuning(o.tuning));
+    const covered = Math.max(paidTuning(carId), worth(before));
+    notePaidTuning(carId, covered);
+    setPaid(covered);
+    return () => {
+      const now = find();
+      if (!now || now.kind !== before.kind || !isEconomyOn()) return;
+      const due = worth(now) - covered;
+      if (due <= 0) return;
+      if (pay(due, 'Warsztat')) notePaidTuning(carId, covered + due);
+      else {
+        onUpdateObject(carId, { tuning: before.tuning });
+        showToast(`Brakuje ${zl(due - funds())}: nowe części wróciły na półkę`);
+      }
+    };
+  }, [carId, onUpdateObject, showToast]);
+  const due = car && wallet.on ? Math.max(0, tuningPrice(car.kind, resolveTuning(car.tuning)) - paid) : 0;
+
   // Shortcut U opens the workshop (planner and walkthrough on foot)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -222,6 +250,8 @@ export function useTuningWorkshop({
     open,
     close,
     updateTuning,
+    /** To pay on leaving, and the money there is; null = everything is free */
+    bill: wallet.on ? { due, funds: wallet.cash + wallet.bank } : null,
     focus,
   };
 }

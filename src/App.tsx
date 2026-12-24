@@ -70,6 +70,16 @@ import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { RescueHud } from './qte/RescueHud';
 import { PoliceHud } from './police/PoliceHud';
+import { onArrest, reportTheft } from './police/police';
+import { MoneyHud } from './economy/MoneyHud';
+import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
+import { earn, isEconomyOn, zl } from './economy/wallet';
+import { COLORS } from './traffic/trafficModels';
+import { takeTrafficCar } from './traffic/trafficSim';
+import { tankLitres } from './fuel/tanks';
+import { atmAt } from './fuel/stations';
+import { HALL_ELEVATION } from './utils/geometry';
+import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
@@ -888,6 +898,57 @@ export function App() {
 
   drivingCarIdRef.current = drivingCarId;
 
+  /** Takes the car of the traffic next to us: from now on it is one of ours, and we are at its wheel */
+  const handleStealCar = useCallback(() => {
+    if (!isEconomyOn() || drivingCarIdRef.current || localPlayerPose.mode !== 'walk') return;
+    if (mpConnectingRef.current || awaitingRoomLayoutRef.current) return;
+    const target = stealTarget(localPlayerPose.x, localPlayerPose.z);
+    if (!target) return;
+    const { car, kind } = target;
+    if (!kind) {
+      showToast('Tego auta nie da się ukraść');
+      return;
+    }
+    takeTrafficCar(car.key);
+    const spec = CATALOG[kind];
+    const id = stolenId(car.key);
+    const stolen: SceneObject = {
+      id, kind, label: `${spec.shortName} (kradzione)`, x: car.x, z: car.z, y: car.y - HALL_ELEVATION, rotationY: car.yaw,
+      color: COLORS[car.color], fuel: Math.round(tankLitres(kind) * (0.3 + Math.random() * 0.5)),
+    };
+    const taken = new Set(mpPlayersRef.current.flatMap((p) => [p.carId, p.ride?.carId]));
+    editObjects((prev) => [...prev.filter((o) => !isAbandoned(o) || taken.has(o.id)), stolen]);
+    if (handleEnterCar(id)) setNearbyCarId(null);
+    reportTheft();
+  }, [editObjects, handleEnterCar, showToast]);
+
+  /** Out of a stolen car first, then it is gone: getting out needs to know where it stands */
+  const giveUpCar = useCallback((carId: string) => {
+    if (drivingCarIdRef.current === carId) handleExitCar();
+    window.setTimeout(() => editObjects((prev) => prev.filter((o) => o.id !== carId)), 150);
+  }, [editObjects, handleExitCar]);
+
+  const handleSellCar = useCallback(() => {
+    const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
+    const at = car && getLiveCarPose(car.id);
+    const station = at && atmAt(at.x, at.z);
+    if (!car || !isStolen(car.id) || !station || !isFence(station)) return;
+    const price = fencePrice(car);
+    giveUpCar(car.id);
+    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`);
+    showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
+  }, [getLiveCarPose, giveUpCar, showToast]);
+
+  // Stopped in a stolen car: the police keeps it, once the ticket has been written
+  useEffect(() => onArrest(() => {
+    const id = drivingCarIdRef.current;
+    if (!id || !isStolen(id) || !isEconomyOn()) return;
+    window.setTimeout(() => {
+      giveUpCar(id);
+      showToast('Policja zabrała kradzione auto');
+    }, 2500);
+  }), [giveUpCar, showToast]);
+
   // A car pose that every peer applies on its own (car released, driver went silent). It goes
   // into the sync baseline too, so it isn't mistaken for a local edit and rebroadcast.
   const applyReplicatedCarPose = useCallback(
@@ -1486,6 +1547,8 @@ export function App() {
       handleWalkthroughCarClick(nearbyCarId);
     } else if (nearbySofaId) {
       handleSitSofa(nearbySofaId);
+    } else {
+      handleStealCar();
     }
   }, [
     drivingCarId,
@@ -1498,6 +1561,7 @@ export function App() {
     handleStandUpSofa,
     handleWalkthroughCarClick,
     handleSitSofa,
+    handleStealCar,
   ]);
 
   const nearbyCar = useMemo(
@@ -1766,6 +1830,7 @@ export function App() {
             onCategoryChange={workshop.setCategory}
             onChange={workshop.updateTuning}
             onClose={workshop.close}
+            bill={workshop.bill}
             cars={workshop.cars}
             onSwitchCar={workshop.switchTo}
           />
@@ -1896,6 +1961,17 @@ export function App() {
         )}
 
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <MoneyHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          canSteal={!seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          touch={isMobile}
+          getLiveCarPose={getLiveCarPose}
+          raceStore={raceStore}
+          localPeerId={mpLocalPeerId}
+          onSteal={handleStealCar}
+          onSell={handleSellCar}
+        />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} />
 
         <TravelHud

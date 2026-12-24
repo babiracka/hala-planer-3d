@@ -8,6 +8,8 @@ import {
   repairCar,
   subscribeCarDamage,
 } from '../../utils/carDamage';
+import { payRepair, repairCost } from '../../economy/repair';
+import { useWallet, zl } from '../../economy/wallet';
 import { canRepairTire } from '../../utils/tireOff';
 import { flatTiresLabel, flatTiresOf } from '../../utils/tirePuncture';
 
@@ -23,11 +25,15 @@ interface CarRepairButtonProps {
 export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact = false, onRepaired }) => {
   useSyncExternalStore(subscribeCarDamage, getCarDamageVersion);
   const padHints = usePadHints();
+  useWallet();
   // On the road a tyre that has come off is a job for a friend or the tow truck
   if (!isCarDamaged(carId, compact && !canRepairTire())) return null;
   const condition = carConditionPercent(carId);
   const flat = flatTiresLabel(flatTiresOf(carId));
+  const cost = repairCost(carId);
+  const price = cost > 0 ? `, ${zl(cost)}` : '';
   const repair = () => {
+    if (!payRepair(carId)) return;
     repairCar(carId, compact && !canRepairTire());
     onRepaired?.(carId);
   };
@@ -52,7 +58,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
           title={`Stan auta: ${condition}% — napraw i przykręć wszystkie części`}
         >
           <Wrench size={13} />
-          <span>Napraw ({condition}%){padHints ? ' [✚↓]' : ''}</span>
+          <span>Napraw ({condition}%{price}){padHints ? ' [✚↓]' : ''}</span>
         </button>
       </>
     );
@@ -68,7 +74,7 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
       title="Przykręć z powrotem wszystkie części, które odpadły lub wiszą"
     >
       <Wrench size={14} />
-      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''})</span>
+      <span>Napraw auto (stan {condition}%{flat ? ', przebite opony' : ''}{price})</span>
     </button>
   );
 };

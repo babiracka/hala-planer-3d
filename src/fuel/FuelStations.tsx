@@ -58,6 +58,18 @@ function lampGeometry(roof: boolean): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+/** The post of the sign is a cash machine */
+function poleGeometry(): THREE.BufferGeometry {
+  const parts = [box('#495057', 0.3, 2.2 + DEEP, 0.2, 0, (2.2 - DEEP) / 2, 0), box('#1f7a4d', 0.9, 1.75 + DEEP, 0.34, 0, (1.75 - DEEP) / 2, 0)];
+  for (const s of [-1, 1]) {
+    parts.push(
+      box('#9ff0c4', 0.5, 0.32, 0.02, 0, 1.38, s * 0.175), box('#212529', 0.5, 0.06, 0.1, 0, 1.08, s * 0.2),
+      box('#dee2e6', 0.36, 0.04, 0.02, 0, 0.9, s * 0.175)
+    );
+  }
+  return mergeGeometries(parts);
+}
+
 function drawSign(canvas: HTMLCanvasElement, brand: Brand): void {
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = brand.color;
@@ -103,7 +115,7 @@ function build() {
     roofedLamps: many(lampGeometry(true), lit),
     bareLamps: many(lampGeometry(false), lit),
     roofs: many(new THREE.BoxGeometry(7.4, 0.5, 7.8).translate(0, ROOF_Y + 0.27, 0), band),
-    poles: many(box('#495057', 0.3, 2.2 + DEEP, 0.2, 0, (2.2 - DEEP) / 2, 0), paint, MAX),
+    poles: many(poleGeometry(), paint, MAX),
   };
   parts.roofs.castShadow = true;
   const face = mergeGeometries([

@@ -2,7 +2,8 @@ import { getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { isFuelOn } from './fuelSettings';
 import { addFuel, getLiveFuel, saveFuel } from './fuelState';
 import { setPumpSound } from './pumpSound';
-import { nearestStation, pumpAt, STATIONS, stationGoal } from './stations';
+import { funds, isEconomyOn, pay } from '../economy/wallet';
+import { litrePrice, nearestStation, pumpAt, STATIONS, stationGoal } from './stations';
 import { RESERVE } from './tanks';
 
 /** One key does it all: at a pump it fills, with a dry tank it pours from the canister, on reserve it leads to a station */
@@ -17,8 +18,12 @@ export interface FuelView {
   prompt: FuelPrompt;
   /** Litres from the pump so far, or how far the canister is (0..1); 0 = not filling */
   filling: number;
+  /** For what has been filled so far (zł) */
+  cost: number;
+  /** At a pump without money */
+  broke: boolean;
 }
-export const NO_FUEL: FuelView = { on: false, litres: 0, capacity: 1, low: false, empty: false, prompt: '', filling: 0 };
+export const NO_FUEL: FuelView = { on: false, litres: 0, capacity: 1, low: false, empty: false, prompt: '', filling: 0, cost: 0, broke: false };
 
 /** A whole tank (s), and a few litres from the canister (s, l) */
 const FILL_S = 11;
@@ -29,6 +34,9 @@ const STILL = 0.4;
 
 let prompt: FuelPrompt = '';
 let filling = 0;
+/** Paid when the nozzle goes back */
+let cost = 0;
+let broke = false;
 let wasHeld = false;
 
 /** Any other goal gives way: it is no use without fuel */
@@ -41,6 +49,8 @@ export const getFuelPrompt = (): FuelPrompt => prompt;
 
 function stop(): void {
   if (filling > 0 && prompt === 'pump') saveFuel();
+  if (cost > 0) pay(Math.min(cost, funds()), 'Paliwo');
+  cost = 0;
   filling = 0;
   setPumpSound(false);
 }
@@ -66,9 +76,17 @@ export function stepRefuel(x: number, z: number, speed: number, held: boolean | 
   }
   if (next !== prompt || !held) stop();
   prompt = next;
+  const station = prompt === 'pump' ? pumpAt(x, z) : null;
+  const price = station && isEconomyOn() ? litrePrice(station) : 0;
+  // A złoty at least: the wallet knows no smaller change
+  broke = price > 0 && funds() - cost < 1;
   if (!held || !live) return;
   if (prompt === 'pump') {
-    filling += addFuel((live.capacity / FILL_S) * dt);
+    if (broke) { stop(); return; }
+    const litres = (live.capacity / FILL_S) * dt;
+    const put = addFuel(price ? Math.min(litres, (funds() - cost) / price) : litres);
+    filling += put;
+    cost += put * price;
     setPumpSound(true);
     // Full: done, or the idling engine would have it topped up for ever
     if (live.litres >= live.capacity) stop();
@@ -95,5 +113,7 @@ export function readFuelView(): FuelView {
     empty: live.litres <= 0,
     prompt,
     filling: Math.round(filling * 10) / 10,
+    cost: Math.round(cost),
+    broke: broke && prompt === 'pump',
   };
 }

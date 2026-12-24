@@ -765,6 +765,11 @@
   white-space: nowrap;
 }
 
+/* More than there is in the wallet */
+.tw-price .tw-short {
+  color: #f87171;
+}
+
 /* Key hints */
 .tw-keys {
   display: flex;
