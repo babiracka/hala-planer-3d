@@ -933,6 +933,14 @@ const BRAKE_TAKES_FRONT = 0.75;
 const BRAKE_TAKES_REAR = 0.6;
 /** ...and squared share of the braking force that tyres cornering at their limit have no grip for */
 const CORNER_TAKES_BRAKE = 0.45;
+/**
+ * Engine braking goes through the driven wheels only: the most one axle can hold back (m/s^2 at full grip), and how much
+ * of its cornering grip that takes. Lifting off in a corner tucks a rear-driven car in and pushes a front-driven one wide
+ */
+const COAST_LIMIT = 8.6;
+const COAST_TAKES_SIDE = 1.4;
+/** ...and never more than this (squared share): a downshift or snow must not spin a car steered with keys */
+const COAST_TAKES_MAX = 0.2;
 /** Longest distance the car may move between two collision tests (m) */
 const MAX_STEP_DIST = 0.25;
 
@@ -1359,6 +1367,9 @@ export function stepDriftPhysics(
     let aFwd = 0;
     let isBraking = false;
     let pull = 0;
+    // Cornering grip left on each axle by engine braking
+    let coastFront = 1;
+    let coastRear = 1;
     const surfaceBrakeGrip = Math.min(1, sc.brakeLong);
     const vDenom = Math.max(Math.abs(vFwd), 2.0);
     const slipFront = ds.steer + sc.flatSteer - Math.atan2(vLat + omega * lf, vDenom);
@@ -1418,7 +1429,16 @@ export function stepDriftPhysics(
     } else {
       // Engine braking + rolling resistance
       if (Math.abs(vFwd) > 0.05) {
-        aFwd = -Math.sign(vFwd) * (2.0 + 0.05 * Math.abs(vFwd)) * drive.engineBrake;
+        const wanted = (2.0 + 0.05 * Math.abs(vFwd)) * drive.engineBrake;
+        const toFront = driftSpec.drivetrain === 'FWD' ? 1 : driftSpec.drivetrain === 'AWD' ? 0.5 : 0;
+        // On snow or loose ground the driven wheels cannot hold the car back that hard
+        const limitF = COAST_LIMIT * Math.max(sc.frontLong, 0.05);
+        const limitR = COAST_LIMIT * Math.max(sc.rearLong, 0.05);
+        const holdF = Math.min(wanted * toFront, limitF);
+        const holdR = Math.min(wanted * (1 - toFront), limitR);
+        coastFront = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdF / limitF) ** 2));
+        coastRear = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdR / limitR) ** 2));
+        aFwd = -Math.sign(vFwd) * (holdF + holdR);
       }
     }
 
@@ -1512,8 +1532,8 @@ export function stepDriftPhysics(
       let rearGripMult = driftSpec.rearGrip * sc.rearLat * downforceGrip(driftSpec.downforceRear, speedMag);
       let frontGripMult = driftSpec.frontGrip * sc.frontLat * downforceGrip(driftSpec.downforceFront, speedMag);
       // Load transfer, traction already used and wheelspin (tireModel.ts)
-      rearGripMult *= tires.rearLat;
-      frontGripMult *= tires.frontLat;
+      rearGripMult *= tires.rearLat * coastRear;
+      frontGripMult *= tires.frontLat * coastFront;
       // The axle that carries more weight pushes harder
       if (driftSpec.frontWeight) {
         rearGripMult *= (1 - frontWeight) / (1 - FRONT_WEIGHT);
