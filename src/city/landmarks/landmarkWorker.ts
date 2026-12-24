@@ -9,6 +9,7 @@ import { mill } from './mill';
 import type { LandmarkId, Model, ModelReply, ModelRequest } from './model';
 import { nfm } from './nfm';
 import { olympic } from './olympic';
+import { redzinski } from './redzin';
 import { renoma } from './renoma';
 import { sedesowce } from './sedesowce';
 import { skyTower } from './skyTower';
@@ -20,7 +21,7 @@ import { university } from './university';
 const MODELS: Record<LandmarkId, (far: boolean) => Model> = {
   skyTower, station, arena, olympic, centennial, townHall, cathedral, grunwaldzki,
   sedesowce, university, renoma, nfm, elizabeth, krucza, inzynierska, karmelkowa,
-  wroclavia, magnolia, pasaz, dominikanska, korona, magnoliaDeck, koronaGarage, mill,
+  wroclavia, magnolia, pasaz, dominikanska, korona, magnoliaDeck, koronaGarage, mill, redzinski,
 };
 
 self.onmessage = (e: MessageEvent<ModelRequest>) => {
