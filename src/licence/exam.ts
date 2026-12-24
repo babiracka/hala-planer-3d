@@ -7,14 +7,15 @@ import { drivenCar } from '../qte/inspection';
 import { isTrafficOn } from '../traffic/trafficSettings';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { localPlayerPose } from '../utils/playerPresence';
+import { AI_NAME, aiLeaves, aiLine, aiNotes, aiSitsDown, aiVerdict, stepAi } from './aiExaminer';
 import { isLicenceTaken, restoreLicence } from './licence';
 import { advance, EXAM_START, metresLeft, wayAhead } from './route';
 
 /**
  * The driving test: once round the streets near the test centre, GPS shows the way. The game notices what the police
  * would (police.ts tells it), and a friend in the passenger's seat is the examiner: with a brake of their own and
- * buttons for faults, true or not. The driver's game keeps the sheet and tells the examiner's about it. Alone the
- * game is the only judge.
+ * buttons for faults, true or not. The driver's game keeps the sheet and tells the examiner's about it. Alone an
+ * examiner of the game's own takes the seat (aiExaminer.ts).
  */
 
 export const EXAM_FEE = 100;
@@ -25,6 +26,7 @@ export const FAULTS = {
   red: { text: 'Przejazd na czerwonym świetle', fatal: true },
   wrongWay: { text: 'Jazda pod prąd', fatal: true },
   crash: { text: 'Kolizja', fatal: true },
+  help: { text: 'Egzaminator musiał hamować', fatal: false },
   blinker: { text: 'Brak kierunkowskazu', fatal: false },
   priority: { text: 'Wymuszenie pierwszeństwa', fatal: false },
   smooth: { text: 'Szarpana jazda', fatal: false },
@@ -67,6 +69,8 @@ interface OwnExam extends Notes {
   examiner: string | null;
   noted: Map<Fault, number>;
   over: number;
+  /** Too fast by (km/h), as last told */
+  tooFast: number;
   braked: number;
   sentAt: number;
   x: number;
@@ -74,7 +78,7 @@ interface OwnExam extends Notes {
   stepAt: number;
 }
 interface Judged extends Notes { peerId: string; id: number; left: number; at: number }
-export interface Sheet extends Notes { passed: boolean; reason: string; driver: string | null; examiner: string | null; restored: boolean; until: number }
+export interface Sheet extends Notes { passed: boolean; reason: string; driver: string | null; examiner: string | null; restored: boolean; /** What the game's own examiner has to say */ comment: string | null; until: number }
 
 let own: OwnExam | null = null;
 let judged: Judged | null = null;
@@ -101,7 +105,7 @@ const nameOf = (peerId: string | null): string | null => (peerId ? players.find(
 export interface ExamView {
   /** In front of the test centre. `ready`: false without the traffic, whose streets the game judges by */
   offer: { ready: boolean; taken: boolean } | null;
-  driving: (Notes & { left: number; examiner: string | null; braked: boolean }) | null;
+  driving: (Notes & { left: number; examiner: string | null; braked: boolean; line: string | null }) | null;
   judging: (Notes & { left: number; driver: string | null; braking: boolean }) | null;
   sheet: Sheet | null;
 }
@@ -116,6 +120,8 @@ export function subscribeExam(fn: () => void): () => void {
 /** The police leaves a car with an examiner in it alone */
 export const isInExam = (): boolean => own !== null;
 export const isExaminer = (): boolean => judged !== null;
+/** The game's own examiner sits next to the driver */
+export const isAiRiding = (): boolean => own !== null && own.examiner === null;
 /** The examiner's foot is on the brake */
 export const examinerBrakes = (): boolean => own !== null && performance.now() < own.braked;
 
@@ -134,8 +140,10 @@ function finish(reason: Reason): void {
   const passed = reason === 'passed';
   tell(o, reason);
   if (getGpsGoal()?.via === via) clearGpsGoal();
+  const ai = o.examiner === null;
+  aiLeaves();
   sheet = {
-    passed, reason: REASONS[reason], driver: null, examiner: nameOf(o.examiner), faults: o.faults, brakes: o.brakes,
+    passed, reason: REASONS[reason], driver: null, examiner: ai ? AI_NAME : nameOf(o.examiner), comment: ai && reason !== 'left' ? aiVerdict(passed) : null, faults: o.faults, brakes: o.brakes,
     restored: passed && isLicenceTaken(), until: performance.now() + SHEET_MS,
   };
   if (passed) restoreLicence();
@@ -152,7 +160,11 @@ function note(fault: Fault, again: number): void {
   else own.faults.push([fault, 1]);
   if (FAULTS[fault].fatal) finish('fatal');
   else if (line) finish('twice');
-  else { playHit(false); tell(own); }
+  else {
+    playHit(false);
+    tell(own);
+    if (isAiRiding()) aiNotes(fault);
+  }
 }
 /** Seen by the game itself */
 export const examFault = (fault: Fault): void => note(fault, AGAIN_MS[fault] ?? 3000);
@@ -160,6 +172,7 @@ export const examFault = (fault: Fault): void => note(fault, AGAIN_MS[fault] ?? 
 /** A few times a second. `over`: how much too fast (km/h) */
 export function examSpeed(over: number, dt: number): void {
   if (!own) return;
+  own.tooFast = over;
   own.over = over > OVER.some ? own.over + dt : 0;
   if (own.over < OVER.time) return;
   if (over > OVER.much) examFault('fast');
@@ -188,9 +201,10 @@ export function pressExamKey(): boolean {
   payFine(EXAM_FEE, 'Egzamin na prawo jazdy');
   own = {
     id: Math.floor(Math.random() * 2 ** 31), carId: car.object.id, at: 0, examiner: null, faults: [], brakes: 0,
-    noted: new Map(), over: 0, braked: 0, sentAt: 0, x: car.x, z: car.z, stepAt: performance.now(),
+    noted: new Map(), over: 0, tooFast: 0, braked: 0, sentAt: 0, x: car.x, z: car.z, stepAt: performance.now(),
   };
   lead();
+  aiSitsDown(0, true);
   return true;
 }
 /** Out of the world, or into the planner */
@@ -217,9 +231,18 @@ function stepOwn(o: OwnExam, now: number): void {
   if (!riders.some((p) => p.peerId === o.examiner)) {
     // The old one's panel goes away
     if (o.examiner) send?.({ op: 'exam', to: null });
+    const before = o.examiner;
     o.examiner = riders.sort((a, b) => a.ride!.seat - b.ride!.seat)[0]?.peerId ?? null;
     o.braked = 0;
+    if (before && !o.examiner) aiSitsDown(o.at, false);
+    else if (!before && o.examiner) aiLeaves();
     tell(o);
+  }
+  if (!o.examiner) {
+    const foot = stepAi(o.at, car.x, car.z, car.speed, o.tooFast);
+    o.braked = foot.braking ? now + BRAKE_KEPT_MS : 0;
+    if (foot.started) note('help', 0);
+    if (own !== o) return;
   }
   if (now - o.sentAt > HEARTBEAT_MS) tell(o);
 }
@@ -261,7 +284,7 @@ export function onExamMessage(peerId: string, raw: unknown): void {
     if (typeof m.end === 'string' && Object.keys(REASONS).includes(m.end)) {
       judged = null;
       const reason = m.end as Reason;
-      sheet = { ...notes, passed: reason === 'passed', reason: REASONS[reason], driver: nameOf(peerId), examiner: nameOf(myId), restored: false, until: now + SHEET_MS };
+      sheet = { ...notes, passed: reason === 'passed', reason: REASONS[reason], driver: nameOf(peerId), examiner: nameOf(myId), restored: false, comment: null, until: now + SHEET_MS };
       playHit(sheet.passed);
       return;
     }
@@ -289,7 +312,7 @@ export function stepExam(): void {
 
   const next: ExamView = {
     offer: offerHere(),
-    driving: own && { faults: own.faults, brakes: own.brakes, left: Math.round(metresLeft(own.at) / 10) * 10, examiner: nameOf(own.examiner), braked: examinerBrakes() },
+    driving: own && { faults: own.faults, brakes: own.brakes, left: Math.round(metresLeft(own.at) / 10) * 10, examiner: nameOf(own.examiner), braked: examinerBrakes(), line: own.examiner ? null : aiLine() },
     judging: judged && { faults: judged.faults, brakes: judged.brakes, left: judged.left, driver: nameOf(judged.peerId), braking },
     sheet,
   };
