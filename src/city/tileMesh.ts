@@ -240,6 +240,8 @@ class Builder {
 
   // --- surfaces lying on the terrain
   heights: Float32Array = new Float32Array(HEIGHT_N * HEIGHT_N);
+  /** The slope for the light is measured this far to either side (m) */
+  reach = 10;
   private seen = new Int32Array(8192).fill(-1);
   private from = 0;
   private a = new Float64Array(32);
@@ -274,8 +276,9 @@ class Builder {
     const old = this.seen[slot];
     if (old >= this.from && old < this.n && this.pos[old * 4] === px && this.pos[old * 4 + 2] === pz) return old;
     const h = this.heights;
-    const gx = (terrainAt(h, x + 10, z) - terrainAt(h, x - 10, z)) / 20;
-    const gz = (terrainAt(h, x, z + 10) - terrainAt(h, x, z - 10)) / 20;
+    const r = this.reach;
+    const gx = (terrainAt(h, x + r, z) - terrainAt(h, x - r, z)) / (2 * r);
+    const gz = (terrainAt(h, x, z + r) - terrainAt(h, x, z - r)) / (2 * r);
     const l = Math.hypot(gx, 1, gz);
     let [u, v] = [0, 0];
     if (this.axis) {
@@ -310,9 +313,13 @@ class Builder {
     this.cut(n, x0, x1, color);
   }
 
-  private cut(count: number, x0: number, x1: number, color: RGB): void {
-    const last = gridSize(this.heights) - 2;
-    const S = TILE_SIZE / (last + 1);
+  /** Cells of the usual grid where the heights are finer than that; elsewhere such a grid lies flat in the usual triangles */
+  uneven: Uint8Array | null = null;
+
+  private cut(count: number, x0: number, x1: number, color: RGB, cells = this.uneven ? HEIGHT_N - 1 : gridSize(this.heights) - 1): void {
+    const last = cells - 1;
+    const S = TILE_SIZE / cells;
+    const split = this.uneven && cells === HEIGHT_N - 1 ? this.uneven : null;
     const i0 = Math.max(0, Math.floor((x0 + HALF) / S));
     const i1 = Math.min(last, Math.floor((x1 + HALF - 1e-6) / S));
     for (let i = i0; i <= i1; i++) {
@@ -329,6 +336,13 @@ class Builder {
         let m = clip(this.c, n, 0, 1, -z0, this.b);
         m = clip(this.b, m, 0, -1, z0 + S, this.d);
         if (m < 3) continue;
+        if (split?.[i * cells + j]) {
+          const { a, c, d } = this;
+          [this.a, this.c, this.d] = [d, new Float64Array(32), new Float64Array(32)];
+          this.cut(m, x0, x0 + S, color, gridSize(this.heights) - 1);
+          [this.a, this.c, this.d] = [a, c, d];
+          continue;
+        }
         const g = last + 1 === DITCH_CELLS ? this.ditches : null;
         const cell = j * DITCH_CELLS + i;
         const sunk = g !== null && g.start[cell + 1] > g.start[cell];
@@ -1615,6 +1629,10 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const base = new Builder();
   const over = new Builder();
   base.heights = over.heights = heights;
+  if (tile.uneven) {
+    base.uneven = over.uneven = tile.uneven;
+    base.reach = over.reach = TILE_SIZE / (gridSize(heights) - 1); // small bumps show in the light
+  }
   const ditchList = Float32Array.from(ditches);
   const ditchGrid = bucket(ditchList, DITCH_SIZE, () => DITCH_HALF * 1.5, DITCH_CELLS);
   if (ditchList.length) base.ditches = over.ditches = { list: ditchList, ...ditchGrid };
