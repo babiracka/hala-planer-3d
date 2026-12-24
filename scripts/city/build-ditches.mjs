@@ -1,8 +1,9 @@
 /**
- * Roadside ditches of Wrocław, Poznań and the way between them -> public/ditches-city.bin (format and shape:
+ * Roadside ditches of Wrocław, Poznań and the ways to other regions -> public/ditches-city.bin (format and shape:
  * src/city/ditches.ts). The mountains have their own, see mountain-road.mjs.
  *
- *   node scripts/city/build-ditches.mjs nmt-folder wroclaw.v8 trasa.v8 poznan.v8
+ *   node scripts/city/build-ditches.mjs nmt-folder wroclaw.v8 trasa.v8 poznan.v8 south.v8
+ *   node scripts/city/build-ditches.mjs --region trasa-sowie nmt-folder south.v8      (only its own; all others stay as they are)
  *
  * After everything that puts something beside a road (tiles, lamps, signals, furniture, stops, stations, fuel, radars);
  * reads them, changes none. nmt-folder: the 5 m squares of all regions together (heights.mjs), links will do.
@@ -25,8 +26,11 @@ import { to1992 } from './heights.mjs';
 import { hallToLonLat } from './region-heights.mjs';
 import { inRing, root, tileOf, useRegions } from './street-tiles.mjs';
 
-const [nmt, ...maps] = process.argv.slice(2);
-useRegions('poznan', 'trasa');
+const args = process.argv.slice(2), only = args[0] === '--region' ? args.splice(0, 2)[1] : null;
+const [nmt, ...maps] = args;
+const REGIONS = ['', 'trasa', 'poznan', 'trasa-sowie'];
+if (only !== null && !REGIONS.includes(only)) throw new Error(`no ditches in ${only}`);
+useRegions('poznan', 'trasa', 'trasa-sowie');
 const json = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
 const bytes = (f) => { const b = fs.readFileSync(path.join(root, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 
@@ -50,6 +54,7 @@ const SOFT = new Set([AREA.residential, AREA.farmland, AREA.wetland, AREA.park, 
 /** Between the edge of a road and the lip of a ditch (m) */
 const VERGE = 0.45;
 function isFree(x, z) {
+  if (only !== null && !isMine(x, z)) return false;
   if (isKept(x, z) || siteDistance(x, z) < 5 || isKept(x + 5, z) || isKept(x - 5, z) || isKept(x, z + 5) || isKept(x, z - 5) || isInArea(SOWIE, x, z)) return false;
   const t = tileOf(x, z);
   if (!t) return false;
@@ -122,6 +127,26 @@ function lay(points, from) {
   end();
 }
 
+// --- 0. those of the other regions, if only one is done ----------------------------------
+/** In a tile that only the region being done has: where two have it, the one before counts (street-tiles.mjs) */
+function isMine(x, z) {
+  const f = `${Math.floor(x / T)}_${Math.floor(z / T)}.bin`, has = (d) => fs.existsSync(path.join(root, 'public/city', d, f));
+  return has(only) && !['', 'poznan', 'trasa', 'trasa-sowie'].some((d, i, all) => i < all.indexOf(only) && has(d));
+}
+/** Lines of the file as it is: { bytes, p: points } */
+function oldLines() {
+  const b = fs.readFileSync(path.join(root, 'public/ditches-city.bin')), out = [];
+  for (let o = 4, n = b.readUInt16LE(2); n > 0; n--) {
+    const from = o, count = b.readUInt16LE(o), p = [[b.readInt32LE(o + 2) / 100, b.readInt32LE(o + 6) / 100]];
+    o += 10;
+    for (let i = 1; i < count; i++, o += 4) p.push([p[i - 1][0] + b.readInt16LE(o) / 50, p[i - 1][1] + b.readInt16LE(o + 2) / 50]);
+    out.push({ bytes: b.subarray(from, o), p });
+  }
+  return out;
+}
+const kept = only === null ? [] : oldLines().filter(({ p }) => !isMine(...p[p.length >> 1]));
+for (const { p } of kept) for (const [x, z] of walk(p.flat())) put(taken, x, z, [x, z]);
+
 // --- 1. from the map ---------------------------------------------------------------
 const seen = new Set();
 for (const f of maps) for (const w of v8.deserialize(fs.readFileSync(f)).ways) {
@@ -190,11 +215,11 @@ function dip(h) {
   }
   return best;
 }
-for (const region of ['', 'trasa/', 'poznan/']) for (const f of fs.readdirSync(path.join(root, 'public/city', region)).sort()) {
+for (const region of only === null ? REGIONS : [only]) for (const f of fs.readdirSync(path.join(root, 'public/city', region)).sort()) {
   const m = /^(-?\d+)_(-?\d+)\.bin$/.exec(f);
   if (!m) continue;
   const ox = (+m[1] + 0.5) * T, oz = (+m[2] + 0.5) * T;
-  for (const l of decodeTile(bytes(`public/city/${region}${f}`)).lines) {
+  for (const l of decodeTile(bytes(path.join('public/city', region, f))).lines) {
     if (l.kind < LINE.living || l.flags & L_KERB) continue;
     const road = walk(l.pts.map((v, i) => v + (i % 2 ? oz : ox)));
     const n = Math.floor(road.length / EVERY);
@@ -222,6 +247,8 @@ for (const region of ['', 'trasa/', 'poznan/']) for (const f of fs.readdirSync(p
 }
 
 const length = (from) => (lines.filter((l) => !from || l.from === from).reduce((s, l) => s + l.p.reduce((a, q, i) => (i ? a + Math.hypot(q[0] - l.p[i - 1][0], q[1] - l.p[i - 1][1]) : 0), 0), 0) / 1000).toFixed(1);
-const out = encodeDitches(lines.map((l) => l.p.flat()));
+const fresh = encodeDitches(lines.map((l) => l.p.flat())), out = Buffer.concat([fresh.subarray(0, 4), ...kept.map((l) => l.bytes), fresh.subarray(4)]);
+if (kept.length + lines.length > 65535) throw new Error('too many ditches for the file');
+out.writeUInt16LE(kept.length + lines.length, 2);
 fs.writeFileSync(path.join(root, 'public/ditches-city.bin'), out);
-console.log(`${lines.length} ditches, ${length()} km (map ${length('osm')}, heights ${length('nmt')}), ${out.length} bytes`);
+console.log(`${kept.length} kept, ${lines.length} ditches, ${length()} km (map ${length('osm')}, heights ${length('nmt')}), ${out.length} bytes`);
