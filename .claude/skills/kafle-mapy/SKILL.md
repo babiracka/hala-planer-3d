@@ -36,6 +36,7 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 ## Inne regiony
 
 - `build-tiles.mjs --region poznan` lub `--region trasa`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli Wrocławia i Poznania w `public/city`.
+- Po zbudowaniu trasy uruchom `lift-route.mjs` (podnosi autostradę nad drogami, które mają pod nią przechodzić; model wysokości jest starszy niż część S5), a potem `mend-tiles.mjs public/city/trasa` i `mend-tiles.mjs public/city/poznan`. `mend-tiles.mjs` uruchamiaj raz na świeżych kaflach.
 - Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
 - Góry Sowie: `build-region.mjs`, a widok gór w oddali `far-terrain.mjs`.
 - Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).

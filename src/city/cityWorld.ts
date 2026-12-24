@@ -8,7 +8,7 @@ import { furniture } from './furniture';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
-import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 import { underpassAt } from './underpass';
 
 /**
@@ -26,6 +26,8 @@ import { underpassAt } from './underpass';
 type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems' | 'ditches' | 'ditchStart' | 'ditchItems'>;
 
 const R_ASPHALT = 2;
+/** Asphalt, paving, setts */
+const STREET_BELOW = new Set([R_ASPHALT, 3, 7]);
 const HALF = TILE_SIZE / 2;
 const tiles = new Map<number, Ground>();
 /** Tiles one may enter, per region (WorldArea); none for a region whose index is still on its way */
@@ -96,7 +98,7 @@ let onDeck = -1;
 /** Decks closer than this are one surface, further apart two levels (m) */
 const LEVEL_GAP = 1.9;
 /** Differences up to this are evened out between decks that touch (m) */
-const BLEND = 0.6;
+const BLEND = 1;
 /** What `cityHeightAt` found under a point */
 const HITS = 32;
 const hitY = new Float64Array(HITS);
@@ -170,9 +172,12 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
     const y = deckHeight(t.decks, o, lx, lz, 0.4);
     if (!(y >= ground) || y > near + STEP_UP) continue;
     const surface = t.decks[o + 7];
-    const rank = (surface >= DECK_FOOT ? 0 : 2) + (deckPast > 0.02 ? 0 : 1);
+    const rank = (surface & DECK_FOOT ? 0 : 2) + (deckPast > 0.02 ? 0 : 1);
     // The round end of a low embankment runs out onto the terrain, where the street goes on
-    hitY[n] = y - (y - ground) * deckPast * Math.max(0, Math.min(1, (0.6 - (y - ground)) * 5));
+    let off = deckPast;
+    // So does its edge where another street lies underneath and comes up to it from the side
+    if (!(surface & DECK_BANK) && STREET_BELOW.has(r & R_SURFACE)) off = Math.max(off, (deckOffset - 0.6) / 0.4);
+    hitY[n] = y - (y - ground) * off * Math.max(0, Math.min(1, (1.5 - (y - ground)) * 2));
     hitRank[n] = rank;
     hitWeight[n] = 1.001 - deckOffset;
     hitSurface[n] = surface % DECK_FOOT;

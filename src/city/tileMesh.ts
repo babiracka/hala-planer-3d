@@ -74,7 +74,7 @@ export interface TileResult {
   /** CSR grid over the walls: WALL_CELLS² cells */
   wallStart: Uint32Array;
   wallItems: Uint16Array;
-  /** DECK_SIZE numbers per stretch of bridge or embankment: ax, az, bx, bz, ya, yb, half width, surface */
+  /** DECK_SIZE numbers per stretch of bridge or embankment: ax, az, bx, bz, ya, yb, half width, surface, slope to the left at both ends */
   decks: Float32Array;
   deckStart: Uint32Array;
   deckItems: Uint16Array;
@@ -97,7 +97,7 @@ export interface TileResult {
   parked: Float32Array;
 }
 
-export const DECK_SIZE = 8;
+export const DECK_SIZE = 10;
 export const BUMP_SIZE = 8;
 export const WALL_CELLS = 20;
 export const WALL_CELL = TILE_SIZE / WALL_CELLS;
@@ -1041,8 +1041,10 @@ const lineSurface = (l: TileLine): number =>
 export let deckOffset = 0;
 /** How far beyond the end of the stretch it was, 0..1 of the half width; 0 = beside it */
 export let deckPast = 0;
-/** Added to the surface of a deck people walk or cycle on */
+/** Added to the surface of a deck people walk or cycle on, and of a railway: the street wins where they touch */
 export const DECK_FOOT = 16;
+/** The same for an embankment over a hole in its own street: its edges stay up */
+export const DECK_BANK = 32;
 
 /** Height of the deck stretch at `i` under a point widened by `pad`, or NaN if the point is not on it */
 export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad: number): number {
@@ -1059,7 +1061,11 @@ export function deckHeight(d: Float32Array, i: number, x: number, z: number, pad
   if (e2 > r * r) return NaN;
   deckOffset = Math.sqrt(e2) / r;
   deckPast = Math.min(1, (Math.abs(along - t) * Math.hypot(dx, dz)) / r);
-  return d[i + 4] + (d[i + 5] - d[i + 4]) * t;
+  const y = d[i + 4] + (d[i + 5] - d[i + 4]) * t;
+  const tilt = d[i + 8] + (d[i + 9] - d[i + 8]) * t;
+  if (!tilt) return y;
+  const across = ((z - az) * dx - (x - ax) * dz) / (Math.hypot(dx, dz) || 1);
+  return y + tilt * Math.max(-d[i + 6], Math.min(d[i + 6], across));
 }
 
 /** Rises over `ramp` metres from both ends of 0..length */
@@ -1150,7 +1156,7 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 }
 
 /** `footing`: is there room for a pillar at a point, along a direction, this far to both sides, under a bridge of that height? */
-function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
+function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
   const [color, layer] = lineLook(d);
@@ -1170,33 +1176,37 @@ function drawDeck(b: Builder, d: TileDeck, heights: Float32Array, footing: (x: n
     const len = Math.hypot(dx, dz);
     if (len < 0.05 || mx < -HALF || mx >= HALF || mz < -HALF || mz >= HALF) continue; // the neighbour's
     const [y0, y1] = [d.y[i - 1] + lift, d.y[i] + lift];
+    /** The same at an edge: `k` = its place in `e` */
+    const edge = (n: number, k: number) => (d.tilt ? d.tilt[n * 2] * (e[k] - d.pts[n * 2]) + d.tilt[n * 2 + 1] * (e[k + 1] - d.pts[n * 2 + 1]) : 0);
+    const [l0, r0, l1, r1] = [y0 + edge(i - 1, o), y0 + edge(i - 1, o + 2), y1 + edge(i, q), y1 + edge(i, q + 2)];
     b.style = PLAIN - layer;
-    quad([e[o], y0, e[o + 1], e[o + 2], y0, e[o + 3], e[q + 2], y1, e[q + 3], e[q], y1, e[q + 1]], 0, 1, 0, color, 1, d.kind > LINE.track ? [-w, w, w, w, w, w, -w, w] : [-w, 0, w, 0, w, len, -w, len]);
+    quad([e[o], l0, e[o + 1], e[o + 2], r0, e[o + 3], e[q + 2], r1, e[q + 3], e[q], l1, e[q + 1]], 0, 1, 0, color, 1, d.kind > LINE.track ? [-w, w, w, w, w, w, -w, w] : [-w, 0, w, 0, w, len, -w, len]);
     b.style = PLAIN;
-    if (bridge) quad([e[o + 2], y0 - SLAB, e[o + 3], e[o], y0 - SLAB, e[o + 1], e[q], y1 - SLAB, e[q + 1], e[q + 2], y1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
+    if (bridge) quad([e[o + 2], r0 - SLAB, e[o + 3], e[o], l0 - SLAB, e[o + 1], e[q], l1 - SLAB, e[q + 1], e[q + 2], r1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
     for (const side of [0, 2]) {
       const s = side ? 1 : -1;
       const [nx, nz] = [(-dz / len) * s, (dx / len) * s];
       const [ax, az, cx, cz] = [e[o + side], e[o + side + 1], e[q + side], e[q + side + 1]];
+      const [s0, s1] = side ? [r0, r1] : [l0, l1];
       // Seen from outside, whichever side it is
       const face = (loA: number, hiA: number, loB: number, hiB: number, c: RGB, shade: number, inward = false) => {
         const f = inward ? -1 : 1;
         const p = side === 0 !== inward ? [ax, loA, az, ax, hiA, az, cx, hiB, cz, cx, loB, cz] : [cx, loB, cz, cx, hiB, cz, ax, hiA, az, ax, loA, az];
         quad(p, nx * f, 0, nz * f, c, shade);
       };
-      if (bridge) face(y0 - SLAB, y0, y1 - SLAB, y1, CONCRETE, 0.95);
-      else face(Math.min(y0, terrainAt(heights, ax, az)) - 0.3, y0, Math.min(y1, terrainAt(heights, cx, cz)) - 0.3, y1, BANK, 0.95);
+      if (bridge) face(s0 - SLAB, s0, s1 - SLAB, s1, CONCRETE, 0.95);
+      else face(Math.min(s0, terrainAt(heights, ax, az)) - 0.3, s0, Math.min(s1, terrainAt(heights, cx, cz)) - 0.3, s1, BANK, 0.95);
       // Barriers where there is something to fall off and nothing joins from the side
       const n = Math.max(1, Math.round(len / 3));
       let run = -1;
       for (let k = 0; k <= n; k++) {
         const t = (k + 0.5) / n;
-        const [x, z, y] = [ax + (cx - ax) * t + nx * 0.6, az + (cz - az) * t + nz * 0.6, y0 + (y1 - y0) * t];
+        const [x, z, y] = [ax + (cx - ax) * t + nx * 0.6, az + (cz - az) * t + nz * 0.6, s0 + (s1 - s0) * t];
         const guard = k < n && y - terrainAt(heights, x, z) > DROP && !open(x, z, y);
         if (guard && run < 0) run = k;
         if (guard || run < 0) continue;
         const [t0, t1] = [run / n, k / n];
-        const [ya, yb] = [y0 + (y1 - y0) * t0, y0 + (y1 - y0) * t1];
+        const [ya, yb] = [s0 + (s1 - s0) * t0, s0 + (s1 - s0) * t1];
         const w = [ax + (cx - ax) * t0, az + (cz - az) * t0, ax + (cx - ax) * t1, az + (cz - az) * t1];
         wall(w[0], w[1], w[2], w[3], bridge ? Math.min(ya, yb) - SLAB : -1000, Math.max(ya, yb) + 1);
         const l = len * (t1 - t0);
@@ -1479,12 +1489,19 @@ const LEAN = 0.3;
 const BANK_REACH = 48;
 const BANK_STEP = 4;
 const BANK_CLIMB = 0.05;
+/** How fast a street that comes from leaning terrain turns level on its deck (slope across per m) */
+const UNTWIST = 0.004;
+/** More than this is a bank the street runs along (slope across) */
+const STEEP = 0.14;
+/** `tilt`: which way and how much the deck leans at each point, as the slope along x and z */
+type MendedDeck = TileDeck & { tilt?: number[]; bank?: boolean };
 /**
  * The decks of a tile, mended where the map data leaves holes in the street:
  *  - behind a bridge the street lies on the terrain, which falls to the river across its width: it gets an embankment;
+ *  - where that would not come out level, and on every other ramp, the deck starts as crooked as the terrain and turns level;
  *  - a path that crosses a street on a bridge has heights of its own and stood in the way like a wall.
  */
-function mendDecks(tile: CityTile): TileDeck[] {
+function mendDecks(tile: CityTile): MendedDeck[] {
   const isStreet = (l: TileLine) => l.kind >= LINE.service;
   const keyOf = (x: number, z: number) => Math.round(x * 5) * 65536 + Math.round(z * 5);
   const ends = new Map<number, number>();
@@ -1495,7 +1512,8 @@ function mendDecks(tile: CityTile): TileDeck[] {
     ends.set(keyOf(d.pts[n * 2], d.pts[n * 2 + 1]), d.y[n]);
   }
   const inside = (x: number, z: number) => Math.abs(x) <= HALF && Math.abs(z) <= HALF;
-  const banks: TileDeck[] = [];
+  const banks: MendedDeck[] = [];
+  const level = new Set<number>();
   for (const l of tile.lines) {
     if (!isStreet(l)) continue;
     const m = l.pts.length;
@@ -1530,18 +1548,62 @@ function mendDecks(tile: CityTile): TileDeck[] {
       const away = (i: number) => Math.min(i, count - 1 - i) * BANK_STEP * BANK_CLIMB;
       const y = base.slice(0, count).map((v, i) => Math.min(need[i], v + away(i)));
       if (y.some((v, i) => need[i] - v > LEAN)) continue; // the slope above would stick out of it
-      banks.push({ ...l, flags: l.flags & ~L_BRIDGE, pts: pts.slice(0, count * 2), y });
+      level.add(keyOf(line[0], line[1]));
+      banks.push({ ...l, bank: true, flags: l.flags & ~L_BRIDGE, pts: pts.slice(0, count * 2), y });
     }
   }
-  if (!streets.length) return tile.decks;
-  const top = new Float32Array(streets.flatMap((d) => d.y.slice(1).flatMap((y, i) => [d.pts[i * 2], d.pts[i * 2 + 1], d.pts[i * 2 + 2], d.pts[i * 2 + 3], d.y[i], y, d.width / 2, 0])));
-  return [...tile.decks.map((d) => {
+
+  // Ends on the terrain take its lean along
+  const decks: MendedDeck[] = [...tile.decks, ...banks];
+  const next = new Map<number, [number, number][]>();
+  const lean = new Map<number, { x: number; z: number; left: number }>();
+  const queue: number[] = [];
+  for (const d of decks) {
+    if (d.kind === LINE.rail) continue;
+    const n = d.y.length - 1;
+    const keys = d.y.map((_, i) => keyOf(d.pts[i * 2], d.pts[i * 2 + 1]));
+    for (let i = 1; i <= n; i++) {
+      const len = Math.hypot(d.pts[i * 2] - d.pts[i * 2 - 2], d.pts[i * 2 + 1] - d.pts[i * 2 - 1]);
+      for (const [a, b] of [[i - 1, i], [i, i - 1]]) { const list = next.get(keys[a]); if (list) list.push([keys[b], len]); else next.set(keys[a], [[keys[b], len]]); }
+    }
+    for (const [i, j] of [[0, 1], [n, n - 1]]) {
+      const [x, z] = [d.pts[i * 2], d.pts[i * 2 + 1]];
+      if (!inside(x, z) || level.has(keys[i]) || Math.abs(d.y[i] - terrainAt(tile.heights, x, z)) > 0.15) continue;
+      const [dx, dz] = [d.pts[j * 2] - x, d.pts[j * 2 + 1] - z];
+      const len = Math.hypot(dx, dz) || 1;
+      const [nx, nz] = [-dz / len, dx / len];
+      const w = d.width / 2;
+      const [here, one, two] = [terrainAt(tile.heights, x, z), terrainAt(tile.heights, x + nx * w, z + nz * w), terrainAt(tile.heights, x - nx * w, z - nz * w)];
+      const slope = (one - two) / d.width;
+      if (Math.abs(slope) > STEEP || Math.abs(one + two - here * 2) > 0.3) continue; // the edge of a bank, not a lean
+      // The neighbour knows nothing of it: level again at the edge of the tile
+      const left = Math.min(Math.abs(slope), (HALF - Math.max(Math.abs(x), Math.abs(z))) * UNTWIST);
+      if (left < 0.01 || left <= (lean.get(keys[i])?.left ?? 0)) continue;
+      lean.set(keys[i], { x: nx * Math.sign(slope), z: nz * Math.sign(slope), left });
+      queue.push(keys[i]);
+    }
+  }
+  for (let k = 0; k < queue.length; k++) {
+    const from = lean.get(queue[k])!;
+    for (const [to, len] of next.get(queue[k])!) {
+      const left = from.left - len * UNTWIST;
+      if (left > (lean.get(to)?.left ?? 0) + 1e-4) { lean.set(to, { ...from, left }); queue.push(to); }
+    }
+  }
+  if (lean.size) for (const [k, d] of decks.entries()) {
+    if (d.kind === LINE.rail) continue;
+    const tilt = d.y.flatMap((_, i) => { const [x, z] = [d.pts[i * 2], d.pts[i * 2 + 1]]; const q = inside(x, z) ? lean.get(keyOf(x, z)) : undefined; return q ? [q.x * q.left, q.z * q.left] : [0, 0]; });
+    if (tilt.some((v) => v)) decks[k] = { ...d, tilt };
+  }
+  if (!streets.length) return decks;
+  const top = new Float32Array(streets.flatMap((d) => d.y.slice(1).flatMap((y, i) => [d.pts[i * 2], d.pts[i * 2 + 1], d.pts[i * 2 + 2], d.pts[i * 2 + 3], d.y[i], y, d.width / 2, 0, 0, 0])));
+  return decks.map((d) => {
     if (d.kind < LINE.path || d.kind > LINE.cycleway) return d;
     return { ...d, y: d.y.map((y, i) => {
       for (let o = 0; o < top.length; o += DECK_SIZE) { const h = deckHeight(top, o, d.pts[i * 2], d.pts[i * 2 + 1], 0.5); if (y > h && y < h + 2) return h; }
       return y;
     }) };
-  }), ...banks];
+  });
 }
 
 // --- the whole tile ---------------------------------------------------------
@@ -1626,13 +1688,19 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const wall = (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => { walls.push(ax, az, bx, bz); wallY.push(lo, hi); };
 
   const deckList: number[] = [];
+  /** Slope to the left of a stretch at a point of its deck */
+  const across = (d: MendedDeck, i: number, at: number) => {
+    if (!d.tilt) return 0;
+    const [dx, dz] = [d.pts[i * 2] - d.pts[i * 2 - 2], d.pts[i * 2 + 1] - d.pts[i * 2 - 1]];
+    return (d.tilt[at * 2 + 1] * dx - d.tilt[at * 2] * dz) / (Math.hypot(dx, dz) || 1);
+  };
   for (const d of tileDecks) {
-    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d) + (d.kind >= LINE.path && d.kind <= LINE.cycleway ? DECK_FOOT : 0));
+    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d) + (d.kind === LINE.rail || (d.kind >= LINE.path && d.kind <= LINE.cycleway) ? DECK_FOOT : 0) + (d.bank ? DECK_BANK : 0), across(d, i, i - 1), across(d, i, i));
     paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
   }
   // Floors of car parks: their model draws them
   for (const p of tile.plates ?? []) {
-    deckList.push(p.ax, p.az, p.bx, p.bz, p.ya, p.yb, p.half, R_ASPHALT);
+    deckList.push(p.ax, p.az, p.bx, p.bz, p.ya, p.yb, p.half, R_ASPHALT, 0, 0);
     paintLine(raster, [p.ax, p.az, p.bx, p.bz], p.half + 1, R_DECK, 'or');
   }
   drawUnderpass(solid, under, heights, wall);
