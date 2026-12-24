@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
+import { drawSimplerFromAfar } from '../../utils/meshLod';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { ADDED_PIPE_RADIUS, exhaustTips } from '../../utils/exhaustTips';
 import { IBL_HOLDER } from '../../utils/lighting';
@@ -825,6 +826,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
+      drawSimplerFromAfar(mesh);
       place(mesh, part);
       if (!part.wheel) intactMeshes.push(mesh);
     }
@@ -836,6 +838,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
+      drawSimplerFromAfar(mesh);
       place(mesh, part);
       if (!part.wheel) intactMeshes.push(mesh);
     }

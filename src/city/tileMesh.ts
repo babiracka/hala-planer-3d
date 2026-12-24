@@ -1,7 +1,7 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
   AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
-  type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
+  type CityTile, type Ring, type Span, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
 import { parkCars } from './parking.ts';
@@ -1099,6 +1099,8 @@ const BEAM = [[0, 0.44], [0.08, 0.5], [0, 0.6], [0.08, 0.7], [0, 0.76]] as const
 const POST_GAP = 4;
 const RAILING_GAP = 2;
 const BANK = hex('66713f');
+/** Slopes of embankments: metres out for each metre down, and at most */
+const BANK_RUN = 1.3, BANK_FAR = 7;
 const SLAB = 0.9;
 /** A drop higher than this off the edge of a deck gets a barrier (m) */
 const DROP = 0.4;
@@ -1240,9 +1242,26 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 }
 
 /** `footing`: is there room for a pillar at a point, along a direction, this far to both sides, under a bridge of that height? */
-function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void): void {
+function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number, ex: number, ez: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void, spans: readonly Span[], room: (x: number, z: number, dx: number, dz: number, far: number) => number, abuts: (x: number, z: number) => boolean): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
+  // How far out the foot of an embankment lies at each point, left and right: as far as nothing stands in its way
+  const feet = bridge ? null : [0, 2].map((side) => {
+    const out = (k: number) => { const [x, z] = [e[k * 6 + side] - d.pts[k * 2], e[k * 6 + side + 1] - d.pts[k * 2 + 1]]; const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+    const run = d.y.map((y, k) => { const h = y - terrainAt(heights, e[k * 6 + side], e[k * 6 + side + 1]); return h > 0.5 ? Math.min(BANK_FAR, h * BANK_RUN) : 0; });
+    const most = [...run];
+    for (let i = 1; i < run.length; i++) {
+      const far = Math.max(run[i - 1], run[i]);
+      if (!far) continue;
+      const [[ux, uz], [vx, vz]] = [out(i - 1), out(i)];
+      const [ax, az, bx, bz] = [e[i * 6 - 6 + side], e[i * 6 - 5 + side], e[i * 6 + side], e[i * 6 + side + 1]];
+      let free = far;
+      for (let t = 0, n = Math.ceil(Math.hypot(bx - ax, bz - az) / 2) || 1; t <= n; t++) { const f = t / n; free = Math.min(free, room(ax + (bx - ax) * f, az + (bz - az) * f, ux + (vx - ux) * f, uz + (vz - uz) * f, free)); }
+      most[i - 1] = Math.min(most[i - 1], free);
+      most[i] = Math.min(most[i], free);
+    }
+    return most.map((r, k) => { const [x, z] = out(k); return r > 0.4 ? [x * r, z * r] : [0, 0]; });
+  });
   const [color, layer] = lineLook(d);
   const w = d.width / 2;
   const lift = d.kind * 0.003; // crossing decks: the bigger road on top
@@ -1267,6 +1286,16 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
     quad([e[o], l0, e[o + 1], e[o + 2], r0, e[o + 3], e[q + 2], r1, e[q + 3], e[q], l1, e[q + 1]], 0, 1, 0, color, 1, d.kind > LINE.track ? [-w, w, w, w, w, w, -w, w] : [-w, 0, w, 0, w, len, -w, len]);
     b.style = PLAIN;
     if (bridge) quad([e[o + 2], r0 - SLAB, e[o + 3], e[o], l0 - SLAB, e[o + 1], e[q], l1 - SLAB, e[q + 1], e[q + 2], r1 - SLAB, e[q + 3]], 0, -1, 0, CONCRETE, 0.7);
+    // The end of an embankment under the first span of a bridge
+    if (!bridge) for (const [k, o2, l, r, s] of [[i - 1, o, l0, r0, -1], [i, q, l1, r1, 1]] as const) {
+      if ((s < 0 ? k !== 0 : k !== d.y.length - 1) || !abuts(d.pts[k * 2], d.pts[k * 2 + 1])) continue;
+      const [ax, az, bx, bz] = [e[o2], e[o2 + 1], e[o2 + 2], e[o2 + 3]];
+      const [ga, gb] = [terrainAt(heights, ax, az), terrainAt(heights, bx, bz)];
+      if ((l + r - ga - gb) / 2 < 1.5) continue;
+      const [la, lb] = [Math.min(l, ga) - 0.3, Math.min(r, gb) - 0.3];
+      quad(s > 0 ? [ax, la, az, ax, l, az, bx, r, bz, bx, lb, bz] : [bx, lb, bz, bx, r, bz, ax, l, az, ax, la, az], (dx / len) * s, 0, (dz / len) * s, CONCRETE, 0.85);
+      wall(ax, az, bx, bz, -1000, Math.min(l, r) - 0.9);
+    }
     for (const side of [0, 2]) {
       const s = side ? 1 : -1;
       const [nx, nz] = [(-dz / len) * s, (dx / len) * s];
@@ -1279,14 +1308,31 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
         quad(p, nx * f, 0, nz * f, c, shade);
       };
       if (bridge) face(s0 - SLAB, s0, s1 - SLAB, s1, CONCRETE, 0.95);
-      else face(Math.min(s0, terrainAt(heights, ax, az)) - 0.3, s0, Math.min(s1, terrainAt(heights, cx, cz)) - 0.3, s1, BANK, 0.95);
+      else {
+        const [fa, fb] = [feet![side / 2][i - 1], feet![side / 2][i]];
+        const run = (Math.hypot(...fa) + Math.hypot(...fb)) / 2;
+        const foot = (x: number, z: number, top: number) => Math.min(top, terrainAt(heights, x, z)) - 0.3;
+        const [px, pz, qx, qz] = [ax + fa[0], az + fa[1], cx + fb[0], cz + fb[1]];
+        const [la, lb] = [foot(px, pz, s0), foot(qx, qz, s1)];
+        const high = (s0 + s1 - la - lb) / 2;
+        const l = Math.hypot(run, high) || 1;
+        quad(side === 0 ? [px, la, pz, ax, s0, az, cx, s1, cz, qx, lb, qz] : [qx, lb, qz, cx, s1, cz, ax, s0, az, px, la, pz], (nx * high) / l, run / l, (nz * high) / l, BANK, 1);
+        // Where the slope of the next stretch starts from another foot
+        for (const [at, x, z, top, f] of [[0, ax, az, s0, fa], [d.y.length - 1, cx, cz, s1, fb]] as const) {
+          if ((at ? i !== at : i !== 1) || !(f[0] || f[1])) continue;
+          const [low, lo2] = [foot(x, z, top), foot(x + f[0], z + f[1], top)];
+          const [ex, ez] = at ? [dx / len, dz / len] : [-dx / len, -dz / len];
+          const p = [x, low, z, x, top, z, x + f[0], lo2, z + f[1], x + f[0], lo2, z + f[1]];
+          quad((side === 0) === !at ? [...p.slice(6, 9), ...p.slice(3, 6), ...p.slice(0, 3), ...p.slice(0, 3)] : p, ex, 0, ez, abuts(x - (e[at * 6 + side] - d.pts[at * 2]), z - (e[at * 6 + side + 1] - d.pts[at * 2 + 1])) ? CONCRETE : BANK, 0.9);
+        }
+      }
       // Barriers where there is something to fall off and nothing joins from the side
-      const n = Math.max(1, Math.round(len / 3));
+      const n = Math.max(1, Math.round(len)); // coarser steps leave ends of barriers standing in the street that joins
       let run = -1;
       for (let k = 0; k <= n; k++) {
         const t = (k + 0.5) / n;
         const [x, z, y] = [ax + (cx - ax) * t + nx * 0.6, az + (cz - az) * t + nz * 0.6, s0 + (s1 - s0) * t];
-        const guard = k < n && y - terrainAt(heights, x, z) > DROP && !open(x, z, y);
+        const guard = k < n && y - terrainAt(heights, x, z) > DROP && !open(x, z, y, x - nx * 0.6, z - nz * 0.6);
         if (guard && run < 0) run = k;
         if (guard || run < 0) continue;
         const [t0, t1] = [run / n, k / n];
@@ -1340,7 +1386,12 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
       }
     }
     // Pillars where nothing runs below: no street, track or lower bridge under any part of them
-    sincePillar += len;
+    const span = spans.find((q) => inRing(mx, mz, q.within));
+    if (span) {
+      // One of its own is due, or still waiting for room
+      const [s0, s1] = [i - 1, i].map((k) => (d.pts[k * 2] - span.x) * span.ux + (d.pts[k * 2 + 1] - span.z) * span.uz);
+      sincePillar = sincePillar > 24 || span.at.some((s) => s >= Math.min(s0, s1) && s < Math.max(s0, s1)) ? 99 : 0;
+    } else sincePillar += len;
     if (!bridge || sincePillar < 24) continue;
     const reach = d.width * 0.32;
     for (const t of [0.5, 0.25, 0.75]) {
@@ -1804,6 +1855,16 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     for (let i = deckGrid.start[c]; i < deckGrid.start[c + 1]; i++) if (Math.abs(deckHeight(decks, deckGrid.items[i] * DECK_SIZE, x, z, 0.3) - y) < 0.9) return true;
     return false;
   };
+  // Streets on the ground that run into an embankment, or along it at next to its height: no barrier across them
+  const roads = tileDecks.length ? new Uint8Array(N * N) : null;
+  if (roads) for (const l of tile.lines) if (l.kind >= LINE.service) paintLine(roads, l.pts, l.width / 2 - 0.3, 1);
+  const open = (x: number, z: number, y: number, ex: number, ez: number) => {
+    if (joins(x, z, y)) return true;
+    for (const [px, pz] of [[x, z], [ex, ez]]) {
+      if (Math.abs(px) < HALF && Math.abs(pz) < HALF && roads![Math.floor(pz + HALF) * N + Math.floor(px + HALF)] && y - terrainAt(heights, px, pz) < 1.3) return true;
+    }
+    return false;
+  };
   // Streets and tracks: no bridge pillars on them
   const taken = tileDecks.some((d) => d.flags & L_BRIDGE) ? new Uint8Array(N * N) : null;
   if (taken) for (const l of tile.lines) if (l.kind >= LINE.service || l.kind === LINE.rail || l.kind === LINE.tram) paintLine(taken, l.pts, l.width / 2 + 0.5, 1);
@@ -1820,7 +1881,25 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     }
     return true;
   };
-  for (const d of tileDecks) drawDeck(solid, d, heights, footing, joins, wall);
+  // Streets, tracks, houses and water: no foot of an embankment on them
+  const busy = tileDecks.some((d) => !(d.flags & L_BRIDGE)) ? new Uint8Array(N * N) : null;
+  if (busy) {
+    for (const a of tile.areas) if (a.kind === AREA.water) fillPolygon(busy, a.rings, 1);
+    for (const h of tile.buildings) if (h.minHeight < 3) fillPolygon(busy, h.rings, 1);
+    for (const l of [...tile.lines, ...tileDecks]) if (l.kind !== LINE.stream && !(l.flags & L_BRIDGE)) paintLine(busy, l.pts, l.width / 2, 1);
+    for (const u of under) fillPolygon(busy, [u.ring], 1);
+    for (const p of tile.plates ?? []) paintLine(busy, [p.ax, p.az, p.bx, p.bz], p.half, 1);
+  }
+  const room = (x: number, z: number, dx: number, dz: number, far: number): number => {
+    for (let r = 1; r < far + 0.5; r += 0.5) {
+      const [px, pz] = [x + dx * r, z + dz * r];
+      if (Math.abs(px) < HALF && Math.abs(pz) < HALF && busy![Math.floor(pz + HALF) * N + Math.floor(px + HALF)]) return Math.max(0, r - 1);
+    }
+    return far;
+  };
+  const endKey = (x: number, z: number) => Math.round(x * 5) * 65536 + Math.round(z * 5);
+  const ends = new Set(tileDecks.filter((d) => d.flags & L_BRIDGE).flatMap((d) => [endKey(d.pts[0], d.pts[1]), endKey(d.pts[d.pts.length - 2], d.pts[d.pts.length - 1])]));
+  for (const d of tileDecks) drawDeck(solid, d, heights, footing, open, wall, tile.spans ?? [], room, (x, z) => ends.has(endKey(x, z)));
 
   // The street may run on an embankment there, never on a bridge
   const street = (x: number, z: number) => {
