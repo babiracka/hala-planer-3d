@@ -1,5 +1,6 @@
 import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
+import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
 import { ghostPadKey } from '../ghost/ghostStore';
@@ -41,6 +42,7 @@ const RT = 7;
 const VIEW = 8;
 const MENU = 9;
 const L3 = 10;
+const R3 = 11;
 const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
@@ -177,6 +179,8 @@ function releaseAll(): void {
 
 /** What a button does right now: a key to press, or null when it has been dealt with here */
 function keyFor(b: number, c: PadContext): string | null {
+  // The phone, out of the pocket and back into it
+  if (b === R3) return c.walkthrough ? 'Tab' : null;
   if (isUiModalOpen()) {
     switch (b) {
       case A: return 'Enter';
@@ -225,8 +229,9 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
-    if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
-    if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
+      if (b === RIGHT && getChameleonKey()) return getChameleonKey();
+      if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
+      if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
@@ -271,6 +276,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
     case RIGHT:
+      if (getChameleonKey()) return getChameleonKey();
       if (getMovingView().action?.near) return 'Digit5';
       return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);
     case MENU: return 'KeyU';

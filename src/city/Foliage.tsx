@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { POZNAN_BOXES, isInPoznan } from '../utils/poznanTrack';
 import { ENV } from '../utils/envState';
+import { useGraphics } from '../utils/graphicsSettings';
 import { EXTERIOR_OBSTACLES, getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import { pointInPolygon, SITE_FIELD, SITE_TREES } from '../utils/smardzowSite';
@@ -19,7 +20,8 @@ import { cityGrassAt, isCityReady } from './cityWorld';
 const CELL = 16;
 /** Tufts per side of a cell (they stand on a shaken grid), and how far they are drawn (m) */
 const [ROWS, REACH] = [27, 50];
-const [ROWS_MOBILE, REACH_MOBILE] = [16, 34];
+/** On phones and with sparse grass in the graphics settings */
+const [ROWS_SPARSE, REACH_SPARSE] = [16, 34];
 /** The ground of the tiles is drawn up to 6 cm below the height the wheels feel */
 const SINK = 0.05;
 
@@ -205,6 +207,8 @@ export const Foliage: React.FC<{ active: boolean; inCar: boolean }> = ({ active,
   const root = useRef<THREE.Group>(null);
   const meadow = useRef<Meadow | null>(null);
   const mobile = useMemo(() => detectMobileDevice(), []);
+  const { grass } = useGraphics();
+  const sparse = mobile || grass === 'low';
 
   // Bushes under the trees around the hall; those of the city come with its tiles
   const bushes = useMemo(() => {
@@ -212,13 +216,13 @@ export const Foliage: React.FC<{ active: boolean; inCar: boolean }> = ({ active,
     return bushMesh(spots);
   }, []);
   useEffect(() => () => { bushes?.dispose(); }, [bushes]);
-  useEffect(() => () => { meadow.current?.dispose(); meadow.current = null; }, []);
+  useEffect(() => () => { meadow.current?.dispose(); meadow.current = null; }, [sparse, grass]);
 
   useFrame(({ camera, clock }) => {
     if (!root.current) return;
     root.current.visible = active;
-    if (!active) return;
-    meadow.current ??= new Meadow(root.current, mobile ? ROWS_MOBILE : ROWS, mobile ? REACH_MOBILE : REACH);
+    if (!active || grass === 'off') return;
+    meadow.current ??= new Meadow(root.current, sparse ? ROWS_SPARSE : ROWS, sparse ? REACH_SPARSE : REACH);
     meadow.current.update(camera.position.x, camera.position.z, clock.elapsedTime, inCar);
   });
 

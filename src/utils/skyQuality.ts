@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
+import { dprLimits, getGraphics } from './graphicsSettings';
 
 /**
  * Sky quality tiers. The tier is picked once from the device's capabilities. At runtime it steps DOWN
  * under load, and back up only when a step turned out not to help (see `SkyLoadWatch`), so it never
  * fights the DPR governor in Scene.tsx.
- * `?sky=low|medium|high` in the URL forces a tier.
+ * `?sky=low|medium|high` in the URL forces a tier, and so do the graphics settings.
  */
 export type SkyTier = 'low' | 'medium' | 'high';
 
@@ -53,16 +54,23 @@ export function hasFloatTargets(gl: THREE.WebGLRenderer): boolean {
   return gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
 }
 
-/** Tier pinned by `?sky=`: no automatic pick and no stepping down */
-export function forcedSkyTier(): SkyTier | null {
+/** Tier pinned by `?sky=` */
+function urlSkyTier(): SkyTier | null {
   const t = new URLSearchParams(window.location.search).get('sky');
   return t === 'low' || t === 'medium' || t === 'high' ? t : null;
 }
 
+/** Pinned by the URL or the graphics settings: no automatic pick and no stepping down */
+export function isSkyPinned(): boolean {
+  return urlSkyTier() !== null || getGraphics().sky !== 'auto';
+}
+
 export function pickSkyTier(gl: THREE.WebGLRenderer): SkyTier {
-  const forced = forcedSkyTier();
+  const forced = urlSkyTier();
   if (forced) return forced;
   if (!hasFloatTargets(gl) || gl.capabilities.maxTextureSize < 4096) return 'low';
+  const chosen = getGraphics().sky;
+  if (chosen !== 'auto') return chosen;
   const nav = navigator as Navigator & { deviceMemory?: number };
   const touch = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(nav.userAgent);
   const weak = (nav.deviceMemory ?? 8) <= 3 || (nav.hardwareConcurrency ?? 8) <= 3;
@@ -103,7 +111,7 @@ export class SkyLoadWatch {
   tick(dt: number, dpr: number, rayTracing: boolean): SkyLoadVerdict {
     // Background tabs, loading hitches and debugger pauses are not GPU load
     if (dt > 0.2 || document.hidden) return null;
-    const floor = Math.min(window.devicePixelRatio || 1, rayTracing ? 0.82 : 1.04);
+    const floor = dprLimits(rayTracing).min + 0.03;
 
     const trial = this.trial;
     if (trial) {

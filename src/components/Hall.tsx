@@ -17,6 +17,7 @@ import { HALL_INTERIOR_GROUP } from './InteriorCulling';
 import { ExteriorYard } from './ExteriorYard';
 import { HalinaHall } from './HalinaHall';
 import { PopeClock } from './PopeClock';
+import { RentProps } from '../rent/RentProps';
 import { SmartReflectorFloor } from './SmartReflectorFloor';
 import { SpriteLabel } from './ui/SpriteLabel';
 
@@ -643,6 +644,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
         )}
         {/* Clock above the sofa, on the X = 0 wall over the window */}
         <PopeClock position={[0, 3.04, 1.8]} rotationY={Math.PI / 2} />
+        <RentProps />
       </group>
 
       {/* === MERGED STATIC DETAILS (frames, trims, plinths, bollards, doors, WC fixtures, fire extinguishers, 400V panel) === */}

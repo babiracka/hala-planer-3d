@@ -49,6 +49,8 @@ export function mySeat(v: TandemView = view): number {
   const id = v.solo ? SOLO_ID : v.me;
   return match && id ? match.drivers.findIndex((d) => d.peerId === id) : -1;
 }
+/** Taking part in one that is not over yet */
+export const isInTandem = (): boolean => { const match = currentMatch(); return !!match && match.phase !== 'finished' && match.phase !== 'lobby' && mySeat() >= 0; };
 /** On the start line, waiting for the signal: the car brakes, whatever the pedals say */
 export function isTandemHeld(): boolean {
   const match = currentMatch();

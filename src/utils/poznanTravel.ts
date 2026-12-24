@@ -1,5 +1,7 @@
+import { showCityNotice } from '../city/cityNotice';
 import { isJailed } from '../police/jail';
 import { isCarStuck } from '../qte/carRescue';
+import { isRoundOn } from '../rent/rentStore';
 import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
 import { isInPoznan } from './poznanTrack';
 
@@ -55,9 +57,11 @@ export function subscribePoznanTravel(fn: () => void): () => void {
   };
 }
 
-export function requestTripHome(): void {
+/** `stolen`: at the wheel of a stolen car, which has to be driven home in the rent round */
+export function requestTripHome(stolen: boolean): void {
   if (isCarStuck() || isJailed()) return;
   if (snapshot.trip || !snapshot.away) return;
+  if (stolen && isRoundOn()) return showCityNotice('Kradzionym autem trzeba dojechać samemu');
   patch({ trip: 'home' });
   clearTimeout(timer);
   timer = setTimeout(() => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye, Flag, Ghost, Trophy, Users, X } from 'lucide-react';
+import { isInRound } from '../chameleon/round';
 import { tandemPrize } from '../economy/rewards';
 import { claimRace, earn } from '../economy/wallet';
 import { useRace, type RaceStore } from '../race/RaceStore';
@@ -29,6 +30,7 @@ const blur = (e: React.MouseEvent) => { if (e.detail && e.target instanceof Elem
 function carBlock(carId: string | null, kind?: ObjectKind): string | null {
   if (!carId) return 'Najpierw wsiądź za kierownicę';
   if (kind === 'trabant') return 'To auto nie odpala, weź inne';
+  if (isInRound()) return 'Trwa runda Kameleona';
   if (rig.exists && rig.hitch === carId) return 'Najpierw odczep przyczepę';
   return teleportBlock(carId, false);
 }

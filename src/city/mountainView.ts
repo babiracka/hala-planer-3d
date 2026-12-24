@@ -21,15 +21,15 @@ const EDGE = 900;
 let fair = 0;
 let inside = false;
 
-/** Every frame, before anything is drawn: sets the fog for where the camera is */
-export function applyFog(fog: { near: number; far: number }, near: number, far: number, x: number, z: number, dt: number): void {
+/** Every frame, before anything is drawn: sets the fog for where the camera is; `closed`: never opens the view */
+export function applyFog(fog: { near: number; far: number }, near: number, far: number, x: number, z: number, dt: number, closed: boolean): void {
   const depth = Math.min(1, mountainDepth(x, z) / EDGE);
   const want = WEATHER_PRESETS[ENV.weather].fogFar >= FAIR ? 1 : 0;
   // On arrival it is the weather there is, later it changes slowly
   if (!inside) fair = want;
   else fair += Math.max(-dt / 6, Math.min(dt / 6, want - fair));
   inside = depth > 0;
-  const k = mountainView.open = fair * depth * depth * (3 - 2 * depth);
+  const k = mountainView.open = closed ? 0 : fair * depth * depth * (3 - 2 * depth);
   fog.near = near * (1 - k);
   fog.far = k > 0 ? 1 / ((1 - k) / far + k / HAZE) : far;
   mountainView.haze = fog.far;

@@ -20,7 +20,9 @@ export const PoznanHUD: React.FC<{
   driving: boolean;
   /** A passenger goes home when the driver does */
   passenger: boolean;
-}> = React.memo(({ active, driving, passenger }) => {
+  /** At the wheel of a stolen car */
+  stolen: boolean;
+}> = React.memo(({ active, driving, passenger, stolen }) => {
   const { atTrack, away, region, trip } = useSyncExternalStore(subscribePoznanTravel, getPoznanTravel);
   const { stranded } = useSyncExternalStore(subscribeTireOff, getTireOffView);
   const kart = useSyncExternalStore(subscribeKartTimer, getKartTimer);
@@ -41,16 +43,16 @@ export const PoznanHUD: React.FC<{
     if (!active || !away || passenger || stranded) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || isUiModalOpen() || isTyping(e.target)) return;
-      if (e.code === 'KeyH') requestTripHome();
+      if (e.code === 'KeyH') requestTripHome(stolen);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, away, passenger, stranded]);
+  }, [active, away, passenger, stranded, stolen]);
 
   if (!active) return null;
 
   const homeButton = !passenger && !stranded && (
-    <button className="btn-secondary small poznan-home-btn" onClick={requestTripHome} title="Wróć do hali na skróty (H)">
+    <button className="btn-secondary small poznan-home-btn" onClick={() => requestTripHome(stolen)} title="Wróć do hali na skróty (H)">
       <Home size={13} />
       <span>Do hali [{padHints ? 'View' : 'H'}]</span>
     </button>

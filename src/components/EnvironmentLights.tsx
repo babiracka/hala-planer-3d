@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import '../utils/skyMaterialPatch';
 import { CameraMode } from '../types';
 import { ENV, tickEnvironment } from '../utils/envState';
+import { CAMERA_FAR, CAMERA_FAR_SHORT, fogEnd, useGraphics } from '../utils/graphicsSettings';
 import { markReflectorDirty } from '../utils/renderControl';
 import { sampleSky, type Rgb } from '../utils/atmosphere';
 import { NIGHT_HORIZON_GAIN, neutralToneMap } from '../utils/dayCycle';
@@ -99,6 +100,7 @@ interface EnvironmentLightsProps {
 export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({ rayTracing, cameraMode }) => {
   const scene = useThree((s) => s.scene);
   const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
   const probe = useMemo(() => new THREE.LightProbe(), []);
   const baseL0 = useMemo(() => new THREE.Vector3(), []);
   const [tier, setTier] = useState<SkyTier>(() => pickSkyTier(gl));
@@ -107,6 +109,13 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
   const fog = useMemo(() => new THREE.Fog('#cfe0f0', 150, 480), []);
   const background = useMemo(() => new THREE.Color('#c8dcf0'), []);
   const show2D = cameraMode === '2d';
+  const shortView = useGraphics().view === 'short' && cameraMode === 'walkthrough';
+  // What the fog hides is not drawn at all
+  useEffect(() => {
+    const persp = camera as THREE.PerspectiveCamera;
+    persp.far = shortView ? CAMERA_FAR_SHORT : CAMERA_FAR;
+    persp.updateProjectionMatrix();
+  }, [camera, shortView]);
 
   useEffect(() => {
     scene.background = background;
@@ -123,7 +132,6 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
   }, [scene, fog, show2D]);
 
   // DEV: repeatable camera poses for screenshots: __envCam([x,y,z], [tx,ty,tz])
-  const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -155,7 +163,8 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
       projectProbe(probe.sh);
       baseL0.copy(probe.sh.coefficients[0]);
     }
-    applyFog(fog, p.fogNear, p.fogFar, cam.position.x, cam.position.z, dt);
+    const fogFar = fogEnd(p.fogFar, shortView);
+    applyFog(fog, p.fogNear * (fogFar / p.fogFar), fogFar, cam.position.x, cam.position.z, dt, shortView);
     // RT adds the sky reflections of every surface on top, so it needs less flat fill
     probe.intensity = rayTracing ? 0.48 : 1;
     // Lightning: an even, bluish burst on top of the sky light

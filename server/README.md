@@ -90,7 +90,8 @@ pokoje bez serwera.
 | 8 | rajdy: starty co 15 s, międzyczasy i kary w zasadach wyścigów |
 | 9 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
 | 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
-| 12 | drift w parze: serwer prowadzi pojedynek, starszy nie zna jego wiadomości (11 zajmuje „Kameleon”) |
+| 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
+| 12 | drift w parze: serwer sędziuje pojedynek, starszy nie zna jego wiadomości |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`), driftu w parze (`src/tandem/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

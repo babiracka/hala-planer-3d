@@ -18,7 +18,8 @@
  * 7: the road from Wrocław to Góry Sowie and more roads there (bounds of the world).
  * 8: rally stages (staggered start, splits, penalties). 9: the same for crews with a co-driver.
  * 10: rallies of several stages with a service.
- * 12: drift in a pair (11 is taken by "Kameleon").
+ * 11: rounds of "Kameleon" (src/chameleon/engine.ts), the server is their referee too.
+ * 12: drift in a pair (src/tandem/engine.ts), again with the server as the referee.
  */
 export const ROOM_PROTO = 12;
 

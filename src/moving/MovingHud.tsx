@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, PackageOpen, X } from 'lucide-react';
 import { useWallet, zl } from '../economy/wallet';
+import { getTramView } from '../tramrace/tramStore';
 import { usePadHints } from '../utils/gamepad';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
@@ -117,6 +118,8 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (
       if (e.code !== 'Digit5' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
       const el = e.target as HTMLElement | null;
       if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      // The same key gives up a race against a tram: a friend's furniture waits until it is over (the button works)
+      if (getTramView().run) return;
       if (result) closeResult();
       else doMovingAction();
     };

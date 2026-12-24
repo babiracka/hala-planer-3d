@@ -1,12 +1,15 @@
+import stops from '../travel/stops.json';
 import { assetUrl } from '../utils/assetUrl';
-import { withLandmarks } from './landmarks/sites';
+import { isLandmarkGround, withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
-import { decodeTile } from './tileFormat';
+import { decodeTile, TILE_SIZE } from './tileFormat';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
 /** Fetches a tile and turns it into vertex arrays off the main thread */
 export type TileRequest = { key: number; url: string };
 export type TileReply = { key: number; tile: TileResult | null; bytes: number; ms: number };
+
+const SHELTERS = (stops as unknown as Array<[unknown, unknown, unknown, number[]]>).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
 
 let ditches: Promise<Map<string, number[]>> | null = null;
 /** Ditches of all regions, fetched once. A server without the file: none; a lost connection: the tile is asked for again */
@@ -26,7 +29,11 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     const data = await res.arrayBuffer();
     const t0 = performance.now();
     const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
-    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz);
+    const [ox, oz] = [(ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE];
+    // The shelters stand on either side of their signs
+    const shelters = SHELTERS.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 5 && Math.abs(z - oz) < TILE_SIZE / 2 + 5);
+    const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
+    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare);
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
       tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer];

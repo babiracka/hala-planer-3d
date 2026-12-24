@@ -5,8 +5,9 @@
  */
 import { soughtCar } from '../economy/orders';
 import { STATIONS } from '../fuel/stations';
-import { gpsLabel, type Guidance } from '../gps/navigation';
-import { drawPin, drawRoute } from '../gps/draw';
+import { gpsLabel, turnDistance, type Guidance } from '../gps/navigation';
+import { drawChameleonMini } from '../chameleon/draw';
+import { drawPin, drawRoute, drawTurn } from '../gps/draw';
 import { getMapPlaces, queryMapFeatures, type MapBuilding, type MapPoint, type MapRect } from './mapLayers';
 import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
 import { drawMapGround, MAP_COLORS, trimMapTiles } from './mapRaster';
@@ -187,6 +188,7 @@ export class MinimapRenderer {
       const at = locate(s.x, s.z);
       if (at.inside) drawPlace(ctx, at.x, at.y, 6.5, 'fuel');
     }
+    drawChameleonMini(ctx, locate);
     const [nx, ny] = toEdge(-1, 0);
     drawNorth(ctx, nx, ny, 6);
     for (const p of frame.players) {
@@ -203,21 +205,49 @@ export class MinimapRenderer {
       if (at.inside) drawPin(ctx, at.x, at.y, 8);
     }
     drawArrow(ctx, px, py, 8.5, angleOf(me.fx, me.fz));
-    if (gps) {
-      ctx.save();
-      const label = gpsLabel(gps, true);
-      ctx.font = 'bold 11px system-ui';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
+    if (gps) this.guide(ctx, gps, w > 200, angleOf(gps.ahead.x - me.x, gps.ahead.z - me.z));
+  }
+
+  /** The next turn, and under it how far it is to the goal; without a turn an arrow along the way */
+  private guide(ctx: CanvasRenderingContext2D, gps: Guidance, wide: boolean, bearing: number): void {
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const pill = (y: number, width: number, height: number) => {
       ctx.fillStyle = '#281328';
       ctx.beginPath();
-      ctx.roundRect(4, 4, ctx.measureText(label).width + (gps.arrived ? 12 : 30), 20, 10);
+      ctx.roundRect(4, y, width, height, Math.min(10, height / 2));
       ctx.fill();
-      if (!gps.arrived) drawArrow(ctx, 14, 14, 8, angleOf(gps.ahead.x - me.x, gps.ahead.z - me.z), '#b51b8b');
+    };
+    const [turn, then] = gps.turns;
+    const label = gpsLabel(gps, true);
+    if (turn) {
+      const [size, height] = wide ? [22, 28] : [16, 20];
+      const text = turn.kind === 'back' && !turn.at ? 'Zawróć' : turnDistance(turn.at);
+      const soon = wide && then && then.at - turn.at < 120;
+      ctx.font = `bold ${wide ? 14 : 11}px system-ui`;
+      const width = ctx.measureText(text).width;
+      pill(4, size + width + 17 + (soon ? 20 : 0), height);
+      drawTurn(ctx, turn, 9 + size / 2, 4 + height / 2, size);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(text, 14 + size, 4.5 + height / 2);
+      if (soon) {
+        ctx.globalAlpha = 0.7;
+        drawTurn(ctx, then, 28 + size + width, 4 + height / 2, 15);
+        ctx.globalAlpha = 1;
+      }
+      ctx.font = 'bold 10px system-ui';
+      pill(height + 7, ctx.measureText(label).width + 12, 16);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, 10, height + 15.5);
+    } else {
+      ctx.font = 'bold 11px system-ui';
+      pill(4, ctx.measureText(label).width + (gps.arrived ? 12 : 30), 20);
+      if (!gps.arrived) drawArrow(ctx, 14, 14, 8, bearing, '#b51b8b');
       ctx.fillStyle = '#fff';
       ctx.fillText(label, gps.arrived ? 10 : 27, 14);
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   private buildings(

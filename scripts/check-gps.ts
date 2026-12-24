@@ -46,6 +46,19 @@ setGpsGoal(hall);
 const home = readGuidance(poznan, false, 9900)!;
 assert(home.distance > 180_000 && home.distance < 200_000, `back: ${home.distance}`);
 assert(home.path.some(near(middle(back))) && !home.path.some(near(middle(there))));
+// With every street of the city: to the Market Square, turns and all
+const file = readFileSync('public/gps-city.bin');
+setGpsRoads([], [there, back], file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
+setGpsGoal({ x: rx, z: rz, name: 'Rynek' });
+const town = readGuidance({ ...hall, x: 5 }, false, 20_000)!;
+assert(town.distance > 9000 && town.distance < 14_000 && town.seconds > 500 && town.turns.length === 2, `Rynek: ${town.distance}`);
+setGpsGoal(poznan);
+assert(readGuidance(hall, false, 21_000)!.distance < 200_000);
+// Going the wrong way: turn round
+setGpsGoal(hall);
+const away = readGuidance({ x: 64.3, z: -88, fx: 0.13, fz: -0.99, speed: 15 }, false, 22_000)!;
+assert.equal(away.turns[0].kind, 'back');
+assert.notEqual(readGuidance({ x: 64.3, z: -84, fx: -0.13, fz: 0.99, speed: 15 }, false, 23_000)!.turns[0].kind, 'back');
 console.log(`Tor Poznań: ${Math.round(out.distance / 1000)} km there, ${Math.round(home.distance / 1000)} km back`);
 clearGpsGoal();
 assert.equal(readGuidance(hall, true), null);
