@@ -41,6 +41,7 @@ const RT = 7;
 const VIEW = 8;
 const MENU = 9;
 const L3 = 10;
+const R3 = 11;
 const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
@@ -177,6 +178,8 @@ function releaseAll(): void {
 
 /** What a button does right now: a key to press, or null when it has been dealt with here */
 function keyFor(b: number, c: PadContext): string | null {
+  // The phone, out of the pocket and back into it
+  if (b === R3) return c.walkthrough ? 'Tab' : null;
   if (isUiModalOpen()) {
     switch (b) {
       case A: return 'Enter';
