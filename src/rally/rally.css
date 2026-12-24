@@ -71,6 +71,18 @@
   border-radius: 9px;
 }
 .rally-hud > .rally-back { order: 2; }
+.rally-read {
+  order: 1;
+  flex-basis: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+  background: rgba(11, 18, 33, .94);
+  border-radius: 9px;
+}
+.rally-read small { margin-right: 6px; font-weight: 600; color: #7dd3fc; }
 .rally-up { color: #4ade80; }
 .rally-down { color: #fb7185; }
 .rally-stages { display: grid; gap: 5px; max-height: min(230px, 34vh); overflow-y: auto; }

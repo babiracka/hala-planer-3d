@@ -56,6 +56,6 @@ export function stageRoute(road: MountainRoad, stage: Stage, back: boolean): Rac
   return { name: back ? stage.back : stage.name, mode: 'rally', points, laps: 1 };
 }
 
-/** The same stage in the same direction, whoever made it */
-export const stageKey = ({ points }: RaceRoute): string =>
-  [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`).join('>');
+/** The same stage in the same direction, whoever made it. Crews have records of their own */
+export const stageKey = ({ points, mode }: RaceRoute): string =>
+  (mode === 'pilot' ? 'pilot:' : '') + [points[0], points[points.length - 1]].map((p) => `${Math.round(p.x / 10)},${Math.round(p.z / 10)}`).join('>');

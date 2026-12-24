@@ -16,9 +16,9 @@ const PER_RIVAL = 600;
 const PLACE = [1, 0.6, 0.4, 0.25];
 const DRAG_M = 402;
 
-/** What finishing a race is worth: its length, how many we raced against, and the place */
+/** What finishing a race is worth: its length, how many we raced against, and the place. A co-driver gets as much as the driver */
 export function racePrize(race: RaceState, peerId: string | null): { sum: number; place: number } | null {
-  const place = race.drivers.findIndex((d) => d.peerId === peerId);
+  const place = race.drivers.findIndex((d) => d.peerId === peerId || (peerId !== null && d.coDriver?.peerId === peerId));
   if (race.phase !== 'finished' || place < 0 || race.drivers[place].status !== 'finished') return null;
   const { points, mode, laps } = race.route;
   const loop = mode === 'circuit' ? [...points, points[0]] : points;
