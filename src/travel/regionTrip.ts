@@ -1,5 +1,7 @@
 import type { WorldArea } from '../city/bounds';
+import { showCityNotice } from '../city/cityNotice';
 import { startLane } from '../city/mountains';
+import { isRoundOn } from '../rent/rentStore';
 import { beginTrip, FADE_MS, finishTrip, getPoznanTravel } from '../utils/poznanTravel';
 import { getTeleport, requestTeleport, subscribeTeleport } from './teleport';
 
@@ -9,6 +11,7 @@ import { getTeleport, requestTeleport, subscribeTeleport } from './teleport';
  */
 export function requestTripTo(area: WorldArea): void {
   const { start } = area;
+  if (isRoundOn()) return showCityNotice('W trakcie rundy nie ma dalekich wyjazdów');
   if (!start || !beginTrip(area)) return;
   setTimeout(() => {
     if (getPoznanTravel().trip !== area) return;

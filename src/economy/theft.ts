@@ -1,4 +1,4 @@
-import { cars, DOOR_REACH, type TrafficCar } from '../traffic/trafficSim';
+import { cars, DOOR_REACH, trafficClock, type TrafficCar } from '../traffic/trafficSim';
 import { nearestStation, STATIONS, type Station } from '../fuel/stations';
 import { playerLevel } from '../city/level';
 import { isOnSite } from '../city/bounds';
@@ -28,6 +28,9 @@ export function stolenKey(carId: string): number | null {
   const key = isStolen(carId) ? Number(carId.split('-')[1]) : NaN;
   return Number.isInteger(key) ? key : null;
 }
+/** Stolen after this moment on the clock of the room? */
+export const stolenSince = (carId: string, time: number): boolean =>
+  isStolen(carId) && Number(carId.split('-')[2]) / 1000 >= time - (trafficClock() - Date.now() / 1000);
 /** Left somewhere long ago: goes when the next one is stolen, or they would pile up in the layout */
 const ABANDONED_MS = 10 * 60_000;
 export const isAbandoned = (o: SceneObject): boolean =>
@@ -67,9 +70,11 @@ const ORDER_FACTOR = 2;
 export const orderedKind = (): ObjectKind => KINDS[(Math.floor(Date.now() / HOUR) * 7) % KINDS.length];
 export const orderedName = (): string => CATALOG[orderedKind()].name;
 
-/** What the fence gives for a stolen car as it stands (zł) */
-export function fencePrice(car: SceneObject): number {
+/** What a stolen car is worth as it stands (zł) */
+export function carWorth(car: SceneObject, factor = 1): number {
   const worth = (STOCK_POWER_HP[car.kind] ?? 120) ** 1.5 * 1.2;
   const state = Math.max(0.2, carConditionPercent(car.id) / 100);
-  return Math.round((worth * state * (car.kind === orderedKind() ? ORDER_FACTOR : 1)) / 50) * 50;
+  return Math.round((worth * state * factor) / 50) * 50;
 }
+/** What the fence gives for it */
+export const fencePrice = (car: SceneObject): number => carWorth(car, car.kind === orderedKind() ? ORDER_FACTOR : 1);

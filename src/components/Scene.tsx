@@ -113,6 +113,7 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
+import { isRoundOn } from '../rent/rentStore';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -1060,7 +1061,8 @@ const WalkthroughController: React.FC<{
     const live = remoteCarStatesRef?.current;
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
     const own = objectsRef.current.find((o) => o.id === (driven ?? awayCarId.current));
-    const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
+    const left = own !== undefined && isRoundOn() && isStolen(own.id); // has to be driven
+    const car = own && (driven || (!left && !isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
       moveDrivenCar(car, spot);

@@ -28,6 +28,7 @@ test('surplus goes back by share', () => {
   const res = closeRound(round, [slip('ola'), slip('kuba'), bag('ola', 9000), bag('kuba', 3000)], ['p-ola', 'p-kuba']);
   assert.equal(res.won, true);
   assert.equal(res.bailiff, null);
+  assert.equal(res.endedAt, round.endsAt);
   assert.deepEqual([refundOf(res, 'ola'), refundOf(res, 'kuba')], [3000, 1000]);
 });
 test('the bailiff goes to who gave least of those there at the start and at the end', () => {

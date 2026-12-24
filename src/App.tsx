@@ -81,14 +81,19 @@ import { BarHud } from './bar/BarHud';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
+import { RentHud } from './rent/RentHud';
+import type { RentRoom } from './rent/useRent';
 import { keepRent, withoutRent } from './rent/rentItems';
-import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
+import { getRent, isHandedOver, isRoundOn, loadSoloRound, rentTravelBlock, setRentObjects } from './rent/rentStore';
+import { monthOf } from './rent/rules';
+import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId, stolenSince } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
 import { takeTrafficCar } from './traffic/trafficSim';
 import { tankLitres } from './fuel/tanks';
 import { atmAt } from './fuel/stations';
 import { HALL_ELEVATION } from './utils/geometry';
+import { showCityNotice } from './city/cityNotice';
 import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
@@ -224,12 +229,22 @@ function loadSavedInitialState(): {
   return { objects: createInitialLayout(), fromUrl: false };
 }
 
+/** Closing the walkthrough puts the player in the hall: no way home in the rent round */
+function isPlannerShut(): boolean {
+  if (localPlayerPose.mode === 'plan' || !rentTravelBlock()) return false;
+  showCityNotice('W trakcie rundy planer działa tylko przy hali');
+  return true;
+}
+/** Stolen cars are part of the rent round: the planner leaves them where they are */
+const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
+
 export function App() {
   const initial = useMemo(() => {
     const loaded = loadSavedInitialState();
     // Refreshed: back to where we were. A shared layout is a fresh start
     const place = loaded.fromUrl ? null : loadPlace();
     if (place) loaded.objects = withSavedCars(loaded.objects, place);
+    loaded.objects = keepRent(loaded.objects, loadSoloRound());
     setAllLiftRestHeights(loaded.objects);
     return { ...loaded, place };
   }, []);
@@ -238,6 +253,7 @@ export function App() {
   objectsRef.current = objects;
   /** What stands in the hall, without the bookkeeping of the rent round */
   const hallObjects = useMemo(() => withoutRent(objects), [objects]);
+  useEffect(() => setRentObjects(objects), [objects]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
@@ -261,6 +277,7 @@ export function App() {
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
   const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
   const handleCameraModeChange = useCallback((mode: CameraMode) => {
+    if (mode !== 'walkthrough' && isPlannerShut()) return;
     setCameraMode(mode);
     if (mode === 'walkthrough') {
       setSelectedId(null);
@@ -272,6 +289,7 @@ export function App() {
     }
   }, []);
   const handleExitWalkthrough = useCallback(() => {
+    if (isPlannerShut()) return;
     setDrivingCarId(null);
     mpManagerRef.current?.claimCar(null);
     setNearbyCarId(null);
@@ -494,6 +512,7 @@ export function App() {
       } else if ((e.key === 'e' || e.key === 'E') && selectedId) {
         driveSelectedCarRef.current?.(selectedId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        if (isPlannerLocked(selectedId)) return;
         setObjects((prev) => prev.filter((o) => o.id !== selectedId));
         setSelectedId(null);
       }
@@ -511,7 +530,9 @@ export function App() {
   }, []);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
-    if (patch.x !== undefined && localCarPoseRef.current?.carId === id) {
+    const driven = localCarPoseRef.current?.carId === id;
+    if ((patch.x !== undefined || patch.rotationY !== undefined) && localPlayerPose.mode === 'plan' && !driven && isPlannerLocked(id)) return;
+    if (patch.x !== undefined && driven) {
       localCarPoseRef.current = null; // `objects` has the real pose from now on
     }
     editObjects((prev) => {
@@ -583,6 +604,7 @@ export function App() {
 
   const handleDeleteObject = useCallback(
     (id: string) => {
+      if (isPlannerLocked(id)) return showToast('W trakcie rundy kradzionych aut nie da się ruszyć w planerze');
       setObjects((prev) => prev.filter((o) => o.id !== id));
       setSelectedId((prev) => (prev === id ? null : prev));
       showToast('Usunięto obiekt');
@@ -849,6 +871,10 @@ export function App() {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
         return false;
       }
+      if (isHandedOver(carId)) {
+        showToast('To auto poszło już na czynsz');
+        return false;
+      }
       if (isOnRaisedLift(carId)) {
         showToast('Opuść podnośnik do 0 m, aby wsiąść i wyjechać autem');
         return false;
@@ -934,7 +960,7 @@ export function App() {
       color: COLORS[car.color], fuel: Math.round(tankLitres(kind) * (0.3 + Math.random() * 0.5)),
     };
     const taken = new Set(mpPlayersRef.current.flatMap((p) => [p.carId, p.ride?.carId]));
-    editObjects((prev) => [...prev.filter((o) => !isAbandoned(o) || taken.has(o.id)), stolen]);
+    editObjects((prev) => [...prev.filter((o) => !isAbandoned(o) || taken.has(o.id) || isHandedOver(o.id)), stolen]);
     if (handleEnterCar(id)) setNearbyCarId(null);
     reportTheft();
   }, [editObjects, handleEnterCar, showToast]);
@@ -950,9 +976,11 @@ export function App() {
     const at = car && getLiveCarPose(car.id);
     const station = at && atmAt(at.x, at.z);
     if (!car || !isStolen(car.id) || !station || !isFence(station)) return;
+    const { round } = getRent();
+    if (round && monthOf(round.month).fenceShut) return;
     const price = fencePrice(car);
     giveUpCar(car.id);
-    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`);
+    earn(price, `Sprzedane: ${CATALOG[car.kind].shortName}`, round && !stolenSince(car.id, round.startsAt) ? 0 : price);
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
@@ -1459,6 +1487,16 @@ export function App() {
   );
 
   // Also "Anuluj" while reconnecting. Forgets the room, so a reload won't rejoin it.
+  const getObjects = useCallback(() => objectsRef.current, []);
+  /** Null = not known yet: joining, or back in the room after a reload */
+  const getRentRoom = useCallback((): RentRoom | null => {
+    if (resumeRoomSessionRef.current || mpConnectingRef.current || awaitingRoomLayoutRef.current) return null;
+    const manager = mpManagerRef.current;
+    const peer = mpLocalPeerIdRef.current;
+    if (!manager?.isInRoom() || !peer) return { peer: 'solo', peers: ['solo'], leader: true, solo: true };
+    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomHost(), solo: false };
+  }, []);
+
   const handleMpLeaveRoom = useCallback(() => {
     mpManagerRef.current?.leaveRoom();
     const cleanUrl = new URL(window.location.href);
@@ -1964,7 +2002,7 @@ export function App() {
         <TrackTimerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <BogdanShuttleHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
         <TrailerHUD active={cameraMode === 'walkthrough' && Boolean(drivingCar)} />
-        <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} passenger={Boolean(ridingCar)} />
+        <PoznanHUD active={cameraMode === 'walkthrough'} driving={Boolean(drivingCar)} passenger={Boolean(ridingCar)} stolen={Boolean(drivingCar && isStolen(drivingCar.id))} />
 
         {cameraMode === 'walkthrough' && drivingCar && (
           <PaintShopPanel car={drivingCar} isMobile={isMobile} onUpdateObject={handleUpdateObject} />
@@ -1995,6 +2033,20 @@ export function App() {
           localPeerId={mpLocalPeerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
+        />
+        <RentHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          hidden={photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId}
+          touch={isMobile}
+          objects={getObjects}
+          editObjects={editObjects}
+          getLiveCarPose={getLiveCarPose}
+          room={getRentRoom}
+          nickname={mpNickname}
+          exitCar={handleExitCar}
+          notify={showToast}
         />
         <VitalsHud active={cameraMode === 'walkthrough' && !photoActive} onFoot={!seatedCarId && !sittingSofaId} />
         <BarHud

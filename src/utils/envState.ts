@@ -163,18 +163,29 @@ function wallClockHour(): number {
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
 }
 
-function effective(): { timeMode: TimeMode; season: Season; weather: WeatherKind } {
-  return host ? host.payload : local;
+/**
+ * The evening of the rent round (rent/): on top of everybody's own settings or the host's. It must never get into what is
+ * saved or sent to the room, or it would stay after the round: those read the `base` ones below.
+ */
+export interface RoundEnv { hour: () => number; season?: Season; weather?: WeatherKind }
+let roundEnv: RoundEnv | null = null;
+
+interface EnvChoice { timeMode: TimeMode; season: Season; weather: WeatherKind }
+const baseChoice = (): EnvChoice => (host ? host.payload : local);
+function effective(): EnvChoice {
+  const base = baseChoice();
+  if (!roundEnv) return base;
+  return { timeMode: base.timeMode, season: roundEnv.season ?? base.season, weather: roundEnv.weather ?? base.weather };
 }
 
-function currentDoy(): number {
-  return host ? host.payload.doy : seasonDayOfYear(local.season);
-}
+const baseDoy = (): number => (host ? host.payload.doy : seasonDayOfYear(local.season));
+const currentDoy = (): number => (roundEnv?.season ? seasonDayOfYear(roundEnv.season) : baseDoy());
 
-function currentHour(): number {
+function baseHour(): number {
   if (host) return host.hour;
   return local.timeMode === 'realtime' ? wallClockHour() : local.hour;
 }
+const currentHour = (): number => (roundEnv ? clampHour(roundEnv.hour()) : baseHour());
 
 const initialHour = currentHour();
 const initialSun = sunPosition(currentDoy(), initialHour);
@@ -305,6 +316,13 @@ export function onEnvSettingsChange(fn: () => void): () => void {
 
 let forceRecompute = true;
 
+export function setRoundEnv(env: RoundEnv | null): void {
+  if (!env && !roundEnv) return;
+  roundEnv = env;
+  forceRecompute = true;
+  notify();
+}
+
 /** Change local settings (ignored for the effective state while a host controls it) */
 export function setEnvSettings(patch: Partial<EnvSettings>): void {
   const next = sanitizeSettings({ ...local, ...patch });
@@ -313,7 +331,7 @@ export function setEnvSettings(patch: Partial<EnvSettings>): void {
     next.hour = clampHour(wallClockHour());
   }
   if (patch.timeMode === 'manual' && local.timeMode !== 'manual' && patch.hour === undefined) {
-    next.hour = clampHour(ENV.hour);
+    next.hour = clampHour(baseHour());
   }
   local = next;
   saveSettingsSoon();
@@ -324,8 +342,8 @@ export function setEnvSettings(patch: Partial<EnvSettings>): void {
 
 /** Snapshot of what this client shows (the host sends it to guests) */
 export function getEnvStatePayload(): EnvStatePayload {
-  const e = effective();
-  return { timeMode: e.timeMode, hour: ENV.hour, season: e.season, doy: ENV.doy, weather: e.weather };
+  const e = baseChoice();
+  return { timeMode: e.timeMode, hour: baseHour(), season: e.season, doy: baseDoy(), weather: e.weather };
 }
 
 /** Guest: take over the host's environment. Small clock drift is corrected smoothly. */

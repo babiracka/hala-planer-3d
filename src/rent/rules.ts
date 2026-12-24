@@ -20,6 +20,8 @@ export interface Round {
 export interface ResultRow { player: string; name: string; given: number; cash: number; cars: string[]; banked: number }
 export interface RoundResult {
   round: string;
+  /** When the time was up, on the clock of the room (s) */
+  endedAt: number;
   month: number;
   rent: number;
   total: number;
@@ -110,7 +112,7 @@ export function closeRound(round: Round, items: readonly RentItem[], presentPeer
   const least = here.filter((s) => s.start).map((s) => rows.get(s.player)!)
     .sort((a, b) => a.given - b.given || lot(round.id + a.player) - lot(round.id + b.player))[0];
   return {
-    round: round.id, month: round.month, rent: round.rent, total, won,
+    round: round.id, endedAt: round.endsAt, month: round.month, rent: round.rent, total, won,
     rows: [...rows.values()].sort((a, b) => b.given - a.given),
     present: here.map((s) => s.player),
     bailiff: won || !least ? null : least.player,

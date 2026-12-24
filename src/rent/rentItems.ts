@@ -62,7 +62,8 @@ function readResult(raw: unknown): RoundResult | null {
     player: text(r.player), name: text(r.name, 30), given: sum(r.given), cash: sum(r.cash), cars: texts(r.cars, MAX_KINDS), banked: sum(r.banked),
   }));
   return {
-    round: text(raw.round), month: month(raw.month), rent: sum(raw.rent), total: sum(raw.total), won: raw.won === true, rows,
+    round: text(raw.round), endedAt: typeof raw.endedAt === 'number' && Number.isFinite(raw.endedAt) ? raw.endedAt : 0,
+    month: month(raw.month), rent: sum(raw.rent), total: sum(raw.total), won: raw.won === true, rows,
     present: texts(raw.present, MAX_PLAYERS), bailiff: text(raw.bailiff) || null,
   };
 }

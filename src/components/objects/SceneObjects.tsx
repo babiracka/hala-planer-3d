@@ -13,6 +13,7 @@ import { computeWallDistances, getGroundY, moveLimits } from '../../utils/geomet
 import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
+import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
 import { FurnitureModel } from './FurnitureModel';
@@ -267,6 +268,7 @@ const SingleSceneObject: React.FC<{
               ceilingWarning={carCeilingWarning}
               tuning={obj.tuning}
             />
+            {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}
         {spec.category === 'equipment' && (
