@@ -7,6 +7,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode } from '../types';
+import { useGraphics } from '../utils/graphicsSettings';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -23,6 +24,7 @@ interface RayTracingEffectsProps {
  */
 const PostProcessingPipeline: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
+  const { resolution } = useGraphics();
 
   const { composer, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
     const pixelRatio = Math.min(gl.getPixelRatio(), 1.35);
@@ -112,7 +114,7 @@ const PostProcessingPipeline: React.FC = () => {
     };
   }, [gl, scene, camera]);
 
-  // Keep composer & half-res passes synced on viewport resize
+  // Keep composer & half-res passes synced on viewport resize and a change of the resolution setting
   useEffect(() => {
     const pixelRatio = Math.min(gl.getPixelRatio(), 1.35);
     composer.setPixelRatio(pixelRatio);
@@ -122,7 +124,7 @@ const PostProcessingPipeline: React.FC = () => {
     gtaoPass.setSize(aoW, aoH);
     (gtaoPass as unknown as { normalRenderTarget?: THREE.WebGLRenderTarget }).normalRenderTarget?.setSize(1, 1);
     bloomPass.setSize(aoW, aoH);
-  }, [composer, gtaoPass, bloomPass, gl, size.width, size.height]);
+  }, [composer, gtaoPass, bloomPass, gl, size.width, size.height, resolution]);
 
   // Dispose all GPU render targets, depth textures & shaders cleanly when Ray Tracing toggles off
   useEffect(() => {

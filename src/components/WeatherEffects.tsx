@@ -10,6 +10,7 @@ import { renderOrigin } from '../utils/renderOrigin';
 import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
 import { ENV } from '../utils/envState';
+import { effectsAmount } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
 import { WEATHER_PRESETS } from '../utils/weather';
 
@@ -330,8 +331,10 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     const preset = WEATHER_PRESETS[ENV.weather];
     const want = config.snow ? 'snow' : 'rain';
     const density = preset.precip === want ? ENV.precip : 0;
-    mesh.visible = enabledRef.current && density > 0.01;
+    const amount = effectsAmount();
+    mesh.visible = enabledRef.current && density > 0.01 && amount > 0;
     if (!mesh.visible) return;
+    geometry.instanceCount = Math.ceil(config.count * amount);
     const u = material.uniforms;
     u.uTime.value = clock.elapsedTime;
     u.uDensity.value = density;
