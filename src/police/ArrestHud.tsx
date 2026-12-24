@@ -6,7 +6,7 @@ import { usePoliceView } from './policeStore';
 /** Over the arrest scene: black bars first, then the BUSTED screen with the ticket */
 export const ArrestHud: React.FC = () => {
   const phase = useArrestPhase();
-  const { ticket, papers, seized } = usePoliceView();
+  const { ticket, papers, licence, seized } = usePoliceView();
   const on = phase !== 'off';
   useEffect(() => {
     if (!on) return;
@@ -29,6 +29,7 @@ export const ArrestHud: React.FC = () => {
             <ul>{ticket?.map((f) => <li key={f.text}><span>{f.text}</span><strong>{zl(f.amount)}</strong></li>)}</ul>
             {seized > 0 && <p>Zabrana gotówka <strong>{zl(seized)}</strong></p>}
             <p className="arrest-sum">Mandat <strong>{zl((ticket ?? []).reduce((s, f) => s + f.amount, 0))}</strong></p>
+            {licence && <p className="arrest-papers">{licence}</p>}
             {papers && <p className="arrest-papers">{papers}</p>}
           </div>
         </section>

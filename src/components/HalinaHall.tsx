@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
-import { HALINA } from '../utils/halina';
+import { HALINA, HALINA_PLACE } from '../utils/halina';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import {
   getCorrugatedMetalTextures,
@@ -127,34 +127,6 @@ function createAgedPlasterTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** Procedural gravel/dirt yard texture */
-function createGravelTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#928878';
-  ctx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 1800; i++) {
-    const x = (i * 73 + (i % 19) * 11) % size;
-    const y = (i * 131 + (i % 23) * 7) % size;
-    const r = 1 + (i % 3);
-    const palette = ['#7b7163', '#a89f8e', '#655c4f', '#bab2a2', '#867b69'];
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.fillRect(x, y, r, r);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 12);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -383,7 +355,6 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
   const checkerTex = useMemo(() => createCheckerboardFloorTexture(), []);
   const ceilingTex = useMemo(() => createModularCeilingTexture(), []);
   const plasterTex = useMemo(() => createAgedPlasterTexture(), []);
-  const gravelTex = useMemo(() => createGravelTexture(), []);
   const carpetTex = useMemo(() => createGreyCarpetTexture(), []);
   const osbTex = useMemo(() => getSharedOsbTextures(), []);
   const fenceTex = useMemo(() => getCorrugatedMetalTextures(6, 1), []);
@@ -633,6 +604,9 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
       metalFrames.addBox(0.07, 0.12, 0.018, px - 0.19, 2.74, z1 - 0.016, '#1d4ed8');
     });
 
+    // Foundation: the ground outside falls to 40 cm below the floor
+    metalFrames.addBox(HALINA.LENGTH + 2 * T, 0.6, HALINA.WIDTH + 2 * T, cx, -0.31, cz, '#77736b');
+
     // 9. GREEN CORRUGATED FENCE POSTS (fence sheet rendered separately with corrugated texture)
     for (let fz = 30.0; fz <= z0; fz += 2.0) {
       metalFrames.addBox(0.08, 2.45, 0.08, x0 - 0.05, 1.225, fz, '#2b4738');
@@ -707,37 +681,7 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
   const chillCz = (HALINA.CHILL_Z_MIN + HALINA.CHILL_Z_MAX) / 2;
 
   return (
-    <group name="halina-hall" position={[0, -HALL_ELEVATION, 0]}>
-      {/* === GRAVEL / DIRT YARD APRON IN FRONT OF HALINA === */}
-      <mesh
-        position={[
-          (HALINA.GRAVEL_X_MIN + HALINA.GRAVEL_X_MAX) / 2,
-          0.008,
-          (HALINA.GRAVEL_Z_MIN + HALINA.GRAVEL_Z_MAX) / 2,
-        ]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-        onClick={(e) => {
-          e.stopPropagation();
-          onBackgroundClick();
-        }}
-      >
-        <planeGeometry
-          args={[
-            HALINA.GRAVEL_X_MAX - HALINA.GRAVEL_X_MIN,
-            HALINA.GRAVEL_Z_MAX - HALINA.GRAVEL_Z_MIN,
-          ]}
-        />
-        <meshStandardMaterial
-          map={gravelTex}
-          roughness={0.96}
-          metalness={0.02}
-          polygonOffset
-          polygonOffsetFactor={-1}
-          polygonOffsetUnits={-1}
-        />
-      </mesh>
-
+    <group name="halina-hall" position={[HALINA_PLACE.x, HALINA_PLACE.y - HALL_ELEVATION, HALINA_PLACE.z]} rotation={[0, HALINA_PLACE.rotY, 0]}>
       {/* === BLACK-AND-WHITE CHECKERBOARD WORKSHOP FLOOR === */}
       <mesh
         position={[cx, 0.014, cz]}

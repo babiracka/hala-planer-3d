@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Camera, Eye, EyeOff, FileX, Star } from 'lucide-react';
+import { Camera, Eye, EyeOff, FileX, IdCard, Star } from 'lucide-react';
+import { isInExam } from '../licence/exam';
+import { useLicence } from '../licence/licence';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { setPoliceRacing } from './police';
@@ -23,6 +25,8 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
   const on = useSyncExternalStore(subscribePolice, isPoliceOn);
   const papers = useSyncExternalStore(subscribeCarDamage, () => (drivingCarId ? papersOf(drivingCarId) : PAPERS.ok));
   const noPapers = on && papers === PAPERS.taken;
+  const { taken } = useLicence();
+  const noLicence = on && taken && drivingCarId !== null && !isInExam();
 
   const [flashing, setFlashing] = useState(0);
   const flashed = useRef(view.flash);
@@ -37,10 +41,11 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
   return (
     <div className="police-hud">
       {flashing > 0 && <div key={flashing} className="police-flash" onAnimationEnd={() => setFlashing(0)} />}
-      {(view.limit > 0 || stars > 0 || noPapers) && (
+      {(view.limit > 0 || stars > 0 || noPapers || noLicence) && (
         <div className={`police-bar ${stars ? 'wanted' : ''}`}>
           {view.limit > 0 && <i className={`police-limit ${view.speeding ? 'over' : ''}`} title="Ograniczenie prędkości">{view.limit}</i>}
           {noPapers && <span className="police-nopapers" title="Dowód wraca po przeglądzie"><FileX size={15} /> Brak dowodu</span>}
+          {noLicence && <span className="police-nopapers" title="Zdaj egzamin w WORD, jest na mapie"><IdCard size={15} /> Brak prawa jazdy</span>}
           {stars > 0 && (
             <div className="police-wanted" role="status">
               <span className="police-stars" aria-label={`Poziom poszukiwania: ${stars} z 5`}>
@@ -60,6 +65,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
           <h3>Mandat karny</h3>
           <ul>{ticket.map((f) => <li key={f.text}><span>{f.text}</span><strong>{zl(f.amount)}</strong></li>)}</ul>
           <p className="police-sum">Razem <strong>{zl(ticket.reduce((s, f) => s + f.amount, 0))}</strong></p>
+          {view.licence && <p className="police-papers">{view.licence}</p>}
           {view.papers && <p className="police-papers">{view.papers}</p>}
           <p className="police-total">Wszystkie mandaty: {zl(getPoliceTotals().fines)}. Zatrzymania: {getPoliceTotals().caught}. Ucieczki: {getPoliceTotals().escaped}.</p>
         </section>
