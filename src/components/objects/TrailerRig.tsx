@@ -12,6 +12,7 @@ import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import {
   followCar, isGuest, loadPose, placeBehind, RAMP_FOOT_Z, RAMP_HINGE_Z, remoteRig, resolveTrailer, restOnGround, rig, wrapAngle,
 } from '../../utils/trailer';
+import { DeckCargo } from '../../moving/MovingWorld';
 import { GlbErrorBoundary, preloadModel, useModel } from './GlbCarModel';
 
 const TRAILER_MODEL_URL = '/models/car_trailer.glb';
@@ -95,6 +96,7 @@ export const TrailerRig: React.FC<TrailerRigProps> = (props) => {
             <TrailerModel />
           </Suspense>
         </GlbErrorBoundary>
+        <DeckCargo />
         <group ref={rampsRef} position={[0, HINGE_Y, RAMP_HINGE_Z]}>
           {[-0.72, 0.72].map((x) => (
             <group key={x} position={[x, 0, 0]}>
@@ -233,7 +235,7 @@ const RigDriver: React.FC<TrailerRigProps & {
     rig.vz = vz;
     const moving = Math.hypot(vx, vz) > 0.08;
     rig.stillFor = moving ? 0 : fresh ? 1 : rig.stillFor + dt;
-    const wantRamps = !moving && !t.load && rig.stillFor > 0.5 ? 1 : 0;
+    const wantRamps = !moving && !t.load && !rig.cargo && rig.stillFor > 0.5 ? 1 : 0;
     const prevRamps = rig.ramps;
     rig.ramps = fresh ? wantRamps : rig.ramps + Math.max(-1.8 * dt, Math.min(1.8 * dt, wantRamps - rig.ramps));
 

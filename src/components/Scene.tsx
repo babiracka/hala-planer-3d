@@ -115,6 +115,7 @@ import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
@@ -2976,6 +2977,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carGroupRefs={carGroupRefs}
         remoteCarStatesRef={remoteCarStatesRef}
       />
+      <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
       <InteriorCulling cameraMode={cameraMode} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>

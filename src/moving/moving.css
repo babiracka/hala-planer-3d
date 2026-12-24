@@ -1,0 +1,103 @@
+/* Below what the trailer, the fuel and the money have to say */
+.moving-hud {
+  position: absolute;
+  top: 214px;
+  left: 50%;
+  z-index: 44;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.viewport-wrap:has(> .sidebar:not(.collapsed)) > .moving-hud { left: calc(50% - 175px); }
+.moving-job {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.moving-job svg { flex: none; }
+.moving-job strong { margin-right: 4px; color: #fff; }
+.moving-hud .lost { color: #fdba74; }
+.moving-shaky { color: #fde68a; font-weight: 700; }
+.moving-shaky.bad { color: #fca5a5; }
+.moving-quit { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: rgba(148, 163, 184, 0.2); color: inherit; cursor: pointer; pointer-events: auto; }
+.moving-do {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #9a3412;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.moving-do.far { background: rgba(15, 23, 42, 0.88); font-weight: 600; }
+.moving-hud kbd, .moving-result kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+/* To the side, so that the straps on the trailer can be seen */
+.moving-pack, .moving-result {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left));
+  top: 50%;
+  z-index: 88;
+  box-sizing: border-box;
+  width: min(370px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 14px;
+  background: #1c1917;
+  color: #e7e5e4;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+}
+.moving-pack h2, .moving-result h2 { margin: 0; color: #fff; font-size: 18px; }
+.moving-pack p { margin: 4px 0 0; color: #c7c2be; }
+.moving-pack .moving-straps { margin: 12px 0 8px; color: #fdba74; }
+.moving-pack button, .moving-result button { border: 0; border-radius: 10px; background: #35302d; color: #fff; font: inherit; cursor: pointer; }
+.moving-pack button:focus-visible, .moving-result button:focus-visible { outline: 3px solid #fdba74; outline-offset: 1px; }
+.moving-items { display: grid; gap: 5px; }
+.moving-items button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 12px; text-align: left; }
+.moving-items button[aria-pressed='true'] { background: #9a3412; }
+.moving-items button[aria-disabled='true'] { color: #a8a29e; cursor: default; }
+.moving-items small { margin-left: 8px; color: #b8b2ad; }
+.moving-items [aria-pressed='true'] small { color: #fed7aa; }
+.moving-items em { display: flex; align-items: center; gap: 4px; font-style: normal; font-weight: 700; }
+.moving-pack footer { display: flex; gap: 8px; margin-top: 12px; }
+.moving-pack footer button { flex: 1; min-height: 46px; font-weight: 700; }
+.moving-pack .moving-go { background: #f97316; color: #1c0a00; }
+.moving-pack .moving-keys { margin-top: 10px; font-size: 12px; }
+
+.moving-result ul { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; }
+.moving-result li { display: flex; justify-content: space-between; gap: 12px; }
+.moving-result b { color: #86efac; }
+.moving-result .bruised { color: #fde68a; }
+.moving-result .lost { color: #fca5a5; }
+.moving-result p { margin: 0 0 12px; color: #fff; font-size: 17px; font-weight: 800; }
+.moving-result button { width: 100%; min-height: 44px; font-weight: 700; }
+
+@media (pointer: coarse) {
+  .moving-hud { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 152px); }
+  .moving-job { padding: 5px 6px 5px 12px; font-size: 12px; }
+  .moving-quit { width: 40px; height: 40px; }
+}
+@media (max-height: 520px) {
+  .moving-pack { width: min(620px, calc(100vw - 24px)); padding: 10px 14px; }
+  .moving-items { grid-template-columns: 1fr 1fr; }
+}

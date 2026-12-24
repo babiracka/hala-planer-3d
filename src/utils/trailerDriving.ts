@@ -88,6 +88,7 @@ export function autopilotBlock(
   if (remoteRig()?.towId === bogdan.id) return 'właśnie wiezie kogoś innego';
   if (t.hitch !== bogdan.id) return t.hitch ? `laweta jest zapięta do: ${name(t.hitch)}` : 'laweta jest odpięta';
   if (t.load) return `na lawecie stoi już ${name(t.load)}`;
+  if (rig.cargo) return 'na lawecie są meble';
   if (rig.guest && rig.guest !== car.id) return `na lawecie stoi już ${name(rig.guest)}`;
   if (!fitsTrailer(car.kind)) return 'to auto jest za duże na lawetę';
   return null;
@@ -135,6 +136,7 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
       return setTrailerHud(null, `Za duże na lawetę: ${metres(spec.length, 2)} × ${metres(spec.width, 2)} m (mieści się do 4,80 × 1,90 m)`);
     }
     if (rig.load || rig.guest) return setTrailerHud(null, `Laweta zajęta: ${name(rig.load ?? rig.guest)}`);
+    if (rig.cargo) return setTrailerHud(null, 'Laweta zajęta: meble');
     return setTrailerHud(null, 'Wjedź prosto na najazdy lawety');
   }
   setTrailerHud(null, autopilot ? `Bogdan nie zawiezie Cię sam: ${autopilot}` : null);

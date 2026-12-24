@@ -73,6 +73,7 @@ import { setCatTarget } from './qte/catTheft';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
+import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
@@ -1994,6 +1995,7 @@ export function App() {
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
         />
+        <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
         <ArrestHud />

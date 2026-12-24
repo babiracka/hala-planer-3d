@@ -39,7 +39,7 @@ const MAX_LOAD_WIDTH = 1.9;
 export const RAMP_HINGE_Z = -2.6;
 export const RAMP_FOOT_Z = -4.55;
 /** Height of the surface wheels roll on, along the trailer (z, y), from the model's sloping deck */
-const DECK_PROFILE: ReadonlyArray<[number, number]> = [
+export const DECK_PROFILE: ReadonlyArray<[number, number]> = [
   [RAMP_FOOT_Z, 0], [RAMP_HINGE_Z, 0.5], [-2.25, 0.61], [-2, 0.66], [-1.5, 0.76], [-1.2, 0.8], [2.7, 0.8],
 ];
 export const DECK_Y = 0.8;
@@ -212,6 +212,8 @@ export const rig = {
   ramps: 0,
   /** A car on the deck or the ramps that is not strapped down */
   guest: null as string | null,
+  /** Furniture on it (moving/moving.ts): no room for a car */
+  cargo: false,
 };
 
 export function isTrailerStill(): boolean {
@@ -374,7 +376,7 @@ const loadLine: LoadLine = { on: false, along: 0, onDeck: false };
 /** Where a car we drive is on its way onto the trailer */
 export function checkLoadLine(carId: string, kind: ObjectKind, x: number, z: number, rotY: number): LoadLine {
   loadLine.on =
-    rig.exists && carId !== rig.hitch && !rig.load && (rig.guest === null || rig.guest === carId) &&
+    rig.exists && carId !== rig.hitch && !rig.load && !rig.cargo && (rig.guest === null || rig.guest === carId) &&
     fitsTrailer(kind) && isTrailerStill() && isOnLine(x, z, rotY);
   loadLine.along = loadLine.on ? localZ : -Infinity;
   loadLine.onDeck = loadLine.along > ON_DECK_Z;
@@ -438,7 +440,7 @@ export function guideAlongRamps(car: GuidedCar, prevX: number, prevZ: number, dt
  * it is half way up, null when it has nothing to do with the trailer. Every client decides the same.
  */
 export function settleOnTrailer(carId: string, kind: ObjectKind, pose: Pose2D): { load: boolean; flip: boolean; pose: Pose2D } | null {
-  if (!rig.exists || rig.load || carId === rig.hitch || !fitsTrailer(kind)) return null;
+  if (!rig.exists || rig.load || rig.cargo || carId === rig.hitch || !fitsTrailer(kind)) return null;
   if (!isOnLine(pose.x, pose.z, pose.rotY) || localZ < RAMP_ZONE_Z + 0.4) return null;
   const flip = Math.cos(pose.rotY - rig.yaw) < 0;
   const rotY = wrapAngle(rig.yaw + (flip ? Math.PI : 0));
@@ -479,7 +481,7 @@ export function trailerObstacleFor(carId: string, x: number, z: number, rotY: nu
   const dz = z - rig.z;
   if (dx * dx + dz * dz > 36) return null;
   if (
-    length <= MAX_LOAD_LENGTH && width <= MAX_LOAD_WIDTH && !rig.load && isTrailerStill() &&
+    length <= MAX_LOAD_LENGTH && width <= MAX_LOAD_WIDTH && !rig.load && !rig.cargo && isTrailerStill() &&
     (rig.guest === null || rig.guest === carId) && lineSpeed < LINE_MAX_SPEED && isOnLine(x, z, rotY)
   ) return null;
   return rig;
