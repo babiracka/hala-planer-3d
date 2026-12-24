@@ -28,12 +28,14 @@ export interface WorldArea {
   road?: boolean;
   /** Spruces, an open view, no traffic */
   mountains?: boolean;
+  /** The ground climbs far from the height of the hall */
+  hills?: boolean;
 }
 const WROCLAW: WorldArea = { id: 'wroclaw', dir: '', name: 'Wrocław', ...CITY_BOUNDS };
-/** Góry Sowie: the road over Przełęcz Walimska. Far from Wrocław, as in reality; the start is the junction in Walim */
+/** Góry Sowie: the roads over their passes and the towns between them, 1:1; the start is the junction in Walim */
 export const SOWIE: WorldArea = {
-  id: 'sowie', dir: 'sowie/', name: 'Walim – Rościszów', X_MIN: 34000, X_MAX: 43500, Z_MIN: 33500, Z_MAX: 43500,
-  start: { x: 38842, z: 42577 }, road: true, mountains: true,
+  id: 'sowie', dir: 'sowie/', name: 'Góry Sowie', X_MIN: 35500, X_MAX: 53500, Z_MIN: 24000, Z_MAX: 44000,
+  start: { x: 38842, z: 42577 }, road: true, mountains: true, hills: true,
 };
 /** Tor Poznań and a kilometre around it, 155 km from the hall as in reality; the start is its paddock */
 export const POZNAN: WorldArea = {
@@ -42,8 +44,10 @@ export const POZNAN: WorldArea = {
 };
 /** The road between the two, 1:1. After them in the list: where the rectangles overlap, theirs counts */
 export const TRASA: WorldArea = { id: 'trasa', dir: 'trasa/', name: 'Trasa Wrocław – Poznań', X_MIN: -153500, X_MAX: -23000, Z_MIN: 1500, Z_MAX: 45500 };
+/** The road from Wrocław to the foot of Góry Sowie, 1:1. After the two it joins, for the same reason */
+export const TRASA_SOWIE: WorldArea = { id: 'trasa-sowie', dir: 'trasa-sowie/', name: 'Trasa Wrocław – Góry Sowie', X_MIN: -1000, X_MAX: 36500, Z_MIN: 2000, Z_MAX: 32000, hills: true };
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA, TRASA_SOWIE];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>
@@ -56,6 +60,14 @@ export function areaAt(x: number, z: number): WorldArea | null {
 }
 
 export const isInMountains = (x: number, z: number): boolean => areaAt(x, z)?.mountains === true;
+
+export const isInHills = (x: number, z: number): boolean => areaAt(x, z)?.hills === true;
+
+/** How far (m) inside a region with an open view a point lies, 0 outside */
+export function mountainDepth(x: number, z: number): number {
+  const a = areaAt(x, z);
+  return a?.mountains ? Math.min(x - a.X_MIN, a.X_MAX - x, z - a.Z_MIN, a.Z_MAX - z) : 0;
+}
 
 /** Nearest place at least `pad` from the edge of a region */
 export function clampToWorld(x: number, z: number, pad = 0): [x: number, z: number] {

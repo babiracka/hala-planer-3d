@@ -117,12 +117,16 @@ export function setTrafficClock(clock: number | null): void {
 
 const slotTime = (r: Route, slot: number, key: number): number => now + ((slot + hash(key, 1) * 0.5) * r.period) / r.slots;
 
+/** Two long ones in a row would not fit in a queue */
+const modelOf = (key: number, slot: number): number => pickModel(hash(key, 2), slot % 2 === 0);
+const colorOf = (key: number): number => Math.floor(hash(key, 4) * COLORS.length);
+
 function makeCar(ri: number, slot: number): TrafficCar {
   const key = keyOf(ri, slot);
   const route = routes[ri];
-  const model = lookalike(hash(key, 7)) ?? pickModel(hash(key, 2), slot % 2 === 0); // two long ones in a row would not fit in a queue
+  const model = lookalike(hash(key, 7)) ?? modelOf(key, slot);
   const car: TrafficCar = {
-    key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
+    key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: colorOf(key),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
     braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, pushyUntil: 0, toldAt: -Infinity, dist: 0,
     at: { x: 0, z: 0, y: 0, v: 0, i: 0 },
@@ -185,6 +189,42 @@ function placeInLane(c: TrafficCar, dt: number): void {
 }
 
 // ---------------------------------------------------------------------------
+// A car somebody looks for (economy/orders.ts)
+// ---------------------------------------------------------------------------
+
+/** This one comes before all others, so that it is there when we get to it */
+let wanted: number | null = null;
+export const wantTrafficCar = (key: number | null): void => { wanted = key; };
+const rankOf = (key: number): number => (key === wanted ? -1 : hash(key, 5));
+
+/** Every car of these models on the timetable, wherever it is now */
+export function trafficCarsOf(models: readonly number[]): Array<{ key: number; color: number }> {
+  const out: Array<{ key: number; color: number }> = [];
+  routes.forEach((r, ri) => {
+    for (let slot = 0; slot < r.slots; slot++) {
+      const key = keyOf(ri, slot);
+      if (models.includes(modelOf(key, slot))) out.push({ key, color: colorOf(key) });
+    }
+  });
+  return out;
+}
+
+const spot: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
+/** Where a car is now, also one too far away to exist. Null = it is off its timetable for good */
+export function whereIsTrafficCar(key: number): { x: number; z: number } | null {
+  const live = cars.get(key);
+  if (live) return live.leaving ? null : { x: live.x, z: live.z };
+  const clock = trafficClock();
+  const slot = key % KEY;
+  const r = routes[Math.floor(key / KEY) - FIRST_ROUTE];
+  if (!r || slot >= r.slots || (gone.get(key) ?? 0) > clock) return null;
+  let tau = clock + ((slot + hash(key, 1) * 0.5) * r.period) / r.slots;
+  if (r.plan) { planAt(r.plan, slot, r.period, clock, due); tau = due.tau; }
+  pointAt(r, tau, 0, spot);
+  return { x: spot.x, z: spot.z };
+}
+
+// ---------------------------------------------------------------------------
 // Which cars are there
 // ---------------------------------------------------------------------------
 
@@ -197,7 +237,7 @@ function scan(view: TrafficView): void {
   const found: Array<{ ri: number; slot: number; rank: number }> = [];
   // Every car that could be here: which of them are follows from this alone, so that players side by side see the same
   const ranks: number[] = [];
-  cars.forEach((c) => { ranks.push(hash(c.key, 5)); });
+  cars.forEach((c) => { ranks.push(rankOf(c.key)); });
   for (let ri = 0; ri < routes.length; ri++) {
     const r = routes[ri];
     const gap = r.period / r.slots;
@@ -213,7 +253,7 @@ function scan(view: TrafficView): void {
         const [px, pz] = [probe.x - view.x, probe.z - view.z];
         const d = Math.hypot(px, pz);
         if (d > reach) return;
-        const rank = hash(key, 5);
+        const rank = rankOf(key);
         ranks.push(rank);
         const hidden = d > view.fogFar * 0.93 || (d > BEHIND && px * view.fx + pz * view.fz < 0);
         if (hidden || (!filled && d > firstFillMin(probe.v))) found.push({ ri, slot, rank });
@@ -242,7 +282,7 @@ function scan(view: TrafficView): void {
   }
   const cutoff = ranks.length > view.limit ? ranks.sort((a, b) => a - b)[view.limit - 1] : 1;
   cars.forEach((c) => {
-    if (hash(c.key, 5) <= cutoff || c.hit || c.off || Math.abs(c.lag) > 0.15) return;
+    if (rankOf(c.key) <= cutoff || c.hit || c.off || Math.abs(c.lag) > 0.15) return;
     if (c.dist > view.fogFar * 0.93 || (c.dist > BEHIND && (c.x - view.x) * view.fx + (c.z - view.z) * view.fz < 0)) cars.delete(c.key);
   });
   found.sort((a, b) => a.rank - b.rank);

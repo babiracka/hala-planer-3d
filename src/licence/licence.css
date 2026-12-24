@@ -23,6 +23,9 @@
 .exam-card > p { color: #a3b1c6; font-size: 12px; }
 .exam-card > .exam-braking { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 14px; font-weight: 800; }
 
+.exam-card > .exam-line { color: #fde68a; font-size: 14px; font-weight: 600; }
+.exam-sheet .exam-line { font-style: italic; }
+
 .exam-faults { margin: 0; padding: 0; list-style: none; }
 .exam-faults li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .exam-faults li.bad { color: #fca5a5; font-weight: 600; }

@@ -11,9 +11,11 @@ import {
 } from '../types';
 import { MAX_LEVEL } from '../city/carLevel';
 import { clampToWorld } from '../city/bounds';
+import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
+import { TRAILERS } from './trailerTypes';
 
 const MAX_LABEL_LENGTH = 60;
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -73,6 +75,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
     if (typeof o.fuel === 'number' && Number.isFinite(o.fuel)) obj.fuel = clamp(o.fuel, 0, tankLitres(kind));
+    const past = sanitizePast(o.past);
+    if (past) obj.past = past;
   }
   if (kind === 'bmw_f11_laweta') {
     const trailer = sanitizeTrailer(o.trailer);
@@ -97,6 +101,7 @@ function sanitizeTrailer(raw: unknown): TrailerState | null {
     flip: t.flip === true,
     angle: normalizeAngle(finiteOr(t.angle, 0)),
     ...pose,
+    type: clamp(Math.round(finiteOr(t.type, 0)), 0, TRAILERS.length - 1),
     rev: clamp(Math.round(finiteOr(t.rev, 1)), 1, 1e9),
   };
 }
@@ -105,7 +110,7 @@ function sameTrailer(a: TrailerState | undefined, b: TrailerState | undefined): 
   if (!a || !b) return a === b;
   return (
     a.rev === b.rev && a.hitch === b.hitch && a.load === b.load && a.flip === b.flip &&
-    a.angle === b.angle && a.x === b.x && a.z === b.z && a.rotY === b.rotY
+    a.angle === b.angle && a.x === b.x && a.z === b.z && a.rotY === b.rotY && (a.type ?? 0) === (b.type ?? 0)
   );
 }
 
@@ -175,6 +180,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
     a.fuel === b.fuel &&
+    samePast(a.past, b.past) &&
     (a.liftHeight ?? 0) === (b.liftHeight ?? 0) &&
     tuningEquals(a.tuning, b.tuning) &&
     sameTrailer(a.trailer, b.trailer)

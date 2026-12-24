@@ -10,7 +10,7 @@ import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_PLACE, HALINA_WALL_BOXES_CLOSED, halinaToWorld, isNearHalina } from './halina';
 import { isInPoznan, POZNAN_BOXES } from './poznanTrack';
-import { rig, TRAILER_L, TRAILER_W, trailerObstacleFor } from './trailer';
+import { rig, trailerType, trailerObstacleFor } from './trailer';
 import type { RemoteCarLiveState } from './multiplayer';
 
 export type TurnDirection = 'left' | 'right';
@@ -536,7 +536,7 @@ export function findCarContact(
   }
 
   const trailer = trailerObstacleFor(carId, x, z, rotY, width, length);
-  if (trailer) test(trailer.x, trailer.z, trailer.yaw, TRAILER_W, TRAILER_L, trailer.vx, trailer.vz, 'trailer', SHARE.parked);
+  if (trailer) test(trailer.x, trailer.z, trailer.yaw, trailerType().w, trailerType().l, trailer.vx, trailer.vz, 'trailer', SHARE.parked);
 
   forTrafficNear(x, z, carRadius + 3, (t) => {
     const share = !t.id.startsWith('traffic:') ? SHARE.parked : t.length > 7 ? SHARE.lorry : SHARE.traffic;
@@ -598,6 +598,6 @@ export function checkCarDrivingCollision(
 
   const trailer = trailerObstacleFor(carId, x, z, rotY, width, length);
   if (!trailer) return false;
-  fillRectCorners(_carB, trailer.x, trailer.z, Math.cos(trailer.yaw), Math.sin(trailer.yaw), TRAILER_W / 2, TRAILER_L / 2);
+  fillRectCorners(_carB, trailer.x, trailer.z, Math.cos(trailer.yaw), Math.sin(trailer.yaw), trailerType().w / 2, trailerType().l / 2);
   return obbOverlapsObb(_carA, _carB);
 }

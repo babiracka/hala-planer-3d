@@ -86,7 +86,8 @@ pokoje bez serwera.
 | 4 | Tor Poznań w prawdziwym miejscu: szersze granice mapy i nowe położenie toru |
 | 5 | Trasa Wrocław – Poznań: szersze granice mapy |
 | 6 | wyciąganie zakopanego auta we dwóch: starszy serwer nie zna tej wiadomości |
-| 9 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości (7 i 8 zajęły równoległe zmiany w rajdach) |
+| 7 | Trasa Wrocław – Góry Sowie i kolejne przełęcze: szersze granice mapy |
+| 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości (8–10 zajęte przez równoległe zmiany w rajdach) |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

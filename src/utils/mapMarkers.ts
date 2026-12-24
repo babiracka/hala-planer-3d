@@ -243,6 +243,16 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     // The L of a learner
     ctx.rect(-0.3, -0.55, 0.22, 1.1);
     ctx.rect(-0.08, 0.33, 0.44, 0.22);
+  } else if (icon === 'cars') {
+    // A price tag
+    ctx.moveTo(-0.6, 0);
+    ctx.lineTo(-0.22, -0.4);
+    ctx.lineTo(0.58, -0.4);
+    ctx.lineTo(0.58, 0.4);
+    ctx.lineTo(-0.22, 0.4);
+    ctx.closePath();
+    ctx.moveTo(-0.1, 0);
+    ctx.arc(-0.2, 0, 0.1, 0, Math.PI * 2, true);
   } else if (icon === 'scrap') {
     // A magnet over a heap
     ctx.arc(0, -0.12, 0.42, Math.PI, 0);

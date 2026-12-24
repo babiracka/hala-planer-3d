@@ -3,6 +3,7 @@ import { ChevronUp, Flag, Undo2 } from 'lucide-react';
 import { GATE_RADIUS, nextTarget, normalizeRoute, STAGE_RADIUS } from './engine';
 import { metres, modeNames, RacePanel } from './RaceHud';
 import { type RaceRoom, useRace } from './RaceStore';
+import { stageFacts, STAGES } from './stages';
 import type { RacePoint, RaceRoute } from './types';
 import { movedWithCircuit } from '../utils/oldCircuit';
 
@@ -165,6 +166,13 @@ export function RaceMap({ room, overlay, center, onClose, editRace }: {
           onChange={(e) => setDraft({ ...draft, laps: Number(e.target.value) })}>
           {Array.from({ length: 10 }, (_, i) => <option key={i} value={i + 1}>{i + 1} okr.</option>)}
         </select>}
+      </div>
+      <div className="race-row">
+        <select aria-label="Odcinek rajdowy" value={STAGES.find((s) => s.route === draft)?.id ?? ''}
+          onChange={(e) => load(STAGES.find((s) => s.id === e.target.value)!.route)}>
+          <option value="" disabled>Odcinek rajdowy…</option>
+          {STAGES.map((s) => <option key={s.id} value={s.id}>{s.name} · {stageFacts(s)}</option>)}
+        </select>
       </div>
       <p>{!name.trim() ? 'Podaj nazwę trasy.' : !points.length ? 'Wskaż start na mapie. Przeciągnij, aby przesunąć mapę.'
         : drag ? normalized ? 'Meta 402,34 m od każdego auta.' : 'Wskaż kierunek jazdy na mapie.'

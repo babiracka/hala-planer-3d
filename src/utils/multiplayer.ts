@@ -274,7 +274,7 @@ export type WireMessage =
   | LiftMotionPacket
   | LiftStatePacket
   | PlayerKnockdownPacket
-  /** Pulling a stuck car out together: qte/carRescue.ts owns `data`. Untrusted on receipt */
+  /** Games of a few players, told apart by `data.op`: qte/carRescue.ts, qte/catTheft.ts, meet/meet.ts. Untrusted; the room server passes on 500 characters */
   | { type: 'rescue'; peerId: string; data: unknown }
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
   | { type: 'chat'; text: string; peerId?: string; nickname?: string }

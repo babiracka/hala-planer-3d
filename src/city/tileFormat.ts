@@ -30,6 +30,8 @@ export const PAVE = { asphalt: 0, concrete: 1, setts: 2, gravel: 3, pavers: 4 } 
 
 export const BUILDING = {
   block: 0, tenement: 1, house: 2, industrial: 3, garage: 4, public: 5, office: 6, church: 7, plain: 8,
+  /** One storey with gates, whatever its height. Never in the file: only for sites that are built by hand */
+  workshop: 9,
 } as const;
 
 /** Building flags */
@@ -98,6 +100,8 @@ export interface CityTile {
   /** Mountain regions: spacing of `heights` (m), and what to add to every height in the tile */
   step?: number;
   base?: number;
+  /** Finer `heights` laid over a tile of the city: which cells of the usual grid (ix * 25 + iz) differ from it. Never in the file */
+  uneven?: Uint8Array;
   areas: TileArea[];
   decks: TileDeck[];
   lines: TileLine[];

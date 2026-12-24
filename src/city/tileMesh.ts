@@ -24,7 +24,7 @@ const MODULE_W = 3.2;
 const MODULE_H = 3.1;
 /** Layers of the facade textures (`facades.ts`): upper storeys, and what stands on the ground */
 export const FLOOR = { tenement: 0, ornate: 1, back: 2, panel: 3, strip: 4, curtain: 5, public: 6, house: 7, hall: 8, church: 9 } as const;
-export const GROUND = { shops: 0, tenement: 1, block: 2, lobby: 3, public: 4, house: 5, hall: 6, garage: 7, back: 8 } as const;
+export const GROUND = { shops: 0, tenement: 1, block: 2, lobby: 3, public: 4, house: 5, hall: 6, garage: 7, back: 8, workshop: 9 } as const;
 export const FLOOR_LAYERS = Object.keys(FLOOR).length;
 /** Alpha of the vertex colour names the facade: floor layer * 16 + ground layer, or this for none */
 export const PLAIN = 255;
@@ -184,6 +184,7 @@ const WALLS: Record<number, RGB[]> = {
   [BUILDING.office]: ['8ea3ad', 'a9b5ba', 'c4c6c4', '7f939e'].map(hex),
   [BUILDING.church]: ['a3634a', 'b0775a', 'd6c8ac'].map(hex),
   [BUILDING.plain]: ['c9bfae'].map(hex),
+  [BUILDING.workshop]: ['d6cfbf', 'c4bfb4', 'ddd8cc', 'b9b3a6', 'cdbf9f', 'b7bcb6', 'c9ad94'].map(hex),
 };
 const ROOFS: Record<number, RGB[]> = {
   [BUILDING.block]: ['8b8a87', '7b7b7a', '9a9893', '6d6e70'].map(hex),
@@ -240,6 +241,8 @@ class Builder {
 
   // --- surfaces lying on the terrain
   heights: Float32Array = new Float32Array(HEIGHT_N * HEIGHT_N);
+  /** The slope for the light is measured this far to either side (m) */
+  reach = 10;
   private seen = new Int32Array(8192).fill(-1);
   private from = 0;
   private a = new Float64Array(32);
@@ -274,8 +277,9 @@ class Builder {
     const old = this.seen[slot];
     if (old >= this.from && old < this.n && this.pos[old * 4] === px && this.pos[old * 4 + 2] === pz) return old;
     const h = this.heights;
-    const gx = (terrainAt(h, x + 10, z) - terrainAt(h, x - 10, z)) / 20;
-    const gz = (terrainAt(h, x, z + 10) - terrainAt(h, x, z - 10)) / 20;
+    const r = this.reach;
+    const gx = (terrainAt(h, x + r, z) - terrainAt(h, x - r, z)) / (2 * r);
+    const gz = (terrainAt(h, x, z + r) - terrainAt(h, x, z - r)) / (2 * r);
     const l = Math.hypot(gx, 1, gz);
     let [u, v] = [0, 0];
     if (this.axis) {
@@ -310,9 +314,13 @@ class Builder {
     this.cut(n, x0, x1, color);
   }
 
-  private cut(count: number, x0: number, x1: number, color: RGB): void {
-    const last = gridSize(this.heights) - 2;
-    const S = TILE_SIZE / (last + 1);
+  /** Cells of the usual grid where the heights are finer than that; elsewhere such a grid lies flat in the usual triangles */
+  uneven: Uint8Array | null = null;
+
+  private cut(count: number, x0: number, x1: number, color: RGB, cells = this.uneven ? HEIGHT_N - 1 : gridSize(this.heights) - 1): void {
+    const last = cells - 1;
+    const S = TILE_SIZE / cells;
+    const split = this.uneven && cells === HEIGHT_N - 1 ? this.uneven : null;
     const i0 = Math.max(0, Math.floor((x0 + HALF) / S));
     const i1 = Math.min(last, Math.floor((x1 + HALF - 1e-6) / S));
     for (let i = i0; i <= i1; i++) {
@@ -329,6 +337,13 @@ class Builder {
         let m = clip(this.c, n, 0, 1, -z0, this.b);
         m = clip(this.b, m, 0, -1, z0 + S, this.d);
         if (m < 3) continue;
+        if (split?.[i * cells + j]) {
+          const { a, c, d } = this;
+          [this.a, this.c, this.d] = [d, new Float64Array(32), new Float64Array(32)];
+          this.cut(m, x0, x0 + S, color, gridSize(this.heights) - 1);
+          [this.a, this.c, this.d] = [a, c, d];
+          continue;
+        }
         const g = last + 1 === DITCH_CELLS ? this.ditches : null;
         const cell = j * DITCH_CELLS + i;
         const sunk = g !== null && g.start[cell + 1] > g.start[cell];
@@ -795,6 +810,7 @@ function lookOf(kind: number, variant: number): Look | null {
     case BUILDING.public: return same(FLOOR.public, GROUND.public, 3.2, 3.6);
     case BUILDING.office: return same(variant % 2 ? FLOOR.strip : FLOOR.curtain, GROUND.lobby, 3.2, 3.6);
     case BUILDING.church: return same(FLOOR.church, GROUND.back, 5, 9);
+    case BUILDING.workshop: return same(FLOOR.hall, GROUND.workshop, 4.4, 1e3);
     default: return null;
   }
 }
@@ -947,6 +963,8 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       wallQuad(ax, az, dx, dz, s, len, y0, y1, modules, len, shift);
       b.style = PLAIN;
       if (front && len > 3 && h.height > 8 && (kind === BUILDING.tenement || kind === BUILDING.public)) ledge(ax, az, dx, dz, 0, len, y1 - 0.4, y1 + 0.05, 0.35, wall, false);
+      // Edge of the roof: along the eaves only under a gable, all around a flat one
+      if (kind === BUILDING.workshop && k === 0 && side !== Side.party && len > 1 && !(h.flags & B_GABLE && len < ringSize(ring) * 0.8)) ledge(ax, az, dx, dz, 0, len, y1 - 0.16, y1 + 0.02, 0.3, roof, true);
       // Balconies on the sunny side (+x is south), where the texture has their doors
       if (kind === BUILDING.block && k === 0 && side !== Side.party && len > 14 && dz - dx * 0.6 > 0 && storeys > 2) {
         const m = len / modules;
@@ -1615,6 +1633,10 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const base = new Builder();
   const over = new Builder();
   base.heights = over.heights = heights;
+  if (tile.uneven) {
+    base.uneven = over.uneven = tile.uneven;
+    base.reach = over.reach = TILE_SIZE / (gridSize(heights) - 1); // small bumps show in the light
+  }
   const ditchList = Float32Array.from(ditches);
   const ditchGrid = bucket(ditchList, DITCH_SIZE, () => DITCH_HALF * 1.5, DITCH_CELLS);
   if (ditchList.length) base.ditches = over.ditches = { list: ditchList, ...ditchGrid };

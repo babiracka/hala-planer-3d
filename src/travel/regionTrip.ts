@@ -1,18 +1,27 @@
-import type { WorldArea } from '../city/bounds';
+import { SOWIE, type WorldArea } from '../city/bounds';
 import { startLane } from '../city/mountains';
 import { beginTrip, FADE_MS, finishTrip, getPoznanTravel } from '../utils/poznanTravel';
-import { getTeleport, requestTeleport, subscribeTeleport } from './teleport';
+import { getTeleport, type Jump, requestTeleport, subscribeTeleport } from './teleport';
+
+/** Start of a rally stage; `back`: driven against the direction of the road's sections (MountainRoad) */
+export interface StageStart { name: string; x: number; z: number; back: boolean }
 
 /**
  * From the big map to the start of a region, at the wheel: a fade around the same jump the stops use. `CityTiles`
  * loads the region because of the jump, so nothing is asked for here.
  */
 export function requestTripTo(area: WorldArea): void {
-  const { start } = area;
-  if (!start || !beginTrip(area)) return;
+  if (area.start) travel(area, area.start, area.road ? () => startLane(area.start!.x, area.start!.z) : undefined);
+}
+
+export const requestTripToStage = ({ name, x, z, back }: StageStart): void =>
+  travel({ ...SOWIE, name }, { x, z }, () => startLane(x, z, back));
+
+function travel(area: WorldArea, start: { x: number; z: number }, places?: Jump['places']): void {
+  if (!beginTrip(area)) return;
   setTimeout(() => {
     if (getPoznanTravel().trip !== area) return;
-    requestTeleport({ ...start, places: area.road ? startLane : undefined }, null);
+    requestTeleport({ ...start, places }, null);
     // However it ends, the screen comes back
     const off = subscribeTeleport(() => {
       if (getTeleport()) return;

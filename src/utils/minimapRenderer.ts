@@ -3,6 +3,7 @@
  * standing up from it. Plain 2D canvas: the cached ground tiles are copied heading-up into a flat buffer, the
  * buffer is laid down strip by strip, and only the buildings near the player are projected point by point.
  */
+import { soughtCar } from '../economy/orders';
 import { STATIONS } from '../fuel/stations';
 import { gpsLabel, type Guidance } from '../gps/navigation';
 import { drawChameleonMini } from '../chameleon/draw';
@@ -197,6 +198,11 @@ export class MinimapRenderer {
     if (gps && !gps.arrived) {
       const pin = locate(gps.goal.x, gps.goal.z);
       if (pin.inside) drawPin(ctx, pin.x, pin.y, 7);
+    }
+    const sought = soughtCar();
+    if (sought) {
+      const at = locate(sought.x, sought.z);
+      if (at.inside) drawPin(ctx, at.x, at.y, 8);
     }
     drawArrow(ctx, px, py, 8.5, angleOf(me.fx, me.fz));
     if (gps) {
