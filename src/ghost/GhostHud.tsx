@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Flag, Ghost, RotateCcw, Send, X } from 'lucide-react';
 import { CATALOG, isKartKind, type SceneObject } from '../types';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { detectMobileDevice, resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import type { GhostRun } from './format';
@@ -89,14 +90,20 @@ export const GhostHud: React.FC<Props> = ({ active, ready, cars, drivingCarId, n
     if (result.gap === null) setGhostView({ result: null });
   };
 
+  const act = () => {
+    const action = ghostAction();
+    if (action === 'send') sendResult();
+    else if (action === 'again') again();
+  };
+  // Only over a result: a challenge waiting for its start stays on the screen for as long as it takes
+  const eActs = useInteract('ghost', INTERACT.ghost, active && !asked && !going && drivingCarId && result ? act : null);
+
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     if (!active || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || isTyping(e.target)) return;
     // A focused button does its own thing
     if (e.code === 'Enter' && !(e.isTrusted && e.target instanceof HTMLButtonElement)) {
-      const action = ghostAction();
-      if (action === 'send') sendResult();
-      else if (action === 'again') again();
+      act();
     } else if (e.code === 'KeyN' && result) setGhostView({ result: null });
   };
   useEffect(() => {
@@ -105,7 +112,7 @@ export const GhostHud: React.FC<Props> = ({ active, ready, cars, drivingCarId, n
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const yes = <kbd>{padHints ? '✚↑' : 'Enter'}</kbd>;
+  const yes = <kbd>{padHints ? '✚↑' : eActs ? 'E' : 'Enter'}</kbd>;
   const close = result && (
     <button type="button" className="ghost-close" onClick={() => setGhostView({ result: null })} aria-label="Zamknij" title="Zamknij (N)"><X size={16} /></button>
   );

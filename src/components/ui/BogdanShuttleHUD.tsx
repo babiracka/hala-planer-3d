@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FastForward, Flag, Truck, X } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
+import { INTERACT, useInteract } from '../../utils/interact';
 import {
   BogdanShuttleSnapshot,
   dismissBogdanPrompt,
@@ -26,7 +27,8 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
     return subscribeBogdanShuttle(setState);
   }, []);
 
-  // Keyboard shortcut [G] to accept "Jedź na Krzywą" while driving with pointer-lock
+  useInteract('bogdan', INTERACT.question, active && state.phase === 'prompt' ? startBogdanShuttle : null);
+  // Besides E: [G] to accept "Jedź na Krzywą" while driving with pointer-lock
   useEffect(() => {
     if (!active || state.phase !== 'prompt') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,7 +59,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={startBogdanShuttle}>
               <Flag size={13} />
-              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'G'}]</span>
+              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'E'}]</span>
             </button>
             <button className="btn-secondary small" onClick={dismissBogdanPrompt}>
               <X size={13} />

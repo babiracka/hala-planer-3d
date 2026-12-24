@@ -31,6 +31,7 @@ import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { CarAudioControls } from './CarAudioControls';
 import { GearBadge, GearboxToggle } from './GearboxControls';
 import { useManualGearbox } from '../../utils/gearboxSettings';
+import { INTERACT, useInteract, useInteractTaken } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
@@ -143,7 +144,12 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   const manualGearbox = useManualGearbox();
   const padHints = usePadHints();
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
-  const useKey = padHints ? 'Y' : 'E';
+  const taken = useInteractTaken();
+  // Getting out and standing up, and what E falls back to on foot
+  const outKey = padHints ? 'Y' : 'F';
+  const useKey = padHints ? 'Y' : taken ? 'F' : 'E';
+  useInteract('wheel', INTERACT.seat, ridingCar && wheelFree ? onTakeWheel : null);
+  useInteract('kebab', INTERACT.seat, sittingSofa && onEatKebab ? onEatKebab : null);
 
   const isBrokenTrabant = isDeadTrabant(drivingCar);
 
@@ -188,10 +194,10 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               <button
                 className="btn-exit-car"
                 onClick={onExitCar}
-                title="Wysiądź z auta (skrót: E lub F)"
+                title="Wysiądź z auta (skrót: F)"
               >
                 <LogOut size={14} />
-                <span>Wysiądź z auta [{useKey}]</span>
+                <span>Wysiądź z auta [{outKey}]</span>
               </button>
               <CarAudioControls />
               <button className="btn-secondary small" onClick={onExitWalkthrough}>
@@ -253,10 +259,10 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 <button
                   className="btn-exit-car"
                   onClick={onExitCar}
-                  title="Wysiądź z auta (skrót: E lub F)"
+                  title="Wysiądź z auta (skrót: F)"
                 >
                   <LogOut size={14} />
-                  <span>Wysiądź [{useKey}]</span>
+                  <span>Wysiądź [{outKey}]</span>
                 </button>
               </div>
 
@@ -281,7 +287,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       bieg w górę / w dół (R, N, 1…) •{' '}
                     </>
                   )}
-                  <kbd>C</kbd> kamera • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
+                  <kbd>C</kbd> kamera • <kbd>E</kbd> użyj • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
                   {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>} • <kbd>R</kbd> mrugnij
                 </span>}
                 <div className="car-interact-actions">
@@ -320,9 +326,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </span>
             </div>
             {wheelFree && (
-              <button className="btn-emerald small" onClick={onTakeWheel} title="Przesiądź się za kierownicę (skrót: R)">
+              <button className="btn-emerald small" onClick={onTakeWheel} title="Przesiądź się za kierownicę (skrót: E)">
                 <Car size={14} />
-                <span>Za kierownicę [{padHints ? 'A' : 'R'}]</span>
+                <span>Za kierownicę [{padHints ? 'A' : 'E'}]</span>
               </button>
             )}
             <button
@@ -334,9 +340,9 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               <span>{drivingCameraView === 'chase' ? 'Zza auta' : 'Z fotela'} [{padHints ? 'X' : 'C'}]</span>
             </button>
             <CarAudioControls />
-            <button className="btn-exit-car" onClick={onLeaveRide} title="Wysiądź z auta (skrót: E lub F)">
+            <button className="btn-exit-car" onClick={onLeaveRide} title="Wysiądź z auta (skrót: F)">
               <LogOut size={14} />
-              <span>Wysiądź [{useKey}]</span>
+              <span>Wysiądź [{outKey}]</span>
             </button>
           </div>
         ) : sittingSofa ? (
@@ -351,23 +357,23 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               <button
                 className="btn-emerald small"
                 onClick={onEatKebab}
-                title="Weź kebaba ze stołu i zjedz (skrót: K)"
+                title="Weź kebaba ze stołu i zjedz (skrót: E)"
               >
                 <Utensils size={14} />
                 <span>
                   {kebabsRemaining > 0
-                    ? `Zjedz kebaba (${kebabsRemaining}) [${padHints ? 'X' : 'K'}]`
-                    : `Domów kebaby [${padHints ? 'X' : 'K'}]`}
+                    ? `Zjedz kebaba (${kebabsRemaining}) [${padHints ? 'X' : 'E'}]`
+                    : `Domów kebaby [${padHints ? 'X' : 'E'}]`}
                 </span>
               </button>
             )}
             <button
               className="btn-exit-car"
               onClick={onStandUpSofa}
-              title="Wstań z kanapy (skrót: E, F lub WASD)"
+              title="Wstań z kanapy (skrót: F lub WASD)"
             >
               <LogOut size={14} />
-              <span>Wstań z kanapy [{useKey}]</span>
+              <span>Wstań z kanapy [{outKey}]</span>
             </button>
             <button className="btn-secondary small" onClick={onExitWalkthrough}>
               <Box size={13} />
@@ -469,7 +475,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <kbd>S</kbd>
                     <kbd>D</kbd>
                   </span>{' '}
-                  ruch (1,7 m) • <kbd>E</kbd> lub klik na auto – drzwi / wsiadanie, przyciski podnośnika • <kbd>Shift</kbd> sprint • <kbd>M</kbd> mapa
+                  ruch (1,7 m) • <kbd>E</kbd> – użyj • <kbd>F</kbd> lub klik na auto – drzwi / wsiadanie • <kbd>Shift</kbd> sprint • <kbd>M</kbd> mapa
                   <span className="hint-moves">
                     {' '}• <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • przytrzymaj <kbd>G</kbd> – gesty
                   </span>
@@ -483,7 +489,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             ) : (
               <div className="walkthrough-mini">
                 <span>
-                  <kbd>WASD</kbd> chodzenie • <kbd>Shift</kbd> sprint • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> / klik – drzwi i wsiadanie • <kbd>M</kbd> mapa • <kbd>ESC</kbd> kursor
+                  <kbd>WASD</kbd> chodzenie • <kbd>Shift</kbd> sprint • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> – użyj • <kbd>F</kbd> / klik – drzwi i wsiadanie • <kbd>M</kbd> mapa • <kbd>ESC</kbd> kursor
                 </span>
               </div>
             )}

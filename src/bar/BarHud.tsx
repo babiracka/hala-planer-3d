@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Beer } from 'lucide-react';
 import { setBarNear } from '../economy/moneyKey';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { BarPanel } from './BarPanel';
@@ -11,7 +12,7 @@ import './bar.css';
 const CHECK_MS = 200;
 
 /** The way into a bar. Works without the economy too, only not for money */
-export const BarHud: React.FC<{ active: boolean; /** On foot, and E has nothing else to do */ free: boolean; touch: boolean }> = ({ active, free, touch }) => {
+export const BarHud: React.FC<{ active: boolean; /** On foot, with no car or sofa at hand */ free: boolean; touch: boolean }> = ({ active, free, touch }) => {
   const pad = usePadHints();
   const [near, setNear] = useState<Bar | null>(null);
   const [inside, setInside] = useState<Bar | null>(null);
@@ -36,12 +37,13 @@ export const BarHud: React.FC<{ active: boolean; /** On foot, and E has nothing 
       setBarNear(false);
     };
   }, [near]);
+  const eEnters = useInteract('bar', INTERACT.venue, near && !inside ? () => setInside(near) : null);
 
   return (
     <>
       {near && !inside && (
         <button type="button" className="bar-enter" onClick={(e) => { e.currentTarget.blur(); setInside(near); }}>
-          <Beer size={16} /> Wejdź: Bar {near.name} {!touch && <kbd>{pad ? '✚→' : '4'}</kbd>}
+          <Beer size={16} /> Wejdź: Bar {near.name} {!touch && <kbd>{pad ? '✚→' : eEnters ? 'E' : '4'}</kbd>}
         </button>
       )}
       {inside && <BarPanel bar={inside} touch={touch} onClose={() => setInside(null)} />}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Flag, Play, Square, Timer, Trophy, X } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
+import { INTERACT, useInteract } from '../../utils/interact';
 import { LapSplitsStrip } from './LapSplitsStrip';
 import {
   acceptTrackTimer,
@@ -35,7 +36,8 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
     return subscribeTrackTimer(setState);
   }, [active]);
 
-  // Allow quick keyboard confirmation (Enter / Y to start, N to skip) while driving with pointer lock
+  useInteract('timer', INTERACT.question, active && state.phase === 'prompt' ? acceptTrackTimer : null);
+  // Besides E: quick keyboard confirmation (Enter / Y to start, N to skip) while driving with pointer lock
   useEffect(() => {
     if (!active || state.phase !== 'prompt') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -66,7 +68,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={acceptTrackTimer}>
               <Play size={13} />
-              <span>Tak, mierz czas [{padHints ? '✚↑' : 'Enter'}]</span>
+              <span>Tak, mierz czas [{padHints ? '✚↑' : 'E'}]</span>
             </button>
             <button className="btn-secondary small" onClick={dismissTrackTimerPrompt}>
               <X size={13} />

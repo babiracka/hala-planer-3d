@@ -6,6 +6,7 @@ import { useWallet, zl } from '../economy/wallet';
 import { trafficClock } from '../traffic/trafficSim';
 import { CATALOG, type ObjectKind } from '../types';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { isInHall, playerId, useRent } from './rentStore';
@@ -25,6 +26,8 @@ interface Props extends RentDeps {
   active: boolean;
   hidden: boolean;
   onFoot: boolean;
+  /** A car or a sofa is at hand, for E to open or sit on */
+  atHand: boolean;
   touch: boolean;
 }
 type Spot = 'clock' | 'safe' | 'car' | null;
@@ -34,7 +37,7 @@ const near = (x: number, z: number, reach: number): boolean =>
 
 /** The rent round on the screen: the letter, the clock, what can be done here and the final board */
 export const RentHud: React.FC<Props> = (props) => {
-  const { active, hidden, onFoot, touch, driving, getLiveCarPose } = props;
+  const { active, hidden, onFoot, atHand, touch, driving, getLiveCarPose } = props;
   const { actions, board, closeBoard } = useRentRound(props);
   const { round, total } = useRent();
   const money = useRoundMoney();
@@ -75,6 +78,8 @@ export const RentHud: React.FC<Props> = (props) => {
     return () => setRentKey(null);
   }, [key]);
   const act = key === 'Digit3' ? actions.handOver : key === 'Digit2' ? actions.dropCash : round ? actions.callOwner : actions.start;
+  // The clock hangs over the sofa: E meant for sitting down or for a car door must not start a round for the whole room
+  const eActs = useInteract('rent', INTERACT.rent, active && !hidden && key && (round || !atHand) ? act : null);
   useEffect(() => {
     if (!key && !board) return;
     const onKey = (e: KeyboardEvent) => {
@@ -90,7 +95,7 @@ export const RentHud: React.FC<Props> = (props) => {
 
   if (hidden) return null;
   const month = round && monthOf(round.month);
-  const hint = touch ? null : <kbd>{pad ? '✚→' : key?.slice(-1)}</kbd>;
+  const hint = touch ? null : <kbd>{pad ? '✚→' : eActs ? 'E' : key?.slice(-1)}</kbd>;
   return (
     <>
       {round && month && (

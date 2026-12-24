@@ -5,6 +5,7 @@ import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { CATALOG, HALL, type SceneObject } from '../types';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { getPaintBayCarId } from '../utils/paintContainer';
 import { getGroundY } from '../utils/geometry';
 import { isPositionInsideHalina } from '../utils/halina';
@@ -200,6 +201,7 @@ export const BarnHud: React.FC<Props> = (props) => {
     return () => linkNotebook(null);
   }, [active]);
   const usable = active && deed !== null && deed.do !== 'none';
+  const eActs = useInteract('barn', INTERACT.barn, usable && !rebuilt && !notebook ? () => press.current() : null);
   useEffect(() => { setBarnNear(usable); return () => setBarnNear(false); }, [usable]);
 
   const advance = (car: SceneObject): void => {
@@ -216,7 +218,7 @@ export const BarnHud: React.FC<Props> = (props) => {
       {deed && !patient && !notebook && (deed.do === 'none' ? <div className="barn-act barn-hint" role="status">{deed.text}</div> : (
         <button type="button" className="barn-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
           <Wrench size={16} /> {deed.text}
-          {!touch && <kbd>{pad ? '✚→' : '7'}</kbd>}
+          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '7'}</kbd>}
         </button>
       ))}
       {!notebook && !patient && fresh && (

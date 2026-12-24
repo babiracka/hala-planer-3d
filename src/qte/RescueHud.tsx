@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardCheck, LifeBuoy, Mu
 import { HoldButton } from '../fuel/FuelHud';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { isUiModalOpen } from '../utils/uiModal';
 import {
   getFeedback, getRescueView, getTrack, isHelping, isInRescue, offerHelp, pressArrow, setRescueRacing, stepRescue, stopHelping,
@@ -203,8 +204,13 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [active]);
 
-  if (!active) return null;
   const { game, stuck, offer } = view;
+  const playing = game || theft.game || inspection.game;
+  const eHelps = useInteract('help', INTERACT.help, active && !playing && (offer || theft.offer) ? () => { if (!offerHelp()) offerCover(); } : null);
+  const eInspects = useInteract('inspection', INTERACT.inspection, active && !playing && inspection.offer ? startInspection : null);
+  const helpKey = <kbd>{eHelps && !padHints ? 'E' : 'X'}</kbd>;
+
+  if (!active) return null;
 
   if (inspection.game) {
     const { crooked, order, hits, pass, price, discount } = inspection.game;
@@ -266,7 +272,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
         <ClipboardCheck size={18} />
         {isMobile
           ? <><span>{text}</span><button type="button" className="fuel-hold" onClick={startInspection}>Podjedź</button></>
-          : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : '4'}</kbd></span>}
+          : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : eInspects ? 'E' : '4'}</kbd></span>}
       </div>
     );
   }
@@ -289,7 +295,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
         <Music size={18} />
         {isMobile
           ? <><span>Ziomek wycina katalizator!</span><button type="button" className="fuel-hold" onClick={offerCover}>Zagłuszaj</button></>
-          : <span>Ziomek wycina katalizator! Naciśnij <kbd>X</kbd>, żeby zagłuszać tańcem</span>}
+          : <span>Ziomek wycina katalizator! Naciśnij {helpKey}, żeby zagłuszać tańcem</span>}
       </div>
     );
   }
@@ -298,7 +304,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
       <LifeBuoy size={18} />
       {isMobile
         ? <><span>Ziomek utknął!</span><button type="button" className="fuel-hold" onClick={offerHelp}>Pomóż pchać</button></>
-        : <span>Ziomek utknął! Naciśnij <kbd>X</kbd>, żeby pomóc pchać</span>}
+        : <span>Ziomek utknął! Naciśnij {helpKey}, żeby pomóc pchać</span>}
     </div>
   );
 };

@@ -4,6 +4,7 @@ import { progressVersion, subscribeProgress } from '../discovery/progress';
 import { isInRound } from '../chameleon/round';
 import type { RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import type { MapSources } from '../utils/mapMarkers';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -100,6 +101,9 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active]);
 
+  const eOpens = useInteract('travel', INTERACT.travel, active && at && !blocked && !open && !going
+    ? () => { if (canOpenTravel()) setTravel({ open: true }); } : null);
+
   // Nobody drives in the dark
   const away = going !== null;
   useEffect(() => {
@@ -118,7 +122,7 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
         }}>
           <StopIcon stop={at} />
           <span><strong>{at.name}</strong>{blocked ?? 'Szybka podróż'}</span>
-          {!blocked && <kbd>{padHints ? '→' : 'T'}</kbd>}
+          {!blocked && <kbd>{padHints ? '→' : eOpens ? 'E' : 'T'}</kbd>}
         </button>
       )}
       {at && open && <TravelList at={at} localPeerId={localPeerId} onOpenMap={onOpenMap} />}

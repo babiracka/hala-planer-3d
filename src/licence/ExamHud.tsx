@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { GraduationCap, OctagonX } from 'lucide-react';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { isUiModalOpen } from '../utils/uiModal';
 import { AI_NAME } from './aiExaminer';
 import {
@@ -140,9 +141,11 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
     };
   }, [active]);
 
+  const eActs = useInteract('exam', INTERACT.exam, active && !hidden && (view.sheet || view.offer?.ready) ? pressExamKey : null);
+
   if (!active || hidden) return null;
   const { offer, driving, judging, sheet } = view;
-  const key = isMobile ? '' : padHints ? '✚→' : '4';
+  const key = isMobile ? '' : padHints ? '✚→' : eActs ? 'E' : '4';
   return (
     <>
       {offer && (

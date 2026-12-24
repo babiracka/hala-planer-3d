@@ -221,7 +221,7 @@ function keyFor(b: number, c: PadContext): string | null {
       case B: return 'Digit0';
     }
   } else if (b === RIGHT && (getExamView().sheet || getExamView().offer)) return 'Digit4';
-  if (b === Y) return 'KeyE';
+  if (b === Y) return 'KeyF';
   if (b === VIEW) return 'KeyH';
 
   const ghostKey = b === UP || b === DOWN ? ghostPadKey(b === UP) : null;
@@ -304,7 +304,7 @@ function onWheelPress(control: WheelPress): void {
   switch (control) {
     case 'shiftUp': requestShift(1); return;
     case 'shiftDown': requestShift(-1); return;
-    case 'exit': tapKey('KeyE'); return;
+    case 'exit': tapKey('KeyF'); return;
     // On foot the same key crouches
     case 'camera': if (driving) tapKey('KeyC'); return;
   }

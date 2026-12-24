@@ -11,6 +11,7 @@ import { CATALOG, type SceneObject } from '../types';
 import { monthOf } from '../rent/rules';
 import { useRent } from '../rent/rentStore';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract, useInteractTaken } from '../utils/interact';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
@@ -128,6 +129,12 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
     return () => window.removeEventListener('keydown', onKey);
   }, [canDeposit, canSell, canScrap, canOrder, canGamble, spot.gamble]);
 
+  const sells = canSell || canScrap || canOrder;
+  const eSells = useInteract('sell', INTERACT.sell, sells ? () => (canSell ? sell.current() : canScrap ? sellConverters() : setChoosing(true)) : null);
+  const eGambles = useInteract('gamble', INTERACT.venue, spot.gamble ? () => setPlaying(spot.gamble) : null);
+  const eDeposits = useInteract('deposit', INTERACT.deposit, canDeposit ? deposit : null);
+  const taken = useInteractTaken();
+
   // The last change stays for a moment; not the one from before this HUD was there
   const first = useRef(last?.seq);
   const [shown, setShown] = useState<typeof last>(null);
@@ -188,35 +195,35 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
         <div className="money-actions">
           {canSell && (
             <button type="button" onClick={act(onSell)}>
-              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : '3')}
+              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
             </button>
           )}
           {spot.missing && <span className="money-no">Zlecenie: {spot.missing}</span>}
           {canOrder && (
             <button type="button" className="order" onClick={act(() => setChoosing(true))}>
-              <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : '3')}
+              <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : eSells ? 'E' : '3')}
             </button>
           )}
           {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
           {canScrap && (
             <button type="button" onClick={act(sellConverters)}>
-              <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(converters * CONVERTER_PRICE)} {hint(pad ? '✚→' : '3')}
+              <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(converters * CONVERTER_PRICE)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
             </button>
           )}
           {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory z parkingów</span>}
           {canDeposit && (
             <button type="button" onClick={act(deposit)}>
-              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : '2')}
+              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}
             </button>
           )}
           {spot.gamble && (
             <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-              <Dices size={16} /> {spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : '4')}
+              <Dices size={16} /> {spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
             </button>
           )}
           {spot.steal ? (
             <button type="button" className="steal" onClick={act(onSteal)}>
-              <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : 'E')}
+              <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : taken ? 'F' : 'E')}
             </button>
           ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
         </div>

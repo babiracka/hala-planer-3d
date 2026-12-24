@@ -11,6 +11,7 @@ import { requestTeleport } from '../travel/teleport';
 import { CATALOG, type SceneObject } from '../types';
 import { carConditionPercent } from '../utils/carDamage';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { getGroundY } from '../utils/geometry';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -219,6 +220,9 @@ export const DealerHud: React.FC<Props> = (props) => {
     };
   }, [usable]);
 
+  // A test drive is given up with 3 only: that offer is on the screen all the way
+  const eActs = useInteract('dealer', INTERACT.dealer, usable && !test && !offer && !selling ? () => press.current() : null);
+
   const on = isEconomyOn();
   return (
     <>
@@ -227,7 +231,7 @@ export const DealerHud: React.FC<Props> = (props) => {
           {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
             : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
               : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
-          {!touch && <kbd>{pad ? '✚→' : '3'}</kbd>}
+          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
         </button>
       )}
       {offer && <OfferPanel offer={offer} onClose={() => setOffer(null)} onTest={() => begin(offer)} onBuy={(price, home) => buy(offer, price, home)} />}

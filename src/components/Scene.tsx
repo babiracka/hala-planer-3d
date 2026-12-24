@@ -48,6 +48,7 @@ import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { isUiModalOpen } from '../utils/uiModal';
+import { runInteract } from '../utils/interact';
 import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
@@ -1587,8 +1588,14 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        // Hold a lift button, else open a door / get in / sit down
-        if (!pressAimedLiftButton('key') && !isLocalKnockedDown()) interactRef.current();
+        // Hold a lift button. Else E does what the screen offers, and on foot opens a door / gets in / sits down; F always does the latter, and gets out
+        if (pressAimedLiftButton('key') || isLocalKnockedDown()) return;
+        if (e.code === 'KeyE') {
+          // Or the letter ends up in a search field that has just opened
+          e.preventDefault();
+          if (runInteract() || !onFoot) return;
+        }
+        interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && (drivingCarIdRef.current || rideRef.current)) {
@@ -2443,10 +2450,6 @@ const WalkthroughController: React.FC<{
     // Pushing somebody's car or cutting under it: our place is at the car, the keys play the game
     const push = pushingSpot() ?? cuttingSpot();
     if (push) yaw.current = push.yaw;
-    if (keys.current['KeyQ']) yaw.current += 1.8 * dt;
-    if (keys.current['KeyE']) {
-      // KeyE is reserved for car interact; keep Q/Z or arrows/mouse for turning
-    }
 
     euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler.current);
@@ -2475,7 +2478,7 @@ const WalkthroughController: React.FC<{
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt);
     stepLocalMoves(
-      dt, Boolean(keys.current['KeyC']), moving || Boolean(keys.current['KeyQ']), camera.position.x, camera.position.z
+      dt, Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
     );
     // Also when standing still: a car or a moved piece of furniture may push us
     const at = walkPos.current;

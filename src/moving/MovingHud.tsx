@@ -4,6 +4,7 @@ import { Check, PackageOpen, X } from 'lucide-react';
 import { useWallet, zl } from '../economy/wallet';
 import { getTramView } from '../tramrace/tramStore';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { TRAILERS } from '../utils/trailerTypes';
@@ -107,6 +108,9 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (
   const pad = usePadHints();
   const keyLabel = touch ? null : pad ? '✚→' : '5';
 
+  // Far from the furniture the offer stays on the screen all the way: E is for what is at hand
+  const eActs = useInteract('moving', INTERACT.carry, active && action?.near && !packing && !result ? doMovingAction : null);
+
   // Not in the frame loop: a hidden tab has to go on telling the others what there is
   useEffect(() => {
     const timer = window.setInterval(stepMoving, STEP_MS);
@@ -146,7 +150,7 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (
       )}
       {action && (
         <button type="button" className={`moving-do ${action.near ? '' : 'far'}`} onClick={(e) => { e.currentTarget.blur(); doMovingAction(); }}>
-          {action.text} {keyLabel && <kbd>{keyLabel}</kbd>}
+          {action.text} {keyLabel && <kbd>{eActs && !pad ? 'E' : keyLabel}</kbd>}
         </button>
       )}
     </div>

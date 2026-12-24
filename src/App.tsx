@@ -178,6 +178,9 @@ import {
   RoomSession,
 } from './utils/roomSession';
 
+/** The gate opens from this far (m, from the middle of the hall) */
+const GATE_REACH = 150;
+
 const STORAGE_KEY = 'planer_hali_3d_layout_v13';
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
 
@@ -280,7 +283,13 @@ export function App() {
   const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
   const handleToggleOpenDoors = useCallback(() => setShowOpenDoors((v) => !v), []);
   const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
-  const handleToggleGate = useCallback(() => setGateOpen((v) => !v), []);
+  const handleToggleGate = useCallback(() => {
+    const { mode, x, z } = localPlayerPose;
+    if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH) {
+      return setStatusMessage('Za daleko od hali, żeby ruszyć bramę');
+    }
+    setGateOpen((v) => !v);
+  }, []);
   const handleToggleRayTracing = useCallback(() => setRayTracing((v) => !v), []);
   const [graphicsOpen, setGraphicsOpen] = useState(false);
   const handleToggleGraphics = useCallback(() => setGraphicsOpen((v) => !v), []);
@@ -2198,6 +2207,7 @@ export function App() {
           hidden={photoActive}
           driving={drivingCar}
           onFoot={!seatedCarId}
+          atHand={Boolean(nearbyCarId || nearbySofaId || sittingSofaId)}
           touch={isMobile}
           objects={getObjects}
           editObjects={editObjects}

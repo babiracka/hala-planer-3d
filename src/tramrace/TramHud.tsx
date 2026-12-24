@@ -5,6 +5,7 @@ import { useRace, type RaceStore } from '../race/RaceStore';
 import { ZoneStars } from '../speedzone/ZoneHud';
 import { useMoving } from '../moving/moving';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { isUiModalOpen } from '../utils/uiModal';
 import { pressTram, setTramBlocked } from './tramRun';
 import { useTramView, type TramResult } from './tramStore';
@@ -46,6 +47,9 @@ export const TramHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => 
     return () => window.removeEventListener('keydown', onKey);
   }, [usable]);
 
+  // Giving up stays with 5
+  const eStarts = useInteract('tram', INTERACT.tram, active && offer && !waiting && !run ? pressTram : null);
+
   if (!active) return null;
   const press = (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); pressTram(); };
   const giveUp = (
@@ -86,7 +90,7 @@ export const TramHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => 
             {offer.to}, {metres(offer.road)}{offer.ahead > 0 && `, fory ${offer.ahead} s`}{offer.best !== null && `. Rekord: ${seconds(offer.best)} przewagi`}
           </span>
           {offer.stars > 0 && <ZoneStars stars={offer.stars} size={14} />}
-          <kbd>{padHints ? 'L3' : '5'}</kbd>
+          <kbd>{padHints ? 'L3' : eStarts ? 'E' : '5'}</kbd>
         </button>
       )}
       {result && (
