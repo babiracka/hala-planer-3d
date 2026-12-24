@@ -1,7 +1,8 @@
 import { isInWorld, isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
-import { cityHeightAt, hitsCityWall, isCityBuilding } from '../city/cityWorld';
+import { cityHeightAt, findCityContact, hitsCityWall, isCityBuilding } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
+import { boxContact } from '../utils/carContact';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { localHeading, localPlayerPose } from '../utils/playerPresence';
 import { punctureTires } from '../utils/tirePuncture';
@@ -27,9 +28,9 @@ import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units'
 
 /**
  * The police. Whoever breaks the rules in sight of a police car is wanted: one to five stars, each with one more car
- * behind them. A chase follows the player's own trail, which is always a way a car can go, and drives straight at
- * them only close by. Out of sight for long enough they are lost; next to a police car and at a standstill the
- * player is stopped, and pays.
+ * behind them. A chase follows the player's own trail, which is always a way a car can go. Close by they spin the
+ * player round, get in front of them and brake, and box them in. Out of sight for long enough they are lost; next to a
+ * police car and at a standstill the player is stopped, and pays.
  *
  * Everybody runs only the chase after themselves; the others get the cars (policeNet.ts).
  */
@@ -41,6 +42,8 @@ const CHASE_SIGHT = 130;
 /** Metres between two points of the trail, and how many are kept */
 const STEP = 3;
 const TRAIL = 500;
+/** Slower than this the player is boxed in instead of rammed (m/s) */
+const SLOW = 4;
 const STOP_NEAR = 11;
 const STOP_TIME = 2.5;
 /** The ticket stays on the screen for a while after the arrest */
@@ -77,6 +80,8 @@ let immuneUntil = 0;
 let ticketUntil = 0;
 /** Neither driving nor on foot since (s): getting out takes a moment */
 let absent = 0;
+/** They hit us: what our car runs into until then (s) is not our doing */
+let shoved = 0;
 let cardUntil = 0;
 const fines = new Map<OffenceKind, Fine>();
 /** Nothing twice for the same thing right away */
@@ -96,7 +101,7 @@ const last = { x: NaN, z: NaN };
 const hopeless = new Set<number>();
 
 /** Player as the police sees them */
-const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, driving: false, onFoot: false, car: '', object: undefined as SceneObject | undefined };
+const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, width: 1.8, driving: false, onFoot: false, car: '', object: undefined as SceneObject | undefined };
 
 /** Being written a ticket: the car stays where it is */
 export const policeHolds = (): boolean => held;
@@ -125,7 +130,7 @@ export function clearPolice(): void {
   // The clock jumps on entering a room: no time from before may stay
   if (held) endArrest();
   held = false;
-  ticketUntil = cardUntil = immuneUntil = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
+  ticketUntil = cardUntil = immuneUntil = shoved = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
   fines.clear();
   quiet.clear();
   trail = [];
@@ -227,12 +232,15 @@ export function reportPlayerHit(id: string, closing: number, dx: number, dz: num
     const push = Math.min(12, closing * 0.6);
     u.px += dx * push;
     u.pz += dz * push;
-    u.v *= 0.5;
-    // Being rammed by them is not our fault
-    if (own > 4 && own > u.vx * -dx + u.vz * -dz && u.role !== 'guest') offence('ram', { unit: u });
+    u.v = Math.max(0, u.v - closing * 0.5);
+    if (u.role === 'chase' && closing > 1.5) { u.calm = now + (u.move === 'block' ? 0.3 : 1.2); if (u.move === 'ram') u.side = u.side === 1 ? -1 : 1; }
+    // Being rammed by them is not our fault, nor is their braking right in front of us
+    const theirs = own <= u.vx * -dx + u.vz * -dz || (u.role === 'chase' && u.move === 'block');
+    if (theirs && closing > 2) shoved = now + 2;
+    if (!theirs && now > shoved && own > 4 && u.role !== 'guest') offence('ram', { unit: u });
     return;
   }
-  if (closing < 3 || own < 2 || !me.driving || racing) return;
+  if (closing < 3 || own < 2 || now < shoved || !me.driving || racing) return;
   const w = witness();
   if (w) offence('crash', w);
 }
@@ -337,7 +345,18 @@ function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls:
   u.px *= fade;
   u.pz *= fade;
   const [x, z] = [u.x + u.vx * dt, u.z + u.vz * dt];
-  if (!isInWorld(x, z) || isOnSite(x, z) || (walls && u.v > 0.5 && hitsCityWall(x, z, u.yaw, u.width, u.length))) {
+  const hit = walls && u.v > 0.5 && hitsCityWall(x, z, u.yaw, u.width, u.length);
+  if (hit && !isCityBuilding(x, z)) {
+    // Only brushed with its side: it scrapes along
+    const c = findCityContact(x, z, u.yaw, u.width, u.length);
+    if (c && c.pen < 0.6 && Math.abs(c.nx * Math.sin(u.yaw) + c.nz * Math.cos(u.yaw)) < 0.5) {
+      u.x = x + c.nx * c.pen;
+      u.z = z + c.nz * c.pen;
+      u.v *= 1 - Math.min(0.5, dt);
+      return false;
+    }
+  }
+  if (!isInWorld(x, z) || isOnSite(x, z) || hit) {
     u.v *= 0.3;
     u.vx = u.vz = u.px = u.pz = 0;
     return true;
@@ -356,25 +375,88 @@ function trailSpeed(i: number, v: number): number {
   return Math.sqrt((13 * (ahead - i) * STEP) / 2 / Math.max(turn, 0.02));
 }
 
+/** What a police car next to the player does now. One at a time gets in front, the others ram */
+function plan(u: Unit): void {
+  let blocked = false;
+  units.forEach((o) => { if (o !== u && o.role === 'chase' && o.move === 'block' && o.dist < 40) blocked = true; });
+  if (now < u.until && !(u.move === 'ram' && me.v < SLOW && !blocked)) return;
+  u.move = !blocked && (me.v < SLOW || u.move === 'ram') ? 'block' : 'ram';
+  u.until = now + (u.move === 'block' ? 9 : 6);
+  u.side = u.side === 1 ? -1 : 1;
+}
+
+/** Close to a driving player: spin them round, box them in. True = ran into a wall */
+function attack(u: Unit, dt: number): boolean {
+  plan(u);
+  // As the player sees it: `a` ahead of them, `l` to their left
+  const [fx, fz] = me.v > 3 ? [me.vx / me.v, me.vz / me.v] : [Math.sin(me.rotY), Math.cos(me.rotY)];
+  const [dx, dz] = [u.x - me.x, u.z - me.z];
+  const a = dx * fx + dz * fz;
+  const l = dx * fz - dz * fx;
+  const both = (u.length + me.length) / 2;
+  const beside = (u.width + me.width) / 2 + 0.3;
+  const go = (ta: number, tl: number, want: number, lead: number): boolean =>
+    steer(u, me.x + fx * (ta + me.v * lead) + fz * tl, me.z + fz * (ta + me.v * lead) - fx * tl, Math.max(0, Math.min(46 + stars * 5, want)), dt, true);
+
+  if (me.v < SLOW) {
+    // Nearly stopped: one across the nose, the others at the tail or the doors
+    if (u.move === 'ram') return go(0, 0, Math.sqrt(12 * Math.max(0, Math.hypot(a, l) - both - 0.3)), 0);
+    if (a < both * 0.7) return go(both + 2, u.side * (beside + 0.6), Math.abs(l) < beside && a > -both - 2 ? 3 : 6 + Math.sqrt(12 * Math.max(0, -a - both - 5)), 0);
+    return go(both, 0, a < both + 5 && Math.abs(l) < 1.2 ? 0 : 5, 0);
+  }
+  const same = Math.sin(u.yaw) * fx + Math.cos(u.yaw) * fz > 0.3;
+  if (a > 0 && !same) {
+    // Coming the other way. For small things it lets them pass, else it drives into their way
+    if (stars < 2) return steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, true);
+    return go(0, 0, 9, Math.min(1.5, a / (me.v + 9)));
+  }
+  const lead = Math.max(0.45, Math.min(1, Math.hypot(a, l) / Math.max(u.v, 8)));
+  // Just hit them: a little room for the next run-up
+  if (now < u.calm) return go(-both - 4, u.side * beside, me.v + (-both - 4 - a) * 0.9, lead);
+  if (u.move === 'block') {
+    // Past them on one side, then in front, and on the brakes
+    if (a < both + 1) return go(both + 6, u.side * (beside + 0.5), me.v + 5 + stars, lead);
+    return go(both + 4, 0, a > both + 14 ? me.v - 12 : me.v - 3 - stars, lead);
+  }
+  // Nose next to their rear wheel, then turn in
+  if (a > -both + 0.8 && a < both * 0.4 && Math.abs(l) < beside + 1.2) return go(0, -Math.sign(l) * 0.5, me.v + 2, 0.4);
+  const at = -both + 1.6;
+  return go(at, u.side * beside, me.v + Math.max(-9, Math.min(16, (at - a) * 0.9 + 2)), lead);
+}
+
+/** The player's car is solid for them as well. A little overlap stays: from it the player's car takes the blow */
+function touch(u: Unit): void {
+  if (!me.driving || u.dist > 12 || Math.abs(me.y - u.y) > 2) return;
+  const c = boxContact(u.x, u.z, Math.sin(u.yaw), Math.cos(u.yaw), u.width / 2, u.length / 2, me.x, me.z, Math.sin(me.rotY), Math.cos(me.rotY), me.width / 2, me.length / 2);
+  if (!c) return;
+  const closing = (me.vx - u.vx) * c.nx + (me.vz - u.vz) * c.nz;
+  const out = c.pen - (closing > 1.5 ? 0.12 : 0);
+  // Only who drives into the player backs out: a standing police car is not to be pushed aside
+  if (out > 0 && u.vx * c.nx + u.vz * c.nz < -0.2) { u.x += c.nx * out; u.z += c.nz * out; }
+  // Leaning on a car that stands: no pushing it through a wall
+  if (closing <= 1.5 && me.v < SLOW) { u.v = Math.min(u.v, 0.5); u.vx = u.vz = 0; }
+}
+
 function chase(u: Unit, order: number, dt: number): void {
   const d = Math.hypot(me.x - u.x, me.z - u.z);
   const top = 46 + stars * 5;
-  // The player is still on their way to it: it does not pull out right in front of them, it lets them pass
-  if (me.v > 6 && ((u.x - me.x) * me.vx + (u.z - me.z) * me.vz) / (d * me.v) > 0.3) {
-    steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false);
+  const near = d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
+  if (near) {
     u.at = -1;
     u.idle = 0;
+    if (me.driving && !held && stars) {
+      if (attack(u, dt)) { u.onTrail = now + 1.5; u.side = u.side === 1 ? -1 : 1; }
+      touch(u);
+      return;
+    }
+    // On foot, or being written a ticket: they pull up, one behind the other
+    const gap = d - (u.length + me.length) / 2 - 3 - order * 5;
+    if (steer(u, me.x, me.z, held ? 0 : Math.max(0, Math.min(top, gap * 0.9)), dt, d > 8)) u.onTrail = now + 3;
     return;
   }
-  const straight = d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
-  if (straight) {
-    // Behind the player, the next one behind it; from three stars on they come right up to the bumper
-    const gap = d - (u.length + me.length) / 2 - (stars > 2 && me.v > 5 ? 0.5 : 3) - order * 5;
-    const side = me.v > 5 && order ? (order % 2 ? 1.6 : -1.6) : 0;
-    const [c, s] = [Math.cos(u.yaw), Math.sin(u.yaw)];
-    const along = Math.max(0, me.vx * s + me.vz * c);
-    const want = held ? 0 : Math.max(0, Math.min(top, along + gap * 0.9));
-    if (steer(u, me.x + c * side, me.z - s * side, want, dt, d > 8)) u.onTrail = now + 3;
+  // The player is still on their way to it: it waits for them
+  if (me.v > 6 && ((u.x - me.x) * me.vx + (u.z - me.z) * me.vz) / (d * me.v) > 0.3) {
+    steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false);
     u.at = -1;
     u.idle = 0;
     return;
@@ -492,7 +574,8 @@ function goHome(u: Unit, dt: number): void {
   }
   if (!around) block(me.x, me.z, me.y);
   cars.forEach((o) => block(o.x, o.z, o.y));
-  units.forEach((o) => { if (o !== u) block(o.x, o.z, o.y); });
+  // Right after boxing somebody in they would wait for each other
+  if (now - u.since > 6) units.forEach((o) => { if (o !== u) block(o.x, o.z, o.y); });
   if (around) steer(u, me.x + c * 3.4 + s * 6, me.z - s * 3.4 + c * 6, Math.min(want, 5), dt, false);
   else steer(u, ahead.x, ahead.z, want, dt, false);
 }
@@ -606,7 +689,7 @@ function settle(u: Unit, dt: number): void {
   u.pitch += (-Math.atan2(front - rear, 2 * h) - u.pitch) * k;
 }
 
-export interface PolicePlayer { own: OwnCar; object: SceneObject | undefined; car: string; length: number; few: boolean }
+export interface PolicePlayer { own: OwnCar; object: SceneObject | undefined; car: string; length: number; width: number; few: boolean }
 
 export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   const before = now;
@@ -627,6 +710,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   me.car = player.car;
   me.object = player.object;
   me.length = own.active ? player.length : 0.7;
+  me.width = own.active ? player.width : 0.7;
 
   const moved = Math.hypot(me.x - last.x, me.z - last.z);
   // Travelled there

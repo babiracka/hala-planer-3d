@@ -143,7 +143,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
   const view = useRef<TrafficView>({ x: 0, z: 0, fx: 0, fz: 1, fogFar: 0, limit });
   const own = useRef<OwnCar>({ id: null, active: false, x: 0, z: 0, rotY: 0, vx: 0, vz: 0 });
 
-  const police = useRef<PolicePlayer>({ own: own.current, object: undefined, car: '', length: 4.4, few: limit === LIMIT_MOBILE });
+  const police = useRef<PolicePlayer>({ own: own.current, object: undefined, car: '', length: 4.4, width: 1.8, few: limit === LIMIT_MOBILE });
   const policeOff = useRef(true);
 
   useEffect(() => () => { clearTraffic(); clearPolice(); setSiren(Infinity); meshes.current?.dispose(); meshes.current = null; }, []);
@@ -203,6 +203,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
       p.object = objects.find((c) => c.id === drivingCarId);
       p.car = carLabel(objects, drivingCarId);
       p.length = p.object ? CATALOG[p.object.kind].length : 4.4;
+      p.width = p.object ? CATALOG[p.object.kind].width : 1.8;
       stepPolice(v, p);
     } else if (!policeOff.current) {
       policeOff.current = true;

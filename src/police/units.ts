@@ -24,6 +24,12 @@ export interface Unit {
   idle: number;
   /** After running into a wall it follows the trail for a while, until then (s) */
   onTrail: number;
+  /** What it is up to next to the player: spin them round, or get in front and brake. Until when (s), and on which side (1 = left) */
+  move: 'ram' | 'block';
+  until: number;
+  side: 1 | -1;
+  /** After a hit it falls back until then (s) */
+  calm: number;
   /** Home: its lane, a place in `routes`, and the time on it */
   lane: { route: number; tau: number } | null;
   since: number;
@@ -42,7 +48,7 @@ export function makeUnit(id: string, role: Unit['role'], model: number, x: numbe
   const { width, length } = FLEET[model];
   const u: Unit = {
     id, role, model, width, length, x, z, y, yaw, pitch: 0, vx: 0, vz: 0, v: 0, px: 0, pz: 0, siren: role !== 'patrol' && role !== 'home',
-    braking: false, scale: 1, dist: 0, at: -1, idle: 0, onTrail: 0, lane: null, since: now,
+    braking: false, scale: 1, dist: 0, at: -1, idle: 0, onTrail: 0, move: 'ram', until: 0, side: 1, calm: 0, lane: null, since: now,
   };
   units.set(id, u);
   return u;
