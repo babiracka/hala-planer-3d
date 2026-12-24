@@ -18,6 +18,7 @@ import {
   APP_BUILD_TIME,
   APP_VERSION,
   clearRoomSession,
+  loadRoomSession,
   claimVersionReload,
   getClientId,
   saveRoomLayoutSnapshot,
@@ -38,6 +39,7 @@ import { carTag, decodeEntries, encodeCar, encodePose, JumpCounter, type SampleT
 import type { Playback } from './netPlayback';
 import { RELAY_TICK_MS, StateRelay } from './netRelay';
 import { ROOM_PROTO, type JoinRequest } from './roomProtocol';
+import { forgetHall, knownHalls, rememberHall, type HallMode } from './halls';
 import { ROOM_SERVER_URL, RoomServerLink, type LinkEnd, type Welcome } from './roomServer';
 
 export { sanitizeRoomCode };
@@ -319,6 +321,10 @@ export interface DamageSyncHandler {
 }
 
 export interface MultiplayerCallbacks {
+  /** In a permanent hall. `away`: we are the first after a break. `alreadyThere`: we wanted to make it, but it exists */
+  onHall?: (hall: { code: string; away: boolean; alreadyThere: boolean }) => void;
+  /** Puts the copy of the hall in place of the current one. false: this browser has none */
+  takeHallCopy?: (code: string) => boolean;
   onRaceState?: (state: RaceState | null) => void;
   onRaceError?: (error: string) => void;
   onChameleonState?: (state: ChameleonState | null) => void;
@@ -404,6 +410,7 @@ export class MultiplayerManager {
   private roomCode: string | null = null;
   /** Host: the player picked this room's code (remembered once the room opens) */
   private usesCustomCode = false;
+  private hallMode: HallMode = null;
   /** Until when a left room's peer is kept alive (see leaveRoom) and still holds its id */
   private closingUntil = 0;
   private localPeerId: string | null = null;
@@ -735,6 +742,10 @@ export class MultiplayerManager {
   }
 
   /** True for a host, also while a reloaded host is still reclaiming its room (not yet in it) */
+  public getHallMode(): HallMode {
+    return this.hallMode;
+  }
+
   public isHostRole(): boolean {
     return this.isHost && this.roomCode !== null;
   }
@@ -757,14 +768,10 @@ export class MultiplayerManager {
     }
     this.disconnect();
     if (!resume) clearRoomSession();
-    this.isHost = true;
-    this.localNickname = nickname.trim() || 'Host';
     const code = resume ? sanitizeRoomCode(resume.roomCode) : custom || generateRoomCode(6);
     this.usesCustomCode = Boolean(custom);
-    this.roomCode = code;
-    enterTrafficRoom(code, true);
-    enterFuelRoom(code, true);
-    enterPoliceRoom(true);
+    this.enterAsHost(code, nickname);
+    if (resume) this.hallMode = loadRoomSession()?.hall ?? null;
     this.layoutRev = resume ? Math.max(0, Math.floor(resume.layoutRev)) : 0;
     if (resume) {
       this.reconnectDeadline = Date.now() + HOST_RECLAIM_MS;
@@ -776,6 +783,32 @@ export class MultiplayerManager {
       void this.createOnServer(code);
       return;
     }
+    this.openHostPeerSoon();
+  }
+
+  private enterAsHost(code: string, nickname: string): void {
+    this.isHost = true;
+    this.localNickname = nickname.trim() || 'Host';
+    this.roomCode = code;
+    enterTrafficRoom(code, true);
+    enterFuelRoom(code, true);
+    enterPoliceRoom(true);
+  }
+
+  /** The server is away and nobody plays in this hall yet: we do, on the copy this browser has */
+  private hostHallCopy(code: string): void {
+    const nickname = this.localNickname;
+    this.disconnect();
+    if (!this.callbacks.takeHallCopy?.(code)) {
+      this.callbacks.onStatusChange(
+        'error',
+        `Serwer nie odpowiada, a ta przeglądarka nie ma kopii hali ${code}. Niech zacznie ktoś, kto był w niej ostatnio`
+      );
+      return;
+    }
+    this.enterAsHost(code, nickname);
+    this.hallMode = 'copy';
+    this.callbacks.onStatusChange('connecting', null);
     this.openHostPeerSoon();
   }
 
@@ -814,6 +847,7 @@ export class MultiplayerManager {
     enterPoliceRoom(false);
     this.localNickname = nickname.trim() || 'Gracz';
     if (opts?.resume) {
+      this.hallMode = loadRoomSession()?.hall ?? null;
       this.reconnectDeadline = Date.now() + GUEST_RECONNECT_MS;
       this.callbacks.onStatusChange('reconnecting', `Łączę ponownie z pokojem ${code}…`);
       if (opts.via !== 'server') this.armAttemptTimeout();
@@ -1094,6 +1128,7 @@ export class MultiplayerManager {
     this.stopHostTimers();
     this.leaderOff?.();
     this.wasInServerRoom = false;
+    this.hallMode = null;
     this.clearRace();
     clearHostEnvState();
     leaveTrafficRoom();
@@ -1219,7 +1254,7 @@ export class MultiplayerManager {
     const current = () => this.hostConn === link;
     const link: RoomServerLink = new RoomServerLink({
       request: (kind) => this.joinRequest(code, create && kind === 'first', kind),
-      onWelcome: (msg) => current() && this.onServerWelcome(code, msg),
+      onWelcome: (msg) => current() && this.onServerWelcome(code, create, msg),
       onMessage: (msg) => current() && this.handleGuestIncoming(msg),
       onState: (bytes) => current() && this.receiveState(bytes, null),
       onEnd: (reason) => current() && this.onServerEnd(code, create, reason),
@@ -1238,6 +1273,7 @@ export class MultiplayerManager {
       version: APP_VERSION,
       buildTime: APP_BUILD_TIME,
       ...(create ? { create } : {}),
+      ...((create && this.usesCustomCode) || this.hallMode === 'server' ? { keep: true } : {}),
       ...(kind !== 'first' && this.localPeerId ? { resume: this.localPeerId } : {}),
       ...(kind === 'again' ? { carId: me?.carId ?? null, ride: me?.ride ?? null } : {}),
       // Also a player who waited for the server to come back: nobody else may have the hall
@@ -1256,7 +1292,7 @@ export class MultiplayerManager {
     };
   }
 
-  private onServerWelcome(code: string, msg: Welcome): void {
+  private onServerWelcome(code: string, create: boolean, msg: Welcome): void {
     this.clearRetryTimers();
     // Perhaps a restarted server: it knows no race of before, and its clock began anew
     this.clearRace();
@@ -1264,7 +1300,13 @@ export class MultiplayerManager {
     this.retryAttempt = 0;
     // The roster says who has the host's rights now
     this.setLeader(false);
+    const alreadyThere = create && !this.wasInServerRoom && msg.hall?.existed === true;
+    this.hallMode = msg.hall ? 'server' : this.usesCustomCode || this.hallMode ? 'unsaved' : null;
     this.wasInServerRoom = true;
+    if (msg.hall) {
+      rememberHall(code);
+      this.callbacks.onHall?.({ code, away: msg.hall.away, alreadyThere });
+    }
     this.layoutRev = 0;
     this.localPeerId = msg.peerId;
     this.openVoicePeer(msg.peerId);
@@ -1286,7 +1328,9 @@ export class MultiplayerManager {
         this.failReconnect(
           reason === 'no_room'
             ? `Pokój ${code} już nie istnieje. Stwórz nowy pokój.`
-            : `Nie udało się wrócić do pokoju ${code}: serwer pokoi nie odpowiada. Stwórz nowy pokój.`
+            : knownHalls().includes(code)
+              ? `Serwer pokoi nie odpowiada. Kliknij „Wróć do ${code}”, żeby grać na kopii`
+              : `Nie udało się wrócić do pokoju ${code}: serwer pokoi nie odpowiada. Stwórz nowy pokój.`
         );
         return;
       }
@@ -1301,6 +1345,22 @@ export class MultiplayerManager {
       this.callbacks.onStatusChange('error', roomCodeTakenMessage(code), code);
       return;
     }
+    if (knownHalls().includes(code)) {
+      if (reason === 'no_room') {
+        forgetHall(code);
+        this.disconnect();
+        this.callbacks.onStatusChange('error', `Hali ${code} nie ma już na serwerze. Możesz założyć ją od nowa tym samym kodem`);
+        return;
+      }
+      // An evening on a copy: somebody may be playing on theirs already, otherwise see hostHallCopy
+      this.hallMode = 'copy';
+      enterTrafficRoom(code, false);
+      enterFuelRoom(code, false);
+      enterPoliceRoom(false);
+      this.openGuestPeer();
+      return;
+    }
+    if (create && this.usesCustomCode) this.hallMode = 'unsaved';
     // Not there, or no such room there: without it, as if it did not exist
     this.serverSilent = reason === 'unreachable';
     this.isHost = create;
@@ -1375,6 +1435,11 @@ export class MultiplayerManager {
 
   // === Host ===
 
+  /** For the session, so that a reload does not hide that nothing is being saved */
+  private sessionHall(): { hall?: 'copy' | 'unsaved' } {
+    return this.hallMode === 'copy' || this.hallMode === 'unsaved' ? { hall: this.hallMode } : {};
+  }
+
   private openHostPeer(): void {
     const code = this.roomCode;
     if (!code) return;
@@ -1405,7 +1470,7 @@ export class MultiplayerManager {
           slot: 0,
         },
       ];
-      saveRoomSession({ roomCode: code, role: 'host', nickname: this.localNickname, layoutRev: this.layoutRev });
+      saveRoomSession({ roomCode: code, role: 'host', nickname: this.localNickname, layoutRev: this.layoutRev, ...this.sessionHall() });
       this.persistHostLayout(this.callbacks.getLocalLayout());
       this.callbacks.onStatusChange('connected', null);
       this.callbacks.onRosterChange([...this.players], this.localPeerId, this.roomCode);
@@ -1779,6 +1844,10 @@ export class MultiplayerManager {
         this.scheduleGuestRetry();
         return;
       }
+      if (code && this.hallMode === 'copy' && err?.type === 'peer-unavailable') {
+        this.hostHallCopy(code);
+        return;
+      }
       const msg =
         err?.type === 'peer-unavailable'
           ? `Pokój "${code}" nie istnieje lub host jest offline${this.serverSilent ? '. Serwer pokoi nie odpowiada' : ''}`
@@ -1816,7 +1885,7 @@ export class MultiplayerManager {
         version: APP_VERSION,
         buildTime: APP_BUILD_TIME,
       } satisfies WireMessage);
-      saveRoomSession({ roomCode: code, role: 'guest', nickname: this.localNickname, layoutRev: 0 });
+      saveRoomSession({ roomCode: code, role: 'guest', nickname: this.localNickname, layoutRev: 0, ...this.sessionHall() });
       this.callbacks.onStatusChange('connected', null);
     });
 

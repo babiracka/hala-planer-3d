@@ -8,6 +8,9 @@ import { sanitizeLayoutPayload } from './sanitizeLayout';
  * playing alone pushes the hall out of them.
  */
 
+/** server: saved there. copy: a known hall without its server. unsaved: an own code nobody keeps. null: any other room */
+export type HallMode = 'server' | 'copy' | 'unsaved' | null;
+
 const HALLS_KEY = 'smardzow_halls_v1';
 const COPY_KEY = 'smardzow_hall_copy_v1';
 const KEPT = 3;

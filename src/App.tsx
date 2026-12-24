@@ -126,7 +126,8 @@ import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
-import { parkAwayCarsAtHome } from './utils/parkHome';
+import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
+import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { VitalsHud } from './vitals/VitalsHud';
@@ -338,6 +339,9 @@ export function App() {
     () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !(initial.place && detectMobileDevice())
   );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
+  // The list changes only when we get into a hall or fail to
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mpHalls = useMemo(knownHalls, [mpStatus]);
   const [mpError, setMpError] = useState<string | null>(null);
   // Progress notice while reconnecting ("Host się przeładowuje, czekam…")
   const [mpNotice, setMpNotice] = useState<string | null>(null);
@@ -415,6 +419,8 @@ export function App() {
   const pendingEditsRef = useRef<Array<{ seq: number; edit: LayoutEdit }>>([]);
   // Guest who just joined: the first layout from the host replaces ours entirely
   const awaitingRoomLayoutRef = useRef(false);
+  // We are the first in a permanent hall after a break: its first layout is to be tidied up
+  const hallAwayRef = useRef(false);
   const mpConnectingRef = useRef(false);
   const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
@@ -706,6 +712,13 @@ export function App() {
   // === AUTOSAVE SYSTEM (every 2 min in MP room, every 5 min solo "1player", keeps last 10) ===
   const [autosaves, setAutosaves] = useState<AutosaveEntry[]>(() => loadAutosaves());
   const activeAutosaveRoom = mpStatus === 'connected' && mpRoomCode ? mpRoomCode : null;
+  /** For an evening without the server (utils/halls.ts) */
+  const keepHallCopy = useCallback(() => {
+    const manager = mpManagerRef.current;
+    const code = manager?.getHallMode() === 'server' ? manager.getRoomCode() : null;
+    if (!code || !manager?.isInRoom() || awaitingRoomLayoutRef.current) return;
+    saveHallCopy(code, snapshotObjectsForSave(withLiveLiftHeights(withoutRent(objectsRef.current)), getLiveCarPose));
+  }, [getLiveCarPose]);
 
   useEffect(() => {
     const intervalMs = activeAutosaveRoom ? AUTOSAVE_MP_INTERVAL_MS : AUTOSAVE_SOLO_INTERVAL_MS;
@@ -716,9 +729,10 @@ export function App() {
         getLiveCarPose
       );
       setAutosaves(updated);
+      keepHallCopy();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [activeAutosaveRoom, getLiveCarPose]);
+  }, [activeAutosaveRoom, getLiveCarPose, keepHallCopy]);
 
   const handleManualAutosave = useCallback(() => {
     const updated = saveAutosaveSnapshot(
@@ -1178,6 +1192,17 @@ export function App() {
     const manager = new MultiplayerManager({
       onRaceState: raceStore.onRaceState,
       onRaceError: raceStore.onRaceError,
+      onHall: ({ code, away, alreadyThere }) => {
+        hallAwayRef.current = away;
+        if (alreadyThere) showToast(`Hala ${code} już istnieje, wczytano ją`);
+      },
+      takeHallCopy: (code) => {
+        const copy = loadHallCopy(code);
+        if (!copy) return false;
+        clearAllCarDamage();
+        applySyncedLayout({ objects: copy });
+        return true;
+      },
       onChameleonState,
       onChameleonError,
       onStatusChange: (status, err, takenCode) => {
@@ -1214,6 +1239,7 @@ export function App() {
         setMpRoomCode(code);
         dropLiftOwnerNotIn(players.map((p) => p.peerId));
         if (!code) {
+          hallAwayRef.current = false;
           syncBaselineRef.current = null;
           pendingEditsRef.current = [];
           awaitingRoomLayoutRef.current = false;
@@ -1327,6 +1353,10 @@ export function App() {
         const { result, baseline } = rebaseLocalEdits(current, syncBaselineRef.current, incoming);
         syncBaselineRef.current = baseline;
         applySyncedLayout(result);
+        if (hallAwayRef.current) {
+          hallAwayRef.current = false;
+          editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
+        }
       },
       onRemoteLayoutEdit: (raw) => {
         const edit = {
@@ -1416,7 +1446,7 @@ export function App() {
       manager.disconnect();
       mpManagerRef.current = null;
     };
-  }, [showToast, settleReleasedCar, getLiveObjects, handleParkCar]);
+  }, [showToast, settleReleasedCar, getLiveObjects, handleParkCar, editObjects]);
 
   // Player poses (player_pose, ~10 Hz) and proximity voice chat; both after the manager exists
   usePlayerPresence({
@@ -1547,16 +1577,17 @@ export function App() {
     const manager = mpManagerRef.current;
     const peer = mpLocalPeerIdRef.current;
     if (!manager?.isInRoom() || !peer) return { peer: 'solo', peers: ['solo'], leader: true, solo: true, hall: false };
-    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomLeader(), solo: false, hall: false };
+    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomLeader(), solo: false, hall: manager.getHallMode() === 'server' };
   }, []);
 
   const handleMpLeaveRoom = useCallback(() => {
+    keepHallCopy();
     mpManagerRef.current?.leaveRoom();
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete('room');
     window.history.replaceState(null, '', cleanUrl.toString());
     showToast('Opuszczono pokój Multiplayer');
-  }, [showToast]);
+  }, [showToast, keepHallCopy]);
 
   const handleMpCopyRoomLink = useCallback(async () => {
     if (!mpRoomCode) return;
@@ -2047,6 +2078,8 @@ export function App() {
           notice={mpNotice}
           appVersion={APP_VERSION}
           viaServer={mpManagerRef.current?.isServerRoom() ?? false}
+          halls={mpHalls}
+          hallMode={mpManagerRef.current?.getHallMode() ?? null}
           roomCode={mpRoomCode}
           initialJoinCode={initialRoomFromUrl}
           nickname={mpNickname}
