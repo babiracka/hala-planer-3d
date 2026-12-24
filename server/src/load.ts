@@ -5,8 +5,12 @@ import { ACK_EVERY, encodeAck, ROOM_PROTO } from '../../src/utils/roomProtocol';
 /**
  * A full room of artificial drivers: node dist/load.js [address] [players] [seconds]
  * The last one stops reading for 5 seconds, as on a line that got stuck, and must not get old positions afterwards.
+ *
+ * Is a permanent hall kept: node dist/load.js halls [address]. Leaves TEST-HALL behind, so that it can be run again
+ * after a restart of the server
  */
-const URL = process.argv[2] ?? 'ws://127.0.0.1:8787';
+const HALLS = process.argv[2] === 'halls';
+const URL = process.argv[HALLS ? 3 : 2] ?? 'ws://127.0.0.1:8787';
 const PLAYERS = Number(process.argv[3]) || 16;
 const SECONDS = Number(process.argv[4]) || 30;
 const SEND_MS = 1000 / 30;
@@ -85,19 +89,68 @@ function drive(i: number): void {
   ws.on('close', (c) => console.log(`bot ${i} closed (${c})`));
 }
 
-drive(0);
-setTimeout(() => (measuring = true), 3000);
-setTimeout(() => {
-  const kbit = (b: number) => Math.round((b * 8) / 1000 / SECONDS);
-  console.log(JSON.stringify({
-    players: inPlay,
-    downKbitPerPlayer: Math.round(kbit(bytesDown) / PLAYERS),
-    upKbitPerPlayer: Math.round(kbit(bytesUp) / PLAYERS),
-    serverOutMbit: +(kbit(bytesDown) / 1000).toFixed(2),
-    serverInMbit: +(kbit(bytesUp) / 1000).toFixed(2),
-    packetsPerPlayerPerSecond: Math.round(packetsDown / PLAYERS / SECONDS),
-    oldestPositionMs: maxAge,
-    afterStuck: { stalePackets, freshPackets },
-  }, null, 2));
+interface Visit { hall?: { away: boolean; existed: boolean }; ids: string[] }
+
+/** Comes in, looks around and leaves with the button */
+function visit(name: string, request: object): Promise<Visit> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(URL);
+    let hall: Visit['hall'];
+    ws.on('error', reject);
+    ws.on('open', () => ws.send(JSON.stringify({
+      type: 'join', proto: ROOM_PROTO, code: 'TEST-HALL', nickname: name, clientId: name, version: 'load', buildTime: 1, ...request,
+    })));
+    ws.on('message', (data: Buffer, isBinary) => {
+      if (isBinary) return;
+      const msg = JSON.parse(data.toString()) as { type: string; reason?: string; hall?: Visit['hall']; objects?: Array<{ id: string }> };
+      if (msg.type === 'refused') reject(new Error(`${name} refused: ${msg.reason}`));
+      if (msg.type === 'welcome') hall = msg.hall;
+      if (msg.type !== 'layout') return;
+      ws.send(JSON.stringify({ type: 'leave' }));
+      ws.on('close', () => resolve({ hall, ids: msg.objects!.map((o) => o.id) }));
+    });
+  });
+}
+
+async function checkHalls(): Promise<void> {
+  const seed = (ids: string[]) => ({
+    objects: ids.map((id) => ({ id, kind: 'sofa', label: id, x: 1, z: 1, rotationY: 0 })), rev: 0, damage: { cars: [] }, env: { hour: 12 }, traffic: true,
+  });
+  const expect = (ok: boolean, what: string, got: Visit): void => {
+    if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`);
+  };
+  const made = await visit('first', { create: true, keep: true, seed: seed(['sofa-1']) });
+  expect(made.hall?.away === false && made.ids.join() === 'sofa-1', 'made or found', made);
+  const again = await visit('second', { create: true, keep: true, seed: seed([]) });
+  expect(again.hall?.existed === true && again.ids.join() === 'sofa-1', 'made again: the hall must stay', again);
+  const joined = await visit('third', {});
+  expect(joined.hall?.existed === true && joined.ids.join() === 'sofa-1', 'joined while empty', joined);
+  const back = await visit('fourth', { resume: 'someone', seed: seed(['sofa-2']) });
+  expect(back.ids.join() === 'sofa-1', 'back after a restart: the disk wins', back);
+  console.log(`halls ok, ${made.hall?.existed ? 'found' : 'made'}`);
   process.exit(0);
-}, 3000 + SECONDS * 1000);
+}
+
+if (HALLS) {
+  void checkHalls().catch((e: unknown) => {
+    console.error(e);
+    process.exit(1);
+  });
+} else {
+  drive(0);
+  setTimeout(() => (measuring = true), 3000);
+  setTimeout(() => {
+    const kbit = (b: number) => Math.round((b * 8) / 1000 / SECONDS);
+    console.log(JSON.stringify({
+      players: inPlay,
+      downKbitPerPlayer: Math.round(kbit(bytesDown) / PLAYERS),
+      upKbitPerPlayer: Math.round(kbit(bytesUp) / PLAYERS),
+      serverOutMbit: +(kbit(bytesDown) / 1000).toFixed(2),
+      serverInMbit: +(kbit(bytesUp) / 1000).toFixed(2),
+      packetsPerPlayerPerSecond: Math.round(packetsDown / PLAYERS / SECONDS),
+      oldestPositionMs: maxAge,
+      afterStuck: { stalePackets, freshPackets },
+    }, null, 2));
+    process.exit(0);
+  }, 3000 + SECONDS * 1000);
+}
