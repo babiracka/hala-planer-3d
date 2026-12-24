@@ -17,6 +17,7 @@ import { closeWheel, getWheel, pointWheel } from './gestureWheel';
 import { getPaintBayCarId } from './paintContainer';
 import { getTrackTimerSnapshot } from './trackTimer';
 import { isUiModalOpen } from './uiModal';
+import { getTandemKey } from '../tandem/key';
 import { canOpenTravel } from '../travel/travel';
 import { canRaceTram } from '../tramrace/tramStore';
 import { isWheelDevice, looksLikeWheel, refresh, releaseWheel, stepWheels, type WheelPress } from './wheel';
@@ -224,6 +225,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';

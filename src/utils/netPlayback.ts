@@ -64,6 +64,9 @@ export class Playback {
   private err = { x: 0, y: 0, z: 0, rotY: 0 };
   private scratch: Motion = { ...this.out };
 
+  /** How far behind the sender's newest known motion we play (ms), without the time on the wire */
+  public get lag(): number { return this.delay; }
+
   /** `knowsVelocity` false: it is worked out from the samples. Returns false for a late or repeated sample */
   public push(m: Motion, timing: SampleTiming, now: number, knowsVelocity: boolean): boolean {
     const silent = now - this.arrivedAt;

@@ -99,6 +99,8 @@ import { MeetHud } from './meet/MeetHud';
 import { noteMeetCar, useMeetTitles, withTitle } from './meet/meet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { useSoloRace } from './race/soloRace';
+import { TandemHud, TandemRoomButton } from './tandem/TandemHud';
+import { connectTandem, onTandemError, onTandemState } from './tandem/tandemStore';
 import { sayNoMap, StageEnv, useBlindDriver } from './rally/crew';
 import { RallyHud } from './rally/RallyHud';
 import { GameMap } from './components/ui/map/GameMap';
@@ -1117,6 +1119,8 @@ export function App() {
     const manager = new MultiplayerManager({
       onRaceState: raceStore.onRaceState,
       onRaceError: raceStore.onRaceError,
+      onTandemState,
+      onTandemError,
       onStatusChange: (status, err, takenCode) => {
         if (status !== 'connected') raceStore.onRaceState(null);
         setMpTakenCode(takenCode ?? null);
@@ -1755,6 +1759,8 @@ export function App() {
     },
   } : solo.room;
   const racerId = raceRoom?.localId ?? mpLocalPeerId;
+  const tandemId = mpStatus === 'connected' ? mpLocalPeerId : null;
+  useEffect(() => (tandemId ? connectTandem(tandemId, (action) => mpManagerRef.current?.sendTandemAction(action)) : undefined), [tandemId]);
   const blind = useBlindDriver(raceStore, racerId);
   useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
   const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
@@ -1979,7 +1985,7 @@ export function App() {
           onSelectCarToDrive={handleDriveSelectedCar}
           onRideCar={handleRideCar}
           onExitCar={drivingCarId ? handleExitCar : handleLeaveRide}
-          raceSlot={raceRoom && <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />}
+          raceSlot={raceRoom && <><RaceRoomButton room={raceRoom} onOpen={openRaceMap} /><TandemRoomButton onDone={() => setMpOpen(false)} /></>}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
           speakingPeerIds={voice.speaking}
         />
@@ -2013,6 +2019,11 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && cameraMode === 'walkthrough' && !photoActive && (
           <RallyHud room={raceRoom} seatedCarId={seatedCarId} />
         )}
+
+        <TandemHud
+          active={cameraMode === 'walkthrough' && !photoActive && !mapOpen && !workshopOpen && !mpOpen}
+          drivingCarId={drivingCarId} carKind={objects.find((o) => o.id === drivingCarId)?.kind} raceStore={raceStore} localPeerId={racerId}
+        />
 
         <MeetHud
           active={!photoActive && !workshopOpen && !mapOpen}

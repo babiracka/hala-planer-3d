@@ -69,7 +69,16 @@ class GhostSkin {
   }
 }
 
-function GhostCar({ run }: { run: GhostRun }) {
+interface GhostCarProps {
+  run: GhostRun;
+  /** Time of the run to show (ms), instead of that of the recorder */
+  elapsed?: () => number;
+  /** Fades away between these distances from the camera (m) */
+  fade?: readonly [number, number];
+  subtext?: string;
+}
+
+export function GhostCar({ run, elapsed, fade: [gone, full] = [GONE, FULL], subtext }: GhostCarProps) {
   const group = useRef<THREE.Group>(null);
   const label = useRef<THREE.Group>(null);
   const skin = useMemo(() => new GhostSkin(), []);
@@ -83,7 +92,7 @@ function GhostCar({ run }: { run: GhostRun }) {
     if (!g) return;
     const s = at.current;
     const live = getLiveRun();
-    const t = live?.place === run.place ? live.elapsed : 0;
+    const t = elapsed ? elapsed() : live?.place === run.place ? live.elapsed : 0;
     const { x, z, rotY, vx, vz } = poseAt(run.path, t, s.pose);
     const d = Math.hypot(x - camera.position.x, z - camera.position.z);
     g.visible = d < REACH && t < run.timeMs + LINGER_MS && (isOnSite(x, z) || isCityReady(x, z, 5));
@@ -101,7 +110,7 @@ function GhostCar({ run }: { run: GhostRun }) {
     }
     const now = performance.now();
     if (now > s.skinAt) { s.skinAt = now + 400; skin.put(g); }
-    const k = Math.max(0, Math.min(1, (d - GONE) / (FULL - GONE)));
+    const k = Math.max(0, Math.min(1, (d - gone) / (full - gone)));
     skin.fade(k);
     if (label.current) label.current.visible = k > 0.5 && d < 250;
   });
@@ -110,7 +119,7 @@ function GhostCar({ run }: { run: GhostRun }) {
     <group ref={group} visible={false}>
       <CarModel kind={run.kind} color={run.color} tuning={run.tuning} showOpenDoors={false} selected={false} />
       <group ref={label}>
-        <SpriteLabel position={[0, height + 0.7, 0]} text={run.nick} subtext={resultText(run.place, run.timeMs)} height={0.48} />
+        <SpriteLabel position={[0, height + 0.7, 0]} text={run.nick} subtext={subtext ?? resultText(run.place, run.timeMs)} height={0.48} />
       </group>
     </group>
   );
