@@ -152,7 +152,7 @@ import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
-import { areaAt, isInMountains, isOnSite, POZNAN } from '../city/bounds';
+import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
@@ -318,8 +318,8 @@ function getShadowFocus(
     out.y = 0;
     return out;
   }
-  // The ground lies 600 m up in the mountains
-  const ground = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
+  // The ground lies up to 600 m up in the mountains
+  const ground = isInHills(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;

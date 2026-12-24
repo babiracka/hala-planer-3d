@@ -3,7 +3,7 @@
  * script that prepares it (scripts/city/mountain-road.mjs), by physics and by drawing, so all three share one
  * surface. No dependencies and only erasable TypeScript: Node runs this file as is.
  *
- * The road is a strip of cross-sections every ~3 m. Around it the terrain grid takes over: its nodes are moved by
+ * A road is a strip of cross-sections every ~3 m; those of one region follow one another in the same arrays (F_LAST). Around it the terrain grid takes over: its nodes are moved by
  * `shape` (cutting, embankment) and its cells under the strip are sunk; the strip's outer edge lies on the grid.
  * Positions are hall coordinates in doubles, heights metres above the yard of the hall.
  */
@@ -29,6 +29,8 @@ export const F_DITCH_R = 8;
 export const F_RAIL_L = 16;
 export const F_RAIL_R = 32;
 export const F_BRIDGE = 64;
+/** Last section of a road: nothing leads from it to the next one, which begins another road */
+export const F_LAST = 128;
 
 export interface MountainRoad {
   n: number;
@@ -58,14 +60,15 @@ export function finishRoad(r: Omit<MountainRoad, 'dir' | 'way'>): MountainRoad {
   const dir = new Float64Array(r.n * 2);
   const way = new Float64Array(r.n);
   for (let i = 0; i < r.n; i++) {
-    const a = Math.max(0, i - 1) * 2;
-    const b = Math.min(r.n - 1, i + 1) * 2;
+    const first = i === 0 || (r.flags[i - 1] & F_LAST) !== 0;
+    const a = (first ? i : i - 1) * 2;
+    const b = (i === r.n - 1 || r.flags[i] & F_LAST ? i : i + 1) * 2;
     const dx = r.xz[b] - r.xz[a];
     const dz = r.xz[b + 1] - r.xz[a + 1];
     const l = Math.hypot(dx, dz) || 1;
     dir[i * 2] = dx / l;
     dir[i * 2 + 1] = dz / l;
-    if (i) way[i] = way[i - 1] + Math.hypot(r.xz[i * 2] - r.xz[i * 2 - 2], r.xz[i * 2 + 1] - r.xz[i * 2 - 1]);
+    if (i) way[i] = first ? way[i - 1] : way[i - 1] + Math.hypot(r.xz[i * 2] - r.xz[i * 2 - 2], r.xz[i * 2 + 1] - r.xz[i * 2 - 1]);
   }
   return { ...r, dir, way };
 }
@@ -204,6 +207,7 @@ export class RoadIndex {
     this.road = road;
     const { xz, n } = road;
     for (let i = 0; i < n - 1; i++) {
+      if (road.flags[i] & F_LAST) continue;
       const [ax, az, bx, bz] = [xz[i * 2], xz[i * 2 + 1], xz[i * 2 + 2], xz[i * 2 + 3]];
       for (let gx = Math.floor((Math.min(ax, bx) - REACH) / CELL); gx <= Math.floor((Math.max(ax, bx) + REACH) / CELL); gx++) {
         for (let gz = Math.floor((Math.min(az, bz) - REACH) / CELL); gz <= Math.floor((Math.max(az, bz) + REACH) / CELL); gz++) {
@@ -441,6 +445,7 @@ export function roadRails(r: MountainRoad): Array<{ side: 0 | 1; from: number; p
       if (!run) out.push({ side, from: i, pts: (run = []) });
       const d = (side ? 1 : -1) * (r.half[i] + VERGE * 0.75);
       run.push([r.xz[i * 2] - r.dir[i * 2 + 1] * d, r.xz[i * 2 + 1] + r.dir[i * 2] * d]);
+      if (r.flags[i] & F_LAST) run = null;
     }
   }
   return out;
