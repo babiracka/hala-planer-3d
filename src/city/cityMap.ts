@@ -1,4 +1,5 @@
 import { assetUrl } from '../utils/assetUrl';
+import { setClearRoutes } from '../discovery/fog';
 import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
@@ -134,6 +135,7 @@ export function registerCityMap(): void {
       const more = [...passes, ...poznan.streets, ...sowie.streets];
       registerMapLayer({ id: 'wroclaw-main', features });
       registerMapLayer({ id: 'trasa-main', features: { lines: trasa.map((pts): MapLine => ({ kind: 'road', width: 11, pts })) } });
+      setClearRoutes(trasa);
       registerMapLayer({ id: 'passes-main', features: { lines: more } });
       setGpsRoads(streets ? [...more, ...UNDERPASSES] : [...(features.lines ?? []), ...more], trasa, streets);
     }).catch(() => window.setTimeout(overview, 15_000));
