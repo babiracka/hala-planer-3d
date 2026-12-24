@@ -1,3 +1,4 @@
+import type { RentItem } from './rent/rules';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
 
@@ -49,7 +50,9 @@ export type ObjectKind =
   | 'milling_machine'
   | 'jdm_poster'
   | 'potted_plant'
-  | 'corner_led_lamp';
+  | 'corner_led_lamp'
+  /** Part of the rent round (rent/rentItems.ts), never shown as an object. Last here and in CATALOG: police cars are sent by their place */
+  | 'rent';
 
 /** Go-karts: one seat, no cabin, no mirrors, no lamps */
 export const KART_KINDS: readonly ObjectKind[] = ['gokart_rental', 'gokart_racing'];
@@ -97,6 +100,10 @@ export interface SceneObject {
   liftHeight?: number;
   /** Cars only: litres in the tank (absent = full). The one of the car driven here is in fuel/fuelState.ts */
   fuel?: number;
+  /** The kind `rent` only: what it is in the rent round */
+  rent?: RentItem;
+  /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
+  bailiff?: true;
 }
 
 /** Shared state of the car trailer. Write it only through `withTrailer` */
@@ -669,5 +676,16 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 2.55,
     defaultColor: '#ef4444',
     description: '0,85 × 0,06 × 2,55 m • Pionowa flaga motoryzacyjna (Option / Ebisu / Japfest / HKS)',
+  },
+  rent: {
+    kind: 'rent',
+    name: 'Czynsz',
+    shortName: 'Czynsz',
+    category: 'equipment',
+    width: 0.01,
+    length: 0.01,
+    height: 0.01,
+    defaultColor: '#475569',
+    description: '',
   },
 };

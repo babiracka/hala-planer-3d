@@ -81,6 +81,7 @@ import { BarHud } from './bar/BarHud';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
+import { keepRent, withoutRent } from './rent/rentItems';
 import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
@@ -235,6 +236,8 @@ export function App() {
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
   objectsRef.current = objects;
+  /** What stands in the hall, without the bookkeeping of the rent round */
+  const hallObjects = useMemo(() => withoutRent(objects), [objects]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
@@ -617,7 +620,7 @@ export function App() {
       version: 1,
       savedAt: new Date().toISOString(),
       liftHeight: 0,
-      objects: withLiveLiftHeights(objectsRef.current),
+      objects: withLiveLiftHeights(withoutRent(objectsRef.current)),
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -637,7 +640,7 @@ export function App() {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (!saved) throw new Error('Invalid');
       clearAllCarDamage();
-      setObjects(supersedeTrailer(saved.objects, objectsRef.current));
+      setObjects(keepRent(supersedeTrailer(saved.objects, objectsRef.current), objectsRef.current));
       setAllLiftRestHeights(saved.objects);
       setSelectedId(null);
       showToast('Wczytano układ z localStorage');
@@ -653,7 +656,7 @@ export function App() {
       version: 1,
       savedAt: new Date().toISOString(),
       liftHeight: 0,
-      objects: withLiveLiftHeights(snapshotObjectsForSave(objectsRef.current, getLiveCarPose)),
+      objects: withLiveLiftHeights(snapshotObjectsForSave(withoutRent(objectsRef.current), getLiveCarPose)),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -674,7 +677,7 @@ export function App() {
     const timer = window.setInterval(() => {
       const updated = saveAutosaveSnapshot(
         activeAutosaveRoom,
-        withLiveLiftHeights(objectsRef.current),
+        withLiveLiftHeights(withoutRent(objectsRef.current)),
         getLiveCarPose
       );
       setAutosaves(updated);
@@ -685,7 +688,7 @@ export function App() {
   const handleManualAutosave = useCallback(() => {
     const updated = saveAutosaveSnapshot(
       activeAutosaveRoom,
-      withLiveLiftHeights(objectsRef.current),
+      withLiveLiftHeights(withoutRent(objectsRef.current)),
       getLiveCarPose
     );
     setAutosaves(updated);
@@ -701,7 +704,7 @@ export function App() {
         return;
       }
       clearAllCarDamage();
-      setObjects(entry.objects);
+      setObjects(keepRent(entry.objects, objectsRef.current));
       setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
       showToast(`Wczytano autosave: ${entry.name}`);
@@ -726,7 +729,7 @@ export function App() {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
         clearAllCarDamage();
-        setObjects(supersedeTrailer(imported.objects, objectsRef.current));
+        setObjects(keepRent(supersedeTrailer(imported.objects, objectsRef.current), objectsRef.current));
         setAllLiftRestHeights(imported.objects);
         setSelectedId(null);
         showToast('Zaimportowano układ z pliku JSON');
@@ -738,7 +741,7 @@ export function App() {
   );
 
   const handleCopyShareLink = useCallback(async () => {
-    const shareUrl = buildShareableLayoutUrl(withLiveLiftHeights(objectsRef.current));
+    const shareUrl = buildShareableLayoutUrl(withLiveLiftHeights(withoutRent(objectsRef.current)));
     // Don't put the layout into our own address bar: it would override later saves on reload.
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -769,7 +772,7 @@ export function App() {
   const handleResetDefault = useCallback(() => {
     // Same ids come back in the default layout: start them undamaged
     clearAllCarDamage();
-    const layout = supersedeTrailer(createInitialLayout(), objectsRef.current);
+    const layout = keepRent(supersedeTrailer(createInitialLayout(), objectsRef.current), objectsRef.current);
     setObjects(layout);
     setAllLiftRestHeights(layout);
     setSelectedId(null);
@@ -1873,7 +1876,7 @@ export function App() {
 
         <Scene
           raceStore={raceStore}
-          objects={objects}
+          objects={hallObjects}
           selectedId={selectedId}
           onSelect={handleSelectObject}
           onUpdateObject={handleUpdateObject}
@@ -1971,7 +1974,7 @@ export function App() {
           <F1LeaderboardHUD
             players={mpPlayers}
             localPeerId={mpLocalPeerId}
-            objects={objects}
+            objects={hallObjects}
             isMobile={isMobile}
           />
         )}
@@ -2022,7 +2025,7 @@ export function App() {
           open={!!mapOpen}
           onOpenChange={setMapOpen}
           editRace={mapOpen === 'race'}
-          objects={objects}
+          objects={hallObjects}
           players={mpPlayers}
           localPeerId={mpLocalPeerId}
           drivingCarId={seatedCarId}
@@ -2080,7 +2083,7 @@ export function App() {
           <Sidebar
             collapsed={sidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
-            objects={objects}
+            objects={hallObjects}
             selectedId={selectedId}
             onSelect={handleSelectObject}
             onUpdateObject={handleUpdateObject}
