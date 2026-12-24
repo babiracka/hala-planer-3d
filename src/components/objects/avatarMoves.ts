@@ -302,6 +302,20 @@ const POSES: Record<GestureId, (t: number, pitch: number) => void> = {
     P.liftL = 0.05 * Math.max(0, -Math.sin((t * Math.PI) / 0.6));
     P.headX = -0.25;
   },
+  cut: (t) => {
+    // Down on the haunches, both hands on a grinder under the sill
+    const shake = 0.012 * Math.sin(t * 70);
+    const reach = 0.04 * Math.sin((t * Math.PI * 2) / 1.2);
+    P.drop = 0.44;
+    P.lean = 0.62;
+    P.splay = 0.45;
+    P.footZ = 0.1;
+    put(P.right, 0.12, 0.82 + shake, 0.46 + reach, 0.8, -0.4, 0);
+    put(P.left, 0.08, 0.86 - shake, 0.4 + reach, 0.8, -0.4, 0);
+    P.headX = 0.1;
+    // A look over the shoulder now and then
+    P.headY = 0.7 * (ease(t % 5, 3.6, 3.9) - ease(t % 5, 4.5, 4.8));
+  },
 };
 
 // --- the layer ------------------------------------------------------------------------------

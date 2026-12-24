@@ -75,6 +75,8 @@ interface DamageWireEntry extends DamageStamp {
   tireOff?: number;
   /** Flat tyres, bit mask (tirePuncture.ts). Older builds leave it out; they and the room server pass it on as it is */
   tires?: number;
+  /** The catalytic converter is gone; absent = it is there */
+  noCat?: boolean;
   impact?: CarImpactInfo;
   /** partId -> pose (7: lying still; 13: launch with velocity), debris container space */
   debris?: Record<string, number[]>;
@@ -196,6 +198,7 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
     dents,
     tireOff: Number.isInteger(r.tireOff) ? num(r.tireOff, -1, 3, -1) : -1,
     tires: typeof r.tires === 'number' ? Math.floor(num(r.tires, 0, 15)) : undefined,
+    noCat: r.noCat === true,
     impact,
     debris,
   };
@@ -237,7 +240,7 @@ function sanitizeSnapshot(raw: unknown): DamageWireEntry[] | null {
 function signature(snap: CarDamageSnapshot | null): string {
   if (!snap) return '';
   const intact =
-    snap.tireOff < 0 && snap.dents.length === 0 && !snap.tires && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
+    snap.tireOff < 0 && !snap.noCat && snap.dents.length === 0 && !snap.tires && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
   return intact ? '' : JSON.stringify(snap);
 }
 
@@ -261,6 +264,7 @@ function toEntry(carId: string, snap: CarDamageSnapshot, stamp: DamageStamp): Da
     dents: snap.dents.map((v) => Math.round(v * DENT_WIRE_SCALE)),
     ...(snap.tireOff >= 0 ? { tireOff: snap.tireOff } : null),
     tires: snap.tires ?? 0,
+    ...(snap.noCat ? { noCat: true } : null),
   };
 }
 
@@ -280,7 +284,7 @@ function fromEntry(e: DamageWireEntry): { snap: CarDamageSnapshot; debris: (Debr
       debris[i] = { pose };
     }
   });
-  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents, tireOff: e.tireOff ?? -1, tires: e.tires }, debris };
+  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents, tireOff: e.tireOff ?? -1, tires: e.tires, noCat: e.noCat ?? false }, debris };
 }
 
 const NO_STAMP: DamageStamp = { gen: 0, rev: 0, origin: '' };
@@ -443,7 +447,7 @@ export function attachDamageSync(manager: MultiplayerManager): DamageSync {
       return { accepted: true };
     }
     // Outdated: what the car really looks like. No state = the car is intact (or gone)
-    const snap = exportCarDamageState(e.carId) ?? fromEntry({ ...e, zones: [0, 0, 0, 0], parts: {}, dents: [], tireOff: -1 }).snap;
+    const snap = exportCarDamageState(e.carId) ?? fromEntry({ ...e, zones: [0, 0, 0, 0], parts: {}, dents: [], tireOff: -1, noCat: false }).snap;
     return { accepted: false, current: toEntry(e.carId, snap, stamps.get(e.carId) ?? NO_STAMP) };
   };
 

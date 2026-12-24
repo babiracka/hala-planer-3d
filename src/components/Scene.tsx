@@ -33,6 +33,8 @@ import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamep
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
+import { AlarmLights } from '../qte/AlarmLights';
+import { cuttingSpot, isInTheft, noteCatOf, stopTheft } from '../qte/catTheft';
 import { isCarStuck, isHelping, isRocking, pushingSpot, stepStuckCar, stopHelping } from '../qte/carRescue';
 import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../utils/tireOff';
 import { engineSoundParams } from '../utils/engineModel';
@@ -1959,6 +1961,9 @@ const WalkthroughController: React.FC<{
         );
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
+        noteCatOf(activeCarId);
+        // The app forgot it when we got in: without this the car we get out of would not count as nearby
+        lastNearbyId.current = null;
         const stuck = stepStuckCar(
           activeCarId, ds, spec.length, rig.hitch === activeCarId, Boolean(keys.current['KeyX'] || mobileDriveInput.fuel), dt
         );
@@ -2324,6 +2329,7 @@ const WalkthroughController: React.FC<{
     // Hit by a car: no walking or interacting, the camera watches our body fly
     if (isLocalKnockedDown()) {
       stopHelping();
+      stopTheft();
       closeWheel(false);
       endGestureView(camera);
       resetLocalMoves();
@@ -2338,8 +2344,8 @@ const WalkthroughController: React.FC<{
     const fullSpeed = keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run ? 6.2 : 3.4;
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
 
-    // Pushing somebody's car: our place is behind it, the keys play the game
-    const push = pushingSpot();
+    // Pushing somebody's car or cutting under it: our place is at the car, the keys play the game
+    const push = pushingSpot() ?? cuttingSpot();
     if (push) yaw.current = push.yaw;
     if (keys.current['KeyQ']) yaw.current += 1.8 * dt;
     if (keys.current['KeyE']) {
@@ -2366,7 +2372,7 @@ const WalkthroughController: React.FC<{
     if (move.current.lengthSq() > 0) move.current.normalize();
     else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
 
-    if (isHelping()) move.current.set(0, 0, 0);
+    if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
     if (moving) move.current.multiplyScalar(speed * dt);
     stepLocalMoves(
@@ -2858,6 +2864,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Transit />
       <TrafficSignals />
       <PolicePosts />
+      <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
       <NightLights

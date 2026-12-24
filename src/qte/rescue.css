@@ -69,6 +69,7 @@
   background: #15803d;
   transition: width 0.15s;
 }
+.rescue-bar.bad i { background: #b91c1c; }
 .rescue-bar span { position: relative; }
 
 .rescue-game p {
