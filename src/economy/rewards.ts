@@ -5,6 +5,8 @@ export const ESCAPE_PER_STAR = 400;
 export const DISCOVERY = 750;
 /** First, second and third star of an average speed check, each once (zł) */
 export const ZONE_STAR = [500, 1000, 2500];
+/** The same for a race against a tram, each once on a stretch */
+export const TRAM_STAR = [300, 500, 1000];
 
 const PER_METRE = 0.8;
 const PER_RIVAL = 600;

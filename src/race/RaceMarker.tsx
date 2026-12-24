@@ -79,7 +79,7 @@ interface GateProps {
 }
 
 // Keep telemetry updates out of the scene graph until the target changes.
-const Gate = memo(function Gate({ x, z, radius, lane, label, color }: GateProps) {
+export const Gate = memo(function Gate({ x, z, radius, lane, label, color }: GateProps) {
   const sign = useMemo(() => makeSign(label, color), [label, color]);
   useEffect(() => () => sign.dispose(), [sign]);
   const sprite = useRef<THREE.Sprite>(null);

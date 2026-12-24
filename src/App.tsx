@@ -74,6 +74,7 @@ import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
 import { ZoneHud } from './speedzone/ZoneHud';
+import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
 import { goToJail } from './police/jail';
@@ -2005,6 +2006,7 @@ export function App() {
           touch={isMobile}
         />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={racerId} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={racerId} drivingCarId={drivingCarId} />
         <ArrestHud />
         <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />
