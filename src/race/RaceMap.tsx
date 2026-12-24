@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronUp, Flag, Undo2 } from 'lucide-react';
-import { GATE_RADIUS, nextTarget, normalizeRoute, STAGE_RADIUS } from './engine';
+import { GATE_RADIUS, isRally, nextTarget, normalizeRoute, splitGates, stageRadius } from './engine';
+import { StagePicker } from '../rally/StagePicker';
+import { stageLine } from '../rally/stageRoad';
+import { isInMountains } from '../city/bounds';
+import { localPlayerPose } from '../utils/playerPresence';
 import { metres, modeNames, RacePanel } from './RaceHud';
 import { type RaceRoom, useRace } from './RaceStore';
 import { stageFacts, STAGES } from './stages';
@@ -91,11 +95,13 @@ function Library({ route, onLoad }: { route: RaceRoute | null; onLoad?: (route: 
   </details>;
 }
 
-export function RaceMap({ room, overlay, center, onClose, editRace }: {
+export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
   room: RaceRoom;
   editRace: boolean;
   overlay: React.MutableRefObject<MapRace | null>;
   center: (p: RacePoint) => void;
+  /** The whole of it on screen */
+  fit: (points: RacePoint[]) => void;
   onClose: () => void;
 }) {
   const { state, error } = useRace(room.store);
@@ -106,13 +112,14 @@ export function RaceMap({ room, overlay, center, onClose, editRace }: {
       && state.drivers.some((d) => d.peerId === room.localId)) onClose();
     previousPhase.current = state?.phase;
   }, [state, room.localId, onClose]);
-  const [draft, setDraft] = useState(empty);
+  const [draft, setDraft] = useState<RaceRoute>(() => (localPlayerPose.valid && isInMountains(localPlayerPose.x, localPlayerPose.z) ? { ...empty, mode: 'rally' } : empty));
   const [editing, setEditing] = useState(editRace);
   const { mode, points, laps, name } = draft;
   const drag = mode === 'drag';
+  const rally = isRally(draft);
   const loop = mode === 'circuit';
   const normalized = normalizeRoute(draft);
-  const full = points.length >= (drag ? 2 : 32);
+  const full = rally || points.length >= (drag ? 2 : 32);
   const add = ({ x, z }: RacePoint) => {
     if (!full) setDraft({ ...draft, points: [...points, { x, z }] });
   };
@@ -128,13 +135,14 @@ export function RaceMap({ room, overlay, center, onClose, editRace }: {
   });
   const load = (route: RaceRoute) => {
     setDraft(route);
-    center(route.points[0]);
+    if (isRally(route)) fit(route.points);
+    else center(route.points[0]);
   };
   if (state) return (
     <aside className="race-card race-map race-active">
       <RacePanel key={state.id + state.phase} race={state} room={room} onClose={onClose} />
       <button onClick={() => center(state.route.points[0])}>Pokaż start</button>
-      <Library route={state.route} />
+      {!isRally(state.route) && <Library route={state.route} />}
     </aside>
   );
   if (!room.isHost) return null;
@@ -151,15 +159,15 @@ export function RaceMap({ room, overlay, center, onClose, editRace }: {
     <aside className="race-card race-map race-editor">
       <div className="race-row">
         <Flag size={16} /><b>Zaplanuj wyścig</b>
-        <span className="race-name">{points.length} pkt{length ? ' · ' + metres(length * laps) : ''}</span>
+        <span className="race-name">{!rally && <>{points.length} pkt{length ? ' · ' + metres(length * laps) : ''}</>}</span>
         <button aria-label="Zwiń edytor trasy" onClick={() => setEditing(false)}><ChevronUp size={16} /></button>
       </div>
       <div className="race-row">
         {(Object.keys(modeNames) as RaceRoute['mode'][]).map((m) =>
-          <button key={m} aria-pressed={mode === m} disabled={m === 'drag' && points.length > 2}
-            onClick={() => setDraft({ ...draft, mode: m, laps: m === 'circuit' ? 3 : 1 })}>{modeNames[m]}</button>)}
+          <button key={m} aria-pressed={mode === m} disabled={m === 'drag' && !rally && points.length > 2}
+            onClick={() => m !== mode && setDraft({ ...((isRally({ mode: m }) || rally) ? empty : draft), mode: m, laps: m === 'circuit' ? 3 : 1 })}>{modeNames[m]}</button>)}
       </div>
-      <div className="race-row">
+      {rally ? <StagePicker key={mode} mode={mode} route={normalized} onPick={load} /> : <><div className="race-row">
         <input aria-label="Nazwa trasy" placeholder="Nazwa trasy" maxLength={48} value={name}
           onFocus={(e) => e.target.select()} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         {loop && <select aria-label="Liczba okrążeń" value={laps}
@@ -188,11 +196,13 @@ export function RaceMap({ room, overlay, center, onClose, editRace }: {
           <button onClick={() => setDraft({ ...draft, points: points.slice(0, -1) })}><Undo2 size={14} /> Cofnij</button>
           <button onClick={() => setDraft({ ...draft, points: [] })}>Wyczyść</button>
         </>}
-        <button className="race-cta" disabled={!normalized}
-          onClick={() => normalized && room.send({ type: 'create', route: normalized })}>Zaproś pokój</button>
+      </div></>}
+      <div className="race-row">
+        <button className="race-cta" disabled={!normalized || (mode === 'pilot' && room.solo)}
+          onClick={() => normalized && room.send({ type: 'create', route: normalized })}>{room.solo ? 'Jadę' : 'Zaproś pokój'}</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <Library route={normalized} onLoad={load} />
+      {!rally && <Library route={normalized} onLoad={load} />}
     </aside>
   );
 }
@@ -201,9 +211,12 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
   at: (x: number, z: number) => [number, number]) {
   const { points, mode } = overlay.route;
   if (!points.length) return;
+  // The road itself instead of straight lines across its bends, and only the gates one is timed at
+  const rally = isRally(overlay.route);
+  const timed = rally ? [0, ...splitGates(overlay.route), points.length - 1] : null;
   ctx.save();
   ctx.beginPath();
-  points.forEach((p) => ctx.lineTo(...at(p.x, p.z)));
+  (rally ? stageLine(overlay.route) : points).forEach((p) => ctx.lineTo(...at(p.x, p.z)));
   if (mode === 'circuit') ctx.closePath();
   ctx.strokeStyle = '#172033';
   ctx.lineWidth = 5;
@@ -214,11 +227,12 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
   ctx.stroke();
   ctx.setLineDash([]);
   points.forEach((point, i) => {
+    if (timed && !timed.includes(i)) return;
     const p = i && mode === 'drag' && overlay.target !== points[0] ? overlay.target ?? point : point;
     const [x, y] = at(p.x, p.z);
     const color = !i ? '#6ee7b7' : p === overlay.target ? '#67e8f9' : '#fbbf24';
     ctx.beginPath();
-    ctx.arc(x, y, (i ? GATE_RADIUS : STAGE_RADIUS) * zoom, 0, Math.PI * 2);
+    ctx.arc(x, y, (i ? GATE_RADIUS : stageRadius(overlay.route)) * zoom, 0, Math.PI * 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.fillStyle = color + '42';
@@ -233,7 +247,7 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
     ctx.font = 'bold 12px system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(!i ? 'S' : i === points.length - 1 && mode !== 'circuit' ? 'M' : String(i), x, y);
+    ctx.fillText(!i ? 'S' : i === points.length - 1 && mode !== 'circuit' ? 'M' : timed ? String(timed.indexOf(i)) : String(i), x, y);
   });
   ctx.restore();
 }

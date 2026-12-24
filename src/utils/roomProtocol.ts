@@ -16,7 +16,8 @@
  * 5: the road from Wrocław to Poznań (bounds of the world).
  * 6: `rescue`, pulling a stuck car out together.
  * 7: the road from Wrocław to Góry Sowie and more roads there (bounds of the world).
- * 8 to 10: rallies and the co-driver, on branches of their own.
+ * 8: rally stages (staggered start, splits, penalties). 9: the same for crews with a co-driver.
+ * 10: rallies of several stages with a service.
  * 11: rounds of "Kameleon" (src/chameleon/engine.ts), the server is their referee too.
  */
 export const ROOM_PROTO = 11;

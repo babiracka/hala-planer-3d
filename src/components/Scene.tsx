@@ -110,7 +110,9 @@ import { ChameleonGoals } from '../chameleon/ChameleonGoals';
 import { isRoundHeld, roundBump } from '../chameleon/round';
 import { isRoundCar } from '../chameleon/rules';
 import { RaceMarker } from '../race/RaceMarker';
+import { StageScenery } from '../rally/StageScenery';
 import type { RaceStore } from '../race/RaceStore';
+import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
@@ -132,6 +134,7 @@ import { clearTraffic, hitTraffic, trafficClock } from '../traffic/trafficSim';
 import { clearTransit, insideTransit, stepTransit } from '../traffic/transitSim';
 import { applyCarImpact, IMPACT_MIN_SPEED } from '../utils/carDamage';
 import { reportRemoteCarHit } from '../utils/damageSync';
+import { wornSpec } from '../rally/wear';
 import { forgetDrivenTires, trackDrivenTires } from '../utils/tirePuncture';
 import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
@@ -1733,7 +1736,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind);
+      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = car.kind === 'trabant';
@@ -2819,9 +2822,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       {cameraMode === 'walkthrough' && !photoActive && <ChameleonGoals />}
-      {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
-        <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
+      {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
+        <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}
+      {raceStore && <StageScenery store={raceStore} />}
       <RemoteCarsAnimator
         remoteCarStatesRef={remoteCarStatesRef}
         carGroupRefs={carGroupRefs}
