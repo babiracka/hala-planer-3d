@@ -11,7 +11,7 @@ import { policeWalls } from '../police/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { stationsAt, stationSolids, type SolidBox } from '../fuel/stations';
 import { localPlayerPose } from './playerPresence';
-import { rig, TRAILER_L, TRAILER_W } from './trailer';
+import { rig, trailerType } from './trailer';
 
 /**
  * Keeps somebody on foot out of cars, furniture, the lift's columns and Bogdan's trailer: a circle
@@ -141,7 +141,7 @@ export function updateWalkObstacles(
     builtFor = objects;
     const next = FIXTURES.map(([x, z, w, l]) => make(x, z, 0, w, l));
     for (const o of objects) addObject(o, next);
-    if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, TRAILER_W, TRAILER_L, null, true));
+    if (objects.some((o) => o.kind === 'bmw_f11_laweta')) next.push(make(0, 0, 0, trailerType().w, trailerType().l, null, true));
     const liftCars = computeLiftOccupancy(objects, parked, null);
     for (const o of next) o.liftId = o.carId === null ? null : liftOfCar(liftCars, o.carId);
     obstacles = [...next, ...trafficBoxes, ...stationBoxes];
@@ -182,6 +182,8 @@ export function updateWalkObstacles(
     if (o.liftId !== null) o.raised = getLiftHeight(o.liftId);
     if (o.trailer) {
       setPose(o, rig.x, rig.z, rig.yaw);
+      o.hw = trailerType().w / 2;
+      o.hl = trailerType().l / 2;
       const t = getCarThreat('trailer');
       o.off = t !== undefined && Math.hypot(t.vx, t.vz) >= HIT_MIN_SPEED;
     } else if (o.carId && o.carId === rig.load) {

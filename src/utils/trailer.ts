@@ -3,6 +3,7 @@ import { CATALOG, type ObjectKind, type SceneObject, type TrailerState } from '.
 import { getGroundY } from './geometry';
 import { isOnSite } from '../city/bounds';
 import { parkedLevel } from '../city/carLevel';
+import { TRAILERS, type TrailerType } from './trailerTypes';
 
 /**
  * Bogdan's car trailer ("laweta"): one per hall, hitched to any car with a tow hook or standing on
@@ -22,14 +23,8 @@ export const TOW_HOOKS: Partial<Record<ObjectKind, number>> = {
   range_rover_p38: -2.33,
 };
 
-/** Coupler to axles (m): also where the coupler is in the model */
-export const DRAWBAR_LEN = 4.2;
 /** Largest articulation (rad): beyond it the drawbar would hit the car */
 const MAX_HITCH_ANGLE = 1.05;
-
-/** Solid part of the trailer (deck and mudguards, without the drawbar), centred on its origin */
-export const TRAILER_W = 2.4;
-export const TRAILER_L = 5.4;
 
 /** The deck takes cars up to this size (m) */
 const MAX_LOAD_LENGTH = 4.8;
@@ -38,10 +33,8 @@ const MAX_LOAD_WIDTH = 1.9;
 /** Ramps lie from the rear edge of the deck down to the ground */
 export const RAMP_HINGE_Z = -2.6;
 export const RAMP_FOOT_Z = -4.55;
-/** Height of the surface wheels roll on, along the trailer (z, y), from the model's sloping deck */
-const DECK_PROFILE: ReadonlyArray<[number, number]> = [
-  [RAMP_FOOT_Z, 0], [RAMP_HINGE_Z, 0.5], [-2.25, 0.61], [-2, 0.66], [-1.5, 0.76], [-1.2, 0.8], [2.7, 0.8],
-];
+/** Height of the surface wheels roll on, along the trailer (z, y): the ramps and the model's sloping deck */
+const WHEEL_PROFILE: TrailerType['profile'] = [[RAMP_FOOT_Z, 0], ...TRAILERS[0].profile];
 export const DECK_Y = 0.8;
 
 /** A car counts as driving on when its centre is within this of the trailer's axis and roughly straight */
@@ -87,16 +80,18 @@ export interface ResolvedTrailer {
   x: number;
   z: number;
   rotY: number;
+  /** Index in TRAILERS */
+  type: number;
   rev: number;
 }
 
 /** Trailer pose behind a car, from the articulation angle */
-export function poseBehind(kind: ObjectKind, tow: Pose2D, angle: number): Pose2D {
+export function poseBehind(kind: ObjectKind, tow: Pose2D, angle: number, drawbar = trailerType().drawbar): Pose2D {
   const hook = TOW_HOOKS[kind] ?? -2.4;
   const rotY = wrapAngle(tow.rotY + angle);
   return {
-    x: tow.x + Math.sin(tow.rotY) * hook - Math.sin(rotY) * DRAWBAR_LEN,
-    z: tow.z + Math.cos(tow.rotY) * hook - Math.cos(rotY) * DRAWBAR_LEN,
+    x: tow.x + Math.sin(tow.rotY) * hook - Math.sin(rotY) * drawbar,
+    z: tow.z + Math.cos(tow.rotY) * hook - Math.cos(rotY) * drawbar,
     rotY,
   };
 }
@@ -120,10 +115,11 @@ export function resolveTrailer(objects: SceneObject[]): ResolvedTrailer | null {
   let tow = byId(t ? t.hitch : owner.id);
   if (tow && TOW_HOOKS[tow.kind] === undefined) tow = undefined;
   const load = byId(t?.load ?? null);
-  const loadOk = load && load.id !== tow?.id && fitsTrailer(load.kind);
+  const type = t?.type !== undefined && TRAILERS[t.type] ? t.type : 0;
+  const loadOk = load && TRAILERS[type].cars && load.id !== tow?.id && fitsTrailer(load.kind);
   const angle = tow ? Math.max(-MAX_HITCH_ANGLE, Math.min(MAX_HITCH_ANGLE, t?.angle ?? 0)) : 0;
   const pose = tow
-    ? poseBehind(tow.kind, { x: tow.x, z: tow.z, rotY: tow.rotationY }, angle)
+    ? poseBehind(tow.kind, { x: tow.x, z: tow.z, rotY: tow.rotationY }, angle, TRAILERS[type].drawbar)
     : { x: t!.x, z: t!.z, rotY: t!.rotY };
   return (resolved = {
     ownerId: owner.id,
@@ -133,11 +129,12 @@ export function resolveTrailer(objects: SceneObject[]): ResolvedTrailer | null {
     flip: t?.flip ?? false,
     angle,
     ...pose,
+    type,
     rev: t?.rev ?? 0,
   });
 }
 
-export type TrailerPatch = Partial<Pick<TrailerState, 'hitch' | 'load' | 'flip' | 'angle' | 'x' | 'z' | 'rotY'>>;
+export type TrailerPatch = Partial<Pick<TrailerState, 'hitch' | 'load' | 'flip' | 'angle' | 'x' | 'z' | 'rotY' | 'type'>>;
 
 /**
  * The only way to change the trailer: moves the given cars, applies the patch and puts the load where
@@ -154,7 +151,7 @@ export function withTrailer(
   if (!cur) return moved;
   const state: TrailerState = {
     hitch: cur.hitch, load: cur.load, flip: cur.flip, angle: cur.angle,
-    x: cur.x, z: cur.z, rotY: cur.rotY, ...patch, rev: cur.rev + 1,
+    x: cur.x, z: cur.z, rotY: cur.rotY, type: cur.type, ...patch, rev: cur.rev + 1,
   };
   const next = moved.map((o) => (o.id === cur.ownerId ? { ...o, trailer: state } : o));
   // Read back: validates the ids and works out where a hitched trailer stands
@@ -176,9 +173,9 @@ export function supersedeTrailer(next: SceneObject[], prev: SceneObject[]): Scen
   const before = resolveTrailer(prev);
   const now = resolveTrailer(next);
   if (!before || !now || now.rev > before.rev) return next;
-  const { hitch, load, flip, angle, x, z, rotY } = now;
+  const { hitch, load, flip, angle, x, z, rotY, type } = now;
   return next.map((o) =>
-    o.id === now.ownerId ? { ...o, trailer: { hitch, load, flip, angle, x, z, rotY, rev: before.rev + 1 } } : o
+    o.id === now.ownerId ? { ...o, trailer: { hitch, load, flip, angle, x, z, rotY, type, rev: before.rev + 1 } } : o
   );
 }
 
@@ -198,6 +195,8 @@ export const rig = {
   hitch: null as string | null,
   load: null as string | null,
   flip: false,
+  /** Index in TRAILERS */
+  type: 0,
   x: 0,
   z: 0,
   yaw: 0,
@@ -212,7 +211,14 @@ export const rig = {
   ramps: 0,
   /** A car on the deck or the ramps that is not strapped down */
   guest: null as string | null,
+  /** Furniture on it (moving/moving.ts): no room for a car */
+  cargo: false,
 };
+
+/** What is standing there, or being towed */
+export function trailerType(): TrailerType {
+  return TRAILERS[rig.type];
+}
 
 export function isTrailerStill(): boolean {
   return rig.stillFor > 0.15;
@@ -244,7 +250,7 @@ function lineAngle(rotY: number): number {
 
 /** Is this car lined up behind the trailer or on it? Same answer for every player, from poses alone */
 function isOnLine(x: number, z: number, rotY: number): boolean {
-  if (!rig.exists) return false;
+  if (!rig.exists || !trailerType().cars) return false;
   const dx = x - rig.x;
   const dz = z - rig.z;
   if (dx * dx + dz * dz > 80) return false;
@@ -260,14 +266,15 @@ export function isOverDeck(x: number, z: number, rotY: number): boolean {
 
 /** Height of the trailer's surface under a wheel, or -Infinity beside it */
 export function trailerSurfaceY(x: number, z: number): number {
+  if (!trailerType().cars) return -Infinity;
   toLocal(x, z);
   if (Math.abs(localX) > 1.15 || localZ < RAMP_FOOT_Z || localZ > 2.7) return -Infinity;
   if (localZ < RAMP_HINGE_Z && rig.ramps < 0.5) return -Infinity;
   let h = DECK_Y;
-  for (let i = 1; i < DECK_PROFILE.length; i++) {
-    const [z1, y1] = DECK_PROFILE[i];
+  for (let i = 1; i < WHEEL_PROFILE.length; i++) {
+    const [z1, y1] = WHEEL_PROFILE[i];
     if (localZ > z1) continue;
-    const [z0, y0] = DECK_PROFILE[i - 1];
+    const [z0, y0] = WHEEL_PROFILE[i - 1];
     h = y0 + ((y1 - y0) * (localZ - z0)) / (z1 - z0);
     break;
   }
@@ -306,9 +313,9 @@ export function followCar(kind: ObjectKind, x: number, z: number, rotY: number):
   const hz = z + Math.cos(rotY) * hook;
   const gap = Math.hypot(hx - rig.x, hz - rig.z);
   // Teleported: straight behind the car
-  if (gap > DRAWBAR_LEN + 6 || gap < 0.01) return placeBehind(kind, x, z, rotY, 0);
+  if (gap > trailerType().drawbar + 6 || gap < 0.01) return placeBehind(kind, x, z, rotY, 0);
   // The ball closing in on the axles = reversing
-  const damp = gap < DRAWBAR_LEN ? REVERSE_GROWTH : 1;
+  const damp = gap < trailerType().drawbar ? REVERSE_GROWTH : 1;
   const rel = Math.max(-MAX_HITCH_ANGLE, Math.min(MAX_HITCH_ANGLE, followYaw(hx, hz, rotY, damp)));
   placeBehind(kind, x, z, rotY, rel);
 }
@@ -322,9 +329,9 @@ export function placeBehind(kind: ObjectKind, x: number, z: number, rotY: number
 
 /** Rest the trailer on the ground under its axles and its coupler */
 export function restOnGround(): void {
-  const c = trailerPoint(0, DRAWBAR_LEN);
+  const c = trailerPoint(0, trailerType().drawbar);
   rig.y = getGroundY(rig.x, rig.z);
-  rig.pitch = Math.atan2(rig.y - getGroundY(c.x, c.z), DRAWBAR_LEN);
+  rig.pitch = Math.atan2(rig.y - getGroundY(c.x, c.z), trailerType().drawbar);
 }
 
 // ---------------------------------------------------------------------------
@@ -349,8 +356,8 @@ export function checkHitch(kind: ObjectKind, x: number, z: number, rotY: number)
   hitchCheck.past = false;
   if (hook !== undefined && rig.exists && !rig.hitch) {
     toLocal(x + Math.sin(rotY) * hook, z + Math.cos(rotY) * hook);
-    hitchCheck.dist = Math.hypot(localX, localZ - DRAWBAR_LEN);
-    hitchCheck.past = Math.abs(localX) < 0.7 && localZ < DRAWBAR_LEN - 0.2;
+    hitchCheck.dist = Math.hypot(localX, localZ - trailerType().drawbar);
+    hitchCheck.past = Math.abs(localX) < 0.7 && localZ < trailerType().drawbar - 0.2;
   }
   hitchCheck.near = hitchCheck.dist < HITCH_HINT_REACH;
   hitchCheck.crooked = Math.abs(wrapAngle(rig.yaw - rotY)) > HITCH_MAX_ANGLE;
@@ -374,7 +381,7 @@ const loadLine: LoadLine = { on: false, along: 0, onDeck: false };
 /** Where a car we drive is on its way onto the trailer */
 export function checkLoadLine(carId: string, kind: ObjectKind, x: number, z: number, rotY: number): LoadLine {
   loadLine.on =
-    rig.exists && carId !== rig.hitch && !rig.load && (rig.guest === null || rig.guest === carId) &&
+    rig.exists && carId !== rig.hitch && !rig.load && !rig.cargo && (rig.guest === null || rig.guest === carId) &&
     fitsTrailer(kind) && isTrailerStill() && isOnLine(x, z, rotY);
   loadLine.along = loadLine.on ? localZ : -Infinity;
   loadLine.onDeck = loadLine.along > ON_DECK_Z;
@@ -438,7 +445,7 @@ export function guideAlongRamps(car: GuidedCar, prevX: number, prevZ: number, dt
  * it is half way up, null when it has nothing to do with the trailer. Every client decides the same.
  */
 export function settleOnTrailer(carId: string, kind: ObjectKind, pose: Pose2D): { load: boolean; flip: boolean; pose: Pose2D } | null {
-  if (!rig.exists || rig.load || carId === rig.hitch || !fitsTrailer(kind)) return null;
+  if (!rig.exists || rig.load || rig.cargo || carId === rig.hitch || !fitsTrailer(kind)) return null;
   if (!isOnLine(pose.x, pose.z, pose.rotY) || localZ < RAMP_ZONE_Z + 0.4) return null;
   const flip = Math.cos(pose.rotY - rig.yaw) < 0;
   const rotY = wrapAngle(rig.yaw + (flip ? Math.PI : 0));
@@ -479,7 +486,7 @@ export function trailerObstacleFor(carId: string, x: number, z: number, rotY: nu
   const dz = z - rig.z;
   if (dx * dx + dz * dz > 36) return null;
   if (
-    length <= MAX_LOAD_LENGTH && width <= MAX_LOAD_WIDTH && !rig.load && isTrailerStill() &&
+    length <= MAX_LOAD_LENGTH && width <= MAX_LOAD_WIDTH && !rig.load && !rig.cargo && isTrailerStill() &&
     (rig.guest === null || rig.guest === carId) && lineSpeed < LINE_MAX_SPEED && isOnLine(x, z, rotY)
   ) return null;
   return rig;
@@ -534,9 +541,11 @@ export type TrailerAction = 'hitch' | 'unhitch' | 'strap';
 export interface TrailerHudState {
   action: TrailerAction | null;
   hint: string | null;
+  /** Index in TRAILERS: what the button hitches */
+  type: number;
 }
 
-let hud: TrailerHudState = { action: null, hint: null };
+let hud: TrailerHudState = { action: null, hint: null, type: 0 };
 const hudListeners = new Set<() => void>();
 let actionRequested = false;
 
@@ -552,8 +561,8 @@ export function subscribeTrailerHud(fn: () => void): () => void {
 }
 
 export function setTrailerHud(action: TrailerAction | null, hint: string | null): void {
-  if (hud.action === action && hud.hint === hint) return;
-  hud = { action, hint };
+  if (hud.action === action && hud.hint === hint && hud.type === rig.type) return;
+  hud = { action, hint, type: rig.type };
   hudListeners.forEach((fn) => fn());
 }
 

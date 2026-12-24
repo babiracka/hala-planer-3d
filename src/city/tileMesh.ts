@@ -24,7 +24,7 @@ const MODULE_W = 3.2;
 const MODULE_H = 3.1;
 /** Layers of the facade textures (`facades.ts`): upper storeys, and what stands on the ground */
 export const FLOOR = { tenement: 0, ornate: 1, back: 2, panel: 3, strip: 4, curtain: 5, public: 6, house: 7, hall: 8, church: 9 } as const;
-export const GROUND = { shops: 0, tenement: 1, block: 2, lobby: 3, public: 4, house: 5, hall: 6, garage: 7, back: 8 } as const;
+export const GROUND = { shops: 0, tenement: 1, block: 2, lobby: 3, public: 4, house: 5, hall: 6, garage: 7, back: 8, workshop: 9 } as const;
 export const FLOOR_LAYERS = Object.keys(FLOOR).length;
 /** Alpha of the vertex colour names the facade: floor layer * 16 + ground layer, or this for none */
 export const PLAIN = 255;
@@ -184,6 +184,7 @@ const WALLS: Record<number, RGB[]> = {
   [BUILDING.office]: ['8ea3ad', 'a9b5ba', 'c4c6c4', '7f939e'].map(hex),
   [BUILDING.church]: ['a3634a', 'b0775a', 'd6c8ac'].map(hex),
   [BUILDING.plain]: ['c9bfae'].map(hex),
+  [BUILDING.workshop]: ['d6cfbf', 'c4bfb4', 'ddd8cc', 'b9b3a6', 'cdbf9f', 'b7bcb6', 'c9ad94'].map(hex),
 };
 const ROOFS: Record<number, RGB[]> = {
   [BUILDING.block]: ['8b8a87', '7b7b7a', '9a9893', '6d6e70'].map(hex),
@@ -809,6 +810,7 @@ function lookOf(kind: number, variant: number): Look | null {
     case BUILDING.public: return same(FLOOR.public, GROUND.public, 3.2, 3.6);
     case BUILDING.office: return same(variant % 2 ? FLOOR.strip : FLOOR.curtain, GROUND.lobby, 3.2, 3.6);
     case BUILDING.church: return same(FLOOR.church, GROUND.back, 5, 9);
+    case BUILDING.workshop: return same(FLOOR.hall, GROUND.workshop, 4.4, 1e3);
     default: return null;
   }
 }
@@ -961,6 +963,8 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       wallQuad(ax, az, dx, dz, s, len, y0, y1, modules, len, shift);
       b.style = PLAIN;
       if (front && len > 3 && h.height > 8 && (kind === BUILDING.tenement || kind === BUILDING.public)) ledge(ax, az, dx, dz, 0, len, y1 - 0.4, y1 + 0.05, 0.35, wall, false);
+      // Edge of the roof: along the eaves only under a gable, all around a flat one
+      if (kind === BUILDING.workshop && k === 0 && side !== Side.party && len > 1 && !(h.flags & B_GABLE && len < ringSize(ring) * 0.8)) ledge(ax, az, dx, dz, 0, len, y1 - 0.16, y1 + 0.02, 0.3, roof, true);
       // Balconies on the sunny side (+x is south), where the texture has their doors
       if (kind === BUILDING.block && k === 0 && side !== Side.party && len > 14 && dz - dx * 0.6 > 0 && storeys > 2) {
         const m = len / modules;

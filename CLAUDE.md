@@ -25,6 +25,7 @@ Hobbystyczna gra 3D dla znajomych. Repozytorium jest publiczne.
 - Zapisane listy tylko się wydłuża, nigdy nie przestawia ani nie wstawia w środek: `TUPLE_KEYS` (`src/utils/carTuning.ts`), `ObjectTuple` (`src/utils/layoutUrl.ts`) oraz numerowane warianty części, silników, dolotów, lakierów i naklejek. Stare linki i zapisy przechowują same numery.
 - Dane z linku, zapisu i sieci przechodzą przez `sanitizeTuning` i `sanitizeLayout`. Nowe pole trzeba dodać także tam.
 - `ROOM_PROTO` (`src/utils/roomProtocol.ts`) podnieś po zmianie wiadomości lub formatu pozycji, której starszy serwer nie zrozumie, zasad wyścigów (`src/race/engine.ts`) i granic świata (`src/city/bounds.ts`). Dopisz wiersz do tabeli w `server/README.md`.
+- Linki „Duch w linku” (`src/ghost/format.ts`) żyją bez końca: nagłówek tylko się wydłuża, a identyfikatorów miejsc (`src/ghost/places.ts`, w tym kolejności w `zones.json`) nie zmieniaj. Niezgodna zmiana wymaga nowej `VERSION` obok starej.
 - `PEER_PREFIX` (`src/utils/multiplayer.ts`) podnieś po niezgodnej zmianie wiadomości między graczami.
 
 ## Świat i rysowanie

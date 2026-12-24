@@ -160,7 +160,7 @@ export const TRAILER_LIGHTS: CarLightSpec = {
 };
 
 /** The trailer model on screen; which car tows it is in utils/trailer.ts */
-export const trailerLights: { model: THREE.Object3D | null } = { model: null };
+export const trailerLights: { model: THREE.Object3D | null; spec: CarLightSpec; back: number } = { model: null, spec: TRAILER_LIGHTS, back: 2.5 };
 
 // --- Which lamps are on -----------------------------------------------------------------------------
 

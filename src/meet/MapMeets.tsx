@@ -10,8 +10,8 @@ export const MapMeets: React.FC<{ from: { x: number; z: number } | null; onShow:
   const inRoom = useInRoom();
   const meet = useMeet();
   return (
-    <section className="police-map-card zone-card" aria-label="Niedzielny spot">
-      <header><strong>Niedzielny spot</strong><button type="button" onClick={onClose} aria-label="Zamknij"><X size={16} /></button></header>
+    <section className="police-map-card zone-card" aria-label="Czwartkowy spot">
+      <header><strong>Czwartkowy spot</strong><button type="button" onClick={onClose} aria-label="Zamknij"><X size={16} /></button></header>
       {!inRoom ? (
         <p>Na spot potrzebna jest ekipa. Wejdź do pokoju ze znajomymi albo stwórz własny, a potem wróć tu po parking.</p>
       ) : meet ? (
@@ -23,7 +23,7 @@ export const MapMeets: React.FC<{ from: { x: number; z: number } | null; onShow:
             {LOTS.map((lot, i) => (
               <li key={lot.name}>
                 <button type="button" onMouseEnter={() => onShow(lot)} onFocus={() => onShow(lot)} onClick={() => { startMeet(i); onStarted(); }}>
-                  <span>{lot.name}{from && <small>{(Math.hypot(lot.x - from.x, lot.z - from.z) / 1000).toFixed(1).replace('.', ',')} km stąd</small>}</span>
+                  <span>{lot.name}{lot.note && <small>{lot.note}</small>}{from && <small>{(Math.hypot(lot.x - from.x, lot.z - from.z) / 1000).toFixed(1).replace('.', ',')} km stąd</small>}</span>
                 </button>
               </li>
             ))}
