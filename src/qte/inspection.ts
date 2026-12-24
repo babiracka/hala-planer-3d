@@ -52,6 +52,9 @@ export function noteInspectedCar(object: SceneObject, x: number, z: number, spee
   else car = { object, x, z, speed, at: performance.now() };
 }
 
+/** The car we drive; `at`: when the driving loop last said so */
+export const drivenCar = () => car;
+
 interface Game { object: SceneObject; crooked: boolean; price: number; done: number; hits: number }
 let game: Game | null = null;
 let track: RhythmTrack | null = null;
