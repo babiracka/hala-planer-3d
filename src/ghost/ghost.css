@@ -96,7 +96,7 @@
 
 /* Between the pedals and the steering of a phone */
 @media (pointer: coarse) {
-  .ghost-card { top: calc(max(10px, env(safe-area-inset-top)) + 100px); left: max(10px, env(safe-area-inset-left)); z-index: 61; width: 220px; padding: 9px 11px; font-size: 12px; }
+  .ghost-card { top: calc(max(10px, env(safe-area-inset-top)) + 110px); left: max(10px, env(safe-area-inset-left)); z-index: 61; width: 220px; padding: 9px 11px; font-size: 12px; }
   .ghost-card.racing { width: auto; }
   .ghost-card .ghost-gap { font-size: 22px; }
   .ghost-card .ghost-buttons button { min-height: 40px; }
