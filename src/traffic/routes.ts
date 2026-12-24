@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import { planRoute, planSlots, type RoutePlan } from './signalPlan';
 import { loadSignals, stopLines } from './signals';
 
@@ -133,7 +134,7 @@ export function loadRoutes(): void {
   requested = true;
   // Not without the lights: the timetable has to be the same for everybody
   Promise.all([
-    fetch(`${import.meta.env.BASE_URL}traffic-city.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
+    fetch(assetUrl('traffic-city.bin')).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
     loadSignals(),
   ])
     .then(([b, { junctions }]) => {

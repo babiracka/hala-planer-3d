@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import { deeper, postContact, type CarContact } from '../utils/carContact.ts';
 import { isGateway } from './landmarks/sites';
 import { decodeLamps, LAMP_N, LAMP_SIZE } from './lampFormat.ts';
@@ -41,7 +42,7 @@ export class Posts {
     if (this.requested) return;
     this.requested = true;
     this.every = sparse ? 2 : 1;
-    fetch(`${import.meta.env.BASE_URL}${this.file}`)
+    fetch(assetUrl(this.file))
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
       .then((b) => {
         const next = new Map<number, Float64Array>();

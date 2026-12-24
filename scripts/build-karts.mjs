@@ -27,7 +27,7 @@ const MATERIALS = {
 const STEER = { y: 0.52, z: 0.12, tilt: 0.75, r: 0.155 };
 const R = 0.139;
 
-function buildKart(name, k) {
+async function buildKart(name, k) {
   const mesh = createMesh(MATERIALS);
   const bounds = new THREE.Box3();
   const put = (mat, g, mirror = false) => {
@@ -103,7 +103,7 @@ function buildKart(name, k) {
   put('floor_plate', tilted(softBox(0.19, 0.19, 0.008, 0.003), -0.42, 0, 0.4, 0.443));
   k.body({ put, bar, bent, tilted, Y });
 
-  mesh.write(new URL(`../public/models/${name}.glb`, import.meta.url), 'hala-planer-3d/scripts/build-karts.mjs');
+  await mesh.write(new URL(`../public/models/${name}.glb`, import.meta.url), 'hala-planer-3d/scripts/build-karts.mjs');
   const s = bounds.getSize(new THREE.Vector3());
   console.log(name, 'width', s.x.toFixed(3), 'length', s.z.toFixed(3), 'height', s.y.toFixed(3), 'y0', bounds.min.y.toFixed(4), 'z', bounds.min.z.toFixed(3), bounds.max.z.toFixed(3));
 }
@@ -118,7 +118,7 @@ function roundRect(w, l, r, Type) {
   return s;
 }
 
-buildKart('gokart_rental', {
+await buildKart('gokart_rental', {
   axleF: 0.54, axleR: -0.53, trackF: 0.52, trackR: 0.53, tyreF: 0.115, tyreR: 0.15, nose: 0.95,
   body({ put, bar, tilted, Y }) {
     // Plastic bumper all round, as every rental kart has
@@ -143,7 +143,7 @@ buildKart('gokart_rental', {
   },
 });
 
-buildKart('gokart_racing', {
+await buildKart('gokart_racing', {
   axleF: 0.53, axleR: -0.52, trackF: 0.545, trackR: 0.595, tyreF: 0.13, tyreR: 0.205, nose: 0.9,
   body({ put, bar, bent, tilted, Y }) {
     // Nose, side pods and rear bumper

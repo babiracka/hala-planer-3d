@@ -171,6 +171,6 @@ buildCabin(mesh, {
   tunnel: { y: 0.44, z0: -0.5, z1: 0.5 }, floor: { w: 0.74, z0: -0.6, z1: 0.86, back: -1.75, loadY: 0.62 },
 });
 
-mesh.write(new URL('../public/models/mazda_rx7_fc.glb', import.meta.url), 'hala-planer-3d/scripts/build-rx7-fc.mjs');
+await mesh.write(new URL('../public/models/mazda_rx7_fc.glb', import.meta.url), 'hala-planer-3d/scripts/build-rx7-fc.mjs');
 console.log('popup', JSON.stringify(POPUP));
 printKitNumbers(body, { halfTrack: 0.725, tireW: 0.205, yFront: 0.24, yRear: 0.3, ySill: 0.2, hoodZ: [0.95, 1.75], tailZ: -2.03 });

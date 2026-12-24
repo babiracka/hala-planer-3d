@@ -169,5 +169,5 @@ buildCabin(mesh, {
   tunnel: { y: 0.5, z0: -0.6, z1: 0.65 }, floor: { w: 0.74, z0: -1.28, z1: 1.0, back: -1.68, loadY: 0.93 },
 });
 
-mesh.write(new URL('../public/models/lexus_is200.glb', import.meta.url), 'hala-planer-3d/scripts/build-lexus-is200.mjs');
+await mesh.write(new URL('../public/models/lexus_is200.glb', import.meta.url), 'hala-planer-3d/scripts/build-lexus-is200.mjs');
 printKitNumbers(body, { halfTrack: 0.744, tireW: 0.215, yFront: 0.24, yRear: 0.3, ySill: 0.2, hoodZ: [1.1, 1.85], tailZ: -2.06 });

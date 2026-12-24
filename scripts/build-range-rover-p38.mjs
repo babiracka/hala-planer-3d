@@ -13,6 +13,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { compressGlb } from './lib/dracoGlb.mjs';
 
 const OUT = new URL('../public/models/range_rover_p38.glb', import.meta.url);
 
@@ -820,13 +821,14 @@ const chunkHead = (len, type) => {
   h.write(type, 4, 'latin1');
   return h;
 };
-writeFileSync(OUT, Buffer.concat([head, chunkHead(jsonPad.length, 'JSON'), jsonPad, chunkHead(bin.length, 'BIN\0'), bin]));
+const glb = await compressGlb(Buffer.concat([head, chunkHead(jsonPad.length, 'JSON'), jsonPad, chunkHead(bin.length, 'BIN\0'), bin]));
+writeFileSync(OUT, glb);
 
 /* ------------------------------------------------------------------ numbers for bodyKit.ts */
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const size = box3.getSize(new THREE.Vector3());
-console.log(`size ${size.toArray().map(r3)}  min ${box3.min.toArray().map(r3)}  triangles ${triangles}  ${Math.round((offset + jsonPad.length) / 1024)} kB`);
+console.log(`size ${size.toArray().map(r3)}  min ${box3.min.toArray().map(r3)}  triangles ${triangles}  ${Math.round(glb.length / 1024)} kB`);
 const line = (ss, off, y) => JSON.stringify(ss.map((s) => { const p = skin(off)(s, y); return [r3(p[0]), r3(p[2])]; }));
 console.log('front', line([S_MID_F, sFrontX(0.3), sFrontX(0.55), S_FRONT_FLAT, zF + 0.21, zF + 0.12, zF + 0.05, zF], 0.08, 0.4));
 console.log('rear', line([S_MID_R, sRearX(0.35), sRearX(0.65), S_REAR_FLAT, zR - 0.12, zR - 0.06, zR], 0.087, 0.46));
