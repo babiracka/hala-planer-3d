@@ -17,7 +17,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 
 1. `osm-extract.mjs`
 2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, na końcu `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych)
-3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`
+3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`, `build-gps.mjs` (ulice dla GPS; potem `scripts/check-gps.ts`)
 4. `build-lamps.mjs`, potem `check-lamps.mjs`
 5. `build-signals.mjs`, potem `check-signals.mjs`
 6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`
@@ -30,7 +30,7 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Bez wejść (OSM, GUGiK)
 
-- Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, potem `build-traffic.mjs` i `build-transit.mjs` (te dwa czytają tylko kafle).
+- Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, potem `build-traffic.mjs` i `build-transit.mjs` (te dwa, tak jak `build-gps.mjs`, czytają tylko kafle).
 - Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
 
 ## Inne regiony

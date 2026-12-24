@@ -33,14 +33,18 @@ export function toggleVoice(): void {
   emit();
 }
 
-export function say(text: string): void {
-  if (!synth || !voice || !on) return;
+export const say = (text: string): void => { if (on) speak(text, RATE); };
+
+/** Whatever the switch of the co-driver says: the GPS has one of its own */
+export function speak(text: string, rate: number, volume = 1): void {
+  if (!synth || !voice) return;
   // Still two calls behind: an old one is of no use any more
   if (synth.pending) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice;
   u.lang = voice.lang;
-  u.rate = RATE;
+  u.rate = rate;
+  u.volume = volume;
   synth.speak(u);
 }
 export const hush = (): void => synth?.cancel();
