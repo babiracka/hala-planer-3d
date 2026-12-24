@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Camera, Eye, EyeOff, FileX, IdCard, Star } from 'lucide-react';
+import { Camera, CarFront, Eye, EyeOff, FileX, IdCard, Star } from 'lucide-react';
 import { isInExam } from '../licence/exam';
 import { useLicence } from '../licence/licence';
 import { isInRound, useChameleonView } from '../chameleon/round';
 import { useRace, type RaceStore } from '../race/RaceStore';
+import { CATALOG, type SceneObject } from '../types';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
+import { ageMemory, describe, noteColor, reasonOf, useWanted, useWatched } from './memory';
 import { setPoliceRacing } from './police';
 import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceTotals, usePoliceView } from './policeStore';
@@ -14,10 +16,11 @@ import './police.css';
 
 const zl = (n: number): string => `${n.toLocaleString('pl-PL')} zł`;
 
-interface Props { active: boolean; raceStore: RaceStore; localPeerId: string | null; drivingCarId: string | null }
+interface Props { active: boolean; raceStore: RaceStore; localPeerId: string | null; drivingCar: SceneObject | null }
 
 /** Speed limit, stars and the ways a chase can end, a speed camera's list, the ticket */
-export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, drivingCarId }) => {
+export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, drivingCar }) => {
+  const drivingCarId = drivingCar?.id ?? null;
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
   useChameleonView();
@@ -30,6 +33,17 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
   const { taken } = useLicence();
   const noLicence = on && taken && drivingCarId !== null && !isInExam();
 
+  const wanted = useWanted(drivingCar);
+  const watched = useWatched();
+  useEffect(() => { if (watched && drivingCar) noteColor(drivingCar); }, [watched, drivingCar]);
+  const car = useRef(drivingCar);
+  car.current = drivingCar;
+  useEffect(() => {
+    if (!active || !watched) return;
+    const timer = window.setInterval(() => ageMemory(car.current), 1000);
+    return () => window.clearInterval(timer);
+  }, [active, watched]);
+
   const [flashing, setFlashing] = useState(0);
   const flashed = useRef(view.flash);
   useEffect(() => {
@@ -40,14 +54,32 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
 
   if (!active) return null;
   const { card, ticket, stars } = view;
+  const lookout = watched && !racing && !stars && !ticket && (wanted !== null || view.stare > 0);
   return (
     <div className="police-hud">
       {flashing > 0 && <div key={flashing} className="police-flash" onAnimationEnd={() => setFlashing(0)} />}
-      {(view.limit > 0 || stars > 0 || noPapers || noLicence) && (
+      {(view.limit > 0 || stars > 0 || noPapers || noLicence || lookout) && (
         <div className={`police-bar ${stars ? 'wanted' : ''}`}>
           {view.limit > 0 && <i className={`police-limit ${view.speeding ? 'over' : ''}`} title="Ograniczenie prędkości">{view.limit}</i>}
           {noPapers && <span className="police-nopapers" title="Dowód wraca po przeglądzie"><FileX size={15} /> Brak dowodu</span>}
           {noLicence && <span className="police-nopapers" title="Zdaj egzamin w WORD, jest na mapie"><IdCard size={15} /> Brak prawa jazdy</span>}
+          {lookout && (
+            <div className={`police-lookout ${view.stare ? 'stare' : ''}`} role="status">
+              {view.stare > 0 ? (
+                <>
+                  <strong><Eye size={14} /> Patrol ci się przygląda</strong>
+                  <span className="police-meter stop"><b style={{ width: `${view.stare * 5}%` }} /></span>
+                  <small>Odjedź albo skręć</small>
+                </>
+              ) : wanted && (
+                <>
+                  <strong><CarFront size={14} /> Auto poszukiwane <em>{Math.ceil(wanted.left / 60)} min</em></strong>
+                  <small>{CATALOG[wanted.kind].shortName}, {describe(wanted)}</small>
+                  <small>{reasonOf(wanted)}{wanted.place && ` · ${wanted.place}`}</small>
+                </>
+              )}
+            </div>
+          )}
           {stars > 0 && (
             <div className="police-wanted" role="status">
               <span className="police-stars" aria-label={`Poziom poszukiwania: ${stars} z 5`}>

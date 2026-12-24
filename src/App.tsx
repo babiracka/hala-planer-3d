@@ -2189,7 +2189,7 @@ export function App() {
           onDrive={handleDriveSelectedCar}
         />
         <TramHud active={cameraMode === 'walkthrough' && !photoActive} raceStore={raceStore} localPeerId={racerId} />
-        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={racerId} drivingCarId={drivingCarId} />
+        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={racerId} drivingCar={drivingCar} />
         <ArrestHud />
         <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />
 
