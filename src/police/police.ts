@@ -580,9 +580,10 @@ function goHome(u: Unit, dt: number): void {
   else steer(u, ahead.x, ahead.z, want, dt, false);
 }
 
-const arrestListeners = new Set<() => void>();
-/** The driver of a car was stopped, and is about to be let go */
-export function onArrest(fn: () => void): () => void {
+type ArrestListener = (x: number, z: number) => void;
+const arrestListeners = new Set<ArrestListener>();
+/** Somebody was stopped, in a car or on foot, and is about to be taken to the police station */
+export function onArrest(fn: ArrestListener): () => void {
   arrestListeners.add(fn);
   return () => { arrestListeners.delete(fn); };
 }
@@ -740,7 +741,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     endArrest();
     immuneUntil = now + 12;
     ticketUntil = now + TICKET_TIME;
-    if (me.driving) arrestListeners.forEach((fn) => fn());
+    if (me.driving || me.onFoot) arrestListeners.forEach((fn) => fn(me.x, me.z));
     units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
     block = null;
     strips.delete('own');

@@ -4,6 +4,7 @@
  */
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { scrapSolids } from '../economy/scrapyards';
+import { policeBlocks } from '../police/stations';
 import mapped from './stations.json';
 
 export interface Brand { name: string; color: string; price: string }
@@ -112,13 +113,14 @@ function overlap(ax: number, az: number, aRot: number, aw: number, al: number, b
   );
 }
 
-/** Does a car (or anything rectangular) stand in a pump, the sign or a scrapyard? */
+/** Does a car (or anything rectangular) stand in a pump, the sign, a scrapyard or a police station? */
 export function stationHits(x: number, z: number, rotY: number, width: number, length: number): boolean {
   for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) if (overlap(x, z, rotY, width, length, b)) return true;
-  return scrapSolids(x, z).some((b) => overlap(x, z, rotY, width, length, b));
+  const hit = (b: SolidBox): boolean => overlap(x, z, rotY, width, length, b);
+  return scrapSolids(x, z).some(hit) || policeBlocks(x, z).some(hit);
 }
 
-/** Deepest contact of a car with the pumps, signs and scrapyards */
+/** Deepest contact of a car with the pumps, signs, scrapyards and police stations */
 export function stationContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
   let best: CarContact | null = null;
   const touch = (b: SolidBox): void => {
@@ -126,6 +128,7 @@ export function stationContact(x: number, z: number, rotY: number, width: number
   };
   for (const s of stationsAt(x, z)) stationSolids(s).forEach(touch);
   scrapSolids(x, z).forEach(touch);
+  policeBlocks(x, z).forEach(touch);
   return best;
 }
 

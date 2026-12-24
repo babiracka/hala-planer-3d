@@ -6,6 +6,7 @@ import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
 import { forParkedBeside } from '../city/parkedCars';
 import { scrapSolids } from '../economy/scrapyards';
+import { policeWalls } from '../police/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { stationsAt, stationSolids, type SolidBox } from '../fuel/stations';
 import { localPlayerPose } from './playerPresence';
@@ -68,8 +69,8 @@ let obstacles: Obstacle[] = [];
 /** Cars of the traffic, trams and trains next to the player, out of the way when there are fewer */
 const AWAY = 1e7;
 const trafficBoxes = Array.from({ length: 22 }, () => make(AWAY, AWAY, 0, 1, 1));
-/** Pumps and signs of the petrol station next to the player */
-const stationBoxes = Array.from({ length: 6 }, () => make(AWAY, AWAY, 0, 1, 1));
+/** Pumps and signs of the petrol station next to the player, or the walls of the police station */
+const stationBoxes = Array.from({ length: 48 }, () => make(AWAY, AWAY, 0, 1, 1));
 let builtFor: SceneObject[] | null = null;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
@@ -172,6 +173,7 @@ export function updateWalkObstacles(
   };
   for (const s of stationsAt(localPlayerPose.x, localPlayerPose.z)) stationSolids(s).forEach(solid);
   scrapSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
+  policeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   for (; n < stationBoxes.length; n++) stationBoxes[n].x = AWAY;
   for (const o of obstacles) {
     // The live height: React only knows where the lift last stood still

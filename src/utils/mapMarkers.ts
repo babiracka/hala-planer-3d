@@ -226,6 +226,18 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.rect(0.17, -0.08, 0.32, 0.12);
     ctx.rect(0.37, 0.04, 0.12, 0.28);
     ctx.rect(0.17, 0.32, 0.32, 0.12);
+  } else if (icon === 'police') {
+    // A shield with a star cut out of it
+    ctx.moveTo(0, -0.64);
+    ctx.quadraticCurveTo(0.28, -0.46, 0.52, -0.44);
+    ctx.quadraticCurveTo(0.56, 0.34, 0, 0.66);
+    ctx.quadraticCurveTo(-0.56, 0.34, -0.52, -0.44);
+    ctx.quadraticCurveTo(-0.28, -0.46, 0, -0.64);
+    for (let i = 0; i <= 10; i++) {
+      const [a, d] = [-Math.PI / 2 - (i * Math.PI) / 5, i % 2 ? 0.14 : 0.33];
+      if (i) ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d - 0.04);
+      else ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d - 0.04);
+    }
   } else if (icon === 'scrap') {
     // A magnet over a heap
     ctx.arc(0, -0.12, 0.42, Math.PI, 0);

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../types';
+import { HOUSE, policeHouse, policeStationNear } from '../police/stations';
 import { renderOrigin } from '../utils/renderOrigin';
 import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
@@ -167,6 +168,8 @@ uniform vec2 uSize;
 uniform float uGroundY;
 uniform vec4 uRoofs[MAX_ROOFS];
 uniform float uRoofH[MAX_ROOFS];
+uniform vec4 uHouse;
+uniform vec4 uHouseSize;
 varying float vAlpha;
 varying vec2 vUv;
 
@@ -197,6 +200,10 @@ void main() {
     vec4 r = uRoofs[i];
     if (p.x > r.x && p.x < r.z && p.z > r.y && p.z < r.w && p.y < uRoofH[i]) { collapse(); return; }
   }
+
+  // The police station nearby may stand at any angle: middle, cos and sin, half its size and its roof
+  vec2 h = p.xz - uHouse.xy;
+  if (abs(h.x * uHouse.z - h.y * uHouse.w) < uHouseSize.x && abs(h.x * uHouse.w + h.y * uHouse.z) < uHouseSize.y && p.y < uHouseSize.z) { collapse(); return; }
 
   vec3 toCam = normalize(uCam - p);
   vec3 world;
@@ -298,6 +305,8 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
           uGroundY: { value: -HALL_ELEVATION },
           uRoofs: { value: boxes },
           uRoofH: { value: heights },
+          uHouse: { value: new THREE.Vector4() },
+          uHouseSize: { value: new THREE.Vector4() },
           uColor: { value: new THREE.Color() },
           uOpacity: { value: config.opacity },
         },
@@ -327,6 +336,12 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     u.uDensity.value = density;
     u.uCam.value.set(camera.position.x - renderOrigin.x, camera.position.y, camera.position.z - renderOrigin.z);
     u.uGroundY.value = isInMountains(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
+    const s = policeStationNear(camera.position.x, camera.position.z);
+    if (s) {
+      const m = policeHouse(s);
+      u.uHouse.value.set(m.x - renderOrigin.x, m.z - renderOrigin.z, Math.cos(s.rotY), Math.sin(s.rotY));
+      u.uHouseSize.value.set(m.width / 2, m.length / 2, s.y - HALL_ELEVATION + HOUSE.height + 0.3, 0);
+    } else u.uHouseSize.value.set(0, 0, -100, 0);
     // Tint with the ambient light level (and lightning)
     const lvl = Math.min(1, ENV.palette.hemiIntensity * 1.1 + 0.08 + ENV.flash * 0.8);
     if (config.snow) u.uColor.value.setRGB(0.95 * lvl, 0.96 * lvl, 1.0 * lvl);

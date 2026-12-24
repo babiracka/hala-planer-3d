@@ -4,6 +4,7 @@ import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from
 import { ditchAt } from './ditches';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
+import { isOnPolicePlot, policePlotHeight } from '../police/stations';
 import { furniture } from './furniture';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
@@ -148,7 +149,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   let off = 1;
   let foot = false;
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
-  if (!(r & R_DECK)) return h + groundLift(t, lx, lz, h, r);
+  if (!(r & R_DECK)) return policePlotHeight(x, z, h + groundLift(t, lx, lz, h, r));
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   for (let i = t.deckStart[c]; i < t.deckStart[c + 1]; i++) {
     const o = t.deckItems[i] * DECK_SIZE;
@@ -196,7 +197,7 @@ export function cityGrassAt(x: number, z: number): number {
   const t = tiles.get(tileKey(ix, iz));
   if (!t) return NaN;
   const r = rasterAt(x, z);
-  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS) return NaN;
+  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS || isOnPolicePlot(x, z)) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const h = groundOf(t, lx, lz);

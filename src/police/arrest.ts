@@ -162,6 +162,11 @@ function tone(type: OscillatorType, from: number, to: number, length: number, vo
   osc.start(at);
   osc.stop(at + length + 0.02);
 }
+/** The door of a cell slides open */
+export function playJailDoor(): void {
+  for (let i = 0; i < 9; i++) tone('square', 190 + (i % 2) * 40, 120, 0.05, 0.08, i * 0.08);
+  tone('triangle', 420, 90, 0.35, 0.4, 0.75);
+}
 /** The ratchet of a handcuff */
 const click = (): void => { for (let i = 0; i < 4; i++) tone('square', 2600 + i * 250, 1500, 0.03, 0.09, i * 0.045); };
 

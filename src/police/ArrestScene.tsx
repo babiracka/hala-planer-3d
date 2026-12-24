@@ -19,7 +19,7 @@ import { arrestTime, getStage, isArrested, isCrowded, stagePoint, stepArrest, T,
  * does, a quarter turn looks away from it.
  */
 
-const UNIFORM = '#1c2a4a';
+export const UNIFORM = '#1c2a4a';
 const QUARTER = Math.PI / 2;
 
 type Key = readonly [at: number, value: number];
@@ -174,7 +174,7 @@ const STEEL = new THREE.MeshStandardMaterial({ color: '#dfe5ea', roughness: 0.22
 /** The upper body leans about the hips; its first child has the figure's own axes */
 const chestOf = (r: AvatarRig): THREE.Object3D => r.torso.children[0];
 
-function dressOfficer(r: AvatarRig): THREE.Object3D {
+export function dressOfficer(r: AvatarRig): THREE.Object3D {
   const g = new THREE.Group();
   const back = new THREE.Mesh(BADGE_GEO, badgeMaterial());
   back.position.set(0, 1.25, -0.176);

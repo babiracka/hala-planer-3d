@@ -76,6 +76,8 @@ import { PoliceHud } from './police/PoliceHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { onArrest, reportTheft } from './police/police';
 import { BarHud } from './bar/BarHud';
+import { goToJail } from './police/jail';
+import { JailHud } from './police/JailHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { fencePrice, isAbandoned, isFence, isStolen, stealTarget, stolenId } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
@@ -947,13 +949,16 @@ export function App() {
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
-  // Stopped in a stolen car: the police keeps it, once the arrest is over
-  useEffect(() => onArrest(() => {
+  // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps
+  useEffect(() => onArrest((x, z) => {
     const id = drivingCarIdRef.current;
-    if (!id || !isStolen(id) || !isEconomyOn()) return;
-    giveUpCar(id);
-    showToast('Policja zabrała kradzione auto');
-  }), [giveUpCar, showToast]);
+    const kept = id !== null && isStolen(id) && isEconomyOn();
+    goToJail(x, z, kept ? null : id);
+    if (id && kept) {
+      giveUpCar(id);
+      showToast('Policja zabrała kradzione auto');
+    } else if (id) handleExitCar();
+  }), [giveUpCar, handleExitCar, showToast]);
 
   // A car pose that every peer applies on its own (car released, driver went silent). It goes
   // into the sync baseline too, so it isn't mistaken for a local edit and rebroadcast.
@@ -1992,6 +1997,7 @@ export function App() {
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
         <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
         <ArrestHud />
+        <JailHud active={cameraMode === 'walkthrough'} seated={seatedCarId !== null} />
 
         <TravelHud
           active={cameraMode === 'walkthrough'}
