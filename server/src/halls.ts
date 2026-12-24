@@ -18,7 +18,7 @@ export const UNUSED_MS = 180 * 24 * 60 * 60_000;
 const bodyOf = ({ objects, damage, env, traffic }: HallState): string => JSON.stringify({ objects, damage, env, traffic });
 
 export class HallStore {
-  /** false: the folder cannot be written, no hall is permanent */
+  /** false: the folder cannot be written. The halls in it can still be played in, but nothing is saved */
   public readonly ok: boolean;
   private readonly dir: string;
   private readonly log: (text: string) => void;
@@ -69,6 +69,7 @@ export class HallStore {
 
   /** `inUse`: codes of the rooms in memory, never removed */
   public sweep(now: number, inUse: ReadonlySet<string>): void {
+    if (!this.ok) return;
     const files = this.files();
     for (const name of files) {
       const code = name.split('.')[0];
@@ -98,7 +99,7 @@ export class HallStore {
   }
 
   private files(): string[] {
-    return this.ok ? this.attempt('list of halls', () => readdirSync(this.dir)) ?? [] : [];
+    return this.attempt('list of halls', () => readdirSync(this.dir)) ?? [];
   }
 
   private read(name: string): HallFile | null {

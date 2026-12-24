@@ -92,7 +92,8 @@ function admit(ws: WebSocket, m: Record<string, unknown>): Room | RefusedReason 
     if (!saved && !req.seed) return 'no_room';
     room = new Room(req.code, req, saved?.hall);
     if (saved) {
-      room.hall = existed = true;
+      existed = true;
+      room.hall = store.ok;
       room.away = saved.away;
     } else if (req.keep) {
       room.hall = store.save(req.code, room.state(), now);

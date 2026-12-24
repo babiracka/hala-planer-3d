@@ -1,6 +1,6 @@
 // node --experimental-strip-types scripts/check-halls.ts
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -94,4 +94,17 @@ test('no folder, no crash', () => {
   assert.equal(store.save('HALINA', hall(1), T), false);
   assert.equal(store.load('HALINA', T), null);
   store.sweep(T, new Set());
+});
+test('a folder that cannot be written still gives the halls it has', () => {
+  const dir = folder();
+  new HallStore(dir, quiet).save('HALINA', hall(1), T);
+  chmodSync(dir, 0o555);
+  try {
+    const store = new HallStore(dir, quiet);
+    assert.equal(store.ok, false);
+    assert.deepEqual(store.load('HALINA', T + 2 * AWAY_MS)?.hall.objects, hall(1).objects);
+    assert.equal(store.save('HALINA', hall(2), T), false);
+  } finally {
+    chmodSync(dir, 0o755);
+  }
 });

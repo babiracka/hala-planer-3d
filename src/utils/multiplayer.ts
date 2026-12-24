@@ -1301,7 +1301,7 @@ export class MultiplayerManager {
     // The roster says who has the host's rights now
     this.setLeader(false);
     const alreadyThere = create && !this.wasInServerRoom && msg.hall?.existed === true;
-    this.hallMode = msg.hall ? 'server' : this.usesCustomCode || this.hallMode ? 'unsaved' : null;
+    this.hallMode = msg.hall ? 'server' : this.usesCustomCode || this.hallMode || knownHalls().includes(code) ? 'unsaved' : null;
     this.wasInServerRoom = true;
     if (msg.hall) {
       rememberHall(code);
@@ -1312,7 +1312,7 @@ export class MultiplayerManager {
     this.openVoicePeer(msg.peerId);
     this.damageHandler?.onRoleChange('guest');
     if (this.usesCustomCode) saveCustomRoomCode(code);
-    saveRoomSession({ roomCode: code, role: 'guest', via: 'server', nickname: this.localNickname, layoutRev: 0 });
+    saveRoomSession({ roomCode: code, role: 'guest', via: 'server', nickname: this.localNickname, layoutRev: 0, ...this.sessionHall() });
     this.callbacks.onStatusChange('connected', null);
   }
 

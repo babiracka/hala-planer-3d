@@ -37,10 +37,9 @@ export function rememberHall(code: string): void {
   write(HALLS_KEY, [code, ...knownHalls().filter((c) => c !== code)].slice(0, KEPT));
 }
 
-/** Its copy goes too */
+/** Only the way back: the copy stays, in case the server is wrong */
 export function forgetHall(code: string): void {
   write(HALLS_KEY, knownHalls().filter((c) => c !== code));
-  if (loadHallCopy(code)) write(COPY_KEY, null);
 }
 
 export function saveHallCopy(code: string, objects: SceneObject[]): void {
