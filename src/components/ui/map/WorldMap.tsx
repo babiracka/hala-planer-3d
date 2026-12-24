@@ -34,6 +34,7 @@ import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
 import type { Radar } from '../../../police/radars';
 import { drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
+import { MapMeets } from '../../../meet/MapMeets';
 import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
@@ -86,6 +87,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   const [radar, setRadar] = useState<Radar | null>(null);
   /** Number of an average speed check, or the list of them all */
   const [zone, setZone] = useState<number | 'all' | null>(null);
+  const [meets, setMeets] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** Centre in picture metres (East, South) and zoom */
   const view = useRef({ e: 0, s: 0, zoom: START_ZOOM });
@@ -199,7 +201,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const camera = near || place ? null : radarNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             setRadar(camera);
             const check = near || place || camera ? null : zoneNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
-            setZone(check);
+            setZone(check); setMeets(false);
             const pump = near || place || camera || check !== null ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             const yard = near || place || camera || check !== null || pump ? null : scrapyardNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !camera && check === null && !travelling && !race.current) {
@@ -252,6 +254,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         center={center} fit={fit} editRace={editRace} />}
 
       <nav className="world-map-places" aria-label="Miejsca">
+        {!travelling && !editRace && (
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setMeets((on) => !on); }}>Niedzielny spot</button>
+        )}
         {places.map((p) => (
           <button key={p.id} type="button" onClick={() => {
             center(p);
@@ -261,7 +266,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           </button>
         ))}
         {!travelling && !editRace && (
-          <button type="button" onClick={() => { setRadar(null); setStop(null); setZone((z) => (z === null ? 'all' : null)); }}>Strefy prędkości</button>
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setMeets(false); setZone((z) => (z === null ? 'all' : null)); }}>Strefy prędkości</button>
         )}
         {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
@@ -286,6 +291,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           if (id !== 'all') Object.assign(view.current, zoneView(id));
         }} onClose={() => setZone(null)}
           onNavigate={(to) => { setGpsGoal(zoneGoal(to)); setZone(null); }} />}
+        {meets && <MapMeets from={readMapPlayer(sources.current)} onShow={center} onClose={() => setMeets(false)} onStarted={onClose} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
           canTeleport={hasPlayer && !!raceRoom?.isHost && !raceRoom.solo} onClose={onClose} />}
       </div>
