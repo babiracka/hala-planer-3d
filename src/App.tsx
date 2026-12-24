@@ -2230,6 +2230,7 @@ export function App() {
           raceStore={raceStore}
           onMap={openMap}
           onRaceMap={openRaceMap}
+          bringCar={bringRoundCar}
           onRoom={() => setMpOpen(true)}
           onSend={sendChat}
         />
