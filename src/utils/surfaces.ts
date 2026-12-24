@@ -1,5 +1,6 @@
 import { isOnSite } from '../city/bounds';
 import { citySurfaceAt } from '../city/cityWorld';
+import { onForecourt } from '../fuel/canopy';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { isPositionInsideHalina } from './halina';
@@ -365,8 +366,14 @@ if (typeof window !== 'undefined') {
   else window.setTimeout(prebuild, 1500);
 }
 
-/** Surface type under world point (x, z). Zero-allocation, safe to call per wheel per frame. */
+/** Surface type under world point (x, z). Safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
+  const s = mappedSurfaceAt(x, z);
+  // Petrol stations have a slab of their own where the map knows only a lawn
+  return (s === Surface.Grass || s === Surface.Gravel || s === Surface.GravelRoad) && onForecourt(x, z) ? Surface.Concrete : s;
+}
+
+function mappedSurfaceAt(x: number, z: number): Surface {
   if (isInPoznan(x, z)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];

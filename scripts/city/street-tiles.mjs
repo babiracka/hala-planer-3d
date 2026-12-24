@@ -44,7 +44,7 @@ export function tileOf(x, z) {
     if (Math.hypot(bx - ax, bz - az) > 0.02) put([Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)], l.width / 2 + 3, 'segs', s);
   }
   const box = (r) => { let q = [Infinity, Infinity, -Infinity, -Infinity]; for (let p = 0; p < r.length; p += 2) q = [Math.min(q[0], r[p]), Math.min(q[1], r[p + 1]), Math.max(q[2], r[p]), Math.max(q[3], r[p + 1])]; return q; };
-  for (const h of tile.buildings) if (!(h.flags & B_SHELL)) put(box(h.rings[0]), 1, 'houses', { rings: h.rings, raised: !!(h.flags & B_RAISED) });
+  for (const h of tile.buildings) if (!(h.flags & B_SHELL)) put(box(h.rings[0]), 1, 'houses', { rings: h.rings, raised: !!(h.flags & B_RAISED), y0: h.ground + h.minHeight, y1: h.ground + h.height });
   for (const a of tile.areas) if (a.kind === AREA.water) put(box(a.rings[0]), 0, 'ponds', a.rings);
   for (let p = 0; p < tile.trees.length; p += 2) put([tile.trees[p], tile.trees[p + 1], tile.trees[p], tile.trees[p + 1]], 1, 'trees', [tile.trees[p], tile.trees[p + 1]]);
   t = { i, j, ox: (i + 0.5) * T, oz: (j + 0.5) * T, heights: tile.heights, base: tile.base ?? 0, areas: tile.areas, at: (x, z) => grid[cell(x) * n + cell(z)] ?? EMPTY };
@@ -122,4 +122,13 @@ export function roofsNear(x, z) {
     if (t) for (const h of t.at(x + a - t.ox, z + b - t.oz).houses) if (h.raised) seen.set(h, h.rings[0].map((v, i) => v + (i % 2 ? t.oz : t.ox)));
   }
   return [...seen.values()];
+}
+
+/** The roof on posts over a point: its outline in world coordinates, underside and top above the ground at that point; or null */
+export function roofOver(x, z) {
+  const t = tileOf(x, z);
+  if (!t) return null;
+  const [lx, lz] = [x - t.ox, z - t.oz], h = t.at(lx, lz).houses.find((b) => b.raised && inRing(lx, lz, b.rings[0]));
+  const y = terrainAt(t.heights, lx, lz);
+  return h ? { ring: h.rings[0].map((v, i) => v + (i % 2 ? t.oz : t.ox)), y0: h.y0 - y, y1: h.y1 - y } : null;
 }

@@ -22,7 +22,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 5. `build-signals.mjs`, potem `check-signals.mjs`
 6. `build-furniture.mjs`, potem `check-lamps.mjs furniture-city.bin`; po nim `build-signs.mjs` (znaki D-6 przy pasach, czyta tylko gotowe dane) i `check-lamps.mjs signs-city.bin`
 7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
-8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie)
+8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie), a zaraz po nim `build-canopies.mjs` (obrysy wiat nad dystrybutorami, bez żadnych wejść)
 9. `build-ditches.mjs` (rowy przy drogach w Wrocławiu, Poznaniu i na obu trasach; na końcu, bo omija wszystko, co stoi przy drodze; `--region trasa-sowie` robi tylko jeden region, a resztę pliku zostawia)
 10. `build-scrap.mjs` (skupy złomu; pyta OSM przez Overpass, a miejsca sprawdza na gotowych kaflach)
 

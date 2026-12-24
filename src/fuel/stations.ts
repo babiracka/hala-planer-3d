@@ -9,22 +9,36 @@ import { lotSolids } from '../dealer/lot';
 import { policeBlocks } from '../police/stations';
 import mapped from './stations.json';
 
-export interface Brand { name: string; color: string; price: string }
+export type Logo = 'pigeon' | 'mushroom' | 'toilet' | 'noughts' | 'breakdown' | 'moth' | 'cactus' | 'horizon' | 'wilted' | 'zenek' | 'spanner' | 'fumes' | 'cork' | 'drop';
+export interface Brand {
+  name: string;
+  color: string;
+  price: string;
+  /** Drawn in logos.ts */
+  logo: Logo;
+  /** Of the letters, where white would not show */
+  ink?: string;
+}
 /** All made up */
 export const BRANDS = {
-  bogdan: { name: 'U Bogdana', color: '#d9480f', price: '6,29' },
-  opary: { name: 'Na Oparach', color: '#7048e8', price: '6,66' },
-  korek: { name: 'Pod Korek', color: '#e03131', price: '6,49' },
-  kropla: { name: 'Ostatnia Kropla', color: '#1971c2', price: '6,99' },
+  bogdan: { name: 'U Bogdana', color: '#d9480f', price: '6,29', logo: 'spanner' },
+  opary: { name: 'Na Oparach', color: '#7048e8', price: '6,66', logo: 'fumes' },
+  korek: { name: 'Pod Korek', color: '#e03131', price: '6,49', logo: 'cork' },
+  kropla: { name: 'Ostatnia Kropla', color: '#1971c2', price: '6,99', logo: 'drop' },
 } satisfies Record<string, Brand>;
+/** Buys stolen cars (economy/theft.ts): one station in seven, always the same ones */
+const ZENEK: Brand = { name: 'Petro Zenek', color: '#364fc7', price: '6,33', logo: 'zenek' };
+/** Jokes about the chains by Polish roads, with names and badges of their own */
 const CITY_BRANDS: readonly Brand[] = [
-  { name: 'Pół Baku', color: '#2b8a3e', price: '6,37' },
-  { name: 'Lej Pan', color: '#e8590c', price: '6,44' },
-  { name: 'Full Gaz', color: '#c2255c', price: '6,55' },
-  { name: 'Złoty Dystrybutor', color: '#b08900', price: '7,02' },
-  { name: 'Sucha Rura', color: '#0b7285', price: '6,19' },
-  { name: 'Petro Zenek', color: '#364fc7', price: '6,33' },
-  { name: 'Oktan i Synowie', color: '#5f3dc4', price: '6,58' },
+  { name: 'Gołąben', color: '#c92a2a', price: '6,59', logo: 'pigeon' },
+  { name: 'Grzybek', color: '#2b8a3e', price: '6,19', logo: 'mushroom' },
+  { name: 'Muszla', color: '#fcc419', price: '6,74', logo: 'toilet', ink: '#a51111' },
+  { name: 'Kółko i Krzyżyk', color: '#d9480f', price: '6,62', logo: 'noughts' },
+  { name: 'Awaria', color: '#a61e4d', price: '6,37', logo: 'breakdown' },
+  { name: 'Mól', color: '#5c7c1a', price: '6,44', logo: 'moth' },
+  { name: 'Kaktus', color: '#1c3f94', price: '6,55', logo: 'cactus' },
+  { name: 'Daleka', color: '#0b7285', price: '6,29', logo: 'horizon' },
+  { name: 'Bez Paliwa', color: '#087f5b', price: '7,02', logo: 'wilted' },
 ];
 
 export interface Station {
@@ -50,7 +64,8 @@ const small = (id: string, brand: Brand, place: string, x: number, z: number, ro
 const real = (mapped as Array<[string, number, number, number, number[], number, [number, number]]>).map(
   ([id, x, z, rotY, islands, roof, sign]): Station => {
     // By the number in OpenStreetMap: a station keeps its name when others are added
-    const brand = CITY_BRANDS[Number(id.slice(4)) % CITY_BRANDS.length];
+    const n = Number(id.slice(4));
+    const brand = n % 7 === 5 ? ZENEK : CITY_BRANDS[Math.floor(n / 7) % CITY_BRANDS.length];
     return { id, brand, name: `Stacja ${brand.name}`, x, z, rotY, islands, roof: roof === 1, sign };
   });
 
