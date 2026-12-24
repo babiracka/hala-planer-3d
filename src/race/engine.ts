@@ -10,10 +10,14 @@ export const STAGGER_MS = 15_000;
 /** Setting off before one's own time, and being put back on the road */
 export const EARLY_MS = 10_000;
 export const RECOVERY_MS = 30_000;
+/** With this much of penalties the next jump ends the stage */
+const MAX_PENALTY = 10 * RECOVERY_MS;
 /** Put back further away than that: not a recovery but a teleport */
 const RECOVERY_REACH = 60;
 const QUARTER_MILE = 402.336;
 const MAX_TIME = 3_600_000;
+/** Leaves room for the penalties below MAX_TIME */
+const LONGEST = MAX_TIME - MAX_PENALTY - RECOVERY_MS;
 const MAX_PLAYERS = 16;
 const STATIONARY = 0.5;
 const distance = (a: RacePoint, b: RacePoint) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -278,7 +282,7 @@ export class RaceHost {
       d.ready = false;
       if (d.status !== 'joined' && d.status !== 'racing') continue;
       const s = this.samples.get(d.peerId);
-      if (!s || now - s.at > 5000 || now - race.startAt > MAX_TIME) d.status = 'dnf';
+      if (!s || now - s.at > 5000 || now - race.startAt > LONGEST) d.status = 'dnf';
       else if (race.phase === 'running' && now >= driverStart(race, d)) d.status = 'racing';
       d.ready = d.status === 'joined';
     }
@@ -327,13 +331,13 @@ export class RaceHost {
       return;
     }
     const since = Math.max(prev?.at ?? now, driverStart(race, d));
-    if (!prev || carId !== d.carId || now - prev.at > 5000 || now - race.startAt > MAX_TIME) {
+    if (!prev || carId !== d.carId || now - prev.at > 5000 || now - race.startAt > LONGEST) {
       d.status = 'dnf';
     } else if (now < race.startAt) {
       if (current.speed > STATIONARY || distance(start, current) > 0.5 || current.jump !== start.jump) d.status = 'falseStart';
     } else if (jumped(grid, prev, current, now - since)) {
       // Rolled into the forest: back on the road for a penalty
-      if (race.route.mode === 'rally' && distance(prev, current) <= RECOVERY_REACH) {
+      if (race.route.mode === 'rally' && distance(prev, current) <= RECOVERY_REACH && (d.penaltyMs ?? 0) < MAX_PENALTY) {
         d.penaltyMs = (d.penaltyMs ?? 0) + RECOVERY_MS;
         this.grid.set(peerId, { start, spareMetres: 6 });
       } else d.status = 'dnf';
