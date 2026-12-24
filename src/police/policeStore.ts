@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** What the police HUD shows. Written by the driving loop, only when something visible changes */
-export interface Fine { text: string; amount: number }
+export interface Fine { text: string; amount: number; points: number }
 export interface RadarCard {
   radar: number;
   kmh: number;
@@ -28,6 +28,8 @@ export interface PoliceView {
   ticket: Fine[] | null;
   /** What came of looking at the car then, '' = nothing */
   papers: string;
+  /** Penalty points and the licence then, '' = no points */
+  licence: string;
   /** Cash taken away then (zł) */
   seized: number;
   card: RadarCard | null;
@@ -35,7 +37,7 @@ export interface PoliceView {
   flash: number;
 }
 
-const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', seized: 0, card: null, flash: 0 };
+const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', seized: 0, card: null, flash: 0 };
 let view = EMPTY;
 const listeners = new Set<() => void>();
 

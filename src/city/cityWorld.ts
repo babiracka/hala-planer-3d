@@ -5,6 +5,7 @@ import { ditchAt } from './ditches';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { isOnPolicePlot, policePlotHeight } from '../police/stations';
+import { halinaFloorAt } from '../utils/halina';
 import { furniture } from './furniture';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
@@ -136,6 +137,8 @@ export function cityKerbAt(x: number, z: number): number {
 export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
   onDeck = -1;
   if (isLevel(x, z)) return 0;
+  const floor = halinaFloorAt(x, z);
+  if (floor === floor) return floor;
   const road = mountainHeight(x, z);
   if (road === road) { onDeck = mountainSurface(x, z); return road; }
   const ix = Math.floor(x / TILE_SIZE);
@@ -197,7 +200,7 @@ export function cityGrassAt(x: number, z: number): number {
   const t = tiles.get(tileKey(ix, iz));
   if (!t) return NaN;
   const r = rasterAt(x, z);
-  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS || isOnPolicePlot(x, z)) return NaN;
+  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS || isOnPolicePlot(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const h = groundOf(t, lx, lz);

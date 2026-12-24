@@ -3,6 +3,7 @@ import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from 
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
 import { CITY_BOUNDS, HOME_AREA, isInArea, TRASA, WORLD_AREAS, type WorldArea } from './bounds';
+import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
 import { areaUrl, fetchRoad, type AreaIndex } from './mountains';
 
@@ -37,7 +38,7 @@ async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures |
   if (!rows[ix]?.includes(iz)) return null;
   const res = await fetch(areaUrl(dir, `${ix}_${iz}.bin?${v}`));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const tile = decodeTile(await res.arrayBuffer());
+  const tile = withHalina(decodeTile(await res.arrayBuffer()), ix, iz);
   const ox = (ix + 0.5) * TILE_SIZE;
   const oz = (iz + 0.5) * TILE_SIZE;
   const world = (r: Ring): MapPoint[] => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2] + ox, r[i * 2 + 1] + oz] as const);
