@@ -26,6 +26,8 @@ import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/nav
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
 import type { RaceRoom } from '../../../race/RaceStore';
+import { drawScrapyards, forgetScrapyards, scrapyardNear } from '../../../economy/MapScrapyards';
+import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
 import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
@@ -186,9 +188,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const camera = near || place ? null : radarNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             setRadar(camera);
             const pump = near || place || camera ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            const yard = near || place || camera || pump ? null : scrapyardNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !camera && !travelling && !race.current) {
               if (place) navigateTo(place);
               else if (pump) setGpsGoal(stationGoal(pump));
+              else if (yard) setGpsGoal(scrapyardGoal(yard));
               else setGpsGoal({ ...point, name: 'Pinezka' });
             }
           }
@@ -379,10 +383,12 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   drawStops(ctx, v.zoom, at, visible, free, label);
   if (!getTravel().picking && !race) {
     drawRadars(ctx, v.zoom, at, visible, free, label);
+    drawScrapyards(ctx, v.zoom, at, visible, free, label);
     drawStations(ctx, v.zoom, at, visible, free, label);
   } else {
     forgetRadars();
     forgetStations();
+    forgetScrapyards();
   }
   if (race) drawRace(ctx, race, v.zoom, at);
 

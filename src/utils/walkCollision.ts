@@ -4,8 +4,10 @@ import { clampWalkthroughPosition } from './geometry';
 import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
 import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
+import { forParkedBeside } from '../city/parkedCars';
+import { scrapSolids } from '../economy/scrapyards';
 import { forTrafficNear } from '../traffic/trafficSim';
-import { stationsAt, stationSolids } from '../fuel/stations';
+import { stationsAt, stationSolids, type SolidBox } from '../fuel/stations';
 import { localPlayerPose } from './playerPresence';
 import { rig, TRAILER_L, TRAILER_W } from './trailer';
 
@@ -65,9 +67,9 @@ const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
 let obstacles: Obstacle[] = [];
 /** Cars of the traffic, trams and trains next to the player, out of the way when there are fewer */
 const AWAY = 1e7;
-const trafficBoxes = Array.from({ length: 10 }, () => make(AWAY, AWAY, 0, 1, 1));
+const trafficBoxes = Array.from({ length: 22 }, () => make(AWAY, AWAY, 0, 1, 1));
 /** Pumps and signs of the petrol station next to the player */
-const stationBoxes = Array.from({ length: 4 }, () => make(AWAY, AWAY, 0, 1, 1));
+const stationBoxes = Array.from({ length: 6 }, () => make(AWAY, AWAY, 0, 1, 1));
 let builtFor: SceneObject[] | null = null;
 /** Set only inside `stepWalker`: everybody else asks on behalf of somebody standing */
 let crouched = false;
@@ -151,17 +153,25 @@ export function updateWalkObstacles(
     o.hl = c.length / 2;
     o.off = Math.hypot(c.vx, c.vz) >= HIT_MIN_SPEED;
   });
+  forParkedBeside(localPlayerPose.x, localPlayerPose.z, 6, (c) => {
+    if (n === trafficBoxes.length) return;
+    const o = trafficBoxes[n++];
+    setPose(o, c.x, c.z, c.yaw);
+    o.hw = c.width / 2;
+    o.hl = c.length / 2;
+    o.off = false;
+  });
   for (; n < trafficBoxes.length; n++) trafficBoxes[n].x = AWAY;
   n = 0;
-  for (const s of stationsAt(localPlayerPose.x, localPlayerPose.z)) {
-    for (const b of stationSolids(s)) {
-      if (n === stationBoxes.length) break;
-      const o = stationBoxes[n++];
-      setPose(o, b.x, b.z, b.rotY);
-      o.hw = b.width / 2;
-      o.hl = b.length / 2;
-    }
-  }
+  const solid = (b: SolidBox): void => {
+    if (n === stationBoxes.length) return;
+    const o = stationBoxes[n++];
+    setPose(o, b.x, b.z, b.rotY);
+    o.hw = b.width / 2;
+    o.hl = b.length / 2;
+  };
+  for (const s of stationsAt(localPlayerPose.x, localPlayerPose.z)) stationSolids(s).forEach(solid);
+  scrapSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   for (; n < stationBoxes.length; n++) stationBoxes[n].x = AWAY;
   for (const o of obstacles) {
     // The live height: React only knows where the lift last stood still

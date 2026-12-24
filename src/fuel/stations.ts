@@ -3,6 +3,7 @@
  * Local axes: cars stand along Z, on both sides of an island with two pumps; the price sign stands at its +Z end.
  */
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
+import { scrapSolids } from '../economy/scrapyards';
 import mapped from './stations.json';
 
 export interface Brand { name: string; color: string; price: string }
@@ -111,18 +112,20 @@ function overlap(ax: number, az: number, aRot: number, aw: number, al: number, b
   );
 }
 
-/** Does a car (or anything rectangular) stand in a pump or the sign? */
+/** Does a car (or anything rectangular) stand in a pump, the sign or a scrapyard? */
 export function stationHits(x: number, z: number, rotY: number, width: number, length: number): boolean {
   for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) if (overlap(x, z, rotY, width, length, b)) return true;
-  return false;
+  return scrapSolids(x, z).some((b) => overlap(x, z, rotY, width, length, b));
 }
 
-/** Deepest contact of a car with the pumps and signs */
+/** Deepest contact of a car with the pumps, signs and scrapyards */
 export function stationContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
   let best: CarContact | null = null;
-  for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) {
+  const touch = (b: SolidBox): void => {
     best = deeper(best, boxContact(x, z, Math.sin(rotY), Math.cos(rotY), width / 2, length / 2, b.x, b.z, Math.sin(b.rotY), Math.cos(b.rotY), b.width / 2, b.length / 2));
-  }
+  };
+  for (const s of stationsAt(x, z)) stationSolids(s).forEach(touch);
+  scrapSolids(x, z).forEach(touch);
   return best;
 }
 

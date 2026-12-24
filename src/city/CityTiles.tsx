@@ -10,6 +10,7 @@ import { bushesAround, bushMesh, plantBushes } from './bushes';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
 import { addCityGround, cityGrassAt, removeCityGround, setCityIndex, tileKey } from './cityWorld';
+import { addParked, dropParked } from './parkedCars';
 import { areaUrl, loadMountains, releaseMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
@@ -216,6 +217,7 @@ class CityLoader {
     // The bushes ask it what grows there
     const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
     addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
+    addParked(key, tile.parked);
     const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
     this.live.set(key, made);
     this.root.add(made.group);
@@ -227,6 +229,7 @@ class CityLoader {
     t.dispose();
     this.live.delete(key);
     removeCityGround(key);
+    dropParked(key);
   }
 
   get awake(): boolean { return this.on; }

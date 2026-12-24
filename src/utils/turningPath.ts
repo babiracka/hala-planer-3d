@@ -1,5 +1,6 @@
 import { stationContact, stationHits } from '../fuel/stations';
 import { packTable } from '../data/packCar';
+import { forParkedBeside } from '../city/parkedCars';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
@@ -516,6 +517,7 @@ export function findCarContact(
     const share = !t.id.startsWith('traffic:') ? SHARE.parked : t.length > 7 ? SHARE.lorry : SHARE.traffic;
     test(t.x, t.z, t.yaw, t.width, t.length, t.vx, t.vz, t.id, share);
   });
+  forParkedBeside(x, z, carRadius + 3, (p) => { test(p.x, p.z, p.yaw, p.width, p.length, 0, 0, p.id, SHARE.parked); });
 
   return deepest;
 }

@@ -24,6 +24,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 7. `build-stations.mjs`, potem `check-stations.mjs wroclaw.v8`
 8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie)
 9. `build-ditches.mjs` (rowy przy drogach we wszystkich trzech regionach; na końcu, bo omija wszystko, co stoi przy drodze)
+10. `build-scrap.mjs` (skupy złomu; pyta OSM przez Overpass, a miejsca sprawdza na gotowych kaflach)
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
 
