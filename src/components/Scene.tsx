@@ -1007,7 +1007,7 @@ const WalkthroughController: React.FC<{
         const t = poseBehind(car.kind, { x, z, rotY }, 0);
         return isFree(t.x, t.z, t.rotY, TRAILER_W, TRAILER_L);
       };
-      const spot = to.home || isPositionInsideHall(to.x, to.z) ? findHomeSpot(car, to.skip)
+      const spot = to.home || (isPositionInsideHall(to.x, to.z) && isOnSite(to.x, to.z)) ? findHomeSpot(car, to.skip)
         : to.places?.().find((p) => fits(p.x, p.z, p.rotY)) ?? findStreetSpot(to, fits, rig.hitch === car.id ? 16 : 9);
       if (!spot) return showCityNotice('W pobliżu nie ma miejsca na drodze');
       moveDrivenCar(car, spot);

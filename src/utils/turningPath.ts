@@ -7,7 +7,7 @@ import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
 import { boxContact, deeper, type CarContact } from './carContact';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
-import { HALINA_CAR_WALLS_OPEN, HALINA_WALL_BOXES_CLOSED } from './halina';
+import { HALINA_CAR_WALLS_OPEN, HALINA_PLACE, HALINA_WALL_BOXES_CLOSED, halinaToWorld, isNearHalina } from './halina';
 import { isInPoznan, POZNAN_BOXES } from './poznanTrack';
 import { rig, TRAILER_L, TRAILER_W, trailerObstacleFor } from './trailer';
 import type { RemoteCarLiveState } from './multiplayer';
@@ -141,7 +141,7 @@ function polygonsOverlap(
 }
 
 // Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
-const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES, ...HALINA_WALL_BOXES_CLOSED];
+const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
 
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
@@ -153,8 +153,28 @@ const OPEN_GATE_WALLS: WallBox2D[] = [
       : [w]
   ),
   ...EXTERIOR_OBSTACLES,
-  ...HALINA_CAR_WALLS_OPEN,
 ];
+
+/** Walls of the old hall, which stands at an angle in the city */
+const inWorld = (w: WallBox2D) => ({
+  ...halinaToWorld((w.xMin + w.xMax) / 2, (w.zMin + w.zMax) / 2), hw: (w.xMax - w.xMin) / 2, hl: (w.zMax - w.zMin) / 2,
+});
+const HALINA_OPEN = HALINA_CAR_WALLS_OPEN.map(inWorld);
+const HALINA_CLOSED = HALINA_WALL_BOXES_CLOSED.map(inWorld);
+const HALINA_SIN = Math.sin(HALINA_PLACE.rotY);
+const HALINA_COS = Math.cos(HALINA_PLACE.rotY);
+
+/** Deepest contact of a car with the old hall, or null */
+function halinaContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
+  if (!isNearHalina(x, z)) return null;
+  const sin = Math.sin(rotY);
+  const cos = Math.cos(rotY);
+  let best: CarContact | null = null;
+  for (const w of gateOpen ? HALINA_OPEN : HALINA_CLOSED) {
+    best = deeper(best, boxContact(x, z, sin, cos, width / 2, length / 2, w.x, w.z, HALINA_SIN, HALINA_COS, w.hw, w.hl));
+  }
+  return best;
+}
 
 // Reusable flat scratch buffers for zero-GC SAT collision tests (4 corners x 2 coords = 8 floats)
 const _carA = new Float64Array(8);
@@ -414,7 +434,7 @@ export function checkWallDrivingCollision(
 ): boolean {
   const away = isInPoznan(x, z);
   if (!isInWorld(x, z) || stationHits(x, z, rotY, width, length)) return true;
-  if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length);
+  if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length) || halinaContact(x, z, rotY, width, length, gateOpen) !== null;
 
   const hw = width * 0.5;
   const hl = length * 0.5;
@@ -451,7 +471,9 @@ export function isCarOutOfBounds(x: number, z: number): boolean {
 export function findWallContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
   const best = stationContact(x, z, rotY, width, length);
   const away = isInPoznan(x, z);
-  if (!away && !isOnSite(x, z)) return deeper(best, findCityContact(x, z, rotY, width, length));
+  if (!away && !isOnSite(x, z)) {
+    return deeper(deeper(best, findCityContact(x, z, rotY, width, length)), halinaContact(x, z, rotY, width, length, gateOpen));
+  }
   const walls = away ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   const sin = Math.sin(rotY);
   const cos = Math.cos(rotY);
