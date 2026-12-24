@@ -3,6 +3,7 @@ import { onRescueMessage, setRescueLink } from '../qte/carRescue';
 import { onTheftMessage, setTheftLink, setTheftPlayers } from '../qte/catTheft';
 import { onMovingMessage, setMovingLink, setMovingPlayers } from '../moving/moving';
 import { onExamMessage, setExamLink, setExamPlayers } from '../licence/exam';
+import { onBarnMessage, setBarnLink } from '../barn/net';
 import { onMeetMessage, setMeetLink } from '../meet/meet';
 import { onEventMessage, setEventLink } from '../events/events';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
@@ -57,6 +58,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       onMovingMessage(peerId, data);
       onExamMessage(peerId, data);
       onMeetMessage(peerId, data);
+      onBarnMessage(peerId, data);
       onEventMessage(peerId, data);
     });
     setKnockdownSender((event) => {
@@ -89,6 +91,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     setMovingLink(localPeerId, send);
     setExamLink(localPeerId, send);
     setMeetLink(send);
+    setBarnLink(send);
     setEventLink(send);
     return () => {
       setRescueLink(null, null);
@@ -96,6 +99,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       setMovingLink(null, null);
       setExamLink(null, null);
       setMeetLink(null);
+      setBarnLink(null);
       setEventLink(null);
     };
   }, [managerRef, roomCode, localPeerId]);

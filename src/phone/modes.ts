@@ -1,9 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Spade, Timer,
-  Tornado, TramFront, Trophy, Users, VenetianMask,
+  Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
+import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
 import { isInArea, POZNAN, SOWIE } from '../city/bounds';
@@ -300,6 +301,11 @@ export const MODES: readonly Mode[] = [
       return r && { x: r.x, z: r.z, name: 'Fotoradar', radius: 20 };
     },
     blocked: () => (isPoliceOn() ? null : 'Włącz policję'),
+  },
+  {
+    id: 'barns', name: 'Auta w stodołach', icon: Warehouse, kind: 'luz',
+    text: 'Zdjęcie i jedno zdanie, resztę znajdujesz sam. Wrak wraca na lawecie, a w hali czeka go remont.',
+    button: 'Wskazówki', run: showClues,
   },
   {
     id: 'discovery', name: 'Nowa okolica', icon: MapPinned, kind: 'luz', earns: true,

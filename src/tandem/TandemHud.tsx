@@ -3,7 +3,6 @@ import { Eye, Flag, Ghost, Trophy, Users, X } from 'lucide-react';
 import { isInRound } from '../chameleon/round';
 import { tandemPrize } from '../economy/rewards';
 import { claimRace, earn } from '../economy/wallet';
-import { holdEvents } from '../events/hold';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { requestTeleport, teleportBlock } from '../travel/teleport';
 import type { ObjectKind } from '../types';
@@ -78,8 +77,6 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, race
     return () => window.clearTimeout(timer);
   }, [error]);
   usePrize(match, seat);
-  const taken = seat >= 0 && match?.phase !== 'lobby' && match?.phase !== 'finished';
-  useEffect(() => (taken ? holdEvents('Drift w parze') : undefined), [taken]);
 
   const press = (what: Does) => {
     if (what === 'menu') return setTandem({ menu: true });
@@ -101,7 +98,7 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, race
   }, [does]);
 
   if (!active && !menu) return null;
-  const kbd = <kbd>{pad ? '✚→' : '7'}</kbd>;
+  const kbd = <kbd>{pad ? '✚→' : '0'}</kbd>;
   const place = match && getCourse(match.place);
   const shown = match && place && match.id !== view.closed;
   return (

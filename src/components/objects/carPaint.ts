@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PAINT_FINISH, PaintFinish } from '../../utils/paintFinish';
+import { FIND_LOOK, PAINT_FINISH, type PaintLook } from '../../utils/paintFinish';
 
 /**
  * Car paint on top of MeshStandardMaterial: acrylic is the plain material, the other finishes add a few
@@ -98,7 +98,21 @@ vec3 pFlakeN = normalize( normal + pT * pTilt.x + pB * pTilt.y );
 float pSpark = saturate( dot( pFlakeN, pView ) );
 `;
 
-const FINISH_MAIN: Record<PaintFinish, string> = {
+/** Rust from the sills up, and the old paint gone chalky */
+const RUST = /* glsl */ `
+float rBig = textureGrad( paintPattern, pUv * 0.13, pDx * 0.13, pDy * 0.13 ).b * 2.0 - 1.0;
+float rMid = textureGrad( paintPattern, pUv * 0.5, pDx * 0.5, pDy * 0.5 ).a * 2.0 - 1.0;
+vec2 rFine = textureGrad( paintPattern, pUv * 2.6, pDx * 2.6, pDy * 2.6 ).ba * 2.0 - 1.0;
+float rLow = 1.0 - smoothstep( 0.2, 0.75, vPaintPos.y );
+float rRust = smoothstep( 0.08, 0.34, rBig * 0.8 + rMid * 0.5 + rFine.x * 0.25 + rLow * 0.5 - 0.06 );
+vec3 rBrown = mix( vec3( 0.13, 0.04, 0.014 ), vec3( 0.32, 0.12, 0.035 ), saturate( 0.5 + rFine.y * 0.5 + rMid * 0.5 ) );
+float rLum = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+diffuseColor.rgb = mix( mix( diffuseColor.rgb, vec3( rLum ), 0.35 ) * 0.8, rBrown, rRust );
+normal = normalize( normal + ( pT * rFine.x + pB * rFine.y ) * 0.35 * rRust );
+roughnessFactor = mix( 0.7, 0.98, rRust );
+`;
+
+const FINISH_MAIN: Record<PaintLook, string> = {
   [PAINT_FINISH.acrylic]: '',
   [PAINT_FINISH.metallic]: /* glsl */ `
 ${FLAKES}
@@ -142,17 +156,43 @@ diffuseColor.rgb *= 1.0 + 0.3 * pPeel.x;
 normal = normalize( normal + ( pT * pPeel.x + pB * pPeel.y ) * 0.32 );
 roughnessFactor = mix( 0.72, 0.95, pThin );
 `,
+  [FIND_LOOK.rusty]: RUST,
+  [FIND_LOOK.dusty]: /* glsl */ `
+${RUST}
+float rDust = saturate( 0.56 + 0.4 * saturate( vPaintNormal.y ) + 0.3 * rMid + 0.12 * rFine.x );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.31, 0.26, 0.19 ), rDust );
+roughnessFactor = 1.0;
+`,
+  [FIND_LOOK.primer]: /* glsl */ `
+float rBig = textureGrad( paintPattern, pUv * 0.13, pDx * 0.13, pDy * 0.13 ).b * 2.0 - 1.0;
+float rFine = textureGrad( paintPattern, pUv * 1.4, pDx * 1.4, pDy * 1.4 ).a * 2.0 - 1.0;
+// Grey primer, filler where the rust used to be
+diffuseColor.rgb = mix( vec3( 0.21, 0.22, 0.23 ), vec3( 0.36, 0.29, 0.21 ), smoothstep( 0.22, 0.32, rBig + 0.15 * rFine ) );
+diffuseColor.rgb *= 1.0 + 0.08 * rFine;
+`,
+  [FIND_LOOK.restored]: /* glsl */ `
+float rEdge = max( fwidth( vPaintPos.y ), 0.0015 );
+float rUp = smoothstep( -rEdge, rEdge, vPaintPos.y - 0.545 );
+float rLine = rUp * ( 1.0 - smoothstep( -rEdge, rEdge, vPaintPos.y - 0.57 ) );
+diffuseColor.rgb = mix( vec3( 0.74, 0.68, 0.53 ), diffuseColor.rgb, rUp );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.38, 0.08 ), rLine );
+paintSpecular = vec3( 0.05 ) + vec3( 0.4, 0.25, 0.06 ) * rLine;
+`,
 };
 
-const FINISH_PARAMS: Record<PaintFinish, { roughness: number; metalness: number; env: number } | null> = {
+const FINISH_PARAMS: Record<PaintLook, { roughness: number; metalness: number; env: number } | null> = {
   // Acrylic: gloss tuned per colour, see applyCarPaint
   [PAINT_FINISH.acrylic]: null,
   [PAINT_FINISH.metallic]: { roughness: 0.3, metalness: 0.45, env: 0.9 },
   [PAINT_FINISH.pearl]: { roughness: 0.28, metalness: 0.15, env: 0.8 },
   [PAINT_FINISH.roller]: { roughness: 0.85, metalness: 0, env: 0.35 },
+  [FIND_LOOK.dusty]: { roughness: 1, metalness: 0, env: 0.15 },
+  [FIND_LOOK.rusty]: { roughness: 0.9, metalness: 0, env: 0.3 },
+  [FIND_LOOK.primer]: { roughness: 0.92, metalness: 0, env: 0.3 },
+  [FIND_LOOK.restored]: { roughness: 0.26, metalness: 0.12, env: 0.8 },
 };
 
-function setFinish(mat: THREE.MeshStandardMaterial, finish: PaintFinish): void {
+function setFinish(mat: THREE.MeshStandardMaterial, finish: PaintLook): void {
   if (mat.userData.paintFinish === finish) return;
   mat.userData.paintFinish = finish;
   mat.customProgramCacheKey = () => `car-paint-${finish}`;
@@ -176,7 +216,7 @@ function setFinish(mat: THREE.MeshStandardMaterial, finish: PaintFinish): void {
 }
 
 /** Paint a material in place: colour, finish and the gloss that goes with them */
-export function applyCarPaint(mat: THREE.MeshStandardMaterial, color: THREE.Color, finish: PaintFinish): void {
+export function applyCarPaint(mat: THREE.MeshStandardMaterial, color: THREE.Color, finish: PaintLook): void {
   setFinish(mat, finish);
   mat.color.copy(color);
   const params = FINISH_PARAMS[finish];

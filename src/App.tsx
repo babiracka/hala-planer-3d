@@ -81,6 +81,8 @@ import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
+import { BarnHud } from './barn/BarnHud';
+import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
@@ -617,6 +619,7 @@ export function App() {
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for
+      delete dup.barn; // only one was found
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -863,6 +866,8 @@ export function App() {
   const handleRideCar = useCallback((carId: string) => {
     if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
       showToast('Poczekaj, aż połączysz się z pokojem');
+    } else if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+      showToast('To jeszcze wrak: najpierw odbudowa');
     } else if (ownRoundCar()) {
       showToast('Najpierw dokończ albo opuść rundę „Kameleona”');
     } else if (isOnRaisedLift(carId)) {
@@ -905,6 +910,10 @@ export function App() {
       );
       if (otherOccupant) {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
+        return false;
+      }
+      if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+        showToast('To jeszcze wrak: najpierw odbudowa w hali');
         return false;
       }
       if (isHandedOver(carId)) {
@@ -1716,7 +1725,7 @@ export function App() {
   ]);
 
   const nearbyCar = useMemo(
-    () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId) ?? null : null),
+    () => (nearbyCarId ? objects.find((o) => o.id === nearbyCarId && !isWreck(o)) ?? null : null),
     [nearbyCarId, objects]
   );
   useEffect(() => {
@@ -2210,6 +2219,18 @@ export function App() {
           editObjects={editObjects}
           onEnter={handleEnterCar}
           onGiveUp={giveUpCar}
+          showToast={showToast}
+        />
+        <BarnHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
+          editObjects={editObjects}
+          onTrailer={handleTrailerChange}
           showToast={showToast}
         />
         <BarHud
