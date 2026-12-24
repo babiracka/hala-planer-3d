@@ -126,15 +126,13 @@ import { F1LeaderboardHUD } from './components/ui/F1LeaderboardHUD';
 import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
-import { isOnSite } from './city/bounds';
-import { isPositionInsideHalina } from './utils/halina';
+import { parkAwayCarsAtHome } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
-import { POZNAN_RETURN_SPOTS } from './utils/poznanTravel';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
 import { sanitizeCarLights, sanitizePopups } from './utils/carLights';
@@ -183,20 +181,6 @@ interface SavedPayload {
   /** One height for all lifts in old saves; now 0, each lift has its own */
   liftHeight: number;
   objects: SceneObject[];
-}
-
-/** Cars left at Tor Poznań or in the city are back in the yard after a restart. The old hall is a home too */
-function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {
-  const atHome = (o: SceneObject) => isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z);
-  const taken = objects.filter(atHome);
-  return objects.map((o) => {
-    if (atHome(o)) return o;
-    const spot =
-      POZNAN_RETURN_SPOTS.find((s) => taken.every((t) => Math.hypot(t.x - s.x, t.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0];
-    const home = { ...o, x: spot.x, z: spot.z, y: undefined, rotationY: spot.rotY };
-    taken.push(home);
-    return home;
-  });
 }
 
 function loadSavedInitialState(): {
@@ -1562,8 +1546,8 @@ export function App() {
     if (resumeRoomSessionRef.current || mpConnectingRef.current || awaitingRoomLayoutRef.current) return null;
     const manager = mpManagerRef.current;
     const peer = mpLocalPeerIdRef.current;
-    if (!manager?.isInRoom() || !peer) return { peer: 'solo', peers: ['solo'], leader: true, solo: true };
-    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomLeader(), solo: false };
+    if (!manager?.isInRoom() || !peer) return { peer: 'solo', peers: ['solo'], leader: true, solo: true, hall: false };
+    return { peer, peers: mpPlayersRef.current.map((p) => p.peerId), leader: manager.isRoomLeader(), solo: false, hall: false };
   }, []);
 
   const handleMpLeaveRoom = useCallback(() => {
