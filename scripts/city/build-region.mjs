@@ -263,6 +263,20 @@ console.log(stats, `x ${Math.min(...Object.keys(rows))}..${Math.max(...Object.ke
     for (let i = 1, from = 0; i < l.length; i++) if (i === l.length - 1 || ends.has(String(l[i]))) { out.push(...simplify(l.slice(from, i + 1).flat(), 4).slice(2)); from = i; }
     return out;
   });
+  // A road that begins a few metres beside another one: that one goes through the point nearest to it, and it starts there
+  for (const l of roads) for (const last of [false, true]) {
+    const p = last ? l.slice(-2) : l.slice(0, 2);
+    if (roads.some((m) => m !== l && m.some((v, i) => i % 2 === 0 && v === p[0] && m[i + 1] === p[1]))) continue;
+    let best = { d: 40 };
+    for (const m of roads) if (m !== l) for (let i = 2; i < m.length; i += 2) {
+      const [ax, az, dx, dz] = [m[i - 2], m[i - 1], m[i] - m[i - 2], m[i + 1] - m[i - 1]], k = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1)));
+      const q = [Math.round(ax + k * dx), Math.round(az + k * dz)], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < best.d) best = { d, m, i, q };
+    }
+    if (!best.m) continue;
+    best.m.splice(best.i, 0, ...best.q);
+    if (last) l.push(...best.q); else l.unshift(...best.q);
+  }
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ roads }));
 }
 

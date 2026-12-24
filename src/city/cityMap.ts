@@ -2,9 +2,10 @@ import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
-import { CITY_BOUNDS, HOME_AREA, isInArea, TRASA, WORLD_AREAS, type WorldArea } from './bounds';
+import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
 import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
+import { F_LAST } from './mountainRoad';
 import { areaUrl, fetchRoad, type AreaIndex } from './mountains';
 
 /** The city on the minimap and the big map: outlines read from the same tiles the 3D city is built from */
@@ -71,14 +72,19 @@ function registerRegion(area: WorldArea): void {
   const road = () => {
     const mine: Array<() => void> = undo = [];
     if (!area.road) return;
-    loadIndex(dir).then(({ v }) => fetchRoad(area, v)).then(({ n, xz }) => {
+    loadIndex(dir).then(({ v }) => fetchRoad(area, v)).then(({ n, xz, flags }) => {
       if (undo !== mine) return;
-      const pts = Array.from({ length: n }, (_, i): MapPoint => [xz[i * 2], xz[i * 2 + 1]]);
-      mine.push(registerMapLayer({ id: `${id}-road`, features: { lines: [{ kind: 'road', width: 7, pts }] } }));
+      const lines: MapLine[] = [];
+      for (let i = 0, pts: MapPoint[] = []; i < n; i++) {
+        pts.push([xz[i * 2], xz[i * 2 + 1]]);
+        if (i === n - 1 || flags[i] & F_LAST) { lines.push({ kind: 'road', width: 7, pts }); pts = []; }
+      }
+      mine.push(registerMapLayer({ id: `${id}-road`, features: { lines } }));
     }).catch(() => window.setTimeout(() => { if (undo === mine) road(); }, 15_000));
   };
+  const long = area === TRASA || area === TRASA_SOWIE;
   const layer = () => registerMapTileLayer({
-    id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: area === TRASA ? 6 : 12, keep: area === TRASA ? 200 : undefined,
+    id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: long ? 6 : 12, keep: long ? 200 : undefined,
     load: (ix, iz) => { if (!undo) road(); return loadTile(ix, iz, dir); },
   });
   let unregister = layer();
@@ -92,12 +98,19 @@ function registerRegion(area: WorldArea): void {
   }, 10_000);
 }
 
-/** The road to Poznań: both carriageways in one small file, for the GPS and the zoomed-out map */
-async function loadTrasa(): Promise<MapPoint[][]> {
-  const { v } = await loadIndex(TRASA.dir);
-  const o = await fetch(areaUrl(TRASA.dir, `gps.json?${v}`)).then((r) => r.json() as Promise<{ there: number[]; back: number[] }>);
-  return [o.there, o.back].map((p) => Array.from({ length: p.length / 2 }, (_, i) => [p[i * 2], p[i * 2 + 1]] as const));
+/** What a region adds to the GPS and to the zoomed-out map, in one small file */
+async function loadGps<T>({ dir }: WorldArea): Promise<T> {
+  const { v } = await loadIndex(dir);
+  return fetch(areaUrl(dir, `gps.json?${v}`)).then((r) => r.json() as Promise<T>);
 }
+const pairs = (p: number[]): MapPoint[] => Array.from({ length: p.length / 2 }, (_, i) => [p[i * 2], p[i * 2 + 1]] as const);
+/** A road out of Wrocław: both carriageways, and streets on the way to it that are not in the overview */
+const loadTrasa = (area: WorldArea): Promise<{ lanes: MapPoint[][]; streets: MapLine[] }> =>
+  loadGps<{ there: number[]; back: number[]; city?: number[] }>(area).then((o) => (
+    { lanes: [o.there, o.back].map(pairs), streets: o.city ? [{ kind: 'road', width: 7, pts: pairs(o.city) }] : [] }));
+/** The roads over the passes and the streets between them; junctions share a point */
+const loadPasses = (): Promise<MapLine[]> =>
+  loadGps<{ roads: number[][] }>(SOWIE).then((o) => o.roads.map((p): MapLine => ({ kind: 'road', width: 7, pts: pairs(p) })));
 
 let registered = false;
 /** Nothing of the city is fetched before this: called on leaving the hall or on opening the big map */
@@ -108,10 +121,13 @@ export function registerCityMap(): void {
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
   WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
-    Promise.all([loadOverview(), loadTrasa()]).then(([features, trasa]) => {
+    Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE)]).then(([features, passes, poznan, sowie]) => {
+      const trasa = [...poznan.lanes, ...sowie.lanes];
+      const more = [...passes, ...poznan.streets, ...sowie.streets];
       registerMapLayer({ id: 'wroclaw-main', features });
       registerMapLayer({ id: 'trasa-main', features: { lines: trasa.map((pts): MapLine => ({ kind: 'road', width: 11, pts })) } });
-      setGpsRoads(features.lines ?? [], trasa);
+      registerMapLayer({ id: 'passes-main', features: { lines: more } });
+      setGpsRoads([...(features.lines ?? []), ...more], trasa);
     }).catch(() => window.setTimeout(overview, 15_000));
   };
   overview();

@@ -30,7 +30,8 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Inne regiony
 
-- `build-tiles.mjs --region poznan` lub `--region trasa`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli Wrocławia i Poznania w `public/city`.
+- `build-tiles.mjs --region poznan`, `trasa` lub `trasa-sowie`: opis w `scripts/city/regions.mjs`. Trasa wymaga gotowych kafli obu regionów, które łączy, i otwiera ich brzegowe kafle po drodze (zmienia ich `index.json`). Przebieg nowej trasy wyznacza `route-line.mjs`.
 - Po zmianie `src/city/poznanSite.ts` trzeba przebudować `public/city/poznan`.
-- Góry Sowie: `build-region.mjs`, a widok gór w oddali `far-terrain.mjs`.
+- Góry Sowie: `build-region.mjs` (drogi: `MOUNTAIN_ROADS` w `mountain-road.mjs`, odcinki rajdowe: `STAGES`), a widok gór w oddali `far-terrain.mjs`. Po zmianie dróg przebuduj też `trasa-sowie`.
+- Gdy Geofabrik lub GUGiK nie odpowiada: wyciąg jest też na download.openstreetmap.fr, a wysokości GUGiK robi z kafli Mapterhorn `heights-mapterhorn.py`.
 - Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).

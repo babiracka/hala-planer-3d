@@ -2,7 +2,7 @@
  * The way a region of regions.mjs runs along -> its *-line.json: the quickest one there and back on the map, in
  * decimetres, with the OSM ways it is made of.
  *
- *   node scripts/city/route-line.mjs map.v8 scripts/city/trasa-sowie-line.json 43,100 37046,34363
+ *   node scripts/city/route-line.mjs map.v8 scripts/city/trasa-sowie-line.json 28,301 37046,34363
  *
  * Both ends (hall coordinates) lie well inside the tiles of the regions it joins. Data © OpenStreetMap contributors, ODbL.
  */

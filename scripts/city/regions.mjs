@@ -52,12 +52,12 @@ function poznan() {
 const OPEN = 60, SEEN = 520;
 /** The road's own height reaches so far beyond it, and has faded into the terrain there (m) */
 const FLAT = 36, FADE = 72;
-/** `old`: folders of the regions at both ends; `ramp`: the 41 m between the heights of the two ends are spread between these X; `gps`: where the GPS needs a line of its own */
+/** `old`: folders of the regions at both ends; `ramp`: the 41 m between the heights of the two ends are spread between these X; `gps`: where the GPS needs a line of its own; `city`: from and to which points of overview.json it uses streets missing there */
 const WAYS = {
   // From the junction with the S8 on: its slip roads are not in the overview.json of Wrocław
   trasa: { line: 'trasa-line.json', old: ['', 'poznan'], ramp: [-24000, -151000], gps: (x) => x < -14_400 },
-  // From where the streets of Wrocław end to the roundabout in Pieszyce, where the roads of the mountains begin (gps.json there)
-  'trasa-sowie': { line: 'trasa-sowie-line.json', old: ['', 'sowie'], gps: (x, z) => !(x < -1400 && z < 7000) && x > -2100 && x < 36440 && (x > 500 || z > 7000) },
+  // From the last street that is joined to the others in the overview.json of Wrocław to the roundabout in Pieszyce, where the roads of the mountains begin (gps.json there)
+  'trasa-sowie': { line: 'trasa-sowie-line.json', old: ['', 'sowie'], gps: (x, z) => x > -2100 && x < 36440 && (x > 500 || z > 6765), city: [[-36, 394], [-3266, 5288]] },
 };
 const smooth = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
@@ -115,7 +115,7 @@ export function readRoute(file) {
   return [d.there, d.back].map(({ pts, ways }) => ({ pts: pts.map((v) => v / 10), ways: ways.flatMap(([id, n]) => new Array(n).fill(id)) }));
 }
 
-function along({ line, old: ends, ramp, gps }) {
+function along({ line, old: ends, ramp, gps, city }) {
   const old = oldGround(ends), lines = readRoute(line), mine = new Set();
   const levelAt = (x) => HALL_ZERO + (ramp ? POZNAN_LEVEL * Math.max(0, Math.min(1, (x - ramp[0]) / (ramp[1] - ramp[0]))) : 0);
   for (const { pts, ways } of lines) ways.forEach((id, i) => { if (!old.has(pts[i * 2], pts[i * 2 + 1]) || !old.has(pts[i * 2 + 2], pts[i * 2 + 3])) mine.add(id); });
@@ -151,14 +151,14 @@ function along({ line, old: ends, ramp, gps }) {
     }
     return best;
   };
-  /** Tiles at both ends the way passes on its last 1.5 km before the new ones */
+  /** Older tiles the way passes: some of them were only a view */
   const doors = () => {
     const set = new Set();
     for (const { pts } of lines) {
       const p = [];
       for (let i = 0; i + 3 < pts.length; i += 2) { const [ax, az, bx, bz] = pts.slice(i, i + 4), n = Math.ceil(Math.hypot(bx - ax, bz - az) / 10) || 1; for (let k = 0; k < n; k++) p.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]); }
-      p.forEach(([x, z], i) => {
-        if (!old.has(x, z) || ![-150, 150].some((d) => { for (let k = i; k !== i + d; k += Math.sign(d)) if (p[k] && !old.has(...p[k])) return true; return false; })) return;
+      p.forEach(([x, z]) => {
+        if (!old.has(x, z)) return;
         for (const a of [-20, 20]) for (const b of [-20, 20]) set.add(`${Math.floor((x + a) / T)}_${Math.floor((z + b) / T)}`);
       });
     }
@@ -171,7 +171,7 @@ function along({ line, old: ends, ramp, gps }) {
     return y.map((_, i) => { let s = 0, w = 0; for (let q = -n; q <= n; q++) { s += get(i + q) * k[q + n]; w += k[q + n]; } return s / w; });
   };
   return {
-    SITE_RECTS: [], isOnSite: () => false, finish(outDir) { writeGps(outDir, lines, gps); old.enter(doors()); return finish(outDir); },
+    SITE_RECTS: [], isOnSite: () => false, finish(outDir) { writeGps(outDir, lines, gps, city); old.enter(doors()); return finish(outDir); },
     bounds: { X_MIN: Math.min(...xs) * T, X_MAX: (Math.max(...xs) + 1) * T, Z_MIN: Math.min(...zs) * T, Z_MAX: (Math.max(...zs) + 1) * T },
     skip: (x, z) => !inTrasa(x, z) && !inTrasa(x - 1, z) && !inTrasa(x, z - 1) && !inTrasa(x - 1, z - 1),
     fine: (raw) => { const f = at(raw); return (x, z) => { if (!inTrasa(x, z)) return 0; const h = f(x, z); return Number.isNaN(h) ? 0 : h; }; },
@@ -302,23 +302,19 @@ function along({ line, old: ends, ramp, gps }) {
 }
 
 /** What the GPS follows (gps.json): both carriageways outside the older tiles, whole metres, 3 m tolerance */
-function writeGps(outDir, lines, wanted) {
+function writeGps(outDir, lines, wanted, city) {
   const thin = (p, a, b, out) => {
     let far = 0, at = -1;
     const [ax, az] = p[a], [bx, bz] = p[b], l = Math.hypot(bx - ax, bz - az) || 1;
     for (let i = a + 1; i < b; i++) { const d = Math.abs((p[i][0] - ax) * (bz - az) - (p[i][1] - az) * (bx - ax)) / l; if (d > far) { far = d; at = i; } }
     if (far > 3) { thin(p, a, at, out); thin(p, at, b, out); } else out.push(p[b]);
   };
-  const out = lines.map(({ pts }) => {
-    const p = [];
-    for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
-    const kept = p.filter(([x, z]) => wanted(x, z));
-    const r = [kept[0]];
-    thin(kept, 0, kept.length - 1, r);
-    return r.flat().map(Math.round);
-  });
+  const line = (kept) => { const r = [kept[0]]; thin(kept, 0, kept.length - 1, r); return r.flat().map(Math.round); };
+  const all = lines.map(({ pts }) => Array.from({ length: pts.length / 2 }, (_, i) => [pts[i * 2], pts[i * 2 + 1]]));
+  const [there, back] = all.map((p) => line(p.filter(([x, z]) => wanted(x, z))));
+  const streets = city && line(all[0].slice(...city.map(([x, z], k) => k + all[0].findIndex((p) => Math.round(p[0]) === x && Math.round(p[1]) === z))));
   fs.rmSync(path.join(outDir, 'overview.json')); // gps.json is all the maps need
-  fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there: out[0], back: out[1] }));
+  fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
 const REGIONS = { poznan, trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
