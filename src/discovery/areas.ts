@@ -2,7 +2,7 @@
  * The areas the map is discovered by (areas.json comes from scripts/city/build-districts.mjs). Painting order: where
  * two overlap the later one wins. Progress is stored by `id`, so new regions can be added without touching it.
  */
-import { POZNAN, SOWIE, type WorldArea } from '../city/bounds';
+import { POZNAN, type WorldArea } from '../city/bounds';
 import data from './areas.json';
 
 export interface DiscoveryArea {
@@ -17,10 +17,20 @@ export interface DiscoveryArea {
 }
 
 /** Away from the districts around the hall: a whole region */
-const whole = (id: string, name: string, a: WorldArea) => ({
+const whole = (id: string, name: string, a: Pick<WorldArea, 'X_MIN' | 'X_MAX' | 'Z_MIN' | 'Z_MAX'>) => ({
   id, name, parts: [[[a.X_MIN, a.Z_MIN, a.X_MAX, a.Z_MIN, a.X_MAX, a.Z_MAX, a.X_MIN, a.Z_MAX]]],
 });
-const AWAY = [whole('gory-sowie/przelecz-walimska', 'Przełęcz Walimska', SOWIE), whole('poznan/tor', 'Tor Poznań', POZNAN)];
+const box = (X_MIN: number, X_MAX: number, Z_MIN: number, Z_MAX: number) => ({ X_MIN, X_MAX, Z_MIN, Z_MAX });
+const AWAY = [
+  whole('gory-sowie/przelecz-walimska', 'Przełęcz Walimska', box(35500, 43000, 34500, 44000)),
+  whole('gory-sowie/pieszyce-bielawa', 'Pieszyce i Bielawa', box(35500, 43000, 24000, 34500)),
+  whole('gory-sowie/przelecz-jugowska', 'Przełęcz Jugowska', box(39500, 45500, 34500, 38500)),
+  whole('gory-sowie/przelecz-sokola', 'Przełęcz Sokola', box(41000, 45500, 38500, 44000)),
+  whole('gory-sowie/jugow', 'Jugów', box(45500, 53500, 34500, 44000)),
+  whole('gory-sowie/przelecz-woliborska', 'Przełęcz Woliborska', box(43000, 51000, 24000, 34500)),
+  whole('gory-sowie/przelecz-srebrna', 'Przełęcz Srebrna', box(51000, 53500, 24000, 34500)),
+  whole('poznan/tor', 'Tor Poznań', POZNAN),
+];
 /** areas.json still has the circuit where it stood before, until the districts are built again */
 const HOME = (data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>).filter((a) => AWAY.every((b) => b.id !== a.id));
 

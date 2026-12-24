@@ -9,7 +9,7 @@ import { getCityMaterials } from './cityMaterials';
 import { decodeFar } from './farTerrain';
 import { createFarTerrain, type FarTerrainMesh } from './farTerrainMesh';
 import { mountainView } from './mountainView';
-import { F_SETTS, F_VILLAGE, roadPiece, roadRails, type MountainRoad } from './mountainRoad';
+import { F_LAST, F_SETTS, F_VILLAGE, roadPiece, roadRails, type MountainRoad } from './mountainRoad';
 import { areaUrl, CLOSED_HALF, getMountains, type MountainRegion } from './mountains';
 import { LAYER, MESH_STEP, PLAIN, UV_STEP } from './tileMesh';
 
@@ -37,8 +37,10 @@ interface Piece { group: THREE.Group; dispose: () => void }
 function spansOf(r: MountainRoad): Span[] {
   const out: Span[] = [];
   for (let from = 0; from < r.n - 1;) {
+    // The next section belongs to another road
+    if (r.flags[from] & F_LAST) { from++; continue; }
     let to = from + 1;
-    while (to < r.n - 1 && to - from < PIECE && ((r.flags[to] ^ r.flags[from]) & F_SETTS) === 0) to++;
+    while (to < r.n - 1 && to - from < PIECE && !(r.flags[to] & F_LAST) && ((r.flags[to] ^ r.flags[from]) & F_SETTS) === 0) to++;
     const mid = (from + to) >> 1;
     let far = 0;
     for (let i = from; i <= to; i++) far = Math.max(far, Math.hypot(r.xz[i * 2] - r.xz[mid * 2], r.xz[i * 2 + 1] - r.xz[mid * 2 + 1]));
@@ -139,7 +141,7 @@ function railGeometry(region: MountainRegion, { from, to }: Span, origin: THREE.
           q.add(at(k, y + h0, o0), at(k, y + h1, o1), at(k + 1, y1 + h1, o1), at(k + 1, y1 + h0, o0), STEEL);
         }
       }
-      if (i < to || i === road.n - 1) {
+      if (i < to || i === road.n - 1 || road.flags[i] & F_LAST) {
         const [a, b, c, d] = [[-0.13, -0.05], [-0.01, -0.05], [-0.01, 0.05], [-0.13, 0.05]];
         for (const [m, n] of [[a, b], [b, c], [c, d], [d, a]]) q.add(at(k, y + 0.7, m[0], m[1]), at(k, y - 0.6, m[0], m[1]), at(k, y - 0.6, n[0], n[1]), at(k, y + 0.7, n[0], n[1]), POST);
       }

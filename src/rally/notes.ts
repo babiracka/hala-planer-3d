@@ -1,4 +1,5 @@
 import type { MountainRoad } from '../city/mountainRoad.ts';
+import type { RacePoint } from '../race/types.ts';
 
 /**
  * Pace notes worked out from the axis of a mountain road (a cross-section every ~3 m): bends with a grade from 1
@@ -48,6 +49,17 @@ export function sectionAt(road: MountainRoad, way: number): number {
     else hi = mid;
   }
   return lo;
+}
+
+/** The section closest to a point, and how far it is */
+export function nearestOn({ xz }: MountainRoad, p: RacePoint, from = 0, to = xz.length / 2 - 1): { i: number; d: number } {
+  let best = Infinity;
+  let at = from;
+  for (let i = from; i <= to; i++) {
+    const d = (xz[i * 2] - p.x) ** 2 + (xz[i * 2 + 1] - p.z) ** 2;
+    if (d < best) { best = d; at = i; }
+  }
+  return { i: at, d: Math.sqrt(best) };
 }
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
