@@ -53,6 +53,13 @@ export interface ContactCar {
 }
 
 const WALL_BOUNCE = 0.35;
+/** Part of `bounce` that survives: bodywork crumples, it is no spring */
+const SPRING = 0.5;
+/** Speed along the obstacle lost in a crash: per m/s of impact, and at most */
+const CRUMPLE = 0.025;
+const MAX_CRUMPLE = 0.4;
+/** Slower impacts are leaning and scraping, not crashes (m/s) */
+const CRUMPLE_FROM = 1.5;
 /** Left between the car and the obstacle, so that a car leaning on a wall does not count as stuck in it (m) */
 const GAP = 0.002;
 /** Coulomb friction of bodywork: speed lost along the obstacle per speed taken by it */
@@ -61,6 +68,8 @@ const SCRAPE = 0.1;
 const TURN_MAX_PEN = 0.15;
 const MAX_TURN = 0.06;
 const MAX_SPIN = 2.8;
+/** Part of the turning blow left after the tyres and the bodywork had theirs */
+const SPIN_KEPT = 0.75;
 /** Sides closer to parallel than this (sine) touch along their whole length */
 const FLAT = 0.06;
 
@@ -179,13 +188,14 @@ export function resolveContact(car: ContactCar, c: CarContact, width: number, le
   const vn = vx * nx + vz * nz + car.yawRate * lever;
   if (vn >= 0) return;
   // Leaning on a wall is no bounce, and a big crash eats most of its energy
-  const bounce = (c.bounce * Math.max(0, Math.min(1, (-vn - 0.5) / 1.5))) / (1 - vn / 40);
+  const bounce = (SPRING * c.bounce * Math.max(0, Math.min(1, (-vn - 0.5) / 1.5))) / (1 - vn / 40);
   const j = -(1 + bounce) * vn * inv * c.share;
   const vt = vz * nx - vx * nz;
-  const scrape = Math.max(-SCRAPE * j, Math.min(SCRAPE * j, vt));
+  const crumple = vt * Math.min(MAX_CRUMPLE, Math.max(0, -vn - CRUMPLE_FROM) * CRUMPLE) * c.hardness * c.share;
+  const scrape = crumple + Math.max(-SCRAPE * j, Math.min(SCRAPE * j, vt - crumple));
   car.vx += nx * j + nz * scrape;
   car.vz += nz * j - nx * scrape;
-  car.yawRate = Math.max(-MAX_SPIN, Math.min(MAX_SPIN, car.yawRate + turn * j));
+  car.yawRate = Math.max(-MAX_SPIN, Math.min(MAX_SPIN, car.yawRate + turn * j * SPIN_KEPT));
   const s = Math.sin(car.rotY);
   const k = Math.cos(car.rotY);
   car.vFwd = car.vx * s + car.vz * k;
