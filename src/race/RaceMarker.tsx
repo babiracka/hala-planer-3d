@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getGroundY } from '../utils/geometry';
-import { GATE_RADIUS, nextTarget, STAGE_RADIUS, targetCount } from './engine';
+import { GATE_RADIUS, isRally, nextTarget, STAGE_RADIUS, targetCount } from './engine';
 import { useRace, type RaceStore } from './RaceStore';
 
 /** Half of a line across a mountain road (m) */
@@ -20,7 +20,7 @@ export function RaceMarker({ store, peerId, carId }: { store: RaceStore; peerId:
   const finish = !staging && me.passed + 1 === targetCount(route);
   const target = staging ? route.points[0] : me.dragFinish ?? nextTarget(route, me.passed);
   const [a, b] = route.points;
-  if (route.mode === 'rally') {
+  if (isRally(route)) {
     // The road shows the way: only lines at both ends, and the gate that was missed by leaving the road
     if (!finish && !staging && me.passed > 0) return null;
     const [from, to] = finish ? route.points.slice(-2) : [a, b];

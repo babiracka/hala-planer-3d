@@ -92,6 +92,7 @@ import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { useSoloRace } from './race/soloRace';
+import { sayNoMap, StageEnv, useBlindDriver } from './rally/crew';
 import { RallyHud } from './rally/RallyHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
@@ -1736,8 +1737,12 @@ export function App() {
     },
   } : solo.room;
   const racerId = raceRoom?.localId ?? mpLocalPeerId;
-  const openMap = useCallback(() => setMapOpen(true), []);
+  const blind = useBlindDriver(raceStore, racerId);
+  useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
+  const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
+  const openMap = useCallback(() => showMap(true), [showMap]);
   const openRaceMap = () => {
+    if (blind) return sayNoMap();
     setMpOpen(false);
     setMapOpen('race');
   };
@@ -1986,6 +1991,7 @@ export function App() {
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
         )}
+        {raceRoom && <StageEnv room={raceRoom} />}
         {raceRoom && !mapOpen && !workshopOpen && cameraMode === 'walkthrough' && !photoActive && (
           <RallyHud room={raceRoom} seatedCarId={seatedCarId} />
         )}
@@ -2027,10 +2033,10 @@ export function App() {
 
         <GameMap
           raceRoom={raceRoom}
-          showMinimap={cameraMode === 'walkthrough'}
+          showMinimap={cameraMode === 'walkthrough' && !blind}
           isMobile={isMobile}
           open={!!mapOpen}
-          onOpenChange={setMapOpen}
+          onOpenChange={showMap}
           editRace={mapOpen === 'race'}
           objects={objects}
           players={mpPlayers}

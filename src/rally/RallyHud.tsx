@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Undo2, Volume2, VolumeX } from 'lucide-react';
 import { showCityNotice } from '../city/cityNotice';
-import { driverStart, RECOVERY_MS } from '../race/engine';
+import { driverStart, isRally, RECOVERY_MS } from '../race/engine';
 import { useRace, type RaceRoom } from '../race/RaceStore';
 import type { RaceDriver, RaceState } from '../race/types';
 import { teleportBlock } from '../travel/teleport';
@@ -19,6 +19,8 @@ const TICK_MS = 100;
 const LEAD_S = 5.5;
 const LEAD = [70, 230] as const;
 const SHOWN = 4;
+/** A friend reading them needs to look further ahead */
+const SHOWN_PILOT = 6;
 const SPLIT_SHOWN_MS = 6000;
 /** Off the axis (m) or standing (m/s) for this long: offer the way back to the road */
 const OFF_ROAD = 7;
@@ -30,7 +32,7 @@ interface Props { room: RaceRoom; seatedCarId: string | null }
 /** Everything on screen during a stage besides the standings: pace notes, split times, the way back to the road */
 export const RallyHud: React.FC<Props> = ({ room, seatedCarId }) => {
   const { state } = useRace(room.store);
-  const me = state?.route.mode === 'rally' ? state.drivers.find((d) => d.carId === seatedCarId) : undefined;
+  const me = state && isRally(state.route) ? state.drivers.find((d) => d.carId === seatedCarId) : undefined;
   useNewRecord(state, me, room.localId);
   if (!state || !me || state.phase === 'lobby' || (me.status !== 'joined' && me.status !== 'racing')) return null;
   return <Stage key={state.id} room={room} state={state} me={me} />;
@@ -39,17 +41,19 @@ export const RallyHud: React.FC<Props> = ({ room, seatedCarId }) => {
 function useNewRecord(state: RaceState | null, me: RaceDriver | undefined, localId: string): void {
   const saved = useRef('');
   useEffect(() => {
-    if (!state || me?.peerId !== localId || me.status !== 'finished' || saved.current === state.id) return;
+    if (!state || !me || (me.peerId !== localId && me.coDriver?.peerId !== localId) || me.status !== 'finished' || saved.current === state.id) return;
     saved.current = state.id;
-    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord odcinka: ${formatLapTime(me.timeMs ?? 0)}`);
+    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : 'odcinka'}: ${formatLapTime(me.timeMs ?? 0)}`);
   }, [state, me, localId]);
 }
 
-interface View { notes: Note[]; to: number; lost: boolean }
+interface View { notes: Note[]; to: number; lost: boolean; call: string }
 
 const Stage: React.FC<{ room: RaceRoom; state: RaceState; me: RaceDriver }> = ({ room, state, me }) => {
   const { route } = state;
   const driving = me.peerId === room.localId;
+  const pilot = route.mode === 'pilot';
+  const reading = me.coDriver?.peerId === room.localId;
   const live = useRef({ room, state, me });
   live.current = { room, state, me };
   const [view, setView] = useState<View | null>(null);
@@ -85,12 +89,12 @@ const Stage: React.FC<{ room: RaceRoom; state: RaceState; me: RaceDriver }> = ({
       const lead = Math.max(LEAD[0], Math.min(LEAD[1], speed * LEAD_S));
       if (next < notes.length && notes[next].at - way < lead) {
         const call = callFrom(notes, next);
-        say(call.text);
+        if (s.route.mode !== 'pilot') say(call.text);
         next += call.count;
       }
       const first = notes.findIndex((n) => n.end > way);
-      const ahead = first < 0 ? [] : notes.slice(first, first + SHOWN);
-      setView({ notes: ahead, to: ahead.length ? Math.max(0, ahead[0].at - way) : Math.max(0, stage.path.length - way), lost: now - fineAt > LOST_MS });
+      const ahead = first < 0 ? [] : notes.slice(first, first + (s.route.mode === 'pilot' ? SHOWN_PILOT : SHOWN));
+      setView({ notes: ahead, to: ahead.length ? Math.max(0, ahead[0].at - way) : Math.max(0, stage.path.length - way), lost: now - fineAt > LOST_MS, call: first < 0 ? 'meta' : callFrom(notes, first).text });
     }, TICK_MS);
     return () => {
       window.clearInterval(timer);
@@ -117,13 +121,14 @@ const Stage: React.FC<{ room: RaceRoom; state: RaceState; me: RaceDriver }> = ({
 
   return (
     <div className="rally-hud">
-      {view && <Notes view={view} />}
+      {view && (!pilot || reading) && <Notes view={view} />}
+      {view && reading && <p className="rally-read"><small>Czytaj</small> {view.call}</p>}
       <SplitTime state={state} me={me} record={record} />
-      <button type="button" className="rally-voice" disabled={voice === 'none'}
+      {!pilot && <button type="button" className="rally-voice" disabled={voice === 'none'}
         title={voice === 'none' ? 'Przeglądarka nie ma polskiego głosu: patrz na ikony' : voice === 'on' ? 'Wyłącz głos pilota' : 'Włącz głos pilota'}
         onClick={(e) => { e.currentTarget.blur(); toggleVoice(); }}>
         {voice === 'on' ? <Volume2 size={15} /> : <VolumeX size={15} />}
-      </button>
+      </button>}
       {lost && (
         <button type="button" className="rally-back" onClick={(e) => { e.currentTarget.blur(); goBack(); }}>
           <Undo2 size={15} /> Wróć na drogę (+{RECOVERY_MS / 1000} s) <kbd>Y</kbd>

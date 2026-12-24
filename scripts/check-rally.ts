@@ -59,3 +59,25 @@ test('rally: staggered starts, splits, a jump start and a recovery cost time', (
   assert.ok(Math.abs(b.timeMs! - (40_000 + 2000 + EARLY_MS + RECOVERY_MS)) < 200, String(b.timeMs));
   assert.equal(host.snapshot()!.phase, 'finished');
 });
+
+test('pilot: a crew needs somebody with the notes, from the start to the end', () => {
+  const p = (x: number) => ({ x, z: 0 });
+  const route: RaceRoute = { name: 'OS', mode: 'pilot', laps: 1, hour: 23, points: [p(0), p(60), p(200), p(400)] };
+  const driver = { peerId: 'a', nickname: 'a', carId: 'car' };
+  const mate = { peerId: 'b', nickname: 'b', carId: null, ride: { carId: 'car', seat: 1 } };
+  const host = new RaceHost();
+  assert.equal(host.action('a', true, { type: 'create', route }, [driver], 0), null);
+  const { id } = host.snapshot()!;
+  host.sample('a', 'car', p(-5), 0, 0, 0);
+  host.action('a', true, { type: 'join', id }, [driver], 0);
+  const me = () => { const s = host.snapshot()!; assert.ok(readRaceState(s)); assert.equal(s.route.hour, 23); return s.drivers[0]; };
+  assert.equal(me().ready, false);
+  host.tick([driver, mate], 0);
+  assert.deepEqual([me().ready, me().coDriver?.peerId], [true, 'b']);
+  assert.equal(host.action('a', true, { type: 'start', id }, [driver, mate], 0), null);
+  host.sample('a', 'car', p(-5), 0, 3100, 0);
+  host.tick([driver, mate], 3100);
+  assert.equal(me().status, 'racing');
+  host.tick([driver, { ...mate, ride: null }], 3200);
+  assert.equal(me().status, 'dnf');
+});

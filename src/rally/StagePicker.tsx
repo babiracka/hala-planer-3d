@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight, Moon } from 'lucide-react';
 import type { MountainRoad } from '../city/mountainRoad';
 import type { RaceRoom } from '../race/RaceStore';
 import type { RaceRoute } from '../race/types';
@@ -10,45 +10,53 @@ import { getRecord } from './records';
 import { driveToStart, loadStageRoad } from './stageRoad';
 import { STAGES, stageRoute } from './stages';
 
+/** Dark in every season */
+const NIGHT = 23;
 const km = (s: { from: number; to: number }) => ((s.to - s.from) / 1000).toFixed(1).replace('.', ',') + ' km';
 
 /** Which stage of the mountain road, and which way */
-export const StagePicker: React.FC<{ route: RaceRoute | null; onPick: (route: RaceRoute) => void }> = ({ route, onPick }) => {
+export const StagePicker: React.FC<{ mode: RaceRoute['mode']; route: RaceRoute | null; onPick: (route: RaceRoute) => void }> = ({ mode, route, onPick }) => {
   const [road, setRoad] = useState<MountainRoad | null>(null);
   const [failed, setFailed] = useState(false);
-  const [{ stage, back }, setChoice] = useState({ stage: STAGES[0], back: false });
+  const pilot = mode === 'pilot';
+  const [choice, setChoice] = useState({ stage: STAGES[0], back: false, night: pilot });
+  const { stage, back, night } = choice;
+  const routeOf = (r: MountainRoad, c: typeof choice): RaceRoute => ({ ...stageRoute(r, c.stage, c.back), mode, ...(c.night && { hour: NIGHT }) });
 
   useEffect(() => {
     let gone = false;
     loadStageRoad().then((r) => {
       if (gone) return;
       setRoad(r);
-      onPick(stageRoute(r, STAGES[0], false));
+      onPick(routeOf(r, choice));
     }).catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; };
     // Once: `onPick` is a new function on every render of the map
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const choose = (next: { stage: typeof stage; back: boolean }) => {
+  const choose = (patch: Partial<typeof choice>) => {
+    const next = { ...choice, ...patch };
     setChoice(next);
-    if (road) onPick(stageRoute(road, next.stage, next.back));
+    if (road) onPick(routeOf(road, next));
   };
   const record = route && getRecord(route);
   return (
     <>
       <div className="rally-stages">
         {STAGES.map((s) => (
-          <button key={s.id} aria-pressed={s === stage} disabled={!road} onClick={() => choose({ stage: s, back })}>
+          <button key={s.id} aria-pressed={s === stage} disabled={!road} onClick={() => choose({ stage: s })}>
             <span>{back ? s.back : s.name}</span><small>{km(s)}</small>
           </button>
         ))}
       </div>
       <div className="race-row">
-        <button disabled={!road} onClick={() => choose({ stage, back: !back })}><ArrowLeftRight size={14} /> W drugą stronę</button>
+        <button disabled={!road} onClick={() => choose({ back: !back })}><ArrowLeftRight size={14} /> W drugą stronę</button>
+        <button disabled={!road} aria-pressed={night} onClick={() => choose({ night: !night })}><Moon size={14} /> Nocą</button>
         <span className="race-name">{record ? `Twój rekord: ${formatLapTime(record.ms)}` : 'Brak rekordu'}</span>
       </div>
       <p>{failed ? 'Nie udało się wczytać drogi. Otwórz mapę jeszcze raz.'
+        : pilot ? 'Jazda we dwóch, najlepiej nocą. Kierowca nie ma mapy ani notatek, pasażer widzi je i dyktuje głosem. Wynik jest wspólny. Potrzebny pokój ze znajomym.'
         : 'Odcinek w Górach Sowich na czas. Pilot czyta zakręty: 1 to najciaśniejszy, 6 prawie prosta.'}</p>
     </>
   );

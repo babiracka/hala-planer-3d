@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronUp, Flag, Undo2 } from 'lucide-react';
-import { GATE_RADIUS, nextTarget, normalizeRoute, splitGates, stageRadius } from './engine';
+import { GATE_RADIUS, isRally, nextTarget, normalizeRoute, splitGates, stageRadius } from './engine';
 import { StagePicker } from '../rally/StagePicker';
 import { stageLine } from '../rally/stageRoad';
 import { isInMountains } from '../city/bounds';
@@ -115,7 +115,7 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
   const [editing, setEditing] = useState(editRace);
   const { mode, points, laps, name } = draft;
   const drag = mode === 'drag';
-  const rally = mode === 'rally';
+  const rally = isRally(draft);
   const loop = mode === 'circuit';
   const normalized = normalizeRoute(draft);
   const full = rally || points.length >= (drag ? 2 : 32);
@@ -134,14 +134,14 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
   });
   const load = (route: RaceRoute) => {
     setDraft(route);
-    if (route.mode === 'rally') fit(route.points);
+    if (isRally(route)) fit(route.points);
     else center(route.points[0]);
   };
   if (state) return (
     <aside className="race-card race-map race-active">
       <RacePanel key={state.id + state.phase} race={state} room={room} onClose={onClose} />
       <button onClick={() => center(state.route.points[0])}>Pokaż start</button>
-      {state.route.mode !== 'rally' && <Library route={state.route} />}
+      {!isRally(state.route) && <Library route={state.route} />}
     </aside>
   );
   if (!room.isHost) return null;
@@ -164,9 +164,9 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
       <div className="race-row">
         {(Object.keys(modeNames) as RaceRoute['mode'][]).map((m) =>
           <button key={m} aria-pressed={mode === m} disabled={m === 'drag' && !rally && points.length > 2}
-            onClick={() => m !== mode && setDraft({ ...((m === 'rally' || rally) ? empty : draft), mode: m, laps: m === 'circuit' ? 3 : 1 })}>{modeNames[m]}</button>)}
+            onClick={() => m !== mode && setDraft({ ...((isRally({ mode: m }) || rally) ? empty : draft), mode: m, laps: m === 'circuit' ? 3 : 1 })}>{modeNames[m]}</button>)}
       </div>
-      {rally ? <StagePicker route={normalized} onPick={load} /> : <><div className="race-row">
+      {rally ? <StagePicker key={mode} mode={mode} route={normalized} onPick={load} /> : <><div className="race-row">
         <input aria-label="Nazwa trasy" placeholder="Nazwa trasy" maxLength={48} value={name}
           onFocus={(e) => e.target.select()} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         {loop && <select aria-label="Liczba okrążeń" value={laps}
@@ -190,7 +190,7 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
         </>}
       </div></>}
       <div className="race-row">
-        <button className="race-cta" disabled={!normalized}
+        <button className="race-cta" disabled={!normalized || (mode === 'pilot' && room.solo)}
           onClick={() => normalized && room.send({ type: 'create', route: normalized })}>{room.solo ? 'Jadę' : 'Zaproś pokój'}</button>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -204,7 +204,7 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
   const { points, mode } = overlay.route;
   if (!points.length) return;
   // The road itself instead of straight lines across its bends, and only the gates one is timed at
-  const rally = mode === 'rally';
+  const rally = isRally(overlay.route);
   const timed = rally ? [0, ...splitGates(overlay.route), points.length - 1] : null;
   ctx.save();
   ctx.beginPath();
