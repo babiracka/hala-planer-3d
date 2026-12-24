@@ -4,7 +4,7 @@ import type { MountainRoad } from '../city/mountainRoad';
 import type { RacePoint, RaceRoute } from '../race/types';
 import { requestTripTo } from '../travel/regionTrip';
 import { requestTeleport } from '../travel/teleport';
-import { buildNotes, stagePath, type Note, type StagePath } from './notes';
+import { buildNotes, nearestOn, stagePath, type Note, type StagePath } from './notes';
 
 /** What a stage needs from the road itself, on the side of the game (the referee knows only gates) */
 export interface StageRoad { road: MountainRoad; path: StagePath; notes: Note[] }
@@ -18,16 +18,6 @@ export function loadStageRoad(): Promise<MountainRoad> {
   fetched ??= fetch(areaUrl(SOWIE.dir, 'index.json')).then((r) => r.json() as Promise<AreaIndex>)
     .then(({ v }) => fetchRoad(SOWIE, v)).then((r) => (far = r)).catch((e) => { fetched = null; throw e; });
   return fetched;
-}
-
-export function nearestOn({ xz }: MountainRoad, p: RacePoint, from = 0, to = xz.length / 2 - 1): { i: number; d: number } {
-  let best = Infinity;
-  let at = from;
-  for (let i = from; i <= to; i++) {
-    const d = (xz[i * 2] - p.x) ** 2 + (xz[i * 2 + 1] - p.z) ** 2;
-    if (d < best) { best = d; at = i; }
-  }
-  return { i: at, d: Math.sqrt(best) };
 }
 
 let line: { road: MountainRoad; first: RacePoint; points: RacePoint[] } | null = null;
@@ -61,9 +51,12 @@ export function stageRoadOf(route: RaceRoute): StageRoad | null {
   return known.stage;
 }
 
+/** Sections of the same road that every stage has beyond its lines */
+const ROOM = 35;
 /** Metres driven from the start line (negative behind it) and from the axis of the road */
 export function placeOnStage({ road, path }: StageRoad, p: RacePoint): { way: number; off: number } {
-  const { i, d } = nearestOn(road, p);
+  // Not the whole road: another stretch of it may pass close by. Some way beyond both lines, for the queue
+  const { i, d } = nearestOn(road, p, Math.max(0, Math.min(path.from, path.to) - ROOM), Math.min(road.n - 1, Math.max(path.from, path.to) + ROOM));
   const along = (p.x - road.xz[i * 2]) * road.dir[i * 2] + (p.z - road.xz[i * 2 + 1]) * road.dir[i * 2 + 1];
   return { way: path.step * (road.way[i] + along - road.way[path.from]), off: d };
 }

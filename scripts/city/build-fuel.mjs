@@ -15,10 +15,13 @@ import path from 'node:path';
 import { areaAt, WORLD_AREAS } from '../../src/city/bounds.ts';
 import { HALL_LAT, HALL_LON, lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
+import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, roofsNear, root, useRegions } from './street-tiles.mjs';
 
-useRegions('poznan/', 'trasa/');
+useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/');
+/** The mountain roads are not in the tiles */
+const strips = (() => { const b = fs.readFileSync(path.join(root, 'public/city/sowie/road.bin')); return new RoadIndex(decodeRoad(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))); })();
 const lists = new Map();
 /** On a tile one can drive on: those missing from their region's list are only a view */
 const open = (x, z) => {
@@ -74,9 +77,10 @@ const ROOF = grid(-4, 4, -4.2, 4.2, 1);
 const SIGN = grid(-1, 1, -0.4, 0.4, 0.5);
 
 /** Nothing at all may be where something solid goes up */
-const clear = (x, z, y, under) => open(x, z) && !blockedAt(x, z, y, 5, false, under) && !postNear(x, z, 0.5) && Math.abs(groundAt(x, z) - y) < 0.4;
+const clear = (x, z, y, under) => open(x, z) && strips.locate(x, z).i < 0 && !blockedAt(x, z, y, 5, false, under) && !postNear(x, z, 0.5) && Math.abs(groundAt(x, z) - y) < 0.4;
 /** Where cars stand, the station's own drive may run, but no public street */
 const drivable = (x, z, y, under) => {
+  if (strips.locate(x, z).i >= 0) return false;
   const what = blockedAt(x, z, y, 5, false, under);
   if (what && what !== 'street') return false;
   return !postNear(x, z, 0.3) && Math.abs(groundAt(x, z) - y) < 0.6 && !linesAt(x, z, 0.3).some((l) => l.s.kind >= LINE.living || l.s.deck);

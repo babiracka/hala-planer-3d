@@ -85,7 +85,7 @@
 .rally-read small { margin-right: 6px; font-weight: 600; color: #7dd3fc; }
 .rally-up { color: #4ade80; }
 .rally-down { color: #fb7185; }
-.rally-stages { display: grid; gap: 5px; }
+.rally-stages { display: grid; gap: 5px; max-height: min(230px, 34vh); overflow-y: auto; }
 .race-card .rally-stages button { justify-content: space-between; }
 .rally-stages small { color: #94a3b8; }
 .rally-service {

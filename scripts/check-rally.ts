@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { decodeRoad } from '../src/city/mountainRoad.ts';
+import { decodeRoad, F_LAST } from '../src/city/mountainRoad.ts';
 import { EARLY_MS, normalizeRoute, RaceHost, readRaceState, RECOVERY_MS, STAGGER_MS, totalMs } from '../src/race/engine.ts';
 import type { RaceRoute } from '../src/race/types.ts';
 import { buildNotes, callFrom, sectionAt, stagePath } from '../src/rally/notes.ts';
-import { stageRoute, STAGES } from '../src/rally/stages.ts';
+import { stageRoute, STAGES, stageWays } from '../src/rally/stages.ts';
 
 const file = readFileSync(new URL('../public/city/sowie/road.bin', import.meta.url));
 const road = decodeRoad(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
@@ -14,7 +14,8 @@ const road = decodeRoad(file.buffer.slice(file.byteOffset, file.byteOffset + fil
 test('every stage is a valid route and has notes that mirror on the way back', () => {
   for (const stage of STAGES) {
     for (const back of [false, true]) assert.ok(normalizeRoute(stageRoute(road, stage, back)), stage.id);
-    const [a, b] = [sectionAt(road, stage.from), sectionAt(road, stage.to)];
+    const [a, b] = stageWays(road, stage).map((way) => sectionAt(road, way));
+    for (let i = Math.min(a, b) - 35; i < Math.max(a, b) + 35; i++) assert.ok(i >= 0 && !(road.flags[i] & F_LAST), `${stage.id}: one road, with room beyond both lines`);
     const there = buildNotes(road, stagePath(road, a, b)).filter((n) => n.dir);
     const back = buildNotes(road, stagePath(road, b, a)).filter((n) => n.dir);
     assert.equal(there.length, back.length);

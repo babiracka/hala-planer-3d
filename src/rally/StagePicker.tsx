@@ -9,11 +9,14 @@ import { WEATHER_PRESETS } from '../utils/weather';
 import { formatLapTime } from '../utils/trackTimer';
 import { getRecord } from './records';
 import { driveToStart, loadStageRoad } from './stageRoad';
-import { LEGS, STAGES, stageRoute } from './stages';
+import { LEGS, STAGES, stageRoute, stageWays, type Stage } from './stages';
 
 /** Dark in every season */
 const NIGHT = 23;
-const km = (s: { from: number; to: number }) => ((s.to - s.from) / 1000).toFixed(1).replace('.', ',') + ' km';
+const km = (road: MountainRoad, s: Stage) => {
+  const [a, b] = stageWays(road, s);
+  return (Math.abs(b - a) / 1000).toFixed(1).replace('.', ',') + ' km';
+};
 
 /** Which stage of the mountain road, and which way */
 export const StagePicker: React.FC<{ mode: RaceRoute['mode']; route: RaceRoute | null; onPick: (route: RaceRoute) => void }> = ({ mode, route, onPick }) => {
@@ -47,7 +50,7 @@ export const StagePicker: React.FC<{ mode: RaceRoute['mode']; route: RaceRoute |
       <div className="rally-stages">
         {STAGES.map((s) => (
           <button key={s.id} aria-pressed={s === stage} disabled={!road} onClick={() => choose({ stage: s })}>
-            <span>{back ? s.back : s.name}</span><small>{km(s)}</small>
+            <span>{back ? s.back : s.name}</span><small>{road && km(road, s)}</small>
           </button>
         ))}
       </div>
