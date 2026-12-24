@@ -28,8 +28,8 @@ export const TramHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => 
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
   const racing = !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
-  // Moving furniture has the same key
-  const moving = useMoving().job !== null;
+  // Moving furniture has the same key. A friend's job does not end a race under way
+  const moving = useMoving().job !== null && run === null;
   useEffect(() => { setTramBlocked(racing || moving); }, [racing, moving]);
 
   const usable = active && (offer !== null || run !== null);
