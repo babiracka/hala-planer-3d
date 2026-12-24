@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DAMAGE_PART_COUNT, DAMAGE_PART_IDS, DamagePartId } from './carDamage';
 
 /**
@@ -27,6 +28,8 @@ export interface DamageSplitPiece {
   sourceIndex: number;
   paintIndex: number;
   material: THREE.Material | null;
+  /** Structure behind the panels: drawn only while one of these parts is loose or gone */
+  behind?: readonly number[];
 }
 
 export interface DamageSplitPart {
@@ -42,7 +45,7 @@ export interface DamageSplitPart {
 }
 
 export interface DamageSplit {
-  /** The template geometries the pieces were cut from, in input order */
+  /** The template geometries the pieces were cut from, in input order, then the added structure */
   sources: DamageSplitSource[];
   /** Per source: may be dented (wheel / tyre materials keep their shape) */
   deformable: boolean[];
@@ -244,11 +247,42 @@ function hingeFor(id: DamagePartId, box: THREE.Box3): { pivot: THREE.Vector3; ax
   }
 }
 
+/** Shared by all cars, never disposed */
+const STRUCTURE_MATERIAL = new THREE.MeshStandardMaterial({ name: 'damage_structure', vertexColors: true, roughness: 0.85, metalness: 0.2 });
+
+/**
+ * The models are empty shells, so a missing bumper would show the ground through the car. This is what
+ * stands behind it: a bulkhead across the car, a bumper beam and a block (engine / boot well) further in.
+ * `end` = +1 front, -1 rear. Segmented, so the dents bend it together with the body.
+ */
+function buildStructure(end: 1 | -1, cx: number, minY: number, cz: number, bodyHalfW: number, height: number, halfL: number): THREE.BufferGeometry {
+  // |x| < u of the body's half width, v0..v1 of the height, w0..w1 of the half length
+  const box = (u: number, v0: number, v1: number, w0: number, w1: number, color: string): THREE.BufferGeometry => {
+    const g = new THREE.BoxGeometry(u * 2 * bodyHalfW, (v1 - v0) * height, (w1 - w0) * halfL, 8, 3, 2);
+    g.translate(cx, minY + ((v0 + v1) / 2) * height, cz + (end * (w0 + w1) * halfL) / 2);
+    g.deleteAttribute('uv');
+    const c = new THREE.Color(color);
+    const colors = new Float32Array(g.getAttribute('position').count * 3);
+    for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return g;
+  };
+  const merged = mergeGeometries([
+    box(0.84, 0.16, 0.42, 0.79, 0.82, '#17191c'),
+    box(0.7, 0.27, 0.34, 0.82, 0.87, '#7d838a'),
+    box(0.52, 0.18, 0.42, 0.4, 0.79, '#222529'),
+  ]);
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 /**
  * Build the split for one car template. Load-time only (allocates freely).
  * `doorTop`: upper edge of the door skin as a share of the car's height (low coupes have a high belt line)
  */
-export function buildDamageSplit(sources: DamageSplitSource[], tailgate: TailgateLimits = DEFAULT_TAILGATE, doorTop = 0.64): DamageSplit {
+export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate: TailgateLimits = DEFAULT_TAILGATE, doorTop = 0.64): DamageSplit {
+  const sources = [...templateSources];
   const carBox = computeCarBox(sources);
   const cx = (carBox.min.x + carBox.max.x) * 0.5;
   const cz = (carBox.min.z + carBox.max.z) * 0.5;
@@ -376,6 +410,17 @@ export function buildDamageSplit(sources: DamageSplitSource[], tailgate: Tailgat
     const h = hingeFor(id, box);
     parts.push({ id, pieces, pivot: h.pivot, hangAxis: h.axis, hangAngle: h.angle, box });
   }
+  const addStructure = (end: 1 | -1, behind: readonly number[]) => {
+    const bumper = parts[behind[0]];
+    if (!bumper) return;
+    // The car box includes the mirrors; the bumper is as wide as the body itself
+    const bodyHalfW = Math.min(halfW, (bumper.box.max.x - bumper.box.min.x) * 0.5);
+    const geometry = buildStructure(end, cx, minY, cz, bodyHalfW, height, halfL);
+    body.push({ geometry, sourceIndex: sources.length, paintIndex: -1, material: STRUCTURE_MATERIAL, behind });
+    sources.push({ geometry, paintIndex: -1, material: STRUCTURE_MATERIAL });
+  };
+  addStructure(1, [P.frontBumper, P.hood, P.headlightL, P.headlightR]);
+  addStructure(-1, [P.rearBumper, P.trunk]);
   const deformable = sources.map((src) => src.paintIndex >= 0 || !WHEEL_MAT_RE.test(materialName(src.material)));
   return { sources, deformable, body, parts };
 }

@@ -167,6 +167,13 @@ export class CarDamageRig {
       this.rigGroup.parent.remove(this.rigGroup);
     }
     for (const m of this.intactMeshes) m.visible = !split;
+    // With a panel off the inside of the others is in view: single-sided paint would be see-through there
+    const side = split ? THREE.DoubleSide : THREE.FrontSide;
+    for (const mat of this.paintMaterials) {
+      if (mat.side === side) continue;
+      mat.side = side;
+      mat.needsUpdate = true;
+    }
   }
 
   private restPose(part: RigPart, hanging: boolean): void {
@@ -298,6 +305,9 @@ export class CarDamageRig {
         this.restPose(part, want === PartStatus.Hanging);
       }
       part.shown = want;
+    }
+    for (const { mesh, piece } of this.pieceMeshes) {
+      if (piece.behind) mesh.visible = piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
     }
     if (state.dentCount === 0) this.releaseDeform();
     else if (dentsDue) this.applyDents(state, true);
