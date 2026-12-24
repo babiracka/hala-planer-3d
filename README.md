@@ -15,3 +15,8 @@
   - Peugeot 106 Rallye: Daniel Jimenez, Arch
   - Chevrolet Corvette C6: Siim Annuk, Arch
   - Porsche 911 Singer: Ben O'Bro, Arch
+
+## Dane mapy
+
+- Mapa: © OpenStreetMap contributors (ODbL). Wysokości i kolory ze zdjęć lotniczych: GUGiK (geoportal.gov.pl).
+- Kolory pól, łąk i lasów w Górach Sowich i na trasie do nich: zawiera zmodyfikowane dane Copernicus Sentinel 2025.
