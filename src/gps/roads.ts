@@ -77,10 +77,11 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
 
   addPoznan(road);
 
-  function closest(p: Position, reach = 400) {
+  function closest(p: Position, reach = 400, fits?: (n: Junction) => boolean) {
     let best = reach ** 2;
     let found: Junction | undefined;
     for (const n of nodes) {
+      if (fits && !fits(n)) continue;
       const d = (p.x - n.x) ** 2 + (p.z - n.z) ** 2;
       if (d < best) { found = n; best = d; }
     }
@@ -104,15 +105,35 @@ export function buildRoads(city: readonly MapLine[], carriageways: ReadonlyArray
   /** Two carriageways can be a lane apart: of those about as near as the nearest, the one that leads there sooner */
   function onRoad(p: Position) {
     let found = closest(p);
+    // Only the main streets are known, and some are cut off from the rest: then from the nearest that leads there
+    if (found && found.remaining === Infinity) found = closest(p, 400, (n) => n.remaining < Infinity);
     if (!found?.lane) return found;
     const reach = distance(p, found) + 9;
     for (const n of lanes) if (Math.abs(n.x - p.x) < reach && distance(p, n) < reach && n.remaining + 30 < found!.remaining) found = n;
     return found;
   }
 
+  /** The network most of the streets belong to */
+  let main: Set<Junction> | undefined;
+  function largest(): Set<Junction> {
+    const next = new Map<Junction, Junction[]>(nodes.map((n) => [n, [...n.incoming]]));
+    for (const n of nodes) for (const p of n.incoming) next.get(p)!.push(n);
+    const seen = new Set<Junction>();
+    let most = new Set<Junction>();
+    for (const start of nodes) {
+      if (seen.has(start)) continue;
+      const part = new Set([start]);
+      for (const n of part) for (const p of next.get(n)!) part.add(p);
+      part.forEach((n) => seen.add(n));
+      if (part.size > most.size) most = part;
+    }
+    return most;
+  }
+
   // Propagate costs backwards once per destination. Driving off course then only needs a new snap.
-  return (goal: Position) => {
-    const end = closest(goal);
+  // `joined`: to the nearest street that one can get to from the rest of the city
+  return (goal: Position, joined = false) => {
+    const end = closest(goal, 400, joined ? (n) => (main ??= largest()).has(n) : undefined);
     if (!end) return () => [];
     for (const n of nodes) { n.remaining = Infinity; n.next = undefined; }
     end.remaining = 0;

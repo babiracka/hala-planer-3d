@@ -3,10 +3,13 @@ import { clampToWorld, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import {
-  HALINA,
+  HALINA_CENTRE,
   HALINA_WALL_BOXES_CLOSED,
   HALINA_WALL_BOXES_OPEN,
-  isOnHalinaChillPlatform,
+  halinaToWorld,
+  isNearHalina,
+  isPositionInsideHalina,
+  worldToHalina,
 } from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { clampPoznanWalker, isInPoznan } from './poznanTrack';
@@ -32,6 +35,13 @@ export const YARD = {
   COORDS_LABEL: '51.029760°N, 17.069983°E',
 } as const;
 
+/** How far an object may be moved in the planner: over the estate, or within the old hall when it stands there */
+export function moveLimits(o: { x: number; z: number }): { X_MIN: number; X_MAX: number; Z_MIN: number; Z_MAX: number } {
+  if (!isPositionInsideHalina(o.x, o.z)) return YARD;
+  const { x, z } = HALINA_CENTRE;
+  return { X_MIN: x - 9, X_MAX: x + 9, Z_MIN: z - 9, Z_MAX: z + 9 };
+}
+
 /** Our hall + southern building sits 80 cm above the surrounding Smardzów yard,
  *  connected along its entire north facade by a 3.0 m concrete ramp (~26.7% / 14.9° slope). */
 export const HALL_ELEVATION = 0.8;
@@ -53,9 +63,6 @@ export function getGroundY(x: number, z: number, nearY?: number): number {
   if (x >= -RAMP_LENGTH && x < 0 && z >= RAMP_Z_MIN && z <= RAMP_Z_MAX) {
     const t = (x + RAMP_LENGTH) / RAMP_LENGTH; // 0 at yard (-5.8), 1 at hall threshold (0)
     return -HALL_ELEVATION * (1 - t);
-  }
-  if (isOnHalinaChillPlatform(x, z)) {
-    return -HALL_ELEVATION + HALINA.CHILL_ELEVATION;
   }
   return -HALL_ELEVATION;
 }
@@ -269,7 +276,20 @@ export function clampWalkthroughPosition(
   if (isInPoznan(x, z)) return clampPoznanWalker(x, z, radius, out);
   clampR = radius;
   [clampX, clampZ] = clampToWorld(x, z, radius);
-  if (!isOnSite(clampX, clampZ)) return clampCityWalker(clampX, clampZ, radius, out);
+  if (!isOnSite(clampX, clampZ)) {
+    clampCityWalker(clampX, clampZ, radius, out);
+    if (isNearHalina(out[0], out[1])) {
+      // The walls are boxes in the old hall's own axes
+      const at = worldToHalina(out[0], out[1]);
+      clampX = at.x;
+      clampZ = at.z;
+      for (const wall of gateOpen ? HALINA_WALL_BOXES_OPEN : HALINA_WALL_BOXES_CLOSED) resolveClampWall(wall);
+      const back = halinaToWorld(clampX, clampZ);
+      out[0] = back.x;
+      out[1] = back.z;
+    }
+    return out;
+  }
 
   // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65
   const inOfficeDoorX = clampX > 3.15 && clampX < 3.95;
@@ -294,11 +314,6 @@ export function clampWalkthroughPosition(
 
   for (const obs of EXTERIOR_OBSTACLES) {
     resolveClampWall(obs);
-  }
-
-  const halinaWalls = gateOpen ? HALINA_WALL_BOXES_OPEN : HALINA_WALL_BOXES_CLOSED;
-  for (const wall of halinaWalls) {
-    resolveClampWall(wall);
   }
 
   out[0] = clampX;
