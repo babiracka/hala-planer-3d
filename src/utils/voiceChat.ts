@@ -2,6 +2,7 @@ import type Peer from 'peerjs';
 import type { MediaConnection } from 'peerjs';
 import { isPositionInsideHall } from './driftPhysics';
 import { createAudioBus, getAudioContext, isAudioRunning, onAudioStateChange, resumeAudio, resumeOnGesture } from './audioContext';
+import { isVoiceHidden } from '../chameleon/disguise';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
 
 /**
@@ -268,7 +269,7 @@ export class VoiceChat {
   private locate(id: string): { x: number; y: number; z: number; distance: number } | null {
     const me = localPlayerPose;
     const pose = remotePlayerPosesRef.current.get(id);
-    if (!pose || pose.mode === 'plan' || !me.valid || me.mode === 'plan') return null;
+    if (isVoiceHidden(id) || !pose || pose.mode === 'plan' || !me.valid || me.mode === 'plan') return null;
     if (performance.now() - pose.lastUpdateMs >= POSE_STALE_MS) return null;
     const { x, z } = this.positionOverride(id) ?? pose;
     return { x, y: pose.y, z, distance: Math.hypot(x - me.x, pose.y - me.y, z - me.z) };

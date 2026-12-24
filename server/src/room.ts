@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
+import { ChameleonHost } from '../../src/chameleon/engine';
+import type { ChameleonState } from '../../src/chameleon/types';
 import { RaceHost } from '../../src/race/engine';
 import { firstFreeSeat, sanitizeRide } from '../../src/utils/carSeats';
 import { createRateLimiter, sanitizeChatText } from '../../src/utils/chat';
@@ -70,6 +72,8 @@ interface Player {
   acked: number;
   /** The race as this player last got it, JSON */
   raceSent: string;
+  /** The same of the round of "Kameleon": states are replaced, never changed. undefined = send whatever there is */
+  chameleonSent: ChameleonState | null | undefined;
 }
 
 /** The newest position of a car, waiting for the referee */
@@ -106,6 +110,7 @@ export class Room {
   private chatLimit = createRateLimiter(8, 5000);
   /** Everything about races runs on performance.now(), which the players translate to their own clocks */
   private race = new RaceHost();
+  private chameleon = new ChameleonHost();
   private raceLimit = createRateLimiter(8, 2000);
   private raceSamples = new Map<string, RaceSample>();
   private raceUpdatedAt = -Infinity;
@@ -186,7 +191,7 @@ export class Room {
       isHost: false,
       slot: this.freeSlot(),
     };
-    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0, raceSent: '' };
+    const player: Player = { info, clientId: req.clientId, ws, goneAt: 0, got: 0, sent: 0, acked: 0, raceSent: '', chameleonSent: undefined };
     // Back after a restart of the server: in the same car, unless somebody was quicker
     const ride = sanitizeRide(req.ride);
     if (isId(req.carId) && !this.driverOf(req.carId)) info.carId = req.carId;
@@ -267,7 +272,9 @@ export class Room {
     for (const m of this.lifts.values()) this.sendTo(p, m.state);
     // Also when there is none: it may have been cancelled during the break
     p.raceSent = '';
+    p.chameleonSent = undefined;
     this.flushRace(performance.now(), true);
+    this.flushChameleon(performance.now());
     // One by one after a break: a snapshot would undo what this player is about to send again
     const cars = Array.from(this.damage.values(), (d) => ({ ...d, impact: undefined }));
     if (back) for (const data of cars) this.sendTo(p, { type: 'car_damage', data });
@@ -305,7 +312,7 @@ export class Room {
           this.traffic = msg.on;
           this.broadcast(this.trafficState());
         }
-        if (Array.isArray(msg.cars) && this.traffic) {
+        if (Array.isArray(msg.cars) && (this.traffic || this.chameleon.active)) {
           const cars = msg.cars.slice(0, MAX_TRAFFIC_ROWS).filter((r) => Array.isArray(r) && r.length <= 10 && r.every(finite));
           if (cars.length) this.broadcast({ type: 'traffic', cars }, p);
         }
@@ -321,6 +328,14 @@ export class Room {
         const error = this.race.action(peerId, p.info.isHost, msg.action, this.infos(), now);
         if (error) this.sendTo(p, { type: 'race_error', error });
         else this.flushRace(now, true);
+        break;
+      }
+      case 'chameleon_action': {
+        if (!this.raceLimit.allow(peerId)) break;
+        const now = performance.now();
+        const error = this.chameleon.action(peerId, msg.action, this.infos(), now);
+        if (error) this.sendTo(p, { type: 'chameleon_error', error });
+        this.flushChameleon(now);
         break;
       }
       case 'car_damage': {
@@ -506,6 +521,7 @@ export class Room {
   public flush(now: number): void {
     this.judgeSamples();
     this.flushRace(now);
+    this.flushChameleon(now);
     const online = new Map(this.players.filter((p) => p.ws).map((p) => [p.info.peerId, p]));
     this.relay.flush(now, online.keys(), (to, bytes) => {
       const p = online.get(to)!;
@@ -526,7 +542,9 @@ export class Room {
     for (const [peerId, s] of this.raceSamples) {
       if (s.judged) continue;
       s.judged = true;
-      if (this.driverOf(s.carId)?.info.peerId === peerId) this.race.sample(peerId, s.carId, s, s.speed, s.at, s.jump);
+      if (this.driverOf(s.carId)?.info.peerId !== peerId) continue;
+      this.race.sample(peerId, s.carId, s, s.speed, s.at, s.jump);
+      this.chameleon.sample(peerId, s.carId, s, s.at);
     }
   }
 
@@ -541,6 +559,16 @@ export class Room {
       if (!p.ws || p.raceSent === key || ((p.sent - p.acked) & 0xffff) > MAX_IN_FLIGHT) continue;
       this.sendTo(p, { type: 'race_state', state, hostNow: now });
       p.raceSent = key;
+    }
+  }
+
+  private flushChameleon(now: number): void {
+    this.chameleon.tick(this.infos(), now);
+    const state = this.chameleon.snapshot();
+    for (const p of this.players) {
+      if (!p.ws || p.chameleonSent === state || ((p.sent - p.acked) & 0xffff) > MAX_IN_FLIGHT) continue;
+      this.sendTo(p, { type: 'chameleon_state', state, hostNow: now });
+      p.chameleonSent = state;
     }
   }
 
