@@ -103,6 +103,8 @@ export interface CarDriftSpec {
   suspTravel: number;
   /** 0..1: how much of the grip loss and drag of gravel and grass this car shrugs off (missing = none) */
   offroad?: number;
+  /** Share of the grip lost to rain and snow that the tyres give back (missing = 0) */
+  weatherGrip?: number;
 }
 
 export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
@@ -1019,10 +1021,10 @@ const BARE_RIM_GRIP = 0.1;
 const OILED = [1, 1, 1, 1];
 
 /** Sample the 4 wheel surfaces and fold them into per-axle / per-side tire multipliers. */
-export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): SurfaceContact {
+export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem, driftSpec?: CarDriftSpec): SurfaceContact {
   const ws = ds.wheelSurfaces;
   sampleWheelSurfaces(ds.x, ds.z, ds.rotY, carSpec.width, carSpec.length, ws);
-  const params = surfacesFor(CAR_DRIFT_SPECS[carSpec.kind]?.offroad);
+  const params = surfacesFor((driftSpec ?? CAR_DRIFT_SPECS[carSpec.kind])?.offroad);
   const fl = params[ws[0]] ?? SURFACE_PARAMS[Surface.Concrete];
   const fr = params[ws[1]] ?? SURFACE_PARAMS[Surface.Concrete];
   const rl = params[ws[2]] ?? SURFACE_PARAMS[Surface.Concrete];
@@ -1040,17 +1042,20 @@ export function updateSurfaceContact(ds: DriftCarState, carSpec: CatalogItem): S
       OILED[i] = oilGrip(ds.x + side * cos + along * sin, ds.z - side * sin + along * cos);
     }
   }
+  // All-terrain tyres give back a share of what rain and snow take
+  const weatherGrip = driftSpec?.weatherGrip ?? 0;
+  const weather = (k = 1) => k + (1 - k) * weatherGrip;
   // Weather (wet / snow) scales outdoor grip per wheel; the hall floor keeps factor 1 (weather.ts)
-  const flLong = fl.longGrip * (WEATHER_GRIP_LONG[ws[0]] ?? 1) * kept(0);
-  const frLong = fr.longGrip * (WEATHER_GRIP_LONG[ws[1]] ?? 1) * kept(1);
-  const rlLong = rl.longGrip * (WEATHER_GRIP_LONG[ws[2]] ?? 1) * kept(2);
-  const rrLong = rr.longGrip * (WEATHER_GRIP_LONG[ws[3]] ?? 1) * kept(3);
-  SURF.frontLat = (fl.latGrip * (WEATHER_GRIP_LAT[ws[0]] ?? 1) * kept(0) + fr.latGrip * (WEATHER_GRIP_LAT[ws[1]] ?? 1) * kept(1)) * 0.5;
-  SURF.rearLat = (rl.latGrip * (WEATHER_GRIP_LAT[ws[2]] ?? 1) * kept(2) + rr.latGrip * (WEATHER_GRIP_LAT[ws[3]] ?? 1) * kept(3)) * 0.5;
+  const flLong = fl.longGrip * weather(WEATHER_GRIP_LONG[ws[0]]) * kept(0);
+  const frLong = fr.longGrip * weather(WEATHER_GRIP_LONG[ws[1]]) * kept(1);
+  const rlLong = rl.longGrip * weather(WEATHER_GRIP_LONG[ws[2]]) * kept(2);
+  const rrLong = rr.longGrip * weather(WEATHER_GRIP_LONG[ws[3]]) * kept(3);
+  SURF.frontLat = (fl.latGrip * weather(WEATHER_GRIP_LAT[ws[0]]) * kept(0) + fr.latGrip * weather(WEATHER_GRIP_LAT[ws[1]]) * kept(1)) * 0.5;
+  SURF.rearLat = (rl.latGrip * weather(WEATHER_GRIP_LAT[ws[2]]) * kept(2) + rr.latGrip * weather(WEATHER_GRIP_LAT[ws[3]]) * kept(3)) * 0.5;
   SURF.frontLong = (flLong + frLong) * 0.5;
   SURF.rearLong = (rlLong + rrLong) * 0.5;
-  SURF.frontStiff = (fl.stiffness * (WEATHER_GRIP_STIFF[ws[0]] ?? 1) + fr.stiffness * (WEATHER_GRIP_STIFF[ws[1]] ?? 1)) * 0.5;
-  SURF.rearStiff = (rl.stiffness * (WEATHER_GRIP_STIFF[ws[2]] ?? 1) + rr.stiffness * (WEATHER_GRIP_STIFF[ws[3]] ?? 1)) * 0.5;
+  SURF.frontStiff = (fl.stiffness * weather(WEATHER_GRIP_STIFF[ws[0]]) + fr.stiffness * weather(WEATHER_GRIP_STIFF[ws[1]])) * 0.5;
+  SURF.rearStiff = (rl.stiffness * weather(WEATHER_GRIP_STIFF[ws[2]]) + rr.stiffness * weather(WEATHER_GRIP_STIFF[ws[3]])) * 0.5;
   SURF.wheelLong[0] = flLong;
   SURF.wheelLong[1] = frLong;
   SURF.wheelLong[2] = rlLong;
@@ -1243,7 +1248,7 @@ export function stepDriftPhysics(
   const throttle = drive.manual && drive.gear < 1 ? 0 : input.throttle;
   const insideHall = isPositionInsideHall(ds.x, ds.z);
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
-  const sc = updateSurfaceContact(ds, carSpec);
+  const sc = updateSurfaceContact(ds, carSpec, driftSpec);
   if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
   applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
   const halfTrack = carSpec.width * WHEEL_TRACK_FACTOR;

@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { ObjectKind } from '../types';
 import { CarTuning, fittedRideHeightMm, getStockTire, getTireSize, resolveTuning, tireOuterDiameterMm, TireSize } from './carTuning';
 import { applyTireShapes, getWheelProfiles, TireShape, WheelProfile } from './tireStretch';
+import { applyTread } from './tireTread';
 import { applyRims, RimFit } from './rimRig';
 import { fittedDesign, lipExtraMm, pokeMm, rimHalfGainMm, tireStretchAmount, wheelTrackMm } from './wheelFitment';
 import { setWheelOffsets, wheelIsFront, WheelRig } from './wheelRig';
@@ -64,6 +65,7 @@ function tunedWheel(
  *   steering pivot, so it stays when the wheels turn; rolling speed follows the new radius)
  * - rim size -> scale of wheel.rim and the calipers in wheel.fixed
  * - tyre width, profile and stretch -> reshaped tyre geometry on that rim (tireStretch.ts)
+ * - rally and A/T tyres -> a ring of tread blocks (tireTread.ts)
  * - rim width, lip depth and pattern -> reshaped or generated rims (rimRig.ts)
  * - ride height -> the whole car wrapper moves by ride height + wheel growth and every hub is moved
  *   back down by the same amount, so the wheels stay on the ground while body and suspension move.
@@ -100,6 +102,7 @@ export function applyTuningPose(
     return tunedWheel(stock, tire, p, half, tireStretchAmount(kind, stock, tire, t, front), t.tireStretch);
   });
   applyTireShapes(rig, shapes);
+  applyTread(rig, t.tireCompound, shapes);
   const design = fittedDesign(t);
   applyRims(
     rig,

@@ -27,6 +27,9 @@ export interface TireShape {
   stretch: number;
 }
 
+/** Name of the block tread mesh (tireTread.ts): built in its final size, never reshaped */
+export const TIRE_TREAD_NAME = 'tire-tread';
+
 /** Envelope samples between the bead (0) and the outer radius (1) */
 const BINS = 24;
 /** Where the sidewall ends and the tread begins (share of the section height) */
@@ -136,6 +139,15 @@ function sample(values: number[], s: number): number {
   const f = Math.max(0, Math.min(1, s)) * BINS;
   const i = Math.min(BINS - 1, Math.floor(f));
   return values[i] + (values[i + 1] - values[i]) * (f - i);
+}
+
+/** Section height (0 = bead, 1 = outer radius) at which the stock tyre is still `x` wide to this side */
+export function sectionShare(envelope: readonly number[], x: number): number {
+  for (let i = BINS; i > 0; i--) {
+    if (envelope[i] >= x) return i / BINS;
+    if (envelope[i - 1] >= x) return (i - (x - envelope[i]) / (envelope[i - 1] - envelope[i])) / BINS;
+  }
+  return 0;
 }
 
 function buildTireGeometry(
@@ -250,7 +262,7 @@ export function applyTireShapes(rig: WheelRig, shapes: Array<TireShape | null>):
     if (!profile || !shape) continue;
     for (const child of wheel.tire.children) {
       const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) continue;
+      if (!mesh.isMesh || mesh.name === TIRE_TREAD_NAME) continue;
       const stock = mesh.geometry;
       mesh.geometry = buildTireGeometry(stock, profile, shape);
       state.swapped.push({ mesh, stock });

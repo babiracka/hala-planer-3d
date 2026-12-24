@@ -23,6 +23,7 @@ import { applyTuningPose } from '../../utils/carTuningPose';
 import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
 import { releaseTireStretch } from '../../utils/tireStretch';
+import { releaseTread } from '../../utils/tireTread';
 import { addPopupGeometry, PopupConfig, PopupLights, PopupTemplate } from './popupLights';
 import {
   FIXED_WHEEL_PART_RE,
@@ -943,6 +944,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     const rig = wrapper.userData.wheelRig as WheelRig | undefined;
     return () => {
       if (!rig) return;
+      releaseTread(rig);
       releaseTireStretch(rig);
       releaseRims(rig);
     };

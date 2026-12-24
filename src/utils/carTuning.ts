@@ -50,8 +50,8 @@ export interface CarTuning extends BodyKitFields, WheelFields, CarStyleFields, S
   engineSwap: number;
   /** Dyferencjał osi napędzanej (AWD: tylnej): 0 otwarty (fabryka), 1 szpera, 2 spaw */
   differential: DifferentialKind;
-  /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift */
-  tireCompound: 0 | 1 | 2;
+  /** Mieszanka opon: 0 seryjna, 1 sport, 2 drift, 3 rajdowa, 4 A/T */
+  tireCompound: 0 | 1 | 2 | 3 | 4;
   /** Rodzaj lakieru z lakierni (paintFinish.ts), 0 = akrylowy */
   paintFinish: PaintFinish;
   /** Twardość sprężyn z przodu (% względem fabryki), tył: `springRateRear` */
@@ -138,7 +138,7 @@ export const TUNING_LIMITS: Record<NumericKey, NumericRange> = {
   ...BODY_KIT_LIMITS,
   engineSwap: { min: 0, max: 3, step: 1 },
   differential: { min: 0, max: 2, step: 1 },
-  tireCompound: { min: 0, max: 2, step: 1 },
+  tireCompound: { min: 0, max: 4, step: 1 },
   paintFinish: variantRange(PAINT_FINISHES.length),
   springRate: { min: -40, max: 80, step: 10 },
   rollBalance: { min: -5, max: 5, step: 1 },
@@ -458,10 +458,16 @@ export const FWD_DIFFERENTIAL_OPTIONS = [
   { ...DIFFERENTIAL_OPTIONS[2], hint: 'Ciągnie prosto, ciasno skręca niechętnie' },
 ] as const;
 
+/**
+ * `offroad`: share of the grip lost on gravel and grass that the tyre gives back (and of their drag it takes away),
+ * `weather`: the same for rain and snow. Positions are saved: only add at the end.
+ */
 export const TIRE_COMPOUNDS = [
-  { label: 'Seryjna', hint: 'Fabryczna mieszanka', price: 0, front: 1, rear: 1, breakaway: 1 },
-  { label: 'Sport', hint: 'Półslick: trzyma się toru', price: 2200, front: 1.14, rear: 1.14, breakaway: 0.6 },
-  { label: 'Drift', hint: 'Tył puszcza, ze szperą bez asysty skrętu', price: 900, front: 1.05, rear: 0.88, breakaway: 1.15 },
+  { label: 'Seryjna', hint: 'Fabryczna mieszanka', price: 0, front: 1, rear: 1, breakaway: 1, offroad: 0, weather: 0 },
+  { label: 'Sport', hint: 'Półslick: trzyma się toru', price: 2200, front: 1.14, rear: 1.14, breakaway: 0.6, offroad: 0, weather: 0 },
+  { label: 'Drift', hint: 'Tył puszcza, ze szperą bez asysty skrętu', price: 900, front: 1.05, rear: 0.88, breakaway: 1.15, offroad: 0, weather: 0 },
+  { label: 'Rajdowa', hint: 'Najlepsza na szuter i trawę, na asfalcie pływa', price: 2600, front: 0.9, rear: 0.9, breakaway: 0.9, offroad: 0.7, weather: 0.2 },
+  { label: 'A/T', hint: 'Na wszystko: teren, deszcz i śnieg', price: 1600, front: 0.95, rear: 0.95, breakaway: 0.95, offroad: 0.4, weather: 0.35 },
 ] as const;
 
 /** A front-wheel-drive car always keeps the steering assist */
@@ -469,6 +475,8 @@ export const FWD_TIRE_COMPOUNDS = [
   TIRE_COMPOUNDS[0],
   TIRE_COMPOUNDS[1],
   { ...TIRE_COMPOUNDS[2], hint: 'Przód trzyma, tył puszcza' },
+  TIRE_COMPOUNDS[3],
+  TIRE_COMPOUNDS[4],
 ] as const;
 
 /** Approximate engine power (KM) for the stats bar */
@@ -749,6 +757,9 @@ export function applyTuningToDriftSpec(
     // A go-kart has a solid rear axle to begin with
     differential: t.differential || base.differential || 0,
     driftTyres: t.tireCompound === 2,
+    // An off-roader's own share and that of its tyres add up, but never past concrete
+    offroad: 1 - (1 - (base.offroad ?? 0)) * (1 - mix.offroad),
+    weatherGrip: mix.weather,
     throttleOversteer: base.throttleOversteer * mix.breakaway,
     traction: widthGrip * stretchGrip(fwd ? stretchFront : stretchRear) * (fwd ? compound.front : compound.rear) * susp.traction * (1 - camberEdgeLoss(fwd ? t.camberFrontDeg : t.camberRearDeg)),
     cgScale: (base.cgScale ?? 1) * susp.cg,
