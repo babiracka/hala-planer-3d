@@ -5,6 +5,7 @@ import { ditchAt } from './ditches';
 import { levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { furniture } from './furniture';
+import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
@@ -420,7 +421,7 @@ export function findCityRoad(x: number, z: number, width: number, length: number
         for (const s of [1, -1]) for (let d = 1; d <= 24 && (rasterAt(px + Math.sin(h) * d * s, pz + Math.cos(h) * d * s) & ~R_KERB) === R_ASPHALT; d++) run++;
         if (run > best) { best = run; rotY = h; }
       }
-      if (best >= 12 && !hitsCityWall(px, pz, rotY, width + 0.6, length + 1)) return { x: px, z: pz, rotY };
+      if (best >= 12 && !hitsCityWall(px, pz, rotY, width + 0.6, length + 1) && !isParkedAt(px, pz, length)) return { x: px, z: pz, rotY };
     }
   }
   return null;

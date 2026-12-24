@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Eye, EyeOff, Star } from 'lucide-react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Camera, Eye, EyeOff, FileX, Star } from 'lucide-react';
 import { useRace, type RaceStore } from '../race/RaceStore';
+import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { setPoliceRacing } from './police';
+import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceTotals, usePoliceView } from './policeStore';
 import { RADARS } from './radars';
 import { Ranking } from './Ranking';
@@ -9,15 +11,18 @@ import './police.css';
 
 const zl = (n: number): string => `${n.toLocaleString('pl-PL')} zł`;
 
-interface Props { active: boolean; raceStore: RaceStore; localPeerId: string | null }
+interface Props { active: boolean; raceStore: RaceStore; localPeerId: string | null; drivingCarId: string | null }
 
 /** Speed limit, stars and the ways a chase can end, a speed camera's list, the ticket */
-export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => {
+export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, drivingCarId }) => {
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
   const racing = !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
   useEffect(() => { setPoliceRacing(racing); }, [racing]);
   const view = usePoliceView();
+  const on = useSyncExternalStore(subscribePolice, isPoliceOn);
+  const papers = useSyncExternalStore(subscribeCarDamage, () => (drivingCarId ? papersOf(drivingCarId) : PAPERS.ok));
+  const noPapers = on && papers === PAPERS.taken;
 
   const [flashing, setFlashing] = useState(0);
   const flashed = useRef(view.flash);
@@ -32,9 +37,10 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId }) =
   return (
     <div className="police-hud">
       {flashing > 0 && <div key={flashing} className="police-flash" onAnimationEnd={() => setFlashing(0)} />}
-      {(view.limit > 0 || stars > 0) && (
+      {(view.limit > 0 || stars > 0 || noPapers) && (
         <div className={`police-bar ${stars ? 'wanted' : ''}`}>
           {view.limit > 0 && <i className={`police-limit ${view.speeding ? 'over' : ''}`} title="Ograniczenie prędkości">{view.limit}</i>}
+          {noPapers && <span className="police-nopapers" title="Dowód wraca po przeglądzie"><FileX size={15} /> Brak dowodu</span>}
           {stars > 0 && (
             <div className="police-wanted" role="status">
               <span className="police-stars" aria-label={`Poziom poszukiwania: ${stars} z 5`}>
@@ -54,6 +60,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId }) =
           <h3>Mandat karny</h3>
           <ul>{ticket.map((f) => <li key={f.text}><span>{f.text}</span><strong>{zl(f.amount)}</strong></li>)}</ul>
           <p className="police-sum">Razem <strong>{zl(ticket.reduce((s, f) => s + f.amount, 0))}</strong></p>
+          {view.papers && <p className="police-papers">{view.papers}</p>}
           <p className="police-total">Wszystkie mandaty: {zl(getPoliceTotals().fines)}. Zatrzymania: {getPoliceTotals().caught}. Ucieczki: {getPoliceTotals().escaped}.</p>
         </section>
       ) : card && (

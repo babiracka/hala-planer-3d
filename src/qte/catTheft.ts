@@ -1,4 +1,7 @@
 import { showCityNotice } from '../city/cityNotice';
+import { cutParked, isParkedId, parkedInReach } from '../city/parkedCars';
+import { addConverter, CONVERTER_PRICE } from '../economy/converters';
+import { isEconomyOn, zl } from '../economy/wallet';
 import { CATALOG, type SceneObject } from '../types';
 import { hasNoCat, removeCat } from '../utils/carDamage';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
@@ -10,7 +13,7 @@ import { POINTS, RhythmTrack, type Arrow, type Verdict } from './rhythm';
 import { setAlarmSound, setGrinderSound } from './theftSound';
 
 /**
- * Cutting the catalytic converter out of a friend's parked car, to the same beat as pulling a car out (carRescue.ts).
+ * Cutting the catalytic converter out of a friend's parked car, or one on a car park (parkedCars.ts), to the same beat as pulling a car out (carRescue.ts).
  * A miss makes noise, and enough of it sets the car's alarm off. A friend may dance next to it to drown the grinder.
  *
  * The cutter's game keeps the score and tells the room, the dancer's reports its hits. Both travel in the `rescue`
@@ -28,7 +31,6 @@ const ALARM_MS = 10_000;
 const LOCK_MS = 60_000;
 const HEARTBEAT_MS = 1000;
 const SILENT_MS = 5000;
-const PRICE = 900;
 const GRINDER_HEARD = 45;
 const ALARM_HEARD = 160;
 
@@ -46,7 +48,8 @@ interface Cut {
   seed: number;
 }
 interface OwnCut extends Cut {
-  car: SceneObject;
+  /** It is out: marks the car */
+  take: () => void;
   spot: { x: number; z: number; yaw: number };
   helperSeen: number;
   hits: [Set<number>, Set<number>];
@@ -93,8 +96,10 @@ export interface TheftView {
   offer: boolean;
   /** The car next to us still has its converter, and nobody in it */
   canCut: boolean;
+  /** It is one from a car park: no banner of a player's car to put the button in */
+  parked: boolean;
 }
-let view: TheftView = { game: null, offer: false, canCut: false };
+let view: TheftView = { game: null, offer: false, canCut: false, parked: false };
 const listeners = new Set<() => void>();
 export const getTheftView = (): TheftView => view;
 export function subscribeTheft(fn: () => void): () => void {
@@ -103,10 +108,12 @@ export function subscribeTheft(fn: () => void): () => void {
 }
 function refresh(): void {
   const cut = own ?? covering?.cut;
+  const free = own || covering ? null : carToCut();
   const next: TheftView = {
     game: cut && track ? { cutter: !!own, progress: Math.round(cut.progress), noise: Math.round(cut.noise) } : null,
     offer: !own && !covering && cutToCover() !== null,
-    canCut: !own && !covering && canCut(),
+    canCut: free !== null,
+    parked: free !== null && isParkedId(free.carId),
   };
   if (JSON.stringify(next) === JSON.stringify(view)) return;
   view = next;
@@ -126,10 +133,10 @@ function startTrack(seed: number, who: 0 | 1): void {
   feedback = null;
 }
 
-// --- the converters sold on this device -------------------------------------------------------
+// --- the converters cut out on this device, without the economy -------------------------------------------------------
 
 const KEY = 'planer_hali_katalizatory_v1';
-function sellCat(): number {
+function countCut(): number {
   let count = 0;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { count?: unknown };
@@ -143,17 +150,32 @@ function sellCat(): number {
 
 const isTaken = (carId: string): boolean => players.some((p) => p.carId === carId || p.ride?.carId === carId);
 
-function canCut(): boolean {
-  if (!target || !localPlayerPose.valid || localPlayerPose.mode !== 'walk') return false;
-  const { car, reachable } = target;
-  if (hasNoCat(car.id) || isTaken(car.id) || (locks.get(car.id) ?? 0) > performance.now()) return false;
-  for (const o of others.values()) if (o.cut.carId === car.id) return false;
-  return !isElectric(car) && reachable();
+type CatCar = Pick<OwnCut, 'carId' | 'label' | 'x' | 'z' | 'rotY' | 'width' | 'length' | 'take'>;
+const isFree = (carId: string): boolean => {
+  if ((locks.get(carId) ?? 0) > performance.now()) return false;
+  for (const o of others.values()) if (o.cut.carId === carId) return false;
+  return true;
+};
+
+/** The car next to us, if there is something to cut out: a player's comes first */
+function carToCut(): CatCar | null {
+  const me = localPlayerPose;
+  if (!me.valid || me.mode !== 'walk') return null;
+  if (target) {
+    const { car, reachable } = target;
+    if (hasNoCat(car.id) || isTaken(car.id) || !isFree(car.id) || isElectric(car) || !reachable()) return null;
+    const { width, length } = CATALOG[car.kind];
+    return { carId: car.id, label: car.label.slice(0, 40), x: car.x, z: car.z, rotY: car.rotationY, width, length, take: () => removeCat(car.id, car.kind) };
+  }
+  const p = parkedInReach(me.x, me.z);
+  if (!p || !isFree(p.id)) return null;
+  return { carId: p.id, label: 'zaparkowane auto', x: p.x, z: p.z, rotY: p.yaw, width: p.width, length: p.length, take: () => cutParked(p.id) };
 }
 
 /** Right at the edge of the car, where we came up to it, looking at it */
-function spotAt(car: SceneObject, width: number, length: number): OwnCut['spot'] {
-  const [s, c] = [Math.sin(car.rotationY), Math.cos(car.rotationY)];
+function spotAt(car: CatCar): OwnCut['spot'] {
+  const { width, length } = car;
+  const [s, c] = [Math.sin(car.rotY), Math.cos(car.rotY)];
   const [dx, dz] = [localPlayerPose.x - car.x, localPlayerPose.z - car.z];
   const [lx, lz] = [dx * c - dz * s, dx * s + dz * c];
   const ex = Math.max(-width / 2, Math.min(width / 2, lx));
@@ -169,12 +191,10 @@ function spotAt(car: SceneObject, width: number, length: number): OwnCut['spot']
 }
 
 export function startCut(): boolean {
-  if (own || covering || !target || !canCut()) return false;
-  const { car } = target;
-  const { width, length } = CATALOG[car.kind];
+  const car = own || covering ? null : carToCut();
+  if (!car) return false;
   own = {
-    car, carId: car.id, label: car.label.slice(0, 40), x: car.x, z: car.z, rotY: car.rotationY, width, length,
-    progress: 0, noise: 0, helper: null, seed: newSeed(), spot: spotAt(car, width, length),
+    ...car, progress: 0, noise: 0, helper: null, seed: newSeed(), spot: spotAt(car),
     helperSeen: 0, hits: [new Set(), new Set()], sentAt: 0,
   };
   startTrack(own.seed, 0);
@@ -214,9 +234,11 @@ function endCut(how: End): void {
   send?.({ op: 'cat-end', how, cut: wire(o) });
   if (currentGesture() === 'cut') cancelGesture();
   if (how === 'done') {
-    removeCat(o.carId, o.car.kind);
-    const sold = sellCat();
-    showCityNotice(`Masz katalizator! Skup dał ${PRICE} zł${sold > 1 ? ` (razem ${sold} szt.)` : ''}`);
+    o.take();
+    if (isEconomyOn()) {
+      const n = addConverter();
+      showCityNotice(`Masz katalizator${n > 1 ? ` (razem ${n} szt.)` : ''}! Skup złomu da ${zl(n * CONVERTER_PRICE)}`);
+    } else showCityNotice(`Masz katalizator! Już ${countCut()}. na koncie`);
   } else if (how === 'alarm') soundAlarm(o);
 }
 
@@ -224,7 +246,7 @@ function soundAlarm(c: Cut): void {
   const now = performance.now();
   alarms.set(c.carId, { x: c.x, z: c.z, rotY: c.rotY, width: c.width, length: c.length, until: now + ALARM_MS });
   locks.set(c.carId, now + LOCK_MS);
-  showCityNotice(`Alarm w aucie: ${c.label}!`);
+  showCityNotice(isParkedId(c.carId) ? 'Alarm w zaparkowanym aucie!' : `Alarm w aucie: ${c.label}!`);
 }
 
 function score(o: OwnCut, who: 0 | 1, beat: number, points: number): void {
@@ -399,6 +421,7 @@ export function onTheftMessage(peerId: string, raw: unknown): void {
   } else if (m.op === 'cat-end') {
     others.delete(peerId);
     const cut = readCut(m.cut);
+    if (m.how === 'done' && cut && isParkedId(cut.carId)) cutParked(cut.carId);
     if (covering?.peerId === peerId) {
       endCover();
       if (m.how === 'done') showCityNotice('Katalizator wycięty! Dobra robota');

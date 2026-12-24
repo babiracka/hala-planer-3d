@@ -1,3 +1,4 @@
+import { getInspectionView, isInInspection } from '../qte/inspection';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -189,7 +190,7 @@ function keyFor(b: number, c: PadContext): string | null {
     if (b === MENU) c.enterWalkthrough();
     return null;
   }
-  if (isInRescue() || isInTheft()) {
+  if (isInRescue() || isInTheft() || isInInspection()) {
     switch (b) {
       case UP: return 'ArrowUp';
       case DOWN: return 'ArrowDown';
@@ -206,6 +207,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
+    if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
     switch (b) {
       case X: return 'KeyC';
