@@ -9,6 +9,7 @@ import { halinaFloorAt } from '../utils/halina';
 import { furniture } from './furniture';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
+import { signs } from './signs';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 import { underpassAt } from './underpass';
@@ -342,7 +343,7 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
   const rx = bw * Math.abs(bCos) + bl * Math.abs(bSin);
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
   return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || lamps.hits(x, z, wallFrom - 0.3, rotY, width, length)
-    || furniture.hits(x, z, wallFrom - 0.3, rotY, width, length);
+    || furniture.hits(x, z, wallFrom - 0.3, rotY, width, length) || signs.hits(x, z, wallFrom - 0.3, rotY, width, length);
 }
 
 /** Places in the city the middle of a car cannot be in */
@@ -374,6 +375,7 @@ export function findCityContact(x: number, z: number, rotY: number, width: numbe
   touch = null;
   someWall(x - rx, z - rz, x + rx, z + rz, touchWall);
   touch = deeper(touch, lamps.contact(x, z, wallFrom - 0.3, rotY, width, length));
+  touch = deeper(touch, signs.contact(x, z, wallFrom - 0.3, rotY, width, length));
   return deeper(touch, furniture.contact(x, z, wallFrom - 0.3, rotY, width, length));
 }
 
@@ -414,6 +416,7 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   pushOutOfMountainBarriers(radius, out);
   lamps.clamp(out, wallFrom - 0.3, wr);
   furniture.clamp(out, wallFrom - 0.3, wr);
+  signs.clamp(out, wallFrom - 0.3, wr);
   return out;
 }
 

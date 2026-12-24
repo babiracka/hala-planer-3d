@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { currentSky } from '../utils/skyQuality';
+import { addSkyUniforms, SKY_GLSL } from './skyReflection';
 import { LAYER, MESH_STEP, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
 
 /**
@@ -76,6 +77,28 @@ function slabs(cols: number, rows: number): Paint {
   };
 }
 
+/** Roof tiles, `cols` x `rows` per repeat: round across, each row a little over the one below it */
+function roofTiles(cols: number, rows: number): Paint {
+  const tint = Array.from({ length: cols * rows }, () => 0.84 + random() * 0.32);
+  return (px, py, out) => {
+    const [x, y] = [((px + 0.5) / SIZE) * cols, ((py + 0.5) / SIZE) * rows];
+    const [fx, fy] = [x % 1, y % 1];
+    const wave = 0.68 + 0.42 * Math.sin(fx * Math.PI);
+    const v = wave * (fy < 0.14 ? 0.55 : 0.9 + 0.2 * (1 - fy)) * tint[Math.floor(y) * cols + Math.floor(x)] * (0.95 + random() * 0.1);
+    out[0] = out[1] = out[2] = v;
+  };
+}
+
+/** Roofing felt in strips a good metre wide, with the bitumen of their seams */
+function felt(): Paint {
+  const tint = [0.96, 1.05];
+  return (px, py, out) => {
+    const strip = Math.floor((py * 2) / SIZE);
+    const seam = ((py * 2) / SIZE) % 1;
+    out[0] = out[1] = out[2] = (seam < 0.035 ? 0.62 : seam < 0.1 ? 0.9 : tint[strip]) * (0.93 + random() * 0.14);
+  };
+}
+
 /** Asphalt: light and dark grains of stone in a dark binder; `coarse` = how much of the stone shows */
 function asphalt(coarse: number): Paint {
   const grain = soft(SIZE, 128);
@@ -144,6 +167,8 @@ function paveTexture(): THREE.DataArrayTexture {
     [LAYER.slabs, slabs(4, 8)],
     [LAYER.grass, grass()],
     [LAYER.earth, clods],
+    [LAYER.tiles, roofTiles(11, 7)],
+    [LAYER.felt, felt()],
     [LAYER.kerb, (_x, _y, out) => { out[0] = out[1] = out[2] = 0.9 + random() * 0.2; }],
   ];
   const px = new Float32Array(SIZE * SIZE * 3);
@@ -205,6 +230,7 @@ const WEAR: Record<number, [number, number, number, number]> = {
   [LAYER.pavers]: [0.3, 0.25, 0, 0], [LAYER.walk]: [0.3, 0.25, 0, 0], [LAYER.setts]: [0.35, 0.25, 0, 0], [LAYER.gravel]: [0.35, 0.3, 0, 0],
   [LAYER.grain]: [0.3, 0.3, 0.35, 0], [LAYER.asphalt]: [0.28, 0.22, 0.5, 0.45], [LAYER.worn]: [0.4, 0.35, 1, 1], [LAYER.slabs]: [0.3, 0.25, 0, 0],
   [LAYER.grass]: [0.7, 0.55, 0, 0], [LAYER.earth]: [0.6, 0.5, 0, 0], [LAYER.kerb]: [0.2, 0.2, 0, 0],
+  [LAYER.tiles]: [0.45, 0.35, 0, 0], [LAYER.felt]: [0.5, 0.4, 0.4, 0.5], [LAYER.track]: [0.35, 0.3, 0, 0],
 };
 
 /** Depth of the joints (m); layers without one stay flat */
@@ -245,11 +271,11 @@ const FRAGMENT = `#include <map_fragment>
   if (paveLayer >= ${PAVE_LAYERS}.0) paveLayer = 0.0; // a facade
   // Slabs follow the houses around the Rynek; at just this angle (24:7) the pattern still meets at the edges of tiles
   vec2 paveSquare = mat2(0.96, -0.28, 0.28, 0.96) * vPave;
-  vec2 paveAt = paveLayer == ${LAYER.slabs}.0 ? paveSquare : paveLayer == ${LAYER.walk}.0 ? vAcross / ${REPEAT.toFixed(1)} : vPave;
+  vec2 paveAt = paveLayer == ${LAYER.slabs}.0 ? paveSquare : paveLayer == ${LAYER.walk}.0 || paveLayer == ${LAYER.tiles}.0 || paveLayer == ${LAYER.felt}.0 ? vAcross / ${REPEAT.toFixed(1)} : vPave;
   // Rows of setts divide squares into fields of 5 m
   vec2 paveField = abs(fract(paveSquare * 0.5) - 0.5);
   float paveRow = paveLayer == ${LAYER.slabs}.0 ? step(0.469, max(paveField.x, paveField.y)) : 0.0;
-  float paveStone = paveRow > 0.5 ? ${LAYER.setts}.0 : paveLayer;
+  float paveStone = paveRow > 0.5 ? ${LAYER.setts}.0 : paveLayer == ${LAYER.track}.0 ? ${LAYER.gravel}.0 : paveLayer;
   vec3 pave = texture(paveMap, vec3(paveAt, paveStone)).rgb;
 #ifdef PAVE_RELIEF
   vec2 paveX = dFdx(paveAt), paveY = dFdy(paveAt);
@@ -296,16 +322,38 @@ const FRAGMENT = `#include <map_fragment>
     pave *= 1.0 - road * track * (0.1 + 0.12 * paveNear.r);
     pave *= 1.0 + road * 0.12 * smoothstep(0.55, 0.0, half_ - abs(vAcross.x)) * paveNear.a;
   }
+  else if (paveLayer == ${LAYER.track}.0) {
+    // Concrete sleepers in the ballast, a mean of both far away
+    float along = vAcross.y / 0.65;
+    float sleeper = mix(smoothstep(0.22, 0.17, abs(fract(along) - 0.5)), 0.4, smoothstep(0.25, 0.8, fwidth(along)));
+    pave = mix(pave, vec3(1.38, 1.42, 1.44) * (0.9 + 0.2 * paveNear.a), sleeper * step(abs(vAcross.x), 1.28));
+  }
   diffuseColor.rgb *= pave;`;
+
+/** Water: ripples from the stains of the pavement drifting in two directions, the sky on them, glints of the sun */
+const WATER = `
+  if (paveLayer == ${LAYER.water}.0) {
+    vec2 drift = vec2(uTime * 0.012, uTime * 0.007);
+    vec4 r0 = texture2D(paveMacro, vPave * 0.23 + drift), r1 = texture2D(paveMacro, vPave.yx * 0.41 - drift * 1.7 + 0.3);
+    float still = 1.0 - smoothstep(30.0, 220.0, length(vViewPosition)) * 0.8;
+    vec3 wave = normalize(vec3(((r0.a - 0.5) + (r1.r - 0.5) * 0.5) * 0.16 * still, 1.0, ((r1.a - 0.5) + (r0.r - 0.5) * 0.5) * 0.16 * still));
+    vec3 eye = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz);
+    vec3 back = reflect(-eye, wave);
+    back.y = abs(back.y);
+    float mirror = 0.04 + 0.96 * pow(1.0 - clamp(dot(eye, wave), 0.0, 1.0), 5.0);
+    outgoingLight = mix(outgoingLight * 0.55, citySky(back) * vec3(0.8, 0.86, 0.82), min(mirror, 0.75));
+    outgoingLight += uCloudKey * pow(max(dot(back, uKeyDir), 0.0), 350.0) * (1.0 - uOvercastMix) * 1.5;
+  }
+  #include <opaque_fragment>`;
 
 let textures: { fine: THREE.DataArrayTexture; macro: THREE.DataTexture } | null = null;
 
 /**
  * Lets a material of the city tiles show the pavement its vertices ask for. `deep`: give the stones height, or the
  * windows of the facades; only where it shows, as the mere code slows every pixel. Phones and weak devices do
- * without it altogether.
+ * without it altogether. `water`: it has ponds and rivers in it.
  */
-export function patchPavement(material: THREE.Material, deep: 'stones' | 'windows' | null = null): void {
+export function patchPavement(material: THREE.Material, deep: 'stones' | 'windows' | null = null, water = false): void {
   if (relief.value === 0) deep = null;
   textures ??= { fine: paveTexture(), macro: macroTexture() };
   const [pave, macro] = [{ value: textures.fine }, { value: textures.macro }];
@@ -314,6 +362,7 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
   const depth = Array.from({ length: PAVE_LAYERS }, (_, i) => (DEPTH[i] ?? 0).toFixed(3)).join(', ');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
+    if (water) addSkyUniforms(shader);
     shader.uniforms.paveMap = pave;
     shader.uniforms.paveMacro = macro;
     shader.uniforms.paveRelief = relief;
@@ -323,9 +372,10 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
       .replace('#include <common>', '#include <common>\nvarying vec2 vPave;\nvarying vec2 vAcross;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPave = position.xz * ${(MESH_STEP / REPEAT).toFixed(6)};\nvAcross = uv * ${UV_STEP.toFixed(6)};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});`)
+      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\n${water ? SKY_GLSL : ''}\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef PAVE_RELIEF\nnormal = normalize(normal + reliefBump);\n#endif')
       .replace('#include <map_fragment>', FRAGMENT);
+    if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', WATER);
   };
-  material.customProgramCacheKey = () => `city-pavement ${deep} ${key}`;
+  material.customProgramCacheKey = () => `city-pavement ${deep} ${water} ${key}`;
 }

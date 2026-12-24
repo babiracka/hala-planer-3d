@@ -50,6 +50,8 @@ function geometryOf(m: MeshArrays): THREE.BufferGeometry {
   return g;
 }
 
+const _tint = new THREE.Color();
+
 function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): LiveTile {
   const mat = getCityMaterials();
   const group = new THREE.Group();
@@ -81,9 +83,12 @@ function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): Live
     const c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       const [x, y, z, size] = [t.trees[i * 4], t.trees[i * 4 + 1], t.trees[i * 4 + 2], t.trees[i * 4 + 3]];
-      m.compose(p.set(x, y + GROUND_Y, z), q.setFromAxisAngle(up, x * 7.3 + z), s.set(size, size * (0.9 + (Math.abs(x * 3.7 + z) % 1) * 0.35), size));
+      // From broad to slender, from yellowish to bluish: no two of them the same
+      const [shape, tone] = [Math.abs(x * 3.7 + z) % 1, Math.abs(x * 1.3 + z * 2.1) % 1];
+      const wide = spruces ? size : size * (1.15 - shape * 0.4);
+      m.compose(p.set(x, y + GROUND_Y, z), q.setFromAxisAngle(up, x * 7.3 + z), s.set(wide, size * (0.9 + shape * 0.35), wide));
       trees.setMatrixAt(i, m);
-      trees.setColorAt(i, c.setScalar(0.8 + (Math.abs(x * 1.3 + z * 2.1) % 1) * 0.4));
+      trees.setColorAt(i, spruces ? c.setScalar(0.8 + tone * 0.4) : c.setScalar(0.78 + tone * 0.4).multiply(_tint.setRGB(0.85 + shape * 0.4, 1, 0.9 - shape * 0.25)));
     }
     trees.castShadow = true;
     trees.receiveShadow = true;
