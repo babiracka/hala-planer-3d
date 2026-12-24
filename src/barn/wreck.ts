@@ -1,7 +1,7 @@
 import type { BarnFind, SceneObject } from '../types';
 import { PLACES } from './places';
 
-/** What the layout knows about a car out of a barn. A leaf module: sanitizeLayout reads it, in the room server too */
+/** What the layout knows about a car out of a barn. A leaf module: sanitizeLayout reads it */
 
 /** Steps of the rebuild, in order. `barn.step` = how many are done, so only ever append */
 export const STEPS = [

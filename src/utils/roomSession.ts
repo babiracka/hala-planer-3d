@@ -18,6 +18,8 @@ export interface RoomSession {
   layoutRev: number;
   /** The room is on the room server (then everybody is a guest). Missing: at a player's, over PeerJS */
   via?: 'server';
+  /** An own code without a hall on the server (HallMode in halls.ts) */
+  hall?: 'copy' | 'unsaved';
   savedAt: number;
 }
 
@@ -103,6 +105,7 @@ export function loadRoomSession(): RoomSession | null {
       nickname: typeof s.nickname === 'string' ? s.nickname : '',
       layoutRev: typeof s.layoutRev === 'number' && s.layoutRev >= 0 ? s.layoutRev : 0,
       ...(s.via === 'server' ? { via: s.via } : {}),
+      ...(s.hall === 'copy' || s.hall === 'unsaved' ? { hall: s.hall } : {}),
       savedAt: s.savedAt,
     };
   } catch {

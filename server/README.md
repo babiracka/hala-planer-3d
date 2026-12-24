@@ -6,7 +6,8 @@ gracza i działa dalej, gdy jego twórca wyjdzie.
 - Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń,
   sędziuje wyścigi oraz przekazuje pozycje.
 - Głos idzie bezpośrednio między graczami (PeerJS), nie przez serwer.
-- Pokoje są tylko w pamięci. Nie ma bazy danych ani kont.
+- Pokój z losowym kodem jest tylko w pamięci. Pokój z własnym kodem to **stała hala**, zapisana w pliku. Nie ma bazy danych
+  ani kont.
 - Bez serwera gra działa jak dawniej: pokój jest u gracza, który go stworzył.
 
 ## Czego potrzebujesz
@@ -72,11 +73,14 @@ Polecenia uruchamiaj w `hala-planer-3d/server`.
 | Logi certyfikatu | `docker compose logs caddy` |
 | Restart | `docker compose restart rooms` |
 | Zużycie | `docker stats` |
-| Zatrzymanie | `docker compose down` |
+| Zatrzymanie | `docker compose down` (bez `-v`!) |
+
+`docker compose down -v` kasuje wszystkie stałe hale.
 
 **Kiedy aktualizować:** nie po każdej zmianie w grze. Serwer nie zna aut ani tuningu, więc nowe modele działają od
-razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Do tego czasu gra sama tworzy
-pokoje bez serwera.
+razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Zrób to
+od razu po wdrożeniu gry: do tego czasu gra tworzy pokoje bez serwera, a w stałych halach ekipa gra na kopii, z której nic
+nie zostaje.
 
 | `ROOM_PROTO` | Co doszło |
 | --- | --- |
@@ -91,7 +95,6 @@ pokoje bez serwera.
 | 9 | tryb Pilot: załoga z pilotem na miejscu pasażera w zasadach wyścigów |
 | 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
 | 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
-| 12 | auta ze stodół: starszy serwer gubi pole `barn`, więc wrak stałby się zwykłym autem |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.
@@ -114,14 +117,33 @@ samym odświeżeniu strony twórca je odzyskuje.
 
 **Zerwane połączenie.** Gra łączy się po cichu przez 12 s, a serwer trzyma miejsce, auto i fotel przez 20 s. Potem gra
 próbuje jeszcze minutę, ale gracz wysiada z auta. Pusty pokój czeka na powrót 5 minut, chyba że wszyscy wyszli
-przyciskiem „Opuść pokój”: wtedy znika od razu.
+przyciskiem „Opuść pokój”: wtedy znika od razu. Stała hala znika tak samo z pamięci, ale zostaje na dysku.
 
-**Restart serwera.** Pokój odtwarza pierwszy gracz, który wróci: hala, uszkodzenia, pogoda i ruch. Każdy wraca do swojego
+**Restart serwera.** Pokój odtwarza pierwszy gracz, który wróci: hala, uszkodzenia, pogoda i ruch. Stała hala wraca z dysku. Każdy wraca do swojego
 auta. Czasy okrążeń w tabeli pokoju zaczynają się od nowa, a trwający wyścig przepada.
 
 **Pozycje** nie czekają w kolejce. Gdy łącze gracza nie nadąża, serwer pomija stare i wysyła najnowszą.
 
 **Limity:** 16 graczy w pokoju, 50 pokojów (`MAX_ROOMS`), 2 MB na wiadomość, 2000 obiektów w hali.
+
+## Stałe hale
+
+Kto stworzy pokój z własnym kodem, zakłada stałą halę. Zaczyna ona od tego, co ma u siebie, a potem każdy z kodem wraca do
+tego, co zostało: auta, meble, uszkodzenia, pogoda, ruch i miesiąc czynszu.
+
+- **Pliki** są w wolumenie `halls`, w kontenerze w `/halls`: `KOD.json` i kopie `KOD.<czas>.json`. Zapis jest co 10 s, przy
+  wyjściu ostatniego gracza i przy zatrzymaniu serwera. W `/health` powinno być `"halls":true`; `false` znaczy, że nie da się
+  tam pisać.
+- **Kopie:** 7 ostatnich wieczorów. Kopia powstaje przy wejściu po ponad godzinie przerwy, jeśli coś się zmieniło.
+- **Po takiej przerwie** auta zostawione w mieście stoją pod halą, a trwająca runda czynszu jest anulowana.
+- **Sprzątanie:** hala, do której nikt nie zajrzał przez pół roku, znika razem z kopiami.
+
+Powrót do kopii, gdy w hali nikogo nie ma:
+
+1. Zatrzymaj pokoje: `docker compose stop rooms`
+2. Zobacz kopie: `docker compose run --rm rooms ls -l /halls`
+3. Podmień halę: `docker compose run --rm rooms cp /halls/KOD.CZAS.json /halls/KOD.json`
+4. Uruchom: `docker compose start rooms`
 
 ## Praca nad serwerem
 
@@ -130,6 +152,10 @@ npm install        # w katalogu server
 npm run dev        # ws://127.0.0.1:8787
 npm run check      # typy (potrzebne też npm install w głównym katalogu)
 npm run load       # 16 sztucznych graczy, serwer musi już działać
+npm run load halls # czy stała hala zostaje (zostawia po sobie TEST-HALL)
 ```
+
+Lokalnie hale są w `server/halls` (inny katalog: `HALL_DIR`). Pliki hal sprawdza
+`node --experimental-strip-types scripts/check-halls.ts` w głównym katalogu.
 
 Gra z lokalnym serwerem: `VITE_ROOM_SERVER_URL=ws://127.0.0.1:8787 npm run dev` w głównym katalogu.
