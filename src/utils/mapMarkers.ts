@@ -219,6 +219,13 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.lineTo(-0.07, 0.2);
     ctx.bezierCurveTo(-0.2, 0.46, -0.55, 0.42, -0.55, 0.15);
     ctx.bezierCurveTo(-0.55, -0.12, -0.15, -0.3, 0, -0.62);
+  } else if (icon === 'bar') {
+    // A mug of beer
+    ctx.rect(-0.45, -0.18, 0.62, 0.72);
+    for (const x of [-0.34, -0.14, 0.06]) { ctx.moveTo(x + 0.17, -0.3); ctx.arc(x, -0.3, 0.17, 0, Math.PI * 2); }
+    ctx.rect(0.17, -0.08, 0.32, 0.12);
+    ctx.rect(0.37, 0.04, 0.12, 0.28);
+    ctx.rect(0.17, 0.32, 0.32, 0.12);
   } else if (icon === 'scrap') {
     // A magnet over a heap
     ctx.arc(0, -0.12, 0.42, Math.PI, 0);

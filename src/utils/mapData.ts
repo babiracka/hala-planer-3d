@@ -5,6 +5,7 @@ import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA } from './halina';
 import { GOKART, GOKART_ACCESS, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
+import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
@@ -202,4 +203,5 @@ export function registerBuiltInMapLayers(): void {
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
   // After the others: the first of neighbours gets drawn
   registerCasinos();
+  registerBars();
 }

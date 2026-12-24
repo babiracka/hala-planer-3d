@@ -3,7 +3,7 @@ import { carAudioBusGain, getCarAudioSettings } from '../utils/carAudioSettings'
 
 /** Short beeps, at the volume of the car sounds and off with them */
 let bus: GainNode | null = null;
-function beep(hz: number, after: number, length: number, volume: number): void {
+export function beep(hz: number, after: number, length: number, volume: number): void {
   const ctx = getAudioContext();
   bus ??= createAudioBus(0);
   if (!ctx || !bus) return;
