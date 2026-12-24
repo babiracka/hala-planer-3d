@@ -61,7 +61,9 @@ export class HallStore {
     if (!touch && this.written.get(code) === body) return true;
     const { objects, damage, env, traffic } = state;
     const done = this.write(`${code}.json`, { v: 1, code, savedAt: now, objects, damage, env, traffic });
-    if (done) this.written.set(code, body);
+    // `touch` is the last one of an evening: no need to remember the hall any longer
+    if (done && !touch) this.written.set(code, body);
+    else this.written.delete(code);
     return done;
   }
 
