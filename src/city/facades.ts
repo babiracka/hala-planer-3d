@@ -203,6 +203,30 @@ const GROUNDS: Record<number, Draw> = {
     line(p, 0, 0.1, '#aaa69e');
     if (i === 0) door(p, 0.36, 0.28, 0.66, DOORS[2]); else if (i !== 2) p.window(0.35, 0.34, 0.3, 0.4);
   },
+  // One storey up to the eaves: gate, windows, sectional gate, door with a window
+  [GROUND.workshop]: (p, i) => {
+    line(p, 0, 0.1, '#a19d95');
+    p.box(0.3, 0.1, 0.5, 0.05, '#dedad2', TINT); // splashes and patches of plaster
+    line(p, 0.93, 0.07, '#d9d5cc');
+    if (i === 0) { // two leaves of sheet metal
+      p.box(0.1, 0, 0.8, 0.82, '#5b5f5e', OWN);
+      p.box(0.13, 0, 0.74, 0.79, '#74624f', OWN);
+      for (let k = 1; k < 9; k++) p.box(0.13 + k * 0.0822, 0, 0.008, 0.79, '#58493b', OWN);
+      p.box(0.494, 0, 0.014, 0.79, '#2b2520', OWN);
+      p.box(0.56, 0.36, 0.03, 0.07, '#24211f', OWN);
+    } else if (i === 2) {
+      p.box(0.1, 0, 0.8, 0.82, '#8a8d8d', OWN);
+      p.box(0.13, 0, 0.74, 0.79, '#a9adad', OWN);
+      for (let k = 1; k < 6; k++) p.box(0.13, k * 0.132, 0.74, 0.01, '#767b7c', OWN);
+      for (let k = 0; k < 4; k++) p.glass(0.17 + k * 0.175, 0.43, 0.13, 0.075);
+    } else if (i === 1) {
+      p.window(0.1, 0.4, 0.36, 0.34, 3, '#8b8f90');
+      p.window(0.56, 0.4, 0.36, 0.34, 3, '#8b8f90');
+    } else {
+      door(p, 0.12, 0.24, 0.56, DOORS[1]);
+      p.window(0.5, 0.42, 0.38, 0.32, 3, '#8b8f90');
+    }
+  },
 };
 
 function facadeArray(): THREE.DataArrayTexture {
