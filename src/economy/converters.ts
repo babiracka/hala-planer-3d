@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { takeFreshConverters } from '../rent/roundMoney';
 import { earn } from './wallet';
 
 /** Catalytic converters cut out (qte/catTheft.ts) and not sold yet. Kept in this browser, like the wallet */
@@ -29,6 +30,7 @@ export const useConverters = (): number => useSyncExternalStore(
   () => count
 );
 /** How many there are now */
+export const converterCount = (): number => read();
 export function addConverter(): number {
   // Another tab may have sold some meanwhile
   set(read() + 1);
@@ -37,5 +39,5 @@ export function addConverter(): number {
 export function sellConverters(): void {
   const n = read();
   set(0);
-  if (n > 0) earn(n * CONVERTER_PRICE, `Katalizatory: ${n} szt.`);
+  if (n > 0) earn(n * CONVERTER_PRICE, `Katalizatory: ${n} szt.`, takeFreshConverters(n) * CONVERTER_PRICE);
 }

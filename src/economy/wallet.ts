@@ -45,6 +45,8 @@ function read(): Saved {
 }
 
 let saved = read();
+/** The rent round needs money, whatever this player has chosen */
+let forced = false;
 let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, last: null };
 const listeners = new Set<() => void>();
 
@@ -54,9 +56,18 @@ function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
   edit(saved);
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* for this session only */ }
   const last = text ? { seq: (view.last?.seq ?? 0) + 1, amount, text } : view.last;
-  view = { on: !saved.off, cash: saved.cash, bank: saved.bank, last };
+  view = { on: forced || !saved.off, cash: saved.cash, bank: saved.bank, last };
   listeners.forEach((fn) => fn());
 }
+
+/** Money that comes in, is staked or goes to the bank. `counts`: how much of it was earned in this rent round */
+export interface MoneyEvent { kind: 'earn' | 'win' | 'stake' | 'deposit'; amount: number; counts: number }
+const watchers = new Set<(e: MoneyEvent) => void>();
+export function onMoney(fn: (e: MoneyEvent) => void): () => void {
+  watchers.add(fn);
+  return () => { watchers.delete(fn); };
+}
+const tell = (kind: MoneyEvent['kind'], amount: number, counts = amount): void => watchers.forEach((fn) => fn({ kind, amount, counts }));
 
 export const getWallet = (): Wallet => view;
 export function subscribeWallet(fn: () => void): () => void {
@@ -67,13 +78,21 @@ export const useWallet = (): Wallet => useSyncExternalStore(subscribeWallet, get
 
 export const isEconomyOn = (): boolean => view.on;
 export const setEconomyOn = (on: boolean): void => change((s) => { s.off = !on; });
+export function forceEconomy(on: boolean): void {
+  if (forced === on) return;
+  forced = on;
+  change(() => {});
+}
 /** Cash and bank together; without the economy money is no object */
 export const funds = (): number => (view.on ? view.cash + view.bank : Infinity);
 export const zl = (n: number): string => `${Math.round(n).toLocaleString('pl-PL')} zł`;
 
-export function earn(amount: number, text: string): void {
+/** `counts`: the part that was earned in this rent round, all of it as a rule */
+export function earn(amount: number, text: string, counts = amount): void {
   const sum = Math.round(amount);
-  if (view.on && sum > 0) change((s) => { s.cash += sum; }, sum, text);
+  if (!view.on || sum <= 0) return;
+  change((s) => { s.cash += sum; }, sum, text);
+  tell('earn', sum, Math.round(counts));
 }
 
 /** Cash first */
@@ -97,11 +116,21 @@ export function stakeCash(amount: number): boolean {
   const sum = Math.round(amount);
   if (!view.on || sum <= 0 || view.cash < sum) return false;
   change((s) => { s.cash = Math.max(0, s.cash - sum); });
+  tell('stake', sum);
+  return true;
+}
+/** Into the safe of the hall (rent/). False = not that much cash, and nothing is taken */
+export function putInSafe(amount: number): boolean {
+  const sum = Math.round(amount);
+  if (!view.on || sum <= 0 || view.cash < sum) return false;
+  change((s) => { s.cash = Math.max(0, s.cash - sum); }, -sum, 'Do sejfu');
   return true;
 }
 export function winCash(amount: number): void {
   const sum = Math.round(amount);
-  if (view.on && sum > 0) change((s) => { s.cash += sum; });
+  if (!view.on || sum <= 0) return;
+  change((s) => { s.cash += sum; });
+  tell('win', sum);
 }
 /** Only a line in the HUD about money that has moved already */
 export const noteMoney = (amount: number, text: string): void => change(() => {}, amount, text);
@@ -123,7 +152,9 @@ export function payArrest(fine: number): number {
 
 export function deposit(): void {
   const sum = view.cash;
-  if (view.on && sum > 0) change((s) => { s.bank += s.cash; s.cash = 0; }, 0, `Wpłacono ${zl(sum)}`);
+  if (!view.on || sum <= 0) return;
+  change((s) => { s.bank += s.cash; s.cash = 0; }, 0, `Wpłacono ${zl(sum)}`);
+  tell('deposit', sum);
 }
 
 export const paidTuning = (carId: string): number => saved.tuning.find(([id]) => id === carId)?.[1] ?? 0;
