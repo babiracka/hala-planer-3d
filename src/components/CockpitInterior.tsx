@@ -5,6 +5,7 @@ import type { ObjectKind } from '../types';
 import type { BakedParts } from '../utils/cockpitKit';
 import { BuiltInterior, CockpitSpec, MirrorPlane, NeedlePose, buildInterior, getCockpitSpec } from '../utils/cockpitSpecs';
 import { createCockpitAtlas } from '../utils/cockpitTextures';
+import { useGraphics } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
 
 export interface MirrorRenderRig {
@@ -214,14 +215,15 @@ const Needle: React.FC<{
   );
 };
 
-const MirrorGlass: React.FC<{ plane: MirrorPlane; geometry: THREE.PlaneGeometry; texture: THREE.Texture }> = ({
+const MirrorGlass: React.FC<{ plane: MirrorPlane; geometry: THREE.PlaneGeometry; texture: THREE.Texture | null }> = ({
   plane,
   geometry,
   texture,
 }) => (
   <group position={plane.pos} rotation={[0, plane.yaw, 0]}>
     <mesh geometry={geometry} position={[0, 0, -0.0005]} rotation={[0, Math.PI, 0]} scale={[plane.w, plane.h, 1]}>
-      <meshBasicMaterial map={texture} color="#e6eff7" />
+      {/* Dull glass when the mirrors are turned off in the graphics settings */}
+      <meshBasicMaterial key={texture ? 'live' : 'off'} map={texture} color={texture ? '#e6eff7' : '#3d4650'} />
     </mesh>
   </group>
 );
@@ -255,6 +257,7 @@ export const CockpitInterior: React.FC<{
     }
   });
 
+  const live = useGraphics().mirrors === 'on';
   const spec = getCockpitSpec(kind);
   // Nothing is built until somebody actually sits in a car
   const interior = kind ? getInterior(spec) : null;
@@ -275,9 +278,9 @@ export const CockpitInterior: React.FC<{
           </group>
           {!spec.noMirrors && (
             <>
-              <MirrorGlass plane={spec.mirrors.center} geometry={mirrorGeo} texture={mirrorRig.centerRT.texture} />
-              <MirrorGlass plane={spec.mirrors.left} geometry={mirrorGeo} texture={mirrorRig.leftRT.texture} />
-              <MirrorGlass plane={spec.mirrors.right} geometry={mirrorGeo} texture={mirrorRig.rightRT.texture} />
+              <MirrorGlass plane={spec.mirrors.center} geometry={mirrorGeo} texture={live ? mirrorRig.centerRT.texture : null} />
+              <MirrorGlass plane={spec.mirrors.left} geometry={mirrorGeo} texture={live ? mirrorRig.leftRT.texture : null} />
+              <MirrorGlass plane={spec.mirrors.right} geometry={mirrorGeo} texture={live ? mirrorRig.rightRT.texture : null} />
             </>
           )}
         </group>

@@ -12,6 +12,7 @@ import {
   Minimize2,
   Move,
   RotateCw,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Users,
@@ -41,6 +42,8 @@ interface TopBarProps {
   onToggleGate: () => void;
   rayTracing: boolean;
   onToggleRayTracing: () => void;
+  graphicsOpen: boolean;
+  onToggleGraphics: () => void;
   mpOpen: boolean;
   mpPlayerCount: number;
   mpConnected: boolean;
@@ -63,6 +66,8 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onToggleGate,
   rayTracing,
   onToggleRayTracing,
+  graphicsOpen,
+  onToggleGraphics,
   mpOpen,
   mpPlayerCount,
   mpConnected,
@@ -223,6 +228,17 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 <span className="mobile-menu-state">{rayTracing ? 'ON' : 'OFF'}</span>
               </button>
 
+              <button
+                className={`mobile-menu-item ${graphicsOpen ? 'active' : ''}`}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleGraphics();
+                }}
+              >
+                <SlidersHorizontal size={15} />
+                <span>Ustawienia grafiki</span>
+              </button>
+
               {canFullscreen && (
                 <button
                   className={`mobile-menu-item ${isFullscreen ? 'active' : ''}`}
@@ -369,6 +385,15 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         >
           <Sparkles size={14} />
           <span>{rayTracing ? 'Ray Tracing ON' : 'Ray Tracing'}</span>
+        </button>
+        <button
+          className={`toggle-btn ${graphicsOpen ? 'active' : ''}`}
+          onClick={onToggleGraphics}
+          title="Ustawienia grafiki: jakość, cienie, efekty"
+          aria-label="Ustawienia grafiki"
+          aria-expanded={graphicsOpen}
+        >
+          <SlidersHorizontal size={14} />
         </button>
         <button
           className={`toggle-btn mp-btn ${mpConnected ? 'active-mp' : mpOpen ? 'active' : ''}`}
