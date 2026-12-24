@@ -174,7 +174,7 @@ export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, len
   ctx.restore();
 }
 
-export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon'] | 'radar'): void {
+export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon'] | 'radar' | 'scrap'): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
@@ -209,6 +209,12 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.rect(-0.45, -0.11, 0.6, 0.61);
     ctx.rect(0.15, 0.2, 0.2, 0.12);
     ctx.rect(0.33, -0.3, 0.12, 0.62);
+  } else if (icon === 'scrap') {
+    // A magnet over a heap
+    ctx.arc(0, -0.12, 0.42, Math.PI, 0);
+    ctx.rect(-0.42, -0.12, 0.24, 0.3);
+    ctx.rect(0.18, -0.12, 0.24, 0.3);
+    ctx.rect(-0.5, 0.34, 1, 0.18);
   } else if (icon === 'radar') {
     // A camera on its post
     ctx.rect(-0.45, -0.5, 0.9, 0.56);

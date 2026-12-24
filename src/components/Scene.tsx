@@ -1,4 +1,6 @@
 import { FuelStations } from '../fuel/FuelStations';
+import { Scrapyards } from '../economy/ScrapyardModels';
+import { ParkedCars } from '../traffic/ParkedCars';
 import { NO_FUEL, readFuelView, resetRefuel, stepRefuel } from '../fuel/refuel';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -2861,6 +2863,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <BinRats />
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
+      <Scrapyards />
+      <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />
       <PolicePosts />

@@ -4,6 +4,7 @@ import {
   type CityTile, type Ring, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
+import { parkCars } from './parking.ts';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 
 /**
@@ -91,6 +92,8 @@ export interface TileResult {
   /** Height at which the meshes and trees are to be placed: in the mountains 16-bit vertices would not reach. The rest of the numbers here has it added already */
   lift: number;
   buildingCount: number;
+  /** Cars on the car parks, PARKED_SIZE numbers each (parking.ts) */
+  parked: Float32Array;
 }
 
 export const DECK_SIZE = 8;
@@ -1363,7 +1366,7 @@ function drawRaised(b: Builder, tile: CityTile, kerbs: Float32Array, grid: { sta
 
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
-export function buildTile(tile: CityTile, ditches: number[] = []): TileResult {
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0): TileResult {
   const { heights } = tile;
   const raster = new Uint8Array(N * N).fill(R_GRASS);
   const base = new Builder();
@@ -1530,6 +1533,8 @@ export function buildTile(tile: CityTile, ditches: number[] = []): TileResult {
     const [mx, mz] = [((kerbs[i + 4] + kerbs[i + 6]) * w) / 4, ((kerbs[i + 5] + kerbs[i + 7]) * w) / 4];
     paintLine(raster, [kerbs[i] + mx, kerbs[i + 1] + mz, kerbs[i + 2] + mx, kerbs[i + 3] + mz], w / 2 + 1.1, R_KERB, 'or');
   }
+  // Bare asphalt only: no building, bridge, kerb or bump about
+  const parked = parkCars(tile, ix, iz, (x, z) => raster[Math.floor(z + HALF) * N + Math.floor(x + HALF)] === R_ASPHALT);
   const wallGrid = bucket(walls, 4, () => 0);
   // Meshes are done; physics works with heights above the hall
   const lift = tile.base ?? 0;
@@ -1542,6 +1547,6 @@ export function buildTile(tile: CityTile, ditches: number[] = []): TileResult {
   return {
     base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
-    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, ditches: ditchList, ditchStart: ditchGrid.start, ditchItems: ditchGrid.items, buildingCount: count,
+    decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, ditches: ditchList, ditchStart: ditchGrid.start, ditchItems: ditchGrid.items, buildingCount: count, parked,
   };
 }

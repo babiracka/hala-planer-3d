@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LifeBuoy, Music } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LifeBuoy, Music, Scissors } from 'lucide-react';
 import { HoldButton } from '../fuel/FuelHud';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -217,7 +217,18 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     );
   }
 
-  if (!offer && !theft.offer) return null;
+  if (!offer && !theft.offer) {
+    // A player's car has the button in its own banner
+    if (!theft.canCut || !theft.parked) return null;
+    return (
+      <div className="fuel-prompt rescue-prompt" role="status">
+        <Scissors size={18} />
+        {isMobile
+          ? <><span>Zaparkowane auto</span><button type="button" className="fuel-hold" onClick={startCut}>Wytnij katalizator</button></>
+          : <span>Naciśnij <kbd>X</kbd>, żeby wyciąć katalizator</span>}
+      </div>
+    );
+  }
   if (!offer) {
     return (
       <div className="fuel-prompt rescue-prompt" role="status">
