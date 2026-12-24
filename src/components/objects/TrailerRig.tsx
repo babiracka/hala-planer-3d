@@ -4,6 +4,8 @@ import { useFrame } from '@react-three/fiber';
 import { CATALOG, type CameraMode, type SceneObject } from '../../types';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { TRAILER_LIGHTS, trailerLights } from '../../utils/carLights';
+import { batchMaterials, mergePlainParts, PlainPart } from '../../utils/carBatch';
+import { drawSimplerFromAfar } from '../../utils/meshLod';
 import { bogdanRuntime } from '../../utils/bogdanShuttle';
 import { getGroundY } from '../../utils/geometry';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
@@ -36,34 +38,65 @@ interface TrailerRigProps {
   remoteCarStatesRef?: React.MutableRefObject<Map<string, RemoteCarLiveState>>;
 }
 
+/** Strength of the reflections on the zinc and aluminium */
+const REFLECTION = 0.55;
+
+/** The whole model in two meshes: nothing on it moves (the ramps are not part of it) */
+function buildTrailer(scene: THREE.Object3D): THREE.Group {
+  const model = new THREE.Group();
+  model.name = 'Car_Trailer';
+  const casting: PlainPart[] = [];
+  const rest: PlainPart[] = [];
+  scene.updateMatrixWorld(true);
+  const toModel = scene.matrixWorld.clone().invert();
+  scene.traverse((child) => {
+    const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    if (!mesh.isMesh) return;
+    const shadow = !NO_SHADOW_PARTS.test(mesh.name) && !NO_SHADOW_PARTS.test(mesh.parent?.name ?? '');
+    const material = mesh.material.clone();
+    material.envMapIntensity = REFLECTION;
+    const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).applyMatrix4(toModel);
+    (shadow ? casting : rest).push({ geometry, material });
+    // The tail lights look for their lenses by the material; they are drawn with the rest
+    if (!TRAILER_LIGHTS.material.test(material.name.toLowerCase())) return;
+    const lens = new THREE.Mesh(geometry, material);
+    lens.layers.disableAll();
+    model.add(lens);
+  });
+  for (const parts of [casting, rest]) {
+    const { geometry, material } = mergePlainParts(parts);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = parts === casting;
+    mesh.receiveShadow = true;
+    drawSimplerFromAfar(mesh);
+    model.add(mesh);
+  }
+  return model;
+}
+
+/** Both ramps, hinged at the origin: the rails, which cast a shadow, and the rungs */
+const [RAMP_RAILS, RAMP_STEPS] = (() => {
+  const box = (w: number, h: number, l: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, l).translate(x, y, z);
+  const rail = new THREE.MeshStandardMaterial({ color: '#8d949b', metalness: 0.75, roughness: 0.42 });
+  const rung = new THREE.MeshStandardMaterial({ color: '#767d84', metalness: 0.7, roughness: 0.5 });
+  const sides = [-0.72, 0.72];
+  return [
+    mergePlainParts(sides.flatMap((x) => [-0.2, 0.2].map((dx) => ({ geometry: box(0.05, 0.06, RAMP_LEN, x + dx, 0, -RAMP_LEN / 2), material: rail })))),
+    mergePlainParts(sides.flatMap((x) => RUNGS.map((t) => ({ geometry: box(0.38, 0.03, 0.12, x, 0.01, -RAMP_LEN * t), material: rung })))),
+  ];
+})();
+
 const TrailerModel: React.FC = () => {
   const { scene } = useModel(TRAILER_MODEL_URL);
-  const { clone, mats } = useMemo(() => {
-    const clone = scene.clone(true);
-    const mats: THREE.MeshStandardMaterial[] = [];
-    clone.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = !NO_SHADOW_PARTS.test(mesh.name) && !NO_SHADOW_PARTS.test(mesh.parent?.name ?? '');
-      mesh.receiveShadow = true;
-      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (std?.isMeshStandardMaterial) {
-          std.envMapIntensity = 0.55;
-          mats.push(std);
-        }
-      }
-    });
-    return { clone, mats };
-  }, [scene]);
+  const model = useMemo(() => buildTrailer(scene), [scene]);
 
   // Tail lights: repeated from the towing car by NightLights
   useEffect(() => {
-    Object.assign(trailerLights, { model: clone, spec: TRAILER_LIGHTS, back: 2.5 });
+    Object.assign(trailerLights, { model, spec: TRAILER_LIGHTS, back: 2.5 });
     return () => {
-      if (trailerLights.model === clone) trailerLights.model = null;
+      if (trailerLights.model === model) trailerLights.model = null;
     };
-  }, [clone]);
+  }, [model]);
 
   // Scene environment map for the zinc and aluminium reflections
   const boundEnv = useRef<THREE.Texture | null>(null);
@@ -71,14 +104,14 @@ const TrailerModel: React.FC = () => {
     const env = IBL_HOLDER.environment;
     if (env === boundEnv.current) return;
     boundEnv.current = env;
-    for (const mat of mats) {
+    for (const mat of batchMaterials(REFLECTION)) {
       if (mat.envMap === env) continue;
       const togglesDefine = (mat.envMap === null) !== (env === null);
       mat.envMap = env;
       if (togglesDefine) mat.needsUpdate = true;
     }
   });
-  return <primitive object={clone} />;
+  return <primitive object={model} />;
 };
 
 /**
@@ -101,22 +134,8 @@ export const TrailerRig: React.FC<TrailerRigProps> = (props) => {
         {type > 0 && <BuiltTrailer key={type} type={type} />}
         <DeckCargo />
         <group ref={rampsRef} visible={type === 0} position={[0, HINGE_Y, RAMP_HINGE_Z]}>
-          {[-0.72, 0.72].map((x) => (
-            <group key={x} position={[x, 0, 0]}>
-              {[-0.2, 0.2].map((dx) => (
-                <mesh key={dx} position={[dx, 0, -RAMP_LEN / 2]} castShadow receiveShadow>
-                  <boxGeometry args={[0.05, 0.06, RAMP_LEN]} />
-                  <meshStandardMaterial color="#8d949b" metalness={0.75} roughness={0.42} />
-                </mesh>
-              ))}
-              {RUNGS.map((t) => (
-                <mesh key={t} position={[0, 0.01, -RAMP_LEN * t]} receiveShadow>
-                  <boxGeometry args={[0.38, 0.03, 0.12]} />
-                  <meshStandardMaterial color="#767d84" metalness={0.7} roughness={0.5} />
-                </mesh>
-              ))}
-            </group>
-          ))}
+          <mesh {...RAMP_RAILS} castShadow receiveShadow />
+          <mesh {...RAMP_STEPS} receiveShadow />
         </group>
       </group>
       {/* Remounted with the camera mode, like the driving code, so that it always runs after the cars moved */}

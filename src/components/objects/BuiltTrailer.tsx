@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { CarLightSpec } from '../../utils/carLights';
+import { mergePlainParts, PlainPart } from '../../utils/carBatch';
 import { trailerLights } from '../../utils/carLights';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { TRAILERS } from '../../utils/trailerTypes';
@@ -19,14 +20,11 @@ const SHELL = std('shell', '#e7e5df', 0.55);
 const STRIPE = std('stripe', '#ea580c', 0.6);
 const LENS = std('lens_red', '#991b1b', 0.3);
 
-type Part = [mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, l: number];
-const Boxes: React.FC<{ parts: Part[] }> = ({ parts }) => (
-  <>
-    {parts.map(([mat, x, y, z, w, h, l], i) => (
-      <mesh key={i} geometry={BOX} material={mat} position={[x, y, z]} scale={[w, h, l]} castShadow receiveShadow />
-    ))}
-  </>
-);
+type Part = [mat: THREE.MeshStandardMaterial, x: number, y: number, z: number, w: number, h: number, l: number];
+const placed = ([material, x, y, z, w, h, l]: Part): PlainPart => ({ geometry: BOX.clone().scale(w, h, l).translate(x, y, z), material });
+
+const UNDRAWN = new THREE.Layers();
+UNDRAWN.disableAll();
 
 const SIDE_H = 0.42;
 const BOX_H = 2.25;
@@ -35,14 +33,13 @@ export const BuiltTrailer: React.FC<{ type: number }> = ({ type }) => {
   const ref = useRef<THREE.Group>(null);
   const { w, l, drawbar, profile, closed } = TRAILERS[type];
   const deck = profile[0][1];
-  const axles = l > 4 ? [-0.36, 0.36] : [0];
-  const parts = useMemo<Part[]>(() => {
+  const { body, rims, lenses } = useMemo(() => {
     const [hw, hl] = [w / 2, l / 2];
     const h = closed ? BOX_H : SIDE_H;
     const wall = closed ? SHELL : ZINC;
     const bar = drawbar - hl;
     const both = (part: Part): Part[] => [part, [part[0], -part[1], ...part.slice(2)] as Part];
-    return [
+    const boxes: Part[] = [
       [WOOD, 0, deck - 0.03, 0, w - 0.02, 0.06, l],
       ...both([ZINC, hw - 0.25, deck - 0.13, 0, 0.08, 0.14, l]),
       [ZINC, 0, deck - 0.14, hl + bar / 2 - 0.15, 0.1, 0.1, bar + 0.3],
@@ -58,6 +55,14 @@ export const BuiltTrailer: React.FC<{ type: number }> = ({ type }) => {
       [ZINC, 0, deck - 0.16, -hl - 0.02, w, 0.14, 0.05],
       ...both([LENS, hw - 0.2, deck - 0.16, -hl - 0.055, 0.26, 0.09, 0.03]),
     ];
+    const axles = l > 4 ? [-0.36, 0.36] : [0];
+    const wheels = (geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): PlainPart[] =>
+      axles.flatMap((z) => [-1, 1].map((s) => ({ geometry: geometry.clone().translate(s * (w / 2 - 0.13), 0.31, z * 0.95), material })));
+    return {
+      body: mergePlainParts([...boxes.map(placed), ...wheels(TYRE, RUBBER)]),
+      rims: mergePlainParts(wheels(RIM, ZINC)),
+      lenses: boxes.filter(([mat]) => mat === LENS).map(placed),
+    };
   }, [w, l, drawbar, deck, closed]);
 
   useLayoutEffect(() => {
@@ -70,13 +75,10 @@ export const BuiltTrailer: React.FC<{ type: number }> = ({ type }) => {
 
   return (
     <group ref={ref}>
-      <Boxes parts={parts} />
-      {axles.flatMap((z) => [-1, 1].map((s) => (
-        <group key={`${z}${s}`} position={[s * (w / 2 - 0.13), 0.31, z * 0.95]}>
-          <mesh geometry={TYRE} material={RUBBER} castShadow />
-          <mesh geometry={RIM} material={ZINC} />
-        </group>
-      )))}
+      <mesh {...body} castShadow receiveShadow />
+      <mesh {...rims} />
+      {/* The tail lights look for their lenses by the material; they are drawn with the rest */}
+      {lenses.map((lens, i) => <mesh key={i} {...lens} layers={UNDRAWN} />)}
     </group>
   );
 };

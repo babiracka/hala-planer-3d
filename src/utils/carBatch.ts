@@ -7,7 +7,7 @@ import * as THREE from 'three';
  */
 const NAME = 'car-batch';
 /** What every plain part of a car model reflects of its surroundings (GlbCarModel) */
-const ENV_INTENSITY = 0.45;
+const CAR_REFLECTION = 0.45;
 
 /** Colour and gloss come from the geometry. A class, so that copies (the ghost's) keep the shader changes */
 class CarBatchMaterial extends THREE.MeshStandardMaterial {
@@ -26,15 +26,18 @@ class CarBatchMaterial extends THREE.MeshStandardMaterial {
   }
 }
 
-const materials = new Map<THREE.Side, CarBatchMaterial>();
+/** By the drawn side and the strength of the reflections */
+const materials = new Map<string, CarBatchMaterial>();
 
-export const carBatchMaterials = (): Iterable<THREE.MeshStandardMaterial> => materials.values();
+/** Those with the given strength: their owner gives them the environment map */
+export const batchMaterials = (reflection = CAR_REFLECTION): THREE.MeshStandardMaterial[] =>
+  [...materials.values()].filter((m) => m.envMapIntensity === reflection);
 
 /** Can the part be drawn from its colour and gloss alone? */
-export function isPlainPart<T extends { geometry: THREE.BufferGeometry; material: THREE.Material }>(part: T): part is T & PlainPart {
+export function isPlainPart<T extends { geometry: THREE.BufferGeometry; material: THREE.Material }>(part: T, reflection = CAR_REFLECTION): part is T & PlainPart {
   const m = part.material as THREE.MeshStandardMaterial;
   return (
-    m.isMeshStandardMaterial && Boolean(part.geometry.attributes.normal) && !m.transparent && m.alphaTest === 0 && m.envMapIntensity === ENV_INTENSITY &&
+    m.isMeshStandardMaterial && Boolean(part.geometry.attributes.normal) && !m.transparent && m.alphaTest === 0 && m.envMapIntensity === reflection &&
     !m.map && !m.normalMap && !m.roughnessMap && !m.metalnessMap && !m.emissiveMap && !m.aoMap &&
     (m.emissiveIntensity === 0 || m.emissive.getHex() === 0)
   );
@@ -45,9 +48,9 @@ export interface PlainPart {
   material: THREE.MeshStandardMaterial;
 }
 
-/** One geometry out of many plain parts that share the drawn side */
+/** One geometry out of many plain parts that share the drawn side and the strength of the reflections */
 export function mergePlainParts(parts: PlainPart[]): PlainPart {
-  const { side } = parts[0].material;
+  const { side, envMapIntensity } = parts[0].material;
   let vertices = 0;
   let corners = 0;
   for (const { geometry: g } of parts) {
@@ -82,8 +85,9 @@ export function mergePlainParts(parts: PlainPart[]): PlainPart {
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
-  let material = materials.get(side);
-  if (!material) materials.set(side, (material = new CarBatchMaterial({ name: NAME, side, vertexColors: true, envMapIntensity: ENV_INTENSITY })));
+  const key = `${side}|${envMapIntensity}`;
+  let material = materials.get(key);
+  if (!material) materials.set(key, (material = new CarBatchMaterial({ name: NAME, side, vertexColors: true, envMapIntensity })));
   return { geometry, material };
 }
 

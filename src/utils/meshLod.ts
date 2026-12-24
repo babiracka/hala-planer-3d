@@ -11,8 +11,6 @@ import type { LodReply, LodRequest } from './meshLodWorker';
 const ERRORS = [0.006, 0.016, 0.045];
 /** ... and how much of that may show on screen (px) */
 const MAX_PIXELS = 0.9;
-/** Cars are drawn around their middle: their near end is this much closer to the camera (m) */
-const REACH = 2.3;
 /** Not worth a level below this (triangles) */
 const MIN_TRIANGLES = 300;
 
@@ -59,6 +57,7 @@ function request(geometry: THREE.BufferGeometry): void {
   const count = geometry.index ? geometry.index.count : pos.count;
   if (levelsOf.has(geometry) || !geometry.attributes.normal || count < MIN_TRIANGLES * 3) return;
   levelsOf.set(geometry, []);
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   if (!worker) {
     worker = new Worker(new URL('./meshLodWorker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = receive;
@@ -78,26 +77,48 @@ const viewport = new THREE.Vector4();
 let full: THREE.BufferAttribute | null = null;
 let swapped = false;
 
+function swap(geometry: THREE.BufferGeometry, level: Level): void {
+  full = geometry.index;
+  swapped = true;
+  geometry.index = level.index;
+}
+
+function putBack(geometry: THREE.BufferGeometry): void {
+  if (!swapped) return;
+  geometry.index = full;
+  swapped = false;
+  full = null;
+}
+
 function before(this: THREE.Object3D, renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry): void {
   const levels = levelsOf.get(geometry);
   if (!levels?.length || !(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
-  const distance = at.setFromMatrixPosition(this.matrixWorld).applyMatrix4(camera.matrixWorldInverse).length() - REACH;
+  // To the near end of the part, not to its middle
+  const { center, radius } = geometry.boundingSphere!;
+  const distance = at.copy(center).applyMatrix4(this.matrixWorld).applyMatrix4(camera.matrixWorldInverse).length() - radius;
   if (distance <= 0) return;
   const pixelsPerMetre = (renderer.getCurrentViewport(viewport).w * camera.projectionMatrix.elements[5]) / 2 / distance;
   for (let i = levels.length - 1; i >= 0; i--) {
     if (levels[i].error * pixelsPerMetre > MAX_PIXELS) continue;
-    full = geometry.index;
-    swapped = true;
-    geometry.index = levels[i].index;
+    swap(geometry, levels[i]);
     return;
   }
 }
 
 function after(this: THREE.Object3D, _r: THREE.WebGLRenderer, _s: THREE.Scene, _c: THREE.Camera, geometry: THREE.BufferGeometry): void {
-  if (!swapped) return;
-  geometry.index = full;
-  swapped = false;
-  full = null;
+  putBack(geometry);
+}
+
+/** Error of the level that casts the shadow: well below a texel of the shadow map (~7 cm) */
+const SHADOW_ERROR = 0.016;
+
+function beforeShadow(this: THREE.Object3D, _r: THREE.WebGLRenderer, _o: THREE.Object3D, _c: THREE.Camera, _s: THREE.Camera, geometry: THREE.BufferGeometry): void {
+  const level = levelsOf.get(geometry)?.filter((l) => l.error <= SHADOW_ERROR).pop();
+  if (level) swap(geometry, level);
+}
+
+function afterShadow(this: THREE.Object3D, _r: THREE.WebGLRenderer, _o: THREE.Object3D, _c: THREE.Camera, _s: THREE.Camera, geometry: THREE.BufferGeometry): void {
+  putBack(geometry);
 }
 
 /** For meshes whose geometry is shared and never edited in place. A geometry given to the mesh later is drawn in full */
@@ -105,4 +126,6 @@ export function drawSimplerFromAfar(mesh: THREE.Mesh): void {
   request(mesh.geometry);
   mesh.onBeforeRender = before;
   mesh.onAfterRender = after;
+  mesh.onBeforeShadow = beforeShadow;
+  mesh.onAfterShadow = afterShadow;
 }

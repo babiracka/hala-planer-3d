@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
-import { carBatchMaterials, isPlainPart, markBatch, mergePlainParts, PlainPart } from '../../utils/carBatch';
+import { batchMaterials, isPlainPart, markBatch, mergePlainParts, PlainPart } from '../../utils/carBatch';
 import { drawSimplerFromAfar } from '../../utils/meshLod';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { ADDED_PIPE_RADIUS, exhaustTips } from '../../utils/exhaustTips';
@@ -966,7 +966,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     };
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
-    for (const mat of carBatchMaterials()) apply(mat);
+    for (const mat of batchMaterials()) apply(mat);
     for (const part of template.popup?.parts ?? []) if (part.material) apply(part.material);
     apply(getBodyKitMaterial());
     for (const mat of carStyleMaterials()) apply(mat);
