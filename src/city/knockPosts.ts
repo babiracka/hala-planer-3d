@@ -3,7 +3,9 @@ import { CATALOG, type SceneObject } from '../types';
 import type { DriftFxFrameData } from '../utils/driftPhysics';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { bumpCar } from '../utils/playerKnockdown';
+import { noteOwnKnock } from '../events/damage';
 import { cityHeightAt } from './cityWorld';
+import { furniture } from './furniture';
 import type { MovingCar, Posts } from './lampPosts';
 
 export interface KnockProps {
@@ -20,7 +22,7 @@ export function knockPosts(posts: Posts, { objects, drivingCarId, driftFxRef, re
   const car: MovingCar = { x: fx.carX, z: fx.carZ, y: 0, vx: fx.vx, vz: fx.vz, rotY: fx.rotY, width: fx.carWidth, length: fx.carLength };
   if (drivingCarId && fx.active && fx.speed > 5) {
     car.y = cityHeightAt(car.x, car.z);
-    if (posts.fell(car, now)) bumpCar(drivingCarId);
+    if (posts.fell(car, now)) { bumpCar(drivingCarId); noteOwnKnock(posts === furniture ? 'furniture' : 'lamp'); }
   }
   remote?.forEach((r) => {
     const own = objects.find((o) => o.id === r.carId);

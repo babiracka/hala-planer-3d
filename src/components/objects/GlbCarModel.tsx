@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, ObjectKind } from '../../types';
+import { carBatchMaterials, isPlainPart, markBatch, mergePlainParts, PlainPart } from '../../utils/carBatch';
 import { drawSimplerFromAfar } from '../../utils/meshLod';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { ADDED_PIPE_RADIUS, exhaustTips } from '../../utils/exhaustTips';
@@ -16,7 +17,7 @@ import { buildDamageSplit, DamageSplit, DamageSplitSource, TailgateLimits } from
 import { CarDamageRig } from './carDamageRig';
 import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
-import { CarStyleRig, carStyleMaterials } from './carStyleRig';
+import { CALIPER_RE, CarStyleRig, carStyleMaterials } from './carStyleRig';
 import { applyCarPaint } from './carPaint';
 import type { CarTuning } from '../../utils/carTuning';
 import type { PaintLook } from '../../utils/paintFinish';
@@ -262,6 +263,8 @@ function buildAddedPipes(kind: ObjectKind): StaticPartTemplate[] {
 interface CarModelTemplate {
   paintParts: PaintPartTemplate[];
   staticParts: StaticPartTemplate[];
+  /** The plain ones among the body's `staticParts`, merged for drawing */
+  bodyBatch: { whole: PlainPart[]; parts: Set<StaticPartTemplate> };
   shadowProxyGeometry: THREE.BufferGeometry;
   /** 4 road wheels, or [] when the model's wheels can't be split (then nothing rolls) */
   wheelZones: WheelZone[];
@@ -680,7 +683,8 @@ function getOrBuildCarTemplate(
 
   const template: CarModelTemplate = {
     paintParts,
-    staticParts,
+    staticParts: mergeWheelParts(staticParts),
+    bodyBatch: batchBody(staticParts),
     shadowProxyGeometry: buildCarShadowProxy(spec.width, spec.length, spec.height),
     wheelZones,
     tailgate: config.tailgate,
@@ -690,6 +694,36 @@ function getOrBuildCarTemplate(
 
   templateCache.set(cacheKey, template);
   return template;
+}
+
+type PlainTemplate = StaticPartTemplate & PlainPart;
+
+function groupPlain(parts: StaticPartTemplate[], keyOf: (p: StaticPartTemplate) => string): PlainTemplate[][] {
+  const groups = new Map<string, PlainTemplate[]>();
+  for (const p of parts) {
+    if (!isPlainPart(p)) continue;
+    const key = keyOf(p);
+    const list = groups.get(key);
+    if (list) list.push(p);
+    else groups.set(key, [p]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+/** Nothing looks for single parts of a wheel, apart from the calipers: they are merged for good */
+function mergeWheelParts(parts: StaticPartTemplate[]): StaticPartTemplate[] {
+  const wheels = parts.filter((p) => p.wheel && !CALIPER_RE.test(p.material.name));
+  const groups = groupPlain(wheels, (p) => `${p.wheelIndex}${p.wheelPart}${p.material.side}`);
+  const gone = new Set<StaticPartTemplate>(groups.flat());
+  return [
+    ...parts.filter((p) => !gone.has(p)),
+    ...groups.map((g) => ({ ...g[0], ...mergePlainParts(g) })),
+  ];
+}
+
+function batchBody(parts: StaticPartTemplate[]): CarModelTemplate['bodyBatch'] {
+  const groups = groupPlain(parts.filter((p) => !p.wheel), (p) => `${p.material.side}`);
+  return { whole: groups.map(mergePlainParts), parts: new Set(groups.flat()) };
 }
 
 /**
@@ -831,17 +865,25 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
       if (!part.wheel) intactMeshes.push(mesh);
     }
 
-    for (const part of template.staticParts) {
+    const batched: THREE.Mesh[] = [];
+    const addStatic = (part: Pick<StaticPartTemplate, 'geometry' | 'material'> & Partial<WheelPlacement>, inBatch: boolean): THREE.Mesh => {
       const mesh = new THREE.Mesh(part.geometry, part.material);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      drawSimplerFromAfar(mesh);
-      place(mesh, part);
+      if (!inBatch) drawSimplerFromAfar(mesh);
+      place(mesh, { wheel: false, wheelIndex: -1, wheelPart: 'rim', ...part });
       if (!part.wheel) intactMeshes.push(mesh);
+      return mesh;
+    };
+    for (const part of template.staticParts) {
+      const inBatch = template.bodyBatch.parts.has(part);
+      const mesh = addStatic(part, inBatch);
+      if (inBatch) batched.push(mesh);
     }
+    markBatch(template.bodyBatch.whole.map((part) => addStatic(part, false)), batched);
 
     // Ultra-lightweight 24-triangle shadow proxy (invisible in color pass, casts crisp silhouette shadow)
     const shadowProxy = new THREE.Mesh(template.shadowProxyGeometry, SHARED_SHADOW_PROXY_MAT);
@@ -924,6 +966,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     };
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
+    for (const mat of carBatchMaterials()) apply(mat);
     for (const part of template.popup?.parts ?? []) if (part.material) apply(part.material);
     apply(getBodyKitMaterial());
     for (const mat of carStyleMaterials()) apply(mat);

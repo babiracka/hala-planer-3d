@@ -5,6 +5,7 @@ import { onMovingMessage, setMovingLink, setMovingPlayers } from '../moving/movi
 import { onExamMessage, setExamLink, setExamPlayers } from '../licence/exam';
 import { onBarnMessage, setBarnLink } from '../barn/net';
 import { onMeetMessage, setMeetLink } from '../meet/meet';
+import { onEventMessage, setEventLink } from '../events/events';
 import type { MultiplayerManager, MultiplayerPlayer } from './multiplayer';
 import { SEND_HZ } from './netTiers';
 import {
@@ -58,6 +59,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       onExamMessage(peerId, data);
       onMeetMessage(peerId, data);
       onBarnMessage(peerId, data);
+      onEventMessage(peerId, data);
     });
     setKnockdownSender((event) => {
       if (manager.isInRoom()) manager.sendKnockdown(event);
@@ -90,6 +92,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     setExamLink(localPeerId, send);
     setMeetLink(send);
     setBarnLink(send);
+    setEventLink(send);
     return () => {
       setRescueLink(null, null);
       setTheftLink(null, null);
@@ -97,6 +100,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       setExamLink(null, null);
       setMeetLink(null);
       setBarnLink(null);
+      setEventLink(null);
     };
   }, [managerRef, roomCode, localPeerId]);
 

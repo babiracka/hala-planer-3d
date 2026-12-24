@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, Recycle, Spade, Timer,
+  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Spade, Timer,
   TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -12,6 +12,9 @@ import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
 import { isFound } from '../discovery/progress';
+import { EVENTS } from '../events/catalog';
+import { amIn, answerEvent, canEnter, getEvent, startBlock, startEvent } from '../events/events';
+import { isLeader } from '../events/world';
 import { convertersHeld } from '../economy/converters';
 import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
 import { nearestFence } from '../economy/theft';
@@ -127,6 +130,21 @@ const rally = {
 };
 /** The middle of a car park has rows of parked cars around it; the mill has none */
 const PARKED = LOTS.slice(1);
+
+/** The events of the room (src/events): the leader starts one from here, the others get in while it is open */
+const EVENT_MODES: readonly Mode[] = EVENTS.map((def, i) => {
+  const isOn = () => getEvent()?.ev === i;
+  return {
+    id: `event-${i}`, name: `Wydarzenie: ${def.name}`, icon: PartyPopper, kind: 'ekipa', people: def.solo ? 1 : 2, car: true, text: def.text(0),
+    blocked: () => {
+      const ev = getEvent();
+      if (ev && isOn()) return amIn(ev) ? 'Bierzesz już udział' : canEnter(ev) ? null : 'Zapisy są już zamknięte';
+      return isLeader() ? startBlock(i) : 'Zaczyna je prowadzący pokój';
+    },
+    button: () => (isOn() ? 'Dołącz' : 'Ogłoś'),
+    run: () => (isOn() ? answerEvent(true) : startEvent(i)),
+  };
+});
 
 export const MODES: readonly Mode[] = [
   {
@@ -291,6 +309,7 @@ export const MODES: readonly Mode[] = [
     },
     blocked: () => (AREAS.every((a) => isFound(a.id)) ? 'Znasz już każdy kąt' : null),
   },
+  ...EVENT_MODES,
 ];
 
 /** Why a mode is out of reach right now, null = it can be started */
