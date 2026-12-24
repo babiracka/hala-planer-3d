@@ -60,7 +60,7 @@ export const MeetHud: React.FC<Props> = ({ active, touch, ...world }) => {
   } else if (voting) hint = 'Głosują tylko auta, które stoją na spocie';
 
   return (
-    <aside className={`meet-hud ${phase}`} aria-label="Niedzielny spot"
+    <aside className={`meet-hud ${phase}`} aria-label="Czwartkowy spot"
       onClick={(e) => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); }}>
       <header>
         <MapPin size={15} /><b>{LOTS[meet.lot].name}</b>

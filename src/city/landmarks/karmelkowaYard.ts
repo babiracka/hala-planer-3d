@@ -1,5 +1,5 @@
 import { HALINA_CENTRE } from '../../utils/halina';
-import { AREA, B_GABLE, BUILDING, HEIGHT_N, HEIGHT_STEP, LINE, PAVE, TILE_SIZE, type CityTile, type Ring, type TileBuilding } from '../tileFormat';
+import { AREA, B_GABLE, B_HIDDEN, B_SHELL, BUILDING, HEIGHT_N, HEIGHT_STEP, LINE, PAVE, TILE_SIZE, type CityTile, type Ring, type TileBuilding } from '../tileFormat';
 import { terrainAt } from '../tileMesh';
 import { inside, rgb565 } from './footprints';
 
@@ -144,6 +144,43 @@ const blob = (x: number, z: number, r: number, seed: number): Ring => Array.from
   return [x + Math.cos(a) * d, z + Math.sin(a) * d * 0.75];
 }).flat();
 
+/** Not workshops, going by their shadows on the photo: the offices and the tall flat hall in the north */
+const TALL: ReadonlyArray<readonly [number, number]> = [[-4262, 7017], [-4305, 7046]];
+
+/** The outline without the corners that hardly matter: four are left if the building is nearly a rectangle */
+function plainest(ring: Ring): Ring {
+  const size = (r: Ring): number => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return Math.abs(a) / 2; };
+  let r = ring;
+  while (r.length > 8) {
+    const less = Array.from({ length: r.length / 2 }, (_, i) => r.filter((_v, k) => k >> 1 !== i));
+    r = less.reduce((a, b) => (Math.abs(size(b) - size(r)) < Math.abs(size(a) - size(r)) ? b : a));
+  }
+  return Math.abs(size(r) - size(ring)) < size(ring) * 0.04 ? r : ring;
+}
+
+/**
+ * The map knows neither storeys nor roofs here and takes the halls for blocks of flats and tall warehouses. On the
+ * photo they are low workshops, nearly all under a shallow gable; the widest ones under two, side by side.
+ */
+function workshops(b: TileBuilding): TileBuilding[] {
+  const ring = plainest(b.rings[0]);
+  const side = (i: number): number => Math.hypot(ring[(i + 2) % 8] - ring[i], ring[(i + 3) % 8] - ring[i + 1]);
+  const box = ring.length === 8 && b.rings.length === 1;
+  // Turned so that the first side is a long one
+  const r = box && side(0) < side(2) ? [...ring.slice(2), ...ring.slice(0, 2)] : ring;
+  const wide = box ? Math.min(side(0), side(2)) : 0;
+  const old = Math.hypot(b.rings[0][0] + OX - HALINA_CENTRE.x, b.rings[0][1] + OZ - HALINA_CENTRE.z) < 14;
+  // The rest of the building that Halina is a part of is as low as she is
+  const height = old ? 3.6 : wide && wide < 4 ? 2.9 : wide && wide < 9 ? 3.5 : 4.2 + (b.variant % 4) * 0.25;
+  const make = (outline: Ring, across: number): TileBuilding => ({
+    ...b, kind: BUILDING.workshop, height, rings: [outline, ...b.rings.slice(1)],
+    flags: across > 4 ? b.flags | B_GABLE : b.flags & ~B_GABLE, roofHeight: across > 4 ? Math.min(2.6, across * 0.14) : 0,
+  });
+  if (wide <= 20) return [make(r, wide)];
+  const [px, pz, qx, qz] = [(r[0] + r[6]) / 2, (r[1] + r[7]) / 2, (r[2] + r[4]) / 2, (r[3] + r[5]) / 2];
+  return [make([r[0], r[1], r[2], r[3], qx, qz, px, pz], wide / 2), make([px, pz, qx, qz, r[4], r[5], r[6], r[7]], wide / 2)];
+}
+
 /** Adds the yard to its tile; the others stay as they are */
 export function withKarmelkowaYard(tile: CityTile, ix: number, iz: number): CityTile {
   if (ix !== IX || iz !== IZ) return tile;
@@ -161,6 +198,11 @@ export function withKarmelkowaYard(tile: CityTile, ix: number, iz: number): City
   tile.step = STEP;
   tile.uneven = uneven;
 
+  tile.buildings = tile.buildings.flatMap((b) => {
+    const r = b.rings[0];
+    const [x, z] = [0, 1].map((k) => r.reduce((sum, v, i) => (i % 2 === k ? sum + (v * 2) / r.length : sum), 0));
+    return b.kind === BUILDING.garage || b.flags & (B_HIDDEN | B_SHELL) || !inside(x + OX, z + OZ, COMPOUND) || TALL.some(([p, q]) => Math.hypot(x + OX - p, z + OZ - q) < 12) ? [b] : workshops(b);
+  });
   const houses = tile.buildings.map((b) => b.rings[0].map((v, i) => v + (i % 2 ? OZ : OX)));
   const near = houses.filter((r) => inside((r[0] + r[4]) / 2, (r[1] + r[5]) / 2, COMPOUND));
   const paint = (kind: number, color: number, ring: Ring): void => { tile.areas.push({ kind, rings: [local(ring)], photo: rgb565(color) }); };
