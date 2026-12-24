@@ -3,6 +3,7 @@ import { GraduationCap, OctagonX } from 'lucide-react';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
 import { isUiModalOpen } from '../utils/uiModal';
+import { AI_NAME } from './aiExaminer';
 import {
   breakExamOff, EXAM_FEE, EXAMINER_FAULTS, FAULTS, getExamView, isExaminer, noteExaminerFault, pressExaminerBrake, pressExamKey, setExamRacing,
   stepExam, stopExam, subscribeExam, type ExamView, type Fault, type Sheet,
@@ -34,6 +35,7 @@ const SheetCard: React.FC<{ sheet: Sheet; closeKey: string }> = ({ sheet, closeK
     <h3>Arkusz egzaminacyjny</h3>
     <p className="exam-stamp">{sheet.passed ? 'POZYTYWNY' : 'NEGATYWNY'}</p>
     <p>{sheet.reason}</p>
+    {sheet.comment && <p className="exam-line">„{sheet.comment}”</p>}
     <dl>
       {sheet.driver && <><dt>Kierowca</dt><dd>{sheet.driver}</dd></>}
       <dt>Egzaminator</dt><dd>{sheet.examiner ?? 'Komputer'}</dd>
@@ -156,8 +158,9 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
         <section className={`exam-card ${driving.braked ? 'braked' : ''}`} role="status">
           <h3><GraduationCap size={16} /> Egzamin <span>{metres(driving.left)}</span></h3>
           {driving.braked && <p className="exam-braking"><OctagonX size={16} /> Egzaminator hamuje!</p>}
+          {driving.line && <p className="exam-line">„{driving.line}”</p>}
           <FaultList faults={driving.faults} brakes={driving.brakes} empty="Na razie bez błędów" />
-          <p>{driving.examiner ? `Egzaminator: ${driving.examiner}` : 'Ocenia komputer. Kolega w fotelu pasażera zostanie egzaminatorem'}</p>
+          <p>Egzaminator: {driving.examiner ?? AI_NAME}</p>
           <p>Jedź trasą z GPS. Wysiadasz = rezygnujesz</p>
         </section>
       )}
