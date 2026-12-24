@@ -7,6 +7,7 @@ import { isCityOpen } from '../city/cityWorld';
 import { showCityNotice } from '../city/cityNotice';
 import { isStranded } from '../utils/tireOff';
 import { isCarStuck } from '../qte/carRescue';
+import { isJailed } from '../police/jail';
 
 /**
  * Moving the player, with the car, the trailer and the passengers, anywhere in the world. Somebody asks for it;
@@ -28,6 +29,10 @@ export interface Jump {
   places?: () => Array<{ x: number; z: number; rotY: number }>;
   /** On foot: back to this very spot, at this height, wherever it is (see resume.ts) */
   exact?: { y: number };
+  /** On foot: right there, behind a shut door (police/jail.ts) */
+  cell?: boolean;
+  /** Our car comes along on a tow truck, to the first free one of these places. `carId` null: the one we left somewhere */
+  tow?: { carId: string | null; places: (trailer: boolean) => Array<{ x: number; z: number; rotY: number }>; done: (carId: string) => void };
   /** Moved, not given up */
   onArrive?: () => void;
   /** Given up; it then says so itself */
@@ -67,6 +72,7 @@ export function requestTeleport(jump: Jump, notice: string | null = 'Teleportacj
 
 /** Why the player cannot be moved right now, or null */
 export function teleportBlock(drivenCarId: string | null, passenger: boolean): string | null {
+  if (isJailed() && !goal?.cell) return 'Siedzisz w celi';
   if (passenger) return 'Jedziesz jako pasażer';
   if (drivenCarId && isStranded()) return 'Spadł naciąg: poczekaj na ziomka albo lawetę';
   if (drivenCarId && isCarStuck()) return 'Auto ugrzęzło: poczekaj na ziomka albo lawetę';

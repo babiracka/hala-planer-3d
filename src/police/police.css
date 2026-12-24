@@ -156,3 +156,34 @@
 @media (pointer: coarse) { .arrest-skip kbd { display: none; } }
 @media (max-height: 520px) { .arrest-busted { gap: 8px; } .arrest-busted h2 { font-size: 84px; } .arrest-bill { font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) { .arrest-ui *, .arrest-ui::before, .arrest-ui::after, .arrest-busted::before { animation: none; } }
+
+/* After the arrest: taken to the police station */
+.jail-ride { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; background: #000; color: #f8fafc; font-size: 20px; font-weight: 700; }
+.jail-ride p { margin: 0; animation: arrest-in 0.5s 0.3s ease-out backwards; }
+.jail-ride.out { pointer-events: none; opacity: 0; animation: jail-out 0.9s ease-in; }
+@keyframes jail-out { from { opacity: 1; } }
+.jail-note {
+  position: absolute;
+  top: max(76px, calc(env(safe-area-inset-top) + 60px));
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 16px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+/* Left of the panel, and below the wallet that moves there with it */
+.viewport-wrap:has(> .sidebar:not(.collapsed)) > .jail-note { left: calc(50% - 183px); max-width: min(440px, calc(100vw - 420px)); }
+@media (max-width: 1500px) { .viewport-wrap:has(> .sidebar:not(.collapsed)) > .jail-note { top: 124px; } }
+.jail-note svg { flex: none; }
+.jail-note span { display: grid; gap: 2px; }
+.jail-note strong { font-variant-numeric: tabular-nums; }
+.jail-note small { color: #cbd5e1; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .jail-ride, .jail-ride p { animation: none; } }

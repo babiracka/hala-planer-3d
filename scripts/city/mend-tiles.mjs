@@ -11,8 +11,9 @@
  *  1. dips between higher places on both sides are filled up to a gentle slope,
  *  2. ways that overlap come up to the higher one, those beside them come along,
  *  3. ends on the ground stay on it, and whatever crosses above keeps its clearance.
- * Lamps, benches and traffic lights on these decks come along. Run it once on fresh tiles: a
- * second run would raise some places a little further. The roads of the underpasses (src/city/underpass.ts) are added to the map of the whole city as well.
+ * Lamps, benches and traffic lights on these decks come along. Run it once on fresh tiles: a second run would raise
+ * some places a little further. The roads of the underpasses (src/city/underpass.ts) are added to the map of the whole
+ * city as well.
  */
 import fs from 'node:fs';
 import path from 'node:path';

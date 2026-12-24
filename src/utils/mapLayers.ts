@@ -49,7 +49,7 @@ export interface MapPlace {
   name: string;
   x: number;
   z: number;
-  icon: 'home' | 'flag' | 'paint' | 'pin' | 'fuel' | 'casino' | 'bar';
+  icon: 'home' | 'flag' | 'paint' | 'pin' | 'fuel' | 'casino' | 'bar' | 'police';
   /** Offers a transfer there instead of a drive */
   travel?: () => void;
   /** Stays on the edge of the minimap when out of view */
