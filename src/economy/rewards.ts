@@ -1,0 +1,22 @@
+import type { RaceState } from '../race/types';
+
+/** For each star at the moment the police loses us (zł) */
+export const ESCAPE_PER_STAR = 400;
+export const DISCOVERY = 750;
+
+const PER_METRE = 0.8;
+const PER_RIVAL = 600;
+const PLACE = [1, 0.6, 0.4, 0.25];
+const DRAG_M = 402;
+
+/** What finishing a race is worth: its length, how many we raced against, and the place */
+export function racePrize(race: RaceState, peerId: string | null): { sum: number; place: number } | null {
+  const place = race.drivers.findIndex((d) => d.peerId === peerId);
+  if (race.phase !== 'finished' || place < 0 || race.drivers[place].status !== 'finished') return null;
+  const { points, mode, laps } = race.route;
+  const loop = mode === 'circuit' ? [...points, points[0]] : points;
+  const once = loop.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - loop[i].x, p.z - loop[i].z), 0);
+  const metres = mode === 'drag' ? DRAG_M : once * (mode === 'circuit' ? laps : 1);
+  const pot = metres * PER_METRE + (race.drivers.length - 1) * PER_RIVAL;
+  return { sum: Math.round((pot * (PLACE[place] ?? PLACE[3])) / 10) * 10, place: place + 1 };
+}

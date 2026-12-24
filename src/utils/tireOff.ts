@@ -1,6 +1,7 @@
 import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { getTeleport, requestTeleport } from '../travel/teleport';
+import { payRepair } from '../economy/repair';
 import type { SceneObject } from '../types';
 import { fixTire, peekCarDamage, popTire, repairCar } from './carDamage';
 import { getStockTire, getTireSize } from './carTuning';
@@ -43,7 +44,11 @@ export const tireOffWheel = (carId: string): number => peekCarDamage(carId)?.tir
 
 /** At the hall there is everything to put a tyre on; on the road "Napraw" only does the body */
 export const canRepairTire = (): boolean => isOnSite(localPlayerPose.x, localPlayerPose.z);
-export const repairDrivenCar = (carId: string): void => repairCar(carId, !canRepairTire());
+export function repairDrivenCar(carId: string): boolean {
+  if (!payRepair(carId)) return false;
+  repairCar(carId, !canRepairTire());
+  return true;
+}
 
 /** How the body leans on the bare rim: added to the pose of the springs */
 export function rimLean(carId: string): { heave: number; pitch: number; roll: number } {

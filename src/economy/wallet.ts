@@ -1,0 +1,124 @@
+/**
+ * Money of this player: cash can be lost, the bank is safe. Kept in this browser only, in a room too: nobody else
+ * needs to know, and there is nothing to cheat anybody out of. Switched off, everything is free again.
+ * A leaf module: the driving loop, the police and the workshop all pay through it.
+ */
+import { useSyncExternalStore } from 'react';
+
+const KEY = 'planer_hali_portfel_v1';
+const START_BANK = 5000;
+const MAX = 1e9;
+/** Cars and races remembered */
+const KEPT = 200;
+
+export interface Wallet {
+  on: boolean;
+  cash: number;
+  bank: number;
+  /** The last change, for the HUD; `seq` goes up with each */
+  last: { seq: number; amount: number; text: string } | null;
+}
+interface Saved {
+  off?: boolean;
+  cash: number;
+  bank: number;
+  /** Most that was ever paid for the parts of a car: they stay on the shelf when they come off */
+  tuning: Array<[carId: string, zl: number]>;
+  /** Races already paid out: a reload shows the results again */
+  races: string[];
+}
+
+const money = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(MAX, Math.round(v))) : fallback;
+
+function read(): Saved {
+  let raw: Partial<Saved> | null = null;
+  try { raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Saved> | null; } catch { /* a fresh start */ }
+  return {
+    off: raw?.off === true,
+    cash: money(raw?.cash, 0),
+    bank: money(raw?.bank, START_BANK),
+    tuning: (Array.isArray(raw?.tuning) ? raw.tuning : [])
+      .filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([id, zl]) => [id, money(zl, 0)]),
+    races: (Array.isArray(raw?.races) ? raw.races : []).filter((id) => typeof id === 'string'),
+  };
+}
+
+let saved = read();
+let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, last: null };
+const listeners = new Set<() => void>();
+
+function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
+  // Another tab may have spent some meanwhile
+  try { if (localStorage.getItem(KEY)) saved = read(); } catch { /* only this tab then */ }
+  edit(saved);
+  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* for this session only */ }
+  const last = text ? { seq: (view.last?.seq ?? 0) + 1, amount, text } : view.last;
+  view = { on: !saved.off, cash: saved.cash, bank: saved.bank, last };
+  listeners.forEach((fn) => fn());
+}
+
+export const getWallet = (): Wallet => view;
+export function subscribeWallet(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+export const useWallet = (): Wallet => useSyncExternalStore(subscribeWallet, getWallet);
+
+export const isEconomyOn = (): boolean => view.on;
+export const setEconomyOn = (on: boolean): void => change((s) => { s.off = !on; });
+/** Cash and bank together; without the economy money is no object */
+export const funds = (): number => (view.on ? view.cash + view.bank : Infinity);
+export const zl = (n: number): string => `${Math.round(n).toLocaleString('pl-PL')} zł`;
+
+export function earn(amount: number, text: string): void {
+  const sum = Math.round(amount);
+  if (view.on && sum > 0) change((s) => { s.cash += sum; }, sum, text);
+}
+
+/** Cash first */
+function take(s: Saved, sum: number): void {
+  const cash = Math.min(s.cash, sum);
+  s.cash -= cash;
+  s.bank = Math.max(0, s.bank - (sum - cash));
+}
+
+/** False = not enough, and nothing is taken */
+export function pay(amount: number, text: string): boolean {
+  const sum = Math.round(amount);
+  if (!view.on || sum <= 0) return true;
+  if (funds() < sum) return false;
+  change((s) => take(s, sum), -sum, text);
+  return true;
+}
+
+/** Takes whatever is there: nobody ends up in debt */
+export function payFine(amount: number, text: string): void {
+  const sum = Math.min(funds(), Math.round(amount));
+  if (view.on && sum > 0) change((s) => take(s, sum), -sum, text);
+}
+
+/** Stopped by the police: the cash is gone, the fine comes out of the bank */
+export function payArrest(fine: number): void {
+  if (!view.on) return;
+  const sum = view.cash + Math.min(view.bank, Math.round(fine));
+  if (sum > 0) change((s) => { s.bank = Math.max(0, s.bank - Math.round(fine)); s.cash = 0; }, -sum, 'Zatrzymanie: mandat i cała gotówka');
+}
+
+export function deposit(): void {
+  const sum = view.cash;
+  if (view.on && sum > 0) change((s) => { s.bank += s.cash; s.cash = 0; }, 0, `Wpłacono ${zl(sum)}`);
+}
+
+export const paidTuning = (carId: string): number => saved.tuning.find(([id]) => id === carId)?.[1] ?? 0;
+export function notePaidTuning(carId: string, sum: number): void {
+  if (sum <= paidTuning(carId)) return;
+  change((s) => { s.tuning = [...s.tuning.filter(([id]) => id !== carId), [carId, Math.round(sum)] as [string, number]].slice(-KEPT); });
+}
+
+/** True the first time only */
+export function claimRace(id: string): boolean {
+  if (saved.races.includes(id)) return false;
+  change((s) => { s.races = [...s.races, id].slice(-KEPT); });
+  return true;
+}

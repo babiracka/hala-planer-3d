@@ -1,5 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react';
 import { showCityNotice } from '../city/cityNotice';
+import { DISCOVERY } from '../economy/rewards';
+import { earn } from '../economy/wallet';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { AREAS, areaAt } from './areas';
@@ -32,6 +34,7 @@ export function useDiscovery(sources: MutableRefObject<MapSources>): void {
         since = performance.now();
       } else if (performance.now() - since >= STAY_MS && discover(id)) {
         showCityNotice(`Odkryto: ${area.name} · ${foundCount()}/${AREAS.length}`);
+        earn(DISCOVERY, 'Nowa okolica');
       }
     }, CHECK_MS);
     return () => window.clearInterval(timer);

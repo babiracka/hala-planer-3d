@@ -1,0 +1,115 @@
+.money-hud {
+  position: absolute;
+  top: 84px;
+  right: 20px;
+  z-index: 44;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  pointer-events: none;
+}
+.viewport-wrap:has(> .sidebar:not(.collapsed)) > .money-hud { right: 366px; }
+/* Little room left of the panel: above the notices in the middle, beside the tab that folds the panel */
+@media (max-width: 1500px) {
+  .viewport-wrap:has(> .sidebar:not(.collapsed)) > .money-hud { top: 14px; right: 424px; }
+}
+
+.money-pill {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.money-pill span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.money-cash { color: #6ee7a0; font-size: 18px; font-weight: 800; }
+.money-bank { color: #cbd5e1; font-size: 13px; font-weight: 600; }
+
+.money-last {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 13px;
+}
+.money-last strong { color: #6ee7a0; font-variant-numeric: tabular-nums; }
+.money-last.minus strong { color: #fca5a5; }
+
+.money-panel {
+  width: 280px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+}
+.money-panel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+.money-panel header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.money-panel p { margin: 0 0 8px; }
+.money-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Below the fuel hint, which may be there at the same pump */
+.money-actions {
+  position: absolute;
+  top: 168px;
+  left: 50%;
+  z-index: 44;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+.money-actions button,
+.money-no {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #15803d;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.money-actions button { cursor: pointer; }
+.money-actions .steal { background: #b91c1c; }
+.money-no { background: rgba(15, 23, 42, 0.88); font-weight: 600; }
+.money-actions kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+@media (pointer: coarse) {
+  .money-hud { z-index: 60; top: calc(max(10px, env(safe-area-inset-top)) + 46px); right: max(12px, env(safe-area-inset-right)); }
+  .money-pill { padding: 5px 9px; }
+  .money-cash { font-size: 14px; }
+  .money-bank { font-size: 11px; }
+  .money-actions { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 138px); }
+}
