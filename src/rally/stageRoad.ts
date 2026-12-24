@@ -75,10 +75,10 @@ function queuePlaces(route: RaceRoute): Array<{ x: number; z: number; rotY: numb
   });
 }
 
-/** Our car to the start of the stage, from wherever it is */
-export function driveToStart(route: RaceRoute, car: RacePoint): void {
+/** Our car to the start of the stage, from wherever it is. `skip`: places left to others who set off together with us */
+export function driveToStart(route: RaceRoute, car: RacePoint, skip = 0): void {
   const [start] = route.points;
-  const jump = { x: start.x, z: start.z, places: () => queuePlaces(route) };
+  const jump = { x: start.x, z: start.z, places: () => { const all = queuePlaces(route); return [...all.slice(skip), ...all.slice(0, skip)]; } };
   if (isInMountains(car.x, car.z)) requestTeleport(jump, 'Na start odcinka…');
   else requestTripTo(SOWIE, jump);
 }

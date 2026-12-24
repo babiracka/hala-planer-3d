@@ -11,6 +11,13 @@ export const TRAM_STAR = [300, 500, 1000];
 /** Best car of a meet (src/meet), by how many were judged */
 export const meetPrize = (cars: number): number => 500 + 500 * Math.min(8, cars);
 
+const EVENT_PLACE = [1, 0.5, 0.3];
+/** An event for the room (src/events): place from 1, and how many took part */
+export const eventPrize = (place: number, players: number): number =>
+  Math.round(((2000 + 500 * Math.min(8, players)) * (EVENT_PLACE[place - 1] ?? 0.1)) / 10) * 10;
+/** What everybody pays after wrecking the city together, always less than the winner gets */
+export const billFine = (damage: number): number => Math.round(Math.max(100, Math.min(800, damage * 0.03)) / 10) * 10;
+
 const PER_METRE = 0.8;
 const PER_RIVAL = 600;
 const PLACE = [1, 0.6, 0.4, 0.25];
