@@ -14,10 +14,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
-import { BUMP, decodeTile, HEIGHT_N, HEIGHT_STEP, L_ONEWAY, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { BUMP, HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { key, streetSegments } from './street-segments.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = path.join(root, 'public/city');
 const HALF = T / 2;
 
 // --- segments out of the tiles ------------------------------------------------
@@ -29,49 +29,12 @@ function terrainAt(h, x, z) { // as in tileMesh.ts
 }
 const heights = new Map();
 const ground = (x, z) => { const i = Math.floor(x / T), j = Math.floor(z / T), h = heights.get(`${i}_${j}`); return h ? terrainAt(h, x - (i + 0.5) * T, z - (j + 0.5) * T) : 0; };
-const key = (x, z) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
-const segs = new Map(), cut = [], bumps = [];
-for (const f of fs.readdirSync(dir)) {
-  const m = f.match(/^(-?\d+)_(-?\d+)\.bin$/);
-  if (!m) continue;
-  const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, f));
-  const tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+const bumps = [];
+const segs = streetSegments(LINE.tertiary, (i, j, tile) => {
+  const ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   heights.set(`${i}_${j}`, tile.heights);
   for (const q of tile.bumps) if (q.kind !== BUMP.rumble && Math.abs(q.x) <= HALF && Math.abs(q.z) <= HALF) bumps.push([q.x + ox, q.z + oz, Math.cos(q.dir), Math.sin(q.dir), q.length]);
-  for (const [list, deck] of [[tile.lines, false], [tile.decks, true]]) for (const l of list) {
-    if (l.kind < LINE.tertiary) continue;
-    for (let q = 0; q + 3 < l.pts.length; q += 2) {
-      const [ax, az, bx, bz] = l.pts.slice(q, q + 4);
-      const s = { a: [ax + ox, az + oz], b: [bx + ox, bz + oz], kind: l.kind, one: !!(l.flags & L_ONEWAY), w: l.width, y: deck ? [l.y[q / 2], l.y[q / 2 + 1]] : null };
-      if (Math.hypot(bx - ax, bz - az) < 0.05) continue;
-      // Ends of long segments are cut off 60 m beyond the tile: those are put together again below
-      const at = (x, z) => Math.abs(Math.max(Math.abs(x), Math.abs(z)) - HALF - 60) < 0.05;
-      if (!deck && (at(ax, az) || at(bx, bz))) { cut.push({ ...s, ca: at(ax, az), cb: at(bx, bz) }); continue; }
-      if (Math.abs(ax + bx) / 2 > HALF || Math.abs(az + bz) / 2 > HALF) continue; // the neighbour's
-      segs.set(`${key(...s.a)}>${key(...s.b)}`, s);
-    }
-  }
-}
-{
-  const done = new Set();
-  for (const s of cut) {
-    if (done.has(s)) continue;
-    const group = [s], [dx, dz] = [s.b[0] - s.a[0], s.b[1] - s.a[1]], len = Math.hypot(dx, dz), u = [dx / len, dz / len];
-    const along = (p) => (p[0] - s.a[0]) * u[0] + (p[1] - s.a[1]) * u[1], off = (p) => Math.abs((p[0] - s.a[0]) * u[1] - (p[1] - s.a[1]) * u[0]);
-    let [lo, hi] = [0, len];
-    for (let grown = true; grown;) {
-      grown = false;
-      for (const o of cut) {
-        if (group.includes(o) || o.kind !== s.kind || o.w !== s.w || off(o.a) > 0.4 || off(o.b) > 0.4 || along(o.b) <= along(o.a)) continue;
-        if (along(o.a) > hi || along(o.b) < lo) continue;
-        group.push(o); lo = Math.min(lo, along(o.a)); hi = Math.max(hi, along(o.b)); grown = true;
-      }
-    }
-    group.forEach((g) => done.add(g));
-    const a = group.reduce((p, g) => (along(g.a) < along(p) ? g.a : p), s.a), b = group.reduce((p, g) => (along(g.b) > along(p) ? g.b : p), s.b);
-    segs.set(`${key(...a)}>${key(...b)}`, { ...s, a, b });
-  }
-}
+});
 
 // --- graph ----------------------------------------------------------------------
 const nodeOf = new Map(), pos = [];
@@ -300,4 +263,4 @@ for (const r of routes) {
 }
 fs.writeFileSync(path.join(root, 'public/traffic-city.bin'), new Uint8Array(buf.buffer));
 const km = (es) => +(es.reduce((s, e) => s + e.len, 0) / 1000).toFixed(1);
-console.log({ slowed, cut: cut.length, edges: [before, edges.length], laneKm: km(edges), twiceKm: km(twice), loops: loops.length, loopKm: loops.map(km).sort((a, b) => b - a).slice(0, 12), uTurns: edges.filter((e) => e.a === e.next.b).length, points: routes.reduce((s, r) => s + r.length, 0), longestStep: +gap.toFixed(1), kB: Math.round(size / 1000) });
+console.log({ slowed, edges: [before, edges.length], laneKm: km(edges), twiceKm: km(twice), loops: loops.length, loopKm: loops.map(km).sort((a, b) => b - a).slice(0, 12), uTurns: edges.filter((e) => e.a === e.next.b).length, points: routes.reduce((s, r) => s + r.length, 0), longestStep: +gap.toFixed(1), kB: Math.round(size / 1000) });
