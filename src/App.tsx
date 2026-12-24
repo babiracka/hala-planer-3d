@@ -136,6 +136,7 @@ import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
 import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
+import { GraphicsPanel } from './components/ui/GraphicsPanel';
 import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
@@ -284,6 +285,8 @@ export function App() {
   const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
   const handleToggleGate = useCallback(() => setGateOpen((v) => !v), []);
   const handleToggleRayTracing = useCallback(() => setRayTracing((v) => !v), []);
+  const [graphicsOpen, setGraphicsOpen] = useState(false);
+  const handleToggleGraphics = useCallback(() => setGraphicsOpen((v) => !v), []);
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
   const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
   const handleCameraModeChange = useCallback((mode: CameraMode) => {
@@ -1879,6 +1882,8 @@ export function App() {
           onToggleGate={handleToggleGate}
           rayTracing={rayTracing}
           onToggleRayTracing={handleToggleRayTracing}
+          graphicsOpen={graphicsOpen}
+          onToggleGraphics={handleToggleGraphics}
           mpOpen={mpOpen}
           mpPlayerCount={mpPlayers.length}
           mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
@@ -1895,6 +1900,7 @@ export function App() {
           </div>
         )}
         {!isMobileDriving && <EnvironmentPanel />}
+        {graphicsOpen && !isMobileDriving && <GraphicsPanel onClose={handleToggleGraphics} />}
 
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
