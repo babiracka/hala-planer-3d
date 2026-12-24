@@ -62,7 +62,7 @@ function finish(zone: SpeedZone, seconds: number, car: string, now: number): voi
   if (!isEconomyOn()) prize = 0;
   earn(prize, `Odcinkowy pomiar: ${zone.road}`);
   resultUntil = now + RESULT_TIME;
-  setZoneView({ run: null, result: { zone: zone.id, kmh, stars, before, prize } });
+  setZoneView({ run: null, result: { zone: zone.id, kmh, seconds, stars, before, prize } });
 }
 
 /** Every frame; `now` in seconds */

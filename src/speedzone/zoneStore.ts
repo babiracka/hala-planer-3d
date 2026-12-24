@@ -12,6 +12,8 @@ export interface ZoneRun {
 export interface ZoneResult {
   zone: number;
   kmh: number;
+  /** Time between the cameras, unrounded */
+  seconds: number;
   stars: number;
   /** Our best before this run, null = the first one */
   before: number | null;
@@ -26,5 +28,5 @@ export function setZoneView(next: Partial<ZoneView>): void {
   view = { ...view, ...next };
   listeners.forEach((fn) => fn());
 }
-const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
-export const useZoneView = (): ZoneView => useSyncExternalStore(subscribe, getZoneView);
+export const subscribeZoneView = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const useZoneView = (): ZoneView => useSyncExternalStore(subscribeZoneView, getZoneView);

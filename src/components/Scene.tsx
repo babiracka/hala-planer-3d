@@ -116,6 +116,7 @@ import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScen
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
 import { SpeedZones } from '../speedzone/SpeedZones';
+import { GhostRunner } from '../ghost/GhostRunner';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -2924,6 +2925,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <TrafficSignals />
       <PolicePosts />
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
+      <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
 
