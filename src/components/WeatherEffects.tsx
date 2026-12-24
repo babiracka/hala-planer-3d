@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../types';
 import { HOUSE, policeHouse, policeStationNear } from '../police/stations';
+import { HALINA, HALINA_CENTRE, HALINA_PLACE, isNearHalina } from '../utils/halina';
 import { renderOrigin } from '../utils/renderOrigin';
 import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
@@ -341,6 +342,9 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
       const m = policeHouse(s);
       u.uHouse.value.set(m.x - renderOrigin.x, m.z - renderOrigin.z, Math.cos(s.rotY), Math.sin(s.rotY));
       u.uHouseSize.value.set(m.width / 2, m.length / 2, s.y - HALL_ELEVATION + HOUSE.height + 0.3, 0);
+    } else if (isNearHalina(camera.position.x, camera.position.z)) {
+      u.uHouse.value.set(HALINA_CENTRE.x - renderOrigin.x, HALINA_CENTRE.z - renderOrigin.z, Math.cos(HALINA_PLACE.rotY), Math.sin(HALINA_PLACE.rotY));
+      u.uHouseSize.value.set(HALINA.LENGTH / 2, HALINA.WIDTH / 2, HALINA_PLACE.y - HALL_ELEVATION + HALINA.HEIGHT + 0.3, 0);
     } else u.uHouseSize.value.set(0, 0, -100, 0);
     // Tint with the ambient light level (and lightning)
     const lvl = Math.min(1, ENV.palette.hemiIntensity * 1.1 + 0.08 + ENV.flash * 0.8);
