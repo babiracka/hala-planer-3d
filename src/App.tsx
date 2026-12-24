@@ -1978,7 +1978,7 @@ export function App() {
           onSteal={handleStealCar}
           onSell={handleSellCar}
         />
-        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} />
+        <PoliceHud active={cameraMode === 'walkthrough'} raceStore={raceStore} localPeerId={mpLocalPeerId} drivingCarId={drivingCarId} />
 
         <TravelHud
           active={cameraMode === 'walkthrough'}

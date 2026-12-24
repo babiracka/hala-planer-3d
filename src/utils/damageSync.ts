@@ -16,9 +16,11 @@ import {
   forEachCarDamage,
   importCarDamageState,
   peekCarDamage,
-  repairCar,
+  renewCar,
   subscribeCarDamage,
 } from './carDamage';
+import { showCityNotice } from '../city/cityNotice';
+import { crackSump, LEAK_NOTICE } from './oil';
 import { isNewerDamage, type DamageStamp } from './damageStamp';
 import type { DamageSyncRole, MultiplayerManager } from './multiplayer';
 import { loadRoomDamage, saveRoomDamage } from './roomSession';
@@ -77,6 +79,10 @@ interface DamageWireEntry extends DamageStamp {
   tires?: number;
   /** The catalytic converter is gone; absent = it is there */
   noCat?: boolean;
+  /** It leaks oil; absent = it does not */
+  oilLeak?: boolean;
+  /** PAPERS in carDamage.ts; absent = all in order */
+  papers?: number;
   impact?: CarImpactInfo;
   /** partId -> pose (7: lying still; 13: launch with velocity), debris container space */
   debris?: Record<string, number[]>;
@@ -199,6 +205,8 @@ function sanitizeEntry(raw: unknown): DamageWireEntry | null {
     tireOff: Number.isInteger(r.tireOff) ? num(r.tireOff, -1, 3, -1) : -1,
     tires: typeof r.tires === 'number' ? Math.floor(num(r.tires, 0, 15)) : undefined,
     noCat: r.noCat === true,
+    oilLeak: r.oilLeak === true,
+    papers: Number.isInteger(r.papers) ? num(r.papers, 0, 2) : 0,
     impact,
     debris,
   };
@@ -236,12 +244,13 @@ function sanitizeSnapshot(raw: unknown): DamageWireEntry[] | null {
 
 // === Local state <-> wire ===
 
-/** '' for an intact car, whether it has a state or not */
+/** Nothing to repair. The papers are no damage */
+const isIntact = (snap: CarDamageSnapshot): boolean =>
+  snap.tireOff < 0 && !snap.noCat && !snap.oilLeak && snap.dents.length === 0 && !snap.tires && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
+
+/** '' for an intact car with its papers, whether it has a state or not */
 function signature(snap: CarDamageSnapshot | null): string {
-  if (!snap) return '';
-  const intact =
-    snap.tireOff < 0 && !snap.noCat && snap.dents.length === 0 && !snap.tires && snap.status.every((s) => s === PartStatus.Attached) && snap.health.every((h) => h >= 1);
-  return intact ? '' : JSON.stringify(snap);
+  return !snap || (isIntact(snap) && !snap.papers) ? '' : JSON.stringify(snap);
 }
 
 const round = (v: number, k: number) => Math.round(v * k) / k;
@@ -265,6 +274,8 @@ function toEntry(carId: string, snap: CarDamageSnapshot, stamp: DamageStamp): Da
     ...(snap.tireOff >= 0 ? { tireOff: snap.tireOff } : null),
     tires: snap.tires ?? 0,
     ...(snap.noCat ? { noCat: true } : null),
+    ...(snap.oilLeak ? { oilLeak: true } : null),
+    ...(snap.papers ? { papers: snap.papers } : null),
   };
 }
 
@@ -284,7 +295,7 @@ function fromEntry(e: DamageWireEntry): { snap: CarDamageSnapshot; debris: (Debr
       debris[i] = { pose };
     }
   });
-  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents, tireOff: e.tireOff ?? -1, tires: e.tires, noCat: e.noCat ?? false }, debris };
+  return { snap: { kind: e.kind, zones: e.zones, health, status, dents: e.dents, tireOff: e.tireOff ?? -1, tires: e.tires, noCat: e.noCat ?? false, oilLeak: e.oilLeak ?? false, papers: e.papers ?? 0 }, debris };
 }
 
 const NO_STAMP: DamageStamp = { gen: 0, rev: 0, origin: '' };
@@ -347,7 +358,7 @@ function applySnapshot(entries: DamageWireEntry[]): void {
   });
   applyingRemote = true;
   try {
-    for (const carId of stale) repairCar(carId);
+    for (const carId of stale) renewCar(carId);
   } finally {
     applyingRemote = false;
   }
@@ -408,7 +419,7 @@ export function attachDamageSync(manager: MultiplayerManager): DamageSync {
       if (sig === (syncedSig.get(carId) ?? '')) return;
       syncedSig.set(carId, sig);
       const prev = stamps.get(carId) ?? NO_STAMP;
-      const stamp = sig === '' ? { gen: prev.gen + 1, rev: 0, origin } : { gen: prev.gen, rev: prev.rev + 1, origin };
+      const stamp = isIntact(snap) ? { gen: prev.gen + 1, rev: 0, origin } : { gen: prev.gen, rev: prev.rev + 1, origin };
       stamps.set(carId, stamp);
       const entry = toEntry(carId, snap, stamp);
       const li = state.lastImpact;
@@ -447,7 +458,7 @@ export function attachDamageSync(manager: MultiplayerManager): DamageSync {
       return { accepted: true };
     }
     // Outdated: what the car really looks like. No state = the car is intact (or gone)
-    const snap = exportCarDamageState(e.carId) ?? fromEntry({ ...e, zones: [0, 0, 0, 0], parts: {}, dents: [], tireOff: -1, noCat: false }).snap;
+    const snap = exportCarDamageState(e.carId) ?? fromEntry({ ...e, zones: [0, 0, 0, 0], parts: {}, dents: [], tireOff: -1, noCat: false, oilLeak: false, papers: 0 }).snap;
     return { accepted: false, current: toEntry(e.carId, snap, stamps.get(e.carId) ?? NO_STAMP) };
   };
 
@@ -476,6 +487,7 @@ export function attachDamageSync(manager: MultiplayerManager): DamageSync {
       if (!h) return;
       const nowSec = performance.now() / 1000;
       applyCarImpact(h.carId, h.kind, h.localDirX, h.localDirZ, h.speed, nowSec, h.vx, h.vz, h.worldDirX, h.worldDirZ);
+      if (crackSump(h.carId, h.kind, h.localDirZ, h.speed)) showCityNotice(LEAK_NOTICE);
     },
   });
   sendHit = (hit) => manager.sendCarHit(hit.carId, hit);
