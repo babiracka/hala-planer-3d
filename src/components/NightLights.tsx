@@ -8,7 +8,7 @@ import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } fro
 import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, TRAILER_LIGHTS, trailerLights } from '../utils/carLights';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
-import { HALINA } from '../utils/halina';
+import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isInPoznan } from '../utils/poznanTrack';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
@@ -137,7 +137,11 @@ let litGate = false;
 function reachesPoint(x: number, z: number): boolean {
   if (isPositionInsideHall(x, z) === litInside) return true;
   if (!litGate) return false;
-  return (z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX) || (z > HALINA.GATE_Z_MIN && z < HALINA.GATE_Z_MAX);
+  if (isNearHalina(x, z)) {
+    const lz = worldToHalina(x, z).z;
+    return lz > HALINA.GATE_Z_MIN && lz < HALINA.GATE_Z_MAX;
+  }
+  return z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX;
 }
 
 /** Bogdan's autopilot has no pedals: it brakes on the last metres of its route (see stepBogdanAlongWaypoints) */

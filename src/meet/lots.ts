@@ -9,6 +9,8 @@ export interface Lot { name: string; x: number; z: number; radius: number }
 
 /** The middle of the widest open part of large car parks of the map (AREA.parking) */
 export const LOTS: readonly Lot[] = [
+  // The middle of MILL.yard (city/landmarks/millPlan.ts)
+  { name: 'Młyn Sułkowice', x: -12337, z: -213, radius: 40 },
   { name: 'Centrum Borek', x: -6241, z: 5153, radius: 85 },
   { name: 'Magnolia Park', x: -9400, z: 6244, radius: 80 },
   { name: 'Centrum Korona', x: -12425, z: -539, radius: 65 },

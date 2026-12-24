@@ -12,9 +12,11 @@ import { signals } from '../traffic/signals';
 import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
 import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
+import { examFault, examSpeed, isInExam } from '../licence/exam';
+import { addPoints, isLicenceTaken } from '../licence/licence';
 import { faultsOf } from '../qte/faults';
 import { endArrest, isArrestOver, startArrest } from './arrest';
-import { OFFENCES, speedFine, TOLERANCE, type OffenceKind } from './fines';
+import { OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
 import { ESCAPE_PER_STAR } from '../economy/rewards';
@@ -191,11 +193,11 @@ function pursue(w: Witness): void {
 // ---------------------------------------------------------------------------
 
 function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void {
-  if (racing || now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
+  if (racing || isInExam() || now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
   quiet.set(kind, now + (kind === 'ram' ? 5 : 25));
   const old = fines.get(kind);
   // Once per kind, the worst of it; ramming adds up
-  if (kind === 'ram' && old) fines.set(kind, { text: fine.text, amount: old.amount + fine.amount });
+  if (kind === 'ram' && old) fines.set(kind, { text: fine.text, amount: old.amount + fine.amount, points: fine.points });
   else if (!old || old.amount < fine.amount) fines.set(kind, fine);
   if (!stars) {
     stars = worth;
@@ -291,8 +293,13 @@ function passRadars(x0: number, z0: number): void {
     quiet.set(key, now + 8);
     const before = radarRecords.ownBest(r.id);
     if (radarRecords.add(r.id, { name: 'Ty', kmh, car: me.car, me: true })) tellRecord(r.id, kmh, me.car);
-    const fine = racing ? 0 : speedFine(kmh - r.limit);
-    if (fine) { addPoliceTotals({ fines: fine }); payFine(fine, 'Mandat z fotoradaru'); }
+    const fine = racing || isInExam() ? 0 : speedFine(kmh - r.limit);
+    if (fine) {
+      addPoliceTotals({ fines: fine });
+      payFine(fine, 'Mandat z fotoradaru');
+      const points = addPoints(speedPoints(kmh - r.limit));
+      if (points) showCityNotice(points);
+    }
     cardUntil = now + 7;
     setPoliceView({ card: { radar: r.id, kmh, limit: r.limit, fine, before }, flash: getPoliceView().flash + (fine ? 1 : 0) });
   }
@@ -313,6 +320,9 @@ function watch(dt: number): void {
     && !lanes.some((l) => l.d < 2.5 && l.ux * vx + l.uz * vz > 0.5);
   wrongFor = against ? wrongFor + dt : 0;
 
+  examSpeed(limit ? kmh - limit : 0, dt);
+  if (wrongFor > 3.5) examFault('wrongWay');
+
   const w = witness();
   if (stars) {
     if (w) { lastSeen = now; seenAt = trailFrom + trail.length - 1; if (!('unit' in w)) pursue(w); }
@@ -320,8 +330,9 @@ function watch(dt: number): void {
   }
   if (!w || !me.driving) return;
   const over = kmh - limit;
-  if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over) }, over > 50 ? 2 : 1);
+  if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1);
   if (wrongFor > 3.5) offence('wrongWay', w);
+  if (isLicenceTaken() && (w.d ?? Infinity) < PAPERS_SIGHT) offence('licence', w);
   if (!me.object) return;
   if (leaksOil(me.object.id)) offence('oil', w);
   if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
@@ -629,8 +640,9 @@ function caught(): void {
   held = true;
   quiet.set('oil', now + CAR_PEACE);
   quiet.set('papers', now + CAR_PEACE);
+  quiet.set('licence', now + CAR_PEACE);
   startArrest((me.driving && me.object) || null, me.x, me.y, me.z, me.driving ? me.rotY : localHeading());
-  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, papers: checkCar(), seized, card: null });
+  setPoliceView({ stars: 0, seen: false, away: 0, stop: 0, pending: 0, ticket: list, papers: checkCar(), licence: addPoints(list.reduce((s, f) => s + f.points, 0)), seized, card: null });
 }
 
 function stepWanted(view: TrafficView, dt: number, few: boolean): void {
@@ -733,7 +745,11 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   if (moved > 60) { dropChase(); trail = []; trailFrom = 0; seenAt = -1; }
   else if (me.driving && moved > 0 && moved < 15) {
     passRadars(last.x, last.z);
-    if (!racing && me.v > 2 && crossedRed(last.x, last.z)) { const w = witness(); if (w) offence('red', w); }
+    if (!racing && me.v > 2 && crossedRed(last.x, last.z)) {
+      examFault('red');
+      const w = witness();
+      if (w) offence('red', w);
+    }
   }
   last.x = me.x;
   last.z = me.z;

@@ -36,7 +36,7 @@ import {
   TransformMode,
   WIDTH_SPECS,
 } from '../../types';
-import { computeWallDistances, YARD } from '../../utils/geometry';
+import { computeWallDistances, moveLimits } from '../../utils/geometry';
 import type { AutosaveEntry } from '../../utils/autosave';
 import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
@@ -582,14 +582,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <input
                           type="number"
                           step={0.1}
-                          min={YARD.X_MIN}
-                          max={YARD.X_MAX}
+                          min={moveLimits(selectedObj).X_MIN}
+                          max={moveLimits(selectedObj).X_MAX}
                           value={selectedObj.x}
                           onChange={(e) => {
                             const v = parseFloat(e.target.value);
                             if (!Number.isNaN(v)) {
                               onUpdateObject(selectedObj.id, {
-                                x: Math.max(YARD.X_MIN, Math.min(YARD.X_MAX, v)),
+                                x: Math.max(moveLimits(selectedObj).X_MIN, Math.min(moveLimits(selectedObj).X_MAX, v)),
                               });
                             }
                           }}
@@ -600,14 +600,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <input
                           type="number"
                           step={0.1}
-                          min={YARD.Z_MIN}
-                          max={YARD.Z_MAX}
+                          min={moveLimits(selectedObj).Z_MIN}
+                          max={moveLimits(selectedObj).Z_MAX}
                           value={selectedObj.z}
                           onChange={(e) => {
                             const v = parseFloat(e.target.value);
                             if (!Number.isNaN(v)) {
                               onUpdateObject(selectedObj.id, {
-                                z: Math.max(YARD.Z_MIN, Math.min(YARD.Z_MAX, v)),
+                                z: Math.max(moveLimits(selectedObj).Z_MIN, Math.min(moveLimits(selectedObj).Z_MAX, v)),
                               });
                             }
                           }}

@@ -11,6 +11,8 @@ export interface Site {
   within: Ring;
   /** ... do not even that: `solid` does it */
   open?: boolean;
+  /** ... or lose a part: this outline is what stays of them, drawn and solid as before */
+  rest?: Ring;
   /** Blocks around this place stay (x, z, radius) */
   keep?: ReadonlyArray<readonly [number, number, number]>;
   /** Invisible walls of the model, on the ground at height `y` */
@@ -84,7 +86,8 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       }
       return n > r.length / 4 && !s.keep?.some(([x, z, d]) => Math.hypot(mx + ox - x, mz + oz - z) < d);
     };
-    if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
+    if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
+    else if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
     else for (const b of tile.buildings) if (covered(b)) b.flags |= B_HIDDEN;
     if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));
     if (s.taken) tile.decks = tile.decks.filter((d) => { let n = 0; for (let i = 0; i < d.pts.length; i += 2) if (s.taken!.some((r) => inside(d.pts[i] + ox, d.pts[i + 1] + oz, r))) n++; return n < d.y.length / 2; });
