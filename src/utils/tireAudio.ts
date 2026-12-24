@@ -25,6 +25,10 @@ export interface TireInput {
   wheels: ArrayLike<Surface>;
   /** Lowered car underbody scrape intensity on speed bumps (0..1) */
   scrape?: number;
+  /** Air rushing past the driver's own car (m/s); missing = not heard */
+  wind?: number;
+  /** 0..1: how deep in the wake of another car, where the air is quiet but gusty */
+  draft?: number;
 }
 
 interface SurfaceSound {
@@ -61,6 +65,9 @@ function smoothstep(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Loudness of the wind at full speed, next to 0.26 of the rolling roar */
+const WIND_LOUDNESS = 0.3;
+
 export class TireVoice {
   readonly out: GainNode;
   private readonly ctx: AudioContext;
@@ -87,8 +94,11 @@ export class TireVoice {
   private readonly scrapeBp: BiquadFilterNode;
   private readonly scrapeOsc: OscillatorNode;
   private readonly scrapeGain: GainNode;
+  private readonly windBp: BiquadFilterNode;
+  private readonly windGain: GainNode;
+  private gust = 0;
   private wobble = Math.random() * 10;
-  readonly debug = { squeal: 0, squealFreq: 0, crunch: 0, swish: 0, roll: 0, rollCutoff: 0, surface: 'hard' as string };
+  readonly debug = { squeal: 0, squealFreq: 0, crunch: 0, swish: 0, roll: 0, rollCutoff: 0, wind: 0, surface: 'hard' as string };
 
   constructor(ctx: AudioContext, buffers: CarAudioBuffers) {
     this.ctx = ctx;
@@ -172,6 +182,17 @@ export class TireVoice {
     this.rattleDepth.connect(this.rollAm.gain);
     this.rollAm.connect(this.rollGain);
     this.rollGain.connect(this.out);
+
+    // --- wind: a broad band of noise, brighter the faster it blows ---
+    this.windBp = ctx.createBiquadFilter();
+    this.windBp.type = 'bandpass';
+    this.windBp.frequency.value = 400;
+    this.windBp.Q.value = 0.5;
+    this.windGain = ctx.createGain();
+    this.windGain.gain.value = 0;
+    startLoop(ctx, buffers.white).connect(this.windBp);
+    this.windBp.connect(this.windGain);
+    this.windGain.connect(this.out);
 
     // --- raised FIA kerb rumble strip ("tarka" rhythmic low thump/buzz) ---
     this.kerbOsc = ctx.createOscillator();
@@ -284,6 +305,16 @@ export class TireVoice {
     this.rattleOsc.frequency.setTargetAtTime(Math.max(1, speed * 2.2), t, 0.1);
     this.rattleDepth.gain.setTargetAtTime(rattle * 0.45, t, 0.1);
 
+    // Wind: silent in town, loud on the motorway; it drops and flutters behind another car
+    const wind = Number.isFinite(input.wind) ? Math.max(0, input.wind!) : 0;
+    const draft = Number.isFinite(input.draft) ? Math.min(1, Math.max(0, input.draft!)) : 0;
+    const windF = smoothstep(14, 65, wind);
+    this.gust += dt * (9 + 5 * Math.sin(this.wobble));
+    const flutter = 1 + draft * 0.35 * Math.sin(this.gust);
+    const windGain = windF * WIND_LOUDNESS * (1 - 0.7 * draft) * flutter;
+    this.windGain.gain.setTargetAtTime(windGain, t, 0.06);
+    this.windBp.frequency.setTargetAtTime((350 + wind * 14) * (1 - 0.4 * draft), t, 0.1);
+
     // Raised FIA kerb rumble: pitch & intensity scale with speed and wheels on the kerb
     const kerbAmt = kerbWheels > 0 ? (0.45 + kerbWheels * 0.14) * moving : 0;
     const kerbGain = kerbAmt * (0.12 + 0.16 * speedF);
@@ -306,6 +337,7 @@ export class TireVoice {
     d.swish = swishGain;
     d.roll = rollGain;
     d.rollCutoff = rollCutoff;
+    d.wind = windGain;
     d.surface = crunch > 0.4 ? 'gravel' : swish > 0.4 ? 'grass' : 'hard';
   }
 
@@ -317,11 +349,13 @@ export class TireVoice {
     this.swishGain.gain.setTargetAtTime(0, t, 0.05);
     this.rollGain.gain.setTargetAtTime(0, t, 0.05);
     this.kerbGain.gain.setTargetAtTime(0, t, 0.04);
+    this.windGain.gain.setTargetAtTime(0, t, 0.05);
     this.scrapeGain.gain.setTargetAtTime(0, t, 0.04);
     this.debug.squeal = 0;
     this.debug.crunch = 0;
     this.debug.swish = 0;
     this.debug.roll = 0;
+    this.debug.wind = 0;
   }
 
   /** Material-aware collision sound, intensity 0..1. */

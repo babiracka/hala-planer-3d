@@ -559,6 +559,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slip = 0;
         tin.isDrifting = false;
         tin.scrape = 0;
+        tin.wind = 0;
         stepEngine(v.st, spec, ein, dt);
         flushPops(v.carId, v.st, spec, now);
         v.engine.update(v.st);
@@ -579,6 +580,8 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slipAngleDeg = ds.slipAngleDeg;
         tin.isDrifting = ds.isDrifting;
         tin.scrape = ds.bumpScrape;
+        tin.wind = speed;
+        tin.draft = ds.draft;
         for (let i = 0; i < 4; i++) v.wheels[i] = ds.wheelSurfaces[i];
         v.setPosition(ds.x, ds.roadY + ds.airHeight + 0.5, ds.z);
         // Impact speed along the hit normal (same value the damage model uses); glancing scrapes stay quiet
@@ -612,6 +615,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.slipAngleDeg = 0;
         tin.isDrifting = false;
         tin.scrape = 0;
+        tin.wind = 0;
       } else if (remoteMap) {
         const rc = remoteMap.get(v.carId);
         if (!rc) continue;
@@ -650,6 +654,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
         tin.speed = speed;
         tin.slip = Math.max(rc.rearWheelSlip, rc.frontWheelSlip);
         tin.scrape = 0;
+        tin.wind = 0;
         tin.slipAngleDeg = speed > 1 ? Math.abs(Math.atan2(
           rc.vx * Math.cos(rc.interpRotY) - rc.vz * Math.sin(rc.interpRotY),
           Math.max(Math.abs(signed), 0.35)

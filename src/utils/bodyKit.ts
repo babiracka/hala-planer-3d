@@ -194,16 +194,26 @@ export function bodyKitPrice(kind: ObjectKind, t: BodyKitFields): number {
 export interface KitAero {
   frontDown: number;
   rearDown: number;
+  /** The part of it made under the car (lips, diffuser, skirts), which depends on the ride height */
+  frontUnder: number;
+  rearUnder: number;
   /** Multiplier of the car's air drag, 1 = stock */
   drag: number;
 }
 
+/** Parts that work with the air under the car */
+const UNDER_PARTS: readonly KitPartId[] = ['frontLip', 'rearLip', 'sideSkirts'];
+
 export function bodyKitAero(kind: ObjectKind, t: BodyKitFields): KitAero {
-  const out: KitAero = { frontDown: 0, rearDown: 0, drag: 1 };
+  const out: KitAero = { frontDown: 0, rearDown: 0, frontUnder: 0, rearUnder: 0, drag: 1 };
   for (const p of KIT_PARTS) {
     const v = p.variants[fittedVariant(kind, p, t)];
     out.frontDown += v.frontDown;
     out.rearDown += v.rearDown;
+    if (UNDER_PARTS.includes(p.id)) {
+      out.frontUnder += v.frontDown;
+      out.rearUnder += v.rearDown;
+    }
     out.drag += v.drag;
   }
   return out;
