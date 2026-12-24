@@ -86,6 +86,9 @@ export const MAX_TOTAL_DENT = 0.28;
 /** A new dent this close (fraction of its radius) to an existing one deepens it instead */
 const DENT_MERGE_FRACTION = 0.45;
 
+/** Kept by the owner, taken by the police, or back with a stamp that makes them look away once */
+export const PAPERS = { ok: 0, taken: 1, stamped: 2 } as const;
+
 export interface CarDamageState {
   kind: ObjectKind;
   /** Per part health, 1 = new, 0 = gone */
@@ -105,6 +108,10 @@ export interface CarDamageState {
   flatTires: number;
   /** The catalytic converter has been cut out: see qte/catTheft.ts */
   noCat: boolean;
+  /** The sump is cracked: it leaves oil on the road, see oil.ts */
+  oilLeak: boolean;
+  /** Registration document: one of PAPERS. Not damage, but it belongs to the car and travels the same way */
+  papers: number;
   /** Bumped when dents change, so the renderer only re-deforms when needed */
   dentVersion: number;
   /** Bumped on every visible change; renderers sync when it differs from what they drew */
@@ -164,6 +171,8 @@ function createState(kind: ObjectKind): CarDamageState {
     tireOff: -1,
     flatTires: 0,
     noCat: false,
+    oilLeak: false,
+    papers: PAPERS.ok,
     dentVersion: 0,
     version: 1,
     lastImpact: { time: -1e9, carVx: 0, carVz: 0, dirX: 0, dirZ: 1, severity: 0 },
@@ -400,9 +409,30 @@ export function removeCat(carId: string, kind: ObjectKind): void {
   s.version++;
   notify();
 }
+/** A hard hit from the front has cracked the sump. False when it leaked already */
+export function startOilLeak(carId: string, kind: ObjectKind): boolean {
+  const s = getCarDamage(carId, kind);
+  if (s.oilLeak) return false;
+  s.oilLeak = true;
+  s.version++;
+  notify();
+  return true;
+}
+export const leaksOil = (carId: string): boolean => states.get(carId)?.oilLeak ?? false;
+
+export const papersOf = (carId: string): number => states.get(carId)?.papers ?? PAPERS.ok;
+export function setPapers(carId: string, kind: ObjectKind, papers: number): void {
+  if (papersOf(carId) === papers) return;
+  getCarDamage(carId, kind).papers = papers;
+  notify();
+}
+
 export const hasNoCat = (carId: string): boolean => states.get(carId)?.noCat ?? false;
 
-/** Restore every part of a car. `keepTire`: on the road, a tyre that has come off stays off and a missing cat missing */
+/**
+ * Restore every part of a car. `keepTire`: on the road, a tyre that has come off stays off and a missing cat missing.
+ * No repair brings back papers the police took.
+ */
 export function repairCar(carId: string, keepTire = false): void {
   const s = states.get(carId);
   if (!s) return;
@@ -410,6 +440,7 @@ export function repairCar(carId: string, keepTire = false): void {
     s.tireOff = -1;
     s.noCat = false;
   }
+  s.oilLeak = false;
   s.health.fill(1);
   s.status.fill(PartStatus.Attached);
   s.zoneDamage.fill(0);
@@ -468,7 +499,13 @@ export function pruneCarDamage(cars: ReadonlyArray<{ id: string; kind: ObjectKin
  */
 export function clearAllCarDamage(): void {
   if (states.size === 0) return;
-  states.forEach((_, id) => repairCar(id));
+  states.forEach((_, id) => renewCar(id));
+}
+/** As from the factory, papers included */
+export function renewCar(carId: string): void {
+  const s = states.get(carId);
+  if (s) s.papers = PAPERS.ok;
+  repairCar(carId);
 }
 
 /** `keepTire`: is there anything to do for a repair on the road, see repairCar */
@@ -476,7 +513,7 @@ export function isCarDamaged(carId: string, keepTire = false): boolean {
   const s = states.get(carId);
   if (!s) return false;
   if (!keepTire && (s.tireOff >= 0 || s.noCat)) return true;
-  if (s.dentCount > 0 || s.flatTires) return true;
+  if (s.dentCount > 0 || s.flatTires || s.oilLeak) return true;
   for (let i = 0; i < DAMAGE_PART_COUNT; i++) {
     if (s.health[i] < 1) return true;
   }
@@ -523,6 +560,8 @@ export interface CarDamageSnapshot {
   /** Flat tyres (bit mask). Missing = the sender knows nothing about them: keep ours */
   tires?: number;
   noCat: boolean;
+  oilLeak: boolean;
+  papers: number;
 }
 
 /** The latest impact, relative to now, so a receiver can launch parts the same way */
@@ -548,6 +587,8 @@ export function exportCarDamageState(carId: string): CarDamageSnapshot | null {
     tireOff: s.tireOff,
     tires: s.flatTires,
     noCat: s.noCat,
+    oilLeak: s.oilLeak,
+    papers: s.papers,
   };
 }
 
@@ -599,6 +640,11 @@ export function importCarDamageState(
   if (s.noCat !== snap.noCat) {
     s.noCat = snap.noCat;
     visible = true;
+  }
+  if (s.oilLeak !== snap.oilLeak || s.papers !== snap.papers) {
+    s.oilLeak = snap.oilLeak;
+    s.papers = snap.papers;
+    any = true;
   }
   const count = Math.min(MAX_DENTS, Math.floor(snap.dents.length / DENT_STRIDE));
   let dentsDiffer = count !== s.dentCount;

@@ -90,3 +90,6 @@
   .police-wanted { min-width: 140px; }
   .police-card .police-total { display: none; }
 }
+
+.police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 13px; font-weight: 700; }
+.police-card .police-papers { padding: 8px 10px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); color: #fde68a; font-weight: 600; }

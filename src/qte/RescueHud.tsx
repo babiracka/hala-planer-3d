@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LifeBuoy, Music, Scissors } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardCheck, LifeBuoy, Music, Scissors } from 'lucide-react';
 import { HoldButton } from '../fuel/FuelHud';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -10,6 +10,10 @@ import {
 import {
   getTheftFeedback, getTheftTrack, getTheftView, isInTheft, offerCover, pressTheftArrow, startCut, stepTheft, stopTheft, subscribeTheft,
 } from './catTheft';
+import {
+  getInspectionFeedback, getInspectionTrack, getInspectionView, isInInspection, pressInspectionArrow, startInspection, stepInspection,
+  stopInspection, subscribeInspection,
+} from './inspection';
 import { arrowAt, type Arrow, type RhythmTrack } from './rhythm';
 import './rescue.css';
 
@@ -18,6 +22,8 @@ const KEYS: Record<string, Arrow> = {
 };
 const ICONS = [ArrowLeft, ArrowUp, ArrowDown, ArrowRight];
 const NAMES = ['Lewo', 'Góra', 'Dół', 'Prawo'];
+/** What the arrows mean to the inspector */
+const ORDERS = ['W LEWO!', 'GAZ!', 'HAMULEC!', 'W PRAWO!'];
 const COLORS = ['#f472b6', '#4ade80', '#38bdf8', '#fbbf24'];
 /** Quarter turns from an arrow pointing right */
 const TURN = [2, 3, 1, 0];
@@ -74,8 +80,8 @@ const isTyping = (t: EventTarget | null): boolean => {
   return Boolean(el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable));
 };
 
-const leaveGame = (): void => { stopHelping(); stopTheft(); };
-const pressAny = (arrow: Arrow): void => (isInTheft() ? pressTheftArrow(arrow) : pressArrow(arrow));
+const leaveGame = (): void => { stopHelping(); stopTheft(); stopInspection(); };
+const pressAny = (arrow: Arrow): void => (isInInspection() ? pressInspectionArrow(arrow) : isInTheft() ? pressTheftArrow(arrow) : pressArrow(arrow));
 
 interface PanelProps {
   title: string;
@@ -84,7 +90,7 @@ interface PanelProps {
   isMobile: boolean;
   /** Above the taller panel of the driver */
   driver?: boolean;
-  bars: { label: string; value: number; bad?: boolean }[];
+  bars: { label: string; value: number; bad?: boolean; /** Instead of the per cent */ text?: string }[];
   /** Null: there is no way out but to finish */
   leave: string | null;
   leaveHint: string;
@@ -98,10 +104,10 @@ const GamePanel: React.FC<PanelProps> = ({ title, said, canvas, isMobile, driver
         {said && <span key={said.at} className={`rescue-said ${said.good ? 'good' : 'bad'}`}>{said.text}</span>}
       </div>
       <canvas ref={canvas} className="rescue-track" />
-      {bars.map(({ label, value, bad }) => (
+      {bars.map(({ label, value, bad, text }) => (
         <div key={label} className={`rescue-bar ${bad ? 'bad' : ''}`} role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
           <i style={{ width: `${value}%` }} />
-          <span>{label} {value}%</span>
+          <span>{label} {text ?? `${value}%`}</span>
         </div>
       ))}
       {isMobile ? (
@@ -119,7 +125,7 @@ const GamePanel: React.FC<PanelProps> = ({ title, said, canvas, isMobile, driver
 
 interface Props { active: boolean; isMobile: boolean; raceStore: RaceStore; localPeerId: string | null }
 
-/** The rhythm games: a stuck car (carRescue.ts) and a catalytic converter being cut out (catTheft.ts). Offers, prompts and the arrows */
+/** The rhythm games: a stuck car (carRescue.ts), a catalytic converter being cut out (catTheft.ts) and a car's inspection (inspection.ts). Offers, prompts and the arrows */
 export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localPeerId }) => {
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
@@ -129,6 +135,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
   const padHints = usePadHints();
   const [view, setView] = useState(getRescueView);
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
+  const inspection = useSyncExternalStore(subscribeInspection, getInspectionView);
   const [said, setSaid] = useState(getFeedback);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -142,7 +149,8 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
       frame = requestAnimationFrame(loop);
       stepRescue();
       stepTheft();
-      const track = getTheftTrack() ?? getTrack();
+      stepInspection();
+      const track = getInspectionTrack() ?? getTheftTrack() ?? getTrack();
       if (track && canvas.current) draw(canvas.current, track);
       const next = getRescueView();
       const key = JSON.stringify(next);
@@ -150,7 +158,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
         shown = key;
         setView(next);
       }
-      const say = isInTheft() ? getTheftFeedback() : getFeedback();
+      const say = isInInspection() ? getInspectionFeedback() : isInTheft() ? getTheftFeedback() : getFeedback();
       if (say !== lastSaid) setSaid(lastSaid = say);
     };
     loop();
@@ -165,15 +173,16 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isUiModalOpen() || isTyping(e.target) || e.metaKey || e.ctrlKey) return;
-      if (!isInRescue() && !isInTheft()) {
+      if (!isInRescue() && !isInTheft() && !isInInspection()) {
         // A friend in trouble comes first
         if (e.code === 'KeyX' && !e.repeat && !offerHelp() && !offerCover()) startCut();
+        else if (e.code === 'Digit4' && !e.repeat) startInspection();
         return;
       }
       const arrow = KEYS[e.code];
       if (arrow !== undefined) {
         if (!e.repeat) pressAny(arrow);
-      } else if (!isHelping() && !isInTheft()) return;
+      } else if (!isHelping() && !isInTheft() && !isInInspection()) return;
       else if (!e.repeat && (e.code === 'KeyX' || e.code === 'Escape')) leaveGame();
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -184,6 +193,18 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
 
   if (!active) return null;
   const { game, stuck, offer } = view;
+
+  if (inspection.game) {
+    const { crooked, order, hits, pass, price, discount } = inspection.game;
+    return (
+      <GamePanel
+        title={order === null ? 'UWAGA…' : ORDERS[order]} said={said} canvas={canvas} isMobile={isMobile} driver leave="Przerwij" leaveHint="przerywa"
+        bars={[crooked
+          ? { label: 'Targowanie:', value: discount * 2, text: `${price} (−${discount}%)` }
+          : { label: 'Przegląd', value: Math.min(100, Math.round((hits / pass) * 100)), text: `${hits} z ${pass}` }]}
+      />
+    );
+  }
 
   if (theft.game) {
     const { cutter, progress, noise } = theft.game;
@@ -213,6 +234,26 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
           ? <span>Laweta będzie za <strong>{stuck.tow} s</strong>. Z ziomkiem wyciągniesz szybciej</span>
           : <span><strong>{stuck.text}</strong> Zawołaj ziomka{isMobile ? ' albo wezwij lawetę' : <> albo naciśnij <kbd>{padHints ? '✚↓' : 'X'}</kbd>, żeby wezwać lawetę</>}</span>}
         {isMobile && stuck.tow === 0 && <HoldButton text="Wezwij lawetę" />}
+      </div>
+    );
+  }
+
+  if (inspection.refusal) {
+    return (
+      <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
+        <ClipboardCheck size={18} />
+        <span><strong>Z tym nie puszczę: {inspection.refusal.faults.join(', ')}.</strong> {inspection.refusal.hint}</span>
+      </div>
+    );
+  }
+  if (inspection.offer) {
+    const text = inspection.offer === 'honest' ? 'Przegląd techniczny' : 'Psst, przegląd?';
+    return (
+      <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
+        <ClipboardCheck size={18} />
+        {isMobile
+          ? <><span>{text}</span><button type="button" className="fuel-hold" onClick={startInspection}>Podjedź</button></>
+          : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : '4'}</kbd></span>}
       </div>
     );
   }

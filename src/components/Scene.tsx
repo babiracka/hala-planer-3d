@@ -89,6 +89,9 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { isInInspection, noteInspectedCar } from '../qte/inspection';
+import { OilStains } from './objects/OilStains';
+import { crackSump, LEAK_NOTICE } from '../utils/oil';
 import { ExhaustFlames } from './objects/ExhaustFlames';
 import { CarParticles } from './objects/CarParticles';
 import { emitSparks, sparkOwnContact, sparkUnderbody } from '../utils/carParticles';
@@ -548,6 +551,7 @@ function reportCarImpact(
   let c = Math.cos(ds.rotY);
   let s = Math.sin(ds.rotY);
   applyCarImpact(car.id, car.kind, dirX * c - dirZ * s, dirX * s + dirZ * c, ds.impactSpeed, now, preVx, preVz, dirX, dirZ, ds.impactPointX, ds.impactPointZ);
+  if (crackSump(car.id, car.kind, dirX * s + dirZ * c, ds.impactSpeed)) showCityNotice(LEAK_NOTICE);
   // The same place in the world, for the car we ran into
   const hitX = ds.x + ds.impactPointX * c + ds.impactPointZ * s;
   const hitZ = ds.z - ds.impactPointX * s + ds.impactPointZ * c;
@@ -592,6 +596,7 @@ function reportCarImpact(
     (hitX - other.x) * c - (hitZ - other.z) * s,
     (hitX - other.x) * s + (hitZ - other.z) * c
   );
+  crackSump(other.id, other.kind, localDirZ, ds.impactSpeed);
 }
 
 /** Moves the other players' cars every frame, from what netPlayback.ts makes of their packets (zero React re-renders) */
@@ -1712,8 +1717,8 @@ const WalkthroughController: React.FC<{
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
-      // Framing a picture, or being written a ticket: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds()) {
+      // Framing a picture, being written a ticket or inspected: the car brakes to a stop, whatever the pedals say
+      if (photo.active || policeHolds() || isInInspection()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -1964,6 +1969,7 @@ const WalkthroughController: React.FC<{
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
         noteCatOf(activeCarId);
+        noteInspectedCar(car, ds.x, ds.z, Math.hypot(ds.vx, ds.vz));
         // The app forgot it when we got in: without this the car we get out of would not count as nearby
         lastNearbyId.current = null;
         const stuck = stepStuckCar(
@@ -2814,6 +2820,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         objects={objects}
       />
 
+      <OilStains objects={objects} drivingCarId={drivingCarId} fxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
       <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
       <CarParticles
