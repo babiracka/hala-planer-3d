@@ -4,6 +4,7 @@ import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA } from './halina';
+import { registerCasinos } from '../gambling/mapCasinos';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
 import {
@@ -194,4 +195,6 @@ export function registerBuiltInMapLayers(): void {
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
+  // After the others: the first of neighbours gets drawn
+  registerCasinos();
 }

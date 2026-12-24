@@ -92,6 +92,20 @@ export function pay(amount: number, text: string): boolean {
   return true;
 }
 
+/** A stake: cash only, the bank can't be gambled away. False = not enough, and nothing is taken. The casino tells the result */
+export function stakeCash(amount: number): boolean {
+  const sum = Math.round(amount);
+  if (!view.on || sum <= 0 || view.cash < sum) return false;
+  change((s) => { s.cash = Math.max(0, s.cash - sum); });
+  return true;
+}
+export function winCash(amount: number): void {
+  const sum = Math.round(amount);
+  if (view.on && sum > 0) change((s) => { s.cash += sum; });
+}
+/** Only a line in the HUD about money that has moved already */
+export const noteMoney = (amount: number, text: string): void => change(() => {}, amount, text);
+
 /** Takes whatever is there: nobody ends up in debt */
 export function payFine(amount: number, text: string): void {
   const sum = Math.min(funds(), Math.round(amount));
