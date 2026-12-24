@@ -5,6 +5,7 @@ import { TILT_MAX, TILT_MIN } from './chaseCamera';
 import { isCarDamaged } from './carDamage';
 import { canRepairTire, isStranded, repairDrivenCar } from './tireOff';
 import { getRescueView, isCarStuck, isInRescue } from '../qte/carRescue';
+import { getTheftView, isInTheft } from '../qte/catTheft';
 import { requestShift } from './gearboxSettings';
 import { getGestureEye } from './gestureView';
 import { closeWheel, getWheel, pointWheel } from './gestureWheel';
@@ -187,7 +188,7 @@ function keyFor(b: number, c: PadContext): string | null {
     if (b === MENU) c.enterWalkthrough();
     return null;
   }
-  if (isInRescue()) {
+  if (isInRescue() || isInTheft()) {
     switch (b) {
       case UP: return 'ArrowUp';
       case DOWN: return 'ArrowDown';
@@ -238,7 +239,7 @@ function keyFor(b: number, c: PadContext): string | null {
       if (!getWheel().open) return 'KeyC';
       closeWheel(false);
       return null;
-    case X: return c.sitting ? 'KeyK' : getRescueView().offer ? 'KeyX' : null;
+    case X: return c.sitting ? 'KeyK' : getRescueView().offer || getTheftView().offer || getTheftView().canCut ? 'KeyX' : null;
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';

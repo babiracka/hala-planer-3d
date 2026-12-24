@@ -1,10 +1,10 @@
+import { carEngineSpec } from './noCat';
 import { CATALOG, type SceneObject } from '../types';
 import { CarDriftSpec, DriftCarState, DriveInput, isPositionInsideHall } from './driftPhysics';
 import {
   createEngineState,
   EngineInput,
   EngineState,
-  engineSoundParams,
   prepareEngine,
   startEngine,
   stepEngine,
@@ -82,7 +82,7 @@ export function stepLocalDrivetrain(
   dt: number
 ): void {
   const st = localEngine;
-  const spec = engineSoundParams(car);
+  const spec = carEngineSpec(car);
   const manualChosen = isManualGearbox();
   const broken = car.kind === 'trabant';
   if (boundCarId !== car.id) {

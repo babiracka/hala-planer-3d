@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LifeBuoy } from 'lucide-react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LifeBuoy, Music } from 'lucide-react';
 import { HoldButton } from '../fuel/FuelHud';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -7,6 +7,9 @@ import { isUiModalOpen } from '../utils/uiModal';
 import {
   getFeedback, getRescueView, getTrack, isHelping, isInRescue, offerHelp, pressArrow, setRescueRacing, stepRescue, stopHelping,
 } from './carRescue';
+import {
+  getTheftFeedback, getTheftTrack, getTheftView, isInTheft, offerCover, pressTheftArrow, startCut, stepTheft, stopTheft, subscribeTheft,
+} from './catTheft';
 import { arrowAt, type Arrow, type RhythmTrack } from './rhythm';
 import './rescue.css';
 
@@ -71,9 +74,52 @@ const isTyping = (t: EventTarget | null): boolean => {
   return Boolean(el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable));
 };
 
+const leaveGame = (): void => { stopHelping(); stopTheft(); };
+const pressAny = (arrow: Arrow): void => (isInTheft() ? pressTheftArrow(arrow) : pressArrow(arrow));
+
+interface PanelProps {
+  title: string;
+  said: ReturnType<typeof getFeedback>;
+  canvas: React.RefObject<HTMLCanvasElement>;
+  isMobile: boolean;
+  /** Above the taller panel of the driver */
+  driver?: boolean;
+  bars: { label: string; value: number; bad?: boolean }[];
+  /** Null: there is no way out but to finish */
+  leave: string | null;
+  leaveHint: string;
+}
+const GamePanel: React.FC<PanelProps> = ({ title, said, canvas, isMobile, driver, bars, leave, leaveHint }) => {
+  const padHints = usePadHints();
+  return (
+    <div className={`rescue-game ${driver ? 'driver' : ''}`}>
+      <div className="rescue-head">
+        <strong>{title}</strong>
+        {said && <span key={said.at} className={`rescue-said ${said.good ? 'good' : 'bad'}`}>{said.text}</span>}
+      </div>
+      <canvas ref={canvas} className="rescue-track" />
+      {bars.map(({ label, value, bad }) => (
+        <div key={label} className={`rescue-bar ${bad ? 'bad' : ''}`} role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${value}%` }} />
+          <span>{label} {value}%</span>
+        </div>
+      ))}
+      {isMobile ? (
+        <div className="rescue-pads">
+          {ICONS.map((Icon, i) => (
+            <button key={NAMES[i]} type="button" aria-label={NAMES[i]} style={{ color: COLORS[i] }}
+              onPointerDown={(e) => { e.preventDefault(); pressAny(i as Arrow); }}><Icon size={30} /></button>
+          ))}
+        </div>
+      ) : <p>{padHints ? 'Krzyżak' : 'Strzałki lub WASD'}, gdy strzałka wejdzie w okrąg{leave && `. ${padHints ? 'B' : 'X'} ${leaveHint}`}</p>}
+      {isMobile && leave && <button type="button" className="rescue-leave" onClick={leaveGame}>{leave}</button>}
+    </div>
+  );
+};
+
 interface Props { active: boolean; isMobile: boolean; raceStore: RaceStore; localPeerId: string | null }
 
-/** A stuck car: what the driver can do, the offer to a friend near by, and the arrows for both (carRescue.ts) */
+/** The rhythm games: a stuck car (carRescue.ts) and a catalytic converter being cut out (catTheft.ts). Offers, prompts and the arrows */
 export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localPeerId }) => {
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
@@ -82,6 +128,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
 
   const padHints = usePadHints();
   const [view, setView] = useState(getRescueView);
+  const theft = useSyncExternalStore(subscribeTheft, getTheftView);
   const [said, setSaid] = useState(getFeedback);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -94,7 +141,8 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     const loop = () => {
       frame = requestAnimationFrame(loop);
       stepRescue();
-      const track = getTrack();
+      stepTheft();
+      const track = getTheftTrack() ?? getTrack();
       if (track && canvas.current) draw(canvas.current, track);
       const next = getRescueView();
       const key = JSON.stringify(next);
@@ -102,12 +150,13 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
         shown = key;
         setView(next);
       }
-      if (getFeedback() !== lastSaid) setSaid(lastSaid = getFeedback());
+      const say = isInTheft() ? getTheftFeedback() : getFeedback();
+      if (say !== lastSaid) setSaid(lastSaid = say);
     };
     loop();
     return () => {
       cancelAnimationFrame(frame);
-      stopHelping();
+      leaveGame();
     };
   }, [active]);
 
@@ -116,15 +165,16 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isUiModalOpen() || isTyping(e.target) || e.metaKey || e.ctrlKey) return;
-      if (!isInRescue()) {
-        if (e.code === 'KeyX' && !e.repeat) offerHelp();
+      if (!isInRescue() && !isInTheft()) {
+        // A friend in trouble comes first
+        if (e.code === 'KeyX' && !e.repeat && !offerHelp() && !offerCover()) startCut();
         return;
       }
       const arrow = KEYS[e.code];
       if (arrow !== undefined) {
-        if (!e.repeat) pressArrow(arrow);
-      } else if (!isHelping()) return;
-      else if (e.code === 'KeyX' || e.code === 'Escape') stopHelping();
+        if (!e.repeat) pressAny(arrow);
+      } else if (!isHelping() && !isInTheft()) return;
+      else if (!e.repeat && (e.code === 'KeyX' || e.code === 'Escape')) leaveGame();
       e.preventDefault();
       e.stopImmediatePropagation();
     };
@@ -135,28 +185,23 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
   if (!active) return null;
   const { game, stuck, offer } = view;
 
+  if (theft.game) {
+    const { cutter, progress, noise } = theft.game;
+    return (
+      <GamePanel
+        title={cutter ? 'TNIJ!' : 'ZAGŁUSZAJ!'} said={said} canvas={canvas} isMobile={isMobile} leave={cutter ? 'Przerwij' : 'Zostaw'}
+        leaveHint={cutter ? 'przerywa' : 'kończy pomoc'}
+        bars={[{ label: 'Cięcie', value: progress }, { label: 'Hałas', value: noise, bad: true }]}
+      />
+    );
+  }
+
   if (game) {
     return (
-      <div className={`rescue-game ${game.driver ? 'driver' : ''}`}>
-        <div className="rescue-head">
-          <strong>{game.driver ? 'BUJAJ AUTEM!' : 'PCHAJ!'}</strong>
-          {said && <span key={said.at} className={`rescue-said ${said.good ? 'good' : 'bad'}`}>{said.text}</span>}
-        </div>
-        <canvas ref={canvas} className="rescue-track" />
-        <div className="rescue-bar" role="progressbar" aria-label="Wyciąganie" aria-valuenow={game.progress} aria-valuemin={0} aria-valuemax={100}>
-          <i style={{ width: `${game.progress}%` }} />
-          <span>Wyciąganie {game.progress}%</span>
-        </div>
-        {isMobile ? (
-          <div className="rescue-pads">
-            {ICONS.map((Icon, i) => (
-              <button key={NAMES[i]} type="button" aria-label={NAMES[i]} style={{ color: COLORS[i] }}
-                onPointerDown={(e) => { e.preventDefault(); pressArrow(i as Arrow); }}><Icon size={30} /></button>
-            ))}
-          </div>
-        ) : <p>{padHints ? 'Krzyżak' : 'Strzałki lub WASD'}, gdy strzałka wejdzie w okrąg{!game.driver && `. ${padHints ? 'B' : 'X'} kończy pomoc`}</p>}
-        {isMobile && !game.driver && <button type="button" className="rescue-leave" onClick={stopHelping}>Zostaw</button>}
-      </div>
+      <GamePanel
+        title={game.driver ? 'BUJAJ AUTEM!' : 'PCHAJ!'} said={said} canvas={canvas} isMobile={isMobile} driver={game.driver}
+        leave={game.driver ? null : 'Zostaw'} leaveHint="kończy pomoc" bars={[{ label: 'Wyciąganie', value: game.progress }]}
+      />
     );
   }
 
@@ -172,7 +217,17 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     );
   }
 
-  if (!offer) return null;
+  if (!offer && !theft.offer) return null;
+  if (!offer) {
+    return (
+      <div className="fuel-prompt rescue-prompt" role="status">
+        <Music size={18} />
+        {isMobile
+          ? <><span>Ziomek wycina katalizator!</span><button type="button" className="fuel-hold" onClick={offerCover}>Zagłuszaj</button></>
+          : <span>Ziomek wycina katalizator! Naciśnij <kbd>X</kbd>, żeby zagłuszać tańcem</span>}
+      </div>
+    );
+  }
   return (
     <div className="fuel-prompt rescue-prompt" role="status">
       <LifeBuoy size={18} />

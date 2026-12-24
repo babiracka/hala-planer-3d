@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   Box,
@@ -10,10 +10,12 @@ import {
   Gauge,
   LogOut,
   MousePointerClick,
+  Scissors,
   Tv,
   Utensils,
   Wrench,
 } from 'lucide-react';
+import { getTheftView, startCut, subscribeTheft } from '../../qte/catTheft';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
 import { TireOffCard } from './TireOffCard';
 import { hasPopups } from '../../utils/carLights';
@@ -139,6 +141,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   const liftAim = useLiftAim();
   const manualGearbox = useManualGearbox();
   const padHints = usePadHints();
+  const theft = useSyncExternalStore(subscribeTheft, getTheftView);
   const useKey = padHints ? 'Y' : 'E';
 
   const isBrokenTrabant = drivingCar?.kind === 'trabant';
@@ -376,7 +379,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
             {/* === NEARBY CAR INTERACTION PROMPT === */}
-            {!liftAim && nearbyCar && (
+            {!liftAim && nearbyCar && !theft.game && (
               <div className="car-interact-banner">
                 <div className="car-interact-label">
                   <Car size={16} />
@@ -420,6 +423,12 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       <span>Zamknij drzwi</span>
                     </button>
                   </div>
+                )}
+                {theft.canCut && (
+                  <button className="btn-secondary small" onClick={(e) => { e.currentTarget.blur(); startCut(); }}>
+                    <Scissors size={14} />
+                    <span>Wytnij katalizator [X]</span>
+                  </button>
                 )}
               </div>
             )}

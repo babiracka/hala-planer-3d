@@ -1,5 +1,6 @@
 import type { SceneObject } from '../types';
-import { engineSoundParams, type EngineSpec, type EngineState } from './engineModel';
+import type { EngineSpec, EngineState } from './engineModel';
+import { carEngineSpec } from './noCat';
 import type { RemoteCarLiveState } from './multiplayer';
 
 /**
@@ -79,7 +80,7 @@ export function queueRemotePops(remotes: Map<string, RemoteCarLiveState>, cars: 
     if (fresh === 0 || fresh > 16) continue;
     const car = cars.get(rc.carId);
     if (!car) continue;
-    const spec = engineSoundParams(car);
+    const spec = carEngineSpec(car);
     if (spec.clatter === 0) queuePops(rc.carId, spec, fresh, now);
   }
 }
