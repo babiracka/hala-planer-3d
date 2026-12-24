@@ -7,9 +7,10 @@ import { SKY_H, SKY_W } from '../utils/atmosphere';
 import { BRIGHT_STARS, GALACTIC_CENTER, GALACTIC_EAST, GALACTIC_POLE, raDecToVec, starColor } from '../utils/celestial';
 import { CloudRenderer } from '../utils/cloudRenderer';
 import { ENV } from '../utils/envState';
+import { fogEnd, useGraphics } from '../utils/graphicsSettings';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { SKY_UNIFORMS } from '../utils/skyUniforms';
-import { SKY_TIERS, SkyLoadWatch, SkyTier, forcedSkyTier, lowerTier, pickSkyTier } from '../utils/skyQuality';
+import { SKY_TIERS, SkyLoadWatch, SkyTier, isSkyPinned, lowerTier, pickSkyTier } from '../utils/skyQuality';
 import { useContextEpoch } from '../utils/useContextEpoch';
 import { FULLSCREEN_VERTEX, MILKY_WAY_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from '../utils/skyShaders';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -130,10 +131,13 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
   const gl = useThree((s) => s.gl);
   const domeRef = useRef<THREE.Mesh>(null);
   const starsRef = useRef<THREE.Points>(null);
+  const { sky, view } = useGraphics();
   const [tier, setTier] = useState<SkyTier>(() => pickSkyTier(gl));
   const config = SKY_TIERS[tier];
-  const watch = useMemo(() => (forcedSkyTier() ? null : new SkyLoadWatch()), []);
+  const watch = useMemo(() => (isSkyPinned() ? null : new SkyLoadWatch()), [sky]);
   const tierBefore = useRef(tier);
+  useEffect(() => setTier(pickSkyTier(gl)), [gl, sky]);
+  const shortView = view === 'short' && cameraMode === 'walkthrough';
   const contextEpoch = useContextEpoch(gl);
   useEffect(() => onTier(tier), [tier, onTier]);
   // The on-demand sun shadow map comes back empty too: everything would stay in shade until something moves
@@ -201,6 +205,9 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     [contextEpoch]
   );
 
+  // The haze over the horizon goes with the fog
+  useEffect(() => { lastVersion.current = -1; }, [shortView]);
+
   const lastFlash = useRef(0);
 
   useFrame(({ camera, clock }, dt) => {
@@ -258,7 +265,7 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     u.uOvercastMix.value = Math.min(1, ENV.air.cloudCover ** 2 * 0.95);
     u.uCloudKey.value.fromArray(p.cloudKey).multiplyScalar(Math.max(0.1, 1 - ENV.air.cloudCover * 0.75));
     u.uCloudAmbient.value.fromArray(p.cloudAmbient);
-    u.uHazeHeight.value = 0.022 * (480 / Math.max(60, ENV.air.fogFar)) ** 2.1;
+    u.uHazeHeight.value = 0.022 * (480 / Math.max(60, fogEnd(ENV.air.fogFar, shortView))) ** 2.1;
     u.uNight.value = 1 - p.daylight;
     u.uGroundColor.value.fromArray(p.fillDown).multiplyScalar(0.45);
 

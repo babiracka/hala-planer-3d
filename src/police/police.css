@@ -43,6 +43,16 @@
 .police-meter b { display: block; height: 100%; background: #60a5fa; transition: width 0.15s linear; }
 .police-meter.stop b { background: #ef4444; }
 
+/* The car is on the list of the police; `stare`: a patrol is making it out right now */
+.police-lookout { display: grid; gap: 2px; box-sizing: border-box; width: 250px; padding: 6px 10px; border-left: 4px solid #facc15; border-radius: 8px; background: rgba(15, 23, 42, 0.88); color: #cbd5e1; font-size: 12px; }
+.police-lookout strong { display: flex; align-items: center; gap: 5px; color: #f8fafc; font-size: 13px; }
+.police-lookout strong em { margin-left: auto; color: #fde68a; font-style: normal; font-variant-numeric: tabular-nums; }
+.police-lookout small { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.police-lookout strong { white-space: nowrap; }
+.police-lookout.stare { gap: 5px; border-left-color: #ef4444; }
+/* The paint shop says it itself, in the same corner */
+.viewport-wrap:has(.paint-shop) .police-lookout { display: none; }
+
 .police-card {
   position: absolute;
   top: 190px;
@@ -88,6 +98,10 @@
   .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: max(10px, env(safe-area-inset-left)); }
   .police-card, .police-bar.wanted ~ .police-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; width: 250px; padding: 10px 12px; transform: translateX(-50%); }
   .police-wanted { min-width: 140px; }
+  /* It stays for minutes: below the health bar, and only the reason */
+  .police-bar:has(.police-lookout) { align-items: flex-start; }
+  .police-lookout { width: 200px; margin-top: 28px; padding: 5px 8px; }
+  .police-lookout strong + small:not(:last-child) { display: none; }
   .police-card .police-total { display: none; }
 }
 

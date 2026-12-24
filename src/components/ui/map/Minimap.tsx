@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { readGuidance } from '../../../gps/navigation';
+import { announce } from '../../../gps/voice';
 import { Maximize2 } from 'lucide-react';
 import { MINIMAP_MARGIN, MinimapRenderer } from '../../../utils/minimapRenderer';
 import { readMapCars, readMapPlayer, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
@@ -57,9 +58,11 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, 
       const active = room?.store.getSnapshot().state;
       const racing = active && (active.phase === 'running' || active.phase === 'countdown')
         && active.drivers.some((d) => d.peerId === room?.localId && (d.status === 'joined' || d.status === 'racing'));
+      const gps = racing ? null : readGuidance(player, true, now);
+      if (gps && src.drivingCarId) announce(gps, player.speed, now);
       renderer.draw(canvasRef.current, w, h, Math.min(2, window.devicePixelRatio || 1), {
         player,
-        gps: racing ? null : readGuidance(player, true, now),
+        gps,
         height,
         cars: readMapCars(src),
         players: readMapPlayers(src),

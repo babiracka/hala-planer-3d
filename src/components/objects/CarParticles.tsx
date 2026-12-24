@@ -13,6 +13,7 @@ import { ENV } from '../../utils/envState';
 import { detectMobileDevice } from '../../utils/mobileControls';
 import type { RemoteCarLiveState } from '../../utils/multiplayer';
 import { currentSky } from '../../utils/skyQuality';
+import { effectsAmount } from '../../utils/graphicsSettings';
 import { getSurfaceAt, Surface, SURFACE_PARAMS, WHEEL_AXLE_FACTOR, WHEEL_TRACK_FACTOR } from '../../utils/surfaces';
 
 /** Cars further from the camera than this throw nothing (m) */
@@ -298,7 +299,7 @@ export const CarParticles: React.FC<CarParticlesProps> = React.memo(
 
     useFrame(({ camera }, delta) => {
       const tier = currentSky.tier;
-      let amount: number = cameraMode === '2d' || (mobile && tier === 'low') ? 0 : TIER_AMOUNT[tier] * (mobile ? 0.6 : 1);
+      let amount: number = cameraMode === '2d' || (mobile && tier === 'low') ? 0 : TIER_AMOUNT[tier] * (mobile ? 0.6 : 1) * effectsAmount();
       if (import.meta.env.DEV && (window as unknown as { __carFxOff?: boolean }).__carFxOff) amount = 0;
       particleBudget.amount = amount;
       particleBudget.slots = Math.ceil(MAX_PARTICLES * amount);
