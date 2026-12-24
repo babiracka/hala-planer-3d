@@ -90,6 +90,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
+import { ACTIVE_ANTIALIAS, CAMERA_FAR, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
 import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
@@ -106,6 +107,9 @@ import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { ChameleonGoals } from '../chameleon/ChameleonGoals';
+import { isRoundHeld, roundBump } from '../chameleon/round';
+import { isRoundCar } from '../chameleon/rules';
 import { RaceMarker } from '../race/RaceMarker';
 import { StageScenery } from '../rally/StageScenery';
 import type { RaceStore } from '../race/RaceStore';
@@ -116,6 +120,7 @@ import { PanJanek } from './objects/PanJanek';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
+import { isRoundOn } from '../rent/rentStore';
 import { PoliceStations } from '../police/PoliceStations';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -273,18 +278,19 @@ const SmartShadowUpdater: React.FC<{
 /**
  * Sun shadow frustum that follows the camera's focus instead of covering a fixed area,
  * so shadow resolution does not depend on how big the yard map grows.
- * - Half-size 70 m with a 2048² map: ~6.8 cm per texel
+ * - Half-size 70 m with a 2048² map, or 40 m with 1024² for simple shadows: 7-8 cm per texel
  * - Re-centres only when the focus drifts > SUN_RECENTER_DIST, so the shadow map is not
  *   redrawn every frame while orbiting
  * - The centre is snapped to whole shadow-map texels in light space, so static shadows
  *   never shimmer when the frustum moves
  */
-const SUN_SHADOW_HALF = 70;
-const SUN_SHADOW_MAP = 2048;
-const SUN_TEXEL = (SUN_SHADOW_HALF * 2) / SUN_SHADOW_MAP;
+const SUN_SHADOWS = {
+  full: { half: 70, map: 2048, focusDist: 55 },
+  low: { half: 40, map: 1024, focusDist: 25 },
+} as const;
+type SunShadow = (typeof SUN_SHADOWS)[keyof typeof SUN_SHADOWS];
 const SUN_DISTANCE = 110;
 const SUN_RECENTER_DIST = 8;
-const SUN_FOCUS_MAX_DIST = 55;
 
 // Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y).
 // The key light follows the day cycle (sun by day, moon by night: ENV.keyDir), so the basis is
@@ -311,11 +317,12 @@ const _snapped = new THREE.Vector3();
 
 /**
  * Shadow centre: the orbit target in the planning views (3D/2D, where the camera can sit up
- * to 240 m away), otherwise the ground point the player looks at, at most SUN_FOCUS_MAX_DIST ahead.
+ * to 240 m away), otherwise the ground point the player looks at, at most `maxDist` ahead.
  */
 function getShadowFocus(
   camera: THREE.Camera,
   orbitTarget: THREE.Vector3 | null,
+  maxDist: number,
   out: THREE.Vector3
 ): THREE.Vector3 {
   if (orbitTarget) {
@@ -328,21 +335,22 @@ function getShadowFocus(
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
-  if (_camDir.y < -0.05) t = Math.min(SUN_FOCUS_MAX_DIST, Math.max(0, (ground - pos.y) / _camDir.y));
+  if (_camDir.y < -0.05) t = Math.min(maxDist, Math.max(0, (ground - pos.y) / _camDir.y));
   out.copy(pos).addScaledVector(_camDir, t);
   out.y = ground;
   return out;
 }
 
-function snapToShadowTexels(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const x = Math.round(p.dot(SUN_X) / SUN_TEXEL) * SUN_TEXEL;
-  const y = Math.round(p.dot(SUN_Y) / SUN_TEXEL) * SUN_TEXEL;
+function snapToShadowTexels(p: THREE.Vector3, { half, map }: SunShadow, out: THREE.Vector3): THREE.Vector3 {
+  const texel = (half * 2) / map;
+  const x = Math.round(p.dot(SUN_X) / texel) * texel;
+  const y = Math.round(p.dot(SUN_Y) / texel) * texel;
   const z = p.dot(SUN_Z);
   return out.set(0, 0, 0).addScaledVector(SUN_X, x).addScaledVector(SUN_Y, y).addScaledVector(SUN_Z, z);
 }
 
 /**
- * Warm key light with a camera-following 2048² shadow map.
+ * Warm key light with a camera-following shadow map.
  * The map is only re-rendered on demand (see SmartShadowUpdater) and on re-centring.
  */
 const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ rayTracing, cameraMode }) => {
@@ -354,6 +362,18 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   const lastAimRef = useRef(-Infinity);
   const paletteVersionRef = useRef(-1);
   const lastFlashRef = useRef(0);
+  const { shadows } = useGraphics();
+  const shadow: SunShadow = SUN_SHADOWS[shadows === 'low' ? 'low' : 'full'];
+  // three.js keeps the map and the frustum it once made: drop them after a change of the settings
+  useEffect(() => {
+    const s = lightRef.current?.shadow;
+    if (!s) return;
+    s.map?.dispose();
+    s.map = null;
+    s.camera.updateProjectionMatrix();
+    centerRef.current = null;
+    requestShadowMapUpdate(2);
+  }, [shadows]);
   useEffect(() => {
     paletteVersionRef.current = -1; // re-apply the palette after a mode switch
   }, [rayTracing]);
@@ -394,12 +414,12 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     }
 
     const orbitTarget = cameraMode !== 'walkthrough' ? controls?.target ?? null : null;
-    const focus = getShadowFocus(camera, orbitTarget, _focus);
+    const focus = getShadowFocus(camera, orbitTarget, shadow.focusDist, _focus);
     const center = centerRef.current;
     if (!reaimed && center && center.distanceToSquared(focus) < SUN_RECENTER_DIST * SUN_RECENTER_DIST) return;
 
     centerRef.current = (center ?? new THREE.Vector3()).copy(focus);
-    snapToShadowTexels(focus, _snapped);
+    snapToShadowTexels(focus, shadow, _snapped);
     light.target.position.copy(_snapped);
     light.target.updateMatrixWorld();
     light.position.copy(_snapped).addScaledVector(SUN_Z, SUN_DISTANCE);
@@ -413,13 +433,13 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
       // Initial values only: the day cycle drives intensity & colour every palette update
       intensity={1.7}
       color="#fff4e2"
-      castShadow
-      shadow-mapSize-width={SUN_SHADOW_MAP}
-      shadow-mapSize-height={SUN_SHADOW_MAP}
-      shadow-camera-left={-SUN_SHADOW_HALF}
-      shadow-camera-right={SUN_SHADOW_HALF}
-      shadow-camera-top={SUN_SHADOW_HALF}
-      shadow-camera-bottom={-SUN_SHADOW_HALF}
+      castShadow={shadows !== 'off'}
+      shadow-mapSize-width={shadow.map}
+      shadow-mapSize-height={shadow.map}
+      shadow-camera-left={-shadow.half}
+      shadow-camera-right={shadow.half}
+      shadow-camera-top={shadow.half}
+      shadow-camera-bottom={-shadow.half}
       shadow-camera-near={1}
       shadow-camera-far={SUN_DISTANCE + 120}
       shadow-bias={-0.0002}
@@ -428,10 +448,14 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   );
 };
 
+/** Pixel ratio in use. The Canvas applies its `dpr` again on every render, so it has to be this one */
+const governedDpr = { value: 0 };
+
 /**
  * Zero-React-re-render FPS monitor + smooth adaptive DPR governor:
  * - Updates the FPS badge directly via DOM ref twice per second
- * - Gently adjusts renderer pixelRatio if sustained FPS dips below 42, and restores up to target when >= 56
+ * - Gently adjusts renderer pixelRatio if sustained FPS dips below 42, and restores up to target when >= 56,
+ *   within the range the graphics settings allow (dprLimits)
  */
 const PerformanceGovernor: React.FC<{
   fpsRef: React.RefObject<HTMLSpanElement>;
@@ -442,18 +466,15 @@ const PerformanceGovernor: React.FC<{
   const lastTime = useRef(performance.now());
   const lowStreak = useRef(0);
   const highStreak = useRef(0);
-  const currentDprRef = useRef(rayTracing ? 1.25 : 1.5);
-
-  const maxDpr = Math.min(window.devicePixelRatio || 1, rayTracing ? 1.35 : 1.65);
-  const minDpr = rayTracing ? 0.8 : 1.0;
+  const { resolution } = useGraphics();
+  const { min: minDpr, max: maxDpr } = dprLimits(rayTracing);
 
   useEffect(() => {
-    const startDpr = Math.min(window.devicePixelRatio || 1, rayTracing ? 1.25 : 1.5);
-    currentDprRef.current = startDpr;
-    setDpr(startDpr);
+    governedDpr.value = dprLimits(rayTracing).start;
+    setDpr(governedDpr.value);
     lowStreak.current = 0;
     highStreak.current = 0;
-  }, [rayTracing, setDpr]);
+  }, [rayTracing, resolution, setDpr]);
 
   useFrame(() => {
     frames.current += 1;
@@ -468,23 +489,23 @@ const PerformanceGovernor: React.FC<{
       if (fps < 42) {
         lowStreak.current += 1;
         highStreak.current = 0;
-        if (lowStreak.current >= 2 && currentDprRef.current > minDpr + 0.02) {
-          currentDprRef.current = Math.max(
+        if (lowStreak.current >= 2 && governedDpr.value > minDpr + 0.02) {
+          governedDpr.value = Math.max(
             minDpr,
-            Math.round((currentDprRef.current - 0.12) * 100) / 100
+            Math.round((governedDpr.value - 0.12) * 100) / 100
           );
-          setDpr(currentDprRef.current);
+          setDpr(governedDpr.value);
           lowStreak.current = 0;
         }
       } else if (fps >= 56) {
         highStreak.current += 1;
         lowStreak.current = 0;
-        if (highStreak.current >= 4 && currentDprRef.current < maxDpr - 0.02) {
-          currentDprRef.current = Math.min(
+        if (highStreak.current >= 4 && governedDpr.value < maxDpr - 0.02) {
+          governedDpr.value = Math.min(
             maxDpr,
-            Math.round((currentDprRef.current + 0.08) * 100) / 100
+            Math.round((governedDpr.value + 0.08) * 100) / 100
           );
-          setDpr(currentDprRef.current);
+          setDpr(governedDpr.value);
           highStreak.current = 0;
         }
       } else {
@@ -1066,7 +1087,8 @@ const WalkthroughController: React.FC<{
     const live = remoteCarStatesRef?.current;
     // On foot, going home: take our car along unless somebody drives it or it is no longer there
     const own = objectsRef.current.find((o) => o.id === (driven ?? awayCarId.current));
-    const car = own && (driven || (!isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
+    const left = own !== undefined && isRoundOn() && isStolen(own.id); // has to be driven
+    const car = own && (driven || (!left && !isOnSite(own.x, own.z) && !live?.has(own.id))) ? own : null;
     const spot = findHomeSpot(car);
     if (car && driven) {
       moveDrivenCar(car, spot);
@@ -1273,7 +1295,7 @@ const WalkthroughController: React.FC<{
       tachoFracRef.current += (rpmFrac - tachoFracRef.current) * (1 - Math.exp(-12 * dt));
       rpmNeedleRef.current.rotation.z = -2.35 + tachoFracRef.current * 4.7;
     }
-    updateCockpitMirrors(
+    if (getGraphics().mirrors === 'on') updateCockpitMirrors(
       mirrorRig, gl, scene, x, y, z, rotY, spec.width, spec.length, spec.height, cockpit, carGroup
     );
   };
@@ -1717,7 +1739,8 @@ const WalkthroughController: React.FC<{
     const drivenId = driveState.current.carId;
     if (drivenId) {
       trackPoznanPresence(driveState.current.x, driveState.current.z, !isBogdanCarryingPlayer());
-      if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
+      if (isRoundCar(drivenId)) { /* gone with its round: never the car we left somewhere */ }
+      else if (!isOnSite(driveState.current.x, driveState.current.z)) awayCarId.current = drivenId;
       // Driven home: from now on it is an ordinary car of the estate
       else if (awayCarId.current === drivenId) awayCarId.current = null;
     } else {
@@ -1755,7 +1778,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isInInspection() || isKnockedOut()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2028,7 +2051,9 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
-        if (ds.impactOtherId?.startsWith('traffic:')) {
+        if (ds.impactOtherId && /^(traffic|police):/.test(ds.impactOtherId) && roundBump(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, preVx, preVz)) {
+          // A round of "Kameleon": it has been judged there
+        } else if (ds.impactOtherId?.startsWith('traffic:')) {
           reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
           hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         }
@@ -2208,7 +2233,7 @@ const WalkthroughController: React.FC<{
           }
 
           // Update 1 live mirror per frame (round-robin 20 Hz per mirror at 60 FPS)
-          if (!getCockpitSpec(car.kind).noMirrors) updateCockpitMirrors(
+          if (!getCockpitSpec(car.kind).noMirrors && getGraphics().mirrors === 'on') updateCockpitMirrors(
             mirrorRig,
             gl,
             scene,
@@ -2748,11 +2773,11 @@ export const Scene: React.FC<SceneProps> = React.memo(({
     <Canvas
       shadows
       className="scene-canvas"
-      dpr={rayTracing ? [1, 1.25] : [1, 1.5]}
+      dpr={governedDpr.value || dprLimits(rayTracing).start}
       style={{ width: '100%', height: '100%', display: 'block' }}
-      camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: 800 }}
+      camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: CAMERA_FAR }}
       gl={{
-        antialias: true,
+        antialias: ACTIVE_ANTIALIAS === 'on',
         powerPreference: 'high-performance',
         // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
         toneMapping: THREE.NeutralToneMapping,
@@ -2815,6 +2840,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
+      {cameraMode === 'walkthrough' && !photoActive && <ChameleonGoals />}
       {cameraMode === 'walkthrough' && !photoActive && raceStore && drivingCarId && (
         <RaceMarker store={raceStore} peerId={playerAvatars?.localPeerId ?? SOLO_ID} carId={drivingCarId} />
       )}

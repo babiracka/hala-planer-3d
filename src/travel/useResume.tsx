@@ -5,6 +5,7 @@ import { isCityReady } from '../city/cityWorld';
 import { showCityNotice } from '../city/cityNotice';
 import { POZNAN_RETURN_SPOTS } from '../utils/poznanTravel';
 import { acquireUiModal } from '../utils/uiModal';
+import { isAwayInRound } from '../chameleon/round';
 import { clearTeleport, getTeleport, requestTeleport } from './teleport';
 import { clearPlace, hasPlaceSource, isLookPending, readPlace, savePlace, setLook, type ResumePlace } from './resume';
 
@@ -153,7 +154,7 @@ export function useResume(options: Options): { dark: boolean; saveNow: () => voi
   }, []);
 
   const [saveNow] = useState(() => () => {
-    if (busy.current) return;
+    if (busy.current || isAwayInRound()) return;
     const o = latest.current;
     if (o.cameraMode !== 'walkthrough') return clearPlace();
     const live = readPlace(); // also notes the height of our car, which `liveObjects` then uses

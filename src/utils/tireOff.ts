@@ -2,6 +2,7 @@ import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { getTeleport, requestTeleport } from '../travel/teleport';
 import { payRepair } from '../economy/repair';
+import { isRoundOn } from '../rent/rentStore';
 import type { SceneObject } from '../types';
 import { fixTire, peekCarDamage, popTire, repairCar } from './carDamage';
 import { getStockTire, getTireSize } from './carTuning';
@@ -146,6 +147,13 @@ export function stepTireOff(
   if (pressed && stopped && !atHall && towLeft <= 0 && !loaded) towLeft = TOW_S;
   else if (towLeft > 0) {
     towLeft -= dt;
+    if (towLeft <= 0 && isRoundOn()) {
+      // No free ride home in the rent round
+      fixTire(id);
+      resetTireOff();
+      showCityNotice('Pomoc drogowa nabiła oponę na miejscu');
+      return;
+    }
     if (towLeft <= 0) {
       towLeft = 0;
       loaded = true;

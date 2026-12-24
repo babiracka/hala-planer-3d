@@ -1,9 +1,10 @@
 import React, { useState, useSyncExternalStore } from 'react';
-import { MapPin, Share2, X, Zap } from 'lucide-react';
+import { MapPin, Share2, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { requestTeleport } from '../travel/teleport';
 import { getTravel, subscribeTravel } from '../travel/travel';
 import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, setGpsGoal, subscribeGps } from './navigation';
 import type { Position } from './roads';
+import { isGpsVoiceOn, subscribeGpsVoice, toggleGpsVoice } from './voice';
 
 export function GpsPanel({ center, distance, canTeleport, onClose }: {
   center: (p: Position) => void;
@@ -14,6 +15,7 @@ export function GpsPanel({ center, distance, canTeleport, onClose }: {
 }) {
   const goal = useSyncExternalStore(subscribeGps, getGpsGoal);
   const { blocked } = useSyncExternalStore(subscribeTravel, getTravel);
+  const voice = useSyncExternalStore(subscribeGpsVoice, isGpsVoiceOn);
   const [sharing, setSharing] = useState(false);
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
@@ -45,6 +47,9 @@ export function GpsPanel({ center, distance, canTeleport, onClose }: {
         </button>}
         <button onClick={clearGpsGoal} aria-label="Usuń cel GPS" title="Usuń cel GPS"><X size={15} /></button>
       </> : <strong>GPS · Wybierz miejsce lub wskaż punkt na mapie</strong>}
+      <button aria-pressed={voice} aria-label="Głos GPS" title={voice ? 'Wyłącz głos GPS' : 'Włącz głos GPS'} onClick={toggleGpsVoice}>
+        {voice ? <Volume2 size={15} /> : <VolumeX size={15} />}
+      </button>
       <button aria-expanded={sharing} title="Udostępnij lub wklej pinezkę" onClick={() => {
         setSharing(!sharing); setMessage(''); setCode('');
       }}><Share2 size={15} /> Kod</button>

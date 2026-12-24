@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CAR_DRIFT_SPECS, DriftFxFrameData, DrivetrainType } from '../../utils/driftPhysics';
 import { getGroundY } from '../../utils/geometry';
+import { effectsAmount } from '../../utils/graphicsSettings';
 import { renderOrigin, renderOriginVersion } from '../../utils/renderOrigin';
 import { getSurfaceAt, SURFACE_PARAMS } from '../../utils/surfaces';
 import { RemoteCarLiveState } from '../../utils/multiplayer';
@@ -153,7 +154,9 @@ export const DriftEffects: React.FC<{
     };
 
     let smokeColorDirty = false;
+    const smokeAmount = effectsAmount();
     const spawnPuff = (wx: number, wz: number, slip: number, vx: number, vz: number) => {
+      if (smokeAmount < 1 && Math.random() >= smokeAmount) return;
       const idx = smokeCursor.current;
       const p = puffs.current[idx];
       smokeCursor.current = (smokeCursor.current + 1) % MAX_SMOKE_PUFFS;
