@@ -941,6 +941,15 @@ const COAST_LIMIT = 8.6;
 const COAST_TAKES_SIDE = 1.4;
 /** ...and never more than this (squared share): a downshift or snow must not spin a car steered with keys */
 const COAST_TAKES_MAX = 0.2;
+/**
+ * Breakaway: a tyre pushed past its best angle grips a little less, so the limit can be felt. In multiples of
+ * angle x stiffness; the steering assist holds the front tyres right where it starts (ASSIST_PEAK)
+ */
+const BREAK_FROM = 2.1;
+const BREAK_FULL = 4.5;
+const BREAK_FRONT = 0.14;
+/** The rear only when it slides without wheelspin: spinning wheels have paid already, and power slides stay as they are */
+const BREAK_REAR = 0.1;
 /** Longest distance the car may move between two collision tests (m) */
 const MAX_STEP_DIST = 0.25;
 
@@ -1180,6 +1189,11 @@ function surfaceDrag(
 function smoothstep(from: number, to: number, v: number): number {
   const t = clamp((v - from) / (to - from), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+/** Share of the grip left once a tyre is past its best angle */
+function breakaway(stiffSlip: number, drop: number): number {
+  return 1 - drop * smoothstep(BREAK_FROM, BREAK_FULL, Math.abs(stiffSlip));
 }
 
 /** Signed slip angle (rad): direction of travel relative to the nose, + = towards the car's left */
@@ -1551,8 +1565,9 @@ export function stepDriftPhysics(
       const peakRearLat = rearGripMult * g * 1.18;
 
       const assistGrip = 1 + ASSIST_GRIP * assist * useFront * useFront;
-      const fyFront = peakFrontLat * assistGrip * useFront;
-      const fyRear = peakRearLat * assistGrip * useRear;
+      const rearDrop = input.handbrake ? 0 : BREAK_REAR * (1 - tires.rearSpin);
+      const fyFront = peakFrontLat * assistGrip * useFront * breakaway(driftSpec.frontStiffness * sc.frontStiff * slipFront, BREAK_FRONT);
+      const fyRear = peakRearLat * assistGrip * useRear * breakaway(driftSpec.rearStiffness * sc.rearStiff * slipRear, rearDrop);
 
       // Total lateral acceleration from tires
       aLat = (fyFront + fyRear) * 0.5;
