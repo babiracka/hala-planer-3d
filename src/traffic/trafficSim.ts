@@ -9,6 +9,7 @@ import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { forPoliceNear, units as police } from '../police/units';
+import { disguisedCar, lookalike } from '../chameleon/disguise';
 import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
@@ -119,7 +120,7 @@ const slotTime = (r: Route, slot: number, key: number): number => now + ((slot +
 function makeCar(ri: number, slot: number): TrafficCar {
   const key = keyOf(ri, slot);
   const route = routes[ri];
-  const model = pickModel(hash(key, 2), slot % 2 === 0); // two long ones in a row would not fit in a queue
+  const model = lookalike(hash(key, 7)) ?? pickModel(hash(key, 2), slot % 2 === 0); // two long ones in a row would not fit in a queue
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: Math.floor(hash(key, 4) * COLORS.length),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
@@ -288,6 +289,8 @@ function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<strin
     } else if (rc) obstacle(rc.interpX, rc.interpZ, (parkedLevel(o.id, rc.interpX, rc.interpZ) ?? NaN) + HALL_ELEVATION, rc.interpRotY, spec.width, spec.length, rc.vx, rc.vz);
     else obstacle(o.x, o.z, o.y === undefined ? NaN : o.y + HALL_ELEVATION, o.rotationY, spec.width, spec.length, 0, 0);
   }
+  const hidden = disguisedCar();
+  if (hidden) obstacle(hidden.x, hidden.z, hidden.y, hidden.yaw, hidden.width, hidden.length, hidden.vx, hidden.vz);
   const me = localPlayerPose;
   if (me.valid && me.mode === 'walk') obstacle(me.x, me.z, playerLevel.y, 0, 0.7, 0.7, 0, 0);
   for (const p of remotePlayerPosesRef.current.values()) {
@@ -587,6 +590,8 @@ export type TrafficBody = Pick<TrafficCar, 'id' | 'x' | 'z' | 'yaw' | 'width' | 
 export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficBody) => void): void {
   if (transit.size) forTransitNear(x, z, radius, fn);
   if (police.size) forPoliceNear(x, z, playerLevel.y, radius, fn);
+  const hidden = disguisedCar();
+  if (hidden && !hidden.ghost && Math.abs(hidden.x - x) < radius && Math.abs(hidden.z - z) < radius && sameLevel(hidden.y, playerLevel.y)) fn(hidden);
   if (!cars.size) return;
   cars.forEach((c) => {
     if (c.scale === 1 && !c.ghost && Math.abs(c.x - x) < radius && Math.abs(c.z - z) < radius && sameLevel(c.y, playerLevel.y)) fn(c);

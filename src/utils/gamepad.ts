@@ -1,5 +1,6 @@
 import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
+import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -219,6 +220,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
+    if (b === RIGHT && getChameleonKey()) return getChameleonKey();
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
@@ -261,7 +263,7 @@ function keyFor(b: number, c: PadContext): string | null {
     case LB: return 'KeyG';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
-    case RIGHT: return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : null);
+    case RIGHT: return getChameleonKey() ?? getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : null);
     case MENU: return 'KeyU';
     default: return null;
   }

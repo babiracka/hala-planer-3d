@@ -105,6 +105,8 @@ import { CarAudio } from './CarAudio';
 import { localPopCounter } from '../utils/exhaustPops';
 import { publishLocalDriveAudio } from '../utils/carAudioBus';
 import { RemotePlayers, type PlayerAvatarsProps } from './RemotePlayers';
+import { ChameleonGoals } from '../chameleon/ChameleonGoals';
+import { isRoundHeld, roundBump } from '../chameleon/round';
 import { RaceMarker } from '../race/RaceMarker';
 import type { RaceStore } from '../race/RaceStore';
 import { ChatBubbles } from './ChatBubbles';
@@ -1749,7 +1751,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isInInspection() || isKnockedOut()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2022,7 +2024,9 @@ const WalkthroughController: React.FC<{
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
 
-        if (ds.impactOtherId?.startsWith('traffic:')) {
+        if (ds.impactOtherId && /^(traffic|police):/.test(ds.impactOtherId) && roundBump(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, preVx, preVz)) {
+          // A round of "Kameleon": it has been judged there
+        } else if (ds.impactOtherId?.startsWith('traffic:')) {
           reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
           hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         }
@@ -2809,6 +2813,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onLocalCarStateSample={onLocalCarStateSample}
       />
 
+      {cameraMode === 'walkthrough' && !photoActive && <ChameleonGoals />}
       {cameraMode === 'walkthrough' && !photoActive && raceStore && playerAvatars?.localPeerId && drivingCarId && (
         <RaceMarker store={raceStore} peerId={playerAvatars.localPeerId} carId={drivingCarId} />
       )}

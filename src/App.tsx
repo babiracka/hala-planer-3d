@@ -90,6 +90,11 @@ import { atmAt } from './fuel/stations';
 import { HALL_ELEVATION } from './utils/geometry';
 import { localPlayerPose } from './utils/playerPresence';
 import { setPoliceRoster } from './police/policeNet';
+import { ChameleonHud, ChameleonRoomButton } from './chameleon/ChameleonHud';
+import { noteDisguised } from './chameleon/disguise';
+import { connectRound, onChameleonError, onChameleonState, ownRoundCar } from './chameleon/round';
+import { isRoundCar } from './chameleon/rules';
+import { bringCar, useChameleon } from './chameleon/useChameleon';
 import { RaceHud, RaceRoomButton } from './race/RaceHud';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
@@ -808,6 +813,8 @@ export function App() {
   const handleRideCar = useCallback((carId: string) => {
     if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
       showToast('Poczekaj, aż połączysz się z pokojem');
+    } else if (ownRoundCar()) {
+      showToast('Najpierw dokończ albo opuść rundę „Kameleona”');
     } else if (isOnRaisedLift(carId)) {
       showToast('Opuść podnośnik do 0 m, aby wsiąść');
     } else if (isCarMoving(carId)) {
@@ -836,6 +843,10 @@ export function App() {
       // Joining a room: the room's hall (and who drives what) isn't known yet
       if (mpConnectingRef.current || awaitingRoomLayoutRef.current) {
         showToast('Poczekaj, aż połączysz się z pokojem');
+        return false;
+      }
+      if (ownRoundCar()) {
+        showToast('Najpierw dokończ albo opuść rundę „Kameleona”');
         return false;
       }
       // Block entering a car currently claimed by another multiplayer player
@@ -903,14 +914,36 @@ export function App() {
   driveSelectedCarRef.current = handleDriveSelectedCar;
 
   const handleExitCar = useCallback(() => {
+    if (ownRoundCar()) {
+      showToast('W rundzie „Kameleona” nie wysiadasz. Możesz opuścić rundę');
+      return;
+    }
     setDrivingCarId(null);
     mpManagerRef.current?.claimCar(null);
     if (detectMobileDevice()) {
       setMpOpen(true);
     }
-  }, []);
+  }, [showToast]);
 
   drivingCarIdRef.current = drivingCarId;
+
+  useEffect(() => connectRound(mpStatus === 'connected' ? mpLocalPeerId : null, (action) => mpManagerRef.current?.sendChameleonAction(action)), [mpStatus, mpLocalPeerId]);
+  /** With the cars of a round of "Kameleon", which the layout knows nothing of */
+  const sceneObjects = useChameleon({
+    objects, localPeerId: mpLocalPeerId, drivingCarId, getLiveCarPose,
+    isTaken: (carId) => mpConnectingRef.current || awaitingRoomLayoutRef.current
+      || mpPlayersRef.current.some((p) => p.carId === carId && p.peerId !== mpLocalPeerIdRef.current),
+    sit: (carId) => {
+      setSittingSofaId(null);
+      setMpOpen(false);
+      setMapOpen(false);
+      setCameraMode('walkthrough');
+      setDrivingCarId(carId);
+      mpManagerRef.current?.claimCar(carId);
+    },
+  });
+  const sceneObjectsRef = useRef(sceneObjects);
+  sceneObjectsRef.current = sceneObjects;
 
   /** Takes the car of the traffic next to us: from now on it is one of ours, and we are at its wheel */
   const handleStealCar = useCallback(() => {
@@ -1100,6 +1133,8 @@ export function App() {
     const manager = new MultiplayerManager({
       onRaceState: raceStore.onRaceState,
       onRaceError: raceStore.onRaceError,
+      onChameleonState,
+      onChameleonError,
       onStatusChange: (status, err, takenCode) => {
         if (status !== 'connected') raceStore.onRaceState(null);
         setMpTakenCode(takenCode ?? null);
@@ -1157,6 +1192,10 @@ export function App() {
         }
       },
       onRemoteCarState: (packet: CarStatePacket, timing) => {
+        if (isRoundCar(packet.carId) && !sceneObjectsRef.current.some((o) => o.id === packet.carId)) {
+          noteDisguised(packet.peerId, packet, timing);
+          return;
+        }
         const map = remoteCarStatesRef.current;
         const known = map.get(packet.carId);
         const existing = known?.peerId === packet.peerId ? known : undefined;
@@ -1283,11 +1322,11 @@ export function App() {
       const ids = new Set(result.objects.map((o) => o.id));
       setSelectedId((prev) => (prev && ids.has(prev) ? prev : null));
       for (const cid of Array.from(remoteCarStatesRef.current.keys())) {
-        if (!ids.has(cid)) remoteCarStatesRef.current.delete(cid);
+        if (!ids.has(cid) && !isRoundCar(cid)) remoteCarStatesRef.current.delete(cid);
       }
       // Someone removed the car we're driving: step out and free the claim
       const driving = drivingCarIdRef.current;
-      if (driving && !ids.has(driving)) {
+      if (driving && !ids.has(driving) && !isRoundCar(driving)) {
         drivingCarIdRef.current = null;
         setDrivingCarId(null);
         manager.claimCar(null);
@@ -1589,8 +1628,8 @@ export function App() {
       && !(bogdanRuntime.bogdanId === id && bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt'));
   }, [nearbyCar, isOnRaisedLift]);
   const drivingCar = useMemo(
-    () => (drivingCarId ? objects.find((o) => o.id === drivingCarId) ?? null : null),
-    [drivingCarId, objects]
+    () => (drivingCarId ? sceneObjects.find((o) => o.id === drivingCarId) ?? null : null),
+    [drivingCarId, sceneObjects]
   );
   const ridingCar = useMemo(
     () => (!drivingCarId && ride ? objects.find((o) => o.id === ride.carId) ?? null : null),
@@ -1713,6 +1752,8 @@ export function App() {
 
   const photoActive = usePhotoActive();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
+
+  const bringRoundCar = useCallback(() => bringCar(objectsRef.current, drivingCarIdRef.current), []);
 
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
@@ -1873,7 +1914,7 @@ export function App() {
 
         <Scene
           raceStore={raceStore}
-          objects={objects}
+          objects={sceneObjects}
           selectedId={selectedId}
           onSelect={handleSelectObject}
           onUpdateObject={handleUpdateObject}
@@ -1949,7 +1990,10 @@ export function App() {
           onSelectCarToDrive={handleDriveSelectedCar}
           onRideCar={handleRideCar}
           onExitCar={drivingCarId ? handleExitCar : handleLeaveRide}
-          raceSlot={raceRoom && <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />}
+          raceSlot={raceRoom && <>
+            <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />
+            <ChameleonRoomButton bringCar={bringRoundCar} onDone={() => setMpOpen(false)} />
+          </>}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}
           speakingPeerIds={voice.speaking}
         />
@@ -1978,6 +2022,13 @@ export function App() {
 
         {raceRoom && !mapOpen && !workshopOpen && !mpOpen && (
           <RaceHud room={raceRoom} onOpen={openRaceMap} />
+        )}
+
+        {raceRoom && (
+          <ChameleonHud
+            hidden={!!mapOpen || workshopOpen || mpOpen || photoActive}
+            isMobile={isMobile} drivingCarId={drivingCarId} getLiveCarPose={getLiveCarPose} bringCar={bringRoundCar} onOpenMap={openMap}
+          />
         )}
 
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={mpLocalPeerId} />
