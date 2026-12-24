@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isDeadTrabant } from '../barn/trabant';
 import { Eye, Flag, Ghost, Trophy, Users, X } from 'lucide-react';
 import { isInRound } from '../chameleon/round';
 import { tandemPrize } from '../economy/rewards';
 import { claimRace, earn } from '../economy/wallet';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { requestTeleport, teleportBlock } from '../travel/teleport';
-import type { ObjectKind } from '../types';
+import type { SceneObject } from '../types';
 import { usePadHints } from '../utils/gamepad';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { rig } from '../utils/trailer';
@@ -27,12 +28,12 @@ const isTyping = (t: EventTarget | null): boolean =>
 const blur = (e: React.MouseEvent) => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); };
 
 /** Why we cannot take part in the car we are in, or null */
-function carBlock(carId: string | null, kind?: ObjectKind): string | null {
-  if (!carId) return 'Najpierw wsiądź za kierownicę';
-  if (kind === 'trabant') return 'To auto nie odpala, weź inne';
+function carBlock(car?: SceneObject): string | null {
+  if (!car) return 'Najpierw wsiądź za kierownicę';
+  if (isDeadTrabant(car)) return 'To auto nie odpala, weź inne';
   if (isInRound()) return 'Trwa runda Kameleona';
-  if (rig.exists && rig.hitch === carId) return 'Najpierw odczep przyczepę';
-  return teleportBlock(carId, false);
+  if (rig.exists && rig.hitch === car.id) return 'Najpierw odczep przyczepę';
+  return teleportBlock(car.id, false);
 }
 
 /** What the key does now */
@@ -54,12 +55,12 @@ interface Props {
   /** In the world, no map, workshop or room panel on top */
   active: boolean;
   drivingCarId: string | null;
-  carKind?: ObjectKind;
+  car?: SceneObject;
   raceStore: RaceStore;
   localPeerId: string | null;
 }
 
-export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, raceStore, localPeerId }) => {
+export const TandemHud: React.FC<Props> = ({ active, drivingCarId, car, raceStore, localPeerId }) => {
   const view = useTandem();
   const { error, menu } = view;
   const pad = usePadHints();
@@ -81,7 +82,7 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, race
   const press = (what: Does) => {
     if (what === 'menu') return setTandem({ menu: true });
     if (what === 'start') return goToStart();
-    const why = carBlock(drivingCarId, carKind);
+    const why = carBlock(car);
     if (why) return setTandem({ error: why });
     if (match && (what === 'join' || what === 'rematch')) act({ type: what, id: match.id });
   };
@@ -103,7 +104,7 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, carKind, race
   const shown = match && place && match.id !== view.closed;
   return (
     <>
-      {menu && <Menu carId={drivingCarId} carKind={carKind} near={view.near} inRoom={view.me !== null} />}
+      {menu && <Menu car={car} near={view.near} inRoom={view.me !== null} />}
       {error && <div className="ghost-message" role="alert">{error}</div>}
       {active && does === 'menu' && (
         <button type="button" className="travel-hint tandem-hint" onClick={(e) => { blur(e); press('menu'); }}>
@@ -259,12 +260,12 @@ export const TandemRoomButton: React.FC<{ onDone: () => void }> = ({ onDone }) =
   </button>
 );
 
-const Menu: React.FC<{ carId: string | null; carKind?: ObjectKind; near: string | null; inRoom: boolean }> = ({ carId, carKind, near, inRoom }) => {
+const Menu: React.FC<{ car?: SceneObject; near: string | null; inRoom: boolean }> = ({ car, near, inRoom }) => {
   const { room } = useTandem();
   const [place, setPlace] = useState(near ?? COURSES[0].id);
   const [row, setRow] = useState(0);
   const record = getRecord(place);
-  const why = carBlock(carId, carKind);
+  const why = carBlock(car);
   const close = () => setTandem({ menu: false });
   const busy = room !== null && room.phase !== 'finished' && !(room.phase === 'lobby' && mySeat() === 0);
   const options: Array<{ name: string; about: string; icon: React.ReactNode; go: () => void }> = [

@@ -2159,7 +2159,7 @@ export function App() {
 
         <TandemHud
           active={cameraMode === 'walkthrough' && !photoActive && !mapOpen && !workshopOpen && !mpOpen}
-          drivingCarId={drivingCarId} carKind={objects.find((o) => o.id === drivingCarId)?.kind} raceStore={raceStore} localPeerId={racerId}
+          drivingCarId={drivingCarId} car={objects.find((o) => o.id === drivingCarId)} raceStore={raceStore} localPeerId={racerId}
         />
 
         <MeetHud
