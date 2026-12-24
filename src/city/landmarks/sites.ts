@@ -226,3 +226,6 @@ export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || isU
 
 /** On the grounds of a landmark, which has its own things standing about, or on the ramp of an underpass */
 export const isLandmark = (x: number, z: number): boolean => isUnderpassRamp(x, z, 0.4) || SITES.some((s) => inside(x, z, s.within));
+
+/** The same with the space around it that has to stay open: nothing may be added there */
+export const isLandmarkGround = (x: number, z: number): boolean => isLandmark(x, z) || SITES.some((s) => (s.clear && inside(x, z, s.clear)) || s.taken?.some((r) => inside(x, z, r)));
