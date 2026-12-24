@@ -11,6 +11,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { compressGlb } from './dracoGlb.mjs';
 
 /* ------------------------------------------------------------------ maths */
 
@@ -281,7 +282,7 @@ export function createMesh(MATERIALS) {
     return out;
   }
 
-  function write(url, generator) {
+  async function write(url, generator) {
     const chunks = [];
     let bytes = 0;
     const [views, accessors, meshes, nodes, materials] = [[], [], [], [], []];
@@ -341,10 +342,11 @@ export function createMesh(MATERIALS) {
       h.write(type, 4, 'latin1');
       return h;
     };
-    writeFileSync(url, Buffer.concat([head, chunkHead(jsonPad.length, 'JSON'), jsonPad, chunkHead(bin.length, 'BIN\0'), bin]));
+    const glb = await compressGlb(Buffer.concat([head, chunkHead(jsonPad.length, 'JSON'), jsonPad, chunkHead(bin.length, 'BIN\0'), bin]));
+    writeFileSync(url, glb);
     const r3 = (v) => Math.round(v * 1000) / 1000;
     console.log(`size ${bounds.getSize(new THREE.Vector3()).toArray().map(r3)}  min ${bounds.min.toArray().map(r3)}  max ${bounds.max.toArray().map(r3)}`);
-    console.log(`triangles ${triangles}  meshes ${nodes.length}  ${Math.round((bytes + jsonPad.length) / 1024)} kB`);
+    console.log(`triangles ${triangles}  meshes ${nodes.length}  ${Math.round(glb.length / 1024)} kB`);
   }
 
   return { add, addGeometry, patch, grid, sweep, seam, group, write };

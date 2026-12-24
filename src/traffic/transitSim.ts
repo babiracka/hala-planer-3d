@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import { cityHeightAt } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { FREIGHT_COLORS, TRAINS, type Section } from './transitModels';
@@ -49,7 +50,7 @@ const KEYS = 4096;
 export function loadTransit(): void {
   if (requested) return;
   requested = true;
-  fetch(`${import.meta.env.BASE_URL}transit-city.bin`)
+  fetch(assetUrl('transit-city.bin'))
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
     .then((b) => {
       const { chains, lines } = decodeTransit(b);

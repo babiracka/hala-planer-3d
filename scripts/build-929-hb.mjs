@@ -146,6 +146,6 @@ buildCabin(mesh, {
   tunnel: { y: 0.42, z0: -0.5, z1: 0.6 }, floor: { w: 0.74, z0: -1.15, z1: 0.95, back: -1.4, loadY: 0.8 },
 });
 
-mesh.write(new URL('../public/models/mazda_929_hb.glb', import.meta.url), 'hala-planer-3d/scripts/build-929-hb.mjs');
+await mesh.write(new URL('../public/models/mazda_929_hb.glb', import.meta.url), 'hala-planer-3d/scripts/build-929-hb.mjs');
 console.log('popup', JSON.stringify(POPUP), 'deck there', body.deckY(0.55, POPUP.z));
 printKitNumbers(body, { halfTrack: 0.725, tireW: 0.185, yFront: 0.27, yRear: 0.33, ySill: 0.22, hoodZ: [1, 1.95], tailZ: -2.13 });

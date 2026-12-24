@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import { withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
 import { decodeTile } from './tileFormat';
@@ -10,7 +11,7 @@ export type TileReply = { key: number; tile: TileResult | null; bytes: number; m
 let ditches: Promise<Map<string, number[]>> | null = null;
 /** Ditches of all regions, fetched once. A server without the file: none; a lost connection: the tile is asked for again */
 function getDitches(): Promise<Map<string, number[]>> {
-  ditches ??= fetch(`${import.meta.env.BASE_URL}ditches-city.bin`)
+  ditches ??= fetch(assetUrl('ditches-city.bin'))
     .then(async (r) => (!r.ok || r.headers.get('content-type')?.includes('text/html') ? new Map<string, number[]>() : decodeDitches(await r.arrayBuffer())))
     .catch((e) => { ditches = null; throw e; });
   return ditches;

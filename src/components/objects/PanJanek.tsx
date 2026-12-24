@@ -1,7 +1,7 @@
-import React, { Suspense, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { useGLTF } from '@react-three/drei';
+import { useProgress } from '@react-three/drei';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HALL } from '../../types';
 import { DriftFxFrameData } from '../../utils/driftPhysics';
@@ -18,10 +18,9 @@ import {
 import { IBL_HOLDER } from '../../utils/lighting';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { SpriteLabel } from '../ui/SpriteLabel';
-import { GlbErrorBoundary } from './GlbCarModel';
+import { GlbErrorBoundary, useModel } from './GlbCarModel';
 
 const PAN_JANEK_MODEL_URL = '/models/mechanic_kolory.glb';
-useGLTF.preload(PAN_JANEK_MODEL_URL);
 
 type PanJanekAnimClip =
   | 'Idle'
@@ -304,7 +303,7 @@ const REPEAT_SIP_INTERVAL_SEC = 5.5;
  * Drink (sipping while stopped), Idle_Coffee, Walk_Coffee, Wave, Idle, Walk & Run.
  */
 const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStateRef }) => {
-  const { scene, animations } = useGLTF(PAN_JANEK_MODEL_URL);
+  const { scene, animations } = useModel(PAN_JANEK_MODEL_URL);
 
   const { clonedScene, mixer, actions, parts, stdMaterials } = useMemo(() => {
     const clone = cloneSkeleton(scene);
@@ -575,6 +574,17 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   const bodyRef = useRef<THREE.Group>(null);
   // Hit by a car: the flight being played (local to this client, like Pan Janek himself)
   const knockdownRef = useRef<ActiveKnockdown | null>(null);
+
+  // His model is 3 MB: it waits until the hall and its cars have been fetched, but no longer than 15 s
+  const [hallLoaded, setHallLoaded] = useState(false);
+  useEffect(() => {
+    if (hallLoaded) return;
+    const since = performance.now();
+    const timer = window.setInterval(() => {
+      if (!useProgress.getState().active || performance.now() - since > 15_000) setHallLoaded(true);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [hallLoaded]);
 
   const gateOpenRef = useRef(gateOpen);
   gateOpenRef.current = gateOpen;
@@ -894,7 +904,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
         <group ref={bodyRef}>
           <GlbErrorBoundary fallback={null}>
             <Suspense fallback={null}>
-              <PanJanekGlbModel animStateRef={animStateRef} />
+              {hallLoaded && <PanJanekGlbModel animStateRef={animStateRef} />}
             </Suspense>
           </GlbErrorBoundary>
         </group>

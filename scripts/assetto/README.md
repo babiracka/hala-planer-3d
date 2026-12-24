@@ -99,7 +99,7 @@ Najpierw sprawdź w raporcie autora i licencję: repozytorium jest publiczne.
 
 | Plik | Co dodać |
 |---|---|
-| `src/components/objects/GlbCarModel.tsx` | `GLB_CAR_CONFIGS` i linię `useGLTF.preload(...)` |
+| `src/components/objects/GlbCarModel.tsx` | `GLB_CAR_CONFIGS`; nazwę na liście `preloadModel` tylko wtedy, gdy auto stoi w hali od początku |
 | `src/components/ui/Sidebar.tsx` | nazwę na liście aut |
 | `src/data/initialLayout.ts` | miejsce auta w hali (tylko jeśli ma stać od początku) |
 

@@ -1,7 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { useGLTF } from '@react-three/drei';
 import { CATALOG, type CameraMode, type SceneObject } from '../../types';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { trailerLights } from '../../utils/carLights';
@@ -13,10 +12,10 @@ import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import {
   followCar, isGuest, loadPose, placeBehind, RAMP_FOOT_Z, RAMP_HINGE_Z, remoteRig, resolveTrailer, restOnGround, rig, wrapAngle,
 } from '../../utils/trailer';
-import { GlbErrorBoundary } from './GlbCarModel';
+import { GlbErrorBoundary, preloadModel, useModel } from './GlbCarModel';
 
 const TRAILER_MODEL_URL = '/models/car_trailer.glb';
-useGLTF.preload(TRAILER_MODEL_URL);
+preloadModel(TRAILER_MODEL_URL);
 
 /** Thin parts whose shadow falls onto the trailer itself or is narrower than a shadow-map texel (~7 cm) */
 const NO_SHADOW_PARTS = /^(Wiring|Safety_Chain|TieDowns|Hardware|Jack_Crank|Lights)/;
@@ -36,7 +35,7 @@ interface TrailerRigProps {
 }
 
 const TrailerModel: React.FC = () => {
-  const { scene } = useGLTF(TRAILER_MODEL_URL);
+  const { scene } = useModel(TRAILER_MODEL_URL);
   const { clone, mats } = useMemo(() => {
     const clone = scene.clone(true);
     const mats: THREE.MeshStandardMaterial[] = [];

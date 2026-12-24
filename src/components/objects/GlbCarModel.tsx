@@ -1,3 +1,4 @@
+import { assetUrl } from '../../utils/assetUrl';
 import { packTable } from '../../data/packCar';
 import { MOD_CARS } from '../../data/modCars';
 import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
@@ -200,22 +201,15 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
 
 const DRACO_DECODER_PATH = '/draco/';
 
-// Preload all shared GLB assets immediately with self-hosted Draco decoder
-useGLTF.preload('/models/1998_mazda_mx_5_nb.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/miata_na_DW7LL88_lights_closed.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mazda_mx5_na_stock.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/bmw_318ti_e46_compact.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/subaru_forester_ii.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/2010_nissan_cube.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/trans_trabant.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mini_cooper_2005.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/bmw_f11_bogdan.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/range_rover_p38.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mazda_rx7_fc.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/nissan_300zx.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/mazda_929_hb.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/lexus_is200.glb', DRACO_DECODER_PATH);
-useGLTF.preload('/models/honda_nsx.glb', DRACO_DECODER_PATH);
+/** GLB from public/, by its path from the site root. All of them go through here: the decoder's path is shared */
+export const useModel = (url: string) => useGLTF(assetUrl(url.slice(1)), DRACO_DECODER_PATH);
+export const preloadModel = (url: string): void => useGLTF.preload(assetUrl(url.slice(1)), DRACO_DECODER_PATH);
+
+// Only the cars of the starting hall (data/initialLayout.ts). The others are fetched when they are put in the scene
+([
+  'mazda_mx5_nb', 'mazda_mx5_na', 'bmw_e46_compact', 'subaru_forester_mk2', 'nissan_cube', 'trabant',
+  'mini_cooper_2000', 'bmw_f11_laweta', 'range_rover_p38', 'lexus_is200',
+] as const).forEach((kind) => preloadModel(GLB_CAR_CONFIGS[kind]!.url));
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
 interface WheelPlacement {
@@ -783,7 +777,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   liftElevation = 0,
   paintFinish,
 }) => {
-  const { scene } = useGLTF(config.url, DRACO_DECODER_PATH);
+  const { scene } = useModel(config.url);
 
   // Build or retrieve the globally cached merged car template (100% shared across instances!)
   const template = useMemo(

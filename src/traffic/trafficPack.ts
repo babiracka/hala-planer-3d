@@ -1,3 +1,4 @@
+import { assetUrl } from '../utils/assetUrl';
 import * as THREE from 'three';
 import { MODELS } from './trafficModels';
 
@@ -35,7 +36,7 @@ let pack: Promise<TrafficBody[]> | null = null;
 /** Once per visit, on first use. After a failed download the next call tries again */
 export function loadTrafficPack(): Promise<TrafficBody[]> {
   pack ??= (async () => {
-    const res = await fetch(`${import.meta.env.BASE_URL}models/traffic-cars.bin`);
+    const res = await fetch(assetUrl('models/traffic-cars.bin'));
     if (!res.ok) throw new Error(`traffic-cars.bin: ${res.status}`);
     const file = await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const size = new DataView(file).getUint32(0, true);
