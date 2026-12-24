@@ -18,7 +18,7 @@ import { CluePanel } from './CluePanel';
 import { announce, onOwnFound, tellFound, tellWinch } from './net';
 import { getOut, ownOut, takeOffHood, updateOut } from './out';
 import { PLACES, wreckSpot } from './places';
-import { getBarns, noteFound, noteStep, ownId, ownPlace, search, useBarns, useClueCount } from './progress';
+import { getBarns, noteFound, noteHome, noteStep, ownId, ownPlace, search, useBarns, useClueCount } from './progress';
 import { RebuildPanel } from './RebuildPanel';
 import { getWinch, startWinch } from './winch';
 import { DONE, isWreck, sameBarn, STEPS } from './wreck';
@@ -123,6 +123,7 @@ export const BarnHud: React.FC<Props> = (props) => {
         const place = ownPlace(o);
         if (place < 0) continue;
         noteFound(place);
+        if (o.id !== rig.load && isHome(o.x, o.z)) noteHome(place);
         // Worked on in another hall: the car is as far as it has ever been
         const step = found[place]?.step ?? 0;
         if (step > o.barn.step) behind.set(o.id, step);

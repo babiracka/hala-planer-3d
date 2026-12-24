@@ -11,7 +11,7 @@ import { dayText, DONE } from './wreck';
 interface Props {
   objects: readonly SceneObject[];
   onClose: () => void;
-  /** A finished car that is not in this hall */
+  /** A car once towed home that is not in this hall */
   onBring: (place: number) => void;
 }
 
@@ -46,11 +46,11 @@ export const CluePanel: React.FC<Props> = ({ objects, onClose, onBring }) => {
         </figure>
         <article>
           {found ? (
-            <p><strong>{spec.name}</strong>: {place.village}, {dayText(found.day)}. {found.step >= DONE ? 'Odbudowany.' : here ? 'Czeka na dalszy ciąg remontu.' : 'Został w stodole, trzeba po niego wrócić.'}</p>
+            <p><strong>{spec.name}</strong>: {place.village}, {dayText(found.day)}. {found.step >= DONE ? 'Odbudowany.' : here || found.home ? 'Czeka na dalszy ciąg remontu.' : 'Został w stodole, trzeba po niego wrócić.'}</p>
           ) : (
             <p>{searchCircle() ? 'Na dużej mapie jest już zaznaczona okolica. Im dłużej szukasz, tym jest mniejsza.' : 'Znajdź to miejsce. Jeśli szukanie się przeciągnie, duża mapa podpowie okolicę.'} Jedź z pustą lawetą.</p>
           )}
-          {found && found.step >= DONE && !here && <button type="button" onClick={() => onBring(at)}>Postaw go w hali</button>}
+          {found?.home && !here && <button type="button" onClick={() => onBring(at)}>Postaw go w hali</button>}
         </article>
         <footer className="barn-pages">
           {count > 1 && <button type="button" onClick={() => setAt((at + count - 1) % count)} aria-label="Poprzednia wskazówka"><ChevronLeft size={20} /></button>}

@@ -3,7 +3,7 @@ import { DAMAGE_PART_IDS, getCarDamage, PartStatus, repairCar, setCarDamageStatu
 import { friendsWrecks } from './net';
 import { PLACES, wreckSpot } from './places';
 import { getBarns, isOpen, ownId } from './progress';
-import { DONE, ENGINE_IN, findId } from './wreck';
+import { ENGINE_IN, findId } from './wreck';
 
 /** Wrecks that still stand in their barns: nobody has found them, so they are not in the layout. One to a barn, ours first */
 export interface Out { id: string; place: number; tag: string; step: number }
@@ -24,7 +24,7 @@ export function ownOut(objects: readonly SceneObject[]): Out[] {
   return PLACES.flatMap((_, place) => {
     const id = ownId(place);
     const step = found[place]?.step ?? 0;
-    return isOpen(place) && step < DONE && !objects.some((o) => o.id === id) ? [{ id, place, tag, step }] : [];
+    return isOpen(place) && !found[place]?.home && !objects.some((o) => o.id === id) ? [{ id, place, tag, step }] : [];
   });
 }
 

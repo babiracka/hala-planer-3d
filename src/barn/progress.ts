@@ -11,7 +11,12 @@ const AREAS_PER_CLUE = 10;
 /** After so many seconds of searching the map shows a circle this wide (m) */
 const NARROW: ReadonlyArray<readonly [seconds: number, radius: number]> = [[480, 6000], [900, 2500], [1320, 900], [1740, 300]];
 
-interface Found { day: number; step: number }
+interface Found {
+  day: number;
+  step: number;
+  /** Has been towed to the hall: a layout without it (never saved) does not send it back to its barn */
+  home: boolean;
+}
 interface Saved {
   /** Tells our finds from those of friends in the same hall */
   tag: string;
@@ -31,7 +36,7 @@ function read(): Saved {
   const found: Record<number, Found> = {};
   PLACES.forEach((_, i) => {
     const f = raw.found?.[i];
-    if (f) found[i] = { day: num(f.day, today()), step: Math.min(DONE, Math.floor(num(f.step))) };
+    if (f) found[i] = { day: num(f.day, today()), step: Math.min(DONE, Math.floor(num(f.step))), home: f.home === true };
   });
   return {
     tag: typeof raw.tag === 'string' && /^[a-z0-9]{4,12}$/.test(raw.tag) ? raw.tag : Math.random().toString(36).slice(2, 10).padEnd(4, '0'),
@@ -71,13 +76,18 @@ export function lookAtClue(place: number): void {
   if (seen !== saved.seen || place !== saved.active) change({ seen, active: place });
 }
 export function noteFound(place: number): Found {
-  const f = saved.found[place] ?? { day: today(), step: 0 };
+  const f = saved.found[place] ?? { day: today(), step: 0, home: false };
   if (!saved.found[place]) change({ found: { ...saved.found, [place]: f } });
   return f;
 }
 export function noteStep(place: number, step: number): void {
   const f = saved.found[place];
   if (f && f.step < step) change({ found: { ...saved.found, [place]: { ...f, step } } });
+}
+
+export function noteHome(place: number): void {
+  const f = saved.found[place];
+  if (f && !f.home) change({ found: { ...saved.found, [place]: { ...f, home: true } } });
 }
 
 /** Seconds of looking around for the clue we are after. True when the map has just closed in on it */
