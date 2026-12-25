@@ -74,7 +74,9 @@ function publish(): void {
 /** Both cars of every rope in sight, the pulling one first */
 export function ropes(): Array<[string, string]> {
   const all: Array<[string, string]> = own ? [[own.byCar, own.carId]] : [];
-  told.forEach((t) => { if (t.by) all.push([t.byCar, t.carId]); });
+  // Old news is only cleared while driving, so skip it here: whoever left the room took their rope with them
+  const now = performance.now();
+  told.forEach((t) => { if (t.by && now - t.at <= SILENT_MS) all.push([t.byCar, t.carId]); });
   return all;
 }
 

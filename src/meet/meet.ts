@@ -377,7 +377,7 @@ function leave(m: MeetState): void {
   const me = localPlayerPose;
   const near = me.valid && me.mode !== 'plan' && Math.hypot(me.x - lot.x, me.z - lot.z) < lot.radius * 1.6;
   if (m.why === 'police') {
-    if (near && (world.drivingCarId || me.mode === 'walk')) raidMeet();
+    if (near && isPoliceOn() && (world.drivingCarId || me.mode === 'walk')) raidMeet();
     else showCityNotice('Spot rozgoniony przez policję');
   } else {
     showCityNotice(m.why === 'guard' ? 'Ochrona zamyka parking. Koniec spotu' : m.why === 'few' ? 'Spot odwołany: nikt nie dojechał' : 'Spot odwołany');

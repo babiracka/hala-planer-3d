@@ -106,9 +106,10 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   useEffect(() => {
     if (!sittingSofa || !onEatKebab) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'KeyK' && !e.repeat) {
-        onEatKebab();
-      }
+      if (e.code !== 'KeyK' || e.repeat || isUiModalOpen()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      onEatKebab();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

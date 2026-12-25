@@ -218,12 +218,17 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
     const there = called.current === carId;
     called.current = null;
     if (!there) return;
-    if (faultNow() === '' && !car) return;
+    if (!car) return;
+    if (faultNow() === '' && !PART_IDS.some((p) => car.levels[p] <= LOW)) { showCityNotice('Auto już sprawne: pomoc drogowa nic nie bierze'); return; }
     if (!pay(HELP_PRICE, 'Pomoc drogowa')) { showCityNotice(`Pomoc drogowa kosztuje ${zl(HELP_PRICE)}, masz ${zl(funds())}`); return; }
     fixAll();
     setOpen(null);
     showCityNotice('Pomoc drogowa naprawiła auto');
   }, [helping, carId, car]);
+
+  // Driving off, getting out or walking away ends the panel for good: left open it would hide every button here and pop up again later
+  const gone = open !== null && (!active || (open === 'repair' ? !car || !carId : !shop || !survival));
+  useEffect(() => { if (gone) setOpen(null); }, [gone]);
 
   const fault = car?.fault ?? '';
   const worn = car !== null && PART_IDS.some((p) => car.levels[p] <= LOW);
