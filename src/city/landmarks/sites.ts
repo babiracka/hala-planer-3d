@@ -99,6 +99,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
         ...olympicColumns().map(([x, z]) => ({ rings: [square(x, z, 0.35)], y: OLYMPIC.ground, height: 5 })),
         ...olympicFence().map((r) => ({ rings: [between(r, shift(r, 0.2))], y: OLYMPIC.field, height: 1.2 })),
         ...mastLegs().map(([x, z]) => ({ rings: [square(x, z, 0.4)], y: OLYMPIC.ground, height: 12 })),
+        { rings: [square(OLYMPIC.betting.x - 0.3, OLYMPIC.betting.z - 1.1, 1.2)], y: OLYMPIC.ground, height: 3 },
       ],
       passages: [{ half: OLYMPIC.gate.half, pts: OLYMPIC.gate.pts }],
       grounds: olympicGrounds(),

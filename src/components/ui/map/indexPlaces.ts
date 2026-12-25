@@ -128,7 +128,7 @@ export const CATEGORIES: readonly IndexCategory[] = [
     items: () => (isEconomyOn() ? SCRAPYARDS.map((s) => goalItem(s.id, scrapyardGoal(s))) : []),
   },
   { id: 'bars', group: 'fun', name: 'Bary', draw: sign('bar'), items: withIcon('bar') },
-  { id: 'casinos', group: 'fun', name: 'Kasyna', draw: sign('casino'), items: withIcon('casino') },
+  { id: 'casinos', group: 'fun', name: 'Kasyna i zakłady', draw: sign('casino'), items: withIcon('casino') },
   { id: 'police', group: 'police', name: 'Komisariaty', draw: sign('police'), items: withIcon('police') },
   { id: 'exam', group: 'police', name: 'Egzamin na prawo jazdy', draw: sign('exam'), items: withIcon('exam') },
   {

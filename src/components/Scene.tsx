@@ -1,6 +1,7 @@
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
+import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
 import { BarnWorld } from '../barn/BarnWorld';
@@ -3033,6 +3034,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
+      <Speedway />
       <Bars />
       <Scrapyards />
       <Hospitals />

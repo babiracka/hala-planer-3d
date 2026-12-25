@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
   Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -20,7 +20,7 @@ import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
 import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
-import { casinoGoal, nearestCasino } from '../gambling/places';
+import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -288,6 +288,11 @@ export const MODES: readonly Mode[] = [
     id: 'casino', name: 'Kasyno', icon: Spade, kind: 'luz', money: 50,
     text: 'Ruletka, blackjack i automaty. Żetony od 50 zł.',
     place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'speedway', name: 'Żużel na Olimpijskim', icon: Bike, kind: 'luz', money: 50,
+    text: 'Bieg co dwie i pół minuty. Obstaw w budce za bramą i patrz, jak jadą. Stawki od 50 zł.',
+    place: speedwayGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
   },
   {
     id: 'slots', name: 'Automat na stacji', icon: Dices, kind: 'luz', money: 10,
