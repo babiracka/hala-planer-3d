@@ -21,7 +21,7 @@ const GROUND_Y = -HALL_ELEVATION - 0.01;
 
 type Uniforms = { uNight: { value: number }; uHaze: { value: number }; uFrom: { value: number } };
 
-/** Painted vertices that glow at night and mirror the sky, with a fog that keeps the shape of what is tall */
+/** Painted vertices that glow at night, or at any hour where their alpha is below 1 (Paint.day), and mirror the sky, with a fog that keeps the shape of what is tall */
 function material(from: number): { mat: THREE.MeshLambertMaterial; uniforms: Uniforms } {
   const uniforms: Uniforms = { uNight: { value: 0 }, uHaze: { value: 1 }, uFrom: { value: from } };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -32,7 +32,7 @@ function material(from: number): { mat: THREE.MeshLambertMaterial; uniforms: Uni
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\nvHigh = position.y;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec4 vGlow;\nvarying float vHigh;\nuniform float uNight, uHaze, uFrom;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vGlow.rgb * uNight;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += max(vGlow.rgb * uNight, vColor.rgb * (1.0 - vColor.a) * (1.0 - 0.3 * uNight));')
       .replace('#include <opaque_fragment>', `
         #ifdef USE_FOG
           float facing = saturate(dot(normalize(vViewPosition), normal));

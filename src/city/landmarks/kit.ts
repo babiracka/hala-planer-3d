@@ -14,6 +14,8 @@ export interface Paint {
   glow?: string;
   /** 0..1, mirrors the sky at a flat angle */
   gloss?: number;
+  /** 0..1, under lamps that are always on: how much of its colour it shows without any daylight */
+  day?: number;
 }
 
 const linear = new Map<string, [number, number, number]>();
@@ -112,6 +114,7 @@ export class Kit {
   private c: [number, number, number] = [255, 255, 255];
   private g: [number, number, number] = [0, 0, 0];
   private s = 0;
+  private d = 0;
 
   constructor(readonly ox: number, readonly oz: number) {}
 
@@ -123,13 +126,14 @@ export class Kit {
     const g = p.glow ? rgb(p.glow) : [0, 0, 0];
     this.g = [g[0] * lit, g[1] * lit, g[2] * lit];
     this.s = (p.gloss ?? 0) * 255;
+    this.d = (p.day ?? 0) * 255;
     return this;
   }
 
   private vert(p: P3, nx: number, ny: number, nz: number): number {
     this.pos.push(p[0] - this.ox, p[1], p[2] - this.oz);
     this.nor.push(nx * 127, ny * 127, nz * 127, 0);
-    this.col.push(Math.min(255, this.c[0]), Math.min(255, this.c[1]), Math.min(255, this.c[2]), 255);
+    this.col.push(Math.min(255, this.c[0]), Math.min(255, this.c[1]), Math.min(255, this.c[2]), 255 - this.d);
     this.glo.push(this.g[0], this.g[1], this.g[2], this.s);
     return this.pos.length / 3 - 1;
   }
