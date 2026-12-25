@@ -49,11 +49,6 @@ function isListed(key: number): boolean {
   for (const keys of existing.values()) if (keys.has(key)) return true;
   return false;
 }
-/** Part of a tile of the outermost ring one may enter all the same: Le Mans Bielany and the street beside it (utils/kartTracks.ts) */
-const EDGE_YARD = [-1500, 7712, -1445, 7835] as const;
-const EDGE_TILE = tileKey(-3, 15);
-const mayEnter = (x: number, z: number, key: number): boolean =>
-  isListed(key) || (key === EDGE_TILE && x >= EDGE_YARD[0] && z >= EDGE_YARD[1] && x <= EDGE_YARD[2] && z <= EDGE_YARD[3]);
 const listeners = new Set<() => void>();
 export const addCityGround = (key: number, g: Ground): void => { tiles.set(key, g); listeners.forEach((fn) => fn()); };
 export const removeCityGround = (key: number): void => { tiles.delete(key); listeners.forEach((fn) => fn()); };
@@ -77,7 +72,7 @@ export function cityGroundStamp(x: number, z: number): number {
 /** A loaded tile one may enter */
 export function isCityOpen(x: number, z: number): boolean {
   const key = tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
-  return tiles.has(key) && mayEnter(x, z, key);
+  return tiles.has(key) && isListed(key);
 }
 
 /** Is everything within `r` of a point known: loaded, outside the city or on the hand-made maps? */
@@ -87,7 +82,7 @@ export function isCityReady(x: number, z: number, r: number): boolean {
   for (let ix = Math.floor((x - r) / TILE_SIZE); ix <= Math.floor((x + r) / TILE_SIZE); ix++) {
     for (let iz = Math.floor((z - r) / TILE_SIZE); iz <= Math.floor((z + r) / TILE_SIZE); iz++) {
       const key = tileKey(ix, iz);
-      if (!tiles.has(key) && (isListed(key) || key === EDGE_TILE)) return false;
+      if (!tiles.has(key) && isListed(key)) return false;
     }
   }
   return true;
@@ -296,7 +291,7 @@ export function isCityBuilding(x: number, z: number): boolean {
 }
 
 function isBeyondCity(x: number, z: number): boolean {
-  return areaAt(x, z) !== null && areListsKnown(x, z, 0) && !mayEnter(x, z, tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
+  return areaAt(x, z) !== null && areListsKnown(x, z, 0) && !isListed(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
 }
 
 /** Height from which a car at (x, z) feels walls and posts: the ground, or higher while it flies */

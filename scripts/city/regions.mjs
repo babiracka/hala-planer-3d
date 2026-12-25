@@ -19,6 +19,9 @@
  *
  * obwodnica: the eastern ring road from Siechnice to the S8 at Długołęka (obwodnica-line.json), with the map of Wrocław.
  *   Build it into any folder of that name, then join-tiles.mjs moves it into public/city.
+ * bielany: Bielany Wrocławskie, between the tiles of Wrocław and those of trasa-sowie, with the map of Wrocław and squares
+ *   350_350 to 355_360. It opens the outermost tiles of both there; then as with obwodnica.
+ *   Those of trasa-sowie within it have since moved to public/city, where traffic and GPS see them.
  *
  * The same input gives the same files.
  */
@@ -66,6 +69,26 @@ function gokart() {
     // Paved, but not a car park: the game would park cars on the track
     tagsOf: (w) => (w.id === KART_GROUND ? { landuse: 'commercial' } : w.id === KART_OFFICE ? { building: 'service', height: '2.8' } : w.tags),
     addTiles(around) { around(GOKART_AT.x, GOKART_AT.z, 700); },
+  };
+}
+
+/** Bielany Wrocławskie (boundary relation 5412115) in tiles: { z index: [first, last x index] } */
+export const BIELANY = { 11: [-6, 2], 12: [-5, 2], 13: [-6, 2], 14: [-6, 2], 15: [-4, 2], 16: [-4, 2], 17: [-4, 2], 18: [-3, 0], 19: [-1, 0] };
+function bielany() {
+  const old = oldGround(['', 'trasa-sowie']), mine = [], opened = [], bounds = { X_MIN: -5000, X_MAX: 3000, Z_MIN: 4000, Z_MAX: 11500 };
+  for (const j in BIELANY) for (let i = BIELANY[j][0]; i <= BIELANY[j][1]; i++) (old.tile(i, +j) ? opened : mine).push(`${i}_${j}`);
+  const at = (k) => k.split('_').map(Number);
+  return {
+    SITE_RECTS: [], isOnSite: () => false, bounds,
+    // What was only a view so far becomes part of the regions it belongs to
+    finish(outDir) { old.enter(opened); return finish(outDir); },
+    opened: () => opened,
+    fine: (raw) => (x, z) => { const h = raw(x, z) - HALL_ZERO; return Number.isNaN(h) ? 0 : h; },
+    /** The terrain meets that of the older tiles at their borders */
+    shape(x, z, h) { const was = old.node(x, z); return Number.isNaN(was) ? h : was; },
+    addTiles(around) { for (const k of mine) { const [i, j] = at(k); around((i + 0.5) * T, (j + 0.5) * T, 1); } },
+    addScenery(wanted) { for (const [i, j] of [...mine, ...opened].map(at)) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (!old.tile(i + p, j + q)) wanted.add(`${i + p}_${j + q}`); },
+    ownTrees: true,
   };
 }
 
@@ -358,7 +381,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan, gokart, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan, gokart, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first
