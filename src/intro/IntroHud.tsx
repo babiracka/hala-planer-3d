@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { showCityNotice } from '../city/cityNotice';
 import { isCityReady } from '../city/cityWorld';
 import { useSceneWarm } from '../components/SceneWarmup';
 import { speak, hush } from '../rally/voice';
@@ -173,4 +174,5 @@ function finish(): void {
   setRoundEnv(null);
   settleWeather();
   resetIntro();
+  showCityNotice('Auta stoją w hali w Smardzowie. Dojedziesz tam szybką podróżą z przystanku obok');
 }
