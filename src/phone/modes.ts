@@ -1,13 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
-  Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
+import { GOKART_AREA, isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -20,7 +20,9 @@ import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
 import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
-import { casinoGoal, nearestCasino } from '../gambling/places';
+import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
+import { partyniceGoal } from '../horses/track';
+import { courierGoal, getCourier } from '../courier/courier';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -47,7 +49,7 @@ import { transitServices } from '../traffic/transitSim';
 import { requestTripTo } from '../travel/regionTrip';
 import { STOPS, TRAM } from '../travel/stops';
 import { teleportBlock } from '../travel/teleport';
-import { GOKART_CENTER } from '../utils/kartLine';
+import { KART_SITES } from '../utils/kartTracks';
 import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { rig } from '../utils/trailer';
 
@@ -109,9 +111,15 @@ const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uli
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
 const inKrzywa = (c: At): boolean => isInArea(KRZYWA, c.x, c.z);
 const krzywaGoal = (): GpsGoal => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 });
+const inGokart = (c: At): boolean => isInArea(GOKART_AREA, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+
+const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
+const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+/** Only GoKart Poznań is beyond the roads of the game */
+const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -268,6 +276,13 @@ export const MODES: readonly Mode[] = [
     button: (c) => (!loadOf(c.carId).riders.length && loadOf(c.carId).scooters.length ? 'Na złom' : 'Na SOR'),
   },
   {
+    id: 'courier', name: 'Kurs z Nadodrza', icon: Package, kind: 'kasa', car: true, earns: true,
+    text: 'Handlarz na Nadodrzu daje mefedron do rozwiezienia po mieście. Spóźnisz się, płacą połowę. Policja zabiera wszystko.',
+    place: courierGoal,
+    blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+    button: () => (getCourier().run ? 'Do klienta' : 'Po towar'),
+  },
+  {
     id: 'moving', name: 'Przeprowadzka', icon: Armchair, kind: 'kasa', earns: true,
     text: 'Meble na przyczepę, za mało pasów i kawałek miasta do przejechania. Zaczynasz przy przyczepie pod halą.',
     place: () => (rig.exists ? { x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 } : null),
@@ -290,6 +305,16 @@ export const MODES: readonly Mode[] = [
     id: 'casino', name: 'Kasyno', icon: Spade, kind: 'luz', money: 50,
     text: 'Ruletka, blackjack i automaty. Żetony od 50 zł.',
     place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'horses', name: 'Wyścigi konne', icon: Ticket, kind: 'luz', money: 10,
+    text: 'Tor Partynice. Gonitwa co kilka minut, zakłady od 10 zł w kasie totalizatora naprzeciwko mety.',
+    place: partyniceGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'speedway', name: 'Żużel na Olimpijskim', icon: Bike, kind: 'luz', money: 50,
+    text: 'Bieg co dwie i pół minuty. Obstaw w budce za bramą i patrz, jak jadą. Stawki od 50 zł.',
+    place: speedwayGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
   },
   {
     id: 'slots', name: 'Automat na stacji', icon: Dices, kind: 'luz', money: 10,
@@ -318,9 +343,12 @@ export const MODES: readonly Mode[] = [
     run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
   },
   {
-    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', earns: true,
-    text: 'Ciasny tor przy hali. Karty czekają na miejscu, czas liczy się sam.',
-    place: () => ({ x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: 'Gokarty', radius: 25 }),
+    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true, earns: true,
+    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    place: kartGoal,
+    blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
+    button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),
+    run: (c) => (kartTrip(c) ? requestTripTo(GOKART_AREA) : lead(kartGoal(c))),
   },
   {
     id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true, earns: true,

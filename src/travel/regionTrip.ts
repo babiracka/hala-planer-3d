@@ -1,6 +1,7 @@
 import { SOWIE, type WorldArea } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { startLane } from '../city/mountains';
+import { policeBlock } from '../police/jail';
 import { isRoundOn } from '../rent/rentStore';
 import { beginTrip, FADE_MS, finishTrip, getPoznanTravel } from '../utils/poznanTravel';
 import { getTeleport, type Jump, requestTeleport, subscribeTeleport } from './teleport';
@@ -14,7 +15,10 @@ export interface StageStart { name: string; x: number; z: number; back: boolean 
  */
 export function requestTripTo(area: WorldArea, to?: Jump): void {
   if (to) travel(area, to, to.places);
-  else if (area.start) travel(area, area.start, area.road ? () => startLane(area.start!.x, area.start!.z) : undefined);
+  else if (area.start) {
+    const { x, z, rotY } = area.start;
+    travel(area, area.start, area.road ? () => startLane(x, z) : rotY === undefined ? undefined : () => [{ x, z, rotY }]);
+  }
 }
 
 export const requestTripToStage = ({ name, x, z, back }: StageStart): void =>
@@ -22,6 +26,8 @@ export const requestTripToStage = ({ name, x, z, back }: StageStart): void =>
 
 function travel(area: WorldArea, start: { x: number; z: number }, places?: Jump['places']): void {
   if (isRoundOn()) return showCityNotice('W trakcie rundy nie ma dalekich wyjazdów');
+  const why = policeBlock();
+  if (why) return showCityNotice(why);
   if (!beginTrip(area)) return;
   setTimeout(() => {
     if (getPoznanTravel().trip !== area) return;

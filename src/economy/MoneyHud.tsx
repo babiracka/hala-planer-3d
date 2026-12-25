@@ -4,7 +4,10 @@ import { barGoal, nearestBar } from '../bar/places';
 import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
 import { casinoGoal, nearestCasino, venueAt, type Venue } from '../gambling/places';
+import { BetPanel as HorseBetPanel } from '../horses/BetPanel';
 import { setGpsGoal } from '../gps/navigation';
+import { BetPanel } from '../speedway/BetPanel';
+import { HeatCard } from '../speedway/HeatCard';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { isTestCar } from '../dealer/past';
 import { CATALOG, type SceneObject } from '../types';
@@ -167,6 +170,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           <span className="money-bank"><Landmark size={13} aria-label="Bank" /> {zl(bank)}</span>
         </button>
         <OrderCard />
+        <HeatCard />
         <div role="status">
           {shown && (
             <p key={shown.seq} className={`money-last ${shown.amount < 0 ? 'minus' : ''}`}>
@@ -185,6 +189,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
             <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Każdy jest wart co innego. Masz: <strong>{converters} szt.{converters > 0 && ` za ${zl(worth)}`}</strong></p>
             <p>Potrąconego kukiriniarza zapakuj do auta i zawieź na SOR, a jego hulajnogę na złom.</p>
+            <p>Na Nadodrzu ktoś zawsze ma mefedron do rozwiezienia. Czeka przy przystanku, pinezka jest na mapie.</p>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
             <button type="button" className="money-go" onClick={() => lead('scrap')}><Navigation size={14} /> Najbliższy skup złomu</button>
@@ -221,7 +226,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           )}
           {spot.gamble && (
             <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-              <Dices size={16} /> {spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
+              <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : spot.gamble.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
             </button>
           )}
           {spot.steal ? (
@@ -231,7 +236,9 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
         </div>
       )}
-      {playing && <GamblePanel venue={playing} onClose={() => setPlaying(null)} />}
+      {playing && (playing.kind === 'speedway' ? <BetPanel venue={playing} onClose={() => setPlaying(null)} />
+        : playing.kind === 'horses' ? <HorseBetPanel venue={playing} onClose={() => setPlaying(null)} />
+          : <GamblePanel venue={playing} onClose={() => setPlaying(null)} />)}
       {choosing && <OrderPanel onClose={() => setChoosing(false)} />}
     </>
   );

@@ -1,0 +1,5 @@
+/* Looks like the other prompts by a car (barn/barn.css), but above them and clear of the open bonnet */
+.hood-act { top: 72px; }
+@media (max-width: 767px), (pointer: coarse) {
+  .hood-act { top: calc(max(10px, env(safe-area-inset-top)) + 138px); }
+}

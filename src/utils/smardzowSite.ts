@@ -1,5 +1,4 @@
 import type { WallBox2D } from './geometry';
-import { GOKART_ACCESS, GOKART_ACCESS_WIDTH } from './kartLine.ts';
 
 /**
  * Real-world layout of the walled industrial estate in Smardzów around our hall, in hall coordinates
@@ -29,7 +28,7 @@ export interface SiteBuilding {
   roofColor: string;
 }
 
-/** Drivable bounds: whole walled estate, the public road south of it and the race track on the field beyond */
+/** Drivable bounds: whole walled estate, the public road south of it and the field beyond */
 export const SITE_BOUNDS = {
   X_MIN: -215.0,
   X_MAX: 235.0,
@@ -304,8 +303,6 @@ function generateTrees(): SiteTree[] {
         const t = (k + 0.5) / n;
         const tx = ax + (bx - ax) * t;
         const tz = az + (bz - az) * t;
-        // Keep the way to the kart track clear
-        if (distToPolyline(tx, tz, GOKART_ACCESS) < GOKART_ACCESS_WIDTH / 2 + 2.5) continue;
         trees.push({
           pos: [Math.round((ax + (bx - ax) * t + (rand() - 0.5)) * 10) / 10, 0, Math.round((az + (bz - az) * t) * 10) / 10],
           scale: 1.45 + rand() * 0.45,

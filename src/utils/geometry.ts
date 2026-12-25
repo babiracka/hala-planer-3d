@@ -1,4 +1,4 @@
-import { clampGokartWalker } from './kartLine';
+import { clampKartWalker } from './kartTracks';
 import { clampToWorld, isInKrzywa, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
@@ -287,6 +287,7 @@ export function clampWalkthroughPosition(
   [clampX, clampZ] = clampToWorld(x, z, radius);
   if (!isOnSite(clampX, clampZ)) {
     clampCityWalker(clampX, clampZ, radius, out);
+    clampKartWalker(radius, out);
     if (isNearHalina(out[0], out[1])) {
       // The walls are boxes in the old hall's own axes
       const at = worldToHalina(out[0], out[1]);
@@ -327,6 +328,5 @@ export function clampWalkthroughPosition(
 
   out[0] = clampX;
   out[1] = clampZ;
-  clampGokartWalker(radius, out);
   return out;
 }

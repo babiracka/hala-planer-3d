@@ -1,4 +1,4 @@
-import { isFirstRun } from './intro/firstRun'; // first: the others write to localStorage as they load
+import { isIntroOwed } from './intro/introSeen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
@@ -11,7 +11,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createHalinaInitialObjects, createInitialLayout, createKartObjects } from './data/initialLayout';
+import { areTrackKartsDue, createHalinaInitialObjects, createInitialLayout, createKartObjects, withTrackKarts } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -83,15 +83,20 @@ import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
+import { AssemblyHud } from './assembly/AssemblyHud';
+import { whyNoDrive } from './assembly/state';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
+import { HoodHud } from './engineBay/HoodHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
-import { goToJail } from './police/jail';
+import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
+import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
+import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
 import type { RentRoom } from './rent/useRent';
 import { keepRent, withoutRent } from './rent/rentItems';
@@ -138,6 +143,7 @@ import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
@@ -242,6 +248,7 @@ function loadSavedInitialState(): {
         }
         // Saved before there were go-karts
         if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
+        if (areTrackKartsDue('solo')) objs = withTrackKarts(objs);
         return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
       }
     }
@@ -251,11 +258,12 @@ function loadSavedInitialState(): {
   return { objects: createInitialLayout(), fromUrl: false };
 }
 
-/** Closing the walkthrough puts the player in the hall: no way home in the rent round */
+/** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
 function isPlannerShut(): boolean {
-  if (localPlayerPose.mode === 'plan' || !rentTravelBlock()) return false;
-  showCityNotice('W trakcie rundy planer działa tylko przy hali');
-  return true;
+  if (localPlayerPose.mode === 'plan') return false;
+  const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null);
+  if (why) showCityNotice(why);
+  return why !== null;
 }
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
@@ -640,6 +648,7 @@ export function App() {
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for
       delete dup.barn; // only one was found
+      delete dup.parts; // what lies on the floor belongs to the first one
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -934,6 +943,11 @@ export function App() {
       }
       if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
         showToast('To jeszcze wrak: najpierw odbudowa w hali');
+        return false;
+      }
+      const inPieces = whyNoDrive(objectsRef.current.find((o) => o.id === carId));
+      if (inPieces) {
+        showCityNotice(inPieces);
         return false;
       }
       if (isHandedOver(carId)) {
@@ -1394,7 +1408,9 @@ export function App() {
         applySyncedLayout(result);
         if (hallAwayRef.current) {
           hallAwayRef.current = false;
-          editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
+          const kartsDue = areTrackKartsDue(loadRoomSession()?.roomCode ?? 'solo');
+          // An edit of ours like any other: the room gets it in a moment
+          editObjects((prev) => tidyAfterBreak(kartsDue ? withTrackKarts(prev) : prev));
         }
       },
       onRemoteLayoutEdit: (raw) => {
@@ -1884,9 +1900,9 @@ export function App() {
   const opening = useIntroOn();
   /** A film is on: only the picture and its own words */
   const introOn = useVisiting() || opening;
-  // A new player who has not come for something else: a friend's room, layout or ghost
+  // Not for those who came for something else: a friend's room, layout or ghost
   useEffect(() => {
-    if (isFirstRun() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
+    if (isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
   }, [initial, initialRoomFromUrl]);
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
@@ -1936,6 +1952,7 @@ export function App() {
     seatedCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
+    isPlannerShut,
     onSwitchTo3d: switchTo3d,
     onSwitchToWalk: enterWalk,
     onOpen: clearSelection,
@@ -2238,6 +2255,13 @@ export function App() {
           objects={objects}
           getLiveCarPose={getLiveCarPose}
         />
+        <CourierHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          getLiveCarPose={getLiveCarPose}
+        />
         <RentHud
           active={cameraMode === 'walkthrough' && !photoActive}
           hidden={photoActive}
@@ -2279,10 +2303,34 @@ export function App() {
           onTrailer={handleTrailerChange}
           showToast={showToast}
         />
+        <AssemblyHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          driving={drivingCar}
+          onFoot={!drivingCar && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          isUsed={isCarUsed}
+          getLiveCarPose={getLiveCarPose}
+          editObjects={editObjects}
+        />
+        <HoodHud
+          active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          driving={drivingCar}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
+        />
         <BarHud
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
+        />
+        <RoadHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          carId={drivingCarId}
+          free={!seatedCarId && !sittingSofaId}
+          players={mpPlayers}
         />
         <SightsHud
           active={cameraMode === 'walkthrough' && !photoActive}
@@ -2295,6 +2343,7 @@ export function App() {
         />
         <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <HorseHud active={cameraMode === 'walkthrough' && !photoActive} />
         <StuntHud active={cameraMode === 'walkthrough' && !photoActive} />
         <GhostHud
           active={cameraMode === 'walkthrough' && !photoActive}

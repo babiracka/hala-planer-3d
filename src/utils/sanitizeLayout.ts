@@ -11,12 +11,15 @@ import {
 } from '../types';
 import { MAX_LEVEL } from '../city/carLevel';
 import { clampToWorld } from '../city/bounds';
+import { sameParts, sanitizeParts } from '../assembly/partList';
 import { sameBarn, sanitizeBarn } from '../barn/wreck';
 import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
+import { moveKartsToTheirTrack } from './kartLine';
+import { keepKartsBelow } from './kartTracks';
 import { TRAILERS } from './trailerTypes';
 
 const MAX_LABEL_LENGTH = 60;
@@ -86,6 +89,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     if (past) obj.past = past;
     const barn = sanitizeBarn(o.barn);
     if (barn) obj.barn = barn;
+    const parts = sanitizeParts(o.parts, clampSite);
+    if (parts) obj.parts = parts;
   }
   if (kind === 'bmw_f11_laweta') {
     const trailer = sanitizeTrailer(o.trailer);
@@ -146,7 +151,7 @@ export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[] } 
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (!Array.isArray(p.objects)) return null;
-  const objects = moveHalinaToItsAddress(sanitizeObjects(p.objects));
+  const objects = keepKartsBelow(moveKartsToTheirTrack(moveHalinaToItsAddress(sanitizeObjects(p.objects))));
   // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
   if (objects.length === 0 && p.objects.length > 0) return null;
   const shared = clamp(finiteOr(p.liftHeight, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
@@ -193,6 +198,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&
     samePast(a.past, b.past) &&
     sameBarn(a.barn, b.barn) &&
+    sameParts(a.parts, b.parts) &&
     (a.liftHeight ?? 0) === (b.liftHeight ?? 0) &&
     tuningEquals(a.tuning, b.tuning) &&
     sameTrailer(a.trailer, b.trailer)

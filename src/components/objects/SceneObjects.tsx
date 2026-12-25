@@ -14,7 +14,11 @@ import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { barnLook } from '../../barn/look';
+import { CarInPieces } from '../../assembly/CarInPieces';
+import { isLidOff, missingEngine } from '../../assembly/state';
 import { WreckParts } from '../../barn/WreckParts';
+import { EngineBay } from '../../engineBay/EngineBay';
+import { useHoodOpen } from '../../engineBay/hood';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
@@ -98,6 +102,7 @@ const SingleSceneObject: React.FC<{
   const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
   const controlsRef = useRef<any>(null);
   const spec = CATALOG[obj.kind];
+  const hoodOpen = useHoodOpen(obj.id);
   // Only the car standing on a lift follows its height (and re-renders with it)
   const carElevation = useLiftHeight(onLiftId);
   // Paint being tried on in the paint shop; other cars get null and don't re-render
@@ -271,6 +276,8 @@ const SingleSceneObject: React.FC<{
               tuning={obj.tuning}
             />
             {obj.barn && <WreckParts kind={obj.kind} find={obj.barn} />}
+            {obj.parts && <CarInPieces car={obj} />}
+            <EngineBay car={obj} missing={missingEngine(obj)} hoodOpen={(hoodOpen && !isDrivingThisCar) || isLidOff(obj)} />
             {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}

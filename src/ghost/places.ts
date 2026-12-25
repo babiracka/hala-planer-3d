@@ -1,8 +1,8 @@
 import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 import { COURSES } from '../tandem/courses';
 import { avgText, ZONES } from '../speedzone/zones';
-import { GOKART } from '../utils/kartLine';
-import { KART_COURSES } from '../utils/kartTimer';
+import { KART_COURSES, type KartTrackId } from '../utils/kartTimer';
+import { KART_SITES } from '../utils/kartTracks';
 import { POZNAN_START } from '../utils/poznanTrack';
 import { TOR_KRZYWA_ENTRY_CHUTE, TOR_KRZYWA_RONDO } from '../utils/raceTrack';
 
@@ -27,7 +27,7 @@ export interface GhostPlace {
 }
 
 const RONDO = TOR_KRZYWA_RONDO;
-const kartStart = (id: 'gokart' | 'poznan-kart') => {
+const kartStart = (id: KartTrackId) => {
   const { lap, start } = KART_COURSES[id];
   const [x, z] = lap.offset(Math.round(start / lap.step), 0);
   return { x, z };
@@ -40,8 +40,8 @@ const PLACES = new Map<string, GhostPlace>([
     start: { x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock - 6, rotY: Math.PI },
   },
   { id: 'poznan', name: 'Tor Poznań', ...POZNAN_START, runUp: 250 },
-  { id: 'gokart', name: KART_COURSES.gokart.name, ...kartStart('gokart'), runUp: Math.min(60, GOKART.line.length / 4) },
   { id: 'poznan-kart', name: KART_COURSES['poznan-kart'].name, ...kartStart('poznan-kart'), runUp: 60 },
+  ...KART_SITES.map((s): GhostPlace => ({ id: s.id, name: s.name, ...kartStart(s.id), runUp: Math.min(60, s.road.line.length / 4) })),
   ...ZONES.map((zone): GhostPlace => ({
     id: `zone-${zone.id}`, name: `${zone.road} · ${zone.name}`, x: zone.x[0], z: zone.z[0], runUp: 250, length: zone.length,
   })),

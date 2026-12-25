@@ -2,11 +2,14 @@
  * Regions other than Wrocław for build-tiles.mjs, each written to its own folder in public/city.
  *
  *   node scripts/city/build-tiles.mjs poznan.v8 nmt-folder public/city/poznan --region poznan
+ *   node scripts/city/build-tiles.mjs gokart.v8 nmt-folder public/city/gokart --region gokart
  *   node scripts/city/build-tiles.mjs trasa.v8 nmt-folder public/city/trasa --region trasa
  *   node scripts/city/build-tiles.mjs south.v8 nmt-folder public/city/trasa-sowie --region trasa-sowie
  *
  * poznan: the surroundings of Tor Poznań. Map: osm-overpass.mjs 52.386,16.755,52.448,16.855; heights: squares 505_345,
  *   505_350, 510_345 and 510_350 (address in heights.mjs).
+ * gokart: the surroundings of GoKart Poznań. Map: osm-overpass.mjs (or osm-api.mjs) 52.361,16.957,52.389,17.006; heights:
+ *   square 500_360. Then mend-tiles, level-rails, grade-streets and clear-streets as for the others.
  * trasa: the strip along the road from Wrocław to it (trasa-line.json: the quickest way there and
  *   back on the map, in decimetres, with the OSM ways it runs on), between the tiles of these two, which have to
  *   be in public/city already. Map: osm-extract.mjs dolnoslaskie.osm.pbf a.v8 16.68,51.16,17.14,51.66 and
@@ -19,6 +22,9 @@
  *
  * obwodnica: the eastern ring road from Siechnice to the S8 at Długołęka (obwodnica-line.json), with the map of Wrocław.
  *   Build it into any folder of that name, then join-tiles.mjs moves it into public/city.
+ * bielany: Bielany Wrocławskie, between the tiles of Wrocław and those of trasa-sowie, with the map of Wrocław and squares
+ *   350_350 to 355_360. It opens the outermost tiles of both there; then as with obwodnica.
+ *   Those of trasa-sowie within it have since moved to public/city, where traffic and GPS see them.
  *
  * The same input gives the same files.
  */
@@ -26,6 +32,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KRZYWA_LEVEL, KRZYWA_PLATE } from '../../src/city/krzywaSite.ts';
+import { GOKART_AT, gokartDistance } from '../../src/city/gokartSite.ts';
 import { POZNAN_LEVEL, POZNAN_PLATE } from '../../src/city/poznanSite.ts';
 import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
@@ -55,6 +62,41 @@ function circuit(plate, level) {
   };
 }
 
+/** The fenced ground of the track and its office, a container */
+const KART_GROUND = 1341655197, KART_OFFICE = 1341656126;
+function gokart() {
+  let zero;
+  return {
+    SITE_RECTS: [], isOnSite: () => false, finish,
+    bounds: { X_MIN: GOKART_AT.x - 2000, X_MAX: GOKART_AT.x + 2000, Z_MIN: GOKART_AT.z - 2000, Z_MAX: GOKART_AT.z + 2000 },
+    // Height 0 is the track; the real ground from 180 m away
+    fine: (raw) => { zero = raw(GOKART_AT.x, GOKART_AT.z); return (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - zero) * siteWeight(x, z, gokartDistance(x, z)); }; },
+    // Paved, but not a car park: the game would park cars on the track
+    tagsOf: (w) => (w.id === KART_GROUND ? { landuse: 'commercial' } : w.id === KART_OFFICE ? { building: 'service', height: '2.8' } : w.tags),
+    addTiles(around) { around(GOKART_AT.x, GOKART_AT.z, 700); },
+  };
+}
+
+/** Bielany Wrocławskie (boundary relation 5412115) in tiles: { z index: [first, last x index] } */
+export const BIELANY = { 11: [-6, 2], 12: [-5, 2], 13: [-6, 2], 14: [-6, 2], 15: [-4, 2], 16: [-4, 2], 17: [-4, 2], 18: [-3, 0], 19: [-1, 0] };
+function bielany() {
+  const old = oldGround(['', 'trasa-sowie']), mine = [], opened = [], bounds = { X_MIN: -5000, X_MAX: 3000, Z_MIN: 4000, Z_MAX: 11500 };
+  for (const j in BIELANY) for (let i = BIELANY[j][0]; i <= BIELANY[j][1]; i++) (old.tile(i, +j) ? opened : mine).push(`${i}_${j}`);
+  const at = (k) => k.split('_').map(Number);
+  return {
+    SITE_RECTS: [], isOnSite: () => false, bounds,
+    // What was only a view so far becomes part of the regions it belongs to
+    finish(outDir) { old.enter(opened); return finish(outDir); },
+    opened: () => opened,
+    fine: (raw) => (x, z) => { const h = raw(x, z) - HALL_ZERO; return Number.isNaN(h) ? 0 : h; },
+    /** The terrain meets that of the older tiles at their borders */
+    shape(x, z, h) { const was = old.node(x, z); return Number.isNaN(was) ? h : was; },
+    addTiles(around) { for (const k of mine) { const [i, j] = at(k); around((i + 0.5) * T, (j + 0.5) * T, 1); } },
+    addScenery(wanted) { for (const [i, j] of [...mine, ...opened].map(at)) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (!old.tile(i + p, j + q)) wanted.add(`${i + p}_${j + q}`); },
+    ownTrees: true,
+  };
+}
+
 // --- the roads from Wrocław to other regions ----------------------------------
 /** How far one may leave the road, and how far tiles are loaded around a player (CityTiles.tsx) */
 const OPEN = 60, SEEN = 520;
@@ -67,7 +109,7 @@ const WAYS = {
   // From the last street that is joined to the others in the overview.json of Wrocław to the roundabout in Pieszyce, where the roads of the mountains begin (gps.json there)
   'trasa-sowie': { line: 'trasa-sowie-line.json', old: ['', 'sowie'], gps: (x, z) => x > -2100 && x < 36440 && (x > 500 || z > 6765), city: [[-36, 394], [-3266, 5288]] },
   // The DK5 from Wrocław to Bielany, then the A4 to the junction Krzywa
-  'trasa-krzywa': { line: 'trasa-krzywa-line.json', old: ['', 'krzywa', 'trasa-sowie'], ramp: { level: KRZYWA_LEVEL, axis: 1, from: 14000, to: 90000 }, gps: (x, z) => z > 6765 || (x > -1810 && z > 6600), city: [[-36, 394], [-2092, 6777]] },
+  'trasa-krzywa': { line: 'trasa-krzywa-line.json', gaps: 2, old: ['', 'krzywa', 'trasa-sowie'], ramp: { level: KRZYWA_LEVEL, axis: 1, from: 14000, to: 90000 }, gps: (x, z) => z > 6765 || (x > -1810 && z > 6600), city: [[-36, 394], [-2092, 6777]] },
   // Two gaps in the tiles of Wrocław itself, from Siechnice to Łany and on to the S8: join-tiles.mjs puts these among them
   obwodnica: { line: 'obwodnica-line.json', old: [''], gaps: 2, join: true },
 };
@@ -346,7 +388,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), gokart, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first

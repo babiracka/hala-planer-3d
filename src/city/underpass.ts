@@ -15,6 +15,8 @@ interface Underpass {
   floor: ReadonlyArray<readonly [number, number]>;
   /** Between these metres other streets run on top; without an end it leads into a car park (landmarks/cellarParks.ts) */
   cover: readonly [number, number];
+  /** The ground is cut open further than that, up to here: a building stands over the slope, not a street */
+  open?: number;
 }
 
 /** Plac Dominikański: both carriageways of the W-Z route under the square and its tram junction */
@@ -46,6 +48,8 @@ const DRIVEWAYS: readonly Underpass[] = [
   // Main station: from Peronowa, and from the loop at Małachowskiego
   { axis: [-7596.5, 2837.9, -7592.6, 2829.5, -7590.7, 2822.4, -7591.2, 2815.3, -7594.9, 2806.3, -7600, 2800.2, -7613.8, 2784, -7616.6, 2780.8, -7617, 2780.4], half: 3.4, floor: [[2, -10.3], [6, -10.35], [43, -14.9], [70, -14.9]], cover: [46, Infinity] },
   { axis: [-7540.5, 2601, -7546.1, 2602.1, -7573.4, 2598.2, -7581.7, 2598, -7587.4, 2600.3, -7590.8, 2604.6, -7592.12, 2610.6, -7592.2, 2611.1], half: 3.4, floor: [[1, -9.6], [4, -9.6], [39, -14.9], [70, -14.9]], cover: [39.5, Infinity] },
+  // Wroclavia: from Sucha to the kart track on level -2
+  { axis: [-7275.3, 2953, -7275.3, 2938.6, -7274, 2933.1, -7269.8, 2927, -7268.5, 2920, -7268.5, 2894, -7268.5, 2893.5], half: 3.4, floor: [[1, -9.9], [5, -9.95], [50, -15.6], [90, -15.6]], cover: [13.4, Infinity], open: 45 },
 ];
 
 /** Clear height, and the slab the streets above lie on (m) */
@@ -62,6 +66,8 @@ export interface UnderPiece {
   /** Corners: left a, left b, right b, right a */
   ring: [number, number, number, number, number, number, number, number];
   covered: boolean;
+  /** Cut out of the ground */
+  hole: boolean;
   /** Metres along the axis */
   s: number;
   half: number;
@@ -105,6 +111,7 @@ function piecesOf(u: Underpass): UnderPiece[] {
     return {
       ax: a.x, az: a.z, bx: b.x, bz: b.z, ya: a.y, yb: b.y, s: a.s, half: h,
       ring: [a.x + a.nx * h, a.z + a.nz * h, b.x + b.nx * h, b.z + b.nz * h, b.x - b.nx * h, b.z - b.nz * h, a.x - a.nx * h, a.z - a.nz * h],
+      hole: a.s < u.cover[0] - 0.01 || b.s > u.cover[1] + 0.01 || a.s < (u.open ?? 0),
       covered: a.s >= u.cover[0] - 0.01 && b.s <= u.cover[1] + 0.01,
       mouth: Math.abs(a.s - u.cover[0]) < 0.01 ? 'a' : Math.abs(b.s - u.cover[1]) < 0.01 ? 'b' : null,
     };

@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
-import { GOKART_ACCESS, GOKART_ACCESS_WIDTH, GOKART_PLAZA } from '../utils/kartLine';
 import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
 import {
   ESTATE_POLYGON,
@@ -355,9 +354,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     const asphalt = mergeFlat([
       flatRibbon(SITE_ROAD, SITE_ROAD_WIDTH, -0.06, 14, '#ffffff', 'strip'),
       flatRibbon(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, -0.065, 10, '#c9c9c9', 'strip'),
-      // Kart track on the field across the road: its plaza and the way there (the track itself is in GokartTrack.tsx)
-      flatPolygon(GOKART_PLAZA, -0.11, 12, '#8d8f92'),
-      flatRibbon(GOKART_ACCESS, GOKART_ACCESS_WIDTH, -0.09, 12, '#d6d6d6', 'strip'),
     ]);
     const field = flatPolygon(SITE_FIELD, -0.15, 8);
     return { concrete, green, asphalt, field };
@@ -651,13 +647,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             position={[-7.5, -HALL_ELEVATION + 0.35, 56.5]}
             text="PLAC MANEWROWY"
             subtext={YARD.COORDS_LABEL}
-            variant="zone-yard"
-            height={0.6}
-          />
-          <SpriteLabel
-            position={[GOKART_ACCESS[1][0] - 4, -HALL_ELEVATION + 0.4, GOKART_ACCESS[1][1] + 8]}
-            text="GOKARTY"
-            subtext="GoKart Poznań 1:1"
             variant="zone-yard"
             height={0.6}
           />

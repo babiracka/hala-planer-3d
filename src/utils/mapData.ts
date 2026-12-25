@@ -5,10 +5,13 @@ import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
-import { GOKART, GOKART_ACCESS, GOKART_ACCESS_WIDTH, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
+import { POZNAN_KART } from './kartLine';
+import { KART_SITES } from './kartTracks';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
+import { PARTYNICE, partyniceGoal } from '../horses/track';
 import { LOT, lotGoal } from '../dealer/lot';
+import { registerCourier } from '../courier/courier';
 import { registerHospitals } from '../kukirin/mapHospitals';
 import { registerPoliceStations } from '../police/mapStations';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
@@ -112,19 +115,6 @@ function registerHalina(): void {
   registerMapLayer({ id: 'halina', features: { buildings: [{ pts, height: HALINA.HEIGHT, style: 'special' }] } });
 }
 
-function registerGokart(): void {
-  registerMapLayer({
-    id: 'gokart',
-    features: {
-      areas: [{ kind: 'paved', pts: GOKART_PLAZA }],
-      lines: [
-        { kind: 'road', width: GOKART_ACCESS_WIDTH, pts: GOKART_ACCESS },
-        { kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts },
-      ],
-    },
-  });
-}
-
 function registerTorKrzywa(): void {
   const [x0, z0, x1, z1] = KRZYWA_PLATE;
   const b = TOR_KRZYWA_BUILDING;
@@ -204,16 +194,20 @@ export function registerBuiltInMapLayers(): void {
   done = true;
   registerSmardzow();
   registerHalina();
-  registerGokart();
   registerTorKrzywa();
   registerTorPoznan();
+  for (const s of KART_SITES) {
+    registerMapLayer({ id: `${s.id}-track`, features: { lines: [{ kind: 'track', width: s.road.half * 2, closed: true, pts: s.road.line.pts }] } });
+    // GoKart Poznań is a region of its own, listed below
+    if (s.id !== 'gokart') registerMapPlace({ id: `kart-${s.id}`, name: s.name, ...s.gate, icon: 'flag' });
+  }
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
   registerMapPlace({ id: 'halina', name: 'Halina (stara hala)', ...HALINA_ARRIVAL, icon: 'pin' });
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
-  registerMapPlace({ id: 'gokart', name: 'GoKart Poznań', x: GOKART_CENTER[0], z: GOKART_CENTER[1], icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
+  registerMapPlace({ id: PARTYNICE.id, ...partyniceGoal(), icon: 'flag' });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
   // After the others: the first of neighbours gets drawn
@@ -221,5 +215,6 @@ export function registerBuiltInMapLayers(): void {
   registerBars();
   registerPoliceStations();
   registerHospitals();
+  registerCourier();
   registerMapPlace({ id: LOT.id, ...lotGoal(), icon: 'cars' });
 }
