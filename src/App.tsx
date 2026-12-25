@@ -785,7 +785,7 @@ export function App() {
         return;
       }
       clearAllCarDamage();
-      setObjects(keepRent(entry.objects, objectsRef.current));
+      setObjects(keepRent(supersedeTrailer(entry.objects, objectsRef.current), objectsRef.current));
       setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
       showToast(`Wczytano migawkę: ${entry.name}`);
@@ -1910,7 +1910,9 @@ export function App() {
 
   const bringRoundCar = useCallback(() => bringCar(objectsRef.current, drivingCarIdRef.current), []);
 
-  const solo = useSoloRace({ store: raceStore, available: mpStatus === 'disconnected' && !mpRoomCode, drivingCarId, getLiveCarPose });
+  // After a failed join too: the message stays, but we are alone
+  const alone = (mpStatus === 'disconnected' || mpStatus === 'error') && !mpRoomCode;
+  const solo = useSoloRace({ store: raceStore, available: alone, drivingCarId, getLiveCarPose });
   soloSampleRef.current = solo.sample;
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
@@ -2042,7 +2044,7 @@ export function App() {
             onClose={handleCloseSettings}
             rayTracing={rayTracing}
             onToggleRayTracing={handleToggleRayTracing}
-            onIntro={mpStatus === 'disconnected' && !seatedCarId && !isRoundOn() ? askIntro : undefined}
+            onIntro={alone && !seatedCarId && !isRoundOn() ? askIntro : undefined}
           />
         )}
         {statusMessage && <div className="toast" role="status">{statusMessage}</div>}

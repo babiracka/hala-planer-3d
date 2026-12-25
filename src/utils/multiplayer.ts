@@ -1579,6 +1579,7 @@ export class MultiplayerManager {
         this.callbacks.onStatusChange('error', roomCodeTakenMessage(code), code);
         return;
       }
+      if (this.localPeerId) return;
       this.callbacks.onStatusChange('error', err?.message || 'Błąd połączenia P2P');
     });
   }
@@ -1899,6 +1900,8 @@ export class MultiplayerManager {
         this.scheduleGuestRetry();
         return;
       }
+      // The signaling server is gone, the host is still there
+      if (this.hostConn?.open) return;
       if (code && this.hallMode === 'copy' && err?.type === 'peer-unavailable') {
         this.hostHallCopy(code);
         return;
