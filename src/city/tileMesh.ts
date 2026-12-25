@@ -8,6 +8,7 @@ import { parkCars } from './parking.ts';
 import { drawCatenary } from './catenary';
 import { gardenTrees } from './gardens';
 import { paintMarkings } from './markings';
+import { cropRing, type Tunnel, tunnelsOf } from './passages';
 import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 import { isUnderpassRamp, UNDER_CLEAR, underpassesOf, type UnderPiece } from './underpass';
@@ -521,7 +522,7 @@ function inRing(x: number, z: number, r: Ring): boolean {
 }
 
 /** Polygon with holes, facing up: level at height y, or lying on the terrain (null). `along`: which way its texture runs */
-function flat(b: Builder, rings: Ring[], y: number | null, c: RGB, along?: readonly [number, number]): void {
+function flat(b: Builder, rings: Ring[], y: number | null, c: RGB, along?: readonly [number, number], under = false): void {
   let pts = rings[0];
   let holes: number[] | undefined;
   if (rings.length > 1) {
@@ -538,12 +539,12 @@ function flat(b: Builder, rings: Ring[], y: number | null, c: RGB, along?: reado
   const at = b.n;
   for (let i = 0; i < pts.length; i += 2) {
     const [x, z] = [pts[i], pts[i + 1]];
-    b.vert(x, y, z, 0, 1, 0, c, 1, along ? x * along[0] + z * along[1] : 0, along ? z * along[0] - x * along[1] : 0);
+    b.vert(x, y, z, 0, under ? -1 : 1, 0, c, under ? 0.6 : 1, along ? x * along[0] + z * along[1] : 0, along ? z * along[0] - x * along[1] : 0);
   }
   for (let i = 0; i < tri.length; i += 3) {
     const [p, q, r] = [tri[i], tri[i + 1], tri[i + 2]];
     const cross = (pts[q * 2] - pts[p * 2]) * (pts[r * 2 + 1] - pts[p * 2 + 1]) - (pts[q * 2 + 1] - pts[p * 2 + 1]) * (pts[r * 2] - pts[p * 2]);
-    if (cross > 0) b.index.push(at + p, at + r, at + q); else b.index.push(at + p, at + q, at + r);
+    if (cross > 0 !== under) b.index.push(at + p, at + r, at + q); else b.index.push(at + p, at + q, at + r);
   }
 }
 
@@ -788,7 +789,15 @@ function slopesOf(kind: number, h: TileBuilding, roof: RGB, party: boolean[]): R
   return [];
 }
 
-function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8Array): void {
+/** How high the ceiling of the ways through a building is: over the highest point of the street in them */
+const archOf = (h: TileBuilding, tunnel: Tunnel | undefined, street: (x: number, z: number) => number): number => {
+  if (!tunnel) return h.ground + ARCH;
+  let top = -Infinity;
+  for (let i = 0; i < tunnel.middle.length; i += 2) top = Math.max(top, street(tunnel.middle[i], tunnel.middle[i + 1]));
+  return top + ARCH;
+};
+
+function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8Array, tunnel: Tunnel | undefined, arch: number): void {
   let kind = h.kind;
   const photo = h.photo ? photo565(h.photo) : null;
   const outline = h.rings[0];
@@ -804,7 +813,6 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
   const look = h.flags & B_RAISED ? null : lookOf(kind, h.variant);
   const y0 = h.minHeight > 0 ? h.ground + h.minHeight : h.ground - h.drop;
   const y1 = h.ground + h.height;
-  const arch = h.ground + ARCH;
   // Whole storeys; a part that starts higher up has no ground floor
   const foot = h.ground + h.minHeight;
   const storeys = look ? Math.max(1, Math.round((y1 - foot) / look.h)) : 1;
@@ -862,7 +870,7 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       const [floor, ground] = look ? (front ? [look.floor, look.ground] : [look.backFloor, look.backGround]) : [-1, 0];
       b.style = side === Side.party || !modules || floor < 0 ? PLAIN : facade(floor, ground);
       const shift = ((h.variant + i * 7) % 60) * 4 + (kind === BUILDING.garage && !front ? i / 2 : 0); // which windows are lit, and what is in them
-      const gaps = y0 < arch && !(h.flags & B_SHELL) ? openings(tile, ax, az, bx, bz, len) : [];
+      const gaps = y0 < arch && (tunnel || !(h.flags & B_SHELL)) ? openings(tile, ax, az, bx, bz, len) : [];
       let s = 0;
       for (const [g0, g1] of gaps) {
         wallQuad(ax, az, dx, dz, s, g0, y0, y1, modules, len, shift);
@@ -883,6 +891,20 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
       }
     }
   });
+  if (tunnel && y0 < arch) {
+    // Little light gets in: darker than the front
+    const top = Math.min(arch, y1 - 0.4);
+    for (const [ax, az, bx, bz] of tunnel.sides) {
+      const len = Math.hypot(bx - ax, bz - az);
+      const [nx, nz] = [(bz - az) / len, (ax - bx) / len];
+      const i = b.vert(bx, y0, bz, nx, 0, nz, wall, 0.6);
+      b.vert(ax, y0, az, nx, 0, nz, wall, 0.6);
+      b.vert(ax, top, az, nx, 0, nz, wall, 0.75);
+      b.vert(bx, top, bz, nx, 0, nz, wall, 0.75);
+      b.quad(i, i + 1, i + 2, i + 3);
+    }
+    for (const rings of tunnel.covers) flat(b, rings, top, wall, undefined, true);
+  }
   const r = h.rings[0];
   // Tiles on slopes, unless the building is a shed or a hall
   const cover = PLAIN - (kind === BUILDING.garage || kind === BUILDING.industrial || kind === BUILDING.workshop ? LAYER.felt : LAYER.tiles);
@@ -1645,6 +1667,12 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
       level[i * gn + j] = v;
     }
   }
+  // Paved from wall to wall under a house
+  const tunnels = tunnelsOf(tile);
+  for (const { covers } of tunnels.values()) for (const rings of covers) {
+    const [outer, ...yards] = rings.map((r) => cropRing(r, HALF)).filter((r) => r.length >= 6);
+    if (outer) tile.areas.push({ kind: AREA.built, rings: [outer, ...yards] });
+  }
   for (const [k, a] of tile.areas.entries()) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
@@ -1812,6 +1840,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
         add(s, len);
       }
     }
+    for (const [ax, az, bx, bz] of tunnels.get(h)?.sides ?? []) wall(ax, az, bx, bz, -1000, h.ground + h.height);
   }
   // Drawn once all outlines are in the raster: facades depend on what is next to them
   let count = 0;
@@ -1826,7 +1855,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     const whole = h.kind === BUILDING.plain && h.flags & B_SHELL && !(h.flags & B_PYRAMID) && h.height - h.minHeight > 5 && Math.abs(signedArea(r)) > 50
       ? outlines.find((o) => inRing((r[0] + r[2] + r[4]) / 3, (r[1] + r[3] + r[5]) / 3, o.rings[0])) : undefined;
     // Towers and halls of a town hall or a station are no office floors: they stay plain
-    drawBuilding(solid, tile, whole && whole.kind !== BUILDING.public ? { ...h, kind: whole.kind, variant: whole.variant } : h, raster);
+    drawBuilding(solid, tile, whole && whole.kind !== BUILDING.public ? { ...h, kind: whole.kind, variant: whole.variant } : h, raster, tunnels.get(h), archOf(h, tunnels.get(h), street));
   }
   for (const p of tile.passages) paintLine(raster, p.pts, p.half + 0.5, R_BUILDING, 'clear');
 

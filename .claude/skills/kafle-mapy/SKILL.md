@@ -16,7 +16,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 ## Kolejność dla Wrocławia
 
 1. `osm-extract.mjs`
-2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, dalej `lift-redzin.mjs` (niweleta i rozstaw jezdni A8 na Moście Rędzińskim), `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych), `level-rails.mjs` (równa wiadukty kolejowe i robi przęsła nad ulicami), `grade-streets.mjs` (łagodzi teren pod zbyt stromymi ulicami) i na końcu `clear-streets.mjs` (cofa narożniki domów i usuwa drzewa z jezdni, dodaje bramy ulicom na nasypach)
+2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, dalej `lift-redzin.mjs` (niweleta i rozstaw jezdni A8 na Moście Rędzińskim), `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych), `level-rails.mjs` (równa wiadukty kolejowe i robi przęsła nad ulicami), `grade-streets.mjs` (łagodzi teren pod zbyt stromymi ulicami) i na końcu `clear-streets.mjs` (cofa narożniki domów i usuwa drzewa z jezdni, dodaje bramy ulicom na nasypach i tym, które przechodzą przez dom na wylot; wnętrza bram robi gra, `src/city/passages.ts`)
 3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`, `build-gps.mjs` (ulice dla GPS; potem `scripts/check-gps.ts`)
 4. `build-lamps.mjs`, `lift-redzin.mjs --lamps` (latarnie na Moście Rędzińskim), potem `check-lamps.mjs`
 5. `build-signals.mjs`, potem `check-signals.mjs`

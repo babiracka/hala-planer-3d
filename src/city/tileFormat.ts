@@ -85,9 +85,16 @@ export interface TileBuilding {
   /** RGB565 of the roof on the aerial photo, 0 = unknown */
   photo?: number;
   rings: Ring[];
+  /** Drawn by the model of a landmark. Never in the file */
+  model?: boolean;
 }
 /** Way through a building (archway): walls within `half` metres of it do not collide */
-export interface TilePassage { half: number; pts: Ring }
+export interface TilePassage {
+  half: number;
+  pts: Ring;
+  /** Belongs to the model of a landmark, which has its own walls and ceiling there. Never in the file */
+  model?: boolean;
+}
 
 /** Speed bump across a street: centre, direction of the street (radians, 0..pi, from +x towards +z), half of the street's width, length along the street (m) */
 export interface TileBump { x: number; z: number; dir: number; half: number; length: number; kind: number }

@@ -90,7 +90,7 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     };
     if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
     else if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
-    else for (const b of tile.buildings) if (covered(b)) b.flags |= B_HIDDEN;
+    else for (const b of tile.buildings) if (covered(b)) { b.flags |= B_HIDDEN; b.model = true; }
     if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));
     if (s.taken) tile.decks = tile.decks.filter((d) => { let n = 0; for (let i = 0; i < d.pts.length; i += 2) if (s.taken!.some((r) => inside(d.pts[i] + ox, d.pts[i + 1] + oz, r))) n++; return n < d.y.length / 2; });
     for (const r of s.taken ?? []) {
@@ -101,9 +101,9 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     for (const w of s.solid ?? []) {
       const [a, b, c, d] = bounds(w.rings[0]);
       if (c < ox - half || a > ox + half || d < oz - half || b > oz + half) continue;
-      tile.buildings.push({ ground: w.y, drop: 1, kind: BUILDING.plain, flags: B_HIDDEN, variant: 0, height: w.height, minHeight: 0, roofHeight: 0, wall: 0, roof: 0, rings: w.rings.map(local) });
+      tile.buildings.push({ ground: w.y, drop: 1, kind: BUILDING.plain, flags: B_HIDDEN, variant: 0, height: w.height, minHeight: 0, roofHeight: 0, wall: 0, roof: 0, rings: w.rings.map(local), model: true });
     }
-    for (const p of s.passages ?? []) tile.passages.push({ half: p.half, pts: local(p.pts) });
+    for (const p of s.passages ?? []) tile.passages.push({ half: p.half, pts: local(p.pts), model: true });
     const near = <T extends Plate | Rail>(list: readonly T[] | undefined, pad: number): T[] => (list ?? [])
       .map((p) => ({ ...p, ax: p.ax - ox, az: p.az - oz, bx: p.bx - ox, bz: p.bz - oz }))
       .filter((p) => Math.min(p.ax, p.bx) < half + pad && Math.max(p.ax, p.bx) > -half - pad && Math.min(p.az, p.bz) < half + pad && Math.max(p.az, p.bz) > -half - pad);
