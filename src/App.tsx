@@ -88,6 +88,7 @@ import { whyNoDrive } from './assembly/state';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
+import { HoodHud } from './engineBay/HoodHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail, policeBlock } from './police/jail';
@@ -2304,6 +2305,13 @@ export function App() {
           isUsed={isCarUsed}
           getLiveCarPose={getLiveCarPose}
           editObjects={editObjects}
+        />
+        <HoodHud
+          active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          driving={drivingCar}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
         />
         <BarHud
           active={cameraMode === 'walkthrough' && !photoActive}

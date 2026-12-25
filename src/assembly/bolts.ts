@@ -1,25 +1,41 @@
 import * as THREE from 'three';
+import type { CarDamageRig } from '../components/objects/carDamageRig';
 import { enginePartSize } from '../engineBay/EngineBay';
+import type { EnginePart } from '../engineBay/parts';
 import { CATALOG, type SceneObject } from '../types';
 import { anchorOf } from './anchors';
+import { enginePose } from './enginePose';
 import { isEnginePart, PART_INFO, type CarPart } from './partList';
 
 export interface BoltSpot { at: THREE.Vector3; /** The way out */ out: THREE.Vector3 }
 
-/** Where the bolts of a part are, in car space. Roughly: they are drawn over everything */
-export function boltSpots(car: SceneObject, part: CarPart): BoltSpot[] {
+/** Round the edge of the part, as it sits in the engine (space of `rig.body`) */
+function engineBolts(car: SceneObject, part: EnginePart, rig: CarDamageRig | null): BoltSpot[] {
+  const pose = enginePose(car, part, rig);
+  const s = enginePartSize(car, part);
+  if (!pose || !s) return [];
+  const n = PART_INFO[part].bolts;
+  // Flat ones at the end of the engine are bolted on from there, the rest from above
+  const flat = s.z < Math.min(s.x, s.y) * 0.5;
+  return Array.from({ length: n }, (_, i) => {
+    const a = ((i + 0.5) / n) * Math.PI * 2;
+    const [u, v] = n === 1 ? [0, 0] : [Math.cos(a) * s.x * 0.36, Math.sin(a) * (flat ? s.y : s.z) * 0.36];
+    return {
+      at: (flat ? new THREE.Vector3(u, v, s.z / 2) : new THREE.Vector3(u, s.y / 2, v)).applyMatrix4(pose),
+      out: (flat ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0)).transformDirection(pose),
+    };
+  });
+}
+
+/** Where the bolts of a part are: in the space of `rig.body` for the engine, else of the car. Roughly: they are drawn over everything */
+export function boltSpots(car: SceneObject, part: CarPart, rig: CarDamageRig | null): BoltSpot[] {
+  if (isEnginePart(part)) return engineBolts(car, part, rig);
   const n = PART_INFO[part].bolts;
   const [x, y, z] = anchorOf(car.kind, part);
   const spots = (place: (i: number, angle: number) => [number, number, number], out: [number, number, number]): BoltSpot[] =>
     Array.from({ length: n }, (_, i) => ({ at: new THREE.Vector3(x, y, z).add(new THREE.Vector3(...place(i, ((i + 0.5) / n) * Math.PI * 2))), out: new THREE.Vector3(...out) }));
   const { width, length } = CATALOG[car.kind];
   const across = (i: number): number => (n > 1 ? i / (n - 1) - 0.5 : 0);
-  if (isEnginePart(part)) {
-    const s = enginePartSize(car, part) ?? new THREE.Vector3(0.3, 0.2, 0.3);
-    // Flat ones at the front of the engine are bolted on from the front, the rest from above
-    if (s.z < 0.12) return spots((_i, a) => (n === 1 ? [0, 0, s.z / 2] : [Math.cos(a) * s.x * 0.36, Math.sin(a) * s.y * 0.36, s.z / 2]), [0, 0, 1]);
-    return spots((_i, a) => (n === 1 ? [0, s.y / 2, 0] : [Math.cos(a) * s.x * 0.36, s.y / 2, Math.sin(a) * s.z * 0.38]), [0, 1, 0]);
-  }
   const side = Math.sign(x);
   if (part.startsWith('wheel')) return spots((_i, a) => [side * 0.09, Math.sin(a) * 0.057, Math.cos(a) * 0.057], [side, 0, 0]);
   switch (part) {

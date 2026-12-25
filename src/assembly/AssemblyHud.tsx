@@ -5,6 +5,7 @@ import { ENGINE_IN, isWreck } from '../barn/wreck';
 import { isInRound, useChameleonView } from '../chameleon/round';
 import { showCityNotice } from '../city/cityNotice';
 import { pay } from '../economy/wallet';
+import { useHoodOpen } from '../engineBay/hood';
 import { isOfferUp } from '../events/offerKey';
 import { CATALOG, type SceneObject } from '../types';
 import { getCarDamage, PartStatus, setCarDamageStatus } from '../utils/carDamage';
@@ -17,7 +18,7 @@ import { onPartChange, tellHeld, tellPart } from './net';
 import { PART_INFO, partAt, type CarPart } from './partList';
 import { PartsPanel } from './PartsPanel';
 import { playClank, playDone, playRatchet, playSlip, playTorque } from './sound';
-import { boltsOf, engineProgress, isOff, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
+import { boltsOf, engineProgress, isOff, lidOf, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
 import { getBench, noteDriven, samePart, setBench, useBench } from './store';
 import './assembly.css';
 
@@ -26,6 +27,13 @@ const SHAKE_SPEED = 3;
 /** Per second, for a part held by no bolt at all */
 const SHAKE_OFF = 0.08;
 const upper = (s: string): string => s[0].toUpperCase() + s.slice(1);
+/** Is this place on the floor under a parked car? */
+function isUnder(car: SceneObject, x: number, z: number): boolean {
+  const { category, width, length } = CATALOG[car.kind];
+  if (category !== 'car') return false;
+  const [dx, dz, sin, cos] = [x - car.x, z - car.z, Math.sin(car.rotationY), Math.cos(car.rotationY)];
+  return Math.abs(dx * cos - dz * sin) < width / 2 + 0.1 && Math.abs(dx * sin + dz * cos) < length / 2 + 0.1;
+}
 const cm = (v: number): number => Math.round(v * 100) / 100;
 
 interface Props {
@@ -52,6 +60,8 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   const bar = useRef<AimBarHandle>(null);
   /** Two bolts at once: said under the bar until the next one */
   const [perfect, setPerfect] = useState(false);
+  // What can be reached depends on it (state.ts)
+  useHoodOpen(bench.carId ?? '');
   const live = useRef(props);
   live.current = props;
 
@@ -72,7 +82,7 @@ export const AssemblyHud: React.FC<Props> = (props) => {
       setCarDamageStatus(carId, before.kind, status);
     }
     if (isWreck(before) && after.barn?.step === ENGINE_IN) { showCityNotice('Silnik złożony! Maska wraca na miejsce'); playDone(); }
-    else if (engineProgress(before) && !engineProgress(after)) { showCityNotice(isOff(after, 'hood') ? 'Silnik złożony! Jeszcze maska i można odpalać' : 'Silnik złożony!'); playDone(); }
+    else if (engineProgress(before) && !engineProgress(after)) { showCityNotice(isOff(after, lidOf(after)) ? `Silnik złożony! Jeszcze ${PART_INFO[lidOf(after)].name} i można odpalać` : 'Silnik złożony!'); playDone(); }
     return after;
   }, [editObjects]);
   const change = useCallback((carId: string, part: CarPart, bolts: number, x = 0, z = 0): void => {
@@ -89,7 +99,10 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     if (!had) return;
     const { x, z, fx, fz } = localPlayerPose;
     const flat = Math.hypot(fx, fz) || 1;
-    change(had.carId, had.part, -1, x + (fx / flat) * 0.9, z + (fz / flat) * 0.9);
+    const [ax, az] = [x + (fx / flat) * 0.9, z + (fz / flat) * 0.9];
+    // Facing the car it would end up under it: at our feet then
+    const under = live.current.objects.some((o) => isUnder(o, ax, az));
+    change(had.carId, had.part, -1, under ? x : ax, under ? z : az);
     setBench({ held: null });
     tellHeld(null, true);
     playClank();

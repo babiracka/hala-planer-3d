@@ -13,7 +13,9 @@ import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { ADDED_PIPE_RADIUS, exhaustTips } from '../../utils/exhaustTips';
 import { IBL_HOLDER } from '../../utils/lighting';
 import { SPRUNG_BODY_NAME } from '../../utils/sprungBody';
-import { buildDamageSplit, DamageSplit, DamageSplitSource, TailgateLimits } from '../../utils/carDamageParts';
+import { buildDamageSplit, DamageSplit, DamageSplitSource, isLidSkin, TailgateLimits } from '../../utils/carDamageParts';
+import { LidShape } from '../../engineBay/lid';
+import { enginePlace, isRearEngine } from '../../engineBay/places';
 import { CarDamageRig } from './carDamageRig';
 import { BodyScan } from '../../utils/bodyScan';
 import { BodyKitRig, getBodyKitMaterial } from './bodyKitRig';
@@ -772,7 +774,7 @@ function getOrBuildScan(template: CarModelTemplate, height: number): BodyScan {
 const damageSplitCache = new WeakMap<CarModelTemplate, DamageSplit>();
 
 /** Lazily split a template into detachable parts (first damage of any car of this kind) */
-function getOrBuildDamageSplit(template: CarModelTemplate): DamageSplit {
+function getOrBuildDamageSplit(template: CarModelTemplate, kind: ObjectKind): DamageSplit {
   let split = damageSplitCache.get(template);
   if (!split) {
     // Wheels stay on the unsprung root and never come off; paintIndex keeps the original
@@ -784,7 +786,14 @@ function getOrBuildDamageSplit(template: CarModelTemplate): DamageSplit {
     for (const p of template.staticParts) {
       if (!p.wheel) sources.push({ geometry: p.geometry, paintIndex: -1, material: p.material });
     }
-    split = buildDamageSplit(sources, template.tailgate, template.doorTop);
+    const place = enginePlace(kind);
+    let lid: LidShape | undefined;
+    if (place) {
+      const wheels = template.wheelZones.filter((w) => w.cz < 0 === isRearEngine(place));
+      const inner = Math.min(0.62, ...wheels.map((w) => Math.min(Math.abs(w.xMin), Math.abs(w.xMax)) - 0.05));
+      lid = new LidShape(place, inner, sources.filter((s) => isLidSkin(s.material, isRearEngine(place))).map((s) => s.geometry));
+    }
+    split = buildDamageSplit(sources, template.tailgate, template.doorTop, lid);
     damageSplitCache.set(template, split);
   }
   return split;
@@ -894,9 +903,10 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     shadowProxy.updateMatrix();
     sprung.add(shadowProxy);
 
-    const popups = template.popup && paintMats[0] ? new PopupLights(sprung, template.popup, paintMats[0]) : null;
+    const engineAt = enginePlace(kind);
+    const popups = template.popup && paintMats[0] ? new PopupLights(sprung, template.popup, paintMats[0], Boolean(engineAt && !isRearEngine(engineAt))) : null;
 
-    const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template), paintMats);
+    const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template, kind), paintMats);
     // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
     const kitPaint = new THREE.MeshStandardMaterial();
     paintMats.push(kitPaint);

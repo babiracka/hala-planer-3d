@@ -11,8 +11,9 @@ import { isPositionInsideHalina } from '../utils/halina';
 import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { getWheelRig } from '../utils/wheelRig';
-import { anchorOf, PANELS, seatHole } from './anchors';
+import { PANELS, seatHole } from './anchors';
 import { bodyPartObject, drawnBox } from './bodyParts';
+import { partPoint } from './enginePose';
 import { Fitting } from './Fitting';
 import { holderOf } from './net';
 import { BODY_PARTS, isEnginePart, partAt, type CarPart } from './partList';
@@ -221,8 +222,10 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
 
     let aim: (PartRef & { floor: boolean }) | null = null;
     const local = new THREE.Vector3();
-    const pointOf = (car: SceneObject, part: CarPart): THREE.Vector3 =>
-      local.set(...anchorOf(car.kind, part)).applyMatrix4(carGroupRefs.current[car.id]!.matrixWorld);
+    const pointOf = (car: SceneObject, part: CarPart): THREE.Vector3 => {
+      const root = carGroupRefs.current[car.id]!;
+      return partPoint(car, part, root, isEnginePart(part) ? getCarDamageRig(root, performance.now()) : null, local);
+    };
     if (job) {
       aim = { carId: job.carId, part: job.part, floor: false };
       if (near?.id === job.carId) aimPoint.copy(pointOf(near, job.part));

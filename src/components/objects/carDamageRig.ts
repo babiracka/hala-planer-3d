@@ -6,6 +6,7 @@ import {
   DAMAGE_PART_IDS,
   PartStatus,
 } from '../../utils/carDamage';
+import type { LidShape } from '../../engineBay/lid';
 import type { DamageSplit, DamageSplitPiece } from '../../utils/carDamageParts';
 import { deformPositions, recomputeAffectedNormals } from '../../utils/carDeform';
 import { getDebrisContainer, removeDebris, removeDebrisOf, spawnDebris } from '../../utils/carDebris';
@@ -56,8 +57,6 @@ interface DeformBuffers {
 
 /** Shown state of a part that has been unbolted, next to PartStatus */
 const UNBOLTED = 3;
-const HOOD = DAMAGE_PART_IDS.indexOf('hood');
-const HOOD_BIT = 1 << HOOD;
 
 const isSeatPiece = (piece: DamageSplitPiece): boolean => piece.paintIndex < 0 && !piece.behind && !!piece.material && !piece.material.transparent;
 /** Triangles inside and outside of the holes */
@@ -382,6 +381,52 @@ export class CarDamageRig {
     m.pivot.position.copy(m.restPos).sub(door.restPos).applyEuler(door.pivot.rotation).add(door.restPos);
   }
 
+  /** The opening the engine is looked at through; null for cars without one. Builds the split on the first call */
+  lid(): LidShape | null {
+    return this.getSplit().lid ?? null;
+  }
+
+  /** Where the sprung body is drawn: the engine goes with it */
+  get body(): THREE.Object3D {
+    return this.bodyParent;
+  }
+
+  /** The engine stands where the plain block behind the panels would be */
+  private bayShown = false;
+  showBay(on: boolean): void {
+    if (this.bayShown === on) return;
+    this.bayShown = on;
+    if (this.lastState) this.updateBehind(this.lastState);
+  }
+
+  /** Open the bonnet or the engine lid (rad, 0 = shut and the car as its damage has it). One that came off stays off */
+  swingLid(state: CarDamageState, nowSec: number, angle: number): void {
+    const lid = this.lid();
+    const index = DAMAGE_PART_IDS.indexOf(lid?.rear ? 'trunk' : 'hood');
+    if (!lid || state.status[index] === PartStatus.Detached || this.removed & (1 << index)) return;
+    if (angle === 0) {
+      this.sync(state, nowSec);
+      const part = this.parts[index];
+      if (part?.shown === PartStatus.Hanging) this.restPose(part, true);
+      return;
+    }
+    if (this.parts[index]?.shown !== PartStatus.Hanging || !this.rigGroup?.parent) {
+      const status = state.status.slice();
+      status[index] = PartStatus.Hanging;
+      this.sync({ ...state, status }, nowSec);
+    }
+    this.parts[index]?.pivot.rotation.set(lid.rear ? angle : -angle, 0, 0);
+  }
+
+  private lastState: CarDamageState | null = null;
+  private updateBehind(state: CarDamageState): void {
+    const end = this.bayShown ? DAMAGE_PART_IDS.indexOf(this.lid()?.rear ? 'trunk' : 'hood') : -1;
+    for (const { mesh, piece } of this.pieceMeshes) {
+      if (piece.inBay) mesh.visible = !this.bayShown;
+      if (piece.behind) mesh.visible = !piece.behind.includes(end) && piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
+    }
+  }
+
   private syncBody(state: CarDamageState, nowSec: number): void {
     const firstSync = this.syncedVersion === -1;
     this.syncedVersion = state.version;
@@ -431,10 +476,8 @@ export class CarDamageRig {
       }
       part.shown = want;
     }
-    for (const { mesh, piece } of this.pieceMeshes) {
-      // With the bonnet unbolted the engine stands there instead of the plain block
-      if (piece.behind) mesh.visible = !(this.removed & HOOD_BIT && piece.behind.includes(HOOD)) && piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
-    }
+    this.lastState = state;
+    this.updateBehind(state);
     if (state.dentCount === 0) this.releaseDeform();
     else if (dentsDue) this.applyDents(state, true);
     requestShadowMapUpdate(1);

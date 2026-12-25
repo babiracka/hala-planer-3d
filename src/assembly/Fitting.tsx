@@ -4,15 +4,19 @@ import * as THREE from 'three';
 import { getCarDamageRig } from '../components/objects/carDamageRig';
 import { EnginePartModel } from '../engineBay/EngineBay';
 import type { SceneObject } from '../types';
-import { anchorOf } from './anchors';
 import { boltSpots, type BoltSpot } from './bolts';
 import { bodyPartInCar } from './bodyParts';
+import { enginePose } from './enginePose';
 import { isEnginePart, type CarPart } from './partList';
 import { boltsOf, whyNotFit } from './state';
 import { useBench } from './store';
 
 type CarGroups = React.MutableRefObject<Record<string, THREE.Group | null>>;
 
+const rigOf = (cars: CarGroups, car: SceneObject) => {
+  const group = cars.current[car.id];
+  return group ? getCarDamageRig(group, performance.now()) : null;
+};
 const ghost = (color: string): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, toneMapped: false });
 const FITS = ghost('#22c55e');
 const BLOCKED = ghost('#ef4444');
@@ -21,6 +25,7 @@ const BLOCKED = ghost('#ef4444');
 const Ghost: React.FC<{ car: SceneObject; part: CarPart; cars: CarGroups }> = ({ car, part, cars }) => {
   const root = useRef<THREE.Group>(null);
   const material = whyNotFit(car, part) ? BLOCKED : FITS;
+  const pose = isEnginePart(part) ? enginePose(car, part, rigOf(cars, car)) : null;
   useEffect(() => {
     if (isEnginePart(part)) return;
     const g = root.current!;
@@ -43,7 +48,7 @@ const Ghost: React.FC<{ car: SceneObject; part: CarPart; cars: CarGroups }> = ({
   });
   return (
     <group ref={root}>
-      {isEnginePart(part) && <group position={anchorOf(car.kind, part)}><EnginePartModel car={car} part={part} /></group>}
+      {isEnginePart(part) && pose && <group matrix={pose} matrixAutoUpdate={false}><EnginePartModel car={car} part={part} /></group>}
     </group>
   );
 };
@@ -90,8 +95,8 @@ const Bolt: React.FC<{ spot: BoltSpot; tight: boolean; now: boolean; dir: 1 | -1
 };
 
 /** The bolts of the part we work on, the next one in orange with the spanner on it */
-const Bolts: React.FC<{ car: SceneObject; part: CarPart; dir: 1 | -1 }> = ({ car, part, dir }) => {
-  const spots = useMemo(() => boltSpots(car, part), [car, part]);
+const Bolts: React.FC<{ car: SceneObject; part: CarPart; dir: 1 | -1; cars: CarGroups }> = ({ car, part, dir, cars }) => {
+  const spots = useMemo(() => boltSpots(car, part, rigOf(cars, car)), [car, part, cars]);
   const done = boltsOf(car, part);
   const next = dir > 0 ? done : done - 1;
   return <>{spots.map((spot, i) => <Bolt key={i} spot={spot} tight={i < done} now={i === next} dir={dir} turns={done} />)}</>;
@@ -108,13 +113,16 @@ export const Fitting: React.FC<{ objects: SceneObject[]; cars: CarGroups }> = ({
     const group = carId ? cars.current[carId] : null;
     const g = root.current;
     if (!g || !group) return;
-    g.matrix.copy(group.matrixWorld);
+    // The engine moves with the sprung body
+    const part = job?.part ?? placed?.part;
+    const body = part && isEnginePart(part) ? getCarDamageRig(group, performance.now())?.body : null;
+    g.matrix.copy((body ?? group).matrixWorld);
     g.matrixWorldNeedsUpdate = true;
   });
   if (!car) return null;
   return (
     <group ref={root} matrixAutoUpdate={false}>
-      {job ? <Bolts key={job.part} car={car} part={job.part} dir={job.dir} /> : placed && <Ghost key={placed.part} car={car} part={placed.part} cars={cars} />}
+      {job ? <Bolts key={job.part} car={car} part={job.part} dir={job.dir} cars={cars} /> : placed && <Ghost key={placed.part} car={car} part={placed.part} cars={cars} />}
     </group>
   );
 };

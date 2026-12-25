@@ -1,5 +1,7 @@
 import { ENGINE_IN, isWreck } from '../barn/wreck';
+import { isHoodOpen } from '../engineBay/hood';
 import { ENGINE_PARTS, partsOf, type EnginePart } from '../engineBay/parts';
+import { enginePlace, isRearEngine } from '../engineBay/places';
 import { isKartKind, type SceneObject } from '../types';
 import { getCarSeats } from '../utils/carSeats';
 import { BODY_PARTS, isEnginePart, numberOf, PART_INFO, partAt, type BodyPart, type CarPart, type PartState } from './partList';
@@ -25,10 +27,12 @@ export function workParts(car: SceneObject): CarPart[] {
 export const canBeTakenApart = (car: SceneObject): boolean => !isKartKind(car.kind) && (!isWreck(car) || (isEngineStage(car) && !!car.parts));
 
 const NONE: ReadonlySet<EnginePart> = new Set();
+const ALL: ReadonlySet<EnginePart> = new Set(ENGINE_PARTS);
 /** For EngineBay. The same set as long as the car does not change */
 const missing = new WeakMap<object, ReadonlySet<EnginePart>>();
 export function missingEngine(car: SceneObject): ReadonlySet<EnginePart> {
-  if (!car.parts) return NONE;
+  // A wreck has no engine at all until it is delivered
+  if (!car.parts) return hasNoEngine(car) ? ALL : NONE;
   let set = missing.get(car.parts);
   if (!set) {
     set = new Set(car.parts.flatMap(([n, bolts]) => (bolts === -1 && ENGINE_PARTS[n] ? [ENGINE_PARTS[n]] : [])));
@@ -36,24 +40,39 @@ export function missingEngine(car: SceneObject): ReadonlySet<EnginePart> {
   }
   return set;
 }
-export const isHoodOff = (car: SceneObject): boolean => isOff(car, 'hood') || (!!car.barn && car.barn.step < ENGINE_IN);
+const hasNoEngine = (car: SceneObject): boolean => !!car.barn && car.barn.step < ENGINE_IN;
+/** What is over the engine: the bonnet, or the lid at the back */
+export const lidOf = (car: SceneObject): 'hood' | 'trunk' => {
+  const place = enginePlace(car.kind);
+  return place && isRearEngine(place) ? 'trunk' : 'hood';
+};
+export const isLidOff = (car: SceneObject): boolean => isOff(car, lidOf(car)) || hasNoEngine(car);
+const lidInTheWay = (car: SceneObject, part: CarPart): string | null =>
+  isEnginePart(part) && !isLidOff(car) && !isHoodOpen(car.id) ? `Najpierw otwórz ${PART_INFO[lidOf(car)].what} (Y)` : null;
+/** What has to be on before `part`. An engine without one of these (a Wankel has no head) needs what that one stands on */
+function needsOf(has: readonly CarPart[], part: CarPart): CarPart[] {
+  return (PART_INFO[part].needs ?? []).flatMap((p) => (has.includes(p) ? [p] : needsOf(has, p))).filter((p, i, all) => all.indexOf(p) === i);
+}
 
 /** Why this part cannot be put on now, or null */
 export function whyNotFit(car: SceneObject, part: CarPart): string | null {
-  if (isEnginePart(part) && !isHoodOff(car)) return 'Najpierw zdejmij maskę';
+  const shut = lidInTheWay(car, part);
+  if (shut) return shut;
   const has = partsOf(car) as readonly CarPart[];
-  const first = PART_INFO[part].needs?.filter((p) => has.includes(p) && isOff(car, p)) ?? [];
+  const first = needsOf(has, part).filter((p) => isOff(car, p));
   if (first.length) return `Najpierw: ${first.map((p) => PART_INFO[p].name).join(', ')}`;
-  if (part === 'hood') {
+  if (part === lidOf(car)) {
     const left = partsOf(car).filter((p) => stateOf(car, p));
-    if (left.length) return `Pod maską jeszcze: ${left.map((p) => PART_INFO[p].name).join(', ')}`;
+    if (left.length) return `Najpierw silnik. Zostało: ${left.map((p) => PART_INFO[p].name).join(', ')}`;
   }
   return null;
 }
 /** Why it cannot come off, or null. `falling`: nobody takes it off, it has worked loose */
 export function whyNotTake(car: SceneObject, part: CarPart, falling = false): string | null {
-  if (!falling && isEnginePart(part) && !isHoodOff(car)) return 'Najpierw zdejmij maskę';
-  const on = (partsOf(car) as readonly CarPart[]).filter((p) => PART_INFO[p].needs?.includes(part) && !isOff(car, p));
+  const shut = falling ? null : lidInTheWay(car, part);
+  if (shut) return shut;
+  const has = partsOf(car) as readonly CarPart[];
+  const on = has.filter((p) => !isOff(car, p) && needsOf(has, p).includes(part));
   return on.length ? `Najpierw zdejmij: ${on.map((p) => PART_INFO[p].name).join(', ')}` : null;
 }
 
