@@ -53,16 +53,15 @@ gracza i działa dalej, gdy jego twórca wyjdzie.
 
 Po restarcie VPS-a serwer wstaje sam.
 
-## Co ustawić na Vercelu
+## Adres serwera w grze
 
-1. Project → Settings → Environment Variables → dodaj:
-   - nazwa: `VITE_ROOM_SERVER_URL`
-   - wartość: `wss://pokoje.twojadomena.pl`
-   - środowisko: tylko **Production**
-2. Deployments → ostatnie wdrożenie z `main` → **Redeploy**. Zmienna działa dopiero w nowym buildzie.
-3. Stwórz pokój w grze. Na dole panelu powinno być „pokój na serwerze”.
+Zbudowana gra łączy się z adresem `OUR_SERVER` w `src/utils/roomServer.ts`. Po przeniesieniu serwera wpisz tam nowy
+(`wss://pokoje.twojadomena.pl`) i wypchnij na `main`.
 
-Żeby wyłączyć serwer w grze, usuń zmienną i zrób Redeploy.
+Zmienna `VITE_ROOM_SERVER_URL` na Vercelu ma pierwszeństwo przed tym adresem. Jeśli jest ustawiona, zmień ją albo usuń
+i zrób Redeploy. Ustawiona na pusty tekst wyłącza serwer, ale wtedy gra działa bez logowania i jest otwarta dla każdego.
+
+Stwórz pokój w grze. Na dole panelu powinno być „pokój na serwerze”.
 
 ## Na co dzień
 

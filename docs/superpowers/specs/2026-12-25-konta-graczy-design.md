@@ -11,7 +11,7 @@ projekt usypia, a i tak będzie VPS) oraz funkcje Vercela (osobna baza i drugi z
 - Gra dalej zapisuje w `localStorage`. `src/account/account.ts` wysyła zmienione wpisy na serwer i przywraca je przed
   startem gry. Ustawienia grafiki, dźwięku i kierownicy zostają na komputerze.
 - Nowe konto przejmuje postępy z przeglądarki. Zapisuje tylko przeglądarka, w której konto otwarto ostatnio.
-- Bez `VITE_ROOM_SERVER_URL` nie ma logowania. Dlatego zmianę wdraża się dopiero z działającym serwerem.
+- Adres serwera jest w `src/utils/roomServer.ts`, a `VITE_ROOM_SERVER_URL` może go zmienić. Bez serwera nie ma logowania.
 
 ## Poza zakresem
 Logowanie przez Google i Discord, e-mail, blokada oszukiwania (zapis konta pochodzi z przeglądarki gracza),
