@@ -24,6 +24,7 @@ export const INTERACT = {
   deposit: 40,
   tram: 35,
   travel: 30,
+  sight: 25,
   ghost: 20,
 } as const;
 
