@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { LandmarkId } from '../city/landmarks/model';
-import { ARENA, milenijnyAt, OLYMPIC, SEDESOWCE, TRZON } from '../city/landmarks/plans';
+import { ARENA, milenijnyAt, OLYMPIC, SEDESOWCE, TRZON, ZWIERZYNIECKI } from '../city/landmarks/plans';
 import { REDZIN } from '../city/landmarks/redzinPlan';
 import type { GpsGoal } from '../gps/navigation';
 
@@ -46,6 +46,16 @@ export const SIGHTS: readonly Sight[] = [
   { id: 'nationalMuseum', name: 'Muzeum Narodowe', x: -8934, z: 1994, r: 54, h: 34, fact: 'Zbudowano je w latach 80. XIX wieku dla urzędników. Dziś fasadę porasta gęste pnącze.' },
   { id: 'panorama', name: 'Panorama Racławicka', x: -8846, z: 2208, r: 48, h: 20, cut: 62, fact: 'W rotundzie wisi obraz długi na 114 metrów. Powstał we Lwowie na setną rocznicę bitwy.' },
   { id: 'milenijny', name: 'Most Milenijny', x: MILENIJNY_MID[0], z: MILENIJNY_MID[1], r: 100, h: 50, cut: 175, fact: 'Otwarty w 2004 roku. Cztery pylony po 50 metrów trzymają przęsło długie na 153 metry.' },
+  { id: 'michal', name: 'Kościół św. Michała Archanioła', x: -10053, z: 1820, r: 40, h: 83, fact: 'Wieże są nierówne, bo jedna runęła w czasie budowy w 1868 roku. Odbudowano ją niższą.' },
+  { id: 'wojciech', name: 'Kościół św. Wojciecha', x: -8735, z: 2564, r: 40, h: 59, fact: 'Dominikanie są tu od 1226 roku. W barokowej kaplicy leży błogosławiony Czesław, patron miasta.' },
+  { id: 'wojewodzki', name: 'Urząd Wojewódzki', x: -8852, z: 1838, r: 96, h: 23, fact: 'Gmach wygięty w łuk stoi tuż nad Odrą. W środku ma trzy dziedzińce.' },
+  { id: 'swiebodzki', name: 'Dworzec Świebodzki', x: -8505, z: 3955, r: 72, h: 18, fact: 'Nazwa wzięła się od Świebodzic, do których prowadziła linia. Ostatnie pociągi pasażerskie odjechały w 1991 roku.' },
+  { id: 'nadodrze', name: 'Dworzec Nadodrze', x: -10505, z: 3131, r: 50, h: 22, fact: 'Otwarty w 1868 roku dla Kolei Prawego Brzegu Odry. Pociągi zatrzymują się tu do dziś.' },
+  { id: 'poczta', name: 'Poczta Główna', x: -8600, z: 2224, r: 72, h: 43, fact: 'Jeden z pierwszych wrocławskich wieżowców, z końca lat 20. W środku działa Muzeum Poczty i Telekomunikacji.' },
+  { id: 'grobla', name: 'Wieża ciśnień Na Grobli', x: -8266.8, z: 1249.6, r: 24, h: 43, fact: 'Działała od 1871 roku. Wodę do zbiorników tłoczyły maszyny parowe ustawione w tym samym budynku.' },
+  { id: 'kredka', name: 'Kredka i Ołówek', x: -9387, z: 617, r: 50, h: 85, fact: 'Akademiki Uniwersytetu Wrocławskiego. Kredka ma 25 kondygnacji, a Ołówek 20.' },
+  { id: 'zwierzyniecki', name: 'Most Zwierzyniecki', x: (ZWIERZYNIECKI.from[0] + ZWIERZYNIECKI.to[0]) / 2, z: (ZWIERZYNIECKI.from[1] + ZWIERZYNIECKI.to[1]) / 2, r: 36, h: 13, fact: 'Stoi od 1897 roku i prowadzi do zoo. Wjazdów pilnują cztery obeliski z czerwonego piaskowca.' },
+  { id: 'afrykarium', name: 'Afrykarium', x: -8308, z: 28, r: 88, h: 15, fact: 'Otwarte w 2014 roku. W akwariach jest około 15 milionów litrów wody, a rekiny pływają nad głowami.' },
 ];
 /** Offered from this far outside of `r` */
 const REACH = 50;
