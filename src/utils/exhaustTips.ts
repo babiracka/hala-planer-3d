@@ -28,7 +28,7 @@ const EXHAUST_TIPS: Partial<Record<ObjectKind, readonly ExhaustTip[]>> = {
   mazda_rx7_fc: [[0.497, 0.235, -2.147], [-0.497, 0.235, -2.147]],
   nissan_300zx: [[0.548, 0.25, -2.129], [0.458, 0.25, -2.129], [-0.458, 0.25, -2.129], [-0.548, 0.25, -2.129]],
   mazda_929_hb: [[0.5, 0.27, -2.257]],
-  lexus_is200: [[-0.476, 0.254, -2.2]],
+  lexus_is200: [[-0.534, 0.207, -2.224]],
   honda_nsx: [[0.546, 0.247, -2.119], [-0.546, 0.247, -2.119]],
   // Comes out on the side, behind the left rear wheel
   trabant: [[0.703, 0.253, -1.369, 1.01]],

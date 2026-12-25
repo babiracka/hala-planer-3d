@@ -24,9 +24,11 @@ export interface BodyKitFields {
   spoilerFinish: number;
   fenders: number;
   fendersFinish: number;
+  trim: number;
+  trimFinish: number;
 }
 
-export type KitPartId = 'frontLip' | 'rearLip' | 'sideSkirts' | 'hoodScoop' | 'wing' | 'spoiler' | 'fenders';
+export type KitPartId = 'frontLip' | 'rearLip' | 'sideSkirts' | 'hoodScoop' | 'wing' | 'spoiler' | 'fenders' | 'trim';
 export type KitFinishKey = `${KitPartId}Finish`;
 export const kitFinishKey = (id: KitPartId): KitFinishKey => `${id}Finish`;
 
@@ -45,6 +47,8 @@ export const DEFAULT_BODY_KIT: Readonly<BodyKitFields> = Object.freeze({
   spoilerFinish: 0,
   fenders: 0,
   fendersFinish: 0,
+  trim: 0,
+  trimFinish: 0,
 });
 
 /** Order of the finish values (append only: saved as numbers) */
@@ -62,15 +66,41 @@ export interface KitVariant {
   frontDown: number;
   rearDown: number;
   drag: number;
-  /** Made for these cars only: hidden and not fitted on any other. Such variants close their list */
+  /** Made for these cars only: hidden and not fitted on any other */
   only?: readonly ObjectKind[];
+  /** Copy of a real aftermarket part: name of its shape in shopKitGeometry.ts */
+  shape?: ShopShape;
+  /** Fenders: how far they stand out over the tyre, [front, rear] (m); 0 = that axle stays factory */
+  swell?: readonly [number, number];
 }
+
+/** Shapes built in shopKitGeometry.ts */
+export type ShopShape =
+  | 'deuce' | 'rsActive' | 'destroy' | 'vary' | 'reGt' | 'bome'
+  | 'rb' | 'gv' | 'ap1' | 'mazdaspeed' | 'spats' | 'trd' | 'sportcross' | 'greddy' | 'is200' | 'vertex' | 'tte'
+  | 'canards' | 'plus20' | 'plus30' | 'arches' | 'vents' | 'rPack' | 'type2' | 'type3' | 'kgWorks' | 'custom'
+  | 'power1' | 'power2' | 'tailPanel' | 'eyelids';
 
 /** First variant of the bumpers and skirts that is a whole drift panel instead of a lip */
 export const DRIFT_VARIANT = 4;
 /** First variant made for the Mazda MX-5 NB only */
 export const NB_VARIANT = 6;
 const NB: readonly ObjectKind[] = ['mazda_mx5_nb'];
+const NA: readonly ObjectKind[] = ['mazda_mx5_na_stock'];
+const NA_NB: readonly ObjectKind[] = [...NA, ...NB];
+const IS200: readonly ObjectKind[] = ['lexus_is200'];
+
+/** A real part: [front, rear] downforce in 1e-5 */
+const shop = (
+  shape: ShopShape,
+  label: string,
+  hint: string,
+  price: number,
+  only: readonly ObjectKind[] | undefined,
+  [front, rear]: readonly [number, number],
+  drag: number,
+  more: Pick<KitVariant, 'swell'> = {}
+): KitVariant => ({ label, hint, price, frontDown: front * 1e-5, rearDown: rear * 1e-5, drag, only, shape, ...more });
 
 export interface KitPartDef {
   id: KitPartId;
@@ -95,6 +125,21 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Drift zderzak', hint: 'Cały, trzy proste wloty', price: 2400, frontDown: 4e-5, rearDown: 0, drag: 0.02 },
       { label: 'Tupperware large', hint: 'Fabryczna dokładka z NB2', price: 950, frontDown: 2e-5, rearDown: 0, drag: 0.005, only: NB },
       { label: 'Garage Vary', hint: 'Cały, szeroki wlot, wywinięty dół', price: 2800, frontDown: 4.5e-5, rearDown: 0, drag: 0.02, only: NB },
+      shop('deuce', 'KBD Deuce', 'Cały, trzy kanciaste wloty', 3600, NA, [4, 0], 0.02),
+      shop('rsActive', 'RS Active', 'Cały, uśmiech i głębokie kieszenie', 3900, NA, [4, 0], 0.02),
+      shop('destroy', 'Destroy or Die', 'Cały, obły, wąski wlot', 2100, NA, [3, 0], 0.015),
+      shop('vary', 'Garage Vary T-N', 'Cały, szeroki wlot, zadarte rogi', 3300, NA, [4.5, 0], 0.02),
+      shop('rb', 'ByBa RB', 'Głęboka dokładka, ostre rogi', 1150, NA, [3.5, 0], 0.015),
+      shop('gv', 'ByBa GV', 'Płaska dokładka z krawędzią', 800, NA_NB, [2.5, 0], 0.005),
+      shop('reGt', 'CarbonMiata RE-GT', 'Cały, wielki wlot i kanały', 2800, NB, [6, 0], 0.03),
+      shop('bome', 'BOME', 'Cały, owalny wlot, wloty łezki', 2600, NB, [4, 0], 0.02),
+      shop('ap1', 'ByBa AP1', 'Dokładka, niska na rogach', 1080, NB, [2.5, 0], 0.01),
+      shop('mazdaspeed', 'ByBa Mazdaspeed', 'Gładka dokładka pod zderzak', 1270, NB, [2, 0], 0.005),
+      shop('trd', 'ByBa TRD', 'Wysoka dokładka Elegance Sport', 999, IS200, [2.5, 0], 0.01),
+      shop('sportcross', 'ByBa Sportcross', 'Cienka dokładka', 1000, IS200, [2, 0], 0.005),
+      shop('greddy', 'ByBa Greddy', 'Dokładka z wycięciem środkiem', 990, IS200, [2.5, 0], 0.01),
+      shop('is200', 'ByBa zderzak', 'Cały, szeroki wlot, dwa boczne', 1600, IS200, [4, 0], 0.02),
+      shop('canards', 'ByBa canardy', 'Lotki na rogi, pasują wszędzie', 670, undefined, [2, 0], 0.015),
     ],
   },
   {
@@ -108,6 +153,15 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Drift dokładka', hint: 'Pas pod seryjny zderzak', price: 850, frontDown: 0, rearDown: 1e-5, drag: 0.005 },
       { label: 'Drift zderzak', hint: 'Cały, wycięcie na wydech', price: 2300, frontDown: 0, rearDown: 2e-5, drag: 0.01 },
       { label: 'Garage Vary', hint: 'Cały, wysokie wycięcie i żebra', price: 2700, frontDown: 0, rearDown: 2.5e-5, drag: 0.01, only: NB },
+      shop('deuce', 'KBD Deuce', 'Cały, szeroki dół, wycięcie na wydech', 3400, NA, [0, 2], 0.01),
+      shop('destroy', 'Destroy or Die', 'Cały, obły, wycięcie na wydech', 2000, NA, [0, 1.5], 0.01),
+      shop('vary', 'Garage Vary T-N', 'Cały, otwarty środek, zadarte rogi', 3200, NA, [0, 2.5], 0.01),
+      shop('spats', 'ByBa narożniki', 'Dwie dokładki za kołami', 570, NA, [0, 0.5], 0),
+      shop('bome', 'BOME narożniki', 'Dwie wysokie dokładki za kołami', 750, NB, [0, 0.7], 0.005),
+      shop('ap1', 'ByBa AP1 narożniki', 'Długie dokładki za kołami', 700, NB, [0, 0.7], 0.005),
+      shop('trd', 'ByBa TRD', 'Wysoka dokładka Elegance Sport', 1000, IS200, [0, 1], 0.005),
+      shop('vertex', 'ByBa Vertex', 'Prosty pas, łuk na wydech', 990, IS200, [0, 1], 0.005),
+      shop('tte', 'ByBa TTE', 'Niska dokładka z przetłoczeniem', 850, IS200, [0, 0.7], 0.005),
     ],
   },
   {
@@ -123,6 +177,16 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Tupperware small', hint: 'Fabryczne z NB1, małe chlapacze', price: 700, frontDown: 0, rearDown: 0, drag: 0, only: NB },
       { label: 'Tupperware large', hint: 'Fabryczne z NB2, wysokie z tyłu', price: 1100, frontDown: 5e-6, rearDown: 5e-6, drag: 0.005, only: NB },
       { label: 'Garage Vary', hint: 'Wywinięta krawędź, zadarte końce', price: 1700, frontDown: 1e-5, rearDown: 1e-5, drag: 0.01, only: NB },
+      shop('deuce', 'KBD Deuce', 'Szerokie, pochylone na zewnątrz', 2200, NA, [1, 1], 0.01),
+      shop('destroy', 'Destroy or Die', 'Obłe, wysokie przy kołach', 2000, NA, [0.5, 0.5], 0.005),
+      shop('vary', 'Garage Vary T-N', 'Zadarta krawędź przed tylnym kołem', 1900, NA, [1, 1], 0.01),
+      shop('rb', 'ByBa RB', 'Płaska płyta pod próg', 555, NA, [1, 1], 0.005),
+      shop('gv', 'ByBa przedłużenia', 'Listwy zwężane do przodu', 650, NA_NB, [0.5, 0.5], 0),
+      shop('reGt', 'CarbonMiata RE-GT', 'Głębokie, podcięte z przodu', 1900, NB, [1, 1], 0.01),
+      shop('bome', 'BOME', 'Z kanałem przed tylnym kołem', 1500, NB, [1, 1], 0.01),
+      shop('ap1', 'ByBa AP1', 'Rosną ku tylnemu kołu', 1350, NB, [0.5, 1], 0.005),
+      shop('mazdaspeed', 'ByBa Mazdaspeed', 'Wysoka płetwa przed tylnym kołem', 1050, NB, [0.5, 1], 0.005),
+      shop('trd', 'ByBa TRD', 'Pełne, Elegance Sport', 1250, IS200, [0.5, 0.5], 0.005),
     ],
   },
   {
@@ -133,6 +197,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Rajdowy', hint: 'Jeden duży, środkiem', price: 700, frontDown: 0, rearDown: 0, drag: 0.01 },
       { label: 'Nozdrza', hint: 'Dwa niskie po bokach', price: 800, frontDown: 0, rearDown: 0, drag: 0.005 },
       { label: 'Cowl', hint: 'Odwrócony, otwarty do szyby', price: 900, frontDown: 0, rearDown: 0, drag: 0.01 },
+      shop('vents', 'ByBa z żaluzjami', 'Maska z sześcioma szczelinami', 2100, [...NA, ...IS200], [1, 0], 0.005),
+      shop('rsActive', 'RS Active', 'Maska z dwoma garbami', 2400, NA, [0, 0], 0.005),
     ],
   },
   {
@@ -143,6 +209,8 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'GT', hint: 'Jeden płat na wspornikach', price: 1900, frontDown: 0, rearDown: 5.5e-5, drag: 0.06 },
       { label: 'Łabędzia szyja', hint: 'Szersze, wsporniki od góry', price: 2900, frontDown: 0, rearDown: 7e-5, drag: 0.07 },
       { label: 'Dwupłatowe', hint: 'Najwięcej docisku i oporu', price: 3600, frontDown: 0, rearDown: 9e-5, drag: 0.11 },
+      shop('power1', 'ByBa 326 Power V1', 'Niskie, szerokie, opadające końce', 1550, undefined, [0, 5], 0.05),
+      shop('power2', 'ByBa 326 Power V2', 'Wyższe, płyty boczne', 1500, undefined, [0, 6], 0.065),
     ],
   },
   {
@@ -153,6 +221,12 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       { label: 'Ducktail', hint: 'Zadarta krawędź', price: 600, frontDown: 0, rearDown: 1.5e-5, drag: 0.01 },
       { label: 'Lotka na klapę', hint: 'Mały płat na nóżkach', price: 750, frontDown: 0, rearDown: 2e-5, drag: 0.015 },
       { label: 'Duży ducktail', hint: 'Wysoki i długi', price: 950, frontDown: 0, rearDown: 2.5e-5, drag: 0.03 },
+      shop('rPack', 'ByBa R Pack', 'Niski płat wzdłuż krawędzi', 970, NA, [0, 1.5], 0.01),
+      shop('rb', 'ByBa RB ducktail', 'Wysoki, na śrubach', 1050, NA, [0, 3], 0.035),
+      shop('type2', 'ByBa Type 2', 'Gładko przechodzi w klapę', 780, NA, [0, 1.2], 0.005),
+      shop('type3', 'ByBa Type 3', 'Ostry, otwór na trzecie światło', 780, NA, [0, 1.8], 0.015),
+      shop('kgWorks', 'ByBa KG Works', 'Płat nad klapą', 870, NA, [0, 2.2], 0.02),
+      shop('custom', 'ByBa ducktail', 'Zadarty, otwór na trzecie światło', 820, NB, [0, 2], 0.02),
     ],
   },
   {
@@ -162,13 +236,28 @@ export const KIT_PARTS: readonly KitPartDef[] = [
       none('Seryjne błotniki'),
       { label: 'Nitowane', hint: 'Poszerzenia na nitach', price: 1800, frontDown: 0, rearDown: 0, drag: 0.02 },
       { label: 'Gładkie', hint: 'Szersze, bez nitów', price: 2600, frontDown: 0, rearDown: 0, drag: 0.02 },
+      shop('vary', 'Garage Vary T-1', 'Gładkie, +60/70 mm, szczelina', 4600, NA, [0, 0], 0.025, { swell: [0.06, 0.07] }),
+      shop('rb', 'ByBa RB', 'Grube łuki na śrubach', 1100, NA, [0, 0], 0.03, { swell: [0.07, 0.08] }),
+      shop('plus30', 'ByBa +30 mm', 'Tylko tylne, gładkie', 1290, NA, [0, 0], 0.01, { swell: [0, 0.03] }),
+      shop('reGt', 'CarbonMiata RE-GT', 'Gładkie, +30/35 mm, szczelina', 3400, NB, [0, 0], 0.015, { swell: [0.03, 0.035] }),
+      shop('arches', 'ByBa 10 części', 'Wąskie łuki na śrubach', 1500, IS200, [0, 0], 0.02, { swell: [0.04, 0.04] }),
+      shop('plus20', 'ByBa +20 mm', 'Tylko przednie, gładkie', 1450, IS200, [0, 0], 0.005, { swell: [0.02, 0] }),
+    ],
+  },
+  {
+    id: 'trim',
+    label: 'Dodatki',
+    variants: [
+      none('Bez dodatków'),
+      shop('tailPanel', 'ByBa panel tylny', 'Gładki panel między lampami', 950, NA, [0, 0], 0),
+      shop('eyelids', 'ByBa brewki', 'Nakładki na reflektory', 300, IS200, [0, 0], 0),
     ],
   },
 ];
 
-/** Variants a car can wear. The numbers stay the same, because single-car variants close their list */
-export function kitVariantsFor(part: KitPartDef, kind: ObjectKind): readonly KitVariant[] {
-  return part.variants.filter((v) => !v.only || v.only.includes(kind));
+/** Numbers of the variants a car can wear */
+export function kitVariantsFor(part: KitPartDef, kind: ObjectKind): number[] {
+  return part.variants.flatMap((v, i) => (!v.only || v.only.includes(kind) ? [i] : []));
 }
 
 /** Variant really fitted: a part made for another car (its kind was changed, an edited save) counts as none */
@@ -483,18 +572,19 @@ export const BODY_KIT_MOUNTS: Partial<Record<ObjectKind, BodyKitMount>> = {
     exhaustX: 0.5,
     wing: { x: 0.46, y: 0.92, z: -1.98, height: 0.26, back: 0.12, span: 1.42 },
   },
+  // Over the lips and sills of the TTE kit the model wears; the tail is the edge of its boot spoiler
   lexus_is200: {
-    front: { y: 0.21, line: [[0, 2.205], [0.249, 2.2], [0.503, 2.164], [0.65, 2.105], [0.748, 2.03], [0.815, 1.878], [0.835, 1.76]] },
-    rear: { y: 0.27, line: [[0, -2.189], [0.25, -2.188], [0.499, -2.172], [0.647, -2.14], [0.743, -2.092], [0.813, -1.978], [0.819, -1.86]] },
-    sill: { y: 0.19, line: [[0.82, -0.863], [0.81, 0], [0.815, 1.023]] },
-    tail: [[0, 1.026, -2.08, 1.021], [0.2, 1.025, -2.08, 1.019], [0.4, 1.02, -2.065, 1.013], [0.55, 1.01, -2.045, 1.005], [0.62, 1.0, -2.035, 0.999]],
+    front: { y: 0.14, line: [[0, 2.245], [0.25, 2.23], [0.4, 2.209], [0.5, 2.19], [0.6, 2.161], [0.7, 2.097], [0.75, 2.049], [0.8, 1.96], [0.83, 1.857]] },
+    rear: { y: 0.205, line: [[0, -2.225], [0.25, -2.222], [0.4, -2.212], [0.5, -2.201], [0.6, -2.175], [0.65, -2.15], [0.7, -2.1], [0.75, -1.96], [0.8, -1.665]] },
+    sill: { y: 0.11, line: [[0.825, -0.75], [0.827, 0], [0.832, 0.6], [0.843, 1.0]] },
+    tail: [[0, 0.969, -2.2, 0.943], [0.2, 0.966, -2.18, 0.937], [0.4, 0.954, -2.16, 0.931], [0.55, 0.926, -2.1, 0.93], [0.62, 0.905, -2.06, 0.925]],
     tailDepth: 0.13,
     roof: false,
-    seamFront: [[0, 0.5]],
-    seamRear: [[0, 0.605]],
-    exhaustX: -0.48,
-    hood: { z0: 1.475, fit: [0.9315, -0.1461, -0.1264, -0.1302, 0.0384], z: 1.4, scoop: [0.22, 0.42, 0.07], nostrilX: 0.34 },
-    wing: { x: 0.42, y: 1.02, z: -1.95, height: 0.24, back: 0.1, span: 1.5 },
+    seamFront: [[0, 0.445]],
+    seamRear: [[0, 0.53]],
+    exhaustX: -0.534,
+    hood: { z0: 1.475, fit: [0.8187, -0.1882, -0.1136, -0.1392, -0.0784], z: 1.4, scoop: [0.22, 0.42, 0.07], nostrilX: 0.34 },
+    wing: { x: 0.42, y: 0.942, z: -1.98, height: 0.26, back: 0.12, span: 1.5 },
   },
   honda_nsx: {
     front: { y: 0.2, line: [[0, 2.124], [0.25, 2.11], [0.5, 2.077], [0.65, 2.01], [0.75, 1.913], [0.82, 1.716], [0.84, 1.6]] },

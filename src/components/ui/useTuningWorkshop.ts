@@ -58,6 +58,7 @@ const KIT_VIEW: Record<KitPartId, View> = {
   wing: 'rear',
   spoiler: 'rear',
   fenders: 'side',
+  trim: 'rear',
 };
 const STYLE_VIEW: Record<StyleChoiceKey, View> = {
   banner: 'front',

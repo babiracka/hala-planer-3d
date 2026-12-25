@@ -7,29 +7,29 @@ import { axis, band, circle, dome, edges, helm, pitched, scale, up } from './par
  * Three brick churches: St Mary Magdalene's with the Penitents' Bridge between its towers, St Mary's on the Sand under
  * one huge roof, and the Holy Cross with its needle of a spire. Outlines from OpenStreetMap.
  */
-const BRICK: Paint = { color: '#8d5a48', glow: '#2b1409' };
-const OLD: Paint = { color: '#744b3f', glow: '#241008' };
-const STONE: Paint = { color: '#c4ad8c', glow: '#33260f' };
-const TILE: Paint = { color: '#b4573a' };
-const COPPER: Paint = { color: '#82ad9f', glow: '#0c1a16' };
-const LEAD: Paint = { color: '#6d6a64' };
+export const BRICK: Paint = { color: '#8d5a48', glow: '#2b1409' };
+export const OLD: Paint = { color: '#744b3f', glow: '#241008' };
+export const STONE: Paint = { color: '#c4ad8c', glow: '#33260f' };
+export const TILE: Paint = { color: '#b4573a' };
+export const COPPER: Paint = { color: '#82ad9f', glow: '#0c1a16' };
+export const LEAD: Paint = { color: '#6d6a64' };
 const PLASTER: Paint = { color: '#e2dccd', glow: '#33291c' };
-const GLASS: Paint = { color: '#27313c', glow: '#ffbe6a', gloss: 0.5 };
-const GOLD: Paint = { color: '#d2ab48', glow: '#4a3510' };
+export const GLASS: Paint = { color: '#27313c', glow: '#ffbe6a', gloss: 0.5 };
+export const GOLD: Paint = { color: '#d2ab48', glow: '#4a3510' };
 
-type Quad = readonly [P2, P2, P2, P2];
-type Look = Omit<Openings, 'glass'>;
-type Wall = (a: P2, b: P2, y0: number, y1: number, o?: Look, paint?: Paint) => void;
-const long = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export type Quad = readonly [P2, P2, P2, P2];
+export type Look = Omit<Openings, 'glass'>;
+export type Wall = (a: P2, b: P2, y0: number, y1: number, o?: Look, paint?: Paint) => void;
+export const long = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** Walls with pointed windows, plain ones from afar; heights count from the ground of the church */
-const masonry = (k: Kit, g: number, far: boolean): Wall => (a, b, y0, y1, o, paint = BRICK) => {
+export const masonry = (k: Kit, g: number, far: boolean): Wall => (a, b, y0, y1, o, paint = BRICK) => {
   if (far || !o) { k.paint(paint); k.wall(a, b, g + y0, g + y1); return; }
   k.windows(a, b, g + y0, g + y1, paint, { glass: GLASS, frame: STONE, lit: 0.5, deep: 0.45, pointed: true, ...o, y0: g + o.y0, y1: g + o.y1 }, a[0]);
 };
 
 /** Buttress at `p` that stands out towards (dx, dz), with a sloping top */
-function prop(k: Kit, p: P2, dx: number, dz: number, y0: number, y1: number, deep = 1.7, wide = 1): void {
+export function prop(k: Kit, p: P2, dx: number, dz: number, y0: number, y1: number, deep = 1.7, wide = 1): void {
   const l = Math.hypot(dx, dz);
   const [ux, uz] = [dx / l, dz / l];
   k.paint(OLD); k.box(p[0] + ux * deep * 0.5, p[1] + uz * deep * 0.5, ux, uz, deep, wide, y0, y0 + (y1 - y0) * 0.6);
@@ -39,7 +39,7 @@ function prop(k: Kit, p: P2, dx: number, dz: number, y0: number, y1: number, dee
 }
 
 /** Square tower in stages: foot, top, foot and head of the windows, their width and spacing */
-function stages(k: Kit, g: number, r: readonly P2[], list: ReadonlyArray<readonly [number, number, number, number, number, number]>, wall: Wall, far: boolean): void {
+export function stages(k: Kit, g: number, r: readonly P2[], list: ReadonlyArray<readonly [number, number, number, number, number, number]>, wall: Wall, far: boolean): void {
   list.forEach(([y0, y1, w0, w1, w, bay], i) => {
     const s = scale(r, 1 - i * 0.015);
     for (const [a, b] of edges(s)) wall(a, b, y0, y1, { bay, max: Math.max(1, Math.round(long(a, b) / bay)), w, y0: w0, y1: w1, rise: w * 0.85, bars: [2, 3], deep: 0.6, lit: 0.25 }, i % 2 ? BRICK : OLD);
@@ -48,12 +48,12 @@ function stages(k: Kit, g: number, r: readonly P2[], list: ReadonlyArray<readonl
 }
 
 /** Corner piers of a tower */
-function corners(k: Kit, r: readonly P2[], y0: number, y1: number, d: number): void {
+export function corners(k: Kit, r: readonly P2[], y0: number, y1: number, d: number): void {
   for (const p of r) { k.paint(OLD, 0.95); k.box(p[0], p[1], r[1][0] - r[0][0], r[1][1] - r[0][1], d, d, y0, y1 - d); k.paint(STONE); k.column(p[0], p[1], d * 0.7, 0.1, y1 - d, y1, 4); }
 }
 
 /** Roofs of aisles lean on the nave: `half` is where they start, `y0` at their outer edge, `y1` at the nave */
-function lean(k: Kit, g: number, line: ReturnType<typeof axis>, half: number, r: readonly P2[], y0: number, y1: number, wall: Wall, o: Look, foot = -2): void {
+export function lean(k: Kit, g: number, line: ReturnType<typeof axis>, half: number, r: readonly P2[], y0: number, y1: number, wall: Wall, o: Look, foot = -2): void {
   const across = (p: P2) => Math.abs(line.of(p)[1]);
   const reach = Math.max(...r.map(across));
   const top = (x: number, z: number) => g + lerp(y1, y0, Math.min(1, Math.max(0, (across([x, z]) - half) / (reach - half))));

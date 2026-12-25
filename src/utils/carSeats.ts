@@ -78,8 +78,8 @@ const CARS: Partial<Record<ObjectKind, CarSeats>> = {
     rear: { x: [-0.32, 0.32], y: 0.51, z: -0.88, scale: 0.68, recline: 0.12 },
   },
   lexus_is200: {
-    driver: { hip: [0.36, 0.5, -0.15], scale: 0.81, recline: 0.1, wheel: [0.36, 0.86, 0.4] },
-    rear: { x: [-0.36, 0.36, 0], y: 0.55, z: -0.92, scale: 0.68, recline: 0.12 },
+    driver: { hip: [-0.352, 0.447, -0.139], scale: 0.79, recline: 0.12, wheel: [-0.352, 0.807, 0.411] },
+    rear: { x: [-0.36, 0.36, 0], y: 0.47, z: -0.92, scale: 0.68, recline: 0.12 },
   },
   // Two seats, the engine is right behind them
   honda_nsx: { driver: { hip: [0.337, 0.36, -0.12], scale: 0.72, recline: 0.24, wheel: [0.337, 0.699, 0.396] } },

@@ -10,6 +10,7 @@ import { isArrested } from '../../police/arrest';
 import { photo } from '../../photo/photoState';
 import { getGestureEye } from '../../utils/gestureView';
 import { isLocalKnockedDown } from '../../utils/playerKnockdown';
+import { getScooter } from '../../kukirin/scooting';
 import { landingDip, localMoves } from '../../utils/playerMoves';
 import { bendLeg } from './avatarMoves';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
@@ -267,7 +268,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     const root = rootRef.current;
     if (!root) return;
     // Knocked down or making a gesture: the whole body is shown from outside instead
-    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye() || isArrested() || isIntroOn() || isVisiting()) {
+    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye() || isArrested() || isIntroOn() || isVisiting() || getScooter()) {
       root.visible = false;
       if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;
