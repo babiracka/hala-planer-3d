@@ -1,4 +1,4 @@
-import { isFirstRun } from './intro/firstRun'; // first: the others write to localStorage as they load
+import { isIntroOwed } from './intro/introSeen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
@@ -1891,9 +1891,9 @@ export function App() {
   const opening = useIntroOn();
   /** A film is on: only the picture and its own words */
   const introOn = useVisiting() || opening;
-  // A new player who has not come for something else: a friend's room, layout or ghost
+  // Not for those who came for something else: a friend's room, layout or ghost
   useEffect(() => {
-    if (isFirstRun() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
+    if (isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
   }, [initial, initialRoomFromUrl]);
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
