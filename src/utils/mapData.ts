@@ -1,4 +1,5 @@
 import { WORLD_AREAS } from '../city/bounds';
+import { KRZYWA_PLATE } from '../city/krzywaSite';
 import { requestTripTo } from '../travel/regionTrip';
 import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
@@ -36,9 +37,10 @@ import {
   RACE_TRACK_ACCESS,
   RACE_TRACK_ACCESS_WIDTH,
   RACE_TRACK_LINES,
+  RACE_TRACK_ROAD_WIDTH,
+  RACE_TRACK_ROADS,
   RACE_TRACK_RUNWAY,
   TOR_KRZYWA_BUILDING,
-  TOR_KRZYWA_RONDO,
 } from './raceTrack';
 import {
   ESTATE_POLYGON,
@@ -114,13 +116,15 @@ function registerHalina(): void {
 }
 
 function registerTorKrzywa(): void {
+  const [x0, z0, x1, z1] = KRZYWA_PLATE;
   const b = TOR_KRZYWA_BUILDING;
   registerMapLayer({
     id: 'tor-krzywa',
     features: {
-      areas: [{ kind: 'runway', pts: RACE_TRACK_RUNWAY }],
+      areas: [{ kind: 'grass', pts: rect({ xMin: x0, xMax: x1, zMin: z0, zMax: z1 }) }, { kind: 'runway', pts: RACE_TRACK_RUNWAY }],
       lines: [
         { kind: 'road', width: RACE_TRACK_ACCESS_WIDTH, pts: RACE_TRACK_ACCESS },
+        ...RACE_TRACK_ROADS.map((pts): MapLine => ({ kind: 'road', width: RACE_TRACK_ROAD_WIDTH, pts })),
         ...RACE_TRACK_LINES.map((l): MapLine => ({ kind: 'track', width: l.width, pts: l.pts })),
       ],
       buildings: [
@@ -202,7 +206,6 @@ export function registerBuiltInMapLayers(): void {
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
-  registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
   registerMapPlace({ id: PARTYNICE.id, ...partyniceGoal(), icon: 'flag' });
   const [x, z] = lonLatToHall(17.0322, 51.1097);

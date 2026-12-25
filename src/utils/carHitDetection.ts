@@ -126,7 +126,7 @@ export function updateCarThreats(
     }
   }
   const b = bogdanRuntime;
-  if (b.bogdanId && (b.phase === 'driving_to_track' || b.phase === 'returning')) {
+  if (b.bogdanId && b.phase === 'driving_to_track') {
     const spec = CATALOG.bmw_f11_laweta;
     reportMeasured(b.bogdanId, spec.width, spec.length, b.bx, b.bz, b.bRotY, delta);
   }
