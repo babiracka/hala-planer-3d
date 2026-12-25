@@ -26,7 +26,7 @@ import { clock, OrderPanel } from './OrderPanel';
 import { racePrize } from './rewards';
 import { nearestScrapyard, scrapyardAt, scrapyardGoal } from './scrapyards';
 import { isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
-import { claimRace, deposit, earn, useWallet, zl } from './wallet';
+import { claimRace, deposit, earn, useWallet, withdraw, zl } from './wallet';
 import { offerWallet } from './walletPanel';
 import './money.css';
 
@@ -68,7 +68,7 @@ function useRacePrize(store: RaceStore, localPeerId: string | null): void {
 }
 
 const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onSteal, onSell }) => {
-  const { cash, bank, last } = useWallet();
+  const { cash, bank, withdrawal, last } = useWallet();
   const { count: converters, worth } = useConverters();
   const { round } = useRent();
   const pad = usePadHints();
@@ -106,6 +106,8 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
   const shut = round && Boolean(monthOf(round.month).fenceShut);
   const canSell = spot.price > 0 && !shut;
   const canGamble = spot.gamble !== null;
+  // On foot only: the slot machine stands beside the cash machine
+  const canWithdraw = spot.gamble?.kind === 'station' && withdrawal > 0;
   // Nobody comes for an order with another stolen car: that one is sold first
   // On a test drive the 3 gives the car back to the lot, wherever we are
   const testing = driving !== null && isTestCar(driving.id);
@@ -128,11 +130,12 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
       else if (e.code === 'Digit3' && canSell) sell.current();
       else if (e.code === 'Digit3' && canScrap) sellConverters();
       else if (e.code === 'Digit3' && canOrder) setChoosing(true);
+      else if (e.code === 'Digit1' && canWithdraw) withdraw();
       else if (e.code === 'Digit4' && spot.gamble) setPlaying(spot.gamble);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canDeposit, canSell, canScrap, canOrder, canGamble, spot.gamble]);
+  }, [canDeposit, canSell, canScrap, canOrder, canGamble, canWithdraw, spot.gamble]);
 
   const sells = canSell || canScrap || canOrder;
   const eSells = useInteract('sell', INTERACT.sell, sells ? () => (canSell ? sell.current() : canScrap ? sellConverters() : setChoosing(true)) : null);
@@ -184,7 +187,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
               <strong>Portfel</strong>
               <button type="button" onClick={() => setOpen(false)} aria-label="Zamknij portfel"><X size={16} /></button>
             </header>
-            <p>Gotówka przepada, gdy zatrzyma cię policja. Wpłać ją w bankomacie pod szyldem każdej stacji.</p>
+            <p>Gotówka przepada, gdy zatrzyma cię policja. Wpłać ją w bankomacie pod szyldem każdej stacji. Tam też wypłacisz gotówkę z banku, gdy podejdziesz pieszo.</p>
             <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej. Ma też zlecenia na konkretne auta, dużo lepiej płatne.</p>
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
             <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Każdy jest wart co innego. Masz: <strong>{converters} szt.{converters > 0 && ` za ${zl(worth)}`}</strong></p>
@@ -222,6 +225,11 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           {canDeposit && (
             <button type="button" onClick={act(deposit)}>
               <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}
+            </button>
+          )}
+          {canWithdraw && (
+            <button type="button" onClick={act(withdraw)}>
+              <Banknote size={16} /> Wypłać {zl(withdrawal)} {!pad && hint('1')}
             </button>
           )}
           {spot.gamble && (

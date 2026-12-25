@@ -8,6 +8,8 @@ import { useSyncExternalStore } from 'react';
 const KEY = 'planer_hali_portfel_v1';
 const START_BANK = 5000;
 const MAX = 1e9;
+/** One withdrawal from a cash machine, or what is left in the bank */
+const WITHDRAWAL = 500;
 /** Cars and races remembered */
 const KEPT = 200;
 
@@ -15,6 +17,8 @@ export interface Wallet {
   on: boolean;
   cash: number;
   bank: number;
+  /** What a cash machine gives out now. 0 in a rent round: what is won with it would count as earned there */
+  withdrawal: number;
   /** The last change, for the HUD; `seq` goes up with each */
   last: { seq: number; amount: number; text: string } | null;
 }
@@ -47,7 +51,8 @@ function read(): Saved {
 let saved = read();
 /** The rent round needs money, whatever this player has chosen */
 let forced = false;
-let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, last: null };
+const withdrawal = (): number => (forced ? 0 : Math.min(WITHDRAWAL, saved.bank));
+let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, withdrawal: withdrawal(), last: null };
 const listeners = new Set<() => void>();
 
 function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
@@ -56,7 +61,7 @@ function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
   edit(saved);
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* for this session only */ }
   const last = text ? { seq: (view.last?.seq ?? 0) + 1, amount, text } : view.last;
-  view = { on: forced || !saved.off, cash: saved.cash, bank: saved.bank, last };
+  view = { on: forced || !saved.off, cash: saved.cash, bank: saved.bank, withdrawal: withdrawal(), last };
   listeners.forEach((fn) => fn());
 }
 
@@ -111,7 +116,7 @@ export function pay(amount: number, text: string): boolean {
   return true;
 }
 
-/** A stake: cash only, the bank can't be gambled away. False = not enough, and nothing is taken. The casino tells the result */
+/** A stake: cash only, money in the bank has to be withdrawn first. False = not enough, and nothing is taken. The casino tells the result */
 export function stakeCash(amount: number): boolean {
   const sum = Math.round(amount);
   if (!view.on || sum <= 0 || view.cash < sum) return false;
@@ -163,6 +168,16 @@ export function deposit(): void {
   if (!view.on || sum <= 0) return;
   change((s) => { s.bank += s.cash; s.cash = 0; }, 0, `Wpłacono ${zl(sum)}`);
   tell('deposit', sum);
+}
+/** Out of the bank at a cash machine */
+export function withdraw(): void {
+  const sum = view.withdrawal;
+  if (!view.on || sum <= 0) return;
+  change((s) => {
+    const out = Math.min(sum, s.bank);
+    s.bank -= out;
+    s.cash += out;
+  }, 0, `Wypłacono ${zl(sum)}`);
 }
 
 export const paidTuning = (carId: string): number => saved.tuning.find(([id]) => id === carId)?.[1] ?? 0;

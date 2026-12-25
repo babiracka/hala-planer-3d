@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Banknote, X } from 'lucide-react';
-import { noteMoney, stakeCash, useWallet, winCash, zl } from '../economy/wallet';
+import { noteMoney, stakeCash, useWallet, winCash, withdraw, zl } from '../economy/wallet';
 import { useModalPanel } from '../economy/useModalPanel';
 import {
   betSum, blackjackPayout, colorOf, drawCard, handValue, isBlackjack, OUTSIDE, playDealer, roulettePayout, slotFactor, spinRoulette,
@@ -19,6 +19,8 @@ const calm = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce
 
 interface Table {
   cash: number;
+  /** What the cash machine beside the slot machine gives out, 0 = there is none */
+  withdrawal: number;
   chip: number;
   busy: boolean;
   /** Takes the stake; `ifLeft` is what the player gets when they leave before the end. False = not enough cash */
@@ -28,7 +30,7 @@ interface Table {
 
 /** Everything about money of one visit: a round that has begun is paid out even when the panel closes */
 function useTable(venue: Venue) {
-  const { cash } = useWallet();
+  const { cash, withdrawal } = useWallet();
   const [busy, setBusy] = useState(false);
   const round = useRef<{ staked: number; ifLeft: () => number } | null>(null);
   const balance = useRef(0);
@@ -58,7 +60,7 @@ function useTable(venue: Venue) {
     if (balance.current) noteMoney(balance.current, venue.kind === 'casino' ? venue.name : 'Automat na stacji');
     balance.current = 0;
   }, []);
-  return { cash, busy, stake, finish };
+  return { cash, withdrawal: venue.kind === 'station' ? withdrawal : 0, busy, stake, finish };
 }
 
 export const GamblePanel: React.FC<{ venue: Venue; onClose: () => void }> = ({ venue, onClose }) => {
@@ -104,7 +106,7 @@ const Result: React.FC<{ staked: number; paid: number | null; idle: string }> = 
   </p>
 );
 
-const Slots: React.FC<Table> = ({ cash, chip, busy, stake, finish }) => {
+const Slots: React.FC<Table> = ({ cash, withdrawal, chip, busy, stake, finish }) => {
   const [reels, setReels] = useState([0, 3, 4]);
   /** How many reels stand still */
   const [still, setStill] = useState(3);
@@ -138,6 +140,7 @@ const Slots: React.FC<Table> = ({ cash, chip, busy, stake, finish }) => {
       </div>
       <Result staked={last?.staked ?? 0} paid={last?.paid ?? null} idle={busy ? 'Kręci się…' : 'Trzy takie same płacą najwięcej'} />
       <button type="button" className="gamble-main" disabled={cash < chip && !busy} onClick={spin}>{cash < chip && !busy ? 'Za mało gotówki' : `Zakręć za ${zl(chip)}`}</button>
+      {cash < chip && !busy && withdrawal > 0 && <button type="button" className="gamble-side" onClick={withdraw}>Wypłać {zl(withdrawal)} z bankomatu</button>}
       <ul className="slots-pays" aria-label="Wypłaty">
         {[...SYMBOLS].reverse().map((s) => <li key={s.name}><span aria-label={`Trzy: ${s.name}`}>{s.icon.repeat(3)}</span> ×{s.three}</li>)}
         <li><span aria-label="Dwie opony">{SYMBOLS[0].icon.repeat(2)}</span> ×{TWO_TYRES}</li>
