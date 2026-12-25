@@ -66,7 +66,7 @@ export const OilStains: React.FC<Props> = React.memo(({ objects, drivingCarId, f
       const { length } = CATALOG[o.kind];
       const fx = fxRef.current;
       const remote = remoteCarStatesRef?.current.get(o.id);
-      if (o.id === drivingCarId) { if (fx.active) dripOil(o.id, fx.carX, fx.carZ, fx.rotY, length, fx.speed, dt); }
+      if (o.id === drivingCarId) { if (fx.active && !fx.airborne) dripOil(o.id, fx.carX, fx.carZ, fx.rotY, length, fx.speed, dt); }
       else if (remote) dripOil(o.id, remote.interpX, remote.interpZ, remote.interpRotY, length, remote.speed, dt);
       else dripOil(o.id, o.x, o.z, o.rotationY, length, 0, dt);
     }

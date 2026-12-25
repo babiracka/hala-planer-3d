@@ -123,10 +123,11 @@ export const DriftEffects: React.FC<{
       }
     }
     const fx = fxRef.current;
+    const onGround = fx.active && !fx.airborne;
     const remoteMap = remoteCarStatesRef?.current;
     const hasRemote = Boolean(remoteMap && remoteMap.size > 0);
     // O(1) instant early-out when not drifting and no smoke puffs are alive
-    if (!fx.active && !hasRemote && activePuffCount.current === 0) return;
+    if (!onGround && !hasRemote && activePuffCount.current === 0) return;
 
     const dt = Math.min(delta, 0.05);
     const skidMesh = skidMeshRef.current;
@@ -252,7 +253,7 @@ export const DriftEffects: React.FC<{
       }
     };
 
-    if (fx.active) {
+    if (onGround) {
       emitWheels(
         fx.carX, fx.carZ, fx.rotY, fx.carWidth, fx.carLength,
         fx.wheelSlip, fx.drivetrain, fx.vx, fx.vz, fx.speed, localTimers.current, 1
@@ -260,7 +261,7 @@ export const DriftEffects: React.FC<{
     }
 
     // Driving fast over gravel / grass leaves a light dust or spray trail even without sliding
-    if (fx.active && fx.speed > 5 && fx.rearWheelSlip <= 0.3) {
+    if (onGround && fx.speed > 5 && fx.rearWheelSlip <= 0.3) {
       const cosR = Math.cos(fx.rotY);
       const sinR = Math.sin(fx.rotY);
       const rearAxleZ = -fx.carLength * 0.31;

@@ -5,7 +5,7 @@ import { cityHeightAt, isCityReady } from '../city/cityWorld';
 import { cityState } from '../city/CityTiles';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { JUMPS, profile, type StuntJump } from './jumps';
-import { stopStunts } from './stuntRun';
+import { hideStuntResult, stopStunts } from './stuntRun';
 
 /** The ramps themselves, arrows on the run-up and a board with the name. What one drives on is in jumps.ts */
 const REACH = 600;
@@ -129,7 +129,7 @@ export function StuntRamps({ drivingCarId }: { drivingCarId: string | null }) {
     };
   }, []);
   useEffect(() => () => { dispose(); stopStunts(); }, [dispose]);
-  useEffect(() => stopStunts, [drivingCarId]);
+  useEffect(() => () => { stopStunts(); hideStuntResult(); }, [drivingCarId]);
 
   useFrame(({ camera }) => {
     root.visible = cityState.awake;

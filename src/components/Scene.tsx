@@ -1032,6 +1032,8 @@ const WalkthroughController: React.FC<{
 
   /** Put the car we drive, standing still, somewhere else, a hitched trailer straight behind it */
   const moveDrivenCar = useCallback((car: SceneObject, spot: Pose2D) => {
+    // Moved in mid-air: that is not where the jump ends
+    stopStunts();
     driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
     if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
     trackCityLevel(spot.x, spot.z);
@@ -1098,6 +1100,9 @@ const WalkthroughController: React.FC<{
         preSitPosRef.current = null;
         standUpSofaRef.current();
       }
+      // Or it would pull us straight back to that car
+      stopHelping();
+      stopTheft();
       endGestureView(camera);
       resetLocalMoves();
       trackCityLevel(x, z);
@@ -2067,8 +2072,7 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.rearWheelSlip = ds.rearWheelSlip;
         driftFxRef.current.frontWheelSlip = ds.frontWheelSlip;
         driftFxRef.current.wheelSlip = ds.wheelSlip;
-        // No tyre marks or smoke in the air
-        if (ds.airborne) driftFxRef.current.active = false;
+        driftFxRef.current.airborne = ds.airborne;
         driftFxRef.current.carWidth = spec.width;
         driftFxRef.current.carLength = spec.length;
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
@@ -2762,6 +2766,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   }, [cameraMode, onSelect]);
   const driftFxRef = useRef<DriftFxFrameData>({
     active: false,
+    airborne: false,
     carX: 0,
     carZ: 0,
     rotY: 0,

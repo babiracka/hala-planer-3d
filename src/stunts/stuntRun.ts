@@ -115,6 +115,12 @@ export function stepStunts(car: Car, name: string, dt: number): void {
   if (!target && show < 0.002) show = 0;
 }
 
+/** Nobody at the wheel to see it any more */
+export function hideStuntResult(): void {
+  resultUntil = 0;
+  if (getStuntView().result) setStuntView({ flight: null, result: null });
+}
+
 /** Out of the car, fished out of the water, somewhere else on the map */
 export function stopStunts(): void {
   flight.y = NaN;

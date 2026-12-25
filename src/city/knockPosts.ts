@@ -20,7 +20,7 @@ export function knockPosts(posts: Posts, { objects, drivingCarId, driftFxRef, re
   const remote = remoteCarStatesRef?.current;
   const fx = driftFxRef.current;
   const car: MovingCar = { x: fx.carX, z: fx.carZ, y: 0, vx: fx.vx, vz: fx.vz, rotY: fx.rotY, width: fx.carWidth, length: fx.carLength };
-  if (drivingCarId && fx.active && fx.speed > 5) {
+  if (drivingCarId && fx.active && !fx.airborne && fx.speed > 5) {
     car.y = cityHeightAt(car.x, car.z);
     if (posts.fell(car, now)) { bumpCar(drivingCarId); noteOwnKnock(posts === furniture ? 'furniture' : 'lamp'); }
   }
