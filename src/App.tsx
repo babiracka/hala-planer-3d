@@ -1,4 +1,4 @@
-import { isFirstRun } from './intro/firstRun'; // first: the others write to localStorage as they load
+import { isIntroOwed } from './intro/introSeen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
@@ -83,6 +83,8 @@ import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
+import { AssemblyHud } from './assembly/AssemblyHud';
+import { whyNoDrive } from './assembly/state';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
@@ -91,6 +93,7 @@ import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
+import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { HorseHud } from './horses/HorseHud';
@@ -645,6 +648,7 @@ export function App() {
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for
       delete dup.barn; // only one was found
+      delete dup.parts; // what lies on the floor belongs to the first one
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -939,6 +943,11 @@ export function App() {
       }
       if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
         showToast('To jeszcze wrak: najpierw odbudowa w hali');
+        return false;
+      }
+      const inPieces = whyNoDrive(objectsRef.current.find((o) => o.id === carId));
+      if (inPieces) {
+        showCityNotice(inPieces);
         return false;
       }
       if (isHandedOver(carId)) {
@@ -1891,9 +1900,9 @@ export function App() {
   const opening = useIntroOn();
   /** A film is on: only the picture and its own words */
   const introOn = useVisiting() || opening;
-  // A new player who has not come for something else: a friend's room, layout or ghost
+  // Not for those who came for something else: a friend's room, layout or ghost
   useEffect(() => {
-    if (isFirstRun() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
+    if (isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
   }, [initial, initialRoomFromUrl]);
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
@@ -2246,6 +2255,13 @@ export function App() {
           objects={objects}
           getLiveCarPose={getLiveCarPose}
         />
+        <CourierHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          getLiveCarPose={getLiveCarPose}
+        />
         <RentHud
           active={cameraMode === 'walkthrough' && !photoActive}
           hidden={photoActive}
@@ -2286,6 +2302,17 @@ export function App() {
           editObjects={editObjects}
           onTrailer={handleTrailerChange}
           showToast={showToast}
+        />
+        <AssemblyHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          driving={drivingCar}
+          onFoot={!drivingCar && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          isUsed={isCarUsed}
+          getLiveCarPose={getLiveCarPose}
+          editObjects={editObjects}
         />
         <HoodHud
           active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}

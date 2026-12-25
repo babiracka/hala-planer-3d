@@ -10,6 +10,7 @@ import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
 import { PARTYNICE, partyniceGoal } from '../horses/track';
 import { LOT, lotGoal } from '../dealer/lot';
+import { registerCourier } from '../courier/courier';
 import { registerHospitals } from '../kukirin/mapHospitals';
 import { registerPoliceStations } from '../police/mapStations';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
@@ -211,5 +212,6 @@ export function registerBuiltInMapLayers(): void {
   registerBars();
   registerPoliceStations();
   registerHospitals();
+  registerCourier();
   registerMapPlace({ id: LOT.id, ...lotGoal(), icon: 'cars' });
 }
