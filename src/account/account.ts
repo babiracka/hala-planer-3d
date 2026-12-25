@@ -58,11 +58,14 @@ function setOwner(next: Owner): void {
   } catch { /* for this session only */ }
 }
 
+/** Is this entry a player's progress? */
+export const isProgress = (key: string): boolean => OURS.test(key) && !OF_THIS_COMPUTER.has(key);
+
 function readLocal(): Save {
   const save: Save = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && OURS.test(key) && !OF_THIS_COMPUTER.has(key)) save[key] = localStorage.getItem(key) ?? '';
+    if (key && isProgress(key)) save[key] = localStorage.getItem(key) ?? '';
   }
   return save;
 }

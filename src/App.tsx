@@ -1,3 +1,4 @@
+import { isFirstRun } from './intro/firstRun'; // first: the others write to localStorage as they load
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Car, Wrench } from 'lucide-react';
 import {
@@ -139,6 +140,8 @@ import { CityHud } from './city/CityHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
+import { IntroHud, askIntro } from './intro/IntroHud';
+import { useIntroOn } from './intro/introStore';
 import { LoadingFade } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
@@ -179,6 +182,9 @@ import {
   loadRoomSession,
   RoomSession,
 } from './utils/roomSession';
+
+/** Read before the ghost takes itself out of the address bar */
+const openedWithGhost = window.location.hash.length > 1;
 
 /** The gate opens from this far (m, from the middle of the hall) */
 const GATE_REACH = 150;
@@ -1867,6 +1873,11 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
+  const introOn = useIntroOn();
+  // A new player who has not come for something else: a friend's room, layout or ghost
+  useEffect(() => {
+    if (isFirstRun() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
+  }, [initial, initialRoomFromUrl]);
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
@@ -1903,6 +1914,7 @@ export function App() {
     setMapOpen('race');
   };
 
+  const enterWalk = useCallback(() => handleCameraModeChange('walkthrough'), [handleCameraModeChange]);
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
   const clearSelection = useCallback(() => setSelectedId(null), []);
   const workshop = useTuningWorkshop({
@@ -1950,7 +1962,7 @@ export function App() {
   }, [workshopOpen]);
 
   return (
-    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''}`}>
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
@@ -1981,12 +1993,13 @@ export function App() {
         <CityHud />
         <ResumeFade on={resuming} />
         <LoadingFade />
+        <IntroHud onWalk={enterWalk} />
         {!isMobileDriving && (
           <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
             <span ref={fpsRef}>60 FPS</span>
           </div>
         )}
-        {!isMobileDriving && <EnvironmentPanel />}
+        {!isMobileDriving && <EnvironmentPanel onIntro={mpStatus === 'disconnected' && !seatedCarId && !isRoundOn() ? askIntro : undefined} />}
         {graphicsOpen && !isMobileDriving && <GraphicsPanel onClose={handleToggleGraphics} />}
 
         {ceilingWarning && ceilingDistCm !== null && (
@@ -2055,7 +2068,7 @@ export function App() {
           transformMode={transformMode}
           showGrid={showGrid}
           showOpenDoors={showOpenDoors}
-          showLabels={showLabels && !workshop.car}
+          showLabels={showLabels && !workshop.car && !introOn}
           gateOpen={gateOpen}
           rayTracing={rayTracing}
           liftCars={liftCars}

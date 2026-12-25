@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getArrestEye } from '../police/ArrestScene';
+import { getIntroEye } from '../intro/introStore';
 import { getGestureEye } from '../utils/gestureView';
 import { createFlightPose, sampleLocalKnockdown } from '../utils/playerKnockdown';
 import { localPlayerPose, PlayerMode, stepRemotePlayerPoses } from '../utils/playerPresence';
@@ -31,7 +32,7 @@ export function PlayerPresenceProbe({ mode }: { mode: PlayerMode }) {
     camera.getWorldDirection(_fwd);
     _up.copy(camera.up).applyQuaternion(camera.quaternion).normalize();
     // Making a gesture, or being arrested: the camera is outside, our eyes are where they were
-    const outside = getArrestEye() ?? getGestureEye();
+    const outside = getArrestEye() ?? getIntroEye() ?? getGestureEye();
     if (outside) {
       _pos.copy(outside.eye);
       _fwd.set(0, 0, -1).applyQuaternion(outside.quat);

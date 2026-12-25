@@ -50,7 +50,7 @@ const SEASON_LABEL: Record<Season, string> = {
  * Time of day & weather: a small pill next to the FPS badge that opens a panel.
  * State lives in envState (localStorage); in a multiplayer room the host's settings win.
  */
-export const EnvironmentPanel: React.FC = () => {
+export const EnvironmentPanel: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
   const [open, setOpen] = useState(false);
   const env = useSyncExternalStore(subscribeEnv, getEnvUiSnapshot);
   const locked = env.hostControlled;
@@ -244,6 +244,15 @@ export const EnvironmentPanel: React.FC = () => {
             ))}
           </div>
           <p className="env-hint">{economy ? 'Każdy ma własny portfel, także w pokoju.' : 'Wszystko jest za darmo. Portfel czeka na później.'}</p>
+
+          {onIntro && (
+            <>
+              <div className="env-label">Scenka na początek</div>
+              <div className="env-segment env-segment-1">
+                <button type="button" onClick={() => { setOpen(false); onIntro(); }}>Obejrzyj jeszcze raz</button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </>

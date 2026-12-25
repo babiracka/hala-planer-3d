@@ -128,6 +128,8 @@ import { isRoundOn } from '../rent/rentStore';
 import { noteOwnHit } from '../events/damage';
 import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
+import { getIntroEye } from '../intro/introStore';
+import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
@@ -1144,7 +1146,7 @@ const WalkthroughController: React.FC<{
     }
     // In photo mode the camera is off on its own, we stand where we were
     if (photo.active) return null;
-    const { x, z } = (getArrestEye() ?? getGestureEye())?.eye ?? camera.position;
+    const { x, z } = (getArrestEye() ?? getIntroEye() ?? getGestureEye())?.eye ?? camera.position;
     return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
   }), [camera, carGroupRefs]);
 
@@ -2566,6 +2568,7 @@ const WalkthroughController: React.FC<{
 
   // Must follow the walking and driving step above: they replace the camera for the render
   useArrestCamera();
+  useIntroCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
     () => drivingCameraViewRef.current === 'cockpit' || isDeadTrabant(activeCarRef.current)
@@ -2922,6 +2925,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         localPeerId={playerAvatars?.localPeerId ?? null}
         carGroupRefs={carGroupRefs}
       />
+      <IntroScene />
       <PhotoSelf
         onFoot={cameraMode === 'walkthrough' && !drivingCarId && !ride && !sittingSofaId}
         players={playerAvatars?.players ?? NO_PLAYERS}

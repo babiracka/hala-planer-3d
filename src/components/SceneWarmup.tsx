@@ -60,9 +60,11 @@ export const SceneWarmup: React.FC = () => {
   return done ? null : <Warmup onDone={() => { setWarm(); setDone(true); }} />;
 };
 
+export const useSceneWarm = (): boolean => useSyncExternalStore(subscribe, isSceneWarm);
+
 /** Over the empty canvas meanwhile */
 export const LoadingFade: React.FC = () => {
-  const ready = useSyncExternalStore(subscribe, isSceneWarm);
+  const ready = useSceneWarm();
   return (
     <div className={`poznan-fade ${ready ? '' : 'on'}`} role="status">
       {!ready && <span>Ładowanie gry…</span>}

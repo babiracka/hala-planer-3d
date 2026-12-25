@@ -1,0 +1,189 @@
+/* As in photo mode: only the picture and the intro's own layer stay */
+.app-shell.intro-mode > :not(.viewport-wrap),
+.app-shell.intro-mode .viewport-wrap > :not(.scene-canvas):not(.intro-ui),
+.app-shell.intro-mode .scene-canvas div:not(:has(canvas)) {
+  display: none !important;
+}
+
+.intro-ui {
+  --gold: #f0b43c;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  color: #fff;
+  user-select: none;
+}
+
+.intro-ui p,
+.intro-ui h1 {
+  margin: 0;
+}
+
+.intro-logo {
+  font: 400 clamp(56px, 13vmin, 132px) / 0.86 'Old English Text MT', 'UnifrakturCook', 'Luminari', 'Apple Chancery', Georgia, serif;
+  text-align: center;
+  color: #fff;
+  -webkit-text-stroke: 2px #0a0a0a;
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 #0a0a0a, 0 0 32px rgba(0, 0, 0, 0.55);
+}
+
+.intro-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 20px;
+  text-align: center;
+  background: linear-gradient(#2a1206, #a3480f 62%, #e39a22);
+}
+
+.intro-ask p {
+  max-width: 30ch;
+  font-size: 18px;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.intro-ask div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.intro-ui button {
+  min-height: 44px;
+  padding: 10px 22px;
+  border: 2px solid #0a0a0a;
+  border-radius: 4px;
+  background: #0a0a0a;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.intro-ui button.intro-quiet {
+  background: transparent;
+  color: #0a0a0a;
+}
+
+.intro-ui button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.intro-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 11%;
+  background: #000;
+}
+
+.intro-bar-low {
+  inset: auto 0 0;
+}
+
+.intro-dark {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.intro-dark.on {
+  opacity: 1;
+}
+
+.intro-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+}
+
+.intro-place {
+  position: absolute;
+  right: 5%;
+  bottom: 15%;
+  font: italic 700 clamp(26px, 5vmin, 46px) Georgia, serif;
+  color: var(--gold);
+  text-shadow: 2px 2px 0 #000;
+}
+
+.intro-line {
+  position: absolute;
+  left: 50%;
+  bottom: 2.5%;
+  width: min(92vw, 720px);
+  min-height: 7%;
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: clamp(16px, 2.5vmin, 23px);
+  line-height: 1.35;
+  text-shadow: 0 1px 3px #000;
+}
+
+.intro-line b {
+  display: block;
+  font-size: 0.68em;
+  color: var(--gold);
+}
+
+.intro-title,
+.intro-passed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  animation: intro-in 0.5s ease-out;
+}
+
+/* Over the sky, so that the hall stays in view */
+.intro-title {
+  align-content: start;
+  padding-top: 14vh;
+}
+
+.intro-passed {
+  text-align: center;
+  font: 700 clamp(34px, 8vmin, 76px) / 1.1 Georgia, serif;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 #000;
+}
+
+.intro-passed small {
+  display: block;
+  font-size: 0.6em;
+  color: #fff;
+}
+
+.intro-ui button.intro-skip {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: 14px;
+  background: rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.intro-credit {
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+@keyframes intro-in {
+  from { opacity: 0; transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-title,
+  .intro-passed { animation: none; }
+}
