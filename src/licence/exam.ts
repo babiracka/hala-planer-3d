@@ -7,12 +7,14 @@ import { drivenCar } from '../qte/inspection';
 import { isTrafficOn } from '../traffic/trafficSettings';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { localPlayerPose } from '../utils/playerPresence';
-import { AI_NAME, aiLeaves, aiLine, aiNotes, aiSitsDown, aiVerdict, stepAi } from './aiExaminer';
+import { AI_NAME, aiLeaves, aiLine, aiNotes, aiSitsDown, aiVerdict, aiYard, stepAi } from './aiExaminer';
 import { isLicenceTaken, restoreLicence } from './licence';
 import { advance, EXAM_START, metresLeft, wayAhead } from './route';
+import { stepYard, yardWay, type YardPhase } from './yard';
 
 /**
- * The driving test: once round the streets near the test centre, GPS shows the way. The game notices what the police
+ * The driving test: the lane on the manoeuvring yard (yard.ts), then once round the streets near the test centre, GPS
+ * shows the way. The game notices what the police
  * would (police.ts tells it), and a friend in the passenger's seat is the examiner: with a brake of their own and
  * buttons for faults, true or not. The driver's game keeps the sheet and tells the examiner's about it. Alone an
  * examiner of the game's own takes the seat (aiExaminer.ts).
@@ -26,6 +28,7 @@ export const FAULTS = {
   red: { text: 'Przejazd na czerwonym świetle', fatal: true },
   wrongWay: { text: 'Jazda pod prąd', fatal: true },
   crash: { text: 'Kolizja', fatal: true },
+  cone: { text: 'Plac: najechanie na linię', fatal: false },
   help: { text: 'Egzaminator musiał hamować', fatal: false },
   blinker: { text: 'Brak kierunkowskazu', fatal: false },
   priority: { text: 'Wymuszenie pierwszeństwa', fatal: false },
@@ -38,7 +41,7 @@ export type Fault = keyof typeof FAULTS;
 export const EXAMINER_FAULTS: readonly Fault[] = ['blinker', 'priority', 'smooth', 'mirrors', 'face'];
 
 const REASONS = {
-  passed: 'Trasa przejechana',
+  passed: 'Plac i trasa zaliczone',
   fatal: 'Błąd, który kończy egzamin',
   twice: 'Ten sam błąd drugi raz',
   stopped: 'Egzaminator przerwał egzamin',
@@ -58,6 +61,8 @@ const SHEET_MS = 30_000;
 /** The same fault is not noted again so soon */
 const AGAIN_MS: Readonly<Partial<Record<Fault, number>>> = { speed: 8000 };
 const EXAMINER_AGAIN_MS = 2000;
+/** Where no street says otherwise: off the road, on a car park (km/h) */
+export const EXAM_LIMIT = 50;
 /** Over the limit this much, for this long (km/h, s) */
 const OVER = { some: 10, much: 30, time: 1 } as const;
 
@@ -65,6 +70,8 @@ interface Notes { faults: Array<[Fault, number]>; brakes: number }
 interface OwnExam extends Notes {
   id: number;
   carId: string;
+  /** Still on the yard, null = on the way */
+  yard: YardPhase | null;
   at: number;
   examiner: string | null;
   noted: Map<Fault, number>;
@@ -105,7 +112,7 @@ const nameOf = (peerId: string | null): string | null => (peerId ? players.find(
 export interface ExamView {
   /** In front of the test centre. `ready`: false without the traffic, whose streets the game judges by */
   offer: { ready: boolean; taken: boolean } | null;
-  driving: (Notes & { left: number; examiner: string | null; braked: boolean; line: string | null }) | null;
+  driving: (Notes & { left: number; examiner: string | null; braked: boolean; line: string | null; /** What to do on the yard, null = on the way */ task: string | null }) | null;
   judging: (Notes & { left: number; driver: string | null; braking: boolean }) | null;
   sheet: Sheet | null;
 }
@@ -179,8 +186,18 @@ export function examSpeed(over: number, dt: number): void {
   else examFault('speed');
 }
 
-const via = () => (own ? wayAhead(own.at) : []);
-const lead = (): void => { setGpsGoal({ ...EXAM_START, name: 'Trasa egzaminu', via }); };
+const TASKS: Readonly<Record<YardPhase, string>> = {
+  go: 'Wjedź z ulicy przodem w kopertę START i zatrzymaj się przy linii z tyłu',
+  forward: 'Jedź przodem po łuku i zatrzymaj się przed linią za napisem STOP',
+  back: 'Wróć tyłem po łuku do koperty START i zatrzymaj się przed linią',
+};
+
+const via = () => (own ? (own.yard ? yardWay(own.yard, own.x, own.z) : wayAhead(own.at)) : []);
+function lead(): void {
+  if (!own?.yard) { setGpsGoal({ ...EXAM_START, name: 'Trasa egzaminu', via }); return; }
+  const way = yardWay(own.yard, own.x, own.z);
+  setGpsGoal({ ...way[way.length - 1], name: 'Plac manewrowy', via });
+}
 
 function carHere() {
   const car = drivenCar();
@@ -200,7 +217,7 @@ export function pressExamKey(): boolean {
   if (!offerHere()?.ready || !car) return false;
   payFine(EXAM_FEE, 'Egzamin na prawo jazdy');
   own = {
-    id: Math.floor(Math.random() * 2 ** 31), carId: car.object.id, at: 0, examiner: null, faults: [], brakes: 0,
+    id: Math.floor(Math.random() * 2 ** 31), carId: car.object.id, yard: 'go', at: 0, examiner: null, faults: [], brakes: 0,
     noted: new Map(), over: 0, tooFast: 0, braked: 0, sentAt: 0, x: car.x, z: car.z, stepAt: performance.now(),
   };
   lead();
@@ -215,15 +232,32 @@ export function stopExam(): void {
 
 function stepOwn(o: OwnExam, now: number): void {
   const car = drivenCar();
-  // A picture being taken stops the car's news, not the test
-  if (localPlayerPose.mode !== 'drive' || !car || car.object.id !== o.carId || racing || !isPoliceOn() || !isTrafficOn()) { finish('left'); return; }
+  if (localPlayerPose.mode !== 'drive' || racing || !isPoliceOn() || !isTrafficOn()) { finish('left'); return; }
+  // A picture being taken or a game that froze for a moment stops the car's news, not the test
+  if (!car) return;
+  if (car.object.id !== o.carId) { finish('left'); return; }
   // Travelled away
   if (now - o.stepAt < 1000 && Math.hypot(car.x - o.x, car.z - o.z) > 80) { finish('left'); return; }
   o.x = car.x;
   o.z = car.z;
   o.stepAt = now;
-  o.at = advance(o.at, car.x, car.z);
-  if (metresLeft(o.at) < DONE) { finish('passed'); return; }
+  if (o.yard) {
+    const next = stepYard(o.yard, car);
+    if (next !== o.yard) {
+      // Over the line: once more from the start. The second time is the end
+      o.yard = next === 'out' ? 'go' : next === 'done' ? null : next;
+      if (next === 'out') note('cone', 0);
+      else {
+        playHit(true);
+        if (isAiRiding()) aiYard(next);
+      }
+      if (own !== o) return;
+      lead();
+    }
+  } else {
+    o.at = advance(o.at, car.x, car.z);
+    if (metresLeft(o.at) < DONE) { finish('passed'); return; }
+  }
   if (getGpsGoal()?.via !== via) lead();
 
   // Whoever sits nearest to the front is the examiner; they may get in later or change
@@ -238,7 +272,8 @@ function stepOwn(o: OwnExam, now: number): void {
     else if (!before && o.examiner) aiLeaves();
     tell(o);
   }
-  if (!o.examiner) {
+  // Nobody to brake for on the yard, and no turns to call
+  if (!o.examiner && !o.yard) {
     const foot = stepAi(o.at, car.x, car.z, car.speed, o.tooFast);
     o.braked = foot.braking ? now + BRAKE_KEPT_MS : 0;
     if (foot.started) note('help', 0);
@@ -312,7 +347,7 @@ export function stepExam(): void {
 
   const next: ExamView = {
     offer: offerHere(),
-    driving: own && { faults: own.faults, brakes: own.brakes, left: Math.round(metresLeft(own.at) / 10) * 10, examiner: nameOf(own.examiner), braked: examinerBrakes(), line: own.examiner ? null : aiLine() },
+    driving: own && { faults: own.faults, brakes: own.brakes, left: Math.round(metresLeft(own.at) / 10) * 10, examiner: nameOf(own.examiner), braked: examinerBrakes(), line: own.examiner ? null : aiLine(), task: own.yard && TASKS[own.yard] },
     judging: judged && { faults: judged.faults, brakes: judged.brakes, left: judged.left, driver: nameOf(judged.peerId), braking },
     sheet,
   };

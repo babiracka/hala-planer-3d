@@ -45,11 +45,11 @@ export function hideoutHint(): string {
   return `Szwagier stoi teraz na stacji ${s.brand.name}, ${along(NORTH) > 0 ? 'północny' : 'południowy'} ${along(EAST) > 0 ? 'wschód' : 'zachód'} Wrocławia. On się nie czepia`;
 }
 
-let car: { object: SceneObject; x: number; z: number; speed: number; at: number } | null = null;
+let car: { object: SceneObject; x: number; z: number; rotY: number; width: number; length: number; speed: number; at: number } | null = null;
 /** Every frame at the wheel */
-export function noteInspectedCar(object: SceneObject, x: number, z: number, speed: number): void {
-  if (car) Object.assign(car, { object, x, z, speed, at: performance.now() });
-  else car = { object, x, z, speed, at: performance.now() };
+export function noteInspectedCar(object: SceneObject, x: number, z: number, rotY: number, { width, length }: { width: number; length: number }, speed: number): void {
+  if (car) Object.assign(car, { object, x, z, rotY, width, length, speed, at: performance.now() });
+  else car = { object, x, z, rotY, width, length, speed, at: performance.now() };
 }
 
 /** The car we drive; `at`: when the driving loop last said so */

@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
   Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -21,7 +21,9 @@ import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
 import { casinoGoal, nearestCasino } from '../gambling/places';
+import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
+import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
 import { EXAM_FEE, getExamView } from '../licence/exam';
 import { EXAM_START } from '../licence/route';
 import { LOTS } from '../meet/lots';
@@ -254,6 +256,16 @@ export const MODES: readonly Mode[] = [
     },
     blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
     button: () => (convertersHeld() ? 'Do skupu' : 'Na parking'),
+  },
+  {
+    id: 'kukirin', name: 'Kukiriniarze', icon: Ambulance, kind: 'kasa', car: true, earns: true,
+    text: 'Jeżdżą po ulicach na hulajnogach. Potrąconego zawieź na SOR, im szybciej, tym lepiej płacą. Hulajnogę weźmie skup złomu.',
+    place: (c) => {
+      const load = loadOf(c.carId);
+      return load.riders.length || !load.scooters.length ? hospitalGoal(nearestHospital(c.x, c.z)) : scrapyardGoal(nearestScrapyard(c.x, c.z));
+    },
+    blocked: () => (isEconomyOn() ? noTraffic() : 'Pieniądze są wyłączone'),
+    button: (c) => (!loadOf(c.carId).riders.length && loadOf(c.carId).scooters.length ? 'Na złom' : 'Na SOR'),
   },
   {
     id: 'moving', name: 'Przeprowadzka', icon: Armchair, kind: 'kasa', earns: true,

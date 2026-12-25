@@ -1742,6 +1742,18 @@ a.mobile-menu-item {
   box-shadow: 0 0 14px rgba(249, 115, 22, 0.45);
 }
 
+.drive-cruise-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(5, 150, 105, 0.85);
+  border: 1px solid #6ee7b7;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
 .drive-hb-tag {
   font-size: 10.5px;
   font-weight: 800;

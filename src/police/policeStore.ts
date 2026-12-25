@@ -32,6 +32,8 @@ export interface PoliceView {
   papers: string;
   /** Penalty points and the licence then, '' = no points */
   licence: string;
+  /** Paid in cash at the roadside: no prison */
+  paid: boolean;
   /** Cash taken away then (zł) */
   seized: number;
   card: RadarCard | null;
@@ -39,7 +41,7 @@ export interface PoliceView {
   flash: number;
 }
 
-const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, stare: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', seized: 0, card: null, flash: 0 };
+const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, stare: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', paid: false, seized: 0, card: null, flash: 0 };
 let view = EMPTY;
 const listeners = new Set<() => void>();
 

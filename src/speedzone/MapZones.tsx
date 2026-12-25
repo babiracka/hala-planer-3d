@@ -11,13 +11,7 @@ import './zones.css';
 
 let drawn: Array<{ id: number; x: number; y: number }> = [];
 
-/** The way measured and a sign at its first camera, at every zoom: there are only a few */
-export function drawZones(
-  ctx: CanvasRenderingContext2D, at: (x: number, z: number) => [number, number],
-  visible: (x: number, y: number) => boolean, free: (x0: number, y0: number, x1: number, y1: number) => boolean,
-  label: (text: string, x: number, y: number, size: number) => void
-): void {
-  drawn = [];
+export function drawZoneLines(ctx: CanvasRenderingContext2D, at: (x: number, z: number) => [number, number]): void {
   ctx.lineJoin = ctx.lineCap = 'round';
   for (const zone of ZONES) {
     ctx.beginPath();
@@ -26,6 +20,16 @@ export function drawZones(
     ctx.strokeStyle = '#facc15';
     ctx.stroke();
   }
+}
+
+/** The way measured and a sign at its first camera, at every zoom: there are only a few */
+export function drawZones(
+  ctx: CanvasRenderingContext2D, at: (x: number, z: number) => [number, number],
+  visible: (x: number, y: number) => boolean, free: (x0: number, y0: number, x1: number, y1: number) => boolean,
+  label: (text: string, x: number, y: number, size: number) => void
+): void {
+  drawn = [];
+  drawZoneLines(ctx, at);
   for (const zone of ZONES) {
     const [x, y] = at(zone.x[0], zone.z[0]);
     if (!visible(x, y) || !free(x - 12, y - 12, x + 12, y + 12)) continue;

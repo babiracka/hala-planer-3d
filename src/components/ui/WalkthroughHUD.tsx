@@ -33,6 +33,7 @@ import { GearBadge, GearboxToggle } from './GearboxControls';
 import { useManualGearbox } from '../../utils/gearboxSettings';
 import { INTERACT, useInteract, useInteractTaken } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
+import { CruiseTag } from './CruiseControls';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
@@ -78,7 +79,7 @@ const PadDrivingHint: React.FC<{ manual: boolean; popups: boolean }> = ({ manual
         <kbd>LB</kbd> bieg w górę / w dół •{' '}
       </>
     )}
-    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera • <kbd>✚↑</kbd> brama • <kbd>✚↓</kbd> paliwo
+    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera (trzymaj – oddal) • trzymaj <kbd>Menu</kbd> – tempomat • <kbd>✚↑</kbd> brama • <kbd>✚↓</kbd> paliwo
     {popups && <> • <kbd>✚→</kbd> lampy</>}
   </span>
 );
@@ -222,6 +223,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                     <Gauge size={14} />
                     <strong>{drivingTelemetry.speedKmh}</strong> km/h
                   </span>
+                  <CruiseTag />
                   <FuelGauge fuel={drivingTelemetry.fuel} />
                   <span
                     className={`drive-surface-pill surface-${SURFACE_PARAMS[drivingTelemetry.surface].fx}`}
@@ -287,7 +289,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                       bieg w górę / w dół (R, N, 1…) •{' '}
                     </>
                   )}
-                  <kbd>C</kbd> kamera • <kbd>E</kbd> użyj • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
+                  <kbd>C</kbd> kamera (kółko myszy – oddal) • <kbd>G</kbd> tempomat • <kbd>E</kbd> użyj • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
                   {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>} • <kbd>R</kbd> mrugnij
                 </span>}
                 <div className="car-interact-actions">

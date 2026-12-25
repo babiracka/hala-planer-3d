@@ -37,6 +37,7 @@ import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
+import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { landJump, stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
@@ -101,6 +102,7 @@ import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
+import { ExamYard } from '../licence/ExamYard';
 import { isInInspection, noteInspectedCar } from '../qte/inspection';
 import { OilStains } from './objects/OilStains';
 import { crackSump, LEAK_NOTICE } from '../utils/oil';
@@ -176,6 +178,8 @@ import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
+import { Hospitals } from '../kukirin/HospitalModels';
+import { Riders } from '../kukirin/RiderModels';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
 import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
@@ -187,7 +191,7 @@ import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
-import { offerPlace, takeLook } from '../travel/resume';
+import { hasPlaceSource, offerPlace, pausedWalk, takeLook } from '../travel/resume';
 import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
@@ -1369,6 +1373,7 @@ const WalkthroughController: React.FC<{
       hideCockpit();
     }
 
+    clearCruise();
     // Entering a car: initialize live drift physics state from the car's current pose
     if (drivingCarId) {
       const car = objectsRef.current.find((o) => o.id === drivingCarId) ?? null;
@@ -1624,6 +1629,7 @@ const WalkthroughController: React.FC<{
           if (getPaintBayCarId() !== drivingCarIdRef.current) requestShift(-1);
         }
         else if (e.code === 'KeyL') toggleManualGearbox();
+        else if (e.code === CRUISE_KEY) toggleCruise();
         // In the paint shop digits pick a colour
         else if (e.code === 'Digit1' && getPaintBayCarId() !== drivingCarIdRef.current) toggleLocalPopups();
       }
@@ -1681,8 +1687,9 @@ const WalkthroughController: React.FC<{
         leaveCar(activeId, ds);
         cancelBogdanShuttle();
       }
-      // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later
-      const left = objectsRef.current.find((o) => o.id === awayCarId.current);
+      // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later.
+      // From the workshop we go back to it
+      const left = pausedWalk() ? undefined : objectsRef.current.find((o) => o.id === awayCarId.current);
       if (left && (left.id === activeId || (!isOnSite(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
         parkCarAtHome(left, findHomeSpot(left));
       }
@@ -1750,13 +1757,15 @@ const WalkthroughController: React.FC<{
 
     // === OTHER REGIONS: short way home, presence for the HUD ===
     if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
-    const jump = getTeleport();
+    // The first frame can come before the effects that put the camera at the start: they would undo the jump
+    const ready = hasPlaceSource();
+    const jump = ready ? getTeleport() : null;
     if (jump) {
       if (isLocalKnockedDown()) clearTeleport();
       else carryOutTeleport(jump);
     }
     // Back after a refresh: look the way we did
-    const look = takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null);
+    const look = ready ? takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null) : null;
     if (look) {
       (look.carId ? lookOffsetYaw : yaw).current = look.yaw;
       pitch.current = look.pitch;
@@ -1819,6 +1828,7 @@ const WalkthroughController: React.FC<{
         handbrake = Math.abs(v) > 0.6 ? 0 : 1;
         clutchKick = 0;
       }
+      throttle = stepCruise(driveState.current.vFwd, throttle, brakeRev > 0 || handbrake > 0, dt);
       // A tyre is off its rim: that wheel hardly grips
       const rimWheel = tireOffWheel(activeCarId);
       driveState.current.bareRim = rimSlot(rimWheel);
@@ -2068,7 +2078,7 @@ const WalkthroughController: React.FC<{
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
         noteCatOf(activeCarId);
-        noteInspectedCar(car, ds.x, ds.z, Math.hypot(ds.vx, ds.vz));
+        noteInspectedCar(car, ds.x, ds.z, ds.rotY, spec, Math.hypot(ds.vx, ds.vz));
         // The app forgot it when we got in: without this the car we get out of would not count as nearby
         lastNearbyId.current = null;
         const stuck = stepStuckCar(
@@ -2990,14 +3000,17 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <BinRats />
+      <Riders active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
       <Bars />
       <Scrapyards />
+      <Hospitals />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
+      <ExamYard />
       <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />

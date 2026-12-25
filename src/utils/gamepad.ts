@@ -1,6 +1,7 @@
 import { getExamView, isExaminer } from '../licence/exam';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { isBarnNear } from '../barn/barnKey';
+import { isKukirinNear } from '../kukirin/key';
 import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
 import { getFuelPrompt } from '../fuel/refuel';
@@ -9,6 +10,7 @@ import { ghostPadKey } from '../ghost/ghostStore';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getBogdanShuttleSnapshot, skipBogdanDriveToTrack } from './bogdanShuttle';
 import { TILT_MAX, TILT_MIN } from './chaseCamera';
+import { toggleCruise } from './cruise';
 import { isCarDamaged } from './carDamage';
 import { canRepairTire, isStranded, repairDrivenCar } from './tireOff';
 import { getRescueView, isCarStuck, isInRescue } from '../qte/carRescue';
@@ -67,6 +69,14 @@ export const pad = {
   lookX: 0,
   lookY: 0,
 };
+
+/** At the wheel these two do something else when held: X moves the camera away, Menu is the cruise control */
+const HOLD_MS = 400;
+/** Pressed since then and not held long enough yet, 0 = no */
+const holdSince: number[] = new Array(BUTTON_COUNT).fill(0);
+const ZOOM_STEPS = [1, 1.5, 2.2];
+let zoomAsked = false;
+let zoomTo: number | null = null;
 
 interface PadContext {
   walkthrough: boolean;
@@ -172,6 +182,7 @@ function releaseAll(): void {
   clearAnalog();
   // Letting go of the wheel's button would play the gesture
   if (heldKey[LB] === 'KeyG') closeWheel(false);
+  holdSince.fill(0);
   for (let b = 0; b < BUTTON_COUNT; b++) {
     const code = heldKey[b];
     heldKey[b] = null;
@@ -238,6 +249,7 @@ function keyFor(b: number, c: PadContext): string | null {
     if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && isBarnNear()) return 'Digit7';
+    if (b === RIGHT && !asked && !inPaintBay && isKukirinNear()) return 'Digit6';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
@@ -286,6 +298,7 @@ function keyFor(b: number, c: PadContext): string | null {
       if (getChameleonKey()) return getChameleonKey();
       if (getMovingView().action?.near) return 'Digit5';
       if (isBarnNear()) return 'Digit7';
+      if (isKukirinNear()) return 'Digit6';
       return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);
     case MENU: return 'KeyU';
     default: return null;
@@ -293,6 +306,10 @@ function keyFor(b: number, c: PadContext): string | null {
 }
 
 function press(b: number, c: PadContext): void {
+  if ((b === X || b === MENU) && c.walkthrough && c.drivingCarId && !isUiModalOpen()) {
+    holdSince[b] = performance.now();
+    return;
+  }
   const code = keyFor(b, c);
   if (!code) return;
   heldKey[b] = code;
@@ -361,7 +378,19 @@ function pollPad(gp: Gamepad, c: PadContext | null, mute: boolean): void {
       const code = heldKey[b];
       heldKey[b] = null;
       if (code) sendKey('keyup', code);
+      if (holdSince[b]) {
+        holdSince[b] = 0;
+        const short = keyFor(b, c);
+        if (short) tapKey(short);
+      }
     }
+  }
+  for (const b of [X, MENU]) {
+    if (!holdSince[b] || performance.now() - holdSince[b] < HOLD_MS) continue;
+    holdSince[b] = 0;
+    if (!c?.drivingCarId) continue;
+    if (b === X) zoomAsked = true;
+    else toggleCruise();
   }
   for (let i = 0; i < 4 && !used; i++) used = Math.abs(axes[i] ?? 0) > 0.4;
   if (mute || !c) return;
@@ -433,19 +462,32 @@ export function padLookOnFoot(yaw: AngleRef, pitch: AngleRef, dt: number): void 
 
 const DRIVER_PITCH = -0.06;
 let headTurned = false;
+/** The view from behind stays where the stick left it for a moment, then swings back slowly */
+const ORBIT_REST_S = 2;
+let restedFor = 0;
+
+function stepZoom(cam: { zoom: number } | null, dt: number): void {
+  if (zoomAsked && cam) zoomTo = ZOOM_STEPS.find((z) => z > cam.zoom + 0.05) ?? ZOOM_STEPS[0];
+  zoomAsked = false;
+  if (!cam || zoomTo === null) return;
+  cam.zoom += (zoomTo - cam.zoom) * (1 - Math.exp(-7 * dt));
+  if (Math.abs(zoomTo - cam.zoom) < 0.01) zoomTo = null;
+}
 
 /**
  * Head follows the stick and returns with it; without the stick the mouse keeps its own view.
- * Outside the car (`orbit`) the stick turns the camera round and round, and letting go brings it back
- * behind the car the short way.
+ * Outside the car (`orbit`) the stick turns the camera round and round; a moment after letting go it
+ * comes back behind the car the short way.
  */
 export function padLookInCar(
-  yawOffset: AngleRef, pitch: AngleRef, dt: number, orbit: { tilt: number } | null, headMax: number
+  yawOffset: AngleRef, pitch: AngleRef, dt: number, orbit: { tilt: number; zoom: number } | null, headMax: number
 ): void {
+  stepZoom(orbit, dt);
   const held = Boolean(pad.lookX || pad.lookY);
-  if (held) headTurned = true;
+  if (held) { headTurned = true; restedFor = 0; }
   if (!headTurned) return;
-  const k = 1 - Math.exp(-9 * dt);
+  const k = 1 - Math.exp(-(orbit ? 2.5 : 9) * dt);
+  if (orbit && !held && (restedFor += dt) < ORBIT_REST_S) return;
   if (orbit && held) {
     const next = yawOffset.current - pad.lookX * 3.1 * dt;
     yawOffset.current = Math.atan2(Math.sin(next), Math.cos(next));

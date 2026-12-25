@@ -67,7 +67,7 @@ function Town({ driftFxRef, drivingCarId }: Props) {
   );
 }
 
-const TEXT: Record<Mood, string | undefined> = { cruise: undefined, tease: 'dodaj gazu', race: 'wyścig' };
+const TEXT: Record<Mood, string | undefined> = { cruise: undefined, tease: 'mrugnij', race: 'wyścig' };
 
 function RacerCar({ car, index }: { car: SceneObject; index: number }) {
   const group = useRef<THREE.Group>(null);

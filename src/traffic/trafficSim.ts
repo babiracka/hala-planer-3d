@@ -8,6 +8,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import type { BarrierCar } from '../utils/segmentBarriers';
+import { rig, trailerType } from '../utils/trailer';
 import { forPoliceNear, units as police } from '../police/units';
 import { forRacersNear, racers } from '../racers/racerState';
 import { disguisedCar, lookalike } from '../chameleon/disguise';
@@ -317,7 +318,7 @@ function obstacle(x: number, z: number, y: number, yaw: number, width: number, l
 
 export interface OwnCar { id: string | null; active: boolean; x: number; z: number; rotY: number; vx: number; vz: number }
 
-/** Players' cars, driven or parked, and people on foot */
+/** Players' cars, driven or parked, the trailer, and people on foot */
 function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<string, RemoteCarLiveState> | undefined): void {
   obstacles.length = 0;
   for (const o of objects) {
@@ -332,6 +333,7 @@ function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<strin
     } else if (rc) obstacle(rc.interpX, rc.interpZ, (parkedLevel(o.id, rc.interpX, rc.interpZ) ?? NaN) + HALL_ELEVATION, rc.interpRotY, spec.width, spec.length, rc.vx, rc.vz);
     else obstacle(o.x, o.z, o.y === undefined ? NaN : o.y + HALL_ELEVATION, o.rotationY, spec.width, spec.length, 0, 0);
   }
+  if (rig.exists) obstacle(rig.x, rig.z, rig.y + HALL_ELEVATION, rig.yaw, trailerType().w, trailerType().l, rig.vx, rig.vz);
   const hidden = disguisedCar();
   if (hidden) obstacle(hidden.x, hidden.z, hidden.y, hidden.yaw, hidden.width, hidden.length, hidden.vx, hidden.vz);
   const me = localPlayerPose;

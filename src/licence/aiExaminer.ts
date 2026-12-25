@@ -14,6 +14,9 @@ export const AI_NAME = 'Pan Zbigniew (komputer)';
 
 const LINES = {
   hello: ['Dzień dobry. Zbigniew, egzaminator. Proszę ruszać, kiedy będzie pan gotowy. Albo pani. Mnie tam wszystko jedno.', 'Dzień dobry. Pasy, lusterka i jedziemy. Ja tu tylko patrzę.', 'Zbigniew, WORD Wrocław. Od rana nikt nie zdał, więc proszę się nie stresować.'],
+  forward: ['Dobrze. Teraz przodem po łuku, aż do końca.', 'To jest łuk. Proszę go nie prostować.'],
+  reverse: ['Teraz to samo tyłem. Pachołki są nowe.', 'I wracamy tyłem. Tu się zwykle żegnamy.'],
+  road: ['Plac zaliczony. Wyjeżdżamy na miasto.', 'No proszę, pachołki przeżyły. Zapraszam na ulicę.'],
   back: ['Dobrze, to ja przejmuję arkusz.'],
   left: ['Za chwilę proszę skręcić w lewo.', 'Teraz będzie w lewo. To ta strona, gdzie serce.'],
   right: ['Za chwilę proszę skręcić w prawo.', 'Teraz będzie w prawo. Kierunkowskaz to ta wajcha.'],
@@ -29,6 +32,7 @@ const LINES = {
 type Topic = keyof typeof LINES;
 const FAULT_LINES: Partial<Record<Fault, string>> = {
   speed: 'Za szybko. Zapisuję.',
+  cone: 'Linia! Jeszcze raz od początku. Ostatni raz.',
 };
 
 /** What stopping in time takes (m/s²): from here the foot goes down, below it comes up again */
@@ -110,6 +114,8 @@ export function aiNotes(fault: Fault): void {
   const text = FAULT_LINES[fault];
   if (text) sayText(text);
 }
+/** The next thing to do on the yard, `done`: off to the streets */
+export const aiYard = (next: 'forward' | 'back' | 'done' | 'go'): void => { if (next !== 'go') say(next === 'forward' ? 'forward' : next === 'back' ? 'reverse' : 'road'); };
 export const aiVerdict = (passed: boolean): string => say(passed ? 'passed' : 'failed');
 
 const needed = (v: number, gap: number): number => (v * v) / (2 * Math.max(0.3, gap));
