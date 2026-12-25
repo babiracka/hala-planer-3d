@@ -2263,6 +2263,7 @@ export function App() {
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}
           canSteal={!seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          besideCar={!seatedCarId && nearbyCarId !== null && !sittingSofaId}
           touch={isMobile}
           getLiveCarPose={getLiveCarPose}
           raceStore={raceStore}

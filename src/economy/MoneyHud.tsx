@@ -3,7 +3,7 @@ import { Banknote, ClipboardList, Dices, HandCoins, KeyRound, Landmark, Navigati
 import { barGoal, nearestBar } from '../bar/places';
 import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
-import { casinoGoal, nearestCasino, venueAt, type Venue } from '../gambling/places';
+import { casinoGoal, nearestCasino, venueAt, venueFromCar, type Venue } from '../gambling/places';
 import { BetPanel as HorseBetPanel } from '../horses/BetPanel';
 import { setGpsGoal } from '../gps/navigation';
 import { BetPanel } from '../speedway/BetPanel';
@@ -40,6 +40,8 @@ interface Props {
   driving: SceneObject | null;
   /** On foot, and E has nothing else to do */
   canSteal: boolean;
+  /** On foot beside a car: E would open its door */
+  besideCar: boolean;
   touch: boolean;
   getLiveCarPose: MapSources['getLiveCarPose'];
   raceStore: RaceStore;
@@ -47,9 +49,9 @@ interface Props {
   onSteal: () => void;
   onSell: () => void;
 }
-interface Spot { atm: boolean; fence: boolean; scrap: boolean; /** For the car driven here, 0 = not for sale */ price: number; ordered: boolean; missing: string; /** Name of the car to steal, '' = one that can't be */ steal: string | null; gamble: Venue | null }
+interface Spot { atm: boolean; fence: boolean; scrap: boolean; /** For the car driven here, 0 = not for sale */ price: number; ordered: boolean; missing: string; /** Name of the car to steal, '' = one that can't be */ steal: string | null; gamble: Venue | null; /** Place to gamble at after getting out of the car */ getOut: string | null }
 const NO_QUOTE: Quote = { price: 0, ordered: false, missing: '' };
-const NOWHERE: Spot = { atm: false, fence: false, scrap: false, ...NO_QUOTE, steal: null, gamble: null };
+const NOWHERE: Spot = { atm: false, fence: false, scrap: false, ...NO_QUOTE, steal: null, gamble: null, getOut: null };
 
 /** The wallet, and what can be done about money right here */
 export const MoneyHud: React.FC<Props> = (props) => {
@@ -67,7 +69,7 @@ function useRacePrize(store: RaceStore, localPeerId: string | null): void {
   }, [state, localPeerId]);
 }
 
-const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onSteal, onSell }) => {
+const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarPose, onSteal, onSell }) => {
   const { cash, bank, withdrawal, last } = useWallet();
   const { count: converters, worth } = useConverters();
   const { round } = useRent();
@@ -78,8 +80,8 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
   const [playing, setPlaying] = useState<Venue | null>(null);
   const [choosing, setChoosing] = useState(false);
 
-  const live = useRef({ driving, canSteal, getLiveCarPose });
-  live.current = { driving, canSteal, getLiveCarPose };
+  const live = useRef({ driving, canSteal, besideCar, getLiveCarPose });
+  live.current = { driving, canSteal, besideCar, getLiveCarPose };
   useEffect(() => {
     let before = { x: NaN, z: NaN };
     const timer = window.setInterval(() => {
@@ -91,13 +93,16 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
       const station = still ? atmAt(at.x, at.z) : null;
       const fence = station !== null && isFence(station);
       const target = now.canSteal && localPlayerPose.mode === 'walk' ? stealTarget(at.x, at.z) : null;
+      const venue = !now.driving && (now.canSteal || now.besideCar) ? venueAt(at.x, at.z) : null;
       const next: Spot = {
         atm: station !== null, fence, scrap: still && scrapyardAt(at.x, at.z) !== null,
         ...(fence && now.driving && isStolen(now.driving.id) ? quote(now.driving) : NO_QUOTE),
         steal: target && (target.kind ? CATALOG[target.kind].name : ''),
-        gamble: now.canSteal && !now.driving ? venueAt(at.x, at.z) : null,
+        // One parks right at the window, so a car beside does not matter there. At a station E stays with the car
+        gamble: venue?.kind === 'station' && !now.canSteal ? null : venue,
+        getOut: now.driving && still ? venueFromCar(at.x, at.z) : null,
       };
-      setSpot((old) => (old.atm === next.atm && old.fence === next.fence && old.scrap === next.scrap && old.price === next.price && old.ordered === next.ordered && old.missing === next.missing && old.steal === next.steal && old.gamble === next.gamble ? old : next));
+      setSpot((old) => (old.atm === next.atm && old.fence === next.fence && old.scrap === next.scrap && old.price === next.price && old.ordered === next.ordered && old.missing === next.missing && old.steal === next.steal && old.gamble === next.gamble && old.getOut === next.getOut ? old : next));
     }, CHECK_MS);
     return () => window.clearInterval(timer);
   }, []);
@@ -202,7 +207,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
         )}
       </div>
 
-      {(canDeposit || spot.price > 0 || canOrder || canGamble || spot.scrap || spot.steal !== null) && (
+      {(canDeposit || spot.price > 0 || canOrder || canGamble || spot.getOut || spot.scrap || spot.steal !== null) && (
         <div className="money-actions">
           {canSell && (
             <button type="button" onClick={act(onSell)}>
@@ -237,6 +242,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
               <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : spot.gamble.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
             </button>
           )}
+          {spot.getOut && <span className="money-no">{spot.getOut}: wysiądź z auta, żeby zagrać</span>}
           {spot.steal ? (
             <button type="button" className="steal" onClick={act(onSteal)}>
               <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : taken ? 'F' : 'E')}
