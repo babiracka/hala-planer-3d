@@ -1,5 +1,6 @@
 import { showCityNotice } from '../city/cityNotice';
 import { isJailed, policeBlock } from '../police/jail';
+import { isPoliceRacing } from '../police/police';
 import { isCarStuck } from '../qte/carRescue';
 import { isRoundOn } from '../rent/rentStore';
 import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
@@ -57,6 +58,10 @@ export function subscribePoznanTravel(fn: () => void): () => void {
   };
 }
 
+/** During a race the second press within this time goes home */
+const SURE_MS = 4000;
+let askedAt = -Infinity;
+
 /** `stolen`: at the wheel of a stolen car, which has to be driven home in the rent round */
 export function requestTripHome(stolen: boolean): void {
   if (isCarStuck() || isJailed()) return;
@@ -64,6 +69,13 @@ export function requestTripHome(stolen: boolean): void {
   const why = policeBlock();
   if (why) return showCityNotice(why);
   if (stolen && isRoundOn()) return showCityNotice('Kradzionym autem trzeba dojechać samemu');
+  // H is next to the cruise control and the chat: one slip must not end a race
+  const now = performance.now();
+  if (isPoliceRacing() && now - askedAt > SURE_MS) {
+    askedAt = now;
+    return showCityNotice('Jesteś w trakcie gry. Naciśnij jeszcze raz, żeby wrócić do hali');
+  }
+  askedAt = -Infinity;
   patch({ trip: 'home' });
   clearTimeout(timer);
   timer = setTimeout(() => {
