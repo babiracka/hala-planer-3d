@@ -131,7 +131,7 @@ const Hud: React.FC<Props> = (props) => {
         </ActSlot>
       ))}
       {(load.riders.length > 0 || load.scooters.length > 0) && (
-        <ActSlot>
+        <ActSlot own>
           <div className="kuki-load" role="group" aria-label="W bagażniku">
             {load.riders.length > 0 && (
               <button type="button" onClick={click(() => setGpsGoal(hospitalGoal(nearestHospital(x, z))))} title="Prowadź na najbliższy SOR">

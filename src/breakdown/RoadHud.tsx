@@ -264,7 +264,7 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
   return (
     <>
       {car && (car.temp > HOT || fault || worn) && (
-        <ActSlot>
+        <ActSlot own>
           <div className={`road-state ${fault || car.temp > HOT ? 'bad' : ''}`} role="status">
             <Thermometer size={14} /> {car.temp}°C
             {fault ? <strong>{FAULT_TEXT[fault]}</strong> : PART_IDS.filter((p) => car.levels[p] <= LOW).map((p) => <span key={p}>{PARTS[p].name}: {Math.round(car.levels[p] * 100)}%</span>)}

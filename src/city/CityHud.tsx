@@ -11,7 +11,7 @@ export const CityHud: React.FC = React.memo(() => {
       <a className="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
         © OpenStreetMap contributors · GUGiK (geoportal.gov.pl)
       </a>
-      {notice && <ActSlot><div className="city-notice" role="status">{notice}</div></ActSlot>}
+      {notice && <ActSlot own><div className="city-notice" role="status">{notice}</div></ActSlot>}
     </>
   );
 });

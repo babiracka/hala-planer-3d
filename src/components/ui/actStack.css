@@ -31,8 +31,16 @@
   top: calc(env(safe-area-inset-top, 0px) + 246px);
   right: calc(82px + env(safe-area-inset-right, 0px));
 }
-/* The clue keeps its icon only while the column is there */
-.viewport-wrap:has(> .act-stack > :not(:empty)) .barn-note span { display: none; }
+@media (pointer: coarse) {
+  /* The clue keeps its icon only while the column is there */
+  .viewport-wrap:has(> .act-stack > :not(:empty)) .barn-note span { display: none; }
+}
+/* On a computer: the middle of the screen, under the notice of the city */
+@media (pointer: fine) {
+  .viewport-wrap > .act-stack.act-stack { position: absolute; top: 148px; right: 16px; left: 16px; z-index: 44; }
+  .viewport-wrap:has(.tram-hud, .zone-hud) > .act-stack.act-stack { top: 210px; }
+  .viewport-wrap:has(.zone-hud):has(> .city-notice) > .act-stack.act-stack { top: 262px; }
+}
 
 @media (max-height: 480px) {
   .act-stack,

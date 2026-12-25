@@ -241,7 +241,7 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   if (!act && !wrench && !car) return null;
   return (
     <>
-      <ActSlot>
+      <ActSlot own>
         <div className="asm">
           {/* With the hands full only what is needed: the part is in the middle of the screen */}
           {!job && !held && (engine || left?.off || left?.loose) && (

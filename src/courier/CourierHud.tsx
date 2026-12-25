@@ -103,7 +103,7 @@ const Hud: React.FC<Props> = (props) => {
         </ActSlot>
       )}
       {run && (
-        <ActSlot>
+        <ActSlot own>
           <div className="courier-run" role="group" aria-label="Kurs z Nadodrza">
             <button type="button" onClick={click(() => setGpsGoal(courierGoal()))} title="Prowadź do klienta">
               <Package size={15} /> {run.at + 1}/{run.drops.length} {target().name}
