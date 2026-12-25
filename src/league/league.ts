@@ -26,8 +26,8 @@ function set(next: Partial<League>): void {
   listeners.forEach((fn) => fn());
 }
 export const useLeague = (): League => useSyncExternalStore(subscribe, () => league);
-/** Won the last week: their nick is golden until the next one is settled */
-export const useIsChampion = (nick: string): boolean => useSyncExternalStore(subscribe, () => league.view?.champions.includes(nick) ?? false);
+/** Won the last week: their nick is golden until the next one is settled. A title from a meet may follow the nick (withTitle in src/meet) */
+export const useIsChampion = (shown: string): boolean => useSyncExternalStore(subscribe, () => league.view?.champions.includes(shown.split(' · ')[0]) ?? false);
 
 function readQueue(): Sent[] {
   try {
