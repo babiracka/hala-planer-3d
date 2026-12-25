@@ -1,5 +1,5 @@
 import { clampGokartWalker } from './kartLine';
-import { clampToWorld, isOnSite } from '../city/bounds';
+import { clampToWorld, isInKrzywa, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
 import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
 import {
@@ -13,6 +13,7 @@ import {
 } from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
 import { clampPoznanWalker, isInPoznan } from './poznanTrack';
+import { TOR_KRZYWA_OBSTACLES } from './raceTrack';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
 
 export interface WallBox2D {
@@ -275,6 +276,14 @@ export function clampWalkthroughPosition(
 ): [number, number] {
   if (isInPoznan(x, z)) return clampPoznanWalker(x, z, radius, out);
   clampR = radius;
+  if (isInKrzywa(x, z)) {
+    clampX = x;
+    clampZ = z;
+    for (const wall of TOR_KRZYWA_OBSTACLES) resolveClampWall(wall);
+    out[0] = clampX;
+    out[1] = clampZ;
+    return out;
+  }
   [clampX, clampZ] = clampToWorld(x, z, radius);
   if (!isOnSite(clampX, clampZ)) {
     clampCityWalker(clampX, clampZ, radius, out);

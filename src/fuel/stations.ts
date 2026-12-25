@@ -2,6 +2,7 @@
  * Petrol stations: where they are, what is solid there and where a car fills up. A leaf module without React or three.js.
  * Local axes: cars stand along Z, on both sides of an island with two pumps; the price sign stands at its +Z end.
  */
+import { KRZYWA_ORIGIN } from '../city/krzywaSite.ts';
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { scrapSolids } from '../economy/scrapyards';
 import { hospitalSolids } from '../kukirin/hospitals';
@@ -73,8 +74,8 @@ const real = (mapped as Array<[string, number, number, number, number[], number,
 export const STATIONS: readonly Station[] = [
   // The yard west of the hall, clear of Bogdan's way out and of the places cars return to
   small('hala', BRANDS.bogdan, 'przy hali', -32, 55),
-  // The far end of the paddock, away from the entry chute and the unloading
-  small('krzywa', BRANDS.opary, 'Tor Krzywa', 81, 287),
+  // The far end of the paddock, away from the entry chute and the way in
+  small('krzywa', BRANDS.opary, 'Tor Krzywa', KRZYWA_ORIGIN.x + 81, KRZYWA_ORIGIN.z + 287),
   // Behind the pit building, off the way in and the arrival places
   small('poznan', BRANDS.korek, 'Tor Poznań', -153657.8, 25199.6),
   // The first level meadow by the road above Walim, 280 m from the start

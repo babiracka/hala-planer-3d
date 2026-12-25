@@ -13,6 +13,9 @@
  *   wielkopolskie.osm.pbf b.v8 16.33,51.50,17.05,52.50, put together by osm-join.mjs. Heights: every square under it.
  * trasa-sowie: the same along the way to Góry Sowie (trasa-sowie-line.json, made by route-line.mjs), between the tiles of
  *   Wrocław and sowie (build-region.mjs), with its map and heights. Of these two it opens the outermost tiles on the way.
+ * krzywa: the surroundings of Tor Krzywa, as poznan. Map for it and for the way there: osm-extract.mjs
+ *   dolnoslaskie.osm.pbf west.v8 15.66,50.98,17.12,51.40; heights: every square under it (heights-mapterhorn.py).
+ * trasa-krzywa: the DK5 and the A4 from Wrocław to it (trasa-krzywa-line.json), between the tiles of these two.
  *
  * obwodnica: the eastern ring road from Siechnice to the S8 at Długołęka (obwodnica-line.json), with the map of Wrocław.
  *   Build it into any folder of that name, then join-tiles.mjs moves it into public/city.
@@ -22,6 +25,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { KRZYWA_LEVEL, KRZYWA_PLATE } from '../../src/city/krzywaSite.ts';
 import { POZNAN_LEVEL, POZNAN_PLATE } from '../../src/city/poznanSite.ts';
 import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
@@ -37,11 +41,12 @@ function finish(outDir) {
   return stamp.digest('hex').slice(0, 10);
 }
 
-function poznan() {
-  const [x0, z0, x1, z1] = POZNAN_PLATE, zero = HALL_ZERO + POZNAN_LEVEL; // the circuit is height 0
+/** The surroundings of a circuit that has a map of its own */
+function circuit(plate, level) {
+  const [x0, z0, x1, z1] = plate, zero = HALL_ZERO + level; // the circuit is height 0
   const from = (x, z) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
   return {
-    SITE_RECTS: [POZNAN_PLATE], isOnSite: (x, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1, finish,
+    SITE_RECTS: [plate], isOnSite: (x, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1, finish,
     bounds: { X_MIN: x0 - 2500, X_MAX: x1 + 2500, Z_MIN: z0 - 2500, Z_MAX: z1 + 2500 },
     // Level with the circuit at its edge, the real ground from 180 m away
     fine: (raw) => (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - zero) * siteWeight(x, z, from(x, z)); },
@@ -55,12 +60,14 @@ function poznan() {
 const OPEN = 60, SEEN = 520;
 /** The road's own height reaches so far beyond it, and has faded into the terrain there (m) */
 const FLAT = 36, FADE = 72;
-/** `old`: folders of the regions at both ends; `ramp`: the 41 m between the heights of the two ends are spread between these X; `gps`: where the GPS needs a line of its own; `city`: from and to which points of overview.json it uses streets missing there; `gaps`: how many times it leaves the old tiles; `join`: these tiles become part of the old ones */
+/** `old`: folders of the regions at both ends; `ramp`: the difference between the heights of the two ends (`level`) is spread between these X or Z (`axis`); `gps`: where the GPS needs a line of its own; `city`: from and to which points of overview.json it uses streets missing there; `gaps`: how many times it leaves the old tiles; `join`: these tiles become part of the old ones */
 const WAYS = {
   // From the junction with the S8 on: its slip roads are not in the overview.json of Wrocław
-  trasa: { line: 'trasa-line.json', old: ['', 'poznan'], ramp: [-24000, -151000], gps: (x) => x < -14_400 },
+  trasa: { line: 'trasa-line.json', old: ['', 'poznan'], ramp: { level: POZNAN_LEVEL, axis: 0, from: -24000, to: -151000 }, gps: (x) => x < -14_400 },
   // From the last street that is joined to the others in the overview.json of Wrocław to the roundabout in Pieszyce, where the roads of the mountains begin (gps.json there)
   'trasa-sowie': { line: 'trasa-sowie-line.json', old: ['', 'sowie'], gps: (x, z) => x > -2100 && x < 36440 && (x > 500 || z > 6765), city: [[-36, 394], [-3266, 5288]] },
+  // The DK5 from Wrocław to Bielany, then the A4 to the junction Krzywa
+  'trasa-krzywa': { line: 'trasa-krzywa-line.json', old: ['', 'krzywa', 'trasa-sowie'], ramp: { level: KRZYWA_LEVEL, axis: 1, from: 14000, to: 90000 }, gps: (x, z) => z > 6765 || (x > -1810 && z > 6600), city: [[-36, 394], [-2092, 6777]] },
   // Two gaps in the tiles of Wrocław itself, from Siechnice to Łany and on to the S8: join-tiles.mjs puts these among them
   obwodnica: { line: 'obwodnica-line.json', old: [''], gaps: 2, join: true },
 };
@@ -135,7 +142,7 @@ export function readRoute(file) {
 
 function along({ line, old: ends, ramp, gps, city, gaps = 1, join }) {
   const old = oldGround(ends), lines = readRoute(line), mine = new Set();
-  const levelAt = (x) => HALL_ZERO + (ramp ? POZNAN_LEVEL * Math.max(0, Math.min(1, (x - ramp[0]) / (ramp[1] - ramp[0]))) : 0);
+  const levelAt = (x, z) => HALL_ZERO + (ramp ? ramp.level * Math.max(0, Math.min(1, ((ramp.axis ? z : x) - ramp.from) / (ramp.to - ramp.from))) : 0);
   for (const { pts, ways } of lines) ways.forEach((id, i) => { if (!old.has(pts[i * 2], pts[i * 2 + 1]) || !old.has(pts[i * 2 + 2], pts[i * 2 + 3])) mine.add(id); });
   const walk = (step, fn) => {
     for (const { pts } of lines) for (let i = 0; i + 3 < pts.length; i += 2) {
@@ -152,7 +159,7 @@ function along({ line, old: ends, ramp, gps, city, gaps = 1, join }) {
   };
   const open = tilesWithin(OPEN), seen = tilesWithin(SEEN), near = tilesWithin(1100, true);
   const xs = [...near].map((k) => +k.split('_')[0]), zs = [...near].map((k) => +k.split('_')[1]);
-  const at = (raw) => (x, z) => raw(x, z) - levelAt(x);
+  const at = (raw) => (x, z) => raw(x, z) - levelAt(x, z);
   const inTrasa = (x, z) => near.has(`${Math.floor(x / T)}_${Math.floor(z / T)}`);
 
   /** Pieces of both carriageways: { ax, az, bx, bz, way, ya, yb, gap }, and an index of them */
@@ -339,7 +346,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first

@@ -31,7 +31,7 @@ export const TrailerHUD: React.FC<{ active: boolean }> = React.memo(({ active })
   }, [active]);
 
   // Bogdan's own question and ride status use the same place
-  if (!active || (!action && !hint) || (shuttle !== 'idle' && shuttle !== 'returning')) return null;
+  if (!active || (!action && !hint) || shuttle !== 'idle') return null;
   return (
     <div className="track-timer-overlay trailer-hud" role="status">
       <div className="track-timer-bar">

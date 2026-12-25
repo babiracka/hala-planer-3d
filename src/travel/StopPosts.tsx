@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { isOnSite } from '../city/bounds';
+import { isLevel, isOnSite } from '../city/bounds';
 import { isCityBuilding, isCityOpen, isCityWater } from '../city/cityWorld';
 import { getGroundY } from '../utils/geometry';
 import { hasRails, railDistance, railsNear } from '../traffic/transitSim';
 import { localPlayerPose } from '../utils/playerPresence';
-import { isInPoznan } from '../utils/poznanTrack';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { STOPS, stopColor, TRAIN, TRAM, type Post, type Stop } from './stops';
 
@@ -198,7 +197,7 @@ export function StopPosts() {
           const d = Math.hypot(post.x - x, post.z - z);
           if (d > RADIUS) { spots.current.delete(post); continue; }
           // A tile on its way looks like open asphalt
-          if (!isOnSite(post.x, post.z) && !isInPoznan(post.x, post.z) && !isCityOpen(post.x, post.z)) { spots.current.delete(post); continue; }
+          if (!isOnSite(post.x, post.z) && !isLevel(post.x, post.z) && !isCityOpen(post.x, post.z)) { spots.current.delete(post); continue; }
           let spot = spots.current.get(post);
           if (spot === undefined) spots.current.set(post, (spot = settle(stop, post)));
           if (spot) near.push({ spot, d });

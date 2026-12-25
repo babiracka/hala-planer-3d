@@ -2,6 +2,7 @@
  * World limits and the seam between the hand-made hall map (`smardzowSite.ts`) and the city tiles.
  * Leaf module: used by the tile builder, physics, sanitizers and rendering alike.
  */
+import { KRZYWA_ORIGIN, KRZYWA_PLATE } from './krzywaSite.ts';
 import { POZNAN_ORIGIN, POZNAN_PLATE } from './poznanSite.ts';
 
 /** What a car or a walker may reach from the hall: Wrocław within its administrative limits plus the way there */
@@ -46,8 +47,15 @@ export const POZNAN: WorldArea = {
 export const TRASA: WorldArea = { id: 'trasa', dir: 'trasa/', name: 'Trasa Wrocław – Poznań', X_MIN: -153500, X_MAX: -23000, Z_MIN: 1500, Z_MAX: 45500 };
 /** The road from Wrocław to the foot of Góry Sowie, 1:1. After the two it joins, for the same reason */
 export const TRASA_SOWIE: WorldArea = { id: 'trasa-sowie', dir: 'trasa-sowie/', name: 'Trasa Wrocław – Góry Sowie', X_MIN: -1000, X_MAX: 36500, Z_MIN: 2000, Z_MAX: 32000, hills: true };
+/** Tor Krzywa and a kilometre around it, 98 km from the hall as in reality; the start is its paddock */
+export const KRZYWA: WorldArea = {
+  id: 'krzywa', dir: 'krzywa/', name: 'Tor Krzywa', X_MIN: -29500, X_MAX: -25500, Z_MIN: 92000, Z_MAX: 96500,
+  start: { x: KRZYWA_ORIGIN.x + 110, z: KRZYWA_ORIGIN.z + 288 },
+};
+/** The way there from Wrocław, most of it the A4, 1:1. After those it leaves and joins, for the same reason */
+export const TRASA_KRZYWA: WorldArea = { id: 'trasa-krzywa', dir: 'trasa-krzywa/', name: 'Autostrada A4: Wrocław – Krzywa', X_MIN: -26000, X_MAX: 3000, Z_MIN: 2000, Z_MAX: 93500 };
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA, TRASA_SOWIE];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA, TRASA_SOWIE, KRZYWA, TRASA_KRZYWA];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>
@@ -84,16 +92,17 @@ export function clampToWorld(x: number, z: number, pad = 0): [x: number, z: numb
 
 /** The hand-made map keeps these rectangles to itself; city tiles are cut out along them */
 export const SITE_RECTS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [-215, -450, 235, 250], // x0, z0, x1, z1: estate, road and most of the race track
-  [60, 250, 235, 318], // west end of the race track with its paddock
+  [-215, -450, 235, 250], // x0, z0, x1, z1: estate, road and the field across it with the kart track
+  [60, 250, 235, 318], // the rest of the field
 ];
 
-/** Everything the tiles leave out: the hall's own map and the circuit */
-export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE];
+/** Everything the tiles leave out: the hall's own map and the circuits */
+export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE, KRZYWA_PLATE];
 export const isKept = (x: number, z: number): boolean => isOnSite(x, z) || isLevel(x, z);
 const within = (r: readonly [number, number, number, number], x: number, z: number): boolean => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
-/** Ground of exactly height 0 away from the hall */
-export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z);
+/** Ground of exactly height 0 away from the hall: on one of the circuits */
+export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z) || isInKrzywa(x, z);
+export const isInKrzywa = (x: number, z: number): boolean => within(KRZYWA_PLATE, x, z);
 
 export function isOnSite(x: number, z: number): boolean {
   for (let i = 0; i < SITE_RECTS.length; i++) {

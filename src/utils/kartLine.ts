@@ -165,7 +165,7 @@ export function kartTyres(
 
 // ---------------------------------------------------------------------------
 // GoKart Poznań (way 1341655198), once a cinema's car park. The real one is at 52.3748 N, 16.9813 E, off our map, so
-// it stands beside Tor Krzywa, turned to run along the old runway. Its own metres: z along the runway
+// it stands on the field across the road from the hall. Its own metres: z along the longer side
 // ---------------------------------------------------------------------------
 
 const GOKART_LOCAL: readonly P2[] = [
@@ -189,7 +189,7 @@ const toWorld = ([x, z]: P2): [number, number] => {
   return [GOKART_AT.x + x * c - z * s, GOKART_AT.z + x * s + z * c];
 };
 
-/** The asphalt it is laid out on, as far as the runway slab */
+/** The asphalt it is laid out on */
 export const GOKART_PLAZA: [number, number][] = ([[-21, -56], [23.5, -56], [23.5, 39], [-8, 39], [-21, 27]] as const).map(toWorld);
 export const GOKART = makeRoad(new KartLine(GOKART_LOCAL.map(toWorld), true, 1), 2.2, 0.5, 14);
 /** Karts wait here on both sides of the way in, noses towards the track */
@@ -200,8 +200,9 @@ export const GOKART_PARKING = ([[-14.5, -46], [-14.5, -43], [-14.5, -28], [-14.5
 export const GOKART_CENTER = toWorld([0, -8]);
 /** Board at the way in, facing the runway */
 export const GOKART_SIGN = { at: toWorld([-17.5, -50]), rotY: -Math.PI / 2 - GOKART_TURN };
-/** From the gate road across Tor Krzywa to the edge of the paddock */
-export const GOKART_ACCESS: [number, number][] = [[104.2, 108.2], [161.6, 109]];
+/** From Mikołaja Reja, straight across from the estate gate, to the edge of the plaza */
+export const GOKART_ACCESS: [number, number][] = [[42.2, 100.5], [104.2, 108.2], [161.6, 109]];
+export const GOKART_ACCESS_WIDTH = 6;
 const wayIn = [toWorld([-6.5, -44]), toWorld([-6.5, -32])];
 export const GOKART_BARRIERS = kartTyres(GOKART.line, 2.75, 0.45, 1, (x, z) => {
   const [a, b] = wayIn;

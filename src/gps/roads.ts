@@ -2,7 +2,7 @@ import { GPS_CITY_JOINTS, GPS_ONEWAY, GPS_ORIGIN, GPS_RING, GPS_STEP } from './g
 import { LINE } from '../city/tileFormat';
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { SITE_GATE_ROAD, SITE_ROAD } from '../utils/smardzowSite';
-import { RACE_TRACK_ACCESS } from '../utils/raceTrack';
+import { krzywaLapLine, RACE_TRACK_ACCESS, RACE_TRACK_ROADS, TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { GOKART_ACCESS, POZNAN_KART_POINTS } from '../utils/kartLine';
 import { POZNAN_ACCESS, POZNAN_LINE, POZNAN_PIT_LANE, POZNAN_START } from '../utils/poznanTrack';
 
@@ -149,6 +149,16 @@ function addPoznan(road: AddRoad) {
   road([joining(kart[0]), ...kart, joining(kart[kart.length - 1])], YARD, true);
 }
 
+/** Tor Krzywa: the way in, the cone lane from the paddock to the roundabout and the lap, and the old airfield road beside */
+function addKrzywa(road: AddRoad) {
+  const { xCenter: x, zPaddock, zNearRondo } = TOR_KRZYWA_ENTRY_CHUTE;
+  const lap = krzywaLapLine();
+  const on = lap.reduce((a, b) => (Math.hypot(b[0] - x, b[1] - zNearRondo) < Math.hypot(a[0] - x, a[1] - zNearRondo) ? b : a));
+  road([...RACE_TRACK_ACCESS, [x, zPaddock], [x, zNearRondo], on], YARD);
+  road([...lap.slice(0, -1), lap[0]], YARD);
+  RACE_TRACK_ROADS.forEach((line) => road(line, YARD));
+}
+
 /**
  * Built on first use. Share only explicit junctions, never merge crossing roads at bridges.
  * `streets`: public/gps-city.bin, then `lines` need not have the streets of the city.
@@ -228,8 +238,8 @@ export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArra
   road([[-24, 7.25], [-9, 7.25], [12, 7.25]], YARD);
   road([[-9, 7.25], [-9, 46.7], [-9, 99.6], SITE_GATE_ROAD[2]], YARD);
   road([[-9, 46.7], [6, 46.7]], YARD);
-  road([...RACE_TRACK_ACCESS, [94, 170.7], [88, 185.4], [79.7, 191.9]], YARD);
   road(GOKART_ACCESS, YARD);
+  addKrzywa(road);
   // Reja carries on to the first main road (city tiles 0_0, -1_0).
   road([SITE_ROAD[0], [28, 301], [14, 327], [-23, 376], GPS_CITY_JOINTS[0]], ROAD);
   // The other way, towards Siechnice, it goes on as the city's

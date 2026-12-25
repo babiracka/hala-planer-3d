@@ -1,3 +1,4 @@
+import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 import { COURSES } from '../tandem/courses';
 import { avgText, ZONES } from '../speedzone/zones';
 import { GOKART } from '../utils/kartLine';
@@ -19,6 +20,8 @@ export interface GhostPlace {
   runUp: number;
   /** Fixed place to set off from, instead of where the ghost came from */
   start?: { x: number; z: number; rotY: number };
+  /** By how much the place was moved since the first links: older runs move along */
+  moved?: { x: number; z: number };
   /** Length, where the average speed says more than the time (m) */
   length?: number;
 }
@@ -32,7 +35,7 @@ const kartStart = (id: 'gokart' | 'poznan-kart') => {
 
 const PLACES = new Map<string, GhostPlace>([
   {
-    id: 'krzywa', name: 'Tor Krzywa', x: RONDO.cx, z: RONDO.cz + RONDO.meanR, runUp: 0,
+    id: 'krzywa', name: 'Tor Krzywa', x: RONDO.cx, z: RONDO.cz + RONDO.meanR, runUp: 0, moved: KRZYWA_ORIGIN,
     // In the cone lane before the roundabout, where the clock is armed
     start: { x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock - 6, rotY: Math.PI },
   },
@@ -43,7 +46,7 @@ const PLACES = new Map<string, GhostPlace>([
     id: `zone-${zone.id}`, name: `${zone.road} · ${zone.name}`, x: zone.x[0], z: zone.z[0], runUp: 250, length: zone.length,
   })),
   // Runs of the leader in drift in a pair, saved in this browser (tandem/records.ts)
-  ...COURSES.map((c): GhostPlace => ({ id: c.id, name: `Drift w parze · ${c.name}`, x: c.slots[0].x, z: c.slots[0].z, runUp: 0, start: c.slots[0] })),
+  ...COURSES.map((c): GhostPlace => ({ id: c.id, name: `Drift w parze · ${c.name}`, x: c.slots[0].x, z: c.slots[0].z, runUp: 0, start: c.slots[0], moved: c.id === 'tandem-krzywa' ? KRZYWA_ORIGIN : undefined })),
 ].map((p) => [p.id, p]));
 
 export const getPlace = (id: string): GhostPlace | undefined => PLACES.get(id);

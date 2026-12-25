@@ -3,14 +3,46 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { HALL_ELEVATION } from '../utils/geometry';
+import { isInKrzywa } from '../city/bounds';
+import { KRZYWA_ORIGIN, KRZYWA_PLATE } from '../city/krzywaSite';
+import type { CameraMode } from '../types';
 import {
   getTorKrzywaKerbStrips,
   getTorKrzywaPropsLayout,
+  RACE_TRACK_ACCESS,
+  RACE_TRACK_ACCESS_WIDTH,
+  RACE_TRACK_LINES,
+  RACE_TRACK_ROAD_WIDTH,
+  RACE_TRACK_ROADS,
+  RACE_TRACK_RUNWAY,
   TOR_KRZYWA_BUILDING,
   TOR_KRZYWA_FINISH_LINE,
 } from '../utils/raceTrack';
+import { requestShadowMapUpdate } from '../utils/renderControl';
+import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
+import type { Point2 } from '../utils/smardzowSite';
+import { createAsphaltRoadTextures, createGrassTextures, createYardConcreteTextures } from '../utils/textures';
+import { Nearby } from './PoznanWorld';
+import { pbr } from './roadKit';
+import { registerWeatherMaterials } from './WeatherEffects';
 import { getTrackTimerSnapshot } from '../utils/trackTimer';
 import { AvatarRig, PlayerAvatar } from './objects/PlayerAvatar';
+
+/**
+ * Everything is drawn in a group standing at KRZYWA_ORIGIN and measured from it: 98 km away 32-bit coordinates of the
+ * world would be a centimetre apart.
+ */
+const { x: KX, z: KZ } = KRZYWA_ORIGIN;
+const local = (pts: readonly Point2[]): Point2[] => pts.map(([x, z]) => [x - KX, z - KZ]);
+const BUILDING = { ...TOR_KRZYWA_BUILDING, x: TOR_KRZYWA_BUILDING.x - KX, z: TOR_KRZYWA_BUILDING.z - KZ };
+const localLayout = () => {
+  const at = <T extends { x: number; z: number }>(list: readonly T[]): T[] => list.map((p) => ({ ...p, x: p.x - KX, z: p.z - KZ }));
+  const { walls, barrels, tireStacks, cones } = getTorKrzywaPropsLayout();
+  return {
+    walls: walls.map((w) => ({ ...w, x0: w.x0 - KX, x1: w.x1 - KX, z0: w.z0 - KZ, z1: w.z1 - KZ })),
+    barrels: at(barrels), tireStacks: at(tireStacks), cones: at(cones),
+  };
+};
 
 /** Builds a single unit red-white cone geometry (pivot at base y=0) for InstancedMesh */
 function buildConeUnitGeometry(): THREE.BufferGeometry {
@@ -190,7 +222,7 @@ const TorKrzywaBalconyCrowd: React.FC<{
   const cheerHoldRef = useRef(0);
   const phaseRef = useRef(0);
 
-  const bld = TOR_KRZYWA_BUILDING;
+  const bld = BUILDING;
   const balconyY = -HALL_ELEVATION - 0.05 + 2.9;
   const balconyZ = bld.z - bld.depth / 2 + 0.65;
 
@@ -199,7 +231,7 @@ const TorKrzywaBalconyCrowd: React.FC<{
     const crowd = crowdRef.current;
     if (!crowd) return;
 
-    // Detect if any car is currently driving on Tor Krzywa (x > 52 and moving, or lap timer running)
+    // Detect if any car is currently driving on Tor Krzywa (moving, or lap timer running)
     let carActiveOnTrack = getTrackTimerSnapshot().phase === 'running';
     if (!carActiveOnTrack && carGroupRefs) {
       const cars = carGroupRefs.current;
@@ -214,7 +246,7 @@ const TorKrzywaBalconyCrowd: React.FC<{
           const speed = dt > 0 ? Math.hypot(cx - prev.x, cz - prev.z) / dt : 0;
           prev.x = cx;
           prev.z = cz;
-          if (cx > 52 && speed > 0.8) {
+          if (speed > 0.8 && isInKrzywa(cx, cz)) {
             carActiveOnTrack = true;
           }
         } else {
@@ -283,16 +315,16 @@ const TorKrzywaBalconyCrowd: React.FC<{
 /**
  * Tor Krzywa track infrastructure & dynamic props:
  * - Raised 3D beveled FIA kerbs (tarki) synced 1:1 with Surface.Kerb physics & rumble audio
- * - Bouncy tire walls, barrels & ad walls (with open gap for RACE_TRACK_ACCESS)
+ * - Bouncy tire walls, barrels & ad walls
  * - Knockable red-white cones (InstancedMesh): fall over when hit, reset after 2 laps (or 3 min in MP)
  * - 2-storey organizer building with checkered roof + 5 cheering balcony spectators + 5 flagpoles
  */
-export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
+const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
   carGroupRefs,
   inMultiplayer = false,
 }) => {
   const y0 = -HALL_ELEVATION - 0.05;
-  const layout = useMemo(() => getTorKrzywaPropsLayout(), []);
+  const layout = useMemo(localLayout, []);
 
   const { solidGeoms, flatGeom, coneUnitGeom } = useMemo(() => {
     const chunks = new ChunkedGeometryBuilder();
@@ -304,7 +336,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     const targetBlockLen = 1.55;
 
     for (const strip of kerbStrips) {
-      const pts = strip.pts;
+      const pts = local(strip.pts);
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i];
         const [bx, bz] = pts[i + 1];
@@ -324,7 +356,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
       }
     }
 
-    // 2. TIRE WALLS, AD WALLS (WITH OPEN ACCESS GAP!), BARRELS & TIRE STACKS
+    // 2. TIRE WALLS, AD WALLS, BARRELS & TIRE STACKS
     for (const w of layout.walls) {
       if (w.kind === 'tire_wall') {
         addTireWallLine(chunks, w.x0, w.z0, w.x1, w.z1, y0, Boolean(w.withConcreteFront));
@@ -340,7 +372,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     }
 
     // 3. ORGANIZER BUILDING (2-storey black pavilion with checkered roof terrace)
-    const bld = TOR_KRZYWA_BUILDING;
+    const bld = BUILDING;
     const b = chunks.at(bld.x, bld.z);
     b.addBox(bld.width, 2.7, bld.depth, bld.x, y0 + 1.35, bld.z, '#14171d');
     b.addBox(bld.width + 0.08, 0.34, bld.depth + 0.08, bld.x, y0 + 2.75, bld.z, '#1f242d');
@@ -394,8 +426,8 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     const flDz = fl.z2 - fl.z1;
     const flLen = Math.hypot(flDx, flDz);
     const flRotY = Math.atan2(flDx, flDz);
-    const flMx = (fl.x1 + fl.x2) * 0.5;
-    const flMz = (fl.z1 + fl.z2) * 0.5;
+    const flMx = (fl.x1 + fl.x2) * 0.5 - KX;
+    const flMz = (fl.z1 + fl.z2) * 0.5 - KZ;
     flat.addBox(0.65, 0.025, flLen, flMx, y0 + 0.025, flMz, '#ef4444', 0, flRotY, 0);
     const flNx = -flDz / flLen;
     const flNz = flDx / flLen;
@@ -426,7 +458,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
   // Knockable cones InstancedMesh + runtime states
   const conesMeshRef = useRef<THREE.InstancedMesh>(null);
   const coneStatesRef = useRef<ConeRuntimeState[]>([]);
-  const activeCarsRef = useRef<THREE.Vector3[]>([]);
+  const activeCarsRef = useRef<Array<{ x: number; z: number }>>([]);
   const inMpRef = useRef(inMultiplayer);
   inMpRef.current = inMultiplayer;
 
@@ -460,6 +492,7 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     // Bounds of the placed cones, padded for the ~1 m a knocked cone slides, so the mesh can be culled
     mesh.computeBoundingSphere();
     if (mesh.boundingSphere) mesh.boundingSphere.radius += 1.5;
+    requestShadowMapUpdate(2);
   }, [layout.cones, y0, scratchDummy]);
 
   useFrame((_, delta) => {
@@ -474,15 +507,14 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     const isMp = inMpRef.current;
     const cars = carGroupRefs.current;
 
-    // Collect cars currently near Tor Krzywa (x > 44)
+    // Collect cars currently on Tor Krzywa
     const activeCars = activeCarsRef.current;
     activeCars.length = 0;
     for (const id in cars) {
       const grp = cars[id];
       if (!grp) continue;
-      if (grp.position.x > 44) {
-        activeCars.push(grp.position);
-      }
+      const { x, z } = grp.position;
+      if (isInKrzywa(x, z)) activeCars.push({ x: x - KX, z: z - KZ });
     }
 
     let dirty = false;
@@ -578,3 +610,57 @@ export const TorKrzywaProps: React.FC<TorKrzywaPropsInput> = React.memo(({
     </group>
   );
 });
+
+/** The land the tiles leave out: grass, the slab of the old runway with the asphalt on it and the roads beside */
+const Ground: React.FC = () => {
+  const a = useMemo(() => {
+    const [x0, z0, x1, z1] = KRZYWA_PLATE;
+    const plain = { vertexColors: true };
+    return {
+      mats: {
+        grass: pbr(createGrassTextures(1, 1), 5, { ...plain, roughness: 0.98 }),
+        concrete: pbr(createYardConcreteTextures(1, 1), 2, plain),
+        asphalt: pbr(createAsphaltRoadTextures(1), -1, plain),
+      },
+      // Layers sit >= 2 cm apart: grass -0.16 < slab -0.13 < skid-pad and airfield roads -0.11 < shortcuts -0.09 < main loop -0.07
+      grass: flatPolygon(local([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), -0.16, 6, '#ffd9b0'),
+      concrete: mergeFlat([
+        flatPolygon(local(RACE_TRACK_RUNWAY), -0.13, 5, '#dfe2dd'),
+        ...RACE_TRACK_ROADS.map((l) => flatRibbon(local(l), RACE_TRACK_ROAD_WIDTH, -0.11, 5, '#d3d5cf')),
+      ]),
+      asphalt: mergeFlat([
+        flatRibbon(local(RACE_TRACK_ACCESS), RACE_TRACK_ACCESS_WIDTH, -0.145, 12, '#d6d6d6', 'plain'),
+        ...RACE_TRACK_LINES.map((l) =>
+          flatRibbon(local(l.pts), l.width, l.width > 12 ? -0.11 : l.width < 9 ? -0.09 : -0.07, 12, '#e4e4e4', 'plain')
+        ),
+      ]),
+    };
+  }, []);
+  useEffect(() => {
+    const { mats } = a;
+    const unregister = registerWeatherMaterials({ ground: [mats.concrete, mats.asphalt], grass: [mats.grass], roof: [] });
+    return () => {
+      unregister();
+      // Their textures are shared with the yard
+      Object.values(mats).forEach((m) => m.dispose());
+      for (const g of [a.grass, a.concrete, a.asphalt]) g.dispose();
+    };
+  }, [a]);
+  return (
+    <group position={[0, -HALL_ELEVATION, 0]}>
+      <mesh geometry={a.grass} material={a.mats.grass} receiveShadow />
+      <mesh geometry={a.concrete} material={a.mats.concrete} receiveShadow />
+      <mesh geometry={a.asphalt} material={a.mats.asphalt} receiveShadow />
+    </group>
+  );
+};
+
+/** Tor Krzywa where it really stands. Built when the player comes near and thrown away behind them */
+export const TorKrzywa: React.FC<TorKrzywaPropsInput & { cameraMode: CameraMode }> = React.memo(({ cameraMode, ...props }) => (
+  <Nearby rect={KRZYWA_PLATE} on={cameraMode === 'walkthrough'}>
+    <group position={[KX, 0, KZ]}>
+      <Ground />
+      <TorKrzywaProps {...props} />
+    </group>
+  </Nearby>
+));

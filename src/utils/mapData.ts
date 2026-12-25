@@ -1,10 +1,11 @@
 import { WORLD_AREAS } from '../city/bounds';
+import { KRZYWA_PLATE } from '../city/krzywaSite';
 import { requestTripTo } from '../travel/regionTrip';
 import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
-import { GOKART, GOKART_ACCESS, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
+import { GOKART, GOKART_ACCESS, GOKART_ACCESS_WIDTH, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
 import { LOT, lotGoal } from '../dealer/lot';
@@ -33,9 +34,10 @@ import {
   RACE_TRACK_ACCESS,
   RACE_TRACK_ACCESS_WIDTH,
   RACE_TRACK_LINES,
+  RACE_TRACK_ROAD_WIDTH,
+  RACE_TRACK_ROADS,
   RACE_TRACK_RUNWAY,
   TOR_KRZYWA_BUILDING,
-  TOR_KRZYWA_RONDO,
 } from './raceTrack';
 import {
   ESTATE_POLYGON,
@@ -110,16 +112,29 @@ function registerHalina(): void {
   registerMapLayer({ id: 'halina', features: { buildings: [{ pts, height: HALINA.HEIGHT, style: 'special' }] } });
 }
 
+function registerGokart(): void {
+  registerMapLayer({
+    id: 'gokart',
+    features: {
+      areas: [{ kind: 'paved', pts: GOKART_PLAZA }],
+      lines: [
+        { kind: 'road', width: GOKART_ACCESS_WIDTH, pts: GOKART_ACCESS },
+        { kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts },
+      ],
+    },
+  });
+}
+
 function registerTorKrzywa(): void {
+  const [x0, z0, x1, z1] = KRZYWA_PLATE;
   const b = TOR_KRZYWA_BUILDING;
   registerMapLayer({
     id: 'tor-krzywa',
     features: {
-      areas: [{ kind: 'runway', pts: RACE_TRACK_RUNWAY }, { kind: 'paved', pts: GOKART_PLAZA }],
+      areas: [{ kind: 'grass', pts: rect({ xMin: x0, xMax: x1, zMin: z0, zMax: z1 }) }, { kind: 'runway', pts: RACE_TRACK_RUNWAY }],
       lines: [
         { kind: 'road', width: RACE_TRACK_ACCESS_WIDTH, pts: RACE_TRACK_ACCESS },
-        { kind: 'road', width: 5, pts: GOKART_ACCESS },
-        { kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts },
+        ...RACE_TRACK_ROADS.map((pts): MapLine => ({ kind: 'road', width: RACE_TRACK_ROAD_WIDTH, pts })),
         ...RACE_TRACK_LINES.map((l): MapLine => ({ kind: 'track', width: l.width, pts: l.pts })),
       ],
       buildings: [
@@ -189,6 +204,7 @@ export function registerBuiltInMapLayers(): void {
   done = true;
   registerSmardzow();
   registerHalina();
+  registerGokart();
   registerTorKrzywa();
   registerTorPoznan();
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
@@ -196,7 +212,6 @@ export function registerBuiltInMapLayers(): void {
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
-  registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
   registerMapPlace({ id: 'gokart', name: 'GoKart Poznań', x: GOKART_CENTER[0], z: GOKART_CENTER[1], icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
   const [x, z] = lonLatToHall(17.0322, 51.1097);

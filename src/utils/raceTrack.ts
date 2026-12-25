@@ -1,15 +1,17 @@
+import { isInKrzywa } from '../city/bounds.ts';
+import { KRZYWA_ORIGIN } from '../city/krzywaSite.ts';
 import { resolveContact, wallContact, type ContactCar } from './carContact.ts';
 import type { Point2 } from './smardzowSite';
 
 /**
- * Race track on the field across Mikołaja Reja from the estate, modelled 1:1 on Tor Krzywa
- * (old Krzywa airfield runway near Chojnów, 51.309662 N, 15.739495 E): the asphalt serpentine,
- * the skid-pad ring at its west end and the shortcut links, laid over a strip of the old concrete runway.
- * Source: OpenStreetMap highway=raceway ways 916375401-916375410 + runway outline 586097275, checked
- * against satellite imagery. The real layout keeps its handedness and is only rotated to run parallel
- * to the road (its long axis follows the road, ~25-40 m south of it) and translated so its western
- * skid-pad sits short of the railway and the main straight is opposite the estate gate.
+ * Tor Krzywa, 1:1 (old airfield near Chojnów, 51.309662 N, 15.739495 E): the asphalt serpentine, the skid-pad ring at
+ * its west end and the shortcut links, laid over a strip of the old concrete runway. It stands where it really does
+ * (city/krzywaSite.ts); the numbers below count from KRZYWA_ORIGIN, everything exported is in world coordinates.
+ * Source: OpenStreetMap highway=raceway ways 916375401-916375410, runway outline 586097275 and the roads beside it
+ * (© OpenStreetMap contributors), checked against satellite imagery.
  */
+const { x: KX, z: KZ } = KRZYWA_ORIGIN;
+const placed = (pts: Point2[]): Point2[] => pts.map(([x, z]) => [KX + x, KZ + z]);
 
 export interface RaceTrackLine {
   name: string;
@@ -17,7 +19,7 @@ export interface RaceTrackLine {
   pts: Point2[];
 }
 
-export const RACE_TRACK_LINES: RaceTrackLine[] = [
+const LINES: RaceTrackLine[] = [
   { name: 'Skrót 1', width: 8.0, pts: [[177.2, -413.2], [180.3, -412.2], [183.5, -410.4], [191.6, -403.0], [193.4, -402.0], [196.9, -401.6], [200.0, -403.0], [201.5, -405.9], [202.7, -419.3], [204.1, -422.1]] },
   { name: 'Skrót 2', width: 8.0, pts: [[183.8, -372.4], [188.1, -372.3], [191.4, -369.9], [198.2, -362.9], [200.5, -361.2], [202.9, -360.2], [205.3, -360.7], [208.0, -363.2], [208.8, -366.0], [206.9, -376.9], [206.8, -380.4], [209.4, -390.4]] },
   { name: 'Skrót 3', width: 8.0, pts: [[187.1, -345.1], [188.5, -338.0], [187.7, -333.8], [176.8, -315.7], [176.4, -312.2], [177.0, -310.2], [178.1, -308.8], [181.7, -307.0], [185.5, -307.2], [188.3, -309.2], [192.0, -312.9], [195.8, -313.4], [199.2, -311.1], [201.6, -307.4]] },
@@ -30,17 +32,26 @@ export const RACE_TRACK_LINES: RaceTrackLine[] = [
   { name: 'Pętla główna', width: 10.0, pts: [[120.6, 225.9], [123.6, 210.0], [127.2, 185.5], [126.9, 180.4], [122.3, 169.7], [121.4, 165.5], [121.5, 162.3], [123.4, 156.4], [125.3, 153.3], [131.5, 146.6], [133.7, 142.3], [134.5, 136.5], [134.3, 134.3], [133.1, 129.8], [130.6, 125.1], [129.0, 119.3], [128.9, 116.1], [129.5, 112.1], [130.7, 108.6], [132.9, 105.1], [137.6, 100.5], [140.1, 96.7], [141.0, 94.2], [157.2, -12.3], [157.3, -15.2], [155.9, -21.1], [154.9, -23.5], [153.2, -26.3], [140.8, -43.0], [139.3, -47.1], [138.7, -50.6], [138.7, -54.0], [139.3, -57.9], [140.9, -61.7], [142.7, -64.7], [145.3, -67.6], [154.2, -74.4], [161.9, -81.4], [167.0, -87.9], [169.5, -93.1], [175.5, -136.5], [174.5, -141.8], [168.5, -153.3], [165.5, -160.4], [165.2, -165.2], [165.9, -170.7], [169.0, -190.5], [170.8, -195.2], [173.7, -198.1], [184.4, -205.4], [186.4, -208.1], [201.3, -303.8], [201.7, -308.6], [201.5, -313.7], [200.9, -318.0], [198.3, -327.0], [194.9, -333.7], [181.3, -354.0], [179.3, -358.4], [178.7, -362.8], [179.3, -366.9], [182.2, -371.1], [189.8, -377.6], [201.0, -384.1], [206.9, -388.1], [210.3, -391.3], [212.9, -395.2], [214.9, -399.4], [216.2, -404.1], [217.5, -412.2], [217.2, -415.8], [216.2, -418.7], [214.6, -420.4], [212.8, -421.6], [210.5, -422.4], [207.7, -422.5], [198.7, -421.1], [192.4, -419.2], [177.2, -413.2], [164.7, -406.8], [159.4, -403.6], [153.5, -398.9], [148.8, -394.2], [146.1, -389.8], [144.1, -384.8], [143.4, -380.4], [143.3, -375.7], [143.9, -370.1], [147.1, -358.0], [156.3, -334.0], [157.9, -327.8], [161.5, -310.5], [162.5, -302.9], [163.1, -289.0], [160.9, -273.7], [158.4, -268.8], [145.9, -251.1], [134.8, -233.7], [131.7, -226.6], [129.4, -220.4], [127.3, -212.1], [126.3, -204.2], [126.3, -198.3], [127.1, -190.6], [128.6, -184.1], [131.0, -176.9], [134.0, -170.4], [142.7, -154.9], [147.1, -144.0], [148.5, -138.1], [149.2, -132.7], [148.9, -121.7], [147.5, -114.8], [145.5, -109.1], [141.4, -101.5], [137.4, -96.8], [132.1, -92.2], [119.6, -84.1], [115.6, -81.9], [107.7, -74.7], [104.8, -71.3], [101.3, -65.6], [99.4, -60.3], [98.3, -55.7], [97.5, -48.2], [97.2, -40.0], [98.5, -26.4], [100.2, -19.4], [102.0, -14.2], [105.7, -6.6], [112.0, 4.2], [114.1, 10.1], [115.3, 15.4], [115.6, 20.9], [115.0, 34.3], [94.0, 170.7], [92.1, 179.2], [88.0, 185.4], [79.7, 191.9]] },
 ];
 
-/** Strip of the old concrete runway the track is laid on (trimmed to the track's extent, incl. enlarged paddock apron) */
-export const RACE_TRACK_RUNWAY: Point2[] = [[137.0, 306.0], [227.4, -435.1], [182.4, -440.7], [70.0, 298.0]];
+export const RACE_TRACK_LINES: RaceTrackLine[] = LINES.map((l) => ({ ...l, pts: placed(l.pts) }));
 
-/** Asphalt link from Mikołaja Reja, straight across from the estate gate, to the main straight */
-export const RACE_TRACK_ACCESS: Point2[] = [[42.2, 100.5], [104.2, 108.2]];
-export const RACE_TRACK_ACCESS_WIDTH = 9.0;
+/** Strip of the old concrete runway the track is laid on (trimmed to the track's extent, incl. enlarged paddock apron) */
+export const RACE_TRACK_RUNWAY: Point2[] = placed([[137.0, 306.0], [227.4, -435.1], [182.4, -440.7], [70.0, 298.0]]);
+
+/** The way in from the edge of the track's ground, where the road from the motorway ends, to the paddock */
+export const RACE_TRACK_ACCESS: Point2[] = placed([[99.9, 308], [100, 298], [97, 283], [99, 274]]);
+export const RACE_TRACK_ACCESS_WIDTH = 6.0;
+
+/** Concrete roads of the airfield beside the track; the tiles carry on with them at the edges of its ground */
+export const RACE_TRACK_ROADS: Point2[][] = [
+  placed([[127.4, 308], [137.5, 262], [159, 102], [202, -221], [233, -436], [234.4, -446]]),
+  placed([[202, -221], [246, -214.4]]),
+];
+export const RACE_TRACK_ROAD_WIDTH = 5.0;
 
 /** Roundabout (rondo / skidpad) geometry derived from Skidpad (pierścień) */
 export const TOR_KRZYWA_RONDO = {
-  cx: 90.86,
-  cz: 220.09,
+  cx: KX + 90.86,
+  cz: KZ + 220.09,
   meanR: 30.39,
   innerR: 22.89,
   outerR: 37.89,
@@ -51,9 +62,9 @@ export const TOR_KRZYWA_RONDO = {
  * and the flagpoles) onto the roundabout apron. Driving into this zone triggers the lap-timer prompt.
  */
 export const TOR_KRZYWA_ENTRY_CHUTE = {
-  xCenter: 94.5,
-  zNearRondo: 259.5,
-  zPaddock: 277.5,
+  xCenter: KX + 94.5,
+  zNearRondo: KZ + 259.5,
+  zPaddock: KZ + 277.5,
   halfWidth: 4.2,
 } as const;
 
@@ -79,6 +90,9 @@ export interface KrzywaProjection {
 
 /** Further from the centreline than this is not on the lap (the two legs run about 30 m apart) */
 const KRZYWA_LAP_REACH = 14;
+
+/** The lap in the driving direction, from the finish line back to it */
+export const krzywaLapLine = (): readonly Point2[] => KRZYWA_LAP.pts;
 
 /**
  * Centreline of a whole lap in the driving direction: finish line, round the rondo to the start of the main
@@ -132,15 +146,15 @@ export function projectKrzywaLap(x: number, z: number, out: KrzywaProjection): K
 
 /** Organizer 2-storey pavilion building beside the track entry chute */
 export const TOR_KRZYWA_BUILDING = {
-  x: 79.2,
-  z: 268.2,
+  x: KX + 79.2,
+  z: KZ + 268.2,
   width: 11.4,
   depth: 5.4,
   height: 5.4,
 } as const;
 
 /** Solid collision boxes for Tor Krzywa organizer building and paddock barriers (entry chute stays open!) */
-export const TOR_KRZYWA_OBSTACLES = [
+export const TOR_KRZYWA_OBSTACLES: ReadonlyArray<{ xMin: number; xMax: number; zMin: number; zMax: number; name: string }> = [
   {
     xMin: TOR_KRZYWA_BUILDING.x - TOR_KRZYWA_BUILDING.width / 2,
     xMax: TOR_KRZYWA_BUILDING.x + TOR_KRZYWA_BUILDING.width / 2,
@@ -149,10 +163,10 @@ export const TOR_KRZYWA_OBSTACLES = [
     name: 'Tor Krzywa — Budynek organizacyjny',
   },
   // Left paddock tire/concrete barrier between building and entry chute
-  { xMin: 85.1, xMax: 90.0, zMin: 264.4, zMax: 266.2, name: 'Tor Krzywa — Banda z opon (wjazd L)' },
-  // Right paddock tire/concrete barrier (leaving X = 119..129 open as Bogdan's paddock service exit!)
-  { xMin: 99.0, xMax: 119.0, zMin: 264.4, zMax: 266.4, name: 'Tor Krzywa — Banda z opon (wjazd P)' },
-] as const;
+  { xMin: KX + 85.1, xMax: KX + 90.0, zMin: KZ + 264.4, zMax: KZ + 266.2, name: 'Tor Krzywa — Banda z opon (wjazd L)' },
+  // Right paddock tire/concrete barrier (X = 119..129 stays open as the paddock's service exit)
+  { xMin: KX + 99.0, xMax: KX + 119.0, zMin: KZ + 264.4, zMax: KZ + 266.4, name: 'Tor Krzywa — Banda z opon (wjazd P)' },
+];
 
 export interface TorKrzywaKerbStrip {
   pts: Point2[];
@@ -201,7 +215,7 @@ let cachedKerbStrips: TorKrzywaKerbStrip[] | null = null;
 
 /**
  * Computes the single-source-of-truth kerb strips for Tor Krzywa (used by BOTH
- * the 3D beveled kerb renderer in TorKrzywaProps.tsx AND the Surface.Kerb physics/audio raster).
+ * the 3D beveled kerb renderer in TorKrzywa.tsx AND the Surface.Kerb physics/audio raster).
  */
 export function getTorKrzywaKerbStrips(): readonly TorKrzywaKerbStrip[] {
   if (cachedKerbStrips) return cachedKerbStrips;
@@ -321,25 +335,24 @@ export interface TorKrzywaPropsLayout {
 let cachedPropsLayout: TorKrzywaPropsLayout | null = null;
 
 /**
- * Single source of truth for all Tor Krzywa tire walls, ad walls (with open gap for RACE_TRACK_ACCESS!),
+ * Single source of truth for all Tor Krzywa tire walls, ad walls,
  * barrels, tire stacks, and knockable cones — shared between 3D rendering and bouncy collision physics.
  */
 export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
   if (cachedPropsLayout) return cachedPropsLayout;
 
-  const walls: TorKrzywaWallSegment[] = [
-    // Right-side runway tire wall, open opposite the access road: the way to the kart track (kartLine.ts)
-    { x0: 131.5, z0: 265.0, x1: 151.3, z1: 116.0, radius: 0.55, kind: 'tire_wall' },
-    { x0: 153.2, z0: 102.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
+  const walls = ([
+    // Right-side runway tire wall
+    { x0: 131.5, z0: 265.0, x1: 224.2, z1: -432.0, radius: 0.55, kind: 'tire_wall' },
     // Far hairpin outer tire wall
     { x0: 221.0, z0: -427.0, x1: 192.0, z1: -428.5, radius: 0.55, kind: 'tire_wall' },
-    // Paddock front barriers (entry chute X = 90..99 open + right service exit X = 119..129 open for Bogdan!)
+    // Paddock front barriers (entry chute X = 90..99 and the service exit X = 119..129 stay open)
     { x0: 85.4, z0: 265.2, x1: 89.8, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
     { x0: 99.2, z0: 265.2, x1: 118.8, z1: 265.2, radius: 0.65, kind: 'tire_wall', withConcreteFront: true },
-    // Left-side ad-board wall SPLIT cleanly around RACE_TRACK_ACCESS (Z = 94..118) so hall->track drive-in is 100% open!
+    // Left-side ad-board wall
     { x0: 49.0, z0: 248.0, x1: 68.0, z1: 118.0, radius: 0.35, kind: 'ad_wall' },
-    { x0: 71.5, z0: 94.0, x1: 83.0, z1: 15.0, radius: 0.35, kind: 'ad_wall' },
-  ];
+    { x0: 68.0, z0: 118.0, x1: 83.0, z1: 15.0, radius: 0.35, kind: 'ad_wall' },
+  ] satisfies TorKrzywaWallSegment[]).map((w): TorKrzywaWallSegment => ({ ...w, x0: KX + w.x0, x1: KX + w.x1, z0: KZ + w.z0, z1: KZ + w.z1 }));
 
   const barrels: TorKrzywaBarrel[] = [];
   const tireStacks: TorKrzywaTireStack[] = [];
@@ -461,7 +474,7 @@ export function getTorKrzywaPropsLayout(): TorKrzywaPropsLayout {
 
   // 3. Right paddock curved tire chicane accent (kept left of the X=119..129 service exit)
   for (let i = 0; i < 9; i++) {
-    tireStacks.push({ x: 103.0 + i * 0.95, z: 256.5 + Math.sin(i * 0.3) * 0.5, radius: 0.42, stacks: 1 });
+    tireStacks.push({ x: KX + 103.0 + i * 0.95, z: KZ + 256.5 + Math.sin(i * 0.3) * 0.5, radius: 0.42, stacks: 1 });
   }
 
   // 4. Red-white cone entry chute leading from paddock to roundabout
@@ -490,8 +503,7 @@ export function resolveTorKrzywaBarrierBounce(
   carWidth: number,
   carLength: number
 ): boolean {
-  // Fast AABB reject when car is nowhere near Tor Krzywa
-  if (car.x < 44) return false;
+  if (!isInKrzywa(car.x, car.z)) return false;
 
   const layout = getTorKrzywaPropsLayout();
   const sinR = Math.sin(car.rotY);

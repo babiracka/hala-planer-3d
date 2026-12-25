@@ -149,6 +149,13 @@ export async function decodeRun(code: string): Promise<GhostRun> {
     const z = places();
     let heading = 0;
     const rotY = Array.from({ length: n }, () => ((heading += data.int()) / TURN_UNITS) * 2 * Math.PI);
+    const start = { x: startX * PLACE_UNIT, z: startZ * PLACE_UNIT, rotY: startRotY };
+    const { moved } = where;
+    if (moved && Math.hypot(x[0] + moved.x - where.x, z[0] + moved.z - where.z) <= 80) {
+      for (let i = 0; i < n; i++) { x[i] += moved.x; z[i] += moved.z; }
+      start.x += moved.x;
+      start.z += moved.z;
+    }
     // The road is somewhere else since then
     if (Math.hypot(x[0] - where.x, z[0] - where.z) > 80) throw new LinkError('Trasa z tego wyzwania zmieniła się od czasu przejazdu');
     return {
@@ -156,7 +163,7 @@ export async function decodeRun(code: string): Promise<GhostRun> {
       nick: String(nick).trim().slice(0, 20) || 'Gracz',
       color: typeof color === 'string' && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined,
       tuning: decodeTuningTuple(tuning, 'ghost'),
-      start: { x: startX * PLACE_UNIT, z: startZ * PLACE_UNIT, rotY: startRotY },
+      start,
       path: { t: Array.from({ length: n }, (_, i) => Math.min(timeMs, i * step)), x, z, rotY },
     };
   } catch (e) {

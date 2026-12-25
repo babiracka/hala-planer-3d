@@ -10,7 +10,7 @@ import { isInArea, POZNAN } from '../city/bounds';
  * throw away what it has written before once `renderOriginVersion()` changes.
  */
 
-/** x, z of the point; 0, 0 around the hall, in Wrocław and in the mountains */
+/** x, z of the point; 0, 0 around the hall, in Wrocław, in the mountains and on the first half of the way to Tor Krzywa */
 export const renderOrigin = { x: 0, z: 0 };
 let version = 0;
 export const renderOriginVersion = (): number => version;
@@ -23,6 +23,8 @@ const NEAR_POZNAN = { x: POZNAN.X_MIN - 1500, z: POZNAN.Z_MIN - 1500 };
  * marks. It stays `OFF` m or more outside the square, again because of the light of the hall.
  */
 const FAR = -30000;
+/** Beyond Góry Sowie and the road to Poznań there is only the A4 to Tor Krzywa */
+const FAR_Z = 47000;
 const [CELL, OFF, BACK] = [8000, 1500, 300];
 const along = (v: number, now: number): number =>
   (now !== 0 && v - now > OFF - BACK && v - now < OFF + CELL + BACK ? now : Math.floor(v / CELL) * CELL - OFF);
@@ -30,7 +32,8 @@ const along = (v: number, now: number): number =>
 /** Once per frame, before anything is written for drawing */
 export function updateRenderOrigin(x: number, z: number): void {
   const at = isInArea(POZNAN, x, z) ? NEAR_POZNAN
-    : x < FAR - (renderOrigin.x ? 0 : BACK) ? { x: along(x, renderOrigin.x), z: along(z, renderOrigin.z) } : { x: 0, z: 0 };
+    : x < FAR - (renderOrigin.x ? 0 : BACK) || z > FAR_Z + (renderOrigin.z ? 0 : BACK)
+      ? { x: along(x, renderOrigin.x), z: along(z, renderOrigin.z) } : { x: 0, z: 0 };
   if (at.x === renderOrigin.x && at.z === renderOrigin.z) return;
   renderOrigin.x = at.x;
   renderOrigin.z = at.z;

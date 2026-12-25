@@ -7,7 +7,7 @@ import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { isInArea, POZNAN, SOWIE } from '../city/bounds';
+import { isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -107,6 +107,8 @@ export function lead(goal: GpsGoal | null): void {
 
 const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
+const inKrzywa = (c: At): boolean => isInArea(KRZYWA, c.x, c.z);
+const krzywaGoal = (): GpsGoal => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 });
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
@@ -302,7 +304,10 @@ export const MODES: readonly Mode[] = [
   {
     id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true, earns: true,
     text: 'Czas okrążenia mierzysz, wjeżdżając między pachołki od strony padoku.',
-    place: () => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 }),
+    place: krzywaGoal,
+    blocked: (c) => (inKrzywa(c) ? null : noTrip(c)),
+    button: (c) => (inKrzywa(c) ? 'Prowadź' : 'Jedź na tor'),
+    run: (c) => (inKrzywa(c) ? lead(krzywaGoal()) : requestTripTo(KRZYWA)),
   },
   {
     id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true, earns: true,

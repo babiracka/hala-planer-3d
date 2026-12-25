@@ -3,13 +3,14 @@ import { packTable } from '../data/packCar';
 import { forParkedBeside } from '../city/parkedCars';
 import { shrugsOff } from '../chameleon/round';
 import { forTrafficNear } from '../traffic/trafficSim';
-import { isInWorld, isOnSite } from '../city/bounds';
+import { isInWorld, isLevel, isOnSite } from '../city/bounds';
 import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
 import { boxContact, deeper, type CarContact } from './carContact';
 import { CATALOG, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_PLACE, HALINA_WALL_BOXES_CLOSED, halinaToWorld, isNearHalina } from './halina';
 import { isInPoznan, POZNAN_BOXES } from './poznanTrack';
+import { TOR_KRZYWA_OBSTACLES } from './raceTrack';
 import { rig, trailerType, trailerObstacleFor } from './trailer';
 import type { RemoteCarLiveState } from './multiplayer';
 
@@ -143,6 +144,9 @@ function polygonsOverlap(
 
 // Pre-built static wall lists for closed vs open gate (zero per-frame allocations!)
 const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
+
+/** Buildings and walls of the circuit this point is on */
+const circuitBoxes = (x: number, z: number): readonly WallBox2D[] => (isInPoznan(x, z) ? POZNAN_BOXES : TOR_KRZYWA_OBSTACLES);
 
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
@@ -433,7 +437,7 @@ export function checkWallDrivingCollision(
   length: number,
   gateOpen: boolean
 ): boolean {
-  const away = isInPoznan(x, z);
+  const away = isLevel(x, z);
   if (!isInWorld(x, z) || stationHits(x, z, rotY, width, length)) return true;
   if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length) || halinaContact(x, z, rotY, width, length, gateOpen) !== null;
 
@@ -453,7 +457,7 @@ export function checkWallDrivingCollision(
 
   fillRectCorners(_carA, x, z, cos, sin, hw, hl);
 
-  const walls = away ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  const walls = away ? circuitBoxes(x, z) : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   for (let i = 0; i < walls.length; i++) {
     if (obbOverlapsAabb(_carA, xMin, xMax, zMin, zMax, cos, -sin, sin, cos, walls[i])) {
       return true;
@@ -465,17 +469,17 @@ export function checkWallDrivingCollision(
 /** Middle of a car where it can never be: off the map or inside a building of the city */
 export function isCarOutOfBounds(x: number, z: number): boolean {
   if (!isInWorld(x, z)) return true;
-  return !isInPoznan(x, z) && !isOnSite(x, z) && isClosedCity(x, z);
+  return !isLevel(x, z) && !isOnSite(x, z) && isClosedCity(x, z);
 }
 
 /** Deepest contact of a driven car with walls and other things that never move */
 export function findWallContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
   const best = stationContact(x, z, rotY, width, length);
-  const away = isInPoznan(x, z);
+  const away = isLevel(x, z);
   if (!away && !isOnSite(x, z)) {
     return deeper(deeper(best, findCityContact(x, z, rotY, width, length)), halinaContact(x, z, rotY, width, length, gateOpen));
   }
-  const walls = away ? POZNAN_BOXES : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
+  const walls = away ? circuitBoxes(x, z) : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   const sin = Math.sin(rotY);
   const cos = Math.cos(rotY);
   const hw = width / 2;

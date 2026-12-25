@@ -11,7 +11,7 @@ import { addKartStart, addKartTrack, addKartTyres } from './kartKit';
 import { additive, makeGradientTexture } from './NightLights';
 import { addSign, GroundBuilder, mergeSigns, pbr, type P2, type Sign } from './roadKit';
 
-/** GoKart Poznań beside Tor Krzywa. The asphalt it lies on is part of ExteriorYard.tsx */
+/** GoKart Poznań on the field across the road from the hall. The asphalt it lies on is part of ExteriorYard.tsx */
 
 const [OX, OZ] = GOKART_CENTER;
 const LAMP_H = 7;
