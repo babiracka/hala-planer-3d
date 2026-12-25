@@ -3,6 +3,8 @@ import type { ObjectKind } from '../types';
 import type { BodyScan } from './bodyScan';
 import { buildDriftFront, buildDriftRear, buildDriftSkirts, buildFenders, pipe } from './driftKitGeometry';
 import { ExhaustTip, exhaustTips } from './exhaustTips';
+import { aerofoil, canards, hoodY } from './kitParts';
+import { SHOP_BUILDERS } from './shopKitGeometry';
 import { buildNbFront, buildNbRear, buildNbSkirts } from './nbKitGeometry';
 import { clamp01, edgePoints, FINISH_MATTE, FINISH_PAINT, fullEdge, lipProfile, Mesher, mix, P2, PathPoint, taper, toPath, V3 } from './kitMesher';
 import { BODY_KIT_MOUNTS, BodyKitFields, BodyKitMount, DRIFT_VARIANT, fittedVariant, KIT_PARTS, kitFinishKey, KitPartId, NB_VARIANT } from './bodyKit';
@@ -50,25 +52,7 @@ function buildFrontLip(k: Mesher, m: BodyKitMount, variant: number, finish: numb
     k.plate(at, [[-0.03, -0.034], [out * 0.8, -0.034], [out * 0.8, 0.0], [0.02, 0.055], [-0.03, 0.06]], 0.008);
   }
   if (variant !== 3) return;
-  // Canards: two short blades climbing backwards along each corner
-  for (const side of [1, -1] as const) {
-    const xIn = corner * 0.8;
-    const run = path.filter((q) => q.p[0] * side >= xIn);
-    if (run.length < 3) continue;
-    const s0 = run[0].s;
-    const len = run[run.length - 1].s - s0;
-    for (const level of [0.11, 0.19]) {
-      const blade = run.map((q): PathPoint => {
-        const t = side > 0 ? (q.s - s0) / len : 1 - (q.s - s0) / len;
-        return { ...q, p: [q.p[0], q.p[1] + level + t * 0.055, q.p[2]] };
-      });
-      k.sweep(blade, (s) => {
-        const t = side > 0 ? (s - s0) / len : 1 - (s - s0) / len;
-        const reach = 0.02 + 0.055 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.75));
-        return [[-0.05, 0.004], [reach, 0.008], [reach, 0.002], [-0.05, -0.004]];
-      });
-    }
-  }
+  canards(k, m, path, [0.11, 0.19]);
 }
 
 function buildRearLip(k: Mesher, m: BodyKitMount, variant: number, finish: number): void {
@@ -116,12 +100,6 @@ function buildSkirts(k: Mesher, m: BodyKitMount, variant: number, finish: number
   }
 }
 
-function hoodY(m: BodyKitMount, x: number, z: number): number {
-  const [a, b, c, d, e] = m.hood.fit;
-  const q = z - m.hood.z0;
-  return a + b * q + c * q * q + d * x * x + e * x * x * q;
-}
-
 /** One scoop: a shell growing out of the bonnet with a dark recessed mouth. `mouth` +1 = opens forwards */
 function scoop(k: Mesher, m: BodyKitMount, finish: number, cx: number, cz: number, halfW: number, len: number, h: number, mouth: 1 | -1, blunt = 3): void {
   const NU = 14;
@@ -162,13 +140,6 @@ function buildScoop(k: Mesher, m: BodyKitMount, variant: number, finish: number)
   else if (variant === 2) for (const side of [1, -1]) scoop(k, m, finish, side * nostrilX, z, 0.095, 0.26, 0.036, 1);
   // A tall scoop hides a factory one (Forester), so its closed end has to stay high for longer
   else scoop(k, m, finish, 0, z - 0.04, Math.max(halfW, 0.24), len + 0.12, h > 0.09 ? h : h * 0.85, -1, h > 0.09 ? 7 : 3);
-}
-
-/** Upside-down aerofoil, leading edge forward, trailing edge up. n = backwards */
-function aerofoil(chord: number, tilt: number): P2[] {
-  const raw: P2[] = [[-0.5, 0.0], [-0.42, 0.045], [-0.2, 0.05], [0.15, 0.03], [0.5, 0.012], [0.5, -0.004], [0.2, -0.045], [-0.15, -0.075], [-0.42, -0.045]];
-  const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
-  return raw.map(([n, y]) => [(n * c - y * s) * chord, (n * s + y * c) * chord] as P2);
 }
 
 function buildWing(k: Mesher, m: BodyKitMount, variant: number, finish: number): void {
@@ -300,6 +271,7 @@ function lengthenPipes(k: Mesher, kind: ObjectKind, from: number): void {
 type Builder = (k: Mesher, m: BodyKitMount, variant: number, finish: number, scan: () => BodyScan, t: BodyKitFields) => void;
 
 /** Lips are bolted on; from DRIFT_VARIANT up the variant is a whole panel that replaces the factory one */
+/** Copies of real parts (`shape`) are built in shopKitGeometry.ts */
 const BUILDERS: Record<KitPartId, Builder> = {
   frontLip: (k, m, v, f, scan) =>
     v >= NB_VARIANT ? buildNbFront(k, scan(), m, v - NB_VARIANT, f) : v >= DRIFT_VARIANT ? buildDriftFront(k, scan(), m, v - DRIFT_VARIANT, f) : buildFrontLip(k, m, v, f),
@@ -311,6 +283,7 @@ const BUILDERS: Record<KitPartId, Builder> = {
   wing: buildWing,
   spoiler: buildSpoiler,
   fenders: (k, m, v, f, scan) => buildFenders(k, scan(), m, v, f),
+  trim: () => undefined,
 };
 
 /** Null when nothing is fitted (or the car has no mounts). `scan` is only read by parts laid on the body */
@@ -321,7 +294,9 @@ export function buildBodyKitGeometry(kind: ObjectKind, t: BodyKitFields, scan: (
   const ranges = KIT_PARTS.map((part): [number, number] => {
     const from = k.idx.length;
     const v = fittedVariant(kind, part, t);
-    if (v > 0) BUILDERS[part.id](k, mount, v, t[kitFinishKey(part.id)], scan, t);
+    const { shape } = part.variants[v];
+    if (shape) SHOP_BUILDERS[part.id][shape]?.({ k, m: mount, finish: t[kitFinishKey(part.id)], scan: scan(), tips: exhaustTips(kind) });
+    else if (v > 0) BUILDERS[part.id](k, mount, v, t[kitFinishKey(part.id)], scan, t);
     if (part.id === 'rearLip' && v > 0 && k.tips.length === 0) lengthenPipes(k, kind, from);
     return [from, k.idx.length - from];
   });

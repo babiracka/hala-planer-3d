@@ -186,6 +186,9 @@ function undoSpread(g, piece, thin) {
   return Uint32Array.from([...pick(thin, false), ...pick(g.idx, true)]);
 }
 
+/** Share of the shading in the error. Without it panels keep their shape but get streaks of bent light */
+const NORMAL_WEIGHTS = [0.01, 0.01, 0.01];
+
 const triangles = (parts) => parts.reduce((s, p) => s + p.idx.length / 3, 0);
 
 /**
@@ -200,21 +203,17 @@ export async function simplifyAll(parts, limit) {
   const run = (error, flags) => parts.map((p, i) => {
     const scale = MeshoptSimplifier.getScale(p.pos, 3);
     if (!(scale > 0)) return p.idx;
-    return undoSpread(p, pieces[i], MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, Math.min(1, (error * p.tolerance) / scale), flags)[0]);
+    return undoSpread(p, pieces[i], MeshoptSimplifier.simplifyWithAttributes(p.idx, p.pos, 3, p.nrm, 3, NORMAL_WEIGHTS, null, 0, Math.min(1, (error * p.tolerance) / scale), flags)[0]);
   });
   const count = (r) => r.reduce((s, i) => s + i.length / 3, 0);
-  // Open edges stay put as long as possible: moved ones open gaps between body panels
-  for (const flags of [['LockBorder'], []]) {
-    let [lo, hi] = [0.0001, 0.04];
-    let best = run(hi, flags);
+  // Open edges stay put as long as possible: moved ones open gaps between body panels. Searched upwards, because
+  // a bigger error can leave more triangles: pieces that spread go back to their original ones
+  for (const [flags, worst] of [[['LockBorder'], 0.01], [[], 0.04]]) {
+    let error = 0.0001;
+    let best = run(error, flags);
+    while (count(best) > limit && error < worst) best = run((error = Math.min(worst, error * 1.35)), flags);
     if (count(best) > limit && flags.length) continue;
-    for (let i = 0; i < 8 && count(best) <= limit; i++) {
-      const mid = Math.sqrt(lo * hi);
-      const r = run(mid, flags);
-      if (count(r) <= limit) [hi, best] = [mid, r];
-      else lo = mid;
-    }
     parts.forEach((p, i) => Object.assign(p, compact({ ...p, idx: best[i] })));
-    return { before, after: triangles(parts), error: hi };
+    return { before, after: triangles(parts), error };
   }
 }
