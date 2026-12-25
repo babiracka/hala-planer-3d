@@ -21,6 +21,11 @@ const SILENT_MS = 4000;
 const PULLED = 7;
 const PULLER = 5;
 const SPRING = 5;
+/** The other car is seen this much too late (s), about */
+const LATE_S = 0.12;
+/** Once both roll, the one who pulls feels no more than this (m/s²): what is seen late would brake them for good */
+const DRAG = 1.1;
+const ROLLS = 1;
 /** A taut rope gets a car out of a ditch in this time (s) */
 const OUT_S = 1.8;
 
@@ -100,12 +105,15 @@ const front = (h: Hook, end: 1 | -1): { x: number; z: number } =>
 /** `end`: which end of our car the rope is on */
 function pull(ds: DriftCarState, me: Hook, other: Hook, end: 1 | -1, rate: number, dt: number): boolean {
   const [a, b] = [front(me, end), front(other, end === 1 ? -1 : 1)];
+  b.x += other.vx * LATE_S;
+  b.z += other.vz * LATE_S;
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const dist = Math.hypot(dx, dz);
   if (dist <= LENGTH) return false;
   const [ux, uz] = [dx / dist, dz / dist];
   const apart = Math.max(0, (other.vx - ds.vx) * ux + (other.vz - ds.vz) * uz);
-  const dv = Math.min(3, apart * (1 - Math.exp(-rate * dt)) + (dist - LENGTH) * SPRING * dt);
+  const most = end === -1 && Math.hypot(other.vx, other.vz) > ROLLS ? DRAG * dt : 3;
+  const dv = Math.min(most, apart * (1 - Math.exp(-rate * dt)) + (dist - LENGTH) * SPRING * dt);
   ds.vx += ux * dv;
   ds.vz += uz * dv;
   // The nose follows the rope a little; the rest is up to whoever steers
