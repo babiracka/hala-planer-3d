@@ -2,6 +2,7 @@ import { BAY, BAY_DEPTH, baysOf, closedAt, cut, pillarsOf, RAILING, segments, si
 import { inside } from './footprints';
 import { Kit, outward, type P2, type Paint } from './kit';
 import type { Ring } from '../tileFormat';
+import { UNDER_CLEAR } from '../underpass';
 import { letters } from './facade';
 import type { Model } from './model';
 import { edges, up } from './parts';
@@ -28,19 +29,22 @@ const pairs = (r: Ring): P2[] => Array.from({ length: r.length / 2 }, (_, i) => 
 
 /** Painted band with the number of the level on all four sides of a pillar */
 function drawLevel(k: Kit, x: number, z: number, y: number, level: number): void {
-  k.paint(LEVELS[level % LEVELS.length]);
+  k.paint(LEVELS[Math.abs(level) % LEVELS.length]);
   k.box(x, z, 1, 0, 2 * PILLAR_HALF + 0.03, 2 * PILLAR_HALF + 0.03, y + 1.15, y + 2.25, true);
   k.paint({ ...LINE, day: 0.5 });
   const [cell, w, off] = [0.13, 0.035, PILLAR_HALF + 0.03];
-  const digit = DIGITS[level] ?? [];
+  const digit = DIGITS[Math.abs(level)] ?? [];
+  // Narrower and to the side: room for the minus sign
+  const [wide, shift] = level < 0 ? [0.09, 0.07] : [cell, 0];
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     // To the right of somebody who looks at this side
-    const at = (u: number, v: number) => up([x + nx * off + nz * u, z + nz * off - nx * u], y + 1.44 + v);
+    const at = (u: number, v: number) => up([x + nx * off + nz * (u + shift), z + nz * off - nx * (u + shift)], y + 1.44 + v);
+    if (level < 0) k.face([at(-0.28, 0.225), at(-0.17, 0.225), at(-0.17, 0.295), at(-0.28, 0.295)], [nx, 0, nz]);
     for (let i = 1; i < digit.length; i++) {
       const [[a, b], [c, d]] = [digit[i - 1], digit[i]];
-      const [u0, u1, v0, v1] = [(Math.min(a, c) - 1) * cell - w, (Math.max(a, c) - 1) * cell + w, Math.min(b, d) * cell - w, Math.max(b, d) * cell + w];
+      const [u0, u1, v0, v1] = [(Math.min(a, c) - 1) * wide - w, (Math.max(a, c) - 1) * wide + w, Math.min(b, d) * cell - w, Math.max(b, d) * cell + w];
       // The one slanted stroke, of the 1, is a bar like the others
-      if (a !== c && b !== d) k.face([at((a - 1) * cell, b * cell - w), at((c - 1) * cell, d * cell - w), at((c - 1) * cell, d * cell + w), at((a - 1) * cell, b * cell + w)], [nx, 0, nz]);
+      if (a !== c && b !== d) k.face([at((a - 1) * wide, b * cell - w), at((c - 1) * wide, d * cell - w), at((c - 1) * wide, d * cell + w), at((a - 1) * wide, b * cell + w)], [nx, 0, nz]);
       else k.face([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], [nx, 0, nz]);
     }
   }
@@ -65,9 +69,14 @@ function drawFloor(k: Kit, f: Floor, p: CarPark): void {
   const ring = outward(pairs(f.ring));
   const holes = (f.holes ?? []).map(pairs);
   const roofed = f.ceil !== undefined;
-  const level = [...new Set(p.floors.map((o) => o.y))].sort((a, b) => a - b).indexOf(f.y);
+  const ys = [...new Set(p.floors.map((o) => o.y))].sort((a, b) => a - b);
+  // Below the ground they count downwards from -1
+  const level = p.under ? ys.indexOf(f.y) - ys.length : ys.indexOf(f.y);
+  const own = LEVELS[Math.abs(level) % LEVELS.length];
   k.paint(roofed ? FLOOR : DECK); k.slab(ring, f.y > 0 ? y : y + 0.03, true, holes);
   const top = roofed ? y + f.ceil! : 0;
+  // The driveways are higher than the floor they lead to: what is left of their end
+  if (p.under && level === -1) { k.paint(INSIDE); for (const [a, b] of edges(ring)) k.wall(a, b, top, y + UNDER_CLEAR + 0.1); }
   if (roofed) { k.paint(CEILING); k.slab(ring, top, false, (f.above ?? []).map(pairs)); }
   if (f.y > 0 && f.edge === 'rail') { k.paint(CONCRETE); for (const [a, b] of edges(ring)) k.wall(a, b, y - SLAB - 0.15, y + 0.1); }
   for (const h of holes) { k.paint(CONCRETE); for (const [a, b] of edges(h)) k.wall(b, a, y - SLAB, y); }
@@ -77,7 +86,7 @@ function drawFloor(k: Kit, f: Floor, p: CarPark): void {
   for (const [a, b] of edges(ring)) for (const s of cut([...a, ...b], f.y, p.gaps)) {
     if (f.edge === 'rail') parapet(s);
     else if (f.edge === 'wall') {
-      k.paint(LEVELS[level % LEVELS.length]); k.wall([s[2], s[3]], [s[0], s[1]], y, y + 0.9);
+      k.paint(own); k.wall([s[2], s[3]], [s[0], s[1]], y, y + 0.9);
       k.paint(INSIDE); k.wall([s[2], s[3]], [s[0], s[1]], y + 0.9, roofed ? top : y + 3);
     }
   }
@@ -189,7 +198,7 @@ function drawRamp(k: Kit, r: Ramp, p: CarPark): void {
   for (let i = 0; i + 1 < n; i++) {
     const [h, w] = [y(i), y(i + 1)];
     k.paint({ ...RAMP, day }); k.face([up(left[i], h + 0.01), up(left[i + 1], w + 0.01), up(right[i + 1], w + 0.01), up(right[i], h + 0.01)], [0, 1, 0]);
-    if (Math.max(h, w) > p.ground + 0.4) { k.paint({ ...UNDER, day }); k.face([up(left[i], h - SLAB), up(left[i + 1], w - SLAB), up(right[i + 1], w - SLAB), up(right[i], h - SLAB)], [0, -1, 0]); }
+    if (p.under || Math.max(h, w) > p.ground + 0.4) { k.paint({ ...UNDER, day }); k.face([up(left[i], h - SLAB), up(left[i + 1], w - SLAB), up(right[i + 1], w - SLAB), up(right[i], h - SLAB)], [0, -1, 0]); }
     if (r.open) continue;
     for (const e of [1, -1]) {
       const [a, b] = e > 0 ? [left[i], left[i + 1]] : [right[i], right[i + 1]];

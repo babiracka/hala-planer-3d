@@ -7,6 +7,7 @@ import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pu
 import { isOnPolicePlot, policePlotHeight } from '../police/stations';
 import { halinaFloorAt } from '../utils/halina';
 import { furniture } from './furniture';
+import { cellarAt } from './landmarks/cellarParks';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { signs } from './signs';
@@ -98,6 +99,9 @@ function rasterAt(x: number, z: number): number {
 /** Surface code of the deck found by the last `cityHeightAt`, -1 = it was the terrain */
 let onDeck = -1;
 
+/** Was the last `cityHeightAt` in a car park below the ground: the houses above do not reach down there */
+let inCellar = false;
+
 /** Decks closer than this are one surface, further apart two levels (m) */
 const LEVEL_GAP = 1.9;
 /** Differences up to this are evened out between decks that touch (m) */
@@ -152,6 +156,7 @@ export function cityKerbAt(x: number, z: number): number {
 /** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
 export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
   onDeck = -1;
+  inCellar = false;
   if (isLevel(x, z)) return 0;
   const floor = halinaFloorAt(x, z);
   if (floor === floor) return floor;
@@ -163,6 +168,8 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
   if (!t) return near === near ? near : 0;
   const under = underpassAt(x, z, near);
   if (under === under) { onDeck = R_ASPHALT; return under; }
+  const cellar = cellarAt(x, z, near);
+  if (cellar === cellar) { onDeck = R_ASPHALT; inCellar = true; return cellar; }
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const ground = groundOf(t, lx, lz);
@@ -222,7 +229,7 @@ export function citySurfaceAt(x: number, z: number): number {
   const road = mountainSurface(x, z);
   if (road >= 0) return road;
   const r = rasterAt(x, z);
-  if (r & R_DECK) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
+  if (r & R_DECK || cellarAt(x, z, levelAt(x, z)) < 0) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
   return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
 }
 
@@ -292,6 +299,7 @@ function someWall(x0: number, z0: number, x1: number, z1: number, hit: (ax: numb
             const w = t.wallItems[i] * 4;
             const mx = ox + HALF;
             const mz = oz + HALF;
+            if (inCellar && t.wallY[w / 2] < -900) continue;
             if (t.wallY[w / 2 + 1] < wallFrom || t.wallY[w / 2] > wallFrom + 1) continue; // passes under or over
             if (hit(t.walls[w] + mx, t.walls[w + 1] + mz, t.walls[w + 2] + mx, t.walls[w + 3] + mz)) return true;
           }

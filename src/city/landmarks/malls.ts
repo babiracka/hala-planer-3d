@@ -1,6 +1,7 @@
 import { mall } from './mall';
 import { carPark } from './carParkModel';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, wroclaviaPark } from './carParks';
+import { CELLARS } from './cellarParks';
 import { MALLS } from './mallPlans';
 import type { Model } from './model';
 import { points } from './plans';
@@ -98,3 +99,5 @@ export const korona = (): Model => mall({
 
 export const magnoliaDeck = (): Model => carPark(magnoliaPark);
 export const koronaGarage = (): Model => carPark(koronaPark);
+export const nfmPark = (): Model => carPark(CELLARS.nfmPark);
+export const pkpPark = (): Model => carPark(CELLARS.pkpPark);

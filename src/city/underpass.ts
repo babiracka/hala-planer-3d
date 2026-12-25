@@ -13,12 +13,12 @@ interface Underpass {
   half: number;
   /** [metres along the axis, height above the yard of the hall]: outside the first and the last one the street is on the ground */
   floor: ReadonlyArray<readonly [number, number]>;
-  /** Between these metres other streets run on top */
+  /** Between these metres other streets run on top; without an end it leads into a car park (landmarks/cellarParks.ts) */
   cover: readonly [number, number];
 }
 
 /** Plac Dominikański: both carriageways of the W-Z route under the square and its tram junction */
-const UNDERPASSES: readonly Underpass[] = [
+const TUNNELS: readonly Underpass[] = [
   {
     axis: [
       -8512.8, 2759.18, -8518.4, 2751.69, -8525.4, 2741.75, -8528.55, 2737.11, -8531.14, 2733.09, -8534.34, 2727.6, -8537.24, 2722.04, -8540.01, 2716.02,
@@ -36,6 +36,16 @@ const UNDERPASSES: readonly Underpass[] = [
     ],
     half: 3.4, floor: [[2, -9.67], [12, -9.79], [106, -15.9], [213, -15.9], [305, -11.05], [315, -11.09]], cover: [115, 204],
   },
+];
+
+/** Driveways of the car parks below the ground, each down to a gap in its wall */
+const DRIVEWAYS: readonly Underpass[] = [
+  // Plac Wolności: from Krupnicza along NFM, and from Zamkowa
+  { axis: [-8491, 3475, -8454.6, 3420.2, -8440, 3397.5, -8439.7, 3397], half: 3.4, floor: [[1, -9.8], [6, -9.9], [61, -15.2], [94, -15.2]], cover: [64, Infinity] },
+  { axis: [-8475.6, 3246.6, -8429.9, 3264.1, -8391, 3281.1, -8390.5, 3281.3], half: 3.4, floor: [[2, -10.55], [6, -10.7], [45, -15.2], [92, -15.2]], cover: [48, Infinity] },
+  // Main station: from Peronowa, and from the loop at Małachowskiego
+  { axis: [-7596.5, 2837.9, -7592.6, 2829.5, -7590.7, 2822.4, -7591.2, 2815.3, -7594.9, 2806.3, -7600, 2800.2, -7613.8, 2784, -7616.6, 2780.8, -7617, 2780.4], half: 3.4, floor: [[2, -10.3], [6, -10.35], [43, -14.9], [70, -14.9]], cover: [46, Infinity] },
+  { axis: [-7540.5, 2601, -7546.1, 2602.1, -7573.4, 2598.2, -7581.7, 2598, -7587.4, 2600.3, -7590.8, 2604.6, -7592.12, 2610.6, -7592.2, 2611.1], half: 3.4, floor: [[1, -9.6], [4, -9.6], [39, -14.9], [70, -14.9]], cover: [39.5, Infinity] },
 ];
 
 /** Clear height, and the slab the streets above lie on (m) */
@@ -76,8 +86,8 @@ function piecesOf(u: Underpass): UnderPiece[] {
     const t = (s - at[i - 1]) / (at[i] - at[i - 1]);
     return [p[i * 2 - 2] + (p[i * 2] - p[i * 2 - 2]) * t, p[i * 2 - 1] + (p[i * 2 + 1] - p[i * 2 - 1]) * t];
   };
-  const [from, to] = [u.floor[0][0], u.floor[u.floor.length - 1][0]];
-  const stops = [...new Set([from, to, ...u.cover])];
+  const [from, to] = [u.floor[0][0], Math.min(at[at.length - 1], u.floor[u.floor.length - 1][0])];
+  const stops = [...new Set([from, to, ...u.cover])].filter((s) => s <= to);
   for (let s = from + STEP; s < to; s += STEP) if (stops.every((q) => Math.abs(q - s) > 1)) stops.push(s);
   stops.sort((a, b) => a - b);
   const cuts = stops.map((s) => {
@@ -101,8 +111,13 @@ function piecesOf(u: Underpass): UnderPiece[] {
   });
 }
 
-const PIECES: readonly UnderPiece[] = UNDERPASSES.flatMap(piecesOf);
-const [X0, Z0, X1, Z1] = PIECES.reduce(([a, b, c, d], { ax, az, bx, bz }) => [Math.min(a, ax - 5, bx - 5), Math.min(b, az - 5, bz - 5), Math.max(c, ax + 5, bx + 5), Math.max(d, az + 5, bz + 5)], [Infinity, Infinity, -Infinity, -Infinity]);
+interface Way { pieces: UnderPiece[]; x0: number; z0: number; x1: number; z1: number }
+const WAYS: readonly Way[] = [...TUNNELS, ...DRIVEWAYS].map((u) => {
+  const pieces = piecesOf(u);
+  const [xs, zs] = [pieces.flatMap((p) => [p.ax, p.bx]), pieces.flatMap((p) => [p.az, p.bz])];
+  return { pieces, x0: Math.min(...xs) - 5, z0: Math.min(...zs) - 5, x1: Math.max(...xs) + 5, z1: Math.max(...zs) + 5 };
+});
+const isNear = (w: Way, x: number, z: number): boolean => x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1;
 
 const isIn = (r: ArrayLike<number>, x: number, z: number): boolean => {
   let side = 0;
@@ -117,33 +132,32 @@ const isIn = (r: ArrayLike<number>, x: number, z: number): boolean => {
 
 /** Height of the floor for somebody at height `near` (NaN = seen from above), or NaN: not in an underpass */
 export function underpassAt(x: number, z: number, near: number): number {
-  if (x < X0 || x > X1 || z < Z0 || z > Z1) return NaN;
-  for (const p of PIECES) {
+  for (const w of WAYS) if (isNear(w, x, z)) for (const p of w.pieces) {
     if (Math.abs(x - p.ax) > 9 || Math.abs(z - p.az) > 9 || !isIn(p.ring, x, z)) continue;
     const [dx, dz] = [p.bx - p.ax, p.bz - p.az];
     const t = Math.max(0, Math.min(1, ((x - p.ax) * dx + (z - p.az) * dz) / (dx * dx + dz * dz)));
     const y = p.ya + (p.yb - p.ya) * t;
-    return !p.covered || near < y + ON_TOP ? y : NaN;
+    // From far below (parkedCars.ts) only the ground counts
+    if (!p.covered || (near < y + ON_TOP && near > y - 50)) return y;
   }
   return NaN;
 }
 
 /** Is the ground open here, or within `pad` metres of it: no place for lamps, benches and trees */
 export function isUnderpassRamp(x: number, z: number, pad = 0): boolean {
-  if (x < X0 || x > X1 || z < Z0 || z > Z1) return false;
-  return PIECES.some((p) => {
+  return WAYS.some((w) => isNear(w, x, z) && w.pieces.some((p) => {
     if (p.covered) return false;
     const [dx, dz] = [p.bx - p.ax, p.bz - p.az];
     const t = Math.max(0, Math.min(1, ((x - p.ax) * dx + (z - p.az) * dz) / (dx * dx + dz * dz)));
     return Math.hypot(x - p.ax - dx * t, z - p.az - dz * t) < p.half + pad;
-  });
+  }));
 }
 
 /** The pieces that reach into a tile, in its own coordinates */
 export function underpassesOf(ix: number, iz: number): UnderPiece[] {
   const [ox, oz] = [(ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE];
   const reach = TILE_SIZE / 2 + 8;
-  return PIECES.filter((p) => Math.abs(p.ax - ox) < reach && Math.abs(p.az - oz) < reach).map((p) => ({
+  return WAYS.flatMap((w) => w.pieces).filter((p) => Math.abs(p.ax - ox) < reach && Math.abs(p.az - oz) < reach).map((p) => ({
     ...p, ax: p.ax - ox, az: p.az - oz, bx: p.bx - ox, bz: p.bz - oz, ring: p.ring.map((v, i) => v - (i % 2 ? oz : ox)) as UnderPiece['ring'],
   }));
 }

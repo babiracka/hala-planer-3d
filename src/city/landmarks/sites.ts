@@ -4,6 +4,7 @@ import { withKarmelkowaYard } from './karmelkowaYard';
 import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
+import { CELLARS } from './cellarParks';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
@@ -38,7 +39,15 @@ const parked = (p: CarPark, walls: Ring[], height: number, level: { x: number; z
 const redzin = (s0: number, s1: number, t0: number, t1: number): Ring => [...redzinAt(s0, t0), ...redzinAt(s1, t0), ...redzinAt(s1, t1), ...redzinAt(s0, t1)];
 const redzinBays = (from: number, to: number): number[] => Array.from({ length: Math.floor((to - from) / REDZIN.bay) }, (_, i) => from + (i + 1) * REDZIN.bay);
 
+/** A car park below the ground: takes nothing away from the map above it */
+const cellar = (id: keyof typeof CELLARS): LandmarkPlace => {
+  const { x, z } = CELLARS[id];
+  let built: ReturnType<typeof carParkSite> | undefined;
+  return { id, x, z, site: { within: [x, z, x + 0.01, z, x, z + 0.01], park: () => (built ??= carParkSite(CELLARS[id])) } };
+};
+
 export const LANDMARKS: readonly LandmarkPlace[] = [
+  cellar('nfmPark'), cellar('pkpPark'),
   {
     id: 'skyTower', x: -7040, z: 3890, tall: { from: 35, reach: 6500 },
     site: { within: [-7046, 3776, -7116, 3882, -7112, 3900, -7050, 3938, -7020, 3932, -7006, 3978, -6990, 3991, -6968, 3989, -6922, 3856, -6946, 3834, -7024, 3783] },

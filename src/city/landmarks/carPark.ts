@@ -47,6 +47,8 @@ export interface CarPark {
   x: number;
   z: number;
   ground: number;
+  /** Below the ground: its floors are not known to the tiles, see cellarParks.ts */
+  under?: boolean;
   floors: Floor[];
   ramps: Ramp[];
   gaps: Gap[];
@@ -248,7 +250,7 @@ export function carParkSite(p: CarPark): { plates: Plate[]; rails: Rail[]; bays:
   const rail = ([ax, az, bx, bz]: Seg, lo: number, hi: number) => rails.push({ ax, az, bx, bz, lo: lo <= -900 ? -1000 : G + lo, hi: G + hi });
   for (const f of p.floors) {
     if (f.y > 0) for (const [[ax, az, bx, bz], half] of strips(f)) plates.push({ ax, az, bx, bz, ya: G + f.y, yb: G + f.y, half });
-    const lo = f.y > 0 ? f.y - 0.4 : -1000;
+    const lo = f.y > 0 || p.under ? f.y - 0.4 : -1000;
     const hi = f.edge === 'wall' ? f.y + (f.ceil ?? 3) : f.y + RAILING;
     if (f.edge !== 'none') for (const s of segments(f.ring, true)) for (const c of cut(s, f.y, p.gaps)) rail(c, lo, hi);
     for (const h of f.holes ?? []) for (const s of segments(h, true)) for (const c of cut(s, f.y, p.gaps)) rail(c, lo, f.y + RAILING);
@@ -263,9 +265,9 @@ export function carParkSite(p: CarPark): { plates: Plate[]; rails: Rail[]; bays:
     const base = Math.min(y(0), y(n - 1));
     for (let i = 1; i < n; i++) {
       const [a, b] = [(i - 1) * 3, i * 3];
-      plates.push({ ax: r.pts[a], az: r.pts[a + 1], bx: r.pts[b], bz: r.pts[b + 1], ya: G + y(i - 1), yb: G + y(i), half: r.half });
+      if (!p.under) plates.push({ ax: r.pts[a], az: r.pts[a + 1], bx: r.pts[b], bz: r.pts[b + 1], ya: G + y(i - 1), yb: G + y(i), half: r.half });
     }
-    const foot = (h: number) => (h - base > HEADROOM ? h - SLAB : base < 1 ? -1000 : base - 0.4);
+    const foot = (h: number) => (h - base > HEADROOM ? h - SLAB : base < 1 && !p.under ? -1000 : base - 0.4);
     if (!r.open) for (const e of [-1, 1]) segments(side(r.pts, e * r.half), false).forEach((s, i) => {
       const [h, w] = [y(i), y(i + 1)];
       for (const c of cut(s, (h + w) / 2, p.gaps)) rail(c, foot(Math.min(h, w)), Math.max(h, w) + RAILING);

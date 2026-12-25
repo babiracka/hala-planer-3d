@@ -1,4 +1,5 @@
 import { isInHills } from '../city/bounds';
+import { cellarAt } from '../city/landmarks/cellarParks';
 import { playerLevel } from '../city/level';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -333,6 +334,8 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     const density = preset.precip === want ? ENV.precip : 0;
     const amount = effectsAmount();
     mesh.visible = enabledRef.current && density > 0.01 && amount > 0;
+    // Nothing falls in a car park below the ground
+    if (mesh.visible && cellarAt(camera.position.x, camera.position.z, camera.position.y + HALL_ELEVATION) < 0) mesh.visible = false;
     if (!mesh.visible) return;
     geometry.instanceCount = Math.ceil(config.count * amount);
     const u = material.uniforms;
