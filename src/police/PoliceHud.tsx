@@ -7,11 +7,12 @@ import { useRace, type RaceStore } from '../race/RaceStore';
 import { CATALOG, type SceneObject } from '../types';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { ageMemory, describe, noteColor, reasonOf, useWanted, useWatched } from './memory';
-import { setPoliceRacing } from './police';
+import { answerPolice, setPoliceRacing } from './police';
 import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceTotals, usePoliceView } from './policeStore';
 import { radarRecords, RADARS } from './radars';
 import { Ranking } from './Ranking';
+import { CHARM_CHANCE } from './talk';
 import './police.css';
 
 const zl = (n: number): string => `${n.toLocaleString('pl-PL')} zł`;
@@ -51,6 +52,22 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
     flashed.current = view.flash;
     setFlashing(view.flash);
   }, [view.flash]);
+
+  const { talk } = view;
+  useEffect(() => {
+    if (!active || !talk) return;
+    const onKey = (e: KeyboardEvent): void => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+      const choice = (['excuse', 'excuse', 'bribe', 'fine'] as const)[['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)];
+      if (typing || !choice) return;
+      // The same keys do other things in a car
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) answerPolice(choice);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [active, talk]);
 
   if (!active) return null;
   const { card, ticket, stars } = view;
@@ -94,7 +111,19 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
           )}
         </div>
       )}
-      {ticket ? (
+      {talk ? (
+        <section className="police-talk" role="dialog" aria-label="Rozmowa z policją">
+          <p><strong>Policjant:</strong> {talk.hello}</p>
+          <span className="police-meter stop"><b /></span>
+          {talk.excuses.map((line, i) => (
+            <button key={line} type="button" onClick={() => answerPolice('excuse')}><kbd>{i + 1}</kbd> „{line}” <em>Charyzma {CHARM_CHANCE * 100}%</em></button>
+          ))}
+          <button type="button" disabled={!talk.bribe} onClick={() => answerPolice('bribe')}>
+            <kbd>3</kbd> {talk.bribe ? <>Daj {zl(talk.bribe.price)} łapówki, wpadka to areszt <em>Szansa {Math.round(talk.bribe.chance * 100)}%</em></> : 'Za mało gotówki na łapówkę'}
+          </button>
+          <button type="button" onClick={() => answerPolice('fine')}><kbd>4</kbd> Przyjmij mandat <em>{zl(talk.fine)}</em></button>
+        </section>
+      ) : ticket ? (
         <section className="police-card" role="status">
           <h3>Mandat karny</h3>
           <ul>{ticket.map((f) => <li key={f.text}><span>{f.text}</span><strong>{zl(f.amount)}</strong></li>)}</ul>

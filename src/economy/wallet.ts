@@ -151,10 +151,10 @@ export function payArrest(fine: number): number {
 }
 
 /** The fine paid in cash at the roadside, the rest of it stays. False = there is not enough */
-export function payOnTheSpot(fine: number): boolean {
+export function payOnTheSpot(fine: number, text = 'Mandat zapłacony na miejscu'): boolean {
   const sum = Math.round(fine);
   if (!view.on || view.cash < sum) return false;
-  change((s) => { s.cash -= sum; }, -sum, 'Mandat zapłacony na miejscu');
+  change((s) => { s.cash -= sum; }, -sum, text);
   return true;
 }
 
