@@ -36,7 +36,8 @@ interface Props { room: RaceRoom; seatedCarId: string | null }
 export const RallyHud: React.FC<Props> = ({ room, seatedCarId }) => {
   const { state } = useRace(room.store);
   const me = state && isRally(state.route) ? state.drivers.find((d) => d.carId === seatedCarId) : undefined;
-  useNewRecord(state, me, room.localId);
+  // Also for whoever has got out before the others are done
+  useNewRecord(state, state && isRally(state.route) ? state.drivers.find((d) => d.peerId === room.localId || d.coDriver?.peerId === room.localId) : undefined, room.localId);
   if (!state || !me || state.phase === 'lobby' || (me.status !== 'joined' && me.status !== 'racing')) return null;
   if (state.phase === 'service') return me.peerId === room.localId ? <Service room={room} state={state} me={me} /> : null;
   return <Stage key={`${state.id}/${state.leg}`} room={room} state={state} me={me} />;
