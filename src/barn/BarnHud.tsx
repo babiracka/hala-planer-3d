@@ -223,6 +223,9 @@ export const BarnHud: React.FC<Props> = (props) => {
     earnOnce(`remont:${car.id}`, BARN_REBUILT, `Remont: ${nameOf(car)}`);
   };
   const patient = rebuilt ? props.objects.find((o) => o.id === rebuilt) : undefined;
+  // Finished (here or by a friend) or gone: the panel is off the screen without having been closed
+  const healed = rebuilt !== null && !(patient && isWreck(patient));
+  useEffect(() => { if (healed) setRebuilt(null); }, [healed]);
   const fresh = clues > barns.seen;
   if (!active) return null;
   return (

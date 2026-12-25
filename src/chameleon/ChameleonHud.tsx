@@ -6,6 +6,7 @@ import { clearGpsGoal, getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { metres } from '../race/RaceHud';
 import { usePadHints } from '../utils/gamepad';
 import type { CarPose } from '../utils/liftOccupancy';
+import { getPaintBayCarId } from '../utils/paintContainer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { limitHere, resetIdling, stepIdling } from './driving';
 import { CHAMELEON_KEY, offerChameleonKey } from './key';
@@ -153,6 +154,8 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
       const el = e.target as HTMLElement | null;
       // What lies right at our feet has the same key and goes first
       if (isKukirinNear() || isCourierNear()) return;
+      // In the paint shop digits pick a colour
+      if (drivingCarId && getPaintBayCarId() === drivingCarId) return;
       if (e.code !== CHAMELEON_KEY || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       main();
     };

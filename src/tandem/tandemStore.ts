@@ -42,11 +42,12 @@ export function setTandem(next: Partial<TandemView>): void {
 const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const useTandem = (): TandemView => useSyncExternalStore(subscribe, getTandem);
 
-export const currentMatch = (v: TandemView = view): TandemState | null => v.solo ?? v.room;
+/** An invitation from the room goes before the results of a run alone */
+export const currentMatch = (v: TandemView = view): TandemState | null => (v.solo?.phase === 'finished' && v.room?.phase === 'lobby' && v.room.id !== v.closed ? v.room : v.solo ?? v.room);
 /** Our place in the current match, -1 = we only watch */
 export function mySeat(v: TandemView = view): number {
   const match = currentMatch(v);
-  const id = v.solo ? SOLO_ID : v.me;
+  const id = match && match === v.solo ? SOLO_ID : v.me;
   return match && id ? match.drivers.findIndex((d) => d.peerId === id) : -1;
 }
 /** Taking part in one that is not over yet */
@@ -94,6 +95,8 @@ export async function startSolo(place: string, kind: 'both' | 'chase'): Promise<
 
 export function act(action: TandemAction): void {
   setTandem({ error: null });
+  // An action for the room, while the results of a run alone may still be on the screen
+  if (host && (action.type === 'create' || currentMatch() !== view.solo)) { host = null; setTandem({ solo: null, ghost: null }); }
   if (!host) return send?.(action);
   const now = performance.now();
   if (action.type === 'rematch' && view.solo?.solo === 'both') setTandem({ ghost: null });
@@ -105,7 +108,7 @@ export function act(action: TandemAction): void {
 export function leaveMatch(): void {
   const match = currentMatch();
   if (!match) return;
-  if (view.solo) { host = null; setTandem({ solo: null, ghost: null }); return; }
+  if (match === view.solo) { host = null; setTandem({ solo: null, ghost: null }); return; }
   if (match.phase === 'finished' || mySeat() < 0) setTandem({ closed: match.id });
   else act({ type: 'leave', id: match.id });
 }

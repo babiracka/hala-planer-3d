@@ -16,13 +16,16 @@ function read(): Bet | null {
   } catch { return null; }
 }
 let bet = read();
+/** Without storage: only what this tab knows */
+let stored = true;
 const listeners = new Set<() => void>();
 function set(next: Bet | null): void {
   bet = next;
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
     else localStorage.removeItem(KEY);
-  } catch { /* for this session only */ }
+    stored = true;
+  } catch { stored = false; }
   listeners.forEach((fn) => fn());
 }
 export const useBet = (): Bet | null => useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => bet);
@@ -39,6 +42,8 @@ export function placeBet(heat: number, picks: number[], stake: number): boolean 
 /** Pays out once the heat is over, wherever the player is by then */
 export function settleBet(): void {
   if (!bet || !isEconomyOn()) return;
+  // Another tab may have been faster
+  if (stored && !read()) { set(null); return; }
   const { no, t } = heatClock();
   const b = bet;
   if (b.heat > no + 1) {
