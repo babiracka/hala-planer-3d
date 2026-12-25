@@ -20,6 +20,7 @@ import { faultsOf } from '../qte/faults';
 import { getJob } from '../moving/moving';
 import { getZoneView } from '../speedzone/zoneStore';
 import { endArrest, isArrestOver, startArrest } from './arrest';
+import { isOverLimit } from '../needs/needs';
 import { bribeChance, bribePrice, OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { forgetAll, lookOf, remember, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
@@ -832,6 +833,8 @@ function leaveCarAlone(): void {
 
 /** Stopped: first they listen. False = there is no fine to talk about */
 function startTalk(): boolean {
+  // Everybody who is stopped at the wheel blows into the breathalyser
+  if (me.driving && isOverLimit()) fines.set('drunk', OFFENCES.drunk);
   const fine = Array.from(fines.values()).reduce((s, f) => s + f.amount, 0);
   if (!fine) return false;
   const price = bribePrice(fine);

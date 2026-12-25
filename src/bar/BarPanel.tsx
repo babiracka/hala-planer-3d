@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Banknote, X } from 'lucide-react';
-import { noteMoney, stakeCash, useWallet, winCash, zl } from '../economy/wallet';
+import { Banknote, Beer, X } from 'lucide-react';
+import { noteMoney, pay, stakeCash, useWallet, winCash, zl } from '../economy/wallet';
 import { loseSound, winSound } from '../gambling/sound';
+import { canDrink, drinkBeer, useNeeds } from '../needs/needs';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal } from '../utils/uiModal';
 import { DartsGame } from './DartsGame';
@@ -12,6 +13,7 @@ import { PoolGame } from './PoolGame';
 import '../gambling/gambling.css';
 import './bar.css';
 
+const BEER_PRICE = 15;
 const STAKES = [0, 20, 50, 100, 200];
 const GAMES = [
   { id: 'pool', name: 'Bilard', about: 'Ósemka: wbij swoje bile, a na końcu czarną.' },
@@ -22,6 +24,7 @@ interface Match { id: number; game: Game; stake: number; first: Side }
 
 export const BarPanel: React.FC<{ bar: Bar; touch: boolean; onClose: () => void }> = ({ bar, touch, onClose }) => {
   const wallet = useWallet();
+  const { promille } = useNeeds();
   const [chosen, setChosen] = useState(0);
   const [match, setMatch] = useState<Match | null>(null);
   const [result, setResult] = useState<{ won: boolean; stake: number } | null>(null);
@@ -130,6 +133,12 @@ export const BarPanel: React.FC<{ bar: Bar; touch: boolean; onClose: () => void 
                 ))}
               </div>
             )}
+            <div className="bar-stakes">
+              <button type="button" disabled={!canDrink() || (wallet.on && wallet.cash + wallet.bank < BEER_PRICE)} onClick={() => { if (pay(BEER_PRICE, 'Piwo')) drinkBeer(); }}>
+                <Beer size={16} /> Piwo{wallet.on && `, ${zl(BEER_PRICE)}`}
+              </button>
+              <span>{!canDrink() ? 'Barman już ci nie naleje.' : promille > 0 ? `Masz ${promille.toLocaleString('pl-PL', { minimumFractionDigits: 1 })} ‰. Za kółko dopiero poniżej 0,2.` : 'Po piwie auto i nogi robią, co chcą, a policja ma alkomat.'}</span>
+            </div>
             <div className="bar-games">
               {GAMES.map((g) => (
                 <button key={g.id} type="button" onClick={() => begin(g.id)}><strong>{g.name}</strong>{g.about}</button>

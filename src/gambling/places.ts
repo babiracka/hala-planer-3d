@@ -1,4 +1,5 @@
 import { localPlayerPose } from '../utils/playerPresence';
+import { OLYMPIC } from '../city/landmarks/plans';
 import { stationsAt, atmAt } from '../fuel/stations';
 import { isAtBooth, PARTYNICE } from '../horses/track';
 
@@ -15,32 +16,38 @@ export const CASINOS: readonly Casino[] = [
 ];
 
 const REACH = 4;
-const inFront = (c: Casino, d: number) => ({ x: c.x + Math.sin(c.rotY) * d, z: c.z + Math.cos(c.rotY) * d });
+const inFront = (c: Pick<Casino, 'x' | 'z' | 'rotY'>, d: number) => ({ x: c.x + Math.sin(c.rotY) * d, z: c.z + Math.cos(c.rotY) * d });
 
-export interface Venue { id: string; name: string; casino: boolean; chips: readonly number[]; /** The betting office of the race course */ horses?: boolean }
+export type VenueKind = 'casino' | 'station' | 'speedway' | 'horses';
+export interface Venue { id: string; name: string; kind: VenueKind; chips: readonly number[] }
 const CASINO_CHIPS = [50, 100, 500, 1000, 5000];
 const STATION_CHIPS = [10, 20, 50, 100, 200];
-const TOTE: Venue = { id: PARTYNICE.id, name: 'Totalizator Partynice', casino: false, chips: [10, 50, 100, 500, 1000], horses: true };
+const TOTE: Venue = { id: PARTYNICE.id, name: 'Totalizator Partynice', kind: 'horses', chips: [10, 50, 100, 500, 1000] };
+
+const SPEEDWAY = 'Zakłady żużlowe';
 
 const venues = new Map<string, Venue>();
-function venue(id: string, name: string, casino: boolean): Venue {
+function venue(id: string, name: string, kind: VenueKind): Venue {
   let v = venues.get(id);
-  if (!v) venues.set(id, (v = { id, name, casino, chips: casino ? CASINO_CHIPS : STATION_CHIPS }));
+  if (!v) venues.set(id, (v = { id, name, kind, chips: kind === 'station' ? STATION_CHIPS : CASINO_CHIPS }));
   return v;
 }
 
-/** Where one can gamble right here, on foot: a casino's door, the betting office of the race course, or the slot machine beside a station's cash machine */
+/** Where one can gamble right here, on foot: a casino's door, the betting office of the race course, the bookmaker at the speedway track, or the slot machine beside a station's cash machine */
 export function venueAt(x: number, z: number): Venue | null {
   if (localPlayerPose.mode !== 'walk') return null;
   for (const c of CASINOS) {
     const door = inFront(c, 1.5);
-    if (Math.hypot(door.x - x, door.z - z) < REACH) return venue(c.id, `Kasyno ${c.name}`, true);
+    if (Math.hypot(door.x - x, door.z - z) < REACH) return venue(c.id, `Kasyno ${c.name}`, 'casino');
   }
   if (isAtBooth(x, z)) return TOTE;
+  const hut = inFront(OLYMPIC.betting, 1.5);
+  if (Math.hypot(hut.x - x, hut.z - z) < REACH) return venue('speedway', SPEEDWAY, 'speedway');
   const s = stationsAt(x, z).length ? atmAt(x, z) : null;
-  return s && venue(s.id, s.name, false);
+  return s && venue(s.id, s.name, 'station');
 }
 
 export const nearestCasino = (x: number, z: number): Casino =>
   CASINOS.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
 export const casinoGoal = (c: Casino) => ({ ...inFront(c, 3), name: `Kasyno ${c.name}`, radius: 12 });
+export const speedwayGoal = () => ({ ...inFront(OLYMPIC.betting, 3), name: SPEEDWAY, radius: 12 });
