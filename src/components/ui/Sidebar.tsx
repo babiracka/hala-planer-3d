@@ -3,7 +3,6 @@ import { PACK_CAR_KINDS } from '../../data/packCars';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Car,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -13,17 +12,11 @@ import {
   Download,
   FolderOpen,
   Link2,
-  List,
-  Move,
-  Navigation,
   Plus,
   RotateCcw,
-  RotateCw,
   Save,
-  Sliders,
   Trash2,
   Upload,
-  Wrench,
 } from 'lucide-react';
 import {
   CATALOG,
@@ -33,7 +26,6 @@ import {
   ObjectKind,
   RACK_SPECS,
   SceneObject,
-  TransformMode,
   WIDTH_SPECS,
 } from '../../types';
 import { computeWallDistances, moveLimits } from '../../utils/geometry';
@@ -51,6 +43,8 @@ import {
 
 type SidebarTab = 'inspector' | 'catalog' | 'list' | 'storage';
 
+const TABS: Array<[SidebarTab, string]> = [['inspector', 'Obiekt'], ['catalog', 'Dodaj'], ['list', 'Lista'], ['storage', 'Zapis']];
+
 interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -61,11 +55,8 @@ interface SidebarProps {
   onAddObject: (kind: ObjectKind) => void;
   onDuplicateObject: (id: string) => void;
   onDeleteObject: (id: string) => void;
-  transformMode: TransformMode;
-  onTransformModeChange: (mode: TransformMode) => void;
   liftCars: LiftOccupancy;
   onPlaceCarOnLift: (carId: string, preferredLiftId?: string) => void;
-  onDriveCar: (carId: string) => void;
   showTurningPath: boolean;
   onToggleTurningPath: () => void;
   turnDirection: TurnDirection;
@@ -85,12 +76,11 @@ interface SidebarProps {
   onManualAutosave: () => void;
   onLoadAutosave: (id: string) => void;
   onDownloadAutosave: (id: string) => void;
-  statusMessage: string | null;
 }
 
 const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
   {
-    title: 'Samochody (skala 1:1)',
+    title: 'Samochody',
     kinds: [
       'mazda_mx5_nb',
       'mazda_mx5_na_stock',
@@ -112,17 +102,17 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
   },
   { title: 'Gokarty', kinds: ['gokart_rental', 'gokart_racing'] },
   { title: 'Klasyki i sportowe', kinds: MOD_CAR_KINDS },
-  { title: 'Samochody z paczki 2real', kinds: PACK_CAR_KINDS },
+  { title: 'Auta z paczki 2real', kinds: PACK_CAR_KINDS },
   {
     title: 'Podnośnik',
     kinds: ['ravaglioli_kps32'],
   },
   {
-    title: 'Dekoracje i klimat (Cozy)',
+    title: 'Dekoracje',
     kinds: ['jdm_poster', 'halina_banner', 'wheel_wall_display', 'potted_plant', 'corner_led_lamp'],
   },
   {
-    title: 'Wyposażenie warsztatowe i biurowe',
+    title: 'Warsztat i biuro',
     kinds: [
       'rubber_mat',
       'office_desk',
@@ -155,11 +145,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onAddObject,
   onDuplicateObject,
   onDeleteObject,
-  transformMode,
-  onTransformModeChange,
   liftCars,
   onPlaceCarOnLift,
-  onDriveCar,
   showTurningPath,
   onToggleTurningPath,
   turnDirection,
@@ -179,7 +166,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onManualAutosave,
   onLoadAutosave,
   onDownloadAutosave,
-  statusMessage,
 }) => {
   const [tab, setTab] = useState<SidebarTab>('inspector');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -234,11 +220,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     if (!shownLift) return null;
     if (selectedObj && CATALOG[selectedObj.kind].category === 'car') {
       if (liftOfCar(liftCars, selectedObj.id)) return null;
-      return { carId: selectedObj.id, label: `Wstaw ${selectedObj.label} na podnośnik` };
+      return { carId: selectedObj.id, label: 'Wstaw to auto na podnośnik' };
     }
     if (carOnLift) return null;
     const tallest = cars.filter((c) => !liftOfCar(liftCars, c.id)).sort((a, b) => CATALOG[b.kind].height - CATALOG[a.kind].height)[0];
-    return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik (test sufitu)' };
+    return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik' };
   }, [shownLift, carOnLift, selectedObj, cars, liftCars]);
 
   const deg = selectedObj
@@ -282,60 +268,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         <div className="sidebar-inner">
           {/* Tabs */}
           <nav className="sidebar-tabs">
-            <button
-              className={`tab-btn ${tab === 'inspector' ? 'active' : ''}`}
-              onClick={() => setTab('inspector')}
-            >
-              <Sliders size={14} />
-              <span>Sterowanie</span>
-            </button>
-            <button
-              className={`tab-btn ${tab === 'catalog' ? 'active' : ''}`}
-              onClick={() => setTab('catalog')}
-            >
-              <Plus size={14} />
-              <span>Dodaj</span>
-            </button>
-            <button
-              className={`tab-btn ${tab === 'list' ? 'active' : ''}`}
-              onClick={() => setTab('list')}
-            >
-              <List size={14} />
-              <span>Obiekty ({objects.length})</span>
-            </button>
-            <button
-              className={`tab-btn ${tab === 'storage' ? 'active' : ''}`}
-              onClick={() => setTab('storage')}
-            >
-              <Save size={14} />
-              <span>Zapis</span>
-            </button>
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" className={`tab-btn ${tab === id ? 'active' : ''}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
           </nav>
-
-          {statusMessage && (
-            <div className="status-toast">
-              <CheckCircle2 size={14} />
-              <span>{statusMessage}</span>
-            </div>
-          )}
 
           <div className="sidebar-body">
             {/* === TAB 1: INSPECTOR & LIFT STATUS === */}
             {tab === 'inspector' && (
               <>
-                <LiftStatusCard
-                  lift={shownLift}
-                  carOnLift={carOnLift}
-                  placeCar={liftPlacement}
-                  onPlaceCarOnLift={(carId) => onPlaceCarOnLift(carId, shownLift?.id)}
-                />
-
                 {/* Selected Object Inspector */}
                 {selectedObj && wallDists ? (
                   <section className="panel-card">
                     <div className="card-header">
                       <div className="card-title">
-                        <Move size={15} />
                         <span>{selectedObj.label}</span>
                       </div>
                       <div className="card-actions">
@@ -361,10 +309,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       {(selectedObj.customWidth ?? CATALOG[selectedObj.kind].width).toFixed(2)} ×{' '}
                       {(selectedObj.customHeight ?? CATALOG[selectedObj.kind].height).toFixed(2)} m
                       {isRackKind(selectedObj.kind)
-                        ? ` • ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS} poz.`
+                        ? `, półki: ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS}`
                         : ''}
                       {CATALOG[selectedObj.kind].doorSwing
-                        ? ` • Drzwi +${CATALOG[selectedObj.kind].doorSwing!.toFixed(1)} m/str.`
+                        ? `, drzwi +${CATALOG[selectedObj.kind].doorSwing!.toFixed(1)} m z każdej strony`
                         : ''}
                     </div>
 
@@ -420,9 +368,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       return (
                         <div className="rotation-block" style={{ marginBottom: 10 }}>
                           <div className="rot-header">
-                            <span>{isLamp ? 'Kolor światła LED' : 'Kolor akcentu plakatu'}</span>
+                            <span>{isLamp ? 'Kolor światła' : 'Kolor plakatu'}</span>
                             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                              <span style={{ fontFamily: 'monospace', fontSize: 11 }}>{curColor.toUpperCase()}</span>
+                              <span>Inny</span>
                               <input
                                 type="color"
                                 value={curColor}
@@ -453,7 +401,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                                   border: curColor.toLowerCase() === sw.hex.toLowerCase()
                                     ? '2px solid #ffffff'
                                     : '1px solid rgba(255,255,255,0.28)',
-                                  boxShadow: isLamp ? `0 0 8px ${sw.hex}88` : 'none',
                                   cursor: 'pointer',
                                 }}
                               />
@@ -508,11 +455,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                           </div>
 
                           <div className="rot-header">
-                            <span>Liczba poziomów (półek)</span>
+                            <span>Liczba półek</span>
                             <strong>
                               {rackLevels}{' '}
                               <span style={{ fontWeight: 400, opacity: 0.72 }}>
-                                (~{levelGapCm} cm / poz.)
+                                (co {levelGapCm} cm)
                               </span>
                             </strong>
                           </div>
@@ -543,42 +490,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       );
                     })()}
 
-                    {/* Enter & drive selected car directly from 3D/2D planner */}
-                    {CATALOG[selectedObj.kind].category === 'car' && (
-                      <button
-                        className="btn-primary full"
-                        style={{ marginBottom: 8 }}
-                        onClick={() => onDriveCar(selectedObj.id)}
-                        title="Wsiądź do zaznaczonego auta i jedź (skrót: E)"
-                      >
-                        <Car size={14} />
-                        <span>Wsiądź i jedź (E)</span>
-                      </button>
-                    )}
                     {CATALOG[selectedObj.kind].category === 'car' && <CarRepairButton carId={selectedObj.id} />}
-
-                    {/* Gizmo mode buttons */}
-                    <div className="btn-row">
-                      <button
-                        className={`btn-secondary ${transformMode === 'translate' ? 'active' : ''}`}
-                        onClick={() => onTransformModeChange('translate')}
-                      >
-                        <Move size={13} />
-                        <span>Przesuń (X/Z)</span>
-                      </button>
-                      <button
-                        className={`btn-secondary ${transformMode === 'rotate' ? 'active' : ''}`}
-                        onClick={() => onTransformModeChange('rotate')}
-                      >
-                        <RotateCw size={13} />
-                        <span>Obróć (Y)</span>
-                      </button>
-                    </div>
 
                     {/* Numeric X / Z / Rotation controls */}
                     <div className="coord-grid">
                       <label>
-                        <span>Pozycja X (m)</span>
+                        <span>X, metry</span>
                         <input
                           type="number"
                           step={0.1}
@@ -596,7 +513,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         />
                       </label>
                       <label>
-                        <span>Pozycja Z (m)</span>
+                        <span>Z, metry</span>
                         <input
                           type="number"
                           step={0.1}
@@ -617,7 +534,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     <div className="rotation-block">
                       <div className="rot-header">
-                        <span>Obrót osi Y</span>
+                        <span>Obrót</span>
                         <strong>{deg}°</strong>
                       </div>
                       <input
@@ -647,8 +564,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             checked={showTurningPath}
                             onChange={onToggleTurningPath}
                           />
-                          <Navigation size={13} />
-                          <span>Pokaż tor jazdy (R = {selectedCarRadius.toFixed(1)} m)</span>
+                          <span>Tor wyjazdu (promień skrętu {selectedCarRadius.toFixed(1)} m)</span>
                         </label>
 
                         {showTurningPath && selectedCarPath && (
@@ -659,20 +575,20 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                                 onClick={() => onTurnDirectionChange('left')}
                               >
                                 <CornerUpLeft size={13} />
-                                <span>Wyjazd w lewo</span>
+                                <span>W lewo</span>
                               </button>
                               <button
                                 className={`btn-secondary ${turnDirection === 'right' ? 'active' : ''}`}
                                 onClick={() => onTurnDirectionChange('right')}
                               >
                                 <CornerUpRight size={13} />
-                                <span>Wyjazd w prawo</span>
+                                <span>W prawo</span>
                               </button>
                             </div>
 
                             <div className="slider-row">
                               <div className="rot-header">
-                                <label htmlFor="turn-progress-slider">Pozycja na torze</label>
+                                <label htmlFor="turn-progress-slider">Miejsce na torze</label>
                                 <strong>{Math.round(turnProgress * 100)}%</strong>
                               </div>
                               <input
@@ -688,7 +604,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                             <div className="slider-row">
                               <div className="rot-header">
-                                <label htmlFor="turn-straight-slider">Wyjazd prosto przed skrętem</label>
+                                <label htmlFor="turn-straight-slider">Prosto przed skrętem</label>
                                 <strong>{turnStraightDist.toFixed(1)} m</strong>
                               </div>
                               <input
@@ -723,12 +639,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                                         activeTurnPose.wallCollision ? 'ściana' : 'inne auto'
                                       })!`
                                     : selectedCarPath.hasWallCollision && selectedCarPath.hasCarCollision
-                                      ? 'Kolizja na torze ze ścianą i innym autem'
+                                      ? 'Zahaczysz o ścianę i inne auto'
                                       : selectedCarPath.hasWallCollision
-                                        ? 'Kolizja na torze ze ścianą (zwiększ odcinek prosty)'
+                                        ? 'Zahaczysz o ścianę. Wydłuż odcinek prosty'
                                         : selectedCarPath.hasCarCollision
-                                          ? 'Kolizja na torze z sąsiednim autem'
-                                          : 'Tor wyjazdu czysty — brak kolizji'}
+                                          ? 'Zahaczysz o sąsiednie auto'
+                                          : 'Wyjedziesz bez kolizji'}
                                 </span>
                               </div>
                             </div>
@@ -739,39 +655,41 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     {/* Exact distances from nearest walls */}
                     <div className="wall-dist-section">
-                      <div className="wall-dist-title">
-                        Odległości od najbliższych ścian
-                      </div>
+                      <div className="wall-dist-title">Odległość od ścian</div>
                       <div className="wall-dist-grid">
                         <div className={`dist-cell ${distClass(wallDists.left)}`}>
-                          <span>Lewa (-X)</span>
+                          <span>Lewa</span>
                           <strong>{formatDist(wallDists.left)}</strong>
                         </div>
                         <div className={`dist-cell ${distClass(wallDists.right)}`}>
-                          <span>Prawa (+X)</span>
+                          <span>Prawa</span>
                           <strong>{formatDist(wallDists.right)}</strong>
                         </div>
                         <div className={`dist-cell ${distClass(wallDists.top)}`}>
-                          <span>Góra (-Z)</span>
+                          <span>Górna</span>
                           <strong>{formatDist(wallDists.top)}</strong>
                         </div>
                         <div className={`dist-cell ${distClass(wallDists.bottom)}`}>
-                          <span>Dół (+Z)</span>
+                          <span>Dolna</span>
                           <strong>{formatDist(wallDists.bottom)}</strong>
                         </div>
-                      </div>
-                      <div className={`dist-min-bar ${distClass(wallDists.min)}`}>
-                        {wallDists.min < 0
-                          ? `Kolizja ze ścianą (${wallDists.min.toFixed(2)} m)!`
-                          : `Minimalny odstęp od ściany: ${wallDists.min.toFixed(2)} m`}
                       </div>
                     </div>
                   </section>
                 ) : (
                   <section className="panel-card empty-hint">
-                    Kliknij dowolne auto, podnośnik lub mebel w hali, aby go przesunąć, obrócić i
-                    sprawdzić dokładne odległości od ścian.
+                    Kliknij auto albo mebel w hali, żeby je przesunąć lub obrócić.
                   </section>
+                )}
+
+                {/* About the lift only when it may matter */}
+                {(!selectedObj || selectedObj.kind === 'ravaglioli_kps32' || CATALOG[selectedObj.kind].category === 'car') && (
+                  <LiftStatusCard
+                    lift={shownLift}
+                    carOnLift={carOnLift}
+                    placeCar={liftPlacement}
+                    onPlaceCarOnLift={(carId) => onPlaceCarOnLift(carId, shownLift?.id)}
+                  />
                 )}
               </>
             )}
@@ -781,14 +699,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <div className="catalog-wrap">
                 {CATALOG_GROUPS.map((group) => (
                   <section key={group.title} className="panel-card">
-                    <div className="card-title mb-2">
-                      {group.title.includes('Samochody') ? (
-                        <Car size={14} />
-                      ) : (
-                        <Wrench size={14} />
-                      )}
-                      <span>{group.title}</span>
-                    </div>
+                    <h3 className="card-title mb-2">{group.title}</h3>
                     <div className="catalog-list">
                       {group.kinds.map((kind) => {
                         const item = CATALOG[kind];
@@ -822,10 +733,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             {/* === TAB 3: PLACED OBJECTS LIST === */}
             {tab === 'list' && (
               <section className="panel-card">
-                <div className="card-title mb-2">
-                  <List size={14} />
-                  <span>Obiekty w hali ({objects.length})</span>
-                </div>
+                <h3 className="card-title mb-2">W hali: {objects.length}</h3>
                 <div className="obj-list">
                   {objects.map((obj) => {
                     const spec = CATALOG[obj.kind];
@@ -846,7 +754,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <div className="obj-list-info">
                           <div className="obj-list-name">{obj.label}</div>
                           <div className="obj-list-coords">
-                            X: {obj.x.toFixed(1)} m • Z: {obj.z.toFixed(1)} m
+                            {spec.name}
                           </div>
                         </div>
                         <button
@@ -870,126 +778,65 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             {tab === 'storage' && (
               <>
                 <section className="panel-card">
-                  <div className="card-title mb-2">
-                    <Save size={14} />
-                    <span>Zapis i wczytywanie układu (JSON)</span>
-                  </div>
-                  <p className="storage-note">
-                    Zapis obejmuje pełny stan mapy oraz ustawienia wszystkich aut (kolory, tuning,
-                    pozycje) i obiektów.
-                  </p>
-
+                  <h3 className="card-title mb-2">Układ hali</h3>
+                  <p className="storage-note">Auta z lakierem, tuningiem i miejscem oraz wszystkie meble.</p>
                   <div className="storage-actions">
-                    <button className="btn-primary" onClick={onExportJson}>
-                      <Download size={14} />
-                      <span>Eksportuj układ do pliku JSON</span>
-                    </button>
-                    <button
-                      className="btn-secondary"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <Upload size={14} />
-                      <span>Importuj układ z pliku JSON</span>
-                    </button>
+                    <div className="btn-row">
+                      <button className="btn-primary" onClick={onSaveLocal}>
+                        <Save size={15} />
+                        <span>Zapisz</span>
+                      </button>
+                      <button className="btn-secondary" onClick={onLoadLocal}>
+                        <FolderOpen size={15} />
+                        <span>Wczytaj</span>
+                      </button>
+                    </div>
                     <button className="btn-secondary" onClick={onCopyShareLink}>
-                      <Link2 size={14} />
-                      <span>Kopiuj link z układem</span>
+                      <Link2 size={15} />
+                      <span>Kopiuj link do układu</span>
                     </button>
-                    <div className="divider" />
-                    <button className="btn-secondary" onClick={onSaveLocal}>
-                      <Save size={14} />
-                      <span>Zapisz układ w localStorage</span>
-                    </button>
-                    <button className="btn-secondary" onClick={onLoadLocal}>
-                      <FolderOpen size={14} />
-                      <span>Wczytaj z localStorage</span>
-                    </button>
-                    <div className="divider" />
+                    <div className="btn-row">
+                      <button className="btn-secondary" onClick={onExportJson}>
+                        <Download size={15} />
+                        <span>Do pliku</span>
+                      </button>
+                      <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                        <Upload size={15} />
+                        <span>Z pliku</span>
+                      </button>
+                    </div>
                     <button className="btn-danger-outline" onClick={onResetDefault}>
-                      <RotateCcw size={14} />
+                      <RotateCcw size={15} />
                       <span>Przywróć układ domyślny</span>
                     </button>
                   </div>
                 </section>
 
                 <section className="panel-card">
-                  <div className="card-title mb-2">
-                    <FolderOpen size={14} />
-                    <span>Autozapisy (ostatnie 10)</span>
-                  </div>
+                  <h3 className="card-title mb-2">Migawki</h3>
                   <p className="storage-note">
-                    {activeAutosaveRoom
-                      ? `Pokój ${activeAutosaveRoom}: automatyczny zapis co 2 minuty.`
-                      : 'Tryb 1player: automatyczny zapis co 5 minut.'}
+                    {activeAutosaveRoom ? `Pokój ${activeAutosaveRoom} zapisuje się sam co 2 minuty.` : 'Układ zapisuje się sam co 5 minut.'} Zostaje 10 ostatnich.
                   </p>
-                  <button
-                    className="btn-secondary small"
-                    style={{ width: '100%', marginBottom: 8 }}
-                    onClick={onManualAutosave}
-                  >
-                    <Save size={13} />
+                  <button className="btn-secondary full" onClick={onManualAutosave}>
+                    <Save size={15} />
                     <span>Zapisz migawkę teraz</span>
                   </button>
-                  {autosaves.length === 0 ? (
-                    <p className="storage-note" style={{ opacity: 0.75 }}>
-                      Brak jeszcze autozapisów — pierwszy pojawi się automatycznie lub po kliknięciu powyżej.
-                    </p>
-                  ) : (
-                    <div className="object-list" style={{ maxHeight: 260, overflowY: 'auto' }}>
-                      {autosaves.map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="object-list-row"
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                            padding: '6px 8px',
-                          }}
-                        >
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                fontWeight: 600,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                              title={entry.name}
-                            >
-                              {entry.name}
-                            </div>
-                            <div style={{ fontSize: 10, opacity: 0.7 }}>
-                              {entry.objects.length} obiektów
-                            </div>
-                          </div>
-                          <button
-                            className="btn-secondary small"
-                            style={{ padding: '3px 7px', fontSize: 11 }}
-                            onClick={() => onLoadAutosave(entry.id)}
-                            title={`Wczytaj ${entry.name}`}
-                          >
-                            Wczytaj
-                          </button>
-                          <button
-                            className="icon-btn"
-                            onClick={() => onDownloadAutosave(entry.id)}
-                            title={`Pobierz ${entry.name}.json`}
-                          >
-                            <Download size={13} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="snapshot-list">
+                    {autosaves.map((entry) => (
+                      <div key={entry.id} className="snapshot-row">
+                        <span title={entry.name}>{entry.name}</span>
+                        <button className="btn-secondary small" onClick={() => onLoadAutosave(entry.id)}>Wczytaj</button>
+                        <button className="icon-btn" onClick={() => onDownloadAutosave(entry.id)} title="Pobierz jako plik" aria-label="Pobierz jako plik">
+                          <Download size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </section>
               </>
             )}
           </div>
 
-          {/* Hidden file input shared by Zapis tab and persistent footer */}
           <input
             ref={fileInputRef}
             type="file"
@@ -997,34 +844,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             style={{ display: 'none' }}
             onChange={handleFileImport}
           />
-
-          {/* Always-accessible JSON Export / Import / Share Link Footer */}
-          <div className="sidebar-footer">
-            <button
-              className="footer-action-btn"
-              onClick={onExportJson}
-              title="Eksportuj układ do pliku JSON"
-            >
-              <Download size={13} />
-              <span>Eksport JSON</span>
-            </button>
-            <button
-              className="footer-action-btn"
-              onClick={() => fileInputRef.current?.click()}
-              title="Importuj układ z pliku JSON"
-            >
-              <Upload size={13} />
-              <span>Import JSON</span>
-            </button>
-            <button
-              className="footer-action-btn accent"
-              onClick={onCopyShareLink}
-              title="Kopiuj link z układem (zapisuje pozycje w parametrach URL)"
-            >
-              <Link2 size={13} />
-              <span>Kopiuj link</span>
-            </button>
-          </div>
         </div>
       )}
     </aside>

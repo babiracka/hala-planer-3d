@@ -46,13 +46,14 @@ export const GearboxToggle: React.FC<{ mobile?: boolean }> = ({ mobile }) => {
   }
   return (
     <button
-      className={`btn-secondary small ${manual ? 'active' : ''}`}
-      onClick={toggleManualGearbox}
-      title={`${title} (skrót: L)`}
+      type="button"
+      onClick={(e) => { e.currentTarget.blur(); toggleManualGearbox(); }}
+      title={title}
+      aria-label={title}
       aria-pressed={manual}
     >
-      <Settings2 size={13} />
-      <span>{manual ? 'Manual' : 'Automat'} [{padHints ? 'Menu' : 'L'}]</span>
+      <Settings2 size={18} />
+      <kbd>{padHints ? 'Menu' : 'L'}</kbd>
     </button>
   );
 };
@@ -72,10 +73,10 @@ export const MobileShiftButtons: React.FC = () => {
   return (
     <div className="mobile-shift-row">
       <button type="button" className="mobile-ctrl-btn shift" aria-label="Bieg w dół" {...bind(-1)}>
-        BIEG −
+        Bieg −
       </button>
       <button type="button" className="mobile-ctrl-btn shift" aria-label="Bieg w górę" {...bind(1)}>
-        BIEG +
+        Bieg +
       </button>
     </div>
   );

@@ -240,7 +240,7 @@ const SingleSceneObject: React.FC<{
                 40,
               ]}
             />
-            <meshBasicMaterial color="#2563eb" transparent opacity={0.85} side={THREE.DoubleSide} />
+            <meshBasicMaterial color="#ffc72e" transparent opacity={0.85} side={THREE.DoubleSide} />
           </mesh>
         )}
 
@@ -358,7 +358,7 @@ const SelectedWallDimensionLines: React.FC<{ obj: SceneObject }> = ({ obj }) => 
         const [x1, z1, x2, z2] = line;
         const mx = (x1 + x2) / 2;
         const mz = (z1 + z2) / 2;
-        const color = val < 0 ? '#dc2626' : val < 0.35 ? '#d97706' : '#2563eb';
+        const color = val < 0 ? '#dc2626' : val < 0.35 ? '#ff9f45' : '#f4f5f3';
         return (
           <group key={key}>
             <Line
@@ -377,9 +377,9 @@ const SelectedWallDimensionLines: React.FC<{ obj: SceneObject }> = ({ obj }) => 
                 <div
                   className="dim-badge"
                   style={{
-                    borderColor: color,
-                    color: val < 0 ? '#fecaca' : '#f8fafc',
-                    backgroundColor: val < 0 ? 'rgba(185, 28, 28, 0.9)' : 'rgba(15, 23, 42, 0.85)',
+                    borderColor: val < 0.35 ? color : 'transparent',
+                    color: '#f4f5f3',
+                    backgroundColor: val < 0 ? '#c8372d' : 'rgba(27, 30, 34, 0.92)',
                   }}
                 >
                   {val.toFixed(2)} m

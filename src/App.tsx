@@ -1,6 +1,6 @@
 import { isFirstRun } from './intro/firstRun'; // first: the others write to localStorage as they load
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Car, Wrench } from 'lucide-react';
+import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
 import {
   CameraMode,
   CATALOG,
@@ -156,8 +156,7 @@ import { MultiplayerPanel } from './components/ui/MultiplayerPanel';
 import { VoiceHudChip, VoicePanel } from './components/ui/VoicePanel';
 import { useVoiceChat } from './utils/useVoiceChat';
 import { usePlayerPresence } from './utils/usePlayerPresence';
-import { EnvironmentPanel } from './components/ui/EnvironmentPanel';
-import { GraphicsPanel } from './components/ui/GraphicsPanel';
+import { SettingsPanel, StatusLine, type SettingsTab } from './components/ui/SettingsPanel';
 import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
 import { TuningWorkshop } from './components/ui/TuningWorkshop';
@@ -305,8 +304,10 @@ export function App() {
     setGateOpen((v) => !v);
   }, []);
   const handleToggleRayTracing = useCallback(() => setRayTracing((v) => !v), []);
-  const [graphicsOpen, setGraphicsOpen] = useState(false);
-  const handleToggleGraphics = useCallback(() => setGraphicsOpen((v) => !v), []);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('world');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const handleToggleSettings = useCallback(() => setSettingsOpen((v) => !v), []);
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
   const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
   const handleCameraModeChange = useCallback((mode: CameraMode) => {
@@ -321,17 +322,9 @@ export function App() {
       setOpenDoorCarIds({});
     }
   }, []);
-  const handleExitWalkthrough = useCallback(() => {
-    if (isPlannerShut()) return;
-    setDrivingCarId(null);
-    mpManagerRef.current?.claimCar(null);
-    setNearbyCarId(null);
-    setOpenDoorCarIds({});
-    setCameraMode('3d');
-  }, []);
   const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(
-    initial.fromUrl ? 'Wczytano układ z linku URL' : null
+    initial.fromUrl ? 'Wczytano układ z linku' : null
   );
   const [showTurningPath, setShowTurningPath] = useState<boolean>(false);
   const [turnDirection, setTurnDirection] = useState<TurnDirection>('right');
@@ -694,16 +687,16 @@ export function App() {
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      showToast('Zapisano układ w localStorage');
+      showToast('Zapisano układ');
     } catch {
-      showToast('Nie udało się zapisać układu (brak miejsca w localStorage?)');
+      showToast('Nie udało się zapisać układu: brakuje miejsca w przeglądarce');
     }
   }, [showToast]);
 
   const handleLoadLocal = useCallback(() => {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      showToast('Brak zapisanego układu w localStorage');
+      showToast('Nie ma jeszcze zapisanego układu');
       return;
     }
     try {
@@ -713,9 +706,9 @@ export function App() {
       setObjects(keepRent(supersedeTrailer(saved.objects, objectsRef.current), objectsRef.current));
       setAllLiftRestHeights(saved.objects);
       setSelectedId(null);
-      showToast('Wczytano układ z localStorage');
+      showToast('Wczytano zapisany układ');
     } catch {
-      showToast('Błąd odczytu danych z localStorage');
+      showToast('Nie udało się odczytać zapisanego układu');
     }
   }, [showToast]);
 
@@ -735,7 +728,7 @@ export function App() {
     a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`Wyeksportowano plik ${fileName}`);
+    showToast(`Pobrano plik ${fileName}`);
   }, [mpStatus, mpRoomCode, getLiveCarPose, showToast]);
 
   // === AUTOSAVE SYSTEM (every 2 min in MP room, every 5 min solo "1player", keeps last 10) ===
@@ -770,7 +763,7 @@ export function App() {
       getLiveCarPose
     );
     setAutosaves(updated);
-    showToast(`Zapisano autosave: ${updated[0]?.name ?? ''}`);
+    showToast(`Zapisano migawkę: ${updated[0]?.name ?? ''}`);
   }, [activeAutosaveRoom, getLiveCarPose, showToast]);
 
   const handleLoadAutosave = useCallback(
@@ -778,14 +771,14 @@ export function App() {
       const list = loadAutosaves();
       const entry = list.find((e) => e.id === entryId);
       if (!entry) {
-        showToast('Nie znaleziono wybranego autosave');
+        showToast('Nie ma już tej migawki');
         return;
       }
       clearAllCarDamage();
       setObjects(keepRent(entry.objects, objectsRef.current));
       setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
-      showToast(`Wczytano autosave: ${entry.name}`);
+      showToast(`Wczytano migawkę: ${entry.name}`);
     },
     [showToast]
   );
@@ -810,9 +803,9 @@ export function App() {
         setObjects(keepRent(supersedeTrailer(imported.objects, objectsRef.current), objectsRef.current));
         setAllLiftRestHeights(imported.objects);
         setSelectedId(null);
-        showToast('Zaimportowano układ z pliku JSON');
+        showToast('Wczytano układ z pliku');
       } catch {
-        showToast('Nieprawidłowy format pliku JSON');
+        showToast('Ten plik nie zawiera układu hali');
       }
     },
     [showToast]
@@ -823,7 +816,7 @@ export function App() {
     // Don't put the layout into our own address bar: it would override later saves on reload.
     try {
       await navigator.clipboard.writeText(shareUrl);
-      showToast('Skopiowano link z układem do schowka!');
+      showToast('Skopiowano link z układem');
     } catch {
       const el = document.createElement('textarea');
       el.value = shareUrl;
@@ -839,7 +832,7 @@ export function App() {
       }
       document.body.removeChild(el);
       if (copied) {
-        showToast('Skopiowano link z układem do schowka!');
+        showToast('Skopiowano link z układem');
       } else {
         // Last resort: show the link so it can be copied by hand
         window.prompt('Skopiuj link z układem:', shareUrl);
@@ -992,7 +985,7 @@ export function App() {
         setDrivingCameraView('chase');
         showToast(`Jedziesz: ${car.label}`);
       } else {
-        showToast(`Wsiadłeś do: ${car.label} — E aby wysiąść`);
+        showToast(`Wsiadłeś do: ${car.label}. Wysiadasz klawiszem F`);
       }
     },
     [handleEnterCar, isTooFarToEnter, showToast]
@@ -1978,15 +1971,19 @@ export function App() {
     return () => setSidebarCollapsed(wasCollapsed);
   }, [workshopOpen]);
 
+  const selected = selectedId ? objects.find((o) => o.id === selectedId) : undefined;
+  const workshopButton = workshop.canOpen && workshop.liftCar && (
+    <button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); workshop.open(); }} title={`Na podnośniku: ${workshop.liftCar.label}`}>
+      <Wrench size={16} /> Warsztat {!isMobile && <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>}
+    </button>
+  );
+
   return (
     <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
           onCameraModeChange={handleCameraModeChange}
-          transformMode={transformMode}
-          onTransformModeChange={setTransformMode}
-          hasSelection={selectedId !== null}
           showGrid={showGrid}
           onToggleGrid={handleToggleGrid}
           showOpenDoors={showOpenDoors}
@@ -1995,10 +1992,8 @@ export function App() {
           onToggleLabels={handleToggleLabels}
           gateOpen={gateOpen}
           onToggleGate={handleToggleGate}
-          rayTracing={rayTracing}
-          onToggleRayTracing={handleToggleRayTracing}
-          graphicsOpen={graphicsOpen}
-          onToggleGraphics={handleToggleGraphics}
+          settingsOpen={settingsOpen}
+          onToggleSettings={handleToggleSettings}
           mpOpen={mpOpen}
           mpPlayerCount={mpPlayers.length}
           mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
@@ -2012,37 +2007,35 @@ export function App() {
         <LoadingFade />
         <IntroHud onWalk={enterWalk} />
         {!isMobileDriving && (
-          <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
-            <span ref={fpsRef}>60 FPS</span>
-          </div>
+          <StatusLine
+            fpsRef={fpsRef}
+            onOpen={() => {
+              setSettingsTab('world');
+              setSettingsOpen(!(settingsOpen && settingsTab === 'world'));
+            }}
+          />
         )}
-        {!isMobileDriving && <EnvironmentPanel onIntro={mpStatus === 'disconnected' && !seatedCarId && !isRoundOn() ? askIntro : undefined} />}
-        {graphicsOpen && !isMobileDriving && <GraphicsPanel onClose={handleToggleGraphics} />}
+        {settingsOpen && !isMobileDriving && (
+          <SettingsPanel
+            tab={settingsTab}
+            onTab={setSettingsTab}
+            onClose={handleCloseSettings}
+            rayTracing={rayTracing}
+            onToggleRayTracing={handleToggleRayTracing}
+            onIntro={mpStatus === 'disconnected' && !seatedCarId && !isRoundOn() ? askIntro : undefined}
+          />
+        )}
+        {statusMessage && <div className="toast" role="status">{statusMessage}</div>}
 
         {ceilingWarning && ceilingDistCm !== null && (
           <div className="viewport-ceiling-alert" role="alert">
             <AlertTriangle size={16} />
             <span>
               {ceilingDistCm <= 0
-                ? `KOLIZJA Z SUFITEM (${ceilingDistCm} cm)! Obniż podnośnik!`
-                : `UWAGA SUFIT 3,70 m! Dystans dachu: ${ceilingDistCm} cm (< 20 cm)`}
+                ? `Auto wchodzi w sufit (${ceilingDistCm} cm). Obniż podnośnik`
+                : `Uwaga na sufit: nad dachem zostało ${ceilingDistCm} cm`}
             </span>
           </div>
-        )}
-
-        {workshop.canOpen && !workshop.car && !isMobileDriving && workshop.liftCar && (
-          <button
-            type="button"
-            className="viewport-tuning-cta"
-            onClick={workshop.open}
-            title="Otwórz warsztat modyfikacji auta na podnośniku (skrót: U)"
-          >
-            <Wrench size={16} />
-            <span>
-              Warsztat: <strong>{workshop.liftCar.label}</strong>
-            </span>
-            <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>
-          </button>
         )}
 
         {workshop.car && (
@@ -2058,19 +2051,28 @@ export function App() {
           />
         )}
 
-        {selectedCar && !workshop.car && (
-          <button
-            type="button"
-            className="viewport-drive-cta"
-            onClick={() => handleDriveSelectedCar(selectedCar.id)}
-            title="Wsiądź do zaznaczonego auta i jedź (skrót: E)"
-          >
-            <Car size={16} />
-            <span>
-              Wsiądź i jedź: <strong>{selectedCar.label}</strong>
-            </span>
-            <kbd>E</kbd>
-          </button>
+        {!workshop.car && cameraMode !== 'walkthrough' && (selected || workshop.canOpen) && (
+          <div className="dock">
+            {selected && (
+              <>
+                <strong>{selected.label}</strong>
+                <div className="segment" role="group" aria-label="Co robi mysz">
+                  <button type="button" className={transformMode === 'translate' ? 'active' : ''} aria-pressed={transformMode === 'translate'} onClick={() => setTransformMode('translate')} title="Przesuwanie (G)">
+                    <Move size={16} /> Przesuń
+                  </button>
+                  <button type="button" className={transformMode === 'rotate' ? 'active' : ''} aria-pressed={transformMode === 'rotate'} onClick={() => setTransformMode('rotate')} title="Obracanie (R)">
+                    <RotateCw size={16} /> Obróć
+                  </button>
+                </div>
+              </>
+            )}
+            {workshopButton}
+            {selectedCar && (
+              <button type="button" className="btn-primary" onClick={() => handleDriveSelectedCar(selectedCar.id)} title="Wsiądź do zaznaczonego auta">
+                Wsiądź i jedź {!isMobile && <kbd>E</kbd>}
+              </button>
+            )}
+          </div>
         )}
 
         <Scene
@@ -2382,6 +2384,7 @@ export function App() {
 
         {cameraMode === 'walkthrough' && !isMobileDriving && (
           <WalkthroughHUD
+            workshopButton={workshop.car ? null : workshopButton}
             locked={pointerLocked}
             gateOpen={gateOpen}
             onToggleGate={handleToggleGate}
@@ -2406,11 +2409,10 @@ export function App() {
             onCloseDoor={handleCloseCarDoor}
             onEnterCar={handleEnterCar}
             onExitCar={handleExitCar}
-            onExitWalkthrough={handleExitWalkthrough}
           />
         )}
 
-        {!isMobileDriving && (
+        {cameraMode !== 'walkthrough' && !introOn && (
           <Sidebar
             collapsed={sidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
@@ -2421,11 +2423,8 @@ export function App() {
             onAddObject={handleAddObject}
             onDuplicateObject={handleDuplicateObject}
             onDeleteObject={handleDeleteObject}
-            transformMode={transformMode}
-            onTransformModeChange={setTransformMode}
             liftCars={liftCars}
             onPlaceCarOnLift={handlePlaceCarOnLift}
-            onDriveCar={handleDriveSelectedCar}
             showTurningPath={showTurningPath}
             onToggleTurningPath={handleToggleTurningPath}
             turnDirection={turnDirection}
@@ -2445,7 +2444,6 @@ export function App() {
             onManualAutosave={handleManualAutosave}
             onLoadAutosave={handleLoadAutosave}
             onDownloadAutosave={handleDownloadAutosave}
-            statusMessage={statusMessage}
           />
         )}
       </main>

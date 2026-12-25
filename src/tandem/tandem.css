@@ -4,9 +4,9 @@
   left: 50%;
   z-index: 46;
   transform: translateX(-50%);
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
   text-align: center;
   pointer-events: none;
@@ -14,30 +14,30 @@
 .tandem-live { display: grid; grid-template-columns: 108px 108px; padding: 8px 6px; }
 .tandem-live strong { display: block; font-size: 34px; line-height: 1.1; }
 .tandem-live small { font-size: 16px; }
-.tandem-live span { color: #cbd5e1; font-size: 12px; }
-.tandem-live .good strong { color: #4ade80; }
-.tandem-live mark { grid-column: 1 / -1; margin: 6px 6px 0; padding: 4px 8px; border-radius: 6px; background: #f87171; color: #1c1917; font-size: 13px; font-weight: 700; }
+.tandem-live span { color: var(--muted); font-size: 13px; }
+.tandem-live .good strong { color: var(--good); }
+.tandem-live mark { grid-column: 1 / -1; margin: 6px 6px 0; padding: 4px 8px; border-radius: var(--r-s); background: var(--bad-fill); color: #fff; font-size: 14px; font-weight: 700; }
 .tandem-count { top: 22%; width: max-content; max-width: calc(100vw - 32px); padding: 10px 22px 12px; }
-.tandem-count strong { display: block; color: #fbbf24; font-size: 60px; line-height: 1.1; }
+.tandem-count strong { display: block; color: var(--accent); font-size: 60px; line-height: 1.1; }
 .tandem-count strong.small { font-size: 30px; }
-.tandem-count span { color: #cbd5e1; font-size: 14px; }
+.tandem-count span { color: var(--muted); font-size: 15px; }
 /* Two numbers are enough: the clocks and the points of the ordinary drift wait for the end of the run */
 .viewport-wrap:has(.tandem-live, .tandem-count) :is(.drift-live-banner, .track-timer-overlay, .money-hud) { display: none; }
 
 .tandem-card p { margin: 0; }
-.tandem-card p b { color: #f8fafc; }
-.tandem-card kbd { padding: 1px 6px; border-radius: 5px; background: rgba(15, 23, 42, 0.45); color: inherit; font: 700 11px/1.4 system-ui, sans-serif; }
+.tandem-card p b { color: var(--text); }
+.tandem-card kbd { padding: 1px 6px; border-radius: var(--r-s); background: var(--well); color: inherit; font: 700 12px/1.4 var(--font); }
 .tandem-card.race-hud { max-height: 82%; }
-.tandem-card .bad, .tandem-menu .bad { color: #fca5a5; }
-.tandem-run { display: grid; gap: 8px; padding: 7px 8px; border-radius: 8px; background: #33415566; }
-.tandem-run h4 { display: flex; justify-content: space-between; margin: 0 0 3px; color: #f8fafc; font-size: 12px; }
-.tandem-run h4 b { color: #fbbf24; font-size: 15px; }
+.tandem-card .bad, .tandem-menu .bad { color: var(--bad); }
+.tandem-run { display: grid; gap: 8px; padding: 7px 8px; border-radius: var(--r-m); background: var(--raised); }
+.tandem-run h4 { display: flex; justify-content: space-between; margin: 0 0 3px; color: var(--text); font-size: 13px; }
+.tandem-run h4 b { color: var(--accent); font-size: 16px; }
 .tandem-run ul { margin: 0; padding: 0; list-style: none; }
-.tandem-run li { display: grid; grid-template-columns: 96px 1fr 44px; gap: 8px; align-items: center; color: #cbd5e1; }
-.tandem-run li i { height: 4px; border-radius: 2px; background: rgba(148, 163, 184, 0.3); }
+.tandem-run li { display: grid; grid-template-columns: 96px 1fr 44px; gap: 8px; align-items: center; color: var(--muted); }
+.tandem-run li i { height: 4px; border-radius: 2px; background: var(--track); }
 .tandem-run li.bad { grid-template-columns: 1fr 0 44px; }
 .tandem-run li.bad i { background: none; }
-.tandem-run li i b { display: block; height: 100%; border-radius: 2px; background: #fbbf24; }
+.tandem-run li i b { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .tandem-run li em { font-style: normal; text-align: right; }
 
 .tandem-menu h2 { display: flex; align-items: center; }
@@ -48,19 +48,19 @@
 .tandem-menu :is(.tandem-places, .tandem-options) button {
   min-height: 48px;
   padding: 8px 12px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 9px;
-  background: #1c2538;
-  color: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--raised);
+  color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .tandem-menu :is(strong, small) { display: block; }
-.tandem-menu small { color: #a3b1c6; font-size: 12px; }
+.tandem-menu small { color: var(--muted); font-size: 13px; }
 .tandem-menu .tandem-options button { display: flex; align-items: center; gap: 12px; }
-.tandem-menu .tandem-options svg { flex: none; color: #fbbf24; }
-.tandem-menu button[aria-pressed='true'], .tandem-menu .tandem-options button.on { border-color: #fbbf24; background: #2a3247; }
+.tandem-menu .tandem-options svg { flex: none; color: var(--accent); }
+.tandem-menu button[aria-pressed='true'], .tandem-menu .tandem-options button.on { border-color: var(--accent); background: var(--raised-hover); }
 .tandem-menu button:disabled { opacity: 0.5; cursor: default; }
 
 @media (pointer: coarse) {

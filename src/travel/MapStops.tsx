@@ -33,7 +33,7 @@ export function drawStopSign(ctx: CanvasRenderingContext2D, stop: Stop, x: numbe
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.font = '700 11px Barlow, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   // An emoji would not take the white paint: draw the front of a train

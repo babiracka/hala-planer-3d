@@ -5,7 +5,7 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: radial-gradient(circle, rgba(2, 6, 23, 0.45) 0, rgba(2, 6, 23, 0) 62vmin);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.45) 0, rgba(0, 0, 0, 0) 62vmin);
   animation: gesture-wheel-in 0.12s ease-out;
 }
 
@@ -24,12 +24,12 @@
 }
 
 .gesture-wheel .hub {
-  fill: rgba(2, 6, 23, 0.72);
+  fill: var(--panel);
 }
 
 .gesture-wheel path {
-  fill: rgba(15, 23, 42, 0.86);
-  stroke: rgba(148, 163, 184, 0.28);
+  fill: var(--panel);
+  stroke: var(--line);
   stroke-width: 1;
 }
 
@@ -38,8 +38,8 @@
 }
 
 .gesture-wheel .selected path {
-  fill: rgba(37, 99, 235, 0.94);
-  stroke: #93c5fd;
+  fill: var(--accent);
+  stroke: none;
 }
 
 .gesture-wheel .selected text {
@@ -49,15 +49,15 @@
 .gesture-wheel-name {
   width: min(108px, 25vmin);
   text-align: center;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.25;
-  color: #cbd5e1;
-  text-shadow: 0 1px 4px rgba(2, 6, 23, 0.9);
+  color: var(--muted);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .gesture-wheel-name strong {
-  font-size: 15px;
-  color: #ffffff;
+  font-size: 16px;
+  color: var(--text);
 }
 
 @keyframes gesture-wheel-in {
@@ -81,16 +81,16 @@
 .onfoot-buttons button {
   width: 58px;
   height: 58px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.8);
-  color: #e2e8f0;
+  border-radius: var(--r-l);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   touch-action: none;
   user-select: none;
@@ -100,9 +100,9 @@
 
 .onfoot-buttons button:active,
 .onfoot-buttons button.active {
-  background: rgba(37, 99, 235, 0.88);
-  border-color: #93c5fd;
-  color: #ffffff;
+  background: var(--key);
+  border-color: var(--key);
+  color: var(--on-key);
 }
 
 /* Clear of the car door / sofa prompt above the bottom bar */
@@ -120,6 +120,3 @@
 }
 
 /* The buttons replace these key hints on touch screens */
-.onfoot-buttons ~ .walkthrough-hud .hint-moves {
-  display: none;
-}

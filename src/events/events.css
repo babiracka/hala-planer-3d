@@ -1,18 +1,18 @@
 /* The card and the board sit where the panel of a meet does (meet/meet.css): the two are never there together */
-.event-hud .event-detail { color: #cbd5e1; font-size: 12px; }
+.event-hud .event-detail { color: var(--muted); font-size: 13px; }
 .event-hud .event-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .event-facts span { display: inline-flex; align-items: center; gap: 5px; }
-.event-hud kbd { margin-right: 4px; padding: 1px 6px; border-radius: 5px; background: rgba(15, 23, 42, 0.85); color: #f8fafc; font: 700 12px/1.4 system-ui, sans-serif; }
+.event-hud kbd { margin-right: 4px; padding: 1px 6px; border-radius: var(--r-s); background: var(--panel); color: var(--text); font: 700 13px/1.4 var(--font); }
 .event-hud button { min-height: 38px; }
-.event-hud button.event-yes, .event-buttons button.event-yes { background: #facc15; color: #1c1917; }
-.event-hud button.event-yes:hover { background: #fde047; }
-.event-hud .event-money { color: #f8fafc; font-weight: 700; }
+.event-hud button.event-yes, .event-buttons button.event-yes { background: var(--accent); color: var(--on-accent); }
+.event-hud button.event-yes:hover { background: var(--accent-hover); }
+.event-hud .event-money { color: var(--text); font-weight: 700; }
 
 .event-buttons { display: flex; gap: 8px; margin-top: 8px; }
-.police-map-card .event-buttons button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: rgba(148, 163, 184, 0.24); color: #f8fafc; font: 600 13px/1.2 system-ui, sans-serif; cursor: pointer; }
-.police-map-card .event-buttons button.event-yes { background: #facc15; color: #1c1917; }
+.police-map-card .event-buttons button { flex: 1; min-height: 40px; border: 0; border-radius: var(--r-m); background: var(--track); color: var(--text); font: 600 14px/1.2 var(--font); cursor: pointer; }
+.police-map-card .event-buttons button.event-yes { background: var(--accent); color: var(--on-accent); }
 .zone-list button:disabled { opacity: 0.6; cursor: default; }
-.event-auto { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; font-size: 13px; cursor: pointer; }
+.event-auto { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; font-size: 14px; cursor: pointer; }
 
 /* A card may ask while a meet called by hand is on */
 .meet-hud ~ .event-hud, .mp-panel ~ .meet-hud ~ .event-hud { left: 318px; }

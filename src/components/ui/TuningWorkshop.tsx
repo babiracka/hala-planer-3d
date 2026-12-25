@@ -766,7 +766,6 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
   return (
     <div ref={rootRef} className="tw-root" role="dialog" aria-label={`Warsztat: ${car.label}`}>
       <header className="tw-header">
-        <div className="tw-header-tag">Warsztat · podnośnik KPS32</div>
         <div className="tw-header-title">
           <span className="tw-car-label">{car.label}</span>
           <span className="tw-car-model">{CATALOG[car.kind].name}</span>

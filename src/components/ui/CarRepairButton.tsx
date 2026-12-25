@@ -48,19 +48,19 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
     return (
       <>
         {flat && (
-          <span className="drive-collision-tag" title="Auto słabiej trzyma się drogi i jedzie wolniej. Pomoże „Napraw”.">
+          <span className="drive-tag bad" title="Auto słabiej trzyma się drogi i jedzie wolniej. Pomoże „Napraw”.">
             <AlertTriangle size={13} />
             <span>{flat}</span>
           </span>
         )}
         {leak && (
-          <span className="drive-collision-tag" title="Zostawiasz śliskie plamy, a policja to widzi. Pomoże „Napraw”.">
+          <span className="drive-tag bad" title="Zostawiasz śliskie plamy, a policja to widzi. Pomoże „Napraw”.">
             <AlertTriangle size={13} />
             <span>Cieknie olej</span>
           </span>
         )}
         {noCat && (
-          <span className="drive-collision-tag" title="„Napraw” w hali zakłada nowy katalizator">
+          <span className="drive-tag bad" title="„Napraw” w hali zakłada nowy katalizator">
             <AlertTriangle size={13} />
             <span>Brak katalizatora</span>
           </span>
@@ -71,10 +71,11 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
             repair();
             blurAfter(e);
           }}
-          title={`Stan auta: ${condition}% — napraw i przykręć wszystkie części`}
+          title={`Stan auta: ${condition}%. Naprawa przykręca wszystkie części`}
         >
           <Wrench size={13} />
-          <span>Napraw ({condition}%{price}){padHints ? ' [✚↓]' : ''}</span>
+          <span>Napraw ({condition}%{price})</span>
+          {padHints && <kbd>✚↓</kbd>}
         </button>
       </>
     );

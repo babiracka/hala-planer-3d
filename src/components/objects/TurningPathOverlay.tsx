@@ -149,8 +149,8 @@ export const TurningPathOverlay: React.FC<TurningPathOverlayProps> = ({
         style={{ pointerEvents: 'none' }}
       >
         <div className={`path-end-badge ${anyCollision ? 'danger' : 'safe'}`}>
-          {direction === 'left' ? '↰ Wyjazd w lewo' : '↱ Wyjazd w prawo'} • R={path.turnRadius.toFixed(1)} m
-          {anyCollision ? ' • KOLIZJA!' : ' • OK'}
+          {direction === 'left' ? 'Wyjazd w lewo' : 'Wyjazd w prawo'}
+          {anyCollision ? ': kolizja' : ': wolne'}
         </div>
       </Html>
 

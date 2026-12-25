@@ -1,18 +1,18 @@
 /* The box, its lines and stars are those of the average speed checks (zones.css), the offer that of fast travel */
 .tram-hud h3 { min-height: 24px; }
 .tram-hud p { align-items: center; }
-.tram-lane { display: grid; grid-template-columns: 16px 1fr 56px; align-items: center; gap: 8px; margin-top: 5px; color: #fca5a5; }
-.tram-lane.mine { color: #7dd3fc; }
-.tram-lane i { height: 6px; overflow: hidden; border-radius: 3px; background: rgba(148, 163, 184, 0.3); }
+.tram-lane { display: grid; grid-template-columns: 16px 1fr 56px; align-items: center; gap: 8px; margin-top: 5px; color: var(--bad); }
+.tram-lane.mine { color: var(--info); }
+.tram-lane i { height: 6px; overflow: hidden; border-radius: 3px; background: var(--track); }
 .tram-lane b { display: block; height: 100%; background: currentColor; transition: width 0.25s linear; }
-.tram-lane span { color: #f8fafc; font-weight: 700; text-align: right; }
-.tram-hud .ahead { color: #86efac; }
-.tram-hud .behind { color: #fca5a5; }
+.tram-lane span { color: var(--text); font-weight: 700; text-align: right; }
+.tram-hud .ahead { color: var(--good); }
+.tram-hud .behind { color: var(--bad); }
 .tram-hud mark.tram-radar { display: inline-flex; align-items: center; gap: 5px; }
 .tram-hud .tram-outcome { font-size: 18px; }
-.tram-hud blockquote { margin: 8px 0 0; color: #f8fafc; font-size: 14px; line-height: 1.35; }
-.tram-hud cite { display: block; margin-top: 2px; color: #a3b1c6; font-size: 12px; font-style: normal; }
-.tram-quit { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px 6px; border: 0; border-radius: 6px; background: rgba(148, 163, 184, 0.2); color: #cbd5e1; font: inherit; cursor: pointer; pointer-events: auto; }
+.tram-hud blockquote { margin: 8px 0 0; color: var(--text); font-size: 15px; line-height: 1.35; }
+.tram-hud cite { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; font-style: normal; }
+.tram-quit { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px 6px; border: 0; border-radius: var(--r-s); background: var(--track); color: var(--muted); font: inherit; cursor: pointer; pointer-events: auto; }
 .tram-quit kbd { font: inherit; }
 
 /* Under the hint of fast travel, which is there at the same stop */

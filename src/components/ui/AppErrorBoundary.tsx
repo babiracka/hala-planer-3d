@@ -41,9 +41,8 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
           minHeight: '100vh',
           display: 'grid',
           placeItems: 'center',
-          background: '#0f1115',
-          color: '#e5e7eb',
-          fontFamily: 'system-ui, sans-serif',
+          background: 'var(--panel-solid)',
+          color: 'var(--text)',
           padding: 24,
         }}
       >
@@ -53,14 +52,14 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
             Najczęściej winny jest uszkodzony zapisany układ. Odśwież stronę, a jeśli to nie pomoże,
             przywróć układ domyślny.
           </p>
-          <p style={{ fontSize: 12, opacity: 0.55, marginBottom: 20, wordBreak: 'break-word' }}>
+          <p style={{ fontSize: 13, opacity: 0.7, marginBottom: 20, wordBreak: 'break-word' }}>
             {this.state.error.message}
           </p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
             <button type="button" onClick={this.reload} style={buttonStyle}>
               Odśwież
             </button>
-            <button type="button" onClick={this.resetLayout} style={{ ...buttonStyle, background: '#f59e0b', color: '#111' }}>
+            <button type="button" onClick={this.resetLayout} style={{ ...buttonStyle, background: 'var(--accent)', color: 'var(--on-accent)' }}>
               Przywróć układ domyślny
             </button>
           </div>
@@ -74,8 +73,8 @@ const buttonStyle: React.CSSProperties = {
   padding: '10px 16px',
   borderRadius: 8,
   border: 'none',
-  background: '#374151',
-  color: '#f9fafb',
+  background: 'var(--raised)',
+  color: 'var(--text)',
   fontWeight: 600,
   cursor: 'pointer',
 };

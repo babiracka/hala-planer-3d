@@ -1,5 +1,4 @@
 import React from 'react';
-import { ArrowUpDown } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { LiftButton, useLiftBusyWith, useLiftHeight } from '../../utils/liftMotion';
 
@@ -18,13 +17,8 @@ export const LiftHint: React.FC<{ liftId: string; button: LiftButton }> = ({ lif
   const padHints = usePadHints();
   const verb = button === 'stop' ? 'Naciśnij' : 'Przytrzymaj';
   return (
-    <div className="car-interact-banner lift-hint">
-      <div className="car-interact-label">
-        <ArrowUpDown size={16} />
-        <span>
-          <strong>Podnośnik</strong> {height.toFixed(2)} m
-        </span>
-      </div>
+    <div className="prompt lift-hint">
+      <strong>Podnośnik {height.toFixed(2)} m</strong>
       <span>
         {busy && button !== 'stop' ? (
           'Steruje nim teraz inny gracz'
@@ -44,7 +38,7 @@ export const LiftHint: React.FC<{ liftId: string; button: LiftButton }> = ({ lif
                 <kbd>E</kbd> lub przycisk myszy
               </>
             )}
-            , aby {ACTION[button]}
+            , żeby {ACTION[button]}
           </>
         )}
       </span>

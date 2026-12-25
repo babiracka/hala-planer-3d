@@ -50,7 +50,7 @@ export function capturePhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera
   }
   if (cityState.awake) {
     const px = Math.max(10, Math.round(out.width / 110));
-    ctx.font = `${px}px system-ui, sans-serif`;
+    ctx.font = `${px}px Barlow, sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#fff';

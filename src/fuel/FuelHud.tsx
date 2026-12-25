@@ -14,7 +14,7 @@ export const FuelGauge: React.FC<{ fuel: FuelView }> = ({ fuel }) => {
       <Fuel size={13} />
       <span className="fuel-bar"><i style={{ width: `${Math.min(100, (fuel.litres / fuel.capacity) * 100)}%` }} /></span>
       <strong>{litres(fuel.litres)}</strong> l
-      {fuel.low && <em>{fuel.empty ? 'PUSTO' : 'REZERWA'}</em>}
+      {fuel.low && <em>{fuel.empty ? 'pusto' : 'rezerwa'}</em>}
     </span>
   );
 };

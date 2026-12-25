@@ -167,7 +167,7 @@ export function drawFocus(
     if (item === selected) {
       ctx.beginPath();
       ctx.arc(x, y, r + 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ff60d2';
+      ctx.fillStyle = '#ffc72e';
       ctx.fill();
     }
     category.draw(ctx, x, y, r, item, zoom);

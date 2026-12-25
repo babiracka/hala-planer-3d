@@ -11,70 +11,52 @@
   max-width: calc(100vw - 32px);
   padding: 0 16px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--r-l);
   background: #8a4b1f;
-  color: #fff;
+  color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   transform: translateX(-50%);
   cursor: pointer;
 }
-.barn-hint { background: rgba(15, 23, 42, 0.88); font-weight: 600; cursor: default; }
-.barn-act kbd, .barn-note kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+.barn-hint { background: var(--panel); font-weight: 600; cursor: default; }
+.barn-act kbd, .barn-note kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
 
 .barn-note {
-  position: absolute;
   /* Above the phone (phone/phone.css) */
   top: calc(45% - 104px);
-  left: 12px;
-  z-index: 44;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 12px;
-  background: #8a4b1f;
-  color: #fff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 /* On top of .order-panel (economy/money.css) */
 .barn-panel { position: relative; }
 .barn-panel figure { margin: 0; }
-.barn-panel img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #0d1322; }
-.barn-panel figcaption { padding: 12px 18px 2px; color: #fff; font-size: 16px; line-height: 1.4; }
-.barn-panel cite { display: block; margin-top: 4px; color: #e0b36a; font-size: 13px; font-style: normal; }
+.barn-panel img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: var(--well); }
+.barn-panel figcaption { padding: 12px 18px 2px; color: var(--text); font-size: 16px; line-height: 1.4; }
+.barn-panel cite { display: block; margin-top: 4px; color: var(--accent); font-size: 14px; font-style: normal; }
 .barn-panel article { border-top: 0; }
 .barn-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
 .barn-pages span { flex: 1; text-align: center; }
-.barn-panel .barn-pages button { display: grid; place-items: center; width: 44px; padding: 0; background: #24304d; }
-.barn-panel .barn-more { padding: 0 18px 14px; color: #9aa7bf; font-size: 13px; text-align: center; }
+.barn-panel .barn-pages button { display: grid; place-items: center; width: 44px; padding: 0; background: var(--raised); }
+.barn-panel .barn-more { padding: 0 18px 14px; color: var(--muted); font-size: 14px; text-align: center; }
 
 /* The car behind it has to be seen: it changes with every step */
 .order-backdrop.barn-clear { align-items: flex-end; background: none; padding-bottom: 28px; }
 .barn-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0 18px 12px; list-style: none; }
-.barn-steps li { display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 7px; background: #202b45; color: #9aa7bf; font-size: 12px; }
-.barn-steps .done { background: #14352a; color: #a7f3c8; }
-.barn-steps .now { background: #8a4b1f; color: #fff; font-weight: 700; }
+.barn-steps li { display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--r-s); background: var(--raised); color: var(--muted); font-size: 13px; }
+.barn-steps .done { background: var(--good-fill); color: var(--good); }
+.barn-steps .now { background: var(--key); color: var(--on-key); font-weight: 700; }
 .barn-clear article { padding-top: 0; }
-.barn-bar { position: relative; height: 26px; margin: 10px 0; overflow: hidden; border-radius: 8px; background: #0a101f; }
-.barn-bar span { position: absolute; top: 0; bottom: 0; background: #1f9d55; }
+.barn-bar { position: relative; height: 26px; margin: 10px 0; overflow: hidden; border-radius: var(--r-m); background: var(--well); }
+.barn-bar span { position: absolute; top: 0; bottom: 0; background: var(--good-fill); }
 .barn-bar i { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
-.barn-bar.missed { outline: 2px solid #ef4444; }
+.barn-bar.missed { outline: 2px solid var(--bad); }
 .barn-panel .barn-do { width: 100%; min-height: 56px; font-size: 17px; touch-action: manipulation; }
-.barn-panel .barn-how { margin: 8px 0 0; color: #9aa7bf; font-size: 13px; }
+.barn-panel .barn-how { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 
 @media (pointer: coarse) {
-  .barn-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
-  .barn-note { z-index: 60; left: max(12px, env(safe-area-inset-left)); }
+  .barn-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); background: var(--panel); color: var(--text); }
+  .barn-note { z-index: 60; left: max(12px, env(safe-area-inset-left)); background: var(--panel); color: var(--text); }
 }
 @media (max-height: 480px) {
   .barn-panel img { max-height: 46vh; }
