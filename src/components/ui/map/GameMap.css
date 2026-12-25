@@ -68,6 +68,12 @@
 .viewport-wrap:has(> .onfoot-buttons) > .minimap.is-mobile {
   right: calc(82px + env(safe-area-inset-right, 0px));
 }
+/* ...and below the wallet, which is lower down there */
+@media (min-height: 481px) {
+  .viewport-wrap:has(> .onfoot-buttons) > .minimap.is-mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 160px);
+  }
+}
 
 /* === BIG MAP === */
 .world-map {

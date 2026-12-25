@@ -17,6 +17,7 @@ import { policeBlock } from '../police/jail';
 import { rentTravelBlock } from '../rent/rentStore';
 import { teleportBlock } from './teleport';
 import { cancelTravel, canOpenTravel, getTravel, setTravel, subscribeTravel, travelTo } from './travel';
+import { ActSlot } from '../components/ui/ActSlot';
 import './travel.css';
 
 const CHECK_MS = 250;
@@ -119,14 +120,16 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
   return (
     <>
       {at && !open && !going && (
-        <button type="button" className="travel-hint" disabled={Boolean(blocked)} onClick={(e) => {
-          e.currentTarget.blur();
-          if (canOpenTravel() && !isUiModalOpen()) setTravel({ open: true });
-        }}>
-          <StopIcon stop={at} />
-          <span><strong>{at.name}</strong>{blocked ?? 'Szybka podróż'}</span>
-          {!blocked && <kbd>{padHints ? '→' : eOpens ? 'E' : 'T'}</kbd>}
-        </button>
+        <ActSlot>
+          <button type="button" className="travel-hint" disabled={Boolean(blocked)} onClick={(e) => {
+            e.currentTarget.blur();
+            if (canOpenTravel() && !isUiModalOpen()) setTravel({ open: true });
+          }}>
+            <StopIcon stop={at} />
+            <span><strong>{at.name}</strong>{blocked ?? 'Szybka podróż'}</span>
+            {!blocked && <kbd>{padHints ? '→' : eOpens ? 'E' : 'T'}</kbd>}
+          </button>
+        </ActSlot>
       )}
       {at && open && <TravelList at={at} localPeerId={localPeerId} onOpenMap={onOpenMap} />}
       <div className={`poznan-fade ${going ? 'on' : ''}`} aria-hidden={!going}>

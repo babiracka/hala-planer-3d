@@ -14,6 +14,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { courierGoal, dropRun, getCourier, handOver, payNow, secondsLeft, takeGoods, target, useCourier } from './courier';
 import { setCourierNear } from './key';
+import { ActSlot } from '../components/ui/ActSlot';
 import './courier.css';
 
 const CHECK_MS = 200;
@@ -91,22 +92,26 @@ const Hud: React.FC<Props> = (props) => {
   const click = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
   return (
     <>
-      {spot === 'police' && <p className="courier-act courier-hint" role="status">{run ? 'Zgub policję, klient nie wyjdzie' : 'Zgub policję, handlarz nie gada'}</p>}
+      {spot === 'police' && <ActSlot><p className="courier-act courier-hint" role="status">{run ? 'Zgub policję, klient nie wyjdzie' : 'Zgub policję, handlarz nie gada'}</p></ActSlot>}
       {can && (
-        <button type="button" className="courier-act" onClick={click(act)}>
-          <Package size={16} />
-          {run ? `Oddaj mefedron za ${zl(payNow(run))}` : 'Weź mefedron do rozwiezienia'}
-          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
-        </button>
+        <ActSlot>
+          <button type="button" className="courier-act" onClick={click(act)}>
+            <Package size={16} />
+            {run ? `Oddaj mefedron za ${zl(payNow(run))}` : 'Weź mefedron do rozwiezienia'}
+            {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
+          </button>
+        </ActSlot>
       )}
       {run && (
-        <div className="courier-run" role="group" aria-label="Kurs z Nadodrza">
-          <button type="button" onClick={click(() => setGpsGoal(courierGoal()))} title="Prowadź do klienta">
-            <Package size={15} /> {run.at + 1}/{run.drops.length} {target().name}
-            <b className={left ? '' : 'late'}>{left ? clock(left) : 'po czasie, pół stawki'}</b>
-          </button>
-          <button type="button" onClick={click(dropRun)} aria-label="Wyrzuć towar" title="Wyrzuć towar"><X size={15} /></button>
-        </div>
+        <ActSlot>
+          <div className="courier-run" role="group" aria-label="Kurs z Nadodrza">
+            <button type="button" onClick={click(() => setGpsGoal(courierGoal()))} title="Prowadź do klienta">
+              <Package size={15} /> {run.at + 1}/{run.drops.length} {target().name}
+              <b className={left ? '' : 'late'}>{left ? clock(left) : 'po czasie, pół stawki'}</b>
+            </button>
+            <button type="button" onClick={click(dropRun)} aria-label="Wyrzuć towar" title="Wyrzuć towar"><X size={15} /></button>
+          </div>
+        </ActSlot>
       )}
     </>
   );

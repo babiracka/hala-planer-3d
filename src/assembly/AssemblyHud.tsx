@@ -20,6 +20,7 @@ import { PartsPanel } from './PartsPanel';
 import { playClank, playDone, playRatchet, playSlip, playTorque } from './sound';
 import { boltsOf, engineProgress, isOff, lidOf, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
 import { getBench, noteDriven, samePart, setBench, useBench } from './store';
+import { ActSlot } from '../components/ui/ActSlot';
 import './assembly.css';
 
 /** A loose part shakes off only on the move (m/s) */
@@ -240,46 +241,48 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   if (!act && !wrench && !car) return null;
   return (
     <>
-      <div className="asm">
-        {/* With the hands full only what is needed: the part is in the middle of the screen */}
-        {!job && !held && (engine || left?.off || left?.loose) && (
-          <div className="asm-left" role="status">
-            {engine && (
-              <>
-                <span><b>Silnik {engine.done}/{engine.all}</b>{next && ` Następne: ${PART_INFO[next].name}${isOff(car!, next) ? '' : ' (luźne śruby)'}`}</span>
-                <i><u style={{ width: `${(engine.done / engine.all) * 100}%` }} /></i>
-              </>
+      <ActSlot>
+        <div className="asm">
+          {/* With the hands full only what is needed: the part is in the middle of the screen */}
+          {!job && !held && (engine || left?.off || left?.loose) && (
+            <div className="asm-left" role="status">
+              {engine && (
+                <>
+                  <span><b>Silnik {engine.done}/{engine.all}</b>{next && ` Następne: ${PART_INFO[next].name}${isOff(car!, next) ? '' : ' (luźne śruby)'}`}</span>
+                  <i><u style={{ width: `${(engine.done / engine.all) * 100}%` }} /></i>
+                </>
+              )}
+              {left?.off && <span><b>Brakuje:</b> {left.off}</span>}
+              {left?.loose && <span className="loose"><b>Luźne:</b> {left.loose}</span>}
+            </div>
+          )}
+          {why && <p className="asm-why" role="status">{why}</p>}
+          {job && car && (
+            <div className="asm-job">
+              {job.dir > 0 ? <AimBar key={job.part} ref={bar} best /> : (
+                <div className="barn-bar"><span style={{ left: 0, width: `${(1 - boltsOf(car, job.part) / PART_INFO[job.part].bolts) * 100}%` }} /></div>
+              )}
+              <small>{job.dir > 0 ? `${perfect ? 'Idealnie, dwie śruby naraz!' : 'Traf w zielone. Sam środek dokręca dwie śruby.'} Śruby ${boltsOf(car, job.part)}/${PART_INFO[job.part].bolts}` : `Naciskaj, aż puszczą wszystkie śruby. Zostało ${boltsOf(car, job.part)}`}</small>
+            </div>
+          )}
+          <div className="asm-row">
+            {act && (
+              <button type="button" className="asm-act" onClick={click(act.run)}>
+                {act.text}{!touch && eActs && <kbd>E</kbd>}
+              </button>
             )}
-            {left?.off && <span><b>Brakuje:</b> {left.off}</span>}
-            {left?.loose && <span className="loose"><b>Luźne:</b> {left.loose}</span>}
-          </div>
-        )}
-        {why && <p className="asm-why" role="status">{why}</p>}
-        {job && car && (
-          <div className="asm-job">
-            {job.dir > 0 ? <AimBar key={job.part} ref={bar} best /> : (
-              <div className="barn-bar"><span style={{ left: 0, width: `${(1 - boltsOf(car, job.part) / PART_INFO[job.part].bolts) * 100}%` }} /></div>
+            {(wrench || car || held) && (
+              <button type="button" onClick={click(toggle)}>
+                <Wrench size={16} /> {job ? 'Przerwij' : held ? 'Odłóż część' : wrench ? 'Odłóż klucz' : 'Weź klucz'}{!touch && <kbd>8</kbd>}
+              </button>
             )}
-            <small>{job.dir > 0 ? `${perfect ? 'Idealnie, dwie śruby naraz!' : 'Traf w zielone. Sam środek dokręca dwie śruby.'} Śruby ${boltsOf(car, job.part)}/${PART_INFO[job.part].bolts}` : `Naciskaj, aż puszczą wszystkie śruby. Zostało ${boltsOf(car, job.part)}`}</small>
+            {wrench && car && (
+              <button type="button" onClick={click(() => setList(true))}><List size={16} /> Części{!touch && <kbd>9</kbd>}</button>
+            )}
           </div>
-        )}
-        <div className="asm-row">
-          {act && (
-            <button type="button" className="asm-act" onClick={click(act.run)}>
-              {act.text}{!touch && eActs && <kbd>E</kbd>}
-            </button>
-          )}
-          {(wrench || car || held) && (
-            <button type="button" onClick={click(toggle)}>
-              <Wrench size={16} /> {job ? 'Przerwij' : held ? 'Odłóż część' : wrench ? 'Odłóż klucz' : 'Weź klucz'}{!touch && <kbd>8</kbd>}
-            </button>
-          )}
-          {wrench && car && (
-            <button type="button" onClick={click(() => setList(true))}><List size={16} /> Części{!touch && <kbd>9</kbd>}</button>
-          )}
+          {wrench && !act && !why && <small className="asm-tip">{car ? `${upper(CATALOG[car.kind].shortName)}: ${held ? `podejdź bliżej, żeby założyć ${PART_INFO[held.part].what}` : 'spójrz na część z bliska'}` : 'Podejdź do auta'}</small>}
         </div>
-        {wrench && !act && !why && <small className="asm-tip">{car ? `${upper(CATALOG[car.kind].shortName)}: ${held ? `podejdź bliżej, żeby założyć ${PART_INFO[held.part].what}` : 'spójrz na część z bliska'}` : 'Podejdź do auta'}</small>}
-      </div>
+      </ActSlot>
       {list && car && (
         <PartsPanel
           car={car}

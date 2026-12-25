@@ -117,6 +117,12 @@
   .police-lookout strong + small:not(:last-child) { display: none; }
   .police-card .police-total { display: none; }
 }
+/* Sideways the left edge belongs to the phone and the camera: beside the bars instead, and the column of actions moves over */
+@media (pointer: coarse) and (max-height: 480px) {
+  .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); left: calc(max(10px, env(safe-area-inset-left)) + 128px); }
+  .police-lookout { margin-top: 0; }
+  .viewport-wrap:has(.police-bar :is(.police-wanted, .police-lookout)) > .act-stack { left: calc(310px + env(safe-area-inset-left, 0px)); }
+}
 
 .police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--r-m); background: var(--bad-fill); color: var(--text); font-size: 14px; font-weight: 700; }
 .police-card .police-papers { padding: 8px 10px; border-radius: var(--r-m); background: var(--accent-soft); color: var(--accent); font-weight: 600; }

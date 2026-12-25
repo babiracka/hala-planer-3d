@@ -28,6 +28,7 @@ import { nearestScrapyard, scrapyardAt, scrapyardGoal } from './scrapyards';
 import { isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
 import { claimRace, deposit, earn, useWallet, withdraw, zl } from './wallet';
 import { offerWallet } from './walletPanel';
+import { ActSlot } from '../components/ui/ActSlot';
 import './money.css';
 
 const CHECK_MS = 200;
@@ -203,46 +204,48 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
       </div>
 
       {(canDeposit || spot.price > 0 || canOrder || canGamble || spot.scrap || spot.steal !== null) && (
-        <div className="money-actions">
-          {canSell && (
-            <button type="button" onClick={act(onSell)}>
-              <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-            </button>
-          )}
-          {spot.missing && <span className="money-no">Zlecenie: {spot.missing}</span>}
-          {canOrder && (
-            <button type="button" className="order" onClick={act(() => setChoosing(true))}>
-              <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-            </button>
-          )}
-          {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
-          {canScrap && (
-            <button type="button" onClick={act(sellConverters)}>
-              <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(worth)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-            </button>
-          )}
-          {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span>}
-          {canDeposit && (
-            <button type="button" onClick={act(deposit)}>
-              <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}
-            </button>
-          )}
-          {canWithdraw && (
-            <button type="button" onClick={act(withdraw)}>
-              <Banknote size={16} /> Wypłać {zl(withdrawal)} {!pad && hint('1')}
-            </button>
-          )}
-          {spot.gamble && (
-            <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-              <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : spot.gamble.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
-            </button>
-          )}
-          {spot.steal ? (
-            <button type="button" className="steal" onClick={act(onSteal)}>
-              <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : taken ? 'F' : 'E')}
-            </button>
-          ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
-        </div>
+        <ActSlot>
+          <div className="money-actions">
+            {canSell && (
+              <button type="button" onClick={act(onSell)}>
+                <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
+              </button>
+            )}
+            {spot.missing && <span className="money-no">Zlecenie: {spot.missing}</span>}
+            {canOrder && (
+              <button type="button" className="order" onClick={act(() => setChoosing(true))}>
+                <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : eSells ? 'E' : '3')}
+              </button>
+            )}
+            {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
+            {canScrap && (
+              <button type="button" onClick={act(sellConverters)}>
+                <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(worth)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
+              </button>
+            )}
+            {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span>}
+            {canDeposit && (
+              <button type="button" onClick={act(deposit)}>
+                <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}
+              </button>
+            )}
+            {canWithdraw && (
+              <button type="button" onClick={act(withdraw)}>
+                <Banknote size={16} /> Wypłać {zl(withdrawal)} {!pad && hint('1')}
+              </button>
+            )}
+            {spot.gamble && (
+              <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
+                <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : spot.gamble.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
+              </button>
+            )}
+            {spot.steal ? (
+              <button type="button" className="steal" onClick={act(onSteal)}>
+                <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : taken ? 'F' : 'E')}
+              </button>
+            ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
+          </div>
+        </ActSlot>
       )}
       {playing && (playing.kind === 'speedway' ? <BetPanel venue={playing} onClose={() => setPlaying(null)} />
         : playing.kind === 'horses' ? <HorseBetPanel venue={playing} onClose={() => setPlaying(null)} />

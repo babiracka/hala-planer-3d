@@ -145,6 +145,7 @@ import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { ActStack } from './components/ui/ActSlot';
 import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
@@ -2022,6 +2023,7 @@ export function App() {
       )}
 
       <main className="viewport-wrap">
+        <ActStack />
         <CityHud />
         <ResumeFade on={resuming} />
         <LoadingFade />

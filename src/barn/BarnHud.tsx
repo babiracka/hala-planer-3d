@@ -26,6 +26,7 @@ import { getBarns, noteFound, noteHome, noteStep, ownId, ownPlace, search, useBa
 import { RebuildPanel } from './RebuildPanel';
 import { getWinch, startWinch } from './winch';
 import { DONE, isWreck, sameBarn, STEPS } from './wreck';
+import { ActSlot } from '../components/ui/ActSlot';
 import './barn.css';
 
 const CHECK_MS = 200;
@@ -230,11 +231,13 @@ export const BarnHud: React.FC<Props> = (props) => {
   if (!active) return null;
   return (
     <>
-      {deed && !patient && !notebook && (deed.do === 'none' ? <div className="barn-act barn-hint" role="status">{deed.text}</div> : (
-        <button type="button" className="barn-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
-          <Wrench size={16} /> {deed.text}
-          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '7'}</kbd>}
-        </button>
+      {deed && !patient && !notebook && (deed.do === 'none' ? <ActSlot><div className="barn-act barn-hint" role="status">{deed.text}</div></ActSlot> : (
+        <ActSlot>
+          <button type="button" className="barn-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
+            <Wrench size={16} /> {deed.text}
+            {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '7'}</kbd>}
+          </button>
+        </ActSlot>
       ))}
       {!notebook && !patient && fresh && (
         <button type="button" className="rail-btn barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>

@@ -16,6 +16,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { bootFull, faultNow, fit, fixAll, HOT, LOW, PART_IDS, PARTS, stockPart, useBoot, useBreakdown, type Part } from './breakdown';
 import { hookUp, unhook, useRope } from './rope';
+import { ActSlot } from '../components/ui/ActSlot';
 import '../economy/money.css';
 import '../barn/barn.css';
 import './road.css';
@@ -263,20 +264,24 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
   return (
     <>
       {car && (car.temp > HOT || fault || worn) && (
-        <div className={`road-state ${fault || car.temp > HOT ? 'bad' : ''}`} role="status">
-          <Thermometer size={14} /> {car.temp}°C
-          {fault ? <strong>{FAULT_TEXT[fault]}</strong> : PART_IDS.filter((p) => car.levels[p] <= LOW).map((p) => <span key={p}>{PARTS[p].name}: {Math.round(car.levels[p] * 100)}%</span>)}
-        </div>
+        <ActSlot>
+          <div className={`road-state ${fault || car.temp > HOT ? 'bad' : ''}`} role="status">
+            <Thermometer size={14} /> {car.temp}°C
+            {fault ? <strong>{FAULT_TEXT[fault]}</strong> : PART_IDS.filter((p) => car.levels[p] <= LOW).map((p) => <span key={p}>{PARTS[p].name}: {Math.round(car.levels[p] * 100)}%</span>)}
+          </div>
+        </ActSlot>
       )}
-      <div className="road-acts">
-        {canHook && button('rope', <Link2 size={16} />, rope.role === 'offer' ? `Weź na linkę: ${nick}` : 'Odepnij linkę', rope.role === 'offer' ? hookUp : unhook, eHook)}
-        {canRepair && button('repair', <Wrench size={16} />, 'Zajrzyj pod maskę', () => setOpen('repair'), eRepair)}
-        {canShop && button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop, shopKey && !pad ? '5' : undefined)}
-        {canNap && button('nap', <Moon size={16} />, 'Zdrzemnij się', nap, eNap)}
-        {carId && rope.role === 'waiting' && <p>Ziomek może wziąć cię na linkę: niech stanie tyłem przed twoim autem</p>}
-        {rope.role === 'pulled' && !canHook && <p>Na lince: {nick}. Kieruj i hamuj</p>}
-        {rope.role === 'pulling' && !canHook && <p>Ciągniesz: {nick}</p>}
-      </div>
+      <ActSlot>
+        <div className="road-acts">
+          {canHook && button('rope', <Link2 size={16} />, rope.role === 'offer' ? `Weź na linkę: ${nick}` : 'Odepnij linkę', rope.role === 'offer' ? hookUp : unhook, eHook)}
+          {canRepair && button('repair', <Wrench size={16} />, 'Zajrzyj pod maskę', () => setOpen('repair'), eRepair)}
+          {canShop && button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop, shopKey && !pad ? '5' : undefined)}
+          {canNap && button('nap', <Moon size={16} />, 'Zdrzemnij się', nap, eNap)}
+          {carId && rope.role === 'waiting' && <p>Ziomek może wziąć cię na linkę: niech stanie tyłem przed twoim autem</p>}
+          {rope.role === 'pulled' && !canHook && <p>Na lince: {nick}. Kieruj i hamuj</p>}
+          {rope.role === 'pulling' && !canHook && <p>Ciągniesz: {nick}</p>}
+        </div>
+      </ActSlot>
       {open === 'repair' && car && carId && (
         <RepairPanel help={help} onHelp={() => { called.current = carId; setHelp(HELP_S); }} onClose={() => setOpen(null)} />
       )}

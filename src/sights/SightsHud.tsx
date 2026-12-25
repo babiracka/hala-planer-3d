@@ -13,6 +13,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { isSeen, markSeen, seenCount, SIGHTS, sightNear, type Sight } from './sights';
 import { clock, CLOSE, getVisit, LENGTH, setVisit, useVisit } from './visit';
+import { ActSlot } from '../components/ui/ActSlot';
 import '../intro/intro.css';
 import './sights.css';
 
@@ -121,10 +122,12 @@ export const SightsHud: React.FC<Props> = (props) => {
   }
   if (!active || !offer) return null;
   return (
-    <button type="button" className="sight-act" onClick={(e) => { e.currentTarget.blur(); start(); }}>
-      <Landmark size={16} /> {isSeen(offer.id) ? 'Zwiedzaj ponownie' : 'Zwiedzaj'}: {offer.name}
-      {!touch && eActs && <kbd>{pad ? '✚→' : 'E'}</kbd>}
-    </button>
+    <ActSlot>
+      <button type="button" className="sight-act" onClick={(e) => { e.currentTarget.blur(); start(); }}>
+        <Landmark size={16} /> {isSeen(offer.id) ? 'Zwiedzaj ponownie' : 'Zwiedzaj'}: {offer.name}
+        {!touch && eActs && <kbd>{pad ? '✚→' : 'E'}</kbd>}
+      </button>
+    </ActSlot>
   );
 };
 

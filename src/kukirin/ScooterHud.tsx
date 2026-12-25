@@ -6,6 +6,7 @@ import { INTERACT, useInteract } from '../utils/interact';
 import { localPlayerPose } from '../utils/playerPresence';
 import { findScooter, getOffScooter, takeScooter } from './riders';
 import { getScooter, useScooting } from './scooting';
+import { ActSlot } from '../components/ui/ActSlot';
 import './kukirin.css';
 
 const CHECK_MS = 100;
@@ -52,11 +53,13 @@ export const ScooterHud: React.FC<Props> = ({ active, hidden, onFoot, touch }) =
   const eActs = useInteract('scooter', riding ? INTERACT.scooterOff : INTERACT.scooter, on ? act : null);
   if (!on) return null;
   return (
-    <button type="button" className="kuki-act kuki-scooter" onClick={(e) => { e.currentTarget.blur(); act(); }}>
-      <Zap size={16} />
-      {riding ? <>Zsiądź z Kukirina <span ref={speed}>0 km/h</span></> : near === 'rider' ? 'Zabierz mu Kukirina' : 'Wsiądź na Kukirina'}
-      {!touch && eActs && <kbd>{pad ? 'RB' : 'E'}</kbd>}
-    </button>
+    <ActSlot>
+      <button type="button" className="kuki-act kuki-scooter" onClick={(e) => { e.currentTarget.blur(); act(); }}>
+        <Zap size={16} />
+        {riding ? <>Zsiądź z Kukirina <span ref={speed}>0 km/h</span></> : near === 'rider' ? 'Zabierz mu Kukirina' : 'Wsiądź na Kukirina'}
+        {!touch && eActs && <kbd>{pad ? 'RB' : 'E'}</kbd>}
+      </button>
+    </ActSlot>
   );
 };
 

@@ -26,6 +26,7 @@ import { boughtCarId, FAULT, isTestCar, testCarId, testedSince } from './past';
 import { SellPanel } from './SellPanel';
 import { hasBoughtNow, noteBought } from './selling';
 import { syncPasts } from './syncPast';
+import { ActSlot } from '../components/ui/ActSlot';
 import './dealer.css';
 
 const CHECK_MS = 200;
@@ -229,12 +230,14 @@ export const DealerHud: React.FC<Props> = (props) => {
   return (
     <>
       {usable && !offer && !selling && (
-        <button type="button" className="dealer-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
-          {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
-            : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
-              : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
-          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
-        </button>
+        <ActSlot>
+          <button type="button" className="dealer-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
+            {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
+              : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
+                : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
+            {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
+          </button>
+        </ActSlot>
       )}
       {offer && <OfferPanel offer={offer} onClose={() => setOffer(null)} onTest={() => begin(offer)} onBuy={(price, home) => buy(offer, price, home)} />}
       {selling && <SellPanel car={selling} onClose={() => setSelling(null)} onSell={(price) => sell(selling, price)} />}

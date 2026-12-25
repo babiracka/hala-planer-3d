@@ -86,8 +86,8 @@
   padding: 0 8px;
 }
 .mobile-topbar .segment button {
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 11px;
 }
 .mobile-topbar .topbar-right {
   gap: 0;
@@ -804,6 +804,9 @@
 
 /* === PHONES === */
 @media (pointer: coarse) {
+  .status-line button {
+    min-height: 40px;
+  }
   /* No keyboard, no keys */
   :is(button, .prompt, .fuel-prompt) kbd {
     display: none;

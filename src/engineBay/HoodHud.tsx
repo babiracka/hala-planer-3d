@@ -8,6 +8,7 @@ import { isUiModalOpen } from '../utils/uiModal';
 import { engineBayOf } from './bay';
 import { setHoodOpen, useHoodOpen } from './hood';
 import { partsOf } from './spec';
+import { ActSlot } from '../components/ui/ActSlot';
 import '../barn/barn.css';
 import './hood.css';
 
@@ -72,9 +73,11 @@ export const HoodHud: React.FC<Props> = (props) => {
   if (!active || !near) return null;
   const lid = engineBayOf(near.kind)!.rear ? 'klapę silnika' : 'maskę';
   return (
-    <button type="button" className="barn-act hood-act" onClick={(e) => { e.currentTarget.blur(); setHoodOpen(near.id, !isOpen); }}>
-      <Wrench size={16} /> {isOpen ? 'Zamknij' : 'Otwórz'} {lid}
-      {!touch && <kbd>Y</kbd>}
-    </button>
+    <ActSlot>
+      <button type="button" className="barn-act hood-act" onClick={(e) => { e.currentTarget.blur(); setHoodOpen(near.id, !isOpen); }}>
+        <Wrench size={16} /> {isOpen ? 'Zamknij' : 'Otwórz'} {lid}
+        {!touch && <kbd>Y</kbd>}
+      </button>
+    </ActSlot>
   );
 };
