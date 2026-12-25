@@ -1,0 +1,11 @@
+.league-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.league-note button { display: grid; flex: none; place-items: center; width: 42px; height: 38px; border: 0; border-radius: var(--r-m); background: var(--raised); color: var(--text); }
+.league-table { margin: 6px 0; padding: 0; list-style: none; font-size: 16px; }
+.league-table li { display: grid; grid-template-columns: 26px 1fr auto; gap: 6px; padding: 5px 8px; border-radius: var(--r-s); }
+.league-table li.me { background: var(--accent-soft); }
+.league-table b { color: var(--muted); font-weight: 600; }
+.league-table span { min-width: 0; overflow-wrap: anywhere; }
+.league-table strong { font-variant-numeric: tabular-nums; }
+.phone-list article > .league-table { grid-column: 1 / -1; }
+.phone-list article > .league-more { grid-column: 1 / -1; grid-row: auto; justify-self: start; min-height: 34px; margin-top: 6px; background: var(--raised); color: var(--text); font-size: 14px; }
+.champion { color: #ffc72e !important; font-weight: 700; }

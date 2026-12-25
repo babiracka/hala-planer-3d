@@ -224,7 +224,10 @@
 .contacts .phone-invite { border: 0; }
 .contacts .phone-invite .phone-wide { display: flex; flex: 1; width: auto; margin: 0; }
 
-.phone-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.phone-keys { display: grid; grid-template-columns: repeat(12, 1fr); gap: 7px; }
+/* The screens in one row, what leads out of the phone in the other */
+.phone-key { grid-column: span 4; }
+.phone-key[aria-pressed] { grid-column: span 3; }
 .phone-key {
   position: relative;
   display: flex;
@@ -253,7 +256,9 @@
 @media (max-height: 520px) {
   .phone { flex-direction: row; bottom: 6px; width: min(620px, calc(100vw - 40px)); height: calc(100dvh - 12px); padding: 9px; }
   .phone-keys { flex: none; grid-template-columns: 74px 74px; }
-  .phone-key { min-height: 0; }
+  .phone-key,
+  .phone-key[aria-pressed] { grid-column: auto; min-height: 0; }
+  .phone-key:last-child { grid-column: 1 / -1; }
   .phone-screen h2 { padding: 6px 14px 2px; font-size: 16px; }
   .phone-body > header { padding-block: 2px; }
 }

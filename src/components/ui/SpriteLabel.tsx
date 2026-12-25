@@ -4,6 +4,7 @@ import * as THREE from 'three';
 export type SpriteLabelVariant =
   | 'object'
   | 'object-selected'
+  | 'champion'
   | 'zone'
   | 'zone-workshop'
   | 'zone-office'
@@ -24,6 +25,7 @@ function getVariantColors(variant: SpriteLabelVariant): {
   sub: string;
 } {
   if (variant === 'object-selected') return { bg: '#ffc72e', border: '#ffc72e', text: '#1b1704', sub: '#4d4112' };
+  if (variant === 'champion') return { bg: 'rgba(27, 30, 34, 0.9)', border: '#ffc72e', text: '#ffc72e', sub: '#b4bac0' };
   return { bg: 'rgba(27, 30, 34, 0.9)', border: 'rgba(27, 30, 34, 0.9)', text: '#f4f5f3', sub: '#b4bac0' };
 }
 

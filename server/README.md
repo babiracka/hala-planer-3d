@@ -164,6 +164,14 @@ w przeglądarce, poza ustawieniami komputera (grafika, dźwięk, kierownica, skr
 - Nowe wpisy gry w `localStorage` trafiają na konto same, jeśli zaczynają się od `planer_hali_`. Wyjątki są w
   `src/account/account.ts`.
 
+## Liga tygodnia
+
+Wyniki są obok kont, w `/accounts/liga`: jeden plik na tydzień (numer tygodnia od 1970 roku). Zasady i lista wyzwań są
+w `src/league/rules.ts`. Po ich zmianie zaktualizuj serwer, inaczej odrzuci wyniki z nowych wyzwań. `ROOM_PROTO` zostaje
+bez zmian. Dopóki serwer nie zna ligi, wyniki czekają w przeglądarkach graczy.
+
+Wykasowanie wyniku: zatrzymaj serwer, usuń wpis z pliku i uruchom go znowu.
+
 ## Praca nad serwerem
 
 ```bash

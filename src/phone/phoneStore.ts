@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Is the phone out of the pocket, on which screen, and may it make a sound */
-export type Screen = 'chat' | 'todo' | 'contacts';
+export type Screen = 'chat' | 'todo' | 'league' | 'contacts';
 interface PhoneView { open: boolean; screen: Screen; muted: boolean }
 
 const KEY = 'planer_hali_telefon_v1';

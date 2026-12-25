@@ -6,6 +6,7 @@ import {
   cleanNick, MAX_PASSWORD, MAX_SAVE, MIN_PASSWORD,
   type AccountError, type Opened, type Save, type SaveChanges, type SignedIn,
 } from '../../src/account/protocol';
+import type { LeagueStore } from './league';
 
 /**
  * Accounts of the players on the disk, one file each. Files are read again for every request, so a password changed
@@ -94,6 +95,8 @@ export class AccountStore {
     }
     return { nick: account.nick, yours, save: account.save };
   }
+
+  public nickOf(token: string): string { return this.signedIn(token).nick; }
 
   public put(token: string, changes: unknown): void {
     const account = this.signedIn(token);
@@ -235,7 +238,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 /** Answers everything under /account. The game is on another address than the server, hence the CORS headers */
-export async function answerAccount(store: AccountStore, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function answerAccount(store: AccountStore, league: LeagueStore, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const reply = (status: number, body: unknown): void => {
     res.writeHead(status, {
       'access-control-allow-origin': '*',
@@ -261,6 +264,11 @@ export async function answerAccount(store: AccountStore, req: IncomingMessage, r
       case 'save': store.put(token, body.changes); return reply(200, {});
       case 'password': await store.changePassword(token, body.old, body.next); return reply(200, {});
       case 'logout': store.logout(token); return reply(200, {});
+      case 'league': {
+        const nick = store.nickOf(token);
+        league.submit(nick, body.results, Date.now());
+        return reply(200, league.view(nick, Date.now()));
+      }
       default: return reply(404, { error: 'bad_request' });
     }
   } catch (e) {

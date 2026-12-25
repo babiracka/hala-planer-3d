@@ -4,7 +4,7 @@ import { acquireUiModal } from '../utils/uiModal';
 import type { Screen } from './phoneStore';
 
 export const PHONE_KEY = 'Tab';
-const ORDER: readonly Screen[] = ['chat', 'todo', 'contacts'];
+const ORDER: readonly Screen[] = ['chat', 'todo', 'league', 'contacts'];
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /**
