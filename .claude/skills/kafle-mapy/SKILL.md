@@ -44,5 +44,6 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 - Góry Sowie: `build-region.mjs` (drogi: `MOUNTAIN_ROADS` w `mountain-road.mjs`, odcinki rajdowe: `STAGES`), a widok gór w oddali `far-terrain.mjs`. Po zbudowaniu regionu uruchom `fill-mouths.mjs` (zasypuje rowy u wylotu bocznych ulic). Po zmianie dróg przebuduj też `trasa-sowie`.
 - Gdy Geofabrik lub GUGiK nie odpowiada: wyciąg jest też na download.openstreetmap.fr, a wysokości GUGiK robi z kafli Mapterhorn `heights-mapterhorn.py`.
 - Kolory `sowie` i `trasa-sowie` są z satelity Sentinel-2 (30.06.2025, `aerial.mjs satellite`), bo GUGiK nie odpowiadał: same pola, łąki i lasy, bez dachów. Gdy GUGiK działa, zrób `aerial.mjs sample` i `apply` dla tych katalogów. `trasa`, `krzywa` i `trasa-krzywa` nie mają kolorów wcale.
-- Przy `krzywa` i `trasa-krzywa` nie ma jeszcze rowów (`build-ditches.mjs`) ani ruchu. Gdy `overpass-api.de` jest niedostępny, stacje paliw pobierz z `overpass.private.coffee`, po kilka prostokątów naraz.
+- Ruch na A4 to osobna pętla od Bielan do zjazdu Krzywa: `build-traffic-a4.mjs` (`public/traffic-a4.bin`). Uruchom go po zmianie kafli `trasa-krzywa`, `krzywa` albo Bielan. Nie dopisuj jej do `traffic-city.bin`: miejsce trasy w pliku jest częścią numerów aut.
+- Przy `krzywa` i `trasa-krzywa` nie ma jeszcze rowów (`build-ditches.mjs`). Gdy `overpass-api.de` jest niedostępny, stacje paliw pobierz z `overpass.private.coffee`, po kilka prostokątów naraz.
 - Zmiana granic w `src/city/bounds.ts` wymaga podniesienia `ROOM_PROTO` (zasada w `CLAUDE.md`).

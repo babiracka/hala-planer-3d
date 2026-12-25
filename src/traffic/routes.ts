@@ -4,7 +4,8 @@ import { loadSignals, stopLines } from './signals';
 
 /**
  * Routes of the traffic: closed loops of lane centrelines with a timetable. Where a car is follows from the time
- * alone, the same for every player. They come from public/traffic-city.bin (scripts/city/build-traffic.mjs).
+ * alone, the same for every player. They come from public/traffic-city.bin (scripts/city/build-traffic.mjs) and, after
+ * those of the city, public/traffic-a4.bin (build-traffic-a4.mjs).
  */
 export interface Route {
   /** Closed: the last point is the first one again */
@@ -37,8 +38,8 @@ const BRAKING = 2.2;
 
 type Pt = [x: number, z: number, y: number, left: number, v: number];
 
-/** Speed limit by how fast the traffic goes on a street (build-traffic.mjs); a speed bump has none of its own */
-const limitOf = (v: number): number => (v > 20 ? 120 : v > 16 ? 70 : v > 10 ? 50 : 0);
+/** Speed limit by how fast the traffic goes on a street (build-traffic.mjs, build-traffic-a4.mjs); a speed bump has none of its own */
+const limitOf = (v: number): number => (v > 26.5 ? 110 : v > 20 ? 120 : v > 16 ? 70 : v > 10 ? 50 : 0);
 
 export function makeRoute(src: Pt[], headway: number): Route {
   const count = src.length;
@@ -125,6 +126,10 @@ export function decodeCity(buf: ArrayBuffer): Pt[][] {
 /** A route's number, its place in here + FIRST_ROUTE, is part of the timetable and of the cars' ids, which players exchange */
 export const routes: Route[] = [];
 export const FIRST_ROUTE = 1;
+/** Seconds between two cars (without traffic lights on the way): the A4 is busier than the streets */
+const HEADWAY = 10;
+const HEADWAY_A4 = 6;
+const load = (file: string): Promise<ArrayBuffer> => fetch(assetUrl(file)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); });
 let requested = false;
 let ready = false;
 export const routesReady = (): boolean => ready;
@@ -134,15 +139,17 @@ export function loadRoutes(): void {
   requested = true;
   // Not without the lights: the timetable has to be the same for everybody
   Promise.all([
-    fetch(assetUrl('traffic-city.bin')).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
+    load('traffic-city.bin'),
+    load('traffic-a4.bin'),
     loadSignals(),
   ])
-    .then(([b, { junctions }]) => {
-      const todo = decodeCity(b);
+    .then(([city, a4, { junctions }]) => {
+      // New ones only at the end: see FIRST_ROUTE
+      const todo = [...decodeCity(city).map((pts) => ({ pts, headway: HEADWAY })), ...decodeCity(a4).map((pts) => ({ pts, headway: HEADWAY_A4 }))];
       const next = () => {
-        const pts = todo.shift();
-        if (!pts) { ready = true; return; }
-        const route = makeRoute(pts, 10);
+        const src = todo.shift();
+        if (!src) { ready = true; return; }
+        const route = makeRoute(src.pts, src.headway);
         route.plan = planRoute(route, stopLines(), junctions, routes.length + FIRST_ROUTE, CHUNK);
         if (route.plan) route.slots = planSlots(route.plan);
         routes.push(route);
