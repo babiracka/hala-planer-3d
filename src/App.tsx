@@ -88,7 +88,9 @@ import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
-import { goToJail } from './police/jail';
+import { isArrested } from './police/arrest';
+import { goToJail, isJailed } from './police/jail';
+import { getPoliceView } from './police/policeStore';
 import { JailHud } from './police/JailHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
@@ -249,11 +251,14 @@ function loadSavedInitialState(): {
   return { objects: createInitialLayout(), fromUrl: false };
 }
 
-/** Closing the walkthrough puts the player in the hall: no way home in the rent round */
+/** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
 function isPlannerShut(): boolean {
-  if (localPlayerPose.mode === 'plan' || !rentTravelBlock()) return false;
-  showCityNotice('W trakcie rundy planer działa tylko przy hali');
-  return true;
+  if (localPlayerPose.mode === 'plan') return false;
+  const why = getPoliceView().stars > 0 ? 'Najpierw zgub policję'
+    : isArrested() || isJailed() ? 'Najpierw załatw sprawę z policją'
+      : rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null;
+  if (why) showCityNotice(why);
+  return why !== null;
 }
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
@@ -1932,6 +1937,7 @@ export function App() {
     seatedCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
+    isPlannerShut,
     onSwitchTo3d: switchTo3d,
     onSwitchToWalk: enterWalk,
     onOpen: clearSelection,
