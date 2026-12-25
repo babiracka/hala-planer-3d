@@ -1,0 +1,42 @@
+/* Below the barn's button (barn/barn.css) */
+.sight-act {
+  position: absolute;
+  top: 272px;
+  left: 50%;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: calc(100vw - 32px);
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1c4f8f;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.sight-act kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+.visit-name {
+  position: absolute;
+  left: 5%;
+  bottom: 15%;
+  max-width: 90%;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.75);
+  animation: visit-in 0.5s ease-out;
+}
+.visit-name small { font-size: 16px; font-weight: 600; }
+.visit-name h1 { font-size: clamp(30px, 6vmin, 60px); font-weight: 800; line-height: 1.1; text-wrap: balance; }
+.visit-name b { color: var(--gold); font-size: clamp(20px, 3.4vmin, 32px); font-variant-numeric: tabular-nums; }
+
+@keyframes visit-in { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .visit-name { animation: none; } }
+@media (pointer: coarse) {
+  .sight-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 242px); }
+}
+@media (max-height: 480px) and (pointer: coarse) { .sight-act { top: calc(max(10px, env(safe-area-inset-top)) + 140px); } }

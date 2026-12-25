@@ -1,5 +1,7 @@
 import React from 'react';
-import { HeartPulse, Zap } from 'lucide-react';
+import { Beer, HeartPulse, Moon, Utensils, Zap } from 'lucide-react';
+import { HUNGRY, TIRED, useNeeds } from '../needs/needs';
+import { useSurvival } from '../needs/survival';
 import { useVitals } from './vitals';
 import './vitals.css';
 
@@ -13,6 +15,8 @@ const Bar: React.FC<{ name: string; kind: string; value: number; low: boolean; i
 /** Health, stamina while on foot, a red flash when we get hurt and the dark screen of a knockout */
 export const VitalsHud: React.FC<{ active: boolean; onFoot: boolean }> = ({ active, onFoot }) => {
   const { health, stamina, winded, out, hits } = useVitals();
+  const { food, rest, promille } = useNeeds();
+  const survival = useSurvival();
   if (!active) return null;
   return (
     <>
@@ -21,6 +25,9 @@ export const VitalsHud: React.FC<{ active: boolean; onFoot: boolean }> = ({ acti
       <div className="vitals-hud">
         <Bar name="Zdrowie" kind="health" value={health} low={health <= 30} icon={<HeartPulse size={14} />} />
         {onFoot && <Bar name="Wytrzymałość" kind="stamina" value={stamina} low={winded} icon={<Zap size={14} />} />}
+        {survival && food <= HUNGRY && <Bar name="Głód: zjedz coś na stacji" kind="food" value={food} low={food <= 10} icon={<Utensils size={14} />} />}
+        {survival && rest <= TIRED && <Bar name="Zmęczenie: kawa albo drzemka w aucie" kind="rest" value={rest} low={rest <= 15} icon={<Moon size={14} />} />}
+        {promille > 0 && <div className="vital beer"><Beer size={14} />{promille.toLocaleString('pl-PL', { minimumFractionDigits: 1 })} ‰</div>}
       </div>
       {out && (
         <div className="vitals-out" role="status">

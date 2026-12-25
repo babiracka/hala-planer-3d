@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
   Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -20,7 +20,7 @@ import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
 import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
-import { casinoGoal, nearestCasino } from '../gambling/places';
+import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -33,6 +33,7 @@ import { isPoliceOn } from '../police/policeSettings';
 import { RADARS, radarRecords } from '../police/radars';
 import { STAGES } from '../race/stages';
 import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
+import { isSeen, sightGoal, SIGHTS } from '../sights/sights';
 import { zoneGoal } from '../speedzone/MapZones';
 import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
 import { JUMPS } from '../stunts/jumps';
@@ -295,6 +296,11 @@ export const MODES: readonly Mode[] = [
     place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
   },
   {
+    id: 'speedway', name: 'Żużel na Olimpijskim', icon: Bike, kind: 'luz', money: 50,
+    text: 'Bieg co dwie i pół minuty. Obstaw w budce za bramą i patrz, jak jadą. Stawki od 50 zł.',
+    place: speedwayGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
     id: 'slots', name: 'Automat na stacji', icon: Dices, kind: 'luz', money: 10,
     text: 'Jednoręki bandyta przy bankomacie. Żetony od 10 zł, podejdź do niego pieszo.',
     place: (c) => stationGoal(nearestStation(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
@@ -339,6 +345,12 @@ export const MODES: readonly Mode[] = [
     id: 'barns', name: 'Auta w stodołach', icon: Warehouse, kind: 'luz', earns: true,
     text: 'Zdjęcie i jedno zdanie, resztę znajdujesz sam. Wrak wraca na lawecie, a w hali czeka go remont.',
     button: 'Wskazówki', run: showClues,
+  },
+  {
+    id: 'sights', name: 'Zwiedzanie zabytków', icon: Landmark, kind: 'luz', earns: true,
+    text: 'Podjedź pod zabytek, zwolnij i wybierz „Zwiedzaj”. Odkryty staje na mapie jako model.',
+    place: (c) => { const s = nearestOf(c, SIGHTS.filter(({ id }) => !isSeen(id))); return s && sightGoal(s); },
+    blocked: () => (SIGHTS.every(({ id }) => isSeen(id)) ? 'Wszystkie zabytki już odkryte' : null),
   },
   {
     id: 'discovery', name: 'Nowa okolica', icon: MapPinned, kind: 'luz', earns: true,
