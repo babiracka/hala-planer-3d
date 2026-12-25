@@ -42,7 +42,7 @@ export const PoznanHUD: React.FC<{
   useEffect(() => {
     if (!active || !away || passenger || stranded) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || isUiModalOpen() || isTyping(e.target)) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || isTyping(e.target)) return;
       if (e.code === 'KeyH') requestTripHome(stolen);
     };
     window.addEventListener('keydown', onKeyDown);
