@@ -27,7 +27,7 @@ const [NEAREST, FARTHEST] = [1200, 4500];
 /** Streets are longer than the straight line; the pace is that of a brisk drive (m/s), and stopping takes a while (s) */
 const [DETOUR, PACE, STOP_S] = [1.35, 14, 45];
 /** How often somebody at the window calls the police */
-const SNITCH = 0.25;
+const SNITCH = 0.1;
 const GOAL_RADIUS = 12;
 
 export interface Run {
