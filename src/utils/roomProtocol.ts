@@ -20,8 +20,9 @@
  * 10: rallies of several stages with a service.
  * 11: rounds of "Kameleon" (src/chameleon/engine.ts), the server is their referee too.
  * 12: drift in a pair (src/tandem/engine.ts), again with the server as the referee.
+ * 13: Tor Krzywa in its real place and the A4 to it (bounds of the world, where the course for pairs is).
  */
-export const ROOM_PROTO = 12;
+export const ROOM_PROTO = 13;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

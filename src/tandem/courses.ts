@@ -1,4 +1,5 @@
 import { POZNAN_HALF_WIDTH, POZNAN_LINE, POZNAN_N } from '../utils/poznanTrack';
+import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 import { RACE_TRACK_LINES } from '../utils/raceTrack';
 
 /** A painted strip along one edge of the asphalt: the leader's car has to slide over it */
@@ -136,8 +137,9 @@ export function follow(c: Course, x: number, z: number, at: CourseSpot): CourseS
 }
 
 const loop = RACE_TRACK_LINES.find((l) => l.name === 'Pętla główna')!;
-/** From the end of the bends at the access road to the bend before the far straight */
-const krzywaPts = loop.pts.slice(loop.pts.findIndex(([x, z]) => x === 141 && z === 94.2), loop.pts.findIndex(([x, z]) => x === 169 && z === -190.5) + 1);
+const { x: KX, z: KZ } = KRZYWA_ORIGIN;
+/** From the end of the first bends to the bend before the far straight */
+const krzywaPts = loop.pts.slice(loop.pts.findIndex(([x, z]) => x === KX + 141 && z === KZ + 94.2), loop.pts.findIndex(([x, z]) => x === KX + 169 && z === KZ + -190.5) + 1);
 const poznanPts = Array.from({ length: 112 }, (_, n) => {
   const i = (292 + n) % POZNAN_N;
   return [POZNAN_LINE.x[i], POZNAN_LINE.z[i]] as const;

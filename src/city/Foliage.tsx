@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { POZNAN_BOXES, isInPoznan } from '../utils/poznanTrack';
+import { POZNAN_BOXES } from '../utils/poznanTrack';
+import { TOR_KRZYWA_OBSTACLES } from '../utils/raceTrack';
 import { ENV } from '../utils/envState';
 import { useGraphics } from '../utils/graphicsSettings';
 import { EXTERIOR_OBSTACLES, getGroundY, HALL_ELEVATION } from '../utils/geometry';
@@ -9,7 +10,7 @@ import { detectMobileDevice } from '../utils/mobileControls';
 import { pointInPolygon, SITE_FIELD, SITE_TREES } from '../utils/smardzowSite';
 import { onForecourt } from '../fuel/canopy';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
-import { isOnSite } from './bounds';
+import { isLevel, isOnSite } from './bounds';
 import { bushMesh, bushesAround } from './bushes';
 import { cityGrassAt, isCityReady } from './cityWorld';
 
@@ -86,14 +87,14 @@ function grassMaterial(uniform: Uniform): THREE.MeshLambertMaterial {
   return m;
 }
 
-const SITE_BOXES = [...EXTERIOR_OBSTACLES, ...POZNAN_BOXES];
+const SITE_BOXES = [...EXTERIOR_OBSTACLES, ...POZNAN_BOXES, ...TOR_KRZYWA_OBSTACLES];
 type Box = Pick<(typeof SITE_BOXES)[number], 'xMin' | 'xMax' | 'zMin' | 'zMax'>;
 
 /** Height of a lawn on any of the maps, NaN where no grass grows. `boxes`: what stands there on the hand-made maps */
 function lawnAt(x: number, z: number, boxes: readonly Box[]): number {
   if (onForecourt(x, z)) return NaN;
   const site = isOnSite(x, z);
-  if (!site && !isInPoznan(x, z)) return cityGrassAt(x, z) - HALL_ELEVATION;
+  if (!site && !isLevel(x, z)) return cityGrassAt(x, z) - HALL_ELEVATION;
   if (getSurfaceAt(x, z) !== Surface.Grass) return NaN;
   if (site && pointInPolygon(x, z, SITE_FIELD)) return NaN;
   for (const b of boxes) if (x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax) return NaN;
@@ -113,7 +114,7 @@ function plant(mesh: THREE.InstancedMesh, x0: number, z0: number, rows: number):
   const step = CELL / rows;
   const [cx, cz] = [x0 + CELL / 2, z0 + CELL / 2];
   // The lawns of the hand-made maps are level and of a deeper green
-  const kept = isOnSite(cx, cz) || isInPoznan(cx, cz);
+  const kept = isOnSite(cx, cz) || isLevel(cx, cz);
   let n = 0;
   let [lo, hi] = [Infinity, -Infinity];
   for (let i = 0; i < rows; i++) {
@@ -173,7 +174,7 @@ class Meadow {
 
   /** Once per frame; `inCar`: keep the blades out of the cabin */
   update(x: number, z: number, time: number, inCar: boolean): void {
-    this.uniform.value.set(time % 1000, this.reach, isOnSite(x, z) || isInPoznan(x, z) ? ENV.snow : 0, inCar ? 1.7 : 0);
+    this.uniform.value.set(time % 1000, this.reach, isOnSite(x, z) || isLevel(x, z) ? ENV.snow : 0, inCar ? 1.7 : 0);
     const far = (cx: number, cz: number) => Math.hypot(Math.max(cx - x, 0, x - cx - CELL), Math.max(cz - z, 0, z - cz - CELL));
     this.cells.forEach((c, key) => {
       if (far(c.x, c.z) < this.reach + CELL / 2) return;

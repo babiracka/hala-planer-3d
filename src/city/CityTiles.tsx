@@ -280,7 +280,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const outside = !isOnSite(x, z);
     const near = exitDistance(x, z);
     const jump = getTeleport();
-    // The race track (x > 60) lies next to an exit, but one leaves only along the street
+    // The kart track (x > 60) lies next to an exit, but one leaves only along the street
     const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {

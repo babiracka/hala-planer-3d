@@ -1,4 +1,5 @@
-import { isOnSite } from '../city/bounds';
+import { isInKrzywa, isOnSite } from '../city/bounds';
+import { KRZYWA_PLATE } from '../city/krzywaSite';
 import { citySurfaceAt } from '../city/cityWorld';
 import { onForecourt } from '../fuel/canopy';
 import { HALL } from '../types';
@@ -27,6 +28,8 @@ import {
   RACE_TRACK_ACCESS,
   RACE_TRACK_ACCESS_WIDTH,
   RACE_TRACK_LINES,
+  RACE_TRACK_ROAD_WIDTH,
+  RACE_TRACK_ROADS,
   RACE_TRACK_RUNWAY,
 } from './raceTrack';
 
@@ -36,8 +39,8 @@ import {
  * Two layers, both derived from the same data the ground meshes are drawn from:
  *  - `SURFACE_ZONES`: exact rectangles that win first (epoxy hall floor, concrete ramp);
  *  - a 1 m raster of the whole Smardzów site, built once from `smardzowSite.ts` (concrete yard,
- *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road, cycle path and the race track
- *    as asphalt, the old runway slab under the track as concrete).
+ *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road and cycle path as asphalt),
+ *    and another one of Tor Krzywa (`raceTrack.ts`: asphalt track on the concrete slab of the old runway).
  * Off the site the city tiles take over (`city/cityWorld.ts`).
  * When the map changes, edit `smardzowSite.ts`; physics, effects and HUD all follow.
  *
@@ -261,12 +264,8 @@ export const SURFACE_ZONES: readonly SurfaceZone[] = [
 
 const ZONE_COUNT = SURFACE_ZONES.length;
 
-/** Raster resolution (m) and extent: the drivable site bounds */
+/** Raster resolution (m) */
 const CELL = 1.0;
-const GRID_X0 = SITE_BOUNDS.X_MIN;
-const GRID_Z0 = SITE_BOUNDS.Z_MIN;
-const GRID_NX = Math.ceil((SITE_BOUNDS.X_MAX - SITE_BOUNDS.X_MIN) / CELL);
-const GRID_NZ = Math.ceil((SITE_BOUNDS.Z_MAX - SITE_BOUNDS.Z_MIN) / CELL);
 
 type Pt = readonly [number, number];
 type Layer =
@@ -279,14 +278,19 @@ const poly = (pts: readonly Pt[], surface: Surface): Layer => ({ kind: 'poly', p
 const SITE_LAYERS: Layer[] = [
   line(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, Surface.Asphalt),
   line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
-  poly(RACE_TRACK_RUNWAY, Surface.Concrete),
-  ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
-  line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
   line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
   poly(SITE_GATE_APRON, Surface.Concrete),
   poly(ESTATE_POLYGON, Surface.Concrete),
   ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
   line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
+];
+
+/** The same for Tor Krzywa (TorKrzywa.tsx) */
+const krzywaLayers = (): Layer[] => [
+  line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
+  poly(RACE_TRACK_RUNWAY, Surface.Concrete),
+  ...RACE_TRACK_ROADS.map((pts) => line(pts, RACE_TRACK_ROAD_WIDTH, Surface.Concrete)),
+  ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
   // Raised Tor Krzywa kerbs (painted last so riding a kerb triggers rumble audio & suspension kick)
   ...getTorKrzywaKerbStrips().map((k) => line(k.pts, k.width + 0.35, Surface.Kerb)),
 ];
@@ -299,68 +303,78 @@ const POZNAN_SURFACE: Record<PoznanGround, Surface> = {
   grass: Surface.Grass,
 };
 
-let siteGrid: Uint8Array | null = null;
+/** What lies on a rectangle of the world, painted once from its layers */
+class SurfaceRaster {
+  private readonly nx: number;
+  private readonly nz: number;
+  private cells: Uint8Array | null = null;
 
-const clampIx = (v: number) => Math.max(0, Math.min(GRID_NX - 1, v));
-const clampIz = (v: number) => Math.max(0, Math.min(GRID_NZ - 1, v));
-
-/** Paint one layer into the grid, testing only cells inside its (per-segment) bounding boxes */
-function paintLayer(grid: Uint8Array, layer: Layer): void {
-  if (layer.kind === 'poly') {
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
-    for (const [x, z] of layer.pts) {
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      z0 = Math.min(z0, z);
-      z1 = Math.max(z1, z);
-    }
-    const pts = layer.pts as [number, number][];
-    for (let ix = clampIx(Math.floor((x0 - GRID_X0) / CELL)); ix <= clampIx(Math.floor((x1 - GRID_X0) / CELL)); ix++) {
-      const x = GRID_X0 + (ix + 0.5) * CELL;
-      for (let iz = clampIz(Math.floor((z0 - GRID_Z0) / CELL)); iz <= clampIz(Math.floor((z1 - GRID_Z0) / CELL)); iz++) {
-        if (pointInPolygon(x, GRID_Z0 + (iz + 0.5) * CELL, pts)) grid[ix * GRID_NZ + iz] = layer.surface;
-      }
-    }
-    return;
+  constructor(private readonly x0: number, private readonly z0: number, x1: number, z1: number, private readonly layers: () => Layer[]) {
+    this.nx = Math.ceil((x1 - x0) / CELL);
+    this.nz = Math.ceil((z1 - z0) / CELL);
   }
-  const { pts, half } = layer;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, az] = pts[i];
-    const [bx, bz] = pts[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const len2 = dx * dx + dz * dz || 1e-9;
-    const ix0 = clampIx(Math.floor((Math.min(ax, bx) - half - GRID_X0) / CELL));
-    const ix1 = clampIx(Math.floor((Math.max(ax, bx) + half - GRID_X0) / CELL));
-    const iz0 = clampIz(Math.floor((Math.min(az, bz) - half - GRID_Z0) / CELL));
-    const iz1 = clampIz(Math.floor((Math.max(az, bz) + half - GRID_Z0) / CELL));
-    for (let ix = ix0; ix <= ix1; ix++) {
-      const x = GRID_X0 + (ix + 0.5) * CELL;
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const z = GRID_Z0 + (iz + 0.5) * CELL;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
-        const ex = x - (ax + t * dx);
-        const ez = z - (az + t * dz);
-        if (ex * ex + ez * ez <= half * half) grid[ix * GRID_NZ + iz] = layer.surface;
+
+  at(x: number, z: number): Surface {
+    const ix = Math.floor((x - this.x0) / CELL);
+    const iz = Math.floor((z - this.z0) / CELL);
+    if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return Surface.Grass;
+    return this.build()[ix * this.nz + iz] as Surface;
+  }
+
+  /** A few 100k cells, tens of ms */
+  build(): Uint8Array {
+    if (this.cells) return this.cells;
+    const grid = this.cells = new Uint8Array(this.nx * this.nz).fill(Surface.Grass); // meadow, verges, field
+    for (const layer of this.layers()) this.paint(grid, layer);
+    return grid;
+  }
+
+  /** Paint one layer into the grid, testing only cells inside its (per-segment) bounding boxes */
+  private paint(grid: Uint8Array, layer: Layer): void {
+    const { x0: ox, z0: oz, nx, nz } = this;
+    const column = (x: number) => Math.max(0, Math.min(nx - 1, Math.floor((x - ox) / CELL)));
+    const row = (z: number) => Math.max(0, Math.min(nz - 1, Math.floor((z - oz) / CELL)));
+    if (layer.kind === 'poly') {
+      const pts = layer.pts as [number, number][];
+      const xs = pts.map((p) => p[0]);
+      const zs = pts.map((p) => p[1]);
+      const [iz0, iz1] = [row(Math.min(...zs)), row(Math.max(...zs))];
+      for (let ix = column(Math.min(...xs)); ix <= column(Math.max(...xs)); ix++) {
+        const x = ox + (ix + 0.5) * CELL;
+        for (let iz = iz0; iz <= iz1; iz++) {
+          if (pointInPolygon(x, oz + (iz + 0.5) * CELL, pts)) grid[ix * nz + iz] = layer.surface;
+        }
+      }
+      return;
+    }
+    const { pts, half } = layer;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len2 = dx * dx + dz * dz || 1e-9;
+      const [iz0, iz1] = [row(Math.min(az, bz) - half), row(Math.max(az, bz) + half)];
+      for (let ix = column(Math.min(ax, bx) - half); ix <= column(Math.max(ax, bx) + half); ix++) {
+        const x = ox + (ix + 0.5) * CELL;
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const z = oz + (iz + 0.5) * CELL;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+          const ex = x - (ax + t * dx);
+          const ez = z - (az + t * dz);
+          if (ex * ex + ez * ez <= half * half) grid[ix * nz + iz] = layer.surface;
+        }
       }
     }
   }
 }
 
-/** ~330k cells painted once (tens of ms): prebuilt when the browser is idle after load, else on the first lookup */
-function buildSiteGrid(): Uint8Array {
-  const grid = new Uint8Array(GRID_NX * GRID_NZ).fill(Surface.Grass); // meadow, verges, field
-  for (const layer of SITE_LAYERS) paintLayer(grid, layer);
-  return grid;
-}
+const siteRaster = new SurfaceRaster(SITE_BOUNDS.X_MIN, SITE_BOUNDS.Z_MIN, SITE_BOUNDS.X_MAX, SITE_BOUNDS.Z_MAX, () => SITE_LAYERS);
+const krzywaRaster = new SurfaceRaster(...KRZYWA_PLATE, krzywaLayers);
 
+// Prebuilt when the browser is idle after load, else on the first lookup
 if (typeof window !== 'undefined') {
-  const prebuild = () => {
-    if (siteGrid === null) siteGrid = buildSiteGrid();
-  };
+  const prebuild = () => { siteRaster.build(); };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prebuild, { timeout: 4000 });
   else window.setTimeout(prebuild, 1500);
 }
@@ -374,6 +388,7 @@ export function getSurfaceAt(x: number, z: number): Surface {
 
 function mappedSurfaceAt(x: number, z: number): Surface {
   if (isInPoznan(x, z)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
+  if (isInKrzywa(x, z)) return krzywaRaster.at(x, z);
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];
     if (x >= zone.xMin && x <= zone.xMax && z >= zone.zMin && z <= zone.zMax) {
@@ -388,11 +403,7 @@ function mappedSurfaceAt(x: number, z: number): Surface {
   }
   if (isPositionInsideHalina(x, z)) return Surface.HallFloor;
   if (!isOnSite(x, z)) return citySurfaceAt(x, z) as Surface;
-  const ix = Math.floor((x - GRID_X0) / CELL);
-  const iz = Math.floor((z - GRID_Z0) / CELL);
-  if (ix < 0 || iz < 0 || ix >= GRID_NX || iz >= GRID_NZ) return Surface.Grass;
-  if (siteGrid === null) siteGrid = buildSiteGrid();
-  return siteGrid[ix * GRID_NZ + iz] as Surface;
+  return siteRaster.at(x, z);
 }
 
 export function getSurfaceParams(surface: Surface): SurfaceParams {

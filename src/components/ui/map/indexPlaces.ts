@@ -49,7 +49,7 @@ type Icon = Parameters<typeof drawPlace>[4];
 const sign = (icon: Icon): IndexCategory['draw'] => (ctx, x, y, r) => drawPlace(ctx, x, y, r, icon);
 
 export const placeGoal = (p: MapPlace): GpsGoal =>
-  ({ x: p.x, z: p.z, name: p.name, radius: p.id === 'tor-krzywa' ? 40 : p.id === 'hall' ? 18 : 12 });
+  ({ x: p.x, z: p.z, name: p.name, radius: p.id === 'hall' ? 18 : 12 });
 const isNow = (p: MapPlace): boolean => p.id === 'event' || p.id === 'meet' || p.id.startsWith('moving-');
 const places = (fits: (p: MapPlace) => boolean) => (): IndexItem[] =>
   getMapPlaces().filter(fits).map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, goal: placeGoal(p) }));
