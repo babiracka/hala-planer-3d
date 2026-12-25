@@ -173,7 +173,7 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
   if (state.phase === 'lobby') return (
     <section className="race-card race-hud chameleon" aria-label="Kameleon">
       <div className="race-row"><VenetianMask size={18} /><strong className="race-name">Kameleon</strong><small>{state.players.length} os.</small></div>
-      <p>Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia. Reszta ma ją rozpoznać po stylu jazdy i stuknąć.</p>
+      <p className="chameleon-rules">Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia. Reszta ma ją rozpoznać po stylu jazdy i stuknąć.</p>
       <p>{state.players.map((p) => p.nickname).join(', ')}</p>
       {error && <p role="alert">{error}</p>}
       <div className="race-row race-actions">

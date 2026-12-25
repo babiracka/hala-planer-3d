@@ -8,3 +8,5 @@
 .chameleon-goals small { color: var(--muted); }
 /* One card in that corner at a time */
 .viewport-wrap:has(.chameleon) .race-hud:not(.chameleon), .viewport-wrap:has(.chameleon) > .f1-tower { display: none; }
+/* A phone held sideways has no room for them */
+@media (max-height: 480px) { .chameleon-rules { display: none; } }

@@ -100,3 +100,22 @@
   .mobile-driving .race-hud { width: calc(100vw - 155px); }
   .race-hud .race-guide { flex-wrap: wrap; }
 }
+
+/* The card of a race, a round, a meet or an event on a phone: under the health and the fuel, or beside them on a phone held
+   sideways. What it would cover moves: the buttons of the left edge go beside it, what can be done here below it */
+@media (pointer: coarse) {
+  .viewport-wrap > .race-hud.race-hud.race-hud {
+    top: max(10px, env(safe-area-inset-top));
+    left: calc(max(10px, env(safe-area-inset-left)) + 236px);
+    z-index: 67;
+    width: 236px;
+    max-height: 60%;
+  }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 160px); }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .viewport-wrap > .race-hud.race-hud.race-hud { top: 190px; left: 10px; max-height: 40%; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 430px); }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .phone-pocket { top: 240px; left: 254px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) :is(.phone-toast, .photo-enter, .barn-note) { display: none; }
+}
