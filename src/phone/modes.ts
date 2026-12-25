@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
-  Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
+  Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
@@ -21,6 +21,7 @@ import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
 import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
+import { partyniceGoal } from '../horses/track';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -294,6 +295,11 @@ export const MODES: readonly Mode[] = [
     id: 'casino', name: 'Kasyno', icon: Spade, kind: 'luz', money: 50,
     text: 'Ruletka, blackjack i automaty. Żetony od 50 zł.',
     place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'horses', name: 'Wyścigi konne', icon: Ticket, kind: 'luz', money: 10,
+    text: 'Tor Partynice. Gonitwa co kilka minut, zakłady od 10 zł w kasie totalizatora naprzeciwko mety.',
+    place: partyniceGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
   },
   {
     id: 'speedway', name: 'Żużel na Olimpijskim', icon: Bike, kind: 'luz', money: 50,
