@@ -102,7 +102,7 @@ export const GamblePanel: React.FC<{ venue: Venue; onClose: () => void }> = ({ v
 
 const Result: React.FC<{ staked: number; paid: number | null; idle: string }> = ({ staked, paid, idle }) => (
   <p className={`gamble-result ${paid === null ? '' : paid > staked ? 'win' : paid < staked ? 'lose' : ''}`} role="status">
-    {paid === null ? idle : paid > staked ? `Wygrywasz ${zl(paid - staked)}` : paid === staked ? 'Remis, stawka wraca' : `Przegrywasz ${zl(staked - paid)}`}
+    {paid === null ? idle : paid > staked ? `Wypłata ${zl(paid)}, na czysto +${zl(paid - staked)}` : paid === staked ? 'Remis, stawka wraca' : `Przegrywasz ${zl(staked - paid)}`}
   </p>
 );
 
