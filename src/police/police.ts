@@ -86,6 +86,10 @@ const FIRST_STARE = 60;
 const STARE_EVERY = 480;
 /** Stars when a wanted car is recognised */
 const KNOWN_STARS = 2;
+/** In a chase an offence brings another star only this long after the last one (s), its fine counts at once */
+const STAR_GAP = 25;
+/** In sight for this long since the last star: another one, up to four (s) */
+const STAR_EVERY = 60;
 /** Around the hall nobody looks (m) */
 const HOME_PEACE = 700;
 /** Between two roadblocks (s) */
@@ -107,6 +111,8 @@ let stars = 0;
 let chased = false;
 let lastSeen = 0;
 let nextStar = 0;
+/** When the last star came */
+let lastStar = 0;
 let nextUnit = 0;
 let unitNo = 0;
 let nextBlock = 0;
@@ -246,8 +252,8 @@ function pursue(w: Witness): void {
 
 function startChase(worth: number): void {
   stars = worth;
-  lastSeen = now;
-  nextStar = now + 40;
+  lastSeen = lastStar = now;
+  nextStar = now + STAR_EVERY;
   nextUnit = now + 6;
   nextBlock = now + 12;
   stopping = 0;
@@ -261,7 +267,7 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void 
   if (kind === 'ram' && old) fines.set(kind, { text: fine.text, amount: old.amount + fine.amount, points: fine.points });
   else if (!old || old.amount < fine.amount) fines.set(kind, fine);
   if (!stars) startChase(worth);
-  else stars = Math.min(5, stars + (kind === 'ram' || !old ? 1 : 0));
+  else if (stars < 5 && (kind === 'ram' || !old) && now > lastStar + STAR_GAP) { stars++; lastStar = now; nextStar = now + STAR_EVERY; }
   pursue(w);
 }
 const offence = (kind: Exclude<OffenceKind, 'speed'>, w: Witness): void => offend(kind, w, OFFENCES[kind], OFFENCES[kind].stars);
@@ -852,7 +858,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     return;
   }
   // Time alone gives up to four, but never takes the fifth away
-  if (unseen < 1 && now > nextStar) { nextStar = now + 40; if (stars < 4) stars++; }
+  if (unseen < 1 && now > nextStar) { nextStar = now + STAR_EVERY; if (stars < 4) { stars++; lastStar = now; } }
   let n = 0;
   let closest = Infinity;
   units.forEach((u) => {
