@@ -5,8 +5,8 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  color: #ffffff;
+  border-radius: var(--r-m);
+  color: var(--text);
 }
 
 .travel-hint {
@@ -21,18 +21,18 @@
   max-width: calc(100vw - 32px);
   min-height: 48px;
   padding: 8px 14px 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.94);
-  color: #cbd5e1;
-  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 14px;
   text-align: left;
   transform: translateX(-50%);
   cursor: pointer;
 }
 
 .travel-hint:hover:not(:disabled) {
-  background: rgba(40, 52, 78, 0.97);
+  background: var(--raised-hover);
 }
 
 .travel-hint:disabled {
@@ -42,17 +42,17 @@
 .travel-hint strong,
 .travel-panel li strong {
   display: block;
-  color: #f8fafc;
-  font-size: 14px;
+  color: var(--text);
+  font-size: 15px;
 }
 
 .travel-hint kbd {
   min-width: 28px;
   padding: 4px 8px;
-  border-radius: 6px;
-  background: #f8fafc;
-  color: #0f172a;
-  font: 700 13px/1.3 system-ui, sans-serif;
+  border-radius: var(--r-s);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 14px/1.3 var(--font);
   text-align: center;
 }
 
@@ -64,7 +64,7 @@
   align-items: center;
   justify-content: center;
   padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-  background: rgba(5, 7, 11, 0.45);
+  background: var(--scrim);
 }
 
 .travel-panel {
@@ -72,10 +72,10 @@
   flex-direction: column;
   width: min(460px, 100%);
   max-height: min(640px, 100%);
-  border-radius: 16px;
-  background: #131a29;
-  color: #cbd5e1;
-  font-size: 13px;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 14px;
   overflow: hidden;
 }
 
@@ -93,7 +93,7 @@
 
 .travel-panel h2 {
   margin: 0;
-  color: #f8fafc;
+  color: var(--text);
   font-size: 17px;
 }
 
@@ -108,7 +108,7 @@
   width: 44px;
   height: 44px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--r-l);
   background: none;
   color: inherit;
   cursor: pointer;
@@ -128,11 +128,11 @@
   gap: 8px;
   height: 44px;
   padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  background: #1d2638;
-  color: #f8fafc;
-  font-size: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 15px;
 }
 
 .travel-tools label {
@@ -141,7 +141,7 @@
 }
 
 .travel-tools label:focus-within {
-  border-color: #7dd3fc;
+  border-color: var(--line-strong);
 }
 
 .travel-tools input {
@@ -178,10 +178,10 @@
   min-height: 52px;
   padding: 6px 8px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--r-m);
   background: none;
   color: inherit;
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
@@ -192,15 +192,15 @@
 }
 
 .travel-panel li button:hover {
-  background: #1d2638;
+  background: var(--raised);
 }
 
 .travel-panel li button.picked {
-  background: #2a3650;
+  background: var(--raised-hover);
 }
 
 .travel-panel small {
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -213,8 +213,8 @@
   align-items: center;
   gap: 8px;
   padding: 11px 16px;
-  background: #0d1320;
-  font-size: 12px;
+  background: var(--well);
+  font-size: 13px;
 }
 
 /* === The stop picked on the big map === */
@@ -224,23 +224,23 @@
   gap: 12px;
   max-width: calc(100vw - 32px);
   padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(20, 22, 27, 0.95);
-  color: #cbd5e1;
-  font-size: 12px;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .map-stop strong {
   display: block;
-  color: #ffffff;
-  font-size: 14px;
+  color: var(--text);
+  font-size: 15px;
 }
 
 .map-stop button {
   flex: none;
   border: none;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 

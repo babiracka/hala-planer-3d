@@ -14,6 +14,7 @@ export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centenn
   | 'sedesowce' | 'university' | 'renoma' | 'nfm' | 'elizabeth' | 'krucza' | 'inzynierska' | 'karmelkowa'
   | 'wroclavia' | 'magnolia' | 'pasaz' | 'dominikanska' | 'korona' | 'magnoliaDeck' | 'koronaGarage' | 'nfmPark' | 'pkpPark' | 'mill' | 'redzinski'
   | 'magdalena' | 'piasek' | 'holyCross' | 'waterTower' | 'trzonolinowiec' | 'marketHall' | 'opera' | 'nationalMuseum' | 'panorama' | 'milenijny'
+  | 'michal' | 'wojciech' | 'wojewodzki' | 'swiebodzki' | 'nadodrze' | 'poczta' | 'grobla' | 'kredka' | 'zwierzyniecki' | 'afrykarium'
   | 'kartLemans' | 'kartTop1' | 'kartBuforowa' | 'kartPitlane';
 export interface ModelRequest { id: LandmarkId; far: boolean }
 export interface ModelReply extends ModelRequest { model: Model; ms: number }

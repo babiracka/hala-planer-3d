@@ -1,7 +1,7 @@
 .asm {
   position: absolute;
   /* Above the car prompt and the help */
-  bottom: 250px;
+  bottom: 176px;
   left: 50%;
   z-index: 45;
   display: flex;
@@ -12,38 +12,38 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
-.asm p { margin: 0; padding: 8px 14px; border-radius: 10px; background: rgba(15, 23, 42, 0.88); color: #e2e8f0; font-size: 13px; line-height: 1.4; }
-.asm .loose { color: #fdba74; }
-.asm .asm-why { background: #7f1d1d; color: #fff; font-weight: 700; }
-.asm-left { display: grid; gap: 4px; min-width: 260px; padding: 8px 14px; border-radius: 10px; background: rgba(15, 23, 42, 0.88); color: #e2e8f0; font-size: 13px; line-height: 1.4; }
-.asm-left b { color: #fff; font-variant-numeric: tabular-nums; }
-.asm-left i { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: #1e293b; }
-.asm-left u { display: block; height: 100%; background: #22c55e; }
+.asm p { margin: 0; padding: 8px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 14px; line-height: 1.4; }
+.asm .loose { color: var(--warn); }
+.asm .asm-why { background: var(--bad-fill); color: #fff; font-weight: 700; }
+.asm-left { display: grid; gap: 4px; min-width: 260px; padding: 8px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 14px; line-height: 1.4; }
+.asm-left b { color: var(--text); font-variant-numeric: tabular-nums; }
+.asm-left i { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--track); }
+.asm-left u { display: block; height: 100%; background: var(--good-fill); }
 .asm-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .asm button {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px;
-  background: rgba(15, 23, 42, 0.88); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; pointer-events: auto; touch-action: manipulation;
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-l);
+  background: var(--panel); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; pointer-events: auto; touch-action: manipulation;
 }
-.asm .asm-act { background: #8a4b1f; }
-.asm kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
-.asm-job { width: min(400px, 100%); padding: 4px 14px 10px; border-radius: 12px; background: rgba(15, 23, 42, 0.92); color: #cbd5e1; font-size: 13px; text-align: center; }
-.asm-tip { padding: 4px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.75); color: #cbd5e1; font-size: 13px; }
+.asm .asm-act { background: var(--accent); color: var(--on-accent); }
+.asm .asm-act kbd { background: var(--on-accent); color: var(--accent); }
+.asm-job { width: min(400px, 100%); padding: 4px 14px 10px; border-radius: var(--r-l); background: var(--panel); color: var(--muted); font-size: 14px; text-align: center; }
+.asm-tip { padding: 4px 10px; border-radius: var(--r-s); background: var(--panel); color: var(--muted); font-size: 14px; }
 
-.asm-list h3 { margin: 0; padding: 12px 18px 4px; color: #e0b36a; font-size: 14px; }
+.asm-list h3 { margin: 0; padding: 12px 18px 4px; color: var(--text); font-size: 16px; }
 .asm-list ul { margin: 0; padding: 0 18px 12px; list-style: none; }
-.asm-list li { display: flex; align-items: center; gap: 8px; min-height: 52px; border-top: 1px solid #26314d; }
+.asm-list li { display: flex; align-items: center; gap: 8px; min-height: 52px; border-top: 1px solid var(--line); }
 .asm-list li span { flex: 1; min-width: 0; }
-.asm-list li b { display: block; color: #fff; font-size: 14px; }
+.asm-list li b { display: block; color: var(--text); font-size: 14px; }
 .asm-list li b::first-letter { text-transform: uppercase; }
-.asm-list li small { color: #9aa7bf; font-size: 12px; }
-.asm-list .off small { color: #fca5a5; }
-.asm-list .loose small { color: #fdba74; }
-.asm-list li button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; background: #8a4b1f; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.asm-list li .asm-second { background: #24304d; }
+.asm-list li small { color: var(--muted); font-size: 13px; }
+.asm-list .off small { color: var(--bad); }
+.asm-list .loose small { color: var(--warn); }
+.asm-list li button { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-s); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.asm-list li .asm-second { background: var(--well); }
 .asm-list li button:disabled { opacity: 0.4; cursor: default; }
 
-.asm-list .next { margin: 0 -10px; padding: 0 10px; border-radius: 9px; background: #14352a; }
-.asm-list em { margin-left: 8px; color: #86efac; font-size: 12px; font-style: normal; }
+.asm-list .next { margin: 0 -10px; padding: 0 10px; border-radius: var(--r-s); background: var(--good-soft); }
+.asm-list em { margin-left: 8px; color: var(--good); font-size: 13px; font-style: normal; }
 
 @media (pointer: coarse) {
   .asm { z-index: 61; bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }

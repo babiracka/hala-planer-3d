@@ -30,9 +30,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  border: 1px solid var(--line);
 }
 
 .chat-line {
@@ -40,11 +40,11 @@
   flex-shrink: 0;
   max-width: 100%;
   padding: 3px 8px;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--r-m);
+  font-size: 14px;
   line-height: 1.35;
-  color: #f8fafc;
-  background: rgba(15, 23, 42, 0.72);
+  color: var(--text);
+  background: var(--panel);
   overflow-wrap: anywhere;
 }
 
@@ -68,11 +68,11 @@
   --chat-color: #94a3b8;
   font-weight: 700;
   /* Lightened: navy and brown players would be unreadable on the dark backing */
-  color: color-mix(in srgb, var(--chat-color) 55%, #fff);
+  color: color-mix(in srgb, var(--chat-color) 55%, var(--text));
 }
 
 .chat-line.notice {
-  color: #cbd5e1;
+  color: var(--muted);
   font-style: italic;
 }
 
@@ -86,10 +86,10 @@
   flex: 1;
   min-width: 0;
   padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(96, 165, 250, 0.8);
-  background: rgba(15, 23, 42, 0.95);
-  color: #f8fafc;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text);
   font: inherit;
   font-size: 16px; /* smaller makes iOS zoom in on focus */
   outline: none;
@@ -103,17 +103,17 @@
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  color: #e2e8f0;
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .chat-compose button {
   width: 40px;
-  border-radius: 8px;
+  border-radius: var(--r-m);
 }
 
 .chat-open {
@@ -123,10 +123,10 @@
 
 .chat-hint {
   padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: #fde68a;
-  background: rgba(15, 23, 42, 0.85);
+  border-radius: var(--r-s);
+  font-size: 13px;
+  color: var(--accent);
+  background: var(--panel);
 }
 
 /* Narrow window: no room beside the middle HUD, go above it */

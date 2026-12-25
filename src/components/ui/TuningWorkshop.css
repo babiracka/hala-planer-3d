@@ -1,13 +1,8 @@
 /* === Car tuning workshop (car on the KPS32 lift) ===
- * Own look built on the app tokens (src/index.css): deep slate glass, brand cyan→blue accent,
- * amber for "changed", red for errors. Left column categories, rows with steppers, stats bar. */
+ * Built on the tokens of src/index.css; yellow marks what is changed from the factory.
+ * Left column categories, rows with steppers, stats bar. */
 
 .tw-root {
-  --tw-bg: rgba(8, 12, 22, 0.94);
-  --tw-line: rgba(148, 163, 184, 0.16);
-  --tw-accent: #38bdf8;
-  --tw-accent-2: #2563eb;
-  --tw-glow: rgba(56, 189, 248, 0.35);
   position: absolute;
   left: 16px;
   top: 16px;
@@ -16,13 +11,10 @@
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background:
-    linear-gradient(160deg, rgba(37, 99, 235, 0.14) 0%, transparent 38%),
-    var(--tw-bg);
-  border: 1px solid var(--tw-line);
-  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(10px);
   overflow: hidden;
   animation: tw-in 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
   user-select: none;
@@ -38,26 +30,7 @@
 .tw-header {
   position: relative;
   padding: 16px 160px 14px 20px;
-  border-bottom: 1px solid var(--tw-line);
-}
-
-.tw-header::after {
-  content: '';
-  position: absolute;
-  left: 20px;
-  bottom: -1px;
-  width: 96px;
-  height: 2px;
-  background: linear-gradient(90deg, var(--tw-accent), var(--tw-accent-2));
-  box-shadow: 0 0 12px var(--tw-glow);
-}
-
-.tw-header-tag {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--tw-accent);
+  border-bottom: 1px solid var(--line);
 }
 
 .tw-header-title {
@@ -70,17 +43,15 @@
 
 .tw-car-label {
   font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  text-transform: uppercase;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .tw-car-model {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 14px;
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -92,10 +63,10 @@
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  border: 1px solid var(--tw-line);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-muted);
+  border-radius: var(--r-m);
+  border: 0;
+  background: none;
+  color: var(--muted);
   cursor: pointer;
 }
 
@@ -108,27 +79,27 @@
 
 .tw-lift {
   padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--tw-line);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-muted);
-  font-size: 12px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--track);
+  color: var(--muted);
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .tw-lift:hover {
-  color: var(--text-main);
+  color: var(--text);
 }
 
 .tw-lift.is-active {
-  color: var(--text-main);
-  border-color: var(--tw-accent);
+  color: var(--text);
+  border-color: var(--key);
 }
 
 .tw-close:hover {
-  color: var(--text-main);
-  border-color: rgba(148, 163, 184, 0.4);
+  color: var(--text);
+  border-color: var(--line-strong);
 }
 
 .tw-body {
@@ -144,8 +115,8 @@
   flex-direction: column;
   gap: 3px;
   padding: 10px;
-  border-right: 1px solid var(--tw-line);
-  background: rgba(0, 0, 0, 0.18);
+  border-right: 0;
+  background: none;
   overflow-y: auto;
 }
 
@@ -158,9 +129,9 @@
   flex-shrink: 0;
   padding: 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--r-m);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--muted);
   text-align: left;
   cursor: pointer;
   font-family: inherit;
@@ -168,32 +139,20 @@
 }
 
 .tw-cat:hover {
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-main);
+  background: var(--track);
+  color: var(--text);
 }
 
 .tw-cat.is-active {
-  color: #fff;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(37, 99, 235, 0.06));
-  border-color: rgba(56, 189, 248, 0.35);
-}
-
-.tw-cat.is-active::before {
-  content: '';
-  position: absolute;
-  left: -10px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--tw-accent);
-  box-shadow: 0 0 10px var(--tw-glow);
+  color: var(--on-key);
+  background: var(--key);
+  border-color: transparent;
 }
 
 .tw-cat-key {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -203,7 +162,12 @@
 }
 
 .tw-cat.is-active .tw-cat-icon {
-  color: var(--tw-accent);
+  color: inherit;
+}
+
+.tw-cat.is-active :is(.tw-cat-key, .tw-cat-sub) {
+  color: inherit;
+  opacity: 0.7;
 }
 
 .tw-cat-text {
@@ -213,16 +177,14 @@
 }
 
 .tw-cat-label {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .tw-cat-sub {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
-  color: var(--text-muted);
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,20 +196,19 @@
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px dashed var(--tw-line);
-  font-size: 12px;
+  border-radius: var(--r-m);
+  border: 1px dashed var(--line);
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--text-main);
+  color: var(--text);
 }
 
 .tw-tire-chip em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  color: var(--amber);
+  color: var(--accent);
 }
 
 /* Rows */
@@ -262,24 +223,14 @@
 .tw-row {
   position: relative;
   padding: 9px 12px 10px;
-  border-radius: 9px;
+  border-radius: var(--r-m);
   border: 1px solid transparent;
   transition: background 100ms, border-color 100ms;
 }
 
 .tw-row.is-active {
-  background: rgba(56, 189, 248, 0.07);
-  border-color: rgba(56, 189, 248, 0.3);
-}
-
-.tw-row.is-active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--tw-accent);
+  background: var(--selected);
+  border-color: transparent;
 }
 
 .tw-row-head {
@@ -291,10 +242,8 @@
 }
 
 .tw-row-label {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .tw-row.is-changed .tw-row-label::after {
@@ -304,13 +253,13 @@
   height: 6px;
   margin-left: 7px;
   border-radius: 50%;
-  background: var(--amber);
+  background: var(--accent);
   vertical-align: middle;
 }
 
 .tw-row-hint {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--muted);
   text-align: right;
 }
 
@@ -326,27 +275,27 @@
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
-  border: 1px solid var(--tw-line);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-muted);
+  border-radius: var(--r-s);
+  border: 0;
+  background: var(--raised);
+  color: var(--text);
   cursor: pointer;
 }
 
 .tw-row.is-active .tw-step {
-  color: var(--text-main);
-  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--text);
+  border-color: var(--line-strong);
 }
 
 .tw-step:hover {
-  background: rgba(56, 189, 248, 0.16);
+  background: var(--selected);
 }
 
 .tw-track {
   position: relative;
   height: 8px;
-  border-radius: 4px;
-  background: rgba(148, 163, 184, 0.14);
+  border-radius: var(--r-s);
+  background: var(--track);
   cursor: pointer;
 }
 
@@ -355,9 +304,8 @@
   left: 0;
   top: 0;
   bottom: 0;
-  border-radius: 4px;
-  background: linear-gradient(90deg, var(--tw-accent-2), var(--tw-accent));
-  box-shadow: 0 0 8px var(--tw-glow);
+  border-radius: var(--r-s);
+  background: var(--key);
 }
 
 .tw-track-stock {
@@ -375,24 +323,24 @@
   top: 2px;
   bottom: 2px;
   width: 1px;
-  background: rgba(8, 12, 22, 0.7);
+  background: var(--panel);
 }
 
 .tw-row-value {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .tw-row.is-changed .tw-row-value {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 /* Body kit names are longer than numbers: they wrap instead of leaving the panel */
 .tw-row-value.is-text {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.15;
   white-space: normal;
 }
@@ -410,26 +358,24 @@
 .tw-text {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--r-s);
+  border: 1px solid var(--line-strong);
   background: rgba(0, 0, 0, 0.35);
-  color: var(--text-main);
+  color: var(--text);
   font-family: inherit;
   /* Below 16px phones zoom the page in on focus */
   font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 700;
   user-select: text;
 }
 
 .tw-text::placeholder {
-  color: var(--text-muted);
+  color: var(--muted);
   opacity: 0.6;
 }
 
 .tw-text:focus-visible {
-  outline: 2px solid var(--tw-accent);
+  outline: 2px solid var(--key);
   outline-offset: 1px;
 }
 
@@ -439,8 +385,8 @@
 
 .tw-row.is-shaking {
   animation: tw-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
-  border-color: rgba(239, 68, 68, 0.7);
-  background: rgba(239, 68, 68, 0.1);
+  border-color: var(--bad);
+  background: var(--bad-soft);
 }
 
 @keyframes tw-shake {
@@ -470,22 +416,22 @@
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--tw-line);
-  background: transparent;
-  color: var(--text-muted);
+  border-radius: var(--r-s);
+  border: 0;
+  background: var(--raised);
+  color: var(--text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 
 .tw-reset:hover {
-  color: var(--text-main);
+  color: var(--text);
 }
 
 .tw-note {
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--muted);
   padding: 4px 2px;
 }
 
@@ -527,7 +473,7 @@
 .tw-charts {
   flex-shrink: 0;
   padding: 4px 12px 8px;
-  border-bottom: 1px solid var(--tw-line);
+  border-bottom: 1px solid var(--line);
 }
 
 .tw-chart {
@@ -538,20 +484,20 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .tw-chart strong {
-  font-size: 14px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
 
 .tw-chart small {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--muted);
 }
 
 .tw-chart svg {
@@ -561,14 +507,14 @@
 }
 
 .tw-chart text {
-  font-size: 9px;
-  fill: var(--text-muted);
+  font-size: 12px;
+  fill: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .tw-chart .tw-chart-label {
   font-weight: 700;
-  fill: var(--text-main);
+  fill: var(--text);
 }
 
 .tw-chart path {
@@ -578,17 +524,17 @@
 }
 
 .tw-chart .tw-chart-now {
-  stroke: var(--tw-accent);
+  stroke: var(--key);
 }
 
 .tw-chart .tw-chart-stock {
-  stroke: rgba(148, 163, 184, 0.6);
+  stroke: var(--line-strong);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
 }
 
 .tw-chart-grid {
-  stroke: var(--tw-line);
+  stroke: var(--line);
 }
 
 .tw-chart-cross {
@@ -596,28 +542,28 @@
 }
 
 .tw-chart-dot {
-  fill: var(--tw-accent);
-  stroke: #080c16;
+  fill: var(--key);
+  stroke: var(--panel-solid);
   stroke-width: 2;
 }
 
 .tw-chart-legend {
   display: flex;
   gap: 14px;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .tw-chart-legend i {
   display: inline-block;
   width: 14px;
   margin-right: 5px;
-  border-top: 2px solid var(--tw-accent);
+  border-top: 2px solid var(--key);
   vertical-align: middle;
 }
 
 .tw-chart-legend .is-stock {
-  border-top: 2px dashed rgba(148, 163, 184, 0.6);
+  border-top: 2px dashed var(--line-strong);
 }
 
 /* Stats bar */
@@ -626,8 +572,8 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   padding: 14px 20px;
-  border-top: 1px solid var(--tw-line);
-  background: rgba(0, 0, 0, 0.25);
+  border-top: 1px solid var(--line);
+  background: none;
 }
 
 .tw-stat-top {
@@ -638,43 +584,41 @@
 }
 
 .tw-stat-label {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
   white-space: nowrap;
 }
 
 .tw-stat-val {
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .tw-stat-val small {
   margin-left: 2px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--muted);
 }
 
 .tw-stat-val.is-good,
 .tw-stat-now.is-good {
-  color: var(--success);
+  color: var(--good);
 }
 
 .tw-stat-val.is-bad,
 .tw-stat-now.is-bad {
-  color: var(--danger);
+  color: var(--bad);
 }
 
 .tw-stat-bar {
   position: relative;
   height: 5px;
   border-radius: 3px;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--track);
   overflow: hidden;
 }
 
@@ -693,7 +637,7 @@
 
 .tw-stat-now {
   background: currentColor;
-  color: var(--tw-accent);
+  color: var(--key);
   opacity: 0.85;
 }
 
@@ -706,27 +650,24 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .tw-character-ends em {
-  font-size: 12px;
+  font-size: 13px;
   font-style: normal;
-  letter-spacing: 0;
   text-transform: none;
   text-align: center;
-  color: var(--text-main, #f1f5f9);
+  color: var(--text);
 }
 
 .tw-character-bar {
   position: relative;
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(90deg, #38bdf8, rgba(148, 163, 184, 0.3) 50%, #f97316);
+  background: linear-gradient(90deg, var(--info), var(--track) 50%, var(--warn));
 }
 
 .tw-character-bar i {
@@ -751,23 +692,21 @@
 }
 
 .tw-price span {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .tw-price strong {
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 /* More than there is in the wallet */
 .tw-price .tw-short {
-  color: #f87171;
+  color: var(--bad);
 }
 
 /* Key hints */
@@ -776,9 +715,9 @@
   flex-wrap: wrap;
   gap: 6px 14px;
   padding: 9px 20px 11px;
-  border-top: 1px solid var(--tw-line);
-  font-size: 11px;
-  color: var(--text-muted);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .tw-keys kbd {
@@ -786,13 +725,13 @@
   min-width: 18px;
   margin-right: 3px;
   padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
   border-bottom-width: 2px;
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   text-align: center;
-  color: var(--text-main);
+  color: var(--text);
 }
 
 /* Error toast (e.g. Wąski's coilovers) */
@@ -802,14 +741,13 @@
   bottom: 150px;
   transform: translateX(-50%);
   padding: 11px 18px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #dc2626, #b91c1c);
-  border: 1px solid rgba(254, 202, 202, 0.45);
-  box-shadow: 0 10px 30px rgba(220, 38, 38, 0.45);
+  border-radius: var(--r-m);
+  background: var(--bad-fill);
+  border: 0;
+  box-shadow: var(--shadow);
   color: #fff;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
+  font-size: 16px;
+  font-weight: 700;
   white-space: nowrap;
   animation: tw-error-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
@@ -822,36 +760,6 @@
   }
 }
 
-/* Entry button in the viewport */
-.viewport-tuning-cta {
-  position: absolute;
-  left: 50%;
-  bottom: 62px;
-  transform: translateX(-50%);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px 16px;
-  border-radius: 10px;
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.92), rgba(14, 116, 144, 0.92));
-  color: #fff;
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.35);
-}
-
-.viewport-tuning-cta kbd {
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  font-family: inherit;
-  font-size: 11px;
-}
-
 @media (max-width: 720px) {
   .tw-root {
     left: 8px;
@@ -861,8 +769,10 @@
     width: auto;
     max-height: 72vh;
   }
-  .tw-header-tag,
-  .tw-car-model {
+  .tw-car-model,
+  .tw-cat-sub,
+  .tw-tire-chip,
+  .tw-keys {
     display: none;
   }
   .tw-body {
@@ -871,19 +781,10 @@
   .tw-cats {
     flex-direction: row;
     overflow: auto hidden;
-    border-right: none;
-    border-bottom: 1px solid var(--tw-line);
+    border-bottom: 1px solid var(--line);
   }
   .tw-cat {
     flex: none;
-  }
-  .tw-cat.is-active::before {
-    display: none;
-  }
-  .tw-cat-sub,
-  .tw-tire-chip,
-  .tw-keys {
-    display: none;
   }
   .tw-stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));

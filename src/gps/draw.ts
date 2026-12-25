@@ -81,7 +81,7 @@ export function drawTurn(ctx: CanvasRenderingContext2D, turn: Turn, x: number, y
   if (turn.kind === 'ring') {
     ctx.arc(0, 0, 7, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.font = 'bold 10px system-ui';
+    ctx.font = 'bold 10px Barlow, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(turn.exit ?? ''), 0, 0.5);

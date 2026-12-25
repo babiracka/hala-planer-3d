@@ -217,10 +217,10 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
             >
               <div className={`lift-clearance-pill ${isWarning ? 'danger' : 'safe'}`}>
                 {isCollision
-                  ? `KOLIZJA Z SUFITEM (${Math.round(distToCeiling * 100)} cm)!`
+                  ? `Auto wchodzi w sufit (${Math.round(distToCeiling * 100)} cm)`
                   : isWarning
-                    ? `UWAGA! Do sufitu: ${Math.round(distToCeiling * 100)} cm (< 20 cm)`
-                    : `${carOnLiftName ?? 'Auto'} • Do sufitu: ${Math.round(distToCeiling * 100)} cm`}
+                    ? `Uwaga, do sufitu: ${Math.round(distToCeiling * 100)} cm`
+                    : `${carOnLiftName ?? 'Auto'}, do sufitu: ${Math.round(distToCeiling * 100)} cm`}
               </div>
             </Html>
           )}

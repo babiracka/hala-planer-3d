@@ -83,7 +83,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
       <div className="track-timer-bar armed">
         <Truck size={16} className="track-timer-icon-amber" />
         <span className="track-timer-armed-text">
-          <strong>Bogdan</strong> • {label}
+          <strong>Bogdan</strong> {label}
         </span>
         {state.phase === 'driving_to_track' && (
           <button

@@ -143,24 +143,24 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
       {...codeInputProps}
       value={joinCode}
       onChange={(e) => setJoinCode(normalizeRoomCodeInput(e.target.value))}
-      placeholder="KOD POKOJU"
+      placeholder="Kod pokoju"
       aria-label="Kod pokoju, do którego dołączasz"
     />
   );
 
   const ownCodeField = (
     <div className="mp-field">
-      <label htmlFor="mp-own-code">Własny kod (opcjonalnie)</label>
+      <label htmlFor="mp-own-code">Własny kod, jeśli chcesz</label>
       <input
         {...codeInputProps}
         id="mp-own-code"
         className="mp-code-input"
         value={customCode}
         onChange={(e) => setCustomCode(normalizeRoomCodeInput(e.target.value))}
-        placeholder="puste = losowy"
+        placeholder="losowy"
       />
       {ownTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
-      {ROOM_SERVER_URL && <span className="mp-hint">Własny kod = stała hala, pusty = pokój na jeden wieczór</span>}
+      {ROOM_SERVER_URL && <span className="mp-hint">Z własnym kodem hala zostaje na stałe, bez niego pokój znika po grze</span>}
     </div>
   );
 
@@ -168,12 +168,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
     <div
       className={`mp-panel ${isMobile ? 'mobile-sheet' : ''}`}
       role="dialog"
-      aria-label="Multiplayer P2P"
+      aria-label="Pokój"
     >
       <div className="mp-header">
         <div className="mp-title">
           <Users size={15} />
-          <span>{hasInviteCode && !isConnected ? 'Dołącz do jazdy' : 'Multiplayer P2P'}</span>
+          <span>{hasInviteCode && !isConnected ? 'Dołącz do gry' : 'Pokój'}</span>
           {isConnected && (
             <span className="mp-pill">
               {players.length}/{MAX_MULTIPLAYER_PLAYERS}
@@ -194,7 +194,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 
       {/* Nickname input */}
       <div className="mp-field">
-        <label htmlFor="mp-nick">Twoja ksywka (etykieta nad autem)</label>
+        <label htmlFor="mp-nick">Twoja ksywka</label>
         <input
           id="mp-nick"
           type="text"
@@ -242,7 +242,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                 disabled={isConnecting || !isValidRoomCode(joinTarget) || !nickname.trim()}
               >
                 <Users size={16} />
-                <span>{isConnecting ? 'Łączenie z pokojem...' : `Dołącz do pokoju ${joinTarget}`}</span>
+                <span>{isConnecting ? 'Łączę…' : `Dołącz do pokoju ${joinTarget}`}</span>
               </button>
 
               <div className="mp-divider">
@@ -258,7 +258,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 
               {ownCodeField}
               <button className="btn-secondary full" onClick={createRoom} disabled={createDisabled}>
-                Stwórz nowy
+                Stwórz pokój
               </button>
             </>
           ) : (
@@ -281,7 +281,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               {ownCodeField}
               <button className={`${halls.length ? 'btn-secondary' : 'btn-primary'} full`} onClick={createRoom} disabled={createDisabled}>
                 <Users size={14} />
-                <span>{isConnecting ? 'Łączenie WebRTC...' : 'Stwórz pokój (Host)'}</span>
+                <span>{isConnecting ? 'Łączę…' : 'Stwórz pokój'}</span>
               </button>
 
               <div className="mp-divider">
@@ -303,8 +303,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           )}
           <p className="mp-hint">
             {ROOM_SERVER_URL
-              ? `Pokój na serwerze gry, a gdy ten nie odpowiada: bezpośrednie połączenie P2P. Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`
-              : `Bezpośrednie połączenie P2P (WebRTC / PeerJS) — bez serwera, do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`}
+              ? `Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`
+              : `Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`}
             {appVersion && (
               <>
                 {' '}Wersja gry: <code className="mp-version">{appVersion}</code>
@@ -316,14 +316,14 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
         <div className="mp-room">
           <div className="mp-room-bar">
             <div>
-              <div className="mp-room-label">KOD POKOJU</div>
+              <div className="mp-room-label">Kod pokoju</div>
               <div className="mp-room-code">{roomCode}</div>
             </div>
             <div className="mp-room-actions">
               <button
                 className="btn-secondary"
                 onClick={handleCopy}
-                title="Kopiuj link ?room=KOD"
+                title="Link, którym wejdą znajomi"
               >
                 {copied ? <Check size={13} /> : <Link2 size={13} />}
                 <span>{copied ? 'Skopiowano' : 'Kopiuj link'}</span>
@@ -345,7 +345,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
 
           {/* Connected Players */}
           <div className="mp-section-title">
-            Gracze w pokoju ({players.length}/{MAX_MULTIPLAYER_PLAYERS})
+            Gracze
           </div>
           <div className="mp-players-list">
             {players.map((p) => {
@@ -367,7 +367,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                     {p.isHost && <Crown size={12} className="mp-crown" />}
                     {p.nickname}
                     {speaking && <Volume2 size={12} className="mp-speaking-icon" aria-label="mówi" />}
-                    {isMe && <em className="mp-me-tag">(Ty)</em>}
+                    {isMe && <em className="mp-me-tag">Ty</em>}
                   </span>
                   <span className="mp-player-car">{car ? `${car.label}${p.ride ? ' (pasażer)' : ''}` : 'pieszo'}</span>
                 </div>
@@ -378,13 +378,13 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           {appVersion && (
             <div className="mp-hint">
               Wersja gry: <code className="mp-version">{appVersion}</code>
-              {viaServer ? ', pokój na serwerze' : ', pokój P2P u hosta'}
+              {viaServer ? ', pokój na serwerze' : ', pokój u hosta'}
             </div>
           )}
 
           {/* Car Selector */}
           <div className="mp-section-title" style={{ marginTop: 10 }}>
-            Wybierz wolne auto do jazdy
+            Auta
           </div>
           <div className="mp-car-list">
             {cars.map((car) => {

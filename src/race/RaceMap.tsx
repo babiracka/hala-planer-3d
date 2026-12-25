@@ -244,7 +244,7 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = color;
-    ctx.font = 'bold 12px system-ui';
+    ctx.font = 'bold 12px Barlow, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(!i ? 'S' : i === points.length - 1 && mode !== 'circuit' ? 'M' : timed ? String(timed.indexOf(i)) : String(i), x, y);

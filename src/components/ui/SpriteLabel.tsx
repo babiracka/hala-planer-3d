@@ -23,58 +23,8 @@ function getVariantColors(variant: SpriteLabelVariant): {
   text: string;
   sub: string;
 } {
-  switch (variant) {
-    case 'object-selected':
-      return {
-        bg: 'rgba(37, 99, 235, 0.94)',
-        border: 'rgba(147, 197, 253, 0.95)',
-        text: '#ffffff',
-        sub: '#dbeafe',
-      };
-    case 'object':
-      return {
-        bg: 'rgba(15, 23, 42, 0.86)',
-        border: 'rgba(148, 163, 184, 0.42)',
-        text: '#f8fafc',
-        sub: '#94a3b8',
-      };
-    case 'zone-workshop':
-      return {
-        bg: 'rgba(120, 53, 15, 0.84)',
-        border: 'rgba(251, 191, 36, 0.65)',
-        text: '#fef3c7',
-        sub: '#fde68a',
-      };
-    case 'zone-office':
-      return {
-        bg: 'rgba(30, 58, 138, 0.84)',
-        border: 'rgba(96, 165, 250, 0.65)',
-        text: '#dbeafe',
-        sub: '#93c5fd',
-      };
-    case 'zone-gate':
-      return {
-        bg: 'rgba(6, 78, 59, 0.86)',
-        border: 'rgba(52, 211, 153, 0.72)',
-        text: '#d1fae5',
-        sub: '#6ee7b7',
-      };
-    case 'zone-yard':
-      return {
-        bg: 'rgba(30, 41, 59, 0.82)',
-        border: 'rgba(148, 163, 184, 0.5)',
-        text: '#e2e8f0',
-        sub: '#cbd5e1',
-      };
-    case 'zone':
-    default:
-      return {
-        bg: 'rgba(15, 23, 42, 0.82)',
-        border: 'rgba(148, 163, 184, 0.45)',
-        text: '#f1f5f9',
-        sub: '#94a3b8',
-      };
-  }
+  if (variant === 'object-selected') return { bg: '#ffc72e', border: '#ffc72e', text: '#1b1704', sub: '#4d4112' };
+  return { bg: 'rgba(27, 30, 34, 0.9)', border: 'rgba(27, 30, 34, 0.9)', text: '#f4f5f3', sub: '#b4bac0' };
 }
 
 function getOrCreateBadgeTexture(
@@ -94,11 +44,11 @@ function getOrCreateBadgeTexture(
 
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d')!;
-  mCtx.font = `700 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+  mCtx.font = `700 ${fontSize}px Barlow, sans-serif`;
   const mainW = mCtx.measureText(text).width;
   let subW = 0;
   if (subtext) {
-    mCtx.font = `500 ${subFontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+    mCtx.font = `500 ${subFontSize}px Barlow, sans-serif`;
     subW = mCtx.measureText(subtext).width + 10;
   }
 
@@ -132,12 +82,12 @@ function getOrCreateBadgeTexture(
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.font = `700 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+  ctx.font = `700 ${fontSize}px Barlow, sans-serif`;
   ctx.fillStyle = colors.text;
   ctx.fillText(text, padX, height / 2 + 1);
 
   if (subtext) {
-    ctx.font = `500 ${subFontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.font = `500 ${subFontSize}px Barlow, sans-serif`;
     ctx.fillStyle = colors.sub;
     ctx.fillText(subtext, padX + mainW + 10, height / 2 + 1);
   }

@@ -7,7 +7,6 @@ import {
   DoorClosed,
   DoorOpen,
   Flame,
-  Gauge,
   Lightbulb,
   LogOut,
   Maximize2,
@@ -258,7 +257,6 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
         <div className={`mobile-drive-telemetry ${telemetry.isDrifting ? 'drifting' : ''}`}>
           {!isBrokenTrabant && <GearBadge car={drivingCar} telemetry={telemetry} />}
           <span className="mobile-drive-speed">
-            <Gauge size={13} />
             <strong>{telemetry.speedKmh}</strong>
             <small>km/h</small>
           </span>
@@ -276,7 +274,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
           {canFullscreen && (
             <button
               type="button"
-              className={`mobile-hud-btn ${isFullscreen ? 'active' : ''}`}
+              className={`mobile-hud-btn optional ${isFullscreen ? 'active' : ''}`}
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
             >
@@ -295,7 +293,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
           )}
           {!isBrokenTrabant && <GearboxToggle mobile />}
           {!isBrokenTrabant && <CruiseButton />}
-          <button type="button" className="mobile-hud-btn" onClick={flashLights} title="Mrugnij światłami">
+          <button type="button" className="mobile-hud-btn optional" onClick={flashLights} title="Mrugnij światłami">
             <Zap size={16} />
           </button>
           {hasPopups(drivingCar.kind) && (
@@ -355,12 +353,12 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
           >
             <div className={`mobile-rocker-half ${steerState === 'left' ? 'pressed' : ''}`}>
               <ChevronLeft size={34} />
-              <span>LEWO</span>
+              <span>Lewo</span>
             </div>
             <div className="mobile-rocker-divider" />
             <div className={`mobile-rocker-half ${steerState === 'right' ? 'pressed' : ''}`}>
               <ChevronRight size={34} />
-              <span>PRAWO</span>
+              <span>Prawo</span>
             </div>
           </div>
 
@@ -375,7 +373,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
                 aria-pressed={autoGas}
               >
                 <Zap size={14} />
-                <span>AUTO</span>
+                <span>Auto gaz</span>
               </button>
               <button
                 type="button"
@@ -384,7 +382,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
                 {...bindPedal('drift')}
               >
                 <Flame size={18} />
-                <span>DRIFT</span>
+                <span>Drift</span>
               </button>
             </div>
             <div className="mobile-pedal-row">
@@ -394,7 +392,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
                 aria-label="Hamulec / Wsteczny"
                 {...bindPedal('brakeRev')}
               >
-                <span>{manualGearbox ? 'HAMULEC' : 'HAM / R'}</span>
+                <span>{manualGearbox ? 'Hamulec' : 'Hamulec'}</span>
               </button>
               <button
                 type="button"
@@ -402,7 +400,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
                 aria-label="Gaz"
                 {...bindPedal('throttle')}
               >
-                <span>{autoGas ? 'AUTO' : 'GAZ'}</span>
+                <span>Gaz</span>
               </button>
             </div>
           </div>
