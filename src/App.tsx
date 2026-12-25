@@ -450,6 +450,8 @@ export function App() {
   const awaitingRoomLayoutRef = useRef(false);
   // We are the first in a permanent hall after a break: its first layout is to be tidied up
   const hallAwayRef = useRef(false);
+  /** Code of the permanent hall we have just entered, until its first layout is here */
+  const hallEnteredRef = useRef<string | null>(null);
   const mpConnectingRef = useRef(false);
   const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
@@ -1241,6 +1243,7 @@ export function App() {
       onRaceError: raceStore.onRaceError,
       onHall: ({ code, away, alreadyThere }) => {
         hallAwayRef.current = away;
+        hallEnteredRef.current = code;
         if (alreadyThere) showToast(`Hala ${code} już istnieje, wczytano ją`);
       },
       takeHallCopy: (code) => {
@@ -1289,6 +1292,7 @@ export function App() {
         dropLiftOwnerNotIn(players.map((p) => p.peerId));
         if (!code) {
           hallAwayRef.current = false;
+          hallEnteredRef.current = null;
           syncBaselineRef.current = null;
           pendingEditsRef.current = [];
           awaitingRoomLayoutRef.current = false;
@@ -1404,10 +1408,12 @@ export function App() {
         applySyncedLayout(result);
         if (hallAwayRef.current) {
           hallAwayRef.current = false;
-          const kartsDue = areTrackKartsDue(loadRoomSession()?.roomCode ?? 'solo');
-          // An edit of ours like any other: the room gets it in a moment
-          editObjects((prev) => tidyAfterBreak(kartsDue ? withTrackKarts(prev) : prev));
+          editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
         }
+        // Not only after a break: a hall where somebody always plays would never get them
+        const entered = hallEnteredRef.current;
+        hallEnteredRef.current = null;
+        if (entered && areTrackKartsDue(entered)) editObjects(withTrackKarts);
       },
       onRemoteLayoutEdit: (raw) => {
         const edit = {
