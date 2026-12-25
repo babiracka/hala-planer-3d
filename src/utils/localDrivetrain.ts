@@ -12,6 +12,8 @@ import {
   stopEngine,
 } from './engineModel';
 import { bindFuel, burnFuel, isSputtering, isTankEmpty, releaseFuel } from '../fuel/fuelState';
+import { bindBreakdown, isBrokenDown, releaseBreakdown, stepBreakdown } from '../breakdown/breakdown';
+import { releaseRope } from '../breakdown/rope';
 import { getPaintBayCarId } from './paintContainer';
 import { countLocalPops, flushPops } from './exhaustPops';
 import { rig } from './trailer';
@@ -70,6 +72,8 @@ let boundTuning: SceneObject['tuning'];
 export function resetLocalDrivetrain(): void {
   boundCarId = null;
   releaseFuel();
+  releaseBreakdown();
+  releaseRope();
 }
 
 export function stepLocalDrivetrain(
@@ -93,7 +97,8 @@ export function stepLocalDrivetrain(
     prepareEngine(st, car.kind, spec, car.tuning);
     clearShiftRequests();
     bindFuel(car);
-    if (!broken && !isTankEmpty()) startEngine(st);
+    bindBreakdown(car);
+    if (!broken && !isTankEmpty() && !isBrokenDown()) startEngine(st);
     // Ready to go: just press the gas
     if (manualChosen) st.gear = 1;
   } else if (boundTuning !== car.tuning) {
@@ -140,8 +145,9 @@ export function stepLocalDrivetrain(
   stepEngine(st, spec, input, dt);
   if (!broken) {
     burnFuel(car, st, spec, massOf(car), ds.vFwd, ds.isDrifting || input.driveSlip > 0.35, dt);
-    if (isTankEmpty()) stopEngine(st);
-    // Refuelled, or the host has switched the consumption off
+    stepBreakdown(st, spec, ds.vFwd, dt);
+    if (isTankEmpty() || isBrokenDown()) stopEngine(st);
+    // Refuelled, repaired, or the host has switched the consumption off
     else if (st.mode === 'off') startEngine(st);
   }
   countLocalPops(flushPops(car.id, st, spec, performance.now()));

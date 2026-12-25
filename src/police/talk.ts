@@ -39,6 +39,7 @@ const EXCUSES: ReadonlyArray<readonly [kind: OffenceKind | null, line: string]> 
   ['oil', 'To nie wyciek, to konserwacja nawierzchni.'],
   ['papers', 'Dowód jest w drugich spodniach.'],
   ['licence', 'Prawo jazdy zjadł mi pies.'],
+  ['drunk', 'To płyn do spryskiwaczy, panie władzo.'],
   ['tuning', 'Taki wyjechał z fabryki, przysięgam.'],
   ['tuning', 'Ten spojler trzyma mi dach.'],
   ['meet', 'Jaki zlot? Wszyscy przyjechaliśmy po bułki.'],

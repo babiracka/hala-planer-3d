@@ -1,3 +1,4 @@
+import { fixAll } from '../breakdown/breakdown';
 import { showCityNotice } from '../city/cityNotice';
 import { carConditionPercent } from '../utils/carDamage';
 import { flatTiresOf } from '../utils/tirePuncture';
@@ -21,7 +22,7 @@ export function payRepair(carId: string): boolean {
     return false;
   }
   const cost = repairCost(carId);
-  if (pay(cost, 'Naprawa auta')) return true;
+  if (pay(cost, 'Naprawa auta')) { fixAll(carId); return true; }
   showCityNotice(`Naprawa kosztuje ${zl(cost)}, masz ${zl(funds())}`);
   return false;
 }

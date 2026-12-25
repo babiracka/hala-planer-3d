@@ -138,6 +138,7 @@ import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
@@ -2283,6 +2284,12 @@ export function App() {
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
+        />
+        <RoadHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          carId={drivingCarId}
+          free={!seatedCarId && !sittingSofaId}
+          players={mpPlayers}
         />
         <SightsHud
           active={cameraMode === 'walkthrough' && !photoActive}
