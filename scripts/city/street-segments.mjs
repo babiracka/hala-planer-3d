@@ -1,4 +1,4 @@
-/** The streets of Wrocław out of the finished tiles (public/city), put together again where a tile's edge cut them */
+/** The streets out of the finished tiles (public/city), put together again where a tile's edge cut them */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,13 +10,13 @@ const HALF = T / 2;
 /** Points this close are one */
 export const key = (x, z) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
 
-/** Straight pieces of the streets of kind `from` and up: { a, b, kind, one, w, y }, from a to b if `one` way */
-export function streetSegments(from, onTile) {
+/** Straight pieces of the streets of kind `from` and up: { a, b, kind, one, w, y }, from a to b if `one` way. `regions`: folders in public/city, '' = Wrocław */
+export function streetSegments(from, onTile, regions = ['']) {
   const segs = new Map(), cut = [];
-  for (const f of fs.readdirSync(dir)) {
+  for (const region of regions) for (const f of fs.readdirSync(path.join(dir, region))) {
     const m = f.match(/^(-?\d+)_(-?\d+)\.bin$/);
     if (!m) continue;
-    const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, f));
+    const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, region, f));
     const tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
     onTile?.(i, j, tile);
     for (const [list, deck] of [[tile.lines, false], [tile.decks, true]]) for (const l of list) {
