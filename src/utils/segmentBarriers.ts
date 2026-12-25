@@ -41,7 +41,10 @@ export class SegmentGrid {
 export class LineIndex {
   private grid: SegmentGrid;
 
-  constructor(private pts: ReadonlyArray<readonly [number, number]>, reach = 16) {
+  private pts: ReadonlyArray<readonly [number, number]>;
+
+  constructor(pts: ReadonlyArray<readonly [number, number]>, reach = 16) {
+    this.pts = pts;
     this.grid = new SegmentGrid(pts.length - 1, (i) => [pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]], reach);
   }
 

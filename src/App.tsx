@@ -11,7 +11,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createHalinaInitialObjects, createInitialLayout, createKartObjects } from './data/initialLayout';
+import { areTrackKartsDue, createHalinaInitialObjects, createInitialLayout, createKartObjects, withTrackKarts } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -88,10 +88,11 @@ import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
-import { goToJail } from './police/jail';
+import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
+import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
 import type { RentRoom } from './rent/useRent';
 import { keepRent, withoutRent } from './rent/rentItems';
@@ -243,6 +244,7 @@ function loadSavedInitialState(): {
         }
         // Saved before there were go-karts
         if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
+        if (areTrackKartsDue('solo')) objs = withTrackKarts(objs);
         return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
       }
     }
@@ -252,11 +254,12 @@ function loadSavedInitialState(): {
   return { objects: createInitialLayout(), fromUrl: false };
 }
 
-/** Closing the walkthrough puts the player in the hall: no way home in the rent round */
+/** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
 function isPlannerShut(): boolean {
-  if (localPlayerPose.mode === 'plan' || !rentTravelBlock()) return false;
-  showCityNotice('W trakcie rundy planer działa tylko przy hali');
-  return true;
+  if (localPlayerPose.mode === 'plan') return false;
+  const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null);
+  if (why) showCityNotice(why);
+  return why !== null;
 }
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
@@ -1395,7 +1398,9 @@ export function App() {
         applySyncedLayout(result);
         if (hallAwayRef.current) {
           hallAwayRef.current = false;
-          editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
+          const kartsDue = areTrackKartsDue(loadRoomSession()?.roomCode ?? 'solo');
+          // An edit of ours like any other: the room gets it in a moment
+          editObjects((prev) => tidyAfterBreak(kartsDue ? withTrackKarts(prev) : prev));
         }
       },
       onRemoteLayoutEdit: (raw) => {
@@ -1937,6 +1942,7 @@ export function App() {
     seatedCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
+    isPlannerShut,
     onSwitchTo3d: switchTo3d,
     onSwitchToWalk: enterWalk,
     onOpen: clearSelection,
@@ -2302,6 +2308,7 @@ export function App() {
         />
         <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <HorseHud active={cameraMode === 'walkthrough' && !photoActive} />
         <StuntHud active={cameraMode === 'walkthrough' && !photoActive} />
         <GhostHud
           active={cameraMode === 'walkthrough' && !photoActive}

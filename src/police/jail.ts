@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { showCityNotice } from '../city/cityNotice';
 import { setLook } from '../travel/resume';
 import { requestTeleport } from '../travel/teleport';
-import { playJailDoor } from './arrest';
+import { isArrested, playJailDoor } from './arrest';
+import { getPoliceView } from './policeStore';
 import { cellPlace, CELLS, impoundPlaces, nearestPoliceStation, setShutCell, type PoliceStation } from './stations';
 
 /**
@@ -30,6 +31,12 @@ const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return 
 export const getJail = (): JailView => view;
 export const useJail = (): JailView => useSyncExternalStore(subscribe, getJail);
 export const isJailed = (): boolean => view.phase === 'ride' || view.phase === 'cell';
+
+/** Why the police will not let the player leave the streets (planner, workshop, fast travel), or null */
+export function policeBlock(): string | null {
+  if (getPoliceView().stars > 0) return 'Najpierw zgub policję';
+  return isArrested() || isJailed() ? 'Najpierw załatw sprawę z policją' : null;
+}
 
 let timer = 0;
 export function endJail(): void {

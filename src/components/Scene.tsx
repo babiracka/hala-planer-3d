@@ -1,6 +1,7 @@
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
+import { HorseRaces } from '../horses/HorseRaces';
 import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
@@ -182,6 +183,7 @@ import { deeper } from '../utils/carContact';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { GokartTrack } from './GokartTrack';
+import { KartTracks } from './KartTracks';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
@@ -206,7 +208,7 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
-import { resolveGokartBarriers } from '../utils/kartLine';
+import { resolveKartBarriers } from '../utils/kartTracks';
 import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
@@ -1060,7 +1062,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveGokartBarriers(probe, x, z, w, l);
+        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveKartBarriers(probe, x, z, w, l);
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -2082,7 +2084,7 @@ const WalkthroughController: React.FC<{
           (d) => {
             const mountains = isInMountains(d.x, d.z);
             if (!mountains && areaAt(d.x, d.z) !== POZNAN) {
-              const tyres = resolveGokartBarriers(d, stepX, stepZ, spec.width, spec.length);
+              const tyres = resolveKartBarriers(d, stepX, stepZ, spec.width, spec.length);
               stepX = d.x;
               stepZ = d.z;
               return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length) || tyres;
@@ -3022,6 +3024,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <GokartTrack />
+      <KartTracks />
       <PoznanWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
       <Mountains cameraMode={cameraMode} />
@@ -3034,6 +3037,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
+      <HorseRaces />
       <Speedway />
       <Bars />
       <Scrapyards />

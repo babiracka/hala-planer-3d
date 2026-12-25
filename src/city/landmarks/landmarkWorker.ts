@@ -5,9 +5,10 @@ import { centennial } from './centennial';
 import { holyCross, magdalena, piasek } from './churches';
 import { elizabeth } from './elizabeth';
 import { grunwaldzki } from './grunwaldzki';
-import { dominikanska, korona, koronaGarage, magnolia, magnoliaDeck, nfmPark, pasaz, pkpPark, wroclavia } from './malls';
 import { marketHall } from './marketHall';
 import { milenijny } from './milenijny';
+import { dominikanska, korona, koronaGarage, kartPitlane, magnolia, magnoliaDeck, nfmPark, pasaz, pkpPark, wroclavia } from './malls';
+import { kartBuforowa, kartLemans, kartTop1 } from './kartHallModel';
 import { mill } from './mill';
 import type { LandmarkId, Model, ModelReply, ModelRequest } from './model';
 import { nationalMuseum } from './nationalMuseum';
@@ -31,6 +32,7 @@ const MODELS: Record<LandmarkId, (far: boolean) => Model> = {
   sedesowce, university, renoma, nfm, elizabeth, krucza, inzynierska, karmelkowa,
   wroclavia, magnolia, pasaz, dominikanska, korona, magnoliaDeck, koronaGarage, nfmPark, pkpPark, mill, redzinski,
   magdalena, piasek, holyCross, waterTower, trzonolinowiec, marketHall, opera, nationalMuseum, panorama, milenijny,
+  kartLemans, kartTop1, kartBuforowa, kartPitlane,
 };
 
 self.onmessage = (e: MessageEvent<ModelRequest>) => {
