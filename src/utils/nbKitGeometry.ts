@@ -106,6 +106,26 @@ export function buildNbSkirts(k: Mesher, scan: BodyScan, m: BodyKitMount, varian
 
 /** Mud flaps behind the rear wheels, along the corner of the rear bumper */
 function buildFlaps(k: Mesher, scan: BodyScan, m: BodyKitMount, large: boolean, finish: number): void {
+  cornerPanels(k, scan, m, finish, {
+    length: large ? 0.4 : 0.22,
+    bottom: large ? 0.17 : 0.205,
+    top: (u) => (large ? mix(0.13, 0.035, smooth(u)) : mix(0.05, 0.022, u)),
+    out: large ? [0.035, 0.03, 0.016] : [0.022, 0.02, 0.012],
+  });
+}
+
+export interface CornerSpec {
+  /** From the arch along the bumper (m) */
+  length: number;
+  /** Height of the lower edge at the wheel */
+  bottom: number;
+  /** Upper edge above the bumper's lower edge, by u (0 = at the wheel) */
+  top: (u: number) => number;
+  out: readonly [number, number, number];
+}
+
+/** Add-ons behind the rear wheels, one on each corner of the factory bumper */
+export function cornerPanels(k: Mesher, scan: BodyScan, m: BodyKitMount, finish: number, spec: CornerSpec): void {
   const wheel = scan.wheels[1];
   if (!wheel) return;
   const radius = archEdge(scan, wheel, -1);
@@ -116,20 +136,19 @@ function buildFlaps(k: Mesher, scan: BodyScan, m: BodyKitMount, large: boolean, 
   const guide = new Guide(line);
   const s0 = guide.arcAtZ(z0);
   const shifted: Guide = Object.assign(Object.create(Guide.prototype) as Guide, guide, { s: guide.s.map((s) => s - s0) });
-  const length = large ? 0.4 : 0.22;
-  const yb = large ? 0.17 : 0.205;
-  const top = (u: number) => m.rear.y + (large ? mix(0.13, 0.035, smooth(u)) : mix(0.05, 0.022, u));
+  const { length, bottom: yb } = spec;
+  const top = (u: number) => m.rear.y + spec.top(u);
   const bottom = (u: number) => mix(yb, m.rear.y - 0.012, smooth((u - 0.12) / 0.88));
   for (const side of [1, -1] as const) {
     const panel = new Panel(k, {
       columns: BOARD,
       low: [[0, 0.3], [1, 0.3]],
       high: [[0, 0.75], [1, 0.75]],
-      out: () => (large ? [0.035, 0.03, 0.016] : [0.022, 0.02, 0.012]),
+      out: () => spec.out,
       depth: 0.03,
     }, {
       guide: shifted,
-      field: new SkinField(scan, shifted, -0.15, length + 0.05, yb, m.rear.y + 0.15, 40, 20, 1),
+      field: new SkinField(scan, shifted, -0.15, length + 0.05, yb, m.rear.y + Math.max(0.15, spec.top(0) + 0.01), 40, 20, 1),
       start: (y) => shifted.arcAtZ(wheel.cz - archReach(radius, wheel.cy, y)),
       end: () => length,
       length,

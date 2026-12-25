@@ -190,7 +190,7 @@ export const STOCK_TIRES: Partial<Record<ObjectKind, TireSize>> = {
   mazda_rx7_fc: { widthMm: 205, profile: 55, rimIn: 16 },
   nissan_300zx: { widthMm: 225, profile: 50, rimIn: 16 },
   mazda_929_hb: { widthMm: 185, profile: 70, rimIn: 14 },
-  lexus_is200: { widthMm: 215, profile: 45, rimIn: 17 },
+  lexus_is200: { widthMm: 245, profile: 25, rimIn: 19 },
   // The rear ones; the front is 205/50 R15
   honda_nsx: { widthMm: 225, profile: 50, rimIn: 16 },
   ...packTable((c) => c.tyre),
@@ -394,6 +394,8 @@ const TUPLE_KEYS: Array<keyof CarTuning> = [
   'intake',
   'blowOff',
   ...SETUP_KEYS,
+  'trim',
+  'trimFinish',
 ];
 /** Fields whose absence means something else than the factory value (see migrateSetup) are always written */
 const TUPLE_MIN = TUPLE_KEYS.indexOf('arbRear') + 1;

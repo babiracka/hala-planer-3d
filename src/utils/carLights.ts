@@ -137,12 +137,13 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.3, 0.405, 0.64, 0.735, -2.4, -1.9]],
     material: /^lamp_(white|red)$/,
   },
-  // Lit round elements behind clear lenses, the inner pair in the boot lid
+  // The inner pair of tail lamps sits in the boot lid, reversing lamps in the lower strip
   lexus_is200: {
-    head: [[0.36, 0.86, 0.53, 0.72, 1.68, 2.25]],
-    tail: [[0.33, 0.78, 0.72, 0.9, -2.3, -1.9]],
-    reverse: [[0.61, 0.72, 0.64, 0.73, -2.3, -1.9]],
-    material: /^(glass_headlight|lamp_red|lamp_white)$/,
+    head: [[0.389, 0.797, 0.45, 0.66, 1.75, 2.2]],
+    tail: [[0.25, 0.8, 0.568, 0.86, -2.2, -1.8]],
+    stop: [[-0.159, 0.159, 0.928, 0.97, -2.215, -2.163]],
+    reverse: [[0.48, 0.62, 0.59, 0.66, -2.2, -2.0]],
+    material: /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens)(_\d+)?$/,
   },
   honda_nsx: {
     headParts: ['popup_l', 'popup_r'],

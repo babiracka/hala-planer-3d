@@ -12,6 +12,8 @@ interface CarShape {
   low: number;
   /** Lowest point of each kit variant, from variant 1 up */
   kit?: Record<LowParts, readonly number[]>;
+  /** Lowest point of the variants made for this car, by their number */
+  shop?: Record<LowParts, Readonly<Record<number, number>>>;
   /** How far outside the factory tyre the flares end, per variant of `fenders`: [front, rear] */
   flare?: readonly (readonly [number, number])[];
 }
@@ -20,12 +22,14 @@ const SHAPES: Partial<Record<ObjectKind, CarShape>> = {
   mazda_mx5_nb: {
     low: 193,
     kit: { frontLip: [196, 184, 184, 121, 121, 130, 135], rearLip: [265, 228, 193, 235, 234, 235], sideSkirts: [180, 174, 174, 136, 136, 180, 150, 135], fenders: [220, 217] },
+    shop: { frontLip: { 13: 136, 14: 121, 15: 121, 16: 135, 17: 150, 22: 246 }, rearLip: { 11: 180, 12: 170 }, sideSkirts: { 13: 176, 14: 126, 15: 150, 16: 160, 17: 160 }, fenders: { 6: 211 } },
     flare: [[102, 82], [112, 92]],
   },
   mazda_mx5_na: { low: 122 },
   mazda_mx5_na_stock: {
     low: 136,
     kit: { frontLip: [186, 174, 174, 111, 111], rearLip: [224, 183, 148, 190, 189], sideSkirts: [150, 144, 144, 106, 106], fenders: [180, 175] },
+    shop: { frontLip: { 8: 111, 9: 125, 10: 125, 11: 111, 12: 111, 13: 136, 22: 236 }, rearLip: { 7: 190, 8: 190, 9: 190, 10: 200 }, sideSkirts: { 9: 106, 10: 125, 11: 120, 12: 146, 13: 146 }, fenders: { 3: 165, 4: 174, 5: 170 } },
     flare: [[86, 68], [96, 75]],
   },
   bmw_e46_coupe: {
@@ -86,9 +90,10 @@ const SHAPES: Partial<Record<ObjectKind, CarShape>> = {
     flare: [[66, 76], [76, 86]],
   },
   lexus_is200: {
-    low: 128,
-    kit: { frontLip: [186, 174, 174, 111, 111], rearLip: [212, 163, 128, 170, 169], sideSkirts: [160, 154, 154, 116, 116], fenders: [194, 188] },
-    flare: [[60, 66], [70, 76]],
+    low: 80,
+    kit: { frontLip: [116, 104, 104, 101, 101], rearLip: [165, 98, 63, 115, 114], sideSkirts: [80, 74, 74, 106, 106], fenders: [70, 60] },
+    shop: { frontLip: { 18: 115, 19: 160, 20: 101, 21: 101, 22: 166 }, rearLip: { 13: 115, 14: 115, 15: 150 }, sideSkirts: { 18: 120 }, fenders: { 7: 82, 8: 48 } },
+    flare: [[41, 50], [51, 60]],
   },
   honda_nsx: {
     low: 126,
@@ -105,7 +110,8 @@ export function bodyLowMm(kind: ObjectKind, t: BodyKitFields): number | null {
   if (!shape.kit) return low;
   for (const part of KIT_PARTS) {
     const v = fittedVariant(kind, part, t);
-    const own = v > 0 ? shape.kit[part.id as KitPartId & LowParts]?.[v - 1] : undefined;
+    const id = part.id as KitPartId & LowParts;
+    const own = v > 0 ? shape.shop?.[id]?.[v] ?? shape.kit[id]?.[v - 1] : undefined;
     if (own !== undefined) low = Math.min(low, own);
   }
   return low;
@@ -113,5 +119,12 @@ export function bodyLowMm(kind: ObjectKind, t: BodyKitFields): number | null {
 
 /** How far outside the factory tyre the fitted flares end (mm), null with factory fenders */
 export function flareEdgeMm(kind: ObjectKind, t: BodyKitFields, front: boolean): number | null {
-  return SHAPES[kind]?.flare?.[t.fenders - 1]?.[front ? 0 : 1] ?? null;
+  const flare = SHAPES[kind]?.flare;
+  const fenders = KIT_PARTS.find((p) => p.id === 'fenders')!;
+  const v = fittedVariant(kind, fenders, t);
+  const axle = front ? 0 : 1;
+  const swell = fenders.variants[v].swell;
+  if (!swell) return flare?.[v - 1]?.[axle] ?? null;
+  // The measured bolted flares stand out by 50 mm
+  return flare && swell[axle] > 0 ? flare[0][axle] - 50 + Math.round(swell[axle] * 1000) : null;
 }

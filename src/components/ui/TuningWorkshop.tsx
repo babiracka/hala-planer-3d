@@ -134,7 +134,7 @@ const CATEGORIES: Array<{ id: TuningCategory; label: string; sub: string; icon: 
 /** Universal body kit parts of each category, in menu order */
 const KIT_CATEGORIES: Partial<Record<TuningCategory, KitPartId[]>> = {
   lips: ['frontLip', 'rearLip', 'sideSkirts', 'fenders'],
-  aero: ['wing', 'spoiler', 'hoodScoop'],
+  aero: ['wing', 'spoiler', 'hoodScoop', 'trim'],
 };
 /** Tabs that only change the look: not for cars without kit mounts (the MX-5 NA comes with its own kit) */
 const LOOK_CATEGORIES: readonly TuningCategory[] = ['lips', 'aero', 'glass'];
@@ -314,8 +314,11 @@ function buildRows(cat: Exclude<TuningCategory, 'rims' | 'gearbox' | 'setups' | 
   if (kitParts) {
     return kitParts.flatMap((id): Row[] => {
       const part = KIT_PARTS.find((p) => p.id === id)!;
+      const values = kitVariantsFor(part, kind);
+      // Nothing for this car besides "none"
+      if (values.length < 2) return [];
       return [
-        { type: 'choice', key: id, label: part.label, options: kitVariantsFor(part, kind) },
+        { type: 'choice', key: id, label: part.label, options: values.map((v) => part.variants[v]), values },
         { type: 'choice', key: kitFinishKey(id), label: 'Wykończenie', options: KIT_FINISHES, hidden: (t) => !fittedVariant(kind, part, t) },
       ];
     });
@@ -569,12 +572,13 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
         showError(reason, row.key);
         return;
       }
+      const chosen = (row.type === 'choice' && row.values?.[clamped]) || clamped;
       const patch: Partial<CarTuning> =
-        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: (row.type === 'choice' && row.values?.[clamped]) || clamped };
+        row.type === 'toggle' ? { [row.key]: clamped === 1 } : { [row.key]: chosen };
       // Drift bumpers and overfenders come painted like the body; any finish can be picked later
       const part = KIT_PARTS.find((p) => p.id === row.key)?.id;
       const painted = (v: number) => (part === 'fenders' ? v > 0 : v >= DRIFT_VARIANT);
-      if (part && painted(clamped) && !painted(tuning[part])) patch[kitFinishKey(part)] = 2;
+      if (part && painted(chosen) && !painted(tuning[part])) patch[kitFinishKey(part)] = 2;
       // Something to look at right away; the owner types over it
       if (row.key === 'banner' && clamped === OWN_TEXT) patch.bannerText = cleanBannerText(car.label) || 'BOKIEM';
       onChange(patchTuning(car.tuning, patch, car.id));

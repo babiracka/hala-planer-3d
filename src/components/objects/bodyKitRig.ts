@@ -9,7 +9,7 @@ import { CarTuning, resolveTuning } from '../../utils/carTuning';
 import type { DamageAttachment } from './carDamageRig';
 
 /** Damageable panel each kit part is bolted to (KIT_PARTS order); the sills never come off */
-const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk', null];
+const CARRIERS: Array<DamagePartId | null> = ['frontBumper', 'rearBumper', null, 'hood', 'trunk', 'trunk', null, null];
 const REAR_SLOT = KIT_PARTS.findIndex((p) => p.id === 'rearLip');
 const CARRIER_INDEX = CARRIERS.map((id) => (id ? DAMAGE_PART_IDS.indexOf(id) : -1));
 

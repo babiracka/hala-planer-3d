@@ -1255,85 +1255,6 @@ const HB929: CockpitSpec = {
     doors(k, 0.745, 0.7, 0, '#3a2e27', '#a59c8c', true);
   },
 };
-/** Low saloon with a chronograph for a speedometer and a bare metal gear knob; the cabin is our own model (scripts/build-lexus-is200.mjs) */
-const IS200: CockpitSpec = {
-  eye: [0.36, 1.14, -0.24],
-  scale: [1, 1, 1],
-  wheel: {
-    pos: [0.36, 0.835, 0.27], tilt: 0.36, radius: 0.184, tube: 0.0175, rim: '#17181a',
-    spokes: [[8, 0.05, 0.04], [172, 0.05, 0.04], [-90, 0.05, 0.045]], spokeColor: '#222327',
-    hub: { w: 0.15, h: 0.13, r: 0.055, color: '#1c1d20' }, badgeR: 0.03,
-  },
-  dash: {
-    halfWidth: 0.775, faceFrom: 3, cowlBend: 0.14, faceBend: 0.05,
-    points: [
-      { z: 0.95, y: 0.93, color: BLACK },
-      { z: 0.78, y: 0.95, color: BLACK },
-      { z: 0.6, y: 0.94, color: BLACK },
-      { z: 0.545, y: 0.91, color: '#222327' },
-      { z: 0.53, y: 0.83, color: '#222327' },
-      { z: 0.525, y: 0.74, color: '#1b1c1f' },
-      { z: 0.54, y: 0.66, color: '#1b1c1f' },
-      { z: 0.62, y: 0.54, color: '#1b1c1f' },
-    ],
-  },
-  scuttle: { z: 1.07, y: 0.945, dz: 0.15, dy: 0.015 },
-  art: {
-    dial: { face: '#d5d9de', ink: '#15171a', accent: '#8d949c', red: '#d3261c' },
-    maxSpeed: 240, speedStep: 20, maxRpm: 8, redFrom: 6.6,
-    radio: { face: '#1a1b1e', lcd: '#1b0d05', text: '#ff9a3c', lines: ['CD  TRACK 07', 'FM 107.9'] },
-    climate: { face: '#1c1d20', ink: '#e8eaed' },
-    badge: 'lexus',
-  },
-  shell: {
-    // Only the simple dash, wheel and tunnel seen from outside
-    cut: [
-      [-0.76, 0.76, 0.54, 0.94, 0.4, 0.86],
-      [0.16, 0.56, 0.66, 1.07, 0.24, 0.6],
-      [-0.12, 0.12, 0.23, 0.52, -0.62, 0.67],
-    ],
-    doorMirror: [0.82, 1.1, 0.935, 1.1, 0.48, 0.66],
-    trim: /^interior/i,
-    beltY: 0.95, floorY: 0.27, liner: '#8d9095', door: '#26272b', doorInsert: '#34363b', carpet: '#141517',
-    seatX: 0.64, seat: '#1f2023', seatInsert: '#2f3136',
-  },
-  mirrors: {
-    center: { pos: [0.0, 1.265, 0.3], w: 0.22, h: 0.06, yaw: -0.3 },
-    left: { pos: [0.915, 1.0, 0.53], w: 0.165, h: 0.1, yaw: 0.3 },
-    right: { pos: [-0.915, 1.0, 0.56], w: 0.165, h: 0.1, yaw: -0.4 },
-    color: '#17181a',
-  },
-  needle: '#e0301c',
-  build: (k, dials, s) => {
-    footwell(k, s.dash, 0.265, -0.1, { w: 0.23, y: 0.53, color: '#1a1b1e' }, '#141517');
-    column(k, s.wheel, DARK);
-    // The chronograph: one large watch face with small gauges set into it, rev counter beside it
-    k.at([0.36, 0.89, 0.47], [0.32, 0, 0], () => {
-      k.slab(0.32, 0.15, 0.01, 0.06, [0, 0, 0.006], '#0c0d0f');
-      dials.dial('speed', 0.035, 0.002, 0.066, '#c9ced4');
-      dials.dial('rpm', -0.085, -0.008, 0.046, '#c9ced4');
-      k.at([0, 0, -0.0015], [0, 0, 0], () => {
-        dials.dial('auxA', 0.055, -0.03, 0.015, '#8d949c');
-        dials.dial('auxB', 0.015, -0.03, 0.015, '#8d949c');
-      });
-      k.hood(0.33, 0.14, 0.15, 0.015, BLACK);
-    });
-    // Upright stack: lidded box on top, vents, radio, three big round knobs
-    k.at([0, 0.82, 0.5], [0.14, 0, 0], () => {
-      k.slab(0.25, 0.28, 0.1, 0.02, [0, 0, 0.045], '#202125');
-      for (const x of [0.058, -0.058]) k.at([x, 0.095, -0.01], [0, 0, 0], () => k.slotVent(0.1, 0.055, '#17181a'));
-      k.at([0, 0, -0.008], [0, 0, 0], () => radioAndClimate(k, 0.215, 0.055, '#1a1b1e', '#c9ced4', 0.012, 0.024));
-    });
-    for (const x of [0.66, -0.66]) k.onDash(s.dash, x, 0.87, 0, () => k.at([0, 0, -0.008], [0, 0, 0], () => k.roundVent(0.036, '#aeb4bb')));
-    k.onDash(s.dash, -0.38, 0.71, 0, () => k.slab(0.38, 0.1, 0.008, 0.014, [0, 0, 0], '#25262a'));
-    // Drilled metal pedals and the famous metal ball of a gear knob
-    for (const [px, pw] of [[0.38, 0.05], [0.27, 0.07], [0.49, 0.06]]) k.slab(pw, 0.075, 0.006, 0.008, [px, 0.445, 0.67], '#b9bfc6', [0.5, 0, 0], true);
-    k.ring(0.052, 0.006, [0, 0.535, 0.24], '#b9bfc6');
-    k.at([0, 0.53, 0.24], [0, 0, 0], () => k.shifter(0.13, '#d2d7dc', true));
-    k.at([0.07, 0.54, 0.06], [0, 0, 0], () => k.handbrake(0.2, '#1a1b1e'));
-    doors(k, 0.79, 0.72, 0.1, '#1b1c1f', '#c3c8ce');
-  },
-};
 
 /** Low, airy cabin with the dash and seats of the mod itself; only the wheel, live dials and mirrors are ours */
 const NSX: CockpitSpec = {
@@ -1419,7 +1340,7 @@ const MAZDA_NA_STOCK: CockpitSpec = {
 };
 
 /** The car's own cabin and steering wheel, seen from where its driver sits. Only the live mirrors and dials are ours */
-function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm, dials: measured }: PackCar, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
+function ownCabin(kind: ConvertedCarKind | null, { mirror, livery, width, hp, rpm, dials: measured }: Pick<PackCar, 'mirror' | 'livery' | 'width' | 'hp' | 'rpm' | 'dials'>, [x, y, z, tilt]: [number, number, number, number]): CockpitSpec {
   const eye: Vec3 = [x, y + 0.27, z - 0.5];
   const box: CutBox = mirror ? [...mirror] : [width / 2 - 0.05, width / 2 + 0.3, y, y + 0.45, z + 0.1, z + 0.6];
   const glass = (side: 1 | -1, plane: MirrorPlane): MirrorPlane =>
@@ -1452,7 +1373,7 @@ function ownCabin(kind: ConvertedCarKind, { mirror, livery, width, hp, rpm, dial
     needle: '#ff4a2a',
     build: (k, dials, spec) => {
       mirrorHousings(k, spec);
-      const own = measured ?? PACK_DIALS[kind];
+      const own = measured ?? (kind && PACK_DIALS[kind]);
       if (!own) return;
       // The pack put a picture of an engine bay on the instruments of the A4
       if (kind === 'audi_a4_2019') k.at([0.363, 0.876, 0.604], [PACK_DIALS[kind]!.speed[3], 0, 0], () => k.slab(0.33, 0.125, 0.004, 0.02, [0, 0, 0], '#0b0c0f'));
@@ -1505,6 +1426,12 @@ const KART: CockpitSpec = {
   shell: { ...E46.shell, cut: [], doorMirror: [9, 9, 9, 9, 9, 9], trim: /^$/, drop: undefined, floorY: 0.06, beltY: 0.5 },
   build: () => {},
 };
+
+/** Right-hand drive, like the mod it was made from */
+const IS200 = ownCabin(null, {
+  mirror: [0.794, 0.968, 0.791, 0.978, 0.508, 0.696], livery: false, width: 1.767, hp: 155, rpm: 6800,
+  dials: { speed: [-0.352, 0.826, 0.663, 0, 0.027], rpm: [-0.297, 0.824, 0.67, 0.205, 0.027] },
+}, [-0.352, 0.807, 0.411, 0.338]);
 
 const SPECS: Partial<Record<ObjectKind, CockpitSpec>> = {
   mazda_mx5_nb: MAZDA,

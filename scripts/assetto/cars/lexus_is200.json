@@ -1,0 +1,22 @@
+{
+  "materials": {
+    "Material #278": "wnetrze",
+    "Material #260": "wnetrze",
+    "interior_plastic_rough": "wnetrze",
+    "interior_plastic_console": "wnetrze",
+    "backseat": "wnetrze",
+    "handnleather": "wnetrze",
+    "Interior_Plastic_2": "wnetrze",
+    "lcd_text": "wnetrze",
+    "gauge_emissive": "wnetrze"
+  },
+  "nodes": {
+    "bumpergrill*": "pomin",
+    "numpergrills": "pomin",
+    "lex_is300_03_lod0_body_race_kit_red*": "pomin",
+    "plate_loda*": "pomin"
+  },
+  "dane": {
+    "naped": "RWD"
+  }
+}

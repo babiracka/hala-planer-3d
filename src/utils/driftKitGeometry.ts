@@ -14,7 +14,7 @@ export const smooth = (t: number) => {
   const c = clamp01(t);
   return c * c * (3 - 2 * c);
 };
-const lerpLine = (line: ReadonlyArray<P2>, x: number): number => {
+export const lerpLine = (line: ReadonlyArray<P2>, x: number): number => {
   if (x <= line[0][0]) return line[0][1];
   for (let i = 1; i < line.length; i++) {
     const [a, b] = [line[i - 1], line[i]];
@@ -501,7 +501,7 @@ export function floor(k: Mesher, path: PathPoint[], depth: number): void {
   k.grid([edge, inner], [0, -1, 0]);
 }
 
-function splitter(k: Mesher, path: PathPoint[], out: number, finish: number): void {
+export function splitter(k: Mesher, path: PathPoint[], out: number, finish: number): void {
   const total = path[path.length - 1].s;
   k.use(finish === FINISH_PAINT ? FINISH_MATTE : finish);
   k.sweep(path, (s) => {
@@ -702,12 +702,27 @@ export function skirtPanels(k: Mesher, scan: BodyScan, m: BodyKitMount, spec: Sk
 // Overfenders
 // ---------------------------------------------------------------------------
 
+export interface FenderSpec {
+  bolted: boolean;
+  /** How far up the body they reach (m) */
+  width: number;
+  /** How far they stand out, [front, rear] (m); 0 = none on that axle */
+  swell: readonly [number, number];
+  /** Flat upright edge over the tyre instead of an even bulge */
+  square?: boolean;
+}
+
 export function buildFenders(k: Mesher, scan: BodyScan, m: BodyKitMount, variant: number, finish: number): void {
   const bolted = variant === 1;
-  const width = bolted ? 0.085 : 0.105;
   const swell = bolted ? 0.05 : 0.06;
-  for (const wheel of [scan.wheels[3], scan.wheels[1]]) {
-    if (!wheel) continue;
+  fenderArches(k, scan, m, finish, { bolted, width: bolted ? 0.085 : 0.105, swell: [swell, swell] });
+}
+
+export function fenderArches(k: Mesher, scan: BodyScan, m: BodyKitMount, finish: number, spec: FenderSpec): void {
+  const { bolted, width } = spec;
+  for (const [axle, wheel] of [scan.wheels[3], scan.wheels[1]].entries()) {
+    const swell = spec.swell[axle];
+    if (!wheel || swell <= 0) continue;
     const N = 40;
     const from = -Math.asin(clamp01((wheel.cy - m.sill.y - 0.03) / (wheel.ry * 1.1)));
     const angles = Array.from({ length: N + 1 }, (_, i) => mix(from, Math.PI - from, i / N));
@@ -736,6 +751,13 @@ export function buildFenders(k: Mesher, scan: BodyScan, m: BodyKitMount, variant
     };
     const inner = fill('inner');
     const outer = fill('outer');
+    const T = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.82, 0.92, 1];
+    // The body between the two edges: arches that swell themselves would otherwise come through
+    const under = T.map((t) => {
+      const d = mix(width, 0.012, t);
+      const row = angles.map((a, i) => scan.side(wheel.cy + Math.sin(a) * (radius[i] + d), wheel.cz + Math.cos(a) * (radius[i] + d), wheel.xMax - 0.2) ?? 0);
+      return row.map((_, i) => Math.max(row[Math.max(0, i - 1)], row[i], row[Math.min(N, i + 1)]));
+    });
     for (const side of [1, -1]) {
       const at = (i: number, d: number, x: number): V3 => [
         side * x,
@@ -748,9 +770,8 @@ export function buildFenders(k: Mesher, scan: BodyScan, m: BodyKitMount, variant
       const edge = (i: number) => outer[i] + 0.012;
       // Outer face: from the edge on the body, bulging to the lip over the tyre
       const face = (i: number, t: number): V3 =>
-        at(i, mix(width, 0.0, t), mix(edge(i), lip(i), bolted ? smooth(t * 1.15) : t ** 1.6));
+        at(i, mix(width, 0.0, t), Math.max(mix(edge(i), lip(i), spec.square ? smooth(t * 1.7) : bolted ? smooth(t * 1.15) : t ** 1.6), (under[T.indexOf(t)]?.[i] ?? 0) + 0.006));
       k.use(finish);
-      const T = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.82, 0.92, 1];
       k.grid(T.map((t) => all.map((i) => face(i, t))), [side, 0, 0]);
       k.radialSheet(all.map((i) => face(i, 0)), all.map((i) => at(i, width, outer[i] - 0.03)), [0, wheel.cy, wheel.cz], 1);
       k.radialSheet(all.map((i) => face(i, 1)), all.map((i) => at(i, 0.004, inner[i] - 0.05)), [0, wheel.cy, wheel.cz], -1);
