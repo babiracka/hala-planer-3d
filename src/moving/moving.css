@@ -51,7 +51,7 @@
 /* To the side, so that the straps on the trailer can be seen */
 .moving-pack, .moving-result {
   position: fixed;
-  left: max(20px, env(safe-area-inset-left));
+  left: max(12px, env(safe-area-inset-left));
   top: 50%;
   z-index: 88;
   box-sizing: border-box;
