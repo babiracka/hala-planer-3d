@@ -6,7 +6,7 @@ Powód, żeby jeździć po mieście i oglądać budynki, które i tak już w nim
 
 ## Jak działa
 
-1. Przy jednym z 24 zabytków Wrocławia, pieszo albo wolno jadąc autem, pojawia się przycisk „Zwiedzaj” (E).
+1. Przy jednym z 34 zabytków Wrocławia, pieszo albo wolno jadąc autem, pojawia się przycisk „Zwiedzaj” (E).
 2. Film trwa niecałe 8 s: zbliżenie, potem całość, nazwa i jedna ciekawostka. Można go pominąć. Auto w tym czasie stoi.
 3. Pierwsze zwiedzanie daje 500 zł. Kolejne są za darmo i nic nie płacą.
 4. Na mapie nieodkryty zabytek to „?”, a odkryty to miniatura prawdziwego modelu. Dotknięcie ustawia GPS.

@@ -12,7 +12,7 @@ import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES, ZWIERZYNIECKI, zwierzynieckiRect } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -276,6 +276,43 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       spans: [{ within: milenijnyRect(-25, 280, -14, 14), x: MILENIJNY.x, z: MILENIJNY.z, ux: MILENIJNY.ux, uz: MILENIJNY.uz, at: [-17, 272] }],
     },
   },
+  {
+    id: 'michal', x: -10053, z: 1820, tall: { from: 26, reach: 3200 },
+    site: { within: [-10028, 1804, -10038, 1796, -10046, 1787, -10055, 1781, -10062, 1788, -10076, 1792, -10076, 1820, -10069, 1840, -10073, 1848, -10066, 1857, -10038, 1857, -10031, 1850, -10036, 1822, -10028, 1815], closed: true },
+  },
+  {
+    id: 'wojciech', x: -8735, z: 2564, tall: { from: 24, reach: 2600 },
+    site: { within: [-8764, 2598, -8757, 2565, -8752, 2551, -8744, 2529, -8729, 2524, -8711, 2529, -8711, 2538, -8715, 2560, -8712, 2573, -8715, 2584, -8728, 2588, -8732, 2600, -8735, 2604], closed: true },
+  },
+  { id: 'wojewodzki', x: -8852, z: 1838, site: { within: [-8932, 1904, -8873, 1930, -8841, 1872, -8823, 1849, -8771, 1798, -8811, 1748, -8860, 1792, -8893, 1832], closed: true } },
+  {
+    // The canopies behind it stay
+    id: 'swiebodzki', x: -8500, z: 3960,
+    site: { within: [-8562, 3919, -8546, 3915, -8547, 3898, -8536, 3887, -8512, 3887, -8503, 3904, -8485, 3904, -8469, 3988, -8403, 3980, -8399, 4013, -8440, 4014, -8447, 4027, -8466, 4030.5, -8485, 4009, -8500, 3929, -8510, 3916.5, -8537.4, 3921.6, -8530, 3976, -8524, 3976, -8514.5, 4056.5, -8535, 4061, -8555, 3983], closed: true },
+  },
+  { id: 'nadodrze', x: -10505, z: 3131, site: { within: [-10487, 3084, -10506.5, 3080, -10527, 3180, -10518, 3182, -10503, 3177, -10487, 3127], closed: true } },
+  {
+    id: 'poczta', x: -8600, z: 2224, tall: { from: 26, reach: 2200 },
+    site: { within: [-8527, 2237, -8640, 2193, -8665, 2190, -8672, 2215, -8668, 2242, -8649, 2243, -8649, 2223, -8641, 2215, -8613, 2226, -8619, 2247, -8584, 2253, -8577, 2239, -8550, 2250, -8549, 2259, -8534, 2260], closed: true },
+  },
+  { id: 'grobla', x: -8266.8, z: 1249.6, tall: { from: 22, reach: 2000 }, site: { within: [-8245, 1237, -8279, 1228, -8289, 1262, -8255, 1271], closed: true } },
+  {
+    // Two towers; the canopies between them are those of the map
+    id: 'kredka', x: -9387, z: 617, tall: { from: 26, reach: 4000 },
+    site: { within: joined([[-9397, 612, -9405, 597.5, -9424, 597, -9436, 615, -9428, 630, -9408, 630], [-9339.5, 621, -9346, 608, -9365, 608, -9375, 623, -9368, 636, -9350, 636]]) },
+  },
+  {
+    // Its deck stays that of the map
+    id: 'zwierzyniecki', x: (ZWIERZYNIECKI.from[0] + ZWIERZYNIECKI.to[0]) / 2, z: (ZWIERZYNIECKI.from[1] + ZWIERZYNIECKI.to[1]) / 2,
+    site: {
+      within: zwierzynieckiRect(0, 58.6, -10, 10),
+      solid: [
+        ...[-1, 1].map((e) => ({ rings: [zwierzynieckiRect(0, 58.6, e * ZWIERZYNIECKI.side - 0.3, e * ZWIERZYNIECKI.side + 0.3)], y: ZWIERZYNIECKI.deck, height: 1.6 })),
+        ...[-2.2, 60.8].flatMap((s) => [-1, 1].map((e) => ({ rings: [zwierzynieckiRect(s - 1.3, s + 1.3, e * ZWIERZYNIECKI.obelisk - 1.3, e * ZWIERZYNIECKI.obelisk + 1.3)], y: ZWIERZYNIECKI.deck, height: 8 }))),
+      ],
+    },
+  },
+  { id: 'afrykarium', x: -8308, z: 28, site: { within: [-8300, -59, -8245, -33, -8268, 12, -8276, 32, -8217, 41, -8219, 59, -8286, 50, -8319, 116, -8371, 90], closed: true } },
 ];
 
 /** The old hall takes the eastern end of a long building; its model is HalinaHall.tsx, its walls are in turningPath.ts and geometry.ts */

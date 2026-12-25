@@ -251,8 +251,8 @@ export const CATHEDRAL_PORCH: Ring = points('-9290.9,2128.8 -9289.9,2132.4 -9287
 
 // --- Tumski Bridge: trusses between roadway and footways ---
 export const TUMSKI = { from: [-9340.3, 2366], to: [-9344.3, 2415.5], deck: -9.3, side: 2.5 } as const;
-/** In the steel along either side of the two bridges, where the map has a street lamp each */
-export const inTruss = (x: number, z: number): boolean => ([[TUMSKI, TUMSKI.side], [BRIDGE, BRIDGE.side - 0.3]] as const).some(([{ from: [ax, az], to: [bx, bz] }, side]) => {
+/** In the steel along either side of these bridges, where the map has a street lamp each */
+export const inTruss = (x: number, z: number): boolean => ([[TUMSKI, TUMSKI.side], [BRIDGE, BRIDGE.side - 0.3], [ZWIERZYNIECKI, ZWIERZYNIECKI.side]] as const).some(([{ from: [ax, az], to: [bx, bz] }, side]) => {
   const l = Math.hypot(bx - ax, bz - az);
   const s = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l;
   const t = ((x - ax) * (bz - az) - (z - az) * (bx - ax)) / l;
@@ -308,3 +308,13 @@ export const MILENIJNY = {
 } as const;
 export const milenijnyAt = (s: number, t: number): [number, number] => [MILENIJNY.x + MILENIJNY.ux * s + MILENIJNY.uz * t, MILENIJNY.z + MILENIJNY.uz * s - MILENIJNY.ux * t];
 export const milenijnyRect = (s0: number, s1: number, t0: number, t1: number): Ring => [...milenijnyAt(s0, t0), ...milenijnyAt(s1, t0), ...milenijnyAt(s1, t1), ...milenijnyAt(s0, t1)];
+
+// --- Zwierzyniecki Bridge: the roadway, trusses beside it, obelisks beyond the footways ---
+export const ZWIERZYNIECKI = { from: [-8699.9, 403.2], to: [-8716.3, 459.5], deck: -9.3, side: 7.4, obelisk: 11.4 } as const;
+/** Rectangle on it: along it and across */
+export const zwierzynieckiRect = (s0: number, s1: number, t0: number, t1: number): Ring => {
+  const { from: [ax, az], to: [bx, bz] } = ZWIERZYNIECKI;
+  const l = Math.hypot(bx - ax, bz - az);
+  const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+  return ([[s0, t0], [s1, t0], [s1, t1], [s0, t1]] as const).flatMap(([s, t]) => [ax + ux * s + uz * t, az + uz * s - ux * t]);
+};
