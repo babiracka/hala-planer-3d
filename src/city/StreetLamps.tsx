@@ -6,6 +6,7 @@ import { merged, painted } from '../traffic/trafficModels';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
+import { fadeNear } from '../utils/nightLight';
 import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
 import { cityHeightAt, cityKerbAt } from './cityWorld';
@@ -16,7 +17,7 @@ import { MILL, millLights } from './landmarks/millPlan';
 
 /**
  * Draws the street lamps around the player, instanced and without real lights: posts, glowing lamps, patches of
- * light on the ground close by, and a small halo all the way into the fog. By day only the posts are left.
+ * light on the ground (near the eye lampLight.ts takes over), and a small halo all the way into the fog. By day only the posts are left.
  */
 const MAX = 1200;
 const MAX_POOLS = 160;
@@ -72,7 +73,7 @@ function bulbGeometry(kind: number): THREE.BufferGeometry {
 function makeMeshes() {
   const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
   const pool = makeGradientTexture('pool');
-  const light = additive(pool, '#ffffff');
+  const light = fadeNear(additive(pool, '#ffffff'));
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const make = (g: THREE.BufferGeometry, m: THREE.Material, max: number, order = 0) => {
     const mesh = new THREE.InstancedMesh(g, m, max);

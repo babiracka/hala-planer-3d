@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HALL } from '../types';
+import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
 
 /**
  * Global patch of three.js' lit-material shaders (r169), applied once at import, before anything compiles.
@@ -10,8 +11,9 @@ import { HALL } from '../types';
  *    "studio" (ceiling + soft side panels): the hall is lit by its lamps, not by the sky.
  * 2. The sky's ambient light keeps its level but loses most of its tint inside the hall.
  * 3. Moving cloud shadows attenuate the directional light.
+ * 4. After dark the nearest street lamps and headlights light everything around them (nightLight.ts).
  *
- * The two shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
+ * The shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
  * are passed by reference by that clone, and the shadow texture clones to itself, so all materials read
  * the live values without per-material updates.
  */
@@ -87,6 +89,7 @@ function applyPatch(): void {
 
   chunks.lights_pars_begin =
     HALL_FN +
+    NIGHT_PARS +
     /* glsl */ `
 uniform vec4 cloudShadowParams;
 uniform sampler2D cloudShadowMap;
@@ -112,12 +115,14 @@ float skyCloudShadow( vec3 viewPosition ) {
     `vec3 skyFill = getLightProbeIrradiance( lightProbe, geometryNormal );
 		irradiance += mix( skyFill, dot( skyFill, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.0, 0.99, 0.97 ), 0.85 * skyHallMask( geometryPosition ) );`
   );
+  lights = replaceOnce(lights, '#if defined( RE_IndirectDiffuse )', `${NIGHT_LIGHTS}\n#if defined( RE_IndirectDiffuse )`);
   chunks.lights_fragment_begin = lights;
 
   for (const name of ['standard', 'physical', 'lambert', 'phong', 'toon'] as const) {
     const uniforms = THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>;
     uniforms.cloudShadowParams = { value: CLOUD_SHADOW_PARAMS };
     uniforms.cloudShadowMap = { value: CLOUD_SHADOW_TARGET.texture };
+    for (const [key, u] of Object.entries(NIGHT_UNIFORMS)) uniforms[key] = { value: u.value };
   }
 }
 

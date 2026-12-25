@@ -6,11 +6,14 @@ import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
 import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, trailerLights } from '../utils/carLights';
+import { updateLampLight, type LampLight } from '../city/lampLight';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isInPoznan } from '../utils/poznanTrack';
+import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS } from '../utils/nightLight';
+import { renderOrigin } from '../utils/renderOrigin';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { lampLost } from '../utils/carDamage';
 import { getSprungBody } from '../utils/sprungBody';
@@ -23,7 +26,7 @@ import { CarLightRig } from './objects/carLightRig';
  * cost fragment work all day long):
  * - yard wall lamps: emissive heads + additive light pools on the ground,
  * - cars that somebody drives: glowing lamps (objects/carLightRig.ts), headlight beams and a brake glow
- *   on the road. Brake and reverse lights work in daylight too, the rest only after dark.
+ *   on the road. The beams of the first few cars light everything ahead (utils/nightLight.ts). Brake and reverse lights work in daylight too, the rest only after dark.
  */
 
 const YARD_Y = -HALL_ELEVATION;
@@ -41,7 +44,15 @@ const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: n
   { head: [-15.55, 4.6, -40.0], pool: [-11.0, -40.0], r: 5.5 },
 ];
 
+/** The same lamps for the shaders. Hung a little off the wall, so that it gets some light too */
+const YARD_LIGHTS: LampLight[] = YARD_LAMPS.map(({ head: [x, y, z], r }) => ({
+  x: x - 0.9 * Math.sign(x + 11), y, z, height: y - YARD_Y, range: r * 2, rgb: [4.6, 3.0, 1.6],
+}));
+
 const MAX_CARS = 8;
+/** Headlights: how far they light things up (m), and how strongly */
+const BEAM_FAR = 60;
+const BEAM_POWER = 11;
 
 /** Headlight beam on the road (m) */
 const BEAM_LENGTH = 18;
@@ -107,6 +118,7 @@ const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _mid = new THREE.Vector3();
 const _flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
 
 /** How far a beam gets before the first wall (m). No walls outside the estate, only open road */
@@ -224,7 +236,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       return {
         poolTex,
         beamTex,
-        poolMat: additive(poolTex, '#ffc98a'),
+        poolMat: fadeNear(additive(poolTex, '#ffc98a')),
         headMat: new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false }),
         plane: new THREE.PlaneGeometry(1, 1),
         box: new THREE.BoxGeometry(0.22, 0.12, 0.42),
@@ -283,8 +295,10 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
     }, [objects, drivingCarId, carOccupants]);
 
     const lastLamps = useRef(-1);
-    useFrame(() => {
+    useFrame(({ camera }) => {
       const lamps = ENV.palette.lamps;
+      updateLampLight(camera, lamps, YARD_LIGHTS);
+      NIGHT_PARAMS[2] = 0;
       const on = lamps > 0.02;
       const pools = poolsRef.current;
       const heads = headsRef.current;
@@ -363,6 +377,11 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
         // On a trailer the car stands too high for its lamps to reach the road like this
         if (e[13] - getGroundY(e[12], e[14]) > 0.35) continue;
         litGate = gateOpen;
+        // One beam for both headlights in the shaders; cars beyond their number keep the painted one
+        const slot = NIGHT_PARAMS[2] < MAX_BEAMS ? NIGHT_PARAMS[2] : -1;
+        let power = 0;
+        let far = 0;
+        _mid.set(0, 0, 0);
         for (let i = 0; i < 2; i++) {
           const lamp = rig.headlights[i];
           const space = rig.headSpace[i];
@@ -380,7 +399,21 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           if (flash > 0.5) halos.add(_p.x + dx * 0.3, _p.y, _p.z + dz * 0.3);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
+          if (slot >= 0) {
+            power += k;
+            _mid.addScaledVector(_p, k);
+            far = Math.max(far, reach < BEAM_LENGTH ? reach + 1.5 : BEAM_FAR);
+            continue;
+          }
           beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isInPoznan(_p.x, _p.z) ? null : reachesPoint);
+        }
+        if (power > 0) {
+          _mid.divideScalar(power);
+          const n = Math.hypot(e[8], e[9], e[10]) || 1;
+          BEAM_POS.set([_mid.x - renderOrigin.x, _mid.y, _mid.z - renderOrigin.z, far], slot * 4);
+          BEAM_DIR.set([e[8] / n, e[9] / n, e[10] / n, power * BEAM_POWER], slot * 4);
+          BEAM_INSIDE[slot] = isPositionInsideHall(_mid.x, _mid.z) && !isNearHalina(_mid.x, _mid.z) ? 1 : 0;
+          NIGHT_PARAMS[2] = slot + 1;
         }
         if (flags && !(car.id === towId && trailerRig.current?.body)) {
           const back = car.length * 0.5 - 0.3;
