@@ -14,10 +14,11 @@ import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { barnLook } from '../../barn/look';
+import { CarInPieces } from '../../assembly/CarInPieces';
+import { isLidOff, missingEngine } from '../../assembly/state';
 import { WreckParts } from '../../barn/WreckParts';
-import { WRECK_ENGINE, EngineBay, NOTHING_MISSING } from '../../engineBay/EngineBay';
+import { EngineBay } from '../../engineBay/EngineBay';
 import { useHoodOpen } from '../../engineBay/hood';
-import { ENGINE_IN } from '../../barn/wreck';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
@@ -275,7 +276,8 @@ const SingleSceneObject: React.FC<{
               tuning={obj.tuning}
             />
             {obj.barn && <WreckParts kind={obj.kind} find={obj.barn} />}
-            <EngineBay car={obj} missing={obj.barn && obj.barn.step < ENGINE_IN ? WRECK_ENGINE : NOTHING_MISSING} hoodOpen={hoodOpen && !isDrivingThisCar} />
+            {obj.parts && <CarInPieces car={obj} />}
+            <EngineBay car={obj} missing={missingEngine(obj)} hoodOpen={(hoodOpen && !isDrivingThisCar) || isLidOff(obj)} />
             {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}

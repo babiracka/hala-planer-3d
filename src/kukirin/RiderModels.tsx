@@ -15,14 +15,14 @@ const GRID = 256;
 
 type V = [number, number, number];
 /** A limb from one point to another */
-function limb(color: string, r: number, a: V, b: V): THREE.BufferGeometry {
+export function limb(color: string, r: number, a: V, b: V): THREE.BufferGeometry {
   const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
   const way = to.clone().sub(from);
   const g = new THREE.CapsuleGeometry(r, way.length(), 3, 8);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()));
   return painted(g.translate(...from.add(to).multiplyScalar(0.5).toArray()), color);
 }
-const box = (color: string, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry =>
+export const box = (color: string, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry =>
   painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 
 const [SKIN, JEANS, SHOES, HAIR, BLACK] = ['#e3b08f', '#3d4a63', '#e8e8e8', '#4a3424', '#1c1e22'];

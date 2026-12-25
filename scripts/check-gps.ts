@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { MapLine } from '../src/utils/mapLayers';
 import { lonLatToHall } from '../src/city/geo';
 import { POZNAN_ACCESS, POZNAN_START } from '../src/utils/poznanTrack';
+import { RACE_TRACK_ACCESS, TOR_KRZYWA_FINISH_LINE } from '../src/utils/raceTrack';
 import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, readGuidance, setGpsGoal, setGpsRoads } from '../src/gps/navigation';
 
 const hall = { x: 12, z: 7.25, name: 'Hala' };
@@ -46,19 +47,35 @@ setGpsGoal(hall);
 const home = readGuidance(poznan, false, 9900)!;
 assert(home.distance > 180_000 && home.distance < 200_000, `back: ${home.distance}`);
 assert(home.path.some(near(middle(back))) && !home.path.some(near(middle(there))));
+// The same with Tor Krzywa and the A4, up to the finish line on its roundabout
+const a4 = JSON.parse(readFileSync('public/city/trasa-krzywa/gps.json', 'utf8')) as Record<'there' | 'back', number[]>;
+const motorway = [a4.there, a4.back].map((p) => Array.from({ length: p.length / 2 }, (_, i) => [p[i * 2], p[i * 2 + 1]] as const));
+setGpsRoads(lines, [there, back, ...motorway]);
+const line = TOR_KRZYWA_FINISH_LINE;
+const krzywa = { x: (line.x1 + line.x2) / 2, z: (line.z1 + line.z2) / 2, name: 'Tor Krzywa' };
+setGpsGoal(krzywa);
+const west = readGuidance(hall, false, 9950)!;
+assert(west.distance > 100_000 && west.distance < 120_000, `Krzywa: ${west.distance}`);
+assert(west.path.some(near(middle(motorway[0]))) && !west.path.some(near(middle(motorway[1]))) && west.path.some(near(RACE_TRACK_ACCESS[3])));
+setGpsGoal(hall);
+const east = readGuidance(krzywa, false, 9990)!;
+assert(east.distance > 100_000 && east.distance < 120_000 && east.path.some(near(middle(motorway[1]))), `Krzywa, back: ${east.distance}`);
 // With every street of the city: to the Market Square, turns and all
 const file = readFileSync('public/gps-city.bin');
-setGpsRoads([], [there, back], file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
+setGpsRoads([], [there, back, ...motorway], file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
 setGpsGoal({ x: rx, z: rz, name: 'Rynek' });
 const town = readGuidance({ ...hall, x: 5 }, false, 20_000)!;
 assert(town.distance > 9000 && town.distance < 14_000 && town.seconds > 500 && town.turns.length === 2, `Rynek: ${town.distance}`);
 setGpsGoal(poznan);
 assert(readGuidance(hall, false, 21_000)!.distance < 200_000);
+setGpsGoal(krzywa);
+assert(readGuidance(hall, false, 21_500)!.distance < 120_000);
 // Going the wrong way: turn round
 setGpsGoal(hall);
 const away = readGuidance({ x: 64.3, z: -88, fx: 0.13, fz: -0.99, speed: 15 }, false, 22_000)!;
 assert.equal(away.turns[0].kind, 'back');
 assert.notEqual(readGuidance({ x: 64.3, z: -84, fx: -0.13, fz: 0.99, speed: 15 }, false, 23_000)!.turns[0].kind, 'back');
+console.log(`Tor Krzywa: ${Math.round(west.distance / 1000)} km there, ${Math.round(east.distance / 1000)} km back`);
 console.log(`Tor Poznań: ${Math.round(out.distance / 1000)} km there, ${Math.round(home.distance / 1000)} km back`);
 clearGpsGoal();
 assert.equal(readGuidance(hall, true), null);

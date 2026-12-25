@@ -4,7 +4,7 @@ import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
-import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
+import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
 import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
 import { F_LAST } from './mountainRoad';
@@ -85,7 +85,7 @@ function registerRegion(area: WorldArea): void {
       mine.push(registerMapLayer({ id: `${id}-road`, features: { lines } }));
     }).catch(() => window.setTimeout(() => { if (undo === mine) road(); }, 15_000));
   };
-  const long = area === TRASA || area === TRASA_SOWIE;
+  const long = area === TRASA || area === TRASA_SOWIE || area === TRASA_KRZYWA;
   const layer = () => registerMapTileLayer({
     id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: long ? 6 : 12, keep: long ? 200 : undefined,
     load: (ix, iz) => { if (!undo) road(); return loadTile(ix, iz, dir); },
@@ -130,9 +130,9 @@ export function registerCityMap(): void {
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
   WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
-    Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE), loadStreets()]).then(([features, passes, poznan, sowie, streets]) => {
-      const trasa = [...poznan.lanes, ...sowie.lanes];
-      const more = [...passes, ...poznan.streets, ...sowie.streets];
+    Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE), loadTrasa(TRASA_KRZYWA), loadStreets()]).then(([features, passes, poznan, sowie, krzywa, streets]) => {
+      const trasa = [...poznan.lanes, ...sowie.lanes, ...krzywa.lanes];
+      const more = [...passes, ...poznan.streets, ...sowie.streets, ...krzywa.streets];
       registerMapLayer({ id: 'wroclaw-main', features });
       registerMapLayer({ id: 'trasa-main', features: { lines: trasa.map((pts): MapLine => ({ kind: 'road', width: 11, pts })) } });
       setClearRoutes(trasa);
