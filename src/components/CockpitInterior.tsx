@@ -7,6 +7,7 @@ import { BuiltInterior, CockpitSpec, MirrorPlane, NeedlePose, buildInterior, get
 import { createCockpitAtlas } from '../utils/cockpitTextures';
 import { useGraphics } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
+import { isSceneWarm } from './SceneWarmup';
 
 export interface MirrorRenderRig {
   centerRT: THREE.WebGLRenderTarget;
@@ -72,6 +73,7 @@ export function updateCockpitMirrors(
   cockpitGroup: THREE.Group | null,
   carGroup: THREE.Group | null
 ): void {
+  if (!isSceneWarm()) return;
   const slot = rig.frameCounter % 3;
   rig.frameCounter += 1;
 

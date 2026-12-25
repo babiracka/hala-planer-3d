@@ -89,6 +89,7 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { DevRenderProbe } from './DevRenderProbe';
+import { SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
@@ -2813,6 +2814,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <RenderOrigin />
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
       <DevRenderProbe />
+      <SceneWarmup />
       <SmartShadowUpdater
         objects={objects}
         gateOpen={gateOpen}

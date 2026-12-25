@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import '../utils/skyMaterialPatch';
@@ -160,8 +160,11 @@ export const SceneEnvironment: React.FC<SceneEnvironmentProps> = React.memo(({ r
   // they fail with framebuffer errors, so keep direct light only.
   const canBake = useMemo(() => hasFloatTargets(gl), [gl]);
   const contextEpoch = useContextEpoch(gl);
+  // The size is compiled into every material with reflections: it stays when the sky changes its tier, or
+  // all the cars' shaders would be built anew in the middle of the game
+  const [iblSize] = useState(SKY_TIERS[tier].iblSize);
   if (!canBake) return null;
-  const { iblSize, iblInterval } = SKY_TIERS[tier];
+  const { iblInterval } = SKY_TIERS[tier];
   return (
     <>
       <SkyReflection key={contextEpoch} size={iblSize} interval={iblInterval} />

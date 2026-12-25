@@ -139,6 +139,7 @@ import { CityHud } from './city/CityHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
+import { LoadingFade } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
@@ -1979,6 +1980,7 @@ export function App() {
       <main className="viewport-wrap">
         <CityHud />
         <ResumeFade on={resuming} />
+        <LoadingFade />
         {!isMobileDriving && (
           <div className="fps-badge" title="Płynność animacji (klatki na sekundę)">
             <span ref={fpsRef}>60 FPS</span>
