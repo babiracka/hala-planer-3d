@@ -40,7 +40,7 @@ interface SavedPlace extends LivePlace {
   map: string;
   room: string;
   view: DrivingCameraView;
-  cars: Array<Pick<SceneObject, 'id' | 'x' | 'z' | 'y' | 'rotationY' | 'trailer' | 'fuel'>>;
+  cars: Array<Pick<SceneObject, 'id' | 'x' | 'z' | 'y' | 'rotationY' | 'trailer' | 'fuel'> & { parts?: SceneObject['parts'] | null }>;
   /** The whole car we are in: it may never have been saved with the layout */
   own: SceneObject | null;
 }
@@ -95,7 +95,7 @@ export function savePlace(live: LivePlace, objects: SceneObject[], isCar: (o: Sc
     map: MAP,
     room: loadRoomSession()?.roomCode ?? getRoomCodeFromUrl() ?? '',
     view,
-    cars: cars.map(({ id, x, z, y, rotationY, trailer, fuel }) => ({ id, x, z, y, rotationY, trailer, fuel })),
+    cars: cars.map(({ id, x, z, y, rotationY, trailer, fuel, parts }) => ({ id, x, z, y, rotationY, trailer, fuel, parts: parts ?? null })),
     own: cars.find((o) => o.id === live.carId) ?? null,
   };
   try { sessionStorage.setItem(KEY, JSON.stringify(place)); } catch { /* full or private mode */ }
@@ -135,7 +135,7 @@ export function withSavedCars(objects: SceneObject[], place: ResumePlace): Scene
   return all.flatMap((o) => {
     const at = place.cars.find((c) => c.id === o.id);
     if (!at) return objects.includes(o) ? [o] : [];
-    const { x, z, y, rotationY, trailer, fuel } = at;
-    return sanitizeSceneObject({ ...o, x, z, y, rotationY, trailer: trailer ?? o.trailer, fuel: fuel ?? o.fuel }) ?? (objects.includes(o) ? [o] : []);
+    const { x, z, y, rotationY, trailer, fuel, parts } = at;
+    return sanitizeSceneObject({ ...o, x, z, y, rotationY, trailer: trailer ?? o.trailer, fuel: fuel ?? o.fuel, parts: parts === undefined ? o.parts : parts ?? undefined }) ?? (objects.includes(o) ? [o] : []);
   });
 }

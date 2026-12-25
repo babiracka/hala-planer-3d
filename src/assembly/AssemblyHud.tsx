@@ -1,0 +1,264 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { List, Wrench } from 'lucide-react';
+import { AimBar, type AimBarHandle } from '../barn/AimBar';
+import { ENGINE_IN, isWreck } from '../barn/wreck';
+import { isInRound, useChameleonView } from '../chameleon/round';
+import { showCityNotice } from '../city/cityNotice';
+import { pay } from '../economy/wallet';
+import { isOfferUp } from '../events/offerKey';
+import { CATALOG, type SceneObject } from '../types';
+import { getCarDamage, PartStatus, setCarDamageStatus } from '../utils/carDamage';
+import { INTERACT, useInteract } from '../utils/interact';
+import type { MapSources } from '../utils/mapMarkers';
+import { localPlayerPose } from '../utils/playerPresence';
+import { isUiModalOpen } from '../utils/uiModal';
+import { PANELS } from './anchors';
+import { onPartChange, tellHeld, tellPart } from './net';
+import { PART_INFO, partAt, type CarPart } from './partList';
+import { PartsPanel } from './PartsPanel';
+import { boltsOf, isOff, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
+import { getBench, noteDriven, samePart, setBench, useBench } from './store';
+import './assembly.css';
+
+/** A loose part shakes off only on the move (m/s) */
+const SHAKE_SPEED = 3;
+/** Per second, for a part held by no bolt at all */
+const SHAKE_OFF = 0.08;
+const upper = (s: string): string => s[0].toUpperCase() + s.slice(1);
+const cm = (v: number): number => Math.round(v * 100) / 100;
+
+interface Props {
+  active: boolean;
+  ready: () => boolean;
+  driving: SceneObject | null;
+  onFoot: boolean;
+  touch: boolean;
+  objects: SceneObject[];
+  /** Somebody else sits in it */
+  isUsed: (carId: string) => boolean;
+  getLiveCarPose: MapSources['getLiveCarPose'];
+  editObjects: (edit: (prev: SceneObject[]) => SceneObject[]) => SceneObject[];
+}
+
+/** Taking cars apart and putting them together: the spanner, the bolts, what is missing, and what falls off on the road */
+export const AssemblyHud: React.FC<Props> = (props) => {
+  const { touch, objects, editObjects } = props;
+  useChameleonView();
+  const active = props.active && props.onFoot && !isInRound();
+  const bench = useBench();
+  const { wrench, held, aim, job } = bench;
+  const [list, setList] = useState(false);
+  const bar = useRef<AimBarHandle>(null);
+  const live = useRef(props);
+  live.current = props;
+
+  const near = bench.carId ? objects.find((o) => o.id === bench.carId) : undefined;
+  const car = near && !props.isUsed(near.id) ? near : undefined;
+
+  /** In the layout here; what the others are told goes separately (net.ts) */
+  const put = useCallback((carId: string, part: CarPart, bolts: number, x: number, z: number): SceneObject | undefined => {
+    const before = editObjects((prev) => prev).find((o) => o.id === carId);
+    if (!before) return undefined;
+    const after = withPart(before, part, bolts, x, z);
+    if (after === before) return undefined;
+    editObjects((prev) => prev.map((o) => (o.id === carId ? after : o)));
+    const panels = PANELS[part];
+    if (panels && bolts >= 0 && isOff(before, part)) {
+      // Lost in a crash after it had come off: it is back on now
+      const status = getCarDamage(carId, before.kind).status.map((s, i) => (panels.includes(i) ? PartStatus.Attached : s));
+      setCarDamageStatus(carId, before.kind, status);
+    }
+    if (isWreck(before) && after.barn?.step === ENGINE_IN) showCityNotice('Silnik złożony! Maska wraca na miejsce');
+    return after;
+  }, [editObjects]);
+  const change = useCallback((carId: string, part: CarPart, bolts: number, x = 0, z = 0): void => {
+    const after = put(carId, part, bolts, cm(x), cm(z));
+    if (after) tellPart(after, part, bolts, cm(x), cm(z));
+  }, [put]);
+  useEffect(() => {
+    onPartChange((carId, part, bolts, x, z) => { if (live.current.ready()) put(carId, part, bolts, x, z); });
+    return () => onPartChange(() => {});
+  }, [put]);
+
+  const drop = useCallback((): void => {
+    const { held: had } = getBench();
+    if (!had) return;
+    const { x, z, fx, fz } = localPlayerPose;
+    const flat = Math.hypot(fx, fz) || 1;
+    change(had.carId, had.part, -1, x + (fx / flat) * 0.9, z + (fz / flat) * 0.9);
+    setBench({ held: null });
+    tellHeld(null, true);
+  }, [change]);
+  const take = useCallback((carId: string, part: CarPart): void => {
+    drop();
+    setBench({ held: { carId, part }, job: null });
+    tellHeld({ carId, part }, true);
+  }, [drop]);
+  const fit = (): void => {
+    if (!held || !car || held.carId !== car.id) return;
+    const why = whyNotFit(car, held.part);
+    if (why) return showCityNotice(why);
+    change(car.id, held.part, 0);
+    setBench({ held: null, job: { ...held, dir: 1 } });
+    tellHeld(null, true);
+  };
+  const turn = (part: CarPart, dir: 1 | -1): void => {
+    if (!car) return;
+    const why = dir < 0 ? whyNotTake(car, part) : null;
+    if (why) return showCityNotice(why);
+    drop();
+    setBench({ job: { carId: car.id, part, dir } });
+  };
+  /** One bolt of the job */
+  const bolt = (): void => {
+    if (!job || !car || car.id !== job.carId) return;
+    if (job.dir > 0 && !bar.current?.hit()) return;
+    const bolts = boltsOf(car, job.part) + job.dir;
+    if (bolts > 0) {
+      change(car.id, job.part, bolts);
+      if (bolts >= PART_INFO[job.part].bolts) setBench({ job: null });
+      return;
+    }
+    change(car.id, job.part, -1, localPlayerPose.x, localPlayerPose.z);
+    take(car.id, job.part);
+  };
+
+  // Put down by leaving, or taken over by somebody else
+  useEffect(() => {
+    if (active) return;
+    drop();
+    setBench({ wrench: false, job: null });
+    setList(false);
+  }, [active, drop]);
+  useEffect(() => {
+    if (job && (!car || car.id !== job.carId || isOff(car, job.part) || (job.dir < 0 && whyNotTake(car, job.part)))) setBench({ job: null });
+    if (held) {
+      const owner = objects.find((o) => o.id === held.carId);
+      if (!owner || !isOff(owner, held.part)) { setBench({ held: null }); tellHeld(null, true); }
+    }
+    if (list && !car) setList(false);
+  }, [job, held, car, objects, list]);
+  useEffect(() => {
+    if (!held) return;
+    const timer = window.setInterval(() => tellHeld(getBench().held), 500);
+    return () => window.clearInterval(timer);
+  }, [held]);
+
+  // The car we drive: what it lacks, and what shakes off
+  const drivenId = props.driving?.id;
+  const driven = drivenId ? objects.find((o) => o.id === drivenId) ?? null : null;
+  useEffect(() => { noteDriven(driven); return () => noteDriven(null); }, [driven]);
+  const shaky = driven?.parts?.some((e) => e[1] >= 0) ?? false;
+  useEffect(() => {
+    if (!drivenId || !shaky) return;
+    let last = live.current.getLiveCarPose(drivenId);
+    const timer = window.setInterval(() => {
+      const at = live.current.getLiveCarPose(drivenId);
+      const self = live.current.objects.find((o) => o.id === drivenId);
+      const speed = at && last ? Math.hypot(at.x - last.x, at.z - last.z) : 0;
+      last = at;
+      if (!at || !self?.parts || speed < SHAKE_SPEED) return;
+      for (const [n, bolts] of self.parts) {
+        const part = partAt(n);
+        if (bolts < 0 || !part || whyNotTake(self, part, true)) continue;
+        if (Math.random() > SHAKE_OFF * (1 - bolts / PART_INFO[part].bolts)) continue;
+        change(drivenId, part, -1, at.x, at.z);
+        showCityNotice(`Odpada: ${PART_INFO[part].name}! Śruby były luźne`);
+        return;
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [drivenId, shaky, change]);
+
+  let act: { text: string; run: () => void } | null = null;
+  if (active && props.ready()) {
+    if (job) act = { text: `${job.dir > 0 ? 'Dokręć' : 'Odkręć'} ${PART_INFO[job.part].what}`, run: bolt };
+    else if (held) act = aim && car && samePart(aim, held) && !whyNotFit(car, held.part) ? { text: `Załóż ${PART_INFO[held.part].what}`, run: fit } : null;
+    else if (aim?.floor) act = { text: `Podnieś ${PART_INFO[aim.part].what}`, run: () => take(aim.carId, aim.part) };
+    else if (aim && car && wrench && !isOff(car, aim.part)) {
+      const dir = stateOf(car, aim.part) ? 1 : -1;
+      act = { text: `${dir > 0 ? 'Dokręć' : 'Odkręć'} ${PART_INFO[aim.part].what}`, run: () => turn(aim.part, dir) };
+    }
+  }
+  const eActs = useInteract('assembly', job ? INTERACT.bolt : INTERACT.wrench, act && !list ? act.run : null);
+  const why = held ? (car && aim ? whyNotFit(car, held.part) : null) : car && aim && !aim.floor && !job && !stateOf(car, aim.part) ? whyNotTake(car, aim.part) : null;
+
+  const toggle = (): void => {
+    if (job) return setBench({ job: null });
+    if (held) return drop();
+    if (wrench) { setBench({ wrench: false }); setList(false); } else if (car) setBench({ wrench: true });
+  };
+  const keys = useRef({ toggle, list: () => {} });
+  keys.current = { toggle, list: () => { if (wrench && car) setList(true); } };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.code !== 'Digit8' && e.code !== 'Digit9') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      // An event that asks for an answer has these two keys first
+      if (isOfferUp()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      if (e.code === 'Digit8') keys.current.toggle();
+      else keys.current.list();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+
+  if (!active) return null;
+  const left = car?.parts && wrench ? workLeft(car) : null;
+  const click = (run: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); run(); };
+  if (!act && !wrench && !car) return null;
+  return (
+    <>
+      <div className="asm">
+        {left && (left.off || left.loose) && (
+          <p className="asm-left" role="status">
+            {left.off && <span><b>Brakuje:</b> {left.off}</span>}
+            {left.loose && <span className="loose"><b>Luźne:</b> {left.loose}</span>}
+          </p>
+        )}
+        {why && <p className="asm-why" role="status">{why}</p>}
+        {job && car && (
+          <div className="asm-job">
+            {job.dir > 0 ? <AimBar key={job.part} ref={bar} /> : (
+              <div className="barn-bar"><span style={{ left: 0, width: `${(1 - boltsOf(car, job.part) / PART_INFO[job.part].bolts) * 100}%` }} /></div>
+            )}
+            <small>{job.dir > 0 ? `Naciśnij, gdy wskaźnik jest na zielonym. Śruby ${boltsOf(car, job.part)}/${PART_INFO[job.part].bolts}` : `Naciskaj, aż puszczą wszystkie śruby. Zostało ${boltsOf(car, job.part)}`}</small>
+          </div>
+        )}
+        <div className="asm-row">
+          {act && (
+            <button type="button" className="asm-act" onClick={click(act.run)}>
+              {act.text}{!touch && eActs && <kbd>E</kbd>}
+            </button>
+          )}
+          {(wrench || car || held) && (
+            <button type="button" onClick={click(toggle)}>
+              <Wrench size={16} /> {job ? 'Przerwij' : held ? 'Odłóż część' : wrench ? 'Odłóż klucz' : 'Weź klucz'}{!touch && <kbd>8</kbd>}
+            </button>
+          )}
+          {wrench && car && (
+            <button type="button" onClick={click(() => setList(true))}><List size={16} /> Części{!touch && <kbd>9</kbd>}</button>
+          )}
+        </div>
+        {wrench && !act && !why && <small className="asm-tip">{car ? `${upper(CATALOG[car.kind].shortName)}: ${held ? `podejdź bliżej, żeby założyć ${PART_INFO[held.part].what}` : 'spójrz na część z bliska'}` : 'Podejdź do auta'}</small>}
+      </div>
+      {list && car && (
+        <PartsPanel
+          car={car}
+          held={held?.carId === car.id ? held.part : null}
+          fitted={bench.fitted}
+          onTurn={(part, dir) => { setList(false); turn(part, dir); }}
+          onTake={(part, price) => {
+            if (price && !pay(price, `Transport części: ${PART_INFO[part].name}`)) return showCityNotice('Za mało pieniędzy na transport części');
+            setList(false);
+            take(car.id, part);
+          }}
+          onFit={() => { setList(false); fit(); }}
+          onClose={() => setList(false)}
+        />
+      )}
+    </>
+  );
+};

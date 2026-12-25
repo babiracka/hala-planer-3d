@@ -14,6 +14,7 @@ import { cityGroundStamp, subscribeCityGround } from '../../city/cityWorld';
 import { computeCarRoadPose } from '../../utils/suspensionPhysics';
 import { CarModel } from './CarModel';
 import { barnLook } from '../../barn/look';
+import { CarInPieces } from '../../assembly/CarInPieces';
 import { WreckParts } from '../../barn/WreckParts';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
@@ -271,6 +272,7 @@ const SingleSceneObject: React.FC<{
               tuning={obj.tuning}
             />
             {obj.barn && <WreckParts kind={obj.kind} find={obj.barn} />}
+            {obj.parts && <CarInPieces car={obj} />}
             {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}

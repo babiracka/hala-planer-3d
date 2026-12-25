@@ -1,3 +1,4 @@
+import { drivenApart } from '../assembly/store';
 import { isDeadTrabant } from '../barn/trabant';
 import { carEngineSpec } from './noCat';
 import { CATALOG, type SceneObject } from '../types';
@@ -93,7 +94,7 @@ export function stepLocalDrivetrain(
     prepareEngine(st, car.kind, spec, car.tuning);
     clearShiftRequests();
     bindFuel(car);
-    if (!broken && !isTankEmpty()) startEngine(st);
+    if (!broken && !isTankEmpty() && !drivenApart.engine) startEngine(st);
     // Ready to go: just press the gas
     if (manualChosen) st.gear = 1;
   } else if (boundTuning !== car.tuning) {
@@ -140,7 +141,7 @@ export function stepLocalDrivetrain(
   stepEngine(st, spec, input, dt);
   if (!broken) {
     burnFuel(car, st, spec, massOf(car), ds.vFwd, ds.isDrifting || input.driveSlip > 0.35, dt);
-    if (isTankEmpty()) stopEngine(st);
+    if (isTankEmpty() || drivenApart.engine) stopEngine(st);
     // Refuelled, or the host has switched the consumption off
     else if (st.mode === 'off') startEngine(st);
   }
@@ -151,10 +152,10 @@ export function stepLocalDrivetrain(
   localDrive.force = st.driveForce;
   localDrive.traction = st.traction;
   localDrive.engineBrake = st.engineBrake;
-  localDrive.dead = missing || (!broken && st.mode === 'off');
+  localDrive.dead = missing || drivenApart.wheel || (!broken && st.mode === 'off');
   if (localDrive.dead) {
     localDrive.force = localDrive.traction = 0;
     // Rolls on as if out of gear
-    localDrive.engineBrake = 0.15;
+    localDrive.engineBrake = drivenApart.wheel ? 3 : 0.15; // or slides to a stop on the bare hub
   }
 }
