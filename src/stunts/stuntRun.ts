@@ -2,6 +2,7 @@ import { cityHeightAt, isCityWater, isClosedCity } from '../city/cityWorld';
 import { flight } from '../city/level';
 import { JUMP_STAR, starPrize } from '../economy/rewards';
 import { earn, isEconomyOn } from '../economy/wallet';
+import { leagueResult } from '../league/league';
 import { isPoliceRacing } from '../police/police';
 import { getZoneView } from '../speedzone/zoneStore';
 import { isInTandem } from '../tandem/tandemStore';
@@ -64,6 +65,7 @@ function end(jump: StuntJump, car: Car, name: string): void {
   const stars = why ? 0 : starsOf(jump, metres);
   let prize = 0;
   if (!why) {
+    leagueResult(`jump:${jump.id}`, metres);
     jumpRecords.add(jump.id, { name: 'Ty', kmh: metres, car: name, me: true });
     if (isEconomyOn()) prize = starPrize(JUMP_STAR, starsOf(jump, before), stars);
     if (prize) earn(prize, `Skok: ${jump.name}`);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { isOnSite } from '../city/bounds';
 import { useFrame, useThree } from '@react-three/fiber';
+import { useIsChampion } from '../league/league';
 import type { CameraMode } from '../types';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
@@ -110,6 +111,7 @@ const RemotePlayerAvatar: React.FC<{
   color: string;
   speaking: boolean;
 }> = ({ player, color, speaking }) => {
+  const champion = useIsChampion(player.nickname);
   const rig = useRef<AvatarRig>(null);
   const label = useRef<THREE.Group>(null);
   const anim = useMemo(() => createAvatarAnimState(), []);
@@ -238,7 +240,7 @@ const RemotePlayerAvatar: React.FC<{
           position={[0, 2.12, 0]}
           text={player.nickname}
           subtext={speaking ? 'mówi' : undefined}
-          variant={speaking ? 'object-selected' : 'object'}
+          variant={speaking ? 'object-selected' : champion ? 'champion' : 'object'}
           height={0.34}
         />
       </group>

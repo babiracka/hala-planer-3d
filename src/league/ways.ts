@@ -1,0 +1,31 @@
+import { GOKART_AREA, isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
+import type { WorldArea } from '../city/bounds';
+import type { GpsGoal } from '../gps/navigation';
+import { KART_GOALS, krzywaGoal, lead, noTrip, type PhoneContext } from '../phone/modes';
+import { zoneGoal } from '../speedzone/MapZones';
+import { jumpGoal } from '../stunts/MapJumps';
+import { requestTripTo } from '../travel/regionTrip';
+import { splitId } from './rules';
+
+export interface Way { button: string; blocked: string | null; run: () => void }
+
+const drive = (goal: GpsGoal): Way => ({ button: 'Prowadź', blocked: null, run: () => lead(goal) });
+/** To another region first; `there`: what to do once we are in it */
+const trip = (area: WorldArea, c: PhoneContext, there: Way): Way =>
+  (isInArea(area, c.x, c.z) ? there : { button: 'Jedź', blocked: noTrip(c), run: () => requestTripTo(area) });
+
+/** What the button of a challenge does; null = this game does not know the place */
+export function wayTo(id: string, c: PhoneContext): Way | null {
+  const { kind, key } = splitId(id);
+  switch (kind) {
+    case 'lap': return key === 'krzywa' ? trip(KRZYWA, c, drive(krzywaGoal())) : trip(POZNAN, c, drive({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }));
+    case 'kart': {
+      const goal = KART_GOALS.find((g) => g.id === key);
+      return goal ? (key === 'gokart' ? trip(GOKART_AREA, c, drive(goal)) : drive(goal)) : null;
+    }
+    case 'jump': return drive(jumpGoal(Number(key)));
+    case 'zone': return drive(zoneGoal(Number(key)));
+    case 'stage': return trip(SOWIE, c, { button: 'Wybierz odcinek', blocked: null, run: c.planRace });
+    default: return null;
+  }
+}

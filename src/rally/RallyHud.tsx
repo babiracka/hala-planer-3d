@@ -9,6 +9,8 @@ import { formatLapTime } from '../utils/trackTimer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { NoteIcon } from './NoteIcon';
 import { callFrom, LINKED, roundGap, type Note } from './notes';
+import { stageChallenge } from '../league/challenges';
+import { leagueResult } from '../league/league';
 import { getRecord, saveRecord, type StageRecord } from './records';
 import { placeOnStage, recover, stageRoadOf } from './stageRoad';
 import { Service } from './Service';
@@ -45,6 +47,8 @@ function useNewRecord(state: RaceState | null, me: RaceDriver | undefined, local
   useEffect(() => {
     if (!state || !me || (me.peerId !== localId && me.coDriver?.peerId !== localId) || me.status !== 'finished' || (state.route.legs && state.phase !== 'finished') || saved.current === state.id) return;
     saved.current = state.id;
+    const challenge = me.peerId === localId ? stageChallenge(state.route) : null;
+    if (challenge) leagueResult(challenge, totalMs(me));
     if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : state.route.legs ? 'rajdu' : 'odcinka'}: ${formatLapTime(totalMs(me))}`);
   }, [state, me, localId]);
 }

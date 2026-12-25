@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, UserPlus, Wallet, X,
+  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, Trophy, UserPlus, Wallet, X,
 } from 'lucide-react';
 import type { RoundCar } from '../chameleon/types';
 import { lotGoal } from '../dealer/lot';
@@ -9,6 +9,8 @@ import { useWallet } from '../economy/wallet';
 import { nearestFence } from '../economy/theft';
 import { openWallet } from '../economy/walletPanel';
 import { stationGoal } from '../fuel/stations';
+import { useIsChampion, watchLeague } from '../league/league';
+import { LeagueScreen } from '../league/LeagueScreen';
 import { EXAM_START } from '../licence/route';
 import { enterPhoto } from '../photo/photoState';
 import type { RaceStore } from '../race/RaceStore';
@@ -63,6 +65,7 @@ export const Phone: React.FC<Props> = (props) => {
   live.current = props;
 
   const world = (): World => ({ x: localPlayerPose.x, z: localPlayerPose.z, driving: live.current.driving, objects: live.current.objects });
+  useEffect(watchLeague, []);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!active) return;
@@ -135,7 +138,7 @@ export const Phone: React.FC<Props> = (props) => {
   );
 };
 
-const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', contacts: 'Kontakty' };
+const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', league: 'Liga tygodnia', contacts: 'Kontakty' };
 
 const Handset: React.FC<Props & { world: () => World }> = (props) => {
   const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom } = props;
@@ -174,12 +177,14 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
           <h2>{SCREENS[screen]}</h2>
           {screen === 'chat' ? <Chat {...props} onWriting={setWriting} onRoom={() => go(onRoom)} />
             : screen === 'todo' ? <Todo context={context} go={go} />
-              : <Contacts {...props} context={context} go={go} />}
+              : screen === 'league' ? <LeagueScreen context={context} go={go} />
+                : <Contacts {...props} context={context} go={go} />}
         </section>
       </div>
       <nav className="phone-keys" aria-label="Klawisze telefonu">
         {key('Czat', MessageSquare, 'chat')}
         {key('Co robić', Compass, 'todo')}
+        {key('Liga', Trophy, 'league')}
         {key('Kontakty', Contact, 'contacts')}
         {key('Mapa', MapIcon, onMap)}
         {key('Portfel', Wallet, openWallet, wallet.on ? '' : 'Pieniądze są wyłączone')}
@@ -199,6 +204,10 @@ const Clock: React.FC = () => {
 };
 
 // --- Chat: the room and the people of the game in one thread ----------------------------------------
+
+const ChatNick: React.FC<{ nick: string; color?: string }> = ({ nick, color }) => (
+  <strong className={useIsChampion(nick) ? 'champion' : ''} style={color ? { color: `color-mix(in srgb, ${color} 55%, #fff)` } : undefined}>{nick}</strong>
+);
 
 const Chat: React.FC<Props & { onWriting: (on: boolean) => void }> = ({ inRoom, chatPeerId, onSend, onRoom, onWriting }) => {
   const room = useSyncExternalStore(subscribeChat, getChatMessages);
@@ -226,7 +235,7 @@ const Chat: React.FC<Props & { onWriting: (on: boolean) => void }> = ({ inRoom, 
         {!lines.length && <p className="phone-empty">Na razie cisza. Zenek i Bogdan odzywają się, kiedy mają sprawę.</p>}
         {lines.map(({ key, room: r, local: l }) => (r ? (
           <p key={key} className={r.peerId === null ? 'notice' : r.peerId === chatPeerId ? 'mine' : ''}>
-            {r.peerId !== chatPeerId && <strong style={r.color ? { color: `color-mix(in srgb, ${r.color} 55%, #fff)` } : undefined}>{r.nickname}</strong>} {r.text}
+            {r.peerId !== chatPeerId && <ChatNick nick={r.nickname} color={r.color} />} {r.text}
           </p>
         ) : l && (
           <React.Fragment key={key}>

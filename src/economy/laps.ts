@@ -1,4 +1,5 @@
 import { isPoliceRacing } from '../police/police';
+import { leagueResult } from '../league/league';
 import { isInTandem } from '../tandem/tandemStore';
 import { getKartTimer, KART_COURSES, subscribeKartTimer } from '../utils/kartTimer';
 import { getPoznanTimer, subscribePoznanTimer } from '../utils/poznanTimer';
@@ -42,11 +43,19 @@ const beats = (ms: number, before: number | null): boolean => before !== null &&
 
 export function watchLaps(): () => void {
   const stops = [
-    watch(subscribeTrackTimer, getTrackTimerSnapshot, (ms) => payLap('Tor Krzywa', KRZYWA_LAP_LENGTH, beatsKrzywa(ms))),
-    watch(subscribePoznanTimer, getPoznanTimer, (ms, before) => payLap('Tor Poznań', POZNAN_LAP_LENGTH, beats(ms, before))),
+    watch(subscribeTrackTimer, getTrackTimerSnapshot, (ms) => {
+      leagueResult('lap:krzywa', ms);
+      payLap('Tor Krzywa', KRZYWA_LAP_LENGTH, beatsKrzywa(ms));
+    }),
+    watch(subscribePoznanTimer, getPoznanTimer, (ms, before) => {
+      leagueResult('lap:poznan', ms);
+      payLap('Tor Poznań', POZNAN_LAP_LENGTH, beats(ms, before));
+    }),
     watch(subscribeKartTimer, getKartTimer, (ms, before) => {
       const { track } = getKartTimer();
-      if (track) payLap(KART_COURSES[track].name, KART_COURSES[track].lap.length, beats(ms, before));
+      if (!track) return;
+      leagueResult(`kart:${track}`, ms);
+      payLap(KART_COURSES[track].name, KART_COURSES[track].lap.length, beats(ms, before));
     }),
   ];
   return () => stops.forEach((stop) => stop());
