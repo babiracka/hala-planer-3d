@@ -12,13 +12,12 @@ import {
   drawCar,
   drawNorth,
   drawPlace,
-  OTHER_PLAYER_COLOR,
   readMapCars,
   readMapPlayer,
   readMapPlayers,
   type MapSources,
 } from '../../../utils/mapMarkers';
-import { drawMapGround, MAP_AREA_COLORS, MAP_COLORS, MAP_LINE_COLORS, mapE, mapS, trimMapTiles } from '../../../utils/mapRaster';
+import { drawMapGround, MAP_COLORS, mapE, mapS, trimMapTiles } from '../../../utils/mapRaster';
 import { resetMobileDriveInput } from '../../../utils/mobileControls';
 import { acquireUiModal } from '../../../utils/uiModal';
 
@@ -38,12 +37,14 @@ import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
 import type { Radar } from '../../../police/radars';
 import { drawJumps, forgetJumps, jumpGoal, jumpNear, jumpView, MapJumps } from '../../../stunts/MapJumps';
-import { drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
+import { drawZoneLines, drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
 import { MapEvents } from '../../../events/MapEvents';
 import { MapMeets } from '../../../meet/MapMeets';
-import { drawStops, MapStops, stopNear } from '../../../travel/MapStops';
+import { drawStops, forgetStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
+import { MapIndex, type MapIndexControl } from './MapIndex';
+import { drawFocus, focusNear, forgetFocus, placeGoal, type MapFocus } from './indexPlaces';
 
 const REFRESH_MS = 32;
 /** Pixels per metre */
@@ -54,19 +55,6 @@ const START_ZOOM = 2.2;
 const CAR_ZOOM = 0.7;
 const TILES_KEPT_OPEN = 420;
 const TILES_KEPT_CLOSED = 100;
-
-const LEGEND: Array<{ color: string; label: string; round?: boolean }> = [
-  { color: MAP_LINE_COLORS.road, label: 'Droga' },
-  { color: MAP_LINE_COLORS.track, label: 'Tor wyścigowy' },
-  { color: MAP_COLORS.home, label: 'Nasza hala' },
-  { color: MAP_COLORS.building, label: 'Budynek' },
-  { color: MAP_COLORS.special, label: 'Obiekt specjalny' },
-  { color: MAP_AREA_COLORS.grass, label: 'Zieleń' },
-];
-
-function navigateTo(p: MapPlace) {
-  setGpsGoal({ ...p, radius: p.id === 'tor-krzywa' ? 40 : p.id === 'hall' ? 18 : 12 });
-}
 
 interface WorldMapProps {
   raceRoom: RaceRoom | null;
@@ -87,6 +75,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
     view.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, 0.75 * Math.min(w / (z1 - z0 + 1), h / (x1 - x0 + 1))));
   };
   const race = useRef<MapRace | null>(null);
+  const index = useRef<MapIndexControl | null>(null);
   /** Opened from the list of stops, to pick where to travel */
   const [travelling] = useState(() => getTravel().picking);
   const [stop, setStop] = useState<Stop | null>(null);
@@ -111,6 +100,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   const centerOnPlayer = () => {
     const me = readMapPlayer(sources.current) ?? places[0];
     if (me) Object.assign(view.current, { e: mapE(me.z), s: mapS(me.x) });
+  };
+
+  const closeCards = () => {
+    setStop(null); setRadar(null); setZone(null); setJump(null); setStage(null); setMeets(false); setEvents(false);
   };
 
   /** Zooms keeping the point under (x, y) in place (CSS px from the canvas centre) */
@@ -147,6 +140,14 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         }
       } else if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.5);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.5);
+      else if (index.current && !race.current) {
+        const { toggle, step, stepCategory, navigate } = index.current;
+        const act = {
+          KeyL: toggle, KeyG: navigate, ArrowLeft: () => step(-1), ArrowRight: () => step(1),
+          ArrowUp: () => stepCategory(-1), ArrowDown: () => stepCategory(1),
+        }[e.code];
+        if (act) { e.preventDefault(); act(); }
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
@@ -209,6 +210,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           // One meaning per tap: a gate of the race being laid out, a stop, or else a GPS pin
           if (race.current?.add) {
             race.current.add(point);
+          } else if (!race.current && index.current?.focus) {
+            const item = focusNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            if (item) index.current.select(item);
+            else setGpsGoal({ ...point, name: 'Pinezka' });
           } else {
             const off = (p: MapPlace) => Math.hypot(point.x - p.x, point.z - p.z) * zoom;
             const place = travelling ? undefined : places.find((p) => off(p) <= 12);
@@ -223,7 +228,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const pump = near || place || camera || check !== null ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             const yard = near || place || camera || check !== null || pump ? null : scrapyardNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !camera && check === null && !travelling && !race.current) {
-              if (place) navigateTo(place);
+              if (place) setGpsGoal(placeGoal(place));
               else if (pump) setGpsGoal(stationGoal(pump));
               else if (yard) setGpsGoal(scrapyardGoal(yard));
               else setGpsGoal({ ...point, name: 'Pinezka' });
@@ -251,7 +256,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       raf = requestAnimationFrame(loop);
       if (now - last < REFRESH_MS) return;
       last = now;
-      drawWorldMap(canvas, view.current, sources.current, race.current, gpsDistance.current, drawnStage.current);
+      drawWorldMap(canvas, view.current, sources.current, race.current, gpsDistance.current, drawnStage.current, index.current?.focus ?? null);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -271,7 +276,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
         center={center} fit={fit} editRace={editRace} />}
 
-      <nav className="world-map-places" aria-label="Miejsca">
+      <nav className="world-map-places" aria-label="Miejsca" onClick={() => index.current?.clear()}>
         {!travelling && !editRace && (
           <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setStage(null); setMeets(false); setEvents((on) => !on); }}>Wydarzenia</button>
         )}
@@ -279,9 +284,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setStage(null); setEvents(false); setMeets((on) => !on); }}>Czwartkowy spot</button>
         )}
         {places.map((p) => (
-          <button key={p.id} type="button" onClick={() => {
+          <button key={p.id} type="button" className="world-map-place" onClick={() => {
             center(p);
-            if (!race.current && !travelling) navigateTo(p);
+            if (!race.current && !travelling) setGpsGoal(placeGoal(p));
           }}>
             {p.name}
           </button>
@@ -307,6 +312,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       <button type="button" className="world-map-btn world-map-close" onClick={onClose} title="Zamknij mapę (M lub Esc)" aria-label="Zamknij mapę">
         <X size={20} />
       </button>
+      {!travelling && <MapIndex control={index} sources={sources} from={() => readMapPlayer(sources.current)} onPick={closeCards}
+        show={(p, far) => {
+          center(p);
+          if (far) view.current.zoom = Math.max(0.12, Math.min(0.4, view.current.zoom));
+        }} />}
       <FogPanel canvas={canvasRef} view={view} />
       <div className="world-map-cards">
         <MapStops stop={stop} localPeerId={sources.current.localPeerId} picking={travelling} onClose={onClose}
@@ -349,34 +359,14 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       </div>
 
       <div className="world-map-legend">
-        <ul>
-          <li><LegendIcon draw={(c) => drawArrow(c, 9, 9, 8, 0)} />Ty</li>
-          <li><LegendIcon draw={(c) => drawArrow(c, 9, 9, 8, 0, OTHER_PLAYER_COLOR)} />Inny gracz</li>
-          <li><LegendIcon draw={(c) => drawCar(c, 9, 9, 15, 0, '#ef4444')} />Auto</li>
-          {LEGEND.map((l) => (
-            <li key={l.label}><i style={{ background: l.color }} />{l.label}</li>
-          ))}
-        </ul>
-        <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • przeciągnij, aby przesunąć • kółko: zoom</p>
+        <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • <kbd>↑</kbd> <kbd>↓</kbd> rodzaj miejsca • <kbd>←</kbd> <kbd>→</kbd> kolejne miejsce • <kbd>G</kbd> prowadź</p>
         <p className="world-map-keys">© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025</p>
       </div>
     </div>
   );
 };
 
-const LegendIcon: React.FC<{ draw: (ctx: CanvasRenderingContext2D) => void }> = ({ draw }) => {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = ref.current?.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
-    ctx.clearRect(0, 0, 18, 18);
-    draw(ctx);
-  }, []);
-  return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
-};
-
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: RallyStage | 'all' | null): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: RallyStage | 'all' | null, picked: MapFocus | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -437,7 +427,12 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     ctx.fillStyle = '#ffffff';
     ctx.fillText(text, x, y);
   };
-  for (const p of getMapPlaces()) {
+  const focus = race ? null : picked;
+  if (focus) {
+    if (focus.category.id === 'zones') drawZoneLines(ctx, at);
+    drawFocus(ctx, focus, v.zoom, at, visible, free, label);
+  } else forgetFocus();
+  if (!focus) for (const p of getMapPlaces()) {
     const [x, y] = at(p.x, p.z);
     // Zoomed out, neighbours give way to the first one (the hall)
     if (!visible(x, y) || !free(x - 34, y - 13, x + 34, y + 30)) continue;
@@ -445,8 +440,9 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
-  drawStops(ctx, v.zoom, at, visible, free, label);
-  if (!getTravel().picking && !race) {
+  if (focus) forgetStops();
+  else drawStops(ctx, v.zoom, at, visible, free, label);
+  if (!getTravel().picking && !race && !focus) {
     drawZones(ctx, at, visible, free, label);
     drawJumps(ctx, at, visible, free, label);
     drawRadars(ctx, v.zoom, at, visible, free, label);
