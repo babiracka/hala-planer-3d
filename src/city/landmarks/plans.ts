@@ -291,3 +291,20 @@ export const UNI_GATES = {
   carriage: { half: 2.6, top: 5.2, pts: [-9234.1, 2947.7, -9251.6, 2957.7] },
   foot: { half: 1.2, top: 3.8, pts: [-9231.9, 2951.6, -9249.4, 2961.6] },
 } as const;
+
+// --- Trzonolinowiec: the hanging floors and the core that holds them, all that reaches the ground ---
+export const TRZON = {
+  x: -7854.4, z: 2473.1, ground: -11.61,
+  core: [-7857.7, 2474.8, -7856, 2469.3, -7850.5, 2471, -7852.3, 2476.5],
+  body: [-7859.5, 2463.9, -7845.2, 2468.1, -7849.3, 2482.3, -7863.6, 2478.2],
+} as const;
+export const pairs = (r: readonly number[]): Array<readonly [number, number]> => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2], r[i * 2 + 1]] as const);
+
+// --- Millennium Bridge: a point between the roadways and their direction, towards the north ---
+export const MILENIJNY = {
+  x: -11198.5, z: 6061.65, ux: -0.59247, uz: -0.80559, ground: -19.1,
+  /** How far along the bridge the pylons stand, and off its middle; clear of the roadways (8.4 m) */
+  pylons: [51, 204], side: 9.5, height: 50,
+} as const;
+export const milenijnyAt = (s: number, t: number): [number, number] => [MILENIJNY.x + MILENIJNY.ux * s + MILENIJNY.uz * t, MILENIJNY.z + MILENIJNY.uz * s - MILENIJNY.ux * t];
+export const milenijnyRect = (s0: number, s1: number, t0: number, t1: number): Ring => [...milenijnyAt(s0, t0), ...milenijnyAt(s1, t0), ...milenijnyAt(s1, t1), ...milenijnyAt(s0, t1)];

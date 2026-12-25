@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { LandmarkId } from '../city/landmarks/model';
-import { ARENA, OLYMPIC, SEDESOWCE } from '../city/landmarks/plans';
+import { ARENA, milenijnyAt, OLYMPIC, SEDESOWCE, TRZON } from '../city/landmarks/plans';
 import { REDZIN } from '../city/landmarks/redzinPlan';
 import type { GpsGoal } from '../gps/navigation';
 
@@ -18,6 +18,9 @@ export interface Sight {
   cut?: number;
 }
 
+/** Between its pylons */
+const MILENIJNY_MID = milenijnyAt(127.5, 0);
+
 export const SIGHTS: readonly Sight[] = [
   { id: 'townHall', name: 'Ratusz', x: -8738, z: 3076, r: 32, h: 66, fact: 'Budowano go ponad 250 lat. W podziemiach karmi Piwnica Świdnicka, jedna z najstarszych restauracji w Europie.' },
   { id: 'cathedral', name: 'Katedra na Ostrowie Tumskim', x: -9302, z: 2092, r: 50, h: 97, fact: 'Wieże mają po 98 metrów. Na taras widokowy jednej z nich wjeżdża winda.' },
@@ -33,6 +36,16 @@ export const SIGHTS: readonly Sight[] = [
   { id: 'sedesowce', name: 'Sedesowce', x: SEDESOWCE.x, z: SEDESOWCE.z, r: 118, h: 59, fact: 'Osiedle projektu Jadwigi Grabowskiej-Hawrylak. Przezwisko wzięło się od kształtu balkonów.' },
   { id: 'renoma', name: 'Renoma', x: -8070, z: 3067, r: 78, h: 31, fact: 'Dom towarowy Wertheim z 1930 roku. Z elewacji patrzą na ulicę ceramiczne głowy.' },
   { id: 'nfm', name: 'Narodowe Forum Muzyki', x: -8432, z: 3454, r: 56, h: 29, fact: 'Otwarte w 2015 roku. Elewacja ma przypominać drewno instrumentu.' },
+  { id: 'magdalena', name: 'Katedra św. Marii Magdaleny', x: -8740, z: 2867, r: 42, h: 47, fact: 'Wieże łączy Mostek Pokutnic. Romański portal z boku pochodzi z rozebranego opactwa na Ołbinie.' },
+  { id: 'piasek', name: 'Kościół NMP na Piasku', x: -9331, z: 2461, r: 46, h: 51, fact: 'Stoi na wyspie Piasek i stąd ma nazwę. Po łacinie to Sancta Maria in Arena, a arena znaczy piasek.' },
+  { id: 'holyCross', name: 'Kolegiata Świętego Krzyża', x: -9375, z: 2262, r: 38, h: 80, fact: 'Dwa kościoły w jednym: na dole św. Bartłomieja, na górze Świętego Krzyża. Ufundował je Henryk Probus.' },
+  { id: 'waterTower', name: 'Wieża ciśnień na Borku', x: -5995.1, z: 3966, r: 16, h: 62, fact: 'Działa od 1905 roku i ma 62 metry. Oprócz zbiornika na wodę dostała taras widokowy.' },
+  { id: 'trzonolinowiec', name: 'Trzonolinowiec', x: TRZON.x, z: TRZON.z, r: 16, h: 41, fact: 'Budowano go od góry w dół. Piętra wiszą na stalowych linach przerzuconych przez betonowy trzon.' },
+  { id: 'marketHall', name: 'Hala Targowa', x: -9085, z: 2515, r: 50, h: 34, fact: 'Otwarta w 1908 roku. Pod ceglanymi ścianami kryje żelbetowe łuki, wtedy wielką nowość.' },
+  { id: 'opera', name: 'Opera Wrocławska', x: -8302, z: 3157, r: 47, h: 31, fact: 'Gmach z 1841 roku. W XIX wieku płonął dwa razy i dwa razy go odbudowano.' },
+  { id: 'nationalMuseum', name: 'Muzeum Narodowe', x: -8934, z: 1994, r: 54, h: 34, fact: 'Zbudowano je w latach 80. XIX wieku dla urzędników. Dziś fasadę porasta gęste pnącze.' },
+  { id: 'panorama', name: 'Panorama Racławicka', x: -8846, z: 2208, r: 48, h: 20, cut: 62, fact: 'W rotundzie wisi obraz długi na 114 metrów. Powstał we Lwowie na setną rocznicę bitwy.' },
+  { id: 'milenijny', name: 'Most Milenijny', x: MILENIJNY_MID[0], z: MILENIJNY_MID[1], r: 100, h: 50, cut: 175, fact: 'Otwarty w 2004 roku. Cztery pylony po 50 metrów trzymają przęsło długie na 153 metry.' },
 ];
 /** Offered from this far outside of `r` */
 const REACH = 50;
