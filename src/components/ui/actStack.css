@@ -46,6 +46,7 @@
     gap: 6px;
   }
   .act-stack > :is(.money-actions, .road-acts) { display: contents; }
+  .viewport-wrap:has(> .f1-tower.mobile) > .act-stack { left: calc(296px + env(safe-area-inset-left, 0px)); }
   /* The wallet of a walker lies further in */
   .viewport-wrap:has(> .onfoot-buttons) > .act-stack { right: calc(332px + env(safe-area-inset-right, 0px)); }
 }

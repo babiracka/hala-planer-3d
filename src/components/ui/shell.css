@@ -542,6 +542,19 @@
   box-shadow: var(--shadow);
   white-space: nowrap;
 }
+/* A passenger on a phone: the bar is wider than the screen */
+@media (max-width: 640px) {
+  .dash {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+  }
+  .dash > .dash-car {
+    flex: 1 1 90px;
+    min-width: 90px;
+  }
+}
 .dash-speed {
   display: flex;
   align-items: baseline;

@@ -3046,6 +3046,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         turnStraightDist={turnStraightDist}
         openDoorCarIds={openDoorCarIds}
         drivingCarId={drivingCarId}
+        ridingCarId={ride?.carId ?? null}
         carOccupants={carOccupants}
         carPassengers={carPassengers}
         onWalkthroughCarClick={onWalkthroughCarClick}

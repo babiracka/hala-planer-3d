@@ -95,7 +95,8 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
   // The lap clocks colour the sectors against everybody else in the room; this tower exists only in one
   useEffect(() => setRoomSectors(allPlayers.filter((p) => p.peerId !== localPeerId)), [allPlayers, localPeerId]);
   useEffect(() => () => setRoomSectors(null), []);
-  const [collapsed, setCollapsed] = useState(false);
+  // On a phone only the header, till somebody wants the times
+  const [collapsed, setCollapsed] = useState(isMobile);
 
   const carColorById = useMemo(() => {
     const map = new Map<string, string>();
@@ -126,6 +127,8 @@ export const F1LeaderboardHUD: React.FC<F1LeaderboardHUDProps> = React.memo(({
   const fastestSectors = [0, 1, 2].map((i) => Math.min(...players.map((p) => p.lapSectors?.[i] ?? Infinity)));
 
   if (players.length === 0) return null;
+  // No room on a phone for a table of dashes
+  if (isMobile && !allPlayers.some((p) => p.timingActive || p.bestLapMs || p.poznan?.timingActive || p.poznan?.bestLapMs)) return null;
 
   return (
     <aside

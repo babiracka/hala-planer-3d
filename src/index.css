@@ -1871,9 +1871,18 @@ textarea {
 
 .f1-tower.mobile {
   position: fixed;
+  width: 164px;
+  top: 54px;
+  /* Beside the fuel level, above the health */
+  left: 122px;
+}
+
+.f1-tower.mobile:not(.collapsed) {
   width: 204px;
-  top: 58px;
-  left: 8px;
+}
+
+.f1-tower.mobile .f1-tower-flag {
+  display: none;
 }
 
 /* Away from the hall: stay under the bar with "Do hali" (two rows on a narrow screen, one on a wide one) */

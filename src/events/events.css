@@ -30,3 +30,13 @@
 @media (pointer: coarse) and (orientation: portrait) {
   .meet-hud ~ .event-hud { left: 10px; }
 }
+
+/* What the card would cover on a phone: the buttons of the left edge go beside it, what can be done here below it */
+@media (pointer: coarse) {
+  .viewport-wrap:has(> .meet-hud) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 160px); }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .viewport-wrap:has(> .meet-hud) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 400px); }
+  .viewport-wrap:has(> .meet-hud) > .phone-pocket { top: 240px; left: 254px; }
+  .viewport-wrap:has(> .meet-hud) :is(.phone-toast, .photo-enter, .barn-note) { display: none; }
+}
