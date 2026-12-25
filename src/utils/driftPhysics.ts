@@ -1,4 +1,4 @@
-import { packTable } from '../data/packCar';
+import { packTable, type PackCar } from '../data/packCar';
 import { downforceGrip, STOCK_DOWNFORCE } from './bodyKit';
 import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
@@ -105,6 +105,29 @@ export interface CarDriftSpec {
   offroad?: number;
   /** Share of the grip lost to rain and snow that the tyres give back (missing = 0) */
   weatherGrip?: number;
+}
+
+/**
+ * The converter gives every car the same tyres and brakes. Here they follow the car: power per tonne tells who came
+ * on sports tyres, the height who is a van or an off-roader. `beacon`: the measured height includes a light bar.
+ */
+function tyreClass(car: PackCar, beacon: boolean): CarDriftSpec {
+  const d = car.drift;
+  // The converter's own line from mass to inertia, read backwards
+  const tonnes = 1 + (d.inertiaFactor - 0.78) / 0.4;
+  const sport = smoothstep(90, 330, car.hp / tonnes);
+  const tall = smoothstep(1.48, 2.15, car.height - (beacon ? 0.2 : 0));
+  const grip = 1 + 0.07 * sport - 0.18 * tall;
+  const stiff = 1 + 0.08 * sport - 0.08 * tall;
+  const scaled = (v: number, by: number) => Math.round(v * by * 1000) / 1000;
+  return {
+    ...d,
+    frontGrip: scaled(d.frontGrip, grip),
+    rearGrip: scaled(d.rearGrip, grip),
+    frontStiffness: scaled(d.frontStiffness, stiff),
+    rearStiffness: scaled(d.rearStiffness, stiff),
+    brakeDecel: scaled(d.brakeDecel, 1 + 0.08 * sport - 0.22 * tall),
+  };
 }
 
 export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
@@ -500,7 +523,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.48,
     suspTravel: 0.05,
   },
-  ...packTable((c) => c.drift),
+  ...packTable((c, kind) => tyreClass(c, kind.endsWith('_policja'))),
   // 26 KM. Only one rebuilt after a find in a barn ever moves (barn/trabant.ts)
   trabant: {
     drivetrain: 'FWD',
@@ -951,6 +974,9 @@ const COAST_LIMIT = 8.6;
 const COAST_TAKES_SIDE = 1.4;
 /** ...and never more than this (squared share): a downshift or snow must not spin a car steered with keys */
 const COAST_TAKES_MAX = 0.2;
+/** A car this long between the axles (m) feels all of it; the shorter ones turn round too easily as it is */
+const COAST_FULL_WHEELBASE = 2.2;
+const COAST_NO_WHEELBASE = 1.5;
 /**
  * Breakaway: a tyre pushed past its best angle grips a little less, so the limit can be felt. In multiples of
  * angle x stiffness; the steering assist holds the front tyres right where it starts (ASSIST_PEAK)
@@ -1489,8 +1515,9 @@ export function stepDriftPhysics(
         const limitR = COAST_LIMIT * Math.max(sc.rearLong, 0.05);
         const holdF = Math.min(wanted * toFront, limitF);
         const holdR = Math.min(wanted * (1 - toFront), limitR);
-        coastFront = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdF / limitF) ** 2));
-        coastRear = Math.sqrt(1 - Math.min(COAST_TAKES_MAX, COAST_TAKES_SIDE * (holdR / limitR) ** 2));
+        const takesMax = COAST_TAKES_MAX * smoothstep(COAST_NO_WHEELBASE, COAST_FULL_WHEELBASE, wheelbase);
+        coastFront = Math.sqrt(1 - Math.min(takesMax, COAST_TAKES_SIDE * (holdF / limitF) ** 2));
+        coastRear = Math.sqrt(1 - Math.min(takesMax, COAST_TAKES_SIDE * (holdR / limitR) ** 2));
         aFwd = -Math.sign(vFwd) * (holdF + holdR);
       }
     }

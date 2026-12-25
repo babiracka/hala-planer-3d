@@ -198,6 +198,7 @@ export function toGame({ raw }, ui, measured) {
       maxSteerDrift: drivetrain === 'FWD' ? 0.76 : 0.84,
       frontStiffness: round(stiff, 1),
       rearStiffness: round(stiff - 0.9, 1),
+      // Same for all: the game scales grip and brakes by power, mass and height (tyreClass in driftPhysics.ts)
       frontGrip: 1.19,
       rearGrip: drivetrain === 'FWD' ? 1.3 : 1.23,
       throttleOversteer: { RWD: 0.54, AWD: 0.45, FWD: 0.16 }[drivetrain],
