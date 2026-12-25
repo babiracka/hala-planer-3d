@@ -12,6 +12,7 @@ export interface Model {
 
 export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centennial' | 'townHall' | 'cathedral' | 'grunwaldzki'
   | 'sedesowce' | 'university' | 'renoma' | 'nfm' | 'elizabeth' | 'krucza' | 'inzynierska' | 'karmelkowa'
-  | 'wroclavia' | 'magnolia' | 'pasaz' | 'dominikanska' | 'korona' | 'magnoliaDeck' | 'koronaGarage' | 'nfmPark' | 'pkpPark' | 'mill' | 'redzinski';
+  | 'wroclavia' | 'magnolia' | 'pasaz' | 'dominikanska' | 'korona' | 'magnoliaDeck' | 'koronaGarage' | 'nfmPark' | 'pkpPark' | 'mill' | 'redzinski'
+  | 'magdalena' | 'piasek' | 'holyCross' | 'waterTower' | 'trzonolinowiec' | 'marketHall' | 'opera' | 'nationalMuseum' | 'panorama' | 'milenijny';
 export interface ModelRequest { id: LandmarkId; far: boolean }
 export interface ModelReply extends ModelRequest { model: Model; ms: number }
