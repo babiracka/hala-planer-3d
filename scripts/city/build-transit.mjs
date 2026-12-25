@@ -120,7 +120,7 @@ for (const d of railWays) {
 /** Where the lines leave the map (m), named after where they go */
 const EDGES = {
   Strzelin: [2000, -6260], Siechnice: [-958, -9008], Jelcz: [-6970, -7290], Olesnica: [-15460, -6030], Trzebnica: [-17002, -1209], Poznan: [-20500, 9180],
-  Glogow: [-18395, 15036], Legnica: [-16060, 19012], Walbrzych: [-4926, 11560], Sobotka: [-1501, 6332],
+  Glogow: [-18395, 15036], Legnica: [-16060, 19012], Walbrzych: [-4926, 11560], Sobotka: [1530, 7575],
 };
 const nearEdge = (n, [x, z]) => Math.hypot(railGraph.pos[n][0] - x, railGraph.pos[n][1] - z) < 160;
 const degree = new Map();

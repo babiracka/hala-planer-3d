@@ -19,7 +19,7 @@ export const wroclavia = (): Model => mall({
   entrances: [
     { at: [-7378, 2838], width: 22, height: 13, sign: 'WROCLAVIA', letter: 2.6 },
     { at: [-7354, 2722], width: 13, height: 10, sign: 'WROCLAVIA' },
-    { at: [-7285, 2939], width: 18, height: 11, sign: 'WROCLAVIA', letter: 2 },
+    { at: [-7307, 2940], width: 18, height: 11, sign: 'WROCLAVIA', letter: 2 },
     { at: [-7181, 2867], width: 14, height: 9 },
   ],
   gates: [[-7203, 2818], [-7218, 2766], [-7220, 2937]],
@@ -28,6 +28,8 @@ export const wroclavia = (): Model => mall({
   upper: [{ ring: points('-7330.5,2788.6 -7330.5,2746.3 -7305,2743.8 -7282.1,2746.3 -7282.1,2788.6'), from: 19, to: 21.6 }],
   park: wroclaviaPark,
   portals: [
+    // Down to the kart track (underpass.ts)
+    { at: [-7275.3, 2938.8], width: 7, y0: 0, y1: 2.9, sign: 'PITLANE KARTING' },
     { at: [-7298, 2692.7], width: 6, y0: 0, y1: 4, sign: 'PARKING' }, { at: [-7289, 2692.9], width: 6, y0: 0, y1: 4, sign: 'WYJAZD' },
     { at: [-7326.7, 2697.7], width: 8.4, y0: 0, y1: 4.4 }, { at: [-7259.7, 2697], width: 8.4, y0: 0, y1: 4.4 },
     { at: [-7345.2, 2708.8], width: 7, y0: 14.1, y1: 99 }, { at: [-7241.8, 2709.1], width: 7, y0: 14.1, y1: 99 },
@@ -100,4 +102,5 @@ export const korona = (): Model => mall({
 export const magnoliaDeck = (): Model => carPark(magnoliaPark);
 export const koronaGarage = (): Model => carPark(koronaPark);
 export const nfmPark = (): Model => carPark(CELLARS.nfmPark);
+export const kartPitlane = (): Model => carPark(CELLARS.kartPitlane);
 export const pkpPark = (): Model => carPark(CELLARS.pkpPark);

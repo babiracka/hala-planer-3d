@@ -1,13 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
-  Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { isInArea, POZNAN, SOWIE } from '../city/bounds';
+import { GOKART_AREA, isInArea, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -20,7 +20,8 @@ import { nearestScrapyard, scrapyardGoal } from '../economy/scrapyards';
 import { nearestFence } from '../economy/theft';
 import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
-import { casinoGoal, nearestCasino } from '../gambling/places';
+import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
+import { partyniceGoal } from '../horses/track';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -33,6 +34,7 @@ import { isPoliceOn } from '../police/policeSettings';
 import { RADARS, radarRecords } from '../police/radars';
 import { STAGES } from '../race/stages';
 import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
+import { isSeen, sightGoal, SIGHTS } from '../sights/sights';
 import { zoneGoal } from '../speedzone/MapZones';
 import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
 import { JUMPS } from '../stunts/jumps';
@@ -46,7 +48,7 @@ import { transitServices } from '../traffic/transitSim';
 import { requestTripTo } from '../travel/regionTrip';
 import { STOPS, TRAM } from '../travel/stops';
 import { teleportBlock } from '../travel/teleport';
-import { GOKART_CENTER } from '../utils/kartLine';
+import { KART_SITES } from '../utils/kartTracks';
 import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { rig } from '../utils/trailer';
 
@@ -106,9 +108,15 @@ export function lead(goal: GpsGoal | null): void {
 
 const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
+const inGokart = (c: At): boolean => isInArea(GOKART_AREA, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+
+const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
+const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+/** Only GoKart Poznań is beyond the roads of the game */
+const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -289,6 +297,16 @@ export const MODES: readonly Mode[] = [
     place: (c) => casinoGoal(nearestCasino(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
   },
   {
+    id: 'horses', name: 'Wyścigi konne', icon: Ticket, kind: 'luz', money: 10,
+    text: 'Tor Partynice. Gonitwa co kilka minut, zakłady od 10 zł w kasie totalizatora naprzeciwko mety.',
+    place: partyniceGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'speedway', name: 'Żużel na Olimpijskim', icon: Bike, kind: 'luz', money: 50,
+    text: 'Bieg co dwie i pół minuty. Obstaw w budce za bramą i patrz, jak jadą. Stawki od 50 zł.',
+    place: speedwayGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
     id: 'slots', name: 'Automat na stacji', icon: Dices, kind: 'luz', money: 10,
     text: 'Jednoręki bandyta przy bankomacie. Żetony od 10 zł, podejdź do niego pieszo.',
     place: (c) => stationGoal(nearestStation(c.x, c.z)), blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
@@ -312,9 +330,12 @@ export const MODES: readonly Mode[] = [
     run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
   },
   {
-    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', earns: true,
-    text: 'Ciasny tor przy hali. Karty czekają na miejscu, czas liczy się sam.',
-    place: () => ({ x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: 'Gokarty', radius: 25 }),
+    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true, earns: true,
+    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    place: kartGoal,
+    blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
+    button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),
+    run: (c) => (kartTrip(c) ? requestTripTo(GOKART_AREA) : lead(kartGoal(c))),
   },
   {
     id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true, earns: true,
@@ -330,6 +351,12 @@ export const MODES: readonly Mode[] = [
     id: 'barns', name: 'Auta w stodołach', icon: Warehouse, kind: 'luz', earns: true,
     text: 'Zdjęcie i jedno zdanie, resztę znajdujesz sam. Wrak wraca na lawecie, a w hali czeka go remont.',
     button: 'Wskazówki', run: showClues,
+  },
+  {
+    id: 'sights', name: 'Zwiedzanie zabytków', icon: Landmark, kind: 'luz', earns: true,
+    text: 'Podjedź pod zabytek, zwolnij i wybierz „Zwiedzaj”. Odkryty staje na mapie jako model.',
+    place: (c) => { const s = nearestOf(c, SIGHTS.filter(({ id }) => !isSeen(id))); return s && sightGoal(s); },
+    blocked: () => (SIGHTS.every(({ id }) => isSeen(id)) ? 'Wszystkie zabytki już odkryte' : null),
   },
   {
     id: 'discovery', name: 'Nowa okolica', icon: MapPinned, kind: 'luz', earns: true,

@@ -25,6 +25,8 @@ interface Options {
   seatedCarId: string | null;
   cameraMode: CameraMode;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
+  /** The walk may not be left right now (it then says why itself) */
+  isPlannerShut: () => boolean;
   onSwitchTo3d: () => void;
   /** Back to the walk the workshop was opened from */
   onSwitchToWalk: () => void;
@@ -95,6 +97,7 @@ export function useTuningWorkshop({
   seatedCarId,
   cameraMode,
   onUpdateObject,
+  isPlannerShut,
   onSwitchTo3d,
   onSwitchToWalk,
   onOpen,
@@ -149,7 +152,7 @@ export function useTuningWorkshop({
   const open = useCallback(() => {
     // Before the view changes: afterwards there is no player and no selection to go by
     const target = pickCar();
-    if (!target || drivingCarId) return;
+    if (!target || drivingCarId || isPlannerShut()) return;
     const place = cameraMode === 'walkthrough' ? readPlace() : null;
     // Flying after a hit, or in photo mode: no place to come back to
     if (cameraMode === 'walkthrough' && !place) return;
@@ -158,7 +161,7 @@ export function useTuningWorkshop({
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
     switchTo(target.id);
-  }, [pickCar, switchTo, drivingCarId, cameraMode, onSwitchTo3d, onOpen]);
+  }, [pickCar, switchTo, drivingCarId, cameraMode, isPlannerShut, onSwitchTo3d, onOpen]);
 
   const close = useCallback(() => setCarId(null), []);
 

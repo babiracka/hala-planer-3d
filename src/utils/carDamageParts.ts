@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cutAlongLid, type LidShape } from '../engineBay/lid';
 import { DAMAGE_PART_COUNT, DAMAGE_PART_IDS, DamagePartId } from './carDamage';
 
 /**
@@ -30,6 +31,8 @@ export interface DamageSplitPiece {
   material: THREE.Material | null;
   /** Structure behind the panels: drawn only while one of these parts is loose or gone */
   behind?: readonly number[];
+  /** Something of the model's own under the bonnet (a painted-on engine, trays): makes room for the engine */
+  inBay?: true;
 }
 
 export interface DamageSplitPart {
@@ -53,6 +56,8 @@ export interface DamageSplit {
   body: DamageSplitPiece[];
   /** Indexed by DAMAGE_PART_IDS order; null when the model has no triangles for that part */
   parts: (DamageSplitPart | null)[];
+  /** The cut-out bonnet or engine lid; missing for cars without an engine under it */
+  lid?: LidShape;
 }
 
 const WHEEL_MAT_RE = /tire|tyre|pneumat|rim|brake|disk|wheel|kolo|krytk|bolt/;
@@ -101,6 +106,12 @@ function materialName(mat: THREE.Material | null): string {
 export interface TailgateLimits {
   u: number;
   w: number;
+}
+
+/** Does the material belong to the skin a lid is cut from? Windows only where the engine is behind the seats */
+export function isLidSkin(material: THREE.Material | null, rear: boolean): boolean {
+  const name = materialName(material);
+  return !WHEEL_MAT_RE.test(name) && !INTERIOR_MAT_RE.test(name) && !/lamp|light|lens/.test(name) && (rear || !isGlassMaterial(material));
 }
 
 const DEFAULT_TAILGATE: TailgateLimits = { u: 0.82, w: -0.55 };
@@ -281,8 +292,9 @@ function buildStructure(end: 1 | -1, cx: number, minY: number, cz: number, bodyH
  * Build the split for one car template. Load-time only (allocates freely).
  * `doorTop`: upper edge of the door skin as a share of the car's height (low coupes have a high belt line)
  */
-export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate: TailgateLimits = DEFAULT_TAILGATE, doorTop = 0.64): DamageSplit {
+export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate: TailgateLimits = DEFAULT_TAILGATE, doorTop = 0.64, lid?: LidShape): DamageSplit {
   const sources = [...templateSources];
+  const lidPart = lid?.rear ? P.trunk : P.hood;
   const carBox = computeCarBox(sources);
   const cx = (carBox.min.x + carBox.max.x) * 0.5;
   const cz = (carBox.min.z + carBox.max.z) * 0.5;
@@ -305,6 +317,7 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
   for (let srcIndex = 0; srcIndex < sources.length; srcIndex++) {
     const src = sources[srcIndex];
     const geom = src.geometry;
+    if (lid && !WHEEL_MAT_RE.test(materialName(src.material)) && (lid.rear || !isGlassMaterial(src.material))) cutAlongLid(geom, lid);
     const pos = geom.getAttribute('position');
     if (!pos) continue;
     const index = geom.index;
@@ -318,14 +331,17 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
     const glass = src.paintIndex < 0 && isGlassMaterial(src.material);
 
     const buckets: number[][] = [];
-    for (let i = 0; i <= DAMAGE_PART_COUNT; i++) buckets.push([]);
-    if (INTERIOR_MAT_RE.test(matName)) {
+    // The last one: what the model has in the engine bay
+    for (let i = 0; i <= DAMAGE_PART_COUNT + 1; i++) buckets.push([]);
+    const interior = INTERIOR_MAT_RE.test(matName);
+    if (interior && !lid) {
       body.push({ geometry: geom, sourceIndex: srcIndex, paintIndex: src.paintIndex, material: src.material });
       continue;
     }
 
     // Connected islands (triangles sharing vertex indices): small ones (lamps, mirrors,
     // handles, separate panels) move as one piece instead of being sawn along a zone edge
+    const inLid = lid && isLidSkin(src.material, lid.rear) ? lid : null;
     const vertIsland = islandsByVertex(index, pos.count, triCount);
     const islandBoxes = new Map<number, THREE.Box3>();
     for (let t = 0; t < triCount; t++) {
@@ -363,7 +379,7 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
       _a.fromBufferAttribute(pos, ia);
       _b.fromBufferAttribute(pos, ib);
       _c.fromBufferAttribute(pos, ic);
-      let part = islandPart.get(vertIsland[ia]);
+      let part = interior ? -1 : islandPart.get(vertIsland[ia]);
       if (part === undefined && src.paintIndex < 0) {
         // Large trim / rubber / glass shells stay whole on the body; only paint gets sawn
         part = -1;
@@ -373,9 +389,19 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
         const z = (_a.z + _b.z + _c.z) / 3;
         part = classify((x - cx) / halfW, (y - minY) / height, (z - cz) / halfL, x, y, z, glass, mirrors, mirrorFromMaterial, tailgate, doorTop);
       }
+      // The outline decides about the lid, not the zone
+      if (lid) {
+        const x = (_a.x + _b.x + _c.x) / 3;
+        const y = (_a.y + _b.y + _c.y) / 3;
+        const z = (_a.z + _b.z + _c.z) / 3;
+        // Only paint is thick: a lining close below it is the model's own engine cover
+        if (inLid?.has(x, y, z, src.paintIndex >= 0)) part = lidPart;
+        else if (part === lidPart) part = -1;
+        if (part !== lidPart && lid.under(x, y, z)) part = DAMAGE_PART_COUNT;
+      }
       const bucket = buckets[part + 1];
       bucket.push(ia, ib, ic);
-      if (part >= 0) {
+      if (part >= 0 && part < DAMAGE_PART_COUNT) {
         partBoxes[part].expandByPoint(_a).expandByPoint(_b).expandByPoint(_c);
       }
     }
@@ -384,7 +410,7 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
       body.push({ geometry: geom, sourceIndex: srcIndex, paintIndex: src.paintIndex, material: src.material });
       continue;
     }
-    for (let k = 0; k <= DAMAGE_PART_COUNT; k++) {
+    for (let k = 0; k <= DAMAGE_PART_COUNT + 1; k++) {
       const tris = buckets[k];
       if (tris.length === 0) continue;
       const piece: DamageSplitPiece = {
@@ -394,6 +420,7 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
         material: src.material,
       };
       if (k === 0) body.push(piece);
+      else if (k > DAMAGE_PART_COUNT) body.push({ ...piece, inBay: true });
       else partPieces[k - 1].push(piece);
     }
   }
@@ -422,5 +449,5 @@ export function buildDamageSplit(templateSources: DamageSplitSource[], tailgate:
   addStructure(1, [P.frontBumper, P.hood, P.headlightL, P.headlightR]);
   addStructure(-1, [P.rearBumper, P.trunk]);
   const deformable = sources.map((src) => src.paintIndex >= 0 || !WHEEL_MAT_RE.test(materialName(src.material)));
-  return { sources, deformable, body, parts };
+  return { sources, deformable, body, parts, lid };
 }

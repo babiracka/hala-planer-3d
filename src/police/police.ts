@@ -10,7 +10,7 @@ import { punctureTires } from '../utils/tirePuncture';
 import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
 import { signals } from '../traffic/signals';
-import { cars, hitTraffic, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
+import { cars, hitTraffic, isWantedTrafficCar, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
 import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
 import { EXAM_LIMIT, examFault, examSpeed, isInExam } from '../licence/exam';
@@ -20,6 +20,7 @@ import { faultsOf } from '../qte/faults';
 import { getJob } from '../moving/moving';
 import { getZoneView } from '../speedzone/zoneStore';
 import { endArrest, isArrestOver, startArrest } from './arrest';
+import { isOverLimit } from '../needs/needs';
 import { bribeChance, bribePrice, OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { forgetAll, lookOf, remember, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
@@ -233,7 +234,8 @@ function witness(gun = false): Witness | null {
     if (d < best && sees(u.x, u.z, u.y, u.role === 'chase' ? CHASE_SIGHT : PATROL_SIGHT)) { best = d; found = { unit: u, d }; }
   });
   if (!gun) cars.forEach((c) => {
-    if (!isPoliceModel(c.model) || c.hit || c.leaving) return;
+    // The crew of the car the fence ordered notices nothing: giving chase it would leave the traffic, and could not be stolen
+    if (!isPoliceModel(c.model) || c.hit || c.leaving || isWantedTrafficCar(c.key)) return;
     const d = Math.hypot(me.x - c.x, me.z - c.z);
     if (d < best && sees(c.x, c.z, c.y, TRAFFIC_SIGHT)) { best = d; found = { key: c.key, d }; }
   });
@@ -832,6 +834,8 @@ function leaveCarAlone(): void {
 
 /** Stopped: first they listen. False = there is no fine to talk about */
 function startTalk(): boolean {
+  // Everybody who is stopped at the wheel blows into the breathalyser
+  if (me.driving && isOverLimit()) fines.set('drunk', OFFENCES.drunk);
   const fine = Array.from(fines.values()).reduce((s, f) => s + f.amount, 0);
   if (!fine) return false;
   const price = bribePrice(fine);

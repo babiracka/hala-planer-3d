@@ -5,7 +5,8 @@ import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { isPositionInsideHalina } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
-import { GOKART, GOKART_ACCESS, GOKART_PLAZA, isAtGokart, kartGroundAt } from './kartLine';
+import { kartGroundAt } from './kartLine';
+import { kartSiteAt } from './kartTracks';
 import { isInPoznan, poznanGroundAt, type PoznanGround } from './poznanTrack';
 import {
   ESTATE_POLYGON,
@@ -280,8 +281,6 @@ const SITE_LAYERS: Layer[] = [
   line(SITE_ROAD, SITE_ROAD_WIDTH, Surface.Asphalt),
   poly(RACE_TRACK_RUNWAY, Surface.Concrete),
   ...[...RACE_TRACK_LINES].sort((a, b) => b.width - a.width).map((l) => line(l.pts, l.width, Surface.Asphalt)),
-  poly(GOKART_PLAZA, Surface.Asphalt),
-  line(GOKART_ACCESS, 5, Surface.Asphalt),
   line(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, Surface.Asphalt),
   line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
   poly(SITE_GATE_APRON, Surface.Concrete),
@@ -381,8 +380,12 @@ function mappedSurfaceAt(x: number, z: number): Surface {
       return zone.surface;
     }
   }
-  // Its kerbs are half a metre wide, too little for the raster below
-  if (isAtGokart(x, z) && kartGroundAt(GOKART, x, z) === 'kerb') return Surface.Kerb;
+  // The tiles know the ground of the kart tracks only as a paved yard
+  const kart = kartSiteAt(x, z);
+  if (kart) {
+    const ground = kartGroundAt(kart.road, x, z);
+    if (ground) return ground === 'kerb' ? Surface.Kerb : Surface.Asphalt;
+  }
   if (isPositionInsideHalina(x, z)) return Surface.HallFloor;
   if (!isOnSite(x, z)) return citySurfaceAt(x, z) as Surface;
   const ix = Math.floor((x - GRID_X0) / CELL);

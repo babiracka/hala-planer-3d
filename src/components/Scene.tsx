@@ -1,6 +1,8 @@
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
+import { HorseRaces } from '../horses/HorseRaces';
+import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
 import { BarnWorld } from '../barn/BarnWorld';
@@ -51,6 +53,11 @@ import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } fr
 import { isUiModalOpen } from '../utils/uiModal';
 import { runInteract } from '../utils/interact';
 import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
+import { steamFromBonnet } from '../breakdown/breakdown';
+import { stepRope, type Hook } from '../breakdown/rope';
+import { TowRope } from '../breakdown/TowRope';
+import { DrunkCamera } from '../needs/DrunkCamera';
+import { sway } from '../needs/needs';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
@@ -131,6 +138,8 @@ import { noteOwnHit } from '../events/damage';
 import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
 import { getIntroEye } from '../intro/introStore';
+import { getVisitEye, isVisiting } from '../sights/visit';
+import { useVisitCamera } from '../sights/useVisitCamera';
 import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -174,6 +183,7 @@ import { deeper } from '../utils/carContact';
 import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
 import { TorKrzywaProps } from './TorKrzywaProps';
 import { GokartTrack } from './GokartTrack';
+import { KartTracks } from './KartTracks';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
@@ -198,7 +208,7 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
-import { resolveGokartBarriers } from '../utils/kartLine';
+import { resolveKartBarriers } from '../utils/kartTracks';
 import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
@@ -1052,7 +1062,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveGokartBarriers(probe, x, z, w, l);
+        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveKartBarriers(probe, x, z, w, l);
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -1150,7 +1160,7 @@ const WalkthroughController: React.FC<{
     }
     // In photo mode the camera is off on its own, we stand where we were
     if (photo.active) return null;
-    const { x, z } = (getArrestEye() ?? getIntroEye() ?? getGestureEye())?.eye ?? camera.position;
+    const { x, z } = (getArrestEye() ?? getIntroEye() ?? getVisitEye() ?? getGestureEye())?.eye ?? camera.position;
     return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
   }), [camera, carGroupRefs]);
 
@@ -1813,7 +1823,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isRoundHeld() || isTandemHeld() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isTandemHeld() || isInInspection() || isKnockedOut() || isVisiting()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -1827,6 +1837,16 @@ const WalkthroughController: React.FC<{
         brakeRev = v > 0.6 ? 1 : 0;
         handbrake = Math.abs(v) > 0.6 ? 0 : 1;
         clutchKick = 0;
+      }
+      // Beer turns the wheel by itself
+      const wander = Math.hypot(driveState.current.vx, driveState.current.vz) > 3 ? sway() * 0.45 : 0;
+      if (wander) {
+        if (steerDirect !== null) steerDirect = Math.max(-1, Math.min(1, steerDirect + wander));
+        else {
+          const turn = Math.max(-1, Math.min(1, steerLeft - steerRight + wander));
+          steerLeft = Math.max(0, turn);
+          steerRight = Math.max(0, -turn);
+        }
       }
       throttle = stepCruise(driveState.current.vFwd, throttle, brakeRev > 0 || handbrake > 0, dt);
       // A tyre is off its rim: that wheel hardly grips
@@ -2064,7 +2084,7 @@ const WalkthroughController: React.FC<{
           (d) => {
             const mountains = isInMountains(d.x, d.z);
             if (!mountains && areaAt(d.x, d.z) !== POZNAN) {
-              const tyres = resolveGokartBarriers(d, stepX, stepZ, spec.width, spec.length);
+              const tyres = resolveKartBarriers(d, stepX, stepZ, spec.width, spec.length);
               stepX = d.x;
               stepZ = d.z;
               return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length) || tyres;
@@ -2084,6 +2104,13 @@ const WalkthroughController: React.FC<{
         const stuck = stepStuckCar(
           activeCarId, ds, spec.length, rig.hitch === activeCarId, Boolean(keys.current['KeyX'] || mobileDriveInput.fuel), dt
         );
+
+        stepRope(activeCarId, ds, spec.length, (id): Hook | null => {
+          const other = remoteCarStatesRef?.current?.get(id);
+          const kind = other && objectsRef.current.find((o) => o.id === id)?.kind;
+          return other && kind ? { x: other.interpX, z: other.interpZ, vx: other.vx, vz: other.vz, rotY: other.interpRotY, length: CATALOG[kind].length } : null;
+        }, dt);
+        steamFromBonnet(ds.x, ds.z, ds.rotY, spec.length, spec.height, ds.vx, ds.vz, dt);
 
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
@@ -2500,7 +2527,7 @@ const WalkthroughController: React.FC<{
     const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
     const fullSpeed = trySprint(wantsRun && moving && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
-    if (moving) move.current.multiplyScalar(speed * dt);
+    if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);
     stepLocalMoves(
       dt, Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
     );
@@ -2579,6 +2606,7 @@ const WalkthroughController: React.FC<{
   // Must follow the walking and driving step above: they replace the camera for the render
   useArrestCamera();
   useIntroCamera();
+  useVisitCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
     () => drivingCameraViewRef.current === 'cockpit' || isDeadTrabant(activeCarRef.current)
@@ -2696,29 +2724,32 @@ const CameraRig: React.FC<{
 
   if (cameraMode === 'walkthrough') {
     return (
-      <WalkthroughController
-        objects={objects}
-        gateOpen={gateOpen}
-        drivingCarId={drivingCarId}
-        ride={ride}
-        drivingCameraView={drivingCameraView}
-        sittingSofaId={sittingSofaId}
-        carGroupRefs={carGroupRefs}
-        driftFxRef={driftFxRef}
-        remoteCarStatesRef={remoteCarStatesRef}
-        onUpdateObject={onUpdateObject}
-        onTrailerChange={onTrailerChange}
-        onParkCar={onParkCar}
-        onNearbyCarChange={onNearbyCarChange}
-        onNearbySofaChange={onNearbySofaChange}
-        onStandUpSofa={onStandUpSofa}
-        onInteractKey={onInteractKey}
-        onTakeWheel={onTakeWheel}
-        onToggleGate={onToggleGate}
-        onToggleDrivingCamera={onToggleDrivingCamera}
-        onPointerLockChange={onPointerLockChange}
-        onLocalCarStateSample={onLocalCarStateSample}
-      />
+      <>
+        <WalkthroughController
+          objects={objects}
+          gateOpen={gateOpen}
+          drivingCarId={drivingCarId}
+          ride={ride}
+          drivingCameraView={drivingCameraView}
+          sittingSofaId={sittingSofaId}
+          carGroupRefs={carGroupRefs}
+          driftFxRef={driftFxRef}
+          remoteCarStatesRef={remoteCarStatesRef}
+          onUpdateObject={onUpdateObject}
+          onTrailerChange={onTrailerChange}
+          onParkCar={onParkCar}
+          onNearbyCarChange={onNearbyCarChange}
+          onNearbySofaChange={onNearbySofaChange}
+          onStandUpSofa={onStandUpSofa}
+          onInteractKey={onInteractKey}
+          onTakeWheel={onTakeWheel}
+          onToggleGate={onToggleGate}
+          onToggleDrivingCamera={onToggleDrivingCamera}
+          onPointerLockChange={onPointerLockChange}
+          onLocalCarStateSample={onLocalCarStateSample}
+        />
+        <DrunkCamera />
+      </>
     );
   }
 
@@ -2951,6 +2982,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         objects={objects}
       />
 
+      <TowRope objects={objects} carGroupRefs={carGroupRefs} />
       <OilStains objects={objects} drivingCarId={drivingCarId} fxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
       <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
@@ -2992,6 +3024,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
 
       <GokartTrack />
+      <KartTracks />
       <PoznanWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
       <Mountains cameraMode={cameraMode} />
@@ -3004,6 +3037,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
+      <HorseRaces />
+      <Speedway />
       <Bars />
       <Scrapyards />
       <Hospitals />

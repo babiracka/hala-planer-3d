@@ -40,6 +40,8 @@ import { drawJumps, forgetJumps, jumpGoal, jumpNear, jumpView, MapJumps } from '
 import { drawZoneLines, drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
 import { MapEvents } from '../../../events/MapEvents';
 import { MapMeets } from '../../../meet/MapMeets';
+import { drawSights, forgetSights, sightAt } from '../../../sights/MapSights';
+import { sightGoal } from '../../../sights/sights';
 import { drawStops, forgetStops, MapStops, stopNear } from '../../../travel/MapStops';
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
@@ -222,13 +224,15 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             setStage(null);
             const camera = near || place ? null : radarNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             setRadar(camera);
-            const check = near || place || camera ? null : zoneNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            const sight = near || place || camera ? null : sightAt(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
+            const check = near || place || camera || sight ? null : zoneNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             setZone(check); setMeets(false);
-            setJump(near || place || camera || check !== null ? null : jumpNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2));
+            setJump(near || place || camera || sight || check !== null ? null : jumpNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2));
             const pump = near || place || camera || check !== null ? null : stationNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             const yard = near || place || camera || check !== null || pump ? null : scrapyardNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (!near && !camera && check === null && !travelling && !race.current) {
               if (place) setGpsGoal(placeGoal(place));
+              else if (sight) setGpsGoal(sightGoal(sight));
               else if (pump) setGpsGoal(stationGoal(pump));
               else if (yard) setGpsGoal(scrapyardGoal(yard));
               else setGpsGoal({ ...point, name: 'Pinezka' });
@@ -432,6 +436,9 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (focus.category.id === 'zones') drawZoneLines(ctx, at);
     drawFocus(ctx, focus, v.zoom, at, visible, free, label);
   } else forgetFocus();
+  const sights = !focus && !race && !getTravel().picking;
+  if (sights) drawSights(true, ctx, v.zoom, at, visible, free, label);
+  else forgetSights();
   if (!focus) for (const p of getMapPlaces()) {
     const [x, y] = at(p.x, p.z);
     // Zoomed out, neighbours give way to the first one (the hall)
@@ -440,6 +447,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
+  if (sights) drawSights(false, ctx, v.zoom, at, visible, free, label);
   if (focus) forgetStops();
   else drawStops(ctx, v.zoom, at, visible, free, label);
   if (!getTravel().picking && !race && !focus) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardCheck, LifeBuoy, Music, Scissors } from 'lucide-react';
+import { setBreakdownRacing } from '../breakdown/breakdown';
 import { HoldButton } from '../fuel/FuelHud';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -143,7 +144,7 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
   const { state } = useRace(raceStore);
   const driver = state?.drivers.find((d) => d.peerId === localPeerId);
   const racing = !!driver && (state!.phase === 'countdown' || state!.phase === 'running') && (driver.status === 'joined' || driver.status === 'racing');
-  useEffect(() => { setRescueRacing(racing); }, [racing]);
+  useEffect(() => { setRescueRacing(racing); setBreakdownRacing(racing); }, [racing]);
 
   const padHints = usePadHints();
   const [view, setView] = useState(getRescueView);

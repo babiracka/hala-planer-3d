@@ -5,17 +5,19 @@ import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
+import { KART_HALLS, kartHallSite } from './kartHalls';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
   id: LandmarkId;
+  /** The point its model is built around (`new Kit`) */
   x: number;
   z: number;
   /** Height of the parts that show through the haze from afar (m above its ground), and how far (m) */
@@ -46,8 +48,15 @@ const cellar = (id: keyof typeof CELLARS): LandmarkPlace => {
   return { id, x, z, site: { within: [x, z, x + 0.01, z, x, z + 0.01], park: () => (built ??= carParkSite(CELLARS[id])) } };
 };
 
+const kartHall = (id: keyof typeof KART_HALLS, level?: { x: number; z: number; rx: number; rz: number }): LandmarkPlace => {
+  const { park } = KART_HALLS[id];
+  let built: ReturnType<typeof carParkSite> | undefined;
+  return { id, x: park.x, z: park.z, site: kartHallSite(KART_HALLS[id], () => (built ??= carParkSite(park)), level) };
+};
+
 export const LANDMARKS: readonly LandmarkPlace[] = [
-  cellar('nfmPark'), cellar('pkpPark'),
+  cellar('nfmPark'), cellar('pkpPark'), cellar('kartPitlane'),
+  kartHall('kartLemans'), kartHall('kartTop1', { x: -7041, z: 10135, rx: 46, rz: 27 }), kartHall('kartBuforowa', { x: -4481, z: 1088, rx: 42, rz: 56 }),
   {
     id: 'skyTower', x: -7040, z: 3890, tall: { from: 35, reach: 6500 },
     site: { within: [-7046, 3776, -7116, 3882, -7112, 3900, -7050, 3938, -7020, 3932, -7006, 3978, -6990, 3991, -6968, 3989, -6922, 3856, -6946, 3834, -7024, 3783] },
@@ -98,6 +107,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
         ...olympicColumns().map(([x, z]) => ({ rings: [square(x, z, 0.35)], y: OLYMPIC.ground, height: 5 })),
         ...olympicFence().map((r) => ({ rings: [between(r, shift(r, 0.2))], y: OLYMPIC.field, height: 1.2 })),
         ...mastLegs().map(([x, z]) => ({ rings: [square(x, z, 0.4)], y: OLYMPIC.ground, height: 12 })),
+        { rings: [square(OLYMPIC.betting.x - 0.3, OLYMPIC.betting.z - 1.1, 1.2)], y: OLYMPIC.ground, height: 3 },
       ],
       passages: [{ half: OLYMPIC.gate.half, pts: OLYMPIC.gate.pts }],
       grounds: olympicGrounds(),
@@ -105,7 +115,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     },
   },
   {
-    id: 'centennial', x: -8600, z: -60, tall: { from: 14, reach: 3200 },
+    id: 'centennial', x: -8588, z: -102, tall: { from: 14, reach: 3200 },
     site: {
       within: [-8606, -33, -8618, -29.5, -8631, -40, -8641, -70, -8645, -84, -8653, -108, -8653, -117, -8662, -121, -8655, -145, -8637, -146, -8612, -156, -8587, -167, -8573, -168, -8569, -176, -8546, -169, -8541, -161, -8536, -134, -8523, -100, -8523, -88, -8515, -84, -8513, -75, -8521, -59.5, -8537, -58, -8565, -49, -8590, -38],
       solid: needleLegs().map((r) => ({ rings: [r], y: NEEDLE.ground, height: 5 })),
@@ -117,7 +127,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     site: { within: [-8732.9, 3106.5, -8729, 3098.5, -8725.8, 3087, -8721.5, 3078, -8717, 3067, -8713.5, 3056.5, -8719, 3053.5, -8727, 3054.5, -8748.2, 3046.2, -8758.4, 3071.5, -8764.8, 3086.8, -8758.8, 3089.2, -8761, 3095, -8751, 3099.2, -8736, 3105.5], keep: [[-8767, 3089, 8]] },
   },
   {
-    id: 'cathedral', x: -9295, z: 2110, tall: { from: 14, reach: 3600 },
+    id: 'cathedral', x: -9295, z: 2100, tall: { from: 14, reach: 3600 },
     site: {
       within: [-9303, 2133, -9271, 2128.5, -9271, 2110, -9281, 2048, -9286, 2033, -9318, 2033, -9334, 2046, -9334, 2058, -9323, 2065, -9313, 2108, -9313, 2120],
       solid: [{ rings: [CATHEDRAL_PORCH], y: -8.8, height: 9 }],
@@ -180,6 +190,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       within: joined([grown(MALLS.wroclavia, 1), square(-7338, 2698, 11), square(-7249, 2698, 11)]), closed: true,
       ...parked(wroclaviaPark, [MALLS.wroclavia, box(-7326.4, 2693.3, -7260, 2702.8)], 18.1, { x: -7293, z: 2700, rx: 65, rz: 25 }),
       passages: [
+        { half: 3.5, pts: [-7275.3, 2944, -7275.2, 2934] },
         { half: 3, pts: [-7298, 2685, -7298, 2698] }, { half: 3, pts: [-7289, 2685, -7289, 2698] },
         { half: 4, pts: [-7334, 2697.7, -7320, 2697.7] }, { half: 4, pts: [-7252, 2697, -7266, 2697] },
         { half: 3.4, pts: [-7345.2, 2703, -7345.2, 2716] }, { half: 3.4, pts: [-7241.8, 2703, -7241.8, 2716] },
@@ -227,6 +238,44 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       park: millPark,
     },
   },
+  {
+    id: 'magdalena', x: -8740, z: 2867, tall: { from: 22, reach: 2200 },
+    site: { within: [-8768, 2897, -8760, 2902, -8731, 2906, -8728, 2903, -8713, 2839.5, -8757, 2829, -8767, 2853], closed: true },
+  },
+  {
+    id: 'piasek', x: -9330, z: 2461, tall: { from: 22, reach: 2400 },
+    // The former abbey next to it stays
+    site: { within: [-9319.5, 2484, -9312, 2462, -9308, 2449, -9302.6, 2451, -9296.5, 2439, -9306.5, 2419, -9326, 2418, -9333, 2422, -9364, 2490.5, -9332.5, 2506, -9328, 2499], keep: [[-9292.5, 2482.3, 8]], closed: true },
+  },
+  {
+    id: 'holyCross', x: -9375, z: 2261, tall: { from: 26, reach: 3200 },
+    site: { within: [-9352.5, 2253, -9364, 2249, -9363, 2231, -9377, 2225, -9391, 2234, -9398.5, 2257, -9394, 2274, -9392.5, 2293, -9387, 2296.5, -9359.5, 2297, -9357, 2272, -9352, 2266], closed: true },
+  },
+  { id: 'waterTower', x: -5995.1, z: 3966, tall: { from: 22, reach: 2800 }, site: { within: [-6008, 3969, -6002.5, 3952, -5990, 3950.5, -5982, 3961, -5986, 3979, -6002, 3978] } },
+  {
+    id: 'trzonolinowiec', x: TRZON.x, z: TRZON.z,
+    // One can drive under the hanging floors
+    site: { within: grown(TRZON.body, 2), open: true, closed: true, solid: [{ rings: [[...TRZON.core]], y: TRZON.ground, height: 40 }], clear: grown(TRZON.body, 2) },
+  },
+  {
+    id: 'marketHall', x: -9085, z: 2515,
+    site: { within: [-9079, 2551, -9082, 2561, -9121, 2552.5, -9104.5, 2487.5, -9099.5, 2489, -9095.5, 2472, -9088, 2469, -9066, 2474, -9062, 2482, -9045.5, 2487.5, -9051, 2511, -9064, 2508, -9063, 2522, -9072, 2521, -9073, 2528, -9062.5, 2531, -9066, 2544.5], closed: true },
+  },
+  { id: 'opera', x: -8302, z: 3157, site: { within: [-8273, 3125, -8283, 3121.5, -8282.5, 3117, -8303, 3112, -8305, 3116.5, -8313.8, 3114, -8331.5, 3193.5, -8297, 3203], closed: true } },
+  { id: 'nationalMuseum', x: -8934, z: 1994, site: { within: [-8889.5, 1964.5, -8942, 1942, -8952, 1947, -8980, 2022, -8924.5, 2047], closed: true } },
+  {
+    id: 'panorama', x: -8841.4, z: 2218,
+    site: { within: [-8831, 2151, -8861, 2150, -8863, 2186, -8873.5, 2191, -8867, 2199, -8862, 2202, -8866, 2219, -8859, 2236, -8864.5, 2250, -8857, 2259, -8849.5, 2252, -8850, 2241, -8835, 2241, -8817, 2222, -8820, 2205, -8832.5, 2196], closed: true },
+  },
+  {
+    // Only the pylons and the stays; the roadways are those of the map
+    id: 'milenijny', x: MILENIJNY.x, z: MILENIJNY.z, tall: { from: 24, reach: 3200 },
+    site: {
+      within: joined(MILENIJNY.pylons.map((s) => milenijnyRect(s - 3, s + 3, -11, 11))),
+      solid: MILENIJNY.pylons.flatMap((s) => [-1, 1].map((e) => ({ rings: [milenijnyRect(s - 1.6, s + 1.6, e * (MILENIJNY.side - 0.85), e * (MILENIJNY.side + 0.85))], y: -9.6, height: 8 }))),
+      spans: [{ within: milenijnyRect(-25, 280, -14, 14), x: MILENIJNY.x, z: MILENIJNY.z, ux: MILENIJNY.ux, uz: MILENIJNY.uz, at: [-17, 272] }],
+    },
+  },
 ];
 
 /** The old hall takes the eastern end of a long building; its model is HalinaHall.tsx, its walls are in turningPath.ts and geometry.ts */
@@ -243,7 +292,16 @@ const HALINA_SITE: Site = {
   level: { x: HALINA_CENTRE.x, z: HALINA_CENTRE.z, rx: 12, rz: 12, fade: 20, y: -5.15 },
 };
 
-const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE];
+/** Le Mans Bielany (utils/kartTracks.ts) lies on a car park, whose aisles make room for it */
+const BIELANY_YARD: Ring = [-1512.3, 7739.5, -1459.5, 7739.5, -1459.5, 7817, -1505, 7817, -1512.3, 7802];
+const BIELANY_SITE: Site = {
+  within: [-1512, 7740, -1511.99, 7740, -1512, 7740.01],
+  grounds: [{ kind: AREA.plaza, ring: BIELANY_YARD, color: 0xa39d92 }],
+  clear: BIELANY_YARD, taken: [BIELANY_YARD],
+  level: { x: -1486, z: 7778, rx: 38, rz: 50, fade: 20, y: 6.5 },
+};
+
+const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);

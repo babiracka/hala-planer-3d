@@ -1,5 +1,7 @@
 import { placeInHalina } from '../utils/halina';
+import { HALL_ELEVATION } from '../utils/geometry';
 import { GOKART_PARKING } from '../utils/kartLine';
+import { KART_SITES } from '../utils/kartTracks';
 import { CATALOG, HALL, SceneObject } from '../types';
 
 /**
@@ -419,8 +421,41 @@ export function createInitialLayout(): SceneObject[] {
     // === DRUGA HALA: STARA HALA „HALINA”, pod swoim adresem we Wrocławiu ===
     ...createHalinaInitialObjects(),
     ...createKartObjects(),
+    ...createTrackKarts(),
   ];
 }
+
+/** Two karts at each of the other tracks, the second one for racing */
+export function createTrackKarts(): SceneObject[] {
+  const colors = ['#1f5fd0', '#d3202a', '#e8b30c', '#1b1d21', '#e0368f', '#2f9e4f'];
+  return KART_SITES.filter((s) => s.id !== 'gokart').flatMap((s, n) => s.parking.map(({ x, z, rotY }, i): SceneObject => ({
+    id: `kart-${s.id}-${i + 1}`,
+    kind: i ? 'gokart_racing' : 'gokart_rental',
+    label: `${i ? 'Gokart wyścigowy' : 'Gokart'} · ${s.name.split(',')[0]}`,
+    x: Math.round(x * 100) / 100,
+    z: Math.round(z * 100) / 100,
+    y: Math.round((s.y - HALL_ELEVATION) * 10) / 10,
+    rotationY: rotY,
+    color: colors[(n + i * 3) % colors.length],
+  })));
+}
+
+/**
+ * A hall saved before there were these tracks gets their karts once, so that sold or deleted ones stay away.
+ * `hall`: the code of its room, or 'solo'. True on the first call for it
+ */
+export function areTrackKartsDue(hall: string): boolean {
+  const key = `planer_hali_kart_tracks_${hall}`;
+  try {
+    if (localStorage.getItem(key)) return false;
+    localStorage.setItem(key, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+export const withTrackKarts = (objects: SceneObject[]): SceneObject[] =>
+  objects.some((o) => /^kart-/.test(o.id)) ? objects : [...objects, ...createTrackKarts()];
 
 /** Karts waiting at GoKart Poznań: two from the rental, two for racing */
 export function createKartObjects(): SceneObject[] {
