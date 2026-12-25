@@ -9,6 +9,9 @@ export const ZONE_STAR = [500, 1000, 2500];
 /** The same for a race against a tram, each once on a stretch */
 export const TRAM_STAR = [300, 500, 1000];
 
+/** The same for a stunt jump, each once on a ramp */
+export const JUMP_STAR = [500, 1000, 2500];
+
 /** Best car of a meet (src/meet), by how many were judged */
 export const meetPrize = (cars: number): number => 500 + 500 * Math.min(8, cars);
 
