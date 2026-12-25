@@ -139,6 +139,8 @@ function drawFloor(k: Kit, f: Floor, p: CarPark): void {
       k.box(q[0], q[1], ux, uz, 1.8, 0.24, top - 0.12, top - 0.03, true);
     }
   }
+  k.paint(LAMP);
+  for (let i = 0; i < (f.lamps?.length ?? 0); i += 2) k.box(f.lamps![i], f.lamps![i + 1], 1, 0, 2.4, 0.3, top - 0.12, top - 0.03, true);
   if (roofed) {
     const pillars = pillarsOf(f, bays);
     k.paint(PILLAR); for (const [x, z] of pillars) k.box(x, z, 1, 0, 2 * PILLAR_HALF, 2 * PILLAR_HALF, y, top);

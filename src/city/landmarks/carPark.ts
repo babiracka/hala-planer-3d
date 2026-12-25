@@ -29,6 +29,8 @@ export interface Floor {
   ceil?: number;
   /** Holes in that ceiling */
   above?: Ring[];
+  /** Lamps under the ceiling besides those along the lanes: x, z ... */
+  lamps?: Ring;
   /** No bays: a driveway, or parts of the floor */
   bare?: boolean;
   clear?: Ring[];

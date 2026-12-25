@@ -1,4 +1,5 @@
-import { GOKART, isAtGokart, KartLine, POZNAN_KART, POZNAN_KART_POINTS, type KartProjection } from './kartLine';
+import { KartLine, POZNAN_KART, POZNAN_KART_POINTS, type KartProjection } from './kartLine';
+import { KART_SITES, kartSiteAt, type KartSiteId } from './kartTracks';
 import { isInPoznan, POZNAN_LINE } from './poznanTrack';
 
 /**
@@ -6,7 +7,7 @@ import { isInPoznan, POZNAN_LINE } from './poznanTrack';
  * have to be passed in order and on the track. No sectors.
  */
 
-export type KartTrackId = 'gokart' | 'poznan-kart';
+export type KartTrackId = KartSiteId | 'poznan-kart';
 
 export interface KartTimerSnapshot {
   /** The track we are on, null = none */
@@ -46,7 +47,7 @@ const along = (line: KartLine, x: number, z: number) => line.project(x, z, proj)
 const [sx, sz] = POZNAN_KART.line.offset(Math.round(along(POZNAN_KART.line, POZNAN_KART_POINTS[70][0], POZNAN_KART_POINTS[70][1]) / POZNAN_KART.line.step) + 18, 0);
 
 export const KART_COURSES: Readonly<Record<KartTrackId, KartCourse>> = {
-  gokart: { id: 'gokart', name: 'GoKart Poznań', lap: GOKART.line, start: 3, reach: 3.2, gate: 12, enters: isAtGokart },
+  ...Object.fromEntries(KART_SITES.map((s) => [s.id, { id: s.id, name: s.name, lap: s.road.line, start: s.start, reach: s.road.half + 1, gate: 12, enters: s.isAt }])) as Record<KartSiteId, KartCourse>,
   'poznan-kart': {
     id: 'poznan-kart', name: 'Tor Poznań, karting', lap: poznanLap, start: along(poznanLap, sx, sz), reach: 10, gate: 40,
     enters: (x, z) => Math.abs(POZNAN_KART.line.project(x, z, proj).d) < POZNAN_KART.half + 3 && proj.s > 25 && proj.s < POZNAN_KART.line.length - 25,
@@ -98,7 +99,11 @@ export function stopKartTimer(): void {
 
 /** Every frame while driving. True while the car is on a kart track */
 export function stepKartTimer(x: number, z: number, nowMs: number): boolean {
-  const here: KartTrackId = isInPoznan(x, z) ? 'poznan-kart' : 'gokart';
+  const here: KartTrackId | undefined = isInPoznan(x, z) ? 'poznan-kart' : kartSiteAt(x, z)?.id;
+  if (!here) {
+    stopKartTimer();
+    return false;
+  }
   const { lap: line, start, reach, gate, enters } = KART_COURSES[here];
   if (snapshot.track !== here) {
     if (!enters(x, z)) {

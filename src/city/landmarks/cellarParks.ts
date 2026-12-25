@@ -2,6 +2,7 @@ import { STEP_UP } from '../level';
 import type { Ring } from '../tileFormat';
 import type { Block, CarPark, Floor, Gap, Ramp } from './carPark';
 import { inside } from './footprints';
+import { kartFloor } from './kartHalls';
 
 /**
  * Car parks below the ground. Their driveways are underpasses that end in the dark (underpass.ts); from there on
@@ -64,7 +65,10 @@ const pkpPark: CarPark = {
   gaps: [{ x: pkpEast[0], z: pkpEast[1], r: 3.7, y: pkpY }, { x: pkpWest[0], z: pkpWest[1], r: 3.7, y: pkpY }],
 };
 
-export const CELLARS = { nfmPark, pkpPark };
+// --- Wroclavia: the kart track on its level -2 ----------------------------------------------------------------------
+const kartPitlane = kartFloor('pitlane', -9.8, '#8d2f86', '#e0368f', true);
+
+export const CELLARS = { nfmPark, pkpPark, kartPitlane };
 
 /** From this height above its top floor on one is on the ground above it, not in it */
 const ON_TOP = 2.6;
