@@ -1,5 +1,6 @@
 import { localPlayerPose } from '../utils/playerPresence';
 import { stationsAt, atmAt } from '../fuel/stations';
+import { isAtBooth, PARTYNICE } from '../horses/track';
 
 /**
  * Casinos where Wrocław has them: addresses from the Ministry of Finance's list of licences (March 2025), names made up.
@@ -16,9 +17,10 @@ export const CASINOS: readonly Casino[] = [
 const REACH = 4;
 const inFront = (c: Casino, d: number) => ({ x: c.x + Math.sin(c.rotY) * d, z: c.z + Math.cos(c.rotY) * d });
 
-export interface Venue { id: string; name: string; casino: boolean; chips: readonly number[] }
+export interface Venue { id: string; name: string; casino: boolean; chips: readonly number[]; /** The betting office of the race course */ horses?: boolean }
 const CASINO_CHIPS = [50, 100, 500, 1000, 5000];
 const STATION_CHIPS = [10, 20, 50, 100, 200];
+const TOTE: Venue = { id: PARTYNICE.id, name: 'Totalizator Partynice', casino: false, chips: [10, 50, 100, 500, 1000], horses: true };
 
 const venues = new Map<string, Venue>();
 function venue(id: string, name: string, casino: boolean): Venue {
@@ -27,13 +29,14 @@ function venue(id: string, name: string, casino: boolean): Venue {
   return v;
 }
 
-/** Where one can gamble right here, on foot: a casino's door, or the slot machine beside a station's cash machine */
+/** Where one can gamble right here, on foot: a casino's door, the betting office of the race course, or the slot machine beside a station's cash machine */
 export function venueAt(x: number, z: number): Venue | null {
   if (localPlayerPose.mode !== 'walk') return null;
   for (const c of CASINOS) {
     const door = inFront(c, 1.5);
     if (Math.hypot(door.x - x, door.z - z) < REACH) return venue(c.id, `Kasyno ${c.name}`, true);
   }
+  if (isAtBooth(x, z)) return TOTE;
   const s = stationsAt(x, z).length ? atmAt(x, z) : null;
   return s && venue(s.id, s.name, false);
 }

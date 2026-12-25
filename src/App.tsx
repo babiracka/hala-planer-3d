@@ -92,6 +92,7 @@ import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
+import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
 import type { RentRoom } from './rent/useRent';
 import { keepRent, withoutRent } from './rent/rentItems';
@@ -2282,6 +2283,7 @@ export function App() {
         />
         <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <HorseHud active={cameraMode === 'walkthrough' && !photoActive} />
         <StuntHud active={cameraMode === 'walkthrough' && !photoActive} />
         <GhostHud
           active={cameraMode === 'walkthrough' && !photoActive}

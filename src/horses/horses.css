@@ -1,0 +1,31 @@
+.silk { display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 6px; font-size: 14px; font-weight: 800; }
+
+.tote-next { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; font-size: 17px; }
+.tote-next b { color: #ffd166; }
+.tote-rule { margin: -6px 0 0; }
+.tote-horses { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gamble-panel .tote-horses button { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 6px 10px; border-radius: 10px; background: #17664a; color: #fff; font-weight: 700; text-align: left; }
+.gamble-panel .tote-horses button[aria-pressed='true'] { box-shadow: inset 0 0 0 3px #ffd166; }
+.tote-horses button > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tote-horses em { color: #ffd166; font-style: normal; }
+.tote-bets { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.tote-bets li { display: flex; justify-content: space-between; gap: 12px; }
+.tote-bets li span:last-child { flex: none; }
+
+.horse-hud ol { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
+.horse-hud li { display: flex; align-items: center; gap: 7px; min-width: 0; color: #f8fafc; font-weight: 600; }
+.horse-hud li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horse-hud .silk { width: 20px; height: 20px; border-radius: 5px; font-size: 12px; }
+.horse-hud strong { color: #facc15; font-size: 15px; }
+.horse-hud p.on { color: #6ee7a0; font-weight: 700; }
+
+@media (max-width: 520px) {
+  .tote-horses { grid-template-columns: 1fr; }
+}
+/* Up all the time near the course: beside the wallet and the action buttons, not under them */
+@media (pointer: fine) {
+  .horse-hud { left: 14px; transform: none; }
+}
+@media (pointer: coarse) {
+  .viewport-wrap:has(.horse-hud) .money-actions { top: 216px; }
+}

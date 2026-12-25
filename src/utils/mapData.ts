@@ -7,6 +7,7 @@ import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
 import { GOKART, GOKART_ACCESS, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
+import { PARTYNICE, partyniceGoal } from '../horses/track';
 import { LOT, lotGoal } from '../dealer/lot';
 import { registerHospitals } from '../kukirin/mapHospitals';
 import { registerPoliceStations } from '../police/mapStations';
@@ -199,6 +200,7 @@ export function registerBuiltInMapLayers(): void {
   registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
   registerMapPlace({ id: 'gokart', name: 'GoKart Poznań', x: GOKART_CENTER[0], z: GOKART_CENTER[1], icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
+  registerMapPlace({ id: PARTYNICE.id, ...partyniceGoal(), icon: 'flag' });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });
   // After the others: the first of neighbours gets drawn

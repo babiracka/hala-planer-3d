@@ -7,6 +7,7 @@ import { scrapSolids } from '../economy/scrapyards';
 import { hospitalSolids } from '../kukirin/hospitals';
 import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
+import { partyniceSolids } from '../horses/track';
 import { policeBlocks } from '../police/stations';
 import mapped from './stations.json';
 
@@ -135,7 +136,7 @@ function overlap(ax: number, az: number, aRot: number, aw: number, al: number, b
 export function stationHits(x: number, z: number, rotY: number, width: number, length: number): boolean {
   for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) if (overlap(x, z, rotY, width, length, b)) return true;
   const hit = (b: SolidBox): boolean => overlap(x, z, rotY, width, length, b);
-  return scrapSolids(x, z).some(hit) || hospitalSolids(x, z).some(hit) || policeBlocks(x, z).some(hit) || lotSolids(x, z).some(hit) || barnSolids(x, z).some(hit);
+  return scrapSolids(x, z).some(hit) || hospitalSolids(x, z).some(hit) || policeBlocks(x, z).some(hit) || lotSolids(x, z).some(hit) || partyniceSolids(x, z).some(hit) || barnSolids(x, z).some(hit);
 }
 
 /** Deepest contact of a car with the pumps, signs, scrapyards, emergency wards, police stations, the used-car lot and barns */
@@ -149,6 +150,7 @@ export function stationContact(x: number, z: number, rotY: number, width: number
   hospitalSolids(x, z).forEach(touch);
   policeBlocks(x, z).forEach(touch);
   lotSolids(x, z).forEach(touch);
+  partyniceSolids(x, z).forEach(touch);
   barnSolids(x, z).forEach(touch);
   return best;
 }

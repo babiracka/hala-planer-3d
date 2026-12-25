@@ -4,6 +4,7 @@ import { barGoal, nearestBar } from '../bar/places';
 import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
 import { casinoGoal, nearestCasino, venueAt, type Venue } from '../gambling/places';
+import { BetPanel } from '../horses/BetPanel';
 import { setGpsGoal } from '../gps/navigation';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { isTestCar } from '../dealer/past';
@@ -221,7 +222,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           )}
           {spot.gamble && (
             <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-              <Dices size={16} /> {spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
+              <Dices size={16} /> {spot.gamble.horses ? 'Postaw na konia' : spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
             </button>
           )}
           {spot.steal ? (
@@ -231,7 +232,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
         </div>
       )}
-      {playing && <GamblePanel venue={playing} onClose={() => setPlaying(null)} />}
+      {playing && (playing.horses ? <BetPanel venue={playing} onClose={() => setPlaying(null)} /> : <GamblePanel venue={playing} onClose={() => setPlaying(null)} />)}
       {choosing && <OrderPanel onClose={() => setChoosing(false)} />}
     </>
   );
