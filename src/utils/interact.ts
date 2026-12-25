@@ -11,6 +11,8 @@ export const INTERACT = {
   /** In the passenger's seat or on the sofa */
   seat: 90,
   help: 80,
+  rope: 75,
+  repair: 72,
   carry: 70,
   exam: 65,
   rent: 60,
@@ -21,10 +23,12 @@ export const INTERACT = {
   barn: 43,
   /** Before the deposit: both are at petrol stations, and paying in twice must not buy an inspection */
   inspection: 42,
+  shop: 41,
   deposit: 40,
   tram: 35,
   travel: 30,
   ghost: 20,
+  nap: 10,
 } as const;
 
 const offers = new Map<string, { priority: number; run: () => void }>();

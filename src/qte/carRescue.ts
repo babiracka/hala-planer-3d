@@ -143,6 +143,13 @@ function release(done: boolean): void {
   immune = true;
 }
 
+/** A friend's car has pulled it out on a rope (breakdown/rope.ts) */
+export function pullOut(): void {
+  if (!isCarStuck()) return;
+  release(true);
+  showCityNotice('Auto wyciągnięte na lince!');
+}
+
 function score(o: OwnStuck, who: 0 | 1, beat: number, points: number): void {
   let gain = points;
   if (points > 0) {

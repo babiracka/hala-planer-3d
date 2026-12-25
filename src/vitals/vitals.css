@@ -14,6 +14,9 @@
 .vital { display: flex; align-items: center; gap: 7px; }
 .vital.health { color: #f87171; }
 .vital.stamina { color: #fbbf24; }
+.vital.food { color: #fb923c; }
+.vital.rest { color: #a5b4fc; }
+.vital.beer { color: #fde68a; font-size: 13px; font-weight: 700; }
 .vital-bar { width: 130px; height: 7px; overflow: hidden; border-radius: 4px; background: rgba(148, 163, 184, 0.3); }
 .vital-bar i { display: block; height: 100%; background: currentColor; transform-origin: left; }
 .vital.low { animation: vital-low 0.7s ease-in-out infinite alternate; }
