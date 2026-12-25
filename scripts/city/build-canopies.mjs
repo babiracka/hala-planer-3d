@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { roofOver, root, useRegions } from './street-tiles.mjs';
 
-useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/');
+useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/', 'krzywa/', 'trasa-krzywa/');
 const out = {};
 for (const [id, x, z, rot, , own] of JSON.parse(fs.readFileSync(path.join(root, 'src/fuel/stations.json'), 'utf8'))) {
   if (own) continue;

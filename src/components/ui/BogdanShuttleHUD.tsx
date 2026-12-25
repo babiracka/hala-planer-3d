@@ -43,7 +43,7 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, state.phase]);
 
-  if (!active || state.phase === 'idle' || state.phase === 'returning') return null;
+  if (!active || state.phase === 'idle') return null;
 
   if (state.phase === 'prompt') {
     return (
@@ -74,9 +74,9 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
   const label =
     state.phase === 'loading'
       ? 'Wjeżdżanie na lawetę Bogdana…'
-      : state.phase === 'unloading'
-        ? 'Zjeżdżanie z lawety przy wjeździe na Tor Krzywa…'
-        : `Bogdan wiezie Cię na Tor Krzywa… (${Math.round(state.progress * 100)}%)`;
+      : state.phase === 'departing'
+        ? 'Autostradą A4 na Tor Krzywa…'
+        : `Bogdan rusza na Tor Krzywa… (${Math.round(state.progress * 100)}%)`;
 
   return (
     <div className="track-timer-overlay">

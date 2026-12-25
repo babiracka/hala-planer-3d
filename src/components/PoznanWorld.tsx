@@ -52,7 +52,7 @@ const Land: React.FC<{ rect: Rect }> = ({ rect }) => {
 };
 
 /** There only while the player is near; hidden as a whole beyond the fog */
-const Nearby: React.FC<{ rect: Rect; on: boolean; children: React.ReactNode }> = ({ rect, on, children }) => {
+export const Nearby: React.FC<{ rect: Rect; on: boolean; children: React.ReactNode }> = ({ rect, on, children }) => {
   const [built, setBuilt] = useState(false);
   const ref = useRef<THREE.Group>(null);
   useFrame(({ camera }) => {

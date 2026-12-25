@@ -13,8 +13,11 @@
  * from the open bucket sentinel-cogs on AWS; of one day, or fields change colour where two meet). At 10 m a pixel they
  * tell fields, meadows and woods apart, nothing smaller: roofs, yards and squares keep the game's own colours.
  * Samples of the aerial photo, once there, replace them. Credit: contains modified Copernicus Sentinel data [year].
+ * `--wroclaw 2022` (2020 to 2024) samples the copies of the photos of GUGiK that the city of Wrocław keeps, when its own
+ * server cannot be reached. They end just beyond the city limits, only 2020 goes further south (Bielany). 2025 is not open.
  * `apply` works offline: it turns the histograms into colours and appends them, everything else in the tiles stays
  * byte for byte. It can be run again, and a tile without samples keeps the colours it has.
+ * With `--roofs` the ground keeps its colours as well.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,8 +28,26 @@ import sharp from 'sharp';
 import { HALL_LAT, HALL_LON, lonLatToHall } from '../../src/city/geo.ts';
 import { appendPhoto, AREA, B_HIDDEN, B_RAISED, decodeTile, LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 
-const [, , mode, cityDir, sampleDir, ...only] = process.argv;
+const argv = process.argv.slice(2), from = argv.indexOf('--wroclaw'), year = from < 0 ? null : argv.splice(from, 2)[1];
+/** The ground keeps the colours it has */
+const roofsOnly = argv.includes('--roofs') && !!argv.splice(argv.indexOf('--roofs'), 1);
+const [mode, cityDir, sampleDir, ...only] = argv;
 const WMS = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution';
+/** Copies of the photos of GUGiK kept by the city of Wrocław, one service a year */
+const CITY = 'https://gis1.um.wroc.pl/arcgis/rest/services/ogc/OGC_ortofoto_';
+if (year && !/^202[0-4]$/.test(year)) throw new Error('--wroclaw: 2020 to 2024, the others are not open data');
+/**
+ * A flight much darker and bluer than the rest, by channel [its level, the same roofs and streets in 2022]: without
+ * this grey roofs come out brick red. 2022 is the year that gives the colours the photo of GUGiK gave
+ */
+const CURVES = {
+  2020: [
+    [[0, 0], [62, 109], [80, 139], [100, 168], [127, 197], [160, 218], [255, 255]],
+    [[0, 0], [60, 101], [80, 134], [99, 160], [137, 200], [158, 214], [255, 255]],
+    [[0, 0], [73, 115], [86, 142], [105, 168], [142, 208], [162, 220], [255, 255]],
+  ],
+};
+const levels = CURVES[year]?.map((c) => Uint8Array.from({ length: 256 }, (_, v) => { const i = Math.max(1, c.findIndex((p) => p[0] >= v)), [[a, p], [b, q]] = [c[i - 1], c[i]]; return Math.round(p + ((q - p) * (v - a)) / (b - a)); }));
 const T = TILE_SIZE, STEP = 0.5, MARGIN = 60, N = (T + 2 * MARGIN) / STEP; // photo grid: N x N, square with the tile
 const PAUSE = 400; // ms between requests
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,10 +95,11 @@ async function loadPhoto(key) {
   const e0 = Math.floor(Math.min(...c.map((p) => p[0]))) - 1, n0 = Math.floor(Math.min(...c.map((p) => p[1]))) - 1;
   const size = Math.ceil(Math.max(...c.map((p) => Math.max(p[0] - e0, p[1] - n0)))) + 1, side = size / STEP;
   const url = `${WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=Raster&STYLES=&CRS=EPSG:2180&BBOX=${[n0, e0, n0 + size, e0 + size]}&WIDTH=${side}&HEIGHT=${side}&FORMAT=image/jpeg`;
+  const box = [e0, n0, e0 + size, n0 + size].join(','), city = `${CITY}${year}/MapServer/export?bbox=${box}&bboxSR=2180&imageSR=2180&size=${side},${side}&format=jpg&f=image`;
   for (let n = 0; ; n++) {
     let why;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(60000) }), got = Buffer.from(await res.arrayBuffer());
+      const res = await fetch(year ? city : url, { signal: AbortSignal.timeout(60000) }), got = Buffer.from(await res.arrayBuffer());
       if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) why = `HTTP ${res.status}`;
       else {
         const { data, info } = await sharp(got).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -94,6 +116,7 @@ async function loadPhoto(key) {
             const q = (py * side + px) * 3, r = (iz * N + ix) * 3;
             out[r] = data[q]; out[r + 1] = data[q + 1]; out[r + 2] = data[q + 2];
           }
+          if (levels) for (let q = 0; q < out.length; q++) out[q] = levels[q % 3][out[q]];
           return { photo: out, bytes: got.length };
         }
       }
@@ -419,7 +442,7 @@ function apply() {
   }
   const sum = { tiles: 0, stale, areas: 0, ofAreas: 0, roofs: 0, ofRoofs: 0, grownB: 0 };
   for (const t of tiles.values()) {
-    const areas = t.tile.areas.map((a) => colour.get(find(a)) ?? 0);
+    const areas = t.tile.areas.map((a) => (roofsOnly ? a.photo : colour.get(find(a))) ?? 0);
     const roofs = t.tile.buildings.map((b, k) => (b.flags & (B_RAISED | B_HIDDEN) ? 0 : roofColour(t.s.roofs[k], t.ex)));
     const out = appendPhoto(t.plain, areas, roofs);
     fs.writeFileSync(path.join(cityDir, `${t.key}.bin`), out);

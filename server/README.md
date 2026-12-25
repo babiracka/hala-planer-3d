@@ -97,6 +97,7 @@ nie zostaje.
 | 10 | rajdy z kilku odcinków i strefa serwisowa w zasadach wyścigów |
 | 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
 | 12 | drift w parze: serwer sędziuje pojedynek, starszy nie zna jego wiadomości |
+| 13 | Tor Krzywa w prawdziwym miejscu i autostrada A4 do niego: starszy serwer nie zna tych granic świata |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`), driftu w parze (`src/tandem/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

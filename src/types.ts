@@ -1,3 +1,4 @@
+import type { PartState } from './assembly/partList';
 import type { RentItem } from './rent/rules';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
@@ -108,6 +109,8 @@ export interface SceneObject {
   past?: CarPast;
   /** Cars found in a barn only (absent = none): barn/wreck.ts */
   barn?: BarnFind;
+  /** Cars only: parts taken off or not bolted down (absent = whole): assembly/partList.ts */
+  parts?: PartState[];
 }
 
 /** A car found in a barn */

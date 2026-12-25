@@ -3,6 +3,7 @@ import { onRescueMessage, setRescueLink } from '../qte/carRescue';
 import { onTheftMessage, setTheftLink, setTheftPlayers } from '../qte/catTheft';
 import { onMovingMessage, setMovingLink, setMovingPlayers } from '../moving/moving';
 import { onExamMessage, setExamLink, setExamPlayers } from '../licence/exam';
+import { onAssemblyMessage, setAssemblyLink } from '../assembly/net';
 import { onBarnMessage, setBarnLink } from '../barn/net';
 import { onRopeMessage, setRopeLink } from '../breakdown/rope';
 import { onMeetMessage, setMeetLink } from '../meet/meet';
@@ -60,6 +61,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       onExamMessage(peerId, data);
       onMeetMessage(peerId, data);
       onBarnMessage(peerId, data);
+      onAssemblyMessage(peerId, data);
       onEventMessage(peerId, data);
       onRopeMessage(peerId, data);
     });
@@ -94,6 +96,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
     setExamLink(localPeerId, send);
     setMeetLink(send);
     setBarnLink(send);
+    setAssemblyLink(send);
     setEventLink(send);
     setRopeLink(localPeerId, send);
     return () => {
@@ -103,6 +106,7 @@ export function usePlayerPresence({ managerRef, players, localPeerId, roomCode }
       setExamLink(null, null);
       setMeetLink(null);
       setBarnLink(null);
+      setAssemblyLink(null);
       setEventLink(null);
       setRopeLink(null, null);
     };

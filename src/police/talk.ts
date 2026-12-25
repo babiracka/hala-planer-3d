@@ -16,6 +16,7 @@ const HELLO: ReadonlyArray<readonly [kind: OffenceKind | null, line: string]> = 
   ['ram', 'Ten radiowóz był nowy. Był.'],
   ['tuning', 'Ładna choinka. A homologacja jest?'],
   ['oil', 'Z tego auta to się leje jak z kranu.'],
+  ['drugs', 'A co to za woreczki w schowku?'],
 ];
 
 const EXCUSES: ReadonlyArray<readonly [kind: OffenceKind | null, line: string]> = [
@@ -39,6 +40,7 @@ const EXCUSES: ReadonlyArray<readonly [kind: OffenceKind | null, line: string]> 
   ['oil', 'To nie wyciek, to konserwacja nawierzchni.'],
   ['papers', 'Dowód jest w drugich spodniach.'],
   ['licence', 'Prawo jazdy zjadł mi pies.'],
+  ['drugs', 'To sól do kąpieli. Mam dużą wannę.'],
   ['drunk', 'To płyn do spryskiwaczy, panie władzo.'],
   ['tuning', 'Taki wyjechał z fabryki, przysięgam.'],
   ['tuning', 'Ten spojler trzyma mi dach.'],

@@ -843,7 +843,7 @@ const F11: CockpitSpec = {
     radio: { face: '#141517', lcd: '#160b05', text: '#ff8a1f', lines: ['BOGDAN FM', 'DISCO  POLO'] },
     climate: { face: '#17181a', ink: '#ff9a3c' },
     badge: 'bmw',
-    screen: { bg: '#12304f', ink: '#ffb04a', text: 'Tor Krzywa 12 km' },
+    screen: { bg: '#12304f', ink: '#ffb04a', text: 'Tor Krzywa 98 km' },
   },
   shell: {
     cut: [
