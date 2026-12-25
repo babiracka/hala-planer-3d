@@ -8,7 +8,7 @@ import { IBL_HOLDER } from '../utils/lighting';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
 import { engineBayOf, fitBay } from './bay';
 import { engineShapes } from './geometry';
-import { ENGINE_PARTS, type EnginePart } from './parts';
+import type { EnginePart } from './parts';
 import { engineLook, partsOf } from './spec';
 
 /** Drawn only this near (m) */
@@ -23,10 +23,6 @@ function bindReflections(m: THREE.MeshStandardMaterial): void {
   if ((m.envMap === null) !== (env === null)) m.needsUpdate = true;
   m.envMap = env;
 }
-
-export const NOTHING_MISSING: ReadonlySet<EnginePart> = new Set();
-/** A wreck out of a barn has no engine at all */
-export const WRECK_ENGINE: ReadonlySet<EnginePart> = new Set(ENGINE_PARTS);
 
 interface EngineBayProps {
   car: SceneObject;

@@ -8,6 +8,7 @@ import {
   SceneObject,
   WIDTH_SPECS,
 } from '../types';
+import type { PartState } from '../assembly/partList';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
 export interface SavedLayoutPayload {
@@ -31,7 +32,7 @@ type ObjectTuple = [
   id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
-  fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null,
+  fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -119,6 +120,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 15) tuple.push(null);
         tuple.push([obj.barn.place, obj.barn.step, obj.barn.day]);
       }
+      if (obj.parts) {
+        while (tuple.length < 16) tuple.push(null);
+        tuple.push(obj.parts);
+      }
       return tuple;
     }),
   };
@@ -142,7 +147,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const parsedHeight =
@@ -176,6 +181,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         // Checked by the caller, as the trailer below
         if (Array.isArray(past)) objects[objects.length - 1].past = { faults: past[0], history: past[1], paid: past[2] };
         if (Array.isArray(barn)) objects[objects.length - 1].barn = { place: barn[0], step: barn[1], day: barn[2] };
+        if (Array.isArray(parts)) objects[objects.length - 1].parts = parts;
       }
       if (objKind === 'ravaglioli_kps32' && typeof liftHeight === 'number') {
         objects[objects.length - 1].liftHeight = liftHeight;

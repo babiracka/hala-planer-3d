@@ -83,6 +83,8 @@ import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
+import { AssemblyHud } from './assembly/AssemblyHud';
+import { whyNoDrive } from './assembly/state';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
@@ -646,6 +648,7 @@ export function App() {
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for
       delete dup.barn; // only one was found
+      delete dup.parts; // what lies on the floor belongs to the first one
       setObjects((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
@@ -940,6 +943,11 @@ export function App() {
       }
       if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
         showToast('To jeszcze wrak: najpierw odbudowa w hali');
+        return false;
+      }
+      const inPieces = whyNoDrive(objectsRef.current.find((o) => o.id === carId));
+      if (inPieces) {
+        showCityNotice(inPieces);
         return false;
       }
       if (isHandedOver(carId)) {
@@ -2294,6 +2302,17 @@ export function App() {
           editObjects={editObjects}
           onTrailer={handleTrailerChange}
           showToast={showToast}
+        />
+        <AssemblyHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          driving={drivingCar}
+          onFoot={!drivingCar && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          isUsed={isCarUsed}
+          getLiveCarPose={getLiveCarPose}
+          editObjects={editObjects}
         />
         <HoodHud
           active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}

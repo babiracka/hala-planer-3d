@@ -5,6 +5,7 @@ import { HorseRaces } from '../horses/HorseRaces';
 import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
+import { AssemblyWorld } from '../assembly/AssemblyWorld';
 import { BarnWorld } from '../barn/BarnWorld';
 import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
@@ -3112,6 +3113,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
       <BarnWorld objects={objects} carGroupRefs={carGroupRefs} onTrailer={onTrailerChange} />
+      <AssemblyWorld objects={objects} carGroupRefs={carGroupRefs} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>
