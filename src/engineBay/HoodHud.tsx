@@ -8,6 +8,7 @@ import { engineBayOf } from './bay';
 import { setHoodOpen, useHoodOpen } from './hood';
 import { partsOf } from './spec';
 import '../barn/barn.css';
+import './hood.css';
 
 const CHECK_MS = 200;
 /** From the edge of the lid (m) */

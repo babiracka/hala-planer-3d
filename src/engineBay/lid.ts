@@ -48,7 +48,7 @@ export class LidShape {
 
   /** Does a triangle with this middle go up with the lid? */
   has(x: number, y: number, z: number, paint = true): boolean {
-    return this.over(x, z) && y > this.topAt(x, z) - (this.place.deep ?? (paint ? SKIN : TRIM));
+    return this.over(x, z) && y > this.topAt(x, z) - (this.place.deep ?? this.place.skin ?? (paint ? SKIN : TRIM));
   }
 
   /** Is it in the room below the lid? */

@@ -13,6 +13,8 @@ export interface EnginePlace {
   across?: true;
   /** The lid reaches this far below its highest point (m), for upright tailgates */
   deep?: number;
+  /** What lies this far below the highest point is not the lid's (m): louvres under a rear window */
+  skin?: number;
   /** No water, so no radiator */
   airCooled?: true;
 }
@@ -35,7 +37,7 @@ const PLACES: Partial<Record<ObjectKind, EnginePlace>> = {
   nissan_300zx: { hinge: [1.03, 0.7], edge: [1.9, 0.38] },
   mazda_929_hb: { hinge: [0.95, 0.74], edge: [1.9, 0.72] },
   lexus_is200: { hinge: [1.11, 0.7], edge: [2.03, 0.5] },
-  honda_nsx: { hinge: [-0.76, 0.64], edge: [-1.42, 0.5], across: true },
+  honda_nsx: { hinge: [-0.76, 0.64], edge: [-1.42, 0.5], across: true, skin: 0.015 },
   nissan_laurel_c33: { hinge: [1.08, 0.7], edge: [2.18, 0.66] },
   subaru_impreza_gg: { hinge: [1.14, 0.68], edge: [2.03, 0.46] },
   honda_prelude_88: { hinge: [1.11, 0.7], edge: [1.9, 0.68], across: true },

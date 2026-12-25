@@ -114,7 +114,7 @@ function build(lid: LidShape, look: EngineLook): BayFit {
   const yBat = Math.min(top(xBat, zBat), top(xBat + 0.1, zBat)) - 0.06 - battery.y / 2;
   pose.battery = new THREE.Matrix4().makeTranslation(xBat, yBat, zBat).multiply(new THREE.Matrix4().makeScale(0.9, 0.9, 0.9));
 
-  return { tub: buildTub(lid, top, [xBat, yBat - battery.y * 0.46, zBat]), shapes, pose };
+  return { tub: buildTub(lid, (x, z) => lid.topAt(x, z), [xBat, yBat - battery.y * 0.46, zBat]), shapes, pose };
 }
 
 /** Sheet metal round the engine: gutter under the edge of the lid, inner wings, bulkhead, tray underneath */
