@@ -2128,7 +2128,8 @@ const WalkthroughController: React.FC<{
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactOtherId) noteTandemHit(ds.impactOtherId, ds.impactSpeed, remoteCarStatesRef?.current);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
-          if (Math.hypot(preVx, preVz) > 2) examFault('crash');
+          // Only what we drove into ourselves: being run into is not the driver's fault
+          if (preVx * ds.impactDirX + preVz * ds.impactDirZ > 2) examFault('crash');
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
 
