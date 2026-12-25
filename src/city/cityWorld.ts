@@ -2,8 +2,9 @@ import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { ditchAt } from './ditches';
-import { levelAt, playerLevel, STEP_UP } from './level';
+import { flightAt, levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
+import { jumpAt, jumpHeight, jumpWalls } from '../stunts/jumps';
 import { isOnPolicePlot, policePlotHeight } from '../police/stations';
 import { halinaFloorAt } from '../utils/halina';
 import { furniture } from './furniture';
@@ -155,6 +156,16 @@ export function cityKerbAt(x: number, z: number): number {
 
 /** Ground height under a point off the hall's own map, as seen from height `near` (default: the player's, or from above) */
 export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number {
+  const h = heightBelow(x, z, near);
+  const ramp = jumpHeight(x, z, near);
+  if (!(ramp > h)) return h;
+  onDeck = R_ASPHALT;
+  inCellar = false;
+  return ramp;
+}
+
+/** The same without the stunt ramps */
+function heightBelow(x: number, z: number, near: number): number {
   onDeck = -1;
   inCellar = false;
   if (isLevel(x, z)) return 0;
@@ -219,7 +230,10 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
  * the car a passenger sits in, which knows its own level.
  */
 export function trackCityLevel(x: number, z: number, worldY?: number): void {
-  playerLevel.y = cityHeightAt(x, z, worldY === undefined ? undefined : worldY + HALL_ELEVATION);
+  const y = cityHeightAt(x, z, worldY === undefined ? undefined : worldY + HALL_ELEVATION);
+  const air = flightAt(x, z);
+  // In a jump the level is that of the car, not of the street far below it
+  playerLevel.y = air > y ? air : y;
   playerLevel.x = x;
   playerLevel.z = z;
 }
@@ -228,6 +242,7 @@ export function trackCityLevel(x: number, z: number, worldY?: number): void {
 export function citySurfaceAt(x: number, z: number): number {
   const road = mountainSurface(x, z);
   if (road >= 0) return road;
+  if (jumpAt(x, z, levelAt(x, z))) return R_ASPHALT;
   const r = rasterAt(x, z);
   if (r & R_DECK || cellarAt(x, z, levelAt(x, z)) < 0) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
   return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
@@ -278,6 +293,15 @@ export function isCityBuilding(x: number, z: number): boolean {
 function isBeyondCity(x: number, z: number): boolean {
   return areaAt(x, z) !== null && areListsKnown(x, z, 0) && !isListed(tileKey(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)));
 }
+
+/** Height from which a car at (x, z) feels walls and posts: the ground, or higher while it flies */
+function feltFrom(x: number, z: number): number {
+  const y = cityHeightAt(x, z);
+  const air = flightAt(x, z);
+  return air > y ? air : y;
+}
+/** This high above the ground (m) our car is over the houses, whose walls know how high they are */
+const OVER = 1.5;
 
 /** Height from which walls are felt: a little above the ground at the one who bumps into them */
 let wallFrom = 0;
@@ -340,8 +364,8 @@ function wallCrossesBox(ax: number, az: number, cx: number, cz: number): boolean
 
 /** A car (rectangle) against the city's buildings and trees */
 export function hitsCityWall(x: number, z: number, rotY: number, width: number, length: number): boolean {
-  if (isBeyondCity(x, z) || isCityBuilding(x, z)) return true;
-  wallFrom = cityHeightAt(x, z) + 0.3;
+  if (isClosedCity(x, z)) return true;
+  wallFrom = feltFrom(x, z) + 0.3;
   bx = x;
   bz = z;
   bCos = Math.cos(rotY);
@@ -356,7 +380,7 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
 
 /** Places in the city the middle of a car cannot be in */
 export function isClosedCity(x: number, z: number): boolean {
-  return isBeyondCity(x, z) || isCityBuilding(x, z);
+  return isBeyondCity(x, z) || (isCityBuilding(x, z) && !(flightAt(x, z) > cityHeightAt(x, z) + OVER));
 }
 
 let touch: CarContact | null = null;
@@ -371,7 +395,7 @@ function touchWall(ax: number, az: number, cx: number, cz: number): boolean {
 
 /** Like hitsCityWall, but tells where and how deep: the deepest contact of the car, or null */
 export function findCityContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
-  wallFrom = cityHeightAt(x, z) + 0.3;
+  wallFrom = feltFrom(x, z) + 0.3;
   bx = x;
   bz = z;
   bCos = Math.cos(rotY);
@@ -382,6 +406,7 @@ export function findCityContact(x: number, z: number, rotY: number, width: numbe
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
   touch = null;
   someWall(x - rx, z - rz, x + rx, z + rz, touchWall);
+  if (!jumpAt(x, z, wallFrom)) jumpWalls(x, z, wallFrom, touchWall);
   touch = deeper(touch, lamps.contact(x, z, wallFrom - 0.3, rotY, width, length));
   touch = deeper(touch, signs.contact(x, z, wallFrom - 0.3, rotY, width, length));
   return deeper(touch, furniture.contact(x, z, wallFrom - 0.3, rotY, width, length));

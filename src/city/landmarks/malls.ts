@@ -1,6 +1,6 @@
 import { mall } from './mall';
 import { carPark } from './carParkModel';
-import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, wroclaviaPark } from './carParks';
+import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
 import { MALLS } from './mallPlans';
 import type { Model } from './model';
@@ -63,7 +63,7 @@ export const pasaz = (): Model => mall({
   gates: [[-9263, 1240], [-9228, 1285]],
   skylights: [[[-9120, 1205], [-9100, 1185], 7], [[-9185, 1255], [-9240, 1235], 9], [[-9235, 1180], [-9235, 1150], 8]],
   upper: [{ ring: MALLS.pasazTop, from: 20, to: 34.5 }],
-  park: pasazPark, portals: [{ at: [-9140.7, 1257], width: 7.4, y0: 0, y1: 4.2, sign: 'PARKING' }, { at: [-9266, 1186.6], width: 7.6, y0: 0, y1: 4.2, sign: 'PARKING' }],
+  park: pasazPark, portals: [{ at: [-9140.7, 1257], width: 7.4, y0: 0, y1: 4.2, sign: 'PARKING' }, { at: [-9266, 1186.6], width: 7.6, y0: 0, y1: 4.2, sign: 'PARKING' }, { at: PASAZ_EXIT, width: 5.6, y0: 7.1, y1: 10.8 }],
 }, -9169, 1181);
 
 /** Galeria Dominikańska: brick and pale stone, with the round ramp of its car park at the back */

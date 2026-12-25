@@ -6,6 +6,7 @@ import { lamps } from './lampPosts';
 import { playerLevel } from './level';
 import { PARKED_SIZE } from './parking.ts';
 import { TILE_SIZE } from './tileFormat.ts';
+import { isOnRunUp } from '../stunts/jumps';
 
 /**
  * The cars on the car parks around the player (parking.ts): where they are, what runs into them and which of them
@@ -58,6 +59,7 @@ export function addParked(key: number, list: Float32Array): void {
     const [s, c, half] = [Math.sin(yaw), Math.cos(yaw), length * 0.3];
     // From below: never on a bridge over the car park
     const [front, rear] = floor === floor ? [floor, floor] : [cityHeightAt(x + s * half, z + c * half, -1e6), cityHeightAt(x - s * half, z - c * half, -1e6)];
+    if (isOnRunUp(x, z, (front + rear) / 2)) continue;
     const car: ParkedCar = {
       id: `${PREFIX}${key}:${i / PARKED_SIZE}`, x, z, y: (front + rear) / 2, yaw, pitch: -Math.atan2(front - rear, half * 2),
       width, length, model, color: list[i + 4], gone: false,

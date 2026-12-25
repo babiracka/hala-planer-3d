@@ -46,6 +46,8 @@ export interface ChaseTarget {
   rotY: number;
   vx: number;
   vz: number;
+  /** Further back for now, on top of the player's own zoom (1 = no) */
+  pull?: number;
   /** Player turning the view (rad) */
   lookYaw: number;
   insideHall: boolean;
@@ -107,7 +109,7 @@ function orbit(cam: ChaseCamera, t: ChaseTarget): void {
   const oy = pos.y - pivotY;
   const oz = pos.z - t.z;
   const flat = Math.hypot(ox, oz);
-  const radius = Math.hypot(flat, oy) * cam.zoom;
+  const radius = Math.hypot(flat, oy) * cam.zoom * (t.pull ?? 1);
   const base = Math.atan2(oy, flat);
   const elevation = cam.tilt === 0 ? base : Math.max(ELEVATION_MIN, Math.min(ELEVATION_MAX, base + cam.tilt));
   const heading = Math.atan2(ox, oz) + t.lookYaw;

@@ -3,7 +3,7 @@ import type { CityTile, Ring } from '../tileFormat';
 import { withKarmelkowaYard } from './karmelkowaYard';
 import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
-import { dominikanskaPark, koronaPark, magnoliaPark, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
+import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
@@ -191,7 +191,8 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
   {
     id: 'pasaz', x: -9169, z: 1181, site: {
       within: grown(MALLS.pasaz, 1), closed: true, ...parked(pasazPark, [MALLS.pasaz, pasazRoom], 20, { x: -9210, z: 1245, rx: 78, rz: 65 }),
-      passages: [{ half: 3.5, pts: [-9132, 1262.2, -9150, 1254.2] }, { half: 3.6, pts: [-9272, 1180, -9259, 1194] }],
+      passages: [{ half: 3.5, pts: [-9132, 1262.2, -9150, 1254.2] }, { half: 3.6, pts: [-9272, 1180, -9259, 1194] },
+        { half: 2.8, pts: [PASAZ_EXIT[0] + 1.2, PASAZ_EXIT[1] - 2.9, PASAZ_EXIT[0] - 1.2, PASAZ_EXIT[1] + 2.9] }],
     },
   },
   // The hotel next door stays

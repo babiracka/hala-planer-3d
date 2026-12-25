@@ -26,7 +26,8 @@ export const wroclaviaPark: CarPark = {
       lanes: ['-7345.2,2710 -7343,2726 -7345,2766 -7340,2773 -7321,2773 -7320,2741 -7293,2743 -7269,2742 -7267,2780 -7244,2780 -7245,2721 -7241.8,2710', '-7269,2742 -7269,2718 -7330,2720 -7333,2773'].map(points),
     },
     {
-      y: W.roof, ring: wroRoofRing, edge: 'rail', half: 2.5,
+      // Clear: the run-up to the stunt ramp (stunts/jumps.ts); the same at the other ones below
+      y: W.roof, ring: wroRoofRing, edge: 'rail', half: 2.5, clear: [box(-7270, 2737.3, -7226, 2742.7)],
       blocks: [{ ring: Array.from({ length: 24 }, (_, i) => [-7297 + 12 * Math.cos((i / 12) * Math.PI), 2760 + 9.5 * Math.sin((i / 12) * Math.PI)]).flat(), h: 4.6, color: '#e4e4e0', glass: true }],
       lanes: ['-7345.2,2710 -7342,2717 -7338,2723 -7338,2769 -7353.3,2769 -7353.3,2735 -7349,2728 -7342,2717', '-7338,2740 -7271,2740 -7271,2782 -7240,2782 -7240,2716 -7241.8,2710', '-7271,2740 -7264,2732 -7256,2728 -7256,2782', '-7256,2728 -7250,2716 -7240,2716'].map(points),
     },
@@ -37,6 +38,7 @@ export const wroclaviaPark: CarPark = {
     ...wroLevels.flatMap((y) => [-7345.2, -7241.8].map((x) => ({ half: 2.7, open: true, pts: [x, 2698, y, x, 2712, y] }))),
   ],
   gaps: [
+    { x: -7228.9, z: 2740, r: 2.8, y: W.roof },
     { x: -7298, z: 2693, r: 3.3, y: 0, h: 4 }, { x: -7289, z: 2693, r: 3.3, y: 0, h: 4 },
     { x: -7326.7, z: 2697.7, r: 4.4, y: 0, h: 4.4 }, { x: -7259.7, z: 2697, r: 4.4, y: 0, h: 4.4 },
     { x: -7328.3, z: 2696.5, r: 5, y: 0, h: 4 }, { x: -7258.6, z: 2694.5, r: 5, y: 0, h: 4 },
@@ -78,14 +80,17 @@ export const dominikanskaPark: CarPark = {
     } : {
       y, ring: domRing, edge: 'rail', lanes: domLanes,
       blocks: [{ ring: atrium, h: 2, color: '#c9cdcf', glass: true }, { ring: oval, h: 3, color: '#a9a79f', glass: true }, { ring: domPlant, h: 3.9, color: '#8f7a68' },
-        { ring: points('-8669.5,2475.5 -8674.6,2461.5 -8669.2,2459.3 -8663.8,2473.2'), h: 3, color: '#9d8f80' }, ...domStairs],
+        { ring: points('-8669.5,2475.5 -8674.6,2461.5 -8669.2,2459.3 -8663.8,2473.2'), h: 3, color: '#9d8f80' },
+        // Without the stairs that stand in the run-up of the stunt ramp
+        ...domStairs.filter((_, i) => i !== 1)],
+      clear: [points('-8606,2520 -8600,2518 -8590,2546 -8597,2550')],
     })),
   ],
   ramps: [
     { half: 3.9, cap: 'end', pts: helix(D[0], D[1], 12, [[40, -0.1], [-497, 8.2], [-857, 11.9], [-1217, 15.6], [-1240, 15.6]], 12) },
     ...domLevels.map((y) => ({ half: 4.4, open: true, pts: [...round(12, -137), y, ...round(19, -137), y] })),
   ],
-  gaps: [domGate, { x: round(16.25, 59)[0], z: round(16.25, 59)[1], r: 4.3, y: 0, h: 4.2 }, ...domLevels.map((y) => ({ x: round(16.3, -137)[0], z: round(16.3, -137)[1], r: 4.9, y }))],
+  gaps: [domGate, { x: -8595.9, z: 2541, r: 7, y: 15.6 }, { x: round(16.25, 59)[0], z: round(16.25, 59)[1], r: 4.3, y: 0, h: 4.2 }, ...domLevels.map((y) => ({ x: round(16.3, -137)[0], z: round(16.3, -137)[1], r: 4.9, y }))],
   shells: [{ ring: arc(D[0], D[1], 16.25, 0, 350, 35), y0: 0, y1: 15.6, slats: false }],
   roofs: [
     { ring: arc(D[0], D[1], 16.6, 0, 350, 35), hole: arc(D[0], D[1], 7, 0, 330, 11), y: 19.4, color: '#5d6066', posts: true },
@@ -99,6 +104,8 @@ const P0 = [-9188.3, 1262] as const;
 const pas = (t: number, o: number): [number, number] => [P0[0] - 0.92 * t - 0.392 * o, P0[1] - 0.392 * t + 0.92 * o];
 const PAS = { up: 11.15, down: 16.65, t0: 10, t1: 50, levels: [0, 3.7, 7.4] };
 const pasHole: Ring = [...pas(PAS.t0, 8.4), ...pas(PAS.t1, 8.4), ...pas(PAS.t1, 19.4), ...pas(PAS.t0, 19.4)];
+/** Where the stunt ramp on the top floor leads out through the wall */
+export const PASAZ_EXIT = [-9202.2, 1295.5] as const;
 /** The ground floor with its two driveways */
 export const pasazRoom = points('-9142.6,1261.2 -9173.2,1248.6 -9195.6,1298.3 -9260.4,1270.5 -9263.4,1219 -9262.9,1206 -9264.7,1198 -9266.3,1181.6 -9258.5,1182.5 -9248.5,1194 -9247.5,1209 -9222,1220 -9186,1236.4 -9172,1238.8 -9138.9,1252.8');
 const pasLanes = (ground: boolean): Ring[] => [
@@ -110,7 +117,7 @@ const pasLanes = (ground: boolean): Ring[] => [
 export const pasazPark: CarPark = {
   x: -9169, z: 1181, ground: -11.75, parapet: '#c9c8c2', accent: '#5f7d76',
   floors: PAS.levels.map((y, i): Floor => ({
-    y, edge: 'wall', ceil: TOP, half: 2.75, lanes: pasLanes(!i), holes: i ? [pasHole] : undefined, clear: [pasHole], above: i < 2 ? [pasHole] : undefined,
+    y, edge: 'wall', ceil: TOP, half: 2.75, lanes: pasLanes(!i), holes: i ? [pasHole] : undefined, clear: i === 2 ? [pasHole, points('-9191.5,1278 -9198,1275.5 -9206.5,1296 -9199.5,1299')] : [pasHole], above: i < 2 ? [pasHole] : undefined,
     ring: i ? points('-9174,1250 -9195.6,1298.3 -9260.4,1270.5 -9263.2,1222 -9262.6,1208.5 -9247.5,1209.5 -9222,1220.5 -9186,1236.8 -9175,1240.5') : pasazRoom,
   })),
   ramps: [0, 1].flatMap((i) => {
@@ -121,6 +128,7 @@ export const pasazPark: CarPark = {
     ];
   }),
   gaps: [
+    { x: PASAZ_EXIT[0], z: PASAZ_EXIT[1], r: 2.8, y: 7.4 },
     { x: -9140.7, z: 1257, r: 3.9, y: 0, h: 4 }, { x: -9266, z: 1187, r: 4, y: 0, h: 4 },
     ...PAS.levels.flatMap((y, i): Gap[] => [
       ...(i ? [pas(PAS.t1, PAS.up), pas(PAS.t0, PAS.down)] : []), ...(i < 2 ? [pas(PAS.t0, PAS.up), pas(PAS.t1, PAS.down)] : []),
@@ -143,7 +151,7 @@ const korWays = ['-12632.6,-803 -12632.6,-798.6 -12564.9,-798.6 -12564.9,-806 -1
 export const koronaPark: CarPark = {
   x: -12594, z: -821, ground: -9.2, signs: [{ from: [-12550.9, -846], to: [-12550.9, -839.5], y: 4, text: 'PARKING' }], parapet: '#a8a49c', accent: '#7cc4bd',
   floors: Array.from({ length: K.n + 1 }, (_, i): Floor => ({
-    y: i * K.storey, ring: korRing, edge: 'rail', lanes: korLanes, ways: korWays, clear: [box(-12632, -796, -12554, -788), box(-12562.5, -839, -12557, -830), ...korHoles],
+    y: i * K.storey, ring: korRing, edge: 'rail', lanes: korLanes, ways: korWays, clear: [box(-12632, -796, -12554, -788), box(-12562.5, -839, -12557, -830), ...korHoles, ...(i === K.n ? [box(-12632, -846.5, -12617, -840.5)] : [])],
     holes: i ? korHoles : undefined, ceil: i < K.n ? K.storey - 0.3 : undefined, above: i < K.n ? korHoles : undefined,
     blocks: [{ ring: box(-12626.5, -795.2, -12605.5, -790.6), h: i < K.n ? K.storey - 0.3 : 2.8, color: '#7cc4bd' }],
   })),
@@ -152,6 +160,7 @@ export const koronaPark: CarPark = {
     { half: K.half, pts: [K.south, korUp[0], i * K.storey - (i ? 0 : 0.05), K.south, korUp[1], (i + 1) * K.storey] },
   ]).flat(),
   gaps: [
+    { x: -12627.8, z: -843.5, r: 4, y: K.n * K.storey },
     { x: -12551.1, z: -843.7, r: 2.8, y: 0 }, { x: -12635.6, z: -799, r: 2.9, y: 0 },
     ...Array.from({ length: K.n + 1 }, (_, i): Gap[] => [
       ...(i ? [[K.north, korDown[0]], [K.south, korUp[1]]] : []), ...(i < K.n ? [[K.north, korDown[1]], [K.south, korUp[0]]] : []),
@@ -174,14 +183,14 @@ export const magnoliaPark: CarPark = {
   x: -9505, z: 6321, ground: -11.75, signs: [{ from: [-9504.8, 6376], to: [-9515, 6367.9], y: 4.95, text: 'PARKING' }], parapet: '#c9c7c0', accent: '#6e2f38',
   floors: [
     { y: 0, ring: magRing, edge: 'none', ceil: M - 0.35, blocks: magBlocks.map((b) => ({ ...b, h: M - 0.35 })), lanes: [...magLanes, points('-9499.9,6369.5 -9511.8,6365.5 -9598.9,6300.7')] },
-    { y: M, ring: magRing, edge: 'rail', blocks: magBlocks, lanes: magLanes },
+    { y: M, ring: magRing, edge: 'rail', blocks: magBlocks, lanes: magLanes, clear: [points('-9468.6,6369.7 -9472.6,6374.7 -9462,6383 -9457.5,6377')] },
   ],
   ramps: [
     { half: 2.6, pts: graded(points('-9529,6375 -9532,6367 -9535.5,6360.5 -9546.3,6350.5 -9599.1,6309 -9600.8,6306.2 -9600.9,6303 -9599.6,6299.8 -9596.4,6297'), -0.1, M, 18, 14) },
     { half: 2.6, pts: graded(points('-9396,6320 -9401,6326 -9419,6349 -9436,6370 -9438.6,6372.2 -9441.4,6373.4 -9444.4,6373.4 -9447.4,6372 -9453.4,6367'), -0.1, M, 4, 6) },
     { half: 2.4, pts: graded(points('-9526,6302.2 -9532.7,6297.4 -9563.9,6272.6 -9568.9,6268.7 -9571.3,6268 -9574.1,6268.6 -9576.4,6270.1 -9579.1,6273.4 -9593.7,6292.7 -9598,6299 -9600.5,6302 -9605,6302.6'), M, -0.1, 11, 10) },
   ],
-  gaps: [{ x: -9598.5, z: 6300, r: 6.5, y: 0 }, { x: -9598.8, z: 6299.6, r: 4.2, y: M }, { x: -9450, z: 6367.4, r: 4.6, y: M }, { x: -9532, z: 6298, r: 3.8, y: M }],
+  gaps: [{ x: -9461.2, z: 6378.4, r: 2.8, y: M }, { x: -9598.5, z: 6300, r: 6.5, y: 0 }, { x: -9598.8, z: 6299.6, r: 4.2, y: M }, { x: -9450, z: 6367.4, r: 4.6, y: M }, { x: -9532, z: 6298, r: 3.8, y: M }],
   roofs: [{ ring: points('-9601,6296 -9595.5,6289.3 -9590.7,6293 -9573.5,6271.6 -9535.7,6301.3 -9530.2,6293.8 -9547.5,6277.4 -9551.4,6274.2 -9546.4,6267.9 -9559.6,6257.6 -9564.6,6263.8 -9572,6257.8 -9591.9,6282.8 -9596.8,6278.8 -9601.5,6285'), y: 8.4, color: '#6f7276', posts: true }],
 };
 

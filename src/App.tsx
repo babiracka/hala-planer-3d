@@ -76,6 +76,7 @@ import { ArrestHud } from './police/ArrestHud';
 import { PoliceHud } from './police/PoliceHud';
 import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
+import { StuntHud } from './stunts/StuntHud';
 import { GhostHud } from './ghost/GhostHud';
 import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
@@ -2250,6 +2251,7 @@ export function App() {
         />
         <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
+        <StuntHud active={cameraMode === 'walkthrough' && !photoActive} />
         <GhostHud
           active={cameraMode === 'walkthrough' && !photoActive}
           ready={!resuming}

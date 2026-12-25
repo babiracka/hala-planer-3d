@@ -132,6 +132,8 @@ import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
 import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
+import { StuntRamps } from '../stunts/StuntRamps';
+import { isStuntLanding, stepStunts, stopStunts, stuntPull, stuntTime, stuntYaw } from '../stunts/stuntRun';
 import { GhostRunner } from '../ghost/GhostRunner';
 import { TramRace } from '../tramrace/TramRace';
 import { noteTandemHit } from '../tandem/drive';
@@ -1704,7 +1706,7 @@ const WalkthroughController: React.FC<{
   }, [camera, gl, onPointerLockChange, onNearbyCarChange, onNearbySofaChange, findHomeSpot, parkCarAtHome, remoteCarStatesRef, leaveCar]);
 
   useFrame(({ clock }, delta) => {
-    const dt = Math.min(delta, 0.05);
+    const dt = Math.min(delta, 0.05) * stuntTime();
     // Keys held when a modal opened must not keep walking / driving underneath it
     if (isUiModalOpen()) {
       for (const code in keys.current) keys.current[code] = false;
@@ -2115,10 +2117,11 @@ const WalkthroughController: React.FC<{
       // The city: hills, bridges, and back to the street out of a river
       trackCityLevel(ds.x, ds.z);
       if (!ds.airborne) applySlope(ds, throttle, dt);
-      const rescue = isCarStuck() ? null : stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
+      const rescue = isCarStuck() || ds.airborne ? null : stepRoadRescue(activeCarId, ds, getSurfaceAt(ds.x, ds.z), spec.width, spec.length, dt);
       if (rescue) {
         driveState.current = createInitialDriftState(activeCarId, rescue.x, rescue.z, rescue.rotY);
         updateSurfaceContact(driveState.current, spec);
+        stopStunts();
         trackCityLevel(rescue.x, rescue.z);
         chaseCam.current.ready = false;
         showCityNotice(rescue.reason === 'water' ? 'Auto wyłowione z wody' : 'Auto wraca na drogę');
@@ -2141,7 +2144,8 @@ const WalkthroughController: React.FC<{
       // Sprung body: heave / pitch / roll spring-dampers over the road sampled under all 4 wheels
       ds.tied = rig.hitch === activeCarId;
       stepCarSuspension(ds, spec, driftSpec, dt);
-      landJump(ds, car, performance.now() / 1000);
+      stepStunts(ds, car.label, dt);
+      landJump(ds, car, performance.now() / 1000, isStuntLanding() ? 0.35 : 1);
 
       // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
       const carGroundY = wheelsY(ds);
@@ -2179,7 +2183,7 @@ const WalkthroughController: React.FC<{
 
         stepChaseCamera(chaseCam.current, {
           towing: rig.hitch === car.id, height: spec.height, x: ds.x, groundY: carGroundY, z: ds.z, rotY: ds.rotY, vx: ds.vx, vz: ds.vz,
-          lookYaw: lookOffsetYaw.current, insideHall: isPositionInsideHall(ds.x, ds.z),
+          lookYaw: lookOffsetYaw.current + stuntYaw(), pull: stuntPull(), insideHall: isPositionInsideHall(ds.x, ds.z),
         }, dt);
         camera.position.copy(chaseCam.current.eye);
         clampCameraToPaintBay(ds.x, ds.z, camera.position);
@@ -2984,6 +2988,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <TrafficSignals />
       <PolicePosts />
       <SpeedZones objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} />
+      <StuntRamps drivingCarId={drivingCarId} />
       <GhostRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} walkthrough={cameraMode === 'walkthrough'} />
       <TandemRunner objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <TramRace driftFxRef={driftFxRef} />

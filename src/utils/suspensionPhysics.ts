@@ -77,9 +77,10 @@ const ROAD_VY_TIME = 0.06;
 const LOAD_TIME = 0.15;
 const MIN_LOAD = 0.35;
 const MAX_LOAD = 1.5;
-/** A bigger step up, a deeper drop (m) or a longer way in one frame (m) is a teleport */
+/** A bigger step up (m, and per metre driven), a deeper drop than off any roof (m) or a longer way in one frame (m) is a teleport */
 const FLIGHT_STEP_UP = 0.35;
-const FLIGHT_DROP = 3;
+const FLIGHT_SLOPE = 0.4;
+const FLIGHT_DROP = 60;
 const FLIGHT_JUMP = 6;
 
 export function createSuspensionState(): SuspensionState {
@@ -158,7 +159,8 @@ function stepFlight(s: SuspensionState, x: number, z: number, dt: number): void 
   if (dt <= 0) return;
   const moved = Math.hypot(x - s.flightX, z - s.flightZ);
   const rise = s.roadY - s.flightRoadY;
-  const lost = !(moved < FLIGHT_JUMP) || rise > FLIGHT_STEP_UP || rise < -FLIGHT_DROP;
+  // In the air the ground may come up as far as the car is above it: a roof or a bridge passes below
+  const lost = !(moved < FLIGHT_JUMP) || rise > FLIGHT_STEP_UP + moved * FLIGHT_SLOPE + s.airHeight || rise < -FLIGHT_DROP;
   if (lost) groundCar(s);
   s.flightX = x;
   s.flightZ = z;
@@ -296,7 +298,7 @@ function sampleRoad(
   carWidth: number,
   dt: number
 ): void {
-  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? s.roadY : undefined);
+  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? s.roadY + s.airHeight : undefined);
   const roadY = pose.y;
   const roadPitch = pose.pitch;
   const roadRoll = pose.roll;

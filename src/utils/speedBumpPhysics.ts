@@ -123,8 +123,9 @@ export function stepSpeedBumpPhysics(
   }
 }
 
-/** After `stepCarSuspension`: sound, damage and a lost tyre when the car comes down */
-export function landJump(ds: DriftCarState, car: SceneObject, nowSec: number): void {
+/** `soft` below 1: a landing the car was made for (a stunt jump) dents it less.
+ *  After `stepCarSuspension`: sound, damage and a lost tyre when the car comes down */
+export function landJump(ds: DriftCarState, car: SceneObject, nowSec: number, soft = 1): void {
   if (ds.landingSpeed <= 0) return;
   const offBump = bumpJump;
   const wheelOff = tireAtRisk ? pickStretchedWheel(car) : -1;
@@ -139,7 +140,7 @@ export function landJump(ds: DriftCarState, car: SceneObject, nowSec: number): v
     // Off a bump it always hurts (0.04 m -> light dent, 0.50 m -> heavy damage), off a hill only a hard landing does
     if (offBump || fall > HILL_DAMAGE_M) {
       const harm = offBump ? heightFrac : clamp((fall - HILL_DAMAGE_M) / HILL_DAMAGE_RANGE_M, 0, 1);
-      const equivSpeed = 3.2 + harm * 11.8;
+      const equivSpeed = 3.2 + harm * 11.8 * soft;
       const sinR = Math.sin(ds.rotY);
       const cosR = Math.cos(ds.rotY);
       applyCarImpact(car.id, car.kind, 0, 1, equivSpeed, nowSec, ds.vx, ds.vz, sinR, cosR);

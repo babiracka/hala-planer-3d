@@ -224,7 +224,10 @@ export function mall(s: MallSpec, x: number, z: number): Model {
         k.paint({ color: s.accent, glow: '#5a4522' }); k.wall(a, b, G + s.shop - 0.7, G + s.shop);
       } else cladding(k, a, b, G + 0.35, G + s.shop, { ...s, glazed: 0, fins: 0 }, i + 0.5);
       cladding(k, a, b, G + Math.max(y1, s.shop), roofY - 0.4, busy ? s : { ...s, glazed: s.glazed * 0.3 }, i);
-    } else cladding(k, a, b, G + 0.35, G + y0, { ...s, glazed: 0, fins: 0 }, i);
+    } else {
+      cladding(k, a, b, G + 0.35, G + y0, { ...s, glazed: 0, fins: 0 }, i);
+      if (y1 < s.top - 1) cladding(k, a, b, G + y1, roofY - 0.4, { ...s, glazed: 0, fins: 0 }, i);
+    }
     if (y1 > s.top) return;
     // Coping and the inner side of the parapet
     const [c, d, e, f] = [l.at(0, 0.15), l.at(l.length, 0.15), l.at(0, -0.4), l.at(l.length, -0.4)];

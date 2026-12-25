@@ -137,6 +137,7 @@ const me = { x: 0, z: 0, y: 0, vx: 0, vz: 0, v: 0, rotY: 0, length: 4.4, width: 
 /** Being written a ticket: the car stays where it is */
 export const policeHolds = (): boolean => held;
 /** In a race nobody minds how one drives */
+export const isPoliceRacing = (): boolean => racing;
 export function setPoliceRacing(on: boolean): void { racing = on; if (on) dropChase(); }
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));

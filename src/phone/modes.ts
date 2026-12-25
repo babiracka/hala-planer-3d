@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Spade, Timer,
+  Armchair, Beer, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
   Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -33,6 +33,9 @@ import { STAGES } from '../race/stages';
 import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
 import { zoneGoal } from '../speedzone/MapZones';
 import { starsFor, ZONES, zoneRecords } from '../speedzone/zones';
+import { JUMPS } from '../stunts/jumps';
+import { jumpGoal } from '../stunts/MapJumps';
+import { jumpRecords, starsOf } from '../stunts/stuntStore';
 import { isInTandem, setTandem } from '../tandem/tandemStore';
 import { pressTram, tramStartNear } from '../tramrace/tramRun';
 import { getTramView } from '../tramrace/tramStore';
@@ -109,6 +112,10 @@ const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
   return nearestOf(c, all.filter((z) => z.stars < 3)) ?? nearestOf(c, all);
 };
+const nearestJump = (c: At) => {
+  const all = JUMPS.map((j) => ({ id: j.id, x: j.start[0], z: j.start[1], stars: starsOf(j, jumpRecords.ownBest(j.id)) }));
+  return nearestOf(c, all.filter((j) => j.stars < 3)) ?? nearestOf(c, all);
+};
 const nearestStage = (c: At): GpsGoal | null => {
   const s = nearestOf(c, STAGES.map((stage) => ({ name: stage.name, ...stage.route.points[0] })));
   return s && { x: s.x, z: s.z, name: `Start: ${s.name}`, radius: 20 };
@@ -157,6 +164,11 @@ export const MODES: readonly Mode[] = [
     id: 'zones', name: 'Odcinkowy pomiar', icon: Gauge, kind: 'jazda', car: true,
     text: 'Średnia między kamerami, trzy gwiazdki do zdobycia. Po mecie możesz wysłać link ze swoim duchem.',
     place: (c) => { const z = nearestZone(c); return z && zoneGoal(z.id); },
+  },
+  {
+    id: 'jumps', name: 'Skoki kaskaderskie', icon: Rocket, kind: 'jazda', car: true, earns: true,
+    text: 'Rampy na dachach parkingów, nad Odrą, Oławą i torami. Rozpędź się i wyląduj na suchym.',
+    place: (c) => { const j = nearestJump(c); return j && jumpGoal(j.id); },
   },
   {
     id: 'tram', name: 'Wyścig z tramwajem', icon: TramFront, kind: 'jazda', car: true, earns: true,
