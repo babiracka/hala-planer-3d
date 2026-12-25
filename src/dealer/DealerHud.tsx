@@ -137,7 +137,8 @@ export const DealerHud: React.FC<Props> = (props) => {
       showToast(`Rozbite na jeździe próbnej: płacisz ${zl(cost)}`);
     }
     // Out of the car first: getting out needs to know where it stands
-    if (back) window.setTimeout(() => requestTeleport({ ...lotGoal(), yard: true, onArrive: () => setOffer(t.offer) }, 'Wracasz na plac…'), 400);
+    // In the planner nobody can be moved: it would wait there and happen much later
+    if (back) window.setTimeout(() => { if (live.current.active) requestTeleport({ ...lotGoal(), yard: true, onArrive: () => setOffer(t.offer) }, 'Wracasz na plac…'); }, 400);
   }, [onGiveUp, showToast]);
 
   useEffect(() => {
