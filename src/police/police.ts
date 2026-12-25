@@ -211,8 +211,8 @@ const sees = (x: number, z: number, y: number, reach: number): boolean =>
   Math.hypot(me.x - x, me.z - z) < reach && Math.abs(me.y - y) < 7 && clearLine(x, z);
 
 type Witness = ({ unit: Unit } | { key: number }) & { d?: number };
-/** The closest police car that sees us, chasing or not */
-function witness(): Witness | null {
+/** The closest police car that sees us, chasing or not. `gun`: only those that can tell our speed, so none of the traffic's */
+function witness(gun = false): Witness | null {
   let best = Infinity;
   let found: Witness | null = null;
   units.forEach((u) => {
@@ -220,7 +220,7 @@ function witness(): Witness | null {
     const d = Math.hypot(me.x - u.x, me.z - u.z);
     if (d < best && sees(u.x, u.z, u.y, u.role === 'chase' ? CHASE_SIGHT : PATROL_SIGHT)) { best = d; found = { unit: u, d }; }
   });
-  cars.forEach((c) => {
+  if (!gun) cars.forEach((c) => {
     if (!isPoliceModel(c.model) || c.hit || c.leaving) return;
     const d = Math.hypot(me.x - c.x, me.z - c.z);
     if (d < best && sees(c.x, c.z, c.y, TRAFFIC_SIGHT)) { best = d; found = { key: c.key, d }; }
@@ -449,7 +449,8 @@ function watch(dt: number): void {
   stareAt(w, dt);
   if (!w || !me.driving) return;
   const over = kmh - limit;
-  if (limit && speedFine(over)) offend('speed', w, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1);
+  const gun = limit && speedFine(over) ? witness(true) : null;
+  if (gun) offend('speed', gun, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1);
   if (wrongFor > 3.5) offence('wrongWay', w);
   if (isLicenceTaken() && (w.d ?? Infinity) < PAPERS_SIGHT) offence('licence', w);
   if (!me.object) return;
