@@ -1,12 +1,13 @@
 import { Earcut } from 'three/src/extras/Earcut.js';
 import {
-  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE,
+  AREA, B_GABLE, B_HIDDEN, B_PYRAMID, B_RAISED, B_SHELL, BUILDING, BUMP, HEIGHT_N, L_BRIDGE, L_CROSSING, L_KERB, LINE, PAVE, TILE_SIZE,
   type CityTile, type Ring, type Span, type TileBuilding, type TileDeck, type TileLine,
 } from './tileFormat';
 import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
 import { parkCars } from './parking.ts';
 import { drawCatenary } from './catenary';
 import { gardenTrees } from './gardens';
+import { paintMarkings } from './markings';
 import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
 import { isUnderpassRamp, UNDER_CLEAR, underpassesOf, type UnderPiece } from './underpass';
@@ -600,142 +601,6 @@ function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offse
   b.axis = null;
 }
 
-/** Dashed (or with no gap: solid) line along a road; only pieces whose middle lies in this tile and is `free` */
-function dashes(b: Builder, p: Ring, on: number, gap: number, width: number, offset: number, free: (x: number, z: number, dx: number, dz: number) => boolean): void {
-  let left = gap;
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const len = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
-    if (len < 0.01) continue;
-    const dx = (p[i + 2] - p[i]) / len;
-    const dz = (p[i + 3] - p[i + 1]) / len;
-    let s = left;
-    for (; gap ? s + on <= len : s < len - 0.05; s += on + gap) {
-      const half = Math.min(on, len - s) / 2;
-      const x = p[i] + dx * (s + half) - dz * offset;
-      const z = p[i + 1] + dz * (s + half) + dx * offset;
-      if (Math.abs(x) > HALF || Math.abs(z) > HALF || !free(x, z, dx, dz)) continue;
-      ribbon(b, [x - dx * half, z - dz * half, x + dx * half, z + dz * half], width, PAINT, false);
-    }
-    left = gap ? Math.max(0, s - len) : 0;
-  }
-}
-
-/** Lines painted along a road of this width: [offset, dash, gap, width]. A dash without a gap makes a solid line */
-function laneMarks(l: TileLine): Array<[number, number, number, number]> {
-  const out: Array<[number, number, number, number]> = [];
-  const one = (l.flags & L_ONEWAY) !== 0;
-  const lanes = Math.max(one ? 1 : 2, Math.round(l.width / 3.4));
-  const lane = l.width / lanes;
-  for (let i = 1; i < lanes; i++) {
-    const middle = !one && i * 2 === lanes;
-    if (middle && lanes > 2) out.push([-0.14, 8, 0, 0.12], [0.14, 8, 0, 0.12]);
-    else out.push([i * lane - l.width / 2, middle ? 4 : 2, middle ? 4 : 4, 0.14]);
-  }
-  if (l.kind >= LINE.trunk || (l.kind >= LINE.secondary && !(l.flags & L_KERB))) for (const s of [-1, 1]) out.push([s * (l.width / 2 - 0.3), 8, 0, 0.14]);
-  return out;
-}
-
-/** Zebras, stop lines and lane lines, left out where streets meet. Returns the middles of the zebras: x, z */
-function paintMarkings(b: Builder, lines: TileLine[]): number[] {
-  const CELL = 25;
-  const cells = Math.ceil((TILE_SIZE + 200) / CELL);
-  const roads: Array<[ax: number, az: number, dx: number, dz: number, len: number, line: TileLine]> = [];
-  const grid: number[][] = Array.from({ length: cells * cells }, () => []);
-  const cell = (v: number) => Math.max(0, Math.min(cells - 1, Math.floor((v + HALF + 100) / CELL)));
-  for (const l of lines) {
-    if (l.kind < LINE.living) continue;
-    for (let i = 0; i + 3 < l.pts.length; i += 2) {
-      const [ax, az, bx, bz] = [l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3]];
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.05) continue;
-      const pad = l.width / 2 + 1;
-      for (let q = cell(Math.min(ax, bx) - pad); q <= cell(Math.max(ax, bx) + pad); q++) for (let r = cell(Math.min(az, bz) - pad); r <= cell(Math.max(az, bz) + pad); r++) grid[q * cells + r].push(roads.length);
-      roads.push([ax, az, (bx - ax) / len, (bz - az) / len, len, l]);
-    }
-  }
-  /** Distance to the nearest street that crosses the direction dx, dz within `reach` of its edge, and where along dx, dz it lies */
-  const crossing = (x: number, z: number, dx: number, dz: number, reach: number): number | null => {
-    let [best, where]: [number, number | null] = [reach, null];
-    for (let q = cell(x - reach); q <= cell(x + reach); q++) for (let r = cell(z - reach); r <= cell(z + reach); r++) for (const k of grid[q * cells + r]) {
-      const [ax, az, ex, ez, len, l] = roads[k];
-      if (Math.abs(ex * dz - ez * dx) < 0.4) continue;
-      const t = Math.max(0, Math.min(len, (x - ax) * ex + (z - az) * ez));
-      const [px, pz] = [ax + ex * t - x, az + ez * t - z];
-      const d = Math.hypot(px, pz) - l.width / 2;
-      if (d < best) { best = d; where = px * dx + pz * dz; }
-    }
-    return where;
-  };
-  const zebras: number[] = [];
-  const bar = (x: number, z: number, dx: number, dz: number, length: number, width: number) => ribbon(b, [x - (dx * length) / 2, z - (dz * length) / 2, x + (dx * length) / 2, z + (dz * length) / 2], width, PAINT, false);
-  for (const f of lines) {
-    if (!(f.flags & L_CROSSING)) continue;
-    for (let i = 0; i + 3 < f.pts.length; i += 2) {
-      const [px, pz] = [f.pts[i], f.pts[i + 1]];
-      const [fx, fz] = [f.pts[i + 2] - px, f.pts[i + 3] - pz];
-      for (let q = cell(Math.min(px, px + fx)); q <= cell(Math.max(px, px + fx)); q++) for (let r = cell(Math.min(pz, pz + fz)); r <= cell(Math.max(pz, pz + fz)); r++) for (const k of grid[q * cells + r]) {
-        const [ax, az, dx, dz, len, l] = roads[k];
-        const det = fx * dz - fz * dx;
-        if (Math.abs(det) < 0.5 * Math.hypot(fx, fz)) continue;
-        const t = ((ax - px) * dz - (az - pz) * dx) / det; // along the footway
-        const s = ((ax - px) * fz - (az - pz) * fx) / det; // along the street
-        // Points shared by two pieces belong to one of them; the ends of ways are rounded to 2 cm
-        if (t < -0.02 || t > 1.02 || s < -0.05 || s > len + 0.05) continue;
-        const [x, z] = [px + fx * t, pz + fz * t];
-        let seen = false;
-        for (let m = 0; m < zebras.length; m += 2) if (Math.hypot(zebras[m] - x, zebras[m + 1] - z) < 1.5) seen = true;
-        if (seen) continue;
-        zebras.push(x, z);
-        const half = l.width / 2;
-        const long = l.kind >= LINE.tertiary ? 4 : 3;
-        const skew = (fx * dx + fz * dz) / (fx * -dz + fz * dx); // the footway may cross at an angle
-        const n = Math.max(2, Math.floor(l.width - 0.7));
-        for (let m = 0; m < n; m++) { const o = m - (n - 1) / 2; bar(x - dz * o + dx * o * skew, z + dx * o + dz * o * skew, dx, dz, long, 0.5); }
-        if (!(f.flags & L_SIGNALS) || l.kind < LINE.tertiary) continue;
-        const back = long / 2 + 1.5;
-        const stop = (side: number, o: number, w: number) => bar(x - dx * back * side - dz * o, z - dz * back * side + dx * o, -dz, dx, w, 0.4);
-        if (l.flags & L_ONEWAY) { stop(1, 0, l.width - 0.4); continue; }
-        // One waits before the zebra that lies before the junction
-        const junction = crossing(x, z, dx, dz, 22);
-        if (junction === null || junction >= 0) stop(1, half / 2, half - 0.4);
-        if (junction === null || junction < 0) stop(-1, -half / 2, half - 0.4);
-      }
-    }
-  }
-  const free = (x: number, z: number, dx: number, dz: number) => {
-    for (let m = 0; m < zebras.length; m += 2) if (Math.abs((x - zebras[m]) * dx + (z - zebras[m + 1]) * dz) < 5.5 && Math.abs((z - zebras[m + 1]) * dx - (x - zebras[m]) * dz) < 9) return false;
-    return crossing(x, z, dx, dz, 1.5) === null;
-  };
-  for (const l of lines) if (l.flags & L_MARKED && l.pave !== PAVE.setts && l.pave !== PAVE.gravel) for (const [offset, on, gap, width] of laneMarks(l)) dashes(b, l.pts, on, gap, width, offset, free);
-  // Manholes in the lane, drains at the kerb
-  for (const l of lines) {
-    if (l.kind < LINE.residential || l.kind > LINE.primary || l.pave === PAVE.gravel) continue;
-    let left = 14;
-    for (let i = 0; i + 3 < l.pts.length; i += 2) {
-      const len = Math.hypot(l.pts[i + 2] - l.pts[i], l.pts[i + 3] - l.pts[i + 1]);
-      if (len < 0.05) continue;
-      const [dx, dz] = [(l.pts[i + 2] - l.pts[i]) / len, (l.pts[i + 3] - l.pts[i + 1]) / len];
-      for (; left < len; left += 31) {
-        const [x, z] = [l.pts[i] + dx * left, l.pts[i + 1] + dz * left];
-        if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5 || !free(x, z, dx, dz)) continue;
-        const o = l.width * (Math.abs(Math.round(x * 3 + z)) % 2 ? 0.22 : -0.27);
-        for (const [r, c] of [[0.38, IRON_RIM], [0.31, IRON]] as const) {
-          const ring = Array.from({ length: 16 }, (_, k) => (k % 2 ? z + dx * o : x - dz * o) + r * (k % 2 ? Math.sin : Math.cos)(((k >> 1) * Math.PI) / 4));
-          b.surface();
-          b.drapePolygon(ring, 8, c);
-        }
-        if (!(l.flags & L_KERB)) continue;
-        for (const s of [-1, 1]) {
-          const [gx, gz] = [x + dx * 7 - dz * s * (l.width / 2 - 0.24), z + dz * 7 + dx * s * (l.width / 2 - 0.24)];
-          if (left + 7 < len && free(gx, gz, dx, dz)) ribbon(b, [gx - dx * 0.25, gz - dz * 0.25, gx + dx * 0.25, gz + dz * 0.25], 0.34, IRON, false);
-        }
-      }
-      left -= len;
-    }
-  }
-  return zebras;
-}
-
 // --- raster -----------------------------------------------------------------
 const N = TILE_SIZE;
 
@@ -1242,7 +1107,7 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 }
 
 /** `footing`: is there room for a pillar at a point, along a direction, this far to both sides, under a bridge of that height? */
-function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number, ex: number, ez: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void, spans: readonly Span[], room: (x: number, z: number, dx: number, dz: number, far: number) => number, abuts: (x: number, z: number) => boolean): void {
+function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number, ex: number, ez: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void, spans: readonly Span[], room: (x: number, z: number, dx: number, dz: number, far: number) => number, abuts: (x: number, z: number) => boolean, paint: (b: Builder, d: MendedDeck, lift: number) => void): void {
   const e = edges(d.pts, d.width, 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
   // How far out the foot of an embankment lies at each point, left and right: as far as nothing stands in its way
@@ -1410,7 +1275,7 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
       break;
     }
   }
-  // Rails and lane marks just above the deck
+  // Rails and lines just above the deck
   const strip = (from: number, to: number, w: number, off: number, c: RGB) => {
     const y = (k: number) => d.y[k] + lift + 0.02;
     for (let i = from; i < to; i++) {
@@ -1425,7 +1290,7 @@ function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x:
     }
   };
   if (d.kind === LINE.rail || d.kind === LINE.tram) for (const off of [-0.72, 0.72]) strip(0, d.y.length - 1, 0.12, off, RAIL);
-  else if (d.flags & L_MARKED && d.pave !== PAVE.setts) for (let i = 0; i < d.y.length - 1; i += 2) strip(i, i + 1, 0.16, 0, PAINT);
+  else paint(b, d, lift);
 }
 
 // --- underpasses ----------------------------------------------------------------
@@ -1744,7 +1609,7 @@ function mendDecks(tile: CityTile): MendedDeck[] {
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
 /** `bare`: no trees may be added there, seen from the tile centre */
-export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false): TileResult {
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = []): TileResult {
   const { heights } = tile;
   const tileDecks = mendDecks(tile);
   const raster = new Uint8Array(N * N).fill(R_GRASS);
@@ -1819,7 +1684,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
   }
   over.style = PLAIN - LAYER.grain;
-  const zebras = paintMarkings(over, tile.lines);
+  const { zebras, deck: paintDeck } = paintMarkings(over, tile.lines, tileDecks, { edges, ribbon, ground: (x, z) => terrainAt(heights, x, z), paint: PAINT, iron: IRON, rim: IRON_RIM, stops });
   over.style = PLAIN;
 
   const solid = new Builder();
@@ -1899,7 +1764,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   };
   const endKey = (x: number, z: number) => Math.round(x * 5) * 65536 + Math.round(z * 5);
   const ends = new Set(tileDecks.filter((d) => d.flags & L_BRIDGE).flatMap((d) => [endKey(d.pts[0], d.pts[1]), endKey(d.pts[d.pts.length - 2], d.pts[d.pts.length - 1])]));
-  for (const d of tileDecks) drawDeck(solid, d, heights, footing, open, wall, tile.spans ?? [], room, (x, z) => ends.has(endKey(x, z)));
+  for (const d of tileDecks) drawDeck(solid, d, heights, footing, open, wall, tile.spans ?? [], room, (x, z) => ends.has(endKey(x, z)), paintDeck);
 
   // The street may run on an embankment there, never on a bridge
   const street = (x: number, z: number) => {

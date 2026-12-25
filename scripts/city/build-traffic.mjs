@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
+import { MARGIN, SHOULDER } from '../../src/city/markings.ts';
 import { BUMP, HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 import { key, streetSegments } from './street-segments.mjs';
 
@@ -157,7 +158,13 @@ loops = loops.filter((l) => l.reduce((s, e) => s + e.len, 0) >= 1500);
 
 // --- geometry -----------------------------------------------------------------------
 /** Metres right of the axis, and how much further left the second lane of a wide one-way street lies */
-const laneOf = ({ one, w }) => (!one ? [w / 4, 0] : w >= 6.2 ? [w / 4, Math.min(3.6, w / 2)] : [0, 0]);
+const laneOf = ({ one, w, kind }) => {
+  if (one && kind === LINE.motorway && w > 6) { // between the edge lines, off the hard shoulder: src/city/markings.ts
+    const right = w / 2 - SHOULDER, all = right - MARGIN + w / 2, n = Math.max(1, Math.round(all / 3.7));
+    return [right - all / n / 2, n > 1 ? all / n : 0];
+  }
+  return (!one ? [w / 4, 0] : w >= 6.2 ? [w / 4, Math.min(3.6, w / 2)] : [0, 0]);
+};
 /** Over speed bumps (m/s) */
 const BUMP_SPEED = 5.6;
 const BUMP_CELL = 50, bumpCells = new Map(), bumpKey = (x, z) => `${Math.floor(x / BUMP_CELL)},${Math.floor(z / BUMP_CELL)}`;

@@ -3,6 +3,7 @@ import { assetUrl } from '../utils/assetUrl';
 import { isLandmarkGround, withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
 import { decodeTile, TILE_SIZE } from './tileFormat';
+import type { SignalFile } from '../traffic/signalPlan';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
 /** Fetches a tile and turns it into vertex arrays off the main thread */
@@ -20,10 +21,19 @@ function getDitches(): Promise<Map<string, number[]>> {
   return ditches;
 }
 
+let lights: Promise<number[][]> | null = null;
+/** Stop lines at the lights, for painting: x, z, height, direction ... Fetched once; without the file there are none */
+function getLights(): Promise<number[][]> {
+  lights ??= fetch(assetUrl('signals-city.json'))
+    .then(async (r) => (!r.ok || r.headers.get('content-type')?.includes('text/html') ? [] : ((await r.json()) as SignalFile).lines))
+    .catch((e) => { lights = null; throw e; });
+  return lights;
+}
+
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
   const { key, url } = e.data;
   try {
-    const [res, dug] = await Promise.all([fetch(url), getDitches()]);
+    const [res, dug, waits] = await Promise.all([fetch(url), getDitches(), getLights()]);
     // A dev server answers unknown paths with index.html
     if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${res.status}`);
     const data = await res.arrayBuffer();
@@ -33,7 +43,8 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     // The shelters stand on either side of their signs
     const shelters = SHELTERS.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 5 && Math.abs(z - oz) < TILE_SIZE / 2 + 5);
     const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
-    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare);
+    const stops = waits.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z, , yaw]) => [x - ox, z - oz, Math.sin(yaw), Math.cos(yaw)]);
+    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops);
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
       tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer];

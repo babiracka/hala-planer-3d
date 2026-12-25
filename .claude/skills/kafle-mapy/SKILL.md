@@ -30,7 +30,7 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Bez wejść (OSM, GUGiK)
 
-- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach (`gardens.ts`), studzienki (`paintMarkings` w `tileMesh.ts`).
+- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach (`gardens.ts`), oznakowanie poziome i studzienki (`markings.ts`; szerokości pasów autostrad czyta stąd też `build-traffic.mjs`).
 - Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, tory `level-rails.mjs`, zbyt strome ulice `grade-streets.mjs`, a domy i drzewa na jezdni `clear-streets.mjs` (każdy region osobno; drugie uruchomienie nic nie zmienia), potem `build-traffic.mjs` i `build-transit.mjs` (te dwa, tak jak `build-gps.mjs`, czytają tylko kafle).
 - Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
 
