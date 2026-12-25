@@ -55,6 +55,7 @@ const PAD: Array<[string, Keys]> = [
     [['A'], 'skok'],
     [['B'], 'kucanie'],
     [['LB'], 'gesty (przytrzymaj)'],
+    [['RB'], 'użyj'],
     [['Y'], 'drzwi, wsiadanie, podnośnik'],
     [['✚↑'], 'brama hali'],
   ]],

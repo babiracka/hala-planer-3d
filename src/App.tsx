@@ -97,6 +97,7 @@ import { JailHud } from './police/JailHud';
 import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { ScooterHud } from './kukirin/ScooterHud';
+import { runScooter } from './utils/interact';
 import { MoneyHud } from './economy/MoneyHud';
 import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
@@ -1755,6 +1756,8 @@ export function App() {
       handleLeaveRide();
     } else if (sittingSofaId) {
       handleStandUpSofa();
+    } else if (runScooter()) {
+      return;
     } else if (nearbyCarId) {
       handleWalkthroughCarClick(nearbyCarId);
     } else if (nearbySofaId) {
@@ -2291,7 +2294,7 @@ export function App() {
           objects={objects}
           getLiveCarPose={getLiveCarPose}
         />
-        <ScooterHud active={cameraMode === 'walkthrough'} hidden={photoActive} onFoot={!seatedCarId && !sittingSofaId} touch={isMobile} />
+        <ScooterHud active={cameraMode === 'walkthrough'} hidden={photoActive} onFoot={!seatedCarId && !sittingSofaId} atHand={Boolean(nearbyCarId || nearbySofaId)} touch={isMobile} />
         <CourierHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}

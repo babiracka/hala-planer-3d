@@ -14,7 +14,7 @@ import { CATALOG, type SceneObject } from '../types';
 import { monthOf } from '../rent/rules';
 import { useRent } from '../rent/rentStore';
 import { usePadHints } from '../utils/gamepad';
-import { INTERACT, useInteract } from '../utils/interact';
+import { INTERACT, useInteract, useScooterTaken } from '../utils/interact';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
@@ -146,6 +146,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
   const sells = canSell || canScrap || canOrder;
   const eSells = useInteract('sell', INTERACT.sell, sells ? () => (canSell ? sell.current() : canScrap ? sellConverters() : setChoosing(true)) : null);
   const eGambles = useInteract('gamble', INTERACT.venue, spot.gamble ? () => setPlaying(spot.gamble) : null);
+  const scooter = useScooterTaken();
   const eDeposits = useInteract('deposit', INTERACT.deposit, canDeposit ? deposit : null);
 
   // The last change stays for a moment; not the one from before this HUD was there
@@ -246,7 +247,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
             {spot.getOut && <span className="money-no">{spot.getOut}: wysiądź z auta, żeby zagrać</span>}
             {spot.steal ? (
               <button type="button" className="steal" onClick={act(onSteal)}>
-                <KeyRound size={16} /> Ukradnij: {spot.steal} {hint(pad ? 'Y' : 'F')}
+                <KeyRound size={16} /> Ukradnij: {spot.steal} {!scooter && hint(pad ? 'Y' : 'F')}
               </button>
             ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
           </div>

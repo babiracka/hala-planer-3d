@@ -302,6 +302,7 @@ function keyFor(b: number, c: PadContext): string | null {
       return null;
     case X: return c.sitting ? 'KeyK' : getRescueView().offer || getTheftView().offer || getTheftView().canCut ? 'KeyX' : null;
     case LB: return 'KeyG';
+    case RB: return 'KeyE';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
     case LEFT: return 'Digit7'; // clues of the barns

@@ -22,6 +22,7 @@ import { GearBadge, GearboxToggle } from './GearboxControls';
 import { INTERACT, useInteract } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
 import { CruiseTag } from './CruiseControls';
+import { useScooting } from '../../kukirin/scooting';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
@@ -114,13 +115,14 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   }, [sittingSofa, onEatKebab]);
 
   const liftAim = useLiftAim();
+  const scooting = useScooting();
   const padHints = usePadHints();
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
   // Car doors, getting in and out, standing up
   const doorKey = padHints ? 'Y' : 'F';
   useInteract('wheel', INTERACT.seat, ridingCar && wheelFree ? onTakeWheel : null);
   useInteract('kebab', INTERACT.seat, sittingSofa && onEatKebab ? onEatKebab : null);
-  const sofaId = !liftAim && !nearbyCar && !drivingCar && !ridingCar && !sittingSofa ? nearbySofa?.id : undefined;
+  const sofaId = !scooting && !liftAim && !nearbyCar && !drivingCar && !ridingCar && !sittingSofa ? nearbySofa?.id : undefined;
   const eSits = useInteract('sofa', INTERACT.sofa, sofaId ? () => onSitSofa(sofaId) : null);
 
   const isMobile = useIsMobile();
@@ -272,7 +274,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             {/* The lift button under the crosshair goes before a car or sofa nearby, like the E key */}
             {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
-            {!liftAim && nearbyCar && !theft.game && (
+            {!liftAim && nearbyCar && !theft.game && !scooting && (
               <div className="prompt">
                 <strong>{nearbyCar.label}</strong>
                 {nearbyFreeSeats !== null ? (
@@ -295,7 +297,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             )}
 
-            {!liftAim && !nearbyCar && nearbySofa && (
+            {!liftAim && !nearbyCar && nearbySofa && !scooting && (
               <div className="prompt">
                 <strong>{nearbySofa.label}</strong>
                 <button type="button" onClick={once(() => onSitSofa(nearbySofa.id))}>Usiądź <kbd>{eSits && !padHints ? 'E' : doorKey}</kbd></button>
