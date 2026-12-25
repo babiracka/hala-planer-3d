@@ -5,7 +5,8 @@ import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { isPositionInsideHalina } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
-import { GOKART, isAtGokart, kartGroundAt } from './kartLine';
+import { kartGroundAt } from './kartLine';
+import { kartSiteAt } from './kartTracks';
 import { isInPoznan, poznanGroundAt, type PoznanGround } from './poznanTrack';
 import {
   ESTATE_POLYGON,
@@ -379,9 +380,10 @@ function mappedSurfaceAt(x: number, z: number): Surface {
       return zone.surface;
     }
   }
-  // The tiles know the ground of the kart track only as a paved yard
-  if (isAtGokart(x, z)) {
-    const ground = kartGroundAt(GOKART, x, z);
+  // The tiles know the ground of the kart tracks only as a paved yard
+  const kart = kartSiteAt(x, z);
+  if (kart) {
+    const ground = kartGroundAt(kart.road, x, z);
     if (ground) return ground === 'kerb' ? Surface.Kerb : Surface.Asphalt;
   }
   if (isPositionInsideHalina(x, z)) return Surface.HallFloor;

@@ -18,6 +18,7 @@ import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
 import { moveKartsToTheirTrack } from './kartLine';
+import { keepKartsBelow } from './kartTracks';
 import { TRAILERS } from './trailerTypes';
 
 const MAX_LABEL_LENGTH = 60;
@@ -147,7 +148,7 @@ export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[] } 
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (!Array.isArray(p.objects)) return null;
-  const objects = moveKartsToTheirTrack(moveHalinaToItsAddress(sanitizeObjects(p.objects)));
+  const objects = keepKartsBelow(moveKartsToTheirTrack(moveHalinaToItsAddress(sanitizeObjects(p.objects))));
   // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
   if (objects.length === 0 && p.objects.length > 0) return null;
   const shared = clamp(finiteOr(p.liftHeight, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);

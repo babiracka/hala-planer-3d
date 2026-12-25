@@ -4,7 +4,8 @@ import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
-import { GOKART, POZNAN_KART } from './kartLine';
+import { POZNAN_KART } from './kartLine';
+import { KART_SITES } from './kartTracks';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
 import { LOT, lotGoal } from '../dealer/lot';
@@ -189,7 +190,11 @@ export function registerBuiltInMapLayers(): void {
   registerHalina();
   registerTorKrzywa();
   registerTorPoznan();
-  registerMapLayer({ id: 'gokart-track', features: { lines: [{ kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts }] } });
+  for (const s of KART_SITES) {
+    registerMapLayer({ id: `${s.id}-track`, features: { lines: [{ kind: 'track', width: s.road.half * 2, closed: true, pts: s.road.line.pts }] } });
+    // GoKart Poznań is a region of its own, listed below
+    if (s.id !== 'gokart') registerMapPlace({ id: `kart-${s.id}`, name: s.name, ...s.gate, icon: 'flag' });
+  }
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
   registerMapPlace({ id: 'halina', name: 'Halina (stara hala)', ...HALINA_ARRIVAL, icon: 'pin' });
   registerMapPlace({

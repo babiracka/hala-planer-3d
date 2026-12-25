@@ -4,13 +4,13 @@ import { isStolen } from '../economy/theft';
 import { cancelRound } from '../rent/rentItems';
 import { isKartKind, type SceneObject } from '../types';
 import { isPositionInsideHalina } from './halina';
-import { isAtGokart } from './kartLine';
+import { kartSiteAt } from './kartTracks';
 import { POZNAN_RETURN_SPOTS } from './poznanTravel';
 import { bringTrailerHome, resolveTrailer } from './trailer';
 
-/** The karts belong to their track, 150 km away */
+/** The karts belong to their tracks, some of them far away */
 const atHome = (o: SceneObject): boolean =>
-  isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z) || (isKartKind(o.kind) && isAtGokart(o.x, o.z));
+  isOnSite(o.x, o.z) || isPositionInsideHalina(o.x, o.z) || (isKartKind(o.kind) && kartSiteAt(o.x, o.z) !== null);
 
 /** Cars left at Tor Poznań or in the city are back in the yard after a restart. The old hall is a home too */
 export function parkAwayCarsAtHome(objects: SceneObject[]): SceneObject[] {

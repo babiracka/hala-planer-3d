@@ -4,7 +4,7 @@
  */
 import { gokartDistance, gokartToWorld, GOKART_TURN } from '../city/gokartSite.ts';
 import { POZNAN_ORIGIN } from '../city/poznanSite.ts';
-import { makeBarrierSet, pushOutOfBarriers, resample, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier } from './segmentBarriers.ts';
+import { resample, SegmentGrid, type SegmentBarrier } from './segmentBarriers.ts';
 
 type P2 = readonly [number, number];
 
@@ -50,7 +50,10 @@ export class KartLine {
   readonly k: number[] = [];
   private readonly grid: SegmentGrid;
 
-  constructor(points: readonly P2[], readonly closed: boolean, step: number) {
+  readonly closed: boolean;
+
+  constructor(points: readonly P2[], closed: boolean, step: number) {
+    this.closed = closed;
     this.pts = smooth(points, closed, step);
     this.n = this.pts.length;
     const { pts, n } = this;
@@ -123,7 +126,7 @@ export interface KartRoad {
 }
 
 /** Kerbs inside every corner tighter than `radius` */
-function makeRoad(line: KartLine, half: number, kerb: number, radius: number): KartRoad {
+export function makeRoad(line: KartLine, half: number, kerb: number, radius: number): KartRoad {
   const kerbs = Uint8Array.from(line.k, (k) => (Math.abs(k) < 1 / radius ? 0 : k > 0 ? 1 : 2));
   return { line, half, kerb, kerbs };
 }
@@ -217,17 +220,6 @@ export function moveKartsToTheirTrack<O extends { kind: string; x: number; z: nu
     const { x, z, rotY } = GOKART_PARKING[bay];
     return { ...o, x, z, rotationY: rotY };
   });
-}
-
-const gokartSet = makeBarrierSet(GOKART_BARRIERS);
-
-/** Tyre walls of GoKart Poznań against a car; false = not there or no contact */
-export const resolveGokartBarriers = (car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): boolean =>
-  isAtGokart(car.x, car.z) && resolveSegmentBarriers(gokartSet, car, prevX, prevZ, width, length);
-
-/** ...and against somebody on foot */
-export function clampGokartWalker(radius: number, out: [number, number]): void {
-  if (isAtGokart(out[0], out[1])) pushOutOfBarriers(gokartSet, radius, out);
 }
 
 // ---------------------------------------------------------------------------

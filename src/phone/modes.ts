@@ -46,7 +46,7 @@ import { transitServices } from '../traffic/transitSim';
 import { requestTripTo } from '../travel/regionTrip';
 import { STOPS, TRAM } from '../travel/stops';
 import { teleportBlock } from '../travel/teleport';
-import { GOKART_CENTER } from '../utils/kartLine';
+import { KART_SITES } from '../utils/kartTracks';
 import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { rig } from '../utils/trailer';
 
@@ -111,7 +111,10 @@ const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
 
-const GOKART_GOAL: GpsGoal = { x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: GOKART_AREA.name, radius: 25 };
+const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
+const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+/** Only GoKart Poznań is beyond the roads of the game */
+const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -316,11 +319,11 @@ export const MODES: readonly Mode[] = [
   },
   {
     id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true,
-    text: 'Ciasny tor przy kinie w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
-    place: () => GOKART_GOAL,
-    blocked: (c) => (inGokart(c) ? null : noTrip(c)),
-    button: (c) => (inGokart(c) ? 'Prowadź' : 'Jedź na tor'),
-    run: (c) => (inGokart(c) ? lead(GOKART_GOAL) : requestTripTo(GOKART_AREA)),
+    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    place: kartGoal,
+    blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
+    button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),
+    run: (c) => (kartTrip(c) ? requestTripTo(GOKART_AREA) : lead(kartGoal(c))),
   },
   {
     id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true,
