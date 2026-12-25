@@ -15,7 +15,7 @@ import { INTERACT, useInteract, useInteractTaken } from '../utils/interact';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
-import { CONVERTER_PRICE, sellConverters, useConverters } from './converters';
+import { sellConverters, useConverters } from './converters';
 import { setMoneyKey } from './moneyKey';
 import { colorName, CONDITIONS, quote, stepOrder, useOrder, type Quote } from './orders';
 import { clock, OrderPanel } from './OrderPanel';
@@ -64,7 +64,7 @@ function useRacePrize(store: RaceStore, localPeerId: string | null): void {
 
 const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onSteal, onSell }) => {
   const { cash, bank, last } = useWallet();
-  const converters = useConverters();
+  const { count: converters, worth } = useConverters();
   const { round } = useRent();
   const pad = usePadHints();
   const [open, setOpen] = useState(false);
@@ -181,7 +181,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
             <p>Gotówka przepada, gdy zatrzyma cię policja. Wpłać ją w bankomacie pod szyldem każdej stacji.</p>
             <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej. Ma też zlecenia na konkretne auta, dużo lepiej płatne.</p>
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
-            <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Masz: <strong>{converters} szt.</strong></p>
+            <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Każdy jest wart co innego. Masz: <strong>{converters} szt.{converters > 0 && ` za ${zl(worth)}`}</strong></p>
             <p>Potrąconego kukiriniarza zapakuj do auta i zawieź na SOR, a jego hulajnogę na złom.</p>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
@@ -208,7 +208,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
           {canScrap && (
             <button type="button" onClick={act(sellConverters)}>
-              <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(converters * CONVERTER_PRICE)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
+              <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(worth)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
             </button>
           )}
           {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span>}
