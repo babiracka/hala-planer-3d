@@ -99,6 +99,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
           <h3>Mandat karny</h3>
           <ul>{ticket.map((f) => <li key={f.text}><span>{f.text}</span><strong>{zl(f.amount)}</strong></li>)}</ul>
           <p className="police-sum">Razem <strong>{zl(ticket.reduce((s, f) => s + f.amount, 0))}</strong></p>
+          {view.paid && <p>Zapłacono gotówką. Szerokiej drogi</p>}
           {view.licence && <p className="police-papers">{view.licence}</p>}
           {view.papers && <p className="police-papers">{view.papers}</p>}
           <p className="police-total">Wszystkie mandaty: {zl(getPoliceTotals().fines)}. Zatrzymania: {getPoliceTotals().caught}. Ucieczki: {getPoliceTotals().escaped}.</p>

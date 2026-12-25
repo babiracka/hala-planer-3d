@@ -1074,11 +1074,16 @@ export function App() {
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
-  // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps
-  useEffect(() => onArrest((x, z) => {
+  // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps, also from those who only paid
+  useEffect(() => onArrest((x, z, jail) => {
     const id = drivingCarIdRef.current;
     const hot = isHot(objectsRef.current.find((o) => o.id === id));
-    const kept = id !== null && (isTestCar(id) || ((isStolen(id) || hot) && isEconomyOn()));
+    const stolen = id !== null && (isStolen(id) || hot) && isEconomyOn();
+    if (!jail) {
+      if (id && stolen && !isTestCar(id)) { giveUpCar(id); showToast('Policja zabrała kradzione auto'); }
+      return;
+    }
+    const kept = id !== null && (isTestCar(id) || stolen);
     goToJail(x, z, kept ? null : id);
     if (id && kept) {
       giveUpCar(id);

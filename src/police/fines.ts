@@ -1,5 +1,5 @@
 /** What an offence costs (zł), after the Polish tariff, and how many stars it brings */
-export type OffenceKind = 'speed' | 'red' | 'wrongWay' | 'crash' | 'ram' | 'theft' | 'oil' | 'papers' | 'licence' | 'meet' | 'runOver';
+export type OffenceKind = 'speed' | 'red' | 'wrongWay' | 'crash' | 'ram' | 'theft' | 'oil' | 'papers' | 'licence' | 'meet' | 'runOver' | 'tuning';
 
 /** Over the limit by less than this nobody minds, as with the real cameras (km/h) */
 export const TOLERANCE = 10;
@@ -22,5 +22,6 @@ export const OFFENCES: Record<Exclude<OffenceKind, 'speed'>, { text: string; amo
   licence: { text: 'Jazda bez prawa jazdy', amount: 1500, stars: 1, points: 0 },
   runOver: { text: 'Potrącenie kukiriniarza', amount: 2500, stars: 2, points: 6 },
   meet: { text: 'Nielegalny zlot na parkingu', amount: 800, stars: 2, points: 0 },
+  tuning: { text: 'Przeróbki bez homologacji', amount: 300, stars: 1, points: 0 },
   ram: { text: 'Uderzenie w radiowóz', amount: 3000, stars: 2, points: 8 },
 };

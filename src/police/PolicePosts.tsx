@@ -8,6 +8,7 @@ import { merged, painted } from '../traffic/trafficModels';
 import { isTrafficOn, subscribeTraffic } from '../traffic/trafficSettings';
 import { isPoliceOn, subscribePolice } from './policeSettings';
 import { getPoliceView } from './policeStore';
+import { Helicopter } from './Helicopter';
 import { besideLane } from './posts';
 import { RADARS, type Radar } from './radars';
 import { strips } from './roadblock';
@@ -61,7 +62,7 @@ const place = new THREE.Object3D();
 export function PolicePosts() {
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const police = useSyncExternalStore(subscribePolice, isPoliceOn);
-  return traffic && police ? <Posts /> : null;
+  return traffic && police ? <><Posts /><Helicopter /></> : null;
 }
 
 function Posts() {
