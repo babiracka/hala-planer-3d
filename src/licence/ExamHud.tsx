@@ -159,12 +159,13 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
       )}
       {driving && (
         <section className={`exam-card ${driving.braked ? 'braked' : ''}`} role="status">
-          <h3><GraduationCap size={16} /> Egzamin <span>{metres(driving.left)}</span></h3>
+          <h3><GraduationCap size={16} /> Egzamin <span>{driving.task ? 'Plac' : metres(driving.left)}</span></h3>
           {driving.braked && <p className="exam-braking"><OctagonX size={16} /> Egzaminator hamuje!</p>}
           {driving.line && <p className="exam-line">„{driving.line}”</p>}
           <FaultList faults={driving.faults} brakes={driving.brakes} empty="Na razie bez błędów" />
           <p>Egzaminator: {driving.examiner ?? AI_NAME}</p>
-          <p>Jedź trasą z GPS. Wysiadasz = rezygnujesz</p>
+          {driving.task && <p className="exam-task">{driving.task}</p>}
+          <p>{driving.task ? 'Potem trasa po mieście.' : 'Jedź trasą z GPS.'} Wysiadasz = rezygnujesz</p>
         </section>
       )}
       {judging && <ExaminerPanel judging={judging} sure={sure} onStop={() => stop.current()} isMobile={isMobile} />}

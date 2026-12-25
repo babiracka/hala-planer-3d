@@ -182,42 +182,17 @@
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));
-  padding: 12px 14px;
+  box-sizing: border-box;
+  width: 312px;
+  padding: 10px 14px;
   border-radius: 14px;
   background: rgba(20, 22, 27, 0.86);
   color: #f1f3f7;
   font-size: 12px;
 }
 
-.world-map-legend ul {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: 6px 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.world-map-legend li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.world-map-legend li canvas,
-.world-map-legend i {
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-.world-map-legend i {
-  height: 12px;
-  border-radius: 3px;
-}
-
 .world-map-keys {
-  margin: 10px 0 0;
+  margin: 0;
   color: #b9c0cc;
 }
 
@@ -225,9 +200,6 @@
   .world-map-legend {
     padding: 8px 10px;
     font-size: 11px;
-  }
-  .world-map-legend ul {
-    gap: 4px 10px;
   }
   .world-map-keys {
     display: none;
@@ -282,7 +254,7 @@
 .gps-panel strong, .gps-panel span { padding: 0 5px; }
 .gps-panel span:empty { display: none; }
 @media (max-width: 1280px), (max-height: 600px) {
-  .world-map:has(.gps-panel) .world-map-legend :is(ul, p:not(:last-child)) { display: none; }
+  .world-map:has(.gps-panel) .world-map-legend p:not(:last-child) { display: none; }
   .world-map:has(.gps-panel) .world-map-legend p { margin: 0; }
 }
 @media (max-width: 1120px), (max-height: 600px) {

@@ -3,6 +3,8 @@ import { NotebookPen, Wrench } from 'lucide-react';
 import { isInRound, useChameleonView } from '../chameleon/round';
 import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
+import { earnOnce } from '../economy/once';
+import { BARN_FOUND, BARN_REBUILT } from '../economy/rewards';
 import { CATALOG, HALL, type SceneObject } from '../types';
 import { usePadHints } from '../utils/gamepad';
 import { INTERACT, useInteract } from '../utils/interact';
@@ -104,6 +106,7 @@ export const BarnHud: React.FC<Props> = (props) => {
     const again = getBarns().found[place] !== undefined;
     bring(place, wreckSpot(PLACES[place]));
     showCityNotice(again ? 'Wrak znowu tu stoi. Tym razem dowieź go do hali' : `Znaleziony! ${CATALOG[PLACES[place].kind].name}. Podstaw lawetę pod bramę`);
+    if (!again) earnOnce(`stodola:${place}`, BARN_FOUND, 'Znalezisko w stodole');
   }, [bring]);
   useEffect(() => { onOwnFound(claim); return () => onOwnFound(() => {}); }, [claim]);
 
@@ -208,7 +211,10 @@ export const BarnHud: React.FC<Props> = (props) => {
     if (!car.barn) return;
     const barn = { ...car.barn, step: car.barn.step + 1 };
     editObjects((prev) => prev.map((o) => (o.id === car.id && sameBarn(o.barn, car.barn) ? { ...o, barn, color: barn.step === DONE ? PLACES[barn.place].color : o.color } : o)));
-    if (barn.step === DONE) showCityNotice(`${nameOf(car)} jeździ! Szerokiej drogi`);
+    if (barn.step !== DONE) return;
+    showCityNotice(`${nameOf(car)} jeździ! Szerokiej drogi`);
+    // Whoever finishes the rebuild is paid, once for each car
+    earnOnce(`remont:${car.id}`, BARN_REBUILT, `Remont: ${nameOf(car)}`);
   };
   const patient = rebuilt ? props.objects.find((o) => o.id === rebuilt) : undefined;
   const fresh = clues > barns.seen;

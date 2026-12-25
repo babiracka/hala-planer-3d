@@ -90,6 +90,7 @@ import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
+import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { RentHud } from './rent/RentHud';
 import type { RentRoom } from './rent/useRent';
@@ -1073,11 +1074,16 @@ export function App() {
     showToast(`Zenek zapłacił ${zl(price)}. Wpłać gotówkę do banku, zanim złapie cię policja`);
   }, [getLiveCarPose, giveUpCar, showToast]);
 
-  // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps
-  useEffect(() => onArrest((x, z) => {
+  // Once the arrest is over: to the police station. Our car goes along, a stolen one the police keeps, also from those who only paid
+  useEffect(() => onArrest((x, z, jail) => {
     const id = drivingCarIdRef.current;
     const hot = isHot(objectsRef.current.find((o) => o.id === id));
-    const kept = id !== null && (isTestCar(id) || ((isStolen(id) || hot) && isEconomyOn()));
+    const stolen = id !== null && (isStolen(id) || hot) && isEconomyOn();
+    if (!jail) {
+      if (id && stolen && !isTestCar(id)) { giveUpCar(id); showToast('Policja zabrała kradzione auto'); }
+      return;
+    }
+    const kept = id !== null && (isTestCar(id) || stolen);
     goToJail(x, z, kept ? null : id);
     if (id && kept) {
       giveUpCar(id);
@@ -1923,9 +1929,11 @@ export function App() {
     liftCars,
     getLiveCarPose,
     drivingCarId,
+    seatedCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
     onSwitchTo3d: switchTo3d,
+    onSwitchToWalk: enterWalk,
     onOpen: clearSelection,
     showToast,
   });
@@ -2217,6 +2225,14 @@ export function App() {
           localPeerId={racerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
+        />
+        <KukirinHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
         />
         <RentHud
           active={cameraMode === 'walkthrough' && !photoActive}

@@ -2,10 +2,11 @@ import { isInWorld, isOnSite } from '../city/bounds';
 import { cityHeightAt, citySurfaceAt, hitsCityWall, isCityBuilding, isCityOpen, isCityWater } from '../city/cityWorld';
 import { Surface } from '../utils/surfaces';
 import { routes, routesReady } from '../traffic/routes';
+import { ENV } from '../utils/envState';
 
 /**
  * Where patrols with a speed gun may stand: next to straight stretches of the traffic's streets. Which of them are
- * taken follows from the room's clock alone, so all players see the same ones without sending anything.
+ * taken follows from the room's clock and hour alone, so all players see the same ones without sending anything.
  */
 export interface Post { n: number; x: number; z: number; y: number; yaw: number; limit: number }
 
@@ -14,6 +15,9 @@ const APART = 650;
 /** The patrols move on this often (s) */
 const SHIFT = 600;
 const MANNED = 0.3;
+/** At night most of them are off duty; those who stay are some of the day's */
+const MANNED_AT_NIGHT = 0.12;
+const isNight = (): boolean => ENV.hour >= 22 || ENV.hour < 6;
 
 export function hash(a: number, b: number): number {
   let h = Math.imul(a ^ 4099, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca6b);
@@ -53,7 +57,8 @@ function build(): Post[] {
 export function mannedNear(x: number, z: number, reach: number, clock: number): Post[] {
   if (!posts) { if (!routesReady()) return []; posts = build(); }
   const shift = Math.floor(clock / SHIFT);
-  return posts.filter((p) => Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach && hash(p.n, shift) < MANNED);
+  const manned = isNight() ? MANNED_AT_NIGHT : MANNED;
+  return posts.filter((p) => Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach && hash(p.n, shift) < manned);
 }
 
 const isRoad = (x: number, z: number): boolean => { const s = citySurfaceAt(x, z); return s === Surface.Asphalt || s === Surface.Setts; };

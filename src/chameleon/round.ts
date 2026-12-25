@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { showCityNotice } from '../city/cityNotice';
-import { payFine } from '../economy/wallet';
+import { CHAMELEON_LOSS, CHAMELEON_WIN } from '../economy/rewards';
+import { claimRace, earn, payFine } from '../economy/wallet';
 import { OFFENCES } from '../police/fines';
 import { forceTraffic } from '../traffic/trafficSettings';
 import { DISGUISED_ID, setDisguise } from './disguise';
@@ -46,6 +47,14 @@ export function onChameleonState(state: ChameleonState | null): void {
   if (state?.round !== view.state?.round) penaltyUntil = 0;
   publish({ state, error: state ? view.error : null });
   apply();
+  payRound(state);
+}
+
+/** Once for a round, however often its result comes */
+function payRound(s: ChameleonState | null): void {
+  if (s?.phase !== 'finished' || !s.result || s.result.ending === 'void' || !mineIn(s) || !claimRace(`kameleon:${s.round}`)) return;
+  const won = isChameleon(s) === (s.result.ending === 'escaped');
+  earn(won ? CHAMELEON_WIN : CHAMELEON_LOSS, won ? 'Kameleon: wygrana' : 'Kameleon: za udział');
 }
 
 /** What the rest of the game has to know of it */

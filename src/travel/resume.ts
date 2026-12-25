@@ -75,6 +75,11 @@ export function takeLook(carId: string | null): Look | null {
   return l;
 }
 
+/** Where the walk goes on after a break in the 3D view (the workshop); null = no such break */
+let pause: LivePlace | null = null;
+export function pauseWalk(at: LivePlace | null): void { pause = at; }
+export const pausedWalk = (): LivePlace | null => pause;
+
 // ---------------------------------------------------------------------------
 // Storage
 

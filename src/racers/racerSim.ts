@@ -3,6 +3,8 @@ import { isInWorld, isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { citySurfaceAt, hitsCityWall, isCityReady } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
+import { STREET_WIN } from '../economy/rewards';
+import { earn } from '../economy/wallet';
 import { isExaminer, isInExam } from '../licence/exam';
 import { isArrested } from '../police/arrest';
 import { lanesNear, tauAt } from '../police/lanes';
@@ -15,6 +17,7 @@ import { cars, hitTraffic, inTheWay, type Obstacle } from '../traffic/trafficSim
 import { CATALOG } from '../types';
 import { flashCar, flashOf } from '../utils/carLights';
 import { Surface } from '../utils/surfaces';
+import { rig } from '../utils/trailer';
 import { RACER_CARS } from './crew';
 import { racers, type Racer } from './racerState';
 
@@ -53,7 +56,7 @@ function makeRacers(): void {
     racers.push({
       id: c.id, name: c.label, width, length, here: false, backAt: now + 2 + i * 6, route: 0, tau: 0, hint: 0, x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0,
       v: 0, want: 0, allowed: 0, bend: 0, dir: 0, off: 0, offV: 0, offWant: 0, slip: 0, jump: { x: 0, z: 0 },
-      shove: { x: 0, z: 0, vx: 0, vz: 0, turn: 0, spin: 0 }, stunned: 0, stuck: 0, bold: 0, braking: false, mood: 'cruise', since: 0, beside: 0, base: 0, gap: 0, metAt: 0, calmUntil: 0,
+      shove: { x: 0, z: 0, vx: 0, vz: 0, turn: 0, spin: 0 }, stunned: 0, stuck: 0, bold: 0, braking: false, mood: 'cruise', since: 0, beside: 0, gap: 0, metAt: 0, calmUntil: 0,
     });
   });
 }
@@ -274,11 +277,11 @@ function calm(r: Racer, seconds: number): void {
 
 function deal(r: Racer, view: PlayerView): void {
   const own = view.own;
-  if (!own || isOnSite(own.x, own.z) || isPlayerBusy()) { if (r.mood !== 'cruise') calm(r, 20); return; }
+  // Nor on one with a trailer: that is work, not a race
+  if (!own || isOnSite(own.x, own.z) || isPlayerBusy() || rig.hitch === own.id) { if (r.mood !== 'cruise') calm(r, 20); return; }
   const [ux, uz] = [Math.sin(r.dir), Math.cos(r.dir)];
   const [dx, dz] = [own.x - r.x, own.z - r.z];
   const d = Math.hypot(dx, dz);
-  const speed = Math.hypot(own.vx, own.vz);
   const same = Math.sin(own.rotY) * ux + Math.cos(own.rotY) * uz > 0.7 && Math.abs(dx * uz - dz * ux) < 9 && Math.abs(playerLevel.y - r.y) < 3;
   if (same) { r.gap = dx * ux + dz * uz; r.metAt = now; }
 
@@ -296,14 +299,13 @@ function deal(r: Racer, view: PlayerView): void {
     if (!r.beside) {
       if (same && Math.abs(r.gap) < 9) {
         r.beside = now;
-        r.base = speed;
         flashCar(r.id);
-        showCityNotice(`${r.name} chce się ścigać. Dodaj gazu albo mrugnij`);
+        showCityNotice(`${r.name} chce się ścigać. Mrugnij światłami (R, na padzie lewa gałka)`);
       } else if (now - r.since > 40 || r.gap < -50 || d > 300) { r.mood = 'cruise'; r.calmUntil = now + 10; }
       return;
     }
-    r.base = Math.min(r.base, speed);
-    if ((speed > r.base + 5 && speed > 9) || flashOf(own.id) > 0) {
+    // Only a flash of the lights: speeding up happens after every roundabout
+    if (flashOf(own.id) > 0) {
       r.mood = 'race';
       r.since = r.metAt = now;
       showCityNotice(`Wyścig: ${r.name}. Ucieknij na ${RACE_WIN} m`);
@@ -314,6 +316,7 @@ function deal(r: Racer, view: PlayerView): void {
   const over = d > RACE_WIN || now - r.since > RACE_S;
   if (!over) return;
   showCityNotice(r.gap > 0 ? `Wygrana! ${r.name} zostaje z tyłu` : `${r.name} wygrywa. Może następnym razem`);
+  if (r.gap > 0) earn(STREET_WIN, `Wyścig uliczny: ${r.name}`);
   calm(r, 90);
 }
 

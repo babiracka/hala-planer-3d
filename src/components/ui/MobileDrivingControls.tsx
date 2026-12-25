@@ -27,6 +27,8 @@ import {
   subscribeDrivingTelemetry,
 } from '../../utils/renderControl';
 import { useManualGearbox } from '../../utils/gearboxSettings';
+import { flashLights } from '../../meet/meet';
+import { CruiseButton, CruiseTag } from './CruiseControls';
 import { GearBadge, GearboxToggle, MobileShiftButtons } from './GearboxControls';
 
 interface MobileDrivingControlsProps {
@@ -260,6 +262,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
             <strong>{telemetry.speedKmh}</strong>
             <small>km/h</small>
           </span>
+          <CruiseTag />
           <span className="mobile-drive-car-name">{drivingCar.label}</span>
           {telemetry.isDrifting && (
             <span className="mobile-drift-chip">
@@ -291,6 +294,10 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
             </button>
           )}
           {!isBrokenTrabant && <GearboxToggle mobile />}
+          {!isBrokenTrabant && <CruiseButton />}
+          <button type="button" className="mobile-hud-btn" onClick={flashLights} title="Mrugnij światłami">
+            <Zap size={16} />
+          </button>
           {hasPopups(drivingCar.kind) && (
             <button type="button" className="mobile-hud-btn" onClick={toggleLocalPopups} title="Podnieś / schowaj lampy">
               <Lightbulb size={16} />
