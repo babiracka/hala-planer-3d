@@ -14,8 +14,8 @@
 }
 .police-bar.wanted {
   padding: 8px 14px 8px 10px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.88);
+  border-radius: var(--r-l);
+  background: var(--panel);
 }
 
 .police-limit {
@@ -27,29 +27,29 @@
   border: 5px solid #d4141c;
   border-radius: 50%;
   background: #fff;
-  color: #111827;
-  font: 800 16px/1 system-ui, sans-serif;
+  color: var(--on-accent);
+  font: 800 16px/1 var(--font);
   font-variant-numeric: tabular-nums;
 }
-.police-limit.over { background: #d4141c; color: #fff; }
+.police-limit.over { background: #d4141c; color: var(--text); }
 
-.police-wanted { display: grid; gap: 4px; min-width: 176px; color: #f8fafc; font-size: 12.5px; }
+.police-wanted { display: grid; gap: 4px; min-width: 176px; color: var(--text); font-size: 14px; }
 .police-stars { display: flex; gap: 3px; }
-.police-stars svg { fill: rgba(148, 163, 184, 0.25); stroke: none; }
-.police-stars svg.on { fill: #facc15; }
+.police-stars svg { fill: var(--muted); stroke: none; }
+.police-stars svg.on { fill: var(--accent); }
 .police-state { display: flex; align-items: center; gap: 5px; font-weight: 600; }
-.police-state em { margin-left: auto; color: #fca5a5; font-style: normal; font-variant-numeric: tabular-nums; }
-.police-meter { height: 5px; overflow: hidden; border-radius: 3px; background: rgba(148, 163, 184, 0.3); }
-.police-meter b { display: block; height: 100%; background: #60a5fa; transition: width 0.15s linear; }
-.police-meter.stop b { background: #ef4444; }
+.police-state em { margin-left: auto; color: var(--bad); font-style: normal; font-variant-numeric: tabular-nums; }
+.police-meter { height: 5px; overflow: hidden; border-radius: 3px; background: var(--track); }
+.police-meter b { display: block; height: 100%; background: var(--info); transition: width 0.15s linear; }
+.police-meter.stop b { background: var(--bad-fill); }
 
 /* The car is on the list of the police; `stare`: a patrol is making it out right now */
-.police-lookout { display: grid; gap: 2px; box-sizing: border-box; width: 250px; padding: 6px 10px; border-left: 4px solid #facc15; border-radius: 8px; background: rgba(15, 23, 42, 0.88); color: #cbd5e1; font-size: 12px; }
-.police-lookout strong { display: flex; align-items: center; gap: 5px; color: #f8fafc; font-size: 13px; }
-.police-lookout strong em { margin-left: auto; color: #fde68a; font-style: normal; font-variant-numeric: tabular-nums; }
-.police-lookout small { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.police-lookout { display: grid; gap: 2px; box-sizing: border-box; width: 250px; padding: 6px 10px; border-left: 4px solid var(--accent); border-radius: var(--r-m); background: var(--panel); color: var(--muted); font-size: 13px; }
+.police-lookout strong { display: flex; align-items: center; gap: 5px; color: var(--text); font-size: 14px; }
+.police-lookout strong em { margin-left: auto; color: var(--accent); font-style: normal; font-variant-numeric: tabular-nums; }
+.police-lookout small { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .police-lookout strong { white-space: nowrap; }
-.police-lookout.stare { gap: 5px; border-left-color: #ef4444; }
+.police-lookout.stare { gap: 5px; }
 /* The paint shop says it itself, in the same corner */
 .viewport-wrap:has(.paint-shop) .police-lookout { display: none; }
 
@@ -59,50 +59,50 @@
   left: 14px;
   width: 290px;
   padding: 14px 16px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #e2e8f0;
-  font-size: 13px;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
 }
 .police-bar.wanted ~ .police-card { top: 214px; }
-.police-card h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; color: #f8fafc; font-size: 14px; }
+.police-card h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--text); font-size: 15px; }
 .police-card p { margin: 0 0 8px; }
 .police-card ul { margin: 0 0 8px; padding: 0; list-style: none; }
 .police-card ul li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
 .police-card strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.police-card .police-total { margin: 0; color: #a3b1c6; font-size: 12px; }
-.police-speed { display: flex; align-items: baseline; gap: 6px; color: #f8fafc; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.police-speed small { font-size: 14px; font-weight: 600; }
-.police-speed.over { color: #fca5a5; }
-.police-speed mark { margin-left: auto; padding: 3px 8px; border-radius: 6px; background: #facc15; color: #1c1917; font-size: 12px; font-weight: 700; }
+.police-card .police-total { margin: 0; color: var(--muted); font-size: 13px; }
+.police-speed { display: flex; align-items: baseline; gap: 6px; color: var(--text); font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.police-speed small { font-size: 15px; font-weight: 600; }
+.police-speed.over { color: var(--bad); }
+.police-speed mark { margin-left: auto; padding: 3px 8px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; }
 
 /* Stopped: what to say. Time runs out as in TALK_TIME (police.ts) */
-.police-talk { position: absolute; top: 30%; left: 50%; display: grid; gap: 8px; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 12px; background: rgba(15, 23, 42, 0.95); color: #e2e8f0; font-size: 14px; pointer-events: auto; transform: translateX(-50%); }
+.police-talk { position: absolute; top: 30%; left: 50%; display: grid; gap: 8px; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); padding: 14px 16px; border-radius: var(--r-l); background: var(--panel); color: var(--text); font-size: 15px; pointer-events: auto; transform: translateX(-50%); }
 /* The map would cover the answers */
 .viewport-wrap:has(.police-talk) .minimap { display: none; }
 .police-talk p { margin: 0; }
 .police-talk .police-meter b { animation: police-talk 15s linear forwards; }
 @keyframes police-talk { from { width: 100%; } to { width: 0; } }
-.police-talk button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: rgba(148, 163, 184, 0.18); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.police-talk button:hover:not(:disabled) { background: #2563eb; color: #fff; }
+.police-talk button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: var(--r-m); background: var(--track); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.police-talk button:hover:not(:disabled) { background: var(--key); color: var(--on-key); }
 .police-talk button:disabled { opacity: 0.5; cursor: default; }
-.police-talk button em { margin-left: auto; color: #fde68a; font-style: normal; font-weight: 600; white-space: nowrap; }
+.police-talk button em { margin-left: auto; color: var(--accent); font-style: normal; font-weight: 600; white-space: nowrap; }
 
 .police-ranking { margin: 0; padding: 0; list-style: none; }
-.police-ranking li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
-.police-ranking li.me { background: rgba(250, 204, 21, 0.16); color: #fde68a; }
+.police-ranking li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--r-s); font-size: 14px; }
+.police-ranking li.me { background: var(--accent-soft); color: var(--accent); }
 .police-ranking b { width: 20px; font-weight: 600; }
 .police-ranking span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .police-ranking small { margin-left: 6px; opacity: 0.7; }
 .police-ranking strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.police-empty { margin: 0; color: #a3b1c6; font-size: 13px; }
+.police-empty { margin: 0; color: var(--muted); font-size: 14px; }
 
-.police-map-card { width: 300px; max-width: 100%; padding: 12px 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.95); color: #e2e8f0; pointer-events: auto; }
+.police-map-card { width: 300px; max-width: 100%; padding: 12px 14px; border-radius: var(--r-l); background: var(--panel); color: var(--text); pointer-events: auto; }
 .police-map-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .police-map-card header strong { flex: 1; }
-.police-map-card header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
-.police-map-card .police-limit { width: 36px; height: 36px; border-width: 4px; font-size: 13px; }
-.police-go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 38px; margin-top: 10px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; }
+.police-map-card header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-m); background: transparent; color: inherit; cursor: pointer; }
+.police-map-card .police-limit { width: 36px; height: 36px; border-width: 4px; font-size: 14px; }
+.police-go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 38px; margin-top: 10px; border: 0; border-radius: var(--r-m); background: var(--accent); color: var(--on-accent); font-weight: 700; cursor: pointer; }
 
 /* Phones: the pedals and the wheel own the lower half */
 @media (pointer: coarse) {
@@ -110,7 +110,7 @@
   .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: max(10px, env(safe-area-inset-left)); }
   .police-card, .police-bar.wanted ~ .police-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; width: 250px; padding: 10px 12px; transform: translateX(-50%); }
   .police-wanted { min-width: 140px; }
-  .police-talk { top: calc(max(10px, env(safe-area-inset-top)) + 60px); gap: 5px; padding: 10px 12px; font-size: 13px; }
+  .police-talk { top: calc(max(10px, env(safe-area-inset-top)) + 60px); gap: 5px; padding: 10px 12px; font-size: 14px; }
   /* It stays for minutes: below the health bar, and only the reason */
   .police-bar:has(.police-lookout) { align-items: flex-start; }
   .police-lookout { width: 200px; margin-top: 28px; padding: 5px 8px; }
@@ -118,15 +118,15 @@
   .police-card .police-total { display: none; }
 }
 
-.police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 13px; font-weight: 700; }
-.police-card .police-papers { padding: 8px 10px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); color: #fde68a; font-weight: 600; }
+.police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--r-m); background: var(--bad-fill); color: var(--text); font-size: 14px; font-weight: 700; }
+.police-card .police-papers { padding: 8px 10px; border-radius: var(--r-m); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 /* Being arrested: only the 3D view and this layer stay */
 .app-shell:has(.arrest-ui) > :not(.viewport-wrap),
 .app-shell:has(.arrest-ui) .viewport-wrap > :not(.scene-canvas):not(.arrest-ui),
 .app-shell:has(.arrest-ui) .scene-canvas div:not(:has(canvas)) { display: none !important; }
 
-.arrest-ui { position: absolute; inset: 0; z-index: 70; overflow: hidden; color: #f8fafc; }
+.arrest-ui { position: absolute; inset: 0; z-index: 70; overflow: hidden; color: var(--text); }
 .arrest-ui::before, .arrest-ui::after { content: ''; position: absolute; right: 0; left: 0; height: 9%; background: #000; animation: arrest-bar 0.4s ease-out; }
 .arrest-ui::before { top: 0; }
 .arrest-ui::after { bottom: 0; }
@@ -141,7 +141,7 @@
   justify-content: center;
   gap: 18px;
   padding: 0 6vw;
-  background: linear-gradient(90deg, rgba(4, 8, 20, 0.88), rgba(4, 8, 20, 0.5) 45%, transparent 75%);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0.5) 45%, transparent 75%);
   animation: arrest-in 0.25s ease-out;
 }
 /* Blue light of the police cars sweeping over the picture */
@@ -149,17 +149,17 @@
 .arrest-busted > * { position: relative; }
 .arrest-busted h2 {
   margin: 0;
-  color: #fff;
+  color: var(--text);
   font: 900 clamp(72px, 15vw, 210px)/0.86 Impact, 'Haettenschweiler', 'Arial Narrow Bold', 'Arial Black', sans-serif;
   text-shadow: 0 0.03em 0 #b91c1c, 0 0.07em 0.18em rgba(0, 0, 0, 0.7);
   animation: arrest-slam 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-.arrest-bill { width: min(400px, 88vw); font-size: 15px; animation: arrest-in 0.4s 0.45s ease-out backwards; }
+.arrest-bill { width: min(400px, 88vw); font-size: 16px; animation: arrest-in 0.4s 0.45s ease-out backwards; }
 .arrest-bill ul { margin: 0; padding: 0; list-style: none; }
 .arrest-bill li, .arrest-bill p { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 4px 0; }
 .arrest-bill strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.arrest-bill .arrest-sum { margin-top: 6px; padding-top: 10px; border-top: 2px solid rgba(248, 250, 252, 0.35); font-size: 20px; font-weight: 700; }
-.arrest-bill .arrest-papers { color: #fde68a; font-weight: 600; }
+.arrest-bill .arrest-sum { margin-top: 6px; padding-top: 10px; border-top: 2px solid var(--line); font-size: 20px; font-weight: 700; }
+.arrest-bill .arrest-papers { color: var(--accent); font-weight: 600; }
 
 .arrest-skip {
   position: absolute;
@@ -169,23 +169,23 @@
   min-height: 40px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.8);
-  color: #f8fafc;
-  font-size: 14px;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
-.arrest-skip kbd { margin-left: 6px; opacity: 0.7; font: inherit; font-size: 12px; }
+.arrest-skip kbd { margin-left: 6px; opacity: 0.7; font: inherit; font-size: 13px; }
 @keyframes arrest-in { from { opacity: 0; } }
 @keyframes arrest-slam { from { opacity: 0; transform: scale(2.4); } }
 @keyframes arrest-blue { 0%, 45%, 100% { opacity: 0; } 12%, 30% { opacity: 0.22; } 21% { opacity: 0.05; } }
 @media (pointer: coarse) { .arrest-skip kbd { display: none; } }
-@media (max-height: 520px) { .arrest-busted { gap: 8px; } .arrest-busted h2 { font-size: 84px; } .arrest-bill { font-size: 13px; } }
+@media (max-height: 520px) { .arrest-busted { gap: 8px; } .arrest-busted h2 { font-size: 84px; } .arrest-bill { font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .arrest-ui *, .arrest-ui::before, .arrest-ui::after, .arrest-busted::before { animation: none; } }
 
 /* After the arrest: taken to the police station */
-.jail-ride { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; background: #000; color: #f8fafc; font-size: 20px; font-weight: 700; }
+.jail-ride { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; background: #000; color: var(--text); font-size: 20px; font-weight: 700; }
 .jail-ride p { margin: 0; animation: arrest-in 0.5s 0.3s ease-out backwards; }
 .jail-ride.out { pointer-events: none; opacity: 0; animation: jail-out 0.9s ease-in; }
 @keyframes jail-out { from { opacity: 1; } }
@@ -199,18 +199,15 @@
   gap: 12px;
   max-width: min(440px, calc(100vw - 32px));
   padding: 10px 16px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.88);
-  color: #f8fafc;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text);
   font-size: 16px;
   pointer-events: none;
   transform: translateX(-50%);
 }
-/* Left of the panel, and below the wallet that moves there with it */
-.viewport-wrap:has(> .sidebar:not(.collapsed)) > .jail-note { left: calc(50% - 183px); max-width: min(440px, calc(100vw - 420px)); }
-@media (max-width: 1500px) { .viewport-wrap:has(> .sidebar:not(.collapsed)) > .jail-note { top: 124px; } }
 .jail-note svg { flex: none; }
 .jail-note span { display: grid; gap: 2px; }
 .jail-note strong { font-variant-numeric: tabular-nums; }
-.jail-note small { color: #cbd5e1; font-size: 13px; }
+.jail-note small { color: var(--muted); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .jail-ride, .jail-ride p { animation: none; } }

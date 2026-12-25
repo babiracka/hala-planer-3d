@@ -1,16 +1,16 @@
 .helmet { display: inline-block; flex: none; width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.55); border-radius: 50%; vertical-align: -2px; }
 
 /* Below the wallet, like the order under way */
-.heat-card { display: grid; gap: 4px; max-width: 260px; padding: 8px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.88); color: #e2e8f0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.heat-card strong { color: #fff; }
+.heat-card { display: grid; gap: 4px; max-width: 260px; padding: 8px 12px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.heat-card strong { color: var(--text); }
 .heat-card ol { display: grid; gap: 2px; margin: 0; padding-left: 18px; }
-.heat-bet { color: #ffd166; font-weight: 700; }
+.heat-bet { color: var(--accent); font-weight: 700; }
 
 .gamble-panel nav.bet-kinds { grid-template-columns: repeat(2, 1fr); }
 .gamble-panel nav.bet-kinds button:disabled { opacity: 0.55; }
 .bet-riders { display: grid; gap: 6px; }
-.bet-riders button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 10px; background: #17664a; color: #fff; font-size: 16px; font-weight: 700; text-align: left; }
-.bet-riders button[aria-pressed='true'] { box-shadow: 0 0 0 3px #ffd166; }
+.bet-riders button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: var(--r-m); background: var(--raised); color: var(--text); font-size: 16px; font-weight: 700; text-align: left; }
+.bet-riders button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--accent); }
 .bet-name { flex: 1; min-width: 0; }
 .bet-riders .helmet { width: 22px; height: 22px; }
 .bet-on { margin: 0; text-align: center; }

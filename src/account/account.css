@@ -1,13 +1,13 @@
 /* The way in: the hall at night with its gate open. The yellow is the one of the lines on its floor */
 .gate {
-  --line: #e2b714;
+  
   position: fixed;
   inset: 0;
   overflow: hidden auto;
   display: flex;
   align-items: center;
   padding: 24px clamp(20px, 8vw, 140px);
-  background: #0a1322;
+  background: var(--well);
 }
 
 /* Wider than the window, so that the gate stands right of the form */
@@ -27,16 +27,15 @@
   max-width: 360px;
   margin: auto 0;
   padding: 28px;
-  background: #0b1424;
-  border-radius: 6px;
+  background: var(--panel);
+  border-radius: var(--r-s);
   display: flex;
   flex-direction: column;
 }
 
 .gate-form h1 {
   font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: 700;
   margin-bottom: 18px;
 }
 
@@ -51,22 +50,22 @@
   background: none;
   border: none;
   border-bottom: 3px solid transparent;
-  color: #a9b6c9;
+  color: var(--muted);
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .gate-tabs button[aria-pressed='true'] {
-  color: #fff;
+  color: var(--text);
   border-color: var(--line);
 }
 
 .gate-form label,
 .account-panel label {
   margin: 14px 0 6px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -76,10 +75,10 @@
   width: 100%;
   height: 46px;
   padding: 0 12px;
-  background: #16233a;
-  border: 1px solid #5b6d88;
-  border-radius: 4px;
-  color: #fff;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  color: var(--text);
   font: inherit;
   font-size: 16px;
 }
@@ -98,18 +97,18 @@
   padding: 0 12px;
   background: none;
   border: none;
-  color: #c6d2e3;
+  color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
 }
 
 .gate-hint,
 .gate-foot {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
-  color: #a9b6c9;
+  color: var(--muted);
 }
 
 .gate-foot {
@@ -119,13 +118,13 @@
 .gate-error,
 .account-good {
   margin-top: 14px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.45;
-  color: #ff9d8f;
+  color: var(--bad);
 }
 
 .account-good {
-  color: #86e0a4;
+  color: var(--good);
 }
 
 .gate-submit,
@@ -133,10 +132,10 @@
 .gate-over button {
   height: 48px;
   margin-top: 20px;
-  background: #e2b714;
+  background: var(--accent);
   border: none;
-  border-radius: 4px;
-  color: #14100a;
+  border-radius: var(--r-s);
+  color: var(--on-accent);
   font: inherit;
   font-size: 16px;
   font-weight: 700;
@@ -146,7 +145,7 @@
 .gate-submit:hover,
 .account-main:hover,
 .gate-over button:hover {
-  background: #f3cb33;
+  background: var(--accent-hover);
 }
 
 .gate-submit:disabled,
@@ -158,7 +157,7 @@
 .gate :focus-visible,
 .gate-over :focus-visible,
 .account-panel :focus-visible {
-  outline: 3px solid #fff;
+  outline: 3px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -181,9 +180,9 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #0a1322;
-  color: #c6d2e3;
-  font-size: 15px;
+  background: var(--well);
+  color: var(--muted);
+  font-size: 16px;
 }
 
 .gate-over,
@@ -194,7 +193,7 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(5, 10, 19, 0.8);
+  background: var(--scrim);
 }
 
 .gate-over > div,
@@ -204,9 +203,9 @@
   max-height: 100%;
   overflow: auto;
   padding: 24px;
-  background: #0b1424;
-  border-radius: 6px;
-  color: #fff;
+  background: var(--panel);
+  border-radius: var(--r-s);
+  color: var(--text);
 }
 
 .gate-over h2,
@@ -218,7 +217,7 @@
 .gate-over p,
 .account-panel p {
   margin-top: 10px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
 }
 
@@ -247,19 +246,19 @@
 .account-close {
   min-height: 42px;
   padding: 0 14px;
-  background: #1d2d48;
+  background: var(--raised);
   border: none;
-  border-radius: 4px;
-  color: #fff;
+  border-radius: var(--r-s);
+  color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .account-panel footer button:hover,
 .account-close:hover {
-  background: #2a3f63;
+  background: var(--raised-hover);
 }
 
 /* A phone held upright: the gate above, the form at the bottom */

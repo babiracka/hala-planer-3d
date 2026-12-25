@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import { Camera } from 'lucide-react';
 import { cityState } from '../city/CityTiles';
 import {
   flushEnvSettings, getEnvUiSnapshot, setEnvSettings, settleWeather, subscribeEnv, type EnvSettings,
@@ -89,8 +90,8 @@ export const PhotoMode: React.FC<PhotoModeProps> = ({ available, inRoom, context
 
   if (!active) {
     return available ? (
-      <button type="button" className="photo-enter" onClick={() => enterPhoto(!inRoom)} title="Tryb foto (klawisz P)">
-        📷
+      <button type="button" className="rail-btn photo-enter" onClick={(e) => { e.currentTarget.blur(); enterPhoto(!inRoom); }} title="Zrób zdjęcie (P)" aria-label="Zrób zdjęcie">
+        <Camera size={20} />
       </button>
     ) : null;
   }

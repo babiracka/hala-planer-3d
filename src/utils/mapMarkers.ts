@@ -152,7 +152,7 @@ export function drawNorth(ctx: CanvasRenderingContext2D, x: number, y: number, r
   ctx.fillStyle = INK;
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.font = `700 ${r * 1.3}px system-ui, sans-serif`;
+  ctx.font = `700 ${r * 1.3}px Barlow, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('N', x, y + r * 0.08);

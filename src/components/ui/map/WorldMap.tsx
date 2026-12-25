@@ -363,8 +363,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       </div>
 
       <div className="world-map-legend">
-        <p className="world-map-keys"><kbd>M</kbd> / <kbd>Esc</kbd> zamknij • <kbd>↑</kbd> <kbd>↓</kbd> rodzaj miejsca • <kbd>←</kbd> <kbd>→</kbd> kolejne miejsce • <kbd>G</kbd> prowadź</p>
-        <p className="world-map-keys">© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025</p>
+        <p>© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025</p>
       </div>
     </div>
   );
@@ -421,7 +420,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     return true;
   };
   const label = (text: string, x: number, y: number, size: number) => {
-    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    ctx.font = `600 ${size}px Barlow, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';

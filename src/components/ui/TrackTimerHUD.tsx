@@ -61,7 +61,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           <div className="track-timer-prompt-head">
             <Flag size={18} className="track-timer-icon-red" />
             <div>
-              <div className="track-timer-title">Tor Krzywa — Wjazd na tor</div>
+              <div className="track-timer-title">Tor Krzywa</div>
               <div className="track-timer-sub">Rozpocząć mierzenie czasu okrążeń?</div>
             </div>
           </div>
@@ -86,7 +86,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
         <div className="track-timer-bar armed">
           <Flag size={16} className="track-timer-icon-amber" />
           <span className="track-timer-armed-text">
-            <strong>Tor Krzywa</strong> • Wjedź na rondo, aby rozpocząć pomiar czasu
+            <strong>Tor Krzywa.</strong> Pomiar ruszy na rondzie
           </span>
           <button
             className="track-timer-stop-btn"

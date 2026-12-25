@@ -225,7 +225,7 @@ export class MinimapRenderer {
       const [size, height] = wide ? [22, 28] : [16, 20];
       const text = turn.kind === 'back' && !turn.at ? 'Zawróć' : turnDistance(turn.at);
       const soon = wide && then && then.at - turn.at < 120;
-      ctx.font = `bold ${wide ? 14 : 11}px system-ui`;
+      ctx.font = `bold ${wide ? 14 : 11}px Barlow, sans-serif`;
       const width = ctx.measureText(text).width;
       pill(4, size + width + 17 + (soon ? 20 : 0), height);
       drawTurn(ctx, turn, 9 + size / 2, 4 + height / 2, size);
@@ -236,12 +236,12 @@ export class MinimapRenderer {
         drawTurn(ctx, then, 28 + size + width, 4 + height / 2, 15);
         ctx.globalAlpha = 1;
       }
-      ctx.font = 'bold 10px system-ui';
+      ctx.font = 'bold 10px Barlow, sans-serif';
       pill(height + 7, ctx.measureText(label).width + 12, 16);
       ctx.fillStyle = '#fff';
       ctx.fillText(label, 10, height + 15.5);
     } else {
-      ctx.font = 'bold 11px system-ui';
+      ctx.font = 'bold 11px Barlow, sans-serif';
       pill(4, ctx.measureText(label).width + (gps.arrived ? 12 : 30), 20);
       if (!gps.arrived) drawArrow(ctx, 14, 14, 8, bearing, '#b51b8b');
       ctx.fillStyle = '#fff';
