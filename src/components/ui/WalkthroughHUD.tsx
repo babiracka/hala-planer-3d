@@ -15,7 +15,7 @@ import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { resumeAudio } from '../../utils/audioContext';
 import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { useIsMobile } from '../../utils/mobileControls';
-import { isUiModalOpen } from '../../utils/uiModal';
+import { isTyping, isUiModalOpen } from '../../utils/uiModal';
 import { useCarAudio, useCarAudioKey } from './carAudio';
 import { ControlsHelp } from './ControlsHelp';
 import { GearBadge, GearboxToggle } from './GearboxControls';
@@ -106,9 +106,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   useEffect(() => {
     if (!sittingSofa || !onEatKebab) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyK' || e.repeat || isUiModalOpen()) return;
-      const el = e.target as HTMLElement | null;
-      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      if (e.code !== 'KeyK' || e.repeat || isUiModalOpen() || isTyping(e.target)) return;
       onEatKebab();
     };
     window.addEventListener('keydown', onKeyDown);

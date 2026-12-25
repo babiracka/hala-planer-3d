@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUp, Check, Eye, Map as MapIcon, VenetianMask } from 'lucide-react';
+import { isCourierNear } from '../courier/key';
+import { isKukirinNear } from '../kukirin/key';
 import { clearGpsGoal, getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { metres } from '../race/RaceHud';
 import { usePadHints } from '../utils/gamepad';
@@ -149,6 +151,8 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
     if (!offer) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      // What lies right at our feet has the same key and goes first
+      if (isKukirinNear() || isCourierNear()) return;
       if (e.code !== CHAMELEON_KEY || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       main();
     };

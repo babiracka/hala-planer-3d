@@ -18,3 +18,9 @@ export function acquireUiModal(): () => void {
     modalDepth = Math.max(0, modalDepth - 1);
   };
 }
+
+/** The key went into a text field: shortcuts leave it alone */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable));
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Flag, Play, Square, Timer, Trophy, X } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { INTERACT, useInteract } from '../../utils/interact';
+import { isTyping, isUiModalOpen } from '../../utils/uiModal';
 import { LapSplitsStrip } from './LapSplitsStrip';
 import {
   acceptTrackTimer,
@@ -41,6 +42,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
   useEffect(() => {
     if (!active || state.phase !== 'prompt') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || isTyping(e.target)) return;
       if (e.code === 'Enter' || e.code === 'KeyT' || e.code === 'KeyY') {
         e.preventDefault();
         acceptTrackTimer();
