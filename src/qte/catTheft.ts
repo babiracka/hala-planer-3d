@@ -1,6 +1,6 @@
 import { showCityNotice } from '../city/cityNotice';
 import { cutParked, isParkedId, parkedInReach } from '../city/parkedCars';
-import { addConverter, CONVERTER_PRICE } from '../economy/converters';
+import { addConverter } from '../economy/converters';
 import { isEconomyOn, zl } from '../economy/wallet';
 import { CATALOG, type SceneObject } from '../types';
 import { hasNoCat, removeCat } from '../utils/carDamage';
@@ -246,8 +246,8 @@ function endCut(how: End): void {
   if (how === 'done') {
     o.take();
     if (isEconomyOn()) {
-      const n = addConverter();
-      showCityNotice(`Masz katalizator${n > 1 ? ` (razem ${n} szt.)` : ''}! Skup złomu da ${zl(n * CONVERTER_PRICE)}`);
+      const { name, price, count, worth } = addConverter();
+      showCityNotice(`${name}: skup złomu da ${zl(price)}${count > 1 ? ` (razem ${count} szt. za ${zl(worth)})` : ''}`);
     } else showCityNotice(`Masz katalizator! Już ${countCut()}. na koncie`);
   } else if (how === 'alarm') soundAlarm(o);
 }
