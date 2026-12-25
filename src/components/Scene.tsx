@@ -187,7 +187,7 @@ import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
-import { offerPlace, takeLook } from '../travel/resume';
+import { hasPlaceSource, offerPlace, pausedWalk, takeLook } from '../travel/resume';
 import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
@@ -1681,8 +1681,9 @@ const WalkthroughController: React.FC<{
         leaveCar(activeId, ds);
         cancelBogdanShuttle();
       }
-      // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later
-      const left = objectsRef.current.find((o) => o.id === awayCarId.current);
+      // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later.
+      // From the workshop we go back to it
+      const left = pausedWalk() ? undefined : objectsRef.current.find((o) => o.id === awayCarId.current);
       if (left && (left.id === activeId || (!isOnSite(left.x, left.z) && !remoteCarStatesRef?.current?.has(left.id)))) {
         parkCarAtHome(left, findHomeSpot(left));
       }
@@ -1750,13 +1751,15 @@ const WalkthroughController: React.FC<{
 
     // === OTHER REGIONS: short way home, presence for the HUD ===
     if (!isLocalKnockedDown() && takeTripHome()) carryOutTripHome();
-    const jump = getTeleport();
+    // The first frame can come before the effects that put the camera at the start: they would undo the jump
+    const ready = hasPlaceSource();
+    const jump = ready ? getTeleport() : null;
     if (jump) {
       if (isLocalKnockedDown()) clearTeleport();
       else carryOutTeleport(jump);
     }
     // Back after a refresh: look the way we did
-    const look = takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null);
+    const look = ready ? takeLook(drivingCarIdRef.current ?? rideRef.current?.carId ?? null) : null;
     if (look) {
       (look.carId ? lookOffsetYaw : yaw).current = look.yaw;
       pitch.current = look.pitch;

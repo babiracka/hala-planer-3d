@@ -1923,9 +1923,11 @@ export function App() {
     liftCars,
     getLiveCarPose,
     drivingCarId,
+    seatedCarId,
     cameraMode,
     onUpdateObject: handleUpdateObject,
     onSwitchTo3d: switchTo3d,
+    onSwitchToWalk: enterWalk,
     onOpen: clearSelection,
     showToast,
   });
