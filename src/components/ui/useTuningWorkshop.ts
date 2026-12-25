@@ -8,6 +8,8 @@ import { CarTuning, resolveTuning, tuningPrice } from '../../utils/carTuning';
 import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { STYLE_KEYS, StyleChoiceKey } from '../../utils/carStyle';
 import { isUiModalOpen } from '../../utils/uiModal';
+import { pausedWalk, pauseWalk, readPlace, setLook } from '../../travel/resume';
+import { getTeleport, requestTeleport } from '../../travel/teleport';
 import type { WorkshopFocus } from '../WorkshopCamera';
 import type { TuningCategory } from './TuningWorkshop';
 
@@ -19,9 +21,13 @@ interface Options {
   liftCars: LiftOccupancy;
   getLiveCarPose: LiveCarPoseLookup;
   drivingCarId: string | null;
+  /** The car we are in, at the wheel or not */
+  seatedCarId: string | null;
   cameraMode: CameraMode;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onSwitchTo3d: () => void;
+  /** Back to the walk the workshop was opened from */
+  onSwitchToWalk: () => void;
   /** Called when the menu opens (e.g. clear the planner selection and its gizmo) */
   onOpen?: () => void;
   showToast: (msg: string) => void;
@@ -86,9 +92,11 @@ export function useTuningWorkshop({
   liftCars,
   getLiveCarPose,
   drivingCarId,
+  seatedCarId,
   cameraMode,
   onUpdateObject,
   onSwitchTo3d,
+  onSwitchToWalk,
   onOpen,
   showToast,
 }: Options) {
@@ -142,6 +150,10 @@ export function useTuningWorkshop({
     // Before the view changes: afterwards there is no player and no selection to go by
     const target = pickCar();
     if (!target || drivingCarId) return;
+    const place = cameraMode === 'walkthrough' ? readPlace() : null;
+    // Flying after a hit, or in photo mode: no place to come back to
+    if (cameraMode === 'walkthrough' && !place) return;
+    pauseWalk(place);
     if (document.pointerLockElement) document.exitPointerLock?.();
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
@@ -149,6 +161,32 @@ export function useTuningWorkshop({
   }, [pickCar, switchTo, drivingCarId, cameraMode, onSwitchTo3d, onOpen]);
 
   const close = useCallback(() => setCarId(null), []);
+
+  // Walking again: from where we stood, not from the start in the hall
+  const lastMode = useRef(cameraMode);
+  useEffect(() => {
+    const back = lastMode.current !== 'walkthrough' && cameraMode === 'walkthrough';
+    lastMode.current = cameraMode;
+    const place = pausedWalk();
+    if (!back || !place) return;
+    pauseWalk(null);
+    // Got into a car straight from the menu, or already on the way somewhere else
+    if (seatedCarId || getTeleport()) return;
+    setLook({
+      carId: null,
+      yaw: place.mode === 'foot' ? place.yaw : place.rotY + Math.PI,
+      pitch: place.pitch,
+      awayCarId: place.awayCarId,
+    });
+    requestTeleport({ x: place.x, z: place.z, exact: { y: place.y } }, null);
+  }, [cameraMode, seatedCarId]);
+
+  // Closed, whatever the reason: a player who came on foot walks on. After the effect above, which still needs the place
+  useEffect(() => {
+    if (carId || !pausedWalk()) return;
+    if (cameraMode === 'walkthrough') pauseWalk(null);
+    else onSwitchToWalk();
+  }, [carId, cameraMode, onSwitchToWalk]);
 
   // Auto-close: car gone, no longer a car (kind changed), off the lift, or we started driving (any car)
   useEffect(() => {
