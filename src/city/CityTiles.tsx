@@ -184,6 +184,7 @@ class CityLoader {
     if (!this.worker || !this.indexes.size || this.pending.size >= 2) return;
     let best = Infinity;
     let from = '';
+    let road: string | undefined;
     let [bx, bz] = [0, 0];
     const [fx, fz] = jump ? [ax, az] : [x, z];
     for (let ix = Math.floor((Math.min(fx, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(fx, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
@@ -199,6 +200,7 @@ class CityLoader {
           bx = ix;
           bz = iz;
           from = areaUrl(area.dir, `${ix}_${iz}.bin?${index.version}`);
+          road = area.road ? areaUrl(area.dir, `road.bin?${index.version}`) : undefined;
           break;
         }
       }
@@ -207,7 +209,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(from, window.location.href).href;
-    this.worker.postMessage({ key, url } satisfies TileRequest);
+    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {

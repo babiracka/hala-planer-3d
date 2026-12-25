@@ -3,11 +3,17 @@ import { assetUrl } from '../utils/assetUrl';
 import { isLandmarkGround, withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
 import { decodeTile, TILE_SIZE } from './tileFormat';
+import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
 import type { SignalFile } from '../traffic/signalPlan';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
 /** Fetches a tile and turns it into vertex arrays off the main thread */
-export type TileRequest = { key: number; url: string };
+export type TileRequest = {
+  key: number;
+  url: string;
+  /** The road of a mountain region: it is not part of the tiles, but nothing may grow on it */
+  road?: string;
+};
 export type TileReply = { key: number; tile: TileResult | null; bytes: number; ms: number };
 
 const SHELTERS = (stops as unknown as Array<[unknown, unknown, unknown, number[]]>).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
@@ -30,10 +36,24 @@ function getLights(): Promise<number[][]> {
   return lights;
 }
 
+let road: { url: string; index: Promise<RoadIndex> } | null = null;
+/** The browser has the file already: the game loads it before the tiles. Without it the tile is asked for again */
+function getRoad(url: string): Promise<RoadIndex> {
+  if (road?.url !== url) {
+    const index = fetch(url).then(async (r) => {
+      if (!r.ok || r.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${r.status}`);
+      return new RoadIndex(decodeRoad(await r.arrayBuffer()));
+    });
+    index.catch(() => { if (road?.index === index) road = null; });
+    road = { url, index };
+  }
+  return road.index;
+}
+
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
-  const { key, url } = e.data;
+  const { key, url, road: roadUrl } = e.data;
   try {
-    const [res, dug, waits] = await Promise.all([fetch(url), getDitches(), getLights()]);
+    const [res, dug, waits, strip] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null]);
     // A dev server answers unknown paths with index.html
     if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${res.status}`);
     const data = await res.arrayBuffer();
@@ -42,7 +62,12 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     const [ox, oz] = [(ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE];
     // The shelters stand on either side of their signs
     const shelters = SHELTERS.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 5 && Math.abs(z - oz) < TILE_SIZE / 2 + 5);
-    const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
+    const onRoad = (x: number, z: number) => {
+      if (!strip) return false;
+      const { i, d } = strip.locate(x, z);
+      return i >= 0 && Math.abs(d) < strip.road.half[i] + VERGE;
+    };
+    const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || onRoad(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
     const stops = waits.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z, , yaw]) => [x - ox, z - oz, Math.sin(yaw), Math.cos(yaw)]);
     const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops);
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
