@@ -6,6 +6,7 @@ import { getLiftHeight } from './liftMotion';
 import type { RemoteCarLiveState } from './multiplayer';
 import { forParkedBeside } from '../city/parkedCars';
 import { scrapSolids } from '../economy/scrapyards';
+import { hospitalSolids } from '../kukirin/hospitals';
 import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
 import { policeWalls } from '../police/stations';
@@ -175,6 +176,7 @@ export function updateWalkObstacles(
   };
   for (const s of stationsAt(localPlayerPose.x, localPlayerPose.z)) stationSolids(s).forEach(solid);
   scrapSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
+  hospitalSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   policeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   lotSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   barnSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);

@@ -90,6 +90,7 @@ import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail } from './police/jail';
 import { JailHud } from './police/JailHud';
+import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { RentHud } from './rent/RentHud';
 import type { RentRoom } from './rent/useRent';
@@ -2217,6 +2218,14 @@ export function App() {
           localPeerId={racerId}
           onSteal={handleStealCar}
           onSell={handleSellCar}
+        />
+        <KukirinHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
         />
         <RentHud
           active={cameraMode === 'walkthrough' && !photoActive}

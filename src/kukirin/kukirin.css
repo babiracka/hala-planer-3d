@@ -1,0 +1,50 @@
+/* Below what the trailer, the fuel and the money have to say */
+.kuki-act {
+  position: absolute;
+  top: 220px;
+  left: 50%;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #b91c1c;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.kuki-hint { background: rgba(15, 23, 42, 0.88); font-weight: 600; cursor: default; }
+.kuki-act kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+/* What is in the boot; a click leads there */
+.kuki-load { position: absolute; top: 120px; left: 50%; z-index: 43; display: flex; gap: 6px; transform: translateX(-50%); }
+.kuki-load button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .kuki-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+  .kuki-load { z-index: 60; }
+  .kuki-load button { min-height: 44px; }
+}

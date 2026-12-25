@@ -1,3 +1,4 @@
+import { isPoliceOn } from './policeSettings';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { cityHeightAt, findCityContact, hitsCityWall, isCityBuilding } from '../city/cityWorld';
@@ -252,27 +253,30 @@ export function reportTheft(): void {
   const w = witness();
   if (w) { offence('theft', w); return; }
   if (stars || racing || now < immuneUntil || Math.random() > ALARM) return;
-  fines.set('theft', OFFENCES.theft);
-  stars = OFFENCES.theft.stars;
-  // Until somebody gets here they know where we are
-  lastSeen = now + 10;
-  nextStar = now + 40;
-  nextUnit = now + 3;
-  nextBlock = now + 12;
-  stopping = 0;
+  called('theft', 3);
   showCityNotice('Alarm! Policja już jedzie');
+}
+
+/** Somebody rang them: nobody of theirs saw it, but until one gets here they know where we are */
+function called(kind: 'theft' | 'meet' | 'runOver', unitIn: number): void {
+  fines.set(kind, OFFENCES[kind]);
+  startChase(OFFENCES[kind].stars);
+  lastSeen = now + 10;
+  nextUnit = now + unitIn;
+}
+
+/** We ran over a scooter rider (src/kukirin): there is always somebody who calls them */
+export function reportRunOver(): void {
+  if (!isPoliceOn()) return;
+  const w = witness();
+  if (w) offence('runOver', w);
+  else if (!stars && !racing && !isInExam() && now >= immuneUntil) called('runOver', 5);
 }
 
 /** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
 export function raidMeet(): void {
   if (stars || racing) return;
-  fines.set('meet', OFFENCES.meet);
-  stars = OFFENCES.meet.stars;
-  lastSeen = now + 10;
-  nextStar = now + 40;
-  nextUnit = now + 1;
-  nextBlock = now + 12;
-  stopping = 0;
+  called('meet', 1);
   showCityNotice('Policja na spocie! Uciekaj');
 }
 
