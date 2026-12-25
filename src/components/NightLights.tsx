@@ -4,14 +4,14 @@ import { useFrame } from '@react-three/fiber';
 import { CATALOG, HALL, SceneObject } from '../types';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
-import { BOGDAN_RETURN_WAYPOINTS, BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
+import { BOGDAN_TO_TRACK_WAYPOINTS, bogdanRuntime } from '../utils/bogdanShuttle';
 import { CAR_LIGHTS, flashOf, LIGHT_BRAKE, LIGHT_REVERSE, localCarLights, POPUP_AUTO, publishLocalHeadlights, trailerLights } from '../utils/carLights';
 import { updateLampLight, type LampLight } from '../city/lampLight';
 import { isPositionInsideHall } from '../utils/driftPhysics';
 import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
-import { isInPoznan } from '../utils/poznanTrack';
+import { isLevel } from '../city/bounds';
 import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS } from '../utils/nightLight';
 import { renderOrigin } from '../utils/renderOrigin';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
@@ -125,11 +125,11 @@ const _flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 
 
 /** How far a beam gets before the first wall (m). No walls outside the estate, only open road */
 function beamReach(x: number, z: number, dx: number, dz: number, yaw: number, gateOpen: boolean): number {
-  if (isInPoznan(x, z)) return BEAM_LENGTH;
+  if (isLevel(x, z)) return BEAM_LENGTH;
   const blocked = (d: number) => {
     const px = x + dx * d;
     const pz = z + dz * d;
-    return !isInPoznan(px, pz) && checkWallDrivingCollision(px, pz, yaw, 0.2, 1.5, gateOpen);
+    return !isLevel(px, pz) && checkWallDrivingCollision(px, pz, yaw, 0.2, 1.5, gateOpen);
   };
   for (let d = 0.75; d < BEAM_LENGTH; d += 1.5) {
     if (!blocked(d)) continue;
@@ -162,9 +162,9 @@ function reachesPoint(x: number, z: number): boolean {
 /** Bogdan's autopilot has no pedals: it brakes on the last metres of its route (see stepBogdanAlongWaypoints) */
 function isBogdanBraking(): boolean {
   const rt = bogdanRuntime;
-  const route =
-    rt.phase === 'driving_to_track' ? BOGDAN_TO_TRACK_WAYPOINTS : rt.phase === 'returning' ? BOGDAN_RETURN_WAYPOINTS : null;
-  if (!route || rt.wpIdx !== route.length - 1) return false;
+  const route = BOGDAN_TO_TRACK_WAYPOINTS;
+  if (rt.phase === 'departing') return true;
+  if (rt.phase !== 'driving_to_track' || rt.wpIdx !== route.length - 1) return false;
   const [x, z] = route[rt.wpIdx];
   return Math.hypot(x - rt.bx, z - rt.bz) < 12;
 }
@@ -408,7 +408,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             far = Math.max(far, reach < BEAM_LENGTH ? reach + 1.5 : BEAM_FAR);
             continue;
           }
-          beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isInPoznan(_p.x, _p.z) ? null : reachesPoint);
+          beams.add(_p.x, _p.z, dx, dz, BEAM_LENGTH, reach, BEAM_WIDTH, k, k, k, isLevel(_p.x, _p.z) ? null : reachesPoint);
         }
         if (power > 0) {
           _mid.divideScalar(power);
@@ -478,6 +478,6 @@ function rearGlow(glows: GroundGlow, x: number, z: number, dx: number, dz: numbe
   const white = flags & LIGHT_REVERSE ? 0.28 * lamps : 0;
   glows.add(
     x, z, dx, dz, REAR_GLOW, REAR_GLOW, REAR_GLOW,
-    red + white, red * 0.06 + white, red * 0.03 + white, isInPoznan(x, z) ? null : reachesPoint
+    red + white, red * 0.06 + white, red * 0.03 + white, isLevel(x, z) ? null : reachesPoint
   );
 }

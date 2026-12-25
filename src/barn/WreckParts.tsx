@@ -52,11 +52,15 @@ export const WreckParts: React.FC<{ kind: ObjectKind; find: BarnFind }> = React.
   useEffect(() => {
     const car = group.current!.parent!;
     let on: THREE.Object3D | null = null;
+    /** We have them hidden. Else they are not ours: somebody may have unbolted one (assembly/) */
+    let hidden = false;
     const show = (visible: boolean) => {
+      if (visible && !hidden) return;
       const root = car.getObjectByName(WHEEL_RIG_ROOT_NAME);
       const rig = root?.userData.wheelRig as WheelRig | undefined;
       if (!rig || rig.wheels.every((w) => w.pivot.visible === visible)) return;
       rig.wheels.forEach((w) => { w.pivot.visible = visible; });
+      hidden = !visible;
       requestShadowMapUpdate(2);
     };
     const update = () => {

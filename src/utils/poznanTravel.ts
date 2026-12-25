@@ -1,5 +1,5 @@
 import { showCityNotice } from '../city/cityNotice';
-import { isJailed } from '../police/jail';
+import { isJailed, policeBlock } from '../police/jail';
 import { isCarStuck } from '../qte/carRescue';
 import { isRoundOn } from '../rent/rentStore';
 import { areaAt, HOME_AREA, type WorldArea } from '../city/bounds';
@@ -61,6 +61,8 @@ export function subscribePoznanTravel(fn: () => void): () => void {
 export function requestTripHome(stolen: boolean): void {
   if (isCarStuck() || isJailed()) return;
   if (snapshot.trip || !snapshot.away) return;
+  const why = policeBlock();
+  if (why) return showCityNotice(why);
   if (stolen && isRoundOn()) return showCityNotice('Kradzionym autem trzeba dojechać samemu');
   patch({ trip: 'home' });
   clearTimeout(timer);

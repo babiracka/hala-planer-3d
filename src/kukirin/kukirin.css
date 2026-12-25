@@ -23,6 +23,7 @@
   cursor: pointer;
 }
 .kuki-hint { background: var(--panel); font-weight: 600; cursor: default; }
+.kuki-scooter { top: 272px; }
 .kuki-act kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
 
 /* What is in the boot; a click leads there */
@@ -45,6 +46,7 @@
 }
 @media (pointer: coarse) {
   .kuki-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+  .kuki-scooter { top: calc(max(10px, env(safe-area-inset-top)) + 242px); }
   .kuki-load { z-index: 60; }
   .kuki-load button { min-height: 44px; }
 }

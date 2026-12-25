@@ -33,6 +33,8 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['1'], 'podnoszone lampy'],
     [['O'], 'dźwięk aut'],
     [['U'], 'warsztat, gdy auto jest na podnośniku'],
+    [['Y'], 'maska, gdy stoisz przed autem'],
+    [['8'], 'klucz do rozbierania auta'],
   ]],
   ['Świat', [
     [['M'], 'mapa'],

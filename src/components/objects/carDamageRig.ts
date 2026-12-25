@@ -6,6 +6,7 @@ import {
   DAMAGE_PART_IDS,
   PartStatus,
 } from '../../utils/carDamage';
+import type { LidShape } from '../../engineBay/lid';
 import type { DamageSplit, DamageSplitPiece } from '../../utils/carDamageParts';
 import { deformPositions, recomputeAffectedNormals } from '../../utils/carDeform';
 import { getDebrisContainer, removeDebris, removeDebrisOf, spawnDebris } from '../../utils/carDebris';
@@ -52,6 +53,34 @@ interface DeformBuffers {
   position: THREE.BufferAttribute;
   normal: THREE.BufferAttribute | null;
   affected: Uint8Array;
+}
+
+/** Shown state of a part that has been unbolted, next to PartStatus */
+const UNBOLTED = 3;
+
+const isSeatPiece = (piece: DamageSplitPiece): boolean => piece.paintIndex < 0 && !piece.behind && !!piece.material && !piece.material.transparent;
+/** Triangles inside and outside of the holes */
+function cutSeats(g: THREE.BufferGeometry, holes: readonly THREE.Box3[]): { seat: number[]; rest: number[] } {
+  const seat: number[] = [];
+  const rest: number[] = [];
+  const pos = g.getAttribute('position');
+  const count = g.index ? g.index.count : pos.count;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const tri = [0, 1, 2].map((k) => (g.index ? g.index.getX(i + k) : i + k));
+    _v.set(0, 0, 0);
+    for (const v of tri) { _v.x += pos.getX(v) / 3; _v.y += pos.getY(v) / 3; _v.z += pos.getZ(v) / 3; }
+    (holes.some((h) => h.containsPoint(_v)) ? seat : rest).push(...tri);
+  }
+  return { seat, rest };
+}
+/** The same vertices with other triangles */
+function shareVertices(g: THREE.BufferGeometry, triangles: number[]): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) out.setAttribute(name, g.getAttribute(name));
+  out.setIndex(triangles);
+  out.boundingBox = g.boundingBox?.clone() ?? null;
+  out.boundingSphere = g.boundingSphere?.clone() ?? null;
+  return out;
 }
 
 /** Dev measurement (ms): split lookup / build in the dent pass, vertex deform, and the last rig build */
@@ -158,6 +187,61 @@ export class CarDamageRig {
     this.rigGroup = rig;
   }
 
+  /** Parts somebody has unbolted (assembly/): bit = DAMAGE_PART_IDS index. Hidden, without any debris */
+  private removed = 0;
+  /** Where seats have been taken out, in car space */
+  private seatHoles: readonly THREE.Box3[] = [];
+  private cutMeshes = new Map<THREE.Mesh, THREE.BufferGeometry>();
+
+  /** `holes`: the same array as long as nothing changes */
+  setRemoved(mask: number, holes: readonly THREE.Box3[], state: CarDamageState, nowSec: number): void {
+    if (mask === this.removed && holes === this.seatHoles) return;
+    this.removed = mask;
+    this.seatHoles = holes;
+    this.sync(state, nowSec);
+  }
+  hasPart(index: number): boolean {
+    return this.getSplit().parts[index] != null;
+  }
+  /** Meshes of a part in car space, sharing everything with the car */
+  partMeshes(index: number): THREE.Mesh[] {
+    this.build();
+    return (this.parts[index]?.pivot.children[0]?.children ?? []).flatMap((o) => {
+      const m = o as THREE.Mesh;
+      return m.isMesh ? [new THREE.Mesh(m.geometry, m.material)] : [];
+    });
+  }
+  /** What the model has inside `hole`: its seat, if there is one */
+  seatMeshes(hole: THREE.Box3): THREE.Mesh[] {
+    return this.getSplit().body.flatMap((piece) => {
+      const cut = isSeatPiece(piece) ? cutSeats(piece.geometry, [hole]).seat : [];
+      if (!cut.length) return [];
+      const g = shareVertices(piece.geometry, cut);
+      return [new THREE.Mesh(g, this.swaps.get(piece.material!) ?? piece.material!)];
+    });
+  }
+
+  private closeSeatHoles(): void {
+    this.cutMeshes.forEach((whole, mesh) => {
+      const g = mesh.geometry;
+      mesh.geometry = whole;
+      // The vertex buffers belong to the car
+      for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+      g.dispose();
+    });
+    this.cutMeshes.clear();
+  }
+  private cutSeatHoles(): void {
+    if (!this.seatHoles.length) return;
+    for (const { mesh, piece } of this.pieceMeshes) {
+      if (!isSeatPiece(piece) || mesh.parent !== this.rigGroup) continue;
+      const { seat, rest } = cutSeats(piece.geometry, this.seatHoles);
+      if (!seat.length) continue;
+      this.cutMeshes.set(mesh, mesh.geometry);
+      mesh.geometry = shareVertices(mesh.geometry, rest);
+    }
+  }
+
   /** Show the merged or the split body */
   private setSplitVisible(split: boolean): void {
     if (split) {
@@ -258,15 +342,22 @@ export class CarDamageRig {
   private readonly carrier = (index: number): THREE.Object3D | null => this.parts[index]?.pivot.children[0] ?? null;
 
   /** Bring the drawn car in line with its damage state */
-  sync(state: CarDamageState, nowSec: number): void {
+  sync(damage: CarDamageState, nowSec: number): void {
+    let state = damage;
+    if (this.removed) {
+      damage.lastLaunch ??= []; // written by launch(): shared with the copy
+      state = { ...damage, status: damage.status.map((s, i) => (this.removed & (1 << i) ? PartStatus.Detached : s)) };
+    }
+    this.closeSeatHoles();
     this.syncBody(state, nowSec);
+    this.cutSeatHoles();
     for (const a of this.attachments) a.syncDamage(state, this.carrier);
   }
 
   /** Open a front door by hand (rad, 0 = shut again and the car as its damage has it). A door that came off stays off */
   swingDoor(state: CarDamageState, nowSec: number, left: boolean, angle: number): void {
     const index = DAMAGE_PART_IDS.indexOf(left ? 'doorL' : 'doorR');
-    if (state.status[index] === PartStatus.Detached) return;
+    if (state.status[index] === PartStatus.Detached || this.removed & (1 << index)) return;
     const mirror = this.parts[DAMAGE_PART_IDS.indexOf(left ? 'mirrorL' : 'mirrorR')];
     if (angle === 0) {
       if (mirror?.shown === PartStatus.Attached) this.restPose(mirror, false);
@@ -290,11 +381,57 @@ export class CarDamageRig {
     m.pivot.position.copy(m.restPos).sub(door.restPos).applyEuler(door.pivot.rotation).add(door.restPos);
   }
 
+  /** The opening the engine is looked at through; null for cars without one. Builds the split on the first call */
+  lid(): LidShape | null {
+    return this.getSplit().lid ?? null;
+  }
+
+  /** Where the sprung body is drawn: the engine goes with it */
+  get body(): THREE.Object3D {
+    return this.bodyParent;
+  }
+
+  /** The engine stands where the plain block behind the panels would be */
+  private bayShown = false;
+  showBay(on: boolean): void {
+    if (this.bayShown === on) return;
+    this.bayShown = on;
+    if (this.lastState) this.updateBehind(this.lastState);
+  }
+
+  /** Open the bonnet or the engine lid (rad, 0 = shut and the car as its damage has it). One that came off stays off */
+  swingLid(state: CarDamageState, nowSec: number, angle: number): void {
+    const lid = this.lid();
+    const index = DAMAGE_PART_IDS.indexOf(lid?.rear ? 'trunk' : 'hood');
+    if (!lid || state.status[index] === PartStatus.Detached || this.removed & (1 << index)) return;
+    if (angle === 0) {
+      this.sync(state, nowSec);
+      const part = this.parts[index];
+      if (part?.shown === PartStatus.Hanging) this.restPose(part, true);
+      return;
+    }
+    if (this.parts[index]?.shown !== PartStatus.Hanging || !this.rigGroup?.parent) {
+      const status = state.status.slice();
+      status[index] = PartStatus.Hanging;
+      this.sync({ ...state, status }, nowSec);
+    }
+    this.parts[index]?.pivot.rotation.set(lid.rear ? angle : -angle, 0, 0);
+  }
+
+  private lastState: CarDamageState | null = null;
+  private updateBehind(state: CarDamageState): void {
+    const end = this.bayShown ? DAMAGE_PART_IDS.indexOf(this.lid()?.rear ? 'trunk' : 'hood') : -1;
+    for (const { mesh, piece } of this.pieceMeshes) {
+      if (piece.inBay) mesh.visible = !this.bayShown;
+      if (piece.behind) mesh.visible = !piece.behind.includes(end) && piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
+    }
+  }
+
   private syncBody(state: CarDamageState, nowSec: number): void {
     const firstSync = this.syncedVersion === -1;
     this.syncedVersion = state.version;
 
-    let partsDamaged = false;
+    let partsDamaged = this.seatHoles.length > 0;
     for (let i = 0; i < DAMAGE_PART_COUNT; i++) if (state.status[i] !== PartStatus.Attached) partsDamaged = true;
 
     if (!partsDamaged) {
@@ -318,8 +455,14 @@ export class CarDamageRig {
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];
       if (!part) continue;
-      const want = state.status[i];
+      const want = this.removed & (1 << i) ? UNBOLTED : state.status[i];
       if (want === part.shown) continue;
+      if (want === UNBOLTED) {
+        this.reattach(part);
+        part.pivot.visible = false;
+        part.shown = want;
+        continue;
+      }
       if (want === PartStatus.Detached) {
         if (firstSync && nowSec - state.lastImpact.time > 0.6 && !state.debrisHint?.[i]) {
           // Rig (re)mounted long after the part came off: its debris went with the old rig
@@ -333,9 +476,8 @@ export class CarDamageRig {
       }
       part.shown = want;
     }
-    for (const { mesh, piece } of this.pieceMeshes) {
-      if (piece.behind) mesh.visible = piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
-    }
+    this.lastState = state;
+    this.updateBehind(state);
     if (state.dentCount === 0) this.releaseDeform();
     else if (dentsDue) this.applyDents(state, true);
     requestShadowMapUpdate(1);
@@ -493,6 +635,9 @@ export class CarDamageRig {
    */
   dispose(): void {
     removeDebrisOf(this);
+    this.closeSeatHoles();
+    this.removed = 0;
+    this.seatHoles = [];
     for (const part of this.parts) {
       if (!part) continue;
       this.reattach(part);

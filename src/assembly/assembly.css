@@ -1,0 +1,50 @@
+.asm {
+  position: absolute;
+  /* Above the car prompt and the help */
+  bottom: 176px;
+  left: 50%;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(520px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.asm p { margin: 0; padding: 8px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 14px; line-height: 1.4; }
+.asm .loose { color: var(--warn); }
+.asm .asm-why { background: var(--bad-fill); color: #fff; font-weight: 700; }
+.asm-left { display: grid; gap: 4px; min-width: 260px; padding: 8px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 14px; line-height: 1.4; }
+.asm-left b { color: var(--text); font-variant-numeric: tabular-nums; }
+.asm-left i { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--track); }
+.asm-left u { display: block; height: 100%; background: var(--good-fill); }
+.asm-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.asm button {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-l);
+  background: var(--panel); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; pointer-events: auto; touch-action: manipulation;
+}
+.asm .asm-act { background: var(--accent); color: var(--on-accent); }
+.asm .asm-act kbd { background: var(--on-accent); color: var(--accent); }
+.asm-job { width: min(400px, 100%); padding: 4px 14px 10px; border-radius: var(--r-l); background: var(--panel); color: var(--muted); font-size: 14px; text-align: center; }
+.asm-tip { padding: 4px 10px; border-radius: var(--r-s); background: var(--panel); color: var(--muted); font-size: 14px; }
+
+.asm-list h3 { margin: 0; padding: 12px 18px 4px; color: var(--text); font-size: 16px; }
+.asm-list ul { margin: 0; padding: 0 18px 12px; list-style: none; }
+.asm-list li { display: flex; align-items: center; gap: 8px; min-height: 52px; border-top: 1px solid var(--line); }
+.asm-list li span { flex: 1; min-width: 0; }
+.asm-list li b { display: block; color: var(--text); font-size: 14px; }
+.asm-list li b::first-letter { text-transform: uppercase; }
+.asm-list li small { color: var(--muted); font-size: 13px; }
+.asm-list .off small { color: var(--bad); }
+.asm-list .loose small { color: var(--warn); }
+.asm-list li button { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-s); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.asm-list li .asm-second { background: var(--well); }
+.asm-list li button:disabled { opacity: 0.4; cursor: default; }
+
+.asm-list .next { margin: 0 -10px; padding: 0 10px; border-radius: var(--r-s); background: var(--good-soft); }
+.asm-list em { margin-left: 8px; color: var(--good); font-size: 13px; font-style: normal; }
+
+@media (pointer: coarse) {
+  .asm { z-index: 61; bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+}

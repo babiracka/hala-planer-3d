@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { NotebookPen, Wrench } from 'lucide-react';
 import { isInRound, useChameleonView } from '../chameleon/round';
+import { isEngineStage, withEngineDelivered } from '../assembly/state';
 import { isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { earnOnce } from '../economy/once';
@@ -133,7 +134,12 @@ export const BarnHud: React.FC<Props> = (props) => {
         if (step > o.barn.step) behind.set(o.id, step);
         else noteStep(place, o.barn.step);
       }
-      if (behind.size) editObjects((prev) => prev.map((o) => (o.barn && behind.has(o.id) ? { ...o, barn: { ...o.barn, step: behind.get(o.id)! } } : o)));
+      if (behind.size) editObjects((prev) => prev.map((o) => {
+        if (!o.barn || !behind.has(o.id)) return o;
+        const next = { ...o, barn: { ...o.barn, step: behind.get(o.id)! } };
+        // An engine already put together does not lie around any more
+        return isEngineStage(next) ? next : { ...next, parts: undefined };
+      }));
       announce(tag, ownOut(objects));
       const { x, z, valid } = localPlayerPose;
       if (on && valid && !isHome(x, z) && search(seconds)) showCityNotice('Wskazówka: na mapie widać już, w której okolicy szukać');
@@ -235,7 +241,10 @@ export const BarnHud: React.FC<Props> = (props) => {
         </button>
       )}
       {notebook && <CluePanel objects={props.objects} onClose={() => setNotebook(false)} onBring={(place) => { bring(place, homeSpot(props.objects, '')); setNotebook(false); }} />}
-      {patient && isWreck(patient) && <RebuildPanel car={patient} onStep={() => advance(patient)} onClose={() => setRebuilt(null)} showToast={showToast} />}
+      {patient && isWreck(patient) && <RebuildPanel car={patient} onStep={() => advance(patient)} onEngine={() => {
+        editObjects((prev) => prev.map((o) => (o.id === patient.id && isEngineStage(o) && !o.parts ? withEngineDelivered(o, CATALOG[o.kind].width) : o)));
+        showCityNotice('Części silnika leżą po obu stronach auta');
+      }} onClose={() => setRebuilt(null)} showToast={showToast} />}
     </>
   );
 };

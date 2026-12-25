@@ -5,6 +5,7 @@ import { HorseRaces } from '../horses/HorseRaces';
 import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
+import { AssemblyWorld } from '../assembly/AssemblyWorld';
 import { BarnWorld } from '../barn/BarnWorld';
 import { DealerLot } from '../dealer/DealerLot';
 import { ParkedCars } from '../traffic/ParkedCars';
@@ -169,30 +170,33 @@ import { updateTvScreenAnimation } from '../utils/textures';
 import { resetTrackTimer, stepTrackTimer } from '../utils/trackTimer';
 import {
   BOGDAN_HOME,
-  BOGDAN_RETURN_WAYPOINTS,
   BOGDAN_TO_TRACK_WAYPOINTS,
   bogdanRuntime,
   cancelBogdanShuttle,
   isBogdanCarryingPlayer,
   stepBogdanAlongWaypoints,
   TRAILER_DECK_LOCAL_Y,
-  TRAILER_DECK_LOCAL_Z,
+  skipBogdanDriveToTrack,
   updateBogdanSnapshot,
 } from '../utils/bogdanShuttle';
 import { deeper } from '../utils/carContact';
-import { resolveTorKrzywaBarrierBounce } from '../utils/raceTrack';
-import { TorKrzywaProps } from './TorKrzywaProps';
+import { resolveTorKrzywaBarrierBounce, TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
+import { TorKrzywa } from './TorKrzywa';
 import { GokartTrack } from './GokartTrack';
 import { KartTracks } from './KartTracks';
 import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
+import { CourierPeople } from '../courier/CourierPeople';
 import { Hospitals } from '../kukirin/HospitalModels';
+import { MyScooter } from '../kukirin/MyScooter';
 import { Riders } from '../kukirin/RiderModels';
+import { getOffScooter } from '../kukirin/riders';
+import { DECK, driveScooter, getScooter, scooterMoved } from '../kukirin/scooting';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
-import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
+import { areaAt, isInHills, isInMountains, isLevel, isOnSite, KRZYWA, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
@@ -201,6 +205,7 @@ import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
 import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
+import { requestTripTo } from '../travel/regionTrip';
 import { hasPlaceSource, offerPlace, pausedWalk, takeLook } from '../travel/resume';
 import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
@@ -213,6 +218,7 @@ import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
 import {
   finishTrip,
+  getPoznanTravel,
   POZNAN_RETURN_SPOTS,
   resetPoznanTravel,
   takeTripHome,
@@ -1082,7 +1088,7 @@ const WalkthroughController: React.FC<{
       if (to.exact) trackCityLevel(to.x, to.z, to.exact.y);
       const found = to.cell || findStandSpot(to.x + Math.cos(to.skip ?? 0) * step, to.z + Math.sin(to.skip ?? 0) * step, gateOpenRef.current, at);
       const [x, z] = to.cell ? [to.x, to.z] : at;
-      const inCity = !isOnSite(x, z) && !isInPoznan(x, z);
+      const inCity = !isOnSite(x, z) && !isLevel(x, z);
       const bad = to.exact ? inCity && !isCityOpen(x, z) : !found || (inCity && (!isCityOpen(x, z) || isCityWater(x, z) || isCityBuilding(x, z)));
       if (bad) {
         return to.onFail ? to.onFail() : showCityNotice('W pobliżu nie ma gdzie stanąć');
@@ -1739,30 +1745,19 @@ const WalkthroughController: React.FC<{
     }
     stepVitals(drivingCarIdRef.current ?? rideRef.current?.carId ?? null, dt);
 
-    // === BOGDAN AUTO-RETURN TO HALL ENTRANCE (runs independently after dropping player at Tor Krzywa) ===
-    if (bogdanRuntime.phase === 'returning' && bogdanRuntime.bogdanId) {
-      const bGrp = carGroupRefs.current[bogdanRuntime.bogdanId];
-      const done = stepBogdanAlongWaypoints(BOGDAN_RETURN_WAYPOINTS, 17.5, dt);
+    // === BOGDAN: the jump to Tor Krzywa is about to happen (or was refused): our car is off the trailer, he is home again ===
+    if (bogdanRuntime.phase === 'departing' && bogdanRuntime.phaseTime > 0 && (getTeleport() || getPoznanTravel().trip !== KRZYWA)) {
+      const id = bogdanRuntime.bogdanId!;
+      cancelBogdanShuttle();
+      const bGrp = carGroupRefs.current[id];
       if (bGrp) {
-        bGrp.position.set(bogdanRuntime.bx, getGroundY(bogdanRuntime.bx, bogdanRuntime.bz), bogdanRuntime.bz);
-        bGrp.rotation.order = 'YXZ';
-        bGrp.rotation.set(0, bogdanRuntime.bRotY, 0);
+        bGrp.position.set(BOGDAN_HOME.x, getGroundY(BOGDAN_HOME.x, BOGDAN_HOME.z), BOGDAN_HOME.z);
+        bGrp.rotation.set(0, BOGDAN_HOME.rotY, 0);
       }
-      // Refresh sun shadow every frame while Bogdan moves so no trailing ghost shadow appears
-      requestShadowMapUpdate(1);
-      if (done) {
-        bogdanRuntime.bx = BOGDAN_HOME.x;
-        bogdanRuntime.bz = BOGDAN_HOME.z;
-        bogdanRuntime.bRotY = BOGDAN_HOME.rotY;
-        if (bGrp) {
-          bGrp.position.set(BOGDAN_HOME.x, getGroundY(BOGDAN_HOME.x, BOGDAN_HOME.z), BOGDAN_HOME.z);
-          bGrp.rotation.set(0, BOGDAN_HOME.rotY, 0);
-        }
-        trailerChangeRef.current({ angle: 0 }, [{ id: bogdanRuntime.bogdanId, ...BOGDAN_HOME }]);
-        bogdanRuntime.phase = 'idle';
-        bogdanRuntime.dismissedNearTrailer = false;
-        updateBogdanSnapshot('idle', 0);
-      }
+      trailerChangeRef.current({ angle: 0 }, [{ id, ...BOGDAN_HOME }]);
+      const ds = driveState.current;
+      const car = objectsRef.current.find((o) => o.id === ds.carId);
+      if (car) moveDrivenCar(car, { x: ds.x, z: ds.z, rotY: ds.rotY });
     }
 
     // === OTHER REGIONS: short way home, presence for the HUD ===
@@ -1871,7 +1866,7 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> unloading) ===
+      // === BOGDAN AUTOPILOT SHUTTLE (loading -> driving_to_track -> departing) ===
       const activeBogdanId = bogdanRuntime.bogdanId;
       if (isBogdanCarryingPlayer() && bogdanRuntime.playerCarId === activeCarId && activeBogdanId) {
         const rt = bogdanRuntime;
@@ -1914,8 +1909,8 @@ const WalkthroughController: React.FC<{
             rt.wpIdx = 1;
             updateBogdanSnapshot('driving_to_track', 0);
           }
-        } else if (rt.phase === 'driving_to_track') {
-          const arrived = stepBogdanAlongWaypoints(BOGDAN_TO_TRACK_WAYPOINTS, 18.0, dt);
+        } else {
+          const arrived = rt.phase === 'driving_to_track' && stepBogdanAlongWaypoints(BOGDAN_TO_TRACK_WAYPOINTS, 18.0, dt);
           const bGroundY = getGroundY(rt.bx, rt.bz);
           if (bGrp) {
             bGrp.position.set(rt.bx, bGroundY, rt.bz);
@@ -1935,92 +1930,17 @@ const WalkthroughController: React.FC<{
             carGroup.rotation.order = 'YXZ';
             carGroup.rotation.set(0, deckYaw, 0);
           }
-          updateBogdanSnapshot(
-            'driving_to_track',
-            Math.min(0.99, rt.wpIdx / (BOGDAN_TO_TRACK_WAYPOINTS.length - 1))
-          );
-          if (arrived) {
-            // Bogdan stops facing +Z in the paddock so the trailer rear faces -Z straight down the entry chute!
-            rt.bRotY = 0;
-            if (bGrp) bGrp.rotation.set(0, 0, 0);
-            rt.loadStartX = rt.trailerDeckX;
-            rt.loadStartZ = rt.trailerDeckZ;
-            rt.loadStartY = getGroundY(rt.trailerDeckX, rt.trailerDeckZ) + TRAILER_DECK_LOCAL_Y;
-            rt.loadStartRotY = rt.trailerWorldYaw;
-            rt.phase = 'unloading';
-            rt.phaseTime = 0;
-            updateBogdanSnapshot('unloading', 1);
-          }
-        } else if (rt.phase === 'unloading') {
-          if (bGrp) {
-            bGrp.position.set(rt.bx, getGroundY(rt.bx, rt.bz), rt.bz);
-            bGrp.rotation.order = 'YXZ';
-            bGrp.rotation.set(0, rt.bRotY, 0);
-          }
-          // Realistic 2-stage reverse unload:
-          //  Stage 1 (0..55%): car reverses straight OFF the rear of the trailer (-Z) down to ground level
-          //  Stage 2 (55..100%): car smoothly turns 180° in the clear entry chute to face -Z toward the roundabout!
-          rt.phaseTime += dt;
-          const totalDur = 2.6;
-          const u = Math.min(1, rt.phaseTime / totalDur);
-          const startX = rt.loadStartX;
-          const startZ = rt.loadStartZ;
-          const startY = rt.loadStartY;
-          const startYaw = rt.loadStartRotY;
-          const midX = startX;
-          const midZ = startZ - 7.8; // Safely clear behind the trailer rear!
-          const midY = getGroundY(midX, midZ);
-          const endX = 94.5;
-          const endZ = 259.5;
-          const endY = getGroundY(endX, endZ);
-
-          let cx: number;
-          let cy: number;
-          let cz: number;
-          let cRot: number;
-
-          if (u < 0.55) {
-            const p = u / 0.55;
-            const ease = p * p * (3 - 2 * p);
-            cx = startX + (midX - startX) * ease;
-            cz = startZ + (midZ - startZ) * ease;
-            // Drop smoothly off the ramp during the first 60% of reversing
-            const rampP = Math.min(1, p / 0.65);
-            const rampEase = rampP * rampP * (3 - 2 * rampP);
-            cy = startY + (midY - startY) * rampEase;
-            cRot = startYaw;
+          if (rt.phase === 'driving_to_track') {
+            updateBogdanSnapshot('driving_to_track', Math.min(0.99, rt.wpIdx / (BOGDAN_TO_TRACK_WAYPOINTS.length - 1)));
+            if (arrived) skipBogdanDriveToTrack();
           } else {
-            const p = (u - 0.55) / 0.45;
-            const ease = p * p * (3 - 2 * p);
-            // Smooth arc swinging slightly right then aligning straight down the entry chute (-Z)
-            cx = midX + (endX - midX) * ease + Math.sin(p * Math.PI) * 1.6;
-            cz = midZ + (endZ - midZ) * ease;
-            cy = midY + (endY - midY) * ease;
-            const dYaw = Math.atan2(Math.sin(Math.PI - startYaw), Math.cos(Math.PI - startYaw));
-            cRot = startYaw + dYaw * ease;
-          }
-
-          ds.x = cx;
-          ds.z = cz;
-          ds.rotY = cRot;
-          if (carGroup) {
-            carGroup.position.set(cx, cy, cz);
-            carGroup.rotation.order = 'YXZ';
-            carGroup.rotation.set(0, cRot, 0);
-          }
-          if (u >= 1) {
-            // Hand control back to player inside the Tor Krzywa entry chute facing the roundabout!
-            ds.x = endX;
-            ds.z = endZ;
-            ds.rotY = Math.PI;
-            ds.roadY = endY;
-            chaseCam.current.ready = false;
-            stepTrackTimer(endX, endZ + 1.5, endX, endZ, performance.now());
-            // Bogdan now loops around the open paddock apron and drives back through the open gap to the hall!
-            rt.phase = 'returning';
-            rt.playerCarId = null;
-            rt.wpIdx = 0;
-            updateBogdanSnapshot('returning', 0);
+            if (rt.phaseTime === 0) {
+              // Such trips are only for those at the wheel, which for once we are not
+              trackPoznanPresence(ds.x, ds.z, true);
+              const { xCenter: x, zPaddock } = TOR_KRZYWA_ENTRY_CHUTE;
+              requestTripTo(KRZYWA, { x, z: zPaddock - 6, places: () => [{ x, z: zPaddock - 6, rotY: Math.PI }] });
+            }
+            rt.phaseTime += dt;
           }
         }
 
@@ -2128,7 +2048,8 @@ const WalkthroughController: React.FC<{
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
         if (ds.impactOtherId) noteTandemHit(ds.impactOtherId, ds.impactSpeed, remoteCarStatesRef?.current);
         if (ds.impactSpeed > IMPACT_MIN_SPEED) {
-          if (Math.hypot(preVx, preVz) > 2) examFault('crash');
+          // Only what we drove into ourselves: being run into is not the driver's fault
+          if (preVx * ds.impactDirX + preVz * ds.impactDirZ > 2) examFault('crash');
           reportCarImpact(car, ds, preVx, preVz, objectsRef.current, remoteCarStatesRef?.current);
         }
 
@@ -2485,6 +2406,7 @@ const WalkthroughController: React.FC<{
 
     // Hit by a car: no walking or interacting, the camera watches our body fly
     if (isLocalKnockedDown()) {
+      getOffScooter();
       stopHelping();
       stopTheft();
       closeWheel(false);
@@ -2501,6 +2423,13 @@ const WalkthroughController: React.FC<{
     // Pushing somebody's car or cutting under it: our place is at the car, the keys play the game
     const push = pushingSpot() ?? cuttingSpot();
     if (push) yaw.current = push.yaw;
+    const scooter = getScooter();
+    if (scooter) {
+      const held = (...codes: string[]) => (codes.some((c) => keys.current[c]) ? 1 : 0);
+      yaw.current += driveScooter(
+        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || pad.moveY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || pad.moveX, dt
+      );
+    }
 
     euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler.current);
@@ -2522,26 +2451,32 @@ const WalkthroughController: React.FC<{
     if (move.current.lengthSq() > 0) move.current.normalize();
     else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
 
+    if (scooter) move.current.copy(forward.current).multiplyScalar(scooter.speed);
     if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
     const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
-    const fullSpeed = trySprint(wantsRun && moving && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
-    const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
+    const fullSpeed = trySprint(wantsRun && moving && !scooter && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
+    const speed = scooter ? 1 : fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);
     stepLocalMoves(
-      dt, Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
+      dt, !scooter && Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
     );
     // Also when standing still: a car or a moved piece of furniture may push us
     const at = walkPos.current;
-    stepWalker(
-      camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
-    );
+    at[0] = camera.position.x;
+    at[1] = camera.position.z;
+    // A scooter would go through a thin wall in one long step
+    const steps = Math.max(1, Math.ceil(move.current.length() / 0.32));
+    for (let n = 0; n < steps; n++) {
+      stepWalker(at[0], at[1], move.current.x / steps, move.current.z / steps, dt / steps, gateOpenRef.current, at, isLow());
+    }
+    if (scooter) scooterMoved(scooter, at[0], at[1], yaw.current, dt);
     if (push) {
       at[0] = push.x;
       at[1] = push.z;
     }
     trackCityLevel(at[0], at[1]);
-    camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
+    camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight() + (scooter ? DECK : 0), at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
     setScreenCenterGround(
@@ -2748,6 +2683,7 @@ const CameraRig: React.FC<{
           onPointerLockChange={onPointerLockChange}
           onLocalCarStateSample={onLocalCarStateSample}
         />
+        <MyScooter />
         <DrunkCamera />
       </>
     );
@@ -3018,7 +2954,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         );
       })()}
 
-      <TorKrzywaProps
+      <TorKrzywa
+        cameraMode={cameraMode}
         carGroupRefs={carGroupRefs}
         inMultiplayer={Boolean(playerAvatars && playerAvatars.players.length > 1)}
       />
@@ -3042,6 +2979,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <Hospitals />
+      <CourierPeople />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
@@ -3110,6 +3048,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
       <BarnWorld objects={objects} carGroupRefs={carGroupRefs} onTrailer={onTrailerChange} />
+      <AssemblyWorld objects={objects} carGroupRefs={carGroupRefs} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>

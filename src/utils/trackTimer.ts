@@ -7,6 +7,7 @@ import {
   TOR_KRZYWA_FINISH_LINE,
   TOR_KRZYWA_RONDO,
 } from './raceTrack';
+import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 
 export type TrackTimerPhase = 'idle' | 'prompt' | 'armed' | 'running';
 
@@ -27,7 +28,7 @@ export interface TrackTimerSnapshot {
 }
 
 /**
- * Sector lines, metres from the finish line: on the straight before the far part (z ≈ -110) and on the way back
+ * Sector lines, metres from the finish line: on the straight before the far part (z ≈ -110 from the origin) and on the way back
  * (z ≈ -207). No shortcut that still gives a valid lap goes around either of them.
  */
 const SECTOR_LINES = [405, 1025] as const;
@@ -213,8 +214,8 @@ export function stepTrackTimer(
   // phase === 'running'
   const elapsedMs = Math.max(0, nowMs - lapStartMs);
 
-  // Far-sector checkpoint: must drive down the circuit (past Z < -90) before a lap can finish
-  if (!snapshot.farSectorReached && z < -90) {
+  // Far-sector checkpoint: must drive down the circuit (past the first long straight) before a lap can finish
+  if (!snapshot.farSectorReached && z < KRZYWA_ORIGIN.z - 90) {
     snapshot = { ...snapshot, farSectorReached: true, currentLapMs: elapsedMs };
     emit();
   }

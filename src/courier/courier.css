@@ -1,0 +1,52 @@
+/* Under the fast travel hint: every customer waits at a stop */
+.courier-act {
+  position: absolute;
+  top: 220px;
+  left: 50%;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.courier-hint { background: var(--panel); font-weight: 600; cursor: default; }
+.courier-act kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
+
+/* The next customer and the time left; a click leads there. Above the short notices */
+.courier-run { position: absolute; top: 44px; left: 50%; z-index: 43; display: flex; gap: 4px; transform: translateX(-50%); }
+.courier-run button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.courier-run b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.courier-run b.late { color: var(--bad); }
+@media (pointer: coarse) {
+  .courier-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+  .courier-run { z-index: 60; }
+  .courier-run button { min-height: 44px; }
+}

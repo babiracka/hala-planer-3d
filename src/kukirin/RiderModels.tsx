@@ -15,14 +15,14 @@ const GRID = 256;
 
 type V = [number, number, number];
 /** A limb from one point to another */
-function limb(color: string, r: number, a: V, b: V): THREE.BufferGeometry {
+export function limb(color: string, r: number, a: V, b: V): THREE.BufferGeometry {
   const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
   const way = to.clone().sub(from);
   const g = new THREE.CapsuleGeometry(r, way.length(), 3, 8);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()));
   return painted(g.translate(...from.add(to).multiplyScalar(0.5).toArray()), color);
 }
-const box = (color: string, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry =>
+export const box = (color: string, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry =>
   painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 
 const [SKIN, JEANS, SHOES, HAIR, BLACK] = ['#e3b08f', '#3d4a63', '#e8e8e8', '#4a3424', '#1c1e22'];
@@ -56,6 +56,17 @@ const scooter = (): THREE.BufferGeometry => centred([
   box('#f7f3d0', 0.08, 0.07, 0.04, 0, 1.02, 0.49),
   box('#d32222', 0.1, 0.05, 0.03, 0, 0.24, -0.46),
   ...[-0.46, 0.46].map((z) => painted(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 14).rotateZ(Math.PI / 2).translate(0, 0.12, z), '#33363c')),
+]);
+
+/** Seen from the saddle, so to say: no head or body to look through */
+export const myScooterGeometry = (): THREE.BufferGeometry => merged([
+  scooter(),
+  centred(RIDE_HANDS.flatMap((h, i) => [
+    limb('#2b2f36', 0.05, [i ? 0.24 : -0.24, 1.32, 0.05], h),
+    painted(new THREE.SphereGeometry(0.055, 8, 6).translate(...h), SKIN),
+    limb(JEANS, 0.085, [i ? 0.1 : -0.1, 0.95, -0.05], [i ? 0.06 : -0.06, 0.3, i ? 0.14 : -0.12]),
+    box(SHOES, 0.11, 0.09, 0.26, i ? 0.06 : -0.06, 0.25, i ? 0.19 : -0.07),
+  ])),
 ]);
 
 function build() {

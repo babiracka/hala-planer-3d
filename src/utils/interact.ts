@@ -11,12 +11,20 @@ export const INTERACT = {
   /** In the passenger's seat or on the sofa */
   seat: 90,
   help: 80,
+  /** Off the scooter first, then the rest */
+  scooterOff: 79,
+  /** A bolt half turned: nothing else gets in between */
+  bolt: 77,
   rope: 75,
   repair: 72,
   carry: 70,
+  /** Spanner in hand, or a car part to pick up */
+  wrench: 68,
   exam: 65,
   rent: 60,
   kukirin: 52,
+  courier: 51,
+  scooter: 50.5,
   sell: 50,
   venue: 45,
   dealer: 44,

@@ -1,5 +1,4 @@
 import type { WallBox2D } from './geometry';
-import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, TOR_KRZYWA_OBSTACLES } from './raceTrack';
 
 /**
  * Real-world layout of the walled industrial estate in Smardzów around our hall, in hall coordinates
@@ -29,7 +28,7 @@ export interface SiteBuilding {
   roofColor: string;
 }
 
-/** Drivable bounds: whole walled estate, the public road south of it and the race track on the field beyond */
+/** Drivable bounds: whole walled estate, the public road south of it and the field beyond */
 export const SITE_BOUNDS = {
   X_MIN: -215.0,
   X_MAX: 235.0,
@@ -304,8 +303,6 @@ function generateTrees(): SiteTree[] {
         const t = (k + 0.5) / n;
         const tx = ax + (bx - ax) * t;
         const tz = az + (bz - az) * t;
-        // Keep the race-track access road clear
-        if (distToPolyline(tx, tz, RACE_TRACK_ACCESS) < RACE_TRACK_ACCESS_WIDTH / 2 + 2.5) continue;
         trees.push({
           pos: [Math.round((ax + (bx - ax) * t + (rand() - 0.5)) * 10) / 10, 0, Math.round((az + (bz - az) * t) * 10) / 10],
           scale: 1.45 + rand() * 0.45,
@@ -375,7 +372,6 @@ export const SITE_OBSTACLES: WallBox2D[] = [
   ...SITE_SILOS.flatMap((s) => circleObstacles(s.x, s.z, s.r, s.name)),
   ...wallObstacles(),
   { xMin: SITE_GATE_LEAF.xMin, xMax: SITE_GATE_LEAF.xMax, zMin: SITE_GATE_LEAF.zMin, zMax: SITE_GATE_LEAF.zMax, name: 'Skrzydło bramy' },
-  ...TOR_KRZYWA_OBSTACLES,
   ...SITE_TREES.filter((t) => inBounds(t.pos[0], t.pos[2], 1)).map((t) => {
     const r = 0.22 * t.scale + 0.05;
     return { xMin: t.pos[0] - r, xMax: t.pos[0] + r, zMin: t.pos[2] - r, zMax: t.pos[2] + r, name: 'Drzewo' };

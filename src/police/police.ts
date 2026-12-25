@@ -10,7 +10,7 @@ import { punctureTires } from '../utils/tirePuncture';
 import { pointAt, routes, type RoutePoint } from '../traffic/routes';
 import { lightAt, RED, type StopLine } from '../traffic/signalPlan';
 import { signals } from '../traffic/signals';
-import { cars, hitTraffic, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
+import { cars, hitTraffic, isWantedTrafficCar, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
 import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
 import { EXAM_LIMIT, examFault, examSpeed, isInExam } from '../licence/exam';
@@ -18,6 +18,7 @@ import { addPoints, isLicenceTaken } from '../licence/licence';
 import { isHot } from '../dealer/past';
 import { faultsOf } from '../qte/faults';
 import { getJob } from '../moving/moving';
+import { hasGoods } from '../courier/key';
 import { getZoneView } from '../speedzone/zoneStore';
 import { endArrest, isArrestOver, startArrest } from './arrest';
 import { isOverLimit } from '../needs/needs';
@@ -234,7 +235,8 @@ function witness(gun = false): Witness | null {
     if (d < best && sees(u.x, u.z, u.y, u.role === 'chase' ? CHASE_SIGHT : PATROL_SIGHT)) { best = d; found = { unit: u, d }; }
   });
   if (!gun) cars.forEach((c) => {
-    if (!isPoliceModel(c.model) || c.hit || c.leaving) return;
+    // The crew of the car the fence ordered notices nothing: giving chase it would leave the traffic, and could not be stolen
+    if (!isPoliceModel(c.model) || c.hit || c.leaving || isWantedTrafficCar(c.key)) return;
     const d = Math.hypot(me.x - c.x, me.z - c.z);
     if (d < best && sees(c.x, c.z, c.y, TRAFFIC_SIGHT)) { best = d; found = { key: c.key, d }; }
   });
@@ -290,7 +292,7 @@ export function reportTheft(): void {
 }
 
 /** Somebody rang them: nobody of theirs saw it, but until one gets here they know where we are */
-function called(kind: 'theft' | 'meet' | 'runOver', unitIn: number): void {
+function called(kind: 'theft' | 'meet' | 'runOver' | 'drugs', unitIn: number): void {
   fines.set(kind, OFFENCES[kind]);
   startChase(OFFENCES[kind].stars);
   lastSeen = now + 10;
@@ -303,6 +305,16 @@ export function reportRunOver(): void {
   const w = witness();
   if (w) offence('runOver', w);
   else if (!stars && !racing && !isInExam() && now >= immuneUntil) called('runOver', 5);
+}
+
+/** A customer of a courier run got the goods (src/courier). In sight of a patrol they come at once, else somebody may call them */
+export function reportDeal(chance: number): void {
+  if (!isPoliceOn()) return;
+  const w = witness();
+  if (w) { offence('drugs', w); return; }
+  if (stars || racing || isInExam() || now < immuneUntil || Math.random() > chance) return;
+  called('drugs', 6);
+  showCityNotice('Sąsiad zadzwonił po policję. Znikaj!');
 }
 
 /** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
@@ -835,6 +847,7 @@ function leaveCarAlone(): void {
 function startTalk(): boolean {
   // Everybody who is stopped at the wheel blows into the breathalyser
   if (me.driving && isOverLimit()) fines.set('drunk', OFFENCES.drunk);
+  if (hasGoods()) fines.set('drugs', OFFENCES.drugs);
   const fine = Array.from(fines.values()).reduce((s, f) => s + f.amount, 0);
   if (!fine) return false;
   const price = bribePrice(fine);

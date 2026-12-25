@@ -19,7 +19,7 @@ import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, roofsNear, root, useRegions } from './street-tiles.mjs';
 
-useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/');
+useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/', 'krzywa/', 'trasa-krzywa/');
 /** The mountain roads are not in the tiles */
 const strips = (() => { const b = fs.readFileSync(path.join(root, 'public/city/sowie/road.bin')); return new RoadIndex(decodeRoad(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))); })();
 const lists = new Map();

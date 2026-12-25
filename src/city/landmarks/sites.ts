@@ -12,7 +12,7 @@ import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
-import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, UNI_GATES } from './plans';
+import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
@@ -236,6 +236,44 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       // The terrain grid is too coarse for the pond: two pits with next to no water in them
       level: { x: -12320, z: -170, rx: 45, rz: 65, fade: 25, y: -12.1 },
       park: millPark,
+    },
+  },
+  {
+    id: 'magdalena', x: -8740, z: 2867, tall: { from: 22, reach: 2200 },
+    site: { within: [-8768, 2897, -8760, 2902, -8731, 2906, -8728, 2903, -8713, 2839.5, -8757, 2829, -8767, 2853], closed: true },
+  },
+  {
+    id: 'piasek', x: -9330, z: 2461, tall: { from: 22, reach: 2400 },
+    // The former abbey next to it stays
+    site: { within: [-9319.5, 2484, -9312, 2462, -9308, 2449, -9302.6, 2451, -9296.5, 2439, -9306.5, 2419, -9326, 2418, -9333, 2422, -9364, 2490.5, -9332.5, 2506, -9328, 2499], keep: [[-9292.5, 2482.3, 8]], closed: true },
+  },
+  {
+    id: 'holyCross', x: -9375, z: 2261, tall: { from: 26, reach: 3200 },
+    site: { within: [-9352.5, 2253, -9364, 2249, -9363, 2231, -9377, 2225, -9391, 2234, -9398.5, 2257, -9394, 2274, -9392.5, 2293, -9387, 2296.5, -9359.5, 2297, -9357, 2272, -9352, 2266], closed: true },
+  },
+  { id: 'waterTower', x: -5995.1, z: 3966, tall: { from: 22, reach: 2800 }, site: { within: [-6008, 3969, -6002.5, 3952, -5990, 3950.5, -5982, 3961, -5986, 3979, -6002, 3978] } },
+  {
+    id: 'trzonolinowiec', x: TRZON.x, z: TRZON.z,
+    // One can drive under the hanging floors
+    site: { within: grown(TRZON.body, 2), open: true, closed: true, solid: [{ rings: [[...TRZON.core]], y: TRZON.ground, height: 40 }], clear: grown(TRZON.body, 2) },
+  },
+  {
+    id: 'marketHall', x: -9085, z: 2515,
+    site: { within: [-9079, 2551, -9082, 2561, -9121, 2552.5, -9104.5, 2487.5, -9099.5, 2489, -9095.5, 2472, -9088, 2469, -9066, 2474, -9062, 2482, -9045.5, 2487.5, -9051, 2511, -9064, 2508, -9063, 2522, -9072, 2521, -9073, 2528, -9062.5, 2531, -9066, 2544.5], closed: true },
+  },
+  { id: 'opera', x: -8302, z: 3157, site: { within: [-8273, 3125, -8283, 3121.5, -8282.5, 3117, -8303, 3112, -8305, 3116.5, -8313.8, 3114, -8331.5, 3193.5, -8297, 3203], closed: true } },
+  { id: 'nationalMuseum', x: -8934, z: 1994, site: { within: [-8889.5, 1964.5, -8942, 1942, -8952, 1947, -8980, 2022, -8924.5, 2047], closed: true } },
+  {
+    id: 'panorama', x: -8841.4, z: 2218,
+    site: { within: [-8831, 2151, -8861, 2150, -8863, 2186, -8873.5, 2191, -8867, 2199, -8862, 2202, -8866, 2219, -8859, 2236, -8864.5, 2250, -8857, 2259, -8849.5, 2252, -8850, 2241, -8835, 2241, -8817, 2222, -8820, 2205, -8832.5, 2196], closed: true },
+  },
+  {
+    // Only the pylons and the stays; the roadways are those of the map
+    id: 'milenijny', x: MILENIJNY.x, z: MILENIJNY.z, tall: { from: 24, reach: 3200 },
+    site: {
+      within: joined(MILENIJNY.pylons.map((s) => milenijnyRect(s - 3, s + 3, -11, 11))),
+      solid: MILENIJNY.pylons.flatMap((s) => [-1, 1].map((e) => ({ rings: [milenijnyRect(s - 1.6, s + 1.6, e * (MILENIJNY.side - 0.85), e * (MILENIJNY.side + 0.85))], y: -9.6, height: 8 }))),
+      spans: [{ within: milenijnyRect(-25, 280, -14, 14), x: MILENIJNY.x, z: MILENIJNY.z, ux: MILENIJNY.ux, uz: MILENIJNY.uz, at: [-17, 272] }],
     },
   },
 ];

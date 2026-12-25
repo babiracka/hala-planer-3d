@@ -12,7 +12,7 @@
   padding: 0 16px;
   border: 0;
   border-radius: var(--r-l);
-  background: #8a4b1f;
+  background: var(--panel);
   color: var(--text);
   font: inherit;
   font-size: 15px;
@@ -44,11 +44,12 @@
 .order-backdrop.barn-clear { align-items: flex-end; background: none; padding-bottom: 28px; }
 .barn-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0 18px 12px; list-style: none; }
 .barn-steps li { display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--r-s); background: var(--raised); color: var(--muted); font-size: 13px; }
-.barn-steps .done { background: var(--good-fill); color: var(--good); }
+.barn-steps .done { background: var(--good-fill); color: #fff; }
 .barn-steps .now { background: var(--key); color: var(--on-key); font-weight: 700; }
 .barn-clear article { padding-top: 0; }
 .barn-bar { position: relative; height: 26px; margin: 10px 0; overflow: hidden; border-radius: var(--r-m); background: var(--well); }
 .barn-bar span { position: absolute; top: 0; bottom: 0; background: var(--good-fill); }
+.barn-bar .best { background: #a5e8bf; }
 .barn-bar i { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
 .barn-bar.missed { outline: 2px solid var(--bad); }
 .barn-panel .barn-do { width: 100%; min-height: 56px; font-size: 17px; touch-action: manipulation; }

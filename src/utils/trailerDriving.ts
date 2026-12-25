@@ -1,4 +1,5 @@
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
+import { isRoundOn } from '../rent/rentStore';
 import type { CarDriftSpec, DriftCarState } from './driftPhysics';
 import type { RemoteCarLiveState } from './multiplayer';
 import {
@@ -84,6 +85,7 @@ export function autopilotBlock(
 ): string | null {
   const t = resolveTrailer(objects);
   const name = (id: string | null) => objects.find((o) => o.id === id)?.label ?? 'inne auto';
+  if (isRoundOn()) return 'w trakcie rundy nie ma dalekich wyjazdów';
   if (!t || t.ownerId !== bogdan.id) return 'to auto nie ma lawety';
   if (remoteCars?.has(bogdan.id)) return 'ktoś siedzi za jego kierownicą';
   if (remoteRig()?.towId === bogdan.id) return 'właśnie wiezie kogoś innego';

@@ -2,7 +2,7 @@ import { isInPoznan, POZNAN_LINE } from '../utils/poznanTrack';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { isBogdanCarryingPlayer } from '../utils/bogdanShuttle';
 import { rig } from '../utils/trailer';
-import { isOnSite } from '../city/bounds';
+import { isLevel, isOnSite } from '../city/bounds';
 import { isCityOpen } from '../city/cityWorld';
 import { showCityNotice } from '../city/cityNotice';
 import { isStranded } from '../utils/tireOff';
@@ -133,7 +133,7 @@ export function findStreetSpot(
         const a = (i / n) * Math.PI * 2;
         const x = to.x + Math.cos(a) * r;
         const z = to.z + Math.sin(a) * r;
-        if (!isOnSite(x, z) && !isInPoznan(x, z) && !isCityOpen(x, z)) continue;
+        if (!isOnSite(x, z) && !isLevel(x, z) && !isCityOpen(x, z)) continue;
         if (!fits(getSurfaceAt(x, z)) || passed.some((p) => Math.hypot(p.x - x, p.z - z) < gap)) continue;
         const rotY = headingAt(x, z, fits);
         if (rotY === null) continue;
