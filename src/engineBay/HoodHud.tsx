@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { isLidOff } from '../assembly/state';
+import { hasHen } from '../barn/trabant';
 import type { SceneObject } from '../types';
 import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -48,7 +49,7 @@ export const HoodHud: React.FC<Props> = (props) => {
         const pose = getLiveCarPose(o.id) ?? o;
         if (Math.abs(pose.x - localPlayerPose.x) > 5 || Math.abs(pose.z - localPlayerPose.z) > 5) continue;
         const bay = engineBayOf(o.kind);
-        if (!bay || !partsOf(o).length || isLidOff(o)) continue;
+        if (!bay || !(partsOf(o).length || hasHen(o)) || isLidOff(o)) continue;
         const rotY = 'rotY' in pose ? pose.rotY : o.rotationY;
         const z = bay.z + (bay.rear ? -1 : 1) * bay.length * 0.5;
         const d = Math.hypot(pose.x + Math.sin(rotY) * z - localPlayerPose.x, pose.z + Math.cos(rotY) * z - localPlayerPose.z);

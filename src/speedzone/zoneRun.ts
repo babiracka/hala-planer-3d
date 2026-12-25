@@ -1,6 +1,7 @@
 import { showCityNotice } from '../city/cityNotice';
 import { starPrize, ZONE_STAR } from '../economy/rewards';
 import { earn, isEconomyOn } from '../economy/wallet';
+import { leagueResult } from '../league/league';
 import { tellZone } from '../police/policeNet';
 import { MAX_KMH } from '../utils/speedRecords';
 import { headingAt, starsFor, zoneRecords, ZONES, type SpeedZone } from './zones';
@@ -53,6 +54,7 @@ function give(why: string): void {
 function finish(zone: SpeedZone, seconds: number, car: string, now: number): void {
   run = null;
   const kmh = Math.min(MAX_KMH, Math.round((zone.length / Math.max(1, seconds)) * 36) / 10);
+  leagueResult(`zone:${zone.id}`, kmh);
   const before = zoneRecords.ownBest(zone.id);
   if (zoneRecords.add(zone.id, { name: 'Ty', kmh, car, me: true })) tellZone(zone.id, kmh, car);
   const stars = starsFor(zone, kmh);

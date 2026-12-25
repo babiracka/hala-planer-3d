@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import * as THREE from 'three';
 import { isOnSite } from '../city/bounds';
 import { useFrame, useThree } from '@react-three/fiber';
+import { useIsChampion } from '../league/league';
 import type { CameraMode } from '../types';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
@@ -106,6 +107,7 @@ const RemotePlayerAvatar: React.FC<{
   player: MultiplayerPlayer;
   color: string;
 }> = ({ player, color }) => {
+  const champion = useIsChampion(player.nickname);
   const rig = useRef<AvatarRig>(null);
   // Read here, so somebody talking does not render the whole scene again
   const speaking = useSyncExternalStore(voiceChat.subscribe, () => voiceChat.getState().speaking.has(player.peerId));
@@ -236,7 +238,7 @@ const RemotePlayerAvatar: React.FC<{
           position={[0, 2.12, 0]}
           text={player.nickname}
           subtext={speaking ? 'mówi' : undefined}
-          variant={speaking ? 'object-selected' : 'object'}
+          variant={speaking ? 'object-selected' : champion ? 'champion' : 'object'}
           height={0.34}
         />
       </group>

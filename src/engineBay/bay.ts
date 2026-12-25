@@ -3,6 +3,7 @@ import { CATALOG, type ObjectKind } from '../types';
 import { engineShapes, RADIATOR, type EngineShapes } from './geometry';
 import type { LidShape } from './lid';
 import type { EnginePart } from './parts';
+import { HEN_HEIGHT } from './hen';
 import { enginePlace, isRearEngine } from './places';
 import type { EngineLook } from './spec';
 
@@ -61,6 +62,15 @@ export function fitBay(lid: LidShape, look: EngineLook): BayFit {
   let fit = byLook.get(key);
   if (!fit) byLook.set(key, (fit = build(lid, look)));
   return fit;
+}
+
+/** The nest stands on the floor of the bay, the comb stays under the lid */
+export function henPose(lid: LidShape): THREE.Matrix4 {
+  const z = (lid.zMin + lid.zMax) / 2;
+  const floor = floorOf(lid);
+  const roof = Math.min(lid.topAt(0, z), lid.topAt(0, z + 0.2));
+  const scale = Math.min(1.3, (roof - floor - 0.04) / HEN_HEIGHT);
+  return new THREE.Matrix4().makeTranslation(0, floor, z).multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
 }
 
 function build(lid: LidShape, look: EngineLook): BayFit {

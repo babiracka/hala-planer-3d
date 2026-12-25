@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isValidRoomCode, sanitizeRoomCode } from '../../src/utils/roomCode';
 import { BEAT_MS, ROOM_PROTO, type JoinRequest, type RefusedReason } from '../../src/utils/roomProtocol';
 import { AccountStore, answerAccount } from './accounts';
 import { HallStore } from './halls';
+import { LeagueStore } from './league';
 import { Room, send } from './room';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -22,7 +24,10 @@ const started = Date.now();
 const log = (text: string): void => console.log(`${new Date().toISOString()} ${text}`);
 
 const store = new HallStore(process.env.HALL_DIR || 'halls', log);
-const accounts = new AccountStore(process.env.ACCOUNT_DIR || 'accounts', (process.env.INVITE_CODE ?? '').trim(), log);
+const accountDir = process.env.ACCOUNT_DIR || 'accounts';
+const accounts = new AccountStore(accountDir, (process.env.INVITE_CODE ?? '').trim(), log);
+/** Beside the accounts, so it is kept and copied with them; their files all end in .json */
+const league = new LeagueStore(join(accountDir, 'liga'));
 
 /** `touch`: also when nothing changed, somebody was here */
 function saveHalls(touch = false): void {
@@ -32,7 +37,7 @@ const sweepHalls = (): void => store.sweep(Date.now(), new Set(rooms.keys()));
 
 const http = createServer((req, res) => {
   if (req.url?.startsWith('/account/')) {
-    void answerAccount(accounts, req, res);
+    void answerAccount(accounts, league, req, res);
     return;
   }
   if (req.url !== '/health') {

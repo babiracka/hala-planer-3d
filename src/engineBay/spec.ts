@@ -1,3 +1,4 @@
+import { hasHen } from '../barn/trabant';
 import { packTable, type ConvertedCarKind, type PackEngine } from '../data/packCar';
 import type { SceneObject } from '../types';
 import { engineSoundParams } from '../utils/engineModel';
@@ -18,7 +19,7 @@ export interface EngineLook {
   cover: string;
 }
 
-type EngineCar = Pick<SceneObject, 'kind' | 'tuning'>;
+type EngineCar = Pick<SceneObject, 'kind' | 'tuning' | 'barn'>;
 
 const PACK: Record<ConvertedCarKind, PackEngine> = packTable((c) => c.engine);
 /** Engines with a turbo on each bank, or two in a row */
@@ -55,9 +56,9 @@ export function engineLook(car: EngineCar): EngineLook | null {
 const NO_PARTS: readonly EnginePart[] = [];
 const partsCache = new Map<string, readonly EnginePart[]>();
 
-/** Parts the car's engine is made of, in the order of ENGINE_PARTS; none for electric cars and karts */
+/** Parts the car's engine is made of, in the order of ENGINE_PARTS; none for electric cars, karts and the hen's Trabant */
 export function partsOf(car: EngineCar): readonly EnginePart[] {
-  const look = engineLook(car);
+  const look = hasHen(car) ? null : engineLook(car);
   if (!look) return NO_PARTS;
   const key = `${car.kind}|${look.family}|${look.turbos}`;
   let parts = partsCache.get(key);

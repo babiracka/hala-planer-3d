@@ -110,13 +110,13 @@ export function lead(goal: GpsGoal | null): void {
 const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
 const inKrzywa = (c: At): boolean => isInArea(KRZYWA, c.x, c.z);
-const krzywaGoal = (): GpsGoal => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 });
+export const krzywaGoal = (): GpsGoal => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 });
 const inGokart = (c: At): boolean => isInArea(GOKART_AREA, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
-const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+export const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
 
-const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
+export const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
 const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
 /** Only GoKart Poznań is beyond the roads of the game */
 const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);

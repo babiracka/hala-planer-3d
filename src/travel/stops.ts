@@ -6,6 +6,7 @@ import { areaAt } from '../discovery/areas';
 import { isFound } from '../discovery/progress';
 import { isKept } from '../city/bounds';
 import { KRZYWA_ORIGIN } from '../city/krzywaSite';
+import { halinaToWorld } from '../utils/halina';
 import { POZNAN_PADDOCK } from '../utils/poznanTrack';
 import { mill } from '../city/landmarks/millPlan';
 import data from './stops.json';
@@ -39,9 +40,13 @@ const place = (id: string, name: string, x: number, z: number, more?: Partial<St
   id, name, kind: 0, posts: [{ x, z, shelter: false }], area: null, ...more,
 });
 
+/** On the gravel, to the side of the gate: the opening scene leaves the player there on foot, with all the cars 8 km away */
+const HALINA_POST = halinaToWorld(-5.6, 42.5);
+
 /** Always open. Keep the post within 15 m of where a car can stand, off the racing line */
 export const PLACES: readonly Stop[] = [
   place('hall', 'Hala', -14.5, 52, { home: true }),
+  place('halina', 'Halina, Karmelkowa', HALINA_POST.x, HALINA_POST.z),
   place('tor-krzywa', 'Tor Krzywa', KRZYWA_ORIGIN.x + 112, KRZYWA_ORIGIN.z + 296),
   place('tor-poznan', 'Tor Poznań', POZNAN_PADDOCK.xMin + 45, POZNAN_PADDOCK.zMin + 190),
   place('mlyn-sulkowice', 'Zlot KSW – Młyn Sułkowice', ...mill(112.6, 48.5)),

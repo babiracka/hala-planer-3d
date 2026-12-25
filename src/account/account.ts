@@ -180,5 +180,8 @@ export async function logout(): Promise<void> {
   window.location.reload();
 }
 
+/** A question to the server in the name of the signed-in player */
+export const callSignedIn = <T>(what: string, body: unknown): Promise<T> => callAccount<T>(what, { token: owner?.token, body });
+
 export const changePassword = (old: string, next: string): Promise<unknown> =>
   callAccount('password', { token: owner?.token, body: { old, next } });
