@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { getCarDamageRig, type CarDamageRig } from '../components/objects/carDamageRig';
+import { hasHen } from '../barn/trabant';
 import { CATALOG, type SceneObject } from '../types';
 import { DAMAGE_PART_IDS, getCarDamage, PartStatus, peekCarDamage, subscribeCarDamage } from '../utils/carDamage';
 import { IBL_HOLDER } from '../utils/lighting';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
-import { engineBayOf, fitBay } from './bay';
+import { engineBayOf, fitBay, henPose } from './bay';
 import { engineShapes } from './geometry';
+import { makeHen, moveHen } from './hen';
 import type { EnginePart } from './parts';
 import { engineLook, partsOf } from './spec';
 
@@ -43,7 +45,7 @@ export const EngineBay: React.FC<EngineBayProps> = React.memo(({ car, missing, h
   const [closing, setClosing] = useState(false);
   useEffect(() => { if (hoodOpen) setClosing(true); }, [hoodOpen]);
   const shut = useCallback(() => setClosing(false), []);
-  if (!bay || !partsOf(car).length || !(hoodOpen || off || closing)) return null;
+  if (!bay || !(partsOf(car).length || hasHen(car)) || !(hoodOpen || off || closing)) return null;
   return <OpenBay car={car} missing={missing} hoodOpen={hoodOpen} off={off} onShut={shut} />;
 });
 EngineBay.displayName = 'EngineBay';
@@ -52,7 +54,8 @@ const OpenBay: React.FC<EngineBayProps & { off: boolean; onShut: () => void }> =
   const marker = useRef<THREE.Group>(null);
   const angle = useRef(0);
   const { id, kind, tuning, color } = car;
-  const shown = useRef<{ rig: CarDamageRig; group: THREE.Group; look: string } | null>(null);
+  const hen = hasHen(car);
+  const shown = useRef<{ rig: CarDamageRig; group: THREE.Group; look: string; hen?: THREE.Group } | null>(null);
   const [tubPaint] = useState(() => new THREE.MeshStandardMaterial({ name: 'engine-bay', vertexColors: true, roughness: 0.6, metalness: 0.15, side: THREE.DoubleSide, envMapIntensity: 0.3 }));
   useEffect(() => { tubPaint.color.set(color ?? CATALOG[kind].defaultColor); }, [tubPaint, color, kind]);
 
@@ -95,7 +98,7 @@ const OpenBay: React.FC<EngineBayProps & { off: boolean; onShut: () => void }> =
     if (Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) > NEAR) { hide(); return; }
     const look = engineLook({ kind, tuning });
     if (!look) return;
-    const key = `${kind}|${Object.values(look).join('|')}`;
+    const key = `${kind}|${hen}|${Object.values(look).join('|')}`;
     if (shown.current?.rig !== rig || shown.current.look !== key) {
       hide();
       const { tub, shapes, pose } = fitBay(rig.lid()!, look);
@@ -110,12 +113,18 @@ const OpenBay: React.FC<EngineBayProps & { off: boolean; onShut: () => void }> =
         return mesh;
       };
       add(tub, tubPaint);
-      for (const part of partsOf({ kind, tuning })) add(shapes[part]!.geometry, metal, pose[part]).userData.enginePart = part;
+      let bird: THREE.Group | undefined;
+      if (hen) {
+        bird = makeHen();
+        bird.applyMatrix4(henPose(rig.lid()!));
+        group.add(bird);
+      } else for (const part of partsOf(car)) add(shapes[part]!.geometry, metal, pose[part]).userData.enginePart = part;
       rig.body.add(group);
       rig.showBay(true);
-      shown.current = { rig, group, look: key };
+      shown.current = { rig, group, look: key, hen: bird };
       markReflectorDirty();
     }
+    if (shown.current!.hen) moveHen(shown.current!.hen, now);
     bindReflections(metal);
     bindReflections(tubPaint);
     for (const mesh of shown.current!.group.children) {

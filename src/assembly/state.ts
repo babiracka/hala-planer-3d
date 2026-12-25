@@ -1,3 +1,4 @@
+import { hasHen } from '../barn/trabant';
 import { ENGINE_IN, isWreck } from '../barn/wreck';
 import { isHoodOpen } from '../engineBay/hood';
 import { ENGINE_PARTS, partsOf, type EnginePart } from '../engineBay/parts';
@@ -80,7 +81,7 @@ export function whyNotTake(car: SceneObject, part: CarPart, falling = false): st
 const SPARE: readonly EnginePart[] = ['camCover', 'turbo', 'exhaust'];
 const names = (parts: readonly CarPart[]): string => parts.map((p) => PART_INFO[p].name).join(', ');
 const offOf = (car: SceneObject, wanted: (part: CarPart) => boolean): CarPart[] =>
-  car.parts?.flatMap(([n, bolts]) => { const p = partAt(n); return bolts === -1 && p && wanted(p) ? [p] : []; }) ?? [];
+  car.parts?.flatMap(([n, bolts]) => { const p = partAt(n); return bolts === -1 && p && wanted(p) && !(isEnginePart(p) && hasHen(car)) ? [p] : []; }) ?? [];
 export const isWheel = (p: CarPart): p is BodyPart => p.startsWith('wheel');
 const starts = (car: SceneObject): boolean => offOf(car, (p) => isEnginePart(p) && !SPARE.includes(p)).length === 0;
 /** Asked every frame by the driving loop: a whole car costs nothing */
