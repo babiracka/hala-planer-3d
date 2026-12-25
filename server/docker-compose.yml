@@ -9,8 +9,10 @@ services:
     init: true
     environment:
       MAX_ROOMS: ${MAX_ROOMS:-50}
+      INVITE_CODE: ${INVITE_CODE:?Wpisz kod zaproszenia do pliku .env}
     volumes:
       - halls:/halls
+      - accounts:/accounts
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/health"]
       interval: 30s
@@ -34,5 +36,6 @@ services:
 
 volumes:
   halls:
+  accounts:
   caddy_data:
   caddy_config:

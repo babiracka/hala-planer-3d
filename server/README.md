@@ -1,14 +1,14 @@
-# Serwer pokoi
+# Serwer pokoi i kont
 
-Mały program Node, który zastępuje hosta w pokojach multiplayer. Pokój nie zależy już od karty i łącza jednego
+Mały program Node, który trzyma konta graczy i zastępuje hosta w pokojach multiplayer. Pokój nie zależy już od karty i łącza jednego
 gracza i działa dalej, gdy jego twórca wyjdzie.
 
 - Fizykę liczy komputer każdego gracza. Serwer pilnuje listy graczy, aut, układu hali, pogody, ruchu, czatu i uszkodzeń,
   sędziuje wyścigi i drift w parze oraz przekazuje pozycje.
 - Głos idzie bezpośrednio między graczami (PeerJS), nie przez serwer.
-- Pokój z losowym kodem jest tylko w pamięci. Pokój z własnym kodem to **stała hala**, zapisana w pliku. Nie ma bazy danych
-  ani kont.
-- Bez serwera gra działa jak dawniej: pokój jest u gracza, który go stworzył.
+- Pokój z losowym kodem jest tylko w pamięci. Pokój z własnym kodem to **stała hala**, zapisana w pliku. Konta też są
+  w plikach, bez bazy danych.
+- Bez serwera gra działa bez logowania, a pokój jest u gracza, który go stworzył. Wtedy strona jest otwarta dla każdego.
 
 ## Czego potrzebujesz
 
@@ -40,6 +40,8 @@ gracza i działa dalej, gdy jego twórca wyjdzie.
    ```bash
    cp env.example .env && sed -i 's/pokoje.example.com/pokoje.twojadomena.pl/' .env
    ```
+
+   W tym samym pliku ustaw `INVITE_CODE`, czyli kod zaproszenia dla znajomych: `nano .env`
 
 7. Uruchom. Pierwszy raz trwa parę minut:
 
@@ -75,7 +77,7 @@ Polecenia uruchamiaj w `hala-planer-3d/server`.
 | Zużycie | `docker stats` |
 | Zatrzymanie | `docker compose down` (bez `-v`!) |
 
-`docker compose down -v` kasuje wszystkie stałe hale.
+`docker compose down -v` kasuje wszystkie stałe hale i konta.
 
 **Kiedy aktualizować:** nie po każdej zmianie w grze. Serwer nie zna aut ani tuningu, więc nowe modele działają od
 razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Zrób to
@@ -146,6 +148,22 @@ Powrót do kopii, gdy w hali nikogo nie ma:
 3. Podmień halę: `docker compose run --rm rooms cp /halls/KOD.CZAS.json /halls/KOD.json`
 4. Uruchom: `docker compose start rooms`
 
+## Konta
+
+Gracz zakłada konto w grze: nick, hasło i kod zaproszenia z `INVITE_CODE`. Na koncie jest wszystko, co gra zapisuje
+w przeglądarce, poza ustawieniami komputera (grafika, dźwięk, kierownica, skrzynia, głosy).
+
+- **Pliki** są w wolumenie `accounts`, w kontenerze w `/accounts`: jeden plik na gracza. Hasła są zahaszowane.
+  W `/health` powinno być `"accounts":true`.
+- **Zapis** idzie co 5 s, gdy coś się zmieniło. Gdy serwer nie odpowiada, zalogowany gracz gra dalej, a postępy
+  zapiszą się później.
+- **Jedna gra naraz:** gdy gracz wejdzie na konto w drugiej przeglądarce, pierwsza przestaje zapisywać i mówi o tym.
+- **Zapomniane hasło:** `docker compose exec rooms node dist/passwd.js NICK` ustawia nowe i je wypisuje.
+- **Usunięcie konta:** `docker compose exec rooms rm /accounts/nick.json` (nick małymi literami).
+- **Kopia kont:** `docker compose cp rooms:/accounts ./kopia-kont`
+- Nowe wpisy gry w `localStorage` trafiają na konto same, jeśli zaczynają się od `planer_hali_`. Wyjątki są w
+  `src/account/account.ts`.
+
 ## Praca nad serwerem
 
 ```bash
@@ -156,7 +174,8 @@ npm run load       # 16 sztucznych graczy, serwer musi już działać
 npm run load halls # czy stała hala zostaje (zostawia po sobie TEST-HALL)
 ```
 
-Lokalnie hale są w `server/halls` (inny katalog: `HALL_DIR`). Pliki hal sprawdza
+Lokalnie hale są w `server/halls` (inny katalog: `HALL_DIR`), a konta w `server/accounts` (`ACCOUNT_DIR`). Bez
+`INVITE_CODE` w `server/.env` konto założy każdy. Pliki hal sprawdza
 `node --experimental-strip-types scripts/check-halls.ts` w głównym katalogu.
 
 Gra z lokalnym serwerem: `VITE_ROOM_SERVER_URL=ws://127.0.0.1:8787 npm run dev` w głównym katalogu.

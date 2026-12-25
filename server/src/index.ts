@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isValidRoomCode, sanitizeRoomCode } from '../../src/utils/roomCode';
 import { BEAT_MS, ROOM_PROTO, type JoinRequest, type RefusedReason } from '../../src/utils/roomProtocol';
+import { AccountStore, answerAccount } from './accounts';
 import { HallStore } from './halls';
 import { Room, send } from './room';
 
@@ -21,6 +22,7 @@ const started = Date.now();
 const log = (text: string): void => console.log(`${new Date().toISOString()} ${text}`);
 
 const store = new HallStore(process.env.HALL_DIR || 'halls', log);
+const accounts = new AccountStore(process.env.ACCOUNT_DIR || 'accounts', (process.env.INVITE_CODE ?? '').trim(), log);
 
 /** `touch`: also when nothing changed, somebody was here */
 function saveHalls(touch = false): void {
@@ -29,6 +31,10 @@ function saveHalls(touch = false): void {
 const sweepHalls = (): void => store.sweep(Date.now(), new Set(rooms.keys()));
 
 const http = createServer((req, res) => {
+  if (req.url?.startsWith('/account/')) {
+    void answerAccount(accounts, req, res);
+    return;
+  }
   if (req.url !== '/health') {
     res.writeHead(404).end();
     return;
@@ -40,6 +46,7 @@ const http = createServer((req, res) => {
     ok: true,
     proto: ROOM_PROTO,
     halls: store.ok,
+    accounts: accounts.ok,
     rooms: rooms.size,
     players,
     uptimeS: Math.round((Date.now() - started) / 1000),

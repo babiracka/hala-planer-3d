@@ -1,0 +1,296 @@
+/* The way in: the hall at night with its gate open. The yellow is the one of the lines on its floor */
+.gate {
+  --line: #e2b714;
+  position: fixed;
+  inset: 0;
+  overflow: hidden auto;
+  display: flex;
+  align-items: center;
+  padding: 24px clamp(20px, 8vw, 140px);
+  background: #0a1322;
+}
+
+/* Wider than the window, so that the gate stands right of the form */
+.gate-view {
+  position: fixed;
+  top: 0;
+  left: -2vw;
+  width: 140vw;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: 50% 45%;
+}
+
+.gate-form {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+  margin: auto 0;
+  padding: 28px;
+  background: #0b1424;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.gate-form h1 {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 18px;
+}
+
+.gate-tabs {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 8px;
+}
+
+.gate-tabs button {
+  padding: 6px 0;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: #a9b6c9;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gate-tabs button[aria-pressed='true'] {
+  color: #fff;
+  border-color: var(--line);
+}
+
+.gate-form label,
+.account-panel label {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 16 px: iOS zooms in on anything smaller */
+.gate-form input,
+.account-panel input {
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  background: #16233a;
+  border: 1px solid #5b6d88;
+  border-radius: 4px;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+
+.gate-password {
+  position: relative;
+}
+
+.gate-password input {
+  padding-right: 76px;
+}
+
+.gate-password button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  color: #c6d2e3;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.gate-hint,
+.gate-foot {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #a9b6c9;
+}
+
+.gate-foot {
+  margin-top: 14px;
+}
+
+.gate-error,
+.account-good {
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #ff9d8f;
+}
+
+.account-good {
+  color: #86e0a4;
+}
+
+.gate-submit,
+.account-main,
+.gate-over button {
+  height: 48px;
+  margin-top: 20px;
+  background: #e2b714;
+  border: none;
+  border-radius: 4px;
+  color: #14100a;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gate-submit:hover,
+.account-main:hover,
+.gate-over button:hover {
+  background: #f3cb33;
+}
+
+.gate-submit:disabled,
+.account-panel button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.gate :focus-visible,
+.gate-over :focus-visible,
+.account-panel :focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* In through the gate */
+.gate-entering .gate-form {
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+.gate-entering .gate-view {
+  left: -20vw;
+  transform: scale(3.4);
+  opacity: 0;
+  transition: left 0.9s ease-in, transform 0.9s ease-in, opacity 0.35s 0.55s;
+}
+
+.gate-dark {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0a1322;
+  color: #c6d2e3;
+  font-size: 15px;
+}
+
+.gate-over,
+.account-back {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 10, 19, 0.8);
+}
+
+.gate-over > div,
+.account-panel {
+  width: 100%;
+  max-width: 380px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 24px;
+  background: #0b1424;
+  border-radius: 6px;
+  color: #fff;
+}
+
+.gate-over h2,
+.account-panel h2 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.gate-over p,
+.account-panel p {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.gate-over button {
+  width: 100%;
+}
+
+.account-panel header,
+.account-panel footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-panel footer {
+  margin-top: 22px;
+}
+
+.account-panel form {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-panel footer button,
+.account-close {
+  min-height: 42px;
+  padding: 0 14px;
+  background: #1d2d48;
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-panel footer button:hover,
+.account-close:hover {
+  background: #2a3f63;
+}
+
+/* A phone held upright: the gate above, the form at the bottom */
+@media (max-width: 720px) and (orientation: portrait) {
+  .gate {
+    align-items: flex-end;
+    padding: 34vh 0 0;
+  }
+
+  .gate-view {
+    left: 0;
+    width: 100%;
+    height: 46vh;
+    transform-origin: 50% 55%;
+  }
+
+  .gate-form {
+    max-width: none;
+    margin: auto 0 0;
+    padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 0;
+  }
+
+  .gate-entering .gate-view {
+    left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-entering .gate-view,
+  .gate-entering .gate-form {
+    transition: none;
+  }
+}

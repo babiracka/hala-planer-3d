@@ -2,6 +2,8 @@ node_modules/
 dist/
 /halls/
 /server/halls/
+/accounts/
+/server/accounts/
 .DS_Store
 .vercel
 .env*
