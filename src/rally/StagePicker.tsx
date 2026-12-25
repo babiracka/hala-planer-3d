@@ -58,7 +58,7 @@ export const StagePicker: React.FC<{ mode: RaceRoute['mode']; route: RaceRoute |
         <span>Etapy</span>
         {LEGS.map((_, i) => <button key={i} disabled={!road} aria-pressed={legs === i + 1} onClick={() => choose({ legs: i + 1 })}>{i + 1}</button>)}
       </div>
-      <div className="race-row">
+      <div className="race-row rally-options">
         <button disabled={!road} onClick={() => choose({ back: !back })}><ArrowLeftRight size={14} /> W drugą stronę</button>
         <button disabled={!road || legs > 1} aria-pressed={night && legs === 1} onClick={() => choose({ night: !night })}><Moon size={14} /> Nocą</button>
         <span className="race-name">{record ? `Twój rekord: ${formatLapTime(record.ms)}` : 'Brak rekordu'}</span>

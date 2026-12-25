@@ -29,6 +29,10 @@
   top: max(66px, calc(env(safe-area-inset-top) + 52px));
   max-height: calc(100% - 88px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
 }
+/* The credit has to stay readable: beside the card, which reaches down to it in a low window */
+@media (min-width: 1121px) and (min-height: 601px) {
+  .world-map:has(.race-map) .world-map-legend { left: 336px; }
+}
 .world-map:has(.race-map) .world-map-places {
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -42,6 +46,8 @@
   align-items: center;
   min-width: 0;
 }
+.race-row.race-modes { gap: 4px; }
+.race-card .race-modes button { padding-inline: 6px; white-space: nowrap; }
 .race-row > svg, .race-row > b { color: var(--accent); flex: none; }
 .race-name {
   overflow: hidden;
@@ -123,8 +129,8 @@
 }
 /* On a computer they stand beside the card: it may reach down to them */
 @media (pointer: fine) {
-  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) > .phone-pocket { top: 14px; left: 336px; }
-  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) > .photo-enter { top: 68px; left: 336px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) > .phone-pocket { top: 14px; left: 336px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) > .photo-enter { top: 68px; left: 336px; }
   /* It would lie on the bar in the middle; the number on the phone stays */
-  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) .phone-toast { display: none; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) .phone-toast { display: none; }
 }

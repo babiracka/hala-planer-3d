@@ -87,7 +87,11 @@
 .rally-down { color: var(--bad); }
 .rally-stages { display: grid; gap: 5px; max-height: min(230px, 34vh); overflow-y: auto; }
 .race-card .rally-stages button { justify-content: space-between; }
+.rally-options { flex-wrap: wrap; }
+/* A record does not fit beside both buttons */
+.rally-options .race-name { flex: 1 0 auto; }
 .rally-stages small { color: var(--muted); }
+.rally-stages [aria-pressed='true'] small { color: inherit; }
 .rally-service {
   display: block;
   width: min(380px, calc(100vw - 24px));

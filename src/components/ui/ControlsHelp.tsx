@@ -40,7 +40,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['M'], 'mapa'],
     [['Tab'], 'telefon'],
     [['B'], 'brama hali'],
-    [['H'], 'powrót do hali'],
+    [['H'], 'powrót z innego miasta do hali'],
     [['P'], 'zdjęcie'],
     [['J'], 'czat w pokoju'],
     [['V'], 'mów w pokoju (przytrzymaj)'],
