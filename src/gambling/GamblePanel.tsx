@@ -55,7 +55,7 @@ function useTable(venue: Venue) {
   };
   useEffect(() => () => {
     if (round.current) pay(round.current.ifLeft());
-    if (balance.current) noteMoney(balance.current, venue.casino ? venue.name : 'Automat na stacji');
+    if (balance.current) noteMoney(balance.current, venue.kind === 'casino' ? venue.name : 'Automat na stacji');
     balance.current = 0;
   }, []);
   return { cash, busy, stake, finish };
@@ -75,7 +75,7 @@ export const GamblePanel: React.FC<{ venue: Venue; onClose: () => void }> = ({ v
           <span className="gamble-cash"><Banknote size={16} aria-label="Gotówka" /> {zl(table.cash)}</span>
           <button type="button" className="gamble-close" onClick={onClose} aria-label="Wyjdź"><X size={20} /></button>
         </header>
-        {venue.casino && (
+        {venue.kind === 'casino' && (
           <nav aria-label="Gry">
             {GAMES.map(([id, name]) => (
               <button key={id} type="button" aria-pressed={game === id} disabled={table.busy} onClick={() => setGame(id)}>{name}</button>

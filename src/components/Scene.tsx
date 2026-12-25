@@ -1,6 +1,7 @@
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
+import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
 import { AssemblyWorld } from '../assembly/AssemblyWorld';
@@ -52,6 +53,11 @@ import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } fr
 import { isUiModalOpen } from '../utils/uiModal';
 import { runInteract } from '../utils/interact';
 import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
+import { steamFromBonnet } from '../breakdown/breakdown';
+import { stepRope, type Hook } from '../breakdown/rope';
+import { TowRope } from '../breakdown/TowRope';
+import { DrunkCamera } from '../needs/DrunkCamera';
+import { sway } from '../needs/needs';
 import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
@@ -1831,6 +1837,16 @@ const WalkthroughController: React.FC<{
         handbrake = Math.abs(v) > 0.6 ? 0 : 1;
         clutchKick = 0;
       }
+      // Beer turns the wheel by itself
+      const wander = Math.hypot(driveState.current.vx, driveState.current.vz) > 3 ? sway() * 0.45 : 0;
+      if (wander) {
+        if (steerDirect !== null) steerDirect = Math.max(-1, Math.min(1, steerDirect + wander));
+        else {
+          const turn = Math.max(-1, Math.min(1, steerLeft - steerRight + wander));
+          steerLeft = Math.max(0, turn);
+          steerRight = Math.max(0, -turn);
+        }
+      }
       throttle = stepCruise(driveState.current.vFwd, throttle, brakeRev > 0 || handbrake > 0, dt);
       // A tyre is off its rim: that wheel hardly grips
       const rimWheel = tireOffWheel(activeCarId);
@@ -2087,6 +2103,13 @@ const WalkthroughController: React.FC<{
         const stuck = stepStuckCar(
           activeCarId, ds, spec.length, rig.hitch === activeCarId, Boolean(keys.current['KeyX'] || mobileDriveInput.fuel), dt
         );
+
+        stepRope(activeCarId, ds, spec.length, (id): Hook | null => {
+          const other = remoteCarStatesRef?.current?.get(id);
+          const kind = other && objectsRef.current.find((o) => o.id === id)?.kind;
+          return other && kind ? { x: other.interpX, z: other.interpZ, vx: other.vx, vz: other.vz, rotY: other.interpRotY, length: CATALOG[kind].length } : null;
+        }, dt);
+        steamFromBonnet(ds.x, ds.z, ds.rotY, spec.length, spec.height, ds.vx, ds.vz, dt);
 
         // We have just hit a player on foot: lose a little speed, bob on the springs
         applyHitBump(ds);
@@ -2503,7 +2526,7 @@ const WalkthroughController: React.FC<{
     const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
     const fullSpeed = trySprint(wantsRun && moving && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
     const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
-    if (moving) move.current.multiplyScalar(speed * dt);
+    if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);
     stepLocalMoves(
       dt, Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
     );
@@ -2700,29 +2723,32 @@ const CameraRig: React.FC<{
 
   if (cameraMode === 'walkthrough') {
     return (
-      <WalkthroughController
-        objects={objects}
-        gateOpen={gateOpen}
-        drivingCarId={drivingCarId}
-        ride={ride}
-        drivingCameraView={drivingCameraView}
-        sittingSofaId={sittingSofaId}
-        carGroupRefs={carGroupRefs}
-        driftFxRef={driftFxRef}
-        remoteCarStatesRef={remoteCarStatesRef}
-        onUpdateObject={onUpdateObject}
-        onTrailerChange={onTrailerChange}
-        onParkCar={onParkCar}
-        onNearbyCarChange={onNearbyCarChange}
-        onNearbySofaChange={onNearbySofaChange}
-        onStandUpSofa={onStandUpSofa}
-        onInteractKey={onInteractKey}
-        onTakeWheel={onTakeWheel}
-        onToggleGate={onToggleGate}
-        onToggleDrivingCamera={onToggleDrivingCamera}
-        onPointerLockChange={onPointerLockChange}
-        onLocalCarStateSample={onLocalCarStateSample}
-      />
+      <>
+        <WalkthroughController
+          objects={objects}
+          gateOpen={gateOpen}
+          drivingCarId={drivingCarId}
+          ride={ride}
+          drivingCameraView={drivingCameraView}
+          sittingSofaId={sittingSofaId}
+          carGroupRefs={carGroupRefs}
+          driftFxRef={driftFxRef}
+          remoteCarStatesRef={remoteCarStatesRef}
+          onUpdateObject={onUpdateObject}
+          onTrailerChange={onTrailerChange}
+          onParkCar={onParkCar}
+          onNearbyCarChange={onNearbyCarChange}
+          onNearbySofaChange={onNearbySofaChange}
+          onStandUpSofa={onStandUpSofa}
+          onInteractKey={onInteractKey}
+          onTakeWheel={onTakeWheel}
+          onToggleGate={onToggleGate}
+          onToggleDrivingCamera={onToggleDrivingCamera}
+          onPointerLockChange={onPointerLockChange}
+          onLocalCarStateSample={onLocalCarStateSample}
+        />
+        <DrunkCamera />
+      </>
     );
   }
 
@@ -2955,6 +2981,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         objects={objects}
       />
 
+      <TowRope objects={objects} carGroupRefs={carGroupRefs} />
       <OilStains objects={objects} drivingCarId={drivingCarId} fxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <CarAudio drivingCarId={drivingCarId} objects={objects} remoteCarStatesRef={remoteCarStatesRef} />
       <ExhaustFlames objects={objects} carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
@@ -3008,6 +3035,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
+      <Speedway />
       <Bars />
       <Scrapyards />
       <Hospitals />
