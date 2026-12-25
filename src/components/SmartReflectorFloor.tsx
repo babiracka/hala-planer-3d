@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { MeshReflectorMaterial as ReflectorMatImpl } from '@react-three/drei/materials/MeshReflectorMaterial';
 import { BlurPass } from '@react-three/drei/materials/BlurPass';
 import { PbrTextureSet } from '../utils/textures';
+import { TRACING, useGraphics } from '../utils/graphicsSettings';
 import { consumeReflectorDirty, getShadowMapVersion } from '../utils/renderControl';
 
 interface SmartReflectorFloorProps {
@@ -25,9 +26,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
   meshRef,
 }) => {
   const { gl, scene, camera } = useThree();
+  const { floor: resolution, floorEveryFrame } = TRACING[useGraphics().tracing];
 
   const state = useMemo(() => {
-    const resolution = 1024;
     const params = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -90,8 +91,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       q: new THREE.Vector4(),
       lastCamElements: new Float32Array(16),
       hasRenderedOnce: false,
+      frameCounter: 0,
     };
-  }, [gl, floorTex, normalScale]);
+  }, [gl, floorTex, normalScale, resolution]);
 
   const exteriorYardRef = useRef<THREE.Object3D | null>(null);
 
@@ -142,6 +144,10 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     if (!camMoved && !dirty && !shadowStale) {
       return; // Scene and camera are static — reuse cached reflection FBO at zero GPU cost!
     }
+
+    // On the cheaper levels every 2nd frame is enough while moving
+    state.frameCounter += 1;
+    if (!floorEveryFrame && state.hasRenderedOnce && !dirty && (state.frameCounter & 1) === 1) return;
 
     for (let i = 0; i < 16; i++) {
       state.lastCamElements[i] = camEl[i];

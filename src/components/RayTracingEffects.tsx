@@ -7,7 +7,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode, HALL } from '../types';
-import { useGraphics } from '../utils/graphicsSettings';
+import { TRACING, useGraphics } from '../utils/graphicsSettings';
 import { renderOrigin } from '../utils/renderOrigin';
 import { RtAround } from '../utils/rtAround';
 import { SsrPass, TRACED_PICTURE } from '../utils/ssrPass';
@@ -21,26 +21,28 @@ interface RayTracingEffectsProps {
 }
 
 /**
- * Post-processing of the Ray Tracing mode. It is for the strongest computers: looks come first, whatever they cost.
+ * Post-processing of the Ray Tracing mode. How much it may cost is set with a slider (TRACING in graphicsSettings.ts); at the top looks come first.
  * - The surroundings of the player in a cube, for everything smooth (utils/rtAround.ts)
  * - Reflections, bounced light and sun shafts traced through the depth of the picture (utils/ssrPass.ts)
  * - Resolves WebGL2 MSAA depth directly into the composer's DepthTexture so GTAOPass
  *   reconstructs view-space normals from depth WITHOUT a second full-scene geometry pass!
- * - Full-res GTAO and bloom
+ * - GTAO and bloom
  * - Renderer tone mapping (PBR Neutral) applied via OutputPass
  */
 const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode' | 'insideCarId' | 'carGroupRefs'>> = ({ cameraMode, insideCarId, carGroupRefs }) => {
   const { gl, scene, camera, size } = useThree();
   const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
   const dpr = useThree((s) => s.viewport.dpr);
-  const { resolution } = useGraphics();
+  const { resolution, tracing } = useGraphics();
+  // The slider makes a new pipeline (its `key` below)
+  const level = TRACING[tracing];
 
   const { composer, ssrPass, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
     const pixelRatio = gl.getPixelRatio();
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
-    const aoW = Math.max(1, width);
-    const aoH = Math.max(1, height);
+    const aoW = Math.max(1, Math.floor(width * level.aoScale));
+    const aoH = Math.max(1, Math.floor(height * level.aoScale));
 
     const makeDepthTex = () => {
       const dt = new THREE.DepthTexture(width, height);
@@ -56,20 +58,20 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       type: THREE.HalfFloatType,
       depthTexture: dt1,
       resolveDepthBuffer: true,
-      samples: 4,
+      samples: level.samples,
     });
 
     const comp = new EffectComposer(gl, rt);
     // Give ping-pong renderTarget2 its own independent depthTexture so FBO attachments never collide
     comp.renderTarget2.depthTexture = dt2;
-    comp.setPixelRatio(pixelRatio);
-    comp.setSize(size.width, size.height);
+    comp.setPixelRatio(1);
+    comp.setSize(width, height);
 
     const renderPass = new RenderPass(scene, camera);
     comp.addPass(renderPass);
 
     // Reflections, before anything else touches the alpha that carries them
-    const ssr = new SsrPass(camera as THREE.PerspectiveCamera);
+    const ssr = new SsrPass(camera as THREE.PerspectiveCamera, level);
     comp.addPass(ssr);
 
     // Zero-extra-geometry-pass GTAO: feeds resolved main-pass DepthTexture directly to GTAO
@@ -86,7 +88,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       distanceExponent: 1.85,
       thickness: 0.88,
       scale: 1.0,
-      samples: 16,
+      samples: level.aoSamples,
       distanceFallOff: 1.0,
     });
     gtao.updatePdMaterial({
@@ -96,7 +98,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       radius: 6,
       radiusExponent: 2,
       rings: 2,
-      samples: 16,
+      samples: level.aoSamples,
     });
     comp.addPass(gtao);
 
@@ -113,6 +115,8 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
     comp.addPass(output);
 
     // addPass has set the size again
+    gtao.setSize(aoW, aoH);
+    bloom.setSize(aoW, aoH);
     shrinkNormalRT(gtao);
 
     return {
@@ -124,19 +128,25 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       depthTex1: dt1,
       depthTex2: dt2,
     };
-  }, [gl, scene, camera]);
+  }, [gl, scene, camera, level]);
 
   const resize = useCallback((pixelRatio: number) => {
-    composer.setPixelRatio(pixelRatio);
-    composer.setSize(size.width, size.height);
+    // Whole pixels: with a fraction the depth no longer reaches its texture, and all that is traced goes missing
+    const width = Math.max(1, Math.floor(size.width * pixelRatio));
+    const height = Math.max(1, Math.floor(size.height * pixelRatio));
+    composer.setSize(width, height);
+    const aoW = Math.max(1, Math.floor(width * level.aoScale));
+    const aoH = Math.max(1, Math.floor(height * level.aoScale));
+    gtaoPass.setSize(aoW, aoH);
+    bloomPass.setSize(aoW, aoH);
     (gtaoPass as unknown as { normalRenderTarget?: THREE.WebGLRenderTarget }).normalRenderTarget?.setSize(1, 1);
-  }, [composer, gtaoPass, size.width, size.height]);
+  }, [composer, gtaoPass, bloomPass, level, size.width, size.height]);
 
   // `dpr`: Scene.tsx sets it a moment after the mode was switched on
   useEffect(() => resize(gl.getPixelRatio()), [resize, gl, dpr, resolution]);
 
-  const around = useMemo(() => new RtAround(), []);
-  useEffect(() => () => around.dispose(), [around]);
+  const around = useMemo(() => (level.aroundSize ? new RtAround(level.aroundSize, level.aroundFaces) : null), [level]);
+  useEffect(() => () => around?.dispose(), [around]);
 
   // Dispose all GPU render targets, depth textures & shaders cleanly when Ray Tracing toggles off
   useEffect(() => {
@@ -184,7 +194,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
   // Priority 1 runs AFTER SmartReflectorFloor (priority 0) updates its cached mirror pass
   useFrame(() => {
     const car = insideCarId ? carGroupRefs.current[insideCarId] ?? null : null;
-    around.render(gl, scene, camera, car, cameraMode === '3d' ? controls?.target ?? null : null);
+    around?.render(gl, scene, camera, car, cameraMode === '3d' ? controls?.target ?? null : null);
     draw();
   }, 1);
 
@@ -202,9 +212,10 @@ export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
   insideCarId,
   carGroupRefs,
 }) => {
+  const { tracing } = useGraphics();
   if (!enabled) return null;
 
   const usePostFx = cameraMode !== '2d';
 
-  return usePostFx ? <PostProcessingPipeline cameraMode={cameraMode} insideCarId={insideCarId} carGroupRefs={carGroupRefs} /> : null;
+  return usePostFx ? <PostProcessingPipeline key={tracing} cameraMode={cameraMode} insideCarId={insideCarId} carGroupRefs={carGroupRefs} /> : null;
 });

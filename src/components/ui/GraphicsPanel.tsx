@@ -6,6 +6,7 @@ import {
   GraphicsKey,
   GraphicsPreset,
   GraphicsSettings,
+  TRACING,
   presetOf,
   setGraphics,
   useGraphics,
@@ -14,6 +15,9 @@ import './EnvironmentPanel.css';
 import './GraphicsPanel.css';
 
 const PRESETS: Array<[GraphicsPreset, string]> = [['low', 'Niska'], ['medium', 'Średnia'], ['high', 'Wysoka']];
+
+const TRACING_LEVELS = Object.keys(TRACING) as GraphicsSettings['tracing'][];
+const TRACING_LABELS: Record<GraphicsSettings['tracing'], string> = { low: 'Oszczędny', medium: 'Średni', high: 'Wysoki', max: 'Maksymalny' };
 
 type Row = { [K in GraphicsKey]: { key: K; label: string; options: Array<[GraphicsSettings[K], string]> } }[GraphicsKey];
 
@@ -50,6 +54,24 @@ export const GraphicsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         ))}
       </div>
       <p className="env-hint">Gra się zacina? Zacznij od niskiej. Ustawienia dotyczą tylko tego urządzenia.</p>
+
+      <div className="env-label">Ray Tracing: {TRACING_LABELS[settings.tracing]}</div>
+      <input
+        className="env-slider"
+        type="range"
+        min={0}
+        max={TRACING_LEVELS.length - 1}
+        step={1}
+        value={TRACING_LEVELS.indexOf(settings.tracing)}
+        onChange={(e) => setGraphics({ tracing: TRACING_LEVELS[Number(e.target.value)] })}
+        aria-label="Jakość Ray Tracingu"
+        aria-valuetext={TRACING_LABELS[settings.tracing]}
+      />
+      <div className="env-ticks" aria-hidden>
+        <span>szybciej</span>
+        <span>ładniej</span>
+      </div>
+      <p className="env-hint">Działa, gdy Ray Tracing jest włączony.</p>
 
       {ROWS.map((row) => (
         <React.Fragment key={row.key}>

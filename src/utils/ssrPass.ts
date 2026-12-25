@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
-import { detectMobileDevice } from './mobileControls';
+import type { TracingLevel } from './graphicsSettings';
 import { RT_AROUND, RT_AROUND_CUBE, RT_AROUND_GLSL } from './rtAround';
 import { SKY_UNIFORMS } from './skyUniforms';
 
 /**
- * Light of the Ray Tracing mode, traced through the depth of the finished picture. No cost is spared here:
+ * Light of the Ray Tracing mode, traced through the depth of the finished picture. How finely depends on the slider in the graphics settings (TRACING):
  * - reflections on wet streets, puddles, ponds and window panes. How much a pixel mirrors comes in the alpha of the
  *   picture (1 = not at all, `rtMirror` in skyMaterialPatch.ts). What is not on the screen comes from the cube
  *   around the player (rtAround.ts), further away from the horizon
@@ -14,11 +14,6 @@ import { SKY_UNIFORMS } from './skyUniforms';
  *
  * Has to come right after the RenderPass, reads the depth that one has written, and always writes alpha 1.
  */
-const MOBILE = typeof window !== 'undefined' && detectMobileDevice();
-const STEPS = MOBILE ? 24 : 64;
-const RAYS = MOBILE ? 1 : 4;
-const BOUNCES = MOBILE ? 4 : 14;
-
 /** Draws the whole picture at another resolution, for photos; null outside Ray Tracing mode */
 export const TRACED_PICTURE: { draw: ((pixelRatio: number) => void) | null } = { draw: null };
 
@@ -70,10 +65,10 @@ vec3 trace(vec3 p, vec3 n, vec3 eye, float away, float mirror, bool ground, floa
   float t = ground ? stride * dice : stride, last = 0.0;
   float thick = ground ? 1.6 : 1.1;
   vec2 hit = vec2(-1.0);
-  for (int i = 0; i < ${STEPS}; i++) {
+  for (int i = 0; i < STEPS; i++) {
     last = t;
     t += stride;
-    stride *= 1.075;
+    stride *= GROWTH;
     vec3 q = from + ray * t;
     if (q.z > -range.x) break;
     vec2 uv = toScreen(q);
@@ -132,14 +127,14 @@ void main() {
   float strength = (ground ? 0.12 + 0.88 * pow(1.0 - facing, 3.0) : 0.07 + 0.93 * pow(1.0 - facing, 4.0));
 
   vec3 seen = vec3(0.0);
-  for (int r = 0; r < ${RAYS}; r++) {
-    float a = 6.2832 * (float(r) + dither(3.0)) / ${RAYS}.0;
+  for (int r = 0; r < RAYS; r++) {
+    float a = 6.2832 * (float(r) + dither(3.0)) / float(RAYS);
     // Wet asphalt is not a perfect mirror: a narrow bundle of rays
     vec3 m = ground ? normalize(n + (vec4(cos(a), 0.0, sin(a), 0.0) * toWorld).xyz * 0.012 * (1.2 - mirror)) : n;
-    seen += trace(p, m, eye, away, mirror, ground, (float(r) + dither(0.0)) / ${RAYS}.0, base.rgb);
-    if (!ground) { seen *= ${RAYS}.0; break; }
+    seen += trace(p, m, eye, away, mirror, ground, (float(r) + dither(0.0)) / float(RAYS), base.rgb);
+    if (!ground) { seen *= float(RAYS); break; }
   }
-  gl_FragColor = vec4(seen / ${RAYS}.0 * strength, strength);
+  gl_FragColor = vec4(seen / float(RAYS) * strength, strength);
 }`;
 
 /** Light that has bounced once: rays into the half sphere over each point, as far as a few metres */
@@ -159,8 +154,8 @@ void main() {
   float reach = 4.0 + away * 0.12;
   float turn = dither(0.0), start = dither(7.0);
   vec3 sum = vec3(0.0);
-  for (int r = 0; r < ${BOUNCES}; r++) {
-    float u = (float(r) + 0.5) / ${BOUNCES}.0;
+  for (int r = 0; r < BOUNCES; r++) {
+    float u = (float(r) + 0.5) / float(BOUNCES);
     float a = 6.2832 * fract(float(r) * 0.618034 + turn);
     vec3 ray = n * sqrt(1.0 - u) + (side * cos(a) + over * sin(a)) * sqrt(u);
     for (int i = 1; i <= 14; i++) {
@@ -176,7 +171,7 @@ void main() {
       }
     }
   }
-  gl_FragColor = vec4(sum / ${BOUNCES}.0 * smoothstep(120.0, 60.0, away), 1.0);
+  gl_FragColor = vec4(sum / float(BOUNCES) * smoothstep(120.0, 60.0, away), 1.0);
 }`;
 
 /** Smooths the grain of the few rays, but not across edges */
@@ -208,8 +203,8 @@ void main() {
   float phase = pow(max(dot(normalize(far.xyz), sunView), 0.0), 6.0);
   vec2 sun = toScreen(sunView * 100.0);
   float sum = 0.0, all = 0.0, dice = dither(0.0);
-  for (int i = 0; i < 64; i++) {
-    float s = (float(i) + dice) / 64.0;
+  for (int i = 0; i < TAPS; i++) {
+    float s = (float(i) + dice) / float(TAPS);
     vec2 uv = mix(vUv, sun, s);
     float w = 1.0 - s * 0.6;
     all += w;
@@ -233,11 +228,15 @@ void main() {
   vec4 base = texture2D(tDiffuse, vUv);
   vec4 traced = texture2D(tTraced, vUv) * clamp(1.0 - base.a, 0.0, 1.0);
   vec3 hue = base.rgb / (max(base.r, max(base.g, base.b)) + 0.02);
+#if BOUNCES > 0
   // Bounced light shows in the shade; what is lit already must not wash out
   float bright = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
   // and black stays black
   float dark = 0.3 + 0.7 * smoothstep(0.0, 0.14, max(base.r, max(base.g, base.b)));
   vec3 lit = base.rgb + texture2D(tLight, vUv).rgb * mix(vec3(0.3), hue * 0.6, 0.6) * dark / (1.0 + bright * bright * 6.0);
+#else
+  vec3 lit = base.rgb;
+#endif
   gl_FragColor = vec4(lit * (1.0 - traced.a) + traced.rgb + sunColor * texture2D(tShafts, vUv).r, 1.0);
 }`;
 
@@ -266,7 +265,12 @@ export class SsrPass extends Pass {
   });
   private readonly quad = new FullScreenQuad();
 
-  constructor(private readonly camera: THREE.PerspectiveCamera) { super(); }
+  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly level: TracingLevel) {
+    super();
+    // Not in make(): it runs before `level` is set
+    const defines = { STEPS: level.steps, GROWTH: level.growth, RAYS: level.rays, BOUNCES: level.bounces, TAPS: level.shaftTaps };
+    for (const m of [this.reflect, this.bounce, this.shaft, this.blend]) m.defines = defines;
+  }
 
   private make(fragmentShader: string, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...this.shared, ...own }, depthTest: false, depthWrite: false, toneMapped: false });
@@ -274,7 +278,8 @@ export class SsrPass extends Pass {
 
   override setSize(width: number, height: number): void {
     this.shared.texel.value.set(1 / width, 1 / height);
-    this.traced.setSize(width, height);
+    const { mirrorScale } = this.level;
+    this.traced.setSize(Math.max(1, Math.floor(width * mirrorScale)), Math.max(1, Math.floor(height * mirrorScale)));
     const [w, h] = [Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))];
     for (const t of [...this.light, this.shafts]) t.setSize(w, h);
   }
@@ -300,9 +305,9 @@ export class SsrPass extends Pass {
     this.draw(gl, this.reflect, this.traced);
 
     const s = this.smooth.uniforms;
-    this.draw(gl, this.bounce, this.light[0]);
+    if (this.level.bounces) this.draw(gl, this.bounce, this.light[0]);
     // Wide first, then fine
-    for (const step of [3, 1.4]) {
+    for (const step of this.level.bounces ? [3, 1.4] : []) {
       for (const [i, x, y] of [[0, 1, 0], [1, 0, 1]] as const) {
         s.tLight.value = this.light[i].texture;
         s.along.value.set(x * step * 2 * u.texel.value.x, y * step * 2 * u.texel.value.y);

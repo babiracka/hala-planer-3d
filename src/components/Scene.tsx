@@ -93,7 +93,7 @@ import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
-import { ACTIVE_ANTIALIAS, CAMERA_FAR, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
+import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
 import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
@@ -296,11 +296,10 @@ const SmartShadowUpdater: React.FC<{
  *   never shimmer when the frustum moves
  */
 const SUN_SHADOWS = {
-  traced: { half: 90, map: 8192, focusDist: 60 },
   full: { half: 70, map: 2048, focusDist: 55 },
   low: { half: 40, map: 1024, focusDist: 25 },
 } as const;
-type SunShadow = (typeof SUN_SHADOWS)[keyof typeof SUN_SHADOWS];
+type SunShadow = { half: number; map: number; focusDist: number };
 const SUN_DISTANCE = 110;
 const SUN_RECENTER_DIST = 8;
 
@@ -374,8 +373,12 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   const lastAimRef = useRef(-Infinity);
   const paletteVersionRef = useRef(-1);
   const lastFlashRef = useRef(0);
-  const { shadows } = useGraphics();
-  const shadow: SunShadow = SUN_SHADOWS[rayTracing ? 'traced' : shadows === 'low' ? 'low' : 'full'];
+  const { shadows, tracing } = useGraphics();
+  const tracedMap = rayTracing ? TRACING[tracing].shadowMap : 0;
+  const shadow = useMemo<SunShadow>(
+    () => (tracedMap ? { half: 90, map: tracedMap, focusDist: 60 } : SUN_SHADOWS[shadows === 'low' ? 'low' : 'full']),
+    [tracedMap, shadows]
+  );
   // three.js keeps the map and the frustum it once made: drop them after a change of the settings
   useEffect(() => {
     const s = lightRef.current?.shadow;
@@ -385,7 +388,7 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     s.camera.updateProjectionMatrix();
     centerRef.current = null;
     requestShadowMapUpdate(2);
-  }, [shadows, rayTracing]);
+  }, [shadow, shadows, rayTracing]);
   useEffect(() => {
     paletteVersionRef.current = -1; // re-apply the palette after a mode switch
   }, [rayTracing]);
@@ -478,7 +481,7 @@ const PerformanceGovernor: React.FC<{
   const lastTime = useRef(performance.now());
   const lowStreak = useRef(0);
   const highStreak = useRef(0);
-  const { resolution } = useGraphics();
+  const { resolution, tracing } = useGraphics();
   const { min: minDpr, max: maxDpr } = dprLimits(rayTracing);
 
   useEffect(() => {
@@ -486,7 +489,7 @@ const PerformanceGovernor: React.FC<{
     setDpr(governedDpr.value);
     lowStreak.current = 0;
     highStreak.current = 0;
-  }, [rayTracing, resolution, setDpr]);
+  }, [rayTracing, resolution, tracing, setDpr]);
 
   useFrame(() => {
     frames.current += 1;
