@@ -37,6 +37,7 @@ import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
+import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { landJump, stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
@@ -1372,6 +1373,7 @@ const WalkthroughController: React.FC<{
       hideCockpit();
     }
 
+    clearCruise();
     // Entering a car: initialize live drift physics state from the car's current pose
     if (drivingCarId) {
       const car = objectsRef.current.find((o) => o.id === drivingCarId) ?? null;
@@ -1627,6 +1629,7 @@ const WalkthroughController: React.FC<{
           if (getPaintBayCarId() !== drivingCarIdRef.current) requestShift(-1);
         }
         else if (e.code === 'KeyL') toggleManualGearbox();
+        else if (e.code === CRUISE_KEY) toggleCruise();
         // In the paint shop digits pick a colour
         else if (e.code === 'Digit1' && getPaintBayCarId() !== drivingCarIdRef.current) toggleLocalPopups();
       }
@@ -1825,6 +1828,7 @@ const WalkthroughController: React.FC<{
         handbrake = Math.abs(v) > 0.6 ? 0 : 1;
         clutchKick = 0;
       }
+      throttle = stepCruise(driveState.current.vFwd, throttle, brakeRev > 0 || handbrake > 0, dt);
       // A tyre is off its rim: that wheel hardly grips
       const rimWheel = tireOffWheel(activeCarId);
       driveState.current.bareRim = rimSlot(rimWheel);

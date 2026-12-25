@@ -37,8 +37,8 @@ export interface Racer {
   braking: boolean;
   mood: Mood;
   since: number;
-  /** Side by side with the player since then, 0 = not yet, and their lowest speed meanwhile */
-  beside: number; base: number;
+  /** Side by side with the player since then, 0 = not yet */
+  beside: number;
   /** The player ahead of it along the road (m), the last time both were on the same one, and when */
   gap: number; metAt: number;
   calmUntil: number;
