@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 /**
  * What E does right now. Every HUD offers its action while it is on the screen; E runs the most important one and that
  * one shows "E" as its key. The digits and letters the actions had before still work, and are shown for the others.
- * Car doors, seats and the sofa are not offers: E falls back to them on foot, F is always theirs.
+ * Car doors and seats are not offers: those are always F, and only F.
  */
 export const INTERACT = {
   /** A question waiting for yes or no */
@@ -38,6 +38,7 @@ export const INTERACT = {
   sight: 25,
   ghost: 20,
   nap: 10,
+  sofa: 5,
 } as const;
 
 const offers = new Map<string, { priority: number; run: () => void }>();
@@ -67,12 +68,7 @@ export function useInteract(id: string, priority: number, run: (() => void) | nu
   return useSyncExternalStore(subscribe, () => winner === id);
 }
 
-/** E has something to do before car doors: those are left to F */
-export const useInteractTaken = (): boolean => useSyncExternalStore(subscribe, () => winner !== null);
-
-/** Runs what E stands for. False: nothing is on offer */
-export function runInteract(): boolean {
-  const offer = winner === null ? undefined : offers.get(winner);
-  offer?.run();
-  return offer !== undefined;
+/** Runs what E stands for, if anything is on offer */
+export function runInteract(): void {
+  if (winner !== null) offers.get(winner)?.run();
 }

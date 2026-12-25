@@ -562,7 +562,7 @@ export function App() {
         setTransformMode('rotate');
       } else if (e.key === 'Escape') {
         setSelectedId(null);
-      } else if ((e.key === 'e' || e.key === 'E') && selectedId) {
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && selectedId) {
         driveSelectedCarRef.current?.(selectedId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         if (isPlannerLocked(selectedId)) return;
@@ -2102,7 +2102,7 @@ export function App() {
             {workshopButton}
             {selectedCar && (
               <button type="button" className="btn-primary" onClick={() => handleDriveSelectedCar(selectedCar.id)} title="Wsiądź do zaznaczonego auta">
-                Wsiądź i jedź {!isMobile && <kbd>E</kbd>}
+                Wsiądź i jedź {!isMobile && <kbd>F</kbd>}
               </button>
             )}
           </div>

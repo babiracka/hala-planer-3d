@@ -1628,14 +1628,13 @@ const WalkthroughController: React.FC<{
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        // Hold a lift button. Else E does what the screen offers, and on foot opens a door / gets in / sits down; F always does the latter, and gets out
+        // Hold a lift button. Else E does what the screen offers, F opens a door, gets in and out and sits down
         if (pressAimedLiftButton('key') || isLocalKnockedDown()) return;
         if (e.code === 'KeyE') {
           // Or the letter ends up in a search field that has just opened
           e.preventDefault();
-          if (runInteract() || !onFoot) return;
-        }
-        interactRef.current();
+          runInteract();
+        } else interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && (drivingCarIdRef.current || rideRef.current)) {
@@ -1744,6 +1743,8 @@ const WalkthroughController: React.FC<{
       resetPoznanTravel();
       clearTeleport();
       onPointerLockChange(false);
+      // Or what we still stand beside would never be reported again
+      lastNearbyId.current = lastNearbySofaId.current = null;
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
