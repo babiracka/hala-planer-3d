@@ -112,7 +112,7 @@ export const drawDestination = (): number => DESTINATIONS.indexOf(pick(DESTINATI
 export const strapsFor = (items: number): number => Math.floor(items / 2);
 
 const CALL_OUT = 400;
-const PER_METRE = 0.45;
+const PER_METRE = 0.9;
 /** Each time a thing hits the road */
 const BRUISE = 0.35;
 const LEAST = 0.2;

@@ -33,9 +33,9 @@ export interface Order extends Offer {
 export interface OrderView { order: Order | null; /** Where to look, or the way to the fence */ x: number; z: number; metres: number; have: boolean; left: number }
 
 const KEY = 'planer_hali_zlecenie_v1';
-/** Better than what the fence pays for the car of the hour */
+/** Well above the price of the same car without an order. The car of the hour pays double, but comes without a hint where it is */
 const BASE = 1500;
-const FACTOR = 2.2;
+const FACTOR = 1.5;
 const OFFERS_MS = 5 * 60_000;
 /** How far away a car may be (m): never in sight yet, and one in a hurry closer */
 const NEAREST = 700;

@@ -38,7 +38,7 @@ export const BARN_REBUILT = 3000;
 export const GHOST_BEATEN = 1000;
 /** A customer of a courier run (src/courier) by the way to them, and what all of them in time add */
 export const COURIER_BONUS = 1000;
-export const courierPay = (metres: number): number => Math.round((300 + metres * 0.3) / 10) * 10;
+export const courierPay = (metres: number): number => Math.round((500 + metres * 0.8) / 10) * 10;
 /** Pushed a friend's car out of a ditch */
 export const PUSHED_OUT = 300;
 
@@ -58,6 +58,8 @@ export const eventPrize = (place: number, players: number): number =>
 export const billFine = (damage: number): number => Math.round(Math.max(100, Math.min(800, damage * 0.03)) / 10) * 10;
 
 const PER_METRE = 0.8;
+/** With nobody to beat it is worth as much as a timed lap */
+const PER_METRE_ALONE = 0.4;
 const PER_RIVAL = 600;
 const PLACE = [1, 0.6, 0.4, 0.25];
 const DRAG_M = 402;
@@ -70,6 +72,6 @@ export function racePrize(race: RaceState, peerId: string | null): { sum: number
   const loop = mode === 'circuit' ? [...points, points[0]] : points;
   const once = loop.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - loop[i].x, p.z - loop[i].z), 0);
   const metres = mode === 'drag' ? DRAG_M : once * (mode === 'circuit' ? laps : 1);
-  const pot = metres * (race.route.legs?.length ?? 1) * PER_METRE + (race.drivers.length - 1) * PER_RIVAL;
+  const pot = metres * (race.route.legs?.length ?? 1) * (race.drivers.length > 1 ? PER_METRE : PER_METRE_ALONE) + (race.drivers.length - 1) * PER_RIVAL;
   return { sum: Math.round((pot * (PLACE[place] ?? PLACE[3])) / 10) * 10, place: place + 1 };
 }
