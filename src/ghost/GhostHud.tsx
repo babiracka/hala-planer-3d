@@ -2,6 +2,8 @@ import { isDeadTrabant } from '../barn/trabant';
 import React, { useEffect, useRef, useState } from 'react';
 import { Flag, Ghost, RotateCcw, Send, X } from 'lucide-react';
 import { CATALOG, isKartKind, type SceneObject } from '../types';
+import { showCityNotice } from '../city/cityNotice';
+import { policeBlock } from '../police/jail';
 import { usePadHints } from '../utils/gamepad';
 import { INTERACT, useInteract } from '../utils/interact';
 import { detectMobileDevice, resetMobileDriveInput } from '../utils/mobileControls';
@@ -80,6 +82,8 @@ export const GhostHud: React.FC<Props> = ({ active, ready, cars, drivingCarId, n
   }, [going]);
 
   const drive = (carId: string) => {
+    const why = policeBlock();
+    if (why) return showCityNotice(why);
     setGhostView({ asked: false, going: carId, result: null });
     if (carId !== drivingCarId) onDrive(carId);
   };
