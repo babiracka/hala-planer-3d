@@ -1,4 +1,5 @@
 import { getExamView, isExaminer } from '../licence/exam';
+import { getPoliceView } from '../police/policeStore';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { isBarnNear } from '../barn/barnKey';
 import { isKukirinNear } from '../kukirin/key';
@@ -211,6 +212,15 @@ function keyFor(b: number, c: PadContext): string | null {
   if (!c.walkthrough) {
     if (b === MENU) c.enterWalkthrough();
     return null;
+  }
+  // What to say to the police; not A or B, somebody who has just stopped still holds them
+  if (getPoliceView().talk) {
+    switch (b) {
+      case UP: return 'Digit1';
+      case RIGHT: return 'Digit2';
+      case DOWN: return 'Digit3';
+      case LEFT: return 'Digit4';
+    }
   }
   if (isInRescue() || isInTheft() || isInInspection()) {
     switch (b) {

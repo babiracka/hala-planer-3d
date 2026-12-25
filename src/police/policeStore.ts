@@ -34,6 +34,8 @@ export interface PoliceView {
   licence: string;
   /** Paid in cash at the roadside: no prison */
   paid: boolean;
+  /** Stopped, and they still listen: what they say, two excuses, the fine, and a bribe with how likely they take it (0-1); null = not enough cash */
+  talk: { hello: string; excuses: string[]; fine: number; bribe: { price: number; chance: number } | null } | null;
   /** Cash taken away then (zł) */
   seized: number;
   card: RadarCard | null;
@@ -41,7 +43,7 @@ export interface PoliceView {
   flash: number;
 }
 
-const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, stare: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', paid: false, seized: 0, card: null, flash: 0 };
+const EMPTY: PoliceView = { stars: 0, seen: false, away: 0, stop: 0, stare: 0, limit: 0, speeding: false, pending: 0, ticket: null, papers: '', licence: '', paid: false, talk: null, seized: 0, card: null, flash: 0 };
 let view = EMPTY;
 const listeners = new Set<() => void>();
 

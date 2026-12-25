@@ -76,6 +76,18 @@
 .police-speed.over { color: #fca5a5; }
 .police-speed mark { margin-left: auto; padding: 3px 8px; border-radius: 6px; background: #facc15; color: #1c1917; font-size: 12px; font-weight: 700; }
 
+/* Stopped: what to say. Time runs out as in TALK_TIME (police.ts) */
+.police-talk { position: absolute; top: 30%; left: 50%; display: grid; gap: 8px; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 12px; background: rgba(15, 23, 42, 0.95); color: #e2e8f0; font-size: 14px; pointer-events: auto; transform: translateX(-50%); }
+/* The map would cover the answers */
+.viewport-wrap:has(.police-talk) .minimap { display: none; }
+.police-talk p { margin: 0; }
+.police-talk .police-meter b { animation: police-talk 15s linear forwards; }
+@keyframes police-talk { from { width: 100%; } to { width: 0; } }
+.police-talk button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: rgba(148, 163, 184, 0.18); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.police-talk button:hover:not(:disabled) { background: #2563eb; color: #fff; }
+.police-talk button:disabled { opacity: 0.5; cursor: default; }
+.police-talk button em { margin-left: auto; color: #fde68a; font-style: normal; font-weight: 600; white-space: nowrap; }
+
 .police-ranking { margin: 0; padding: 0; list-style: none; }
 .police-ranking li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
 .police-ranking li.me { background: rgba(250, 204, 21, 0.16); color: #fde68a; }
@@ -98,6 +110,7 @@
   .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: max(10px, env(safe-area-inset-left)); }
   .police-card, .police-bar.wanted ~ .police-card { top: calc(max(10px, env(safe-area-inset-top)) + 84px); left: 50%; width: 250px; padding: 10px 12px; transform: translateX(-50%); }
   .police-wanted { min-width: 140px; }
+  .police-talk { top: calc(max(10px, env(safe-area-inset-top)) + 60px); gap: 5px; padding: 10px 12px; font-size: 13px; }
   /* It stays for minutes: below the health bar, and only the reason */
   .police-bar:has(.police-lookout) { align-items: flex-start; }
   .police-lookout { width: 200px; margin-top: 28px; padding: 5px 8px; }

@@ -1,6 +1,6 @@
 import { cityHeightAt, isCityWater, isClosedCity } from '../city/cityWorld';
 import { flight } from '../city/level';
-import { JUMP_STAR } from '../economy/rewards';
+import { JUMP_STAR, starPrize } from '../economy/rewards';
 import { earn, isEconomyOn } from '../economy/wallet';
 import { isPoliceRacing } from '../police/police';
 import { getZoneView } from '../speedzone/zoneStore';
@@ -65,8 +65,7 @@ function end(jump: StuntJump, car: Car, name: string): void {
   let prize = 0;
   if (!why) {
     jumpRecords.add(jump.id, { name: 'Ty', kmh: metres, car: name, me: true });
-    // Each star pays once
-    if (isEconomyOn()) for (let s = starsOf(jump, before); s < stars; s++) prize += JUMP_STAR[s];
+    if (isEconomyOn()) prize = starPrize(JUMP_STAR, starsOf(jump, before), stars);
     if (prize) earn(prize, `Skok: ${jump.name}`);
   }
   resultUntil = clock + RESULT_TIME;
