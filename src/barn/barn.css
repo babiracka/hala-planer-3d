@@ -67,6 +67,7 @@
 .barn-clear article { padding-top: 0; }
 .barn-bar { position: relative; height: 26px; margin: 10px 0; overflow: hidden; border-radius: 8px; background: #0a101f; }
 .barn-bar span { position: absolute; top: 0; bottom: 0; background: #1f9d55; }
+.barn-bar .best { background: #86efac; }
 .barn-bar i { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
 .barn-bar.missed { outline: 2px solid #ef4444; }
 .barn-panel .barn-do { width: 100%; min-height: 56px; font-size: 17px; touch-action: manipulation; }

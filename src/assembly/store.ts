@@ -26,8 +26,10 @@ interface Bench {
   fitted: ReadonlySet<CarPart> | null;
   /** Bolts being turned: 1 = tightened, -1 = undone */
   job: (PartRef & { dir: 1 | -1 }) | null;
+  /** We are taking things off: no hints about what goes on next */
+  taking: boolean;
 }
-let bench: Bench = { wrench: false, held: null, carId: null, aim: null, fitted: null, job: null };
+let bench: Bench = { wrench: false, held: null, carId: null, aim: null, fitted: null, job: null, taking: false };
 const listeners = new Set<() => void>();
 export const getBench = (): Bench => bench;
 export function setBench(next: Partial<Bench>): void {

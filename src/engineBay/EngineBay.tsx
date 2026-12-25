@@ -25,6 +25,11 @@ export const EnginePartModel: React.FC<{ car: SceneObject; part: EnginePart }> =
   return <mesh geometry={BOX} material={materialOf(part)} scale={[w, h, l]} castShadow receiveShadow />;
 };
 
+/** Size of the part (m): x and z on the floor, y up */
+export function enginePartSize(car: SceneObject, part: EnginePart): THREE.Vector3 | null {
+  return partsOf(car).includes(part) ? new THREE.Vector3(LOOK[part][0], LOOK[part][1], LOOK[part][2]) : null;
+}
+
 /** The engine in the car. Goes into the car's group */
 export const EngineBay: React.FC<{ car: SceneObject; missing: ReadonlySet<EnginePart>; hoodOpen: boolean }> = ({ car, missing, hoodOpen }) => (
   <group position={engineAt(car.kind)} visible={hoodOpen}>

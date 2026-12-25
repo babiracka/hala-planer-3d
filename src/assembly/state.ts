@@ -78,9 +78,23 @@ export function whyNoDrive(car: SceneObject | null | undefined): string | null {
   return isOff(car, 'seatL') ? 'Nie ma na czym usiąść. Brakuje: fotel kierowcy' : null;
 }
 /** What is missing and what is loose, for the screen */
-export function workLeft(car: SceneObject): { off: string; loose: string } {
-  const loose = car.parts?.flatMap(([n, bolts]) => { const p = partAt(n); return bolts >= 0 && p ? [p] : []; }) ?? [];
-  return { off: names(offOf(car, () => true)), loose: names(loose) };
+export function workLeft(car: SceneObject, engineToo = true): { off: string; loose: string } {
+  const wanted = (p: CarPart): boolean => engineToo || !isEnginePart(p);
+  const loose = car.parts?.flatMap(([n, bolts]) => { const p = partAt(n); return bolts >= 0 && p && wanted(p) ? [p] : []; }) ?? [];
+  return { off: names(offOf(car, wanted)), loose: names(loose) };
+}
+
+/** The engine on its way: parts done up, of all it has, and null while nobody has touched it */
+export function engineProgress(car: SceneObject): { done: number; all: number } | null {
+  const all = partsOf(car);
+  const open = all.filter((p) => stateOf(car, p)).length;
+  return open ? { done: all.length - open, all: all.length } : null;
+}
+/** What to do next on an engine in pieces: a loose part first, then whatever can go on. `taking`: somebody is still taking it apart */
+export function nextPart(car: SceneObject, taking: boolean): EnginePart | null {
+  if (!car.parts || (taking && missingEngine(car).size < partsOf(car).length)) return null;
+  const open = partsOf(car).filter((p) => stateOf(car, p));
+  return open.find((p) => !isOff(car, p)) ?? open.find((p) => !whyNotFit(car, p)) ?? null;
 }
 
 /** The car with one part changed. The last bolt of a wreck's engine finishes that step of the rebuild */

@@ -7,7 +7,8 @@ import { CATALOG, type SceneObject } from '../types';
 import { localPlayerPose } from '../utils/playerPresence';
 import { holderOf } from './net';
 import { isEnginePart, PART_INFO, type CarPart } from './partList';
-import { boltsOf, isOff, stateOf, whyNotFit, whyNotTake, workParts } from './state';
+import { getBench } from './store';
+import { boltsOf, engineProgress, isOff, nextPart, stateOf, whyNotFit, whyNotTake, workParts } from './state';
 
 /** A part this near is picked up from the list, one farther away is brought for money */
 const NEAR = 12;
@@ -26,6 +27,7 @@ interface Props {
 /** Everything that comes off this car, in the order it goes on, with what can be done about each */
 export const PartsPanel: React.FC<Props> = ({ car, held, fitted, onTurn, onTake, onFit, onClose }) => {
   const panel = useModalPanel(onClose);
+  const next = nextPart(car, getBench().taking);
   const row = (part: CarPart): React.ReactNode => {
     const info = PART_INFO[part];
     const off = isOff(car, part);
@@ -49,8 +51,8 @@ export const PartsPanel: React.FC<Props> = ({ car, held, fitted, onTurn, onTake,
       );
     }
     return (
-      <li key={part} className={off ? 'off' : bolts < info.bolts ? 'loose' : ''}>
-        <span><b>{info.name}</b><small>{state}{why ? `. ${why}` : ''}</small></span>
+      <li key={part} className={`${off ? 'off' : bolts < info.bolts ? 'loose' : ''} ${part === next ? 'next' : ''}`}>
+        <span><b>{info.name}{part === next && <em>następne</em>}</b><small>{state}{why ? `. ${why}` : ''}</small></span>
         {act}
       </li>
     );
@@ -64,8 +66,10 @@ export const PartsPanel: React.FC<Props> = ({ car, held, fitted, onTurn, onTake,
           <h2>{CATALOG[car.kind].name}: części</h2>
           <button type="button" className="order-close" onClick={onClose} aria-label="Zamknij"><X size={20} /></button>
         </header>
-        {body.length > 0 && <><h3>Nadwozie</h3><ul>{body.map(row)}</ul></>}
-        {engine.length > 0 && <><h3>Silnik</h3><ul>{engine.map(row)}</ul></>}
+        {/* What is being worked on comes first */}
+        {(engineProgress(car) ? [engine, body] : [body, engine]).map((group) => group.length > 0 && (
+          <React.Fragment key={group[0]}><h3>{group === engine ? 'Silnik' : 'Nadwozie'}</h3><ul>{group.map(row)}</ul></React.Fragment>
+        ))}
       </div>
     </div>,
     document.body

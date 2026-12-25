@@ -56,6 +56,8 @@ interface DeformBuffers {
 
 /** Shown state of a part that has been unbolted, next to PartStatus */
 const UNBOLTED = 3;
+const HOOD = DAMAGE_PART_IDS.indexOf('hood');
+const HOOD_BIT = 1 << HOOD;
 
 const isSeatPiece = (piece: DamageSplitPiece): boolean => piece.paintIndex < 0 && !piece.behind && !!piece.material && !piece.material.transparent;
 /** Triangles inside and outside of the holes */
@@ -430,7 +432,8 @@ export class CarDamageRig {
       part.shown = want;
     }
     for (const { mesh, piece } of this.pieceMeshes) {
-      if (piece.behind) mesh.visible = piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
+      // With the bonnet unbolted the engine stands there instead of the plain block
+      if (piece.behind) mesh.visible = !(this.removed & HOOD_BIT && piece.behind.includes(HOOD)) && piece.behind.some((i) => state.status[i] !== PartStatus.Attached);
     }
     if (state.dentCount === 0) this.releaseDeform();
     else if (dentsDue) this.applyDents(state, true);

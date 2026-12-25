@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getCarDamageRig, type CarDamageRig } from '../components/objects/carDamageRig';
+import { getCarDamageRig } from '../components/objects/carDamageRig';
 import { EnginePartModel } from '../engineBay/EngineBay';
 import { CATALOG, type SceneObject } from '../types';
 import { isOnSite } from '../city/bounds';
@@ -12,9 +12,11 @@ import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { getWheelRig } from '../utils/wheelRig';
 import { anchorOf, PANELS, seatHole } from './anchors';
+import { bodyPartObject, drawnBox } from './bodyParts';
+import { Fitting } from './Fitting';
 import { holderOf } from './net';
 import { BODY_PARTS, isEnginePart, partAt, type CarPart } from './partList';
-import { canBeTakenApart, isOff, whyNotTake, workParts } from './state';
+import { canBeTakenApart, isOff, nextPart, stateOf, whyNotTake, workParts } from './state';
 import { getBench, samePart, setBench, type PartRef } from './store';
 
 const AIM_MS = 100;
@@ -57,75 +59,6 @@ function drawTaken(car: SceneObject, group: THREE.Object3D, taken: Taken, wheels
     w.pivot.visible = on;
     requestShadowMapUpdate(2);
   }
-}
-
-/** Copies of what is drawn under `root`, in its space */
-function copyMeshes(root: THREE.Object3D): THREE.Mesh[] {
-  root.updateWorldMatrix(true, true);
-  const back = root.matrixWorld.clone().invert();
-  const out: THREE.Mesh[] = [];
-  root.traverseVisible((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const copy = new THREE.Mesh(m.geometry, m.material);
-    copy.matrixAutoUpdate = false;
-    copy.matrix.multiplyMatrices(back, m.matrixWorld);
-    out.push(copy);
-  });
-  return out;
-}
-const CUSHION = new THREE.MeshStandardMaterial({ color: '#2a2c31', roughness: 0.9 });
-const plainSeat = (): THREE.Mesh[] => [
-  new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.5), CUSHION),
-  new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.13).rotateX(-0.2).translate(0, 0.33, -0.27), CUSHION),
-];
-
-/** Turned as it lies on the floor, middle at the origin. Null: the car has not loaded yet */
-function bodyPartObject(car: SceneObject, part: CarPart, group: THREE.Object3D, rig: CarDamageRig | null): THREE.Group | null {
-  let meshes: THREE.Mesh[] = [];
-  const turned = new THREE.Group();
-  const wheel = BODY_PARTS.indexOf(part as (typeof BODY_PARTS)[number]);
-  if (wheel < 4) {
-    const w = getWheelRig(group)?.wheels[wheel];
-    if (!w) return null;
-    // The pivot is hidden: from inside it nothing is
-    meshes = copyMeshes(w.static);
-    turned.rotation.z = Math.PI / 2;
-  } else if (part === 'seatL' || part === 'seatR') {
-    if (!rig) return null;
-    meshes = rig.seatMeshes(seatHole(car.kind, part));
-    if (!meshes.length) meshes = plainSeat();
-  } else {
-    if (!rig) return null;
-    meshes = (PANELS[part] ?? []).flatMap((i) => rig.partMeshes(i));
-    if (!meshes.length) return null;
-    if (part === 'doorL' || part === 'doorR') turned.rotation.z = Math.PI / 2;
-  }
-  const inner = new THREE.Group();
-  inner.add(...meshes);
-  for (const m of meshes) m.raycast = () => {};
-  // Meshes share the vertices of the whole car: only those of their own triangles count
-  const middle = drawnBox(inner).getCenter(new THREE.Vector3());
-  inner.position.copy(middle).negate();
-  turned.add(inner);
-  const out = new THREE.Group();
-  out.add(turned);
-  return out;
-}
-
-const _p = new THREE.Vector3();
-function drawnBox(root: THREE.Object3D): THREE.Box3 {
-  const box = new THREE.Box3();
-  root.updateWorldMatrix(true, true);
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    const pos = m.isMesh && m.geometry.getAttribute('position');
-    if (!pos) return;
-    const index = m.geometry.index;
-    const count = index ? index.count : pos.count;
-    for (let i = 0; i < count; i++) box.expandByPoint(_p.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(m.matrixWorld));
-  });
-  return box;
 }
 
 const FALL_S = 0.45;
@@ -219,6 +152,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
   const drawn = useRef(new Map<string, { car: SceneObject; taken: Taken }>());
   const aimAt = useRef(0);
   const marker = useRef<THREE.Mesh>(null);
+  const arrow = useRef<THREE.Mesh>(null);
   const aimPoint = useMemo(() => new THREE.Vector3(), []);
 
   useFrame(({ camera, clock }) => {
@@ -245,11 +179,18 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
       else look(camera);
     }
     const m = marker.current!;
-    m.visible = getBench().aim !== null && (bench.wrench || bench.held !== null);
+    m.visible = getBench().aim !== null && bench.wrench && !bench.held && !bench.job;
     if (m.visible) {
       m.position.copy(aimPoint);
       m.scale.setScalar(1 + Math.sin(clock.elapsedTime * 6) * 0.2);
     }
+    // Over the part that goes on next, if it lies around
+    const car = bench.wrench && !bench.held && !bench.job && bench.carId ? apart.get(bench.carId)?.car : undefined;
+    const next = car && nextPart(car, bench.taking);
+    const lies = next && !holderOf(car.id, next) ? stateOf(car, next) : undefined;
+    const a = arrow.current!;
+    a.visible = lies?.[1] === -1;
+    if (a.visible) a.position.set(lies![2], getGroundY(lies![2], lies![3]) + 0.75 + Math.sin(clock.elapsedTime * 4) * 0.06, lies![3]);
   });
 
   const look = (camera: THREE.Camera): void => {
@@ -285,8 +226,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
     if (job) {
       aim = { carId: job.carId, part: job.part, floor: false };
       if (near?.id === job.carId) aimPoint.copy(pointOf(near, job.part));
-    }
-    else if (held) {
+    } else if (held) {
       // Near its place is enough, wherever one looks
       if (near && pointOf(near, held.part).distanceTo(camera.position) < REACH) {
         aim = { ...held, floor: false };
@@ -294,6 +234,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
       }
     } else {
       let off = CONE;
+      const next = near && nextPart(near, getBench().taking);
       const offer = (at: THREE.Vector3, reach: number, worse: number, ref: PartRef & { floor: boolean }): void => {
         const a = offAim(camera, at, reach) + worse;
         if (a >= off) return;
@@ -305,7 +246,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
         for (const [n, bolts, x, z] of car.parts!) {
           const part = partAt(n);
           if (bolts !== -1 || !part || Math.abs(x - camera.position.x) > 4 || Math.abs(z - camera.position.z) > 4 || holderOf(car.id, part)) continue;
-          offer(local.set(x, getGroundY(x, z) + 0.15, z), REACH_FLOOR, 0, { carId: car.id, part, floor: true });
+          offer(local.set(x, getGroundY(x, z) + 0.15, z), REACH_FLOOR, car === near && part === next ? -0.12 : 0, { carId: car.id, part, floor: true });
         }
       }
       if (near && wrench && fitted) {
@@ -327,6 +268,11 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
         const part = partAt(n);
         return bolts === -1 && part ? [<LoosePart key={`${car.id}${n}`} car={car} part={part} x={x} z={z} cars={carGroupRefs} />] : [];
       }))}
+      <Fitting objects={objects} cars={carGroupRefs} />
+      <mesh ref={arrow} visible={false} rotation-x={Math.PI} renderOrder={20} raycast={() => {}}>
+        <coneGeometry args={[0.07, 0.18, 4]} />
+        <meshBasicMaterial color="#22c55e" depthTest={false} transparent toneMapped={false} />
+      </mesh>
       <mesh ref={marker} visible={false} renderOrder={20} raycast={() => {}}>
         <sphereGeometry args={[0.028, 12, 8]} />
         <meshBasicMaterial color="#fb923c" depthTest={false} transparent toneMapped={false} />

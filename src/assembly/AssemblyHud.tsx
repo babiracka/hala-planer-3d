@@ -16,7 +16,8 @@ import { PANELS } from './anchors';
 import { onPartChange, tellHeld, tellPart } from './net';
 import { PART_INFO, partAt, type CarPart } from './partList';
 import { PartsPanel } from './PartsPanel';
-import { boltsOf, isOff, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
+import { playClank, playDone, playRatchet, playSlip, playTorque } from './sound';
+import { boltsOf, engineProgress, isOff, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
 import { getBench, noteDriven, samePart, setBench, useBench } from './store';
 import './assembly.css';
 
@@ -49,6 +50,8 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   const { wrench, held, aim, job } = bench;
   const [list, setList] = useState(false);
   const bar = useRef<AimBarHandle>(null);
+  /** Two bolts at once: said under the bar until the next one */
+  const [perfect, setPerfect] = useState(false);
   const live = useRef(props);
   live.current = props;
 
@@ -68,7 +71,8 @@ export const AssemblyHud: React.FC<Props> = (props) => {
       const status = getCarDamage(carId, before.kind).status.map((s, i) => (panels.includes(i) ? PartStatus.Attached : s));
       setCarDamageStatus(carId, before.kind, status);
     }
-    if (isWreck(before) && after.barn?.step === ENGINE_IN) showCityNotice('Silnik złożony! Maska wraca na miejsce');
+    if (isWreck(before) && after.barn?.step === ENGINE_IN) { showCityNotice('Silnik złożony! Maska wraca na miejsce'); playDone(); }
+    else if (engineProgress(before) && !engineProgress(after)) { showCityNotice(isOff(after, 'hood') ? 'Silnik złożony! Jeszcze maska i można odpalać' : 'Silnik złożony!'); playDone(); }
     return after;
   }, [editObjects]);
   const change = useCallback((carId: string, part: CarPart, bolts: number, x = 0, z = 0): void => {
@@ -88,10 +92,11 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     change(had.carId, had.part, -1, x + (fx / flat) * 0.9, z + (fz / flat) * 0.9);
     setBench({ held: null });
     tellHeld(null, true);
+    playClank();
   }, [change]);
   const take = useCallback((carId: string, part: CarPart): void => {
     drop();
-    setBench({ held: { carId, part }, job: null });
+    setBench({ held: { carId, part }, job: null, taking: false });
     tellHeld({ carId, part }, true);
   }, [drop]);
   const fit = (): void => {
@@ -101,26 +106,35 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     change(car.id, held.part, 0);
     setBench({ held: null, job: { ...held, dir: 1 } });
     tellHeld(null, true);
+    playClank();
+    setPerfect(false);
   };
   const turn = (part: CarPart, dir: 1 | -1): void => {
     if (!car) return;
     const why = dir < 0 ? whyNotTake(car, part) : null;
     if (why) return showCityNotice(why);
     drop();
+    setPerfect(false);
     setBench({ job: { carId: car.id, part, dir } });
   };
   /** One bolt of the job */
   const bolt = (): void => {
     if (!job || !car || car.id !== job.carId) return;
-    if (job.dir > 0 && !bar.current?.hit()) return;
-    const bolts = boltsOf(car, job.part) + job.dir;
+    const all = PART_INFO[job.part].bolts;
+    const hit = job.dir > 0 ? bar.current?.hit() ?? 0 : 1;
+    if (!hit) { setPerfect(false); return playSlip(); }
+    const bolts = Math.min(all, boltsOf(car, job.part) + job.dir * hit);
+    setPerfect(hit === 2);
+    if (job.dir > 0 && bolts === all) playTorque(); else playRatchet(bolts / all);
     if (bolts > 0) {
       change(car.id, job.part, bolts);
-      if (bolts >= PART_INFO[job.part].bolts) setBench({ job: null });
+      if (bolts >= all) setBench({ job: null });
       return;
     }
     change(car.id, job.part, -1, localPlayerPose.x, localPlayerPose.z);
     take(car.id, job.part);
+    setBench({ taking: true });
+    playClank();
   };
 
   // Put down by leaving, or taken over by somebody else
@@ -206,25 +220,34 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   }, [active]);
 
   if (!active) return null;
-  const left = car?.parts && wrench ? workLeft(car) : null;
+  const left = car?.parts && wrench ? workLeft(car, false) : null;
+  const engine = car && wrench ? engineProgress(car) : null;
+  const next = engine && car && !held && !job ? nextPart(car, bench.taking) : null;
   const click = (run: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); run(); };
   if (!act && !wrench && !car) return null;
   return (
     <>
       <div className="asm">
-        {left && (left.off || left.loose) && (
-          <p className="asm-left" role="status">
-            {left.off && <span><b>Brakuje:</b> {left.off}</span>}
-            {left.loose && <span className="loose"><b>Luźne:</b> {left.loose}</span>}
-          </p>
+        {/* With the hands full only what is needed: the part is in the middle of the screen */}
+        {!job && !held && (engine || left?.off || left?.loose) && (
+          <div className="asm-left" role="status">
+            {engine && (
+              <>
+                <span><b>Silnik {engine.done}/{engine.all}</b>{next && ` Następne: ${PART_INFO[next].name}${isOff(car!, next) ? '' : ' (luźne śruby)'}`}</span>
+                <i><u style={{ width: `${(engine.done / engine.all) * 100}%` }} /></i>
+              </>
+            )}
+            {left?.off && <span><b>Brakuje:</b> {left.off}</span>}
+            {left?.loose && <span className="loose"><b>Luźne:</b> {left.loose}</span>}
+          </div>
         )}
         {why && <p className="asm-why" role="status">{why}</p>}
         {job && car && (
           <div className="asm-job">
-            {job.dir > 0 ? <AimBar key={job.part} ref={bar} /> : (
+            {job.dir > 0 ? <AimBar key={job.part} ref={bar} best /> : (
               <div className="barn-bar"><span style={{ left: 0, width: `${(1 - boltsOf(car, job.part) / PART_INFO[job.part].bolts) * 100}%` }} /></div>
             )}
-            <small>{job.dir > 0 ? `Naciśnij, gdy wskaźnik jest na zielonym. Śruby ${boltsOf(car, job.part)}/${PART_INFO[job.part].bolts}` : `Naciskaj, aż puszczą wszystkie śruby. Zostało ${boltsOf(car, job.part)}`}</small>
+            <small>{job.dir > 0 ? `${perfect ? 'Idealnie, dwie śruby naraz!' : 'Traf w zielone. Sam środek dokręca dwie śruby.'} Śruby ${boltsOf(car, job.part)}/${PART_INFO[job.part].bolts}` : `Naciskaj, aż puszczą wszystkie śruby. Zostało ${boltsOf(car, job.part)}`}</small>
           </div>
         )}
         <div className="asm-row">
