@@ -101,6 +101,7 @@ import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
+import { ExamYard } from '../licence/ExamYard';
 import { isInInspection, noteInspectedCar } from '../qte/inspection';
 import { OilStains } from './objects/OilStains';
 import { crackSump, LEAK_NOTICE } from '../utils/oil';
@@ -2073,7 +2074,7 @@ const WalkthroughController: React.FC<{
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
         noteCatOf(activeCarId);
-        noteInspectedCar(car, ds.x, ds.z, Math.hypot(ds.vx, ds.vz));
+        noteInspectedCar(car, ds.x, ds.z, ds.rotY, spec, Math.hypot(ds.vx, ds.vz));
         // The app forgot it when we got in: without this the car we get out of would not count as nearby
         lastNearbyId.current = null;
         const stuck = stepStuckCar(
@@ -3005,6 +3006,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
+      <ExamYard />
       <ParkedCars objects={objects} />
       <Transit />
       <TrafficSignals />

@@ -13,7 +13,7 @@ import { signals } from '../traffic/signals';
 import { cars, takeTrafficCar, trafficClock, type OwnCar, type TrafficView } from '../traffic/trafficSim';
 import type { SceneObject } from '../types';
 import { leaksOil, PAPERS, papersOf, setPapers } from '../utils/carDamage';
-import { examFault, examSpeed, isInExam } from '../licence/exam';
+import { EXAM_LIMIT, examFault, examSpeed, isInExam } from '../licence/exam';
 import { addPoints, isLicenceTaken } from '../licence/licence';
 import { isHot } from '../dealer/past';
 import { faultsOf } from '../qte/faults';
@@ -395,7 +395,9 @@ function watch(dt: number): void {
   const ours = lanes.find((l) => l.ux * fx + l.uz * fz > 0.5) ?? lanes[0];
   limit = ours?.limit ?? 0;
   const kmh = me.v * 3.6;
-  setPoliceView({ limit: racing ? 0 : limit, speeding: limit > 0 && kmh > limit + TOLERANCE });
+  // The examiner minds the speed off the streets as well
+  const minded = limit || (isInExam() && me.driving ? EXAM_LIMIT : 0);
+  setPoliceView({ limit: racing ? 0 : minded, speeding: minded > 0 && kmh > minded + TOLERANCE });
 
   // In the middle of a lane, against it, and no lane of our own anywhere near
   const [vx, vz] = [me.vx / Math.max(me.v, 0.1), me.vz / Math.max(me.v, 0.1)];
@@ -403,7 +405,7 @@ function watch(dt: number): void {
     && !lanes.some((l) => l.d < 2.5 && l.ux * vx + l.uz * vz > 0.5);
   wrongFor = against ? wrongFor + dt : 0;
 
-  examSpeed(limit ? kmh - limit : 0, dt);
+  examSpeed(minded ? kmh - minded : 0, dt);
   if (wrongFor > 3.5) examFault('wrongWay');
 
   const w = witness();

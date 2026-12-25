@@ -10,7 +10,7 @@
 .exam-card {
   top: 236px;
   left: 14px;
-  z-index: 43;
+  z-index: 47;
   display: grid;
   gap: 6px;
   width: 270px;
@@ -24,6 +24,7 @@
 .exam-card > .exam-braking { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: #b91c1c; color: #fff; font-size: 14px; font-weight: 800; }
 
 .exam-card > .exam-line { color: #fde68a; font-size: 14px; font-weight: 600; }
+.exam-card > .exam-task { color: #f8fafc; font-size: 14px; font-weight: 700; }
 .exam-sheet .exam-line { font-style: italic; }
 
 .exam-faults { margin: 0; padding: 0; list-style: none; }
