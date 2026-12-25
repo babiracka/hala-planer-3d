@@ -1468,7 +1468,13 @@ export function App() {
       resumeRoomSessionRef.current = null;
       if (!session) return;
       const nickname = session.nickname || 'Gracz';
-      if (session.role === 'host') {
+      if (session.hall === 'copy') {
+        // The server may be back by now. If not, this ends on the copy again
+        manager.joinRoom(session.roomCode, nickname);
+        if (!mpConnectingRef.current) return;
+        awaitingRoomLayoutRef.current = true;
+        startJoinTimeout();
+      } else if (session.role === 'host') {
         // The hall the room last saw, not whatever was saved locally
         const snapshot = loadRoomLayoutSnapshot(session.roomCode);
         const restored = snapshot ? sanitizeLayoutPayload(snapshot) : null;

@@ -108,7 +108,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
     hallMode === 'server'
       ? 'Stała hala: zapisuje się sama'
       : hallMode === 'copy'
-        ? `Stała hala ${roomCode ?? ''} jest niedostępna. Gracie na kopii, zmiany nie zostaną`
+        ? `Stała hala ${roomCode ?? ''} jest niedostępna. Gracie na kopii, zmiany nie zostaną. Odśwież grę, żeby spróbować wrócić`
         : hallMode === 'unsaved'
           ? viaServer ? 'Ta hala się nie zapisze' : 'Serwer nie odpowiada, ta hala się nie zapisze'
           : null;
