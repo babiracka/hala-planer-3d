@@ -100,6 +100,7 @@
   .moving-quit { width: 40px; height: 40px; }
 }
 @media (max-height: 520px) {
+  .moving-pack footer { position: sticky; bottom: -10px; margin-inline: -14px; padding: 6px 14px 10px; background: var(--panel-solid); }
   .moving-pack { width: min(620px, calc(100vw - 24px)); padding: 10px 14px; }
   .moving-items { grid-template-columns: 1fr 1fr; }
 }

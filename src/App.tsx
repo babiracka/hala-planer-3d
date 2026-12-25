@@ -1014,9 +1014,6 @@ export function App() {
     }
     setDrivingCarId(null);
     mpManagerRef.current?.claimCar(null);
-    if (detectMobileDevice()) {
-      setMpOpen(true);
-    }
   }, [showToast]);
 
   drivingCarIdRef.current = drivingCarId;
