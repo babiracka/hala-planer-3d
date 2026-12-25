@@ -17,7 +17,7 @@ function drawUnknown(ctx: CanvasRenderingContext2D, x: number, y: number, r: num
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
-  ctx.font = `800 ${Math.round(r * 1.4)}px system-ui, sans-serif`;
+  ctx.font = `800 ${Math.round(r * 1.4)}px Barlow, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffffff';

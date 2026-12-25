@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, ArrowUpDown, Car, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, Car, CheckCircle2 } from 'lucide-react';
 import { HALL, LIFT_SPECS, SceneObject } from '../../types';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { useLiftHeight } from '../../utils/liftMotion';
@@ -37,17 +37,12 @@ export const LiftStatusCard: React.FC<LiftStatusCardProps> = React.memo(
       <section className={`panel-card ${isCeilingWarning ? 'card-danger' : ''}`}>
         <div className="card-header">
           <div className="card-title">
-            <ArrowUpDown size={15} />
             <span>{lift?.label ?? 'Podnośnik Ravaglioli KPS32'}</span>
           </div>
           <span className="pill-value">{liftHeight.toFixed(2)} m</span>
         </div>
 
-        <div className="lift-specs-line">
-          Szer. 3,15 m • Prześwit 2,50 m • Kolumny 2,65 m • Dolna rama
-          <br />
-          Sterowanie: przytrzymaj przycisk na skrzynce przy kolumnie podnośnika.
-        </div>
+        <p className="lift-specs-line">Podnosisz i opuszczasz skrzynką przy kolumnie.</p>
 
         {carOnLift ? (
           <div className={`clearance-box ${isCeilingWarning ? 'danger' : 'safe'}`}>
@@ -58,20 +53,20 @@ export const LiftStatusCard: React.FC<LiftStatusCardProps> = React.memo(
               {isCeilingWarning ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
               <span>
                 {distToCeiling <= 0
-                  ? `KOLIZJA Z SUFITEM (${distCm} cm)!`
-                  : `Dystans dachu do sufitu 3,70 m: ${distCm} cm`}
+                  ? `Auto wchodzi w sufit (${distCm} cm)`
+                  : `Do sufitu zostało ${distCm} cm`}
               </span>
             </div>
             {isCeilingWarning && (
               <div className="clearance-hint">
-                Przekroczono bezpieczny zapas 20 cm! Maksymalna bezpieczna wysokość dla tego auta:{' '}
+                Zostaw co najmniej 20 cm. To auto podniesiesz najwyżej na{' '}
                 {Math.max(0, HALL.HEIGHT - carHeight - LIFT_SPECS.SAFE_CEILING_MARGIN).toFixed(2)} m.
               </div>
             )}
           </div>
         ) : (
           <div className="clearance-empty">
-            <span>Brak auta między kolumnami podnośnika.</span>
+            <span>Podnośnik jest pusty.</span>
             {placeButton}
           </div>
         )}

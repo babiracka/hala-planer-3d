@@ -68,7 +68,7 @@ export const PoznanHUD: React.FC<{
                 <Flag size={16} className="track-timer-icon-amber" />
                 <span className="track-timer-armed-text">
                   <strong>{track}</strong>
-                  {driving ? ' • Pomiar ruszy na linii startu' : ''}
+                  {driving ? '. Pomiar ruszy na linii startu' : ''}
                 </span>
               </>
             ) : (

@@ -1,25 +1,9 @@
 import { isDeadTrabant } from '../../barn/trabant';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  AlertTriangle,
-  Box,
-  Camera,
-  Car,
-  DoorClosed,
-  DoorOpen,
-  Flame,
-  Gauge,
-  LogOut,
-  MousePointerClick,
-  Scissors,
-  Tv,
-  Utensils,
-  Wrench,
-} from 'lucide-react';
+import { Camera, CircleHelp, DoorClosed, DoorOpen, Scissors, Volume2, VolumeX, Wrench } from 'lucide-react';
 import { getTheftView, startCut, subscribeTheft } from '../../qte/catTheft';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
 import { TireOffCard } from './TireOffCard';
-import { hasPopups } from '../../utils/carLights';
 import { SceneObject } from '../../types';
 import { DrivingCameraView } from '../../utils/driftPhysics';
 import {
@@ -28,9 +12,13 @@ import {
   subscribeDrivingTelemetry,
 } from '../../utils/renderControl';
 import { SURFACE_PARAMS } from '../../utils/surfaces';
-import { CarAudioControls } from './CarAudioControls';
+import { resumeAudio } from '../../utils/audioContext';
+import { setCarAudioSettings } from '../../utils/carAudioSettings';
+import { useIsMobile } from '../../utils/mobileControls';
+import { isUiModalOpen } from '../../utils/uiModal';
+import { useCarAudio, useCarAudioKey } from './carAudio';
+import { ControlsHelp } from './ControlsHelp';
 import { GearBadge, GearboxToggle } from './GearboxControls';
-import { useManualGearbox } from '../../utils/gearboxSettings';
 import { INTERACT, useInteract, useInteractTaken } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
 import { CruiseTag } from './CruiseControls';
@@ -39,6 +27,8 @@ import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
 
 interface WalkthroughHUDProps {
+  /** The way into the workshop, when a car stands on the lift nearby */
+  workshopButton?: React.ReactNode;
   locked: boolean;
   gateOpen: boolean;
   onToggleGate: () => void;
@@ -66,33 +56,17 @@ interface WalkthroughHUDProps {
   onCloseDoor: (carId: string) => void;
   onEnterCar: (carId: string) => void;
   onExitCar: () => void;
-  onExitWalkthrough: () => void;
 }
 
-const PadDrivingHint: React.FC<{ manual: boolean; popups: boolean }> = ({ manual, popups }) => (
-  <span>
-    <kbd>RT</kbd> gaz • <kbd>LT</kbd> hamulec • <kbd>L</kbd> skręt • <kbd>A</kbd> ręczny (drift) • <kbd>B</kbd> kopnięcie
-    sprzęgła •{' '}
-    {manual && (
-      <>
-        <kbd>RB</kbd>
-        <kbd>LB</kbd> bieg w górę / w dół •{' '}
-      </>
-    )}
-    <kbd>R</kbd> rozglądanie • <kbd>X</kbd> kamera (trzymaj – oddal) • trzymaj <kbd>Menu</kbd> – tempomat • <kbd>✚↑</kbd> brama • <kbd>✚↓</kbd> paliwo
-    {popups && <> • <kbd>✚→</kbd> lampy</>}
-  </span>
-);
-
-const PadWalkingHint: React.FC = () => (
-  <span>
-    <kbd>L</kbd> chodzenie (wciśnij – bieg) • <kbd>R</kbd> rozglądanie • <kbd>A</kbd> skok • <kbd>B</kbd> kucanie • trzymaj{' '}
-    <kbd>LB</kbd> – gesty • <kbd>Y</kbd> drzwi, wsiadanie, podnośnik • <kbd>✚↑</kbd> brama
-  </span>
-);
+/** After a click the keyboard belongs to the driving again, not to the button */
+const once = (action: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
+  e.currentTarget.blur();
+  action();
+};
 
 export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   locked,
+  workshopButton,
   gateOpen,
   onToggleGate,
   drivingCameraView,
@@ -116,7 +90,6 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   onCloseDoor,
   onEnterCar,
   onExitCar,
-  onExitWalkthrough,
 }) => {
   // Subscribe locally to 60 FPS driving telemetry so App, Scene, TopBar & Sidebar NEVER re-render while driving!
   const [drivingTelemetry, setDrivingTelemetry] = useState<DrivingTelemetryData>(
@@ -142,7 +115,6 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   }, [sittingSofa, onEatKebab]);
 
   const liftAim = useLiftAim();
-  const manualGearbox = useManualGearbox();
   const padHints = usePadHints();
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
   const taken = useInteractTaken();
@@ -152,347 +124,191 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   useInteract('wheel', INTERACT.seat, ridingCar && wheelFree ? onTakeWheel : null);
   useInteract('kebab', INTERACT.seat, sittingSofa && onEatKebab ? onEatKebab : null);
 
+  const isMobile = useIsMobile();
+  const audio = useCarAudio();
+  useCarAudioKey();
+  const [helpOpen, setHelpOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.code !== 'Slash' && e.code !== 'F1') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      e.preventDefault();
+      setHelpOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const isBrokenTrabant = isDeadTrabant(drivingCar);
+  const camKey = padHints ? 'X' : 'C';
+  const chase = drivingCameraView === 'chase';
+
+  const cameraButton = (inside: string) => (
+    <button type="button" onClick={once(onToggleDrivingCamera)} title={`Kamera: ${chase ? 'zza auta' : inside}`} aria-label="Kamera">
+      <Camera size={18} />
+      <kbd>{camKey}</kbd>
+    </button>
+  );
+  const soundButton = (
+    <button
+      type="button"
+      onClick={once(() => { resumeAudio(); setCarAudioSettings({ enabled: !audio.enabled }); })}
+      title={audio.enabled ? 'Wycisz auta' : 'Włącz dźwięk aut'}
+      aria-label="Dźwięk aut"
+      aria-pressed={audio.enabled}
+    >
+      {audio.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+      {!padHints && <kbd>O</kbd>}
+    </button>
+  );
+  const helpButton = (
+    <button type="button" onClick={once(() => setHelpOpen(true))} title="Sterowanie" aria-label="Sterowanie">
+      <CircleHelp size={18} />
+      {!padHints && <kbd>?</kbd>}
+    </button>
+  );
+  const exitButton = (text: string, onExit: () => void) => (
+    <button type="button" className="btn-secondary" onClick={once(onExit)}>
+      {text} <kbd>{outKey}</kbd>
+    </button>
+  );
+  const t = drivingTelemetry;
 
   return (
     <>
       {(locked || liftAim || padHints) && !drivingCar && !ridingCar && <div className="walkthrough-crosshair" />}
+      {helpOpen && <ControlsHelp onClose={() => setHelpOpen(false)} />}
 
       {isBrokenTrabant && (
         <div className="trabant-broken-banner" role="alert">
-          <Wrench size={24} className="trabant-broken-icon" />
+          <Wrench size={24} />
           <span>Julek zrób trabanta</span>
         </div>
       )}
 
-      {/* === LIVE DRIFT COMBO OVERLAY === */}
-      {drivingCar && !isBrokenTrabant && (drivingTelemetry.isDrifting || drivingTelemetry.driftScore > 0) && (
-        <div className={`drift-live-banner ${drivingTelemetry.isDrifting ? 'active' : 'fading'}`}>
-          <div className="drift-live-angle">
-            <Flame size={20} className="drift-flame-icon" />
-            <span>DRIFT</span>
-            <strong>{drivingTelemetry.slipAngleDeg}°</strong>
-          </div>
-          {drivingTelemetry.driftScore > 0 && (
-            <div className="drift-live-score">
-              +{drivingTelemetry.driftScore.toLocaleString('pl-PL')} pkt
-            </div>
-          )}
+      {/* The drift being driven right now */}
+      {drivingCar && !isBrokenTrabant && (t.isDrifting || t.driftScore > 0) && (
+        <div className={`drift-live ${t.isDrifting ? '' : 'fading'}`}>
+          <strong>{t.slipAngleDeg}°</strong>
+          {t.driftScore > 0 && <span>+{t.driftScore.toLocaleString('pl-PL')} pkt</span>}
         </div>
       )}
 
       {drivingCar && (
         <TireOffCard keyLabel={padHints ? '✚↓' : 'X'}>
-          <FuelPromptCard fuel={drivingTelemetry.fuel} keyLabel={padHints ? '✚↓' : 'X'} />
+          <FuelPromptCard fuel={t.fuel} keyLabel={padHints ? '✚↓' : 'X'} />
         </TireOffCard>
       )}
 
       <div className="walkthrough-hud">
-        {/* === DRIVING MODE HUD === */}
+        {workshopButton}
         {drivingCar ? (
           isBrokenTrabant ? (
-            <div className="driving-hud trabant-hud">
-              <button
-                className="btn-exit-car"
-                onClick={onExitCar}
-                title="Wysiądź z auta (skrót: F)"
-              >
-                <LogOut size={14} />
-                <span>Wysiądź z auta [{outKey}]</span>
-              </button>
-              <CarAudioControls />
-              <button className="btn-secondary small" onClick={onExitWalkthrough}>
-                <Box size={13} />
-                <span>Wróć do 3D</span>
-              </button>
+            <div className="dash">
+              <div className="dash-car"><strong>{drivingCar.label}</strong></div>
+              <div className="dash-buttons">{soundButton}{helpButton}</div>
+              {exitButton('Wysiądź', onExitCar)}
             </div>
           ) : (
-            <div className={`driving-hud ${drivingTelemetry.isDrifting ? 'drifting' : ''}`}>
-              <div className="driving-top-row">
-                <div className="driving-car-title">
-                  <Car size={16} />
-                  <span>W aucie: <strong>{drivingCar.label}</strong></span>
-                  <span className={`drivetrain-tag dt-${drivingTelemetry.drivetrain.toLowerCase()}`}>
-                    {drivingTelemetry.drivetrain}
-                  </span>
-                </div>
-
-                <div className="drive-telemetry">
-                  <GearBadge car={drivingCar} telemetry={drivingTelemetry} />
-                  <span className="drive-speed-pill">
-                    <Gauge size={14} />
-                    <strong>{drivingTelemetry.speedKmh}</strong> km/h
-                  </span>
-                  <CruiseTag />
-                  <FuelGauge fuel={drivingTelemetry.fuel} />
-                  <span
-                    className={`drive-surface-pill surface-${SURFACE_PARAMS[drivingTelemetry.surface].fx}`}
-                    title="Nawierzchnia pod kołami"
-                  >
-                    {SURFACE_PARAMS[drivingTelemetry.surface].label}
-                  </span>
-                  {drivingTelemetry.isDrifting && (
-                    <span className="drive-drift-pill">
-                      <Flame size={13} />
-                      <span>{drivingTelemetry.slipAngleDeg}°</span>
-                    </span>
-                  )}
-                  {drivingTelemetry.handbrake && (
-                    <span className="drive-hb-tag">RĘCZNY</span>
-                  )}
-                  {drivingTelemetry.clutchKick && (
-                    <span className="drive-clutch-tag">KOPNIĘCIE</span>
-                  )}
-                  {drivingTelemetry.bestDriftScore > 0 && (
-                    <span className="drive-best-pill" title="Najlepszy drift w tej sesji">
-                      Rekord: <strong>{drivingTelemetry.bestDriftScore.toLocaleString('pl-PL')}</strong>
-                    </span>
-                  )}
-                  {drivingTelemetry.colliding && (
-                    <span className="drive-collision-tag">
-                      <AlertTriangle size={13} />
-                      <span>Przeszkoda!</span>
-                    </span>
-                  )}
-                </div>
-
+            <>
+              <div className="drive-tags">
+                {t.colliding && <span className="drive-tag bad">Przeszkoda</span>}
+                {t.handbrake && <span className="drive-tag warn">Ręczny</span>}
+                {t.clutchKick && <span className="drive-tag">Sprzęgło</span>}
+                <CruiseTag />
                 <CarRepairButton carId={drivingCar.id} compact />
-
-                <button
-                  className="btn-exit-car"
-                  onClick={onExitCar}
-                  title="Wysiądź z auta (skrót: F)"
-                >
-                  <LogOut size={14} />
-                  <span>Wysiądź [{outKey}]</span>
-                </button>
               </div>
-
-              <div className="driving-controls-hint">
-                {padHints ? <PadDrivingHint manual={manualGearbox} popups={hasPopups(drivingCar.kind)} /> : <span>
-                  <span className="key-group">
-                    <kbd>W</kbd>
-                    <kbd>S</kbd>
-                  </span>{' '}
-                  gaz / hamulec •{' '}
-                  <span className="key-group">
-                    <kbd>A</kbd>
-                    <kbd>D</kbd>
-                  </span>{' '}
-                  skręt / kontra • <kbd>Spacja</kbd> ręczny (drift) • <kbd>Shift</kbd> kopnięcie sprzęgła •{' '}
-                  {manualGearbox && (
-                    <>
-                      <span className="key-group">
-                        <kbd>Q</kbd>
-                        <kbd>Z</kbd>
-                      </span>{' '}
-                      bieg w górę / w dół (R, N, 1…) •{' '}
-                    </>
-                  )}
-                  <kbd>C</kbd> kamera (kółko myszy – oddal) • <kbd>G</kbd> tempomat • <kbd>E</kbd> użyj • <kbd>B</kbd> brama • <kbd>M</kbd> mapa • <kbd>X</kbd> paliwo
-                  {hasPopups(drivingCar.kind) && <> • <kbd>1</kbd> lampy</>} • <kbd>R</kbd> mrugnij
-                </span>}
-                <div className="car-interact-actions">
-                  <GearboxToggle />
-                  <CarAudioControls />
-                  <button
-                    className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
-                    onClick={onToggleDrivingCamera}
-                    title="Przełącz kamerę: Kokpit / Zza auta (skrót: C)"
-                  >
-                    <Camera size={13} />
-                    <span>{drivingCameraView === 'chase' ? 'Zza auta' : 'Kokpit'} [{padHints ? 'X' : 'C'}]</span>
-                  </button>
-                  <button
-                    className={`btn-secondary small ${gateOpen ? 'active' : ''}`}
-                    onClick={onToggleGate}
-                    title="Otwórz / zamknij bramę wjazdową (skrót: B)"
-                  >
-                    {gateOpen ? <DoorOpen size={13} /> : <DoorClosed size={13} />}
-                    <span>{gateOpen ? 'Brama otwarta' : 'Otwórz bramę'}</span>
-                  </button>
-                  <button className="btn-secondary small" onClick={onExitWalkthrough}>
-                    <Box size={13} />
-                    <span>Wróć do 3D</span>
-                  </button>
+              <div className="dash">
+                <GearBadge car={drivingCar} telemetry={t} />
+                <div className="dash-speed"><strong>{t.speedKmh}</strong> km/h</div>
+                <div className="dash-car">
+                  <strong title={drivingCar.label}>{drivingCar.label}</strong>
+                  <span>
+                    <FuelGauge fuel={t.fuel} />
+                    <span title="Nawierzchnia pod kołami">{SURFACE_PARAMS[t.surface].label}</span>
+                    {t.bestDriftScore > 0 && <span title="Najlepszy drift, odkąd grasz">Rekord {t.bestDriftScore.toLocaleString('pl-PL')}</span>}
+                  </span>
                 </div>
+                <div className="dash-buttons">
+                  <GearboxToggle />
+                  {cameraButton('z fotela')}
+                  <button type="button" onClick={once(onToggleGate)} title={gateOpen ? 'Zamknij bramę hali' : 'Otwórz bramę hali'} aria-label="Brama hali" aria-pressed={gateOpen}>
+                    {gateOpen ? <DoorOpen size={18} /> : <DoorClosed size={18} />}
+                    <kbd>{padHints ? '✚↑' : 'B'}</kbd>
+                  </button>
+                  {soundButton}
+                  {helpButton}
+                </div>
+                {exitButton('Wysiądź', onExitCar)}
               </div>
-            </div>
+            </>
           )
         ) : ridingCar ? (
-          <div className="driving-hud trabant-hud">
-            <div className="car-interact-label">
-              <Car size={16} />
-              <span>
-                Pasażer: <strong>{ridingCar.label}</strong>
-              </span>
+          <div className="dash">
+            <div className="dash-car">
+              <strong title={ridingCar.label}>{ridingCar.label}</strong>
+              <span>Jedziesz jako pasażer</span>
             </div>
+            <div className="dash-buttons">{cameraButton('z fotela')}{soundButton}{helpButton}</div>
             {wheelFree && (
-              <button className="btn-emerald small" onClick={onTakeWheel} title="Przesiądź się za kierownicę (skrót: E)">
-                <Car size={14} />
-                <span>Za kierownicę [{padHints ? 'A' : 'E'}]</span>
+              <button type="button" className="btn-primary" onClick={once(onTakeWheel)}>
+                Za kierownicę <kbd>{padHints ? 'A' : 'E'}</kbd>
               </button>
             )}
-            <button
-              className={`btn-secondary small ${drivingCameraView === 'chase' ? 'active' : ''}`}
-              onClick={onToggleDrivingCamera}
-              title="Przełącz widok: z fotela / zza auta (skrót: C)"
-            >
-              <Camera size={13} />
-              <span>{drivingCameraView === 'chase' ? 'Zza auta' : 'Z fotela'} [{padHints ? 'X' : 'C'}]</span>
-            </button>
-            <CarAudioControls />
-            <button className="btn-exit-car" onClick={onLeaveRide} title="Wysiądź z auta (skrót: F)">
-              <LogOut size={14} />
-              <span>Wysiądź [{outKey}]</span>
-            </button>
+            {exitButton('Wysiądź', onLeaveRide)}
           </div>
         ) : sittingSofa ? (
-          <div className="driving-hud trabant-hud">
-            <div className="car-interact-label">
-              <Tv size={16} />
-              <span>
-                <strong>Na kanapie</strong> — Ebisu Drift TV
-              </span>
-            </div>
+          <div className="dash">
+            <div className="dash-car"><strong>Na kanapie</strong><span>Leci Ebisu Drift TV</span></div>
             {onEatKebab && (
-              <button
-                className="btn-emerald small"
-                onClick={onEatKebab}
-                title="Weź kebaba ze stołu i zjedz (skrót: E)"
-              >
-                <Utensils size={14} />
-                <span>
-                  {kebabsRemaining > 0
-                    ? `Zjedz kebaba (${kebabsRemaining}) [${padHints ? 'X' : 'E'}]`
-                    : `Domów kebaby [${padHints ? 'X' : 'E'}]`}
-                </span>
+              <button type="button" className="btn-primary" onClick={once(onEatKebab)}>
+                {kebabsRemaining > 0 ? `Zjedz kebaba (${kebabsRemaining})` : 'Domów kebaby'} <kbd>{padHints ? 'X' : 'E'}</kbd>
               </button>
             )}
-            <button
-              className="btn-exit-car"
-              onClick={onStandUpSofa}
-              title="Wstań z kanapy (skrót: F lub WASD)"
-            >
-              <LogOut size={14} />
-              <span>Wstań z kanapy [{outKey}]</span>
-            </button>
-            <button className="btn-secondary small" onClick={onExitWalkthrough}>
-              <Box size={13} />
-              <span>Wróć do 3D</span>
-            </button>
+            {exitButton('Wstań', onStandUpSofa)}
           </div>
         ) : (
           <>
-            {/* === LIFT BUTTON UNDER THE CROSSHAIR (goes before a car or sofa nearby, like the E key) === */}
+            {/* The lift button under the crosshair goes before a car or sofa nearby, like the E key */}
             {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
-            {/* === NEARBY CAR INTERACTION PROMPT === */}
             {!liftAim && nearbyCar && !theft.game && (
-              <div className="car-interact-banner">
-                <div className="car-interact-label">
-                  <Car size={16} />
-                  <span>
-                    <strong>{nearbyCar.label}</strong>
-                    {nearbyFreeSeats === null && isNearbyDoorOpen ? ' — drzwi otwarte' : ''}
-                  </span>
-                </div>
-
+              <div className="prompt">
+                <strong>{nearbyCar.label}</strong>
                 {nearbyFreeSeats !== null ? (
                   nearbyFreeSeats > 0 ? (
-                    <button className="btn-emerald small" onClick={() => onRideCar(nearbyCar.id)}>
-                      <Car size={14} />
-                      <span>Wsiądź jako pasażer [{useKey}]</span>
-                    </button>
+                    <button type="button" onClick={once(() => onRideCar(nearbyCar.id))}>Wsiądź jako pasażer <kbd>{useKey}</kbd></button>
                   ) : (
                     <span>Brak wolnych miejsc</span>
                   )
                 ) : !isNearbyDoorOpen ? (
-                  <button
-                    className="btn-primary small"
-                    onClick={() => onOpenDoor(nearbyCar.id)}
-                  >
-                    <DoorOpen size={14} />
-                    <span>Otwórz drzwi [{useKey}]</span>
-                  </button>
+                  <button type="button" onClick={once(() => onOpenDoor(nearbyCar.id))}>Otwórz drzwi <kbd>{useKey}</kbd></button>
                 ) : (
-                  <div className="car-interact-actions">
-                    <button
-                      className="btn-emerald small"
-                      onClick={() => onEnterCar(nearbyCar.id)}
-                    >
-                      <Car size={14} />
-                      <span>Wsiądź do auta [{useKey}]</span>
-                    </button>
-                    <button
-                      className="btn-secondary small"
-                      onClick={() => onCloseDoor(nearbyCar.id)}
-                    >
-                      <DoorClosed size={14} />
-                      <span>Zamknij drzwi</span>
-                    </button>
-                  </div>
+                  <>
+                    <button type="button" onClick={once(() => onEnterCar(nearbyCar.id))}>Wsiądź <kbd>{useKey}</kbd></button>
+                    <button type="button" onClick={once(() => onCloseDoor(nearbyCar.id))}>Zamknij drzwi</button>
+                  </>
                 )}
                 {theft.canCut && (
-                  <button className="btn-secondary small" onClick={(e) => { e.currentTarget.blur(); startCut(); }}>
-                    <Scissors size={14} />
-                    <span>Wytnij katalizator [X]</span>
-                  </button>
+                  <button type="button" onClick={once(startCut)}><Scissors size={16} /> Wytnij katalizator <kbd>X</kbd></button>
                 )}
               </div>
             )}
 
-            {/* === NEARBY SOFA INTERACTION PROMPT === */}
             {!liftAim && !nearbyCar && nearbySofa && (
-              <div className="car-interact-banner">
-                <div className="car-interact-label">
-                  <Tv size={16} />
-                  <span>
-                    <strong>{nearbySofa.label}</strong> — Ebisu Drift TV
-                  </span>
-                </div>
-                <button
-                  className="btn-primary small"
-                  onClick={() => onSitSofa(nearbySofa.id)}
-                >
-                  <Tv size={14} />
-                  <span>Usiądź na kanapie [{useKey}]</span>
-                </button>
+              <div className="prompt">
+                <strong>{nearbySofa.label}</strong>
+                <button type="button" onClick={once(() => onSitSofa(nearbySofa.id))}>Usiądź <kbd>{useKey}</kbd></button>
               </div>
             )}
 
-            {/* === ON-FOOT WALKTHROUGH INSTRUCTIONS === */}
-            {padHints ? (
-              <div className="walkthrough-mini">
-                <PadWalkingHint />
-              </div>
-            ) : !locked ? (
-              <div className="walkthrough-prompt">
-                <MousePointerClick size={16} />
-                <span>
-                  <strong>Kliknij lub przeciągnij myszką</strong>, aby się rozglądać •{' '}
-                  <span className="key-group">
-                    <kbd>W</kbd>
-                    <kbd>A</kbd>
-                    <kbd>S</kbd>
-                    <kbd>D</kbd>
-                  </span>{' '}
-                  ruch (1,7 m) • <kbd>E</kbd> – użyj • <kbd>F</kbd> lub klik na auto – drzwi / wsiadanie • <kbd>Shift</kbd> sprint • <kbd>M</kbd> mapa
-                  <span className="hint-moves">
-                    {' '}• <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • przytrzymaj <kbd>G</kbd> – gesty
-                  </span>
-                </span>
-                <CarAudioControls />
-                <button className="btn-secondary small" onClick={onExitWalkthrough}>
-                  <Box size={13} />
-                  <span>Wróć do 3D</span>
+            {!isMobile && (
+              <div className="foot-hint">
+                {!locked && !padHints && <span>Kliknij, żeby się rozglądać</span>}
+                <button type="button" onClick={once(() => setHelpOpen(true))}>
+                  {padHints ? <CircleHelp size={16} /> : <kbd>?</kbd>} Sterowanie
                 </button>
-              </div>
-            ) : (
-              <div className="walkthrough-mini">
-                <span>
-                  <kbd>WASD</kbd> chodzenie • <kbd>Shift</kbd> sprint • <kbd>Spacja</kbd> skok • <kbd>C</kbd> kucanie • trzymaj <kbd>G</kbd> – gesty • <kbd>E</kbd> – użyj • <kbd>F</kbd> / klik – drzwi i wsiadanie • <kbd>M</kbd> mapa • <kbd>ESC</kbd> kursor
-                </span>
               </div>
             )}
           </>

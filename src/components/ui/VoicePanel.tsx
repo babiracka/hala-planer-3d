@@ -11,7 +11,7 @@ interface VoicePanelProps {
 function micStatus(voice: VoiceUiState, localSpeaking: boolean): { label: string; tone: 'off' | 'idle' | 'live' | 'talk' } {
   if (voice.mic === 'requesting') return { label: 'Czekam na zgodę…', tone: 'idle' };
   if (voice.mic !== 'live') return { label: 'Mikrofon wyłączony', tone: 'off' };
-  if (!voice.transmitting) return { label: 'Wyciszony — przytrzymaj V', tone: 'idle' };
+  if (!voice.transmitting) return { label: 'Wyciszony, przytrzymaj V', tone: 'idle' };
   if (localSpeaking) return { label: 'Mówisz', tone: 'talk' };
   return { label: 'Na antenie', tone: 'live' };
 }

@@ -12,19 +12,19 @@
   margin: 0;
   padding: 0 16px;
   border: 0;
-  border-radius: 12px;
-  background: #b91c1c;
-  color: #fff;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   transform: translateX(-50%);
   cursor: pointer;
 }
-.kuki-hint { background: rgba(15, 23, 42, 0.88); font-weight: 600; cursor: default; }
-.kuki-scooter { top: 272px; background: #c2410c; }
-.kuki-act kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+.kuki-hint { background: var(--panel); font-weight: 600; cursor: default; }
+.kuki-scooter { top: 272px; }
+.kuki-act kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
 
 /* What is in the boot; a click leads there */
 .kuki-load { position: absolute; top: 120px; left: 50%; z-index: 43; display: flex; gap: 6px; transform: translateX(-50%); }
@@ -35,11 +35,11 @@
   min-height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.88);
-  color: #fff;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;

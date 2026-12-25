@@ -5,7 +5,7 @@ import { toggleCruise, useCruise } from '../../utils/cruise';
 /** Speed the cruise control holds; nothing while it is off */
 export const CruiseTag: React.FC = () => {
   const kmh = useCruise();
-  return kmh === null ? null : <span className="drive-cruise-tag" title="Tempomat. Hamulec go wyłącza">TEMPOMAT {kmh}</span>;
+  return kmh === null ? null : <span className="drive-tag" title="Hamulec go wyłącza">Tempomat {kmh}</span>;
 };
 
 export const CruiseButton: React.FC = () => {

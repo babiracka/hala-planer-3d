@@ -234,7 +234,7 @@ export const BarnHud: React.FC<Props> = (props) => {
         </button>
       ))}
       {!notebook && !patient && fresh && (
-        <button type="button" className="barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
+        <button type="button" className="rail-btn barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
           <NotebookPen size={17} />
           <span>Nowa wskazówka</span>
           {!touch && <kbd>{pad ? '✚←' : '7'}</kbd>}
