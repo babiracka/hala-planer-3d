@@ -84,13 +84,14 @@ const SETTLE_MS = 3000;
 const HEARTBEAT_MS = 1000;
 const SILENT_MS = 20_000;
 
-export function setMovingPlayers(list: readonly MultiplayerPlayer[]): void { players = list; }
+export function setMovingPlayers(list: readonly MultiplayerPlayer[]): void { players = list; followSlot(); }
 export function setMovingLink(peerId: string | null, sender: ((data: unknown) => void) | null): void {
   myId = peerId;
   send = sender;
   settledAt = performance.now() + SETTLE_MS;
   // Left the room: whoever stays there goes on with it, and so does the trailer
   if (!sender && job && (job.holder !== null || players.length > 1)) drop();
+  followSlot();
 }
 const slotOf = (peerId: string | null): number => players.find((p) => p.peerId === peerId)?.slot ?? 0;
 const mySlot = (): number => slotOf(myId);
@@ -100,6 +101,16 @@ const crewSize = (crew: number): number => {
   const here = players.length ? players.filter((p) => crew & (1 << (p.slot ?? 0))).length : 1;
   return Math.max(1, here);
 };
+/** Our place in the room changes when we come or go: in a job of our own, our part in it and what we carry go along */
+let slotWas = 0;
+function followSlot(): void {
+  const slot = mySlot();
+  if (job && isMine() && slot !== slotWas) {
+    if (job.crew & (1 << slotWas)) job.crew = (job.crew & ~(1 << slotWas)) | (1 << slot);
+    for (const it of job.items) if (it.where === 'carried' && it.by === slotWas) it.by = slot;
+  }
+  slotWas = slot;
+}
 const joinCrew = (slot: number): void => { if (job) job.crew |= 1 << slot; };
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
@@ -179,6 +190,7 @@ export function onMovingMessage(peerId: string, raw: unknown): void {
     settle(falls, whole(m.crew, 0, 2 ** 31 - 1) ? m.crew : job.crew, whole(m.of, 1, 32) ? m.of : 1);
   } else if (m.op === 'mv-off') {
     if (job?.id !== m.id || job?.holder !== peerId) return;
+    over.add(job.id);
     drop();
     showCityNotice('Przeprowadzka odwołana');
   }
@@ -197,8 +209,10 @@ export interface Result {
 let result: Result | null = null;
 export function closeResult(): void { result = null; refresh(); }
 
+/** Not here any more. It may go on without us (we have left the room, or hear nothing), and then we can come back to it */
 function drop(): void {
-  if (job) over.add(job.id);
+  const gps = getGpsGoal()?.name;
+  if (job && !packing && (gps === goalName() || gps?.startsWith(LOST))) clearGpsGoal();
   job = null;
   packing = false;
   places = [];
@@ -250,6 +264,7 @@ export function cancelMoving(): void {
     if (!isMine()) return;
     send?.({ op: 'mv-off', id: job.id });
     showCityNotice('Zlecenie porzucone');
+    over.add(job.id);
   }
   drop();
 }
@@ -265,7 +280,7 @@ function settle(falls: Array<number | null>, crew: number, of: number): void {
     : null;
   if (helped) earn(mine, 'Przeprowadzka');
   else showCityNotice('Przeprowadzka zakończona');
-  if (getGpsGoal()?.name === goalName()) clearGpsGoal();
+  over.add(job.id);
   drop();
 }
 const LOST = 'Zguba: ';
