@@ -145,7 +145,7 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
   }, [names]);
 
   const waiting = state?.phase === 'lobby' || state?.phase === 'finished';
-  const offer = !!state && waiting && !hidden && dismissed !== state.round;
+  const offer = !!state && waiting && !hidden && (me != null || dismissed !== state.round);
   const main = () => sendChameleon(me ? { type: 'start' } : { type: 'join', car: bringCar() });
   useEffect(() => {
     offerChameleonKey(offer);

@@ -720,6 +720,8 @@
   inset: 0;
   z-index: 95;
   display: grid;
+  /* Or a low window cuts the end off instead of scrolling */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   padding: 12px;
   background: var(--scrim);

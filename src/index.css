@@ -1853,6 +1853,13 @@ textarea {
   transition: left 0.18s ease;
 }
 
+/* Beside the workshop, not under it */
+@media (min-width: 921px) {
+  .viewport-wrap:has(> .tw-root) > .mp-panel {
+    left: 572px;
+  }
+}
+
 /* Keep the F1 leaderboard visible alongside the open Multiplayer panel */
 .mp-panel ~ .f1-tower:not(.mobile) {
   left: 338px;

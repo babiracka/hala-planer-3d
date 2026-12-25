@@ -31,7 +31,11 @@ body:has(.track-timer-overlay) .zone-hud { top: 52px; }
 .zone-stars svg { fill: var(--muted); stroke: none; }
 .zone-stars svg.on { fill: var(--accent); }
 
-.zone-card { width: 340px; }
+/* Between the buttons at the top of the map and the GPS bar: only the list gets shorter */
+.zone-card { display: flex; flex-direction: column; width: 340px; max-height: calc(100dvh - 140px); }
+.zone-card > * { flex: none; }
+.zone-card > .zone-list { flex: 0 1 auto; min-height: 44px; }
+@media (max-height: 520px) { .zone-card { width: 440px; } }
 .zone-total { color: var(--accent); font-size: 14px; font-weight: 700; }
 .zone-facts { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; color: var(--muted); font-size: 14px; }
 .zone-list { max-height: min(420px, 50vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
