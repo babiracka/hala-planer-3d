@@ -9,7 +9,7 @@ Hobbystyczna gra 3D dla znajomych. Repozytorium jest publiczne.
 - 80% efektu za ułamek kosztu: tanie przybliżenia zamiast pełnych symulacji.
 - Minimum testów: `npm run build` i jedno krótkie sprawdzenie w grze. Nie dodawaj zestawu testów.
 - Duże zmiany przez PR do `main`, drobne można wypchnąć prosto na `main`. Każdy push na `main` od razu trafia na stronę (Vercel).
-- Podglądy na Vercelu budują się tylko z gałęzi `claude/**`.
+- Vercel buduje tylko `main`. Podglądy z gałęzi są wyłączone, bo zjadały miesięczny kredyt (`vercel.json`).
 - Commity po angielsku: `feat:`, `fix:` itd. Komentarze w kodzie po angielsku, teksty w grze i opisy PR po polsku.
 
 ## Komendy
