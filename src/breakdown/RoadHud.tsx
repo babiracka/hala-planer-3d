@@ -5,11 +5,15 @@ import { showCityNotice } from '../city/cityNotice';
 import { funds, pay, useWallet, zl } from '../economy/wallet';
 import { useModalPanel } from '../economy/useModalPanel';
 import { pumpAt, type Station } from '../fuel/stations';
+import { useMoving } from '../moving/moving';
 import { eat, nap, TIRED, useNeeds } from '../needs/needs';
 import { useSurvival } from '../needs/survival';
+import { useTramView } from '../tramrace/tramStore';
+import { usePadHints } from '../utils/gamepad';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
 import { INTERACT, useInteract } from '../utils/interact';
 import { localPlayerPose } from '../utils/playerPresence';
+import { isUiModalOpen } from '../utils/uiModal';
 import { bootFull, faultNow, fit, fixAll, HOT, LOW, PART_IDS, PARTS, stockPart, useBoot, useBreakdown, type Part } from './breakdown';
 import { hookUp, unhook, useRope } from './rope';
 import '../economy/money.css';
@@ -179,6 +183,9 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
   const rope = useRope();
   const needs = useNeeds();
   const survival = useSurvival();
+  const moving = useMoving();
+  const tram = useTramView();
+  const pad = usePadHints();
   const [still, setStill] = useState(false);
   const [shop, setShop] = useState<Station | null>(null);
   const [open, setOpen] = useState<'repair' | 'shop' | null>(null);
@@ -228,12 +235,25 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
   const eHook = useInteract('rope', INTERACT.rope, canHook ? () => (rope.role === 'offer' ? hookUp() : unhook()) : null);
   const eRepair = useInteract('repair', INTERACT.repair, canRepair ? () => setOpen('repair') : null);
   const eShop = useInteract('shop', INTERACT.shop, canShop ? () => setOpen('shop') : null);
+  // E often belongs to the slot machine at the same station. Moving furniture and racing a tram have the 5 first
+  const shopKey = canShop && !moving.action && !moving.result && !tram.offer && !tram.run;
+  useEffect(() => {
+    if (!shopKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Digit5' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      setOpen('shop');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shopKey]);
   const eNap = useInteract('nap', INTERACT.nap, canNap ? nap : null);
 
   if (!active) return null;
   const nick = 'peerId' in rope ? players.find((p) => p.peerId === rope.peerId)?.nickname ?? 'ziomek' : '';
-  const button = (key: string, icon: React.ReactNode, text: string, run: () => void, hasE: boolean): React.ReactNode => (
-    <button key={key} type="button" className="road-act" onClick={(e) => { e.currentTarget.blur(); run(); }}>{icon} {text} {hasE && <kbd>E</kbd>}</button>
+  const button = (key: string, icon: React.ReactNode, text: string, run: () => void, hasE: boolean, other?: string): React.ReactNode => (
+    <button key={key} type="button" className="road-act" onClick={(e) => { e.currentTarget.blur(); run(); }}>{icon} {text} {(hasE || other) && <kbd>{hasE ? 'E' : other}</kbd>}</button>
   );
   return (
     <>
@@ -246,7 +266,7 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
       <div className="road-acts">
         {canHook && button('rope', <Link2 size={16} />, rope.role === 'offer' ? `Weź na linkę: ${nick}` : 'Odepnij linkę', rope.role === 'offer' ? hookUp : unhook, eHook)}
         {canRepair && button('repair', <Wrench size={16} />, 'Zajrzyj pod maskę', () => setOpen('repair'), eRepair)}
-        {canShop && button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop)}
+        {canShop && button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop, shopKey && !pad ? '5' : undefined)}
         {canNap && button('nap', <Moon size={16} />, 'Zdrzemnij się', nap, eNap)}
         {carId && rope.role === 'waiting' && <p>Ziomek może wziąć cię na linkę: niech stanie tyłem przed twoim autem</p>}
         {rope.role === 'pulled' && !canHook && <p>Na lince: {nick}. Kieruj i hamuj</p>}
