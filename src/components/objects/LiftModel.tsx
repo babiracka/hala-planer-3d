@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
@@ -109,6 +109,11 @@ function getLiftGeoms(): LiftStaticGeoms {
   return cachedLiftGeoms;
 }
 
+/** Along the ground (m): the plan is looked at from high above */
+const LABEL_REACH = 45;
+const LABEL_AT = new THREE.Vector3();
+const CAMERA_AT = new THREE.Vector3();
+
 export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   liftId,
   carOnLiftHeight,
@@ -131,6 +136,17 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
   const isCollision = carOnLiftHeight !== null && distToCeiling <= 0;
 
   const smoothRef = useLiftSmoothing<THREE.Group>(liftHeight, liftId);
+
+  // The label is a page element, no wall or distance hides it: it hung in the middle of the city
+  const labelAt = useRef<THREE.Group>(null);
+  const [near, setNear] = useState(true);
+  useFrame(({ camera }) => {
+    if (!labelAt.current) return;
+    labelAt.current.getWorldPosition(LABEL_AT);
+    camera.getWorldPosition(CAMERA_AT);
+    const is = Math.hypot(LABEL_AT.x - CAMERA_AT.x, LABEL_AT.z - CAMERA_AT.z) < LABEL_REACH;
+    if (is !== near) setNear(is);
+  });
 
   // Pulse warning plane ONLY when warning is active (zero work in normal state)
   useFrame(({ clock }) => {
@@ -182,7 +198,7 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
 
       {/* === CEILING CLEARANCE VISUALIZER & RED WARNING (< 20 cm to 3.7 m ceiling) === */}
       {(liftHeight > 0.02 || carOnLiftHeight !== null) && (
-        <group>
+        <group ref={labelAt}>
           <mesh position={[0, HALL.HEIGHT - 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[totalW + 0.2, 4.6]} />
             <meshBasicMaterial
@@ -208,7 +224,7 @@ export const LiftModel: React.FC<LiftModelProps> = React.memo(({
             </mesh>
           )}
 
-          {carOnLiftHeight !== null && (
+          {near && carOnLiftHeight !== null && (
             <Html
               position={[0, Math.min(HALL.HEIGHT - 0.05, roofY + 0.3), 0]}
               center
