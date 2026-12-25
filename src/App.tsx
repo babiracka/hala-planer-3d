@@ -86,6 +86,7 @@ import { onArrest, reportTheft } from './police/police';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
+import { HoodHud } from './engineBay/HoodHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail, policeBlock } from './police/jail';
@@ -2285,6 +2286,13 @@ export function App() {
           editObjects={editObjects}
           onTrailer={handleTrailerChange}
           showToast={showToast}
+        />
+        <HoodHud
+          active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}
+          touch={isMobile}
+          driving={drivingCar}
+          objects={objects}
+          getLiveCarPose={getLiveCarPose}
         />
         <BarHud
           active={cameraMode === 'walkthrough' && !photoActive}

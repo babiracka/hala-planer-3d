@@ -66,7 +66,7 @@ export class PopupLights implements DamageAttachment {
   /** Lamp whose motor gave up after a hard hit, -1 = none */
   private jammed = -1;
 
-  constructor(private readonly body: THREE.Object3D, private readonly template: PopupTemplate, paint: THREE.Material) {
+  constructor(private readonly body: THREE.Object3D, private readonly template: PopupTemplate, paint: THREE.Material, /** The bonnet ends behind the lamps: they stay on the body */ private readonly fixed: boolean) {
     this.nodes = POPUP_NODES.map((name) => {
       const node = new THREE.Group();
       node.name = name;
@@ -96,9 +96,9 @@ export class PopupLights implements DamageAttachment {
     }
   }
 
-  /** The lamps sit in the bonnet: they lean and fly off with it, and are gone with a broken headlight */
+  /** Lamps that sit in the bonnet lean and fly off with it; all are gone with a broken headlight */
   syncDamage(state: CarDamageState | null, carrier: (partIndex: number) => THREE.Object3D | null): void {
-    const parent = (state && state.status[HOOD] !== PartStatus.Attached && carrier(HOOD)) || this.body;
+    const parent = (!this.fixed && state && state.status[HOOD] !== PartStatus.Attached && carrier(HOOD)) || this.body;
     this.nodes.forEach((node, i) => {
       if (node.parent !== parent) parent.add(node);
       node.visible = !state || state.status[HEADLIGHTS[i]] !== PartStatus.Detached;
