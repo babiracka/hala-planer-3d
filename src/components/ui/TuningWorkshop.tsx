@@ -533,12 +533,15 @@ export const TuningWorkshop: React.FC<Props> = ({ car, category: wanted, onCateg
     },
     [onCategoryChange]
   );
-  // Phone: tabs scroll sideways
+  // The tabs scroll: sideways on a phone, up and down in a low window
   useEffect(() => {
     const tab = rootRef.current?.querySelector<HTMLElement>('.tw-cat.is-active');
     const strip = tab?.parentElement;
     // Not scrollIntoView: it also moves the whole page sideways
-    if (tab && strip) strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - tab.offsetWidth) / 2;
+    if (!tab || !strip) return;
+    const [t, s] = [tab.getBoundingClientRect(), strip.getBoundingClientRect()];
+    strip.scrollLeft += t.left - s.left - (strip.clientWidth - tab.offsetWidth) / 2;
+    strip.scrollTop += t.top - s.top - (strip.clientHeight - tab.offsetHeight) / 2;
   }, [category]);
   useEffect(() => {
     if (revealRow.current) rootRef.current?.querySelector('.tw-row.is-active')?.scrollIntoView({ block: 'nearest' });
