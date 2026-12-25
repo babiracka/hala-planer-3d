@@ -39,7 +39,7 @@ import { radarRecords, RADARS } from './radars';
 import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units';
 
 /**
- * The police. Whoever breaks the rules in sight of a police car is wanted: one to five stars, each with one more car
+ * The police. Whoever breaks the rules in sight of a police car is wanted: one to five stars, with one to four cars
  * behind them. A chase follows the player's own trail, which is always a way a car can go. Close by they spin the
  * player round, get in front of them and brake, and box them in. Out of sight for long enough they are lost; next to a
  * police car and at a standstill the player is stopped, and pays.
@@ -50,16 +50,22 @@ import { isPoliceModel, makeUnit, policeModel, units, type Unit } from './units'
 const LOOK = 0.12;
 const PATROL_SIGHT = 110;
 const TRAFFIC_SIGHT = 80;
-const CHASE_SIGHT = 130;
+const CHASE_SIGHT = 100;
 /** Metres between two points of the trail, and how many are kept */
 const STEP = 3;
 const TRAIL = 500;
 /** Slower than this the player is boxed in instead of rammed (m/s) */
 const SLOW = 4;
-/** How fast a police car goes (m/s): 166 km/h at one star, 223 at five. A tuned car gets away from it */
-const topSpeed = (): number => 42 + stars * 4;
+/** How fast a police car goes (m/s): 144 km/h at one star, 202 at five. A quick car gets away from it */
+const topSpeed = (): number => 36 + stars * 4;
+/** Cars after the player at once, by stars. `few`: a weak computer */
+const carsWanted = (few: boolean): number => Math.min(few ? 3 : 4, Math.max(1, stars - 1));
+/** Until the next one comes (s) */
+const UNIT_EVERY = 9;
+/** Out of their sight for this long they have lost us (s): 9 at one star, 21 at five */
+const patienceNow = (): number => 6 + stars * 3;
 const STOP_NEAR = 11;
-const STOP_TIME = 2.5;
+const STOP_TIME = 3.5;
 /** The ticket stays on the screen for a while after the arrest */
 const TICKET_TIME = 5;
 /** Paying the fine at the roadside takes this long (s) */
@@ -92,13 +98,16 @@ const STARE_EVERY = 480;
 /** Stars when a wanted car is recognised */
 const KNOWN_STARS = 2;
 /** In a chase an offence brings another star only this long after the last one (s), its fine counts at once */
-const STAR_GAP = 25;
-/** In sight for this long since the last star: another one, up to four (s) */
-const STAR_EVERY = 60;
+const STAR_GAP = 35;
+/** In sight for this long since the last star: another one, up to three (s) */
+const STAR_EVERY = 90;
+const STARS_BY_TIME = 3;
 /** Around the hall nobody looks (m) */
 const HOME_PEACE = 700;
 /** Between two roadblocks (s) */
-const BLOCK_EVERY = 30;
+const BLOCK_EVERY = 45;
+/** Stars from which they close the road */
+const BLOCK_STARS = 3;
 /** Part of them, from four stars on, that is spikes instead of cars across the road */
 const SPIKES_SHARE = 0.2;
 /** The gun and the cameras measure from here on (km/h) */
@@ -655,7 +664,7 @@ function attack(u: Unit, dt: number): boolean {
   // Nose next to their rear wheel, then turn in
   if (a > -both + 0.8 && a < both * 0.4 && Math.abs(l) < beside + 1.2) return go(0, -Math.sign(l) * 0.5, me.v + 2, 0.4);
   const at = -both + 1.6;
-  return go(at, u.side * beside, me.v + Math.max(-9, Math.min(11, (at - a) * 0.9 + 2)), lead);
+  return go(at, u.side * beside, me.v + Math.max(-9, Math.min(8, (at - a) * 0.9 + 2)), lead);
 }
 
 /** The player's car is solid for them as well. A little overlap stays: from it the player's car takes the blow */
@@ -731,7 +740,7 @@ function reinforce(view: TrafficView): void {
   }
 }
 
-/** From two stars on the road ahead is closed now and then: by cars across it, or by spikes with a car next to them */
+/** From three stars on the road ahead is closed now and then: by cars across it, or by spikes with a car next to them */
 function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
   if (block) {
     const [dx, dz] = [me.x - block.x, me.z - block.z];
@@ -749,7 +758,7 @@ function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
     nextBlock = now + BLOCK_EVERY;
     return;
   }
-  if (stars < 2 || now < nextBlock || unseen > 2 || !me.driving || me.v < 10) return;
+  if (stars < BLOCK_STARS || now < nextBlock || unseen > 2 || !me.driving || me.v < 10) return;
   nextBlock = now + 2;
   const site = siteAhead(me.x, me.z, me.y, me.vx / me.v, me.vz / me.v);
   if (!site || lanesNear(me.x, me.z, me.y, 4).length === 0) return;
@@ -912,7 +921,7 @@ function caught(jail = false): void {
 function stepWanted(view: TrafficView, dt: number, few: boolean): void {
   absent = me.driving || me.onFoot ? 0 : absent + dt;
   if (absent > 2) { dropChase(); return; }
-  const patience = 8 + stars * 4;
+  const patience = patienceNow();
   const unseen = now - lastSeen;
   if (unseen > patience) {
     addPoliceTotals({ escaped: 1 });
@@ -928,8 +937,8 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     showCityNotice(last ? 'Zgubiłeś policję. Zapamiętali auto: zmień kolor w lakierni' : 'Zgubiłeś policję');
     return;
   }
-  // Time alone gives up to four, but never takes the fifth away
-  if (unseen < 1 && now > nextStar) { nextStar = now + STAR_EVERY; if (stars < 4) { stars++; lastStar = now; } }
+  // Time alone gives only the first few
+  if (unseen < 1 && now > nextStar) { nextStar = now + STAR_EVERY; if (stars < STARS_BY_TIME) { stars++; lastStar = now; } }
   let n = 0;
   let closest = Infinity;
   units.forEach((u) => {
@@ -941,8 +950,9 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     // Fell behind, or got stuck: a fresh one comes instead
     if ((u.idle > 4 || u.dist > 320) && !(u.dist < view.fogFar && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz > 0)) units.delete(u.id);
   });
-  if (n < Math.min(few ? 3 : 5, stars) && now > nextUnit && unseen < 3) { nextUnit = now + 5; reinforce(view); }
-  stepBlock(view, n < Math.min(few ? 3 : 5, stars), unseen);
+  const more = n < carsWanted(few);
+  if (more && now > nextUnit && unseen < 3) { nextUnit = now + UNIT_EVERY; reinforce(view); }
+  stepBlock(view, more, unseen);
   const still = me.onFoot ? closest < 7 : me.v < 2 && closest < STOP_NEAR;
   stopping = still ? stopping + dt : Math.max(0, stopping - dt * 2);
   if (stopping > STOP_TIME) { if (!startTalk()) caught(); return; }
