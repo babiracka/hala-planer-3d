@@ -105,8 +105,8 @@ export function bodyWidth(meshes, height) {
   return half * 2;
 }
 
-const SPEED_NEEDLE = /(arrow|needle).*speed|speedo_needle|^gauge_speed/i;
-const RPM_NEEDLE = /(arrow|needle).*(rpm|tach)|tach\w*_needle|^gauge_(rpm|rev|tach)/i;
+const SPEED_NEEDLE = /(arrow|needle).*speed|speedo_needle|^gauge_speed|^speed$/i;
+const RPM_NEEDLE = /(arrow|needle).*(rpm|tach)|tach\w*_needle|^gauge_(rpm|rev|tach)|^rpm$/i;
 
 /**
  * Speedometer and rev counter: where the mod hangs their needles, which turn about their node's own Z axis.

@@ -7,7 +7,7 @@ import { MOD_CARS, MOD_CAR_KINDS, type ModCarKind } from './modCars';
 import { PACK_CARS, PACK_CAR_KINDS, type PackCarKind } from './packCars';
 
 /** Sound and character of the engine, see PACK_ENGINES in utils/engineModel.ts */
-export type PackEngine = 'i3t' | 'i4' | 'i4t' | 'i4d' | 'b4t' | 'i6' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'v12' | 'b6' | 'b6t' | 'ev';
+export type PackEngine = 'i3t' | 'i4' | 'i4t' | 'i4d' | 'b4t' | 'i6' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'v12' | 'b6' | 'b6t' | 'r2' | 'r2t' | 'ev';
 
 /** One converted car: what the game's per-car tables need to know (scripts/assetto/pack-cars.mjs and mod-cars.mjs) */
 export interface PackCar {

@@ -15,6 +15,12 @@
   - Peugeot 106 Rallye: Daniel Jimenez, Arch
   - Chevrolet Corvette C6: Siim Annuk, Arch
   - Porsche 911 Singer: Ben O'Bro, Arch
+- **Pięć Mazd z tej samej grupy**: pojedyncze mody do Assetto Corsa. Użyte za zgodą autorów, przerobione tym samym konwerterem:
+  - Mazda MX-5 RF: Kunos, cemberkay
+  - Mazda RX-8 R3: HMT x Paris+Yankel
+  - Mazda 3 BP: Blaze, model Fisherman3D
+  - Mazda 3 MPS (BL): Blaze, model z Forza Horizon 3
+  - Mazda RX-7 FC Infini III: Jimbo, SwitchPro
 
 ## Dane mapy
 

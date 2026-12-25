@@ -5,7 +5,7 @@
  *   node scripts/assetto/mod-cars.mjs <folder with the unpacked mods> [kind ...]
  *
  * With kinds given it converts only those. Most of these mods keep their driving data packed, so the figures below are
- * the makers', rounded. Kinds are stored in saves and rooms: never rename one.
+ * the makers', rounded. TABLE_ONLY=1 only writes the table again from what is in out/. Kinds are stored in saves and rooms: never rename one.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -73,6 +73,29 @@ const CARS = {
     // No wider than the wings, so the converter does not see it
     mirror: [0.67, 0.79, 0.823, 0.95, 0.2, 0.38],
   },
+  mazda_mx5_rf: {
+    folder: 'ks_mazda_mx5_rf', name: 'Mazda MX-5 RF (ND)', short: 'MX-5 RF', hp: 184, kg: 1090, drive: 'RWD', kmh: 220, gears: 6, engine: 'i4', rpm: 7500, tyre: [205, 45, 17], color: '#8f1a24',
+    lights: { head: [[0.395, 0.76, 0.52, 0.654, 1.3, 1.81]], tail: [[0.36, 0.7, 0.65, 0.81, -1.84, -1.3]] },
+  },
+  mazda_rx8_r3: {
+    folder: 'paris_mazda_rx8_r3', name: 'Mazda RX-8 R3', short: 'RX-8 R3', hp: 231, kg: 1350, drive: 'RWD', kmh: 235, gears: 6, engine: 'r2', rpm: 9000, tyre: [225, 40, 19], color: '#1f4fa3',
+    // The bonnet has a material of its own
+    fix: { materials: { body: 'lakier', body_2: 'lakier' } },
+  },
+  mazda3_bp: {
+    folder: 'blz_mazda3_bp', name: 'Mazda 3 2.5 Turbo AWD (BP)', short: 'Mazda 3 BP', hp: 250, kg: 1534, drive: 'AWD', kmh: 230, gears: 6, engine: 'i4t', rpm: 6300, tyre: [215, 45, 18], color: '#6f7378',
+    lights: { head: [[0.49, 0.871, 0.605, 0.78, 1.4, 2.07]], tail: [[0.3, 0.765, 0.85, 1.01, -2.12, -1.6]] },
+  },
+  mazdaspeed3_bl: {
+    folder: 'blz_mazdaspeed3_bl', name: 'Mazda 3 MPS 2010 (BL)', short: 'Mazda 3 MPS', hp: 260, kg: 1385, drive: 'FWD', kmh: 250, gears: 6, engine: 'i4t', rpm: 6700, tyre: [225, 40, 18], color: '#b3161c',
+    lights: { head: [[0.434, 0.83, 0.59, 0.81, 1.2, 2.07]], tail: [[0.35, 0.82, 0.75, 0.975, -2.18, -1.62]], reverse: undefined },
+  },
+  mazda_rx7_fc_infini: {
+    folder: 'rx7_fc3s_infini-III_tuned', name: 'Mazda RX-7 FC Infini III', short: 'RX-7 FC Infini', hp: 340, kg: 1200, drive: 'RWD', kmh: 250, gears: 5, engine: 'r2t', rpm: 8000, tyre: [235, 45, 17], color: '#e9e9e6',
+    lights: { tail: [[0.299, 0.77, 0.55, 0.74, -2.1, -1.7]], reverse: [[0.3, 0.37, 0.6, 0.73, -2.06, -1.94]] },
+    // Every bolt of the rims is modelled: without them there are triangles left for the body and the cabin
+    fix: { materials: { work_bolts: 'pomin', work_bolts_color: 'pomin', wipers: 'pomin', undercarriage: 'zawieszenie' } },
+  },
 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
@@ -112,11 +135,11 @@ async function main() {
     return;
   }
   const kinds = only.length ? only : Object.keys(CARS);
-  const queue = [...kinds];
+  const queue = process.env.TABLE_ONLY ? [] : [...kinds];
   const failed = [];
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let kind = queue.shift(); kind; kind = queue.shift()) {
-      const code = await new Promise((done) => spawn(process.execPath, [import.meta.filename, root], { env: { ...process.env, MOD_CAR: kind }, stdio: 'inherit', timeout: 120_000 }).on('exit', done));
+      const code = await new Promise((done) => spawn(process.execPath, [import.meta.filename, root], { env: { ...process.env, MOD_CAR: kind }, stdio: 'inherit', timeout: 300_000 }).on('exit', done));
       if (code !== 0) failed.push(kind);
     }
   }));
@@ -124,8 +147,11 @@ async function main() {
   const models = path.join(repo, 'public/models/mods');
   fs.mkdirSync(models, { recursive: true });
   for (const kind of kinds) fs.copyFileSync(path.join(out, `${kind}.glb`), path.join(models, `${kind}.glb`));
-  const rows = Object.keys(CARS).map((k) => `  ${k}: ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(out, `${k}-row.json`), 'utf8')))},`);
-  fs.writeFileSync(path.join(repo, 'src/data/modCars.ts'), `/** Written by scripts/assetto/mod-cars.mjs together with public/models/mods: do not edit */
+  // Cars not converted now keep the line they have
+  const table = path.join(repo, 'src/data/modCars.ts');
+  const before = new Map(fs.readFileSync(table, 'utf8').split('\n').flatMap((l) => { const m = /^ {2}(\w+): \{.*\},$/.exec(l); return m ? [[m[1], l]] : []; }));
+  const rows = Object.keys(CARS).map((k) => (kinds.includes(k) || !before.has(k) ? `  ${k}: ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(out, `${k}-row.json`), 'utf8')))},` : before.get(k)));
+  fs.writeFileSync(table, `/** Written by scripts/assetto/mod-cars.mjs together with public/models/mods: do not edit */
 import type { PackCar } from './packCar';
 
 const CARS = {

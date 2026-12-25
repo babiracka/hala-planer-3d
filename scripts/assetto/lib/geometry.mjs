@@ -197,10 +197,19 @@ export async function simplifyAll(parts, limit) {
   const before = triangles(parts);
   if (before <= limit) return { before, after: before, error: 0 };
   const pieces = parts.map(piecesOf);
-  const run = (error, flags) => parts.map((p, i) => {
+  const thin = (p, i, error, flags) => {
     const scale = MeshoptSimplifier.getScale(p.pos, 3);
     if (!(scale > 0)) return p.idx;
     return undoSpread(p, pieces[i], MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, Math.min(1, (error * p.tolerance) / scale), flags)[0]);
+  };
+  const run = (error, flags) => parts.map((p, i) => {
+    let best = thin(p, i, error, flags);
+    // Pushed too far, small pieces spread and come back whole: a smaller error may leave fewer triangles
+    for (let e = error / 3; e > 0.0005 && best.length > Math.max(15000, p.idx.length * 0.3); e /= 3) {
+      const r = thin(p, i, e, flags);
+      if (r.length < best.length) best = r;
+    }
+    return best;
   });
   const count = (r) => r.reduce((s, i) => s + i.length / 3, 0);
   // Open edges stay put as long as possible: moved ones open gaps between body panels

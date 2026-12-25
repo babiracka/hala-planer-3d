@@ -214,6 +214,9 @@ const PACK_ENGINES: Record<PackEngine, Partial<EngineSpec>> = {
   v12: { layout: 'inline6', cylinders: 6, bodyHz: 270, idleRpm: 900, revRate: 9500, volume: 1, rasp: 0.5, brightness: 5.6, uneven: 0.03, rolloff: 0.78, breath: 0.45, popChance: 0.4 },
   b6: { layout: 'boxer6', cylinders: 6, bodyHz: 215, idleRpm: 850, revRate: 10000, volume: 0.98, rasp: 0.52, brightness: 5.2, breath: 0.5, popChance: 0.4 },
   b6t: { layout: 'boxer6', cylinders: 6, bodyHz: 200, idleRpm: 800, revRate: 9500, volume: 0.95, rasp: 0.48, brightness: 4.8, turbo: 0.5, popChance: 0.45 },
+  // Two rotors: buzzes and spins up at once; without a turbo cleaner and a bit quieter
+  r2: { layout: 'rotary', cylinders: 2, strokes: 2, bodyHz: 340, idleRpm: 850, revRate: 12000, lugBelow: 0.54, shiftAt: 0.95, crankTime: 1, volume: 0.88, rasp: 0.7, brightness: 6.6, uneven: 0.14, rolloff: 0.56, burble: 0.05, breath: 0.55, popChance: 0.5 },
+  r2t: { layout: 'rotary', cylinders: 2, strokes: 2, bodyHz: 310, idleRpm: 900, revRate: 11500, lugBelow: 0.54, shiftAt: 0.95, crankTime: 1, volume: 1, rasp: 0.85, brightness: 7, uneven: 0.24, rolloff: 0.52, burble: 0.08, breath: 0.6, popChance: 0.9, turbo: 0.75 },
   // Electric: next to no sound, pulls from standstill, no gear changes
   ev: { gearbox: 'cvt', bodyHz: 420, idleRpm: 700, revRate: 9000, lugBelow: 0.05, volume: 0.14, rasp: 0, brightness: 2.2, uneven: 0, rolloff: 1.5, breath: 0.05, popChance: 0 },
 };
