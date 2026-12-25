@@ -9,6 +9,7 @@ import { scrapSolids } from '../economy/scrapyards';
 import { hospitalSolids } from '../kukirin/hospitals';
 import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
+import { partyniceSolids } from '../horses/track';
 import { policeWalls } from '../police/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { stationsAt, stationSolids, type SolidBox } from '../fuel/stations';
@@ -179,6 +180,7 @@ export function updateWalkObstacles(
   hospitalSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   policeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   lotSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
+  partyniceSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   barnSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   for (; n < stationBoxes.length; n++) stationBoxes[n].x = AWAY;
   for (const o of obstacles) {

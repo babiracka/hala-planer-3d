@@ -5,6 +5,7 @@ import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
+import { KART_HALLS, kartHallSite } from './kartHalls';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
@@ -47,8 +48,15 @@ const cellar = (id: keyof typeof CELLARS): LandmarkPlace => {
   return { id, x, z, site: { within: [x, z, x + 0.01, z, x, z + 0.01], park: () => (built ??= carParkSite(CELLARS[id])) } };
 };
 
+const kartHall = (id: keyof typeof KART_HALLS, level?: { x: number; z: number; rx: number; rz: number }): LandmarkPlace => {
+  const { park } = KART_HALLS[id];
+  let built: ReturnType<typeof carParkSite> | undefined;
+  return { id, x: park.x, z: park.z, site: kartHallSite(KART_HALLS[id], () => (built ??= carParkSite(park)), level) };
+};
+
 export const LANDMARKS: readonly LandmarkPlace[] = [
-  cellar('nfmPark'), cellar('pkpPark'),
+  cellar('nfmPark'), cellar('pkpPark'), cellar('kartPitlane'),
+  kartHall('kartLemans'), kartHall('kartTop1', { x: -7041, z: 10135, rx: 46, rz: 27 }), kartHall('kartBuforowa', { x: -4481, z: 1088, rx: 42, rz: 56 }),
   {
     id: 'skyTower', x: -7040, z: 3890, tall: { from: 35, reach: 6500 },
     site: { within: [-7046, 3776, -7116, 3882, -7112, 3900, -7050, 3938, -7020, 3932, -7006, 3978, -6990, 3991, -6968, 3989, -6922, 3856, -6946, 3834, -7024, 3783] },
@@ -182,6 +190,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
       within: joined([grown(MALLS.wroclavia, 1), square(-7338, 2698, 11), square(-7249, 2698, 11)]), closed: true,
       ...parked(wroclaviaPark, [MALLS.wroclavia, box(-7326.4, 2693.3, -7260, 2702.8)], 18.1, { x: -7293, z: 2700, rx: 65, rz: 25 }),
       passages: [
+        { half: 3.5, pts: [-7275.3, 2944, -7275.2, 2934] },
         { half: 3, pts: [-7298, 2685, -7298, 2698] }, { half: 3, pts: [-7289, 2685, -7289, 2698] },
         { half: 4, pts: [-7334, 2697.7, -7320, 2697.7] }, { half: 4, pts: [-7252, 2697, -7266, 2697] },
         { half: 3.4, pts: [-7345.2, 2703, -7345.2, 2716] }, { half: 3.4, pts: [-7241.8, 2703, -7241.8, 2716] },
@@ -245,7 +254,16 @@ const HALINA_SITE: Site = {
   level: { x: HALINA_CENTRE.x, z: HALINA_CENTRE.z, rx: 12, rz: 12, fade: 20, y: -5.15 },
 };
 
-const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE];
+/** Le Mans Bielany (utils/kartTracks.ts) lies on a car park, whose aisles make room for it */
+const BIELANY_YARD: Ring = [-1512.3, 7739.5, -1459.5, 7739.5, -1459.5, 7817, -1505, 7817, -1512.3, 7802];
+const BIELANY_SITE: Site = {
+  within: [-1512, 7740, -1511.99, 7740, -1512, 7740.01],
+  grounds: [{ kind: AREA.plaza, ring: BIELANY_YARD, color: 0xa39d92 }],
+  clear: BIELANY_YARD, taken: [BIELANY_YARD],
+  level: { x: -1486, z: 7778, rx: 38, rz: 50, fade: 20, y: 6.5 },
+};
+
+const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);

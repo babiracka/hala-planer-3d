@@ -2,6 +2,7 @@
  * World limits and the seam between the hand-made hall map (`smardzowSite.ts`) and the city tiles.
  * Leaf module: used by the tile builder, physics, sanitizers and rendering alike.
  */
+import { GOKART_TURN, gokartToWorld } from './gokartSite.ts';
 import { POZNAN_ORIGIN, POZNAN_PLATE } from './poznanSite.ts';
 
 /** What a car or a walker may reach from the hall: Wrocław within its administrative limits plus the way there */
@@ -22,8 +23,8 @@ export interface WorldArea {
   Z_MAX: number;
   /** On the map and on screen */
   name: string;
-  /** Where the big map takes a car; without it one can only drive there */
-  start?: { readonly x: number; readonly z: number };
+  /** Where the big map takes a car; without it one can only drive there. `rotY`: facing that way if there is room */
+  start?: { readonly x: number; readonly z: number; readonly rotY?: number };
   /** Has a road of its own (road.bin, see mountains.ts) and a far terrain (far.bin) */
   road?: boolean;
   /** Spruces, an open view, no traffic */
@@ -42,12 +43,22 @@ export const POZNAN: WorldArea = {
   id: 'poznan', dir: 'poznan/', name: 'Tor Poznań', X_MIN: -155500, X_MAX: -151500, Z_MIN: 23000, Z_MAX: 27500,
   start: { x: POZNAN_ORIGIN.x + 58, z: POZNAN_ORIGIN.z + 65 },
 };
-/** The road between the two, 1:1. After them in the list: where the rectangles overlap, theirs counts */
+const [KART_X, KART_Z] = gokartToWorld([24.4, 20]);
+/**
+ * GoKart Poznań and the streets around it, on the other side of Poznań. No road of the game leads there: one gets there
+ * from the map. It lies within the rectangle of `TRASA`, far from that road; the start is the lane
+ * of the car park right beside the track
+ */
+export const GOKART_AREA: WorldArea = {
+  id: 'gokart', dir: 'gokart/', name: 'GoKart Poznań', X_MIN: -150500, X_MAX: -148000, Z_MIN: 11500, Z_MAX: 14500,
+  start: { x: KART_X, z: KART_Z, rotY: Math.PI - GOKART_TURN },
+};
+/** The road from Wrocław to Tor Poznań, 1:1. After them in the list: where the rectangles overlap, theirs counts */
 export const TRASA: WorldArea = { id: 'trasa', dir: 'trasa/', name: 'Trasa Wrocław – Poznań', X_MIN: -153500, X_MAX: -23000, Z_MIN: 1500, Z_MAX: 45500 };
 /** The road from Wrocław to the foot of Góry Sowie, 1:1. After the two it joins, for the same reason */
 export const TRASA_SOWIE: WorldArea = { id: 'trasa-sowie', dir: 'trasa-sowie/', name: 'Trasa Wrocław – Góry Sowie', X_MIN: -1000, X_MAX: 36500, Z_MIN: 2000, Z_MAX: 32000, hills: true };
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, TRASA, TRASA_SOWIE];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, GOKART_AREA, TRASA, TRASA_SOWIE];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>

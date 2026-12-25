@@ -14,7 +14,10 @@ export interface StageStart { name: string; x: number; z: number; back: boolean 
  */
 export function requestTripTo(area: WorldArea, to?: Jump): void {
   if (to) travel(area, to, to.places);
-  else if (area.start) travel(area, area.start, area.road ? () => startLane(area.start!.x, area.start!.z) : undefined);
+  else if (area.start) {
+    const { x, z, rotY } = area.start;
+    travel(area, area.start, area.road ? () => startLane(x, z) : rotY === undefined ? undefined : () => [{ x, z, rotY }]);
+  }
 }
 
 export const requestTripToStage = ({ name, x, z, back }: StageStart): void =>
