@@ -13,9 +13,8 @@ interface SmartReflectorFloorProps {
 }
 
 /**
- * Ultra-optimized planar floor reflector for Ray Tracing mode:
+ * Planar floor reflector for Ray Tracing mode:
  * - Zero reflection renders when camera & scene are idle (reuses previous blurred FBO!)
- * - Throttled 30 Hz reflection updates during motion (indistinguishable on rough concrete, -50% GPU cost)
  * - Auto-skips when camera is far outside the hall (e.g. drifting on the exterior yard)
  * - Temporarily hides `exterior-yard` during the interior mirror pass so 6 neighbor halls + 28 trees aren't re-rendered
  * - Cleanly disposes all FBOs on unmount / Ray Tracing toggle
@@ -28,7 +27,7 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
   const { gl, scene, camera } = useThree();
 
   const state = useMemo(() => {
-    const resolution = 256;
+    const resolution = 1024;
     const params = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -39,8 +38,8 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     const blurPass = new BlurPass({
       gl,
       resolution,
-      width: 160,
-      height: 52,
+      width: 320,
+      height: 110,
       minDepthThreshold: 0.9,
       maxDepthThreshold: 1,
       depthScale: 0,
@@ -54,13 +53,13 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       normalScale,
       roughnessMap: floorTex.roughnessMap,
       color: '#a8afb7',
-      roughness: 0.76,
+      roughness: 0.6,
       metalness: 0.08,
     });
-    material.mirror = 0.22;
+    material.mirror = 0.4;
     material.textureMatrix = textureMatrix;
-    material.mixBlur = 2.0;
-    material.mixStrength = 0.65;
+    material.mixBlur = 1.2;
+    material.mixStrength = 1.1;
     material.tDiffuse = fbo1.texture;
     material.tDiffuseBlur = fbo2.texture;
     material.hasBlur = true;
@@ -91,7 +90,6 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       q: new THREE.Vector4(),
       lastCamElements: new Float32Array(16),
       hasRenderedOnce: false,
-      frameCounter: 0,
     };
   }, [gl, floorTex, normalScale]);
 
@@ -143,12 +141,6 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
 
     if (!camMoved && !dirty && !shadowStale) {
       return; // Scene and camera are static — reuse cached reflection FBO at zero GPU cost!
-    }
-
-    // Throttle moving-camera and shadow-follow-up updates to every 2nd frame (~30 Hz) after initial frame
-    state.frameCounter += 1;
-    if (state.hasRenderedOnce && !dirty && (state.frameCounter & 1) === 1) {
-      return;
     }
 
     for (let i = 0; i < 16; i++) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cityState } from '../city/CityTiles';
+import { TRACED_PICTURE } from '../utils/ssrPass';
 import { FILTERS, type PhotoSettings } from './photoState';
 
 export const CREDIT = '© OpenStreetMap contributors · GUGiK (geoportal.gov.pl)';
@@ -27,7 +28,8 @@ export function capturePhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera
     gl.capabilities.maxTextureSize / longest
   );
   gl.setPixelRatio(ratio);
-  gl.render(scene, camera);
+  if (TRACED_PICTURE.draw) TRACED_PICTURE.draw(ratio);
+  else gl.render(scene, camera);
 
   const out = document.createElement('canvas');
   out.width = gl.domElement.width;
@@ -35,6 +37,7 @@ export function capturePhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera
   const ctx = out.getContext('2d')!;
   ctx.drawImage(gl.domElement, 0, 0);
   gl.setPixelRatio(before);
+  TRACED_PICTURE.draw?.(before);
 
   const { tint } = FILTERS[settings.filter];
   if (tint) {

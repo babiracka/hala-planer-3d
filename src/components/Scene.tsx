@@ -296,6 +296,7 @@ const SmartShadowUpdater: React.FC<{
  *   never shimmer when the frustum moves
  */
 const SUN_SHADOWS = {
+  traced: { half: 90, map: 8192, focusDist: 60 },
   full: { half: 70, map: 2048, focusDist: 55 },
   low: { half: 40, map: 1024, focusDist: 25 },
 } as const;
@@ -374,7 +375,7 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
   const paletteVersionRef = useRef(-1);
   const lastFlashRef = useRef(0);
   const { shadows } = useGraphics();
-  const shadow: SunShadow = SUN_SHADOWS[shadows === 'low' ? 'low' : 'full'];
+  const shadow: SunShadow = SUN_SHADOWS[rayTracing ? 'traced' : shadows === 'low' ? 'low' : 'full'];
   // three.js keeps the map and the frustum it once made: drop them after a change of the settings
   useEffect(() => {
     const s = lightRef.current?.shadow;
@@ -384,7 +385,7 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     s.camera.updateProjectionMatrix();
     centerRef.current = null;
     requestShadowMapUpdate(2);
-  }, [shadows]);
+  }, [shadows, rayTracing]);
   useEffect(() => {
     paletteVersionRef.current = -1; // re-apply the palette after a mode switch
   }, [rayTracing]);
@@ -2816,7 +2817,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       {/* Time of day + weather: sky, clouds, fog, ambient probe and sky reflections */}
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
-      <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} />
+      <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} insideCarId={drivingCarId ?? ride?.carId ?? null} carGroupRefs={carGroupRefs} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 

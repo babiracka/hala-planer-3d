@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HALL } from '../types';
+import { RT_AROUND, RT_AROUND_CUBE, RT_AROUND_GLSL } from './rtAround';
 import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
 
 /**
@@ -15,6 +16,7 @@ import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
  *
  * 5. In Ray Tracing mode materials say how much they mirror (`rtMirror`, 0..1) in the alpha of the picture, for
  *    ssrPass.ts; the pavement sets it (paveTexture.ts), the window panes (facades.ts), and wet concrete does here.
+ * 6. In Ray Tracing mode smooth things mirror the real surroundings (rtAround.ts) instead of 1.
  *
  * The shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
  * are passed by reference by that clone, and the shadow texture clones to itself, so all materials read
@@ -84,7 +86,7 @@ function applyPatch(): void {
   if (chunks[PATCH_FLAG]) return; // hot reload
   chunks[PATCH_FLAG] = true;
 
-  let env = HALL_FN + chunks.envmap_physical_pars_fragment;
+  let env = HALL_FN + RT_AROUND_GLSL + chunks.envmap_physical_pars_fragment;
   env = replaceOnce(
     env,
     'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );',
@@ -99,12 +101,18 @@ function applyPatch(): void {
     `float hallMask = skyHallMask( - vViewPosition );
 			vec4 envMapColor = vec4( 0.0 );
 			if ( hallMask < 0.999 ) envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );
-			envMapColor.rgb = mix( envMapColor.rgb, skyHallStudio( reflectVec, roughness ), hallMask );`
+			envMapColor.rgb = mix( envMapColor.rgb, skyHallStudio( reflectVec, roughness ), hallMask );
+			if ( rtAround.w > 0.0 ) {
+				vec3 rtPlace = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
+				float rtSmooth = smoothstep( 0.75, 0.4, roughness ) * ( 1.0 - smoothstep( 40.0, 90.0, distance( rtPlace, rtAround.xyz ) ) );
+				if ( rtSmooth > 0.0 ) envMapColor.rgb = mix( envMapColor.rgb, 1.35 * rtAroundAt( rtPlace, reflectVec, roughness * 7.0 ), rtSmooth );
+			}`
   );
   chunks.envmap_physical_pars_fragment = env;
 
   chunks.lights_pars_begin =
     HALL_FN +
+    RT_AROUND_GLSL +
     NIGHT_PARS +
     'uniform vec4 rtParams;\n' +
     /* glsl */ `
@@ -146,6 +154,8 @@ float skyCloudShadow( vec3 viewPosition ) {
     uniforms.cloudShadowParams = { value: CLOUD_SHADOW_PARAMS };
     uniforms.cloudShadowMap = { value: CLOUD_SHADOW_TARGET.texture };
     uniforms.rtParams = { value: RT_PARAMS };
+    uniforms.rtAround = { value: RT_AROUND };
+    uniforms.rtAroundMap = { value: RT_AROUND_CUBE.texture };
     for (const [key, u] of Object.entries(NIGHT_UNIFORMS)) uniforms[key] = { value: u.value };
   }
 }

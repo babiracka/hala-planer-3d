@@ -110,7 +110,8 @@ export class SkyLoadWatch {
   /** 'lower': step down one tier; 'restore': the last step did not help, take it back */
   tick(dt: number, dpr: number, rayTracing: boolean): SkyLoadVerdict {
     // Background tabs, loading hitches and debugger pauses are not GPU load
-    if (dt > 0.2 || document.hidden) return null;
+    // and Ray Tracing never trades looks for speed
+    if (rayTracing || dt > 0.2 || document.hidden) return null;
     const floor = dprLimits(rayTracing).min + 0.03;
 
     const trial = this.trial;

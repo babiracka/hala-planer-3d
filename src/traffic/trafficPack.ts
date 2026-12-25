@@ -102,8 +102,13 @@ export function trafficMaterial(map: THREE.Texture, moves = false): THREE.MeshLa
           vec3 eye = normalize(vViewPosition);
           float grazing = pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 4.0);
           #ifdef USE_FOG
-            float up = inverseTransformDirection(reflect(-eye, normal), viewMatrix).y;
-            outgoingLight = mix(outgoingLight, fogColor * mix(0.25, 1.0, smoothstep(-0.08, 0.12, up)), gloss * (0.07 + 0.6 * grazing));
+            vec3 back = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
+            vec3 seen = fogColor * mix(0.25, 1.0, smoothstep(-0.08, 0.12, back.y));
+            if (rtAround.w > 0.0) {
+              vec3 place = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
+              seen = mix(seen, rtAroundAt(place, back, 1.0), 1.0 - smoothstep(35.0, 80.0, distance(place, rtAround.xyz)));
+            }
+            outgoingLight = mix(outgoingLight, seen, gloss * (0.07 + 0.6 * grazing));
           #endif
           #if NUM_DIR_LIGHTS > 0
             outgoingLight += directionalLights[0].color * gloss * 0.35 * pow(max(dot(normal, normalize(directionalLights[0].direction + eye)), 0.0), 120.0);

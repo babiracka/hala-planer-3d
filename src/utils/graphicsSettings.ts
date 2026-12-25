@@ -87,7 +87,8 @@ export function dprLimits(rayTracing: boolean): { min: number; start: number; ma
   const screen = window.devicePixelRatio || 1;
   const k = RESOLUTION_SCALE[settings.resolution];
   const of = (v: number) => Math.min(screen, v) * k;
-  return rayTracing ? { min: of(0.8), start: of(1.25), max: of(1.35) } : { min: of(1), start: of(1.5), max: of(1.65) };
+  // Ray Tracing is for looks alone: always the sharpest picture
+  return rayTracing ? { min: of(2), start: of(2), max: of(2) } : { min: of(1), start: of(1.5), max: of(1.65) };
 }
 
 /** Share of the smoke, sparks, spray, rain and snow that is drawn */

@@ -305,7 +305,13 @@ const GLASS_SKY = /* glsl */ `
     rtMirror = max(rtMirror, 0.45 * cityGlass * rtParams.x * (1.0 - 0.8 * cityLit * min(emissive.r, 1.0)));
     float open_ = smoothstep(-0.02, 0.3, back.y + max(vFacade.y - 2.0, 0.0) * 0.05);
     float mirror = 0.14 + 0.86 * pow(1.0 - clamp(dot(eye, out_), 0.0, 1.0), 4.0);
-    outgoingLight = mix(outgoingLight, mix(uFogColor * 0.3, citySky(back), open_), mirror * cityGlass * (1.0 - 0.7 * cityLit * min(emissive.r, 1.0)));
+    vec3 cityBack = mix(uFogColor * 0.3, citySky(back), open_);
+    if (rtAround.w > 0.0) {
+      vec3 place = cameraPosition - eye * length(vViewPosition);
+      float near_ = 1.0 - smoothstep(35.0, 80.0, distance(place, rtAround.xyz));
+      if (near_ > 0.0) cityBack = mix(cityBack, rtAroundAt(place, back, 1.0), near_);
+    }
+    outgoingLight = mix(outgoingLight, cityBack, mirror * cityGlass * (1.0 - 0.7 * cityLit * min(emissive.r, 1.0)));
   }
   #include <opaque_fragment>`;
 
