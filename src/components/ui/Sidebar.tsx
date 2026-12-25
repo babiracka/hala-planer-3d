@@ -135,6 +135,31 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
   },
 ];
 
+/** Half-typed numbers ("-", "1.") stay in the field; the object moves once what is there makes sense */
+const CoordInput: React.FC<{ value: number; min: number; max: number; onValue: (v: number) => void }> = ({ value, min, max, onValue }) => {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      step={0.1}
+      min={min}
+      max={max}
+      value={text ?? value}
+      onChange={(e) => {
+        setText(e.target.value);
+        const v = parseFloat(e.target.value);
+        if (v >= min && v <= max) onValue(v);
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      onBlur={() => {
+        const v = parseFloat(text ?? '');
+        if (!Number.isNaN(v)) onValue(Math.max(min, Math.min(max, v)));
+        setText(null);
+      }}
+    />
+  );
+};
+
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
   collapsed,
   onToggleCollapse,
@@ -496,38 +521,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     <div className="coord-grid">
                       <label>
                         <span>X, metry</span>
-                        <input
-                          type="number"
-                          step={0.1}
+                        <CoordInput
+                          key={selectedObj.id}
+                          value={selectedObj.x}
                           min={moveLimits(selectedObj).X_MIN}
                           max={moveLimits(selectedObj).X_MAX}
-                          value={selectedObj.x}
-                          onChange={(e) => {
-                            const v = parseFloat(e.target.value);
-                            if (!Number.isNaN(v)) {
-                              onUpdateObject(selectedObj.id, {
-                                x: Math.max(moveLimits(selectedObj).X_MIN, Math.min(moveLimits(selectedObj).X_MAX, v)),
-                              });
-                            }
-                          }}
+                          onValue={(x) => onUpdateObject(selectedObj.id, { x })}
                         />
                       </label>
                       <label>
                         <span>Z, metry</span>
-                        <input
-                          type="number"
-                          step={0.1}
+                        <CoordInput
+                          key={selectedObj.id}
+                          value={selectedObj.z}
                           min={moveLimits(selectedObj).Z_MIN}
                           max={moveLimits(selectedObj).Z_MAX}
-                          value={selectedObj.z}
-                          onChange={(e) => {
-                            const v = parseFloat(e.target.value);
-                            if (!Number.isNaN(v)) {
-                              onUpdateObject(selectedObj.id, {
-                                z: Math.max(moveLimits(selectedObj).Z_MIN, Math.min(moveLimits(selectedObj).Z_MAX, v)),
-                              });
-                            }
-                          }}
+                          onValue={(z) => onUpdateObject(selectedObj.id, { z })}
                         />
                       </label>
                     </div>
