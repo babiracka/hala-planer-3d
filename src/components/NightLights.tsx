@@ -16,6 +16,8 @@ import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS } fr
 import { renderOrigin } from '../utils/renderOrigin';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { lampLost } from '../utils/carDamage';
+import { RACER_CARS } from '../racers/crew';
+import { racerGroups, racerStates } from '../racers/racerState';
 import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
 import { getCarDamageRig } from './objects/carDamageRig';
@@ -291,7 +293,8 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       const bogdan = objects.find((o) => o.kind === 'bmw_f11_laweta')?.id ?? null;
       const list = objects.filter((o) => CATALOG[o.kind]?.category === 'car' && (ids.has(o.id) || o.id === bogdan));
       list.sort((a, b) => Number(b.id === drivingCarId) - Number(a.id === drivingCarId));
-      return list.map((o) => ({ id: o.id, kind: o.kind, length: CATALOG[o.kind].length, occupied: ids.has(o.id) }));
+      RACER_CARS.forEach((o) => { ids.add(o.id); });
+      return [...list, ...RACER_CARS].map((o) => ({ id: o.id, kind: o.kind, length: CATALOG[o.kind].length, occupied: ids.has(o.id) }));
     }, [objects, drivingCarId, carOccupants]);
 
     const lastLamps = useRef(-1);
@@ -324,7 +327,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       let used = 0;
 
       for (const car of cars) {
-        const g = carGroupRefs.current[car.id];
+        const g = carGroupRefs.current[car.id] ?? racerGroups[car.id];
         const autopilot = shuttle && car.id === bogdanRuntime.bogdanId;
         const driven = car.occupied || autopilot || isOnRemoteAutopilot(car.id, car.occupied);
         const spec = CAR_LIGHTS[car.kind];
@@ -354,7 +357,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
           ? isBogdanBraking() ? LIGHT_BRAKE : 0
           : car.id === drivingCarId
             ? localCarLights.carId === car.id ? localCarLights.flags : 0
-            : remoteCarStatesRef?.current.get(car.id)?.lights ?? 0;
+            : (remoteCarStatesRef?.current.get(car.id) ?? racerStates.get(car.id))?.lights ?? 0;
         const flash = flashOf(car.id);
         showLights(rig, flags, lamps, flash);
         entry.group = g;

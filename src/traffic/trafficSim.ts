@@ -9,6 +9,7 @@ import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import type { BarrierCar } from '../utils/segmentBarriers';
 import { forPoliceNear, units as police } from '../police/units';
+import { forRacersNear, racers } from '../racers/racerState';
 import { disguisedCar, lookalike } from '../chameleon/disguise';
 import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
@@ -302,8 +303,10 @@ function scan(view: TrafficView): void {
 // Braking
 // ---------------------------------------------------------------------------
 
-interface Obstacle { x: number; z: number; y: number; cos: number; sin: number; hw: number; hl: number; vx: number; vz: number }
+export interface Obstacle { id?: string; x: number; z: number; y: number; cos: number; sin: number; hw: number; hl: number; vx: number; vz: number }
 const obstacles: Obstacle[] = [];
+/** Everything but the traffic itself that is in the way, a tenth of a second old at most */
+export const inTheWay = (): readonly Obstacle[] => obstacles;
 /** The first so many of them are players, the rest trams and trains */
 let players = 0;
 
@@ -346,6 +349,16 @@ function collectTransit(): void {
 /** Police cars on the street: the others keep their distance and stop behind them */
 function collectPolice(): void {
   police.forEach((u) => { if (u.role !== 'patrol') obstacle(u.x, u.z, u.y, u.yaw, u.width, u.length, u.vx, u.vz); });
+}
+
+/** Fast drivers (racers/racerSim.ts) */
+function collectRacers(): void {
+  for (const r of racers) {
+    if (!r.here) continue;
+    const before = obstacles.length;
+    obstacle(r.x, r.z, r.y, r.yaw, r.width, r.length, r.vx, r.vz);
+    if (obstacles.length > before) obstacles[before].id = r.id;
+  }
 }
 
 /** Does a player's car or somebody on foot stand on the track at this point? */
@@ -578,7 +591,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); }
+  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectRacers(); }
   cars.forEach((c) => {
     keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
@@ -630,6 +643,7 @@ export type TrafficBody = Pick<TrafficCar, 'id' | 'x' | 'z' | 'yaw' | 'width' | 
 export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficBody) => void): void {
   if (transit.size) forTransitNear(x, z, radius, fn);
   if (police.size) forPoliceNear(x, z, playerLevel.y, radius, fn);
+  forRacersNear(x, z, playerLevel.y, radius, fn);
   const hidden = disguisedCar();
   if (hidden && !hidden.ghost && Math.abs(hidden.x - x) < radius && Math.abs(hidden.z - z) < radius && sameLevel(hidden.y, playerLevel.y)) fn(hidden);
   if (!cars.size) return;

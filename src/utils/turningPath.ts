@@ -539,7 +539,7 @@ export function findCarContact(
   if (trailer) test(trailer.x, trailer.z, trailer.yaw, trailerType().w, trailerType().l, trailer.vx, trailer.vz, 'trailer', SHARE.parked);
 
   forTrafficNear(x, z, carRadius + 3, (t) => {
-    const share = !t.id.startsWith('traffic:') ? SHARE.parked : t.length > 7 ? SHARE.lorry : SHARE.traffic;
+    const share = !/^(traffic|racer):/.test(t.id) ? SHARE.parked : t.length > 7 ? SHARE.lorry : SHARE.traffic;
     test(t.x, t.z, t.yaw, t.width, t.length, t.vx, t.vz, t.id, share);
   });
   forParkedBeside(x, z, carRadius + 3, (p) => { test(p.x, p.z, p.yaw, p.width, p.length, 0, 0, p.id, SHARE.parked); });

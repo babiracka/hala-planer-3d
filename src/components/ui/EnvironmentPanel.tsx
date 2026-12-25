@@ -13,6 +13,7 @@ import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import { setEconomyOn, useWallet } from '../../economy/wallet';
 import { isFuelLocked, isFuelOn, setFuelOn, subscribeFuel } from '../../fuel/fuelSettings';
+import { areRacersOn, setRacersOn, subscribeRacers } from '../../racers/racerSettings';
 import { isPoliceLocked, isPoliceOn, setPoliceOn, subscribePolice } from '../../police/policeSettings';
 import './EnvironmentPanel.css';
 
@@ -55,6 +56,7 @@ export const EnvironmentPanel: React.FC = () => {
   const locked = env.hostControlled;
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
+  const racersOn = useSyncExternalStore(subscribeRacers, areRacersOn);
   const police = useSyncExternalStore(subscribePolice, isPoliceOn);
   const policeLocked = useSyncExternalStore(subscribePolice, isPoliceLocked);
   const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
@@ -187,6 +189,16 @@ export const EnvironmentPanel: React.FC = () => {
             ))}
           </div>
           {trafficLocked && <p className="env-hint">Ruch włącza i wyłącza host pokoju.</p>}
+
+          <div className="env-label">Szybcy kierowcy</div>
+          <div className="env-segment env-segment-2">
+            {[true, false].map((on) => (
+              <button key={String(on)} type="button" className={racersOn === on ? 'active' : ''} disabled={!traffic} onClick={() => setRacersOn(on)}>
+                {on ? 'Włączeni' : 'Wyłączeni'}
+              </button>
+            ))}
+          </div>
+          <p className="env-hint">{traffic ? 'Driftują po mieście i zaczepiają do wyścigu. W pokoju każdy ma swoich.' : 'Jeżdżą tylko przy włączonym ruchu.'}</p>
 
           <div className="env-label">Policja i fotoradary</div>
           <div className="env-segment env-segment-2">

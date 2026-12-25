@@ -139,6 +139,8 @@ import { TramRace } from '../tramrace/TramRace';
 import { noteTandemHit } from '../tandem/drive';
 import { TandemRunner } from '../tandem/TandemRunner';
 import { isTandemHeld } from '../tandem/tandemStore';
+import { Racers } from '../racers/Racers';
+import { hitRacer } from '../racers/racerState';
 import { TrafficCars } from '../traffic/TrafficCars';
 import { TrafficSignals } from '../traffic/TrafficSignals';
 import { Transit } from '../traffic/Transit';
@@ -2080,6 +2082,7 @@ const WalkthroughController: React.FC<{
           reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
           hitTraffic(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         }
+        else if (ds.impactOtherId?.startsWith('racer:')) hitRacer(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ, ds.x, ds.z);
         else if (ds.impactOtherId?.startsWith('police:')) reportPlayerHit(ds.impactOtherId, ds.impactSpeed, ds.impactDirX, ds.impactDirZ);
         sparkOwnContact(ds, preVx, preVz, spec.width, spec.length, dt);
         if (driftSpec.scrapeClearance !== undefined && driftSpec.scrapeClearance < 0.05) sparkUnderbody(ds, spec.width, spec.length, dt);
@@ -2924,6 +2927,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
+      {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
+      {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
