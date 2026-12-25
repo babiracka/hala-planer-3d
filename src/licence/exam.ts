@@ -208,6 +208,15 @@ function carHere() {
   const car = drivenCar();
   return car && performance.now() - car.at < 500 && localPlayerPose.mode === 'drive' ? car : null;
 }
+/** The test centre's own car (ExamCar.tsx) */
+export const isExamCar = (carId: string): boolean => carId.startsWith('egzamin-');
+/** Can somebody on foot take the test here, in the car of the test centre? */
+export const isExamOpen = (x: number, z: number): boolean =>
+  !own && !sheet && !judged && !racing && isPoliceOn() && isTrafficOn() && !getPoliceView().stars && Math.hypot(x - EXAM_START.x, z - EXAM_START.z) < START_REACH;
+/** Starts as soon as we sit in this car */
+let asked: string | null = null;
+export const askExam = (carId: string | null): void => { asked = carId; };
+
 function offerHere(): ExamView['offer'] {
   const car = carHere();
   if (!car || own || sheet || racing || !isPoliceOn() || car.speed > STILL || getPoliceView().stars) return null;
@@ -345,6 +354,10 @@ export function onExamMessage(peerId: string, raw: unknown): void {
 /** Once per frame of the overlay */
 export function stepExam(): void {
   const now = performance.now();
+  if (asked !== null && carHere()?.object.id === asked && offerHere()?.ready) {
+    asked = null;
+    pressExamKey();
+  }
   if (own) stepOwn(own, now);
   if (judged && now - judged.at > SILENT_MS) judged = null;
   if (!judged) braking = false;

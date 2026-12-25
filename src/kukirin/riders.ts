@@ -8,7 +8,9 @@ import { getCarThreat, HIT_MIN_SPEED } from '../utils/carHitDetection';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { playKnockdownSound } from '../utils/knockdownAudio';
 import { bakeFlight, launchSpeeds, type BakedFlight } from '../utils/knockdownSim';
+import { localPlayerPose } from '../utils/playerPresence';
 import { scooterWorth } from './cargo';
+import { getScooter, setScooter } from './scooting';
 
 /**
  * Scooter riders ("kukiriniarze") at the edge of the streets. Every player has their own, like the rats out of the
@@ -42,6 +44,8 @@ export interface Rider {
   i: number;
   s: number;
   speed: number;
+  /** How fast he goes right now: he stops for people */
+  pace: number;
   phase: number;
   jacket: string;
   x: number; z: number; yaw: number;
@@ -55,6 +59,9 @@ const JACKETS = ['#e8b21d', '#2f6fb0', '#b93a3a', '#3b8f5a', '#7b4fa3', '#d9d9d9
 const SAYINGS = [
   'Ja mam z tego magisterkę!', 'To była instalacja performatywna!', 'Baudrillard to przewidział!', 'Zniszczyłeś mój dyskurs!',
   'Hulajnoga to też tekst kultury!', 'Jutro bronię doktoratu!', 'Napiszę o tym esej!', 'Kukirin był na raty!',
+];
+const ROBBED = [
+  'Własność to kradzież, ale nie moja!', 'Oddawaj, jadę na seminarium!', 'Zostało mi jeszcze 36 rat!', 'Opiszę to w przypisie!',
 ];
 let seq = 0;
 let nextSpawn = 0;
@@ -73,16 +80,28 @@ function spawn(x: number, z: number): void {
   const i = indexAt(route, ((tau % route.period) + route.period) % route.period);
   if (route.limit[i] > LIMIT || riders.some((r) => !r.fallen && Math.hypot(r.x - route.x[i], r.z - route.z[i]) < 25)) return;
   const r: Rider = {
-    id: ++seq, route, i, s: 0, speed: 5.5 + Math.random() * 2.5, phase: Math.random() * 6, jacket: pick(JACKETS),
+    id: ++seq, route, i, s: 0, speed: 5.5 + Math.random() * 2.5, pace: 5.5, phase: Math.random() * 6, jacket: pick(JACKETS),
     x: route.x[i], z: route.z[i], y: 0, yaw: Math.atan2(route.x[i + 1] - route.x[i], route.z[i + 1] - route.z[i]), fallen: null,
   };
   ride(r, 0);
   if (!isCityBuilding(r.x, r.z)) riders.push(r);
 }
 
+/** Somebody on foot stands in the way: that is how one gets hold of a scooter */
+function blocked(r: Rider): boolean {
+  const p = localPlayerPose;
+  if (p.mode !== 'walk' || getScooter()) return false;
+  const [dx, dz, s, c] = [p.x - r.x, p.z - r.z, Math.sin(r.yaw), Math.cos(r.yaw)];
+  const ahead = dx * s + dz * c;
+  return ahead > 0 && ahead < 8 && Math.abs(dx * c - dz * s) < 2.2 && sameLevel(r);
+}
+/** Not on a street above or below ours */
+const sameLevel = (r: Rider): boolean => Math.abs(r.y + HALL_ELEVATION - playerLevel.y) <= 2.5;
+
 function ride(r: Rider, dt: number): void {
   const { route: t } = r;
-  r.s += r.speed * dt;
+  r.pace += ((blocked(r) ? 0 : r.speed) - r.pace) * (1 - Math.exp(-4 * dt));
+  r.s += r.pace * dt;
   let len = Math.hypot(t.x[r.i + 1] - t.x[r.i], t.z[r.i + 1] - t.z[r.i]);
   while (r.s > len) {
     r.s -= len;
@@ -123,8 +142,7 @@ function hit(r: Rider, vx: number, vz: number, side: number, rotY: number): void
 function meetCar(r: Rider, carId: string): void {
   const t = getCarThreat(carId);
   if (!t || Math.hypot(t.vx, t.vz) < HIT_MIN_SPEED || Math.abs(r.x - t.x1) + Math.abs(r.z - t.z1) > 20) return;
-  // A street above or below ours
-  if (Math.abs(r.y + HALL_ELEVATION - playerLevel.y) > 2.5) return;
+  if (!sameLevel(r)) return;
   const steps = Math.ceil(Math.hypot(t.x1 - t.x0, t.z1 - t.z0) / 0.5) || 1;
   const [c, s] = [Math.cos(t.r1), Math.sin(t.r1)];
   for (let n = 1; n <= steps; n++) {
@@ -174,4 +192,47 @@ export function findNear(x: number, z: number, reach: number): Find | null {
     }
   }
   return found;
+}
+
+/** The nearest scooter to take: from under its rider, or one that lies there */
+export function findScooter(x: number, z: number, reach: number): Rider | null {
+  const now = performance.now();
+  let best = reach;
+  let found: Rider | null = null;
+  for (const r of riders) {
+    const lying = r.fallen?.scooter;
+    if (r.fallen && (!lying || now - r.fallen.at < lying.settleT * 1000)) continue;
+    if (!sameLevel(r)) continue;
+    const d = lying ? Math.hypot(lying.restX - x, lying.restZ - z) : Math.hypot(r.x - x, r.z - z);
+    if (d < best) { best = d; found = r; }
+  }
+  return found;
+}
+
+/** Gets us onto it, standing at (x, z) */
+export function takeScooter(r: Rider, x: number, z: number): void {
+  if (r.fallen) r.fallen.scooter = null;
+  else {
+    // Pushed off, away from us
+    const d = Math.hypot(r.x - x, r.z - z) || 1;
+    const rider = bakeFlight({
+      seed: (Math.random() * 0xffffffff) >>> 0, x: r.x, z: r.z, yaw: r.yaw, gate: false, vx: ((r.x - x) / d) * 2.5, vz: ((r.z - z) / d) * 2.5, vy: 2,
+    });
+    r.fallen = { at: performance.now(), rider, scooter: null, worth: scooterWorth(0) };
+    playKnockdownSound(r.x, r.z, 2.5, rider.landT);
+    showCityNotice(`Kukiriniarz: „${pick(ROBBED)}”`);
+  }
+  setScooter({ from: r, speed: 0, x, z, yaw: 0 });
+}
+
+/** Leaves it lying where we are */
+export function getOffScooter(): void {
+  const s = getScooter();
+  if (!s) return;
+  setScooter(null);
+  const scooter = bakeFlight({ seed: ++seq, x: s.x, z: s.z, yaw: s.yaw + Math.PI, gate: false, vx: 0, vz: 0, vy: 0 });
+  riders.push({
+    ...s.from, id: ++seq, x: s.x, z: s.z, y: getGroundY(s.x, s.z),
+    fallen: { at: performance.now(), rider: null, scooter, worth: s.from.fallen?.worth ?? scooterWorth(0) },
+  });
 }
