@@ -182,6 +182,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
             <p>Zarobisz na wyścigach, ucieczkach, nowych okolicach i kradzionych autach. Skupuje je Petro Zenek, za rozbite płaci mniej. Ma też zlecenia na konkretne auta, dużo lepiej płatne.</p>
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
             <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Każdy jest wart co innego. Masz: <strong>{converters} szt.{converters > 0 && ` za ${zl(worth)}`}</strong></p>
+            <p>Potrąconego kukiriniarza zapakuj do auta i zawieź na SOR, a jego hulajnogę na złom.</p>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
             <button type="button" className="money-go" onClick={() => lead('scrap')}><Navigation size={14} /> Najbliższy skup złomu</button>
@@ -210,7 +211,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
               <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(worth)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
             </button>
           )}
-          {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory z parkingów</span>}
+          {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span>}
           {canDeposit && (
             <button type="button" onClick={act(deposit)}>
               <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}

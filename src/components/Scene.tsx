@@ -176,6 +176,8 @@ import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
+import { Hospitals } from '../kukirin/HospitalModels';
+import { Riders } from '../kukirin/RiderModels';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
 import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
@@ -2990,11 +2992,13 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <BinRats />
+      <Riders active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       {cameraMode === 'walkthrough' && <StopPosts />}
       <FuelStations />
       <Casinos />
       <Bars />
       <Scrapyards />
+      <Hospitals />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />

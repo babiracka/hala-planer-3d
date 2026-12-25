@@ -4,6 +4,7 @@
  */
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { scrapSolids } from '../economy/scrapyards';
+import { hospitalSolids } from '../kukirin/hospitals';
 import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
 import { policeBlocks } from '../police/stations';
@@ -130,14 +131,14 @@ function overlap(ax: number, az: number, aRot: number, aw: number, al: number, b
   );
 }
 
-/** Does a car (or anything rectangular) stand in a pump, the sign, a scrapyard, a police station or on the used-car lot? */
+/** Does a car (or anything rectangular) stand in a pump, the sign, a scrapyard, an emergency ward, a police station or on the used-car lot? */
 export function stationHits(x: number, z: number, rotY: number, width: number, length: number): boolean {
   for (const s of stationsAt(x, z)) for (const b of stationSolids(s)) if (overlap(x, z, rotY, width, length, b)) return true;
   const hit = (b: SolidBox): boolean => overlap(x, z, rotY, width, length, b);
-  return scrapSolids(x, z).some(hit) || policeBlocks(x, z).some(hit) || lotSolids(x, z).some(hit) || barnSolids(x, z).some(hit);
+  return scrapSolids(x, z).some(hit) || hospitalSolids(x, z).some(hit) || policeBlocks(x, z).some(hit) || lotSolids(x, z).some(hit) || barnSolids(x, z).some(hit);
 }
 
-/** Deepest contact of a car with the pumps, signs, scrapyards, police stations, the used-car lot and barns */
+/** Deepest contact of a car with the pumps, signs, scrapyards, emergency wards, police stations, the used-car lot and barns */
 export function stationContact(x: number, z: number, rotY: number, width: number, length: number): CarContact | null {
   let best: CarContact | null = null;
   const touch = (b: SolidBox): void => {
@@ -145,6 +146,7 @@ export function stationContact(x: number, z: number, rotY: number, width: number
   };
   for (const s of stationsAt(x, z)) stationSolids(s).forEach(touch);
   scrapSolids(x, z).forEach(touch);
+  hospitalSolids(x, z).forEach(touch);
   policeBlocks(x, z).forEach(touch);
   lotSolids(x, z).forEach(touch);
   barnSolids(x, z).forEach(touch);
