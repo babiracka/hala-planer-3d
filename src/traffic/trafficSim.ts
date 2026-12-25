@@ -197,6 +197,7 @@ function placeInLane(c: TrafficCar, dt: number): void {
 /** This one comes before all others, so that it is there when we get to it */
 let wanted: number | null = null;
 export const wantTrafficCar = (key: number | null): void => { wanted = key; };
+export const isWantedTrafficCar = (key: number): boolean => key === wanted;
 const rankOf = (key: number): number => (key === wanted ? -1 : hash(key, 5));
 
 /** Every car of these models on the timetable, wherever it is now */
