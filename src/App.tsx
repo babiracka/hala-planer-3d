@@ -88,9 +88,7 @@ import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
-import { isArrested } from './police/arrest';
-import { goToJail, isJailed } from './police/jail';
-import { getPoliceView } from './police/policeStore';
+import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
@@ -254,9 +252,7 @@ function loadSavedInitialState(): {
 /** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
 function isPlannerShut(): boolean {
   if (localPlayerPose.mode === 'plan') return false;
-  const why = getPoliceView().stars > 0 ? 'Najpierw zgub policję'
-    : isArrested() || isJailed() ? 'Najpierw załatw sprawę z policją'
-      : rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null;
+  const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null);
   if (why) showCityNotice(why);
   return why !== null;
 }
