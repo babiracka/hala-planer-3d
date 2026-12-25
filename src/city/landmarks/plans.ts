@@ -155,6 +155,8 @@ export const OLYMPIC = {
   ],
   /** Drive through the middle block, from the forecourt to the track */
   gate: { half: 2.9, height: 4.3, pts: [-9916, -1407.6, -9940, -1404.5] },
+  /** Hut of the bookmaker (speedway/), inside the south gate: middle of its front, local +Z looks away from it */
+  betting: { x: -9962, z: -1420, rotY: 0.3 },
   masts: [[-9963, -1316], [-10137, -1293], [-9986, -1486], [-10158, -1464]] as Array<[number, number]>,
 };
 

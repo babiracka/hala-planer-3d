@@ -5,6 +5,8 @@ import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
 import { casinoGoal, nearestCasino, venueAt, type Venue } from '../gambling/places';
 import { setGpsGoal } from '../gps/navigation';
+import { BetPanel } from '../speedway/BetPanel';
+import { HeatCard } from '../speedway/HeatCard';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { isTestCar } from '../dealer/past';
 import { CATALOG, type SceneObject } from '../types';
@@ -16,6 +18,7 @@ import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { sellConverters, useConverters } from './converters';
+import { watchLaps } from './laps';
 import { setMoneyKey } from './moneyKey';
 import { colorName, CONDITIONS, quote, stepOrder, useOrder, type Quote } from './orders';
 import { clock, OrderPanel } from './OrderPanel';
@@ -51,6 +54,7 @@ const NOWHERE: Spot = { atm: false, fence: false, scrap: false, ...NO_QUOTE, ste
 export const MoneyHud: React.FC<Props> = (props) => {
   const wallet = useWallet();
   useRacePrize(props.raceStore, props.localPeerId);
+  useEffect(watchLaps, []);
   return wallet.on && props.active ? <Hud {...props} /> : null;
 };
 
@@ -165,6 +169,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           <span className="money-bank"><Landmark size={13} aria-label="Bank" /> {zl(bank)}</span>
         </button>
         <OrderCard />
+        <HeatCard />
         <div role="status">
           {shown && (
             <p key={shown.seq} className={`money-last ${shown.amount < 0 ? 'minus' : ''}`}>
@@ -219,7 +224,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           )}
           {spot.gamble && (
             <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-              <Dices size={16} /> {spot.gamble.casino ? `Wejdź: ${spot.gamble.name}` : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
+              <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
             </button>
           )}
           {spot.steal ? (
@@ -229,7 +234,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
           ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
         </div>
       )}
-      {playing && <GamblePanel venue={playing} onClose={() => setPlaying(null)} />}
+      {playing && (playing.kind === 'speedway' ? <BetPanel venue={playing} onClose={() => setPlaying(null)} /> : <GamblePanel venue={playing} onClose={() => setPlaying(null)} />)}
       {choosing && <OrderPanel onClose={() => setChoosing(false)} />}
     </>
   );

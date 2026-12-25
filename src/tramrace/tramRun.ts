@@ -1,6 +1,6 @@
 import { showCityNotice } from '../city/cityNotice';
 import { playerLevel } from '../city/level';
-import { TRAM_STAR } from '../economy/rewards';
+import { starPrize, TRAM_STAR } from '../economy/rewards';
 import { earn, isEconomyOn } from '../economy/wallet';
 import { clearGpsGoal, getGpsGoal, hasStreets, readGuidance, setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { speedFine } from '../police/fines';
@@ -192,10 +192,7 @@ function finish(arrived: boolean): void {
   const spare = Math.max(0, course.tram - course.lawful);
   const stars = won ? 1 + STAR.filter((s) => margin >= spare + s * course.tram).length : 0;
   const record = tramRecord(course.id);
-  // Each star of a stretch pays once
-  let prize = 0;
-  for (let s = record?.stars ?? 0; s < stars; s++) prize += TRAM_STAR[s];
-  if (!isEconomyOn()) prize = 0;
+  const prize = isEconomyOn() ? starPrize(TRAM_STAR, record?.stars ?? 0, stars) : 0;
   if (won) saveTramRecord(course.id, margin, stars);
   dropGoal(course);
   setPoliceRacing(false);

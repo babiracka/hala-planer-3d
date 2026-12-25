@@ -5,6 +5,7 @@ import { SceneObject } from '../../types';
 import { getAudioContext, resumeOnGesture } from '../../utils/audioContext';
 import { getGroundY } from '../../utils/geometry';
 import { isIntroOn } from '../../intro/introStore';
+import { isVisiting } from '../../sights/visit';
 import { isArrested } from '../../police/arrest';
 import { photo } from '../../photo/photoState';
 import { getGestureEye } from '../../utils/gestureView';
@@ -266,7 +267,7 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
     const root = rootRef.current;
     if (!root) return;
     // Knocked down or making a gesture: the whole body is shown from outside instead
-    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye() || isArrested() || isIntroOn()) {
+    if (!visible || photo.active || isLocalKnockedDown() || getGestureEye() || isArrested() || isIntroOn() || isVisiting()) {
       root.visible = false;
       if (fpEatGroupRef.current) fpEatGroupRef.current.visible = false;
       return;

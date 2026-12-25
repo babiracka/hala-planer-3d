@@ -4,13 +4,40 @@ import type { TandemState } from '../tandem/types';
 /** For each star at the moment the police loses us (zł) */
 export const ESCAPE_PER_STAR = 400;
 export const DISCOVERY = 750;
-/** First, second and third star of an average speed check, each once (zł) */
+/** A sight visited for the first time (src/sights) */
+export const SIGHT = 500;
+/** First, second and third star of an average speed check (zł): in full once, after that `STAR_AGAIN` */
 export const ZONE_STAR = [500, 1000, 2500];
-/** The same for a race against a tram, each once on a stretch */
+/** The same for a race against a tram */
 export const TRAM_STAR = [300, 500, 1000];
 
-/** The same for a stunt jump, each once on a ramp */
+/** The same for a stunt jump */
 export const JUMP_STAR = [500, 1000, 2500];
+/** For each star that was won before and is won again */
+const STAR_AGAIN = 100;
+export const starPrize = (pay: readonly number[], before: number, stars: number): number =>
+  pay.slice(before, stars).reduce((sum, zl) => sum + zl, 0) + Math.min(before, stars) * STAR_AGAIN;
+
+/** A timed lap, half as much as the same way in a race, and what a beaten record adds */
+export const LAP_RECORD = 1000;
+export const lapPrize = (metres: number): number => Math.round((metres * 0.4) / 10) * 10;
+
+/** A race against a fast driver met in town (src/racers) */
+export const STREET_WIN = 800;
+export const CHAMELEON_WIN = 2000;
+export const CHAMELEON_LOSS = 500;
+/** The driving test: passed for the first time, passed again, and for the friend who was the examiner */
+export const EXAM_FIRST = 1000;
+export const EXAM_AGAIN = 300;
+export const EXAMINER_PAY = 300;
+/** A new record of ours at a speed camera; the fine comes all the same */
+export const RADAR_RECORD = 200;
+export const BARN_FOUND = 1500;
+export const BARN_REBUILT = 3000;
+/** Faster than the ghost out of a link, once for each ghost */
+export const GHOST_BEATEN = 1000;
+/** Pushed a friend's car out of a ditch */
+export const PUSHED_OUT = 300;
 
 /** Best car of a meet (src/meet), by how many were judged */
 export const meetPrize = (cars: number): number => 500 + 500 * Math.min(8, cars);

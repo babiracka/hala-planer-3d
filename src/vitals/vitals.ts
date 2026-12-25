@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { closingSpeedOf, peekCarDamage } from '../utils/carDamage';
+import { staminaCap, stepNeeds } from '../needs/needs';
 import { acquireUiModal } from '../utils/uiModal';
 
 /**
@@ -106,11 +107,12 @@ export function trySprint(wanted: boolean, dt: number): boolean {
 
 /** Every frame of the walkthrough. `carId`: the car we sit in, at the wheel or not */
 export function stepVitals(carId: string | null, dt: number): void {
+  stepNeeds(dt);
   if (carId) feelCrash(carId);
   sinceHurt += dt;
   sinceSprint += dt;
   if (!wake && sinceHurt > HEAL_DELAY_S) health = Math.min(MAX, health + HEAL_PER_S * dt);
-  if (sinceSprint > REST_DELAY_S) stamina = Math.min(MAX, stamina + REST_PER_S * dt);
+  if (sinceSprint > REST_DELAY_S) stamina = Math.min(staminaCap(), stamina + REST_PER_S * dt);
   if (stamina >= SECOND_WIND) winded = false;
   publish();
 }

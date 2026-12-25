@@ -16,6 +16,7 @@ import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, B
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
 export interface LandmarkPlace {
   id: LandmarkId;
+  /** The point its model is built around (`new Kit`) */
   x: number;
   z: number;
   /** Height of the parts that show through the haze from afar (m above its ground), and how far (m) */
@@ -98,6 +99,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
         ...olympicColumns().map(([x, z]) => ({ rings: [square(x, z, 0.35)], y: OLYMPIC.ground, height: 5 })),
         ...olympicFence().map((r) => ({ rings: [between(r, shift(r, 0.2))], y: OLYMPIC.field, height: 1.2 })),
         ...mastLegs().map(([x, z]) => ({ rings: [square(x, z, 0.4)], y: OLYMPIC.ground, height: 12 })),
+        { rings: [square(OLYMPIC.betting.x - 0.3, OLYMPIC.betting.z - 1.1, 1.2)], y: OLYMPIC.ground, height: 3 },
       ],
       passages: [{ half: OLYMPIC.gate.half, pts: OLYMPIC.gate.pts }],
       grounds: olympicGrounds(),
@@ -105,7 +107,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     },
   },
   {
-    id: 'centennial', x: -8600, z: -60, tall: { from: 14, reach: 3200 },
+    id: 'centennial', x: -8588, z: -102, tall: { from: 14, reach: 3200 },
     site: {
       within: [-8606, -33, -8618, -29.5, -8631, -40, -8641, -70, -8645, -84, -8653, -108, -8653, -117, -8662, -121, -8655, -145, -8637, -146, -8612, -156, -8587, -167, -8573, -168, -8569, -176, -8546, -169, -8541, -161, -8536, -134, -8523, -100, -8523, -88, -8515, -84, -8513, -75, -8521, -59.5, -8537, -58, -8565, -49, -8590, -38],
       solid: needleLegs().map((r) => ({ rings: [r], y: NEEDLE.ground, height: 5 })),
@@ -117,7 +119,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     site: { within: [-8732.9, 3106.5, -8729, 3098.5, -8725.8, 3087, -8721.5, 3078, -8717, 3067, -8713.5, 3056.5, -8719, 3053.5, -8727, 3054.5, -8748.2, 3046.2, -8758.4, 3071.5, -8764.8, 3086.8, -8758.8, 3089.2, -8761, 3095, -8751, 3099.2, -8736, 3105.5], keep: [[-8767, 3089, 8]] },
   },
   {
-    id: 'cathedral', x: -9295, z: 2110, tall: { from: 14, reach: 3600 },
+    id: 'cathedral', x: -9295, z: 2100, tall: { from: 14, reach: 3600 },
     site: {
       within: [-9303, 2133, -9271, 2128.5, -9271, 2110, -9281, 2048, -9286, 2033, -9318, 2033, -9334, 2046, -9334, 2058, -9323, 2065, -9313, 2108, -9313, 2120],
       solid: [{ rings: [CATHEDRAL_PORCH], y: -8.8, height: 9 }],

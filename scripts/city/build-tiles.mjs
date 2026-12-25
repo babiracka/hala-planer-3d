@@ -527,6 +527,7 @@ function addRing(ring) {
 const core = new Set(wanted);
 const addEdge = (of) => { for (const k of of) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); } };
 if (region?.addScenery) region.addScenery(wanted, key); else addEdge(core);
+for (const k of region?.opened?.() ?? []) core.add(k); // for overview.json: roads that begin in older tiles
 // The east comes after all that: trees are scattered tile by tile, and those of the other tiles stay where they are
 const east = new Set();
 if (!SLICE && !region) {

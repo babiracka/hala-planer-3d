@@ -1,4 +1,6 @@
-import { payFine } from '../economy/wallet';
+import { earnOnce } from '../economy/once';
+import { EXAM_AGAIN, EXAM_FIRST, EXAMINER_PAY } from '../economy/rewards';
+import { earn, payFine } from '../economy/wallet';
 import { clearGpsGoal, getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { getPoliceView } from '../police/policeStore';
 import { isPoliceOn } from '../police/policeSettings';
@@ -153,7 +155,10 @@ function finish(reason: Reason): void {
     passed, reason: REASONS[reason], driver: null, examiner: ai ? AI_NAME : nameOf(o.examiner), comment: ai && reason !== 'left' ? aiVerdict(passed) : null, faults: o.faults, brakes: o.brakes,
     restored: passed && isLicenceTaken(), until: performance.now() + SHEET_MS,
   };
-  if (passed) restoreLicence();
+  if (passed) {
+    restoreLicence();
+    if (!earnOnce('egzamin', EXAM_FIRST, 'Egzamin zdany po raz pierwszy')) earn(EXAM_AGAIN, 'Egzamin zdany');
+  }
   playHit(passed);
 }
 
@@ -317,8 +322,9 @@ export function onExamMessage(peerId: string, raw: unknown): void {
     }
     const notes: Notes = { faults: readFaults(m.faults), brakes: count(m.brakes, 999) };
     if (typeof m.end === 'string' && Object.keys(REASONS).includes(m.end)) {
-      judged = null;
       const reason = m.end as Reason;
+      if (reason === 'passed' && judged?.id === m.id && judged.peerId === peerId) earn(EXAMINER_PAY, 'Praca egzaminatora');
+      judged = null;
       sheet = { ...notes, passed: reason === 'passed', reason: REASONS[reason], driver: nameOf(peerId), examiner: nameOf(myId), restored: false, comment: null, until: now + SHEET_MS };
       playHit(sheet.passed);
       return;

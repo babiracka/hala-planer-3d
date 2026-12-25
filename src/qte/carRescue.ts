@@ -1,4 +1,6 @@
 import { showCityNotice } from '../city/cityNotice';
+import { PUSHED_OUT } from '../economy/rewards';
+import { earn } from '../economy/wallet';
 import { getTeleport, requestTeleport } from '../travel/teleport';
 import type { DriftCarState } from '../utils/driftPhysics';
 import { cancelGesture, currentGesture, startGesture } from '../utils/playerMoves';
@@ -141,6 +143,13 @@ function release(done: boolean): void {
   slowFor = 0;
   fastAt = -Infinity;
   immune = true;
+}
+
+/** A friend's car has pulled it out on a rope (breakdown/rope.ts) */
+export function pullOut(): void {
+  if (!isCarStuck()) return;
+  release(true);
+  showCityNotice('Auto wyciągnięte na lince!');
 }
 
 function score(o: OwnStuck, who: 0 | 1, beat: number, points: number): void {
@@ -358,6 +367,7 @@ export function onRescueMessage(peerId: string, raw: unknown): void {
     if (m.done === true) {
       startGesture('dance');
       showCityNotice('Auto wyciągnięte! Dobra robota');
+      earn(PUSHED_OUT, 'Pomoc na drodze');
     }
   } else if (m.to !== myId || !own) return;
   else if (m.op === 'help') {

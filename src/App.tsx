@@ -139,11 +139,14 @@ import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
 import { IntroHud, askIntro } from './intro/IntroHud';
 import { useIntroOn } from './intro/introStore';
+import { SightsHud } from './sights/SightsHud';
+import { useVisiting } from './sights/visit';
 import { LoadingFade } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
@@ -1880,7 +1883,9 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
-  const introOn = useIntroOn();
+  const opening = useIntroOn();
+  /** A film is on: only the picture and its own words */
+  const introOn = useVisiting() || opening;
   // A new player who has not come for something else: a friend's room, layout or ghost
   useEffect(() => {
     if (isFirstRun() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
@@ -2287,6 +2292,21 @@ export function App() {
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
+        />
+        <RoadHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          carId={drivingCarId}
+          free={!seatedCarId && !sittingSofaId}
+          players={mpPlayers}
+        />
+        <SightsHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          drivingId={drivingCar?.id ?? null}
+          onFoot={!seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          touch={isMobile}
+          raceStore={raceStore}
+          localPeerId={racerId}
+          getLiveCarPose={getLiveCarPose}
         />
         <MovingHud active={cameraMode === 'walkthrough' && !photoActive} touch={isMobile} onTrailer={(type) => handleTrailerChange({ type })} />
         <ZoneHud active={cameraMode === 'walkthrough' && !photoActive} />
