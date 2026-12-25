@@ -4,6 +4,7 @@
  *
  *   node scripts/city/build-ditches.mjs nmt-folder wroclaw.v8 trasa.v8 poznan.v8 south.v8
  *   node scripts/city/build-ditches.mjs --region trasa-sowie nmt-folder south.v8      (only its own; all others stay as they are)
+ *   node scripts/city/build-ditches.mjs --region bielany nmt-folder wroclaw.v8     (the same for these tiles of Wrocław)
  *
  * After everything that puts something beside a road (tiles, lamps, signals, furniture, stops, stations, fuel, radars);
  * reads them, changes none. nmt-folder: the 5 m squares of all regions together (heights.mjs), links will do.
@@ -23,13 +24,16 @@ import { lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { AREA, L_KERB, LINE, TILE_SIZE as T, decodeTile } from '../../src/city/tileFormat.ts';
 import { to1992 } from './heights.mjs';
+import { BIELANY } from './regions.mjs';
 import { hallToLonLat } from './region-heights.mjs';
 import { inRing, root, tileOf, useRegions } from './street-tiles.mjs';
 
 const args = process.argv.slice(2), only = args[0] === '--region' ? args.splice(0, 2)[1] : null;
 const [nmt, ...maps] = args;
 const REGIONS = ['', 'trasa', 'poznan', 'trasa-sowie'];
-if (only !== null && !REGIONS.includes(only)) throw new Error(`no ditches in ${only}`);
+/** A part of Wrocław */
+const PART = only === 'bielany' ? BIELANY : null;
+if (only !== null && !PART && !REGIONS.includes(only)) throw new Error(`no ditches in ${only}`);
 useRegions('poznan', 'trasa', 'trasa-sowie');
 const json = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
 const bytes = (f) => { const b = fs.readFileSync(path.join(root, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
@@ -128,8 +132,10 @@ function lay(points, from) {
 }
 
 // --- 0. those of the other regions, if only one is done ----------------------------------
+const inPart = (i, j) => !!PART[j] && i >= PART[j][0] && i <= PART[j][1];
 /** In a tile that only the region being done has: where two have it, the one before counts (street-tiles.mjs) */
 function isMine(x, z) {
+  if (PART) return inPart(Math.floor(x / T), Math.floor(z / T));
   const f = `${Math.floor(x / T)}_${Math.floor(z / T)}.bin`, has = (d) => fs.existsSync(path.join(root, 'public/city', d, f));
   return has(only) && !['', 'poznan', 'trasa', 'trasa-sowie'].some((d, i, all) => i < all.indexOf(only) && has(d));
 }
@@ -215,9 +221,9 @@ function dip(h) {
   }
   return best;
 }
-for (const region of only === null ? REGIONS : [only]) for (const f of fs.readdirSync(path.join(root, 'public/city', region)).sort()) {
+for (const region of only === null ? REGIONS : [PART ? '' : only]) for (const f of fs.readdirSync(path.join(root, 'public/city', region)).sort()) {
   const m = /^(-?\d+)_(-?\d+)\.bin$/.exec(f);
-  if (!m) continue;
+  if (!m || (PART && !inPart(+m[1], +m[2]))) continue;
   const ox = (+m[1] + 0.5) * T, oz = (+m[2] + 0.5) * T;
   for (const l of decodeTile(bytes(path.join('public/city', region, f))).lines) {
     if (l.kind < LINE.living || l.flags & L_KERB) continue;
