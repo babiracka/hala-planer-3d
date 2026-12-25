@@ -90,7 +90,8 @@ export function stopAt(x: number, z: number, reach: number): Stop | null {
   return best;
 }
 
-const plain = (s: string): string => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
+/** Lower case, without accents */
+export const plain = (s: string): string => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
 const texts = new Map<Stop, string>();
 /** Every word typed begins or sits in the name or the district; accents do not matter */
 export function matchesStop(s: Stop, query: string): boolean {

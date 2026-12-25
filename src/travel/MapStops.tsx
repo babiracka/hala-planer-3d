@@ -24,6 +24,23 @@ function drawTrain(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.fillStyle = fill;
 }
 
+export function drawStopSign(ctx: CanvasRenderingContext2D, stop: Stop, x: number, y: number, r: number, rim = 1.5): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = stopColor(stop);
+  ctx.fill();
+  ctx.lineWidth = rim;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // An emoji would not take the white paint: draw the front of a train
+  if (stop.kind === TRAIN) drawTrain(ctx, x, y);
+  else ctx.fillText(stopIcon(stop), x, y + 0.5);
+}
+
 /** Stops one may travel to. Where they are too close together, the first one stands for its neighbours */
 export function drawStops(
   ctx: CanvasRenderingContext2D, zoom: number, at: At, visible: (x: number, y: number) => boolean,
@@ -39,23 +56,12 @@ export function drawStops(
     if (place && zoom < 1) { x += 14; y -= 12; }
     if (!place && !free(x - 12, y - 12, x + 12, y + 12) && stop !== chosen) continue;
     drawn.push({ stop, x, y });
-    ctx.beginPath();
-    ctx.arc(x, y, stop === chosen ? 13 : 9, 0, Math.PI * 2);
-    ctx.fillStyle = stopColor(stop);
-    ctx.fill();
-    ctx.lineWidth = stop === chosen ? 3 : 1.5;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 11px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    // An emoji would not take the white paint: draw the front of a train
-    if (stop.kind === TRAIN) drawTrain(ctx, x, y);
-    else ctx.fillText(stopIcon(stop), x, y + 0.5);
+    drawStopSign(ctx, stop, x, y, stop === chosen ? 13 : 9, stop === chosen ? 3 : 1.5);
     if (!place && zoom >= NAME_ZOOM) label(stop.name, x, y + 12, 11);
   }
 }
+
+export const forgetStops = (): void => { drawn = []; };
 
 /** The drawn stop closest to a point of the map (CSS px from its corner) */
 export function stopNear(x: number, y: number, reach = REACH): Stop | null {
