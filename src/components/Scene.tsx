@@ -59,7 +59,7 @@ import { stepRope, type Hook } from '../breakdown/rope';
 import { TowRope } from '../breakdown/TowRope';
 import { DrunkCamera } from '../needs/DrunkCamera';
 import { sway } from '../needs/needs';
-import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
+import { getLiftHold, pressAimedLiftButton, swallowNextClick } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
   takeTrailerAction, trailerType, wrapAngle, type Pose2D, type TrailerPatch,
@@ -1537,6 +1537,8 @@ const WalkthroughController: React.FC<{
         (lastNearbyId.current || lastNearbySofaId.current)
       ) {
         interactRef.current();
+        // Or it would go on to the car where the cursor was left, and get into the door just opened
+        swallowNextClick();
         return;
       }
       isDragging.current = true;
@@ -1618,8 +1620,8 @@ const WalkthroughController: React.FC<{
       const onFoot = !drivingCarIdRef.current && !rideRef.current && !sittingSofaIdRef.current;
       // Space must not press the HUD button clicked last
       if (onFoot && e.code === 'Space') e.preventDefault();
-      // Cmd+C / Ctrl+G: not ours, and macOS never reports the key going up
-      if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyG')) return;
+      // Cmd+C / Ctrl+F: not ours, and macOS never reports the key going up
+      if ((e.metaKey || e.ctrlKey) && ['KeyB', 'KeyC', 'KeyE', 'KeyF', 'KeyG'].includes(e.code)) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
@@ -1707,6 +1709,10 @@ const WalkthroughController: React.FC<{
           resetSprungPose(grp);
         }
         leaveCar(activeId, ds);
+        // As on getting out: a friend may drive or refuel it before we are back
+        resetRefuel();
+        resetTireOff();
+        resetLocalDrivetrain();
         cancelBogdanShuttle();
       }
       // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later.
