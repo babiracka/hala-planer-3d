@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { gokartToWorld } from '../city/gokartSite';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
-import { GOKART, GOKART_BARRIERS, GOKART_CENTER, GOKART_PARKING, GOKART_SIGN, GOKART_TURN } from '../utils/kartLine';
+import { GOKART, GOKART_BARRIERS, GOKART_CENTER, GOKART_PARKING, GOKART_SIGN } from '../utils/kartLine';
 import { KART_COURSES } from '../utils/kartTimer';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { createAsphaltRoadTextures } from '../utils/textures';
@@ -11,14 +12,14 @@ import { addKartStart, addKartTrack, addKartTyres } from './kartKit';
 import { additive, makeGradientTexture } from './NightLights';
 import { addSign, GroundBuilder, mergeSigns, pbr, type P2, type Sign } from './roadKit';
 
-/** GoKart Poznań beside Tor Krzywa. The asphalt it lies on is part of ExteriorYard.tsx */
+/** GoKart Poznań in Poznań. The ground it lies on is part of the city tiles, level at height 0 there */
 
 const [OX, OZ] = GOKART_CENTER;
 const LAMP_H = 7;
 /** Beside the outer tyre walls (the real one is lit, too) */
-const LAMPS: readonly P2[] = ([[-19, -29.5], [-17, 2], [-12, 36], [22.4, 34], [22.4, -4], [22.4, -40]] as const).map(([x, z]) => {
-  const [s, c] = [Math.sin(GOKART_TURN), Math.cos(GOKART_TURN)];
-  return [x * c - (z + 8) * s, x * s + (z + 8) * c];
+const LAMPS: readonly P2[] = ([[-14.5, -27], [-17.3, 8], [-9, 30], [21.2, 34], [21.4, -3], [22.4, -40]] as const).map((p) => {
+  const [x, z] = gokartToWorld(p);
+  return [x - OX, z - OZ];
 });
 
 function makeSignTexture(): THREE.CanvasTexture {
@@ -48,12 +49,12 @@ export const GokartTrack: React.FC = React.memo(() => {
   const a = useMemo(() => {
     const road = new GroundBuilder(12, OX, OZ);
     const paint = new GroundBuilder(1, OX, OZ);
-    addKartTrack(road, paint, GOKART, -0.08, -0.05, '#e4e4e4');
-    addKartStart(paint, GOKART.line, KART_COURSES.gokart.start, GOKART.half, -0.04);
+    addKartTrack(road, paint, GOKART, 0.02, 0.04, '#e4e4e4');
+    addKartStart(paint, GOKART.line, KART_COURSES.gokart.start, GOKART.half, 0.05);
     // Parking bays of the karts
     for (const { x, z, rotY } of GOKART_PARKING) {
       const at = (f: number, d: number): P2 => [x + Math.sin(rotY) * f + Math.cos(rotY) * d, z + Math.cos(rotY) * f - Math.sin(rotY) * d];
-      for (const d of [-1.3, 1.3]) paint.quad(at(-1.4, d - 0.05), at(-1.4, d + 0.05), at(1.4, d + 0.05), at(1.4, d - 0.05), -0.05, '#ffd02e');
+      for (const d of [-0.9, 0.9]) paint.quad(at(-1.4, d - 0.05), at(-1.4, d + 0.05), at(1.4, d + 0.05), at(1.4, d - 0.05), 0.03, '#ffd02e');
     }
 
     const solid = new MergedGeometryBuilder();
@@ -75,7 +76,7 @@ export const GokartTrack: React.FC = React.memo(() => {
     const m = new THREE.Matrix4();
     const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     LAMPS.forEach(([x, z], i) => {
-      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0.02, z), flat, new THREE.Vector3(50, 50, 1)));
+      pools.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0.07, z), flat, new THREE.Vector3(50, 50, 1)));
       heads.setMatrixAt(i, m.makeTranslation(x, LAMP_H - 0.2, z));
     });
     pools.computeBoundingSphere();

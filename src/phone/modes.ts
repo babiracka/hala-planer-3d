@@ -7,7 +7,7 @@ import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { isInArea, POZNAN, SOWIE } from '../city/bounds';
+import { GOKART_AREA, isInArea, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -47,7 +47,7 @@ import { transitServices } from '../traffic/transitSim';
 import { requestTripTo } from '../travel/regionTrip';
 import { STOPS, TRAM } from '../travel/stops';
 import { teleportBlock } from '../travel/teleport';
-import { GOKART_CENTER } from '../utils/kartLine';
+import { KART_SITES } from '../utils/kartTracks';
 import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { rig } from '../utils/trailer';
 
@@ -107,9 +107,15 @@ export function lead(goal: GpsGoal | null): void {
 
 const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
+const inGokart = (c: At): boolean => isInArea(GOKART_AREA, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
+
+const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
+const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+/** Only GoKart Poznań is beyond the roads of the game */
+const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -318,9 +324,12 @@ export const MODES: readonly Mode[] = [
     run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
   },
   {
-    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', earns: true,
-    text: 'Ciasny tor przy hali. Karty czekają na miejscu, czas liczy się sam.',
-    place: () => ({ x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: 'Gokarty', radius: 25 }),
+    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true, earns: true,
+    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    place: kartGoal,
+    blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
+    button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),
+    run: (c) => (kartTrip(c) ? requestTripTo(GOKART_AREA) : lead(kartGoal(c))),
   },
   {
     id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true, earns: true,

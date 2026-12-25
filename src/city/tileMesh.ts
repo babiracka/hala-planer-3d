@@ -1380,6 +1380,8 @@ function drawUnderpass(b: Builder, pieces: UnderPiece[], heights: Float32Array, 
     const s = u.mouth === 'a' ? -1 : 1;
     const [l, r, y] = u.mouth === 'a' ? [[lax, laz], [rax, raz], ya] : [[lbx, lbz], [rbx, rbz], yb];
     const [tl, tr] = [terrainAt(heights, l[0], l[1]) + PARAPET_H, terrainAt(heights, r[0], r[1]) + PARAPET_H];
+    // Under a building, high enough to be its gate
+    if (y + UNDER_CLEAR > Math.max(tl, tr)) continue;
     const back = (e: readonly number[], t: number): P => [e[0] - dx * s * PARAPET_W, t, e[1] - dz * s * PARAPET_W];
     quad([[l[0], y + UNDER_CLEAR, l[1]], [l[0], tl, l[1]], [r[0], tr, r[1]], [r[0], y + UNDER_CLEAR, r[1]]], dx * s, 0, dz * s, CONCRETE, 1);
     quad([back(l, tl - PARAPET_H - 0.3), back(l, tl), back(r, tr), back(r, tr - PARAPET_H - 0.3)], -dx * s, 0, -dz * s, CONCRETE, 0.95);
@@ -1646,7 +1648,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const ditchGrid = bucket(ditchList, DITCH_SIZE, () => DITCH_HALF * 1.5, DITCH_CELLS);
   if (ditchList.length) base.ditches = over.ditches = { list: ditchList, ...ditchGrid };
   const under = underpassesOf(ix, iz);
-  base.holes = over.holes = under.filter((u) => !u.covered).map((u) => u.ring);
+  base.holes = over.holes = under.filter((u) => u.hole).map((u) => u.ring);
   base.style = PLAIN - LAYER.grass;
   const ground = hex(MEADOW);
   for (const [x0, z0, x1, z1] of tile.cells) {

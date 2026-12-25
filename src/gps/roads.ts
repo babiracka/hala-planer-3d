@@ -3,7 +3,7 @@ import { LINE } from '../city/tileFormat';
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { SITE_GATE_ROAD, SITE_ROAD } from '../utils/smardzowSite';
 import { RACE_TRACK_ACCESS } from '../utils/raceTrack';
-import { GOKART_ACCESS, POZNAN_KART_POINTS } from '../utils/kartLine';
+import { POZNAN_KART_POINTS } from '../utils/kartLine';
 import { POZNAN_ACCESS, POZNAN_LINE, POZNAN_PIT_LANE, POZNAN_START } from '../utils/poznanTrack';
 
 export interface Position { x: number; z: number }
@@ -229,7 +229,6 @@ export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArra
   road([[-9, 7.25], [-9, 46.7], [-9, 99.6], SITE_GATE_ROAD[2]], YARD);
   road([[-9, 46.7], [6, 46.7]], YARD);
   road([...RACE_TRACK_ACCESS, [94, 170.7], [88, 185.4], [79.7, 191.9]], YARD);
-  road(GOKART_ACCESS, YARD);
   // Reja carries on to the first main road (city tiles 0_0, -1_0).
   road([SITE_ROAD[0], [28, 301], [14, 327], [-23, 376], GPS_CITY_JOINTS[0]], ROAD);
   // The other way, towards Siechnice, it goes on as the city's

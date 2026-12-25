@@ -11,7 +11,7 @@ import {
   SceneObject,
   TransformMode,
 } from './types';
-import { createHalinaInitialObjects, createInitialLayout, createKartObjects } from './data/initialLayout';
+import { areTrackKartsDue, createHalinaInitialObjects, createInitialLayout, createKartObjects, withTrackKarts } from './data/initialLayout';
 import { YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
@@ -243,6 +243,7 @@ function loadSavedInitialState(): {
         }
         // Saved before there were go-karts
         if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
+        if (areTrackKartsDue('solo')) objs = withTrackKarts(objs);
         return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
       }
     }
@@ -1395,7 +1396,9 @@ export function App() {
         applySyncedLayout(result);
         if (hallAwayRef.current) {
           hallAwayRef.current = false;
-          editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
+          const kartsDue = areTrackKartsDue(loadRoomSession()?.roomCode ?? 'solo');
+          // An edit of ours like any other: the room gets it in a moment
+          editObjects((prev) => tidyAfterBreak(kartsDue ? withTrackKarts(prev) : prev));
         }
       },
       onRemoteLayoutEdit: (raw) => {
