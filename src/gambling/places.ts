@@ -43,8 +43,20 @@ export function venueAt(x: number, z: number): Venue | null {
   if (isAtBooth(x, z)) return TOTE;
   const hut = inFront(OLYMPIC.betting, 1.5);
   if (Math.hypot(hut.x - x, hut.z - z) < REACH) return venue('speedway', SPEEDWAY, 'speedway');
+  return slotsAt(x, z);
+}
+function slotsAt(x: number, z: number): Venue | null {
   const s = stationsAt(x, z).length ? atmAt(x, z) : null;
   return s && venue(s.id, s.name, 'station');
+}
+
+/** A car stops further from the window than one stands on foot */
+const CAR_REACH = 12;
+/** The place to get out for, seen from a car. Not the slot machines: one stops at a station for other things */
+export function venueFromCar(x: number, z: number): string | null {
+  for (const c of CASINOS) if (Math.hypot(c.x - x, c.z - z) < CAR_REACH) return `Kasyno ${c.name}`;
+  if (isAtBooth(x, z, CAR_REACH)) return TOTE.name;
+  return Math.hypot(OLYMPIC.betting.x - x, OLYMPIC.betting.z - z) < CAR_REACH ? SPEEDWAY : null;
 }
 
 export const nearestCasino = (x: number, z: number): Casino =>

@@ -91,8 +91,8 @@ const before = (d: number) => ({ x: BOOTH.x + Math.sin(BOOTH.rotY) * d, z: BOOTH
 export const PARTYNICE = { id: 'partynice', name: 'Tor Partynice' } as const;
 export const partyniceGoal = () => ({ ...before(5), name: PARTYNICE.name, radius: 14 });
 const REACH = 4.5;
-export function isAtBooth(x: number, z: number): boolean {
+export function isAtBooth(x: number, z: number, reach = REACH): boolean {
   const door = before(2.5);
-  return Math.hypot(door.x - x, door.z - z) < REACH;
+  return Math.hypot(door.x - x, door.z - z) < reach;
 }
 export const finishDistance = (x: number, z: number): number => Math.hypot(x - FINISH.x, z - FINISH.z);
