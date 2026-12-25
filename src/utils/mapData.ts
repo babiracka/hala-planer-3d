@@ -4,7 +4,7 @@ import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
 import { RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { HALINA, HALINA_ARRIVAL, halinaRing } from './halina';
-import { GOKART, GOKART_ACCESS, GOKART_CENTER, GOKART_PLAZA, POZNAN_KART } from './kartLine';
+import { GOKART, POZNAN_KART } from './kartLine';
 import { registerBars } from '../bar/places';
 import { registerCasinos } from '../gambling/mapCasinos';
 import { LOT, lotGoal } from '../dealer/lot';
@@ -114,11 +114,9 @@ function registerTorKrzywa(): void {
   registerMapLayer({
     id: 'tor-krzywa',
     features: {
-      areas: [{ kind: 'runway', pts: RACE_TRACK_RUNWAY }, { kind: 'paved', pts: GOKART_PLAZA }],
+      areas: [{ kind: 'runway', pts: RACE_TRACK_RUNWAY }],
       lines: [
         { kind: 'road', width: RACE_TRACK_ACCESS_WIDTH, pts: RACE_TRACK_ACCESS },
-        { kind: 'road', width: 5, pts: GOKART_ACCESS },
-        { kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts },
         ...RACE_TRACK_LINES.map((l): MapLine => ({ kind: 'track', width: l.width, pts: l.pts })),
       ],
       buildings: [
@@ -190,13 +188,13 @@ export function registerBuiltInMapLayers(): void {
   registerHalina();
   registerTorKrzywa();
   registerTorPoznan();
+  registerMapLayer({ id: 'gokart-track', features: { lines: [{ kind: 'track', width: GOKART.half * 2, closed: true, pts: GOKART.line.pts }] } });
   registerMapPlace({ id: 'hall', name: 'Hala', x: HALL.LENGTH / 2, z: HALL.WIDTH / 2, icon: 'home', pinned: true });
   registerMapPlace({ id: 'halina', name: 'Halina (stara hala)', ...HALINA_ARRIVAL, icon: 'pin' });
   registerMapPlace({
     id: 'paint', name: 'Lakiernia', x: PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length / 2, z: PAINT_CONTAINER.centerZ, icon: 'paint',
   });
   registerMapPlace({ id: 'tor-krzywa', name: 'Tor Krzywa', x: TOR_KRZYWA_RONDO.cx, z: TOR_KRZYWA_RONDO.cz, icon: 'flag' });
-  registerMapPlace({ id: 'gokart', name: 'GoKart Poznań', x: GOKART_CENTER[0], z: GOKART_CENTER[1], icon: 'flag' });
   for (const a of WORLD_AREAS) if (a.start) registerMapPlace({ id: a.id, name: a.name, ...a.start, icon: 'flag', travel: () => requestTripTo(a) });
   const [x, z] = lonLatToHall(17.0322, 51.1097);
   registerMapPlace({ id: 'rynek', name: 'Wrocław, Rynek', x, z, icon: 'pin' });

@@ -2,6 +2,7 @@
  * Kart tracks, 1:1 from OpenStreetMap (© OpenStreetMap contributors): the centreline, kerbs and tyre walls of a track
  * given by its mapped points. Leaf module: raceTrack.ts and poznanTrack.ts build on it.
  */
+import { gokartDistance, gokartToWorld, GOKART_TURN } from '../city/gokartSite.ts';
 import { POZNAN_ORIGIN } from '../city/poznanSite.ts';
 import { makeBarrierSet, pushOutOfBarriers, resample, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier } from './segmentBarriers.ts';
 
@@ -164,8 +165,8 @@ export function kartTyres(
 }
 
 // ---------------------------------------------------------------------------
-// GoKart Poznań (way 1341655198), once a cinema's car park. The real one is at 52.3748 N, 16.9813 E, off our map, so
-// it stands beside Tor Krzywa, turned to run along the old runway. Its own metres: z along the runway
+// GoKart Poznań (way 1341655198), once a cinema's car park, where it really is (city/gokartSite.ts). Its own metres;
+// the ground, the office and the streets around come with the tiles
 // ---------------------------------------------------------------------------
 
 const GOKART_LOCAL: readonly P2[] = [
@@ -182,40 +183,40 @@ const GOKART_LOCAL: readonly P2[] = [
   [13.9, -50.8], [12.1, -49.5], [10.7, -46.6], [10.3, -44.2], [11, -35.6], [10.4, -33.8], [7.8, -32.5], [5.2, -32.4], [3.6, -33],
   [2.8, -34.2], [3.7, -45.8], [2.6, -46.8], [-0.8, -47], [-2.3, -46.1], [-3.2, -44.7],
 ];
-export const GOKART_TURN = 0.1214;
-const GOKART_AT = { x: 177, z: 146 };
-const toWorld = ([x, z]: P2): [number, number] => {
-  const [s, c] = [Math.sin(GOKART_TURN), Math.cos(GOKART_TURN)];
-  return [GOKART_AT.x + x * c - z * s, GOKART_AT.z + x * s + z * c];
-};
 
-/** The asphalt it is laid out on, as far as the runway slab */
-export const GOKART_PLAZA: [number, number][] = ([[-21, -56], [23.5, -56], [23.5, 39], [-8, 39], [-21, 27]] as const).map(toWorld);
-export const GOKART = makeRoad(new KartLine(GOKART_LOCAL.map(toWorld), true, 1), 2.2, 0.5, 14);
-/** Karts wait here on both sides of the way in, noses towards the track */
-export const GOKART_PARKING = ([[-14.5, -46], [-14.5, -43], [-14.5, -28], [-14.5, -25]] as const).map((p) => {
-  const [x, z] = toWorld(p);
-  return { x, z, rotY: Math.PI / 2 - GOKART_TURN };
+export const GOKART = makeRoad(new KartLine(GOKART_LOCAL.map(gokartToWorld), true, 1), 2.2, 0.5, 14);
+/** Karts wait here one behind another along the fence, noses towards the way in */
+export const GOKART_PARKING = ([[-2, -52.6], [1.2, -52.6], [4.4, -52.6], [7.6, -52.6]] as const).map((p) => {
+  const [x, z] = gokartToWorld(p);
+  return { x, z, rotY: -Math.PI / 2 - GOKART_TURN };
 });
-export const GOKART_CENTER = toWorld([0, -8]);
-/** Board at the way in, facing the runway */
-export const GOKART_SIGN = { at: toWorld([-17.5, -50]), rotY: -Math.PI / 2 - GOKART_TURN };
-/** From the gate road across Tor Krzywa to the edge of the paddock */
-export const GOKART_ACCESS: [number, number][] = [[104.2, 108.2], [161.6, 109]];
-const wayIn = [toWorld([-6.5, -44]), toWorld([-6.5, -32])];
+export const GOKART_CENTER = gokartToWorld([0, -8]);
+/** Board facing the car park of the cinema */
+export const GOKART_SIGN = { at: gokartToWorld([21.2, 3.5]), rotY: Math.PI / 2 - GOKART_TURN };
+const wayIn = [gokartToWorld([-6.5, -44]), gokartToWorld([-6.5, -32])];
 export const GOKART_BARRIERS = kartTyres(GOKART.line, 2.75, 0.45, 1, (x, z) => {
   const [a, b] = wayIn;
   const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / 144));
   return Math.hypot(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t) > 2;
 });
 
-/** On the asphalt of GoKart Poznań or right beside it */
-export function isAtGokart(x: number, z: number): boolean {
-  const [s, c] = [Math.sin(GOKART_TURN), Math.cos(GOKART_TURN)];
-  const [dx, dz] = [x - GOKART_AT.x, z - GOKART_AT.z];
-  const lx = dx * c + dz * s;
-  const lz = dz * c - dx * s;
-  return lx > -21 && lx < 24 && lz > -56 && lz < 40;
+/** On the ground of GoKart Poznań or right beside it */
+export const isAtGokart = (x: number, z: number): boolean => gokartDistance(x, z) < 1;
+
+/** Where the bays were until 25.12.2026, when the track stood beside Tor Krzywa */
+const OLD_BAYS: readonly P2[] = [-46, -43, -28, -25].map((z) => {
+  const [s, c] = [Math.sin(0.1214), Math.cos(0.1214)];
+  return [177 - 14.5 * c - z * s, 146 - 14.5 * s + z * c];
+});
+
+/** Karts of an older layout that nobody has moved go to the bays at the real track */
+export function moveKartsToTheirTrack<O extends { kind: string; x: number; z: number; rotationY: number }>(objects: O[]): O[] {
+  return objects.map((o) => {
+    const bay = o.kind.startsWith('gokart_') ? OLD_BAYS.findIndex(([x, z]) => Math.hypot(o.x - x, o.z - z) < 0.3) : -1;
+    if (bay < 0) return o;
+    const { x, z, rotY } = GOKART_PARKING[bay];
+    return { ...o, x, z, rotationY: rotY };
+  });
 }
 
 const gokartSet = makeBarrierSet(GOKART_BARRIERS);

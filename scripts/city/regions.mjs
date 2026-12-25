@@ -2,11 +2,14 @@
  * Regions other than Wrocław for build-tiles.mjs, each written to its own folder in public/city.
  *
  *   node scripts/city/build-tiles.mjs poznan.v8 nmt-folder public/city/poznan --region poznan
+ *   node scripts/city/build-tiles.mjs gokart.v8 nmt-folder public/city/gokart --region gokart
  *   node scripts/city/build-tiles.mjs trasa.v8 nmt-folder public/city/trasa --region trasa
  *   node scripts/city/build-tiles.mjs south.v8 nmt-folder public/city/trasa-sowie --region trasa-sowie
  *
  * poznan: the surroundings of Tor Poznań. Map: osm-overpass.mjs 52.386,16.755,52.448,16.855; heights: squares 505_345,
  *   505_350, 510_345 and 510_350 (address in heights.mjs).
+ * gokart: the surroundings of GoKart Poznań. Map: osm-overpass.mjs (or osm-api.mjs) 52.361,16.957,52.389,17.006; heights:
+ *   square 500_360. Then mend-tiles, level-rails, grade-streets and clear-streets as for the others.
  * trasa: the strip along the road from Wrocław to it (trasa-line.json: the quickest way there and
  *   back on the map, in decimetres, with the OSM ways it runs on), between the tiles of these two, which have to
  *   be in public/city already. Map: osm-extract.mjs dolnoslaskie.osm.pbf a.v8 16.68,51.16,17.14,51.66 and
@@ -19,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GOKART_AT, gokartDistance } from '../../src/city/gokartSite.ts';
 import { POZNAN_LEVEL, POZNAN_PLATE } from '../../src/city/poznanSite.ts';
 import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
@@ -44,6 +48,21 @@ function poznan() {
     fine: (raw) => (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - zero) * siteWeight(x, z, from(x, z)); },
     // A kilometre of real surroundings, and one more ring of tiles as scenery
     addTiles(around) { for (let x = x0; x <= x1; x += 100) for (let z = z0; z <= z1; z += 100) around(x, z, 1000); },
+  };
+}
+
+/** The fenced ground of the track and its office, a container */
+const KART_GROUND = 1341655197, KART_OFFICE = 1341656126;
+function gokart() {
+  let zero;
+  return {
+    SITE_RECTS: [], isOnSite: () => false, finish,
+    bounds: { X_MIN: GOKART_AT.x - 2000, X_MAX: GOKART_AT.x + 2000, Z_MIN: GOKART_AT.z - 2000, Z_MAX: GOKART_AT.z + 2000 },
+    // Height 0 is the track; the real ground from 180 m away
+    fine: (raw) => { zero = raw(GOKART_AT.x, GOKART_AT.z); return (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - zero) * siteWeight(x, z, gokartDistance(x, z)); }; },
+    // Paved, but not a car park: the game would park cars on the track
+    tagsOf: (w) => (w.id === KART_GROUND ? { landuse: 'commercial' } : w.id === KART_OFFICE ? { building: 'service', height: '2.8' } : w.tags),
+    addTiles(around) { around(GOKART_AT.x, GOKART_AT.z, 700); },
   };
 }
 
@@ -317,7 +336,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan, trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan, gokart, trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first
