@@ -1,5 +1,5 @@
 import { showCityNotice } from '../city/cityNotice';
-import { ZONE_STAR } from '../economy/rewards';
+import { starPrize, ZONE_STAR } from '../economy/rewards';
 import { earn, isEconomyOn } from '../economy/wallet';
 import { tellZone } from '../police/policeNet';
 import { MAX_KMH } from '../utils/speedRecords';
@@ -56,10 +56,7 @@ function finish(zone: SpeedZone, seconds: number, car: string, now: number): voi
   const before = zoneRecords.ownBest(zone.id);
   if (zoneRecords.add(zone.id, { name: 'Ty', kmh, car, me: true })) tellZone(zone.id, kmh, car);
   const stars = starsFor(zone, kmh);
-  // Each star pays once
-  let prize = 0;
-  for (let s = starsFor(zone, before); s < stars; s++) prize += ZONE_STAR[s];
-  if (!isEconomyOn()) prize = 0;
+  const prize = isEconomyOn() ? starPrize(ZONE_STAR, starsFor(zone, before), stars) : 0;
   earn(prize, `Odcinkowy pomiar: ${zone.road}`);
   resultUntil = now + RESULT_TIME;
   setZoneView({ run: null, result: { zone: zone.id, kmh, seconds, stars, before, prize } });
