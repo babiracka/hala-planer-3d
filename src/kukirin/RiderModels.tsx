@@ -58,6 +58,17 @@ const scooter = (): THREE.BufferGeometry => centred([
   ...[-0.46, 0.46].map((z) => painted(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 14).rotateZ(Math.PI / 2).translate(0, 0.12, z), '#33363c')),
 ]);
 
+/** Seen from the saddle, so to say: no head or body to look through */
+export const myScooterGeometry = (): THREE.BufferGeometry => merged([
+  scooter(),
+  centred(RIDE_HANDS.flatMap((h, i) => [
+    limb('#2b2f36', 0.05, [i ? 0.24 : -0.24, 1.32, 0.05], h),
+    painted(new THREE.SphereGeometry(0.055, 8, 6).translate(...h), SKIN),
+    limb(JEANS, 0.085, [i ? 0.1 : -0.1, 0.95, -0.05], [i ? 0.06 : -0.06, 0.3, i ? 0.14 : -0.12]),
+    box(SHOES, 0.11, 0.09, 0.26, i ? 0.06 : -0.06, 0.25, i ? 0.19 : -0.07),
+  ])),
+]);
+
 function build() {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
   const make = (g: THREE.BufferGeometry): THREE.InstancedMesh => {

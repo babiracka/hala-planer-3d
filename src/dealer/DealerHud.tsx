@@ -21,6 +21,7 @@ import { notice, startedDrive } from './inspection';
 import { isOnLot, isTaken, lotGoal, noteLayout, slotAt, slotPlace } from './lot';
 import { currentOffers, offerName, type Offer } from './offers';
 import { OfferPanel } from './OfferPanel';
+import { isExamCar } from '../licence/exam';
 import { boughtCarId, FAULT, isTestCar, testCarId, testedSince } from './past';
 import { SellPanel } from './SellPanel';
 import { hasBoughtNow, noteBought } from './selling';
@@ -191,6 +192,7 @@ export const DealerHud: React.FC<Props> = (props) => {
   };
   const askToSell = (): void => {
     if (!driving) return;
+    if (isExamCar(driving.id)) return showToast('„Elki z WORD-u nie biorę.”');
     if (driving.barn) return showToast('„Auto z tabliczką? Pan je sobie zostawi.”');
     if (isStolen(driving.id)) return showToast('„Panie, tego nie widziałem.” Kradzione kupuje Petro Zenek');
     if (isEconomyOn() && hasBoughtNow()) return showToast('„Jedno już wziąłem.” Wróć, gdy zmieni się oferta');

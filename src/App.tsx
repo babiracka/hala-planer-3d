@@ -71,6 +71,7 @@ import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
+import { ExamCar } from './licence/ExamCar';
 import { ExamHud } from './licence/ExamHud';
 import { RescueHud } from './qte/RescueHud';
 import { ArrestHud } from './police/ArrestHud';
@@ -95,6 +96,7 @@ import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
 import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
+import { ScooterHud } from './kukirin/ScooterHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
@@ -2236,6 +2238,18 @@ export function App() {
         />
         <RescueHud active={cameraMode === 'walkthrough' && !photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
         <ExamHud active={cameraMode === 'walkthrough'} hidden={photoActive} isMobile={isMobile} raceStore={raceStore} localPeerId={racerId} />
+        <ExamCar
+          active={cameraMode === 'walkthrough' && !photoActive}
+          ready={isLayoutReady}
+          free={!seatedCarId && !nearbyCarId && !sittingSofaId}
+          driving={drivingCar}
+          touch={isMobile}
+          objects={objects}
+          isUsed={isCarUsed}
+          editObjects={editObjects}
+          onEnter={handleEnterCar}
+          onGiveUp={giveUpCar}
+        />
         <MoneyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}
@@ -2255,6 +2269,7 @@ export function App() {
           objects={objects}
           getLiveCarPose={getLiveCarPose}
         />
+        <ScooterHud active={cameraMode === 'walkthrough'} hidden={photoActive} onFoot={!seatedCarId && !sittingSofaId} touch={isMobile} />
         <CourierHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}

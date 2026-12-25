@@ -265,7 +265,7 @@ export const MODES: readonly Mode[] = [
   },
   {
     id: 'kukirin', name: 'Kukiriniarze', icon: Ambulance, kind: 'kasa', car: true, earns: true,
-    text: 'Jeżdżą po ulicach na hulajnogach. Potrąconego zawieź na SOR, im szybciej, tym lepiej płacą. Hulajnogę weźmie skup złomu.',
+    text: 'Jeżdżą po ulicach na hulajnogach. Potrąconego zawieź na SOR, im szybciej, tym lepiej płacą. Hulajnogę weźmie skup złomu. Pieszo zajdź mu drogę i zabierz ją dla siebie.',
     place: (c) => {
       const load = loadOf(c.carId);
       return load.riders.length || !load.scooters.length ? hospitalGoal(nearestHospital(c.x, c.z)) : scrapyardGoal(nearestScrapyard(c.x, c.z));
@@ -289,8 +289,8 @@ export const MODES: readonly Mode[] = [
     run: () => (getMovingView().action?.id === 'offer' ? doMovingAction() : lead({ x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 })),
   },
   {
-    id: 'exam', name: 'Egzamin na prawko', icon: GraduationCap, kind: 'luz', car: true, money: EXAM_FEE, earns: true,
-    text: 'Trasa po mieście z egzaminatorem na fotelu obok. Kumpel z pokoju może go zastąpić.',
+    id: 'exam', name: 'Egzamin na prawko', icon: GraduationCap, kind: 'luz', money: EXAM_FEE, earns: true,
+    text: 'Trasa po mieście z egzaminatorem na fotelu obok. Kumpel z pokoju może go zastąpić. Bez auta dostaniesz egzaminacyjne.',
     place: () => ({ ...EXAM_START, radius: 12 }),
     blocked: () => (getExamView().driving ? 'Właśnie zdajesz' : noTraffic() ?? (isPoliceOn() ? null : 'Włącz policję')),
   },

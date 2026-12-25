@@ -191,7 +191,10 @@ import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { CourierPeople } from '../courier/CourierPeople';
 import { Hospitals } from '../kukirin/HospitalModels';
+import { MyScooter } from '../kukirin/MyScooter';
 import { Riders } from '../kukirin/RiderModels';
+import { getOffScooter } from '../kukirin/riders';
+import { DECK, driveScooter, getScooter, scooterMoved } from '../kukirin/scooting';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
 import { areaAt, isInHills, isInMountains, isOnSite, POZNAN } from '../city/bounds';
@@ -2487,6 +2490,7 @@ const WalkthroughController: React.FC<{
 
     // Hit by a car: no walking or interacting, the camera watches our body fly
     if (isLocalKnockedDown()) {
+      getOffScooter();
       stopHelping();
       stopTheft();
       closeWheel(false);
@@ -2503,6 +2507,13 @@ const WalkthroughController: React.FC<{
     // Pushing somebody's car or cutting under it: our place is at the car, the keys play the game
     const push = pushingSpot() ?? cuttingSpot();
     if (push) yaw.current = push.yaw;
+    const scooter = getScooter();
+    if (scooter) {
+      const held = (...codes: string[]) => (codes.some((c) => keys.current[c]) ? 1 : 0);
+      yaw.current += driveScooter(
+        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || pad.moveY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || pad.moveX, dt
+      );
+    }
 
     euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler.current);
@@ -2524,26 +2535,32 @@ const WalkthroughController: React.FC<{
     if (move.current.lengthSq() > 0) move.current.normalize();
     else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
 
+    if (scooter) move.current.copy(forward.current).multiplyScalar(scooter.speed);
     if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
     const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
-    const fullSpeed = trySprint(wantsRun && moving && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
-    const speed = fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
+    const fullSpeed = trySprint(wantsRun && moving && !scooter && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
+    const speed = scooter ? 1 : fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);
     stepLocalMoves(
-      dt, Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
+      dt, !scooter && Boolean(keys.current['KeyC']), moving, camera.position.x, camera.position.z
     );
     // Also when standing still: a car or a moved piece of furniture may push us
     const at = walkPos.current;
-    stepWalker(
-      camera.position.x, camera.position.z, move.current.x, move.current.z, dt, gateOpenRef.current, at, isLow()
-    );
+    at[0] = camera.position.x;
+    at[1] = camera.position.z;
+    // A scooter would go through a thin wall in one long step
+    const steps = Math.max(1, Math.ceil(move.current.length() / 0.32));
+    for (let n = 0; n < steps; n++) {
+      stepWalker(at[0], at[1], move.current.x / steps, move.current.z / steps, dt / steps, gateOpenRef.current, at, isLow());
+    }
+    if (scooter) scooterMoved(scooter, at[0], at[1], yaw.current, dt);
     if (push) {
       at[0] = push.x;
       at[1] = push.z;
     }
     trackCityLevel(at[0], at[1]);
-    camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight(), at[1]);
+    camera.position.set(at[0], getGroundY(at[0], at[1]) + localEyeHeight() + (scooter ? DECK : 0), at[1]);
 
     // Keep screen-center spawn point 4 m ahead of camera in walkthrough mode
     setScreenCenterGround(
@@ -2750,6 +2767,7 @@ const CameraRig: React.FC<{
           onPointerLockChange={onPointerLockChange}
           onLocalCarStateSample={onLocalCarStateSample}
         />
+        <MyScooter />
         <DrunkCamera />
       </>
     );
