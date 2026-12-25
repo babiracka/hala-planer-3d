@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Bus, Lock, Map as MapIcon, Search, Star, TrainFront, TramFront, X } from 'lucide-react';
 import { progressVersion, subscribeProgress } from '../discovery/progress';
+import { hasGoods } from '../courier/key';
 import { isInRound } from '../chameleon/round';
 import type { RaceStore } from '../race/RaceStore';
 import { usePadHints } from '../utils/gamepad';
@@ -62,6 +63,7 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
       const racing = (race?.phase === 'countdown' || race?.phase === 'running')
         && race.drivers.some((d) => d.peerId === me && (d.status === 'joined' || d.status === 'racing'));
       const why = isInRound() ? 'W trakcie rundy „Kameleona” nie ma szybkiej podróży' : racing ? 'W trakcie wyścigu nie ma szybkiej podróży' : policeBlock() ?? teleportBlock(drivingCarId, passenger)
+        ?? (hasGoods() ? 'Z towarem nie ma szybkiej podróży' : null)
         // Not on the way: that began in the hall
         ?? (getTravel().going ? null : rentTravelBlock());
       const p = localPlayerPose;

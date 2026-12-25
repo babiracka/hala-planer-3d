@@ -1,12 +1,11 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { isOnSite } from '../city/bounds';
+import { isLevel, isOnSite } from '../city/bounds';
 import { isCityOpen } from '../city/cityWorld';
 import { ENV } from '../utils/envState';
 import { getGroundY } from '../utils/geometry';
 import { localPlayerPose } from '../utils/playerPresence';
-import { isInPoznan } from '../utils/poznanTrack';
 import { drawPictures, paintMaterial, stationGeometry } from './stationModel';
 import { STATIONS, type Brand, type Station } from './stations';
 
@@ -84,7 +83,7 @@ export function FuelStations() {
       for (const s of STATIONS) {
         const d = Math.hypot(s.x - x, s.z - z);
         // Its tile on the way: the height of the ground is not known yet
-        if (d < RADIUS && (isOnSite(s.x, s.z) || isInPoznan(s.x, s.z) || isCityOpen(s.x, s.z))) near.push({ s, d });
+        if (d < RADIUS && (isOnSite(s.x, s.z) || isLevel(s.x, s.z) || isCityOpen(s.x, s.z))) near.push({ s, d });
       }
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, MAX);

@@ -2,7 +2,7 @@
  * The areas the map is discovered by (areas.json comes from scripts/city/build-districts.mjs). Painting order: where
  * two overlap the later one wins. Progress is stored by `id`, so new regions can be added without touching it.
  */
-import { GOKART_AREA, POZNAN, type WorldArea } from '../city/bounds';
+import { GOKART_AREA, KRZYWA, POZNAN, type WorldArea } from '../city/bounds';
 import data from './areas.json';
 
 export interface DiscoveryArea {
@@ -31,6 +31,7 @@ const AWAY = [
   whole('gory-sowie/przelecz-srebrna', 'Przełęcz Srebrna', box(51000, 53500, 24000, 34500)),
   whole('poznan/tor', 'Tor Poznań', POZNAN),
   whole('poznan/gokart', 'GoKart Poznań', GOKART_AREA),
+  whole('krzywa/tor', 'Tor Krzywa', KRZYWA),
 ];
 /** areas.json still has the circuit where it stood before, until the districts are built again */
 const HOME = (data as Array<Pick<DiscoveryArea, 'id' | 'name' | 'parts'>>).filter((a) => AWAY.every((b) => b.id !== a.id));

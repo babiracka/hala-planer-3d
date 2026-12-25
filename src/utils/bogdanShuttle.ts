@@ -4,9 +4,9 @@
  * Flow:
  *  - Player drives any other car up to Bogdan's trailer near the hall -> 'prompt' ("Jedź na Krzywą")
  *  - Player accepts -> 'loading' (car glides onto the trailer deck)
- *  - 'driving_to_track' (Bogdan autonomously drives the rig + loaded car to Tor Krzywa entry chute)
- *  - 'unloading' (player's car rolls off the trailer into the red-white cone entry chute -> triggers lap timer prompt!)
- *  - 'returning' (player regains full control immediately; Bogdan autonomously drives back to park by the hall)
+ *  - 'driving_to_track' (Bogdan drives the rig + loaded car out of the yard and off along Mikołaja Reja)
+ *  - 'departing' (the 100 km along the A4 are skipped: a fade, the player's car is put down in the entry chute of
+ *    Tor Krzywa and Bogdan is back by the hall)
  */
 
 import { DECK_Y } from './trailer';
@@ -16,12 +16,11 @@ export type BogdanShuttlePhase =
   | 'prompt'
   | 'loading'
   | 'driving_to_track'
-  | 'unloading'
-  | 'returning';
+  | 'departing';
 
 export interface BogdanShuttleSnapshot {
   phase: BogdanShuttlePhase;
-  /** 0..1 progress along the drive to Tor Krzywa */
+  /** 0..1 progress along the part of the way one sees */
   progress: number;
 }
 
@@ -35,38 +34,18 @@ export const BOGDAN_HOME = {
 export const TRAILER_DECK_LOCAL_Z = -6.72;
 export const TRAILER_DECK_LOCAL_Y = DECK_Y;
 
-/** Verified obstacle-free route from the hall entrance yard cleanly THROUGH the open Tor Krzywa entry chute gap (X=94.5) into the paddock */
+/** Verified obstacle-free route from the hall entrance through the estate gate and a little way along Mikołaja Reja */
 export const BOGDAN_TO_TRACK_WAYPOINTS: ReadonlyArray<[number, number]> = [
   [-9.8, 16.5],
   [-9.8, 48.0],
   [-9.8, 86.0],
   [8.0, 99.5],
   [24.0, 99.5],
-  [42.2, 100.5],
-  [104.2, 108.2],
-  [99.0, 152.0],
-  [115.0, 215.0],
-  [108.0, 248.0],
-  [94.5, 256.0],
-  [94.5, 276.5],
-];
-
-/** Return route: loops smoothly across the enlarged paddock apron (Z=288..294) and exits via the right service gap (X=124) — NEVER passes near the player's car at X=94.5! */
-export const BOGDAN_RETURN_WAYPOINTS: ReadonlyArray<[number, number]> = [
-  [94.5, 289.0],
-  [112.0, 294.5],
-  [124.0, 286.0],
-  [124.0, 265.0],
-  [123.0, 248.0],
-  [115.0, 215.0],
-  [99.0, 152.0],
-  [104.2, 108.2],
-  [42.2, 100.5],
-  [24.0, 99.5],
-  [8.0, 99.5],
-  [-9.8, 86.0],
-  [-9.8, 48.0],
-  [BOGDAN_HOME.x, BOGDAN_HOME.z],
+  [34.0, 104.0],
+  [38.4, 118.0],
+  [36.0, 150.0],
+  [34.4, 172.0],
+  [33.2, 215.0],
 ];
 
 export interface BogdanShuttleRuntime {
@@ -89,8 +68,6 @@ export interface BogdanShuttleRuntime {
   phaseTime: number;
   wpIdx: number;
   dismissedNearTrailer: boolean;
-  /** True right after unloading finishes so Scene commits Bogdan's home pose on return */
-  needsBogdanCommit: boolean;
 }
 
 export const bogdanRuntime: BogdanShuttleRuntime = {
@@ -110,7 +87,6 @@ export const bogdanRuntime: BogdanShuttleRuntime = {
   phaseTime: 0,
   wpIdx: 0,
   dismissedNearTrailer: false,
-  needsBogdanCommit: false,
 };
 
 let snapshot: BogdanShuttleSnapshot = { phase: 'idle', progress: 0 };
@@ -134,7 +110,7 @@ export function subscribeBogdanShuttle(listener: (s: BogdanShuttleSnapshot) => v
 
 export function isBogdanCarryingPlayer(): boolean {
   const p = bogdanRuntime.phase;
-  return p === 'loading' || p === 'driving_to_track' || p === 'unloading';
+  return p === 'loading' || p === 'driving_to_track' || p === 'departing';
 }
 
 export function updateBogdanSnapshot(phase: BogdanShuttlePhase, progress = 0): void {
@@ -161,28 +137,16 @@ export function dismissBogdanPrompt(): void {
   updateBogdanSnapshot('idle', 0);
 }
 
-/** User clicked "Pomiń przejazd" during the drive to Tor Krzywa */
+/** Off to the track, from wherever Bogdan has got to: his ride is over, or the user clicked "Pomiń" */
 export function skipBogdanDriveToTrack(): void {
   if (bogdanRuntime.phase !== 'driving_to_track') return;
-  const last = BOGDAN_TO_TRACK_WAYPOINTS[BOGDAN_TO_TRACK_WAYPOINTS.length - 1];
-  bogdanRuntime.bx = last[0];
-  bogdanRuntime.bz = last[1];
-  bogdanRuntime.bRotY = 0; // Facing +Z into paddock so trailer rear points -Z straight into the entry chute!
-  bogdanRuntime.trailerDeckX = last[0];
-  bogdanRuntime.trailerDeckZ = last[1] + TRAILER_DECK_LOCAL_Z;
-  bogdanRuntime.trailerWorldYaw = 0;
-  bogdanRuntime.loadStartX = bogdanRuntime.trailerDeckX;
-  bogdanRuntime.loadStartZ = bogdanRuntime.trailerDeckZ;
-  bogdanRuntime.loadStartY = -0.8 + TRAILER_DECK_LOCAL_Y;
-  bogdanRuntime.loadStartRotY = 0;
-  bogdanRuntime.phase = 'unloading';
+  bogdanRuntime.phase = 'departing';
   bogdanRuntime.phaseTime = 0;
-  updateBogdanSnapshot('unloading', 1);
+  updateBogdanSnapshot('departing', 1);
 }
 
 /** Cancel shuttle cleanly if player exits car or leaves walkthrough */
 export function cancelBogdanShuttle(): void {
-  if (bogdanRuntime.phase === 'returning') return; // Let Bogdan finish driving back home!
   bogdanRuntime.phase = 'idle';
   bogdanRuntime.playerCarId = null;
   bogdanRuntime.dismissedNearTrailer = false;

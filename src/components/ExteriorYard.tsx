@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
-import { RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, RACE_TRACK_LINES, RACE_TRACK_RUNWAY } from '../utils/raceTrack';
 import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
 import {
   ESTATE_POLYGON,
@@ -346,8 +345,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       flatPolygon(ESTATE_POLYGON, -0.03, 5),
       flatPolygon(SITE_GATE_APRON, -0.03, 5),
       flatRibbon(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, -0.031, 5),
-      // Old airfield runway slab under the race track
-      flatPolygon(RACE_TRACK_RUNWAY, -0.13, 5),
     ]);
     const tint = { grass: '#ffffff', scrub: '#c2b083', dirt: '#b39a76' } as const;
     const green = mergeFlat([
@@ -357,12 +354,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     const asphalt = mergeFlat([
       flatRibbon(SITE_ROAD, SITE_ROAD_WIDTH, -0.06, 14, '#ffffff', 'strip'),
       flatRibbon(SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, -0.065, 10, '#c9c9c9', 'strip'),
-      // Race track (Tor Krzywa layout), far from the camera, so layers sit >= 2 cm apart (depth precision
-      // at ~200 m is ~2 cm): runway slab -0.13 < skid-pad -0.11 < shortcuts -0.09 < access -0.08 < main loop -0.07
-      ...RACE_TRACK_LINES.map((l) =>
-        flatRibbon(l.pts, l.width, l.width > 12 ? -0.11 : l.width < 9 ? -0.09 : -0.07, 12, '#e4e4e4', 'plain')
-      ),
-      flatRibbon(RACE_TRACK_ACCESS, RACE_TRACK_ACCESS_WIDTH, -0.08, 12, '#d6d6d6', 'strip'),
     ]);
     const field = flatPolygon(SITE_FIELD, -0.15, 8);
     return { concrete, green, asphalt, field };
@@ -656,13 +647,6 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             position={[-7.5, -HALL_ELEVATION + 0.35, 56.5]}
             text="PLAC MANEWROWY"
             subtext={YARD.COORDS_LABEL}
-            variant="zone-yard"
-            height={0.6}
-          />
-          <SpriteLabel
-            position={[RACE_TRACK_ACCESS[1][0] - 4, -HALL_ELEVATION + 0.4, RACE_TRACK_ACCESS[1][1] + 8]}
-            text="TOR"
-            subtext="układ jak Tor Krzywa"
             variant="zone-yard"
             height={0.6}
           />

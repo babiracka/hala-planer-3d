@@ -10,7 +10,7 @@ import { carAudioBusGain, getCarAudioSettings } from '../utils/carAudioSettings'
 import { setRoundEnv, settleWeather } from '../utils/envState';
 import { HALINA_PLACE } from '../utils/halina';
 import { acquireUiModal } from '../utils/uiModal';
-import { markIntroSeen } from './firstRun';
+import { markIntroSeen } from './introSeen';
 import { STANDS } from './IntroScene';
 import { clock, getIntro, resetIntro, setIntro, useIntro } from './introStore';
 import { startMusic, stopMusic } from './music';

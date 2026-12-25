@@ -36,6 +36,9 @@ export const BARN_FOUND = 1500;
 export const BARN_REBUILT = 3000;
 /** Faster than the ghost out of a link, once for each ghost */
 export const GHOST_BEATEN = 1000;
+/** A customer of a courier run (src/courier) by the way to them, and what all of them in time add */
+export const COURIER_BONUS = 1000;
+export const courierPay = (metres: number): number => Math.round((300 + metres * 0.3) / 10) * 10;
 /** Pushed a friend's car out of a ditch */
 export const PUSHED_OUT = 300;
 

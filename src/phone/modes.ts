@@ -1,13 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Timer,
   Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { GOKART_AREA, isInArea, POZNAN, SOWIE } from '../city/bounds';
+import { GOKART_AREA, isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -22,6 +22,7 @@ import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
 import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
 import { partyniceGoal } from '../horses/track';
+import { courierGoal, getCourier } from '../courier/courier';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -108,6 +109,8 @@ export function lead(goal: GpsGoal | null): void {
 
 const noTraffic = (): string | null => (isTrafficOn() ? null : 'Włącz ruch uliczny');
 const inSowie = (c: At): boolean => isInArea(SOWIE, c.x, c.z);
+const inKrzywa = (c: At): boolean => isInArea(KRZYWA, c.x, c.z);
+const krzywaGoal = (): GpsGoal => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 });
 const inGokart = (c: At): boolean => isInArea(GOKART_AREA, c.x, c.z);
 const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
@@ -273,6 +276,13 @@ export const MODES: readonly Mode[] = [
     button: (c) => (!loadOf(c.carId).riders.length && loadOf(c.carId).scooters.length ? 'Na złom' : 'Na SOR'),
   },
   {
+    id: 'courier', name: 'Kurs z Nadodrza', icon: Package, kind: 'kasa', car: true, earns: true,
+    text: 'Handlarz na Nadodrzu daje mefedron do rozwiezienia po mieście. Spóźnisz się, płacą połowę. Policja zabiera wszystko.',
+    place: courierGoal,
+    blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+    button: () => (getCourier().run ? 'Do klienta' : 'Po towar'),
+  },
+  {
     id: 'moving', name: 'Przeprowadzka', icon: Armchair, kind: 'kasa', earns: true,
     text: 'Meble na przyczepę, za mało pasów i kawałek miasta do przejechania. Zaczynasz przy przyczepie pod halą.',
     place: () => (rig.exists ? { x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 } : null),
@@ -319,7 +329,10 @@ export const MODES: readonly Mode[] = [
   {
     id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true, earns: true,
     text: 'Czas okrążenia mierzysz, wjeżdżając między pachołki od strony padoku.',
-    place: () => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 }),
+    place: krzywaGoal,
+    blocked: (c) => (inKrzywa(c) ? null : noTrip(c)),
+    button: (c) => (inKrzywa(c) ? 'Prowadź' : 'Jedź na tor'),
+    run: (c) => (inKrzywa(c) ? lead(krzywaGoal()) : requestTripTo(KRZYWA)),
   },
   {
     id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true, earns: true,
