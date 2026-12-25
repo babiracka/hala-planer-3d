@@ -19,7 +19,7 @@ import { TireOffCard } from './TireOffCard';
 import { SceneObject } from '../../types';
 import { hasPopups, toggleLocalPopups } from '../../utils/carLights';
 import { DrivingCameraView } from '../../utils/driftPhysics';
-import { mobileDriveInput, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
+import { mobileDriveInput, onMobileDriveReset, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
 import {
   DrivingTelemetryData,
   getLatestDrivingTelemetry,
@@ -105,9 +105,11 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
       setSteerState(null);
       setPressed({ throttle: false, brakeRev: false, drift: false });
     };
+    const stopListening = onMobileDriveReset(() => setAutoGas(false));
     window.addEventListener('blur', clearAll);
     document.addEventListener('visibilitychange', clearAll);
     return () => {
+      stopListening();
       window.removeEventListener('blur', clearAll);
       document.removeEventListener('visibilitychange', clearAll);
       clearAll();
