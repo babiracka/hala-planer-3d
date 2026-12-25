@@ -3,6 +3,8 @@ import { isInWorld, isOnSite } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { citySurfaceAt, hitsCityWall, isCityReady } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
+import { STREET_WIN } from '../economy/rewards';
+import { earn } from '../economy/wallet';
 import { isExaminer, isInExam } from '../licence/exam';
 import { isArrested } from '../police/arrest';
 import { lanesNear, tauAt } from '../police/lanes';
@@ -314,6 +316,7 @@ function deal(r: Racer, view: PlayerView): void {
   const over = d > RACE_WIN || now - r.since > RACE_S;
   if (!over) return;
   showCityNotice(r.gap > 0 ? `Wygrana! ${r.name} zostaje z tyłu` : `${r.name} wygrywa. Może następnym razem`);
+  if (r.gap > 0) earn(STREET_WIN, `Wyścig uliczny: ${r.name}`);
   calm(r, 90);
 }
 

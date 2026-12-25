@@ -16,6 +16,7 @@ import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { sellConverters, useConverters } from './converters';
+import { watchLaps } from './laps';
 import { setMoneyKey } from './moneyKey';
 import { colorName, CONDITIONS, quote, stepOrder, useOrder, type Quote } from './orders';
 import { clock, OrderPanel } from './OrderPanel';
@@ -51,6 +52,7 @@ const NOWHERE: Spot = { atm: false, fence: false, scrap: false, ...NO_QUOTE, ste
 export const MoneyHud: React.FC<Props> = (props) => {
   const wallet = useWallet();
   useRacePrize(props.raceStore, props.localPeerId);
+  useEffect(watchLaps, []);
   return wallet.on && props.active ? <Hud {...props} /> : null;
 };
 

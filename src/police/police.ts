@@ -24,7 +24,7 @@ import { OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from '.
 import { lanesNear, tauAt, type Lane } from './lanes';
 import { forgetAll, lookOf, remember, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
-import { ESCAPE_PER_STAR } from '../economy/rewards';
+import { ESCAPE_PER_STAR, RADAR_RECORD } from '../economy/rewards';
 import { earn, payArrest, payFine, payOnTheSpot } from '../economy/wallet';
 import { addPoliceTotals, getPoliceView, resetPoliceView, setPoliceView, type Fine } from './policeStore';
 import { flashiness } from './flashy';
@@ -356,7 +356,8 @@ function passRadars(x0: number, z0: number): void {
     if (kmh < SLOWEST || (quiet.get(key) ?? 0) > now) continue;
     quiet.set(key, now + 8);
     const before = radarRecords.ownBest(r.id);
-    if (radarRecords.add(r.id, { name: 'Ty', kmh, car: me.car, me: true })) tellRecord(r.id, kmh, me.car);
+    const record = radarRecords.add(r.id, { name: 'Ty', kmh, car: me.car, me: true });
+    if (record) tellRecord(r.id, kmh, me.car);
     const fine = racing || isInExam() ? 0 : speedFine(kmh - r.limit);
     if (fine) {
       addPoliceTotals({ fines: fine });
@@ -364,6 +365,8 @@ function passRadars(x0: number, z0: number): void {
       const points = addPoints(speedPoints(kmh - r.limit));
       if (points) showCityNotice(points);
     }
+    // After the fine, which is on the card anyway: the wallet shows only the last change
+    if (record) earn(RADAR_RECORD, 'Rekord na fotoradarze');
     cardUntil = now + 7;
     setPoliceView({ card: { radar: r.id, kmh, limit: r.limit, fine, before }, flash: getPoliceView().flash + (fine ? 1 : 0) });
   }
