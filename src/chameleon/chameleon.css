@@ -2,10 +2,10 @@
 .chameleon time { font-weight: 700; font-size: 16px; }
 .chameleon p svg { vertical-align: -2px; }
 .chameleon-bad { color: var(--bad); }
-.chameleon-goals { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.chameleon-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
 .race-card .chameleon-goals button { width: 100%; justify-content: flex-start; text-align: left; }
 .race-card .chameleon-goals button:disabled { opacity: 1; color: var(--good); }
-.chameleon-goals small { color: var(--muted); }
+.chameleon-goals small { flex: none; margin-left: auto; color: var(--muted); }
 /* One card in that corner at a time */
 .viewport-wrap:has(.chameleon) .race-hud:not(.chameleon), .viewport-wrap:has(.chameleon) > .f1-tower { display: none; }
 /* A phone held sideways has no room for them */

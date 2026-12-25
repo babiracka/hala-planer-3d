@@ -69,7 +69,10 @@
   .tandem-count { z-index: 60; }
   .tandem-count strong { font-size: 44px; }
   .tandem-hint kbd, .tandem-card kbd { display: none; }
-  /* Beside the buttons at the left edge */
-  .tandem-card.race-hud { left: 86px; max-height: 60%; z-index: 62; }
   .tandem-card.race-card button { min-height: 40px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  /* Beside the fuel level and the health */
+  .tandem-live { right: max(10px, env(safe-area-inset-right)); left: auto; transform: none; }
+  .viewport-wrap:has(.tandem-count) .barn-note { display: none; }
 }
