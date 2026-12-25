@@ -12,9 +12,9 @@ FROM node:22-alpine
 WORKDIR /app
 COPY --from=build /app/server/dist ./dist
 COPY --from=build /app/server/package.json ./
-# Stałe hale: wolumen z docker-compose.yml przejmuje właściciela tego katalogu
-RUN mkdir /halls && chown node:node /halls
-ENV HALL_DIR=/halls
+# Stałe hale i konta graczy: wolumen z docker-compose.yml przejmuje właściciela tego katalogu
+RUN mkdir /halls /accounts && chown node:node /halls /accounts
+ENV HALL_DIR=/halls ACCOUNT_DIR=/accounts
 USER node
 EXPOSE 8787
 CMD ["node", "dist/index.js"]

@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { CameraMode, TransformMode } from '../../types';
+import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile, usePwaInstall } from '../../utils/mobileControls';
 import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
 
@@ -265,6 +266,8 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 </button>
               )}
 
+              <AccountButton className="mobile-menu-item" />
+
               {/* A new tab: following it must not drop the room or the game */}
               <a
                 className="mobile-menu-item"
@@ -403,6 +406,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           <Users size={14} />
           <span>{mpConnected ? `Multiplayer (${mpPlayerCount}/${MAX_MULTIPLAYER_PLAYERS})` : 'Multiplayer'}</span>
         </button>
+        <AccountButton className="toggle-btn" />
         <a
           className="toggle-btn github-btn"
           href={GITHUB_URL}

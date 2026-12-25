@@ -19,7 +19,7 @@ const onlyWhatIsUsed = {
 };
 
 const result = await build({
-  entryPoints: { index: 'src/index.ts', load: 'src/load.ts' },
+  entryPoints: { index: 'src/index.ts', load: 'src/load.ts', passwd: 'src/passwd.ts' },
   outdir: 'dist',
   bundle: true,
   platform: 'node',

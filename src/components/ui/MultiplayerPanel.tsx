@@ -11,6 +11,7 @@ import {
   MultiplayerStatus,
 } from '../../utils/multiplayer';
 import type { HallMode } from '../../utils/halls';
+import { accountNick } from '../../account/account';
 import { ROOM_SERVER_URL } from '../../utils/roomServer';
 import {
   isValidRoomCode,
@@ -199,7 +200,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           type="text"
           maxLength={20}
           value={nickname}
-          disabled={isConnected || isConnecting}
+          disabled={isConnected || isConnecting || accountNick() !== null}
+          title={accountNick() === null ? undefined : 'Ksywka z Twojego konta'}
           onChange={(e) => onNicknameChange(e.target.value)}
           placeholder="np. DriftKing"
         />
