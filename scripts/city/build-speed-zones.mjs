@@ -5,6 +5,7 @@
  *
  * The real ones: both ends are where the cameras hang, the way between them is the lane of the game's own road.
  * Records belong to a zone's number: only add new ones at the end of ZONES, never move or remove one.
+ * Those already in the file stay as they are, or records would be of a slightly different way; --all does them anew too.
  * Places: naodcinku.pl, odcinkowypomiarpredkosci.pl, odcinkowy.pl (December 2026).
  */
 import fs from 'node:fs';
@@ -21,6 +22,10 @@ const ZONES = [
   { name: 'Al. Jana III Sobieskiego', road: 'DW372', limit: 70, metres: 2620, stars: [75, 105, 135], from: [51.142778, 17.097361], to: [51.153722, 17.129444], on: 'city' },
   { name: 'Chomęcice, kierunek Poznań', road: 'S5', limit: 120, metres: 9029, stars: [130, 170, 210], from: [52.277586, 16.669211], to: [52.341425, 16.749406], on: 'there' },
   { name: 'Chomęcice, kierunek Wrocław', road: 'S5', limit: 120, metres: 9042, stars: [130, 170, 210], from: [52.341425, 16.749406], to: [52.277586, 16.669211], on: 'back' },
+  { name: 'Pietrzykowice – Kąty Wrocławskie', road: 'A4', limit: 110, metres: 7662, stars: [120, 160, 200], from: [51.036806, 16.880111], to: [51.023111, 16.776944], on: 'a4there' },
+  { name: 'Kąty Wrocławskie – Pietrzykowice', road: 'A4', limit: 110, metres: 7661, stars: [120, 160, 200], from: [51.023111, 16.776944], to: [51.036806, 16.880111], on: 'a4back' },
+  { name: 'Kąty Wrocławskie – Kostomłoty', road: 'A4', limit: 110, metres: 8091, stars: [120, 160, 200], from: [51.019625, 16.732558], to: [51.035444, 16.621556], on: 'a4there' },
+  { name: 'Kostomłoty – Kąty Wrocławskie', road: 'A4', limit: 110, metres: 8095, stars: [120, 160, 200], from: [51.035444, 16.621556], to: [51.019625, 16.732558], on: 'a4back' },
 ];
 /** An end may be this far from the lane: its coordinates are now and then those of the other carriageway */
 const REACH = 32;
@@ -38,9 +43,9 @@ const city = Array.from({ length: d.getUint32(0, true) }, () => {
   });
   return [...pts, pts[0]];
 });
-const trasa = JSON.parse(fs.readFileSync(path.join(root, 'scripts/city/trasa-line.json'), 'utf8'));
+const [trasa, a4] = ['trasa', 'trasa-krzywa'].map((name) => JSON.parse(fs.readFileSync(path.join(root, `scripts/city/${name}-line.json`), 'utf8')));
 const lineOf = ({ pts }) => Array.from({ length: pts.length / 2 }, (_, i) => [pts[i * 2] / 10, pts[i * 2 + 1] / 10]);
-const lines = { city, there: [lineOf(trasa.there)], back: [lineOf(trasa.back)] };
+const lines = { city, there: [lineOf(trasa.there)], back: [lineOf(trasa.back)], a4there: [lineOf(a4.there)], a4back: [lineOf(a4.back)] };
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const length = (pts) => pts.slice(1).reduce((sum, p, i) => sum + dist(p, pts[i]), 0);
@@ -71,7 +76,10 @@ function thin(pts, tol) {
   return far <= tol ? [a, b] : [...thin(pts.slice(0, k + 1), tol).slice(0, -1), ...thin(pts.slice(k), tol)];
 }
 
-const rows = ZONES.map((zone) => {
+const json = path.join(root, 'src/speedzone/zones.json');
+const old = process.argv.includes('--all') ? [] : JSON.parse(fs.readFileSync(json, 'utf8'));
+const rows = ZONES.map((zone, id) => {
+  if (old[id]) return old[id];
   const [from, to] = [zone.from, zone.to].map(([lat, lon]) => lonLatToHall(lon, lat));
   const ways = lines[zone.on].flatMap((line) => passes(line, from).flatMap((a) => passes(line, to).filter((b) => b.i > a.i)
     .map((b) => ({ off: a.off + b.off, pts: [a.at, ...line.slice(a.i + 1, b.i + 1), b.at] }))));
@@ -81,4 +89,4 @@ const rows = ZONES.map((zone) => {
   console.log(`${zone.road} ${zone.name}: ${length(pts).toFixed(0)} m (really ${zone.metres}), ends ${best.off.toFixed(0)} m off, ${pts.length} points`);
   return [zone.name, zone.road, zone.limit, zone.stars, pts.flat().map((v) => Math.round(v * 10) / 10)];
 });
-fs.writeFileSync(path.join(root, 'src/speedzone/zones.json'), `[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]\n`);
+fs.writeFileSync(json, `[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]\n`);

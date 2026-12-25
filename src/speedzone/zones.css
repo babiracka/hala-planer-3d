@@ -34,7 +34,7 @@ body:has(.track-timer-overlay) .zone-hud { top: 52px; }
 .zone-card { width: 340px; }
 .zone-total { color: #facc15; font-size: 13px; font-weight: 700; }
 .zone-facts { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; color: #cbd5e1; font-size: 13px; }
-.zone-list { margin: 0; padding: 0; list-style: none; }
+.zone-list { max-height: min(420px, 50vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .zone-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .zone-list button:hover { background: rgba(148, 163, 184, 0.16); }
 .zone-list b { flex: none; width: 50px; }
