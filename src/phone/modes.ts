@@ -163,7 +163,7 @@ export const MODES: readonly Mode[] = [
     button: 'Zaplanuj', run: (c) => c.planRace(),
   },
   {
-    id: 'zones', name: 'Odcinkowy pomiar', icon: Gauge, kind: 'jazda', car: true,
+    id: 'zones', name: 'Odcinkowy pomiar', icon: Gauge, kind: 'jazda', car: true, earns: true,
     text: 'Średnia między kamerami, trzy gwiazdki do zdobycia. Po mecie możesz wysłać link ze swoim duchem.',
     place: (c) => { const z = nearestZone(c); return z && zoneGoal(z.id); },
   },
@@ -195,12 +195,12 @@ export const MODES: readonly Mode[] = [
     ...rally,
   },
   {
-    id: 'pilot', name: 'Rajd z pilotem', icon: Headphones, kind: 'ekipa', people: 2, car: true,
+    id: 'pilot', name: 'Rajd z pilotem', icon: Headphones, kind: 'ekipa', people: 2, car: true, earns: true,
     text: 'Kierowca nie widzi mapy ani notatek. Kumpel z fotela obok dyktuje mu zakręty.',
     ...rally,
   },
   {
-    id: 'meet', name: 'Spot na parkingu', icon: Users, kind: 'ekipa', people: 2, car: true,
+    id: 'meet', name: 'Spot na parkingu', icon: Users, kind: 'ekipa', people: 2, car: true, earns: true,
     text: 'Zwołujesz wszystkich z pokoju, głosujecie mrugając światłami. Hałas ściąga policję.',
     place: (c) => { const l = nearestOf(c, LOTS); return l && { x: l.x, z: l.z, name: l.name, radius: l.radius }; },
     blocked: () => (isMeetOn() ? 'Spot już trwa' : null),
@@ -213,7 +213,7 @@ export const MODES: readonly Mode[] = [
     },
   },
   {
-    id: 'chameleon', name: 'Kameleon', icon: VenetianMask, kind: 'ekipa', people: 2,
+    id: 'chameleon', name: 'Kameleon', icon: VenetianMask, kind: 'ekipa', people: 2, earns: true,
     text: 'Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia, reszta ma ją rozpoznać i stuknąć. Auta czekają na starcie.',
     blocked: () => {
       const { state } = getChameleon();
@@ -273,7 +273,7 @@ export const MODES: readonly Mode[] = [
     run: () => (getMovingView().action?.id === 'offer' ? doMovingAction() : lead({ x: rig.x, z: rig.z, name: 'Przyczepa', radius: 6 })),
   },
   {
-    id: 'exam', name: 'Egzamin na prawko', icon: GraduationCap, kind: 'luz', car: true, money: EXAM_FEE,
+    id: 'exam', name: 'Egzamin na prawko', icon: GraduationCap, kind: 'luz', car: true, money: EXAM_FEE, earns: true,
     text: 'Trasa po mieście z egzaminatorem na fotelu obok. Kumpel z pokoju może go zastąpić.',
     place: () => ({ ...EXAM_START, radius: 12 }),
     blocked: () => (getExamView().driving ? 'Właśnie zdajesz' : noTraffic() ?? (isPoliceOn() ? null : 'Włącz policję')),
@@ -299,12 +299,12 @@ export const MODES: readonly Mode[] = [
     place: (c) => barGoal(nearestBar(c.x, c.z)),
   },
   {
-    id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true,
+    id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true, earns: true,
     text: 'Czas okrążenia mierzysz, wjeżdżając między pachołki od strony padoku.',
     place: () => ({ x: TOR_KRZYWA_ENTRY_CHUTE.xCenter, z: TOR_KRZYWA_ENTRY_CHUTE.zPaddock, name: 'Tor Krzywa', radius: 10 }),
   },
   {
-    id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true,
+    id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true, earns: true,
     text: 'Cała nitka w skali 1:1 i tor kartingowy obok.',
     place: () => ({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }),
     blocked: (c) => (inPoznan(c) ? null : noTrip(c)),
@@ -312,12 +312,12 @@ export const MODES: readonly Mode[] = [
     run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
   },
   {
-    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor',
+    id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', earns: true,
     text: 'Ciasny tor przy hali. Karty czekają na miejscu, czas liczy się sam.',
     place: () => ({ x: GOKART_CENTER[0], z: GOKART_CENTER[1], name: 'Gokarty', radius: 25 }),
   },
   {
-    id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true,
+    id: 'radars', name: 'Zdjęcie z fotoradaru', icon: Camera, kind: 'jazda', car: true, earns: true,
     text: 'Każdy fotoradar pamięta twój rekord prędkości. Mandat też przyśle.',
     place: (c) => {
       const all = RADARS.map((r, i) => ({ x: r.x, z: r.z, i }));
@@ -327,7 +327,7 @@ export const MODES: readonly Mode[] = [
     blocked: () => (isPoliceOn() ? null : 'Włącz policję'),
   },
   {
-    id: 'barns', name: 'Auta w stodołach', icon: Warehouse, kind: 'luz',
+    id: 'barns', name: 'Auta w stodołach', icon: Warehouse, kind: 'luz', earns: true,
     text: 'Zdjęcie i jedno zdanie, resztę znajdujesz sam. Wrak wraca na lawecie, a w hali czeka go remont.',
     button: 'Wskazówki', run: showClues,
   },

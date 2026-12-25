@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { isCityReady } from '../city/cityWorld';
 import { isOnSite } from '../city/bounds';
+import { earnOnce } from '../economy/once';
+import { GHOST_BEATEN } from '../economy/rewards';
 import { CarModel } from '../components/objects/CarModel';
 import { SpriteLabel } from '../components/ui/SpriteLabel';
 import { isWorldFrozen, photo } from '../photo/photoState';
@@ -153,6 +155,8 @@ export function GhostRunner({ objects, drivingCarId, driftFxRef, walkthrough }: 
         const run: GhostRun = { place, timeMs, start, path, nick: ghostDriver.nick, kind: car.kind, color: car.color, tuning: car.tuning };
         const rival = view.challenge && !view.asked && view.challenge.place === place ? view.challenge : null;
         showResult(run, rival ? timeMs - rival.timeMs : null);
+        // Our own ghost is no rival
+        if (rival && timeMs < rival.timeMs && rival.nick !== ghostDriver.nick) earnOnce(`duch:${place}:${rival.nick}:${rival.timeMs}`, GHOST_BEATEN, `Pokonany duch: ${rival.nick}`);
       });
     }
 
