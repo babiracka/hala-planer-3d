@@ -365,10 +365,13 @@ export function App() {
       resumeRoomSessionRef.current = session;
     }
   }
+  // Somebody put back where they were (often at the wheel) goes on playing
   const [mpOpen, setMpOpen] = useState<boolean>(
-    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !(initial.place && detectMobileDevice())
+    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !initial.place
   );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
+  // The panel is the only place that says what went wrong
+  useEffect(() => { if (mpStatus === 'error') setMpOpen(true); }, [mpStatus]);
   // The list changes only when we get into a hall or fail to
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const mpHalls = useMemo(knownHalls, [mpStatus]);

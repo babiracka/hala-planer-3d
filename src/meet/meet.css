@@ -45,8 +45,8 @@
 /* The same corner is used by others */
 .viewport-wrap:has(.meet-hud) > .f1-tower { display: none; }
 @media (pointer: fine) {
-  .viewport-wrap:has(.meet-hud) .police-bar { top: 14px; left: 318px; }
-  .viewport-wrap:has(.meet-hud) .police-card { top: 100px; left: 318px; }
+  .viewport-wrap:has(.meet-hud) .police-bar { top: 14px; left: 392px; }
+  .viewport-wrap:has(.meet-hud) .police-card { top: 100px; left: 392px; }
 }
 .mp-panel ~ .meet-hud { left: 370px; }
 .viewport-wrap:has(> .race-hud) > .meet-hud { left: 336px; }

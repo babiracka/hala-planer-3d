@@ -22,8 +22,8 @@
   max-height: 60%;
 }
 .viewport-wrap:has(.race-hud) > .f1-tower { display: none; }
-/* The card reaches down to it */
-.viewport-wrap:has(> .race-hud) .barn-note { display: none; }
+/* The card, or the police under the table, reaches down to it */
+.viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-bar, .police-card) .barn-note { display: none; }
 .race-map {
   z-index: 1;
   top: max(66px, calc(env(safe-area-inset-top) + 52px));
@@ -123,6 +123,8 @@
 }
 /* On a computer they stand beside the card: it may reach down to them */
 @media (pointer: fine) {
-  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .phone-pocket { top: 14px; left: 336px; }
-  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .photo-enter { top: 68px; left: 336px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) > .phone-pocket { top: 14px; left: 336px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) > .photo-enter { top: 68px; left: 336px; }
+  /* It would lie on the bar in the middle; the number on the phone stays */
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card) .phone-toast { display: none; }
 }

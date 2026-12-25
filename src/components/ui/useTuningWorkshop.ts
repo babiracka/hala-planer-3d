@@ -72,17 +72,20 @@ const STYLE_VIEW: Record<StyleChoiceKey, View> = {
 
 /** How often the nearest lift is looked up while walking (ms) */
 const NEAREST_POLL_MS = 250;
+/** On foot the workshop is offered this near the hall or a lift (m), not in the middle of the city */
+const WALK_REACH = 150;
 
 interface LiftedCar {
   lift: SceneObject;
   car: SceneObject;
 }
 
-/** The lift the player on foot is closest to */
+/** The lift the player on foot is closest to: from the hall any of them, elsewhere only one that is near */
 function nearestToPlayer(lifted: LiftedCar[]): LiftedCar | null {
   const { x, z } = localPlayerPose;
   const dist = ({ lift }: LiftedCar) => Math.hypot(lift.x - x, lift.z - z);
-  return lifted.reduce<LiftedCar | null>((best, l) => (!best || dist(l) < dist(best) ? l : best), null);
+  const reach = Math.hypot(x, z) < WALK_REACH ? Infinity : WALK_REACH;
+  return lifted.reduce<LiftedCar | null>((best, l) => (dist(l) < (best ? dist(best) : reach) ? l : best), null);
 }
 
 /**
@@ -133,10 +136,10 @@ export function useTuningWorkshop({
           lifted[0];
     return picked?.car ?? null;
   }, [lifted, cameraMode, selectedId]);
-  // The player walks without React knowing: re-render only when another lift becomes the nearest
+  // The player walks without React knowing: re-render only when another lift becomes the nearest, or none is near
   const [, setNearestId] = useState<string | null>(null);
   useEffect(() => {
-    if (cameraMode !== 'walkthrough' || lifted.length < 2) return;
+    if (cameraMode !== 'walkthrough' || !lifted.length) return;
     const timer = window.setInterval(() => setNearestId(nearestToPlayer(lifted)?.car.id ?? null), NEAREST_POLL_MS);
     return () => window.clearInterval(timer);
   }, [cameraMode, lifted]);

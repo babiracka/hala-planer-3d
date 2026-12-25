@@ -36,7 +36,7 @@
 .ghost-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .ghost-buttons button { min-height: 34px; }
 .ghost-buttons button:disabled { opacity: 0.5; cursor: default; }
-.ghost-buttons kbd { padding: 1px 6px; border-radius: var(--r-s); background: var(--well); color: inherit; font: 700 12px/1.4 var(--font); }
+.ghost-buttons kbd { padding: 1px 6px; border-radius: var(--r-s); font: 700 12px/1.4 var(--font); }
 
 .ghost-message {
   position: fixed;

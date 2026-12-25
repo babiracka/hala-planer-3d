@@ -109,7 +109,7 @@ kbd {
   color: var(--text);
 }
 /* On the yellow button itself it turns around */
-:is(.btn-primary, .btn-emerald) kbd {
+:is(.btn-primary, .btn-emerald, button.race-cta) kbd {
   background: var(--on-accent);
   color: var(--accent);
 }
@@ -1861,6 +1861,11 @@ textarea {
 }
 
 /* Keep the F1 leaderboard visible alongside the open Multiplayer panel */
+/* The workshop takes this corner whole */
+.viewport-wrap:has(> .tw-root) > .f1-tower {
+  display: none;
+}
+
 .mp-panel ~ .f1-tower:not(.mobile) {
   left: 370px;
 }

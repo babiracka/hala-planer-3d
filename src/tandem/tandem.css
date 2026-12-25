@@ -26,7 +26,7 @@
 
 .tandem-card p { margin: 0; }
 .tandem-card p b { color: var(--text); }
-.tandem-card kbd { padding: 1px 6px; border-radius: var(--r-s); background: var(--well); color: inherit; font: 700 12px/1.4 var(--font); }
+.tandem-card kbd { padding: 1px 6px; border-radius: var(--r-s); font: 700 12px/1.4 var(--font); }
 .tandem-card.race-hud { max-height: 82%; }
 /* One card in that corner: a race we are in, then the pair, then a race of the others */
 .viewport-wrap:has(> .race-hud.mine) > .tandem-card, .viewport-wrap:has(> .tandem-card) > .race-hud:not(.tandem-card, .mine) { display: none; }
