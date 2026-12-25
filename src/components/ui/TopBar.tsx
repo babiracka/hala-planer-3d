@@ -81,7 +81,11 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           <button
             type="button"
             className={`top-btn ${viewOpen ? 'active' : ''}`}
-            onClick={() => setViewOpen((v) => !v)}
+            onClick={() => {
+              // They lie in the same place
+              if (!viewOpen && settingsOpen) onToggleSettings();
+              setViewOpen((v) => !v);
+            }}
             title="Co widać w hali"
             aria-label="Widok"
             aria-expanded={viewOpen}

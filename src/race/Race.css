@@ -2,6 +2,7 @@
   position: absolute;
   left: max(14px, env(safe-area-inset-left));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   width: min(308px, calc(100vw - 32px));
   padding: 10px;
@@ -64,6 +65,8 @@
   border-radius: var(--r-s);
   cursor: pointer;
 }
+.race-card select { min-width: 0; text-overflow: ellipsis; }
+.race-card select:only-child { flex: 1; }
 .race-card input { min-width: 0; flex: 1; cursor: text; user-select: text; }
 .race-card button:disabled { opacity: .48; cursor: default; }
 .race-card button:hover:enabled { filter: brightness(1.2); }
@@ -83,14 +86,16 @@
 @media (max-height: 600px), (max-width: 740px) {
   .race-card { gap: 5px; padding: 7px; left: max(8px, env(safe-area-inset-left)); }
   .race-map { width: min(286px, calc(100vw - 86px)); }
-  .world-map:has(.race-map) .world-map-legend { display: none; }
+  .race-row:has(> [aria-pressed]) { flex-wrap: wrap; }
+  .race-card button[aria-pressed] { white-space: nowrap; }
   .race-hud { top: 8px; width: min(262px, calc(100vw - 16px)); max-height: 48%; }
   .mobile-driving .race-hud { top: calc(62px + env(safe-area-inset-top)); }
   .race-hud .race-ranking { max-height: 80px; }
   .race-card input { font-size: 16px; }
 }
 @media (max-width: 600px) {
-  .race-map { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); max-height: 46%; }
+  /* Above the credit of the map */
+  .race-map { top: auto; bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); max-height: 46%; }
   .world-map:has(.race-map) .world-map-zoom { top: 31%; }
   .mobile-driving .race-hud { width: calc(100vw - 155px); }
   .race-hud .race-guide { flex-wrap: wrap; }
