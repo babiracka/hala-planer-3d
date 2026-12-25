@@ -48,7 +48,7 @@
   .viewport-wrap:has(.meet-hud) .police-bar { top: 14px; left: 318px; }
   .viewport-wrap:has(.meet-hud) .police-card { top: 100px; left: 318px; }
 }
-.mp-panel ~ .meet-hud { left: 338px; }
+.mp-panel ~ .meet-hud { left: 370px; }
 .viewport-wrap:has(> .race-hud) > .meet-hud { left: 336px; }
 
 /* Phones: between the speed and the buttons, and only what is needed at the moment */

@@ -39,6 +39,8 @@ const BODY_RADIUS = 0.3;
 /** Further than this a figure slides along without moving its limbs, then is not drawn at all (m) */
 const ANIMATE_DISTANCE = 90;
 const DRAW_DISTANCE = 300;
+/** Nearer than this (m) another player stands in our own head */
+const INSIDE = 0.4;
 
 const camPos = new THREE.Vector3();
 const clamped: [number, number] = [0, 0];
@@ -134,7 +136,9 @@ const RemotePlayerAvatar: React.FC<{
         !playerRef.current.carId &&
         !playerRef.current.ride &&
         now - pose.lastUpdateMs < POSE_STALE_MS &&
-        distance < DRAW_DISTANCE
+        distance < DRAW_DISTANCE &&
+        // Standing in the very same spot (everybody starts in one): their head would fill our view
+        (flat || distance > INSIDE || Math.abs(pose.y - camera.position.y) > 1)
     );
     r.root.visible = visible;
     if (!visible || !pose) {

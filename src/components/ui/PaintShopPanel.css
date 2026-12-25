@@ -19,7 +19,7 @@
 
 /* The open multiplayer panel owns the left edge: step aside instead of covering it */
 .mp-panel ~ .paint-shop:not(.is-mobile) {
-  left: 340px;
+  left: 370px;
   top: 14px;
   transform: none;
 }

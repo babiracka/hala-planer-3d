@@ -908,6 +908,7 @@ export function App() {
         setDrivingCarId(null);
       }
       mpManagerRef.current?.claimSeat(carId); // the host's roster brings the seat
+      setMpOpen(false);
     }
   }, [showToast, isOnRaisedLift, isCarMoving, isTooFarToEnter]);
 
@@ -996,8 +997,9 @@ export function App() {
       setNearbyCarId(null);
       setSelectedId(null);
       setCameraMode('walkthrough');
+      // It lies over the dashboard, and the card of a race waits for it to close
+      setMpOpen(false);
       if (detectMobileDevice()) {
-        setMpOpen(false);
         setSidebarCollapsed(true);
         setDrivingCameraView('chase');
         showToast(`Jedziesz: ${car.label}`);

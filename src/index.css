@@ -1862,11 +1862,11 @@ textarea {
 
 /* Keep the F1 leaderboard visible alongside the open Multiplayer panel */
 .mp-panel ~ .f1-tower:not(.mobile) {
-  left: 338px;
+  left: 370px;
 }
 
 .mp-panel ~ .paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
-  left: 576px;
+  left: 606px;
 }
 
 .f1-tower.mobile {
