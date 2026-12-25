@@ -59,6 +59,9 @@ const LANDMARKS = [
   [-7040, 3890, 120], [-7560, 2700, 220], [-7287, 2843, 130], [-8600, -60, 260], [-8738, 3076, 100], [-9295, 2110, 100], [-9230, 2978, 130], [-8070, 3067, 90], [-8432, 3454, 90],
   [-8958, 3207, 60], [-9658, 6098, 220], [-9169, 1181, 160], [-8645, 2500, 110], [-12545, -649, 220], [-11962, 9411, 300], [-10060, -1389, 260], [-8985, 1372, 140], [-12360, -165, 90], [-8796, 1644, 130],
 ];
+// The viaduct of the eastern ring road at Długołęka: its embankments are right, the street below would pull them down
+const KEPT = [[-16080, -6220, 130]];
+if (dir === own || path.basename(dir) === 'obwodnica') for (const [key, n] of grid) { const [x, z] = placeOf(key); if (KEPT.some(([a, b, r]) => Math.hypot(a - x, b - z) < r)) mass[n] = 0; }
 if (dir === own) for (const [key, n] of grid) {
   const [x, z] = placeOf(key);
   const [s, t] = redzinOf(x, z);
