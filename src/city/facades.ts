@@ -302,6 +302,7 @@ const GLASS_SKY = /* glsl */ `
     vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
     vec2 hang = fract(sin(vec2(dot(cityPane, vec2(12.99, 78.23)), dot(cityPane, vec2(39.35, 11.14)))) * 43758.55) - 0.5;
     vec3 back = reflect(-eye, normalize(out_ + vec3(hang.x, hang.y * 0.6, hang.x) * 0.05));
+    rtMirror = max(rtMirror, 0.45 * cityGlass * rtParams.x * (1.0 - 0.8 * cityLit * min(emissive.r, 1.0)));
     float open_ = smoothstep(-0.02, 0.3, back.y + max(vFacade.y - 2.0, 0.0) * 0.05);
     float mirror = 0.14 + 0.86 * pow(1.0 - clamp(dot(eye, out_), 0.0, 1.0), 4.0);
     outgoingLight = mix(outgoingLight, mix(uFogColor * 0.3, citySky(back), open_), mirror * cityGlass * (1.0 - 0.7 * cityLit * min(emissive.r, 1.0)));

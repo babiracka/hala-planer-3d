@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { additive, makeGradientTexture } from '../components/NightLights';
+import { RT_PARAMS } from '../utils/skyMaterialPatch';
 import { merged, painted } from '../traffic/trafficModels';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
@@ -93,6 +94,13 @@ function makeMeshes() {
   dots.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
   dots.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
   const haze = new THREE.PointsMaterial({ map: pool, size: 3.2, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  // Ray Tracing mode adds light before the tone mapping, where the same fade would end in a hard edge
+  haze.onBeforeCompile = (shader) => {
+    shader.uniforms.rtParams = { value: RT_PARAMS };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 rtParams;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (rtParams.x > 0.5) gl_FragColor.a = pow(gl_FragColor.a, 2.2);');
+  };
   const halos = new THREE.Points(dots, haze);
   halos.frustumCulled = false;
   halos.renderOrder = 3;

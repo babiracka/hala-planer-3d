@@ -13,6 +13,9 @@ import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
  * 3. Moving cloud shadows attenuate the directional light.
  * 4. After dark the nearest street lamps and headlights light everything around them (nightLight.ts).
  *
+ * 5. In Ray Tracing mode materials say how much they mirror (`rtMirror`, 0..1) in the alpha of the picture, for
+ *    ssrPass.ts; the pavement sets it (paveTexture.ts), the window panes (facades.ts), and wet concrete does here.
+ *
  * The shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
  * are passed by reference by that clone, and the shadow texture clones to itself, so all materials read
  * the live values without per-material updates.
@@ -29,6 +32,9 @@ CLOUD_SHADOW_TARGET.texture.isRenderTargetTexture = false;
 // Version 0 = nothing to upload from the CPU (the constructor's internal clone bumps it)
 CLOUD_SHADOW_TARGET.texture.version = 0;
 CLOUD_SHADOW_TARGET.texture.clone = () => CLOUD_SHADOW_TARGET.texture;
+
+/** Ray Tracing mode: on (0 / 1), wetness of the ground 0..1, sky light left to materials that get the global reflections */
+export const RT_PARAMS = new Float32Array([0, 0, 1, 0]);
 
 const PATCH_FLAG = '__halaSkyPatch';
 
@@ -53,6 +59,16 @@ vec3 skyHallStudio( vec3 d, float roughness ) {
 	return mix( mix( floorCol, walls, clamp( side + ends, 0.0, 1.0 ) ), vec3( 0.93, 1.0, 1.1 ), ceiling );
 }
 #endif
+`;
+
+/** Only what lies flat under the open sky gets wet; the concrete of the estate gets smoother with it (WeatherEffects.tsx) */
+const MIRROR = /* glsl */ `
+	if ( rtParams.y > 0.0 ) {
+		#if defined( STANDARD ) && ! defined( USE_CLEARCOAT )
+			rtMirror = max( rtMirror, 0.85 * rtParams.y * smoothstep( 0.6, 0.3, material.roughness ) );
+		#endif
+		rtMirror *= smoothstep( 0.8, 0.95, ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).y ) * ( 1.0 - skyHallMask( geometryPosition ) );
+	}
 `;
 
 function replaceOnce(src: string, from: string, to: string): string {
@@ -90,6 +106,7 @@ function applyPatch(): void {
   chunks.lights_pars_begin =
     HALL_FN +
     NIGHT_PARS +
+    'uniform vec4 rtParams;\n' +
     /* glsl */ `
 uniform vec4 cloudShadowParams;
 uniform sampler2D cloudShadowMap;
@@ -113,15 +130,22 @@ float skyCloudShadow( vec3 viewPosition ) {
     lights,
     'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );',
     `vec3 skyFill = getLightProbeIrradiance( lightProbe, geometryNormal );
+		#if defined( STANDARD ) && defined( USE_ENVMAP )
+			skyFill *= rtParams.z;
+		#endif
 		irradiance += mix( skyFill, dot( skyFill, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.0, 0.99, 0.97 ), 0.85 * skyHallMask( geometryPosition ) );`
   );
-  lights = replaceOnce(lights, '#if defined( RE_IndirectDiffuse )', `${NIGHT_LIGHTS}\n#if defined( RE_IndirectDiffuse )`);
+  lights = replaceOnce(lights, '#if defined( RE_IndirectDiffuse )', `${NIGHT_LIGHTS}\n${MIRROR}\n#if defined( RE_IndirectDiffuse )`);
   chunks.lights_fragment_begin = lights;
+
+  chunks.common = `${chunks.common}\nfloat rtMirror = 0.0;\n`;
+  chunks.opaque_fragment = replaceOnce(chunks.opaque_fragment, 'diffuseColor.a = 1.0;', 'diffuseColor.a = 1.0 - clamp( rtMirror, 0.0, 0.98 );');
 
   for (const name of ['standard', 'physical', 'lambert', 'phong', 'toon'] as const) {
     const uniforms = THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>;
     uniforms.cloudShadowParams = { value: CLOUD_SHADOW_PARAMS };
     uniforms.cloudShadowMap = { value: CLOUD_SHADOW_TARGET.texture };
+    uniforms.rtParams = { value: RT_PARAMS };
     for (const [key, u] of Object.entries(NIGHT_UNIFORMS)) uniforms[key] = { value: u.value };
   }
 }

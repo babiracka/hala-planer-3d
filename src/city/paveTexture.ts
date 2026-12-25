@@ -233,6 +233,12 @@ const WEAR: Record<number, [number, number, number, number]> = {
   [LAYER.tiles]: [0.45, 0.35, 0, 0], [LAYER.felt]: [0.5, 0.4, 0.4, 0.5], [LAYER.track]: [0.35, 0.3, 0, 0],
 };
 
+/** How much a layer mirrors when it is wet. Water always does */
+const WET: Record<number, number> = {
+  [LAYER.pavers]: 0.7, [LAYER.walk]: 0.7, [LAYER.setts]: 0.65, [LAYER.grain]: 0.8, [LAYER.asphalt]: 1, [LAYER.worn]: 0.9, [LAYER.slabs]: 0.8, [LAYER.kerb]: 0.5,
+  [LAYER.tiles]: 0.8,
+};
+
 /** Depth of the joints (m); layers without one stay flat */
 const DEPTH: Record<number, number> = { [LAYER.setts]: 0.03, [LAYER.gravel]: 0.022, [LAYER.pavers]: 0.009, [LAYER.walk]: 0.009, [LAYER.slabs]: 0.008 };
 
@@ -328,7 +334,13 @@ const FRAGMENT = `#include <map_fragment>
     float sleeper = mix(smoothstep(0.22, 0.17, abs(fract(along) - 0.5)), 0.4, smoothstep(0.25, 0.8, fwidth(along)));
     pave = mix(pave, vec3(1.38, 1.42, 1.44) * (0.9 + 0.2 * paveNear.a), sleeper * step(abs(vAcross.x), 1.28));
   }
-  diffuseColor.rgb *= pave;`;
+  diffuseColor.rgb *= pave;
+  // Ray Tracing mode in the rain: darker, with a film of water and puddles in the hollows
+  if (rtParams.y > 0.0) {
+    rtMirror = rtParams.y * PAVE_WET[int(paveLayer)];
+    diffuseColor.rgb *= 1.0 - 0.3 * rtMirror;
+    rtMirror *= mix(0.5, 1.0, smoothstep(0.48, 0.6, paveFar.a * 0.6 + paveNear.r * 0.4));
+  }`;
 
 /** Water: ripples from the stains of the pavement drifting in two directions, the sky on them, glints of the sun */
 const WATER = `
@@ -342,6 +354,7 @@ const WATER = `
     back.y = abs(back.y);
     float mirror = 0.04 + 0.96 * pow(1.0 - clamp(dot(eye, wave), 0.0, 1.0), 5.0);
     outgoingLight = mix(outgoingLight * 0.55, citySky(back) * vec3(0.8, 0.86, 0.82), min(mirror, 0.75));
+    rtMirror = 0.9 * rtParams.x;
     outgoingLight += uCloudKey * pow(max(dot(back, uKeyDir), 0.0), 350.0) * (1.0 - uOvercastMix) * 1.5;
   }
   #include <opaque_fragment>`;
@@ -360,6 +373,8 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
   const [compile, key] = [material.onBeforeCompile, material.customProgramCacheKey()];
   const wear = Array.from({ length: PAVE_LAYERS }, (_, i) => `vec4(${(WEAR[i] ?? [0, 0, 0, 0]).map((v) => v.toFixed(2)).join(', ')})`).join(', ');
   const depth = Array.from({ length: PAVE_LAYERS }, (_, i) => (DEPTH[i] ?? 0).toFixed(3)).join(', ');
+  // Markings lie on the roads without a pavement of their own; plain walls and roofs belong to other materials
+  const wet = Array.from({ length: PAVE_LAYERS }, (_, i) => (WET[i] ?? (water && i === LAYER.none ? 0.7 : 0)).toFixed(2)).join(', ');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     if (water) addSkyUniforms(shader);
@@ -372,7 +387,7 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
       .replace('#include <common>', '#include <common>\nvarying vec2 vPave;\nvarying vec2 vAcross;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPave = position.xz * ${(MESH_STEP / REPEAT).toFixed(6)};\nvAcross = uv * ${UV_STEP.toFixed(6)};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\n${water ? SKY_GLSL : ''}\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});`)
+      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\n${water ? SKY_GLSL : ''}\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});\nconst float PAVE_WET[${PAVE_LAYERS}] = float[](${wet});`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef PAVE_RELIEF\nnormal = normalize(normal + reliefBump);\n#endif')
       .replace('#include <map_fragment>', FRAGMENT);
     if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', WATER);

@@ -2,10 +2,12 @@ import { applyFog } from '../city/mountainView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import '../utils/skyMaterialPatch';
+import { RT_PARAMS } from '../utils/skyMaterialPatch';
+import { cellarAt } from '../city/landmarks/cellarParks';
 import { CameraMode } from '../types';
 import { ENV, tickEnvironment } from '../utils/envState';
 import { CAMERA_FAR, CAMERA_FAR_SHORT, fogEnd, useGraphics } from '../utils/graphicsSettings';
+import { HALL_ELEVATION } from '../utils/geometry';
 import { markReflectorDirty } from '../utils/renderControl';
 import { sampleSky, type Rgb } from '../utils/atmosphere';
 import { NIGHT_HORIZON_GAIN, neutralToneMap } from '../utils/dayCycle';
@@ -165,8 +167,11 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
     }
     const fogFar = fogEnd(p.fogFar, shortView);
     applyFog(fog, p.fogNear * (fogFar / p.fogFar), fogFar, cam.position.x, cam.position.z, dt, shortView);
-    // RT adds the sky reflections of every surface on top, so it needs less flat fill
-    probe.intensity = rayTracing ? 0.48 : 1;
+    const traced = rayTracing && !show2D;
+    RT_PARAMS[0] = traced ? 1 : 0;
+    RT_PARAMS[1] = traced && !(cellarAt(cam.position.x, cam.position.z, cam.position.y + HALL_ELEVATION) < 0) ? ENV.wetness * (1 - ENV.snow) : 0;
+    // RT adds the sky reflections on top of standard materials, so these need less flat fill. The city has none
+    RT_PARAMS[2] = rayTracing ? 0.48 : 1;
     // Lightning: an even, bluish burst on top of the sky light
     probe.sh.coefficients[0].copy(baseL0);
     if (flash > 0) probe.sh.coefficients[0].add(_dir.set(0.8, 0.9, 1.15).multiplyScalar(flash * 1.5));

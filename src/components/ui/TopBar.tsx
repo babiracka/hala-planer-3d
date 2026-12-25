@@ -381,7 +381,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         <button
           className={`toggle-btn rtx-btn ${rayTracing ? 'active-rtx' : ''}`}
           onClick={onToggleRayTracing}
-          title="Ray Tracing — odbicia lustrzane posadzki, HDR IBL LED, ray-marched GTAO, Bloom i fizyczne niebo"
+          title="Ray Tracing — odbicia w posadzce, wodzie, szybach i na mokrych ulicach, HDR IBL LED, ray-marched GTAO, Bloom i fizyczne niebo"
         >
           <Sparkles size={14} />
           <span>{rayTracing ? 'Ray Tracing ON' : 'Ray Tracing'}</span>

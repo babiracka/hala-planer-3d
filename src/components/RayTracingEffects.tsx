@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode } from '../types';
 import { useGraphics } from '../utils/graphicsSettings';
+import { SsrPass } from '../utils/ssrPass';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -16,6 +17,7 @@ interface RayTracingEffectsProps {
 
 /**
  * Ultra-optimized post-processing pipeline for Ray Tracing mode:
+ * - Reflections traced through the depth of the picture on wet ground, water and windows (utils/ssrPass.ts)
  * - Resolves WebGL2 MSAA depth directly into the composer's DepthTexture so GTAOPass
  *   reconstructs view-space normals from depth WITHOUT a second full-scene geometry pass!
  * - True half-res GTAO (6 horizon samples + 6 Poisson denoiser taps)
@@ -26,7 +28,7 @@ const PostProcessingPipeline: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
   const { resolution } = useGraphics();
 
-  const { composer, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
+  const { composer, ssrPass, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
     const pixelRatio = Math.min(gl.getPixelRatio(), 1.35);
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
@@ -59,6 +61,10 @@ const PostProcessingPipeline: React.FC = () => {
     const renderPass = new RenderPass(scene, camera);
     comp.addPass(renderPass);
 
+    // Reflections, before anything else touches the alpha that carries them
+    const ssr = new SsrPass(camera as THREE.PerspectiveCamera);
+    comp.addPass(ssr);
+
     // Zero-extra-geometry-pass GTAO: feeds resolved main-pass DepthTexture directly to GTAO
     const gtao = new GTAOPass(scene, camera, aoW, aoH);
     const shrinkNormalRT = (pass: GTAOPass) => {
@@ -90,9 +96,9 @@ const PostProcessingPipeline: React.FC = () => {
     // Subtle half-res HDR bloom strictly on bright emissive LED tubes & lamps
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(aoW, aoH),
-      0.12,
-      0.4,
-      1.35
+      0.3,
+      0.55,
+      1.2
     );
     comp.addPass(bloom);
 
@@ -106,6 +112,7 @@ const PostProcessingPipeline: React.FC = () => {
 
     return {
       composer: comp,
+      ssrPass: ssr,
       gtaoPass: gtao,
       bloomPass: bloom,
       renderTarget: rt,
@@ -129,6 +136,7 @@ const PostProcessingPipeline: React.FC = () => {
   // Dispose all GPU render targets, depth textures & shaders cleanly when Ray Tracing toggles off
   useEffect(() => {
     return () => {
+      ssrPass.dispose();
       gtaoPass.dispose();
       bloomPass.dispose();
       composer.dispose();
@@ -136,7 +144,7 @@ const PostProcessingPipeline: React.FC = () => {
       depthTex1.dispose();
       depthTex2.dispose();
     };
-  }, [composer, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2]);
+  }, [composer, ssrPass, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2]);
 
   // Priority 1 runs AFTER SmartReflectorFloor (priority 0) updates its cached mirror pass
   useFrame(() => {
@@ -148,6 +156,7 @@ const PostProcessingPipeline: React.FC = () => {
     // Bind whichever ping-pong buffer RenderPass is about to render into
     const activeDepth = composer.readBuffer.depthTexture;
     if (activeDepth) {
+      ssrPass.depth = activeDepth;
       gtaoPass.gtaoMaterial.uniforms.tDepth.value = activeDepth;
       gtaoPass.pdMaterial.uniforms.tDepth.value = activeDepth;
     }
@@ -160,7 +169,7 @@ const PostProcessingPipeline: React.FC = () => {
 /**
  * Complete Real-Time Ray-Tracing Visual Suite:
  * (the sky and the IBL live in SkyDome / SceneEnvironment and are shared with the default mode)
- * Zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + tone-mapped Output
+ * Screen-space traced reflections + zero-extra-geometry-pass depth-only GTAO + half-res HDR Bloom + tone-mapped Output
  */
 export const RayTracingEffects: React.FC<RayTracingEffectsProps> = React.memo(({
   enabled,
