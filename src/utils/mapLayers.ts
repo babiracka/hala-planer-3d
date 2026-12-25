@@ -238,6 +238,15 @@ function eachSet(rect: MapRect, mpp: number, fn: (set: FeatureSet) => void): voi
   }
 }
 
+/** Only the buildings touching `rect`: the minimap asks for them many times a second */
+export function queryMapBuildings(rect: MapRect, mpp: number): MapBuilding[] {
+  const buildings: MapBuilding[] = [];
+  eachSet(rect, mpp, (set) => {
+    for (const b of set.buildings) if (rectsOverlap(b, rect)) buildings.push(b.f);
+  });
+  return buildings;
+}
+
 /** Everything touching `rect`, in painting order. `mpp` = metres per pixel it will be drawn at */
 export function queryMapFeatures(rect: MapRect, mpp: number): { areas: MapArea[]; lines: MapLine[]; buildings: MapBuilding[] } {
   const areas: MapArea[] = [];

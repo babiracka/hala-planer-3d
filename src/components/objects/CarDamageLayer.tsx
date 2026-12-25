@@ -19,7 +19,7 @@ import {
   stepDebris,
 } from '../../utils/carDebris';
 import { checkWallDrivingCollision } from '../../utils/turningPath';
-import { markReflectorDirty, requestShadowMapUpdate } from '../../utils/renderControl';
+import { markReflectorDirty, requestMovingShadow, requestShadowMapUpdate } from '../../utils/renderControl';
 import { getCarDamageRig, lastDeformTiming } from './carDamageRig';
 import { clearLooseTires, syncTireOff } from './looseTires';
 import { setDebrisPoseProvider } from '../../utils/damageSync';
@@ -100,7 +100,7 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     clearLooseTires();
     if (stepDebris(delta) && frame.nowMs - lastRefresh.current > 33) {
       lastRefresh.current = frame.nowMs;
-      requestShadowMapUpdate(1);
+      requestMovingShadow();
       markReflectorDirty();
     }
   });

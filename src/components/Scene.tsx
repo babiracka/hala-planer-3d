@@ -243,6 +243,7 @@ import {
   INITIAL_DRIVING_TELEMETRY,
   markReflectorDirty,
   publishDrivingTelemetry,
+  requestMovingShadow,
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
@@ -822,7 +823,7 @@ const RemoteCarsAnimator: React.FC<{
       const now = clock.getElapsedTime();
       if (now - lastShadowTick.current > 0.05) {
         lastShadowTick.current = now;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
     }
@@ -2137,7 +2138,7 @@ const WalkthroughController: React.FC<{
         now - lastDriveShadowTime.current >= 0.033
       ) {
         lastDriveShadowTime.current = now;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
 

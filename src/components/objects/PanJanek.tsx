@@ -34,6 +34,9 @@ type PanJanekAnimClip =
 
 type PanJanekMovement = 'idle' | 'walk' | 'run';
 
+/** From here on he is a few pixels high (m) */
+const AWAY_M = 300;
+
 interface PanJanekAnimState {
   movement: PanJanekMovement;
   inSlippers: boolean;
@@ -43,6 +46,8 @@ interface PanJanekAnimState {
   /** Written by PanJanekGlbModel so AI knows when MakeCoffee finishes or if holding coffee */
   makingCoffee: boolean;
   hasCoffee: boolean;
+  /** The camera is far from the hall: nobody sees him, so nothing moves */
+  away: boolean;
 }
 
 interface PatrolWaypoint {
@@ -448,6 +453,7 @@ const PanJanekGlbModel: React.FC<PanJanekGlbModelProps> = React.memo(({ animStat
     }
 
     const st = animStateRef.current;
+    if (st.away) return;
     const c = ctrlRef.current;
 
     const playClip = (name: PanJanekAnimClip, fade = 0.22) => {
@@ -630,6 +636,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     waveSeq: 0,
     makingCoffee: false,
     hasCoffee: false,
+    away: false,
   });
 
   // Mutable 60 FPS AI state (zero React re-renders)
@@ -649,7 +656,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
     pauseFaceYaw: null as number | null,
   });
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const dt = Math.min(delta, 0.05);
     if (dt <= 0) return;
     const root = rootRef.current;
@@ -657,6 +664,17 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
 
     const st = ai.current;
     const anim = animStateRef.current;
+    // His skinned mesh is never frustum culled, so out in the city he would still be drawn, also into the shadow map
+    const far = Math.hypot(camera.position.x - st.x, camera.position.z - st.z);
+    const away = !knockdownRef.current && far > (anim.away ? AWAY_M - 20 : AWAY_M);
+    if (away !== anim.away) {
+      anim.away = away;
+      root.visible = !away;
+      // Cars moved meanwhile: compared with where they stood before, they would all seem to be racing
+      prevCarPosRef.current = {};
+      requestShadowMapUpdate(2);
+    }
+    if (away) return;
     const prevX = st.x;
     const prevZ = st.z;
 

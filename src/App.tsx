@@ -1669,8 +1669,8 @@ export function App() {
   const titles = useMeetTitles();
   const titledPlayers = useMemo(() => mpPlayers.map((p) => withTitle(p, titles)), [mpPlayers, titles]);
   const playerAvatars = useMemo(
-    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
-    [titledPlayers, mpLocalPeerId, voice.speaking]
+    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId }),
+    [titledPlayers, mpLocalPeerId]
   );
 
   const allCars = useMemo(
