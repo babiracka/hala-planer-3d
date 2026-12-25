@@ -2,6 +2,7 @@ import { getExamView, isExaminer } from '../licence/exam';
 import { getPoliceView } from '../police/policeStore';
 import { getInspectionView, isInInspection } from '../qte/inspection';
 import { isBarnNear } from '../barn/barnKey';
+import { isCourierNear } from '../courier/key';
 import { isKukirinNear } from '../kukirin/key';
 import { getChameleonKey } from '../chameleon/key';
 import { getMoneyKey } from '../economy/moneyKey';
@@ -259,7 +260,7 @@ function keyFor(b: number, c: PadContext): string | null {
     if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && isBarnNear()) return 'Digit7';
-    if (b === RIGHT && !asked && !inPaintBay && isKukirinNear()) return 'Digit6';
+    if (b === RIGHT && !asked && !inPaintBay && (isKukirinNear() || isCourierNear())) return 'Digit6';
     if (b === RIGHT && !asked && !inPaintBay && getMoneyKey()) return getMoneyKey();
     if (b === RIGHT && !asked && !inPaintBay && getInspectionView().offer) return 'Digit4';
     if (b === RIGHT && !asked && !inPaintBay && canOpenTravel()) return 'KeyT';
@@ -308,7 +309,7 @@ function keyFor(b: number, c: PadContext): string | null {
       if (getChameleonKey()) return getChameleonKey();
       if (getMovingView().action?.near) return 'Digit5';
       if (isBarnNear()) return 'Digit7';
-      if (isKukirinNear()) return 'Digit6';
+      if (isKukirinNear() || isCourierNear()) return 'Digit6';
       return getMoneyKey() ?? (canOpenTravel() ? 'KeyT' : getMovingView().action ? 'Digit5' : null);
     case MENU: return 'KeyU';
     default: return null;

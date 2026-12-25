@@ -17,6 +17,7 @@ export const INTERACT = {
   exam: 65,
   rent: 60,
   kukirin: 52,
+  courier: 51,
   sell: 50,
   venue: 45,
   dealer: 44,

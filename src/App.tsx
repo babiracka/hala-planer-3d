@@ -91,6 +91,7 @@ import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail, policeBlock } from './police/jail';
 import { JailHud } from './police/JailHud';
+import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { MoneyHud } from './economy/MoneyHud';
 import { HorseHud } from './horses/HorseHud';
@@ -2244,6 +2245,13 @@ export function App() {
           onFoot={!seatedCarId && !sittingSofaId}
           touch={isMobile}
           objects={objects}
+          getLiveCarPose={getLiveCarPose}
+        />
+        <CourierHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          driving={drivingCar}
+          onFoot={!seatedCarId && !sittingSofaId}
+          touch={isMobile}
           getLiveCarPose={getLiveCarPose}
         />
         <RentHud

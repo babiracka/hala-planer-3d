@@ -188,6 +188,7 @@ import { CityTiles } from '../city/CityTiles';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
+import { CourierPeople } from '../courier/CourierPeople';
 import { Hospitals } from '../kukirin/HospitalModels';
 import { Riders } from '../kukirin/RiderModels';
 import { BinRats } from '../city/BinRats';
@@ -3042,6 +3043,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Bars />
       <Scrapyards />
       <Hospitals />
+      <CourierPeople />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />

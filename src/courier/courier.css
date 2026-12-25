@@ -1,0 +1,54 @@
+/* Under the fast travel hint: every customer waits at a stop */
+.courier-act {
+  position: absolute;
+  top: 220px;
+  left: 50%;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #6d28d9;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.courier-hint { background: rgba(15, 23, 42, 0.88); font-weight: 600; cursor: default; }
+.courier-act kbd { padding: 2px 7px; border-radius: 5px; background: #f8fafc; color: #0f172a; font: inherit; font-weight: 800; }
+
+/* The next customer and the time left; a click leads there. Above the short notices */
+.courier-run { position: absolute; top: 44px; left: 50%; z-index: 43; display: flex; gap: 4px; transform: translateX(-50%); }
+.courier-run button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.courier-run b { color: #c4b5fd; font-variant-numeric: tabular-nums; }
+.courier-run b.late { color: #fca5a5; }
+/* There the money is in the middle */
+@media (max-width: 1500px) { .viewport-wrap:has(> .sidebar:not(.collapsed)) > .courier-run { top: 84px; } }
+@media (pointer: coarse) {
+  .courier-act { z-index: 61; top: calc(max(10px, env(safe-area-inset-top)) + 190px); }
+  .courier-run { z-index: 60; }
+  .courier-run button { min-height: 44px; }
+}

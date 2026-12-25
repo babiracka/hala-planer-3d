@@ -189,6 +189,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, touch, getLiveCarPose, onStea
             <p>W tej godzinie za podwójną cenę bierze: <strong>{orderedName()}</strong></p>
             <p>Katalizatory wytniesz z aut na parkingach, a kupi je skup złomu. Każdy jest wart co innego. Masz: <strong>{converters} szt.{converters > 0 && ` za ${zl(worth)}`}</strong></p>
             <p>Potrąconego kukiriniarza zapakuj do auta i zawieź na SOR, a jego hulajnogę na złom.</p>
+            <p>Na Nadodrzu ktoś zawsze ma mefedron do rozwiezienia. Czeka przy przystanku, pinezka jest na mapie.</p>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
             <button type="button" className="money-go" onClick={() => lead('scrap')}><Navigation size={14} /> Najbliższy skup złomu</button>

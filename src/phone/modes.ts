@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Timer,
   Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -22,6 +22,7 @@ import { funds, isEconomyOn } from '../economy/wallet';
 import { nearestStation, stationGoal } from '../fuel/stations';
 import { casinoGoal, nearestCasino, speedwayGoal } from '../gambling/places';
 import { partyniceGoal } from '../horses/track';
+import { courierGoal, getCourier } from '../courier/courier';
 import { loadOf } from '../kukirin/cargo';
 import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
@@ -271,6 +272,13 @@ export const MODES: readonly Mode[] = [
     },
     blocked: () => (isEconomyOn() ? noTraffic() : 'Pieniądze są wyłączone'),
     button: (c) => (!loadOf(c.carId).riders.length && loadOf(c.carId).scooters.length ? 'Na złom' : 'Na SOR'),
+  },
+  {
+    id: 'courier', name: 'Kurs z Nadodrza', icon: Package, kind: 'kasa', car: true, earns: true,
+    text: 'Handlarz na Nadodrzu daje mefedron do rozwiezienia po mieście. Spóźnisz się, płacą połowę. Policja zabiera wszystko.',
+    place: courierGoal,
+    blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+    button: () => (getCourier().run ? 'Do klienta' : 'Po towar'),
   },
   {
     id: 'moving', name: 'Przeprowadzka', icon: Armchair, kind: 'kasa', earns: true,
