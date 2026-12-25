@@ -54,14 +54,14 @@ export const PoznanHUD: React.FC<{
   const homeButton = !passenger && !stranded && (
     <button className="btn-secondary small poznan-home-btn" onClick={() => requestTripHome(stolen)} title="Wróć do hali na skróty (H)">
       <Home size={13} />
-      <span>Do hali [{padHints ? 'View' : 'H'}]</span>
+      <span>Do hali</span> <kbd>{padHints ? 'View' : 'H'}</kbd>
     </button>
   );
 
   return (
     <>
       {(atTrack || kart.track) && (
-        <div className="track-timer-overlay">
+        <div className="track-timer-overlay lap-hud">
           <div className={`track-timer-bar poznan-bar ${timer.phase === 'running' ? 'running' : 'armed'}`}>
             {timer.phase === 'idle' ? (
               <>
@@ -107,7 +107,7 @@ export const PoznanHUD: React.FC<{
       )}
 
       {region && !atTrack && !passenger && (
-        <div className="track-timer-overlay">
+        <div className="track-timer-overlay region-home">
           <div className="track-timer-bar armed">
             <span className="track-timer-armed-text">
               <strong>{region.name}</strong>

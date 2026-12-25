@@ -63,11 +63,11 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={startBogdanShuttle}>
               <Flag size={13} />
-              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'E'}]</span>
+              <span>Jedź na Krzywą</span> <kbd>{padHints ? '✚↑' : 'E'}</kbd>
             </button>
             <button className="btn-secondary small" onClick={dismissBogdanPrompt}>
               <X size={13} />
-              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
+              <span>Nie</span> <kbd>{padHints ? '✚↓' : 'N'}</kbd>
             </button>
           </div>
         </div>

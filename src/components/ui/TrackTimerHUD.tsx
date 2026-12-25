@@ -58,7 +58,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
 
   if (state.phase === 'prompt') {
     return (
-      <div className="track-timer-overlay" role="dialog" aria-label="Tor Krzywa pomiar czasu">
+      <div className="track-timer-overlay lap-hud" role="dialog" aria-label="Tor Krzywa pomiar czasu">
         <div className="track-timer-prompt">
           <div className="track-timer-prompt-head">
             <Flag size={18} className="track-timer-icon-red" />
@@ -70,11 +70,11 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={acceptTrackTimer}>
               <Play size={13} />
-              <span>Tak, mierz czas [{padHints ? '✚↑' : 'E'}]</span>
+              <span>Tak, mierz czas</span> <kbd>{padHints ? '✚↑' : 'E'}</kbd>
             </button>
             <button className="btn-secondary small" onClick={dismissTrackTimerPrompt}>
               <X size={13} />
-              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
+              <span>Nie</span> <kbd>{padHints ? '✚↓' : 'N'}</kbd>
             </button>
           </div>
         </div>
@@ -84,7 +84,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
 
   if (state.phase === 'armed') {
     return (
-      <div className="track-timer-overlay">
+      <div className="track-timer-overlay lap-hud">
         <div className="track-timer-bar armed">
           <Flag size={16} className="track-timer-icon-amber" />
           <span className="track-timer-armed-text">
@@ -103,7 +103,7 @@ export const TrackTimerHUD: React.FC<TrackTimerHUDProps> = React.memo(({ active 
   }
 
   return (
-    <div className="track-timer-overlay">
+    <div className="track-timer-overlay lap-hud">
       <div className="track-timer-bar running">
         <div className="track-timer-lap-badge">
           <Flag size={14} />
