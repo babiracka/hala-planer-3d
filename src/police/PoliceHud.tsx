@@ -6,6 +6,7 @@ import { isInRound, useChameleonView } from '../chameleon/round';
 import { useRace, type RaceStore } from '../race/RaceStore';
 import { CATALOG, type SceneObject } from '../types';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
+import { usePadHints } from '../utils/gamepad';
 import { ageMemory, describe, noteColor, reasonOf, useWanted, useWatched } from './memory';
 import { answerPolice, setPoliceRacing } from './police';
 import { isPoliceOn, subscribePolice } from './policeSettings';
@@ -54,6 +55,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
   }, [view.flash]);
 
   const { talk } = view;
+  const keys = usePadHints() ? ['✚↑', '✚→', '✚↓', '✚←'] : ['1', '2', '3', '4'];
   useEffect(() => {
     if (!active || !talk) return;
     const onKey = (e: KeyboardEvent): void => {
@@ -116,12 +118,12 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
           <p><strong>Policjant:</strong> {talk.hello}</p>
           <span className="police-meter stop"><b /></span>
           {talk.excuses.map((line, i) => (
-            <button key={line} type="button" onClick={() => answerPolice('excuse')}><kbd>{i + 1}</kbd> „{line}” <em>Charyzma {CHARM_CHANCE * 100}%</em></button>
+            <button key={line} type="button" onClick={() => answerPolice('excuse')}><kbd>{keys[i]}</kbd> „{line}” <em>Charyzma {CHARM_CHANCE * 100}%</em></button>
           ))}
           <button type="button" disabled={!talk.bribe} onClick={() => answerPolice('bribe')}>
-            <kbd>3</kbd> {talk.bribe ? <>Daj {zl(talk.bribe.price)} łapówki, wpadka to areszt <em>Szansa {Math.round(talk.bribe.chance * 100)}%</em></> : 'Za mało gotówki na łapówkę'}
+            <kbd>{keys[2]}</kbd> {talk.bribe ? <>Daj {zl(talk.bribe.price)} łapówki, wpadka to areszt <em>Szansa {Math.round(talk.bribe.chance * 100)}%</em></> : 'Za mało gotówki na łapówkę'}
           </button>
-          <button type="button" onClick={() => answerPolice('fine')}><kbd>4</kbd> Przyjmij mandat <em>{zl(talk.fine)}</em></button>
+          <button type="button" onClick={() => answerPolice('fine')}><kbd>{keys[3]}</kbd> Przyjmij mandat <em>{zl(talk.fine)}</em></button>
         </section>
       ) : ticket ? (
         <section className="police-card" role="status">

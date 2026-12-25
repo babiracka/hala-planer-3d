@@ -4,6 +4,8 @@ import type { TandemState } from '../tandem/types';
 /** For each star at the moment the police loses us (zł) */
 export const ESCAPE_PER_STAR = 400;
 export const DISCOVERY = 750;
+/** A sight visited for the first time (src/sights) */
+export const SIGHT = 500;
 /** First, second and third star of an average speed check (zł): in full once, after that `STAR_AGAIN` */
 export const ZONE_STAR = [500, 1000, 2500];
 /** The same for a race against a tram */

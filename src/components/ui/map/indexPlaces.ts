@@ -1,11 +1,14 @@
 import { isEconomyOn } from '../../../economy/wallet';
 import { isFence } from '../../../economy/theft';
+import { areaAt } from '../../../discovery/areas';
 import { SCRAPYARDS, scrapyardGoal } from '../../../economy/scrapyards';
 import { stationGoal, STATIONS } from '../../../fuel/stations';
 import type { GpsGoal } from '../../../gps/navigation';
 import { isPoliceOn } from '../../../police/policeSettings';
 import { RADARS } from '../../../police/radars';
 import { STAGES } from '../../../race/stages';
+import { drawSight } from '../../../sights/MapSights';
+import { isSeen, sightGoal, SIGHTS } from '../../../sights/sights';
 import { ZONES } from '../../../speedzone/zones';
 import { zoneGoal } from '../../../speedzone/MapZones';
 import { JUMPS } from '../../../stunts/jumps';
@@ -35,7 +38,8 @@ export interface IndexCategory {
   id: string;
   group: IndexGroup;
   name: string;
-  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => void;
+  /** `item` and `zoom` only on the map: a sign of its own for each place */
+  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, item?: IndexItem, zoom?: number) => void;
   items: (src: MapSources) => IndexItem[];
   /** How many there are with those still locked */
   total?: number;
@@ -86,6 +90,13 @@ export const CATEGORIES: readonly IndexCategory[] = [
     items: (src) => readMapCars(src).map(({ id, name, x, z }) => ({ id, name, x, z, goal: { x, z, name } })),
   },
   { id: 'places', group: 'places', name: 'Ważne miejsca', draw: sign('home'), items: withIcon('home', 'pin') },
+  {
+    id: 'sights', group: 'places', name: 'Zabytki', draw: (ctx, x, y, r, item, zoom) => { drawSight(ctx, item?.id, x, y, r, zoom); },
+    items: () => SIGHTS.map((s) => {
+      const seen = isSeen(s.id);
+      return { id: s.id, name: seen ? s.name : 'Zabytek do odkrycia', detail: seen ? 'Odkryty' : areaAt(s.x, s.z)?.name, x: s.x, z: s.z, goal: sightGoal(s) };
+    }),
+  },
   { id: 'tracks', group: 'drive', name: 'Tory i trasy', draw: sign('flag'), items: withIcon('flag') },
   {
     id: 'stages', group: 'drive', name: 'Odcinki rajdowe', draw: sign('flag'),
@@ -159,7 +170,7 @@ export function drawFocus(
       ctx.fillStyle = '#ff60d2';
       ctx.fill();
     }
-    category.draw(ctx, x, y, r);
+    category.draw(ctx, x, y, r, item, zoom);
     if (item === selected || zoom >= 0.45 || items.length <= 20) label(item.name, x, y + r + 6, item === selected ? 13 : 11);
   };
   // First: it always gets its place

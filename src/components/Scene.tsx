@@ -136,6 +136,8 @@ import { noteOwnHit } from '../events/damage';
 import { EventCargo } from '../events/EventCargo';
 import { PoliceStations } from '../police/PoliceStations';
 import { getIntroEye } from '../intro/introStore';
+import { getVisitEye, isVisiting } from '../sights/visit';
+import { useVisitCamera } from '../sights/useVisitCamera';
 import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
@@ -1155,7 +1157,7 @@ const WalkthroughController: React.FC<{
     }
     // In photo mode the camera is off on its own, we stand where we were
     if (photo.active) return null;
-    const { x, z } = (getArrestEye() ?? getIntroEye() ?? getGestureEye())?.eye ?? camera.position;
+    const { x, z } = (getArrestEye() ?? getIntroEye() ?? getVisitEye() ?? getGestureEye())?.eye ?? camera.position;
     return { mode: 'foot', carId: null, x, z, y: getGroundY(x, z), rotY: 0, ...seat, yaw: yaw.current };
   }), [camera, carGroupRefs]);
 
@@ -1818,7 +1820,7 @@ const WalkthroughController: React.FC<{
           ? 1
           : 0;
       // Framing a picture, being written a ticket, inspected or unconscious: the car brakes to a stop, whatever the pedals say
-      if (photo.active || policeHolds() || isRoundHeld() || isTandemHeld() || isInInspection() || isKnockedOut()) {
+      if (photo.active || policeHolds() || isRoundHeld() || isTandemHeld() || isInInspection() || isKnockedOut() || isVisiting()) {
         const moving = Math.abs(driveState.current.vFwd) > 0.6;
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
@@ -2601,6 +2603,7 @@ const WalkthroughController: React.FC<{
   // Must follow the walking and driving step above: they replace the camera for the render
   useArrestCamera();
   useIntroCamera();
+  useVisitCamera();
   usePhotoRig(
     () => (cockpitCarId ? carGroupRefs.current[cockpitCarId] ?? null : null),
     () => drivingCameraViewRef.current === 'cockpit' || isDeadTrabant(activeCarRef.current)
