@@ -156,6 +156,7 @@ import { SightsHud } from './sights/SightsHud';
 import { useVisiting } from './sights/visit';
 import { LoadingFade } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
+import { eat } from './needs/needs';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
 import { Playback } from './utils/netPlayback';
 import { sanitizeCarLights, sanitizePopups } from './utils/carLights';
@@ -1730,14 +1731,14 @@ export function App() {
   }, []);
 
   const handleEatKebab = useCallback(() => {
-    setKebabsRemaining((prev) => {
-      if (prev > 0) {
-        setEatKebabSeq((n) => n + 1);
-        return prev - 1;
-      }
-      return 3;
-    });
-  }, []);
+    if (kebabsRemaining <= 0) {
+      setKebabsRemaining(3);
+      return;
+    }
+    setKebabsRemaining(kebabsRemaining - 1);
+    setEatKebabSeq((n) => n + 1);
+    eat(40, 0);
+  }, [kebabsRemaining]);
 
   const handleWalkthroughInteractKey = useCallback(() => {
     if (drivingCarId) {
