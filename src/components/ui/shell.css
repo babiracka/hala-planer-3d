@@ -860,6 +860,12 @@
   .viewport-wrap:has(.dash) .vitals-hud {
     bottom: 132px;
   }
+  .viewport-wrap:has(.dash) .chat-panel:not(.mobile) {
+    bottom: calc(186px + var(--vitals-more, 0px));
+  }
+  .viewport-wrap:has(.dash) .road-state {
+    bottom: calc(230px + var(--vitals-more, 0px));
+  }
 }
 /* A phone held sideways: the wallet beside the minimap, the clue beside the phone */
 @media (pointer: coarse) and (max-height: 480px) {

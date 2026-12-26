@@ -2,7 +2,7 @@
 .chat-panel {
   position: absolute;
   left: 12px;
-  bottom: 106px;
+  bottom: calc(106px + var(--vitals-more, 0px));
   z-index: 42; /* under the weather panel (55), which opens over this corner */
   /* Ends before the walkthrough / driving HUD in the middle (about 520 px wide) */
   width: clamp(200px, calc(50vw - 285px), 320px);
