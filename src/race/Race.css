@@ -23,7 +23,7 @@
 }
 .viewport-wrap:has(.race-hud) > .f1-tower { display: none; }
 /* The card, or the police under the table, reaches down to it */
-.viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-bar, .police-card) .barn-note { display: none; }
+.viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-bar, .police-card, .exam-card) .barn-note { display: none; }
 .race-map {
   z-index: 1;
   top: max(66px, calc(env(safe-area-inset-top) + 52px));

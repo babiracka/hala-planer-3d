@@ -45,13 +45,13 @@
 /* The same corner is used by others */
 .viewport-wrap:has(.meet-hud) > .f1-tower { display: none; }
 @media (pointer: fine) {
-  .viewport-wrap:has(> :is(.meet-hud, .race-hud)) .police-bar { top: 14px; left: 392px; }
-  .viewport-wrap:has(> :is(.meet-hud, .race-hud)) .police-card { top: 100px; left: 392px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud, .ghost-card)) .police-bar { top: 14px; left: 392px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud, .ghost-card)) .police-card { top: 100px; left: 392px; }
   .viewport-wrap:has(> :is(.meet-hud, .race-hud)):has(.rent-bar) .police-bar { top: 118px; }
   .viewport-wrap:has(> :is(.meet-hud, .race-hud)):has(.rent-bar) .police-card { top: 204px; }
 }
-.mp-panel ~ .meet-hud { left: 370px; }
-.viewport-wrap:has(> .race-hud) > .meet-hud { left: 336px; }
+/* Past the phone and the camera, which stand beside the first card */
+.mp-panel ~ .meet-hud, .viewport-wrap:has(> .race-hud) > .meet-hud { left: 392px; }
 
 /* Phones: between the speed and the buttons, and only what is needed at the moment */
 @media (pointer: coarse) {

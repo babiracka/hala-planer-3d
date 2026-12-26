@@ -18,6 +18,10 @@
   background: var(--panel);
   pointer-events: none;
 }
+/* A meet or a ghost card may reach down to it */
+@media (pointer: fine) {
+  .viewport-wrap:has(> :is(.meet-hud, .ghost-card)) .exam-card { left: 316px; }
+}
 .exam-card h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text); font-size: 16px; }
 .exam-card h3 span { margin-left: auto; }
 .exam-card > p { color: var(--muted); font-size: 13px; }
