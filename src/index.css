@@ -603,11 +603,6 @@ textarea {
   flex-shrink: 0;
 }
 
-@keyframes pulse-alert {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.78; }
-}
-
 /* === VIEWPORT === */
 .viewport-wrap {
   position: relative;
