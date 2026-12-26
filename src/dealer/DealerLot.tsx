@@ -154,7 +154,7 @@ export const DealerLot: React.FC<{ objects: SceneObject[] }> = ({ objects }) => 
         cars.current[slot] = { key, car };
       });
       // Only what can be seen is solid
-      setLotCars(offers.map((o, slot) => (cars.current[slot] ? { width: MODELS[o.model].width, length: MODELS[o.model].length } : null)));
+      setLotCars(offers.map((o, slot) => (cars.current[slot] ? { id: o.id, width: MODELS[o.model].width, length: MODELS[o.model].length } : null)));
     };
     update();
     const timer = window.setInterval(update, CHECK_MS);
