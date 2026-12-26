@@ -24,6 +24,11 @@
 .zone-bar b { display: block; height: 100%; background: var(--accent); }
 /* On the way to Poznań the bar with the way home is up there */
 body:has(.track-timer-overlay) .zone-hud { top: 52px; }
+/* The button of the trailer would cover the result. K still works */
+@media (pointer: fine) {
+  body:has(.trailer-hud):not(:has(.lap-hud, .region-home)) .zone-hud { top: 14px; }
+  body:has(.zone-hud:not(.horse-hud)) .track-timer-overlay.trailer-hud { display: none; }
+}
 /* City messages move below it */
 .viewport-wrap:has(.zone-hud) .city-notice { top: 210px; }
 

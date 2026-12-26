@@ -1873,6 +1873,11 @@ textarea {
   left: 370px;
 }
 
+/* On a laptop there it would cover the cards in the middle */
+@media (max-width: 1500px) {
+  .mp-panel ~ .f1-tower:not(.mobile) { display: none; }
+}
+
 .mp-panel ~ .paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
   left: 606px;
 }

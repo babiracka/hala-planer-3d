@@ -30,5 +30,5 @@
 }
 /* The button of the trailer stands where the notice would */
 @media (pointer: fine) {
-  body:has(.trailer-hud):not(:has(.lap-hud)) .viewport-wrap > .city-notice { top: 14px; }
+  body:has(.trailer-hud):not(:has(.lap-hud, .zone-hud)) .viewport-wrap > .city-notice { top: 14px; }
 }
