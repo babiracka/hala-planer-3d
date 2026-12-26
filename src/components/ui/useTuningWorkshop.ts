@@ -146,7 +146,8 @@ export function useTuningWorkshop({
   const liftCar = pickCar();
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
   // Not while driving any car: switching to the 3D view would pull the player out of it
-  const canOpen = Boolean(liftCar && !drivingCarId);
+  // Not for a passenger either: it would take them out of a moving car
+  const canOpen = Boolean(liftCar && !seatedCarId);
 
   const switchTo = useCallback((id: string) => {
     lastCarId.current = id;
@@ -156,7 +157,7 @@ export function useTuningWorkshop({
   const open = useCallback(() => {
     // Before the view changes: afterwards there is no player and no selection to go by
     const target = pickCar();
-    if (!target || drivingCarId || isPlannerShut()) return;
+    if (!target || seatedCarId || isPlannerShut()) return;
     const place = cameraMode === 'walkthrough' ? readPlace() : null;
     // Flying after a hit, or in photo mode: no place to come back to
     if (cameraMode === 'walkthrough' && !place) return;
@@ -165,7 +166,7 @@ export function useTuningWorkshop({
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
     switchTo(target.id);
-  }, [pickCar, switchTo, drivingCarId, cameraMode, isPlannerShut, onSwitchTo3d, onOpen]);
+  }, [pickCar, switchTo, seatedCarId, cameraMode, isPlannerShut, onSwitchTo3d, onOpen]);
 
   const close = useCallback(() => setCarId(null), []);
 
