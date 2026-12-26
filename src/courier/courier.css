@@ -27,6 +27,11 @@
 
 /* The next customer and the time left; a click leads there. Above the short notices */
 .courier-run { position: absolute; top: 44px; left: 50%; z-index: 43; display: flex; gap: 4px; transform: translateX(-50%); }
+@media (pointer: fine) {
+  .courier-run { top: 14px; }
+  /* Under the way home and the lap clock */
+  body:has(.track-timer-overlay:not(.trailer-hud)) .courier-run { top: 58px; }
+}
 .courier-run button {
   display: flex;
   align-items: center;

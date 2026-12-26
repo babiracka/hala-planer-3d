@@ -24,10 +24,12 @@
 .zone-bar b { display: block; height: 100%; background: var(--accent); }
 /* On the way to Poznań the bar with the way home is up there */
 body:has(.track-timer-overlay) .zone-hud { top: 52px; }
-/* The button of the trailer would cover the result. K still works */
+/* The button of the trailer would cover the result, or the points of a drift. K still works */
 @media (pointer: fine) {
   body:has(.trailer-hud):not(:has(.lap-hud, .region-home)) .zone-hud { top: 14px; }
-  body:has(.zone-hud:not(.horse-hud), .track-timer-prompt) .track-timer-overlay.trailer-hud { display: none; }
+  body:has(.zone-hud:not(.horse-hud), .track-timer-prompt, .drift-live) .track-timer-overlay.trailer-hud { display: none; }
+  /* They have the same place, and come back with the end of the zone */
+  .viewport-wrap:has(.zone-hud:not(.horse-hud)) :is(.drift-live, .courier-run) { display: none; }
 }
 /* City messages move below it */
 .viewport-wrap:has(.zone-hud) .city-notice { top: 210px; }

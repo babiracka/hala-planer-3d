@@ -726,6 +726,9 @@
 .drift-live.fading {
   opacity: 0.6;
 }
+@media (pointer: fine) {
+  .viewport-wrap:has(> .city-notice) .drift-live { top: 122px; }
+}
 
 /* === HELP: every key === */
 .help-back {
