@@ -10,6 +10,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { wheelsY } from '../utils/suspensionPhysics';
 import { jumpAt, type StuntJump } from './jumps';
 import { getStuntView, jumpRecords, setStuntView, starsOf } from './stuntStore';
+import { isRealRun } from '../utils/realDriveSettings';
 
 /** One flight off a stunt ramp: from the edge to where the wheels touch down, with the slow motion and the view from the side */
 
@@ -64,7 +65,7 @@ function end(jump: StuntJump, car: Car, name: string): void {
   const before = jumpRecords.ownBest(jump.id);
   const stars = why ? 0 : starsOf(jump, metres);
   let prize = 0;
-  if (!why) {
+  if (!why && !isRealRun()) {
     leagueResult(`jump:${jump.id}`, metres);
     jumpRecords.add(jump.id, { name: 'Ty', kmh: metres, car: name, me: true });
     if (isEconomyOn()) prize = starPrize(JUMP_STAR, starsOf(jump, before), stars);

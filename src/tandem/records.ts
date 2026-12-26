@@ -1,4 +1,5 @@
 import { decodeRun, encodeRun, HASH_KEY, type GhostRun } from '../ghost/format';
+import { isRealRun } from '../utils/realDriveSettings';
 
 /** Best results on each course, in this browser only, with the best run as the leader in the format of the ghost links */
 export interface TandemRecord {
@@ -31,12 +32,13 @@ function write(place: string, next: Partial<TandemRecord>): void {
 
 /** True = a new record */
 export function noteResult(place: string, what: 'lead' | 'chase' | 'pair' | 'solo', points: number): boolean {
-  if (points <= getRecord(place)[what]) return false;
+  if (isRealRun() || points <= getRecord(place)[what]) return false;
   write(place, { [what]: points });
   return true;
 }
 
 export async function saveGhost(run: GhostRun): Promise<void> {
+  if (isRealRun()) return;
   try { write(run.place, { ghost: (await encodeRun(run, '')).slice(HASH_KEY.length + 2) }); } catch { /* an old browser */ }
 }
 export async function loadGhost(place: string): Promise<GhostRun | null> {

@@ -729,6 +729,8 @@ export function createEngineState(): EngineState {
 }
 
 export interface EngineInput {
+  /** Real speed of the driven wheels (m/s): the revs follow it, no wheelspin is guessed */
+  wheelV?: number;
   /** Signed forward speed (m/s), negative = reversing */
   vFwd: number;
   /** 0..1 */
@@ -888,7 +890,7 @@ export function vtecShare(spec: EngineSpec, rpm: number): number {
 
 /** What the drift physics gets: pull, wheelspin potential and engine braking of the current gear */
 function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput, cvt: boolean): void {
-  const r = gearRatio(st, input.vFwd);
+  const r = gearRatio(st, input.wheelV ?? input.vFwd);
   if (st.gear === 0) {
     st.driveForce = 0;
     st.traction = 0;
@@ -908,7 +910,8 @@ function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput
   // Road speed at the limiter: no more pull until the next gear. An automatic holding its gear in a slide
   // keeps the pull it would have had in the next one, so hanging on the limiter doesn't end the drift
   const holding = !input.manual && st.driftHold > 0;
-  const limit = holding ? 1 : Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
+  // Realistic driving cuts by the revs of its own wheels
+  const limit = holding || input.wheelV !== undefined ? 1 : Math.max(0, Math.min(1, (spec.limiterRpm / spec.redlineRpm + 0.01 - r) / 0.04));
   // The limiter's bounce stays out of the physics
   const air = intakePull(spec.intake, st.onLimiter ? 1 : Math.min(1, st.rpm / spec.redlineRpm), st.boost);
   // The average stays the same: a little less below the switch, more above it
@@ -1022,12 +1025,12 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
     target = idle * 1.1 + st.load * (0.5 * redline - idle) + speedFrac * redline * (0.12 + 0.3 * st.load);
     engaged = speed > 1;
   } else {
-    const inGearRpm = Math.min(spec.limiterRpm * 1.03, gearRatio(st, input.vFwd) * redline);
+    const inGearRpm = Math.min(spec.limiterRpm * 1.03, gearRatio(st, input.wheelV ?? input.vFwd) * redline);
     // Wheelspin / drift: drive wheels turn faster than the ground speed, eating into the rev headroom
-    const spin = input.driveSlip * st.load * (0.35 + 0.25 * input.clutchKick);
+    const spin = input.wheelV !== undefined ? 0 : input.driveSlip * st.load * (0.35 + 0.25 * input.clutchKick);
     let slipping = inGearRpm + spin * Math.max(0, redline - inGearRpm);
     // Power slide: the driven wheels run away from the road, up to the limiter if the gear is low enough
-    if (st.driftHold > 0 && wanted > 0.5 && st.gear > 0) {
+    if (input.wheelV === undefined && st.driftHold > 0 && wanted > 0.5 && st.gear > 0) {
       const wheels = inGearRpm + input.wheelspin * (SPIN_GAIN * inGearRpm + SPIN_BASE * redline);
       slipping = Math.max(slipping, Math.min(spec.limiterRpm * 1.03, wheels));
     }

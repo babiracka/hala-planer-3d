@@ -1,6 +1,7 @@
 import type { RaceDriver, RaceRoute } from '../race/types';
 import { totalMs } from '../race/engine';
 import { stageKey } from './stages';
+import { isRealRun } from '../utils/realDriveSettings';
 
 /** Best times on the stages, on this device */
 export interface StageRecord { ms: number; splits: number[] }
@@ -21,7 +22,7 @@ export const getRecord = (route: RaceRoute): StageRecord | null => read()[stageK
 /** True: a new record */
 export function saveRecord(route: RaceRoute, d: RaceDriver): boolean {
   const ms = totalMs(d);
-  if (!ms) return false;
+  if (!ms || isRealRun()) return false;
   const splits = route.legs ? [] : d.splits ?? [];
   const all = read();
   const key = stageKey(route);

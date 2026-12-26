@@ -12,6 +12,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { Surface } from '../utils/surfaces';
 import { stepZones, stopZones } from './zoneRun';
 import { headingAt, ZONES, type SpeedZone } from './zones';
+import { isRealRun } from '../utils/realDriveSettings';
 
 /** The gantries with the cameras at both ends of an average speed check, and the measuring. Nothing to bump into */
 const REACH = 700;
@@ -106,7 +107,7 @@ export function SpeedZones({ objects, drivingCarId, driftFxRef }: Props) {
     if (!isWorldFrozen()) clock.current += Math.min(delta, 0.05);
     root.visible = cityState.awake;
     const fx = driftFxRef.current;
-    stepZones({ driving: fx.active, x: fx.carX, z: fx.carZ, car: carLabel(objects, drivingCarId) }, clock.current);
+    stepZones({ driving: fx.active && !isRealRun(), x: fx.carX, z: fx.carZ, car: carLabel(objects, drivingCarId) }, clock.current);
 
     if (!cityState.awake || real < next.current) return;
     next.current = real + 400;
