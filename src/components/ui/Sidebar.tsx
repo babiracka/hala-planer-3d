@@ -662,25 +662,25 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       </div>
                     )}
 
-                    {/* Exact distances from nearest walls */}
+                    {/* Exact distances from nearest walls. Named as on the plan from above: there -X is up and +Z is on the left */}
                     <div className="wall-dist-section">
                       <div className="wall-dist-title">Odległość od ścian</div>
                       <div className="wall-dist-grid">
-                        <div className={`dist-cell ${distClass(wallDists.left)}`}>
+                        <div className={`dist-cell ${distClass(wallDists.bottom)}`}>
                           <span>Lewa</span>
+                          <strong>{formatDist(wallDists.bottom)}</strong>
+                        </div>
+                        <div className={`dist-cell ${distClass(wallDists.top)}`}>
+                          <span>Prawa</span>
+                          <strong>{formatDist(wallDists.top)}</strong>
+                        </div>
+                        <div className={`dist-cell ${distClass(wallDists.left)}`}>
+                          <span>Górna</span>
                           <strong>{formatDist(wallDists.left)}</strong>
                         </div>
                         <div className={`dist-cell ${distClass(wallDists.right)}`}>
-                          <span>Prawa</span>
-                          <strong>{formatDist(wallDists.right)}</strong>
-                        </div>
-                        <div className={`dist-cell ${distClass(wallDists.top)}`}>
-                          <span>Górna</span>
-                          <strong>{formatDist(wallDists.top)}</strong>
-                        </div>
-                        <div className={`dist-cell ${distClass(wallDists.bottom)}`}>
                           <span>Dolna</span>
-                          <strong>{formatDist(wallDists.bottom)}</strong>
+                          <strong>{formatDist(wallDists.right)}</strong>
                         </div>
                       </div>
                     </div>
