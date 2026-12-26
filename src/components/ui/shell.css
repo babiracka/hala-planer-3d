@@ -787,10 +787,11 @@
   color: var(--muted);
 }
 
-/* The open room takes the left edge */
+/* The open room, or the paint shop, takes the left edge */
 .mp-panel ~ .rail-btn,
 .mp-panel ~ .phone-pocket,
-.viewport-wrap:has(> .mp-panel) > .photo-enter {
+.viewport-wrap:has(> .mp-panel) > .photo-enter,
+.viewport-wrap:has(> .paint-shop:not(.is-mobile)) > :is(.rail-btn, .phone-pocket, .chat-open) {
   display: none;
 }
 

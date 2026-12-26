@@ -1866,6 +1866,9 @@ textarea {
   display: none;
 }
 
+.paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
+  left: 250px;
+}
 .mp-panel ~ .f1-tower:not(.mobile) {
   left: 370px;
 }

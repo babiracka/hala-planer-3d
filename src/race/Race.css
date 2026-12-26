@@ -85,6 +85,8 @@
 .race-library > :not(summary) { margin-top: 5px; width: 100%; }
 .race-actions { flex-wrap: wrap; }
 .race-actions:empty { display: none; }
+/* A long result scrolls, what comes next stays in sight */
+.race-hud > .race-actions:not(:empty) { position: sticky; bottom: -10px; margin: 0 -10px -10px; padding: 8px 10px 10px; background: var(--panel-solid); }
 .race-ranking { max-height: min(22vh, 174px); overflow: auto; }
 .race-ranking li { padding: 4px; background: var(--raised); }
 .race-ranking li:nth-child(even) { background: var(--track); }
