@@ -22,7 +22,7 @@
 .tandem-count strong.small { font-size: 30px; }
 .tandem-count span { color: var(--muted); font-size: 15px; }
 /* Two numbers are enough: the clocks and the points of the ordinary drift wait for the end of the run */
-.viewport-wrap:has(.tandem-live, .tandem-count) :is(.drift-live-banner, .track-timer-overlay, .money-hud) { display: none; }
+.viewport-wrap:has(.tandem-live, .tandem-count) :is(.drift-live, .track-timer-overlay, .money-hud) { display: none; }
 
 .tandem-card p { margin: 0; }
 .tandem-card p b { color: var(--text); }
