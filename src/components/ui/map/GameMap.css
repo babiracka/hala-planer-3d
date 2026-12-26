@@ -160,6 +160,12 @@
   pointer-events: auto;
 }
 
+/* A second row would lie under the button of the index */
+@media (pointer: fine) {
+  .world-map-places { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: thin; }
+  .world-map-places button { flex: none; }
+}
+
 .world-map-legend {
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
