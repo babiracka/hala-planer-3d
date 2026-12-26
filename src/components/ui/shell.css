@@ -794,8 +794,19 @@
 .mp-panel ~ .rail-btn,
 .mp-panel ~ .phone-pocket,
 .viewport-wrap:has(> .mp-panel) > .photo-enter,
-.viewport-wrap:has(> .paint-shop:not(.is-mobile)) > :is(.rail-btn, .phone-pocket, .chat-open) {
+.viewport-wrap:has(> .paint-shop:not(.is-mobile)) > :is(.rail-btn, .phone-pocket),
+.viewport-wrap:has(> .paint-shop:not(.is-mobile)) .chat-open {
   display: none;
+}
+/* In a low window it reaches down to the corner */
+@media (max-height: 940px) {
+  .viewport-wrap:has(> .paint-shop:not(.is-mobile)) > .road-state { display: none; }
+}
+@media (max-height: 820px) {
+  .viewport-wrap:has(> .paint-shop:not(.is-mobile)) > .vitals-hud { display: none; }
+}
+@media (max-height: 660px) {
+  .viewport-wrap:has(> .paint-shop:not(.is-mobile)) > .status-line { display: none; }
 }
 
 /* === LEFT EDGE: notebook, phone, photo === */
