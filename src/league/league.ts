@@ -6,6 +6,7 @@ import { earnOnce } from '../economy/once';
 import { isRoundOn } from '../rent/rentStore';
 import { challengeName, KIND_NAMES, resultText } from './challenges';
 import { challengesOf, isBetter, isOpen, PRIZES, splitId, weekOf, type LeagueView, type Sent } from './rules';
+import { isRealRun } from '../utils/realDriveSettings';
 
 /**
  * Our side of the league of the week: results wait here until the server has them, and the table comes back with the
@@ -48,7 +49,7 @@ function keep(next: Sent[]): void {
 /** Any result of ours that may count: most are not for this week and go no further */
 export function leagueResult(id: string, value: number): void {
   const week = weekOf(Date.now());
-  if (!HAS_ACCOUNTS || !challengesOf(week).includes(id)) return;
+  if (isRealRun() || !HAS_ACCOUNTS || !challengesOf(week).includes(id)) return;
   const known = mine(id, week);
   if (known !== undefined && !isBetter(id, value, known)) return;
   const waiting = queue.find((s) => s.week === week && s.id === id);

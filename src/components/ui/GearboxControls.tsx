@@ -1,10 +1,11 @@
 import React from 'react';
-import { Settings2 } from 'lucide-react';
+import { Gauge, Settings2 } from 'lucide-react';
 import type { SceneObject } from '../../types';
 import { engineSoundParams } from '../../utils/engineModel';
 import { requestShift, toggleManualGearbox, useManualGearbox } from '../../utils/gearboxSettings';
 import { usePadHints } from '../../utils/gamepad';
 import type { DrivingTelemetryData } from '../../utils/renderControl';
+import { hasRealDriving, toggleRealDriving, useRealDriving } from '../../utils/realDriveSettings';
 import './GearboxControls.css';
 
 /** Current gear: R / N / 1..8 in manual, R / N / D1..D8 in automatic, plain D for a CVT */
@@ -54,6 +55,26 @@ export const GearboxToggle: React.FC<{ mobile?: boolean }> = ({ mobile }) => {
     >
       <Settings2 size={18} />
       <kbd>{padHints ? 'Menu' : 'L'}</kbd>
+    </button>
+  );
+};
+
+/** Trial of the realistic physics, only in the cars that have it */
+export const RealDrivingToggle: React.FC<{ car: SceneObject; mobile?: boolean }> = ({ car, mobile }) => {
+  const on = useRealDriving();
+  if (!hasRealDriving(car.kind)) return null;
+  const title = on ? 'Realistyczna jazda (próba): włączona, czasy i rekordy się nie liczą' : 'Włącz realistyczną jazdę (próba)';
+  return (
+    <button
+      type="button"
+      className={mobile ? `mobile-hud-btn ${on ? 'active' : ''}` : undefined}
+      onClick={(e) => { e.currentTarget.blur(); toggleRealDriving(); }}
+      title={title}
+      aria-label="Realistyczna jazda"
+      aria-pressed={on}
+    >
+      <Gauge size={mobile ? 16 : 18} />
+      {!mobile && <kbd>{on ? 'REAL' : 'GRA'}</kbd>}
     </button>
   );
 };

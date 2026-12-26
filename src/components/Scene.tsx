@@ -33,6 +33,7 @@ import {
   DrivetrainType,
   isPositionInsideHall,
   stepDriftPhysics,
+  type DriveHooks,
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
@@ -51,6 +52,8 @@ import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../ut
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
+import { forgetRealState, stepRealDriving } from '../utils/realDrive';
+import { isRealDriving, isRealRun, setRealRun } from '../utils/realDriveSettings';
 import { isUiModalOpen } from '../utils/uiModal';
 import { runInteract } from '../utils/interact';
 import { isKnockedOut, stepVitals, trySprint } from '../vitals/vitals';
@@ -1383,6 +1386,7 @@ const WalkthroughController: React.FC<{
       resetTireOff();
       resetLocalDrivetrain();
       activeCarRef.current = null;
+      setRealRun(false);
       driftFxRef.current.active = false;
       chaseCam.current.ready = false;
       smoothDriftLookYaw.current = 0;
@@ -2001,20 +2005,15 @@ const WalkthroughController: React.FC<{
         let stepZ = ds.z;
         setLineSpeed(Math.hypot(ds.vx, ds.vz));
         stepSlipstream(ds, spec.length, remoteCarStatesRef?.current, dt);
-        stepDriftPhysics(
-          ds,
-          { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive },
-          spec,
-          driftSpec,
-          dt,
-          (x, z, rotY, wallsOnly) => {
+        const hooks: DriveHooks = {
+          findContact: (x, z, rotY, wallsOnly) => {
             const wall = findWallContact(x, z, rotY, spec.width, spec.length, gateOpenRef.current);
             if (wallsOnly) return wall;
             return deeper(wall, findCarContact(activeCarId, x, z, rotY, spec.width, spec.length, objectsRef.current, remoteCarStatesRef?.current));
           },
-          isCarOutOfBounds,
+          isOutOfBounds: isCarOutOfBounds,
           // Elastic bounce off Tor Krzywa tire walls, barrels & tire stacks, or the barriers of Tor Poznań
-          (d) => {
+          resolveBarriers: (d) => {
             const mountains = isInMountains(d.x, d.z);
             if (!mountains && areaAt(d.x, d.z) !== POZNAN) {
               const tyres = resolveKartBarriers(d, stepX, stepZ, spec.width, spec.length);
@@ -2026,8 +2025,14 @@ const WalkthroughController: React.FC<{
             stepX = d.x;
             stepZ = d.z;
             return hit;
-          }
-        );
+          },
+        };
+        const driveInput = { throttle, brakeRev, steerLeft, steerRight, steerAnalog, steerDirect, handbrake, clutchKick, drive: localDrive };
+        if (isRealDriving(car.kind)) stepRealDriving(ds, driveInput, spec, driftSpec, dt, hooks);
+        else {
+          forgetRealState(ds);
+          stepDriftPhysics(ds, driveInput, spec, driftSpec, dt, hooks);
+        }
 
         stepWithTrailer(ds, car, prevCarX, prevCarZ, prevCarRot, dt);
         noteCatOf(activeCarId);
@@ -2255,7 +2260,12 @@ const WalkthroughController: React.FC<{
       sendCarSample(ds, activeCarId, now, ds.vx, ds.vz);
 
       // Update Tor Krzywa entry-chute prompt & roundabout lap timer (zero React overhead)
-      if (stepKartTimer(ds.x, ds.z, performance.now())) stopPoznanTimer();
+      // Realistic driving is not comparable with the usual one: no clocks, no records
+      const real = isRealDriving(car.kind);
+      if (real && !isRealRun()) { stopKartTimer(); stopPoznanTimer(); resetTrackTimer(); }
+      setRealRun(real);
+      if (real) { /* not timed */ }
+      else if (stepKartTimer(ds.x, ds.z, performance.now())) stopPoznanTimer();
       else if (isInPoznan(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now());
       else stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 

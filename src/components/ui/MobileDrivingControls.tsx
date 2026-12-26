@@ -28,7 +28,7 @@ import {
 import { useManualGearbox } from '../../utils/gearboxSettings';
 import { flashLights } from '../../meet/meet';
 import { CruiseButton, CruiseTag } from './CruiseControls';
-import { GearBadge, GearboxToggle, MobileShiftButtons } from './GearboxControls';
+import { GearBadge, GearboxToggle, RealDrivingToggle, MobileShiftButtons } from './GearboxControls';
 
 interface MobileDrivingControlsProps {
   drivingCar: SceneObject;
@@ -294,6 +294,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
             </button>
           )}
           {!isBrokenTrabant && <GearboxToggle mobile />}
+          <RealDrivingToggle car={drivingCar} mobile />
           {!isBrokenTrabant && <CruiseButton />}
           <button type="button" className="mobile-hud-btn optional" onClick={flashLights} title="Mrugnij światłami">
             <Zap size={16} />

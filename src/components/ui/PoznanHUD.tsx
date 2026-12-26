@@ -8,6 +8,7 @@ import { getPoznanTimer, stopPoznanTimer, subscribePoznanTimer } from '../../uti
 import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../utils/poznanTravel';
 import { getTireOffView, subscribeTireOff } from '../../utils/tireOff';
 import { isUiModalOpen } from '../../utils/uiModal';
+import { useRealRun } from '../../utils/realDriveSettings';
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -27,6 +28,7 @@ export const PoznanHUD: React.FC<{
   const { stranded } = useSyncExternalStore(subscribeTireOff, getTireOffView);
   const kart = useSyncExternalStore(subscribeKartTimer, getKartTimer);
   const padHints = usePadHints();
+  const real = useRealRun();
   const [poznan, setPoznan] = useState(getPoznanTimer);
   useEffect(() => subscribePoznanTimer(setPoznan), []);
   useEffect(() => {
@@ -68,7 +70,7 @@ export const PoznanHUD: React.FC<{
                 <Flag size={16} className="track-timer-icon-amber" />
                 <span className="track-timer-armed-text">
                   <strong>{track}</strong>
-                  {driving ? '. Pomiar ruszy na linii startu' : ''}
+                  {driving ? (real ? '. Realistyczna jazda: bez pomiaru' : '. Pomiar ruszy na linii startu') : ''}
                 </span>
               </>
             ) : (
