@@ -50,7 +50,10 @@ export function slotAt(x: number, z: number): number {
 let taken: ReadonlySet<string> = new Set();
 export function noteLayout(objects: readonly SceneObject[]): void {
   const next = new Set(objects.map((o) => offerOf(o.id)).filter(Boolean));
-  if (next.size !== taken.size || [...next].some((id) => !taken.has(id))) taken = next;
+  if (next.size === taken.size && [...next].every((id) => taken.has(id))) return;
+  taken = next;
+  // At once: the car that is driven away stands where the one on show was, and would be thrown out of it
+  build();
 }
 export const isTaken = (offerId: string): boolean => taken.has(offerId);
 
@@ -59,9 +62,15 @@ export const isTaken = (offerId: string): boolean => taken.has(offerId);
 const box = ([lx, lz, width, length]: readonly [number, number, number, number]): SolidBox => ({ ...toWorld(lx, lz), rotY: LOT.rotY, width, length });
 const FIXED: readonly SolidBox[] = [box(OFFICE), box(SIGN)];
 let solids: readonly SolidBox[] = FIXED;
-/** The cars as they are drawn: width and length by slot, null = nothing there */
-export function setLotCars(sizes: ReadonlyArray<{ width: number; length: number } | null>): void {
-  solids = [...FIXED, ...sizes.flatMap((s, i) => (s ? [box([SLOTS[i][0], SLOTS[i][1], s.width, s.length])] : []))];
+interface ShownCar { id: string; width: number; length: number }
+let shown: ReadonlyArray<ShownCar | null> = [];
+function build(): void {
+  solids = [...FIXED, ...shown.flatMap((s, i) => (s && !isTaken(s.id) ? [box([SLOTS[i][0], SLOTS[i][1], s.width, s.length])] : []))];
+}
+/** The cars as they are drawn: offer, width and length by slot, null = nothing there */
+export function setLotCars(cars: ReadonlyArray<ShownCar | null>): void {
+  shown = cars;
+  build();
 }
 const NONE: readonly SolidBox[] = [];
 export const lotSolids = (x: number, z: number): readonly SolidBox[] => (Math.abs(x - LOT.x) < 24 && Math.abs(z - LOT.z) < 24 ? solids : NONE);

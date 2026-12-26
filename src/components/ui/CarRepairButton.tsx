@@ -30,7 +30,8 @@ export const CarRepairButton: React.FC<CarRepairButtonProps> = ({ carId, compact
   useWallet();
   // On the road a tyre that has come off is a job for a friend or the tow truck
   if (!isCarDamaged(carId, compact && !canRepairTire())) return null;
-  const condition = carConditionPercent(carId);
+  // A dent alone rounds to 100
+  const condition = Math.min(99, carConditionPercent(carId));
   const flat = flatTiresLabel(flatTiresOf(carId));
   const noCat = hasNoCat(carId);
   const leak = leaksOil(carId);

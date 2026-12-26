@@ -80,6 +80,12 @@
 .police-talk { position: absolute; top: 30%; left: 50%; display: grid; gap: 8px; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); padding: 14px 16px; border-radius: var(--r-l); background: var(--panel); color: var(--text); font-size: 15px; pointer-events: auto; transform: translateX(-50%); }
 /* The map would cover the answers */
 .viewport-wrap:has(.police-talk) .minimap { display: none; }
+/* Its keys are the officer's now, and the buttons would cover what he says */
+.viewport-wrap:has(.police-talk) :is(.act-stack, .trailer-hud) { display: none; }
+/* A long ticket on a laptop reaches down to the chat; J still opens it */
+@media (pointer: fine) and (max-height: 760px) {
+  .viewport-wrap:has(.police-card) .chat-open { visibility: hidden; }
+}
 .police-talk p { margin: 0; }
 .police-talk .police-meter b { animation: police-talk 15s linear forwards; }
 @keyframes police-talk { from { width: 100%; } to { width: 0; } }
@@ -100,7 +106,7 @@
 .police-map-card { width: 300px; max-width: 100%; padding: 12px 14px; border-radius: var(--r-l); background: var(--panel); color: var(--text); pointer-events: auto; }
 .police-map-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .police-map-card header strong { flex: 1; }
-.police-map-card header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-m); background: transparent; color: inherit; cursor: pointer; }
+.police-map-card header button { display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -8px -4px 0; border: 0; border-radius: var(--r-m); background: transparent; color: inherit; cursor: pointer; }
 .police-map-card .police-limit { width: 36px; height: 36px; border-width: 4px; font-size: 14px; }
 .police-go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 38px; margin-top: 10px; border: 0; border-radius: var(--r-m); background: var(--accent); color: var(--on-accent); font-weight: 700; cursor: pointer; }
 
@@ -116,6 +122,12 @@
   .police-lookout { width: 200px; margin-top: 28px; padding: 5px 8px; }
   .police-lookout strong + small:not(:last-child) { display: none; }
   .police-card .police-total { display: none; }
+}
+/* Sideways the left edge belongs to the phone and the camera: beside the bars instead, and the column of actions moves over */
+@media (pointer: coarse) and (max-height: 480px) {
+  .police-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); left: calc(max(10px, env(safe-area-inset-left)) + 128px); }
+  .police-lookout { margin-top: 0; }
+  .viewport-wrap:has(.police-bar :is(.police-wanted, .police-lookout)) > .act-stack { left: calc(310px + env(safe-area-inset-left, 0px)); }
 }
 
 .police-nopapers { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--r-m); background: var(--bad-fill); color: var(--text); font-size: 14px; font-weight: 700; }

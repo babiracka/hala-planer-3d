@@ -8,7 +8,7 @@ import { STATIONS } from '../fuel/stations';
 import { gpsLabel, turnDistance, type Guidance } from '../gps/navigation';
 import { drawChameleonMini } from '../chameleon/draw';
 import { drawPin, drawRoute, drawTurn } from '../gps/draw';
-import { getMapPlaces, queryMapFeatures, type MapBuilding, type MapPoint, type MapRect } from './mapLayers';
+import { getMapPlaces, queryMapBuildings, type MapBuilding, type MapRect } from './mapLayers';
 import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
 import { drawMapGround, MAP_COLORS, trimMapTiles } from './mapRaster';
 
@@ -42,6 +42,19 @@ const WALL_SHADES: Record<NonNullable<MapBuilding['style']> | 'building', { roof
   home: { roof: '#66625f', walls: ['#a8764a', '#c08c5c', '#94663f', '#b38052'] },
   special: { roof: '#8f9fc0', walls: ['#5f7094', '#6f80a5', '#536285', '#66769a'] },
 };
+
+/** The middle of every building seen so far: they never move */
+const middles = new WeakMap<MapBuilding, readonly [number, number]>();
+function middleOf(b: MapBuilding): readonly [number, number] {
+  let at = middles.get(b);
+  if (!at) {
+    let x = 0;
+    let z = 0;
+    for (const p of b.pts) { x += p[0]; z += p[1]; }
+    middles.set(b, (at = [x / b.pts.length, z / b.pts.length]));
+  }
+  return at;
+}
 
 export interface MinimapFrame {
   gps: Guidance | null;
@@ -257,10 +270,8 @@ export class MinimapRenderer {
     H: number,
     project: (x: number, z: number, up: number) => { x: number; y: number; depth: number }
   ): void {
-    const seen: Array<{ b: MapBuilding; depth: number }> = queryMapFeatures(view, mpp).buildings.map((b) => {
-      const n = b.pts.length;
-      const cx = b.pts.reduce((a: number, p: MapPoint) => a + p[0], 0) / n;
-      const cz = b.pts.reduce((a: number, p: MapPoint) => a + p[1], 0) / n;
+    const seen: Array<{ b: MapBuilding; depth: number }> = queryMapBuildings(view, mpp).map((b) => {
+      const [cx, cz] = middleOf(b);
       return { b, depth: project(cx, cz, 0).depth };
     });
     seen.sort((a, b) => a.depth - b.depth);

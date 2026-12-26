@@ -58,7 +58,11 @@ export const IntroHud: React.FC<{ onWalk: () => void }> = ({ onWalk }) => {
     hush();
     stopMusic();
     setIntro({ dark: true, line: null, card: null });
-    window.setTimeout(() => { if (getIntro().phase === 'play') setIntro({ phase: 'load', act: 1 }); }, FADE_MS);
+    window.setTimeout(() => {
+      const now = getIntro();
+      // Also while the first scene is still loading: the game starts at the hall, not at the station
+      if (now.phase === 'play' || (now.phase === 'load' && now.act === 0)) setIntro({ phase: 'load', act: 1 });
+    }, FADE_MS);
   };
   const latest = useRef({ start, skip, close });
   latest.current = { start, skip, close };
@@ -107,7 +111,7 @@ export const IntroHud: React.FC<{ onWalk: () => void }> = ({ onWalk }) => {
         return;
       }
       if (!late && (!arrived || !cars || now - arrived < SETTLE_MS || !isCityReady(x, z, 60))) return;
-      if (leaving.current) return finish();
+      if (leaving.current) { if (act) finish(); return; }
       if (late && act === 0 && !arrived) return setIntro({ act: 1 });
       clock.t = 0;
       setIntro({ phase: 'play', dark: false });

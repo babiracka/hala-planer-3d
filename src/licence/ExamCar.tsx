@@ -10,6 +10,7 @@ import { INTERACT, useInteract } from '../utils/interact';
 import { localPlayerPose } from '../utils/playerPresence';
 import { askExam, EXAM_FEE, getExamView, isExamCar, isExamOpen, isInExam } from './exam';
 import { EXAM_SIGN, EXAM_START } from './route';
+import { ActSlot } from '../components/ui/ActSlot';
 
 const KIND = 'vw_golf_8';
 const PREFIX = 'egzamin-';
@@ -99,10 +100,12 @@ export const ExamCar: React.FC<Props> = (props) => {
   const eActs = useInteract('exam-car', INTERACT.exam, on ? take : null);
   if (!on) return null;
   return (
-    <div className="fuel-prompt rescue-prompt" role="status">
-      <GraduationCap size={18} />
-      <span><strong>Egzamin autem WORD-u</strong> ({EXAM_FEE} zł){!touch && eActs && <>. Naciśnij <kbd>{pad ? 'RB' : 'E'}</kbd></>}</span>
-      {touch && <button type="button" className="fuel-hold" onClick={take}>Zdawaj</button>}
-    </div>
+    <ActSlot>
+      <div className="fuel-prompt rescue-prompt" role="status">
+        <GraduationCap size={18} />
+        <span><strong>Egzamin autem WORD-u</strong> ({EXAM_FEE} zł){!touch && eActs && <>. Naciśnij <kbd>{pad ? 'RB' : 'E'}</kbd></>}</span>
+        {touch && <button type="button" className="fuel-hold" onClick={take}>Zdawaj</button>}
+      </div>
+    </ActSlot>
   );
 };

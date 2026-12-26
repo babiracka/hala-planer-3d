@@ -16,6 +16,8 @@ export interface RoundMoney {
   banked: number;
   /** Converters cut out before the round and not sold yet: they do not count */
   oldConverters: number;
+  /** Money from before the round that was staked: a win gives it back first, and only the rest was earned */
+  oldStakes: number;
 }
 
 function read(): RoundMoney | null {
@@ -23,7 +25,7 @@ function read(): RoundMoney | null {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<RoundMoney> | null;
     if (!raw || typeof raw.round !== 'string') return null;
     const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
-    return { round: raw.round, earned: n(raw.earned), dropped: n(raw.dropped), banked: n(raw.banked), oldConverters: n(raw.oldConverters) };
+    return { round: raw.round, earned: n(raw.earned), dropped: n(raw.dropped), banked: n(raw.banked), oldConverters: n(raw.oldConverters), oldStakes: n(raw.oldStakes) };
   } catch { return null; }
 }
 
@@ -44,7 +46,7 @@ export const useRoundMoney = (): RoundMoney | null => useSyncExternalStore(
 /** Again for the same round, after a reload: goes on from where it was */
 export function beginRoundMoney(round: string, converters: number): void {
   running = true;
-  set(money?.round === round ? money : { round, earned: 0, dropped: 0, banked: 0, oldConverters: converters });
+  set(money?.round === round ? money : { round, earned: 0, dropped: 0, banked: 0, oldConverters: converters, oldStakes: 0 });
 }
 export function endRoundMoney(): void {
   if (!running) return;
@@ -65,6 +67,12 @@ export function takeFreshConverters(sold: number): number {
 onMoney(({ kind, amount, counts }) => {
   if (!running || !money) return;
   if (kind === 'deposit') set({ ...money, banked: money.banked + amount });
-  else if (kind === 'stake') set({ ...money, earned: Math.max(money.dropped, money.earned - amount) });
+  else if (kind === 'stake') {
+    const earned = Math.max(money.dropped, money.earned - amount);
+    set({ ...money, earned, oldStakes: money.oldStakes + amount - (money.earned - earned) });
+  } else if (kind === 'win') {
+    const back = Math.min(counts, money.oldStakes);
+    set({ ...money, earned: money.earned + counts - back, oldStakes: money.oldStakes - back });
+  }
   else set({ ...money, earned: money.earned + counts });
 });

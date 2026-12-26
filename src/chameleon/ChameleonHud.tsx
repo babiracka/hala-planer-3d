@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowUp, Check, Eye, Map as MapIcon, VenetianMask } from 'lucide-react';
+import { isCourierNear } from '../courier/key';
+import { isKukirinNear } from '../kukirin/key';
 import { clearGpsGoal, getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { metres } from '../race/RaceHud';
 import { usePadHints } from '../utils/gamepad';
 import type { CarPose } from '../utils/liftOccupancy';
+import { getPaintBayCarId } from '../utils/paintContainer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { limitHere, resetIdling, stepIdling } from './driving';
 import { CHAMELEON_KEY, offerChameleonKey } from './key';
@@ -142,13 +145,17 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
   }, [names]);
 
   const waiting = state?.phase === 'lobby' || state?.phase === 'finished';
-  const offer = !!state && waiting && !hidden && dismissed !== state.round;
+  const offer = !!state && waiting && !hidden && (me != null || dismissed !== state.round);
   const main = () => sendChameleon(me ? { type: 'start' } : { type: 'join', car: bringCar() });
   useEffect(() => {
     offerChameleonKey(offer);
     if (!offer) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      // What lies right at our feet has the same key and goes first
+      if (isKukirinNear() || isCourierNear()) return;
+      // In the paint shop digits pick a colour
+      if (drivingCarId && getPaintBayCarId() === drivingCarId) return;
       if (e.code !== CHAMELEON_KEY || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       main();
     };
@@ -166,7 +173,7 @@ export function ChameleonHud({ hidden, isMobile, drivingCarId, getLiveCarPose, b
   if (state.phase === 'lobby') return (
     <section className="race-card race-hud chameleon" aria-label="Kameleon">
       <div className="race-row"><VenetianMask size={18} /><strong className="race-name">Kameleon</strong><small>{state.players.length} os.</small></div>
-      <p>Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia. Reszta ma ją rozpoznać po stylu jazdy i stuknąć.</p>
+      <p className="chameleon-rules">Jedna osoba udaje zwykłego kierowcę w ruchu Wrocławia. Reszta ma ją rozpoznać po stylu jazdy i stuknąć.</p>
       <p>{state.players.map((p) => p.nickname).join(', ')}</p>
       {error && <p role="alert">{error}</p>}
       <div className="race-row race-actions">

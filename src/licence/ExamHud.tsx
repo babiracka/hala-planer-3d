@@ -10,6 +10,7 @@ import {
   stepExam, stopExam, subscribeExam, type ExamView, type Fault, type Sheet,
 } from './exam';
 import { POINTS_LIMIT, useLicence } from './licence';
+import { ActSlot } from '../components/ui/ActSlot';
 import './licence.css';
 
 const BRAKE_KEYS = ['Space', 'KeyS', 'ArrowDown'];
@@ -149,13 +150,15 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
   return (
     <>
       {offer && (
-        <div className="fuel-prompt rescue-prompt" role="status">
-          <GraduationCap size={18} />
-          {!offer.ready
-            ? <span>Egzamin wymaga włączonego ruchu ulicznego</span>
-            : <span><strong>Egzamin na prawo jazdy</strong> ({EXAM_FEE} zł). Punkty karne: {points} z {POINTS_LIMIT}{key && <>. Naciśnij <kbd>{key}</kbd></>}</span>}
-          {offer.ready && isMobile && <button type="button" className="fuel-hold" onClick={pressExamKey}>Zdawaj</button>}
-        </div>
+        <ActSlot>
+          <div className="fuel-prompt rescue-prompt" role="status">
+            <GraduationCap size={18} />
+            {!offer.ready
+              ? <span>Egzamin wymaga włączonego ruchu ulicznego</span>
+              : <span><strong>Egzamin na prawo jazdy</strong> ({EXAM_FEE} zł). Punkty karne: {points} z {POINTS_LIMIT}{key && <>. Naciśnij <kbd>{key}</kbd></>}</span>}
+            {offer.ready && isMobile && <button type="button" className="fuel-hold" onClick={pressExamKey}>Zdawaj</button>}
+          </div>
+        </ActSlot>
       )}
       {driving && (
         <section className={`exam-card ${driving.braked ? 'braked' : ''}`} role="status">

@@ -39,17 +39,19 @@
 .meet-risk b { display: block; height: 100%; background: var(--bad-fill); transition: width 0.5s linear; }
 .meet-actions { display: flex; gap: 8px; }
 .meet-hud button { flex: 1; min-height: 34px; border: 0; border-radius: var(--r-m); background: var(--track); color: var(--text); font: 600 14px/1.2 var(--font); cursor: pointer; }
-.meet-hud button:hover { background: var(--track); }
+.meet-hud button:hover { background: var(--raised-hover); }
 .meet-hud button.meet-flash { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; background: var(--accent); color: var(--on-accent); }
 
 /* The same corner is used by others */
 .viewport-wrap:has(.meet-hud) > .f1-tower { display: none; }
 @media (pointer: fine) {
-  .viewport-wrap:has(.meet-hud) .police-bar { top: 14px; left: 318px; }
-  .viewport-wrap:has(.meet-hud) .police-card { top: 100px; left: 318px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud, .ghost-card)) .police-bar { top: 14px; left: 392px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud, .ghost-card)) .police-card { top: 100px; left: 392px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud)):has(.rent-bar) .police-bar { top: 118px; }
+  .viewport-wrap:has(> :is(.meet-hud, .race-hud)):has(.rent-bar) .police-card { top: 204px; }
 }
-.mp-panel ~ .meet-hud { left: 338px; }
-.viewport-wrap:has(> .race-hud) > .meet-hud { left: 336px; }
+/* Past the phone and the camera, which stand beside the first card */
+.mp-panel ~ .meet-hud, .viewport-wrap:has(> .race-hud) > .meet-hud { left: 392px; }
 
 /* Phones: between the speed and the buttons, and only what is needed at the moment */
 @media (pointer: coarse) {

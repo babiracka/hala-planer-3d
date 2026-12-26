@@ -125,3 +125,10 @@
   .wheel .moving { transition: none; }
   .slots-reels .spin { filter: none; }
 }
+/* Roulette with its chips fits a laptop with the bars of a browser */
+@media (pointer: fine) and (max-height: 700px) {
+  .gamble-panel header { padding-block: 4px; }
+  .gamble-panel nav { padding-bottom: 8px; }
+  .gamble-table { gap: 8px; padding-block: 12px; }
+  .gamble-panel footer { padding-block: 8px; }
+}

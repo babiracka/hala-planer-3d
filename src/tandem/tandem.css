@@ -22,12 +22,14 @@
 .tandem-count strong.small { font-size: 30px; }
 .tandem-count span { color: var(--muted); font-size: 15px; }
 /* Two numbers are enough: the clocks and the points of the ordinary drift wait for the end of the run */
-.viewport-wrap:has(.tandem-live, .tandem-count) :is(.drift-live-banner, .track-timer-overlay, .money-hud) { display: none; }
+.viewport-wrap:has(.tandem-live, .tandem-count) :is(.drift-live, .track-timer-overlay, .money-hud, .courier-run, .zone-hud:not(.horse-hud)) { display: none; }
 
 .tandem-card p { margin: 0; }
 .tandem-card p b { color: var(--text); }
-.tandem-card kbd { padding: 1px 6px; border-radius: var(--r-s); background: var(--well); color: inherit; font: 700 12px/1.4 var(--font); }
+.tandem-card kbd { padding: 1px 6px; border-radius: var(--r-s); font: 700 12px/1.4 var(--font); }
 .tandem-card.race-hud { max-height: 82%; }
+/* One card in that corner: a race we are in, then the pair, then a race of the others */
+.viewport-wrap:has(> .race-hud.mine) > .tandem-card, .viewport-wrap:has(> .tandem-card) > .race-hud:not(.tandem-card, .mine) { display: none; }
 .tandem-card .bad, .tandem-menu .bad { color: var(--bad); }
 .tandem-run { display: grid; gap: 8px; padding: 7px 8px; border-radius: var(--r-m); background: var(--raised); }
 .tandem-run h4 { display: flex; justify-content: space-between; margin: 0 0 3px; color: var(--text); font-size: 13px; }
@@ -69,7 +71,10 @@
   .tandem-count { z-index: 60; }
   .tandem-count strong { font-size: 44px; }
   .tandem-hint kbd, .tandem-card kbd { display: none; }
-  /* Beside the buttons at the left edge */
-  .tandem-card.race-hud { left: 86px; max-height: 60%; z-index: 62; }
   .tandem-card.race-card button { min-height: 40px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  /* Beside the fuel level and the health */
+  .tandem-live { right: max(10px, env(safe-area-inset-right)); left: auto; transform: none; }
+  .viewport-wrap:has(.tandem-count) .barn-note { display: none; }
 }

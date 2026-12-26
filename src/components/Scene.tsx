@@ -62,7 +62,7 @@ import { stepRope, type Hook } from '../breakdown/rope';
 import { TowRope } from '../breakdown/TowRope';
 import { DrunkCamera } from '../needs/DrunkCamera';
 import { sway } from '../needs/needs';
-import { getLiftHold, pressAimedLiftButton } from '../utils/liftMotion';
+import { getLiftHold, pressAimedLiftButton, swallowNextClick } from '../utils/liftMotion';
 import {
   getTrailerHud, isOverDeck, placeBehind, poseBehind, remoteRig, resolveTrailer, rig, rigPacket, setLineSpeed, setTrailerHud,
   takeTrailerAction, trailerType, wrapAngle, type Pose2D, type TrailerPatch,
@@ -246,6 +246,7 @@ import {
   INITIAL_DRIVING_TELEMETRY,
   markReflectorDirty,
   publishDrivingTelemetry,
+  requestMovingShadow,
   requestShadowMapUpdate,
   setScreenCenterGround,
 } from '../utils/renderControl';
@@ -825,7 +826,7 @@ const RemoteCarsAnimator: React.FC<{
       const now = clock.getElapsedTime();
       if (now - lastShadowTick.current > 0.05) {
         lastShadowTick.current = now;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
     }
@@ -1034,6 +1035,8 @@ const WalkthroughController: React.FC<{
 
   /** Put the car we drive, standing still, somewhere else, a hitched trailer straight behind it */
   const moveDrivenCar = useCallback((car: SceneObject, spot: Pose2D) => {
+    // Moved in mid-air: that is not where the jump ends
+    stopStunts();
     driveState.current = createInitialDriftState(car.id, spot.x, spot.z, spot.rotY);
     if (rig.hitch === car.id) placeBehind(car.kind, spot.x, spot.z, spot.rotY, 0);
     trackCityLevel(spot.x, spot.z);
@@ -1100,6 +1103,9 @@ const WalkthroughController: React.FC<{
         preSitPosRef.current = null;
         standUpSofaRef.current();
       }
+      // Or it would pull us straight back to that car
+      stopHelping();
+      stopTheft();
       endGestureView(camera);
       resetLocalMoves();
       trackCityLevel(x, z);
@@ -1535,6 +1541,8 @@ const WalkthroughController: React.FC<{
         (lastNearbyId.current || lastNearbySofaId.current)
       ) {
         interactRef.current();
+        // Or it would go on to the car where the cursor was left, and get into the door just opened
+        swallowNextClick();
         return;
       }
       isDragging.current = true;
@@ -1616,22 +1624,21 @@ const WalkthroughController: React.FC<{
       const onFoot = !drivingCarIdRef.current && !rideRef.current && !sittingSofaIdRef.current;
       // Space must not press the HUD button clicked last
       if (onFoot && e.code === 'Space') e.preventDefault();
-      // Cmd+C / Ctrl+G: not ours, and macOS never reports the key going up
-      if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyG')) return;
+      // Cmd+C / Ctrl+F: not ours, and macOS never reports the key going up
+      if ((e.metaKey || e.ctrlKey) && ['KeyB', 'KeyC', 'KeyE', 'KeyF', 'KeyG'].includes(e.code)) return;
       if (e.repeat) {
         keys.current[e.code] = true;
         return;
       }
       keys.current[e.code] = true;
       if (e.code === 'KeyE' || e.code === 'KeyF') {
-        // Hold a lift button. Else E does what the screen offers, and on foot opens a door / gets in / sits down; F always does the latter, and gets out
+        // Hold a lift button. Else E does what the screen offers, F opens a door, gets in and out and sits down
         if (pressAimedLiftButton('key') || isLocalKnockedDown()) return;
         if (e.code === 'KeyE') {
           // Or the letter ends up in a search field that has just opened
           e.preventDefault();
-          if (runInteract() || !onFoot) return;
-        }
-        interactRef.current();
+          runInteract();
+        } else interactRef.current();
       } else if (e.code === 'KeyB') {
         toggleGateRef.current();
       } else if (e.code === 'KeyC' && (drivingCarIdRef.current || rideRef.current)) {
@@ -1705,6 +1712,10 @@ const WalkthroughController: React.FC<{
           resetSprungPose(grp);
         }
         leaveCar(activeId, ds);
+        // As on getting out: a friend may drive or refuel it before we are back
+        resetRefuel();
+        resetTireOff();
+        resetLocalDrivetrain();
         cancelBogdanShuttle();
       }
       // Leaving the walk outside the hall's surroundings: nobody could fetch the car from there later.
@@ -1736,6 +1747,8 @@ const WalkthroughController: React.FC<{
       resetPoznanTravel();
       clearTeleport();
       onPointerLockChange(false);
+      // Or what we still stand beside would never be reported again
+      lastNearbyId.current = lastNearbySofaId.current = null;
       onNearbyCarChange(null);
       onNearbySofaChange(null);
     };
@@ -2071,8 +2084,7 @@ const WalkthroughController: React.FC<{
         driftFxRef.current.rearWheelSlip = ds.rearWheelSlip;
         driftFxRef.current.frontWheelSlip = ds.frontWheelSlip;
         driftFxRef.current.wheelSlip = ds.wheelSlip;
-        // No tyre marks or smoke in the air
-        if (ds.airborne) driftFxRef.current.active = false;
+        driftFxRef.current.airborne = ds.airborne;
         driftFxRef.current.carWidth = spec.width;
         driftFxRef.current.carLength = spec.length;
         driftFxRef.current.drivetrain = driftSpec.drivetrain;
@@ -2142,7 +2154,7 @@ const WalkthroughController: React.FC<{
         now - lastDriveShadowTime.current >= 0.033
       ) {
         lastDriveShadowTime.current = now;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
 
@@ -2771,6 +2783,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   }, [cameraMode, onSelect]);
   const driftFxRef = useRef<DriftFxFrameData>({
     active: false,
+    airborne: false,
     carX: 0,
     carZ: 0,
     rotY: 0,
@@ -3044,6 +3057,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         turnStraightDist={turnStraightDist}
         openDoorCarIds={openDoorCarIds}
         drivingCarId={drivingCarId}
+        ridingCarId={ride?.carId ?? null}
         carOccupants={carOccupants}
         carPassengers={carPassengers}
         onWalkthroughCarClick={onWalkthroughCarClick}

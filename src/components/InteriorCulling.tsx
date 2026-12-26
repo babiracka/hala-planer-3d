@@ -93,6 +93,9 @@ function hitsRange(cz: number, lo: number, hi: number, near: number, far: number
   return Math.max(b / near, b / far) > lo && Math.min(a / near, a / far) < hi;
 }
 
+/** Nothing reaches the hall from further than this (m), whatever its size */
+const FAR = 15;
+
 interface CullEntry {
   box: THREE.Box3;
   x: number;
@@ -199,6 +202,12 @@ export const InteriorCulling: React.FC<{
         cursorRef.current = (cursorRef.current + 1) % Math.max(1, list.length);
         for (let i = 0; i < list.length; i++) {
           const o = list[i];
+          // Cars out in the city: measuring them every frame they move is wasted, only what stands inside can be hidden
+          const { x: ox, z: oz } = o.position;
+          if (ox < -FAR || ox > HALL.LENGTH + FAR || oz < -FAR || oz > HALL.WIDTH + FAR) {
+            apply(o, false);
+            continue;
+          }
           let e = entriesRef.current.get(o);
           const stale = !e || e.x !== o.position.x || e.z !== o.position.z;
           if (!e) {

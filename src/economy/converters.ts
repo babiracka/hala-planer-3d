@@ -10,12 +10,12 @@ const KEY = 'planer_hali_katalizatory_lup_v1';
 const OLD_PRICE = 900;
 const MAX = 999;
 
-/** What may turn up under a car. About 900 zł on average: the rent round counts on it */
+/** What may turn up under a car. About 360 zł on average: a row of parked cars gives three a minute, with no risk */
 const GRADES = [
-  { chance: 0.3, from: 150, to: 400, name: 'Tani zamiennik' },
-  { chance: 0.5, from: 500, to: 1100, name: 'Zwykły katalizator' },
-  { chance: 0.17, from: 1400, to: 2200, name: 'Oryginał, prawie nowy' },
-  { chance: 0.03, from: 3000, to: 4500, name: 'Trafiony! Pełno platyny' },
+  { chance: 0.3, from: 60, to: 160, name: 'Tani zamiennik' },
+  { chance: 0.5, from: 200, to: 450, name: 'Zwykły katalizator' },
+  { chance: 0.17, from: 550, to: 900, name: 'Oryginał, prawie nowy' },
+  { chance: 0.03, from: 1200, to: 1800, name: 'Trafiony! Pełno platyny' },
 ];
 function roll(): { name: string; price: number } {
   let r = Math.random();

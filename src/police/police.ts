@@ -293,6 +293,7 @@ const offence = (kind: Exclude<OffenceKind, 'speed'>, w: Witness): void => offen
 const ALARM = 0.4;
 /** A car of the traffic was stolen. Seen by the police they come at once; else its alarm may still call them */
 export function reportTheft(): void {
+  if (!isPoliceOn()) return;
   const w = witness();
   if (w) { offence('theft', w); return; }
   if (stars || racing || now < immuneUntil || Math.random() > ALARM) return;
@@ -328,7 +329,7 @@ export function reportDeal(chance: number): void {
 
 /** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
 export function raidMeet(): void {
-  if (stars || racing) return;
+  if (!isPoliceOn() || stars || racing) return;
   called('meet', 1);
   showCityNotice('Policja na spocie! Uciekaj');
 }

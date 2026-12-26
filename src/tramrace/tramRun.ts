@@ -111,10 +111,16 @@ function departure(spot: Spot): number {
 
 function nextTram(x: number, z: number): Match | null {
   let best: Match | null = null;
+  let worked = false;
   for (const service of transitServices()) {
     if (service.line.kind !== 'tram') continue;
     for (const spot of spotsOf(service)) {
       if (Math.abs(spot.x - x) > AT_STOP || Math.abs(spot.z - z) > AT_STOP || Math.hypot(spot.x - x, spot.z - z) > AT_STOP) continue;
+      // One new course at a time, and no offer until all of them are known: together they stop the picture for a moment
+      if (!courses.has(spot)) {
+        if (worked) return null;
+        worked = true;
+      }
       const course = courseFrom(spot);
       if (!course) continue;
       const at = departure(spot);

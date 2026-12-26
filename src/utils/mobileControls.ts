@@ -24,6 +24,13 @@ export const mobileDriveInput: MobileDriveInput = {
   fuel: false,
 };
 
+/** For what stays pressed on its own, like the automatic gas */
+const resetListeners = new Set<() => void>();
+export function onMobileDriveReset(fn: () => void): () => void {
+  resetListeners.add(fn);
+  return () => { resetListeners.delete(fn); };
+}
+
 export function resetMobileDriveInput(): void {
   mobileDriveInput.throttle = false;
   mobileDriveInput.brakeRev = false;
@@ -32,6 +39,7 @@ export function resetMobileDriveInput(): void {
   mobileDriveInput.handbrake = false;
   mobileDriveInput.clutchKick = false;
   mobileDriveInput.fuel = false;
+  for (const fn of resetListeners) fn();
 }
 
 export function detectMobileDevice(): boolean {

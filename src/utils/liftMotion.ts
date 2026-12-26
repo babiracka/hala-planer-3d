@@ -110,6 +110,8 @@ let hold: Hold | null = null;
 let holdSeq = 0;
 /** The pointer gesture in progress pressed a button: the click it ends with is nobody else's */
 let swallowClick = false;
+/** The press has done its work: the click that follows must do nothing in the 3D view */
+export const swallowNextClick = (): void => { swallowClick = true; };
 let timer: number | null = null;
 const listeners = new Set<() => void>();
 const releaseListeners = new Set<() => void>();

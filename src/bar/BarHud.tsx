@@ -7,6 +7,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { BarPanel } from './BarPanel';
 import { barAt, type Bar } from './places';
+import { ActSlot } from '../components/ui/ActSlot';
 import './bar.css';
 
 const CHECK_MS = 200;
@@ -42,9 +43,11 @@ export const BarHud: React.FC<{ active: boolean; /** On foot, with no car or sof
   return (
     <>
       {near && !inside && (
-        <button type="button" className="bar-enter" onClick={(e) => { e.currentTarget.blur(); setInside(near); }}>
-          <Beer size={16} /> Wejdź: Bar {near.name} {!touch && <kbd>{pad ? '✚→' : eEnters ? 'E' : '4'}</kbd>}
-        </button>
+        <ActSlot>
+          <button type="button" className="bar-enter" onClick={(e) => { e.currentTarget.blur(); setInside(near); }}>
+            <Beer size={16} /> Wejdź: Bar {near.name} {!touch && <kbd>{pad ? '✚→' : eEnters ? 'E' : '4'}</kbd>}
+          </button>
+        </ActSlot>
       )}
       {inside && <BarPanel bar={inside} touch={touch} onClose={() => setInside(null)} />}
     </>

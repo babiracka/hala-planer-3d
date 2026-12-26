@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PartyPopper, Trophy, Users } from 'lucide-react';
 import { usePadHints } from '../utils/gamepad';
+import { getPaintBayCarId } from '../utils/paintContainer';
 import { isUiModalOpen } from '../utils/uiModal';
 import {
   amIn, answerEvent, cancelEvent, canEnter, defOf, haveAnswered, hurryEvent, runEvents, secondsLeft, useEvents,
@@ -56,6 +57,8 @@ export const EventHud: React.FC<Props> = ({ active, touch, ...world }) => {
     const timer = window.setInterval(() => setAsked((a) => (a.id === id ? { id, seconds: a.seconds + 1 } : { id, seconds: 1 })), 1000);
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.code !== JOIN_KEY && e.code !== REFUSE_KEY) || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen()) return;
+      // In the paint shop digits pick a colour
+      if (getPaintBayCarId() !== null && getPaintBayCarId() === world.drivingCarId) return;
       const el = e.target as HTMLElement | null;
       if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
       answerEvent(e.code === JOIN_KEY);
@@ -66,7 +69,7 @@ export const EventHud: React.FC<Props> = ({ active, touch, ...world }) => {
       window.clearInterval(timer);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [offered, id]);
+  }, [offered, id, world.drivingCarId]);
 
   if (!active || !ev || (!mine && !offered)) return null;
   const def = defOf(ev);

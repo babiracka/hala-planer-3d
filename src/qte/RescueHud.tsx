@@ -17,6 +17,7 @@ import {
   stopInspection, subscribeInspection,
 } from './inspection';
 import { type Arrow, type RhythmTrack } from './rhythm';
+import { ActSlot } from '../components/ui/ActSlot';
 import './rescue.css';
 
 const KEYS: Record<string, Arrow> = {
@@ -248,33 +249,39 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
 
   if (stuck) {
     return (
-      <div className="fuel-prompt empty rescue-prompt" role="status">
-        <LifeBuoy size={18} />
-        {stuck.tow > 0
-          ? <span>Laweta będzie za <strong>{stuck.tow} s</strong>. Z ziomkiem wyciągniesz szybciej</span>
-          : <span><strong>{stuck.text}</strong> Zawołaj ziomka{isMobile ? ' albo wezwij lawetę' : <> albo naciśnij <kbd>{padHints ? '✚↓' : 'X'}</kbd>, żeby wezwać lawetę</>}</span>}
-        {isMobile && stuck.tow === 0 && <HoldButton text="Wezwij lawetę" />}
-      </div>
+      <ActSlot>
+        <div className="fuel-prompt empty rescue-prompt" role="status">
+          <LifeBuoy size={18} />
+          {stuck.tow > 0
+            ? <span>Laweta będzie za <strong>{stuck.tow} s</strong>. Z ziomkiem wyciągniesz szybciej</span>
+            : <span><strong>{stuck.text}</strong> Zawołaj ziomka{isMobile ? ' albo wezwij lawetę' : <> albo naciśnij <kbd>{padHints ? '✚↓' : 'X'}</kbd>, żeby wezwać lawetę</>}</span>}
+          {isMobile && stuck.tow === 0 && <HoldButton text="Wezwij lawetę" />}
+        </div>
+      </ActSlot>
     );
   }
 
   if (inspection.refusal) {
     return (
-      <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
-        <ClipboardCheck size={18} />
-        <span><strong>Z tym nie puszczę: {inspection.refusal.faults.join(', ')}.</strong> {inspection.refusal.hint}</span>
-      </div>
+      <ActSlot>
+        <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
+          <ClipboardCheck size={18} />
+          <span><strong>Z tym nie puszczę: {inspection.refusal.faults.join(', ')}.</strong> {inspection.refusal.hint}</span>
+        </div>
+      </ActSlot>
     );
   }
   if (inspection.offer) {
     const text = inspection.offer === 'honest' ? 'Przegląd techniczny' : 'Psst, przegląd?';
     return (
-      <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
-        <ClipboardCheck size={18} />
-        {isMobile
-          ? <><span>{text}</span><button type="button" className="fuel-hold" onClick={startInspection}>Podjedź</button></>
-          : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : eInspects ? 'E' : '4'}</kbd></span>}
-      </div>
+      <ActSlot>
+        <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
+          <ClipboardCheck size={18} />
+          {isMobile
+            ? <><span>{text}</span><button type="button" className="fuel-hold" onClick={startInspection}>Podjedź</button></>
+            : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : eInspects ? 'E' : '4'}</kbd></span>}
+        </div>
+      </ActSlot>
     );
   }
 
@@ -282,30 +289,36 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     // A player's car has the button in its own banner
     if (!theft.canCut || !theft.parked) return null;
     return (
-      <div className="fuel-prompt rescue-prompt" role="status">
-        <Scissors size={18} />
-        {isMobile
-          ? <><span>Zaparkowane auto</span><button type="button" className="fuel-hold" onClick={startCut}>Wytnij katalizator</button></>
-          : <span>Naciśnij <kbd>X</kbd>, żeby wyciąć katalizator</span>}
-      </div>
+      <ActSlot>
+        <div className="fuel-prompt rescue-prompt" role="status">
+          <Scissors size={18} />
+          {isMobile
+            ? <><span>Zaparkowane auto</span><button type="button" className="fuel-hold" onClick={startCut}>Wytnij katalizator</button></>
+            : <span>Naciśnij <kbd>X</kbd>, żeby wyciąć katalizator</span>}
+        </div>
+      </ActSlot>
     );
   }
   if (!offer) {
     return (
-      <div className="fuel-prompt rescue-prompt" role="status">
-        <Music size={18} />
-        {isMobile
-          ? <><span>Ziomek wycina katalizator!</span><button type="button" className="fuel-hold" onClick={offerCover}>Zagłuszaj</button></>
-          : <span>Ziomek wycina katalizator! Naciśnij {helpKey}, żeby zagłuszać tańcem</span>}
-      </div>
+      <ActSlot>
+        <div className="fuel-prompt rescue-prompt" role="status">
+          <Music size={18} />
+          {isMobile
+            ? <><span>Ziomek wycina katalizator!</span><button type="button" className="fuel-hold" onClick={offerCover}>Zagłuszaj</button></>
+            : <span>Ziomek wycina katalizator! Naciśnij {helpKey}, żeby zagłuszać tańcem</span>}
+        </div>
+      </ActSlot>
     );
   }
   return (
-    <div className="fuel-prompt rescue-prompt" role="status">
-      <LifeBuoy size={18} />
-      {isMobile
-        ? <><span>Ziomek utknął!</span><button type="button" className="fuel-hold" onClick={offerHelp}>Pomóż pchać</button></>
-        : <span>Ziomek utknął! Naciśnij {helpKey}, żeby pomóc pchać</span>}
-    </div>
+    <ActSlot>
+      <div className="fuel-prompt rescue-prompt" role="status">
+        <LifeBuoy size={18} />
+        {isMobile
+          ? <><span>Ziomek utknął!</span><button type="button" className="fuel-hold" onClick={offerHelp}>Pomóż pchać</button></>
+          : <span>Ziomek utknął! Naciśnij {helpKey}, żeby pomóc pchać</span>}
+      </div>
+    </ActSlot>
   );
 };

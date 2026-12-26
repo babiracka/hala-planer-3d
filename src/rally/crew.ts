@@ -3,7 +3,7 @@ import { showCityNotice } from '../city/cityNotice';
 import { useRace, type RaceRoom, type RaceStore } from '../race/RaceStore';
 import type { RaceState } from '../race/types';
 import { setRallyCar } from './wear';
-import { getEnvUiSnapshot, setEnvSettings, type EnvSettings } from '../utils/envState';
+import { flushEnvSettings, getEnvUiSnapshot, setEnvSettings, type EnvSettings } from '../utils/envState';
 
 const underWay = (s: RaceState | null): s is RaceState => !!s && (s.phase === 'countdown' || s.phase === 'running');
 
@@ -28,7 +28,10 @@ export const StageEnv: React.FC<{ room: RaceRoom }> = ({ room }) => {
   useEffect(() => {
     if (!touched) return;
     const before: EnvSettings = getEnvUiSnapshot().settings;
-    return () => setEnvSettings(before);
+    // Closing the tab must not leave the stage's hour and weather in the saved settings
+    const onPageHide = (): void => { setEnvSettings(before); flushEnvSettings(); };
+    window.addEventListener('pagehide', onPageHide);
+    return () => { window.removeEventListener('pagehide', onPageHide); setEnvSettings(before); };
   }, [touched]);
   useEffect(() => {
     if (hour !== undefined) setEnvSettings({ timeMode: 'manual', hour, ...(weather && { weather }) });

@@ -11,6 +11,11 @@
   background: var(--panel);
   pointer-events: none;
 }
+/* Hunger, tiredness and beer make it taller: the chat and the state of the engine above it move up */
+.viewport-wrap { --vitals-more: 0px; }
+.viewport-wrap:has(.vitals-hud > :nth-child(3)) { --vitals-more: 22px; }
+.viewport-wrap:has(.vitals-hud > :nth-child(4)) { --vitals-more: 44px; }
+.viewport-wrap:has(.vitals-hud > :nth-child(5)) { --vitals-more: 66px; }
 .vital { display: flex; align-items: center; gap: 7px; }
 .vital.health { color: var(--bad); }
 .vital.stamina { color: var(--accent); }

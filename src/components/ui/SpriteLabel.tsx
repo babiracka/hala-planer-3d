@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 
 export type SpriteLabelVariant =
@@ -115,6 +115,11 @@ interface SpriteLabelProps {
   height?: number;
 }
 
+/** Nearer than this (m) a badge grows no more on the screen: beside a low car it hangs right before the eyes */
+const FULL_SIZE_FROM = 4;
+const at = new THREE.Vector3();
+const eye = new THREE.Vector3();
+
 /**
  * Zero-DOM GPU billboard badge rendered as a Three.js Sprite.
  * Replaces 30 per-frame DOM-mutating <Html> portals with cached GPU textures (0ms DOM layout/paint!).
@@ -131,8 +136,17 @@ export const SpriteLabel: React.FC<SpriteLabelProps> = React.memo(({
     [text, subtext, variant]
   );
 
+  const beforeRender = useCallback(function (this: THREE.Object3D, _gl: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera) {
+    const distance = at.setFromMatrixPosition(this.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
+    const size = height * Math.min(1, Math.max(0.05, distance / FULL_SIZE_FROM));
+    if (Math.abs(this.scale.y - size) < 0.001) return;
+    this.scale.set(size * aspect, size, 1);
+    this.updateMatrixWorld();
+  }, [height, aspect]);
+
   return (
     <sprite
+      onBeforeRender={beforeRender}
       position={position}
       scale={[height * aspect, height, 1]}
       renderOrder={20}

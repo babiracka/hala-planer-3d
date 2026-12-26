@@ -851,7 +851,10 @@ function turnBack(ds: DriftCarState, x: number, z: number, isOutOfBounds: (x: nu
 
 /** Shared live data channel from 60 FPS physics loop to 3D DriftEffects (zero React re-renders) */
 export interface DriftFxFrameData {
+  /** Somebody is at the wheel, also in the air: races and measured stretches go by it */
   active: boolean;
+  /** Off the ground: no tyre marks, smoke or dust */
+  airborne: boolean;
   carX: number;
   carZ: number;
   rotY: number;

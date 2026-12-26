@@ -1,10 +1,11 @@
 import { isDeadTrabant } from '../../barn/trabant';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Car, Check, Crown, Link2, Loader2, LogOut, Users, Volume2, X } from 'lucide-react';
 import { CATALOG, SceneObject } from '../../types';
 import { CAR_DRIFT_SPECS } from '../../utils/driftPhysics';
 import { passengerSeatCount } from '../../utils/carSeats';
 import { assignPlayerColors } from '../../utils/playerColors';
+import { isTyping, isUiModalOpen } from '../../utils/uiModal';
 import {
   MAX_MULTIPLAYER_PLAYERS,
   MultiplayerPlayer,
@@ -97,6 +98,14 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   const [customCode, setCustomCode] = useState(loadCustomRoomCode);
   const [copied, setCopied] = useState(false);
   const playerColors = useMemo(() => assignPlayerColors(players), [players]);
+
+  useEffect(() => {
+    if (!open) return;
+    // Like the settings. Under the map or while typing Escape belongs to those
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !isTyping(e.target) && !isUiModalOpen()) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 

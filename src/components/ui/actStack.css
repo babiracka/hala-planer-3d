@@ -1,0 +1,64 @@
+/* Below the minimap, between the buttons on the left edge and those of a walker on the right one */
+.act-stack {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 230px);
+  right: max(12px, env(safe-area-inset-right));
+  left: calc(max(12px, env(safe-area-inset-left)) + 52px);
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.act-stack > :empty { display: none; }
+.act-stack > * {
+  /* Not static: the filling bar of a fuel hint lies in it */
+  position: relative !important;
+  inset: auto !important;
+  flex: none;
+  max-width: 100% !important;
+  margin: 0;
+  transform: none !important;
+}
+.act-stack :is(button, p, .fuel-prompt) { pointer-events: auto; }
+.act-stack > :is(.money-actions, .road-acts) { grid-template-columns: minmax(0, auto); }
+.viewport-wrap > .act-stack :is(button, .money-no) { min-height: 44px; max-width: 100%; padding-block: 5px; line-height: 1.25; white-space: normal; }
+.act-stack svg { flex: none; }
+/* What is only told goes under what can be pressed: it comes and goes, and must not move a button under the thumb */
+.act-stack > .city-notice { order: 1; pointer-events: none; }
+.viewport-wrap:has(> .onfoot-buttons) > .act-stack {
+  top: calc(env(safe-area-inset-top, 0px) + 246px);
+  right: calc(82px + env(safe-area-inset-right, 0px));
+}
+@media (pointer: coarse) {
+  /* The clue keeps its icon only while the column is there */
+  .viewport-wrap:has(> .act-stack > :not(:empty)) .barn-note span { display: none; }
+}
+/* On a computer: the middle of the screen, under the notice of the city */
+@media (pointer: fine) {
+  .viewport-wrap > .act-stack.act-stack { position: absolute; top: 148px; right: 16px; left: 16px; z-index: 44; }
+  /* Under what the boot holds, the notes of the co-driver and the mechanics */
+  .viewport-wrap:has(> .kuki-load) > .act-stack.act-stack { top: 160px; }
+  .viewport-wrap:has(> .rally-hud) > .act-stack.act-stack { top: 236px; }
+  .viewport-wrap:has(> .rally-service) > .act-stack.act-stack { top: 380px; }
+  .viewport-wrap:has(.tram-hud, .zone-hud) > .act-stack.act-stack { top: 210px; }
+  .viewport-wrap:has(.zone-hud):has(> .city-notice) > .act-stack.act-stack { top: 262px; }
+}
+
+@media (max-height: 480px) {
+  .act-stack,
+  .viewport-wrap:has(> .onfoot-buttons) > .act-stack {
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    right: calc(234px + env(safe-area-inset-right, 0px));
+    left: calc(234px + env(safe-area-inset-left, 0px));
+    /* Not enough height for a column: short ones share a row */
+    flex-flow: row wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+  .act-stack > :is(.money-actions, .road-acts) { display: contents; }
+  .viewport-wrap:has(> .f1-tower.mobile) > .act-stack { left: calc(296px + env(safe-area-inset-left, 0px)); }
+  /* The wallet of a walker lies further in */
+  .viewport-wrap:has(> .onfoot-buttons) > .act-stack { right: calc(332px + env(safe-area-inset-right, 0px)); }
+}

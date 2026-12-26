@@ -109,7 +109,7 @@ kbd {
   color: var(--text);
 }
 /* On the yellow button itself it turns around */
-:is(.btn-primary, .btn-emerald) kbd {
+:is(.btn-primary, .btn-emerald, button.race-cta) kbd {
   background: var(--on-accent);
   color: var(--accent);
 }
@@ -603,11 +603,6 @@ textarea {
   flex-shrink: 0;
 }
 
-@keyframes pulse-alert {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.78; }
-}
-
 /* === VIEWPORT === */
 .viewport-wrap {
   position: relative;
@@ -934,19 +929,6 @@ textarea {
 .dist-danger { border-color: var(--bad); }
 .dist-danger strong { color: var(--bad); }
 
-.dist-min-bar {
-  font-size: 13px;
-  font-weight: 600;
-  text-align: center;
-  padding: 5px 8px;
-  border-radius: var(--r-s);
-  background: var(--well);
-}
-
-.dist-min-bar.dist-ok { color: var(--good); }
-.dist-min-bar.dist-warn { color: var(--accent); }
-.dist-min-bar.dist-danger { color: var(--bad); background: var(--bad-soft); }
-
 .empty-hint {
   font-size: 15px;
   color: var(--muted);
@@ -1073,12 +1055,6 @@ textarea {
   gap: 7px;
 }
 
-.divider {
-  height: 1px;
-  background: var(--line);
-  margin: 3px 0;
-}
-
 /* === 3D HTML OVERLAY BADGES === */
 .zone-badge {
   background: var(--panel);
@@ -1113,25 +1089,6 @@ textarea {
 .zone-badge.zone-yard {
   background: var(--panel);
   color: var(--text);
-}
-
-.obj-label {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-s);
-  padding: 2px 6px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  user-select: none;
-}
-
-.obj-label.selected {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--on-accent);
 }
 
 .dim-badge {
@@ -1360,7 +1317,7 @@ textarea {
 .mobile-hud-btn {
   position: relative;
   width: 38px;
-  height: 38px;
+  height: 42px;
   border-radius: var(--r-m);
   border: 0;
   background: var(--panel);
@@ -1374,9 +1331,6 @@ textarea {
 
 /* Portrait phone: the gear and the speed need their room, so the buttons one can do without go */
 @media (max-width: 480px) {
-  .mobile-hud-btn {
-    width: 34px;
-  }
   .mobile-hud-btn.optional,
   .mobile-drive-speed small {
     display: none;
@@ -1389,6 +1343,18 @@ textarea {
   }
   .mobile-drive-telemetry .mobile-drive-car-name {
     display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .mobile-hud-btn {
+    width: 34px;
+  }
+}
+/* A car with pop-up lamps has one button more */
+@media (max-width: 480px) {
+  .mobile-drive-actions:has(> :nth-child(9)) .mobile-hud-btn {
+    width: 34px;
   }
 }
 
@@ -1844,43 +1810,145 @@ textarea {
   transition: left 0.18s ease;
 }
 
+/* Beside the workshop, not under it */
+@media (min-width: 921px) {
+  .viewport-wrap:has(> .tw-root) > .mp-panel {
+    left: 572px;
+  }
+}
+
 /* Keep the F1 leaderboard visible alongside the open Multiplayer panel */
+/* The workshop takes this corner whole */
+.viewport-wrap:has(> .tw-root) > .f1-tower {
+  display: none;
+}
+
+.paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
+  left: 250px;
+}
 .mp-panel ~ .f1-tower:not(.mobile) {
-  left: 338px;
+  left: 370px;
+}
+
+/* On a laptop there it would cover the cards in the middle */
+@media (max-width: 1500px) {
+  .mp-panel ~ .f1-tower:not(.mobile) { display: none; }
 }
 
 .mp-panel ~ .paint-shop:not(.is-mobile) ~ .f1-tower:not(.mobile) {
-  left: 576px;
+  left: 606px;
 }
 
 .f1-tower.mobile {
   position: fixed;
+  width: 164px;
+  top: 54px;
+  /* Beside the fuel level, above the health */
+  left: 122px;
+}
+
+.f1-tower.mobile:not(.collapsed) {
   width: 204px;
-  top: 58px;
-  left: 8px;
 }
 
-/* Away from the hall: stay under the bar with "Do hali" (two rows on a narrow screen, one on a wide one) */
-body:has(.poznan-home-btn) .f1-tower.mobile {
-  top: 118px;
+.f1-tower.mobile .f1-tower-flag {
+  display: none;
 }
 
-@media (max-width: 640px) {
-  body:has(.poznan-home-btn) .f1-tower.mobile {
-    top: 142px;
+/* Both would stand in one place; on an upright phone there is room for the two */
+@media (pointer: fine), (orientation: landscape) {
+  body:has(.lap-hud) .region-home {
+    display: none;
   }
 }
 
-/* ...and on both tracks under the sectors while a lap is running (on a wide screen they fit beside it) */
-@media (max-width: 640px) {
-  body:has(.lap-splits) .f1-tower.f1-tower.mobile {
-    top: 170px;
+/* A phone: the way back to the hall is a button. Upright it stands beside the fuel level, and a running lap gets
+   the rows below the health; the table, the minimap and the cards go under it */
+@media (pointer: coarse) {
+  .region-home .track-timer-armed-text {
+    display: none;
+  }
+
+  .region-home .track-timer-bar {
+    padding: 6px;
+  }
+
+  .track-timer-stop-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .viewport-wrap:has(> .race-hud) > .f1-tower.mobile,
+  body:has(.lap-hud) .barn-note {
+    display: none;
+  }
+
+  body:has(.race-hud, .meet-hud) .track-timer-overlay.track-timer-overlay:not(.trailer-hud) {
+    left: 490px;
+    transform: none;
   }
 }
 
-@media (max-width: 640px) and (min-height: 481px) {
-  body:has(.lap-splits) .viewport-wrap > .minimap.is-mobile {
-    top: calc(env(safe-area-inset-top, 0px) + 170px);
+/* Held sideways: between the health and the money, with the table under it */
+@media (pointer: coarse) and (orientation: landscape) {
+  .viewport-wrap:not(:has(> .race-hud, > .meet-hud)) .track-timer-overlay.lap-hud {
+    right: calc(env(safe-area-inset-right, 0px) + 236px);
+    left: calc(env(safe-area-inset-left, 0px) + 134px);
+    max-width: none;
+    transform: none;
+  }
+
+  .lap-hud .track-timer-lap-badge {
+    white-space: nowrap;
+  }
+
+  body:has(.lap-hud) .f1-tower.mobile {
+    top: 156px;
+    left: calc(env(safe-area-inset-left, 0px) + 236px);
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 800px) {
+  .lap-hud .track-timer-split {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .track-timer-overlay.region-home.region-home.region-home.region-home {
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    left: 139px;
+    transform: none;
+  }
+
+  body:has(.region-home) .f1-tower.mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 122px);
+    left: 10px;
+  }
+
+  .track-timer-overlay.lap-hud.lap-hud.lap-hud.lap-hud {
+    top: calc(env(safe-area-inset-top, 0px) + 122px);
+    right: 10px;
+    left: 10px;
+    transform: none;
+  }
+
+  body:has(.lap-hud) .f1-tower.mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 250px);
+    left: 10px;
+  }
+
+  body:has(.lap-hud) .viewport-wrap > .minimap.is-mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 250px);
+  }
+
+  /* :not(#_) only outweighs the usual place of these cards */
+  body:has(.lap-hud) .viewport-wrap > :is(.race-hud, .meet-hud):not(#_) {
+    top: calc(env(safe-area-inset-top, 0px) + 250px);
+  }
+
+  body:has(.lap-hud) .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .phone-pocket {
+    top: calc(env(safe-area-inset-top, 0px) + 336px);
   }
 }
 

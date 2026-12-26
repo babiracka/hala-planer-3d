@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { isOnSite } from '../city/bounds';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -16,7 +16,8 @@ import {
   resetFlightPose,
   sampleRemoteKnockdown,
 } from '../utils/playerKnockdown';
-import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
+import { markReflectorDirty, requestMovingShadow } from '../utils/renderControl';
+import { voiceChat } from '../utils/voiceChat';
 import {
   applyMoves,
   createAvatarMoves,
@@ -38,6 +39,8 @@ const BODY_RADIUS = 0.3;
 /** Further than this a figure slides along without moving its limbs, then is not drawn at all (m) */
 const ANIMATE_DISTANCE = 90;
 const DRAW_DISTANCE = 300;
+/** Nearer than this (m) another player stands in our own head */
+const INSIDE = 0.4;
 
 const camPos = new THREE.Vector3();
 const clamped: [number, number] = [0, 0];
@@ -51,8 +54,6 @@ function wrapAngle(a: number): number {
 export interface PlayerAvatarsProps {
   players: MultiplayerPlayer[];
   localPeerId: string | null;
-  /** Voice chat: peers talking right now (their badge lights up) */
-  speakingPeerIds?: ReadonlySet<string>;
 }
 
 interface RemotePlayersProps extends PlayerAvatarsProps {
@@ -70,7 +71,6 @@ interface RemotePlayersProps extends PlayerAvatarsProps {
 export const RemotePlayers: React.FC<RemotePlayersProps> = ({
   players,
   localPeerId,
-  speakingPeerIds,
   cameraMode,
   seated,
 }) => {
@@ -99,7 +99,6 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
             key={p.peerId}
             player={p}
             color={colors[p.peerId]}
-            speaking={Boolean(speakingPeerIds?.has(p.peerId))}
           />
         ))}
     </>
@@ -109,10 +108,11 @@ export const RemotePlayers: React.FC<RemotePlayersProps> = ({
 const RemotePlayerAvatar: React.FC<{
   player: MultiplayerPlayer;
   color: string;
-  speaking: boolean;
-}> = ({ player, color, speaking }) => {
+}> = ({ player, color }) => {
   const champion = useIsChampion(player.nickname);
   const rig = useRef<AvatarRig>(null);
+  // Read here, so somebody talking does not render the whole scene again
+  const speaking = useSyncExternalStore(voiceChat.subscribe, () => voiceChat.getState().speaking.has(player.peerId));
   const label = useRef<THREE.Group>(null);
   const anim = useMemo(() => createAvatarAnimState(), []);
   const moves = useMemo(createAvatarMoves, []);
@@ -136,7 +136,9 @@ const RemotePlayerAvatar: React.FC<{
         !playerRef.current.carId &&
         !playerRef.current.ride &&
         now - pose.lastUpdateMs < POSE_STALE_MS &&
-        distance < DRAW_DISTANCE
+        distance < DRAW_DISTANCE &&
+        // Standing in the very same spot (everybody starts in one): their head would fill our view
+        (flat || distance > INSIDE || Math.abs(pose.y - camera.position.y) > 1)
     );
     r.root.visible = visible;
     if (!visible || !pose) {
@@ -159,7 +161,7 @@ const RemotePlayerAvatar: React.FC<{
       applyFlightPose(r, flight);
       if (now / 1000 - lastShadowTick > 0.05) {
         lastShadowTick = now / 1000;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
       return;
@@ -227,7 +229,7 @@ const RemotePlayerAvatar: React.FC<{
       const t = now / 1000;
       if (t - lastShadowTick > 0.05) {
         lastShadowTick = t;
-        requestShadowMapUpdate(1);
+        requestMovingShadow();
         markReflectorDirty();
       }
     }

@@ -13,6 +13,7 @@ import { addRider, addScooter, handOverRiders, loadOf, MAX_RIDERS, MAX_SCOOTERS,
 import { hospitalAt, hospitalGoal, nearestHospital } from './hospitals';
 import { setKukirinNear } from './key';
 import { findNear } from './riders';
+import { ActSlot } from '../components/ui/ActSlot';
 import './kukirin.css';
 
 const CHECK_MS = 200;
@@ -119,27 +120,31 @@ const Hud: React.FC<Props> = (props) => {
   const click = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
   return (
     <>
-      {deed && (deed.do === 'none' ? <p className="kuki-act kuki-hint" role="status">{deed.text}</p> : (
-        <button type="button" className="kuki-act" onClick={click(act)}>
-          {deed.do === 'ward' ? <Ambulance size={16} /> : deed.do === 'scrap' ? <Recycle size={16} /> : <PackagePlus size={16} />}
-          {deed.do === 'ward' ? `Oddaj na SOR za ${zl(deed.pay)}` : deed.do === 'scrap' ? `Sprzedaj hulajnogi (${load.scooters.length} szt.) za ${zl(deed.pay)}`
-            : deed.do === 'rider' ? 'Zapakuj kukiriniarza' : 'Zapakuj hulajnogę'}
-          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
-        </button>
+      {deed && (deed.do === 'none' ? <ActSlot><p className="kuki-act kuki-hint" role="status">{deed.text}</p></ActSlot> : (
+        <ActSlot>
+          <button type="button" className="kuki-act" onClick={click(act)}>
+            {deed.do === 'ward' ? <Ambulance size={16} /> : deed.do === 'scrap' ? <Recycle size={16} /> : <PackagePlus size={16} />}
+            {deed.do === 'ward' ? `Oddaj na SOR za ${zl(deed.pay)}` : deed.do === 'scrap' ? `Sprzedaj hulajnogi (${load.scooters.length} szt.) za ${zl(deed.pay)}`
+              : deed.do === 'rider' ? 'Zapakuj kukiriniarza' : 'Zapakuj hulajnogę'}
+            {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
+          </button>
+        </ActSlot>
       ))}
       {(load.riders.length > 0 || load.scooters.length > 0) && (
-        <div className="kuki-load" role="group" aria-label="W bagażniku">
-          {load.riders.length > 0 && (
-            <button type="button" onClick={click(() => setGpsGoal(hospitalGoal(nearestHospital(x, z))))} title="Prowadź na najbliższy SOR">
-              <Ambulance size={15} /> Kukiriniarze {load.riders.length}/{MAX_RIDERS}
-            </button>
-          )}
-          {load.scooters.length > 0 && (
-            <button type="button" onClick={click(() => setGpsGoal(scrapyardGoal(nearestScrapyard(x, z))))} title="Prowadź na najbliższy skup złomu">
-              <Recycle size={15} /> Hulajnogi {load.scooters.length}/{MAX_SCOOTERS}
-            </button>
-          )}
-        </div>
+        <ActSlot own>
+          <div className="kuki-load" role="group" aria-label="W bagażniku">
+            {load.riders.length > 0 && (
+              <button type="button" onClick={click(() => setGpsGoal(hospitalGoal(nearestHospital(x, z))))} title="Prowadź na najbliższy SOR">
+                <Ambulance size={15} /> Kukiriniarze {load.riders.length}/{MAX_RIDERS}
+              </button>
+            )}
+            {load.scooters.length > 0 && (
+              <button type="button" onClick={click(() => setGpsGoal(scrapyardGoal(nearestScrapyard(x, z))))} title="Prowadź na najbliższy skup złomu">
+                <Recycle size={15} /> Hulajnogi {load.scooters.length}/{MAX_SCOOTERS}
+              </button>
+            )}
+          </div>
+        </ActSlot>
       )}
     </>
   );

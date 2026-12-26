@@ -26,9 +26,26 @@ export function requestShadowMapUpdate(frames = 2): void {
   reflectorDirty = true;
 }
 
+const MOVING_SHADOW_MS = 33;
+let movingPending = false;
+let lastShadowAt = 0;
+
+/**
+ * For whatever keeps moving (cars, walkers): all of them share one ~30 Hz refresh.
+ * Each on its own clock would add up to a redraw nearly every frame when driving with friends.
+ */
+export function requestMovingShadow(): void {
+  movingPending = true;
+  reflectorDirty = true;
+}
+
 export function consumeShadowMapDirty(): boolean {
-  if (shadowDirtyFrames > 0) {
-    shadowDirtyFrames -= 1;
+  const now = performance.now();
+  const moving = movingPending && now - lastShadowAt >= MOVING_SHADOW_MS;
+  if (shadowDirtyFrames > 0 || moving) {
+    if (shadowDirtyFrames > 0) shadowDirtyFrames -= 1;
+    movingPending = false;
+    lastShadowAt = now;
     shadowMapVersion += 1;
     return true;
   }

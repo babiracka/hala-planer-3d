@@ -280,7 +280,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       {raceRoom && !travelling && <RaceMap room={raceRoom} overlay={race} onClose={onClose}
         center={center} fit={fit} editRace={editRace} />}
 
-      <nav className="world-map-places" aria-label="Miejsca" onClick={() => index.current?.clear()}>
+      <nav className="world-map-places" aria-label="Miejsca" onClick={() => index.current?.clear()}
+        onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}>
         {!travelling && !editRace && (
           <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setStage(null); setMeets(false); setEvents((on) => !on); }}>Wydarzenia</button>
         )}

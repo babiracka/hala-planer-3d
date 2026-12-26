@@ -4,7 +4,7 @@ import { liftOfCar, type LiftOccupancy, type LiveCarPoseLookup } from '../../uti
 import { getGroundY } from '../../utils/geometry';
 import { localPlayerPose } from '../../utils/playerPresence';
 import { funds, isEconomyOn, notePaidTuning, paidTuning, pay, useWallet, zl } from '../../economy/wallet';
-import { CarTuning, resolveTuning, tuningPrice } from '../../utils/carTuning';
+import { CarTuning, patchTuning, resolveTuning, tuningPrice } from '../../utils/carTuning';
 import { KIT_PARTS, kitFinishKey, KitPartId } from '../../utils/bodyKit';
 import { STYLE_KEYS, StyleChoiceKey } from '../../utils/carStyle';
 import { isUiModalOpen } from '../../utils/uiModal';
@@ -72,17 +72,20 @@ const STYLE_VIEW: Record<StyleChoiceKey, View> = {
 
 /** How often the nearest lift is looked up while walking (ms) */
 const NEAREST_POLL_MS = 250;
+/** On foot the workshop is offered this near the hall or a lift (m), not in the middle of the city */
+const WALK_REACH = 150;
 
 interface LiftedCar {
   lift: SceneObject;
   car: SceneObject;
 }
 
-/** The lift the player on foot is closest to */
+/** The lift the player on foot is closest to: from the hall any of them, elsewhere only one that is near */
 function nearestToPlayer(lifted: LiftedCar[]): LiftedCar | null {
   const { x, z } = localPlayerPose;
   const dist = ({ lift }: LiftedCar) => Math.hypot(lift.x - x, lift.z - z);
-  return lifted.reduce<LiftedCar | null>((best, l) => (!best || dist(l) < dist(best) ? l : best), null);
+  const reach = Math.hypot(x, z) < WALK_REACH ? Infinity : WALK_REACH;
+  return lifted.reduce<LiftedCar | null>((best, l) => (dist(l) < (best ? dist(best) : reach) ? l : best), null);
 }
 
 /**
@@ -133,17 +136,18 @@ export function useTuningWorkshop({
           lifted[0];
     return picked?.car ?? null;
   }, [lifted, cameraMode, selectedId]);
-  // The player walks without React knowing: re-render only when another lift becomes the nearest
+  // The player walks without React knowing: re-render only when another lift becomes the nearest, or none is near
   const [, setNearestId] = useState<string | null>(null);
   useEffect(() => {
-    if (cameraMode !== 'walkthrough' || lifted.length < 2) return;
+    if (cameraMode !== 'walkthrough' || !lifted.length) return;
     const timer = window.setInterval(() => setNearestId(nearestToPlayer(lifted)?.car.id ?? null), NEAREST_POLL_MS);
     return () => window.clearInterval(timer);
   }, [cameraMode, lifted]);
   const liftCar = pickCar();
   const car = useMemo(() => (carId ? objects.find((o) => o.id === carId) ?? null : null), [carId, objects]);
   // Not while driving any car: switching to the 3D view would pull the player out of it
-  const canOpen = Boolean(liftCar && !drivingCarId);
+  // Not for a passenger either: it would take them out of a moving car
+  const canOpen = Boolean(liftCar && !seatedCarId);
 
   const switchTo = useCallback((id: string) => {
     lastCarId.current = id;
@@ -153,7 +157,7 @@ export function useTuningWorkshop({
   const open = useCallback(() => {
     // Before the view changes: afterwards there is no player and no selection to go by
     const target = pickCar();
-    if (!target || drivingCarId || isPlannerShut()) return;
+    if (!target || seatedCarId || isPlannerShut()) return;
     const place = cameraMode === 'walkthrough' ? readPlace() : null;
     // Flying after a hit, or in photo mode: no place to come back to
     if (cameraMode === 'walkthrough' && !place) return;
@@ -162,7 +166,7 @@ export function useTuningWorkshop({
     if (cameraMode !== '3d') onSwitchTo3d();
     onOpen?.();
     switchTo(target.id);
-  }, [pickCar, switchTo, drivingCarId, cameraMode, isPlannerShut, onSwitchTo3d, onOpen]);
+  }, [pickCar, switchTo, seatedCarId, cameraMode, isPlannerShut, onSwitchTo3d, onOpen]);
 
   const close = useCallback(() => setCarId(null), []);
 
@@ -211,6 +215,8 @@ export function useTuningWorkshop({
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
   const [paid, setPaid] = useState(0);
+  // What we changed ourselves: a friend may work on the same car and pays for their own parts
+  const mine = useRef({ cost: 0, keys: new Set<string>(), color: false });
   useEffect(() => {
     const find = () => objectsRef.current.find((o) => o.id === carId);
     const before = find();
@@ -219,20 +225,25 @@ export function useTuningWorkshop({
     const covered = Math.max(paidTuning(carId), worth(before));
     notePaidTuning(carId, covered);
     setPaid(covered);
+    const own = { cost: 0, keys: new Set<string>(), color: false };
+    mine.current = own;
     return () => {
       const now = find();
       if (!now || now.kind !== before.kind || !isEconomyOn()) return;
-      const due = worth(now) - covered;
+      const due = Math.min(worth(now) - covered, own.cost);
       if (due <= 0) return;
       if (pay(due, 'Warsztat')) notePaidTuning(carId, covered + due);
       else {
         // A build brings its paint along
-        onUpdateObject(carId, { tuning: before.tuning, color: before.color ?? CATALOG[before.kind].defaultColor });
+        const old = resolveTuning(before.tuning);
+        const undo = Object.fromEntries(Object.entries(old).filter(([key]) => own.keys.has(key)));
+        const tuning = patchTuning(now.tuning, undo, carId);
+        onUpdateObject(carId, { tuning, ...(own.color && { color: before.color ?? CATALOG[before.kind].defaultColor }) });
         showToast(`Brakuje ${zl(due - funds())}: nowe części wróciły na półkę`);
       }
     };
   }, [carId, onUpdateObject, showToast]);
-  const due = car && wallet.on ? Math.max(0, tuningPrice(car.kind, resolveTuning(car.tuning)) - paid) : 0;
+  const due = car && wallet.on ? Math.max(0, Math.min(tuningPrice(car.kind, resolveTuning(car.tuning)) - paid, mine.current.cost)) : 0;
 
   // Shortcut U opens the workshop (planner and walkthrough on foot)
   useEffect(() => {
@@ -257,9 +268,12 @@ export function useTuningWorkshop({
       if (changed.length === 1) setView(KIT_VIEW[changed[0].id]);
       const style = STYLE_KEYS.filter((key) => before[key] !== after[key]);
       if (changed.length === 0 && style.length === 1) setView(STYLE_VIEW[style[0]]);
+      if (car) mine.current.cost += tuningPrice(car.kind, after) - tuningPrice(car.kind, before);
+      for (const key of Object.keys(after) as (keyof typeof after)[]) if (before[key] !== after[key]) mine.current.keys.add(key);
+      if (color) mine.current.color = true;
       onUpdateObject(carId, color ? { tuning, color } : { tuning });
     },
-    [car?.tuning, carId, onUpdateObject]
+    [car, carId, onUpdateObject]
   );
 
   const focus = useMemo<WorkshopFocus | null>(() => {

@@ -37,7 +37,7 @@
 .barn-panel article { border-top: 0; }
 .barn-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
 .barn-pages span { flex: 1; text-align: center; }
-.barn-panel .barn-pages button { display: grid; place-items: center; width: 44px; padding: 0; background: var(--raised); }
+.barn-panel .barn-pages button { display: grid; place-items: center; width: 44px; padding: 0; background: var(--raised); color: var(--text); }
 .barn-panel .barn-more { padding: 0 18px 14px; color: var(--muted); font-size: 14px; text-align: center; }
 
 /* The car behind it has to be seen: it changes with every step */

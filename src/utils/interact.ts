@@ -3,16 +3,16 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 /**
  * What E does right now. Every HUD offers its action while it is on the screen; E runs the most important one and that
  * one shows "E" as its key. The digits and letters the actions had before still work, and are shown for the others.
- * Car doors, seats and the sofa are not offers: E falls back to them on foot, F is always theirs.
+ * Getting in and out is not an offer: car doors, seats and the scooter are always F, and only F.
  */
 export const INTERACT = {
+  /** Talking to the police: the rest is off the screen, and E does nothing */
+  police: 110,
   /** A question waiting for yes or no */
   question: 100,
   /** In the passenger's seat or on the sofa */
   seat: 90,
   help: 80,
-  /** Off the scooter first, then the rest */
-  scooterOff: 79,
   /** A bolt half turned: nothing else gets in between */
   bolt: 77,
   rope: 75,
@@ -24,7 +24,6 @@ export const INTERACT = {
   rent: 60,
   kukirin: 52,
   courier: 51,
-  scooter: 50.5,
   sell: 50,
   venue: 45,
   dealer: 44,
@@ -38,6 +37,7 @@ export const INTERACT = {
   sight: 25,
   ghost: 20,
   nap: 10,
+  sofa: 5,
 } as const;
 
 const offers = new Map<string, { priority: number; run: () => void }>();
@@ -67,12 +67,30 @@ export function useInteract(id: string, priority: number, run: (() => void) | nu
   return useSyncExternalStore(subscribe, () => winner === id);
 }
 
-/** E has something to do before car doors: those are left to F */
-export const useInteractTaken = (): boolean => useSyncExternalStore(subscribe, () => winner !== null);
+/** Runs what E stands for, if anything is on offer */
+export function runInteract(): void {
+  if (winner !== null) offers.get(winner)?.run();
+}
 
-/** Runs what E stands for. False: nothing is on offer */
-export function runInteract(): boolean {
-  const offer = winner === null ? undefined : offers.get(winner);
-  offer?.run();
-  return offer !== undefined;
+let scooter: (() => void) | null = null;
+
+/** Hands the scooter to F, or takes it back with null. It goes before stealing a car, which F does as well */
+export function useScooterKey(run: (() => void) | null): void {
+  const latest = useRef(run);
+  latest.current = run;
+  const on = run !== null;
+  useLayoutEffect(() => {
+    if (!on) return;
+    scooter = () => latest.current?.();
+    listeners.forEach((fn) => fn());
+    return () => { scooter = null; listeners.forEach((fn) => fn()); };
+  }, [on]);
+}
+/** F belongs to the scooter now */
+export const useScooterTaken = (): boolean => useSyncExternalStore(subscribe, () => scooter !== null);
+/** False: no scooter for F */
+export function runScooter(): boolean {
+  const run = scooter;
+  run?.();
+  return run !== null;
 }

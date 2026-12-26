@@ -104,7 +104,7 @@ export interface RescueView {
 export function getRescueView(): RescueView {
   return {
     stuck: live() && !own!.loaded ? { text: TRAP_TEXT[own!.trap], tow: Math.ceil(own!.tow) } : null,
-    offer: !helping && !own && carToHelp() !== null,
+    offer: !helping && !live() && carToHelp() !== null,
     game: track ? { driver: !helping, progress: (helping ? helping.car : own)?.progress ?? 0 } : null,
   };
 }

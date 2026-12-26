@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FastForward, Flag, Truck, X } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { INTERACT, useInteract } from '../../utils/interact';
+import { isTyping, isUiModalOpen } from '../../utils/uiModal';
 import {
   BogdanShuttleSnapshot,
   dismissBogdanPrompt,
@@ -32,15 +33,18 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
   useEffect(() => {
     if (!active || state.phase !== 'prompt') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isUiModalOpen() || isTyping(e.target)) return;
       if (e.code === 'KeyG' || e.code === 'Enter') {
         e.preventDefault();
+        // G is the cruise control too
+        e.stopImmediatePropagation();
         startBogdanShuttle();
       } else if (e.code === 'KeyN' || e.code === 'Escape') {
         dismissBogdanPrompt();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [active, state.phase]);
 
   if (!active || state.phase === 'idle') return null;
@@ -59,11 +63,11 @@ export const BogdanShuttleHUD: React.FC<BogdanShuttleHUDProps> = React.memo(({ a
           <div className="track-timer-prompt-actions">
             <button className="btn-emerald small" onClick={startBogdanShuttle}>
               <Flag size={13} />
-              <span>Jedź na Krzywą [{padHints ? '✚↑' : 'E'}]</span>
+              <span>Jedź na Krzywą</span> <kbd>{padHints ? '✚↑' : 'E'}</kbd>
             </button>
             <button className="btn-secondary small" onClick={dismissBogdanPrompt}>
               <X size={13} />
-              <span>Nie [{padHints ? '✚↓' : 'N'}]</span>
+              <span>Nie</span> <kbd>{padHints ? '✚↓' : 'N'}</kbd>
             </button>
           </div>
         </div>

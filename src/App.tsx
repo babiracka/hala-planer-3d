@@ -97,6 +97,7 @@ import { JailHud } from './police/JailHud';
 import { CourierHud } from './courier/CourierHud';
 import { KukirinHud } from './kukirin/KukirinHud';
 import { ScooterHud } from './kukirin/ScooterHud';
+import { runScooter } from './utils/interact';
 import { MoneyHud } from './economy/MoneyHud';
 import { HorseHud } from './horses/HorseHud';
 import { RentHud } from './rent/RentHud';
@@ -145,6 +146,7 @@ import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
+import { ActStack } from './components/ui/ActSlot';
 import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
 import { loadPlace, withSavedCars } from './travel/resume';
@@ -364,10 +366,13 @@ export function App() {
       resumeRoomSessionRef.current = session;
     }
   }
+  // Somebody put back where they were (often at the wheel) goes on playing
   const [mpOpen, setMpOpen] = useState<boolean>(
-    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !(initial.place && detectMobileDevice())
+    () => (Boolean(initialRoomFromUrl) || Boolean(resumeRoomSessionRef.current)) && !initial.place
   );
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
+  // The panel is the only place that says what went wrong
+  useEffect(() => { if (mpStatus === 'error') setMpOpen(true); }, [mpStatus]);
   // The list changes only when we get into a hall or fail to
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const mpHalls = useMemo(knownHalls, [mpStatus]);
@@ -558,7 +563,7 @@ export function App() {
         setTransformMode('rotate');
       } else if (e.key === 'Escape') {
         setSelectedId(null);
-      } else if ((e.key === 'e' || e.key === 'E') && selectedId) {
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && selectedId) {
         driveSelectedCarRef.current?.(selectedId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         if (isPlannerLocked(selectedId)) return;
@@ -786,7 +791,7 @@ export function App() {
         return;
       }
       clearAllCarDamage();
-      setObjects(keepRent(entry.objects, objectsRef.current));
+      setObjects(keepRent(supersedeTrailer(entry.objects, objectsRef.current), objectsRef.current));
       setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
       showToast(`Wczytano migawkę: ${entry.name}`);
@@ -907,6 +912,7 @@ export function App() {
         setDrivingCarId(null);
       }
       mpManagerRef.current?.claimSeat(carId); // the host's roster brings the seat
+      setMpOpen(false);
     }
   }, [showToast, isOnRaisedLift, isCarMoving, isTooFarToEnter]);
 
@@ -995,8 +1001,9 @@ export function App() {
       setNearbyCarId(null);
       setSelectedId(null);
       setCameraMode('walkthrough');
+      // It lies over the dashboard, and the card of a race waits for it to close
+      setMpOpen(false);
       if (detectMobileDevice()) {
-        setMpOpen(false);
         setSidebarCollapsed(true);
         setDrivingCameraView('chase');
         showToast(`Jedziesz: ${car.label}`);
@@ -1015,9 +1022,6 @@ export function App() {
     }
     setDrivingCarId(null);
     mpManagerRef.current?.claimCar(null);
-    if (detectMobileDevice()) {
-      setMpOpen(true);
-    }
   }, [showToast]);
 
   drivingCarIdRef.current = drivingCarId;
@@ -1676,8 +1680,8 @@ export function App() {
   const titles = useMeetTitles();
   const titledPlayers = useMemo(() => mpPlayers.map((p) => withTitle(p, titles)), [mpPlayers, titles]);
   const playerAvatars = useMemo(
-    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId, speakingPeerIds: voice.speaking }),
-    [titledPlayers, mpLocalPeerId, voice.speaking]
+    () => ({ players: titledPlayers, localPeerId: mpLocalPeerId }),
+    [titledPlayers, mpLocalPeerId]
   );
 
   const allCars = useMemo(
@@ -1752,6 +1756,8 @@ export function App() {
       handleLeaveRide();
     } else if (sittingSofaId) {
       handleStandUpSofa();
+    } else if (runScooter()) {
+      return;
     } else if (nearbyCarId) {
       handleWalkthroughCarClick(nearbyCarId);
     } else if (nearbySofaId) {
@@ -1918,7 +1924,9 @@ export function App() {
 
   const bringRoundCar = useCallback(() => bringCar(objectsRef.current, drivingCarIdRef.current), []);
 
-  const solo = useSoloRace({ store: raceStore, available: mpStatus === 'disconnected' && !mpRoomCode, drivingCarId, getLiveCarPose });
+  // After a failed join too: the message stays, but we are alone
+  const alone = (mpStatus === 'disconnected' || mpStatus === 'error') && !mpRoomCode;
+  const solo = useSoloRace({ store: raceStore, available: alone, drivingCarId, getLiveCarPose });
   soloSampleRef.current = solo.sample;
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
     store: raceStore,
@@ -2029,6 +2037,7 @@ export function App() {
       )}
 
       <main className="viewport-wrap">
+        <ActStack />
         <CityHud />
         <ResumeFade on={resuming} />
         <LoadingFade />
@@ -2049,7 +2058,7 @@ export function App() {
             onClose={handleCloseSettings}
             rayTracing={rayTracing}
             onToggleRayTracing={handleToggleRayTracing}
-            onIntro={mpStatus === 'disconnected' && !seatedCarId && !isRoundOn() ? askIntro : undefined}
+            onIntro={alone && !seatedCarId && !isRoundOn() ? askIntro : undefined}
           />
         )}
         {statusMessage && <div className="toast" role="status">{statusMessage}</div>}
@@ -2096,7 +2105,7 @@ export function App() {
             {workshopButton}
             {selectedCar && (
               <button type="button" className="btn-primary" onClick={() => handleDriveSelectedCar(selectedCar.id)} title="Wsiądź do zaznaczonego auta">
-                Wsiądź i jedź {!isMobile && <kbd>E</kbd>}
+                Wsiądź i jedź {!isMobile && <kbd>F</kbd>}
               </button>
             )}
           </div>
@@ -2285,7 +2294,7 @@ export function App() {
           objects={objects}
           getLiveCarPose={getLiveCarPose}
         />
-        <ScooterHud active={cameraMode === 'walkthrough'} hidden={photoActive} onFoot={!seatedCarId && !sittingSofaId} touch={isMobile} />
+        <ScooterHud active={cameraMode === 'walkthrough'} hidden={photoActive} onFoot={!seatedCarId && !sittingSofaId} atHand={Boolean(nearbyCarId || nearbySofaId)} touch={isMobile} />
         <CourierHud
           active={cameraMode === 'walkthrough' && !photoActive}
           driving={drivingCar}

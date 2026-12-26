@@ -68,6 +68,12 @@
 .viewport-wrap:has(> .onfoot-buttons) > .minimap.is-mobile {
   right: calc(82px + env(safe-area-inset-right, 0px));
 }
+/* ...and below the wallet, which is lower down there */
+@media (min-height: 481px) {
+  .viewport-wrap:has(> .onfoot-buttons) > .minimap.is-mobile {
+    top: calc(env(safe-area-inset-top, 0px) + 160px);
+  }
+}
 
 /* === BIG MAP === */
 .world-map {
@@ -154,6 +160,12 @@
   pointer-events: auto;
 }
 
+/* A second row would lie under the button of the index */
+@media (pointer: fine) {
+  .world-map-places { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: thin; }
+  .world-map-places button { flex: none; }
+}
+
 .world-map-legend {
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
@@ -224,12 +236,28 @@
   .world-map:has(.gps-panel) .world-map-legend p { margin: 0; }
 }
 @media (max-width: 1120px), (max-height: 600px) {
-  .world-map:has(.gps-panel) .world-map-legend { display: none; }
+  /* No room for its own box: a line at the very bottom, under the GPS panel */
+  .world-map-legend {
+    left: 0;
+    bottom: max(2px, calc(env(safe-area-inset-bottom) - 14px));
+    width: 100%;
+    padding: 0 12px;
+    background: none;
+    font-size: 10px;
+    line-height: 12px;
+    text-align: center;
+    text-shadow: 0 0 3px #000, 0 0 3px #000;
+    pointer-events: none;
+  }
+  .world-map-legend p { margin: 0; }
+  .world-map .world-map-cards { bottom: max(18px, env(safe-area-inset-bottom)); }
 }
 @media (max-width: 600px) {
   .gps-panel { font-size: 12px; }
-  .world-map-cards { bottom: max(10px, env(safe-area-inset-bottom)); }
-  .gps-panel :is(button, input) { padding: 6px; }
+  /* The credit takes two lines */
+  .world-map .world-map-cards { bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); }
+  .gps-panel :is(button, input) { min-width: 40px; min-height: 40px; padding: 6px; }
+  .gps-panel strong { flex: 1 1 180px; }
   .gps-panel input { font-size: 16px; }
   .world-map:has(.race-map:not(.race-active,.race-editor)) .race-map { bottom: auto; top: max(66px, calc(env(safe-area-inset-top) + 52px)); width: auto; }
 }

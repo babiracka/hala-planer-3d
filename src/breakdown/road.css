@@ -3,7 +3,11 @@
 .road-acts p { margin: 0; padding: 7px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--accent); font-size: 15px; font-weight: 600; text-align: center; }
 .road-act { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 0; border-radius: var(--r-l); background: var(--panel); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .road-act kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
-.road-state { position: absolute; bottom: 150px; left: 12px; z-index: 43; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 230px; padding: 7px 10px; border-radius: var(--r-m); background: var(--panel); color: var(--accent); font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.road-state { position: absolute; bottom: calc(150px + var(--vitals-more, 0px)); left: 12px; z-index: 43; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 230px; padding: 7px 10px; border-radius: var(--r-m); background: var(--panel); color: var(--accent); font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; }
+/* The challenge of a ghost reaches down to it */
+@media (pointer: fine) {
+  .viewport-wrap:has(> .ghost-card) .road-state { left: 298px; }
+}
 .road-state.bad { background: var(--bad-fill); color: var(--text); }
 
 .road-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

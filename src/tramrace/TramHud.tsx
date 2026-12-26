@@ -9,6 +9,7 @@ import { INTERACT, useInteract } from '../utils/interact';
 import { isUiModalOpen } from '../utils/uiModal';
 import { pressTram, setTramBlocked } from './tramRun';
 import { useTramView, type TramResult } from './tramStore';
+import { ActSlot } from '../components/ui/ActSlot';
 import './tram.css';
 
 const metres = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`);
@@ -83,15 +84,17 @@ export const TramHud: React.FC<Props> = ({ active, raceStore, localPeerId }) => 
   return (
     <>
       {offer && (
-        <button type="button" className="travel-hint tram-offer" onClick={press}>
-          <i className="travel-icon"><TramFront size={15} /></i>
-          <span>
-            <strong>Wyścig z tramwajem, odjazd za {clock(offer.leaves)}</strong>
-            {offer.to}, {metres(offer.road)}{offer.ahead > 0 && `, fory ${offer.ahead} s`}{offer.best !== null && `. Rekord: ${seconds(offer.best)} przewagi`}
-          </span>
-          {offer.stars > 0 && <ZoneStars stars={offer.stars} size={14} />}
-          <kbd>{padHints ? 'L3' : eStarts ? 'E' : '5'}</kbd>
-        </button>
+        <ActSlot>
+          <button type="button" className="travel-hint tram-offer" onClick={press}>
+            <i className="travel-icon"><TramFront size={15} /></i>
+            <span>
+              <strong>Wyścig z tramwajem, odjazd za {clock(offer.leaves)}</strong>
+              {offer.to}, {metres(offer.road)}{offer.ahead > 0 && `, fory ${offer.ahead} s`}{offer.best !== null && `. Rekord: ${seconds(offer.best)} przewagi`}
+            </span>
+            {offer.stars > 0 && <ZoneStars stars={offer.stars} size={14} />}
+            <kbd>{padHints ? 'L3' : eStarts ? 'E' : '5'}</kbd>
+          </button>
+        </ActSlot>
       )}
       {result && (
         <section className="zone-hud tram-hud" role="status">

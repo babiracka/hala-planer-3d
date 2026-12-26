@@ -8,6 +8,7 @@ import { INTERACT, useInteract } from '../utils/interact';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { TRAILERS } from '../utils/trailerTypes';
+import { ActSlot } from '../components/ui/ActSlot';
 import {
   cancelMoving, closeResult, doMovingAction, payText, repack, startMoving, stepMoving, toggleStrap, useMoving, type MovingView, type Result,
 } from './moving';
@@ -136,23 +137,25 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (
   if (result) return <ResultCard result={result} keyLabel={keyLabel} />;
   if (!job && !action) return null;
   return (
-    <div className="moving-hud">
-      {job && (
-        <div className="moving-job">
-          <PackageOpen size={16} aria-hidden />
-          <span><strong>{job.to}</strong> na przyczepie {job.deck}/{job.all}
-            {job.road > 0 && <b className="lost"> · na drodze {job.road}</b>}
-            {job.carried > 0 && <> · niesione {job.carried}</>}
-          </span>
-          {job.shaky && <span className={`moving-shaky ${job.loose >= 65 ? 'bad' : ''}`}>{job.shaky}: luz {job.loose}%</span>}
-          {job.mine && <button type="button" className="moving-quit" aria-label="Porzuć zlecenie" title="Porzuć zlecenie" onClick={cancelMoving}><X size={14} /></button>}
-        </div>
-      )}
-      {action && (
-        <button type="button" className={`moving-do ${action.near ? '' : 'far'}`} onClick={(e) => { e.currentTarget.blur(); doMovingAction(); }}>
-          {action.text} {keyLabel && <kbd>{eActs && !pad ? 'E' : keyLabel}</kbd>}
-        </button>
-      )}
-    </div>
+    <ActSlot>
+      <div className="moving-hud">
+        {job && (
+          <div className="moving-job">
+            <PackageOpen size={16} aria-hidden />
+            <span><strong>{job.to}</strong> na przyczepie {job.deck}/{job.all}
+              {job.road > 0 && <b className="lost"> · na drodze {job.road}</b>}
+              {job.carried > 0 && <> · niesione {job.carried}</>}
+            </span>
+            {job.shaky && <span className={`moving-shaky ${job.loose >= 65 ? 'bad' : ''}`}>{job.shaky}: luz {job.loose}%</span>}
+            {job.mine && <button type="button" className="moving-quit" aria-label="Porzuć zlecenie" title="Porzuć zlecenie" onClick={cancelMoving}><X size={14} /></button>}
+          </div>
+        )}
+        {action && (
+          <button type="button" className={`moving-do ${action.near ? '' : 'far'}`} onClick={(e) => { e.currentTarget.blur(); doMovingAction(); }}>
+            {action.text} {keyLabel && <kbd>{eActs && !pad ? 'E' : keyLabel}</kbd>}
+          </button>
+        )}
+      </div>
+    </ActSlot>
   );
 };

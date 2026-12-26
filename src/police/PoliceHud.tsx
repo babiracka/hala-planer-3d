@@ -7,6 +7,8 @@ import { useRace, type RaceStore } from '../race/RaceStore';
 import { CATALOG, type SceneObject } from '../types';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
+import { isTyping, isUiModalOpen } from '../utils/uiModal';
 import { ageMemory, describe, noteColor, reasonOf, useWanted, useWatched } from './memory';
 import { answerPolice, setPoliceRacing } from './police';
 import { isPoliceOn, subscribePolice } from './policeSettings';
@@ -59,9 +61,9 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
   useEffect(() => {
     if (!active || !talk) return;
     const onKey = (e: KeyboardEvent): void => {
-      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
       const choice = (['excuse', 'excuse', 'bribe', 'fine'] as const)[['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)];
-      if (typing || !choice) return;
+      // Nor from under the map or the phone
+      if (!choice || isTyping(e.target) || isUiModalOpen()) return;
       // The same keys do other things in a car
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -70,6 +72,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [active, talk]);
+  useInteract('police', INTERACT.police, active && talk ? () => {} : null);
 
   if (!active) return null;
   const { card, ticket, stars } = view;

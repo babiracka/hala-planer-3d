@@ -39,7 +39,12 @@
 .money-last.minus strong { color: var(--bad); }
 
 .money-panel {
+  box-sizing: border-box;
   width: 280px;
+  /* The wallet above it, maybe with an order */
+  max-height: max(200px, calc(100dvh - 220px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 14px;
   border-radius: var(--r-l);
   background: var(--panel);
@@ -51,6 +56,7 @@
 .money-panel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 15px; }
 .money-panel header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-m); background: transparent; color: inherit; cursor: pointer; }
 .money-panel p { margin: 0 0 8px; }
+.money-go + p { margin-top: 12px; }
 .money-go {
   display: flex;
   align-items: center;

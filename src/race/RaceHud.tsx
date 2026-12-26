@@ -155,8 +155,9 @@ export function RacePanel({ room, race, onOpen, onClose }: {
 export function RaceHud({ room, onOpen }: { room: RaceRoom; onOpen: () => void }) {
   const { state } = useRace(room.store);
   if (!state) return null;
+  const mine = state.phase !== 'finished' && state.drivers.some((d) => d.peerId === room.localId || d.coDriver?.peerId === room.localId);
   return (
-    <aside className="race-card race-hud" aria-label="Wyścig w pokoju"
+    <aside className={`race-card race-hud ${mine ? 'mine' : ''}`} aria-label="Wyścig w pokoju"
       onClick={(event) => {
         if (event.detail && event.target instanceof Element) event.target.closest('button')?.blur();
       }}>

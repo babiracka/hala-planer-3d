@@ -40,7 +40,7 @@ export const TrailerHUD: React.FC<{ active: boolean }> = React.memo(({ active })
         {action && (
           <button className="btn-emerald small" onClick={requestTrailerAction}>
             {ACTIONS[action].icon}
-            <span>{ACTIONS[action].label}{action !== 'strap' && ` ${TRAILERS[type].whom}`} [{padHints ? '✚←' : 'K'}]</span>
+            <span>{ACTIONS[action].label}{action !== 'strap' && ` ${TRAILERS[type].whom}`}</span> <kbd>{padHints ? '✚←' : 'K'}</kbd>
           </button>
         )}
       </div>

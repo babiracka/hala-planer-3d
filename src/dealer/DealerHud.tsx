@@ -17,7 +17,7 @@ import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { POZNAN_RETURN_SPOTS } from '../utils/poznanTravel';
 import { isUiModalOpen } from '../utils/uiModal';
-import { notice, startedDrive } from './inspection';
+import { droveFar, notice, startedDrive } from './inspection';
 import { isOnLot, isTaken, lotGoal, noteLayout, slotAt, slotPlace } from './lot';
 import { currentOffers, offerName, type Offer } from './offers';
 import { OfferPanel } from './OfferPanel';
@@ -26,6 +26,7 @@ import { boughtCarId, FAULT, isTestCar, testCarId, testedSince } from './past';
 import { SellPanel } from './SellPanel';
 import { hasBoughtNow, noteBought } from './selling';
 import { syncPasts } from './syncPast';
+import { ActSlot } from '../components/ui/ActSlot';
 import './dealer.css';
 
 const CHECK_MS = 200;
@@ -136,7 +137,8 @@ export const DealerHud: React.FC<Props> = (props) => {
       showToast(`Rozbite na jeździe próbnej: płacisz ${zl(cost)}`);
     }
     // Out of the car first: getting out needs to know where it stands
-    if (back) window.setTimeout(() => requestTeleport({ ...lotGoal(), yard: true, onArrive: () => setOffer(t.offer) }, 'Wracasz na plac…'), 400);
+    // In the planner nobody can be moved: it would wait there and happen much later
+    if (back) window.setTimeout(() => { if (live.current.active) requestTeleport({ ...lotGoal(), yard: true, onArrive: () => setOffer(t.offer) }, 'Wracasz na plac…'); }, 400);
   }, [onGiveUp, showToast]);
 
   useEffect(() => {
@@ -160,7 +162,10 @@ export const DealerHud: React.FC<Props> = (props) => {
         if (notice(test.offer, FAULT.stolen)) say('Otworzył się schowek: papiery są na inne auto!');
         else if (notice(test.offer, FAULT.papers)) say('Otworzył się schowek: przegląd stracił ważność');
       }
-      if (r.metres > EXHAUST && notice(test.offer, FAULT.noCat)) say('Coś tu za głośno ryczy: nie ma katalizatora');
+      if (r.metres > EXHAUST) {
+        droveFar(test.offer);
+        if (notice(test.offer, FAULT.noCat)) say('Coś tu za głośno ryczy: nie ma katalizatora');
+      }
       const left = Math.ceil((r.until - performance.now()) / 1000);
       if (left <= 0) finish(test, true);
       else if (left !== test.left) setTest({ ...test, left });
@@ -229,12 +234,14 @@ export const DealerHud: React.FC<Props> = (props) => {
   return (
     <>
       {usable && !offer && !selling && (
-        <button type="button" className="dealer-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
-          {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
-            : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
-              : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
-          {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
-        </button>
+        <ActSlot>
+          <button type="button" className="dealer-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
+            {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
+              : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
+                : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
+            {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
+          </button>
+        </ActSlot>
       )}
       {offer && <OfferPanel offer={offer} onClose={() => setOffer(null)} onTest={() => begin(offer)} onBuy={(price, home) => buy(offer, price, home)} />}
       {selling && <SellPanel car={selling} onClose={() => setSelling(null)} onSell={(price) => sell(selling, price)} />}

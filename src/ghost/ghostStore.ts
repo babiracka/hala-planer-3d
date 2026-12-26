@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { isArrested } from '../police/arrest';
+import { getPaintBayCarId } from '../utils/paintContainer';
 import { getTrackTimerSnapshot } from '../utils/trackTimer';
 import { decodeRun, encodeRun, HASH_KEY, type GhostRun } from './format';
 
@@ -34,6 +36,8 @@ export const ghostDriver = { nick: 'Gracz' };
 export function ghostAction(): 'send' | 'again' | null {
   const { challenge, asked, going, running, result } = view;
   if (asked || going || getTrackTimerSnapshot().phase === 'prompt') return null;
+  // Enter belongs to the paint shop, or skips the arrest
+  if (getPaintBayCarId() !== null || isArrested()) return null;
   if (result) return result.gap !== null && result.gap >= 0 ? 'again' : 'send';
   return challenge && !running ? 'again' : null;
 }

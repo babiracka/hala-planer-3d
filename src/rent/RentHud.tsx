@@ -14,6 +14,7 @@ import { SAFE_POS } from './RentProps';
 import { useRoundMoney } from './roundMoney';
 import { monthOf, refundOf, safeCash, type ResultRow, type RoundResult } from './rules';
 import { useRentRound, type RentDeps } from './useRent';
+import { ActSlot } from '../components/ui/ActSlot';
 import './rent.css';
 
 const CHECK_MS = 200;
@@ -101,7 +102,7 @@ export const RentHud: React.FC<Props> = (props) => {
       {round && month && (
         <div className="rent-bar" aria-label="Czynsz">
           <p><strong>{clock(round.endsAt - now)}</strong> <span className={ready ? 'full' : ''}>{zl(total)} z {zl(round.rent)}</span></p>
-          {month.hook && <p>{month.hook}</p>}
+          {month.hook && !ready && <p>{month.hook}</p>}
           {money && <p>Zarobek do wrzucenia: {zl(drop)}</p>}
           {ready && <p className="full">Czynsz jest. Właściciela zawołasz przy zegarze w hali.</p>}
         </div>
@@ -115,16 +116,18 @@ export const RentHud: React.FC<Props> = (props) => {
         </section>
       )}
       {active && spot === 'safe' && !key && (
-        <div className="money-actions"><span className="money-no">Do sejfu wejdzie tylko to, co zarobisz w tej rundzie</span></div>
+        <ActSlot><div className="money-actions"><span className="money-no">Do sejfu wejdzie tylko to, co zarobisz w tej rundzie</span></div></ActSlot>
       )}
       {active && key && (
-        <div className="money-actions">
-          <button type="button" onClick={(e) => { e.currentTarget.blur(); act(); }}>
-            {key === 'Digit3' ? <><HandCoins size={16} /> Oddaj auto na czynsz</>
-              : key === 'Digit2' ? <><Vault size={16} /> Wrzuć do sejfu {zl(drop)}</>
-                : <><Phone size={16} /> {round ? 'Zawołaj właściciela' : 'Zadzwoń do właściciela: czynsz do 21:37'}</>} {hint}
-          </button>
-        </div>
+        <ActSlot>
+          <div className="money-actions">
+            <button type="button" onClick={(e) => { e.currentTarget.blur(); act(); }}>
+              {key === 'Digit3' ? <><HandCoins size={16} /> Oddaj auto na czynsz</>
+                : key === 'Digit2' ? <><Vault size={16} /> Wrzuć do sejfu {zl(drop)}</>
+                  : <><Phone size={16} /> {round ? 'Zawołaj właściciela' : 'Zadzwoń do właściciela: czynsz do 21:37'}</>} {hint}
+            </button>
+          </div>
+        </ActSlot>
       )}
       {board && <Board result={board} touch={touch} onClose={closeBoard} />}
     </>

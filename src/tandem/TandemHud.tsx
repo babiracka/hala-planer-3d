@@ -18,6 +18,7 @@ import { offerTandemKey, TANDEM_KEY } from './key';
 import { getRecord, noteResult } from './records';
 import { act, currentMatch, leaveMatch, mySeat, setTandem, startSolo, useTandem, type TandemView } from './tandemStore';
 import type { Fault, Score, TandemState } from './types';
+import { ActSlot } from '../components/ui/ActSlot';
 import './tandem.css';
 
 const FAULT: Record<Fault, string> = { spin: 'Obrót', off: 'Wyjazd poza tor', slow: 'Zatrzymanie', lost: 'Brak wyniku' };
@@ -107,11 +108,13 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, car, raceStor
       {menu && <Menu car={car} near={view.near} inRoom={view.me !== null} />}
       {error && <div className="ghost-message" role="alert">{error}</div>}
       {active && does === 'menu' && (
-        <button type="button" className="travel-hint tandem-hint" onClick={(e) => { blur(e); press('menu'); }}>
-          <i className="travel-icon"><Users size={15} /></i>
-          <span><strong>Drift w parze</strong>{getCourse(view.near!)?.name}, {getCourse(view.near!)?.where}</span>
-          {kbd}
-        </button>
+        <ActSlot>
+          <button type="button" className="travel-hint tandem-hint" onClick={(e) => { blur(e); press('menu'); }}>
+            <i className="travel-icon"><Users size={15} /></i>
+            <span><strong>Drift w parze</strong>{getCourse(view.near!)?.name}, {getCourse(view.near!)?.where}</span>
+            {kbd}
+          </button>
+        </ActSlot>
       )}
       {active && shown && seat >= 0 && <Live match={match} seat={seat} view={view} />}
       {active && shown && !(seat >= 0 && (match.phase === 'running' || match.phase === 'countdown')) && (

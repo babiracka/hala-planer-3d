@@ -28,3 +28,8 @@
   font-size: 14px;
   pointer-events: none;
 }
+/* The button of the trailer stands where the notice would */
+@media (pointer: fine) {
+  body:has(.trailer-hud):not(:has(.lap-hud, .zone-hud, .courier-run)) .viewport-wrap > .city-notice { top: 14px; }
+  body:has(.trailer-hud):has(.courier-run) .viewport-wrap > .city-notice { top: 122px; }
+}

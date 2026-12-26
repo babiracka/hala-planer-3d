@@ -16,6 +16,14 @@
 .rent-bar p:first-child { color: var(--text); font-size: 16px; }
 .rent-bar strong { margin-right: 6px; font-size: 20px; }
 .rent-bar .full { color: var(--good); }
+/* Up for the whole round: in the corner, and what usually stands there goes beside it */
+@media (pointer: fine) {
+  .rent-bar { top: 14px; left: 14px; box-sizing: border-box; width: 240px; }
+  .viewport-wrap:has(.rent-bar):not(:has(> .mp-panel)) > .f1-tower:not(.mobile), .viewport-wrap:has(.rent-bar) .horse-hud { left: 264px; }
+  /* The phone and the camera stand beside those cards */
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) .rent-bar { left: 392px; }
+  .viewport-wrap:has(> .mp-panel) .rent-bar { display: none; }
+}
 
 .rent-letter,
 .rent-board {

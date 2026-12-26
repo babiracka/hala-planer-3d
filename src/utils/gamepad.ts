@@ -256,7 +256,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
-    if (b === RIGHT && getChameleonKey()) return getChameleonKey();
+    if (b === RIGHT && !inPaintBay && getChameleonKey()) return getChameleonKey();
     if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && isBarnNear()) return 'Digit7';
@@ -302,6 +302,7 @@ function keyFor(b: number, c: PadContext): string | null {
       return null;
     case X: return c.sitting ? 'KeyK' : getRescueView().offer || getTheftView().offer || getTheftView().canCut ? 'KeyX' : null;
     case LB: return 'KeyG';
+    case RB: return 'KeyE';
     case L3: pad.run = true; return null;
     case UP: return 'KeyB';
     case LEFT: return 'Digit7'; // clues of the barns

@@ -32,7 +32,7 @@
 .dealer-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; }
 .dealer-panel small { opacity: 0.8; font-size: 13px; font-weight: 500; }
 .dealer-gauge { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
-.dealer-panel .dealer-gauge button { flex-wrap: wrap; gap: 2px 6px; padding: 4px 6px; background: var(--raised); font-size: 14px; }
+.dealer-panel .dealer-gauge button { flex-wrap: wrap; gap: 2px 6px; padding: 4px 6px; background: var(--raised); color: var(--text); font-size: 14px; }
 .dealer-panel .dealer-gauge button:disabled { background: var(--raised); }
 .dealer-gauge span { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; min-height: 44px; border-radius: var(--r-m); font-size: 14px; }
 .dealer-gauge .good { background: var(--good-fill); color: #fff; }

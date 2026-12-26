@@ -15,13 +15,14 @@ import { SURFACE_PARAMS } from '../../utils/surfaces';
 import { resumeAudio } from '../../utils/audioContext';
 import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { useIsMobile } from '../../utils/mobileControls';
-import { isUiModalOpen } from '../../utils/uiModal';
+import { isTyping, isUiModalOpen } from '../../utils/uiModal';
 import { useCarAudio, useCarAudioKey } from './carAudio';
 import { ControlsHelp } from './ControlsHelp';
 import { GearBadge, GearboxToggle, RealDrivingToggle } from './GearboxControls';
-import { INTERACT, useInteract, useInteractTaken } from '../../utils/interact';
+import { INTERACT, useInteract } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
 import { CruiseTag } from './CruiseControls';
+import { useScooting } from '../../kukirin/scooting';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
@@ -106,23 +107,23 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   useEffect(() => {
     if (!sittingSofa || !onEatKebab) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'KeyK' && !e.repeat) {
-        onEatKebab();
-      }
+      if (e.code !== 'KeyK' || e.repeat || isUiModalOpen() || isTyping(e.target)) return;
+      onEatKebab();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sittingSofa, onEatKebab]);
 
   const liftAim = useLiftAim();
+  const scooting = useScooting();
   const padHints = usePadHints();
   const theft = useSyncExternalStore(subscribeTheft, getTheftView);
-  const taken = useInteractTaken();
-  // Getting out and standing up, and what E falls back to on foot
-  const outKey = padHints ? 'Y' : 'F';
-  const useKey = padHints ? 'Y' : taken ? 'F' : 'E';
+  // Car doors, getting in and out, standing up
+  const doorKey = padHints ? 'Y' : 'F';
   useInteract('wheel', INTERACT.seat, ridingCar && wheelFree ? onTakeWheel : null);
   useInteract('kebab', INTERACT.seat, sittingSofa && onEatKebab ? onEatKebab : null);
+  const sofaId = !scooting && !liftAim && !nearbyCar && !drivingCar && !ridingCar && !sittingSofa ? nearbySofa?.id : undefined;
+  const eSits = useInteract('sofa', INTERACT.sofa, sofaId ? () => onSitSofa(sofaId) : null);
 
   const isMobile = useIsMobile();
   const audio = useCarAudio();
@@ -170,7 +171,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
   );
   const exitButton = (text: string, onExit: () => void) => (
     <button type="button" className="btn-secondary" onClick={once(onExit)}>
-      {text} <kbd>{outKey}</kbd>
+      {text} <kbd>{doorKey}</kbd>
     </button>
   );
   const t = drivingTelemetry;
@@ -274,20 +275,20 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
             {/* The lift button under the crosshair goes before a car or sofa nearby, like the E key */}
             {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
-            {!liftAim && nearbyCar && !theft.game && (
+            {!liftAim && nearbyCar && !theft.game && !scooting && (
               <div className="prompt">
                 <strong>{nearbyCar.label}</strong>
                 {nearbyFreeSeats !== null ? (
                   nearbyFreeSeats > 0 ? (
-                    <button type="button" onClick={once(() => onRideCar(nearbyCar.id))}>Wsiądź jako pasażer <kbd>{useKey}</kbd></button>
+                    <button type="button" onClick={once(() => onRideCar(nearbyCar.id))}>Wsiądź jako pasażer <kbd>{doorKey}</kbd></button>
                   ) : (
                     <span>Brak wolnych miejsc</span>
                   )
                 ) : !isNearbyDoorOpen ? (
-                  <button type="button" onClick={once(() => onOpenDoor(nearbyCar.id))}>Otwórz drzwi <kbd>{useKey}</kbd></button>
+                  <button type="button" onClick={once(() => onOpenDoor(nearbyCar.id))}>Otwórz drzwi <kbd>{doorKey}</kbd></button>
                 ) : (
                   <>
-                    <button type="button" onClick={once(() => onEnterCar(nearbyCar.id))}>Wsiądź <kbd>{useKey}</kbd></button>
+                    <button type="button" onClick={once(() => onEnterCar(nearbyCar.id))}>Wsiądź <kbd>{doorKey}</kbd></button>
                     <button type="button" onClick={once(() => onCloseDoor(nearbyCar.id))}>Zamknij drzwi</button>
                   </>
                 )}
@@ -297,10 +298,10 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
               </div>
             )}
 
-            {!liftAim && !nearbyCar && nearbySofa && (
+            {!liftAim && !nearbyCar && nearbySofa && !scooting && (
               <div className="prompt">
                 <strong>{nearbySofa.label}</strong>
-                <button type="button" onClick={once(() => onSitSofa(nearbySofa.id))}>Usiądź <kbd>{useKey}</kbd></button>
+                <button type="button" onClick={once(() => onSitSofa(nearbySofa.id))}>Usiądź <kbd>{eSits && !padHints ? 'E' : doorKey}</kbd></button>
               </div>
             )}
 

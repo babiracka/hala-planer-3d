@@ -15,7 +15,8 @@
 .event-auto { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; font-size: 14px; cursor: pointer; }
 
 /* A card may ask while a meet called by hand is on */
-.meet-hud ~ .event-hud, .mp-panel ~ .meet-hud ~ .event-hud { left: 318px; }
+.meet-hud ~ .event-hud { left: 392px; }
+.mp-panel ~ .meet-hud ~ .event-hud { left: 696px; }
 
 @media (pointer: coarse) {
   .viewport-wrap:has(.event-hud) .meet-hud:not(.event-hud) { display: none; }

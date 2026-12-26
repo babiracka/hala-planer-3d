@@ -2,6 +2,7 @@
   position: absolute;
   left: max(14px, env(safe-area-inset-left));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   width: min(308px, calc(100vw - 32px));
   padding: 10px;
@@ -21,10 +22,16 @@
   max-height: 60%;
 }
 .viewport-wrap:has(.race-hud) > .f1-tower { display: none; }
+/* The card, or the police under the table, reaches down to it */
+.viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-bar, .police-card, .exam-card) .barn-note { display: none; }
 .race-map {
   z-index: 1;
   top: max(66px, calc(env(safe-area-inset-top) + 52px));
   max-height: calc(100% - 88px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+}
+/* The credit has to stay readable: beside the card, which reaches down to it in a low window */
+@media (min-width: 1121px) and (min-height: 601px) {
+  .world-map:has(.race-map) .world-map-legend { left: 336px; }
 }
 .world-map:has(.race-map) .world-map-places {
   flex-wrap: nowrap;
@@ -39,6 +46,8 @@
   align-items: center;
   min-width: 0;
 }
+.race-row.race-modes { gap: 4px; }
+.race-card .race-modes button { padding-inline: 6px; white-space: nowrap; }
 .race-row > svg, .race-row > b { color: var(--accent); flex: none; }
 .race-name {
   overflow: hidden;
@@ -64,6 +73,8 @@
   border-radius: var(--r-s);
   cursor: pointer;
 }
+.race-card select { min-width: 0; text-overflow: ellipsis; }
+.race-card select:only-child { flex: 1; }
 .race-card input { min-width: 0; flex: 1; cursor: text; user-select: text; }
 .race-card button:disabled { opacity: .48; cursor: default; }
 .race-card button:hover:enabled { filter: brightness(1.2); }
@@ -74,6 +85,8 @@
 .race-library > :not(summary) { margin-top: 5px; width: 100%; }
 .race-actions { flex-wrap: wrap; }
 .race-actions:empty { display: none; }
+/* A long result scrolls, what comes next stays in sight */
+.race-hud > .race-actions:not(:empty) { position: sticky; bottom: -10px; margin: 0 -10px -10px; padding: 8px 10px 10px; background: var(--panel-solid); }
 .race-ranking { max-height: min(22vh, 174px); overflow: auto; }
 .race-ranking li { padding: 4px; background: var(--raised); }
 .race-ranking li:nth-child(even) { background: var(--track); }
@@ -83,15 +96,43 @@
 @media (max-height: 600px), (max-width: 740px) {
   .race-card { gap: 5px; padding: 7px; left: max(8px, env(safe-area-inset-left)); }
   .race-map { width: min(286px, calc(100vw - 86px)); }
-  .world-map:has(.race-map) .world-map-legend { display: none; }
+  .race-row:has(> [aria-pressed]) { flex-wrap: wrap; }
+  .race-card button[aria-pressed] { white-space: nowrap; }
   .race-hud { top: 8px; width: min(262px, calc(100vw - 16px)); max-height: 48%; }
   .mobile-driving .race-hud { top: calc(62px + env(safe-area-inset-top)); }
   .race-hud .race-ranking { max-height: 80px; }
   .race-card input { font-size: 16px; }
 }
 @media (max-width: 600px) {
-  .race-map { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); max-height: 46%; }
+  /* Above the credit of the map */
+  .race-map { top: auto; bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); max-height: 46%; }
   .world-map:has(.race-map) .world-map-zoom { top: 31%; }
   .mobile-driving .race-hud { width: calc(100vw - 155px); }
   .race-hud .race-guide { flex-wrap: wrap; }
+}
+
+/* The card of a race, a round, a meet or an event on a phone: under the health and the fuel, or beside them on a phone held
+   sideways. What it would cover moves: the buttons of the left edge go beside it, what can be done here below it */
+@media (pointer: coarse) {
+  .viewport-wrap > .race-hud.race-hud.race-hud {
+    top: max(10px, env(safe-area-inset-top));
+    left: calc(max(10px, env(safe-area-inset-left)) + 236px);
+    z-index: 67;
+    width: 236px;
+    max-height: 60%;
+  }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 160px); }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .viewport-wrap > .race-hud.race-hud.race-hud { top: 190px; left: 10px; max-height: 40%; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .act-stack.act-stack { top: calc(env(safe-area-inset-top, 0px) + 430px); }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) > .phone-pocket { top: 240px; left: 254px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud)) :is(.phone-toast, .photo-enter, .barn-note) { display: none; }
+}
+/* On a computer they stand beside the card: it may reach down to them */
+@media (pointer: fine) {
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) > .phone-pocket { top: 14px; left: 336px; }
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) > .photo-enter { top: 68px; left: 336px; }
+  /* It would lie on the bar in the middle; the number on the phone stays */
+  .viewport-wrap:has(> :is(.race-hud, .meet-hud, .ghost-card), .police-card, .exam-card) .phone-toast { display: none; }
 }

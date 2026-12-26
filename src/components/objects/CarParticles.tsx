@@ -362,7 +362,7 @@ export const CarParticles: React.FC<CarParticlesProps> = React.memo(
 
       const fx = fxRef.current;
       const ownKind = drivingCarId ? cars.get(drivingCarId)?.kind : undefined;
-      if (fx.active && drivingCarId && ownKind) {
+      if (fx.active && !fx.airborne && drivingCarId && ownKind) {
         step(drivingCarId, true, fx.carX, fx.carZ, fx.rotY, fx.carWidth, fx.carLength, CATALOG[ownKind].height, fx.vx, fx.vz, fx.rearWheelSlip);
       }
       remoteCarStatesRef?.current.forEach((rc, id) => {

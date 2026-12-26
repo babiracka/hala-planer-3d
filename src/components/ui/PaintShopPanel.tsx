@@ -12,6 +12,7 @@ import { patchTuning } from '../../utils/carTuning';
 import { usePadHints } from '../../utils/gamepad';
 import { PAINT_FINISHES, PaintFinish } from '../../utils/paintFinish';
 import { useManualGearbox } from '../../utils/gearboxSettings';
+import { getPoliceView } from '../../police/policeStore';
 import { isUiModalOpen } from '../../utils/uiModal';
 import { colorName, sameColor, useWanted } from '../../police/memory';
 import './PaintShopPanel.css';
@@ -79,6 +80,8 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isUiModalOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      // The answers to the police are digits too
+      if (getPoliceView().talk) return;
       if (e.code === 'KeyI') {
         e.preventDefault();
         tryOn(current, ((finish + 1) % PAINT_FINISHES.length) as PaintFinish);
@@ -97,10 +100,12 @@ export const PaintShopPanel: React.FC<Props> = ({ car, isMobile, onUpdateObject 
       }
       if (idx < 0) return;
       e.preventDefault();
+      // Elsewhere the digits give back a test car, move furniture or join a tandem
+      if (e.code.startsWith('Digit')) e.stopImmediatePropagation();
       tryOn(PAINT_COLORS[idx].hex, finish);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, current, finish, tryOn, confirm]);
 
   // A focused colour input counts as typing and would block the driving keys

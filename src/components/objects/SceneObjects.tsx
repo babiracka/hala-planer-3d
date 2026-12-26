@@ -49,6 +49,8 @@ interface SceneObjectsProps {
   turnStraightDist: number;
   openDoorCarIds: Record<string, boolean>;
   drivingCarId: string | null;
+  /** The car we sit in as a passenger */
+  ridingCarId: string | null;
   carOccupants?: Record<string, { nickname: string; isLocal: boolean }>;
   /** Nicks of the other players riding in a car, by car */
   carPassengers?: Record<string, string>;
@@ -67,6 +69,7 @@ const SingleSceneObject: React.FC<{
   showOpenDoors: boolean;
   driverDoorOpen: boolean;
   isDrivingThisCar: boolean;
+  isRidingThisCar: boolean;
   occupant?: { nickname: string; isLocal: boolean };
   /** Nicks of the other players riding along */
   passengers?: string;
@@ -89,6 +92,7 @@ const SingleSceneObject: React.FC<{
   showOpenDoors,
   driverDoorOpen,
   isDrivingThisCar,
+  isRidingThisCar,
   occupant,
   passengers,
   showLabels,
@@ -292,8 +296,8 @@ const SingleSceneObject: React.FC<{
           />
         )}
 
-        {/* Multiplayer nickname badge above an occupied car (3D, 2D and walkthrough); whoever drives it does not see it */}
-        {!isDrivingThisCar && (occupant || passengers) && (
+        {/* Multiplayer nickname badge above an occupied car (3D, 2D and walkthrough); whoever sits in it does not see it */}
+        {!isDrivingThisCar && !isRidingThisCar && (occupant || passengers) && (
           <SpriteLabel
             position={[0, labelY + 0.36, 0]}
             text={occupant ? occupant.nickname : passengers!}
@@ -417,6 +421,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   turnStraightDist,
   openDoorCarIds,
   drivingCarId,
+  ridingCarId,
   carOccupants,
   carPassengers,
   onWalkthroughCarClick,
@@ -459,6 +464,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             showOpenDoors={showOpenDoors}
             driverDoorOpen={Boolean(openDoorCarIds[obj.id])}
             isDrivingThisCar={drivingCarId === obj.id}
+            isRidingThisCar={ridingCarId === obj.id}
             occupant={carOccupants?.[obj.id]}
             passengers={carPassengers?.[obj.id]}
             showLabels={showLabels}

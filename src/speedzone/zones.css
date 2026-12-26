@@ -24,6 +24,13 @@
 .zone-bar b { display: block; height: 100%; background: var(--accent); }
 /* On the way to Poznań the bar with the way home is up there */
 body:has(.track-timer-overlay) .zone-hud { top: 52px; }
+/* The button of the trailer would cover the result, or the points of a drift. K still works */
+@media (pointer: fine) {
+  body:has(.trailer-hud):not(:has(.lap-hud, .region-home)) .zone-hud { top: 14px; }
+  body:has(.zone-hud:not(.horse-hud), .track-timer-prompt, .drift-live) .track-timer-overlay.trailer-hud { display: none; }
+  /* They have the same place, and come back with the end of the zone */
+  .viewport-wrap:has(.zone-hud:not(.horse-hud)) :is(.drift-live, .courier-run) { display: none; }
+}
 /* City messages move below it */
 .viewport-wrap:has(.zone-hud) .city-notice { top: 210px; }
 
@@ -31,7 +38,11 @@ body:has(.track-timer-overlay) .zone-hud { top: 52px; }
 .zone-stars svg { fill: var(--muted); stroke: none; }
 .zone-stars svg.on { fill: var(--accent); }
 
-.zone-card { width: 340px; }
+/* Between the buttons at the top of the map and the GPS bar: only the list gets shorter */
+.zone-card { display: flex; flex-direction: column; width: 340px; max-height: calc(100dvh - 140px); }
+.zone-card > * { flex: none; }
+.zone-card > .zone-list { flex: 0 1 auto; min-height: 44px; }
+@media (max-height: 520px) { .zone-card { width: 440px; } }
 .zone-total { color: var(--accent); font-size: 14px; font-weight: 700; }
 .zone-facts { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; color: var(--muted); font-size: 14px; }
 .zone-list { max-height: min(420px, 50vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }

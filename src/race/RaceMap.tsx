@@ -162,7 +162,7 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
         <span className="race-name">{!rally && <>{points.length} pkt{length ? ' · ' + metres(length * laps) : ''}</>}</span>
         <button aria-label="Zwiń edytor trasy" onClick={() => setEditing(false)}><ChevronUp size={16} /></button>
       </div>
-      <div className="race-row">
+      <div className="race-row race-modes">
         {(Object.keys(modeNames) as RaceRoute['mode'][]).map((m) =>
           <button key={m} aria-pressed={mode === m} disabled={m === 'drag' && !rally && points.length > 2}
             onClick={() => m !== mode && setDraft({ ...((isRally({ mode: m }) || rally) ? empty : draft), mode: m, laps: m === 'circuit' ? 3 : 1 })}>{modeNames[m]}</button>)}

@@ -26,6 +26,8 @@
 .rescue-game.driver {
   bottom: 215px;
 }
+/* Somebody is pushing already, and the panel lies over the hint about the rope */
+.viewport-wrap:has(.rescue-game) .road-acts p { display: none; }
 
 .rescue-game {
   transition: border-color 0.15s, box-shadow 0.15s;
