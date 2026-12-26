@@ -17,7 +17,7 @@ import type { MapSources } from '../utils/mapMarkers';
 import { localPlayerPose } from '../utils/playerPresence';
 import { POZNAN_RETURN_SPOTS } from '../utils/poznanTravel';
 import { isUiModalOpen } from '../utils/uiModal';
-import { notice, startedDrive } from './inspection';
+import { droveFar, notice, startedDrive } from './inspection';
 import { isOnLot, isTaken, lotGoal, noteLayout, slotAt, slotPlace } from './lot';
 import { currentOffers, offerName, type Offer } from './offers';
 import { OfferPanel } from './OfferPanel';
@@ -162,7 +162,10 @@ export const DealerHud: React.FC<Props> = (props) => {
         if (notice(test.offer, FAULT.stolen)) say('Otworzył się schowek: papiery są na inne auto!');
         else if (notice(test.offer, FAULT.papers)) say('Otworzył się schowek: przegląd stracił ważność');
       }
-      if (r.metres > EXHAUST && notice(test.offer, FAULT.noCat)) say('Coś tu za głośno ryczy: nie ma katalizatora');
+      if (r.metres > EXHAUST) {
+        droveFar(test.offer);
+        if (notice(test.offer, FAULT.noCat)) say('Coś tu za głośno ryczy: nie ma katalizatora');
+      }
       const left = Math.ceil((r.until - performance.now()) / 1000);
       if (left <= 0) finish(test, true);
       else if (left !== test.left) setTest({ ...test, left });

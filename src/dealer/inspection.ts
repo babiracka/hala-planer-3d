@@ -19,8 +19,10 @@ export interface Look {
   gauge: Readonly<Record<number, number>>;
   under: boolean;
   drove: boolean;
+  /** Far enough at the wheel for everything to come out */
+  far: boolean;
 }
-const FRESH: Look = { left: MINUTES, found: 0, argued: 0, gauge: {}, under: false, drove: false };
+const FRESH: Look = { left: MINUTES, found: 0, argued: 0, gauge: {}, under: false, drove: false, far: false };
 
 /** By offer: nobody gets more time by walking away and coming back */
 const looks = new Map<string, Look>();
@@ -55,6 +57,7 @@ export function lookUnder(o: Offer): void {
 }
 export const canDrive = (look: Look): boolean => !look.drove && look.left >= COST.drive;
 export const startedDrive = (o: Offer): void => change(o, { left: lookAt(o).left - COST.drive, drove: true });
+export const droveFar = (o: Offer): void => { if (!lookAt(o).far) change(o, { far: true }); };
 /** Noticed at the wheel. True when it was not known yet */
 export function notice(o: Offer, bits: number): boolean {
   const { found } = lookAt(o);

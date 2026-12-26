@@ -58,7 +58,7 @@ export const OfferPanel: React.FC<Props> = ({ offer, onClose, onTest, onBuy }) =
             <button type="button" disabled={!canDrive(look)} onClick={onTest}><Car size={15} /> Jazda próbna <small>{COST.drive} min</small></button>
           </div>
           {look.under && !(look.found & (FAULT.oil | FAULT.noCat)) && <p>Pod spodem sucho, katalizator na miejscu.</p>}
-          {look.drove && !(look.found & (FAULT.papers | FAULT.stolen)) && <p>Na jeździe próbnej nic podejrzanego.</p>}
+          {look.drove && !(look.found & (FAULT.papers | FAULT.stolen | FAULT.noCat)) && <p>{look.far ? 'Na jeździe próbnej nic podejrzanego.' : 'Za krótka jazda próbna, żeby coś wyszło.'}</p>}
           {seen.length > 0 && <ul className="dealer-faults">{seen.map((bit) => <li key={bit}>{SEEN[bit]}</li>)}</ul>}
         </article>
         <article>
