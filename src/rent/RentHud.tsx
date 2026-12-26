@@ -102,7 +102,7 @@ export const RentHud: React.FC<Props> = (props) => {
       {round && month && (
         <div className="rent-bar" aria-label="Czynsz">
           <p><strong>{clock(round.endsAt - now)}</strong> <span className={ready ? 'full' : ''}>{zl(total)} z {zl(round.rent)}</span></p>
-          {month.hook && <p>{month.hook}</p>}
+          {month.hook && !ready && <p>{month.hook}</p>}
           {money && <p>Zarobek do wrzucenia: {zl(drop)}</p>}
           {ready && <p className="full">Czynsz jest. Właściciela zawołasz przy zegarze w hali.</p>}
         </div>

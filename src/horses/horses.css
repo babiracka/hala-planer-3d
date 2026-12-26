@@ -25,6 +25,7 @@
 /* Up all the time near the course: beside the wallet and the action buttons, not under them */
 @media (pointer: fine) {
   .horse-hud { left: 14px; transform: none; }
+  .viewport-wrap:has(.horse-hud) > .f1-tower { display: none; }
 }
 @media (pointer: coarse) {
   .viewport-wrap:has(.horse-hud) .money-actions { top: 216px; }
