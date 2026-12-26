@@ -80,6 +80,12 @@
 .police-talk { position: absolute; top: 30%; left: 50%; display: grid; gap: 8px; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); padding: 14px 16px; border-radius: var(--r-l); background: var(--panel); color: var(--text); font-size: 15px; pointer-events: auto; transform: translateX(-50%); }
 /* The map would cover the answers */
 .viewport-wrap:has(.police-talk) .minimap { display: none; }
+/* Its keys are the officer's now, and the buttons would cover what he says */
+.viewport-wrap:has(.police-talk) :is(.act-stack, .trailer-hud) { display: none; }
+/* A long ticket on a laptop reaches down to the chat; J still opens it */
+@media (pointer: fine) and (max-height: 760px) {
+  .viewport-wrap:has(.police-card) .chat-open { visibility: hidden; }
+}
 .police-talk p { margin: 0; }
 .police-talk .police-meter b { animation: police-talk 15s linear forwards; }
 @keyframes police-talk { from { width: 100%; } to { width: 0; } }
