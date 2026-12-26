@@ -7,6 +7,7 @@ import { useRace, type RaceStore } from '../race/RaceStore';
 import { CATALOG, type SceneObject } from '../types';
 import { PAPERS, papersOf, subscribeCarDamage } from '../utils/carDamage';
 import { usePadHints } from '../utils/gamepad';
+import { INTERACT, useInteract } from '../utils/interact';
 import { isTyping, isUiModalOpen } from '../utils/uiModal';
 import { ageMemory, describe, noteColor, reasonOf, useWanted, useWatched } from './memory';
 import { answerPolice, setPoliceRacing } from './police';
@@ -71,6 +72,7 @@ export const PoliceHud: React.FC<Props> = ({ active, raceStore, localPeerId, dri
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [active, talk]);
+  useInteract('police', INTERACT.police, active && talk ? () => {} : null);
 
   if (!active) return null;
   const { card, ticket, stars } = view;

@@ -6,6 +6,8 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
  * Getting in and out is not an offer: car doors, seats and the scooter are always F, and only F.
  */
 export const INTERACT = {
+  /** Talking to the police: the rest is off the screen, and E does nothing */
+  police: 110,
   /** A question waiting for yes or no */
   question: 100,
   /** In the passenger's seat or on the sofa */
