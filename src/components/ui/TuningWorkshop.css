@@ -764,7 +764,7 @@
 /* A laptop with the bars of a browser: the options come before the readouts */
 @media (min-width: 721px) and (min-height: 521px) and (max-height: 760px) {
   .tw-root { top: 10px; bottom: 10px; }
-  .tw-header { min-height: 0; padding-block: 8px 10px; }
+  .tw-header { min-height: 64px; padding-block: 8px 10px; }
   .tw-price { top: 6px; }
   .tw-close { top: 12px; }
   .tw-stats { gap: 6px 12px; padding-block: 8px; }

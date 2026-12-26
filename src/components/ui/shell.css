@@ -868,6 +868,8 @@
   }
   .viewport-wrap:has(.dash) .road-state {
     bottom: calc(230px + var(--vitals-more, 0px));
+    /* Beside the phone and the camera, which it now reaches up to */
+    left: 68px;
   }
 }
 /* A phone held sideways: the wallet beside the minimap, the clue beside the phone */
