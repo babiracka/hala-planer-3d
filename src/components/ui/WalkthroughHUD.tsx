@@ -18,7 +18,7 @@ import { useIsMobile } from '../../utils/mobileControls';
 import { isUiModalOpen } from '../../utils/uiModal';
 import { useCarAudio, useCarAudioKey } from './carAudio';
 import { ControlsHelp } from './ControlsHelp';
-import { GearBadge, GearboxToggle } from './GearboxControls';
+import { GearBadge, GearboxToggle, RealDrivingToggle } from './GearboxControls';
 import { INTERACT, useInteract, useInteractTaken } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
 import { CruiseTag } from './CruiseControls';
@@ -232,6 +232,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 </div>
                 <div className="dash-buttons">
                   <GearboxToggle />
+                  <RealDrivingToggle car={drivingCar} />
                   {cameraButton('z fotela')}
                   <button type="button" onClick={once(onToggleGate)} title={gateOpen ? 'Zamknij bramę hali' : 'Otwórz bramę hali'} aria-label="Brama hali" aria-pressed={gateOpen}>
                     {gateOpen ? <DoorOpen size={18} /> : <DoorClosed size={18} />}

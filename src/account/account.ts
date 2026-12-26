@@ -16,7 +16,7 @@ const BEFORE_KEY = 'hala_sprzed_konta_v1';
 const OURS = /^(planer_hali_|smardzow_|hala-planer-)/;
 const OF_THIS_COMPUTER = new Set([
   NICK_KEY,
-  'planer_hali_graphics_v1', 'planer_hali_car_audio_v1', 'planer_hali_wheel_v1', 'planer_hali_gearbox_v1',
+  'planer_hali_graphics_v1', 'planer_hali_car_audio_v1', 'planer_hali_wheel_v1', 'planer_hali_gearbox_v1', 'planer_hali_real_driving_v1',
   'planer_hali_gps_voice_v1', 'planer_hali_rally_voice_v1',
 ]);
 

@@ -635,6 +635,8 @@ export interface DriveInput {
   traction: number;
   /** Engine braking multiplier */
   engineBrake: number;
+  /** Speed of the driven wheels at the limiter in this gear (m/s), for the realistic driving */
+  gearTop?: number;
   /** The engine gives nothing (out of fuel): no gas, no reverse */
   dead?: boolean;
 }
@@ -872,7 +874,7 @@ export function isPositionInsideHall(x: number, z: number): boolean {
   );
 }
 
-function clamp(v: number, min: number, max: number): number {
+export function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
@@ -929,7 +931,7 @@ const HIGH_SPEED_FROM = 17;
 /** Nose-into-the-wind stability gained towards very high speed (yaw rad/s^2 per rad of slip) */
 const HIGH_SPEED_ALIGN = 32;
 /** How fast a car that is over a speed limit (hall, reverse gear) is eased down to it (m/s^2) */
-const EASE_DECEL = 25;
+export const EASE_DECEL = 25;
 /** Extra pull along the nose while a tied rear axle slides, so a drift does not bog down (share) */
 const SLIDE_PULL = 0.15;
 /** Beyond this angle (rad) a power slide leans back instead of spinning round: keys have no half throttle */
@@ -953,7 +955,7 @@ const SLIDE_TOO_WIDE = 0.87;
 const SLIDE_ROUGH_LOSS = 0.8;
 const SLIDE_LOOSE_LOSS = 0.85;
 /** Pull in reverse gear (m/s^2) */
-const REVERSE_ACCEL = 4.2;
+export const REVERSE_ACCEL = 4.2;
 /** Both pedals down: how much of the engine's pull the brake pedal takes away once the car rolls */
 const BRAKE_CUTS_PULL = 0.85;
 /** Below this speed (m/s) the engine keeps its full pull against the brakes: burnout on the spot */
@@ -987,10 +989,10 @@ const BREAK_FRONT = 0.14;
 /** The rear only when it slides without wheelspin: spinning wheels have paid already, and power slides stay as they are */
 const BREAK_REAR = 0.1;
 /** Longest distance the car may move between two collision tests (m) */
-const MAX_STEP_DIST = 0.25;
+export const MAX_STEP_DIST = 0.25;
 
 /** Per-frame surface contact, aggregated per axle and per side (module scratch, zero allocation) */
-interface SurfaceContact {
+export interface SurfaceContact {
   frontLat: number;
   rearLat: number;
   frontLong: number;
@@ -1150,7 +1152,7 @@ const PAVED_ROUGHNESS = 0.55;
 const ROUGH_BRAKE_SHARE = 0.35;
 
 /** Low, stiff cars skip over bumps and lose contact, high and soft ones keep their wheels on the ground */
-function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
+export function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
   const rough = clamp((sc.roughness - SMOOTH_ROUGHNESS) / (RUTS_ROUGHNESS - SMOOTH_ROUGHNESS), 0, 1);
   if (rough === 0) return;
   const k = 1 - roughLoss * rough;
@@ -1178,10 +1180,10 @@ function applyRoadLoad(sc: SurfaceContact, load: number): void {
 }
 
 /** Drag and downforce lost right behind another car */
-const DRAFT_DRAG = 0.35;
-const DRAFT_DOWNFORCE = 0.3;
+export const DRAFT_DRAG = 0.35;
+export const DRAFT_DOWNFORCE = 0.3;
 /** Extra drag of a car that travels sideways: its flank is bigger than its nose and not shaped for it */
-const SIDE_DRAG = 0.9;
+export const SIDE_DRAG = 0.9;
 
 /** Cornering grip of an axle with 0, 1 or 2 flat tyres; the rear loses more, so the tail swings out easily */
 const FLAT_FRONT_LAT = [1, 0.62, 0.38];
@@ -1200,7 +1202,7 @@ const FLAT_FAST_DRAG = 0.25;
 const FLAT_FAST_MAX = 3;
 
 /** Punctured tyres: less grip on their axle, drag on their side, and only a slow way home */
-function applyFlatTires(sc: SurfaceContact, mask: number, speed: number): void {
+export function applyFlatTires(sc: SurfaceContact, mask: number, speed: number): void {
   sc.flatPull = 1;
   sc.flatSteer = 0;
   if (!mask) return;
@@ -1243,7 +1245,7 @@ function surfaceDrag(
   return (sc.leftRoll + sc.rightRoll) * 0.5 + (sc.leftRollDrag + sc.rightRollDrag) * 0.5 * absV;
 }
 
-function smoothstep(from: number, to: number, v: number): number {
+export function smoothstep(from: number, to: number, v: number): number {
   const t = clamp((v - from) / (to - from), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -1259,7 +1261,7 @@ function velSlip(vLat: number, vFwd: number): number {
 }
 
 /** Small random body shake on rough ground + raised-kerb roll lift & rumble kick. */
-function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, clearance?: number): void {
+export function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, clearance?: number): void {
   // A slammed car rolls less on a kerb, or its sills would go through the road
   const give = clearance === undefined ? 1 : clamp(clearance / 0.08, 0.25, 1);
   const ws = ds.wheelSurfaces;
@@ -1301,6 +1303,129 @@ function casterAngle(throttle: number, vFwd: number, velSlipAngle: number, maxSt
   return clamp(velSlipAngle * factor, -maxSteer * 0.78, maxSteer * 0.78);
 }
 
+/** What the car can run into */
+export interface DriveHooks {
+  /** Deepest contact of the car at a pose, with everything or with walls only */
+  findContact: (x: number, z: number, rotY: number, wallsOnly: boolean) => CarContact | null;
+  /** Places the middle of the car can never be in: inside a building, off the map */
+  isOutOfBounds: (x: number, z: number) => boolean;
+  /** Pushes the car out of round track barriers after every substep; returns true on contact */
+  resolveBarriers?: (ds: DriftCarState) => boolean;
+}
+
+/**
+ * Move the car for one substep at its new velocity, then settle what it touches. `power`: the engine pushes it
+ * forward (1), back (-1) or not at all. Returns the car hit this frame, to be passed to the next substep.
+ */
+export function moveAndCollide(
+  ds: DriftCarState,
+  vx: number,
+  vz: number,
+  omega: number,
+  power: number,
+  speed: number,
+  carSpec: CatalogItem,
+  subDt: number,
+  hooks: DriveHooks,
+  struck: string | null
+): string | null {
+  const fx = Math.sin(ds.rotY);
+  const fz = Math.cos(ds.rotY);
+  const lx = Math.cos(ds.rotY);
+  const lz = -Math.sin(ds.rotY);
+  const { x: fromX, z: fromZ } = ds;
+  const slip = power ? slipOff(ds, power, ds.steer, fx, fz, speed) : 0;
+  ds.rotY += (omega + slip * SLIP_OFF_RATE) * subDt;
+  // Sideways as seen from the end of the car that pushes
+  ds.x += (vx + lx * slip * power * SLIP_OFF_SHIFT) * subDt;
+  ds.z += (vz + lz * slip * power * SLIP_OFF_SHIFT) * subDt;
+  const held = { x: ds.pressX, z: ds.pressZ, side: ds.pressSide };
+  ds.pressX = ds.pressZ = ds.pressSide = 0;
+  ds.vx = vx;
+  ds.vz = vz;
+  ds.yawRate = omega;
+
+  // === 3. CONTACTS: slide along what was hit and bounce off it ===
+  for (let pass = 0; pass < CONTACT_PASSES; pass++) {
+    const contact = hooks.findContact(ds.x, ds.z, ds.rotY, pass >= CONTACT_PASSES - WALL_PASSES);
+    if (!contact) {
+      if (pass < CONTACT_PASSES - WALL_PASSES) break;
+      continue;
+    }
+    const givesWay = contact.share < 1;
+    resolveContact(ds, contact, carSpec.width, carSpec.length, givesWay && struck === contact.otherId);
+    if (givesWay) struck = contact.otherId;
+  }
+  if (hooks.isOutOfBounds(ds.x, ds.z)) turnBack(ds, fromX, fromZ, hooks.isOutOfBounds);
+
+  if (hooks.resolveBarriers?.(ds)) ds.colliding = true;
+  if (ds.pressX || ds.pressZ) ds.pressAge = 0;
+  else {
+    ds.pressAge += subDt;
+    ds.pressX = held.x;
+    ds.pressZ = held.z;
+    ds.pressSide = held.side;
+  }
+  return struck;
+}
+
+/** Car-frame velocity and slip angle after the last substep; returns the speed */
+export function settleTelemetry(ds: DriftCarState): number {
+  // Recompute final car-frame velocity & telemetry metrics
+  const fx = Math.sin(ds.rotY);
+  const fz = Math.cos(ds.rotY);
+  const lx = Math.cos(ds.rotY);
+  const lz = -Math.sin(ds.rotY);
+  ds.vFwd = ds.vx * fx + ds.vz * fz;
+  ds.vLat = ds.vx * lx + ds.vz * lz;
+
+  const finalSpeed = Math.hypot(ds.vx, ds.vz);
+  const slipRad =
+    finalSpeed > 1.0 && ds.vFwd > -0.2
+      ? Math.atan2(ds.vLat, Math.max(Math.abs(ds.vFwd), 0.35))
+      : 0;
+  ds.slipAngleRad = slipRad;
+  ds.slipAngleDeg = Math.abs(slipRad) * (180 / Math.PI);
+  return finalSpeed;
+}
+
+/** Is it a drift, and what is it worth? `lr`: rear axle to centre of gravity (m) */
+export function scoreDrift(ds: DriftCarState, finalSpeed: number, lr: number, dt: number): void {
+  // Active drift state & drift score accumulation
+  // The rear axle itself must slide: the nose also points off the path in a tight, slow, grippy corner
+  const rearSlide = Math.abs(ds.vLat - ds.yawRate * lr);
+  const activelySliding =
+    finalSpeed > 2.4 &&
+    ds.vFwd > 0.3 &&
+    ds.slipAngleDeg >= 11 &&
+    Math.abs(ds.vLat) > 0.75 &&
+    rearSlide > 0.21 * ds.vFwd;
+
+  if (activelySliding) {
+    ds.isDrifting = true;
+    ds.driftGraceTimer = 0.85; // Keep combo alive during S-curve transitions!
+    // Points scale with slip angle and speed
+    const angleMult = clamp(ds.slipAngleDeg / 25, 0.5, 2.4);
+    const speedMult = clamp(finalSpeed / 7.5, 0.5, 2.2);
+    ds.driftScore += Math.round(140 * angleMult * speedMult * dt);
+    if (ds.driftScore > ds.bestDriftScore) {
+      ds.bestDriftScore = ds.driftScore;
+    }
+  } else {
+    ds.isDrifting = false;
+    if (ds.colliding) {
+      // Hitting a wall ends the current combo
+      ds.driftGraceTimer = 0;
+      ds.driftScore = 0;
+    } else if (ds.driftGraceTimer > 0) {
+      ds.driftGraceTimer = Math.max(0, ds.driftGraceTimer - dt);
+      if (ds.driftGraceTimer === 0) {
+        ds.driftScore = 0;
+      }
+    }
+  }
+}
+
 /**
  * Step 2D slip-angle drift physics with 4 substeps per frame (more at high speed) for rock-solid stability.
  * Seamlessly blends crisp Ackermann parking kinematics at low speed with realistic
@@ -1313,12 +1438,7 @@ export function stepDriftPhysics(
   carSpec: CatalogItem,
   driftSpec: CarDriftSpec,
   dt: number,
-  /** Deepest contact of the car at a pose, with everything or with walls only */
-  findContact: (x: number, z: number, rotY: number, wallsOnly: boolean) => CarContact | null,
-  /** Places the middle of the car can never be in: inside a building, off the map */
-  isOutOfBounds: (x: number, z: number) => boolean,
-  /** Pushes the car out of round track barriers after every substep; returns true on contact */
-  resolveBarriers?: (ds: DriftCarState) => boolean
+  hooks: DriveHooks
 ): void {
   const drive = input.drive ?? DIRECT_DRIVE;
   if (drive.dead) input = { ...input, throttle: 0, clutchKick: 0 };
@@ -1764,96 +1884,18 @@ export function stepDriftPhysics(
     nextVx *= air;
     nextVz *= air;
 
-    const { x: fromX, z: fromZ } = ds;
     const backing = !isBraking && vFwd <= 0.25 && (drive.manual ? drive.gear === -1 && input.throttle > 0 : !drive.dead && !throttle && input.brakeRev > 0);
     const power = input.handbrake || input.brakeRev * input.throttle > 0 ? 0 : pull > 0 ? 1 : backing ? -1 : 0;
-    const slip = power ? slipOff(ds, power, ds.steer, fx, fz, speedMag) : 0;
-    ds.rotY += (omega + slip * SLIP_OFF_RATE) * subDt;
-    // Sideways as seen from the end of the car that pushes
-    ds.x += (nextVx + lx * slip * power * SLIP_OFF_SHIFT) * subDt;
-    ds.z += (nextVz + lz * slip * power * SLIP_OFF_SHIFT) * subDt;
-    const held = { x: ds.pressX, z: ds.pressZ, side: ds.pressSide };
-    ds.pressX = ds.pressZ = ds.pressSide = 0;
-    ds.vx = nextVx;
-    ds.vz = nextVz;
-    ds.yawRate = omega;
-
-    // === 3. CONTACTS: slide along what was hit and bounce off it ===
-    for (let pass = 0; pass < CONTACT_PASSES; pass++) {
-      const contact = findContact(ds.x, ds.z, ds.rotY, pass >= CONTACT_PASSES - WALL_PASSES);
-      if (!contact) {
-        if (pass < CONTACT_PASSES - WALL_PASSES) break;
-        continue;
-      }
-      const givesWay = contact.share < 1;
-      resolveContact(ds, contact, carSpec.width, carSpec.length, givesWay && struck === contact.otherId);
-      if (givesWay) struck = contact.otherId;
-    }
-    if (isOutOfBounds(ds.x, ds.z)) turnBack(ds, fromX, fromZ, isOutOfBounds);
-
-    if (resolveBarriers?.(ds)) ds.colliding = true;
-    if (ds.pressX || ds.pressZ) ds.pressAge = 0;
-    else {
-      ds.pressAge += subDt;
-      ds.pressX = held.x;
-      ds.pressZ = held.z;
-      ds.pressSide = held.side;
-    }
+    struck = moveAndCollide(ds, nextVx, nextVz, omega, power, speedMag, carSpec, subDt, hooks, struck);
   }
 
-  // Recompute final car-frame velocity & telemetry metrics
-  const fx = Math.sin(ds.rotY);
-  const fz = Math.cos(ds.rotY);
-  const lx = Math.cos(ds.rotY);
-  const lz = -Math.sin(ds.rotY);
-  ds.vFwd = ds.vx * fx + ds.vz * fz;
-  ds.vLat = ds.vx * lx + ds.vz * lz;
-
-  const finalSpeed = Math.hypot(ds.vx, ds.vz);
-  const slipRad =
-    finalSpeed > 1.0 && ds.vFwd > -0.2
-      ? Math.atan2(ds.vLat, Math.max(Math.abs(ds.vFwd), 0.35))
-      : 0;
-  ds.slipAngleRad = slipRad;
-  ds.slipAngleDeg = Math.abs(slipRad) * (180 / Math.PI);
+  const finalSpeed = settleTelemetry(ds);
 
   // Per-wheel slip (0..1) for tire smoke, skid marks & sound
   const braking = ds.vFwd > 0.25 ? input.brakeRev : 0;
   updateWheelSlip(ds, driftSpec, input.handbrake > 0, braking, finalSpeed, wheelbase, halfTrack);
 
-  // Active drift state & drift score accumulation
-  // The rear axle itself must slide: the nose also points off the path in a tight, slow, grippy corner
-  const rearSlide = Math.abs(ds.vLat - ds.yawRate * lr);
-  const activelySliding =
-    finalSpeed > 2.4 &&
-    ds.vFwd > 0.3 &&
-    ds.slipAngleDeg >= 11 &&
-    Math.abs(ds.vLat) > 0.75 &&
-    rearSlide > 0.21 * ds.vFwd;
-
-  if (activelySliding) {
-    ds.isDrifting = true;
-    ds.driftGraceTimer = 0.85; // Keep combo alive during S-curve transitions!
-    // Points scale with slip angle and speed
-    const angleMult = clamp(ds.slipAngleDeg / 25, 0.5, 2.4);
-    const speedMult = clamp(finalSpeed / 7.5, 0.5, 2.2);
-    ds.driftScore += Math.round(140 * angleMult * speedMult * dt);
-    if (ds.driftScore > ds.bestDriftScore) {
-      ds.bestDriftScore = ds.driftScore;
-    }
-  } else {
-    ds.isDrifting = false;
-    if (ds.colliding) {
-      // Hitting a wall ends the current combo
-      ds.driftGraceTimer = 0;
-      ds.driftScore = 0;
-    } else if (ds.driftGraceTimer > 0) {
-      ds.driftGraceTimer = Math.max(0, ds.driftGraceTimer - dt);
-      if (ds.driftGraceTimer === 0) {
-        ds.driftScore = 0;
-      }
-    }
-  }
+  scoreDrift(ds, finalSpeed, lr, dt);
 
   // Rough ground (paving, grass ruts) rattles the body: a small disturbance of the sprung
   // state, which stepCarSuspension then lets the springs absorb

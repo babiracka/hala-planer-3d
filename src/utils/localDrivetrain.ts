@@ -17,6 +17,8 @@ import { bindBreakdown, isBrokenDown, releaseBreakdown, stepBreakdown } from '..
 import { releaseRope } from '../breakdown/rope';
 import { getPaintBayCarId } from './paintContainer';
 import { countLocalPops, flushPops } from './exhaustPops';
+import { realWheelSpeed } from './realDrive';
+import { isRealDriving } from './realDriveSettings';
 import { rig } from './trailer';
 import { clearShiftRequests, isManualGearbox, takeShiftRequest } from './gearboxSettings';
 
@@ -115,6 +117,7 @@ export function stepLocalDrivetrain(
   // Front tyres also slide when the car pushes wide: only power wheelspin raises the revs
   const front = Math.max(ds.wheelSpin[0], ds.wheelSpin[1]);
   input.vFwd = ds.vFwd;
+  input.wheelV = isRealDriving(car.kind) ? realWheelSpeed(ds, car.kind) : undefined;
   input.throttle = throttle;
   input.brake = brake;
   input.driveSlip =
@@ -156,6 +159,7 @@ export function stepLocalDrivetrain(
   localDrive.manual = manual;
   localDrive.gear = st.gear;
   localDrive.force = st.driveForce;
+  localDrive.gearTop = st.gear > 0 ? (st.gearSpeeds[st.gear - 1] * spec.limiterRpm) / spec.redlineRpm : undefined;
   localDrive.traction = st.traction;
   localDrive.engineBrake = st.engineBrake;
   localDrive.dead = missing || drivenApart.wheel || (!broken && st.mode === 'off');
