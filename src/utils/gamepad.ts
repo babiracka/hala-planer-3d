@@ -256,7 +256,7 @@ function keyFor(b: number, c: PadContext): string | null {
     const bogdan = getBogdanShuttleSnapshot().phase;
     const asked = bogdan === 'prompt' || getTrackTimerSnapshot().phase === 'prompt';
     const inPaintBay = getPaintBayCarId() === c.drivingCarId;
-    if (b === RIGHT && getChameleonKey()) return getChameleonKey();
+    if (b === RIGHT && !inPaintBay && getChameleonKey()) return getChameleonKey();
     if (b === RIGHT && !asked && !inPaintBay && getTandemKey()) return getTandemKey();
     if (b === RIGHT && !asked && !inPaintBay && getMovingView().action?.near) return 'Digit5';
     if (b === RIGHT && !asked && !inPaintBay && isBarnNear()) return 'Digit7';
