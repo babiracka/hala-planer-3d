@@ -28,3 +28,7 @@
   font-size: 14px;
   pointer-events: none;
 }
+/* The button of the trailer stands where the notice would */
+@media (pointer: fine) {
+  body:has(.trailer-hud):not(:has(.lap-hud)) .viewport-wrap > .city-notice { top: 14px; }
+}

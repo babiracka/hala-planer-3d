@@ -99,6 +99,10 @@
   .moving-job { padding: 5px 6px 5px 12px; font-size: 13px; }
   .moving-quit { width: 40px; height: 40px; }
 }
+/* What sets off stays in sight under a long list */
+@media (min-height: 521px) {
+  .moving-pack footer { position: sticky; bottom: -16px; margin-inline: -16px; padding: 8px 16px 12px; background: var(--panel-solid); }
+}
 @media (max-height: 520px) {
   .moving-pack footer { position: sticky; bottom: -10px; margin-inline: -14px; padding: 6px 14px 10px; background: var(--panel-solid); }
   .moving-pack { width: min(620px, calc(100vw - 24px)); padding: 10px 14px; }
