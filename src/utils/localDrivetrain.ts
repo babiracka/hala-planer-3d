@@ -13,7 +13,7 @@ import {
   stopEngine,
 } from './engineModel';
 import { bindFuel, burnFuel, isSputtering, isTankEmpty, releaseFuel } from '../fuel/fuelState';
-import { bindBreakdown, isBrokenDown, releaseBreakdown, stepBreakdown } from '../breakdown/breakdown';
+import { axleBroken, bindBreakdown, engineDisabled, releaseBreakdown, stepBreakdown } from '../breakdown/breakdown';
 import { releaseRope } from '../breakdown/rope';
 import { getPaintBayCarId } from './paintContainer';
 import { countLocalPops, flushPops } from './exhaustPops';
@@ -101,7 +101,7 @@ export function stepLocalDrivetrain(
     clearShiftRequests();
     bindFuel(car);
     bindBreakdown(car);
-    if (!broken && !isTankEmpty() && !isBrokenDown() && !drivenApart.engine) startEngine(st);
+    if (!broken && !isTankEmpty() && !engineDisabled() && !drivenApart.engine) startEngine(st);
     // Ready to go: just press the gas
     if (manualChosen) st.gear = 1;
   } else if (boundTuning !== car.tuning) {
@@ -138,6 +138,7 @@ export function stepLocalDrivetrain(
   input.governor = ds.vFwd > driftSpec.maxSpeedInside * 0.95 && isPositionInsideHall(ds.x, ds.z) ? 0.3 : 1;
   input.manual = manual;
   input.shift = shift;
+  input.disconnected = axleBroken();
   // CarAudio empties these every frame; with the sound off nobody does
   st.pendingCoughs = 0;
   st.pendingBlowOff = 0;
@@ -149,8 +150,12 @@ export function stepLocalDrivetrain(
   stepEngine(st, spec, input, dt);
   if (!broken) {
     burnFuel(car, st, spec, massOf(car), ds.vFwd, ds.isDrifting || input.driveSlip > 0.35, dt);
-    stepBreakdown(st, spec, ds.vFwd, dt);
-    if (isTankEmpty() || isBrokenDown() || drivenApart.engine) stopEngine(st);
+    // Count only driven wheelspin under power, never a handbrake slide or a burnout.
+    const loaded = ds.isDrifting && !ds.colliding && !handbrake && !drivenApart.wheel &&
+      st.gear > 0 && st.shiftTimer <= 0 && throttle > 0.7 && input.wheelspin > 0.2;
+    const driftLoad = loaded ? st.load * (1 + clutchKick) : 0;
+    stepBreakdown(st, spec, ds.vFwd, dt, driftLoad);
+    if (isTankEmpty() || engineDisabled() || drivenApart.engine) stopEngine(st);
     // Refuelled, repaired, put together, or the host has switched the consumption off
     else if (st.mode === 'off') startEngine(st);
   }
@@ -162,7 +167,7 @@ export function stepLocalDrivetrain(
   localDrive.gearTop = st.gear > 0 ? (st.gearSpeeds[st.gear - 1] * spec.limiterRpm) / spec.redlineRpm : undefined;
   localDrive.traction = st.traction;
   localDrive.engineBrake = st.engineBrake;
-  localDrive.dead = missing || drivenApart.wheel || (!broken && st.mode === 'off');
+  localDrive.dead = axleBroken() || missing || drivenApart.wheel || (!broken && st.mode === 'off');
   if (localDrive.dead) {
     localDrive.force = localDrive.traction = 0;
     // Rolls on as if out of gear

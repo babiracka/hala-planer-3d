@@ -731,6 +731,7 @@ export function createEngineState(): EngineState {
 export interface EngineInput {
   /** Real speed of the driven wheels (m/s): the revs follow it, no wheelspin is guessed */
   wheelV?: number;
+  disconnected?: boolean;
   /** Signed forward speed (m/s), negative = reversing */
   vFwd: number;
   /** 0..1 */
@@ -1016,8 +1017,8 @@ export function stepEngine(st: EngineState, spec: EngineSpec, input: EngineInput
   let target: number;
   let engaged = false;
   const speed = wheelSpeed(st, input.vFwd);
-  if (st.gear === 0) {
-    // Neutral: free revving
+  if (st.gear === 0 || input.disconnected) {
+    // Neutral or snapped half-shaft: free revving
     target = idle + st.load * (spec.limiterRpm + 200 - idle);
   } else if (cvt && st.gear > 0) {
     // CVT: rpm parks at a load-dependent pitch and only creeps up with speed

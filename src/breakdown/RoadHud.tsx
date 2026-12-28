@@ -26,7 +26,7 @@ const STILL_KMH = 2;
 const HELP_PRICE = 450;
 const HELP_S = 25;
 
-const FAULT_TEXT = { heat: 'Silnik się zagotował', oil: 'Silnik bez oleju', battery: 'Padł akumulator' } as const;
+const FAULT_TEXT = { heat: 'Silnik się zagotował', oil: 'Silnik bez oleju', battery: 'Padł akumulator', axle: 'Urwana półoś' } as const;
 const FOOD = [
   { name: 'Hot dog', about: 'Syci na pół godziny jazdy.', price: 12, food: 60, rest: 0 },
   { name: 'Zapiekanka', about: 'Do pełna. Ser parzy.', price: 18, food: 100, rest: 0 },
@@ -111,6 +111,7 @@ const RepairPanel: React.FC<{ help: number; onHelp: () => void; onClose: () => v
       ) : (
         <article>
           {view.fault === 'heat' && <p>Ma {view.temp}°C. Odpali, gdy spadnie poniżej 95°C, albo od razu po dolaniu płynu.</p>}
+          {view.fault === 'axle' && <p>Silnik działa, ale koła nie dostają napędu. Wymień półoś lub wezwij pomoc drogową.</p>}
           <ul className="road-list">
             {PART_IDS.map((p) => (
               <li key={p} className={view.levels[p] <= LOW ? 'low' : ''}>

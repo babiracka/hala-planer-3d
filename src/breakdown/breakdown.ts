@@ -10,7 +10,7 @@ import { getGroundY } from '../utils/geometry';
 import { isElectric } from '../utils/noCat';
 
 /**
- * Breakdowns on the road: a temperature, oil, coolant, a belt and a battery for every car we drive. Only the driver's
+ * Breakdowns on the road: a temperature, oil, coolant, a belt, a battery and a half-shaft for every car we drive. Only the driver's
  * game counts them and keeps them in this browser; the others see the steam of nobody but themselves. A rough model
  * on purpose. Races and karts are left alone.
  */
@@ -19,6 +19,7 @@ export const PARTS = {
   oil: { name: 'Olej silnikowy', price: 60, verb: 'Dolej' },
   belt: { name: 'Pasek klinowy', price: 90, verb: 'Załóż' },
   battery: { name: 'Akumulator', price: 350, verb: 'Podłącz' },
+  axle: { name: 'Półoś napędowa', price: 250, verb: 'Wymień' },
 } as const;
 export type Part = keyof typeof PARTS;
 export const PART_IDS = Object.keys(PARTS) as Part[];
@@ -51,14 +52,14 @@ const BATTERY_S = 180 * 60;
 const DRAIN_S = 100;
 
 const cars = new Map<string, Levels>();
-const boot: Record<Part, number> = { coolant: 1, oil: 1, belt: 0, battery: 0 };
+const boot: Record<Part, number> = { coolant: 1, oil: 1, belt: 0, battery: 0, axle: 0 };
 const unit = (v: unknown, or: number, max = 1): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : or);
 try {
   const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { boot?: Partial<Record<Part, unknown>>; cars?: unknown } | null;
   PART_IDS.forEach((p) => { boot[p] = Math.floor(unit(raw?.boot?.[p], boot[p], MOST_PARTS)); });
   if (Array.isArray(raw?.cars)) for (const row of raw.cars.slice(-MOST_CARS) as unknown[]) {
     if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
-    cars.set(row[0], { coolant: unit(row[1], 1), oil: unit(row[2], 1), belt: unit(row[3], 1), battery: unit(row[4], 1) });
+    cars.set(row[0], { coolant: unit(row[1], 1), oil: unit(row[2], 1), belt: unit(row[3], 1), battery: unit(row[4], 1), axle: unit(row[5], 1) });
   }
 } catch { /* start fresh */ }
 
@@ -74,7 +75,7 @@ function firstLevels(id: string): Levels {
   let h = 7;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   const worn = (n: number): number => 0.55 + (((h >>> (n * 7)) % 100) / 100) * 0.45;
-  return { coolant: 1, oil: worn(0), belt: worn(1), battery: worn(2) };
+  return { coolant: 1, oil: worn(0), belt: worn(1), battery: worn(2), axle: 1 };
 }
 
 interface Live { carId: string; levels: Levels; temp: number; boiled: boolean; stress: number; told: string; steam: number }
@@ -82,13 +83,19 @@ let live: Live | null = null;
 let racing = false;
 export const setBreakdownRacing = (on: boolean): void => { racing = on; };
 
-export type Fault = '' | 'heat' | 'oil' | 'battery';
-/** Why the engine does not run */
+export type Fault = '' | 'heat' | 'oil' | 'battery' | 'axle';
+export const axleBroken = (): boolean => !!live && !racing && isSurvivalOn() && live.levels.axle <= 0;
+/** Engine faults take priority when both repairs are needed. */
 export function faultNow(): Fault {
   if (!live || racing || !isSurvivalOn()) return '';
   if (live.boiled) return 'heat';
   if (live.levels.oil <= 0) return 'oil';
-  return live.levels.battery <= 0 ? 'battery' : '';
+  if (live.levels.battery <= 0) return 'battery';
+  return axleBroken() ? 'axle' : '';
+}
+export function engineDisabled(): boolean {
+  const fault = faultNow();
+  return fault !== '' && fault !== 'axle';
 }
 export const isBrokenDown = (): boolean => faultNow() !== '';
 
@@ -99,7 +106,7 @@ const listeners = new Set<() => void>();
 function publish(): void {
   const next: BreakdownView | null = live && !racing && isSurvivalOn() ? {
     carId: live.carId, temp: Math.round(live.temp), fault: faultNow(), boot: { ...boot },
-    levels: { coolant: pct(live.levels.coolant), oil: pct(live.levels.oil), belt: pct(live.levels.belt), battery: pct(live.levels.battery) },
+    levels: { coolant: pct(live.levels.coolant), oil: pct(live.levels.oil), belt: pct(live.levels.belt), battery: pct(live.levels.battery), axle: live.levels.axle },
   } : null;
   const key = JSON.stringify(next);
   if (key === shownKey) return;
@@ -138,7 +145,7 @@ function tell(id: string, text: string): void {
 }
 
 /** Once per frame, after the engine's step. `speed` in m/s */
-export function stepBreakdown(st: EngineState, spec: EngineSpec, speed: number, dt: number): void {
+export function stepBreakdown(st: EngineState, spec: EngineSpec, speed: number, dt: number, driftLoad: number): void {
   if (!live || racing || !isSurvivalOn()) { publish(); return; }
   const { levels: l } = live;
   const running = st.mode === 'run';
@@ -150,6 +157,12 @@ export function stepBreakdown(st: EngineState, spec: EngineSpec, speed: number, 
     : COLD;
   live.temp += (target - live.temp) * (1 - Math.exp(-dt / (running ? HEAT_S : COOL_S)));
   if (running) {
+    // Mean 30 minutes of powered sliding at full load. Sample elapsed time, not frames.
+    if (l.axle > 0 && driftLoad > 0 && Math.random() < -Math.expm1(-dt * driftLoad / 1800)) {
+      l.axle = 0;
+      showCityNotice('Trzask! Urwana półoś. Auto straciło napęd.');
+      save();
+    }
     const wear = (sound: number, hard: number): number => (dt * (1 + hard * stress)) / sound;
     if (l.belt > 0) {
       l.belt = Math.max(0, l.belt - wear(BELT_S, 2));
