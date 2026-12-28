@@ -74,10 +74,24 @@ let boundTuning: SceneObject['tuning'];
 /** Driver got out: the next car (or the same one) is started again */
 export function resetLocalDrivetrain(): void {
   boundCarId = null;
+  clutchWasDown = false;
+  kickLeft = 0;
+  kickOutput = 0;
   releaseFuel();
   releaseBreakdown();
   releaseRope();
 }
+
+/**
+ * Clutch pedal held: the drive is cut and the engine revs free. Let go with the foot on the gas and the
+ * flywheel kicks the wheels for a moment - that is the launch and the way into a drift.
+ */
+const KICK_S = 0.35;
+let clutchWasDown = false;
+let kickLeft = 0;
+let kickOutput = 0;
+/** 1 while the clutch kick is still doing its work (after the pedal came up) */
+export const clutchKickNow = (): number => kickOutput;
 
 export function stepLocalDrivetrain(
   car: SceneObject,
@@ -86,9 +100,16 @@ export function stepLocalDrivetrain(
   throttle: number,
   brake: number,
   handbrake: number,
-  clutchKick: number,
+  clutch: number,
   dt: number
 ): void {
+  const clutchDown = clutch > 0;
+  if (clutchDown) kickLeft = 0;
+  else if (clutchWasDown && throttle > 0) kickLeft = KICK_S;
+  clutchWasDown = clutchDown;
+  kickLeft = Math.max(0, kickLeft - dt);
+  const clutchKick = kickLeft > 0 && throttle > 0 ? 1 : 0;
+  kickOutput = clutchKick;
   const st = localEngine;
   const spec = carEngineSpec(car);
   const manualChosen = isManualGearbox();
@@ -138,7 +159,7 @@ export function stepLocalDrivetrain(
   input.governor = ds.vFwd > driftSpec.maxSpeedInside * 0.95 && isPositionInsideHall(ds.x, ds.z) ? 0.3 : 1;
   input.manual = manual;
   input.shift = shift;
-  input.disconnected = axleBroken();
+  input.disconnected = axleBroken() || clutchDown;
   // CarAudio empties these every frame; with the sound off nobody does
   st.pendingCoughs = 0;
   st.pendingBlowOff = 0;
@@ -167,7 +188,8 @@ export function stepLocalDrivetrain(
   localDrive.gearTop = st.gear > 0 ? (st.gearSpeeds[st.gear - 1] * spec.limiterRpm) / spec.redlineRpm : undefined;
   localDrive.traction = st.traction;
   localDrive.engineBrake = st.engineBrake;
-  localDrive.dead = axleBroken() || missing || drivenApart.wheel || (!broken && st.mode === 'off');
+  // Clutch held: the wheels get nothing, the car rolls on as if out of gear
+  localDrive.dead = axleBroken() || clutchDown || missing || drivenApart.wheel || (!broken && st.mode === 'off');
   if (localDrive.dead) {
     localDrive.force = localDrive.traction = 0;
     // Rolls on as if out of gear

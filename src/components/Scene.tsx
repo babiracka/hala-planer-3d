@@ -53,7 +53,7 @@ import { isCarStuck, isHelping, isRocking, pushingSpot, stepStuckCar, stopHelpin
 import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../utils/tireOff';
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
-import { localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
+import { clutchKickNow, localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
 import { forgetRealState, stepRealDriving } from '../utils/realDrive';
 import { isRealDriving, isRealRun, setRealRun } from '../utils/realDriveSettings';
 import { isUiModalOpen } from '../utils/uiModal';
@@ -1832,7 +1832,8 @@ const WalkthroughController: React.FC<{
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
       let steerDirect = wheelAt === null ? null : -wheelAt;
       let handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
-      let clutchKick =
+      // Clutch pedal: held down the drive is cut, let go under power and it kicks
+      let clutch =
         keys.current['ShiftLeft'] || keys.current['ShiftRight'] || mobileDriveInput.clutchKick || pad.clutchKick || wheel.clutch
           ? 1
           : 0;
@@ -1842,7 +1843,7 @@ const WalkthroughController: React.FC<{
         throttle = moving && driveState.current.vFwd < 0 ? 1 : 0;
         brakeRev = moving && driveState.current.vFwd > 0 ? 1 : 0;
         handbrake = moving ? 0 : 1;
-        steerLeft = steerRight = clutchKick = 0;
+        steerLeft = steerRight = clutch = 0;
         steerDirect = null;
       } else if (examinerBrakes()) {
         // The same, but the wheel stays with the driver
@@ -1850,7 +1851,7 @@ const WalkthroughController: React.FC<{
         throttle = v < -0.6 ? 1 : 0;
         brakeRev = v > 0.6 ? 1 : 0;
         handbrake = Math.abs(v) > 0.6 ? 0 : 1;
-        clutchKick = 0;
+        clutch = 0;
       }
       // Beer turns the wheel by itself
       const wander = Math.hypot(driveState.current.vx, driveState.current.vz) > 3 ? sway() * 0.45 : 0;
@@ -1982,7 +1983,8 @@ const WalkthroughController: React.FC<{
       }
 
       // Gear and revs for this frame: physics, needles, HUD, sound and network all read them
-      stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutchKick, dt);
+      stepLocalDrivetrain(car, ds, driftSpec, throttle, brakeRev, handbrake, clutch, dt);
+      const clutchKick = clutchKickNow();
       // The Trabant goes nowhere, but its brake pedal works
       const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
       publishLocalCarLights(activeCarId, lights);
@@ -2143,7 +2145,7 @@ const WalkthroughController: React.FC<{
         carGroup.rotation.set(ds.roadPitch + ds.airPitch, ds.rotY, ds.roadRoll + ds.airRoll);
         const lean = rimLean(activeCarId);
         applySprungPose(carGroup, ds.heave + lean.heave, ds.bodyPitch + lean.pitch, ds.bodyRoll + lean.roll);
-        updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
+        updateDrivenCarWheels(carGroup, ds, { throttle: localEngine.gear > 0 && !localDrive.dead ? throttle : 0, handbrake, clutchKick }, driftSpec.drivetrain, dt);
       }
 
       // Refresh shadow map & floor reflection smoothly (~30 Hz) ONLY when the car (or its body) is moving
@@ -2358,7 +2360,7 @@ const WalkthroughController: React.FC<{
         const shiftDenied = localEngine.denied > 0;
         const slipDeg = Math.round(ds.slipAngleDeg);
         const hb = Boolean(handbrake);
-        const ck = Boolean(clutchKick && throttle);
+        const ck = Boolean(clutch);
         const fuel = isBrokenTrabant ? NO_FUEL : readFuelView();
         const tKey = `${Object.values(fuel).join()}|${kmh}|${gear}|${revsHigh}|${shiftDenied}|${ds.colliding}|${slipDeg}|${ds.isDrifting}|${hb}|${ck}|${ds.driftScore}|${ds.bestDriftScore}|${ds.surface}`;
         if (tKey !== lastTelemetryKey.current) {

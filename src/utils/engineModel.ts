@@ -731,6 +731,7 @@ export function createEngineState(): EngineState {
 export interface EngineInput {
   /** Real speed of the driven wheels (m/s): the revs follow it, no wheelspin is guessed */
   wheelV?: number;
+  /** Open clutch or a snapped half-shaft: the engine revs free of the wheels and gives them no pull */
   disconnected?: boolean;
   /** Signed forward speed (m/s), negative = reversing */
   vFwd: number;
@@ -892,7 +893,8 @@ export function vtecShare(spec: EngineSpec, rpm: number): number {
 /** What the drift physics gets: pull, wheelspin potential and engine braking of the current gear */
 function updateDriveOutput(st: EngineState, spec: EngineSpec, input: EngineInput, cvt: boolean): void {
   const r = gearRatio(st, input.wheelV ?? input.vFwd);
-  if (st.gear === 0) {
+  // Neutral, clutch held or a snapped half-shaft: the engine turns free and nothing reaches the wheels
+  if (st.gear === 0 || input.disconnected) {
     st.driveForce = 0;
     st.traction = 0;
     st.engineBrake = 0.3;
