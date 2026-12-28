@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { CATALOG, type ObjectKind } from '../types';
 import { getCarSeats } from '../utils/carSeats';
 import { DAMAGE_PART_IDS } from '../utils/carDamage';
-import { BODY_PARTS, type BodyPart, type CarPart } from './partList';
+import { isWheel, WHEELS, type BodyPart, type CarPart, type SuspensionPart } from './partList';
 
 type Vec3 = [number, number, number];
 /** Roughly where a part of the body sits, in car space (+X left, +Z front): where one has to look and stand */
-export function anchorOf(kind: ObjectKind, part: BodyPart): Vec3 {
+export function anchorOf(kind: ObjectKind, part: Exclude<BodyPart, SuspensionPart>): Vec3 {
   const { width: w, length: l, height: h } = CATALOG[kind];
-  const wheel = BODY_PARTS.indexOf(part);
-  if (wheel < 4) return [(wheel & 1 ? 1 : -1) * w * 0.43, 0.32, (wheel & 2 ? 1 : -1) * l * 0.3];
+  if (isWheel(part)) {
+    const wheel = WHEELS.indexOf(part);
+    return [(wheel & 1 ? 1 : -1) * w * 0.43, 0.32, (wheel & 2 ? 1 : -1) * l * 0.3];
+  }
   switch (part) {
     case 'hood': return [0, h * 0.62, l * 0.32];
     case 'trunk': return [0, h * 0.66, -l * 0.44];

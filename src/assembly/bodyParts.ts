@@ -3,7 +3,8 @@ import type { CarDamageRig } from '../components/objects/carDamageRig';
 import type { SceneObject } from '../types';
 import { getWheelRig } from '../utils/wheelRig';
 import { anchorOf, PANELS, seatHole } from './anchors';
-import { BODY_PARTS, type CarPart } from './partList';
+import { isSuspensionPart, isWheel, WHEELS, wheelFor, type CarPart } from './partList';
+import { suspensionFrame, suspensionGeometry, suspensionMaterial, suspensionShape } from './suspension';
 
 /** Copies of what is drawn under `root`, in the space of `space` */
 function copyMeshes(root: THREE.Object3D, space: THREE.Object3D): THREE.Mesh[] {
@@ -29,13 +30,18 @@ const plainSeat = ([x, y, z]: readonly [number, number, number]): THREE.Mesh[] =
 
 /** The meshes of a body part where they sit in the car (car space). Null: the car has not loaded yet */
 export function bodyPartInCar(car: SceneObject, part: CarPart, group: THREE.Object3D, rig: CarDamageRig | null): { meshes: THREE.Mesh[] } | null {
-  const wheel = BODY_PARTS.indexOf(part as (typeof BODY_PARTS)[number]);
   let meshes: THREE.Mesh[] = [];
-  if (wheel < 4) {
-    const w = getWheelRig(group)?.wheels[wheel];
+  if (isWheel(part)) {
+    const w = getWheelRig(group)?.wheels[WHEELS.indexOf(part)];
     if (!w) return null;
     // The pivot is hidden: from inside it nothing is
     meshes = copyMeshes(w.static, group);
+  } else if (isSuspensionPart(part)) {
+    const mesh = new THREE.Mesh(suspensionGeometry(suspensionShape(part)), suspensionMaterial);
+    mesh.matrixAutoUpdate = false;
+    suspensionFrame(car.kind, wheelFor(part), group, mesh.matrix);
+    mesh.castShadow = mesh.receiveShadow = true;
+    meshes = [mesh];
   } else if (part === 'seatL' || part === 'seatR') {
     if (!rig) return null;
     meshes = rig.seatMeshes(seatHole(car.kind, part));
@@ -54,7 +60,7 @@ export function bodyPartObject(car: SceneObject, part: CarPart, group: THREE.Obj
   const made = bodyPartInCar(car, part, group, rig);
   if (!made) return null;
   const turned = new THREE.Group();
-  if (part.startsWith('wheel') || part === 'doorL' || part === 'doorR') turned.rotation.z = Math.PI / 2;
+  if (isWheel(part) || part.startsWith('strut') || part === 'doorL' || part === 'doorR') turned.rotation.z = Math.PI / 2;
   const inner = new THREE.Group();
   inner.add(...made.meshes);
   // Meshes share the vertices of the whole car: only those of their own triangles count

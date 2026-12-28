@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getCarDamageRig } from '../components/objects/carDamageRig';
 import { EnginePartModel } from '../engineBay/EngineBay';
+import { isCustomerCar, mechanicParts } from '../mechanic/jobs';
 import { CATALOG, type SceneObject } from '../types';
 import { isOnSite } from '../city/bounds';
 import { getCarDamage, PartStatus } from '../utils/carDamage';
@@ -16,7 +17,7 @@ import { bodyPartObject, drawnBox } from './bodyParts';
 import { partPoint } from './enginePose';
 import { Fitting } from './Fitting';
 import { holderOf } from './net';
-import { BODY_PARTS, isEnginePart, partAt, type CarPart } from './partList';
+import { isEnginePart, isSuspensionPart, isWheel, partAt, WHEELS, wheelFor, type CarPart } from './partList';
 import { canBeTakenApart, isOff, nextPart, stateOf, whyNotTake, workParts } from './state';
 import { getBench, samePart, setBench, type PartRef } from './store';
 
@@ -38,8 +39,7 @@ function takenOf(car: SceneObject): Taken {
   for (const [n, bolts] of car.parts ?? []) {
     const part = partAt(n);
     if (bolts !== -1 || !part || isEnginePart(part)) continue;
-    const wheel = BODY_PARTS.indexOf(part);
-    if (wheel < 4) taken.wheels |= 1 << wheel;
+    if (isWheel(part)) taken.wheels |= 1 << WHEELS.indexOf(part);
     else if (part === 'seatL' || part === 'seatR') taken.holes.push(seatHole(car.kind, part));
     else for (const i of PANELS[part] ?? []) taken.panels |= 1 << i;
   }
@@ -47,12 +47,12 @@ function takenOf(car: SceneObject): Taken {
 }
 const WHOLE: Taken = { panels: 0, wheels: 0, holes: NO_HOLES };
 
-function drawTaken(car: SceneObject, group: THREE.Object3D, taken: Taken, wheelsWere: number): void {
-  const now = performance.now();
-  const rig = getCarDamageRig(group, now);
-  // Whole again: a car nobody has damaged needs no damage state for that, but this one had one made below
-  rig?.setRemoved(taken.panels, taken.holes, getCarDamage(car.id, car.kind), now / 1000);
-  const touched = taken.wheels | wheelsWere;
+function drawTaken(car: SceneObject, group: THREE.Object3D, taken: Taken, before = WHOLE): void {
+  if (!isCustomerCar(car.id)) {
+    const now = performance.now();
+    getCarDamageRig(group, now)?.setRemoved(taken.panels, taken.holes, getCarDamage(car.id, car.kind), now / 1000);
+  }
+  const touched = taken.wheels | before.wheels;
   if (!touched) return;
   for (const w of getWheelRig(group)?.wheels ?? []) {
     const on = !(taken.wheels & (1 << w.index));
@@ -160,16 +160,14 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
     for (const [id, { car, taken }] of apart) {
       const group = carGroupRefs.current[id];
       if (!group) continue;
-      drawTaken(car, group, taken, drawn.current.get(id)?.taken.wheels ?? 0);
+      drawTaken(car, group, taken, drawn.current.get(id)?.taken);
       drawn.current.set(id, { car, taken });
     }
-    if (drawn.current.size > apart.size) {
-      for (const [id, { car, taken }] of drawn.current) {
-        if (apart.has(id)) continue;
-        const group = carGroupRefs.current[id];
-        if (group) drawTaken(car, group, WHOLE, taken.wheels);
-        drawn.current.delete(id);
-      }
+    for (const [id, { car, taken }] of drawn.current) {
+      if (apart.has(id)) continue;
+      const group = carGroupRefs.current[id];
+      if (group) drawTaken(car, group, WHOLE, taken);
+      drawn.current.delete(id);
     }
 
     const bench = getBench();
@@ -212,11 +210,18 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
     if (near?.id !== before) fitted = null;
     if (near && group && !fitted && (wrench || held)) {
       const rig = getCarDamageRig(group, performance.now());
-      const status = getCarDamage(near.id, near.kind).status;
-      if (rig) {
-        const wheels = getWheelRig(group) !== null;
+      const allowed = mechanicParts(near.id);
+      const status = allowed ? null : getCarDamage(near.id, near.kind).status;
+      const wheels = getWheelRig(group);
+      if (rig || wheels) {
         // A panel torn off in a crash is a matter for the body shop
-        fitted = new Set(workParts(near).filter((p) => (PANELS[p] ? rig.hasPart(PANELS[p][0]) && (isOff(near, p) || status[PANELS[p][0]] !== PartStatus.Detached) : !p.startsWith('wheel') || wheels)));
+        fitted = new Set(workParts(near).filter((p) => {
+          if (allowed && !allowed.includes(p)) return false;
+          const panel = PANELS[p]?.[0];
+          if (panel !== undefined) return rig?.hasPart(panel) && (isOff(near, p) || status?.[panel] !== PartStatus.Detached);
+          if (isWheel(p) || isSuspensionPart(p)) return Boolean(wheels);
+          return true;
+        }));
       }
     }
 
@@ -254,7 +259,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
       }
       if (near && wrench && fitted) {
         for (const part of fitted) {
-          if (isOff(near, part)) continue;
+          if (isOff(near, part) || (isSuspensionPart(part) && !isOff(near, wheelFor(part)))) continue;
           // Parts of an engine sit close together: the one that can come off now goes first
           offer(pointOf(near, part), REACH, whyNotTake(near, part) ? 0.25 : 0, { carId: near.id, part, floor: false });
         }
