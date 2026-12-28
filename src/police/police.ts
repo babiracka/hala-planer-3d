@@ -62,8 +62,8 @@ const topSpeed = (): number => 36 + stars * 4;
 const carsWanted = (few: boolean): number => Math.min(few ? 3 : 4, Math.max(1, stars - 1));
 /** Until the next one comes (s) */
 const UNIT_EVERY = 9;
-/** Out of their sight for this long they have lost us (s): 9 at one star, 21 at five */
-const patienceNow = (): number => 6 + stars * 3;
+/** Out of their sight for this long they have lost us (s): 6 at one star, 21 at five */
+const patienceNow = (): number => stars === 1 ? 6 : 6 + stars * 3;
 const STOP_NEAR = 11;
 const STOP_TIME = 3.5;
 /** The ticket stays on the screen for a while after the arrest */
@@ -87,8 +87,8 @@ const STARE_FADE = 4;
 const PLATES_TIME = 4.5;
 /** Tuned cars: how often a patrol nearby makes up its mind (s), how likely it is to mind the wildest one, and how long it then looks (s) */
 const TUNING_EVERY = 20;
-const TUNING_CHANCE = 0.7;
-const TUNING_TIME = 4;
+const TUNING_CHANCE = 0.35;
+const TUNING_TIME = 6;
 /** After it has looked at one: until the next may, for the wildest and for a hardly tuned one (s) */
 const TUNING_PEACE = 150;
 const TUNING_PEACE_MOST = 480;
@@ -139,6 +139,8 @@ let payingUntil = 0;
 /** Held, and they listen until then (s); 0 = nothing to decide */
 let talkUntil = 0;
 let immuneUntil = 0;
+let minorPeaceUntil = 0;
+let warning: { kind: OffenceKind; since: number; corrected: boolean } | null = null;
 let ticketUntil = 0;
 /** Neither driving nor on foot since (s): getting out takes a moment */
 let absent = 0;
@@ -212,6 +214,8 @@ export function clearPolice(): void {
   ticketUntil = cardUntil = immuneUntil = shoved = lastSeen = nextStar = nextUnit = nextBlock = nextLook = nextPosts = 0;
   fines.clear();
   quiet.clear();
+  minorPeaceUntil = 0;
+  warning = null;
   trail = [];
   trailFrom = 0;
   seenAt = -1;
@@ -277,8 +281,28 @@ function startChase(worth: number): void {
   stopping = 0;
 }
 
-function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number): void {
+function endEncounter(immunity: number): void {
+  immuneUntil = now + immunity;
+  warning = null;
+  minorPeaceUntil = now + 45;
+  // A new serious speeding offence must not inherit the previous chase's debounce.
+  quiet.delete('speed');
+  quiet.set('tuning', Math.max(quiet.get('tuning') ?? 0, minorPeaceUntil));
+}
+
+function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number, minor = kind === 'red' || kind === 'wrongWay'): void {
   if (racing || isInExam() || now < immuneUntil || (quiet.get(kind) ?? 0) > now) return;
+  if (!stars && minor) {
+    if (now < minorPeaceUntil) return;
+    if (!warning || now - warning.since >= 60) {
+      warning = { kind, since: now, corrected: false };
+      const advice = kind === 'speed' ? 'Zwolnij w 4 s' : kind === 'wrongWay' ? 'Wróć na swój pas w 4 s' : 'Czerwone światło';
+      showCityNotice(`Pouczenie: ${advice}. Kolejne wykroczenie w ciągu 60 s oznacza pościg!`);
+      return;
+    }
+    // Speed and direction are sampled repeatedly. Each red light is a separate crossing.
+    if (!warning.corrected && kind !== 'red' && warning.kind === kind && now - warning.since < 4) return;
+  }
   quiet.set(kind, now + (kind === 'ram' ? 5 : 25));
   const old = fines.get(kind);
   // Once per kind, the worst of it; ramming adds up
@@ -472,6 +496,9 @@ function watch(dt: number): void {
     && !lanes.some((l) => l.d < 2.5 && l.ux * vx + l.uz * vz > 0.5);
   wrongFor = against ? wrongFor + dt : 0;
 
+  if (warning?.kind === 'speed' && limit && kmh <= limit + TOLERANCE) warning.corrected = true;
+  if (warning?.kind === 'wrongWay' && !against) warning.corrected = true;
+
   examSpeed(minded ? kmh - minded : 0, dt);
   if (wrongFor > 3.5) examFault('wrongWay');
 
@@ -488,7 +515,7 @@ function watch(dt: number): void {
   if (!w || !me.driving) return;
   const over = kmh - limit;
   const gun = limit && speedFine(over) ? witness(true) : null;
-  if (gun) offend('speed', gun, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1);
+  if (gun) offend('speed', gun, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1, over <= 30);
   if (wrongFor > 3.5) offence('wrongWay', w);
   if (isLicenceTaken() && (w.d ?? Infinity) < PAPERS_SIGHT) offence('licence', w);
   if (!me.object) return;
@@ -576,6 +603,11 @@ function bump(u: Unit): void {
 /** Turns towards a point and drives; true = something is in the way */
 function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls: boolean): boolean {
   if (u.role === 'chase') { dodge(u, tx, tz, want); tx = way.x; tz = way.z; want = way.v; }
+  if (u.role === 'chase' && stars === 1) {
+    // Start braking even before the last 40 m: leave room to stop if the driver pulls over.
+    const gap = Math.max(0, u.dist - (u.length + me.length) / 2 - 3);
+    want = Math.min(want, Math.sqrt(2 * 8 * gap + me.v * me.v));
+  }
   const turn = wrap(Math.atan2(tx - u.x, tz - u.z) - u.yaw);
   const speed = Math.min(want, Math.abs(turn) > 0.35 ? Math.max(6, 11 / Math.abs(turn)) : want);
   u.braking = speed < u.v - 0.5 || (u.v < 0.3 && speed < 0.3);
@@ -688,12 +720,12 @@ function chase(u: Unit, order: number, dt: number): void {
   if (near) {
     u.at = -1;
     u.idle = 0;
-    if (me.driving && !held && stars) {
+    if (me.driving && !held && stars >= 2) {
       if (attack(u, dt)) { u.onTrail = now + 1.5; u.side = u.side === 1 ? -1 : 1; }
       touch(u);
       return;
     }
-    // On foot, or being written a ticket: they pull up, one behind the other
+    // At one star, on foot, or being written a ticket: they pull up, one behind the other
     const gap = d - (u.length + me.length) / 2 - 3 - order * 5;
     if (steer(u, me.x, me.z, held ? 0 : Math.max(0, Math.min(top, gap * 0.9)), dt, d > 8)) u.onTrail = now + 3;
     return;
@@ -874,7 +906,7 @@ function letGo(why: string): void {
   forgetAll();
   leaveCarAlone();
   dropChase();
-  immuneUntil = now + 12;
+  endEncounter(12);
   showCityNotice(why);
 }
 
@@ -934,7 +966,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
       nextStare = Math.max(nextStare, performance.now() / 1000 + FIRST_STARE);
     }
     dropChase();
-    immuneUntil = now + 3;
+    endEncounter(3);
     showCityNotice(last ? 'Zgubiłeś policję. Zapamiętali auto: zmień kolor w lakierni' : 'Zgubiłeś policję');
     return;
   }
@@ -1057,7 +1089,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     held = false;
     payingUntil = 0;
     endArrest();
-    immuneUntil = now + 12;
+    endEncounter(12);
     ticketUntil = now + TICKET_TIME;
     if (me.driving || me.onFoot) arrestListeners.forEach((fn) => fn(me.x, me.z, jail));
     units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
