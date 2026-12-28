@@ -2,6 +2,7 @@ import { hipped } from './facade';
 import { Kit, lerp, ring, type Openings, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, circle, dome, edges, helm, pitched, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Three brick churches: St Mary Magdalene's with the Penitents' Bridge between its towers, St Mary's on the Sand under
@@ -14,7 +15,7 @@ export const TILE: Paint = { color: '#b4573a' };
 export const COPPER: Paint = { color: '#82ad9f', glow: '#0c1a16' };
 export const LEAD: Paint = { color: '#6d6a64' };
 const PLASTER: Paint = { color: '#e2dccd', glow: '#33291c' };
-export const GLASS: Paint = { color: '#27313c', glow: '#ffbe6a', gloss: 0.5 };
+export const GLASS: Paint = { color: '#27313c', glow: GLOW.amber, gloss: 0.5 };
 export const GOLD: Paint = { color: '#d2ab48', glow: '#4a3510' };
 
 export type Quad = readonly [P2, P2, P2, P2];
@@ -113,7 +114,7 @@ export function magdalena(far: boolean): Model {
     const s = axis([-8720.4, 2863.7], [-8726.8, 2892.9]);
     const out = Math.sign(s.of(n(8))[1]) * -1.4;
     const porch: Quad = [s.at(9.5), s.at(16.5), s.at(16.5, out), s.at(9.5, out)];
-    for (const [u, v] of edges(porch)) k.windows(u, v, g - 1, g + 7, STONE, { bay: 7, max: 1, w: 3, y0: g, y1: g + 5.4, rise: 1.5, deep: 0.9, glass: { color: '#3a2416', glow: '#ffb050' }, lit: 1 });
+    for (const [u, v] of edges(porch)) k.windows(u, v, g - 1, g + 7, STONE, { bay: 7, max: 1, w: 3, y0: g, y1: g + 5.4, rise: 1.5, deep: 0.9, glass: { color: '#3a2416', glow: GLOW.amber }, lit: 1 });
     pitched(k, [porch[3], porch[2], porch[1], porch[0]], g + 7, g + 9, TILE, STONE);
     // Turret over the choir
     const w = n(L - 14);
@@ -224,7 +225,7 @@ export function holyCross(far: boolean): Model {
   const [a, b] = edges(CROSS_HALL).find(([p, q]) => p[1] > 2289 && q[1] > 2289)!;
   const f = axis(a, b);
   const door = [f.at(f.length / 2 - 2.6, 1.4), f.at(f.length / 2 + 2.6, 1.4)] as const;
-  k.windows(door[0], door[1], g - 2, g + 9.5, STONE, { bay: 6, max: 1, w: 2.8, y0: g + 2.4, y1: g + 7.8, rise: 2, pointed: true, deep: 0.8, glass: { color: '#3a2416', glow: '#ffb050' }, lit: 1 });
+  k.windows(door[0], door[1], g - 2, g + 9.5, STONE, { bay: 6, max: 1, w: 2.8, y0: g + 2.4, y1: g + 7.8, rise: 2, pointed: true, deep: 0.8, glass: { color: '#3a2416', glow: GLOW.amber }, lit: 1 });
   k.paint(STONE); k.box(...f.at(f.length / 2, 0.68), b[0] - a[0], b[1] - a[1], 5.2, 1.3, g - 2, g + 9.5);
   for (let i = 0; i < 6; i++) k.box(...f.at(f.length / 2, 1.8 + i * 0.4), b[0] - a[0], b[1] - a[1], 5.2 + i * 0.3, 0.5, g - 2, g + 2.3 - i * 0.45);
   const w = CROSS_CHOIR[3];

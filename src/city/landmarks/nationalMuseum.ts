@@ -2,6 +2,7 @@ import { letters } from './facade';
 import { Kit, noise, ring, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, edges, helm, pitched, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The National Museum by the Oder: four wings around two courtyards, curved gables of the Dutch renaissance, and all
@@ -14,7 +15,7 @@ const IVY: Paint = { color: '#4c6b34', glow: '#0c1507' };
 const TILE: Paint = { color: '#8f4a38' };
 const LEAD: Paint = { color: '#7d8284' };
 const COPPER: Paint = { color: '#7fa796', glow: '#0c1a16' };
-const GLASS: Paint = { color: '#2a343d', glow: '#ffd79a', gloss: 0.5 };
+const GLASS: Paint = { color: '#2a343d', glow: GLOW.warm, gloss: 0.5 };
 const OUTER = ring('-8973.9,2005.3 -8968.5,2007.3 -8965.1,2006.5 -8958.9,1990.8 -8960.6,1990.1 -8955.9,1978.1 -8954.1,1978.8 -8947.8,1962.8 -8948.9,1960.2 -8954.4,1958.1 -8950.5,1948 -8946.2,1943.7 -8940.5,1944.1 -8930.4,1948.3 -8918.3,1954.2 -8915,1955.5 -8902.2,1960.7 -8891.1,1965.2 -8895.3,1975.5 -8904.9,1996.1 -8901.1,1997.5 -8908.3,2015.3 -8912,2014 -8920.5,2034.3 -8925,2045 -8934.9,2041.1 -8946.8,2035.1 -8963.1,2028.5 -8973.5,2025.3 -8977.9,2021.7 -8976.5,2012.4');
 const YARDS = [ring('-8955.2,2020 -8947.2,2018.2 -8938.3,2021.8 -8934,2028.5 -8928.9,2026.3 -8926.8,2012.2 -8951.7,2002.1 -8957.2,2014.7'), ring('-8913.9,1980.3 -8908.2,1974.7 -8910.7,1969 -8925.5,1968.3 -8930.9,1960.8 -8936.1,1963 -8941.1,1976 -8916.2,1986.3')];
 /** `s` along the front, `d` into the building */
@@ -84,7 +85,7 @@ export function nationalMuseum(): Model {
   // The main door with steps
   const [a, b] = edges([at(38, -3.6), at(47.6, -3.6), at(47.6, 0), at(38, 0)]).find(([p, q]) => FRONT.of(p)[1] > 3 && FRONT.of(q)[1] > 3)!;
   const porch = [at(38, -3.6), at(47.6, -3.6), at(47.6, 0), at(38, 0)];
-  for (const [p, q] of edges(porch)) k.windows(p, q, G - 1, G + 6.4, STONE, { bay: 3.1, w: 1.9, y0: G + 0.6, y1: G + 4.6, rise: 0.95, deep: 0.6, glass: { color: '#3a2518', glow: '#ffc873' }, lit: 1 });
+  for (const [p, q] of edges(porch)) k.windows(p, q, G - 1, G + 6.4, STONE, { bay: 3.1, w: 1.9, y0: G + 0.6, y1: G + 4.6, rise: 0.95, deep: 0.6, glass: { color: '#3a2518', glow: GLOW.amber }, lit: 1 });
   k.paint(STONE); k.slab(porch, G + 6.4); band(k, porch, G + 6.2, G + 6.9, 1.05);
   return { near: k.arrays(), ground: G, signs: [letters(a, b, 4.8, G + 5.6, 'MUZEUM NARODOWE', 0.6, '#4b3a22', 0.5, 0.3)] };
 }

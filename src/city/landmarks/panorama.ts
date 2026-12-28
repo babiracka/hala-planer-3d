@@ -1,6 +1,7 @@
 import { Kit, lerp, noise, ring, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { circle, edges, helm, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The rotunda of the Racławice Panorama: a basket of raw concrete, narrower at its waist and open at the top like a
@@ -12,7 +13,7 @@ const RIB: Paint = { color: '#bdb5a5', glow: '#3d3423' };
 const DARK: Paint = { color: '#57534c', glow: '#120f0a' };
 const ROOF: Paint = { color: '#6f716e' };
 const GRASS: Paint = { color: '#64773f' };
-const GLASS: Paint = { color: '#2b343b', glow: '#ffd08a', gloss: 0.6 };
+const GLASS: Paint = { color: '#2b343b', glow: GLOW.warm, gloss: 0.6 };
 const C: P2 = [-8841.4, 2218];
 const PAVILION = ring('-8846.9,2193.2 -8861.5,2192.4 -8861.3,2187.3 -8861.1,2181.6 -8860.5,2169.8 -8859.7,2151.3 -8845.1,2152.2 -8832.2,2152.7 -8833.2,2176.5 -8833.8,2191');
 /** Height and radius of the outer edge of the ribs */

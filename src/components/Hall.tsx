@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
+import { PALETTE } from '../utils/palette';
 import {
   createConcreteFloorTextures,
   createRibbedWallTextures,
@@ -97,7 +98,7 @@ const InstancedLedFixtures: React.FC<{
         <boxGeometry args={[1.48, 0.024, 0.112]} />
         <meshStandardMaterial
           color="#ffffff"
-          emissive="#f5f9ff"
+          emissive={PALETTE.hallLampCool}
           emissiveIntensity={rayTracing ? 2.85 : 2.25}
           toneMapped={false}
         />

@@ -8,6 +8,7 @@ import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import { fadeNear } from '../utils/nightLight';
+import { PALETTE } from '../utils/palette';
 import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
 import { cityHeightAt, cityKerbAt } from './cityWorld';
@@ -33,9 +34,9 @@ const GRID = 256;
 
 /** Colour of the light, and width of its patch on the ground (m) */
 const LIGHT: ReadonlyArray<{ color: THREE.Color; pool: number; strength: number }> = [
-  { color: new THREE.Color('#ffb868'), pool: 21, strength: 0.42 },
-  { color: new THREE.Color('#ffe0b4'), pool: 30, strength: 0.46 },
-  { color: new THREE.Color('#ffb055'), pool: 13, strength: 0.4 },
+  { color: new THREE.Color(PALETTE.streetSodium), pool: 21, strength: 0.42 },
+  { color: new THREE.Color(PALETTE.streetNeutral), pool: 30, strength: 0.46 },
+  { color: new THREE.Color(PALETTE.streetHalogen), pool: 13, strength: 0.4 },
 ];
 
 function tube(points: number[][], radius: number, color: string): THREE.BufferGeometry {

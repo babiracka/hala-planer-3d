@@ -1,6 +1,7 @@
 import { Kit, ring, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { band, circle, edges, helm, mid, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The water tower at Wiśniowa: a square foot of red brick with a deep arch in every side, the round-shouldered tank
@@ -12,7 +13,7 @@ const DEEP: Paint = { color: '#7d3d2f', glow: '#1c0a06' };
 const STONE: Paint = { color: '#d0bf9e', glow: '#35290f' };
 const TILE: Paint = { color: '#b9613f' };
 const COPPER: Paint = { color: '#8fb3a6', glow: '#0e1a16' };
-const GLASS: Paint = { color: '#26303a', glow: '#ffc678', gloss: 0.5 };
+const GLASS: Paint = { color: '#26303a', glow: GLOW.amber, gloss: 0.5 };
 const FOOT = ring('-6005.5,3973.1 -6002.1,3955.7 -5984.6,3959 -5987.9,3976.5');
 const TANK = ring('-6000.6,3974.9 -6004.9,3967.9 -6003.2,3960.1 -5996.7,3956.5 -5988.8,3958.1 -5985.2,3964.2 -5987.1,3972.2 -5993.8,3976.1');
 const MID: P2 = [-5995.1, 3966];

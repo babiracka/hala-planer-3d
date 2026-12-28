@@ -3,6 +3,7 @@ import { centre, Kit, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { band, edges, mid, scale, up } from './parts';
 import { TRZON, pairs } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Trzonolinowiec, the house that hangs: its floors were built from the top down on twelve steel ropes, which run over
@@ -14,7 +15,7 @@ const PANEL: Paint = { color: '#8fb0c9' };
 const CORE: Paint = { color: '#a9a9a4', glow: '#1d1b17' };
 const ROPE: Paint = { color: '#2f62a8', glow: '#0c1a30' };
 const ROOF: Paint = { color: '#74777a' };
-const GLASS: Paint = { color: '#36434f', glow: '#ffd592', gloss: 0.6 };
+const GLASS: Paint = { color: '#36434f', glow: GLOW.warm, gloss: 0.6 };
 const [CORE_RING, BODY] = [pairs(TRZON.core), pairs(TRZON.body)];
 const [LOW, HIGH, HEAD] = [5.8, 35.8, 41];
 const FLOORS = Array.from({ length: 12 }, (_, i) => G + LOW + (i * (HIGH - LOW)) / 11);
@@ -49,6 +50,6 @@ export function trzonolinowiec(): Model {
     k.bar(up(p, G + LOW - 0.1), up(near, G + 1.5), 0.24);
   }
   // Mast on the roof
-  k.paint({ color: '#c04030', glow: '#ff3020' }); k.column(h[0], h[1], 0.12, 0.08, G + HEAD, G + HEAD + 6, 5);
+  k.paint({ color: '#c04030', glow: GLOW.red }); k.column(h[0], h[1], 0.12, 0.08, G + HEAD, G + HEAD + 6, 5);
   return { near: k.arrays(), ground: G };
 }

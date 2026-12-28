@@ -2,6 +2,7 @@ import { Kit, noise, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, circle, edges, up } from './parts';
 import { SEDESOWCE } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Six towers on Plac Grunwaldzki, called after toilet seats: white concrete balconies with round-ended openings,
@@ -9,7 +10,7 @@ import { SEDESOWCE } from './plans';
  */
 const WHITE: Paint = { color: '#e3e3df', glow: '#26251f' };
 const GREY: Paint = { color: '#9b9fa2', glow: '#121314' };
-const GLASS: Paint = { color: '#37424c', glow: '#ffcf8c', gloss: 0.5 };
+const GLASS: Paint = { color: '#37424c', glow: GLOW.amber, gloss: 0.5 };
 const FAR: Paint = { color: '#7d858b', glow: '#3a2f1e' };
 const G = SEDESOWCE.ground;
 const FLOORS = 16;

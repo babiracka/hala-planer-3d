@@ -2,6 +2,7 @@ import { Kit, lerp, resample, ring, type Openings, type P2, type P3, type Paint 
 import type { Model } from './model';
 import { band, circle, edges, helm, scale, up } from './parts';
 import { NEEDLE } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Centennial Hall: four drums of glass and concrete one above the other, four apses, the low ring of foyers around
@@ -11,10 +12,10 @@ const G = -11.8;
 const X = -8588;
 const Z = -102;
 const CONCRETE: Paint = { color: '#d2c4a2', glow: '#1d160b' };
-const GLASS: Paint = { color: '#58513c', glow: '#ffcf80', gloss: 0.5 };
+const GLASS: Paint = { color: '#58513c', glow: GLOW.amber, gloss: 0.5 };
 const FRAME: Paint = { color: '#b7a67e' };
 const ROOF: Paint = { color: '#8a857a' };
-const DOOR: Paint = { color: '#7c3b26', glow: '#ffc070', gloss: 0.3 };
+const DOOR: Paint = { color: '#7c3b26', glow: GLOW.amber, gloss: 0.3 };
 const COPPER: Paint = { color: '#93614f' };
 const STEEL: Paint = { color: '#aab3ba', glow: '#1a222c', gloss: 0.4 };
 
@@ -153,6 +154,6 @@ function needle(k: Kit, far: boolean): void {
     k.column(x, z, r(y0), r(y1), g + y0, g + y1, far ? 5 : 10, false);
     if (!far && i) { k.paint(STEEL, 0.6); k.column(x, z, r(y0) + 0.1, r(y0) + 0.1, g + y0 - 0.12, g + y0 + 0.12, 10); }
   }
-  k.paint({ color: '#c04030', glow: '#ff3020' });
+  k.paint({ color: '#c04030', glow: GLOW.red });
   k.column(x, z, 0.22, 0, g + height - 0.4, g + height + 0.8, 5);
 }

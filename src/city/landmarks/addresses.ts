@@ -2,9 +2,10 @@ import { Kit, noise, ring, type P2, type Paint } from './kit';
 import { letters, loggias, pieces, storeys } from './facade';
 import type { Model } from './model';
 import { axis, edges } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /** Three ordinary houses, each as it stands: Krucza 2a, Inżynierska 40 and Karmelkowa 66 */
-const GLASS: Paint = { color: '#36424d', glow: '#ffcf8a', gloss: 0.6 };
+const GLASS: Paint = { color: '#36424d', glow: GLOW.amber, gloss: 0.6 };
 const DARK: Paint = { color: '#2b2d30' };
 
 /** From y0 up in equal floors */
@@ -95,7 +96,7 @@ export function inzynierska(): Model {
     const [a, b, d, f] = [street.at(e), street.at(c + 1.5), street.at(c - 1.5), street.at(s)];
     wall(a, b, i * 11 + 1); wall(d, f, i * 11 + 5);
     // The stair: a dark recessed door with a canopy, small windows between the floors
-    k.windows(b, d, G - 0.6, G + 3, shade, { bay: 3, max: 1, w: 1.7, y0: G, y1: G + 2.3, glass: { color: '#3d3029', glow: '#ffd79a' }, frame: PLINTH, deep: 0.9, lit: 1 }, i);
+    k.windows(b, d, G - 0.6, G + 3, shade, { bay: 3, max: 1, w: 1.7, y0: G, y1: G + 2.3, glass: { color: '#3d3029', glow: GLOW.warm }, frame: PLINTH, deep: 0.9, lit: 1 }, i);
     const half = [G + 3, ...floors(G + 5.3, 2.75, 3), top];
     storeys(k, b, d, half, shade, { bay: 3, max: 1, w: 1.3, sill: 0.6, head: 1.8, glass: GLASS, frame: WHITE, bars: [2, 1], lit: 0.7, deep: 0.2 }, i * 5);
     const roof = street.at(c, -0.6), path = street.at(c, -2.6);
@@ -150,7 +151,7 @@ export function karmelkowa(): Model {
       k.windows(a, b, G + 3.9, G + 5.9, CONCRETE, { bay: 1.85, w: 1.7, y0: G + 4.2, y1: G + 5.7, glass: GLASS, frame: FRAME, lit: 0.4, deep: 0.2 }, 4);
       for (let i = 0; i < 12; i++) { k.paint(CONCRETE, 0.86 + 0.24 * noise(i, 3)); k.wall(l.at((i * len) / 12), l.at(((i + 1) * len) / 12), G + 5.9, top); }
       const door = l.at(len * 0.5, 0.05);
-      k.paint({ color: '#4a5560', glow: '#ffd79a', gloss: 0.5 }); k.box(door[0], door[1], b[0] - a[0], b[1] - a[1], 1.9, 0.14, G, G + 2.6);
+      k.paint({ color: '#4a5560', glow: GLOW.warm, gloss: 0.5 }); k.box(door[0], door[1], b[0] - a[0], b[1] - a[1], 1.9, 0.14, G, G + 2.6);
       signs.push(letters(a, b, len * 0.5, G + 3.45, '66', 0.6, '#f0f0ea', 0.8));
     } else if (len > 25) {
       k.paint(BRICK); k.wall(a, b, G, G + 0.8);

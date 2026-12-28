@@ -1,6 +1,7 @@
 import { Kit, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { band, circle, edges, helm, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The water tower Na Grobli of 1871, a brick cube as wide as it is high: buttresses between tall blind arches, turrets
@@ -12,8 +13,8 @@ const DARK: Paint = { color: '#7f4838', glow: '#22100a' };
 const STONE: Paint = { color: '#c9b591', glow: '#3a2c12' };
 const COPPER: Paint = { color: '#7ba594', glow: '#0c1a16' };
 const ROOF: Paint = { color: '#6b6f70' };
-const GLASS: Paint = { color: '#2b343c', glow: '#ffd08a', gloss: 0.5 };
-const DOOR: Paint = { color: '#3a271a', glow: '#ffc070' };
+const GLASS: Paint = { color: '#2b343c', glow: GLOW.warm, gloss: 0.5 };
+const DOOR: Paint = { color: '#3a271a', glow: GLOW.amber };
 const BODY: P2[] = [[-8248.4, 1239.3], [-8277.7, 1231.3], [-8285.3, 1260], [-8256.1, 1267.9]];
 
 export function grobla(): Model {

@@ -2,6 +2,7 @@ import { letters, storeys } from './facade';
 import { Kit, ring, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, edges, scale } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The main post office on Krasińskiego: dark clinker of the twenties, sharp ribs that run all the way up between the
@@ -12,8 +13,8 @@ const CLINKER: Paint = { color: '#7b4a3b', glow: '#28120a' };
 const RIB: Paint = { color: '#935a45', glow: '#3a1b0f' };
 const STONE: Paint = { color: '#b9a88a', glow: '#3f3215' };
 const ROOF: Paint = { color: '#5f6062' };
-const GLASS: Paint = { color: '#2b343c', glow: '#ffd592', gloss: 0.5 };
-const DOOR: Paint = { color: '#33241a', glow: '#ffc873' };
+const GLASS: Paint = { color: '#2b343c', glow: GLOW.warm, gloss: 0.5 };
+const DOOR: Paint = { color: '#33241a', glow: GLOW.amber };
 const BODY = ring('-8544.5,2234.2 -8641.8,2197.4 -8644.1,2210.4 -8639.4,2213.8 -8611,2224.8 -8548.7,2248.6');
 const BACK = ring('-8580.2,2236.6 -8585.6,2250.4 -8616.9,2245.7 -8610.8,2228.9 -8609,2225.6');
 const YARD = ring('-8651,2219.6 -8654,2222.6 -8651.5,2240.6 -8666.5,2239 -8669.2,2214.6');

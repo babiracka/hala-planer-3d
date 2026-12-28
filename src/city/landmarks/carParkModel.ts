@@ -6,6 +6,7 @@ import { UNDER_CLEAR } from '../underpass';
 import { letters } from './facade';
 import type { Model } from './model';
 import { edges, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 const CONCRETE: Paint = { color: '#b9b7b1', glow: '#1c1912' };
 const FLOOR: Paint = { color: '#8f9192', glow: '#2a251a', day: 0.3 };
@@ -17,7 +18,7 @@ const BEAM: Paint = { color: '#b4b3ae', glow: '#2f2a1d', day: 0.25 };
 const INSIDE: Paint = { color: '#c3c2bd', glow: '#332d20', day: 0.3 };
 const PILLAR: Paint = { color: '#b9b7b1', glow: '#332d20', day: 0.2 };
 const LINE: Paint = { color: '#e9e9e4', glow: '#3a3323' };
-const LAMP: Paint = { color: '#fbf6e6', glow: '#fff0cc', day: 1 };
+const LAMP: Paint = { color: '#fbf6e6', glow: GLOW.bright, day: 1 };
 /** Every level has a colour of its own, on its pillars and along its walls */
 const LEVELS: Paint[] = [['#3f8f86', '#12302c'], ['#d08a2e', '#3f290c'], ['#3d72b0', '#122338'], ['#b3473f', '#381513'], ['#6d9a3c', '#202e11']].map(([color, glow]) => ({ color, glow, day: 0.3 }));
 /** Strokes of the digits on a grid of 2 x 4: x, y, x, y ... */

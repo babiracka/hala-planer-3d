@@ -1,6 +1,7 @@
 import { Kit, lerp, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { MILENIJNY as M, milenijnyAt } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Millennium Bridge: four slim pylons of pinkish concrete, 50 m high, with dark stays that fan out along the edges of
@@ -10,7 +11,7 @@ const PALE: Paint = { color: '#d3b4a2', glow: '#7a5f4e' };
 const CONCRETE: Paint = { color: '#b9ada2', glow: '#12100d' };
 const STAY: Paint = { color: '#2c2f33' };
 const STEEL: Paint = { color: '#7f8a90', gloss: 0.15 };
-const RED: Paint = { color: '#7a1712', glow: '#ff2a18' };
+const RED: Paint = { color: '#7a1712', glow: GLOW.red };
 const G = M.ground;
 
 export function milenijny(far: boolean): Model {

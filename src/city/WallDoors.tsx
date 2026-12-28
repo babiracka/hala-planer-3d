@@ -5,6 +5,7 @@ import { ENV } from '../utils/envState';
 import { getGroundY } from '../utils/geometry';
 import { localPlayerPose } from '../utils/playerPresence';
 import { isCityOpen } from './cityWorld';
+import { GLOW, PALETTE } from '../utils/palette';
 
 /** Doors of made-up venues on the walls of real buildings, with a lit sign above. Nothing to bump into */
 const RADIUS = 450;
@@ -47,7 +48,7 @@ export function neonText(ctx: CanvasRenderingContext2D, text: string, y: number,
 function build(places: readonly DoorPlace[], look: DoorLook) {
   const group = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
-  const bulbs = new THREE.MeshStandardMaterial({ color: '#ffe2a0', emissive: '#ffc04d', roughness: 0.5 });
+  const bulbs = new THREE.MeshStandardMaterial({ color: PALETTE.lampGlow, emissive: GLOW.amber, roughness: 0.5 });
   const [door, bulb, board] = [look.door(), look.bulbs(), new THREE.PlaneGeometry(3.3, 1.1)];
   const doors = places.map((place) => {
     const map = new THREE.CanvasTexture(look.sign(place.name));

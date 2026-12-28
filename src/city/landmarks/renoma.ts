@@ -2,6 +2,7 @@ import { Kit, noise, ring, type P2, type Paint } from './kit';
 import { letters } from './facade';
 import type { Model } from './model';
 import { axis, edges, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Renoma: the department store of 1930 with its bands of pale ceramics, dark window strips and gilded heads, two set-back
@@ -12,8 +13,8 @@ const CERAMIC: Paint = { color: '#b9b09c', glow: '#211d16' };
 const LEDGE: Paint = { color: '#4a3a2c', glow: '#120d08' };
 const PIER: Paint = { color: '#35302d', glow: '#0c0a09' };
 const GOLD: Paint = { color: '#d8a93c', glow: '#5c4210', gloss: 0.4 };
-const GLASS: Paint = { color: '#43535f', glow: '#ffd292', gloss: 0.7 };
-const SHOP: Paint = { color: '#5a7078', glow: '#ffe2b0', gloss: 0.8 };
+const GLASS: Paint = { color: '#43535f', glow: GLOW.warm, gloss: 0.7 };
+const SHOP: Paint = { color: '#5a7078', glow: GLOW.bright, gloss: 0.8 };
 const FRAME: Paint = { color: '#4b3a30' };
 const LOUVRE: Paint = { color: '#7b5844', glow: '#1e120b', gloss: 0.3 };
 const BACK: Paint = { color: '#2a2422', glow: '#0e0a08' };

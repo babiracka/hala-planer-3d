@@ -2,6 +2,7 @@ import { clamp01, Kit, lerp, noise, outward, type P2, type P3, type Paint } from
 import type { Model } from './model';
 import { ARENA, arenaStairs, arenaWells, rayHit } from './plans';
 import type { Ring } from '../tileFormat';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Tarczyński Arena: an oval lantern of glass-fibre mesh on steel rings, standing on a raised esplanade; green stands
@@ -56,7 +57,7 @@ export function arena(): Model {
       }
     });
     // Boxes behind glass, and the wall above the upper tier
-    k.paint(i % 2 ? { color: '#33414a', glow: '#ffdca0', gloss: 0.6 } : { color: '#2b3942', glow: '#ffdca0', gloss: 0.6 }, 1, 0.7);
+    k.paint(i % 2 ? { color: '#33414a', glow: GLOW.warm, gloss: 0.6 } : { color: '#2b3942', glow: GLOW.warm, gloss: 0.6 }, 1, 0.7);
     k.face([at(i, 0.42, G + 11.2), at(i + 1, 0.42, G + 11.2), at(i + 1, 0.41, G + 14.2), at(i, 0.41, G + 14.2)], to);
     k.paint(CONCRETE, 0.8);
     k.face([at(i, 0.4, G + 13.9), at(i + 1, 0.4, G + 13.9), at(i + 1, 0.42, G + 13.9), at(i, 0.42, G + 13.9)], [0, -1, 0]);
@@ -65,7 +66,7 @@ export function arena(): Model {
 
     // --- the wall under the membrane: glass between concrete fins, seen from the esplanade
     const out: P3 = [-to[0], 0, -to[2]];
-    k.paint({ color: '#46525a', glow: '#ffe3b0', gloss: 0.5 }, 0.9 + 0.2 * noise(i), 0.5);
+    k.paint({ color: '#46525a', glow: GLOW.bright, gloss: 0.5 }, 0.9 + 0.2 * noise(i), 0.5);
     k.face([at(i, 0.9, E), at(i + 1, 0.9, E), at(i + 1, 0.9, E + 6.2), at(i, 0.9, E + 6.2)], out);
     k.paint(CONCRETE, 0.7);
     k.face([at(i, 0.9, E + 6.2), at(i + 1, 0.9, E + 6.2), at(i + 1, 0.9, TOP - 2), at(i, 0.9, TOP - 2)], out);
@@ -91,7 +92,7 @@ export function arena(): Model {
       k.face(quad.map((p) => [p[0], p[1] - 0.35, p[2]] as const), [0, -1, 0]);
     }
     // Lights along the inner edge
-    k.paint({ color: '#e8ecee', glow: '#ffffff' });
+    k.paint({ color: '#e8ecee', glow: GLOW.bright });
     k.face([at(i, 0.12, h(0.12, a) - 0.9), at(i + 1, 0.12, h(0.12, b) - 0.9), at(i + 1, 0.12, h(0.12, b)), at(i, 0.12, h(0.12, a))], [-Math.cos(a), 0, -Math.sin(a)]);
     k.face([at(i, 0.13, h(0.12, a) - 0.9), at(i + 1, 0.13, h(0.12, b) - 0.9), at(i + 1, 0.12, h(0.12, b) - 0.9), at(i, 0.12, h(0.12, a) - 0.9)], [0, -1, 0]);
     if (i % 2 === 0) {
@@ -192,7 +193,7 @@ export function arena(): Model {
     const [a, b, c, d] = [along(s0, -wide), along(s1, -wide), along(s1, wide), along(s0, wide)];
     k.paint(SHADE);
     k.face([a, b, c, d].map((p) => [p[0], roof, p[1]] as const), [0, -1, 0]);
-    if (i % 3 === 1) { k.paint({ color: '#ffffff', glow: '#fff4dc' }); const m = along((s0 + s1) / 2, 0); k.box(m[0], m[1], ux, uz, 1.6, 0.4, roof - 0.12, roof - 0.02, true); }
+    if (i % 3 === 1) { k.paint({ color: '#ffffff', glow: GLOW.bright }); const m = along((s0 + s1) / 2, 0); k.box(m[0], m[1], ux, uz, 1.6, 0.4, roof - 0.12, roof - 0.02, true); }
   }
   for (const w of wells) {
     // Seen from above: the far wall of the round openings
@@ -201,7 +202,7 @@ export function arena(): Model {
     o.forEach((a, i) => { const b = o[(i + 1) % o.length]; k.wall(b, a, G - 0.5, E); k.paint(STEEL, 0.9); k.bar([a[0], E + 1.1, a[1]], [b[0], E + 1.1, b[1]], 0.08); k.paint(CONCRETE, 0.7); });
   }
   for (const [x, z, r] of ARENA.pavilions) {
-    k.paint({ color: '#5c6b72', glow: '#ffdca0', gloss: 0.6 }, 1, 0.6);
+    k.paint({ color: '#5c6b72', glow: GLOW.warm, gloss: 0.6 }, 1, 0.6);
     k.column(x, z, r - 0.6, r - 0.6, E, E + 3.6, 20, false);
     k.paint({ color: '#e4e3dd' });
     k.column(x, z, r, r, E + 3.4, E + 4.4, 20);

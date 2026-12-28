@@ -3,6 +3,7 @@ import { gateWall, hipped, storeys, vault, type Gate } from './facade';
 import type { Model } from './model';
 import { axis, band, circle, edges, mid, scale, up } from './parts';
 import { UNI_GATES } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Main building of the University: the long baroque college above the Oder with white pilasters under a dark copper
@@ -15,7 +16,7 @@ const STONE: Paint = { color: '#cbbb9e', glow: '#33291a' };
 const PLINTH: Paint = { color: '#a99c86', glow: '#1c1811' };
 const SLATE: Paint = { color: '#4a4f56' };
 const COPPER: Paint = { color: '#454d4e', glow: '#0a0c0c' };
-const GLASS: Paint = { color: '#2f3842', glow: '#ffcf86', gloss: 0.6 };
+const GLASS: Paint = { color: '#2f3842', glow: GLOW.amber, gloss: 0.6 };
 const GOLD: Paint = { color: '#d9b045', glow: '#6a4d12' };
 const BLUE: Paint = { color: '#1f6488', glow: '#0a2433' };
 
@@ -145,7 +146,7 @@ function gates(k: Kit): void {
     for (const side of [-1, 1]) { const [p, q] = [l.at(s0, side * g.half), l.at(s1, side * g.half)]; const m = l.at(s0); k.face([up(p, G - 0.5), up(q, G - 0.5), up(q, G + g.top), up(p, G + g.top)], [m[0] - p[0], 0, m[1] - p[1]]); }
     k.paint(CREAM, 0.6); k.face([l.at(s0, -g.half), l.at(s1, -g.half), l.at(s1, g.half), l.at(s0, g.half)].map((p) => up(p, G + g.top)), [0, -1, 0]);
     // Lanterns under the vault
-    for (const s of [l.length * 0.35, l.length * 0.65]) { const p = l.at(s); k.paint({ color: '#ffe2a8', glow: '#ffcf80' }); k.column(p[0], p[1], 0.22, 0.22, G + g.top - 0.7, G + g.top - 0.2, 6); }
+    for (const s of [l.length * 0.35, l.length * 0.65]) { const p = l.at(s); k.paint({ color: '#ffe2a8', glow: GLOW.amber }); k.column(p[0], p[1], 0.22, 0.22, G + g.top - 0.7, G + g.top - 0.2, 6); }
   }
 }
 
@@ -227,7 +228,7 @@ function portal(k: Kit): void {
   k.paint(BLUE); flat(-1.6, 1.6, 0, 4.4, 0);
   k.paint(GOLD);
   for (const s of [-0.8, 0.8]) for (const [y0, y1] of [[0.4, 1.2], [1.5, 2.5], [2.8, 3.9]]) { flat(s - 0.55, s + 0.55, y0, y0 + 0.08, 0.03); flat(s - 0.55, s + 0.55, y1 - 0.08, y1, 0.03); flat(s - 0.55, s - 0.47, y0, y1, 0.03); flat(s + 0.47, s + 0.55, y0, y1, 0.03); flat(s - 0.2, s + 0.2, y0 + 0.25, y1 - 0.25, 0.03); }
-  k.paint({ color: '#33424c', glow: '#ffd28a' });
+  k.paint({ color: '#33424c', glow: GLOW.warm });
   k.face([...Array.from({ length: 9 }, (_, i) => { const w = (i / 8) * Math.PI; return up(at(Math.cos(w) * 1.6, 0), G + 4.5 + Math.sin(w) * 1.6); })], to);
   // Curved gable
   k.paint(STONE, 1.05);

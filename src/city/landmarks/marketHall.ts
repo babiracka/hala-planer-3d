@@ -2,6 +2,7 @@ import { letters } from './facade';
 import { Kit, lerp, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, circle, edges, mid, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The market hall on Piaskowa: long brick halls under steep roofs that break half way, arches of glass in their
@@ -14,8 +15,8 @@ const STONE: Paint = { color: '#cdbb98', glow: '#35290f' };
 const TILE: Paint = { color: '#6a3f35' };
 const COPPER: Paint = { color: '#74b398', glow: '#0d1c16' };
 const FLAT: Paint = { color: '#7c7c79' };
-const GLASS: Paint = { color: '#2d3841', glow: '#ffd08a', gloss: 0.5 };
-const DOOR: Paint = { color: '#3d2a1e', glow: '#ffc070' };
+const GLASS: Paint = { color: '#2d3841', glow: GLOW.warm, gloss: 0.5 };
+const DOOR: Paint = { color: '#3d2a1e', glow: GLOW.amber };
 
 type Quad = readonly [P2, P2, P2, P2];
 /** Halls: gable a-b, gable c-d */
@@ -86,7 +87,7 @@ export function marketHall(): Model {
     const face = (r: number, o: number) => Array.from({ length: 16 }, (_, i) => { const t = (i / 16) * 2 * Math.PI; return up(l.at(l.length / 2 + Math.cos(t) * r, o), G + 19.5 + Math.sin(t) * r); });
     const out = [b[1] - a[1], 0, a[0] - b[0]] as const;
     k.paint(STONE); k.face(face(1.9, 0.08), out);
-    k.paint({ color: '#efe9d8', glow: '#ffe9b0' }); k.face(face(1.6, 0.13), out);
+    k.paint({ color: '#efe9d8', glow: GLOW.bright }); k.face(face(1.6, 0.13), out);
     k.paint({ color: '#1d1a17' }); k.bar(up(c, G + 19.5), up(c, G + 20.8), 0.16); k.bar(up(c, G + 19.5), up(l.at(l.length / 2 + 0.9, 0.12), G + 19.9), 0.16);
   }
   k.paint(STONE); band(k, TOWER, G + 11.7, G + 12.2, 1.05); band(k, TOWER, G + 22, G + 22.7, 1.1);

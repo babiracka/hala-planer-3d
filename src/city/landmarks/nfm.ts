@@ -1,6 +1,7 @@
 import { Kit, noise, ring, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, edges, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The National Forum of Music: a red-brown block of wooden boards cut by level slits, close together at the foot and
@@ -9,8 +10,8 @@ import { axis, edges, up } from './parts';
 const G = -9.06;
 const WOOD: Paint = { color: '#7a3528', glow: '#220c08' };
 const SHADE: Paint = { color: '#4e2019', glow: '#160806' };
-const SLIT: Paint = { color: '#28323c', glow: '#ffd08c', gloss: 0.6 };
-const GLASS: Paint = { color: '#6f9fb4', glow: '#ffdca4', gloss: 0.9 };
+const SLIT: Paint = { color: '#28323c', glow: GLOW.warm, gloss: 0.6 };
+const GLASS: Paint = { color: '#6f9fb4', glow: GLOW.warm, gloss: 0.9 };
 const STEEL: Paint = { color: '#aab6bc' };
 const ROOF: Paint = { color: '#7f8182' };
 
@@ -88,7 +89,7 @@ function glass(k: Kit, a: P2, b: P2): void {
   k.face([up(a, G + 22), up(b, G + 22), up(d, G + 22), up(c, G + 22)], [0, -1, 0]);
   const [n, m] = [7, 9];
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-    k.paint(j ? GLASS : { ...SLIT, glow: '#ffe3b4' }, 0.85 + 0.25 * noise(i, j), 0.7 + 0.3 * noise(j, i));
+    k.paint(j ? GLASS : { ...SLIT, glow: GLOW.bright }, 0.85 + 0.25 * noise(i, j), 0.7 + 0.3 * noise(j, i));
     k.wall(l.at((i * l.length) / n, deep), l.at(((i + 1) * l.length) / n, deep), G - 0.5 + (22.5 * j) / m, G - 0.5 + (22.5 * (j + 1)) / m);
   }
   k.paint(STEEL);

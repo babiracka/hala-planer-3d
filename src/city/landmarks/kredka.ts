@@ -2,6 +2,7 @@ import { storeys } from './facade';
 import { Kit, outward, ring, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { band, edges, mid, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Kredka and Ołówek, "the crayon" and "the pencil": two tall halls of residence with cut corners whose tops narrow to a
@@ -9,11 +10,11 @@ import { band, edges, mid, scale, up } from './parts';
  */
 const WALL: Paint = { color: '#d5dcd8', glow: '#1b1f1f' };
 const FRAME: Paint = { color: '#e8ebe8' };
-const GLASS: Paint = { color: '#36434e', glow: '#ffd592', gloss: 0.6 };
+const GLASS: Paint = { color: '#36434e', glow: GLOW.warm, gloss: 0.6 };
 const FOOT: Paint = { color: '#8b9195', glow: '#24262a' };
 const ROOF: Paint = { color: '#eef0ee', glow: '#2a2c2c' };
 const PIER: Paint = { color: '#aeb6b4', glow: '#141717' };
-const RED: Paint = { color: '#7a1712', glow: '#ff2a18' };
+const RED: Paint = { color: '#7a1712', glow: GLOW.red };
 
 interface Tower { ring: P2[]; ground: number; height: number; floors: number }
 const TOWERS: Tower[] = [

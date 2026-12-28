@@ -2,6 +2,7 @@ import { area, Kit, lerp, noise, ring, type Openings, type P2, type P3, type Pai
 import type { Model } from './model';
 import { axis, band, circle, dome, edges, helm, pitched, scale, up } from './parts';
 import { CATHEDRAL_PORCH, TUMSKI } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The cathedral on Ostrów Tumski: two brick towers of 98 m with dark copper spires, the long green roof with its
@@ -15,7 +16,7 @@ const COPPER: Paint = { color: '#82ad9f', glow: '#0c1a16' };
 const SPIRE: Paint = { color: '#5a7c72', glow: '#0c1613' };
 const TILE: Paint = { color: '#a0604c' };
 const LEAD: Paint = { color: '#6d6a64' };
-const GLASS: Paint = { color: '#27313c', glow: '#ffbe6a', gloss: 0.5 };
+const GLASS: Paint = { color: '#27313c', glow: GLOW.amber, gloss: 0.5 };
 const PLASTER: Paint = { color: '#c99a74', glow: '#33200f' };
 
 /** Along the nave from the west front to the choir; `t` metres to the north of it */
@@ -149,7 +150,7 @@ function westFront(k: Kit): void {
   k.paint(BRICK); k.face([up(p, G + 24), up(q, G + 24), up(n(-1.5), G + 33)], to);
   k.paint(STONE);
   for (let i = -3; i <= 3; i++) { const c = n(-1.6, i * 1.15); k.column(c[0], c[1], 0.2, 0.2, G + 24.2, G + 31.4 - Math.abs(i) * 2.3, 4); }
-  for (const [u, v] of edges(PORCH)) k.windows(u, v, G, G + 9.6, STONE, { bay: 6, max: 1, w: 4, y0: G, y1: G + 6.8, rise: 2.7, pointed: true, deep: 1.6, glass: { color: '#3a2416', glow: '#ffb050' }, frame: STONE, lit: 1 });
+  for (const [u, v] of edges(PORCH)) k.windows(u, v, G, G + 9.6, STONE, { bay: 6, max: 1, w: 4, y0: G, y1: G + 6.8, rise: 2.7, pointed: true, deep: 1.6, glass: { color: '#3a2416', glow: GLOW.amber }, frame: STONE, lit: 1 });
   k.paint(STONE, 1.05); band(k, PORCH, G + 9.6, G + 10.6, 1.04);
   const door = [n(-7.3, -3.2), n(-7.3, 3.2)];
   k.paint(STONE, 1.08); k.sheet([up(door[0], G + 7.2), up(door[1], G + 7.2), up(n(-7.3), G + 13.4)], to);

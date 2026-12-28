@@ -8,9 +8,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CameraMode, HALL } from '../types';
 import { TRACING, useGraphics } from '../utils/graphicsSettings';
+import { GRADING } from '../utils/palette';
 import { renderOrigin } from '../utils/renderOrigin';
 import { RtAround } from '../utils/rtAround';
 import { SsrPass, TRACED_PICTURE } from '../utils/ssrPass';
+import { createVignettePass } from '../utils/vignettePass';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -37,7 +39,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
   // The slider makes a new pipeline (its `key` below)
   const level = TRACING[tracing];
 
-  const { composer, ssrPass, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
+  const { composer, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
     const pixelRatio = gl.getPixelRatio();
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
@@ -105,14 +107,18 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
     // Subtle HDR bloom strictly on bright emissive LED tubes & lamps
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(aoW, aoH),
-      0.3,
-      0.55,
-      1.2
+      GRADING.bloom.strength,
+      GRADING.bloom.radius,
+      GRADING.bloom.threshold
     );
     comp.addPass(bloom);
 
     const output = new OutputPass();
     comp.addPass(output);
+
+    // Display-space vignette, the same one the plain 3D mode draws
+    const vignette = createVignettePass();
+    comp.addPass(vignette);
 
     // addPass has set the size again
     gtao.setSize(aoW, aoH);
@@ -124,6 +130,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       ssrPass: ssr,
       gtaoPass: gtao,
       bloomPass: bloom,
+      vignettePass: vignette,
       renderTarget: rt,
       depthTex1: dt1,
       depthTex2: dt2,
@@ -154,12 +161,13 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       ssrPass.dispose();
       gtaoPass.dispose();
       bloomPass.dispose();
+      vignettePass.dispose();
       composer.dispose();
       renderTarget.dispose();
       depthTex1.dispose();
       depthTex2.dispose();
     };
-  }, [composer, ssrPass, gtaoPass, bloomPass, renderTarget, depthTex1, depthTex2]);
+  }, [composer, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2]);
 
   const draw = useCallback(() => {
     const persp = camera as THREE.PerspectiveCamera;
@@ -171,7 +179,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
     const inHall = x > 0 && x < HALL.LENGTH && z > 0 && z < HALL.WIDTH;
     gtaoPass.gtaoMaterial.uniforms.radius.value = inHall ? 0.5 : 1.1;
     // Under the lamps of the hall the white ceiling is bright too: only the tubes themselves glow
-    bloomPass.threshold = inHall ? 2 : 1.2;
+    bloomPass.threshold = inHall ? GRADING.bloom.hallThreshold : GRADING.bloom.threshold;
     // Bind whichever ping-pong buffer RenderPass is about to render into
     const activeDepth = composer.readBuffer.depthTexture;
     if (activeDepth) {

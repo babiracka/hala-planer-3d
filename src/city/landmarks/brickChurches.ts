@@ -3,6 +3,7 @@ import { Kit, ring, type P2 } from './kit';
 import type { Model } from './model';
 import { BRICK, COPPER, corners, GLASS, GOLD, LEAD, lean, long, type Look, masonry, OLD, prop, type Quad, STONE, stages, TILE } from './churches';
 import { axis, band, circle, dome, edges, helm, pitched, scale, stepped, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Two more brick churches: St Michael's in Ołbin with its uneven towers, and St Adalbert's of the Dominicans with a
@@ -96,7 +97,7 @@ export function wojciech(far: boolean): Model {
   // Western gable with its piers, the great window and the door below it
   stepped(k, a, b, g + EAVES, g + TOP + 2, 7, BRICK, PALE);
   const f = axis(a, b), m = f.length / 2;
-  k.windows(f.at(m - 3.4, 0.25), f.at(m + 3.4, 0.25), g - 1, g + 6.4, STONE, { bay: 7, max: 1, w: 2.6, y0: g, y1: g + 5, rise: 2, pointed: true, deep: 0.6, glass: { color: '#3a2416', glow: '#ffb050' }, lit: 1 });
+  k.windows(f.at(m - 3.4, 0.25), f.at(m + 3.4, 0.25), g - 1, g + 6.4, STONE, { bay: 7, max: 1, w: 2.6, y0: g, y1: g + 5, rise: 2, pointed: true, deep: 0.6, glass: { color: '#3a2416', glow: GLOW.amber }, lit: 1 });
   k.windows(f.at(m - 3.4, 0.25), f.at(m + 3.4, 0.25), g + 6.4, g + 19.4, BRICK, { bay: 7, max: 1, w: 3.8, y0: g + 7.6, y1: g + 18.4, rise: 3, pointed: true, deep: 0.5, glass: GLASS, frame: STONE, lit: 1, bars: [4, 6] });
   for (const p of eight) { k.paint(OLD); k.column(p[0], p[1], 0.3, 0.3, g + 28.2, g + 38.4, 4); k.paint(STONE); k.column(p[0], p[1], 0.42, 0, g + 38.4, g + 40.8, 4); }
   k.paint(GOLD); k.column(c[0], c[1], 0.35, 0.35, g + 58.8, g + 59.5, 6); k.bar(up(c, g + 59.4), up(c, g + 61.6), 0.12);

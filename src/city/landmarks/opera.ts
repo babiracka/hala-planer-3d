@@ -2,6 +2,7 @@ import { letters } from './facade';
 import { Kit, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, edges, pitched, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The opera on Świdnicka: a long classical block in pale yellow with tall arched windows, a portico of columns over an
@@ -14,8 +15,8 @@ const FOOT: Paint = { color: '#c9b78c', glow: '#4d3b18' };
 const ROOF: Paint = { color: '#7b7e80' };
 const COPPER: Paint = { color: '#86a99b' };
 const STATUE: Paint = { color: '#b9b09a', glow: '#40361f' };
-const GLASS: Paint = { color: '#303a44', glow: '#ffcf86', gloss: 0.5 };
-const DOOR: Paint = { color: '#4a2f1f', glow: '#ffc873' };
+const GLASS: Paint = { color: '#303a44', glow: GLOW.amber, gloss: 0.5 };
+const DOOR: Paint = { color: '#4a2f1f', glow: GLOW.amber };
 
 /** `s` metres along the street front to the south, `d` metres into the block */
 const FRONT = axis([-8313.4, 3115.6], [-8274.6, 3125.5]);

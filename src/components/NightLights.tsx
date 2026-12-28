@@ -22,6 +22,7 @@ import { getSprungBody } from '../utils/sprungBody';
 import { checkWallDrivingCollision } from '../utils/turningPath';
 import { getCarDamageRig } from './objects/carDamageRig';
 import { CarLightRig } from './objects/carLightRig';
+import { CAR_LAMP_RGB, PALETTE, YARD_HEAD_RGB, YARD_LAMP_RGB } from '../utils/palette';
 
 /**
  * Artificial light without adding real light sources (a new light would recompile every material and
@@ -48,7 +49,7 @@ const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: n
 
 /** The same lamps for the shaders. Hung a little off the wall, so that it gets some light too */
 const YARD_LIGHTS: LampLight[] = YARD_LAMPS.map(({ head: [x, y, z], r }) => ({
-  x: x - 0.9 * Math.sign(x + 11), y, z, height: y - YARD_Y, range: r * 2, rgb: [4.6, 3.0, 1.6],
+  x: x - 0.9 * Math.sign(x + 11), y, z, height: y - YARD_Y, range: r * 2, rgb: YARD_LAMP_RGB,
 }));
 
 const MAX_CARS = 8;
@@ -175,11 +176,12 @@ function showLights(rig: CarLightRig, flags: number, lamps: number, flash = 0): 
   const reverse = (flags & LIGHT_REVERSE) !== 0;
   const night = lamps > 0.02 ? lamps : 0;
   const head = flash ? flash * 3 : night;
-  rig.set('head', 2.2 * head, 2.05 * head, 1.75 * head);
-  if (brake) rig.set('tail', 2, 0.1, 0.045);
-  else rig.set('tail', 0.27 * night, 0.008 * night, 0.004 * night);
-  rig.set('stop', brake ? 2 : 0, brake ? 0.1 : 0, brake ? 0.045 : 0);
-  rig.set('reverse', reverse ? 1.3 : 0, reverse ? 1.25 : 0, reverse ? 1.15 : 0);
+  const p = CAR_LAMP_RGB;
+  rig.set('head', p.head[0] * head, p.head[1] * head, p.head[2] * head);
+  if (brake) rig.set('tail', p.brake[0], p.brake[1], p.brake[2]);
+  else rig.set('tail', p.tail[0] * night, p.tail[1] * night, p.tail[2] * night);
+  rig.set('stop', brake ? p.brake[0] : 0, brake ? p.brake[1] : 0, brake ? p.brake[2] : 0);
+  rig.set('reverse', reverse ? p.reverse[0] : 0, reverse ? p.reverse[1] : 0, reverse ? p.reverse[2] : 0);
 }
 
 /** Glare of lamps that flash: a glowing lens alone is lost in daylight from across a car park */
@@ -188,7 +190,7 @@ class FlashHalos {
   private readonly material: THREE.SpriteMaterial;
   private n = 0;
   constructor(map: THREE.Texture) {
-    this.material = new THREE.SpriteMaterial({ map, color: '#fff4dc', blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.material = new THREE.SpriteMaterial({ map, color: PALETTE.lampHalo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     for (let i = 0; i < 8; i++) {
       const s = new THREE.Sprite(this.material);
       s.scale.setScalar(1.3);
@@ -231,15 +233,15 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
     const assets = useMemo(() => {
       const poolTex = makeGradientTexture('pool');
       const beamTex = makeGradientTexture('beam');
-      const beamMat = additive(beamTex, '#fff1d6');
+      const beamMat = additive(beamTex, PALETTE.lampBeam);
       beamMat.vertexColors = true;
       const glowMat = additive(poolTex, '#ffffff');
       glowMat.vertexColors = true;
       return {
         poolTex,
         beamTex,
-        poolMat: fadeNear(additive(poolTex, '#ffc98a')),
-        headMat: new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false }),
+        poolMat: fadeNear(additive(poolTex, PALETTE.lampPool)),
+        headMat: new THREE.MeshBasicMaterial({ color: PALETTE.lampGlow, toneMapped: false }),
         plane: new THREE.PlaneGeometry(1, 1),
         box: new THREE.BoxGeometry(0.22, 0.12, 0.42),
         beams: new GroundGlow(beamMat, MAX_CARS * 2, 10),
@@ -312,7 +314,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
       if (Math.abs(lamps - lastLamps.current) > 0.01) {
         lastLamps.current = lamps;
         assets.poolMat.opacity = 0.55 * lamps;
-        assets.headMat.color.setRGB(1, 0.86, 0.62).multiplyScalar(0.35 + 2.2 * lamps);
+        assets.headMat.color.setRGB(YARD_HEAD_RGB[0], YARD_HEAD_RGB[1], YARD_HEAD_RGB[2]).multiplyScalar(0.35 + 2.2 * lamps);
       }
 
       const { beams, glows, halos } = assets;

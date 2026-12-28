@@ -54,6 +54,7 @@ import { resetTireOff, rimLean, rimSlot, stepTireOff, tireOffWheel } from '../ut
 import { engineSoundParams } from '../utils/engineModel';
 import { requestShift, toggleManualGearbox } from '../utils/gearboxSettings';
 import { clutchKickNow, localDrive, localEngine, resetLocalDrivetrain, stepLocalDrivetrain } from '../utils/localDrivetrain';
+import { PALETTE } from '../utils/palette';
 import { forgetRealState, stepRealDriving } from '../utils/realDrive';
 import { isRealDriving, isRealRun, setRealRun } from '../utils/realDriveSettings';
 import { isUiModalOpen } from '../utils/uiModal';
@@ -102,6 +103,7 @@ import { usePhotoRig } from '../photo/usePhotoRig';
 import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
+import { ScenePostFx } from './ScenePostFx';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
@@ -2836,6 +2838,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {/* Time of day + weather: sky, clouds, fog, ambient probe and sky reflections */}
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
       <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} insideCarId={drivingCarId ?? ride?.carId ?? null} carGroupRefs={carGroupRefs} />
+      {/* Plain 3D mode: the same bloom and vignette without the traced passes (2D stays flat) */}
+      <ScenePostFx enabled={!rayTracing && cameraMode !== '2d'} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
 
@@ -2845,10 +2849,10 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         intensity={rayTracing ? (gateOpen ? 15 : 12) : 15}
         distance={19}
         decay={2}
-        color={gateOpen ? '#fff6e8' : '#f8fbff'}
+        color={gateOpen ? PALETTE.hallLampWarm : PALETTE.hallLampCool}
       />
-      <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color="#f8fbff" />
-      <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color="#f8fbff" />
+      <pointLight position={[13.2, 3.1, 7.25]} intensity={rayTracing ? 13 : 16} distance={20} decay={2} color={PALETTE.hallLampCool} />
+      <pointLight position={[20.8, 3.1, 7.25]} intensity={rayTracing ? 12 : 15} distance={19} decay={2} color={PALETTE.hallLampCool} />
 
       <WorkshopCamera focus={cameraMode === '3d' ? workshopFocus : null} />
       <CameraRig

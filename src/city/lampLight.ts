@@ -6,6 +6,7 @@ import { renderOrigin } from '../utils/renderOrigin';
 import { LAMP_SIZE } from './lampFormat';
 import { lamps as posts } from './lampPosts';
 import { MILL, millLights } from './landmarks/millPlan';
+import { STREET_LAMP_RGB } from '../utils/palette';
 
 /** Picks the lamps nearest to the eye for the shaders (utils/nightLight.ts), once per frame */
 export interface LampLight { x: number; y: number; z: number; /** Over its foot (m) */ height: number; range: number; rgb: readonly [number, number, number] }
@@ -18,9 +19,9 @@ const AROUND = REACH + LAMP_RANGE + MOVE;
 
 /** By kind (lampFormat.ts): linear colour x strength straight below, range (m) */
 const KINDS: ReadonlyArray<Pick<LampLight, 'range' | 'rgb'>> = [
-  { range: 20, rgb: [6.2, 3.3, 1.15] },
-  { range: LAMP_RANGE, rgb: [6.2, 4.7, 3.0] },
-  { range: 13, rgb: [4.6, 2.2, 0.62] },
+  { range: 20, rgb: STREET_LAMP_RGB[0] },
+  { range: LAMP_RANGE, rgb: STREET_LAMP_RGB[1] },
+  { range: 13, rgb: STREET_LAMP_RGB[2] },
 ];
 
 let near: Array<{ lamp: LampLight; d: number }> = [];

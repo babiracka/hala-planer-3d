@@ -2,11 +2,12 @@ import { letters } from './facade';
 import { Kit, ring, type Openings, type P2, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, circle, edges, mid, pitched, scale, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /** Two stations of the old railway companies: the plastered Świebodzki, without trains today, and the brick Nadodrze */
-const GLASS: Paint = { color: '#2d3740', glow: '#ffd79a', gloss: 0.5 };
-const DOOR: Paint = { color: '#40291a', glow: '#ffc873' };
-const FACE: Paint = { color: '#efe9d8', glow: '#ffe9b0' };
+const GLASS: Paint = { color: '#2d3740', glow: GLOW.warm, gloss: 0.5 };
+const DOOR: Paint = { color: '#40291a', glow: GLOW.amber };
+const FACE: Paint = { color: '#efe9d8', glow: GLOW.bright };
 const HAND: Paint = { color: '#1d1a17' };
 type Quad = readonly [P2, P2, P2, P2];
 type Row = Omit<Openings, 'glass' | 'frame'> & { foot: number; top: number; paint?: Paint };

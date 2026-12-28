@@ -6,6 +6,7 @@ import { Kit, noise, outward, type P2, type Paint } from './kit';
 import type { Model, Sign } from './model';
 import { axis, edges, up } from './parts';
 import type { Ring } from '../tileFormat';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Kit for shopping centres: a glass shop floor under a lit band, clad upper walls, tall glass entrances with a
@@ -41,14 +42,14 @@ export interface MallSpec {
 /** Opening in the outer wall: its middle, width, foot and head above the ground */
 export interface Portal { at: P2; width: number; y0: number; y1: number; sign?: string }
 
-const GLASS: Paint = { color: '#5f7680', glow: '#ffdca6', gloss: 0.75 };
-const TALL: Paint = { color: '#6d8791', glow: '#ffe3b4', gloss: 0.85 };
+const GLASS: Paint = { color: '#5f7680', glow: GLOW.warm, gloss: 0.75 };
+const TALL: Paint = { color: '#6d8791', glow: GLOW.bright, gloss: 0.85 };
 const FRAME: Paint = { color: '#33373a' };
 const PLINTH: Paint = { color: '#6b6a67' };
 const DOOR: Paint = { color: '#262a2d', glow: '#8a7450', gloss: 0.5 };
 const ROOF: Paint = { color: '#83868a' };
 const MACHINE: Paint = { color: '#b3b8bb' };
-const LIT: Paint = { color: '#f1ead8', glow: '#ffe8c0' };
+const LIT: Paint = { color: '#f1ead8', glow: GLOW.bright };
 
 export const pairs = (r: Ring): P2[] => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2], r[i * 2 + 1]] as const);
 

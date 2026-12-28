@@ -2,6 +2,7 @@ import { centre, Kit, lerp, noise, outward, resample, type Openings, type P2, ty
 import type { Model } from './model';
 import { between, OLYMPIC, olympicColumns, olympicFence, shift, stations } from './plans';
 import type { Ring } from '../tileFormat';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Stadion Olimpijski (1928, Richard Konwiarz): a brick gallery with arches around the whole stadium, the clock tower
@@ -14,7 +15,7 @@ const DARK_BRICK: Paint = { color: '#80584a' };
 const CONCRETE: Paint = { color: '#b1aea6' };
 const WHITE: Paint = { color: '#e9e7e0' };
 const STEEL: Paint = { color: '#b9c0c4' };
-const GLASS: Paint = { color: '#2e3a42', glow: '#ffdf9f', gloss: 0.6 };
+const GLASS: Paint = { color: '#2e3a42', glow: GLOW.warm, gloss: 0.6 };
 const TOP = G + 8.6;
 const MAST = 67;
 
@@ -115,7 +116,7 @@ export function olympic(far: boolean): Model {
     k.bar([foot[0], G + 9.5, foot[2]], seat, 0.25);
   }
   // Floodlights under the front edge
-  for (let i = 2; i < bays * cut; i += cut) { const e = eave(i, 0.97); k.paint({ color: '#e8ecee', glow: '#ffffff' }); k.box(e[0], e[2], front[i + 1][0] - front[i - 1][0], front[i + 1][1] - front[i - 1][1], 1.6, 0.5, e[1] - 0.6, e[1] - 0.15, true); }
+  for (let i = 2; i < bays * cut; i += cut) { const e = eave(i, 0.97); k.paint({ color: '#e8ecee', glow: GLOW.bright }); k.box(e[0], e[2], front[i + 1][0] - front[i - 1][0], front[i + 1][1] - front[i - 1][1], 1.6, 0.5, e[1] - 0.6, e[1] - 0.15, true); }
 
   // --- boards around the track
   for (const run of olympicFence()) {
@@ -200,7 +201,7 @@ function gateHouse(k: Kit): void {
   k.sheet([y(b, G - 0.5), y(c, G - 0.5), y(c, roof), y(b, roof)], [1, 0, 0]);
   k.sheet([y(d, G - 0.5), y(a, G - 0.5), y(a, roof), y(d, roof)], [1, 0, 0]);
   k.face([y(a, roof), y(b, roof), y(c, roof), y(d, roof)], [0, -1, 0]);
-  k.paint({ color: '#ffffff', glow: '#fff0d0' });
+  k.paint({ color: '#ffffff', glow: GLOW.bright });
   k.box((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, ux, uz, 5, 0.3, roof - 0.1, roof - 0.02, true);
   k.paint({ color: '#8a8984' });
   k.slab(o, top);
@@ -227,7 +228,7 @@ function tower(k: Kit): void {
   k.block(grow(1.04), G - 1, G + 2);
   r.forEach((a, i) => {
     const b = r[(i + 1) % 4];
-    k.windows(a, b, G + 2, G + 17.4, BRICK, { bay: 1.9, w: 0.55, y0: G + 4, y1: G + 15.5, deep: 0.4, glass: { color: '#2a2220', glow: '#ffcf8a' }, lit: 0.8 }, i);
+    k.windows(a, b, G + 2, G + 17.4, BRICK, { bay: 1.9, w: 0.55, y0: G + 4, y1: G + 15.5, deep: 0.4, glass: { color: '#2a2220', glow: GLOW.amber }, lit: 0.8 }, i);
     k.paint(BRICK);
     k.wall(a, b, G + 17.4, G + 22.4);
     const [mx, mz] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -236,7 +237,7 @@ function tower(k: Kit): void {
     const disc = (q: number, out: number, m = 16) => k.face(Array.from({ length: m }, (_, j) => { const t = (j / m) * 2 * Math.PI; return [mx + n[0] * out - n[1] * Math.sin(t) * q, G + 19.8 + Math.cos(t) * q, mz + n[1] * out + n[0] * Math.sin(t) * q] as const; }), [n[0], 0, n[1]]);
     k.paint({ color: '#1f1d1b' });
     disc(1.75, 0.06);
-    k.paint({ color: '#f2efe4', glow: '#fff0c8' });
+    k.paint({ color: '#f2efe4', glow: GLOW.bright });
     disc(1.55, 0.16);
     k.paint({ color: '#1f1d1b' });
     for (const [t, q] of [[-0.9, 0.9], [1.05, 1.3]]) {
@@ -275,7 +276,7 @@ function mast(k: Kit, x: number, z: number, far: boolean): void {
   const panel = (u: number, v: number, out: number): P3 => [c[0] + dx * (out + v * 0.12) - dz * u, c[1] + v, c[2] + dz * (out + v * 0.12) + dx * u];
   k.paint(STEEL, 0.7);
   k.sheet([panel(-2.9, -6, 1.6), panel(2.9, -6, 1.6), panel(2.9, 4, 1.6), panel(-2.9, 4, 1.6)], [dx, -0.5, dz]);
-  k.paint({ color: '#eef2f4', glow: '#ffffff' });
+  k.paint({ color: '#eef2f4', glow: GLOW.bright });
   if (far) { k.face([panel(-2.7, -5.7, 2), panel(2.7, -5.7, 2), panel(2.7, 3.7, 2), panel(-2.7, 3.7, 2)], [dx, -0.5, dz]); return; }
   for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) {
     const [u, v] = [-2.1 + i * 1.4, -5.2 + j * 1.4];

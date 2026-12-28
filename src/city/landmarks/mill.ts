@@ -3,6 +3,7 @@ import { Kit, lerp, noise, type P2, type Paint } from './kit';
 import { MILL, mill as at } from './millPlan';
 import type { Model, Sign } from './model';
 import { axis, edges, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Młyn Sułkowice as it stands since the elevator went in 2013: a row of brick mills of different heights with the
@@ -14,7 +15,7 @@ const BRICK = BRICKS[0];
 const DARK_BRICK: Paint = { color: '#694b40', glow: '#120907' };
 const STONE: Paint = { color: '#a39a8a', glow: '#181613' };
 const PLINTH: Paint = { color: '#8d857a' };
-const GLASS: Paint = { color: '#39434b', glow: '#ffcf8a', gloss: 0.6 };
+const GLASS: Paint = { color: '#39434b', glow: GLOW.amber, gloss: 0.6 };
 const FRAME: Paint = { color: '#8f9391' };
 const FELT: Paint = { color: '#4b4c4d' };
 const TIMBER: Paint = { color: '#35312d' };
@@ -316,7 +317,7 @@ function yard(k: Kit, signs: Sign[]): void {
   signs.push(letters(e, w, s.length / 2, G + 13.4, 'KSW', 3.6, '#ffffff', 1, 0.36), letters(e, w, s.length / 2, G + 10.7, 'ZLOTY NA MŁYNIE', 0.95, '#ffffff', 0.9, 0.36));
 
   // Light masts, bulbs on a rope between them
-  const lamp: Paint = { color: '#f4f1e4', glow: '#fff2cf' };
+  const lamp: Paint = { color: '#f4f1e4', glow: GLOW.bright };
   const tops = MILL.masts.map((p) => at(...p));
   const middle = at(100, 62);
   for (const p of tops) {
@@ -334,7 +335,7 @@ function yard(k: Kit, signs: Sign[]): void {
       const [t, u] = [j / n, (j + 1) / n];
       const [q, r] = [l.at(t * l.length), l.at(u * l.length)];
       k.paint(TIMBER); k.bar(up(q, y(t)), up(r, y(u)), 0.03);
-      if (j) { k.paint({ color: '#f2dfae', glow: '#ffd27a' }); k.column(q[0], q[1], 0.11, 0.05, y(t) - 0.28, y(t) - 0.02, 5); }
+      if (j) { k.paint({ color: '#f2dfae', glow: GLOW.warm }); k.column(q[0], q[1], 0.11, 0.05, y(t) - 0.28, y(t) - 0.02, 5); }
     }
   });
 

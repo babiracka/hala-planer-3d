@@ -1,5 +1,6 @@
 import { area, clamp01, Kit, lerp, noise, resample, ring, type P2, type Paint } from './kit';
 import type { Model } from './model';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Sky Tower: an elliptical tower of 212 m with a slanting top, the "sail" that swings up to it from the street and
@@ -12,7 +13,7 @@ const INNER = ring('-7041,3814.3 -7047.7,3822.7 -7053.7,3833.6 -7058.3,3847.3 -7
 const OUTER = ring('-7050.8,3801.9 -7061.3,3814.4 -7069.1,3829.2 -7074.4,3844.9 -7076.8,3861.6 -7076.5,3875 -7073.8,3891 -7069.1,3906.1');
 const MALL = ring('-7059.4,3928.5 -7076.8,3917.9 -7093.1,3908 -7105,3900.1 -7108.9,3896.2 -7110.9,3891.8 -7111.3,3887.5 -7110.5,3883.4 -7108.5,3880.4 -7110.4,3879.2 -7101.4,3865.2 -7065,3808.3 -7060.3,3801 -7046.8,3780 -7045.1,3788.8 -7034.6,3786.4 -7034,3789.2 -7024,3787.1 -7009.1,3796.7 -6948.4,3836 -6931.5,3847 -6928,3851 -6926.8,3855.2 -6927.1,3859.4 -6963.9,3963 -6969.5,3979.2 -6973.8,3984.4 -6979.4,3987.1 -6984,3987.6 -6990,3986.2 -6998.9,3978 -7006.1,3973.5 -7017.5,3923.4 -7026.3,3930.8 -7033.5,3933.6 -7041.6,3934.8 -7049.2,3933.9 -7055.8,3930.9');
 
-const GLASS: Paint = { color: '#40566b', glow: '#ffd9a0', gloss: 0.9 };
+const GLASS: Paint = { color: '#40566b', glow: GLOW.warm, gloss: 0.9 };
 const BAND: Paint = { color: '#a3b0ba', gloss: 0.3 };
 const DARK: Paint = { color: '#262d36', gloss: 0.35 };
 const FIN: Paint = { color: '#7f8d99' };
@@ -66,7 +67,7 @@ export function skyTower(far: boolean): Model {
     tower.forEach((a, i) => { const b = tower[(i + 1) % tower.length]; k.face([[a[0], G + cut(a) - 1.2, a[1]], [b[0], G + cut(b) - 1.2, b[1]], [b[0], G + cut(b), b[1]], [a[0], G + cut(a), a[1]]], [a[1] - b[1], 0, b[0] - a[0]]); });
     k.paint({ color: '#8d959c' });
     k.box(-7038, 3921, 0, 1, 14, 9, G + 196, G + 206);
-    k.paint({ color: '#c8ccd0', glow: '#ff3020' });
+    k.paint({ color: '#c8ccd0', glow: GLOW.red });
     k.column(-7040, 3929, 0.25, 0.12, G + 205, G + 219, 5);
   }
 
@@ -110,8 +111,8 @@ export function skyTower(far: boolean): Model {
       return;
     }
     const entrance = mx > -7000 && mz < 3850 && mz > 3800;
-    k.windows(a, b, G + 0.35, G + 4.9, entrance ? DARK : STONE, { bay: 4.2, w: 3.7, y0: G + 0.5, y1: G + 4.3, deep: 0.5, glass: { color: '#2c3a42', glow: '#ffe6bd', gloss: 0.8 }, lit: 0.9, frame: DARK, bars: [3, 1] }, i);
-    k.windows(a, b, G + 4.9, G + 10.6, STONE, { bay: 2.1, w: 1.85, y0: G + 6.1, y1: G + 8.7, deep: 0.35, glass: { color: '#2b343c', glow: '#ffe2b0', gloss: 0.8 }, lit: 0.45, frame: DARK }, i + 50);
+    k.windows(a, b, G + 0.35, G + 4.9, entrance ? DARK : STONE, { bay: 4.2, w: 3.7, y0: G + 0.5, y1: G + 4.3, deep: 0.5, glass: { color: '#2c3a42', glow: GLOW.bright, gloss: 0.8 }, lit: 0.9, frame: DARK, bars: [3, 1] }, i);
+    k.windows(a, b, G + 4.9, G + 10.6, STONE, { bay: 2.1, w: 1.85, y0: G + 6.1, y1: G + 8.7, deep: 0.35, glass: { color: '#2b343c', glow: GLOW.bright, gloss: 0.8 }, lit: 0.45, frame: DARK }, i + 50);
   });
   k.paint({ color: '#8b8a84' });
   k.slab(mall, G + 10.4);

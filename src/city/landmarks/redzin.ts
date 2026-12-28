@@ -1,6 +1,7 @@
 import { Kit, lerp, noise, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { LEG, REDZIN as R, redzinAt as at, redzinRoad as road } from './redzinPlan';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Rędzin Bridge: the pylon, the stays and all of the decks but the roadways, which are those of the map (as are the
@@ -12,7 +13,7 @@ const DECK: Paint = { color: '#bdbbb3', glow: '#0b0a08' };
 const WALK: Paint = { color: '#8f9088' };
 const STAY: Paint = { color: '#e9eae6', glow: '#4a473d', gloss: 0.1 };
 const STEEL: Paint = { color: '#8d9497', gloss: 0.15 };
-const RED: Paint = { color: '#7a1712', glow: '#ff2a18' };
+const RED: Paint = { color: '#7a1712', glow: GLOW.red };
 const G = R.ground;
 
 /** Outer and inner edge and depth of a leg at a height */

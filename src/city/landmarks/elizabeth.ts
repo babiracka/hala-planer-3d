@@ -2,6 +2,7 @@ import { Kit, lerp, noise, ring, type Openings, type P2, type P3, type Paint } f
 import { hipped } from './facade';
 import type { Model } from './model';
 import { axis, band, circle, dome, edges, helm, mid, pitched, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * St Elizabeth's by the market square: the brick tower of 91 m with its dark copper crown, and the high nave with green
@@ -18,7 +19,7 @@ const RED: Paint = { color: '#7d4239' };
 /** Both kinds of tiles from afar */
 const DULL: Paint = { color: '#575645' };
 const WHITE: Paint = { color: '#e4ddd0', glow: '#2c2a26' };
-const GLASS: Paint = { color: '#27313c', glow: '#ffbe6a', gloss: 0.5 };
+const GLASS: Paint = { color: '#27313c', glow: GLOW.amber, gloss: 0.5 };
 
 const NAVE: P2[] = ring('-8955.4,3240.2 -8947.8,3173.9 -8951.4,3170 -8957,3169.4 -8960.4,3172.2 -8967.4,3237.3');
 const RIDGE: readonly [P2, P2] = [[-8961.4, 3238.7], [-8954.6, 3176.4]];

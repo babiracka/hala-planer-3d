@@ -1,6 +1,7 @@
 import { centre, Kit, lerp, noise, ring, type Openings, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { axis, band, circle, dome, edges, helm, mid, stepped, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The gothic town hall: a tall middle aisle with the patterned roof and the great eastern gable with the clock, lower
@@ -15,7 +16,7 @@ const COPPER: Paint = { color: '#7fa99b', glow: '#0d1c18' };
 const TILE: Paint = { color: '#80584b' };
 const GREEN: Paint = { color: '#5c6f45' };
 const YELLOW: Paint = { color: '#c0a65a' };
-const GLASS: Paint = { color: '#2d3844', glow: '#ffc878', gloss: 0.6 };
+const GLASS: Paint = { color: '#2d3844', glow: GLOW.amber, gloss: 0.6 };
 const GOLD: Paint = { color: '#d9b24a', glow: '#6a4d12' };
 
 // Corners: east end from north to south, then the west end

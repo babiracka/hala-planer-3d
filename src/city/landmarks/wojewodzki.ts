@@ -2,6 +2,7 @@ import { Kit, resample, ring, type P2, type Paint } from './kit';
 import { letters, storeys } from './facade';
 import type { Model } from './model';
 import { axis, edges, mid, up } from './parts';
+import { GLOW } from '../../utils/palette';
 
 /**
  * The regional office on Plac Powstańców Warszawy: a long pale block bent along the river, three courtyards inside
@@ -12,8 +13,8 @@ const WALL: Paint = { color: '#c3b48c', glow: '#4b3a1c' };
 const STONE: Paint = { color: '#d8cbab', glow: '#6d5730' };
 const FOOT: Paint = { color: '#a39a86', glow: '#30260f' };
 const ROOF: Paint = { color: '#64727d' };
-const GLASS: Paint = { color: '#2c363f', glow: '#ffd79a', gloss: 0.5 };
-const DOOR: Paint = { color: '#3c2a1c', glow: '#ffc873' };
+const GLASS: Paint = { color: '#2c363f', glow: GLOW.warm, gloss: 0.5 };
+const DOOR: Paint = { color: '#3c2a1c', glow: GLOW.amber };
 const EAVES = 17;
 
 const OUTER = ring('-8919.8,1883.6 -8907.6,1860.6 -8897,1843.2 -8888.4,1830.6 -8885.1,1833 -8867.6,1810.5 -8870.6,1807.7 -8853.7,1788.7 -8842.6,1777.7 -8831.9,1767.9 -8821.5,1759.1 -8811.1,1751 -8792.6,1774.3 -8774.2,1797.5 -8785.4,1806.4 -8800.4,1819.5 -8815,1834.3 -8825.5,1846.2 -8828,1844.2 -8842.8,1863.2 -8840.3,1865.2 -8842,1867.7 -8851.5,1882.1 -8859.7,1896.1 -8868.6,1913.2 -8874.6,1927 -8901.8,1915 -8929,1903');

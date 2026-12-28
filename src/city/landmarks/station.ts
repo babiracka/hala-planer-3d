@@ -1,6 +1,7 @@
 import { centre, Kit, lerp, outward, ring, type Openings, type P2, type P3, type Paint } from './kit';
 import type { Model } from './model';
 import { SHED_BAY, SHED_LENGTH, SHED_ROWS, shedPoint } from './plans';
+import { GLOW } from '../../utils/palette';
 
 /**
  * Wrocław Główny: the orange neo-Gothic castle of 1857 with its battlements, clock towers and arcades, and the
@@ -24,7 +25,7 @@ const OCHRE: Paint = { color: '#e39a22' };
 const CREAM: Paint = { color: '#f0dfb4' };
 const ROOF: Paint = { color: '#6f7072' };
 const STEEL: Paint = { color: '#4c5a63' };
-const WINDOW: Paint = { color: '#2e3a44', glow: '#ffd287', gloss: 0.7 };
+const WINDOW: Paint = { color: '#2e3a44', glow: GLOW.warm, gloss: 0.7 };
 const FRAME: Paint = CREAM;
 
 const LOW: Openings = { bay: 3.5, w: 1.7, y0: G + 1.2, y1: G + 4.6, rise: 1.1, pointed: true, deep: 0.35, glass: WINDOW, lit: 0.8, frame: FRAME, bars: [2, 3] };
@@ -98,7 +99,7 @@ export function station(): Model {
   walls(CENTRE, G + 17.2, [LOW, HIGH]);
   battlement(CENTRE, G + 17.2, 1.3);
   walls(PORTICO, G + 13.2, [
-    { bay: 3.6, w: 2.6, y0: G + 0.5, y1: G + 5, rise: 1.7, pointed: true, deep: 0.9, glass: { color: '#33261c', glow: '#ffd287', gloss: 0.6 }, lit: 1, frame: FRAME, bars: [2, 2] },
+    { bay: 3.6, w: 2.6, y0: G + 0.5, y1: G + 5, rise: 1.7, pointed: true, deep: 0.9, glass: { color: '#33261c', glow: GLOW.warm, gloss: 0.6 }, lit: 1, frame: FRAME, bars: [2, 2] },
     { bay: 3.6, w: 2.5, y0: G + 6.6, y1: G + 12, rise: 2, pointed: true, deep: 0.5, glass: WINDOW, lit: 1, frame: FRAME, bars: [3, 4] },
   ]);
   battlement(PORTICO, G + 13.2, 0.8);
@@ -173,7 +174,7 @@ function dial(k: Kit, at: P3, n: P2, r: number): void {
   const disc = (q: number, out: number) => k.face(Array.from({ length: 16 }, (_, i) => p((i / 16) * 2 * Math.PI, q, out)), [n[0], 0, n[1]]);
   k.paint({ color: '#3a3028' });
   disc(r * 1.12, 0.04);
-  k.paint({ color: '#f6f2e6', glow: '#fff2cf' });
+  k.paint({ color: '#f6f2e6', glow: GLOW.bright });
   disc(r, 0.12);
   k.paint({ color: '#1c1c1c' });
   // Ten past ten
