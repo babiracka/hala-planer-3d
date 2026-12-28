@@ -4,6 +4,8 @@ import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
+import { MAP_AREA_COLORS } from '../utils/mapRaster';
+import { groundColor, roofColor } from '../utils/mapTint';
 import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
 import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
@@ -14,8 +16,9 @@ import { areaUrl, fetchRoad, type AreaIndex } from './mountains';
 /** The city on the minimap and the big map: outlines read from the same tiles the 3D city is built from */
 
 const AREA_KIND: Record<number, MapAreaKind> = {
-  [AREA.farmland]: 'field', [AREA.wetland]: 'scrub', [AREA.park]: 'grass', [AREA.grass]: 'grass', [AREA.scrub]: 'scrub',
-  [AREA.wood]: 'scrub', [AREA.sand]: 'dirt', [AREA.pitch]: 'grass', [AREA.parking]: 'paved', [AREA.plaza]: 'paved', [AREA.water]: 'water',
+  [AREA.residential]: 'urban', [AREA.built]: 'urban', [AREA.farmland]: 'field', [AREA.wetland]: 'scrub', [AREA.park]: 'grass',
+  [AREA.grass]: 'grass', [AREA.scrub]: 'scrub', [AREA.wood]: 'wood', [AREA.sand]: 'dirt', [AREA.pitch]: 'grass',
+  [AREA.parking]: 'paved', [AREA.plaza]: 'paved', [AREA.water]: 'water', [AREA.bridge]: 'paved',
 };
 
 function lineKind(kind: number): MapLineKind | null {
@@ -46,13 +49,22 @@ async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures |
   const ox = (ix + 0.5) * TILE_SIZE;
   const oz = (iz + 0.5) * TILE_SIZE;
   const world = (r: Ring): MapPoint[] => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2] + ox, r[i * 2 + 1] + oz] as const);
+  const trees: MapPoint[] = Array.from({ length: tile.trees.length / 2 }, (_, i) => [tile.trees[i * 2] + ox, tile.trees[i * 2 + 1] + oz] as const);
   return {
-    areas: tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => ({ kind: AREA_KIND[a.kind], pts: world(a.rings[0]) })),
+    areas: tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => {
+      const kind = AREA_KIND[a.kind];
+      return { kind, pts: world(a.rings[0]), color: a.photo ? groundColor(MAP_AREA_COLORS[kind], a.photo) : undefined };
+    }),
     lines: [...tile.lines, ...tile.decks].flatMap((l): MapLine[] => {
       const kind = lineKind(l.kind);
       return kind ? [{ kind, width: l.width, pts: world(l.pts) }] : [];
     }),
-    buildings: tile.buildings.filter((b) => !(b.flags & (B_HIDDEN | B_SHELL))).map((b): MapBuilding => ({ pts: world(b.rings[0]), height: b.height + b.roofHeight })),
+    buildings: tile.buildings.filter((b) => !(b.flags & (B_HIDDEN | B_SHELL))).map((b): MapBuilding => ({
+      pts: world(b.rings[0]),
+      height: b.height + b.roofHeight,
+      color: roofColor(b.kind, b.variant, b.photo ?? 0, b.roof),
+    })),
+    trees,
   };
 }
 

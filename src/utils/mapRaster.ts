@@ -4,6 +4,7 @@
  */
 import {
   queryMapFeatures,
+  queryMapTrees,
   rectsOverlap,
   subscribeMapLayers,
   type MapAreaKind,
@@ -24,10 +25,12 @@ export const MAP_COLORS = {
 } as const;
 
 export const MAP_AREA_COLORS: Record<MapAreaKind, string> = {
+  urban: '#7b8078',
   field: '#8d8b76',
   yard: '#8b8f98',
   grass: '#66836c',
   scrub: '#587560',
+  wood: '#49644f',
   dirt: '#94877a',
   water: '#5c7298',
   paved: '#9a9ea8',
@@ -52,6 +55,13 @@ const TILE = 256;
 const BASE_MPP = 0.25;
 const MIN_LEVEL = -1;
 const MAX_LEVEL = 10;
+/** Most crowns painted on one tile; a park tile at the closest level holds a few hundred */
+const MAX_TREES = 2600;
+/** The same 0..1 for the same spot: size and shade of its crown */
+const treeHash = (x: number, z: number): number => {
+  const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
 
 interface Tile extends MapRect {
   canvas: HTMLCanvasElement;
@@ -87,8 +97,29 @@ function paint(tile: Tile, mpp: number): void {
   );
   for (const a of areas) {
     trace(ctx, a.pts, true);
-    ctx.fillStyle = MAP_AREA_COLORS[a.kind];
+    ctx.fillStyle = a.color ?? MAP_AREA_COLORS[a.kind];
     ctx.fill();
+    if (a.kind === 'water') {
+      ctx.strokeStyle = 'rgba(36, 54, 92, 0.55)';
+      ctx.lineWidth = Math.max(1.2 * mpp, 0.1);
+      ctx.stroke();
+    }
+  }
+  // Single trees: only where they are a few pixels wide, never at the scale of a district
+  if (mpp <= 1.6) {
+    const list = queryMapTrees({ x0: tile.x0 - pad, x1: tile.x1 + pad, z0: tile.z0 - pad, z1: tile.z1 + pad }, mpp);
+    const greens = ['#36533a', '#3f5e3e', '#496b44', '#2f4a35'];
+    ctx.globalAlpha = 0.8;
+    const limit = Math.min(list.length, MAX_TREES);
+    for (let i = 0; i < limit; i++) {
+      const [x, z] = list[i];
+      const h = treeHash(x, z);
+      ctx.beginPath();
+      ctx.arc(mapE(z), mapS(x), 2.2 + h * 1.3, 0, Math.PI * 2);
+      ctx.fillStyle = greens[(h * 41) & 3];
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
   // All edges first, then all surfaces: junctions stay open
   for (const l of lines) {
@@ -106,8 +137,13 @@ function paint(tile: Tile, mpp: number): void {
   }
   for (const b of buildings) {
     trace(ctx, b.pts, true);
-    ctx.fillStyle = MAP_COLORS[b.style ?? 'building'];
+    ctx.fillStyle = b.color ?? MAP_COLORS[b.style ?? 'building'];
     ctx.fill();
+    if (mpp <= 2.5) {
+      ctx.strokeStyle = 'rgba(30, 34, 43, 0.45)';
+      ctx.lineWidth = Math.max(0.7 * mpp, 0.12);
+      ctx.stroke();
+    }
   }
 }
 

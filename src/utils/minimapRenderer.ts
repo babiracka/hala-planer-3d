@@ -11,6 +11,7 @@ import { drawPin, drawRoute, drawTurn } from '../gps/draw';
 import { getMapPlaces, queryMapBuildings, type MapBuilding, type MapRect } from './mapLayers';
 import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
 import { drawMapGround, MAP_COLORS, trimMapTiles } from './mapRaster';
+import { shade } from './mapTint';
 
 /** Room around the frame for the markers that sit on it (CSS px) */
 export const MINIMAP_MARGIN = 10;
@@ -42,6 +43,8 @@ const WALL_SHADES: Record<NonNullable<MapBuilding['style']> | 'building', { roof
   home: { roof: '#66625f', walls: ['#a8764a', '#c08c5c', '#94663f', '#b38052'] },
   special: { roof: '#8f9fc0', walls: ['#5f7094', '#6f80a5', '#536285', '#66769a'] },
 };
+/** Brightness of the four wall sides of a building coloured like its roof */
+const WALL_SIDES = [0.6, 0.72, 0.5, 0.66];
 
 /** The middle of every building seen so far: they never move */
 const middles = new WeakMap<MapBuilding, readonly [number, number]>();
@@ -278,7 +281,9 @@ export class MinimapRenderer {
     seen.length = Math.min(seen.length, MAX_BUILDINGS);
     for (let i = seen.length - 1; i >= 0; i--) {
       const { b } = seen[i];
-      const look = WALL_SHADES[b.style ?? 'building'];
+      const look = b.color && !b.style
+        ? { roof: b.color, walls: WALL_SIDES.map((k) => shade(b.color!, k)) }
+        : WALL_SHADES[b.style ?? 'building'];
       const up = Math.min(b.height, H * MAX_RISE);
       const n = b.pts.length;
       const base: number[] = [];

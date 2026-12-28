@@ -12,7 +12,7 @@
 export type MapPoint = readonly [number, number];
 
 /** Later kinds are painted over earlier ones */
-export const MAP_AREA_KINDS = ['field', 'yard', 'grass', 'scrub', 'dirt', 'water', 'paved', 'runway', 'gravel'] as const;
+export const MAP_AREA_KINDS = ['urban', 'field', 'yard', 'grass', 'scrub', 'wood', 'dirt', 'water', 'paved', 'runway', 'gravel'] as const;
 export const MAP_LINE_KINDS = ['wall', 'path', 'dirt', 'rail', 'street', 'road', 'track'] as const;
 export type MapAreaKind = (typeof MAP_AREA_KINDS)[number];
 export type MapLineKind = (typeof MAP_LINE_KINDS)[number];
@@ -20,6 +20,8 @@ export type MapLineKind = (typeof MAP_LINE_KINDS)[number];
 export interface MapArea {
   kind: MapAreaKind;
   pts: readonly MapPoint[];
+  /** Colour read off the aerial photo (`#rrggbb`); without it the map paints the usual colour of its kind */
+  color?: string;
 }
 
 export interface MapLine {
@@ -36,12 +38,16 @@ export interface MapBuilding {
   height: number;
   /** 'home' = our hall, 'special' = places worth visiting */
   style?: 'home' | 'special';
+  /** Roof colour (`#rrggbb`) from the aerial photo or the palette of its kind */
+  color?: string;
 }
 
 export interface MapFeatures {
   areas?: readonly MapArea[];
   lines?: readonly MapLine[];
   buildings?: readonly MapBuilding[];
+  /** Single trees, as points */
+  trees?: readonly MapPoint[];
 }
 
 export interface MapPlace {
@@ -70,6 +76,7 @@ interface FeatureSet extends MapRect {
   areas: Boxed<MapArea>[];
   lines: Boxed<MapLine>[];
   buildings: Boxed<MapBuilding>[];
+  trees: readonly MapPoint[];
 }
 
 interface TileLayer {
@@ -126,6 +133,7 @@ function buildSet(f: MapFeatures): FeatureSet {
     areas: (f.areas ?? []).map((a) => boxed(a)),
     lines: (f.lines ?? []).map((l) => boxed(l, l.width / 2)),
     buildings: (f.buildings ?? []).map((b) => boxed(b)),
+    trees: f.trees ?? [],
   };
   for (const list of [set.areas, set.lines, set.buildings]) {
     for (const b of list) {
@@ -134,6 +142,12 @@ function buildSet(f: MapFeatures): FeatureSet {
       set.z0 = Math.min(set.z0, b.z0);
       set.z1 = Math.max(set.z1, b.z1);
     }
+  }
+  for (const [x, z] of set.trees) {
+    set.x0 = Math.min(set.x0, x);
+    set.x1 = Math.max(set.x1, x);
+    set.z0 = Math.min(set.z0, z);
+    set.z1 = Math.max(set.z1, z);
   }
   return set;
 }
@@ -245,6 +259,15 @@ export function queryMapBuildings(rect: MapRect, mpp: number): MapBuilding[] {
     for (const b of set.buildings) if (rectsOverlap(b, rect)) buildings.push(b.f);
   });
   return buildings;
+}
+
+/** Trees standing in `rect`; the caller asks only when they can be seen (each is a few pixels) */
+export function queryMapTrees(rect: MapRect, mpp: number): MapPoint[] {
+  const trees: MapPoint[] = [];
+  eachSet(rect, mpp, (set) => {
+    for (const p of set.trees) if (p[0] >= rect.x0 && p[0] <= rect.x1 && p[1] >= rect.z0 && p[1] <= rect.z1) trees.push(p);
+  });
+  return trees;
 }
 
 /** Everything touching `rect`, in painting order. `mpp` = metres per pixel it will be drawn at */
