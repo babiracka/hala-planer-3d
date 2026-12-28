@@ -14,6 +14,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['G'], 'gesty (przytrzymaj)'],
     [['E'], 'użyj'],
     [['F'], 'drzwi i wsiadanie, także klik'],
+    [['I'], 'zlecenia mechanika przy hali (solo)'],
     [['Esc'], 'pokaż kursor'],
   ]],
   ['Jazda', [
@@ -35,6 +36,8 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['U'], 'warsztat, gdy auto jest na podnośniku'],
     [['Y'], 'maska, gdy stoisz przed autem'],
     [['8'], 'klucz do rozbierania auta'],
+    [['9'], 'lista części, gdy trzymasz klucz'],
+    [['E'], 'odkręcanie i dokręcanie śrub przy aucie'],
   ]],
   ['Świat', [
     [['M'], 'mapa'],

@@ -1,0 +1,27 @@
+.mechanic-acts,
+.mechanic-progress {
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.mechanic-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mechanic-progress {
+  padding: 6px 10px;
+  width: max-content;
+  max-width: min(390px, 100%);
+  text-align: center;
+}
+.mechanic-panel .mechanic-next { margin-block: 12px; color: var(--muted); }
+.mechanic-panel .mechanic-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mechanic-panel article > button { margin-top: 6px; }

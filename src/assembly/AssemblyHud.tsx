@@ -7,6 +7,7 @@ import { showCityNotice } from '../city/cityNotice';
 import { pay } from '../economy/wallet';
 import { useHoodOpen } from '../engineBay/hood';
 import { isOfferUp } from '../events/offerKey';
+import { changeJobPart, isCustomerCar, mechanicParts } from '../mechanic/jobs';
 import { CATALOG, type SceneObject } from '../types';
 import { getCarDamage, PartStatus, setCarDamageStatus } from '../utils/carDamage';
 import { INTERACT, useInteract } from '../utils/interact';
@@ -15,10 +16,10 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { isUiModalOpen } from '../utils/uiModal';
 import { PANELS } from './anchors';
 import { onPartChange, tellHeld, tellPart } from './net';
-import { PART_INFO, partAt, type CarPart } from './partList';
+import { isSuspensionPart, PART_INFO, partAt, type CarPart } from './partList';
 import { PartsPanel } from './PartsPanel';
 import { playClank, playDone, playRatchet, playSlip, playTorque } from './sound';
-import { boltsOf, engineProgress, isOff, lidOf, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
+import { boltsOf, engineProgress, isOff, isWheel, lidOf, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
 import { getBench, noteDriven, samePart, setBench, useBench } from './store';
 import { ActSlot } from '../components/ui/ActSlot';
 import './assembly.css';
@@ -36,6 +37,10 @@ function isUnder(car: SceneObject, x: number, z: number): boolean {
   return Math.abs(dx * cos - dz * sin) < width / 2 + 0.1 && Math.abs(dx * sin + dz * cos) < length / 2 + 0.1;
 }
 const cm = (v: number): number => Math.round(v * 100) / 100;
+const whyNotTurn = (car: SceneObject, part: CarPart, dir: 1 | -1): string | null => {
+  if (dir < 0) return whyNotTake(car, part);
+  return isCustomerCar(car.id) || isSuspensionPart(part) || isWheel(part) ? whyNotFit(car, part) : null;
+};
 
 interface Props {
   active: boolean;
@@ -68,6 +73,8 @@ export const AssemblyHud: React.FC<Props> = (props) => {
 
   const near = bench.carId ? objects.find((o) => o.id === bench.carId) : undefined;
   const car = near && !props.isUsed(near.id) ? near : undefined;
+  const onlyParts = car ? mechanicParts(car.id) : undefined;
+  const canWork = (part: CarPart): boolean => !onlyParts || onlyParts.includes(part);
 
   /** In the layout here; what the others are told goes separately (net.ts) */
   const put = useCallback((carId: string, part: CarPart, bolts: number, x: number, z: number): SceneObject | undefined => {
@@ -87,6 +94,7 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     return after;
   }, [editObjects]);
   const change = useCallback((carId: string, part: CarPart, bolts: number, x = 0, z = 0): void => {
+    if (isCustomerCar(carId)) return changeJobPart(carId, part, bolts, cm(x), cm(z));
     const after = put(carId, part, bolts, cm(x), cm(z));
     if (after) tellPart(after, part, bolts, cm(x), cm(z));
   }, [put]);
@@ -105,13 +113,13 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     const under = live.current.objects.some((o) => isUnder(o, ax, az));
     change(had.carId, had.part, -1, under ? x : ax, under ? z : az);
     setBench({ held: null });
-    tellHeld(null, true);
+    if (!isCustomerCar(had.carId)) tellHeld(null, true);
     playClank();
   }, [change]);
   const take = useCallback((carId: string, part: CarPart): void => {
     drop();
     setBench({ held: { carId, part }, job: null, taking: false });
-    tellHeld({ carId, part }, true);
+    if (!isCustomerCar(carId)) tellHeld({ carId, part }, true);
   }, [drop]);
   const fit = (): void => {
     if (!held || !car || held.carId !== car.id) return;
@@ -119,13 +127,13 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     if (why) return showCityNotice(why);
     change(car.id, held.part, 0);
     setBench({ held: null, job: { ...held, dir: 1 } });
-    tellHeld(null, true);
+    if (!isCustomerCar(held.carId)) tellHeld(null, true);
     playClank();
     setPerfect(false);
   };
   const turn = (part: CarPart, dir: 1 | -1): void => {
-    if (!car) return;
-    const why = dir < 0 ? whyNotTake(car, part) : null;
+    if (!car || !canWork(part)) return;
+    const why = whyNotTurn(car, part, dir);
     if (why) return showCityNotice(why);
     drop();
     setPerfect(false);
@@ -134,6 +142,8 @@ export const AssemblyHud: React.FC<Props> = (props) => {
   /** One bolt of the job */
   const bolt = (): void => {
     if (!job || !car || car.id !== job.carId) return;
+    const why = whyNotTurn(car, job.part, job.dir);
+    if (why) { setBench({ job: null }); return showCityNotice(why); }
     const all = PART_INFO[job.part].bolts;
     const hit = job.dir > 0 ? bar.current?.hit() ?? 0 : 1;
     if (!hit) { setPerfect(false); return playSlip(); }
@@ -159,16 +169,21 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     setList(false);
   }, [active, drop]);
   useEffect(() => {
-    if (job && (!car || car.id !== job.carId || isOff(car, job.part) || (job.dir < 0 && whyNotTake(car, job.part)))) setBench({ job: null });
+    if (job && (!car || car.id !== job.carId || isOff(car, job.part) || whyNotTurn(car, job.part, job.dir))) setBench({ job: null });
     if (held) {
       const owner = objects.find((o) => o.id === held.carId);
-      if (!owner || !isOff(owner, held.part)) { setBench({ held: null }); tellHeld(null, true); }
+      if (!owner || !isOff(owner, held.part)) {
+        setBench({ held: null });
+        if (!isCustomerCar(held.carId)) tellHeld(null, true);
+      }
     }
     if (list && !car) setList(false);
   }, [job, held, car, objects, list]);
   useEffect(() => {
-    if (!held) return;
-    const timer = window.setInterval(() => tellHeld(getBench().held), 500);
+    if (!held || isCustomerCar(held.carId)) return;
+    const timer = window.setInterval(() => {
+      if (getBench().held === held) tellHeld(held);
+    }, 500);
     return () => window.clearInterval(timer);
   }, [held]);
 
@@ -203,13 +218,14 @@ export const AssemblyHud: React.FC<Props> = (props) => {
     if (job) act = { text: `${job.dir > 0 ? 'Dokręć' : 'Odkręć'} ${PART_INFO[job.part].what}`, run: bolt };
     else if (held) act = aim && car && samePart(aim, held) && !whyNotFit(car, held.part) ? { text: `Załóż ${PART_INFO[held.part].what}`, run: fit } : null;
     else if (aim?.floor) act = { text: `Podnieś ${PART_INFO[aim.part].what}`, run: () => take(aim.carId, aim.part) };
-    else if (aim && car && wrench && !isOff(car, aim.part)) {
+    else if (aim && car && wrench && canWork(aim.part) && !isOff(car, aim.part)) {
       const dir = stateOf(car, aim.part) ? 1 : -1;
       act = { text: `${dir > 0 ? 'Dokręć' : 'Odkręć'} ${PART_INFO[aim.part].what}`, run: () => turn(aim.part, dir) };
     }
   }
   const eActs = useInteract('assembly', job ? INTERACT.bolt : INTERACT.wrench, act && !list ? act.run : null);
-  const why = held ? (car && aim ? whyNotFit(car, held.part) : null) : car && aim && !aim.floor && !job && !stateOf(car, aim.part) ? whyNotTake(car, aim.part) : null;
+  const why = held ? (car && aim ? whyNotFit(car, held.part) : null)
+    : car && aim && canWork(aim.part) && !aim.floor && !job ? whyNotTurn(car, aim.part, stateOf(car, aim.part) ? 1 : -1) : null;
 
   const toggle = (): void => {
     if (job) return setBench({ job: null });
@@ -288,9 +304,10 @@ export const AssemblyHud: React.FC<Props> = (props) => {
           car={car}
           held={held?.carId === car.id ? held.part : null}
           fitted={bench.fitted}
+          onlyParts={onlyParts}
           onTurn={(part, dir) => { setList(false); turn(part, dir); }}
           onTake={(part, price) => {
-            if (price && !pay(price, `Transport części: ${PART_INFO[part].name}`)) return showCityNotice('Za mało pieniędzy na transport części');
+            if (!isCustomerCar(car.id) && price && !pay(price, `Transport części: ${PART_INFO[part].name}`)) return showCityNotice('Za mało pieniędzy na transport części');
             setList(false);
             take(car.id, part);
           }}
