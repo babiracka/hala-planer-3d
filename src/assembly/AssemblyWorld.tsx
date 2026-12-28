@@ -30,6 +30,7 @@ const REACH_FLOOR = 2.6;
 const CONE = 0.42;
 const EYES = 1.7;
 const NO_HOLES: readonly THREE.Box3[] = [];
+const isWheelWork = (part: CarPart): boolean => isWheel(part) || isSuspensionPart(part);
 
 type CarGroups = React.MutableRefObject<Record<string, THREE.Group | null>>;
 
@@ -151,6 +152,8 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
   const apart = useMemo(() => new Map(objects.filter((o) => o.parts).map((o) => [o.id, { car: o, taken: takenOf(o) }])), [objects]);
   /** Drawn incomplete here, with the wheels hidden: they have to be made whole once */
   const drawn = useRef(new Map<string, { car: SceneObject; taken: Taken }>());
+  // The wheel and body lookups can start returning results at different times.
+  const fittedWithoutWheels = useRef<ReadonlySet<CarPart> | null>(null);
   const aimAt = useRef(0);
   const marker = useRef<THREE.Mesh>(null);
   const arrow = useRef<THREE.Mesh>(null);
@@ -208,20 +211,30 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
     const group = near && carGroupRefs.current[near.id];
     let { fitted } = getBench();
     if (near?.id !== before) fitted = null;
-    if (near && group && !fitted && (wrench || held)) {
-      const rig = getCarDamageRig(group, performance.now());
-      const allowed = mechanicParts(near.id);
-      const status = allowed ? null : getCarDamage(near.id, near.kind).status;
-      const wheels = getWheelRig(group);
-      if (rig || wheels) {
-        // A panel torn off in a crash is a matter for the body shop
-        fitted = new Set(workParts(near).filter((p) => {
-          if (allowed && !allowed.includes(p)) return false;
-          const panel = PANELS[p]?.[0];
-          if (panel !== undefined) return rig?.hasPart(panel) && (isOff(near, p) || status?.[panel] !== PartStatus.Detached);
-          if (isWheel(p) || isSuspensionPart(p)) return Boolean(wheels);
-          return true;
-        }));
+    if (near && group && (wrench || held)) {
+      if (!fitted) {
+        const allowed = mechanicParts(near.id);
+        if (allowed) {
+          const wheelReady = !allowed.some(isWheelWork) || getWheelRig(group);
+          const bodyReady = allowed.every(isWheelWork) || getCarDamageRig(group, performance.now());
+          if (wheelReady && bodyReady) fitted = new Set(allowed);
+        } else {
+          const rig = getCarDamageRig(group, performance.now());
+          if (rig) {
+            const wheels = getWheelRig(group);
+            const status = getCarDamage(near.id, near.kind).status;
+            // A panel torn off in a crash is a matter for the body shop
+            fitted = new Set(workParts(near).filter((p) => {
+              const panel = PANELS[p]?.[0];
+              if (panel !== undefined) return rig.hasPart(panel) && (isOff(near, p) || status[panel] !== PartStatus.Detached);
+              return !isWheelWork(p) || Boolean(wheels);
+            }));
+            fittedWithoutWheels.current = wheels ? null : fitted;
+          }
+        }
+      } else if (fitted === fittedWithoutWheels.current && getWheelRig(group)) {
+        fitted = new Set([...fitted, ...workParts(near).filter(isWheelWork)]);
+        fittedWithoutWheels.current = null;
       }
     }
 
