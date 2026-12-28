@@ -5,7 +5,9 @@ import { ENGINE_PARTS, partsOf, type EnginePart } from '../engineBay/parts';
 import { enginePlace, isRearEngine } from '../engineBay/places';
 import { isKartKind, type SceneObject } from '../types';
 import { getCarSeats } from '../utils/carSeats';
-import { BODY_PARTS, isEnginePart, numberOf, PART_INFO, partAt, type BodyPart, type CarPart, type PartState } from './partList';
+import { BODY_PARTS, SUSPENSION_PARTS, isEnginePart, isSuspensionPart, isWheel, wheelFor, numberOf, PART_INFO, partAt, type CarPart, type PartState } from './partList';
+
+export { isWheel } from './partList';
 
 /** The step of a barn find's rebuild in which the engine is put together */
 const ENGINE_STEP = ENGINE_IN - 1;
@@ -55,8 +57,19 @@ function needsOf(has: readonly CarPart[], part: CarPart): CarPart[] {
   return (PART_INFO[part].needs ?? []).flatMap((p) => (has.includes(p) ? [p] : needsOf(has, p))).filter((p, i, all) => all.indexOf(p) === i);
 }
 
+function wheelInTheWay(car: SceneObject, part: CarPart): string | null {
+  if (!isSuspensionPart(part)) return null;
+  const wheel = wheelFor(part);
+  return isOff(car, wheel) ? null : `Najpierw zdejmij ${PART_INFO[wheel].what}`;
+}
+
 /** Why this part cannot be put on now, or null */
 export function whyNotFit(car: SceneObject, part: CarPart): string | null {
+  if (isSuspensionPart(part)) return wheelInTheWay(car, part);
+  if (isWheel(part)) {
+    const unfinished = SUSPENSION_PARTS.find((p) => wheelFor(p) === part && stateOf(car, p));
+    if (unfinished) return `Najpierw ${isOff(car, unfinished) ? 'załóż' : 'dokręć'} ${PART_INFO[unfinished].what}`;
+  }
   const shut = lidInTheWay(car, part);
   if (shut) return shut;
   const has = partsOf(car) as readonly CarPart[];
@@ -70,6 +83,7 @@ export function whyNotFit(car: SceneObject, part: CarPart): string | null {
 }
 /** Why it cannot come off, or null. `falling`: nobody takes it off, it has worked loose */
 export function whyNotTake(car: SceneObject, part: CarPart, falling = false): string | null {
+  if (isSuspensionPart(part)) return wheelInTheWay(car, part);
   const shut = falling ? null : lidInTheWay(car, part);
   if (shut) return shut;
   const has = partsOf(car) as readonly CarPart[];
@@ -82,17 +96,21 @@ const SPARE: readonly EnginePart[] = ['camCover', 'turbo', 'exhaust'];
 const names = (parts: readonly CarPart[]): string => parts.map((p) => PART_INFO[p].name).join(', ');
 const offOf = (car: SceneObject, wanted: (part: CarPart) => boolean): CarPart[] =>
   car.parts?.flatMap(([n, bolts]) => { const p = partAt(n); return bolts === -1 && p && wanted(p) && !(isEnginePart(p) && hasHen(car)) ? [p] : []; }) ?? [];
-export const isWheel = (p: CarPart): p is BodyPart => p.startsWith('wheel');
 const starts = (car: SceneObject): boolean => offOf(car, (p) => isEnginePart(p) && !SPARE.includes(p)).length === 0;
 /** Asked every frame by the driving loop: a whole car costs nothing */
 export const isEngineApart = (car: SceneObject): boolean => car.parts !== undefined && !starts(car);
-export const isWheelOff = (car: SceneObject): boolean => car.parts !== undefined && offOf(car, isWheel).length > 0;
+export const isWheelOff = (car: SceneObject): boolean => car.parts?.some(([n, bolts]) => {
+  const part = partAt(n);
+  return !!part && (isSuspensionPart(part) || (isWheel(part) && bolts === -1));
+}) ?? false;
 
 /** Why nobody drives off in it, or null */
 export function whyNoDrive(car: SceneObject | null | undefined): string | null {
   if (!car?.parts) return null;
   const wheels = offOf(car, isWheel);
   if (wheels.length) return `Auto nie pojedzie. Brakuje: ${names(wheels)}`;
+  const unfinished = SUSPENSION_PARTS.find((p) => stateOf(car, p));
+  if (unfinished) return `Auto nie pojedzie. ${isOff(car, unfinished) ? 'Załóż' : 'Dokręć'} ${PART_INFO[unfinished].what}`;
   const engine = offOf(car, (p) => isEnginePart(p) && !SPARE.includes(p));
   if (engine.length) return `Auto nie odpali. Brakuje: ${names(engine)}`;
   return isOff(car, 'seatL') ? 'Nie ma na czym usiąść. Brakuje: fotel kierowcy' : null;

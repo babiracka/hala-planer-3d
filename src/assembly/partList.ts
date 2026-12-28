@@ -2,12 +2,24 @@ import { ENGINE_PARTS, type EnginePart } from '../engineBay/parts';
 
 /** Everything that can be taken off a car. A leaf module: sanitizeLayout reads it, on the room server too */
 
+export const SUSPENSION_PARTS = [
+  'strutRR', 'strutRL', 'strutFR', 'strutFL', 'armRR', 'armRL', 'armFR', 'armFL',
+] as const;
+export type SuspensionPart = (typeof SUSPENSION_PARTS)[number];
+
 /** Wheels in the order of wheelRig.ts. Only ever append: saves hold the numbers */
+export const WHEELS = ['wheelRR', 'wheelRL', 'wheelFR', 'wheelFL'] as const;
+export type Wheel = (typeof WHEELS)[number];
 export const BODY_PARTS = [
-  'wheelRR', 'wheelRL', 'wheelFR', 'wheelFL', 'hood', 'trunk', 'doorL', 'doorR', 'frontBumper', 'rearBumper', 'seatL', 'seatR',
+  ...WHEELS, 'hood', 'trunk', 'doorL', 'doorR', 'frontBumper', 'rearBumper', 'seatL', 'seatR',
+  ...SUSPENSION_PARTS,
 ] as const;
 export type BodyPart = (typeof BODY_PARTS)[number];
 export type CarPart = EnginePart | BodyPart;
+
+export const isSuspensionPart = (part: CarPart): part is SuspensionPart => (SUSPENSION_PARTS as readonly string[]).includes(part);
+export const isWheel = (part: CarPart): part is Wheel => (WHEELS as readonly string[]).includes(part);
+export const wheelFor = (part: SuspensionPart): Wheel => WHEELS[SUSPENSION_PARTS.indexOf(part) % WHEELS.length];
 
 /** In saves the engine's parts count from 0 and those of the body from here, so that both lists can grow */
 const BODY = 100;
@@ -53,6 +65,14 @@ export const PART_INFO: Record<CarPart, Info> = {
   rearBumper: { name: 'tylny zderzak', what: 'tylny zderzak', bolts: 3 },
   seatL: { name: 'fotel kierowcy', what: 'fotel kierowcy', bolts: 4 },
   seatR: { name: 'fotel pasażera', what: 'fotel pasażera', bolts: 4 },
+  strutRR: { name: 'prawy tylny amortyzator ze sprężyną', what: 'prawy tylny amortyzator ze sprężyną', bolts: 2 },
+  strutRL: { name: 'lewy tylny amortyzator ze sprężyną', what: 'lewy tylny amortyzator ze sprężyną', bolts: 2 },
+  strutFR: { name: 'prawy przedni amortyzator ze sprężyną', what: 'prawy przedni amortyzator ze sprężyną', bolts: 2 },
+  strutFL: { name: 'lewy przedni amortyzator ze sprężyną', what: 'lewy przedni amortyzator ze sprężyną', bolts: 2 },
+  armRR: { name: 'prawy tylny wahacz', what: 'prawy tylny wahacz', bolts: 3 },
+  armRL: { name: 'lewy tylny wahacz', what: 'lewy tylny wahacz', bolts: 3 },
+  armFR: { name: 'prawy przedni wahacz', what: 'prawy przedni wahacz', bolts: 3 },
+  armFL: { name: 'lewy przedni wahacz', what: 'lewy przedni wahacz', bolts: 3 },
 };
 
 /** One part that is not as the factory left it. `bolts` = -1: off the car, lying at x, z. Else the bolts done up so far */

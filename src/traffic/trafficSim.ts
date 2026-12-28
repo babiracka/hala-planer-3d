@@ -639,11 +639,21 @@ export function clearTraffic(): void {
 // Players' cars and people against the traffic
 // ---------------------------------------------------------------------------
 
-/** What cars and people run into: a car of the traffic or of the police, or one of a tram or train */
+/** What cars and people run into: a road vehicle, tram, or train */
 export type TrafficBody = Pick<TrafficCar, 'id' | 'x' | 'z' | 'yaw' | 'width' | 'length' | 'vx' | 'vz'>;
+
+/** The local customer's car is solid like parked traffic but never gets a route or a network report. */
+let customer: TrafficBody | null = null;
+export function setCustomerCar(body: TrafficBody | null): void { customer = body; }
+
+/** The gate swings towards the yard. Keep its leaves clear of the customer's car. */
+export function customerInHallGate(): boolean {
+  return customer !== null && customer.x + customer.length / 2 > -1.5 && customer.x - customer.length / 2 < 0;
+}
 
 /** Calls `fn` with the cars, trams and trains within `radius` on the player's own level */
 export function forTrafficNear(x: number, z: number, radius: number, fn: (c: TrafficBody) => void): void {
+  if (customer && Math.abs(customer.x - x) < radius && Math.abs(customer.z - z) < radius) fn(customer);
   if (transit.size) forTransitNear(x, z, radius, fn);
   if (police.size) forPoliceNear(x, z, playerLevel.y, radius, fn);
   forRacersNear(x, z, playerLevel.y, radius, fn);

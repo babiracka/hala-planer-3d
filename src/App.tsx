@@ -1,5 +1,5 @@
 import { isIntroOwed } from './intro/introSeen';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
 import {
   CameraMode,
@@ -90,6 +90,8 @@ import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
 import { HoodHud } from './engineBay/HoodHud';
+import { MechanicHud } from './mechanic/MechanicHud';
+import { cancelJob, useMechanicObjects } from './mechanic/jobs';
 import { DealerHud } from './dealer/DealerHud';
 import { isHot, isTestCar } from './dealer/past';
 import { goToJail, policeBlock } from './police/jail';
@@ -109,7 +111,7 @@ import { closeOrder, quote } from './economy/orders';
 import { isAbandoned, isFence, isStolen, stealTarget, stolenId, stolenSince } from './economy/theft';
 import { earn, isEconomyOn, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
-import { takeTrafficCar } from './traffic/trafficSim';
+import { customerInHallGate, takeTrafficCar } from './traffic/trafficSim';
 import { tankLitres } from './fuel/tanks';
 import { atmAt } from './fuel/stations';
 import { HALL_ELEVATION } from './utils/geometry';
@@ -311,8 +313,9 @@ export function App() {
     if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH) {
       return setStatusMessage('Za daleko od hali, żeby ruszyć bramę');
     }
+    if (gateOpen && customerInHallGate()) return setStatusMessage('Poczekaj, aż auto klienta przejedzie przez bramę');
     setGateOpen((v) => !v);
-  }, []);
+  }, [gateOpen]);
   const handleToggleRayTracing = useCallback(() => setRayTracing((v) => !v), []);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('world');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1926,6 +1929,11 @@ export function App() {
 
   // After a failed join too: the message stays, but we are alone
   const alone = (mpStatus === 'disconnected' || mpStatus === 'error') && !mpRoomCode;
+  const mechanicEnabled = alone && cameraMode === 'walkthrough' && !resuming;
+  const mechanicObjects = useMechanicObjects(objects);
+  useLayoutEffect(() => {
+    if (mechanicEnabled) return cancelJob;
+  }, [mechanicEnabled]);
   const solo = useSoloRace({ store: raceStore, available: alone, drivingCarId, getLiveCarPose });
   soloSampleRef.current = solo.sample;
   const raceRoom: RaceRoom | null = mpStatus === 'connected' && mpRoomCode && mpLocalPeerId ? {
@@ -2343,13 +2351,17 @@ export function App() {
           onTrailer={handleTrailerChange}
           showToast={showToast}
         />
+        <MechanicHud
+          active={mechanicEnabled && !drivingCar && !seatedCarId && !sittingSofaId && !introOn && !photoActive && !mapOpen && !workshopOpen && !mpOpen && !phoneOpen && !settingsOpen}
+          touch={isMobile}
+        />
         <AssemblyHud
           active={cameraMode === 'walkthrough' && !photoActive}
           ready={isLayoutReady}
           driving={drivingCar}
           onFoot={!drivingCar && !seatedCarId && !sittingSofaId}
           touch={isMobile}
-          objects={objects}
+          objects={mechanicEnabled ? mechanicObjects : objects}
           isUsed={isCarUsed}
           getLiveCarPose={getLiveCarPose}
           editObjects={editObjects}
@@ -2358,7 +2370,7 @@ export function App() {
           active={cameraMode === 'walkthrough' && !photoActive && !seatedCarId && !sittingSofaId}
           touch={isMobile}
           driving={drivingCar}
-          objects={objects}
+          objects={mechanicEnabled ? mechanicObjects : objects}
           getLiveCarPose={getLiveCarPose}
         />
         <BarHud

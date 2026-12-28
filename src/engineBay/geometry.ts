@@ -28,7 +28,7 @@ type V3 = readonly [number, number, number];
 const v = (p: V3): THREE.Vector3 => new THREE.Vector3(...p);
 
 /** Collects coloured solids into one geometry */
-class Solid {
+export class Solid {
   private readonly parts: THREE.BufferGeometry[] = [];
 
   add(g: THREE.BufferGeometry, color: string, m?: THREE.Matrix4): this {

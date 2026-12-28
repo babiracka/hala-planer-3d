@@ -96,7 +96,7 @@ const Bolt: React.FC<{ spot: BoltSpot; tight: boolean; now: boolean; dir: 1 | -1
 
 /** The bolts of the part we work on, the next one in orange with the spanner on it */
 const Bolts: React.FC<{ car: SceneObject; part: CarPart; dir: 1 | -1; cars: CarGroups }> = ({ car, part, dir, cars }) => {
-  const spots = useMemo(() => boltSpots(car, part, rigOf(cars, car)), [car, part, cars]);
+  const spots = useMemo(() => boltSpots(car, part, rigOf(cars, car), cars.current[car.id]), [car, part, cars]);
   const done = boltsOf(car, part);
   const next = dir > 0 ? done : done - 1;
   return <>{spots.map((spot, i) => <Bolt key={i} spot={spot} tight={i < done} now={i === next} dir={dir} turns={done} />)}</>;
