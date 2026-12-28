@@ -5,6 +5,8 @@ import { HorseRaces } from '../horses/HorseRaces';
 import { Speedway } from '../speedway/Speedway';
 import { Scrapyards } from '../economy/ScrapyardModels';
 import { isDeadTrabant } from '../barn/trabant';
+import { MechanicWorld } from '../mechanic/MechanicWorld';
+import { useMechanicJob, useMechanicObjects } from '../mechanic/jobs';
 import { AssemblyWorld } from '../assembly/AssemblyWorld';
 import { BarnWorld } from '../barn/BarnWorld';
 import { DealerLot } from '../dealer/DealerLot';
@@ -2777,6 +2779,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const photoActive = usePhotoActive();
   const photoOutside = usePhotoOutside();
+  const assemblyObjects = useMechanicObjects(objects);
+  const customerCar = useMechanicJob()?.car;
+  const damageObjects = React.useMemo(() => customerCar ? [...objects, customerCar] : objects, [objects, customerCar]);
   const carGroupRefs = useRef<Record<string, THREE.Group | null>>({});
   const handleBackgroundClick = React.useCallback(() => {
     if (cameraMode !== 'walkthrough') onSelect(null);
@@ -2931,7 +2936,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
-      <CarDamageLayer objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <CarDamageLayer objects={damageObjects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
@@ -3072,7 +3077,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       <MovingWorld key={`moving-${cameraMode}`} objects={objects} drivingCarId={drivingCarId} riding={Boolean(ride)} walking={cameraMode === 'walkthrough'} carGroupRefs={carGroupRefs} players={playerAvatars?.players ?? NO_PLAYERS} />
       <BarnWorld objects={objects} carGroupRefs={carGroupRefs} onTrailer={onTrailerChange} />
-      <AssemblyWorld objects={objects} carGroupRefs={carGroupRefs} />
+      <MechanicWorld objects={objects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <AssemblyWorld objects={assemblyObjects} carGroupRefs={carGroupRefs} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
     </Canvas>
