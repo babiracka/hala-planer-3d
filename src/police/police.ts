@@ -297,7 +297,7 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number, minor 
     if (!warning || now - warning.since >= 60) {
       warning = { kind, since: now, corrected: false };
       const advice = kind === 'speed' ? 'Zwolnij w 4 s' : kind === 'wrongWay' ? 'Wróć na swój pas w 4 s' : 'Czerwone światło';
-      showCityNotice(`Pouczenie: ${advice}. Kolejne wykroczenie w ciągu 60 s oznacza pościg!`);
+      showCityNotice(`Pouczenie! ${advice}. Kolejne wykroczenie w 60 s = pościg`);
       return;
     }
     // Speed and direction are sampled repeatedly. Each red light is a separate crossing.
@@ -485,7 +485,8 @@ function watch(dt: number): void {
   const [fx, fz] = [Math.sin(me.rotY), Math.cos(me.rotY)];
   const ours = lanes.find((l) => l.ux * fx + l.uz * fz > 0.5) ?? lanes[0];
   limit = ours?.limit ?? 0;
-  const kmh = me.v * 3.6;
+  const rawKmh = me.v * 3.6;
+  const kmh = Math.round(rawKmh);
   // The examiner minds the speed off the streets as well
   const minded = limit || (isInExam() && me.driving ? EXAM_LIMIT : 0);
   setPoliceView({ limit: racing ? 0 : minded, speeding: minded > 0 && kmh > minded + TOLERANCE });
@@ -499,7 +500,7 @@ function watch(dt: number): void {
   if (warning?.kind === 'speed' && limit && kmh <= limit + TOLERANCE) warning.corrected = true;
   if (warning?.kind === 'wrongWay' && !against) warning.corrected = true;
 
-  examSpeed(minded ? kmh - minded : 0, dt);
+  examSpeed(minded ? rawKmh - minded : 0, dt);
   if (wrongFor > 3.5) examFault('wrongWay');
 
   const w = witness();
@@ -515,7 +516,7 @@ function watch(dt: number): void {
   if (!w || !me.driving) return;
   const over = kmh - limit;
   const gun = limit && speedFine(over) ? witness(true) : null;
-  if (gun) offend('speed', gun, { text: `Prędkość ${Math.round(kmh)} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1, over <= 30);
+  if (gun) offend('speed', gun, { text: `Prędkość ${kmh} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1, over <= 30);
   if (wrongFor > 3.5) offence('wrongWay', w);
   if (isLicenceTaken() && (w.d ?? Infinity) < PAPERS_SIGHT) offence('licence', w);
   if (!me.object) return;
@@ -682,8 +683,7 @@ function attack(u: Unit, dt: number): boolean {
   }
   const same = Math.sin(u.yaw) * fx + Math.cos(u.yaw) * fz > 0.3;
   if (a > 0 && !same) {
-    // Coming the other way. For small things it lets them pass, else it drives into their way
-    if (stars < 2) return steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, true);
+    // Coming the other way: drive into their path.
     return go(0, 0, 9, Math.min(1.5, a / (me.v + 9)));
   }
   const lead = Math.max(0.45, Math.min(1, Math.hypot(a, l) / Math.max(u.v, 8)));
@@ -727,7 +727,13 @@ function chase(u: Unit, order: number, dt: number): void {
     }
     // At one star, on foot, or being written a ticket: they pull up, one behind the other
     const gap = d - (u.length + me.length) / 2 - 3 - order * 5;
-    if (steer(u, me.x, me.z, held ? 0 : Math.max(0, Math.min(top, gap * 0.9)), dt, d > 8)) u.onTrail = now + 3;
+    // An oncoming patrol brakes in its own lane to let the player pass.
+    const yieldWay = stars === 1 && me.driving && me.v >= SLOW
+      && (u.x - me.x) * me.vx + (u.z - me.z) * me.vz > 0
+      && Math.sin(u.yaw) * me.vx + Math.cos(u.yaw) * me.vz <= 0.3 * me.v;
+    if (yieldWay) steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, true);
+    else if (steer(u, me.x, me.z, held ? 0 : Math.max(0, Math.min(top, gap * 0.9)), dt, d > 8)) u.onTrail = now + 3;
+    if (stars === 1 && !held) touch(u);
     return;
   }
   // The player is still on their way to it: it waits for them
