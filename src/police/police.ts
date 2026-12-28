@@ -238,7 +238,7 @@ export function clearPolice(): void {
 
 function clearLine(x: number, z: number, from: { x: number; z: number } = me): boolean {
   const d = Math.hypot(from.x - x, from.z - z);
-  const n = Math.ceil(d / 4);
+  const n = d <= STOP_NEAR ? Math.max(2, Math.ceil(d / 0.5)) : Math.ceil(d / 4);
   for (let i = 1; i < n; i++) if (isCityBuilding(x + ((from.x - x) * i) / n, z + ((from.z - z) * i) / n)) return false;
   return true;
 }
