@@ -119,6 +119,9 @@ let trail: TrailPoint[] = [];
 let trailFrom = 0;
 /** Last point where the police saw us */
 let seenAt = -1;
+let lastKnown: TrailPoint | undefined;
+let hasContact = false;
+let dispatchPending = false;
 
 let stars = 0;
 /** Somebody really was after us: only then is getting away worth anything */
@@ -185,6 +188,9 @@ export function setPoliceRacing(on: boolean): void { racing = on; if (on) dropCh
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 function dropChase(): void {
+  hasContact = dispatchPending = told = false;
+  lastKnown = undefined;
+  seenAt = -1;
   if (talkUntil) { talkUntil = 0; held = false; }
   units.forEach((u) => { if (u.role === 'chase' || u.role === 'block') sendHome(u); });
   block = null;
@@ -199,6 +205,8 @@ function dropChase(): void {
 }
 
 export function clearPolice(): void {
+  hasContact = dispatchPending = told = false;
+  lastKnown = undefined;
   units.clear();
   strips.clear();
   resetHeli();
@@ -228,10 +236,10 @@ export function clearPolice(): void {
 // Who sees the player
 // ---------------------------------------------------------------------------
 
-function clearLine(x: number, z: number): boolean {
-  const d = Math.hypot(me.x - x, me.z - z);
-  const n = Math.ceil(d / 4);
-  for (let i = 1; i < n; i++) if (isCityBuilding(x + ((me.x - x) * i) / n, z + ((me.z - z) * i) / n)) return false;
+function clearLine(x: number, z: number, from: { x: number; z: number } = me): boolean {
+  const d = Math.hypot(from.x - x, from.z - z);
+  const n = d <= STOP_NEAR ? Math.max(2, Math.ceil(d / 0.5)) : Math.ceil(d / 4);
+  for (let i = 1; i < n; i++) if (isCityBuilding(x + ((from.x - x) * i) / n, z + ((from.z - z) * i) / n)) return false;
   return true;
 }
 const sees = (x: number, z: number, y: number, reach: number): boolean =>
@@ -272,9 +280,18 @@ function pursue(w: Witness): void {
 // Offences
 // ---------------------------------------------------------------------------
 
+function recordSighting(): void {
+  lastSeen = now;
+  seenAt = trailFrom + trail.length - 1;
+  lastKnown = trail[trail.length - 1];
+}
+
 function startChase(worth: number): void {
   stars = worth;
-  lastSeen = lastStar = now;
+  hasContact = told = true;
+  dispatchPending = false;
+  recordSighting();
+  lastStar = now;
   nextStar = now + STAR_EVERY;
   nextUnit = now + 6;
   nextBlock = now + 12;
@@ -325,11 +342,12 @@ export function reportTheft(): void {
   showCityNotice('Alarm! Policja już jedzie');
 }
 
-/** Somebody rang them: nobody of theirs saw it, but until one gets here they know where we are */
+/** A caller reports the scene, not the player's movements afterwards. */
 function called(kind: 'theft' | 'meet' | 'runOver' | 'drugs', unitIn: number): void {
   fines.set(kind, OFFENCES[kind]);
   startChase(OFFENCES[kind].stars);
-  lastSeen = now + 10;
+  hasContact = told = false;
+  dispatchPending = true;
   nextUnit = now + unitIn;
 }
 
@@ -505,12 +523,12 @@ function watch(dt: number): void {
 
   const w = witness();
   if (stars) {
-    const seen = w !== null || heli.sees;
-    if (seen) { lastSeen = now; seenAt = trailFrom + trail.length - 1; }
+    hasContact = w !== null || heli.sees;
+    if (hasContact) { recordSighting(); dispatchPending = false; }
     if (w && !('unit' in w)) pursue(w);
-    if (seen && me.driving && me.object) seenLook = lookOf(me.object);
+    if (hasContact && me.driving && me.object) seenLook = lookOf(me.object);
     told = w !== null;
-    setPoliceView({ seen });
+    setPoliceView({ seen: hasContact });
   }
   stareAt(w, dt);
   if (!w || !me.driving) return;
@@ -539,7 +557,11 @@ function leaveTrail(): void {
 function nearestOnTrail(u: Unit): number {
   let best = Infinity;
   let at = trailFrom;
-  trail.forEach((p, i) => { const d = Math.hypot(p.x - u.x, p.z - u.z); if (d <= best) { best = d; at = trailFrom + i; } });
+  for (let i = 0; i <= seenAt - trailFrom; i++) {
+    const p = trail[i];
+    const d = Math.hypot(p.x - u.x, p.z - u.z);
+    if (d <= best) { best = d; at = trailFrom + i; }
+  }
   return at;
 }
 
@@ -604,7 +626,7 @@ function bump(u: Unit): void {
 /** Turns towards a point and drives; true = something is in the way */
 function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls: boolean): boolean {
   if (u.role === 'chase') { dodge(u, tx, tz, want); tx = way.x; tz = way.z; want = way.v; }
-  if (u.role === 'chase' && stars === 1) {
+  if (u.role === 'chase' && hasContact && stars === 1) {
     // Start braking even before the last 40 m: leave room to stop if the driver pulls over.
     const gap = Math.max(0, u.dist - (u.length + me.length) / 2 - 3);
     want = Math.min(want, Math.sqrt(2 * 8 * gap + me.v * me.v));
@@ -612,8 +634,9 @@ function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls:
   const turn = wrap(Math.atan2(tx - u.x, tz - u.z) - u.yaw);
   const speed = Math.min(want, Math.abs(turn) > 0.35 ? Math.max(6, 11 / Math.abs(turn)) : want);
   u.braking = speed < u.v - 0.5 || (u.v < 0.3 && speed < 0.3);
-  u.v = speed > u.v ? Math.min(speed, u.v + Math.max(2.5, 7.5 - u.v * 0.1) * dt) : Math.max(speed, u.v - 13 * dt);
-  const rate = Math.min(2.4, u.v * 0.4, 15 / Math.max(u.v, 1));
+  const power = u.role !== 'chase' ? 1 : u.model === policeModel(true) ? 0.6 : 0.85;
+  u.v = speed > u.v ? Math.min(speed, u.v + power * Math.max(2.5, 7.5 - u.v * 0.1) * dt) : Math.max(speed, u.v - 13 * dt);
+  const rate = Math.min(2.4, u.v * 0.4, (u.role === 'chase' ? 12 : 15) / Math.max(u.v, 1));
   u.yaw = wrap(u.yaw + Math.max(-rate * dt, Math.min(rate * dt, turn)));
   u.vx = Math.sin(u.yaw) * u.v + u.px;
   u.vz = Math.cos(u.yaw) * u.v + u.pz;
@@ -621,7 +644,7 @@ function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls:
   u.px *= fade;
   u.pz *= fade;
   const [x, z] = [u.x + u.vx * dt, u.z + u.vz * dt];
-  const hit = walls && u.v > 0.5 && hitsCityWall(x, z, u.yaw, u.width, u.length);
+  const hit = (u.role === 'chase' || (walls && u.v > 0.5)) && hitsCityWall(x, z, u.yaw, u.width, u.length);
   if (hit && !isCityBuilding(x, z)) {
     // Only brushed with its side: it scrapes along
     const c = findCityContact(x, z, u.yaw, u.width, u.length);
@@ -645,11 +668,11 @@ function steer(u: Unit, tx: number, tz: number, want: number, dt: number, walls:
 
 /** How fast the trail can be driven from a point on */
 function trailSpeed(i: number, v: number): number {
-  const ahead = Math.min(trail.length - 1, i + 2 + Math.ceil((v * 0.9) / STEP));
+  const ahead = Math.min(seenAt - trailFrom, i + 2 + Math.ceil((v * 0.9) / STEP));
   if (ahead - i < 3) return Infinity;
   const mid = trail[(i + ahead) >> 1];
   const turn = Math.abs(wrap(Math.atan2(trail[ahead].x - mid.x, trail[ahead].z - mid.z) - Math.atan2(mid.x - trail[i].x, mid.z - trail[i].z)));
-  return Math.sqrt((13 * (ahead - i) * STEP) / 2 / Math.max(turn, 0.02));
+  return Math.sqrt((10 * (ahead - i) * STEP) / 2 / Math.max(turn, 0.02));
 }
 
 /** What a police car next to the player does now. One at a time gets in front, the others ram */
@@ -716,7 +739,7 @@ function touch(u: Unit): void {
 function chase(u: Unit, order: number, dt: number): void {
   const d = Math.hypot(me.x - u.x, me.z - u.z);
   const top = topSpeed();
-  const near = d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
+  const near = hasContact && d < 40 && now > u.onTrail && Math.abs(me.y - u.y) < 3 && clearLine(u.x, u.z);
   if (near) {
     u.at = -1;
     u.idle = 0;
@@ -737,15 +760,16 @@ function chase(u: Unit, order: number, dt: number): void {
     return;
   }
   // The player is still on their way to it: it waits for them
-  if (me.v > 6 && ((u.x - me.x) * me.vx + (u.z - me.z) * me.vz) / (d * me.v) > 0.3) {
+  if (hasContact && me.v > 6 && ((u.x - me.x) * me.vx + (u.z - me.z) * me.vz) / (d * me.v) > 0.3) {
     steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false);
     u.at = -1;
     u.idle = 0;
     return;
   }
-  if (!trail.length) { steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, false); return; }
-  if (u.at < trailFrom) u.at = nearestOnTrail(u);
-  const end = Math.max(trailFrom, Math.min(trailFrom + trail.length - 1, now - lastSeen < 1 ? Infinity : seenAt + 6));
+  // The last known point can fall out of the rolling buffer before the search expires.
+  if (seenAt < trailFrom) { steer(u, u.x + Math.sin(u.yaw), u.z + Math.cos(u.yaw), 0, dt, true); return; }
+  if (u.at < trailFrom || u.at > seenAt) u.at = nearestOnTrail(u);
+  const end = seenAt;
   const reach = 5 + u.v * 0.35;
   const from = u.at;
   while (u.at < end) {
@@ -756,38 +780,42 @@ function chase(u: Unit, order: number, dt: number): void {
   const p = trail[u.at - trailFrom];
   const left = (end - u.at) * STEP + Math.hypot(p.x - u.x, p.z - u.z);
   // Lost: it waits where it saw us last
-  const want = Math.min(top, trailSpeed(u.at - trailFrom, u.v), left < 6 ? 0 : Math.sqrt(2 * 8 * left) + (now - lastSeen < 1 ? me.v : 0));
-  steer(u, p.x, p.z, want, dt, false);
+  const want = Math.min(top, trailSpeed(u.at - trailFrom, u.v), left < 6 ? 0 : Math.sqrt(2 * 8 * left) + (hasContact ? me.v : 0));
+  steer(u, p.x, p.z, want, dt, true);
   u.idle = u.at > from || left < 8 ? 0 : u.idle + dt;
 }
 
 /** Another car on the trail, far enough behind not to be seen coming out of nowhere */
 function reinforce(view: TrafficView): void {
-  for (let i = trail.length - 1; i > 2; i--) {
+  // The next point sets the heading, so both must have been reported.
+  const [fx, fz] = me.v > 2 ? [me.vx / me.v, me.vz / me.v] : [Math.sin(me.rotY), Math.cos(me.rotY)];
+  const occupied = [...units.values(), ...cars.values()];
+  for (let i = seenAt - trailFrom - 1; i >= 0; i--) {
     const p = trail[i];
-    const d = Math.hypot(p.x - me.x, p.z - me.z);
-    if (d < 90) continue;
+    const [dx, dz] = [p.x - me.x, p.z - me.z];
+    const d = Math.hypot(dx, dz);
     if (d > 260) return;
-    const ahead = (p.x - view.x) * view.fx + (p.z - view.z) * view.fz > 0;
-    if (ahead && d < view.fogFar && clearLine(p.x, p.z)) continue;
-    if (Array.from(units.values()).some((u) => Math.hypot(u.x - p.x, u.z - p.z) < 14)) continue;
-    const q = trail[Math.min(trail.length - 1, i + 1)];
+    if (d < 150 || dx * fx + dz * fz >= 0) continue;
+    if ((p.x - view.x) * view.fx + (p.z - view.z) * view.fz >= -5) continue;
+    if (occupied.some((u) => Math.hypot(u.x - p.x, u.z - p.z) < 14)) continue;
+    const q = trail[i + 1];
     const u = makeUnit(`police:${unitNo++}`, 'chase', policeModel(hash(unitNo, 9) < 0.25), p.x, p.z, p.y, Math.atan2(q.x - p.x, q.z - p.z), now);
     u.at = trailFrom + i;
     u.v = 22;
+    dispatchPending = false;
     return;
   }
 }
 
 /** From three stars on the road ahead is closed now and then: by cars across it, or by spikes with a car next to them */
-function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
+function stepBlock(view: TrafficView, more: boolean): void {
   if (block) {
     const [dx, dz] = [me.x - block.x, me.z - block.z];
     const passed = dx * Math.sin(block.yaw) + dz * Math.cos(block.yaw) > 12;
     const d = Math.hypot(dx, dz);
     // Went round it, or some other way
     if (!(passed && d < 150) && d < 420 && now - block.since < 60) return;
-    let join = passed && more;
+    let join = passed && more && hasContact;
     units.forEach((u) => {
       if (u.role !== 'block') return;
       if (join) { u.role = 'chase'; u.at = -1; join = false; } else sendHome(u);
@@ -797,10 +825,18 @@ function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
     nextBlock = now + BLOCK_EVERY;
     return;
   }
-  if (stars < BLOCK_STARS || now < nextBlock || unseen > 2 || !me.driving || me.v < 10) return;
+  if (stars < BLOCK_STARS || now < nextBlock || !hasContact || !me.driving || me.v < 10) return;
   nextBlock = now + 2;
-  const site = siteAhead(me.x, me.z, me.y, me.vx / me.v, me.vz / me.v);
-  if (!site || lanesNear(me.x, me.z, me.y, 4).length === 0) return;
+  if (!lanesNear(me.x, me.z, me.y, 4).length) return;
+  // At least four seconds from the warning. Skip occupied sites instead of removing traffic.
+  const occupied = [...units.values(), ...cars.values()];
+  const site = siteAhead(me.x, me.z, me.y, me.vx / me.v, me.vz / me.v, (s) => {
+    if (Math.hypot(s.x - me.x, s.z - me.z) < Math.max(150, me.v * 4)) return false;
+    const [dx, dz] = [s.x - view.x, s.z - view.z];
+    if (dx * view.fx + dz * view.fz >= -16 && Math.hypot(dx, dz) < view.fogFar + 16 && clearLine(s.x, s.z, view)) return false;
+    return !occupied.some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 20);
+  });
+  if (!site) return;
   const [fx, fz] = [Math.sin(site.yaw), Math.cos(site.yaw)];
   const spikes = stars > 3 && Math.random() < SPIKES_SHARE;
   const put = (x: number, z: number, y: number, yaw: number): void => { makeUnit(`police:${unitNo++}`, 'block', policeModel(hash(unitNo, 9) < 0.25), x, z, y, yaw, now); };
@@ -819,8 +855,7 @@ function stepBlock(view: TrafficView, more: boolean, unseen: number): void {
       put(site.x - fz * side + fx * on, site.z + fx * side + fz * on, site.y, wrap(site.yaw + (k % 2 ? -turn : turn)));
     }
   }
-  // No traffic in the middle of it
-  cars.forEach((c, key) => { if (Math.hypot(c.x - site.x, c.z - site.z) < 9 && ((c.x - view.x) * view.fx + (c.z - view.z) * view.fz < 0 || c.dist > 150)) takeTrafficCar(key); });
+  showCityNotice(spikes ? 'Uwaga, kolczatka na drodze!' : 'Uwaga, blokada na drodze!');
   block = { x: site.x, z: site.z, yaw: site.yaw, since: now };
 }
 
@@ -965,10 +1000,9 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
   if (unseen > patience) {
     addPoliceTotals({ escaped: 1 });
     if (chased) earn(stars * ESCAPE_PER_STAR, 'Ucieczka przed policją');
-    const last = stars > 1 && seenLook;
-    if (last) {
-      const at = trail[Math.max(0, Math.min(trail.length - 1, seenAt - trailFrom))] ?? me;
-      remember(last, at.x, at.z, Array.from(fines));
+    const last = stars > 1 && lastKnown && seenLook;
+    if (last && lastKnown) {
+      remember(last, lastKnown.x, lastKnown.z, Array.from(fines));
       nextStare = Math.max(nextStare, performance.now() / 1000 + FIRST_STARE);
     }
     dropChase();
@@ -977,21 +1011,26 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
     return;
   }
   // Time alone gives only the first few
-  if (unseen < 1 && now > nextStar) { nextStar = now + STAR_EVERY; if (stars < STARS_BY_TIME) { stars++; lastStar = now; } }
+  if (hasContact && now > nextStar) { nextStar = now + STAR_EVERY; if (stars < STARS_BY_TIME) { stars++; lastStar = now; } }
   let n = 0;
   let closest = Infinity;
   units.forEach((u) => {
-    if (u.role === 'block' && Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
+    if (u.role !== 'block' && u.role !== 'chase') return;
+    const d = Math.hypot(u.x - me.x, u.z - me.z);
+    if (d < STOP_NEAR && d < closest && Math.abs(u.y - me.y) < 3 && clearLine(u.x, u.z)) closest = d;
     if (u.role !== 'chase') return;
     n++;
-    chased = true;
-    if (Math.abs(u.y - me.y) < 3) closest = Math.min(closest, Math.hypot(u.x - me.x, u.z - me.z));
-    // Fell behind, or got stuck: a fresh one comes instead
-    if ((u.idle > 4 || u.dist > 320) && !(u.dist < view.fogFar && (u.x - view.x) * view.fx + (u.z - view.z) * view.fz > 0)) units.delete(u.id);
+    if (hasContact) chased = true;
+    // A lost unit cannot immediately reappear further up the trail.
+    if (d > 150 && (u.idle > 4 || d > 320) && (Math.hypot(u.x - view.x, u.z - view.z) > view.fogFar + 5
+      || (u.x - view.x) * view.fx + (u.z - view.z) * view.fz < -5)) {
+      units.delete(u.id);
+      nextUnit = Math.max(nextUnit, now + UNIT_EVERY);
+    }
   });
   const more = n < carsWanted(few);
-  if (more && now > nextUnit && unseen < 3) { nextUnit = now + UNIT_EVERY; reinforce(view); }
-  stepBlock(view, more, unseen);
+  if (more && now > nextUnit && (hasContact || dispatchPending)) { nextUnit = now + UNIT_EVERY; reinforce(view); }
+  stepBlock(view, more);
   const still = me.onFoot ? closest < 7 : me.v < 2 && closest < STOP_NEAR;
   stopping = still ? stopping + dt : Math.max(0, stopping - dt * 2);
   if (stopping > STOP_TIME) { if (!startTalk()) caught(); return; }
@@ -1006,7 +1045,7 @@ function stepWanted(view: TrafficView, dt: number, few: boolean): void {
 // ---------------------------------------------------------------------------
 
 function manPosts(view: TrafficView): void {
-  const reach = Math.min(420, view.fogFar);
+  const reach = Math.max(220, view.fogFar + 60);
   const wanted = mannedNear(view.x, view.z, reach, now);
   units.forEach((u) => {
     if (u.role === 'patrol' && u.dist > reach && !wanted.some((p) => u.id === `police:p${p.n}`)) units.delete(u.id);
@@ -1014,14 +1053,13 @@ function manPosts(view: TrafficView): void {
   for (const p of wanted) {
     const id = `police:p${p.n}`;
     if (units.has(id) || hopeless.has(p.n) || (quiet.get(id) ?? 0) > now) continue;
-    const [dx, dz] = [p.x - view.x, p.z - view.z];
-    const d = Math.hypot(dx, dz);
-    // Not right before our eyes
-    if (d < 140 && dx * view.fx + dz * view.fz > 0) continue;
     const model = policeModel(hash(p.n, 3) < 0.35);
     const spot = besideLane(p, 2.1, 5.6, 9);
     if (spot === undefined) continue;
     if (!spot) { hopeless.add(p.n); continue; }
+    if (Math.hypot(spot.x - me.x, spot.z - me.z) < 150) continue;
+    const [dx, dz] = [spot.x - view.x, spot.z - view.z];
+    if (dx * view.fx + dz * view.fz >= -5 && Math.hypot(dx, dz) < view.fogFar + 5 && clearLine(spot.x, spot.z, view)) continue;
     makeUnit(id, 'patrol', model, spot.x, spot.z, spot.y, p.yaw, now);
   }
 }
@@ -1105,7 +1143,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   if (ticketUntil && now > ticketUntil) { ticketUntil = 0; setPoliceView({ ticket: null }); }
   if (cardUntil && now > cardUntil) { cardUntil = 0; setPoliceView({ card: null }); }
   if (stars && !talkUntil) stepWanted(view, dt, player.few);
-  if (stepHeli(me, stars === 5, stars > 0 && told, now, dt)) showCityNotice('Helikopter! Schowaj się pod mostem albo w garażu');
+  if (stepHeli(me, stars === 5 && (heli.on || told), stars > 0 && told, now, dt)) showCityNotice('Helikopter! Schowaj się pod mostem albo w garażu');
 
   let order = 0;
   Array.from(units.values()).sort((a, b) => a.dist - b.dist).forEach((u) => {
@@ -1129,5 +1167,17 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
     const k = ((3.6 - d) / d) * Math.min(0.5, dt * 3);
     a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k;
   }));
-  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = { heli, units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now), want: (n: number) => { stars = n; lastSeen = now; nextStar = now + 40; nextUnit = nextBlock = now; fines.set('red', OFFENCES.red); }, stareNow: () => { nextStare = 0; } };
+  if (import.meta.env.DEV) (window as unknown as { __police?: unknown }).__police = {
+    heli, units, trail, me, posts: () => mannedNear(me.x, me.z, 3000, now),
+    want: (n: number) => {
+      if (!n) { dropChase(); return; }
+      startChase(n);
+      hasContact = told = false;
+      dispatchPending = true;
+      nextStar = now + 40;
+      nextUnit = nextBlock = now;
+      fines.set('red', OFFENCES.red);
+    },
+    stareNow: () => { nextStare = 0; },
+  };
 }

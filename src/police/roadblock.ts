@@ -48,7 +48,7 @@ function siteAt(route: number, i: number): Site | null {
 }
 
 /** A place on the street the player is driving along, some way ahead; null = none for now */
-export function siteAhead(x: number, z: number, y: number, ux: number, uz: number): Site | null {
+export function siteAhead(x: number, z: number, y: number, ux: number, uz: number, available: (site: Site) => boolean): Site | null {
   const lane = lanesNear(x, z, y, 8).find((l) => l.ux * ux + l.uz * uz > 0.7);
   if (!lane) return null;
   const r = routes[lane.route];
@@ -61,7 +61,7 @@ export function siteAhead(x: number, z: number, y: number, ux: number, uz: numbe
     if (way < NEAREST || way - checked < 12 || Math.hypot(r.x[i] - x, r.z[i] - z) < NEAREST * 0.7) continue;
     checked = way;
     const site = siteAt(lane.route, i);
-    if (site) return site;
+    if (site && available(site)) return site;
   }
   return null;
 }
