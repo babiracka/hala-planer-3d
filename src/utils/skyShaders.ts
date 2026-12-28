@@ -365,6 +365,8 @@ uniform float uMoonDisc;
 uniform float uMoonGlow;
 uniform float uFlash;
 uniform vec3 uFlashDir;
+uniform vec2 uCamXZ;
+uniform float uParallax;
 #endif
 ${HASH}
 ${CLOUD_LOOKUP}
@@ -485,6 +487,30 @@ void main() {
   float air = 1.0 - exp(-dist / 34.0);
   cl = mix(cl, sky * (1.0 - c.a), air);
   col = col * c.a + cl;
+
+#ifndef CAPTURE
+  // Three far layers of cloud banks at the horizon. Each sits at its own distance, so walking or driving
+  // slides them along the horizon at different speeds (near the quickest) - the parallax of the backdrop.
+  if (uParallax > 0.5 && d.y > 0.0) {
+    float az = atan(d.z, d.x);
+    vec2 side = vec2(-sin(az), cos(az));
+    float vis = 1.0 - 0.55 * uOvercastMix;
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      // Distance to the layer (km): the nearest slides the fastest
+      float dist = mix(0.9, 5.2, fi * 0.5);
+      float a = az - dot(uCamXZ, side) * 0.001 / dist + uTime * (0.0045 - fi * 0.0012);
+      vec2 circ = vec2(cos(a), sin(a));
+      float n = valueNoise(vec3(circ * (2.6 + fi * 1.5), 3.0 + fi * 7.0)) * 0.6
+              + valueNoise(vec3(circ * (7.0 + fi * 4.0), 11.0 + fi * 5.0)) * 0.4;
+      float top = mix(0.15, 0.05, fi * 0.5) * (0.3 + 0.95 * n);
+      float edge = 0.016 - fi * 0.004;
+      float band = smoothstep(top + edge, top - edge, d.y) * smoothstep(0.0, 0.012, d.y);
+      vec3 bank = mix(uCloudAmbient * 0.8 + uCloudKey * 0.22, uFogColor, 0.62 - fi * 0.13);
+      col = mix(col, bank, band * (0.3 + 0.1 * fi) * vis);
+    }
+  }
+#endif
 
   // Ground haze / fog: the same colour three.js fades distant objects to, so there is no seam
   float haze = d.y > 0.0 ? exp(-h / uHazeHeight) : 1.0;

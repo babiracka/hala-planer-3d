@@ -27,6 +27,7 @@ import { TurningPathOverlay } from './TurningPathOverlay';
 import { TurnDirection } from '../../utils/turningPath';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
+import { SoftShadow } from '../SoftShadows';
 import { useLiftHeight } from '../../utils/liftMotion';
 import { getPaintPreview, subscribePaintBay } from '../../utils/paintContainer';
 import { useLiftSmoothing } from './useLiftSmoothing';
@@ -193,6 +194,10 @@ const SingleSceneObject: React.FC<{
 
   const showGizmo = selected && cameraMode !== 'walkthrough';
   const effectiveHeight = obj.customHeight ?? spec.height;
+  // Footprint of the soft contact shadow under equipment (cars bring their own, see CarModel)
+  const shadowW = obj.customWidth ?? spec.width;
+  const shadowL = spec.length;
+  const flatOnFloor = effectiveHeight < 0.08;
   const labelY =
     spec.category === 'car'
       ? effectiveHeight + carElevation + 0.22
@@ -326,6 +331,11 @@ const SingleSceneObject: React.FC<{
           />
         )}
       </group>
+
+      {/* Soft contact shadow under furniture, racks and other equipment; follows the object while dragged */}
+      {spec.category === 'equipment' && !flatOnFloor && (
+        <SoftShadow target={groupObj} rx={shadowW * 0.6} rz={shadowL * 0.58} opacity={0.46} />
+      )}
 
       {/* TransformControls Gizmo for XZ translation or Y rotation */}
       {showGizmo && groupObj && (

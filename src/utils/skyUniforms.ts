@@ -47,4 +47,8 @@ export const SKY_UNIFORMS = {
   uFlashDir: { value: new THREE.Vector3(1, 0.3, 0).normalize() },
   uTime: { value: 0 },
   uPixelRatio: { value: 1 },
+  /** Camera position in the world (x, z in m) for the horizon parallax */
+  uCamXZ: { value: new THREE.Vector2() },
+  /** 1 = the main dome draws the three parallax layers; 0 = off (2D view, captures) */
+  uParallax: { value: 0 },
 };

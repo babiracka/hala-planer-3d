@@ -243,6 +243,9 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     // --- per-frame values ---
     u.uTime.value = clock.elapsedTime % 1000;
     u.uPixelRatio.value = gl.getPixelRatio();
+    // Horizon parallax: the layers sit at fixed world distances, so they need the camera's ground position
+    u.uParallax.value = show2D ? 0 : 1;
+    u.uCamXZ.value.set(camera.position.x, camera.position.z);
     if (ENV.flash > 0 && lastFlash.current === 0) {
       // Each lightning strike lights another part of the sky
       const a = Math.random() * Math.PI * 2;

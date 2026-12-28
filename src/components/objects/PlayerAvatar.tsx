@@ -1,6 +1,7 @@
 import React, { forwardRef, useImperativeHandle, useRef } from 'react';
 import * as THREE from 'three';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
+import { SoftShadow } from '../SoftShadows';
 
 /**
  * A player in the multiplayer walkthrough, in the same rounded style and proportions as the
@@ -234,6 +235,8 @@ export const PlayerAvatar = forwardRef<AvatarRig, PlayerAvatarProps>(({ color, h
 
   return (
     <group ref={root} visible={!hidden}>
+      {/* Soft contact shadow under the boots: follows the avatar around and hides with it */}
+      <SoftShadow targetRef={root} rx={0.36} rz={0.34} opacity={0.44} />
       <group ref={body}>
         <Leg side={-1} legRef={legL} shinRef={shinL} footRef={footL} />
         <Leg side={1} legRef={legR} shinRef={shinR} footRef={footR} />

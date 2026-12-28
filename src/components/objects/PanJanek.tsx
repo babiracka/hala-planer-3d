@@ -19,6 +19,7 @@ import { IBL_HOLDER } from '../../utils/lighting';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { SpriteLabel } from '../ui/SpriteLabel';
 import { GlbErrorBoundary, useModel } from './GlbCarModel';
+import { SoftShadow } from '../SoftShadows';
 
 const PAN_JANEK_MODEL_URL = '/models/mechanic_kolory.glb';
 
@@ -927,6 +928,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
           </GlbErrorBoundary>
         </group>
       </group>
+
+      {/* Soft contact shadow under Pan Janek, following him around the hall */}
+      <SoftShadow targetRef={rootRef} rx={0.5} rz={0.44} opacity={0.46} />
     </>
   );
 });
