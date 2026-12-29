@@ -241,6 +241,9 @@
   font-weight: 700;
   white-space: nowrap;
 }
+.catalog-groups > .conflict-count.calm {
+  color: var(--muted);
+}
 .conflict-list {
   position: absolute;
   right: 0;
@@ -260,6 +263,14 @@
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+}
+.conflict-list .conflict-title {
+  padding: 8px 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.conflict-list .calm button {
+  font-weight: 400;
 }
 .conflict-list span {
   color: var(--muted);
