@@ -3,9 +3,10 @@ import { foundCount, subscribeProgress } from '../discovery/progress';
 import type { SceneObject } from '../types';
 import { PLACES } from './places';
 import { DONE, findId, today } from './wreck';
+import { modeKey } from '../mode/gameMode';
 
 /** What this player has been told and has found. In this browser only */
-const KEY = 'planer_hali_stodoly_v1';
+const KEY = modeKey('planer_hali_stodoly_v1');
 /** Discovered districts and villages for one more clue at a time */
 const AREAS_PER_CLUE = 10;
 /** After so many seconds of searching the map shows a circle this wide (m) */

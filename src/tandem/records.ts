@@ -1,5 +1,6 @@
 import { decodeRun, encodeRun, HASH_KEY, type GhostRun } from '../ghost/format';
 import { isRealRun } from '../utils/realDriveSettings';
+import { modeKey } from '../mode/gameMode';
 
 /** Best results on each course, in this browser only, with the best run as the leader in the format of the ghost links */
 export interface TandemRecord {
@@ -12,7 +13,7 @@ export interface TandemRecord {
   ghost?: string;
 }
 
-const KEY = 'planer_hali_tandem_v1';
+const KEY = modeKey('planer_hali_tandem_v1');
 const EMPTY: TandemRecord = { lead: 0, chase: 0, pair: 0, solo: 0 };
 
 function read(): Record<string, Partial<TandemRecord>> {

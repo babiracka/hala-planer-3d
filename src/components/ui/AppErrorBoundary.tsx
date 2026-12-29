@@ -1,6 +1,7 @@
 import React from 'react';
 
-const LAYOUT_STORAGE_KEY = 'planer_hali_3d_layout_v13';
+/** Of the mode being played (mode/gameMode.ts). Not imported: this loads before the player's account brings its save */
+const layoutKey = (): string => `planer_hali_3d_layout_v13${localStorage.getItem('planer_hali_tryb_v1') === 'normal' ? '_normal' : ''}`;
 
 interface State {
   error: Error | null;
@@ -24,7 +25,7 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
 
   private resetLayout = () => {
     try {
-      localStorage.removeItem(LAYOUT_STORAGE_KEY);
+      localStorage.removeItem(layoutKey());
     } catch {
       // ignore
     }

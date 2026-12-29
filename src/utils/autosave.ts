@@ -1,8 +1,9 @@
 import { liveFuelOf } from '../fuel/fuelState';
 import { CATALOG, SceneObject } from '../types';
 import { sanitizeLayoutPayload } from './sanitizeLayout';
+import { modeKey } from '../mode/gameMode';
 
-export const AUTOSAVE_STORAGE_KEY = 'planer_hali_autosaves_v1';
+export const AUTOSAVE_STORAGE_KEY = modeKey('planer_hali_autosaves_v1');
 export const MAX_AUTOSAVES = 10;
 export const AUTOSAVE_MP_INTERVAL_MS = 2 * 60 * 1000; // 2 min in multiplayer room
 export const AUTOSAVE_SOLO_INTERVAL_MS = 5 * 60 * 1000; // 5 min outside room (1player)

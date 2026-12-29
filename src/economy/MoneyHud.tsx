@@ -29,6 +29,9 @@ import { isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget 
 import { claimRace, deposit, earn, useWallet, withdraw, zl } from './wallet';
 import { offerWallet } from './walletPanel';
 import { ActSlot } from '../components/ui/ActSlot';
+import { showCityNotice } from '../city/cityNotice';
+import { isNormalMode } from '../mode/gameMode';
+import { levelAt, LEVELS, powerText } from '../mode/levels';
 import './money.css';
 
 const CHECK_MS = 200;
@@ -71,7 +74,13 @@ function useRacePrize(store: RaceStore, localPeerId: string | null): void {
 }
 
 const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarPose, onSteal, onSell }) => {
-  const { cash, bank, withdrawal, last } = useWallet();
+  const { cash, bank, withdrawal, last, earned } = useWallet();
+  const level = levelAt(earned);
+  const reached = useRef(level);
+  useEffect(() => {
+    if (isNormalMode() && level > reached.current) showCityNotice(`Poziom ${level}: ${LEVELS[level - 1].name}. Otwarte: ${powerText(level)}`);
+    reached.current = level;
+  }, [level]);
   const { count: converters, worth } = useConverters();
   const { round } = useRent();
   const pad = usePadHints();
@@ -177,6 +186,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
         <button type="button" className="money-pill" onClick={act(() => setOpen(!open))} aria-expanded={open} title="Portfel">
           <span className="money-cash"><Banknote size={15} aria-label="Gotówka" /> {zl(cash)}</span>
           <span className="money-bank"><Landmark size={13} aria-label="Bank" /> {zl(bank)}</span>
+          {isNormalMode() && <LevelBar earned={earned} />}
         </button>
         <OrderCard />
         <HeatCard />
@@ -193,6 +203,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
               <strong>Portfel</strong>
               <button type="button" onClick={() => setOpen(false)} aria-label="Zamknij portfel"><X size={16} /></button>
             </header>
+            {isNormalMode() && <LevelNote earned={earned} />}
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>
             <button type="button" className="money-go" onClick={() => lead('scrap')}><Navigation size={14} /> Najbliższy skup złomu</button>
@@ -258,6 +269,28 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
           : <GamblePanel venue={playing} onClose={() => setPlaying(null)} />)}
       {choosing && <OrderPanel onClose={() => setChoosing(false)} />}
     </>
+  );
+};
+
+const LevelBar: React.FC<{ earned: number }> = ({ earned }) => {
+  const level = levelAt(earned);
+  const [from, to] = [LEVELS[level - 1].from, LEVELS[level]?.from ?? 0];
+  return (
+    <span className="money-level">
+      Poziom {level}
+      <i aria-hidden><b style={{ width: `${to ? ((earned - from) / (to - from)) * 100 : 100}%` }} /></i>
+    </span>
+  );
+};
+
+const LevelNote: React.FC<{ earned: number }> = ({ earned }) => {
+  const level = levelAt(earned);
+  const next = LEVELS[level];
+  return (
+    <p>
+      <strong>Poziom {level}: {LEVELS[level - 1].name}</strong>, {powerText(level)}.
+      {next && ` Zarób jeszcze ${zl(next.from - earned)}, a otworzysz poziom ${level + 1}: ${powerText(level + 1)}.`}
+    </p>
   );
 };
 

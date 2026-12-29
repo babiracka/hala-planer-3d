@@ -11,6 +11,7 @@ import { SearchField } from './ObjectList';
 import { SnapMenu } from './SnapMenu';
 import { useSnap } from './snap';
 import './planner.css';
+import { PriceTag } from '../mode/PriceTag';
 
 const ICONS: Record<GroupIcon, LucideIcon> = {
   car: Car, classic: CarFront, pack: Archive, kart: CircleGauge, workshop: Wrench, furniture: Armchair, decor: Image,
@@ -115,7 +116,7 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
               >
                 <Thumb kind={kind} />
                 <b>{shortName}</b>
-                <small>{length.toFixed(2).replace('.', ',')} × {width.toFixed(2).replace('.', ',')} m</small>
+                <small><PriceTag kind={kind} fallback={`${length.toFixed(2).replace('.', ',')} × ${width.toFixed(2).replace('.', ',')} m`} /></small>
               </button>
             );
           })}

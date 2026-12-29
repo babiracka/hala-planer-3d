@@ -2,10 +2,11 @@ import type { RaceDriver, RaceRoute } from '../race/types';
 import { totalMs } from '../race/engine';
 import { stageKey } from './stages';
 import { isRealRun } from '../utils/realDriveSettings';
+import { modeKey } from '../mode/gameMode';
 
 /** Best times on the stages, on this device */
 export interface StageRecord { ms: number; splits: number[] }
-const KEY = 'planer_hali_rally_records_v1';
+const KEY = modeKey('planer_hali_rally_records_v1');
 const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 function read(): Record<string, StageRecord> {

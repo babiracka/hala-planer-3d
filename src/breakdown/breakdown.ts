@@ -8,6 +8,7 @@ import { spawnParticle, Particle, particleBudget } from '../utils/carParticles';
 import type { EngineSpec, EngineState } from '../utils/engineModel';
 import { getGroundY } from '../utils/geometry';
 import { isElectric } from '../utils/noCat';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Breakdowns on the road: a temperature, oil, coolant, a belt, a battery and a half-shaft for every car we drive. Only the driver's
@@ -25,7 +26,7 @@ export type Part = keyof typeof PARTS;
 export const PART_IDS = Object.keys(PARTS) as Part[];
 type Levels = Record<Part, number>;
 
-const KEY = 'planer_hali_awarie_v1';
+const KEY = modeKey('planer_hali_awarie_v1');
 const MOST_CARS = 60;
 const MOST_PARTS = 5;
 const SAVE_MS = 10_000;

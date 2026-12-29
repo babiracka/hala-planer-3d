@@ -2,9 +2,10 @@ import { useSyncExternalStore } from 'react';
 import { getWallet, isEconomyOn, noteMoney, stakeCash, winCash } from '../economy/wallet';
 import { loseSound, winSound } from '../gambling/sound';
 import { BETS_CLOSE, heatClock, heatEnd, heatName, heatOf, isHit, oddsOf } from './heat';
+import { modeKey } from '../mode/gameMode';
 
 /** The one bet of this player. Kept in the browser: a reload in the middle of a heat must not eat the stake */
-const KEY = 'planer_hali_zuzel_v1';
+const KEY = modeKey('planer_hali_zuzel_v1');
 export interface Bet { heat: number; picks: number[]; stake: number; odds: number }
 
 function read(): Bet | null {

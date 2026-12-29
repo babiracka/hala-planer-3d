@@ -7,7 +7,7 @@ import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
 import { getChameleon, isInRound, mineIn, sendChameleon } from '../chameleon/round';
 import type { RoundCar } from '../chameleon/types';
-import { GOKART_AREA, isInArea, KRZYWA, POZNAN, SOWIE } from '../city/bounds';
+import { GOKART_AREA, isInArea, KRZYWA, POZNAN, SOWIE, type WorldArea } from '../city/bounds';
 import { showCityNotice } from '../city/cityNotice';
 import { lotGoal } from '../dealer/lot';
 import { AREAS } from '../discovery/areas';
@@ -52,6 +52,7 @@ import { teleportBlock } from '../travel/teleport';
 import { KART_SITES } from '../utils/kartTracks';
 import { TOR_KRZYWA_ENTRY_CHUTE } from '../utils/raceTrack';
 import { rig } from '../utils/trailer';
+import { isNormalMode } from '../mode/gameMode';
 
 /**
  * Everything there is to do in the game, in one list. A new mode is one more entry in MODES: the phone lists it,
@@ -116,8 +117,13 @@ const inPoznan = (c: At): boolean => isInArea(POZNAN, c.x, c.z);
 /** A trip to another region goes only at the wheel */
 export const noTrip = (c: PhoneContext): string | null => (isRoundOn() ? 'W trakcie rundy nie ma dalekich wyjazdów' : c.carId ? teleportBlock(c.carId, c.passenger) : 'Wsiądź do auta, wtedy przeniesiemy cię na miejsce');
 
+/** On the way to another region: a jump, or the long way round in the normal mode */
+export const tripBlock = (c: PhoneContext): string | null => (isNormalMode() ? null : noTrip(c));
+export const tripTo = (area: WorldArea): void => (isNormalMode() ? lead({ ...area.start!, name: area.name, radius: 30 }) : requestTripTo(area));
+export const tripLabel = (label: string): string => (isNormalMode() ? 'Prowadź' : label);
+
 export const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
-const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+const kartGoal = (c: At) => nearestOf(c, isNormalMode() ? KART_GOALS.filter((g) => g.id !== 'gokart') : KART_GOALS)!;
 /** Only GoKart Poznań is beyond the roads of the game */
 const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
 
@@ -145,9 +151,9 @@ export const isZenekAway = (): boolean => roundMonth()?.fenceShut === true;
 const rally = {
   // Before the trip there is no way to lead along: the place only says how far it is
   place: (c: PhoneContext) => (inSowie(c) ? nearestStage(c) : { ...SOWIE.start!, name: SOWIE.name }),
-  blocked: (c: PhoneContext) => (inSowie(c) ? null : noTrip(c)),
-  button: (c: PhoneContext) => (inSowie(c) ? 'Wybierz odcinek' : 'Jedź w góry'),
-  run: (c: PhoneContext) => (inSowie(c) ? c.planRace() : requestTripTo(SOWIE)),
+  blocked: (c: PhoneContext) => (inSowie(c) ? null : tripBlock(c)),
+  button: (c: PhoneContext) => (inSowie(c) ? 'Wybierz odcinek' : tripLabel('Jedź w góry')),
+  run: (c: PhoneContext) => (inSowie(c) ? c.planRace() : tripTo(SOWIE)),
 };
 /** The middle of a car park has rows of parked cars around it; the mill has none */
 const PARKED = LOTS.slice(1);
@@ -237,7 +243,7 @@ export const MODES: readonly Mode[] = [
   {
     id: 'tandem', name: 'Drift w parze', icon: Tornado, kind: 'tor', car: true, earns: true,
     text: 'Jedna osoba prowadzi bokiem, druga trzyma się jak najbliżej, potem zamiana. Sam gonisz własnego ducha.',
-    blocked: (c) => (!c.carId ? 'Wsiądź za kierownicę, przeniesiemy cię na start' : isInTandem() ? 'Już jedziesz w parze' : isInRound() ? 'Trwa runda Kameleona' : null),
+    blocked: (c) => (!c.carId ? isNormalMode() ? 'Wsiądź za kierownicę' : 'Wsiądź za kierownicę, przeniesiemy cię na start' : isInTandem() ? 'Już jedziesz w parze' : isInRound() ? 'Trwa runda Kameleona' : null),
     button: 'Wybierz tor', run: () => setTandem({ menu: true }),
   },
   {
@@ -330,21 +336,21 @@ export const MODES: readonly Mode[] = [
     id: 'krzywa', name: 'Tor Krzywa', icon: Timer, kind: 'tor', car: true, earns: true,
     text: 'Czas okrążenia mierzysz, wjeżdżając między pachołki od strony padoku.',
     place: krzywaGoal,
-    blocked: (c) => (inKrzywa(c) ? null : noTrip(c)),
-    button: (c) => (inKrzywa(c) ? 'Prowadź' : 'Jedź na tor'),
-    run: (c) => (inKrzywa(c) ? lead(krzywaGoal()) : requestTripTo(KRZYWA)),
+    blocked: (c) => (inKrzywa(c) ? null : tripBlock(c)),
+    button: (c) => (inKrzywa(c) ? 'Prowadź' : tripLabel('Jedź na tor')),
+    run: (c) => (inKrzywa(c) ? lead(krzywaGoal()) : tripTo(KRZYWA)),
   },
   {
     id: 'poznan', name: 'Tor Poznań', icon: Trophy, kind: 'tor', car: true, earns: true,
     text: 'Cała nitka w skali 1:1 i tor kartingowy obok.',
     place: () => ({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }),
-    blocked: (c) => (inPoznan(c) ? null : noTrip(c)),
-    button: (c) => (inPoznan(c) ? 'Prowadź' : 'Jedź na tor'),
-    run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : requestTripTo(POZNAN)),
+    blocked: (c) => (inPoznan(c) ? null : tripBlock(c)),
+    button: (c) => (inPoznan(c) ? 'Prowadź' : tripLabel('Jedź na tor')),
+    run: (c) => (inPoznan(c) ? lead({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }) : tripTo(POZNAN)),
   },
   {
     id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true, earns: true,
-    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    text: isNormalMode() ? 'Najbliższy z pięciu torów we Wrocławiu i na Bielanach. Karty czekają na miejscu, czas liczy się sam.' : 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
     place: kartGoal,
     blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
     button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),
@@ -373,7 +379,7 @@ export const MODES: readonly Mode[] = [
   },
   {
     id: 'discovery', name: 'Nowa okolica', icon: MapPinned, kind: 'luz', earns: true,
-    text: 'Wjedź tam, gdzie mapa jest jeszcze zamglona. Odkryte przystanki przydają się do szybkiej podróży.',
+    text: isNormalMode() ? 'Wjedź tam, gdzie mapa jest jeszcze zamglona. Za każdą nową okolicę dostajesz pieniądze.' : 'Wjedź tam, gdzie mapa jest jeszcze zamglona. Odkryte przystanki przydają się do szybkiej podróży.',
     place: (c) => {
       const a = nearestOf(c, AREAS.filter((area) => !isFound(area.id)).map((area) => ({ x: (area.x0 + area.x1) / 2, z: (area.z0 + area.z1) / 2, name: area.name })));
       return a && { ...a, radius: 60 };

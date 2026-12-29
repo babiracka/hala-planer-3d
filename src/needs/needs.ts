@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { acquireUiModal } from '../utils/uiModal';
 import { isSurvivalOn } from './survival';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Hunger, tiredness and alcohol of the local player. They never kill: hunger leaves less breath for sprinting,
  * tiredness shuts the eyes for a moment, alcohol makes the car and the legs wander, and the police can tell.
  */
-const KEY = 'planer_hali_potrzeby_v1';
+const KEY = modeKey('planer_hali_potrzeby_v1');
 const MAX = 100;
 /** From full to nothing (s of play) */
 const FOOD_S = 50 * 60;

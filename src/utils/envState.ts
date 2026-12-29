@@ -10,6 +10,7 @@ import { SkyState, createSkyState, getSkyState } from './atmosphere';
 import { equatorialBasis, moonIllumination, moonPosition, siderealAngle } from './celestial';
 import { CloudLook, WEATHER_PRESETS, WeatherKind, WeatherPreset, isWeatherKind, updateWeatherGrip } from './weather';
 import type { PaletteWeather } from './dayCycle';
+import { isNormalMode, modeKey } from '../mode/gameMode';
 
 /**
  * Environment store (time of day + weather), outside React like renderControl.ts.
@@ -77,10 +78,10 @@ export interface EnvRuntime {
   paletteVersion: number;
 }
 
-const STORAGE_KEY = 'hala-planer-env-v1';
+const STORAGE_KEY = modeKey('hala-planer-env-v1');
 
 const DEFAULT_SETTINGS: EnvSettings = {
-  timeMode: 'manual',
+  timeMode: 'accelerated',
   hour: 12,
   season: 'summer',
   weather: 'clear',
@@ -110,10 +111,13 @@ export function sanitizeEnvPayload(raw: unknown): EnvStatePayload | null {
   return { timeMode: s.timeMode, hour: s.hour, season: s.season, doy, weather: s.weather };
 }
 
+/** In normal mode the time goes by, whatever was saved or taken over from a host */
+const ownSettings = (raw: unknown): EnvSettings => ({ ...sanitizeSettings(raw), ...(isNormalMode() && { timeMode: 'accelerated' as const }) });
+
 function loadSettings(): EnvSettings {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    if (raw) return sanitizeSettings(JSON.parse(raw));
+    if (raw) return ownSettings(JSON.parse(raw));
   } catch {
     // ignore corrupt storage
   }
@@ -392,7 +396,7 @@ export function applyHostEnvState(raw: unknown): void {
 export function adoptHostEnvState(): void {
   if (!host) return;
   const { timeMode, season, weather } = host.payload;
-  local = { timeMode, hour: host.hour, season, weather };
+  local = ownSettings({ timeMode, hour: host.hour, season, weather });
   saveSettingsSoon();
   clearHostEnvState();
 }

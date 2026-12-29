@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { makeRecordBook } from '../utils/speedRecords';
 import { JUMPS, type StuntJump } from './jumps';
+import { modeKey } from '../mode/gameMode';
 
 /** Our longest flights. The book of the speed records keeps metres here; only our own */
-export const jumpRecords = makeRecordBook('planer_hali_skoki_v1', JUMPS.length);
+export const jumpRecords = makeRecordBook(modeKey('planer_hali_skoki_v1'), JUMPS.length);
 
 export const starsOf = (jump: StuntJump, metres: number | null): number => (metres === null ? 0 : jump.stars.filter((s) => metres >= s).length);
 export const metresText = (m: number): string => m.toFixed(1).replace('.', ',');

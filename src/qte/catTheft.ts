@@ -11,6 +11,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { playBeat, playHit } from './beatSound';
 import { POINTS, RhythmTrack, type Arrow, type Tempo, type Verdict } from './rhythm';
 import { setAlarmSound, setGrinderSound } from './theftSound';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Cutting the catalytic converter out of a friend's parked car, or one on a car park (parkedCars.ts), to the same beat as pulling a car out (carRescue.ts).
@@ -145,7 +146,7 @@ function startTrack(seed: number, who: 0 | 1): void {
 
 // --- the converters cut out on this device, without the economy -------------------------------------------------------
 
-const KEY = 'planer_hali_katalizatory_v1';
+const KEY = modeKey('planer_hali_katalizatory_v1');
 function countCut(): number {
   let count = 0;
   try {

@@ -217,6 +217,12 @@ import {
   loadRoomSession,
   RoomSession,
 } from './utils/roomSession';
+import { isNormalMode } from './mode/gameMode';
+import { dropFromGarage, isHomeHall, keepInGarage, LAYOUT_KEY, saveGarage, setHomeHall } from './mode/garage';
+import { buyThings, carBlock } from './mode/shop';
+import { careerStart, withoutFriendsCars } from './mode/start';
+import { isExamCar } from './licence/exam';
+import { isOnSite } from './city/bounds';
 
 /** Read before the ghost takes itself out of the address bar */
 const openedWithGhost = window.location.hash.length > 1;
@@ -224,7 +230,11 @@ const openedWithGhost = window.location.hash.length > 1;
 /** The gate opens from this far (m, from the middle of the hall) */
 const GATE_REACH = 150;
 
-const STORAGE_KEY = 'planer_hali_3d_layout_v13';
+const STORAGE_KEY = LAYOUT_KEY;
+const NOT_FOR_FREE = 'Dostępne tylko w trybie kreatywnym';
+const startLayout = (): SceneObject[] => (isNormalMode() ? careerStart(createInitialLayout()) : createInitialLayout());
+/** How often the hall of the normal mode saves itself (ms) */
+const GARAGE_SAVE_MS = 10_000;
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
 
 interface SavedPayload {
@@ -270,7 +280,8 @@ function loadSavedInitialState(): {
               ...saved.objects,
             ];
         if (!hasHalina) {
-          objs = [...objs, ...createHalinaInitialObjects()];
+          const halina = createHalinaInitialObjects();
+          objs = [...objs, ...(isNormalMode() ? withoutFriendsCars(halina) : halina)];
         }
         // Saved before there were go-karts
         if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
@@ -281,13 +292,14 @@ function loadSavedInitialState(): {
   } catch {
     // Fallback to default layout
   }
-  return { objects: createInitialLayout(), fromUrl: false };
+  return { objects: startLayout(), fromUrl: false };
 }
 
 /** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
 function isPlannerShut(): boolean {
   if (localPlayerPose.mode === 'plan') return false;
-  const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null);
+  const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null)
+    ?? (isNormalMode() && !isOnSite(localPlayerPose.x, localPlayerPose.z) ? 'W trybie normalnym planer działa tylko przy hali' : null);
   if (why) showCityNotice(why);
   return why !== null;
 }
@@ -304,6 +316,8 @@ export function App() {
     if (place) loaded.objects = withSavedCars(loaded.objects, place);
     loaded.objects = keepRent(loaded.objects, loadSoloRound());
     setAllLiftRestHeights(loaded.objects);
+    // Going back into a room: the hall we get there may not be ours
+    if (loadRoomSession()) setHomeHall(false);
     return { ...loaded, place };
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
@@ -435,8 +449,15 @@ export function App() {
   }, []);
   /** Getting into a car from a list is a jump to it: in the rent round the way back to the hall has to be driven */
   const isTooFarToEnter = useCallback((carId: string): boolean => {
-    const block = localPlayerPose.mode === 'plan' ? null : rentTravelBlock();
+    const inPlan = localPlayerPose.mode === 'plan';
     const at = getLiveCarPose(carId) ?? objectsRef.current.find((o) => o.id === carId);
+    // In the normal mode only within the estate, and from the planner too
+    const apart = isNormalMode() && at && !(isOnSite(at.x, at.z) && (inPlan || isOnSite(localPlayerPose.x, localPlayerPose.z)));
+    if (apart && inPlan) {
+      showCityNotice('To auto stoi daleko od hali');
+      return true;
+    }
+    const block = inPlan ? null : rentTravelBlock() ?? (apart ? 'Do tego auta trzeba dojść' : null);
     if (!block || !at || Math.hypot(at.x - localPlayerPose.x, at.z - localPlayerPose.z) < 10) return false;
     showCityNotice(block);
     return true;
@@ -487,6 +508,8 @@ export function App() {
   /** Code of the permanent hall we have just entered, until its first layout is here */
   const hallEnteredRef = useRef<string | null>(null);
   const mpConnectingRef = useRef(false);
+  /** The room began with our own hall */
+  const madeRoomRef = useRef(false);
   const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
@@ -690,6 +713,11 @@ export function App() {
           return showToast(back ? 'Cofnięto. Ctrl+Y ponawia' : 'Ponowiono');
         }
         const members = groupMembers();
+        // Nothing is copied for free, and cutting would lose it
+        if (isNormalMode() && ['c', 'x', 'd', 'v'].includes(key)) {
+          if (!window.getSelection()?.toString()) showToast(NOT_FOR_FREE);
+          return;
+        }
         if (members.length > 0 && (key === 'c' || key === 'x' || key === 'd')) {
           copyToClipboard(...members.filter((o) => o.kind !== 'rent'));
           if (key === 'c') showToast(`Skopiowano rzeczy: ${members.length}. Ctrl+V wkleja`);
@@ -774,6 +802,17 @@ export function App() {
     turnObjectRef.current = (obj, by) => handleUpdateObject(obj.id, { rotationY: obj.rotationY + by });
   }, [handleUpdateObject]);
 
+  /** In the normal mode they are bought, and Ctrl+Z does not give the money back. False = they are not ours */
+  const addThings = useCallback((things: SceneObject[]): boolean => {
+    if (!buyThings(things)) return false;
+    if (isNormalMode()) {
+      forgetEdits();
+      saveGarage(editObjects((prev) => [...prev, ...things]));
+      keepInGarage(things);
+    } else planEdit((prev) => [...prev, ...things]);
+    return true;
+  }, [editObjects, planEdit]);
+
   // Taken from the catalogue or pasted, and put down with a click
   const carrying = useCarried() !== null;
   const snapDegrees = useSnap().angle;
@@ -790,12 +829,12 @@ export function App() {
       ...o.what, id: `${o.what.kind}-${Date.now()}-${i}`, x: Math.round((at.x + o.dx) * 100) / 100, z: Math.round((at.z + o.dz) * 100) / 100,
     }));
     const placed: SceneObject = { ...what, ...at, id, label };
-    planEdit((prev) => [...prev, placed, ...more]);
+    if (!addThings([placed, ...more])) return cancelCarry();
     [placed, ...more].forEach(revealLayerOf);
     if (getCarried()) return;
     if (more.length === 0) setSelectedId(id);
     else setGroup([id, ...more.map((o) => o.id)]);
-  }), [planEdit]);
+  }), [addThings]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
   useEffect(() => onFuelCommit((carId, fuel) => handleUpdateObject(carId, { fuel })), [handleUpdateObject]);
@@ -829,12 +868,12 @@ export function App() {
         rotationY: Math.PI / 2,
         color: spec.defaultColor,
       };
-      planEdit((prev) => [...prev, newObj]);
+      if (!addThings([newObj])) return;
       setSelectedId(newObj.id);
       setTransformMode('translate');
       showToast(`Dodano: ${newObj.label}`);
     },
-    [showToast, planEdit]
+    [showToast, addThings]
   );
 
   // Ducts, pipes and cables drawn in the planner
@@ -873,6 +912,7 @@ export function App() {
     (id: string) => {
       const src = objectsRef.current.find((o) => o.id === id);
       if (!src) return;
+      if (isNormalMode()) return showToast(NOT_FOR_FREE);
       const dup: SceneObject = {
         ...copyOf(src),
         id: `${src.kind}-${Date.now()}`,
@@ -943,6 +983,7 @@ export function App() {
   }, [showToast]);
 
   const handleLoadLocal = useCallback(() => {
+    if (isNormalMode()) return showToast(NOT_FOR_FREE);
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       showToast('Nie ma jeszcze zapisanego układu');
@@ -994,6 +1035,8 @@ export function App() {
   useEffect(() => {
     const intervalMs = activeAutosaveRoom ? AUTOSAVE_MP_INTERVAL_MS : AUTOSAVE_SOLO_INTERVAL_MS;
     const timer = window.setInterval(() => {
+      // The hall of the normal mode has its own save (mode/garage.ts)
+      if (isNormalMode()) return keepHallCopy();
       const updated = saveAutosaveSnapshot(
         activeAutosaveRoom,
         withLiveLiftHeights(withoutRent(objectsRef.current)),
@@ -1017,6 +1060,7 @@ export function App() {
 
   const handleLoadAutosave = useCallback(
     (entryId: string) => {
+      if (isNormalMode()) return showToast(NOT_FOR_FREE);
       const list = loadAutosaves();
       const entry = list.find((e) => e.id === entryId);
       if (!entry) {
@@ -1045,6 +1089,7 @@ export function App() {
 
   const handleImportJson = useCallback(
     (jsonText: string) => {
+      if (isNormalMode()) return showToast(NOT_FOR_FREE);
       try {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
@@ -1090,6 +1135,7 @@ export function App() {
   }, [showToast]);
 
   const handleResetDefault = useCallback(() => {
+    if (isNormalMode()) return showToast(NOT_FOR_FREE);
     // Same ids come back in the default layout: start them undamaged
     clearAllCarDamage();
     const layout = keepRent(supersedeTrailer(createInitialLayout(), objectsRef.current), objectsRef.current);
@@ -1185,6 +1231,14 @@ export function App() {
       const inPieces = whyNoDrive(objectsRef.current.find((o) => o.id === carId));
       if (inPieces) {
         showCityNotice(inPieces);
+        return false;
+      }
+      // In a room the others lend theirs
+      const car = objectsRef.current.find((o) => o.id === carId);
+      const tooStrong = car && !car.past && !car.barn && !isStolen(carId) && !isTestCar(carId) && !isExamCar(carId)
+        && !mpManagerRef.current?.isInRoom() && carBlock(car.kind);
+      if (tooStrong) {
+        showCityNotice(tooStrong);
         return false;
       }
       if (isHandedOver(carId)) {
@@ -1288,6 +1342,8 @@ export function App() {
       showToast('Tego auta nie da się ukraść');
       return;
     }
+    const tooStrong = isRoundOn() ? null : carBlock(kind);
+    if (tooStrong) return showCityNotice(tooStrong);
     takeTrafficCar(car.key);
     const spec = CATALOG[kind];
     const id = stolenId(car.key);
@@ -1304,6 +1360,7 @@ export function App() {
   /** Out of a stolen car first, then it is gone: getting out needs to know where it stands */
   const giveUpCar = useCallback((carId: string) => {
     if (drivingCarIdRef.current === carId) handleExitCar();
+    dropFromGarage(carId);
     window.setTimeout(() => editObjects((prev) => prev.filter((o) => o.id !== carId)), 150);
   }, [editObjects, handleExitCar]);
 
@@ -1481,12 +1538,15 @@ export function App() {
       onHall: ({ code, away, alreadyThere }) => {
         hallAwayRef.current = away;
         hallEnteredRef.current = code;
+        if (alreadyThere) madeRoomRef.current = false;
         if (alreadyThere) showToast(`Hala ${code} już istnieje, wczytano ją`);
       },
       takeHallCopy: (code) => {
         const copy = loadHallCopy(code);
         if (!copy) return false;
         clearAllCarDamage();
+        saveGarage(objectsRef.current);
+        setHomeHall(false);
         applySyncedLayout({ objects: copy });
         return true;
       },
@@ -1631,6 +1691,10 @@ export function App() {
           awaitingRoomLayoutRef.current = false;
           clearJoinTimeout();
           pendingEditsRef.current = [];
+          if (!madeRoomRef.current) {
+            saveGarage(objectsRef.current);
+            setHomeHall(false);
+          }
           syncBaselineRef.current = null;
         }
         // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
@@ -1849,6 +1913,7 @@ export function App() {
       drivingCarIdRef.current = null;
       setDrivingCarId(null);
     }
+    madeRoomRef.current = true;
     mpManagerRef.current?.createRoom(mpNickname, undefined, customCode);
   }, [mpNickname]);
 
@@ -1861,6 +1926,7 @@ export function App() {
         drivingCarIdRef.current = null;
         setDrivingCarId(null);
       }
+      madeRoomRef.current = false;
       manager.joinRoom(code, mpNickname); // disconnects first, which resets the join state
       if (!mpConnectingRef.current) return; // invalid code: nothing started
       // Everything below runs in the same tick, so no input can slip in between
@@ -2160,6 +2226,26 @@ export function App() {
 
   // After a failed join too: the message stays, but we are alone
   const alone = (mpStatus === 'disconnected' || mpStatus === 'error') && !mpRoomCode;
+  // Normal mode: the hall saves itself, and after somebody else's room we are back in our own
+  useEffect(() => {
+    if (!isNormalMode()) return;
+    const save = () => saveGarage(objectsRef.current);
+    const timer = window.setInterval(save, GARAGE_SAVE_MS);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', save);
+    };
+  }, []);
+  useEffect(() => {
+    if (!isNormalMode() || !alone || isHomeHall() || resumeRoomSessionRef.current) return;
+    saveGarage(objectsRef.current);
+    const own = loadSavedInitialState().objects;
+    setHomeHall(true);
+    editObjects((prev) => supersedeTrailer(own, prev));
+    setAllLiftRestHeights(own);
+    if (drivingCarIdRef.current && !own.some((o) => o.id === drivingCarIdRef.current)) handleExitCar();
+  }, [alone, editObjects, handleExitCar]);
   const mechanicEnabled = alone && cameraMode === 'walkthrough' && !resuming;
   const mechanicObjects = useMechanicObjects(objects);
   useLayoutEffect(() => {
@@ -2312,6 +2398,7 @@ export function App() {
             onClose={handleCloseSettings}
             rayTracing={rayTracing}
             onToggleRayTracing={handleToggleRayTracing}
+            alone={alone}
             onIntro={alone && !seatedCarId && !isRoundOn() ? askIntro : undefined}
           />
         )}
@@ -2351,6 +2438,7 @@ export function App() {
                 onSaveSet={saveGroup}
                 onTurn={turnGroup}
                 onCopy={() => {
+                  if (isNormalMode()) return showToast(NOT_FOR_FREE);
                   copyToClipboard(...groupMembers().filter((o) => o.kind !== 'rent'));
                   paste();
                 }}

@@ -17,6 +17,10 @@ import { clock, getIntro, resetIntro, setIntro, useIntro } from './introStore';
 import { startMusic, stopMusic } from './music';
 import { ACTS, NAMES, VOICES } from './script';
 import './intro.css';
+import { isNormalMode } from '../mode/gameMode';
+import { PLACES } from '../travel/stops';
+
+const HALL_POST = PLACES[0].posts[0];
 
 /** Trees, the station and the cars come in a moment after the ground (ms) */
 const SETTLE_MS = 2500;
@@ -178,5 +182,10 @@ function finish(): void {
   setRoundEnv(null);
   settleWeather();
   resetIntro();
+  if (isNormalMode()) {
+    // The cars are 8 km away and there is no fast travel: the scene ends in front of them
+    requestTeleport({ x: HALL_POST.x, z: HALL_POST.z, home: true }, 'Kumple podrzucają cię pod halę w Smardzowie');
+    return;
+  }
   showCityNotice('Auta stoją w hali w Smardzowie. Dojedziesz tam szybką podróżą z przystanku obok');
 }

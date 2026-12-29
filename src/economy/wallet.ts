@@ -4,9 +4,12 @@
  * A leaf module: the driving loop, the police and the workshop all pay through it.
  */
 import { useSyncExternalStore } from 'react';
+import { modeKey } from '../mode/gameMode';
+import { isNormalMode } from '../mode/gameMode';
+import { LEVEL_BONUS, levelAt } from '../mode/levels';
 
-const KEY = 'planer_hali_portfel_v1';
-const START_BANK = 5000;
+const KEY = modeKey('planer_hali_portfel_v1');
+const START_BANK = isNormalMode() ? 500 : 5000;
 const MAX = 1e9;
 /** One withdrawal from a cash machine, or what is left in the bank */
 const WITHDRAWAL = 500;
@@ -17,6 +20,8 @@ export interface Wallet {
   on: boolean;
   cash: number;
   bank: number;
+  /** Ever, for the levels of the normal mode (mode/levels.ts) */
+  earned: number;
   /** What a cash machine gives out now. 0 in a rent round: what is won with it would count as earned there */
   withdrawal: number;
   /** The last change, for the HUD; `seq` goes up with each */
@@ -26,6 +31,7 @@ interface Saved {
   off?: boolean;
   cash: number;
   bank: number;
+  earned?: number;
   /** Most that was ever paid for the parts of a car: they stay on the shelf when they come off */
   tuning: Array<[carId: string, zl: number]>;
   /** Races already paid out: a reload shows the results again */
@@ -39,9 +45,10 @@ function read(): Saved {
   let raw: Partial<Saved> | null = null;
   try { raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Saved> | null; } catch { /* a fresh start */ }
   return {
-    off: raw?.off === true,
+    off: raw?.off === true && !isNormalMode(),
     cash: money(raw?.cash, 0),
     bank: money(raw?.bank, START_BANK),
+    earned: money(raw?.earned, 0),
     tuning: (Array.isArray(raw?.tuning) ? raw.tuning : [])
       .filter((t) => Array.isArray(t) && typeof t[0] === 'string').map(([id, zl]) => [id, money(zl, 0)]),
     races: (Array.isArray(raw?.races) ? raw.races : []).filter((id) => typeof id === 'string'),
@@ -52,7 +59,7 @@ let saved = read();
 /** The rent round needs money, whatever this player has chosen */
 let forced = false;
 const withdrawal = (): number => (forced ? 0 : Math.min(WITHDRAWAL, saved.bank));
-let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, withdrawal: withdrawal(), last: null };
+let view: Wallet = { on: !saved.off, cash: saved.cash, bank: saved.bank, earned: saved.earned ?? 0, withdrawal: withdrawal(), last: null };
 const listeners = new Set<() => void>();
 
 function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
@@ -61,7 +68,7 @@ function change(edit: (s: Saved) => void, amount = 0, text = ''): void {
   edit(saved);
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* for this session only */ }
   const last = text ? { seq: (view.last?.seq ?? 0) + 1, amount, text } : view.last;
-  view = { on: forced || !saved.off, cash: saved.cash, bank: saved.bank, withdrawal: withdrawal(), last };
+  view = { on: forced || !saved.off, cash: saved.cash, bank: saved.bank, earned: saved.earned ?? 0, withdrawal: withdrawal(), last };
   listeners.forEach((fn) => fn());
 }
 
@@ -82,7 +89,7 @@ export function subscribeWallet(fn: () => void): () => void {
 export const useWallet = (): Wallet => useSyncExternalStore(subscribeWallet, getWallet);
 
 export const isEconomyOn = (): boolean => view.on;
-export const setEconomyOn = (on: boolean): void => change((s) => { s.off = !on; });
+export const setEconomyOn = (on: boolean): void => { if (!isNormalMode()) change((s) => { s.off = !on; }); };
 export function forceEconomy(on: boolean): void {
   if (forced === on) return;
   forced = on;
@@ -96,8 +103,13 @@ export const zl = (n: number): string => `${Math.round(n).toLocaleString('pl-PL'
 export function earn(amount: number, text: string, counts = amount): void {
   const sum = Math.round(amount);
   if (!view.on || sum <= 0) return;
-  change((s) => { s.cash += sum; }, sum, text);
+  const before = view.earned;
+  change((s) => { s.cash += sum; s.earned = Math.min(MAX, before + Math.max(0, Math.round(counts))); }, sum, text);
   tell('earn', sum, Math.round(counts));
+  if (!isNormalMode()) return;
+  let bonus = 0;
+  for (let level = levelAt(before) + 1; level <= levelAt(view.earned); level++) bonus += level * LEVEL_BONUS;
+  if (bonus) change((s) => { s.cash += bonus; }, bonus, 'Premia za nowy poziom');
 }
 
 /** Cash first */

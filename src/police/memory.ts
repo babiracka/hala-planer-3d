@@ -8,6 +8,7 @@ import { isTrafficOn, subscribeTraffic } from '../traffic/trafficSettings';
 import { isPoliceOn, subscribePolice } from './policeSettings';
 import { OFFENCES, type OffenceKind } from './fines';
 import type { Fine } from './policeStore';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * What the police remembers of a car that got away: the model, the colour and what stands out on it, never whose it
@@ -95,7 +96,7 @@ export function colorName(hex: string): string {
 
 // --- the list -----------------------------------------------------------------------------------
 
-const KEY = 'planer_hali_poszukiwane_v1';
+const KEY = modeKey('planer_hali_poszukiwane_v1');
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 function read(): Wanted[] {
   try {

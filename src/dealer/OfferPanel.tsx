@@ -7,6 +7,7 @@ import { COLORS } from '../traffic/trafficModels';
 import { argue, canDrive, COST, FACTORY, lookUnder, measure, PANELS, useLook } from './inspection';
 import { bitsOf, offerName, priceWith, type Offer } from './offers';
 import { FAULT } from './past';
+import { carBlock, deliveryFee } from '../mode/shop';
 
 const SEEN: Readonly<Record<number, string>> = {
   [FAULT.front]: 'Szpachla z przodu, był dzwon', [FAULT.rear]: 'Szpachla z tyłu, był dzwon', [FAULT.noCat]: 'Wycięty katalizator',
@@ -27,6 +28,8 @@ export const OfferPanel: React.FC<Props> = ({ offer, onClose, onTest, onBuy }) =
   const look = useLook(offer);
   const price = priceWith(offer.ask, look.argued);
   const short = on ? Math.max(0, price - funds()) : 0;
+  const block = carBlock(offer.kind);
+  const fee = deliveryFee();
   const seen = bitsOf(look.found);
   const fresh = bitsOf(look.found & ~look.argued);
   const last = bitsOf(look.argued).pop();
@@ -66,9 +69,10 @@ export const OfferPanel: React.FC<Props> = ({ offer, onClose, onTest, onBuy }) =
           {last !== undefined && <p>{ANSWERS[last]}</p>}
           <div className="dealer-checks">
             {on && fresh.length > 0 && <button type="button" className="dealer-argue" onClick={() => argue(offer)}>Zbij cenę do {zl(priceWith(offer.ask, look.found))}</button>}
-            <button type="button" disabled={short > 0} onClick={() => onBuy(price, false)}>Kup i jedź</button>
-            <button type="button" disabled={short > 0} onClick={() => onBuy(price, true)}>Kup z dostawą do hali</button>
+            <button type="button" disabled={short > 0 || block !== null} onClick={() => onBuy(price, false)}>Kup i jedź</button>
+            <button type="button" disabled={short > 0 || block !== null || price + fee > funds()} onClick={() => onBuy(price, true)}>Kup z dostawą do hali{fee > 0 && ` (+${zl(fee)})`}</button>
           </div>
+          {block && <p>{block}</p>}
           {short > 0 && <p>Brakuje ci {zl(short)}.</p>}
         </article>
         <footer>Czego nie znajdziesz teraz, znajdzie cię później.</footer>

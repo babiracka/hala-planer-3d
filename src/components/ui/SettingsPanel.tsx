@@ -37,6 +37,7 @@ import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { usePwaInstall } from '../../utils/mobileControls';
 import { useCarAudio } from './carAudio';
 import { SwitchRow } from './SwitchRow';
+import { isNormalMode, setGameMode, type GameMode } from '../../mode/gameMode';
 
 const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
 
@@ -118,6 +119,8 @@ function Segment<T extends string>({ label, value, options, disabled, onChange }
 const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
   const env = useSyncExternalStore(subscribeEnv, getEnvUiSnapshot);
   const locked = env.hostControlled;
+  /** In the normal mode the time goes by itself */
+  const normal = isNormalMode();
   const wet = env.weather === 'rain' || env.weather === 'storm';
   return (
     <>
@@ -131,15 +134,15 @@ const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
           max={23.99}
           step={0.05}
           value={env.hour}
-          disabled={locked}
+          disabled={locked || normal}
           onChange={(e) => setEnvSettings({ timeMode: 'manual', hour: Number(e.target.value) })}
           aria-label="Godzina"
         />
       </div>
       <div className="settings-field">
         <div className="settings-label">Upływ czasu</div>
-        <Segment label="Upływ czasu" value={env.timeMode} options={TIME_MODES} disabled={locked} onChange={(timeMode) => setEnvSettings({ timeMode })} />
-        <p className="settings-hint">{TIME_MODE_HINT[env.timeMode]}</p>
+        <Segment label="Upływ czasu" value={env.timeMode} options={TIME_MODES} disabled={locked || normal} onChange={(timeMode) => setEnvSettings({ timeMode })} />
+        <p className="settings-hint">{TIME_MODE_HINT[env.timeMode]}{normal && !locked && ' W trybie normalnym czasu nie da się zatrzymać.'}</p>
       </div>
       <div className="settings-field">
         <label htmlFor="settings-season">Pora roku</label>
@@ -169,7 +172,28 @@ const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
   );
 };
 
-const GameTab: React.FC = () => {
+const MODES: Array<[GameMode, string]> = [['normal', 'Normalny'], ['creative', 'Kreatywny']];
+
+const ModeField: React.FC<{ alone: boolean }> = ({ alone }) => {
+  const mode: GameMode = isNormalMode() ? 'normal' : 'creative';
+  const change = (next: GameMode): void => {
+    if (next === mode) return;
+    if (window.confirm(`Włączyć tryb ${next === 'normal' ? 'normalny' : 'kreatywny'}? Gra wczyta się od nowa. Każdy tryb ma osobny zapis, więc nic nie przepadnie.`)) setGameMode(next);
+  };
+  return (
+    <div className="settings-field">
+      <div className="settings-label">Tryb gry</div>
+      <Segment label="Tryb gry" value={mode} options={MODES} disabled={!alone} onChange={change} />
+      <p className="settings-hint">
+        {!alone ? 'Tryb zmienisz po wyjściu z pokoju.'
+          : mode === 'normal' ? 'Zaczynasz ze starym Trabantem. Zarabiasz, zdobywasz poziomy i kupujesz coraz mocniejsze auta. Wszędzie trzeba dojechać.'
+            : 'Wszystko od ręki: darmowy katalog, teleporty i szybka podróż.'}
+      </p>
+    </div>
+  );
+};
+
+const GameTab: React.FC<{ alone: boolean }> = ({ alone }) => {
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
   const racers = useSyncExternalStore(subscribeRacers, areRacersOn);
@@ -181,15 +205,20 @@ const GameTab: React.FC = () => {
   const { on: economy } = useWallet();
   const HOST = 'Ustawia host pokoju';
   const NEEDS_TRAFFIC = 'Tylko przy włączonym ruchu';
+  const normal = isNormalMode();
+  const ALWAYS = 'Zawsze włączone w trybie normalnym';
   return (
+    <>
+    <ModeField alone={alone} />
     <div className="settings-switches">
-      <SwitchRow label="Ruch uliczny" hint={trafficLocked ? HOST : 'Auta, tramwaje i pociągi'} on={traffic} disabled={trafficLocked} onToggle={() => setTrafficOn(!traffic)} />
+      <SwitchRow label="Ruch uliczny" hint={trafficLocked ? HOST : normal ? ALWAYS : 'Auta, tramwaje i pociągi'} on={traffic} disabled={trafficLocked || normal} onToggle={() => setTrafficOn(!traffic)} />
       <SwitchRow label="Szybcy kierowcy" hint={traffic ? 'Driftują po mieście i zaczepiają do wyścigu' : NEEDS_TRAFFIC} on={racers} disabled={!traffic} onToggle={() => setRacersOn(!racers)} />
-      <SwitchRow label="Policja i fotoradary" hint={!traffic ? NEEDS_TRAFFIC : policeLocked ? HOST : undefined} on={police} disabled={policeLocked || !traffic} onToggle={() => setPoliceOn(!police)} />
-      <SwitchRow label="Zużycie paliwa" hint={fuelLocked ? HOST : undefined} on={fuel} disabled={fuelLocked} onToggle={() => setFuelOn(!fuel)} />
-      <SwitchRow label="Awarie, głód i zmęczenie" on={survival} onToggle={() => setSurvivalOn(!survival)} />
-      <SwitchRow label="Pieniądze" hint={economy ? 'Każdy ma własny portfel, także w pokoju' : 'Wszystko jest za darmo, portfel czeka'} on={economy} onToggle={() => setEconomyOn(!economy)} />
+      <SwitchRow label="Policja i fotoradary" hint={!traffic ? NEEDS_TRAFFIC : policeLocked ? HOST : normal ? ALWAYS : undefined} on={police} disabled={policeLocked || !traffic || normal} onToggle={() => setPoliceOn(!police)} />
+      <SwitchRow label="Zużycie paliwa" hint={fuelLocked ? HOST : normal ? ALWAYS : undefined} on={fuel} disabled={fuelLocked || normal} onToggle={() => setFuelOn(!fuel)} />
+      <SwitchRow label="Awarie, głód i zmęczenie" hint={normal ? ALWAYS : undefined} on={survival} disabled={normal} onToggle={() => setSurvivalOn(!survival)} />
+      <SwitchRow label="Pieniądze" hint={economy ? 'Każdy ma własny portfel, także w pokoju' : 'Wszystko jest za darmo, portfel czeka'} on={economy} disabled={normal} onToggle={() => setEconomyOn(!economy)} />
     </div>
+    </>
   );
 };
 
@@ -271,11 +300,13 @@ interface SettingsPanelProps {
   onClose: () => void;
   rayTracing: boolean;
   onToggleRayTracing: () => void;
+  /** Not in a room: the mode can be changed */
+  alone: boolean;
   onIntro?: () => void;
 }
 
 /** Every setting of the game in one place */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ tab, onTab, onClose, rayTracing, onToggleRayTracing, onIntro }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ tab, onTab, onClose, rayTracing, onToggleRayTracing, alone, onIntro }) => {
   const { canInstall, promptInstall } = usePwaInstall();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -293,7 +324,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ tab, onTab, onClos
       <Segment label="Dział" value={tab} options={TABS} onChange={onTab} />
       <div className="settings-body" key={tab}>
         {tab === 'world' && <WorldTab onIntro={onIntro && (() => { onClose(); onIntro(); })} />}
-        {tab === 'game' && <GameTab />}
+        {tab === 'game' && <GameTab alone={alone} />}
         {tab === 'graphics' && <GraphicsTab rayTracing={rayTracing} onToggleRayTracing={onToggleRayTracing} />}
         {tab === 'sound' && <SoundTab />}
       </div>

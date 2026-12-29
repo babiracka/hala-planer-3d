@@ -53,6 +53,8 @@ import {
   sampleTurningPose,
   TurnDirection,
 } from '../../utils/turningPath';
+import { isNormalMode } from '../../mode/gameMode';
+import { PriceTag } from '../../mode/PriceTag';
 
 type SidebarTab = 'inspector' | 'catalog' | 'runs' | 'list' | 'storage';
 
@@ -276,13 +278,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <span>{shownLabel(selectedObj)}</span>
                       </div>
                       <div className="card-actions">
-                        <button
+                        {!isNormalMode() && <button
                           className="icon-btn"
                           title="Duplikuj (Ctrl+D)"
                           onClick={() => onDuplicateObject(selectedObj.id)}
                         >
                           <Copy size={14} />
-                        </button>
+                        </button>}
                         {selectedObj.kind !== 'rent' && (
                           <button
                             className="icon-btn"
@@ -733,7 +735,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             />
                             <div className="catalog-info">
                               <div className="catalog-name">{item.name}</div>
-                              <div className="catalog-desc">{item.description}</div>
+                              <div className="catalog-desc"><PriceTag kind={kind} fallback={item.description} /></div>
                             </div>
                             <Plus size={15} className="catalog-plus" />
                           </button>
@@ -783,9 +785,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <>
                 <section className="panel-card">
                   <h3 className="card-title mb-2">Układ hali</h3>
-                  <p className="storage-note">Auta z lakierem, tuningiem i miejscem oraz wszystkie meble.</p>
+                  <p className="storage-note">{isNormalMode() ? 'W trybie normalnym twoja hala zapisuje się sama.' : 'Auta z lakierem, tuningiem i miejscem oraz wszystkie meble.'}</p>
                   <div className="storage-actions">
-                    <div className="btn-row">
+                    {!isNormalMode() && <div className="btn-row">
                       <button className="btn-primary" onClick={onSaveLocal}>
                         <Save size={15} />
                         <span>Zapisz</span>
@@ -794,7 +796,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <FolderOpen size={15} />
                         <span>Wczytaj</span>
                       </button>
-                    </div>
+                    </div>}
                     <button className="btn-secondary" onClick={onCopyShareLink}>
                       <Link2 size={15} />
                       <span>Kopiuj link do układu</span>
@@ -804,19 +806,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         <Download size={15} />
                         <span>Do pliku</span>
                       </button>
-                      <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                      {!isNormalMode() && <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
                         <Upload size={15} />
                         <span>Z pliku</span>
-                      </button>
+                      </button>}
                     </div>
-                    <button className="btn-danger-outline" onClick={onResetDefault}>
+                    {!isNormalMode() && <button className="btn-danger-outline" onClick={onResetDefault}>
                       <RotateCcw size={15} />
                       <span>Przywróć układ domyślny</span>
-                    </button>
+                    </button>}
                   </div>
                 </section>
 
-                <section className="panel-card">
+                {!isNormalMode() && <section className="panel-card">
                   <h3 className="card-title mb-2">Migawki</h3>
                   <p className="storage-note">
                     {activeAutosaveRoom ? `Pokój ${activeAutosaveRoom} zapisuje się sam co 2 minuty.` : 'Układ zapisuje się sam co 5 minut.'} Zostaje 10 ostatnich.
@@ -836,7 +838,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       </div>
                     ))}
                   </div>
-                </section>
+                </section>}
               </>
             )}
           </div>

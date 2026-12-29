@@ -5,6 +5,7 @@ import { policeBlock } from '../police/jail';
 import { isRoundOn } from '../rent/rentStore';
 import { beginTrip, FADE_MS, finishTrip, getPoznanTravel } from '../utils/poznanTravel';
 import { getTeleport, type Jump, requestTeleport, subscribeTeleport } from './teleport';
+import { isNormalMode, NO_JUMPS } from '../mode/gameMode';
 
 /** Start of a rally stage; `back`: driven against the direction of the road's sections (MountainRoad) */
 export interface StageStart { name: string; x: number; z: number; back: boolean }
@@ -25,6 +26,7 @@ export const requestTripToStage = ({ name, x, z, back }: StageStart): void =>
   travel({ ...SOWIE, name }, { x, z }, () => startLane(x, z, back));
 
 function travel(area: WorldArea, start: { x: number; z: number }, places?: Jump['places']): void {
+  if (isNormalMode()) return showCityNotice(NO_JUMPS);
   if (isRoundOn()) return showCityNotice('W trakcie rundy nie ma dalekich wyjazdów');
   const why = policeBlock();
   if (why) return showCityNotice(why);

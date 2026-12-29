@@ -1,5 +1,6 @@
 import { LapSplits, type SectorTimes, type SplitsView } from './lapSplits';
 import { POZNAN_LAP_LENGTH, POZNAN_START_S, projectPoznan, type PoznanProjection } from './poznanTrack';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Lap timing for Tor Poznań, separate from Tor Krzywa's trackTimer. The clock starts by itself when the car
@@ -22,7 +23,7 @@ export interface PoznanTimerSnapshot {
   deltaMs: number | null;
 }
 
-const RECORD_KEY = 'planer_hali_poznan_record_v1';
+const RECORD_KEY = modeKey('planer_hali_poznan_record_v1');
 /** Sectors and trace of the record. The record itself keeps its old key, which older builds read as well */
 const SPLITS_KEY = 'planer_hali_poznan_splits_v1';
 const GATE = 80;

@@ -37,7 +37,7 @@ const PER_BEND: Array<number[] | undefined> = [
 ];
 /** In the order of FITTINGS */
 const PER_FITTING = [80, 60, 150, 250, 350, 500, 25, 40, 40, 120, 180, 260, 150, 300];
-const PER_PIECE: Partial<Record<ObjectKind, number>> = {
+export const PER_PIECE: Partial<Record<ObjectKind, number>> = {
   ravaglioli_kps32: 12000, workbench: 1500, tool_cabinet: 1800, tire_rack: 600, tire_rack_tv: 900, parts_rack_bay: 500,
   // One bay: a set of three costs about 3900 zł (mag-complex.pl, December 2026)
   pallet_rack: 1300,

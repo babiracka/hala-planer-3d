@@ -11,6 +11,8 @@ import type { RemoteCarLiveState } from './multiplayer';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
 import { tireStretchAmount } from './wheelFitment';
 import { wheelIsFront, wheelSide } from './wheelRig';
+import { payFine } from '../economy/wallet';
+import { isNormalMode } from '../mode/gameMode';
 
 /**
  * A stretched tyre that comes off its rim on a speed bump. The car still drives, but that
@@ -24,6 +26,8 @@ export const TIRE_OFF_KMH = 130;
 /** From here on the tyre counts as stretched (tireStretchAmount) */
 const STRETCHED = 0.5;
 const TOW_S = 40;
+/** Help on the road in the normal mode (zł) */
+const HELP_FEE = 200;
 const FRIEND_S = 6;
 const FRIEND_ON_FOOT_M = 6;
 const FRIEND_CAR_M = 9;
@@ -147,8 +151,9 @@ export function stepTireOff(
   if (pressed && stopped && !atHall && towLeft <= 0 && !loaded) towLeft = TOW_S;
   else if (towLeft > 0) {
     towLeft -= dt;
-    if (towLeft <= 0 && isRoundOn()) {
-      // No free ride home in the rent round
+    if (towLeft <= 0 && (isRoundOn() || isNormalMode())) {
+      // No free ride home in the rent round and in the normal mode
+      if (isNormalMode()) payFine(HELP_FEE, 'Pomoc drogowa');
       fixTire(id);
       resetTireOff();
       showCityNotice('Pomoc drogowa nabiła oponę na miejscu');

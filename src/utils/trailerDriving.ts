@@ -7,6 +7,7 @@ import {
   STILL_SPEED, TOW_HOOKS, trailerType, trailerPoint, wouldJackknife,
 } from './trailer';
 import { checkWallDrivingCollision } from './turningPath';
+import { isNormalMode } from '../mode/gameMode';
 
 /** What the trailer changes for the car we drive: called from the frame loop in Scene */
 
@@ -85,6 +86,7 @@ export function autopilotBlock(
 ): string | null {
   const t = resolveTrailer(objects);
   const name = (id: string | null) => objects.find((o) => o.id === id)?.label ?? 'inne auto';
+  if (isNormalMode()) return 'w trybie normalnym jeździsz sam';
   if (isRoundOn()) return 'w trakcie rundy nie ma dalekich wyjazdów';
   if (!t || t.ownerId !== bogdan.id) return 'to auto nie ma lawety';
   if (remoteCars?.has(bogdan.id)) return 'ktoś siedzi za jego kierownicą';
@@ -144,5 +146,5 @@ export function updateTrailerHud(ds: DriftCarState, car: SceneObject, objects: S
     if (rig.cargo) return setTrailerHud(null, 'Laweta zajęta: meble');
     return setTrailerHud(null, 'Wjedź prosto na najazdy lawety');
   }
-  setTrailerHud(null, autopilot ? `Bogdan nie zawiezie Cię sam: ${autopilot}` : null);
+  setTrailerHud(null, autopilot && !isNormalMode() ? `Bogdan nie zawiezie Cię sam: ${autopilot}` : null);
 }

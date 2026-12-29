@@ -5,6 +5,7 @@ import type { RacePoint, RaceRoute } from '../race/types';
 import { requestTripTo } from '../travel/regionTrip';
 import { requestTeleport } from '../travel/teleport';
 import { buildNotes, nearestOn, stagePath, type Note, type StagePath } from './notes';
+import { isJumpTooFar, leadInstead } from '../mode/lineUp';
 
 /** What a stage needs from the road itself, on the side of the game (the referee knows only gates) */
 export interface StageRoad { road: MountainRoad; path: StagePath; notes: Note[] }
@@ -78,6 +79,7 @@ function queuePlaces(route: RaceRoute): Array<{ x: number; z: number; rotY: numb
 /** Our car to the start of the stage, from wherever it is. `skip`: places left to others who set off together with us */
 export function driveToStart(route: RaceRoute, car: RacePoint, skip = 0): void {
   const [start] = route.points;
+  if (isJumpTooFar(car, start)) return leadInstead({ x: start.x, z: start.z, name: 'Start odcinka', radius: 20 });
   const jump = { x: start.x, z: start.z, places: () => { const all = queuePlaces(route); return [...all.slice(skip), ...all.slice(0, skip)]; } };
   if (isInMountains(car.x, car.z)) requestTeleport(jump, 'Na start odcinka…');
   else requestTripTo(SOWIE, jump);

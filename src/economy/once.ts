@@ -1,7 +1,8 @@
 import { earn, isEconomyOn } from './wallet';
+import { modeKey } from '../mode/gameMode';
 
 /** Things that pay only the first time. `claimRace` in the wallet forgets the oldest ones, these must not */
-const KEY = 'planer_hali_pierwsze_v1';
+const KEY = modeKey('planer_hali_pierwsze_v1');
 
 function read(): string[] {
   try {

@@ -10,6 +10,8 @@ import { ChaseJudge, LeadJudge, slipOf, speedOf, type Motion } from './judge';
 import { getRecord, noteResult, saveGhost } from './records';
 import { act, currentMatch, getTandem, mySeat, setTandem, stepSolo } from './tandemStore';
 import type { Score, TandemState } from './types';
+import { isJumpTooFar, leadInstead } from '../mode/lineUp';
+import { localPlayerPose } from '../utils/playerPresence';
 
 /** Our own part in a match, every frame: to the start, the judge at our side, and its result to the referee */
 
@@ -56,6 +58,7 @@ export function goToStart(): void {
   const c = match && getCourse(match.place);
   if (!c || seat < 0) return;
   const slot = c.slots[seat === leaderOf(match.run) ? 0 : 1];
+  if (isJumpTooFar(localPlayerPose, slot)) return leadInstead({ x: slot.x, z: slot.z, name: `Start: ${c.name}`, radius: 20 });
   requestTeleport({ x: slot.x, z: slot.z, places: () => [slot] }, 'Jedziesz na start…');
 }
 

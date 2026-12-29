@@ -20,6 +20,7 @@ import { act, currentMatch, leaveMatch, mySeat, setTandem, startSolo, useTandem,
 import type { Fault, Score, TandemState } from './types';
 import { ActSlot } from '../components/ui/ActSlot';
 import './tandem.css';
+import { isNormalMode } from '../mode/gameMode';
 
 const FAULT: Record<Fault, string> = { spin: 'Obrót', off: 'Wyjazd poza tor', slow: 'Zatrzymanie', lost: 'Brak wyniku' };
 const PARTS = { lead: ['Kąt', 'Płynność', 'Linia'], chase: ['Odległość', 'Kąt jak lider', 'Ruch jak lider'] } as const;
@@ -129,7 +130,7 @@ export const TandemHud: React.FC<Props> = ({ active, drivingCarId, car, raceStor
             {does === 'join' && <button type="button" className="race-cta" onClick={() => press('join')}><Flag size={14} /> Dołącz {kbd}</button>}
             {does === 'start' && <button type="button" onClick={() => press('start')}>Ustaw mnie na starcie {kbd}</button>}
             {does === 'rematch' && <button type="button" className="race-cta" onClick={() => press('rematch')}>{match.solo ? 'Jeszcze raz' : 'Rewanż'} {kbd}</button>}
-            {seat < 0 && match.phase !== 'finished' && (
+            {!isNormalMode() && seat < 0 && match.phase !== 'finished' && (
               <button type="button" onClick={() => requestTeleport({ x: place.watch.x, z: place.watch.z, places: () => [place.watch] }, 'Jedziesz na trybunę…')}><Eye size={14} /> Obejrzyj z bliska</button>
             )}
           </div>
