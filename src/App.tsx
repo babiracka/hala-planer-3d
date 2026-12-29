@@ -1,6 +1,7 @@
 import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
 import { CatalogBar } from './planner/CatalogBar';
+import { snapAngle, useSnap } from './planner/snap';
 import { setPlanDay } from './utils/envState';
 import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
 import { cancelCarry, copyOf, copyToClipboard, getCarried, onCarriedPlaced, paste, useCarried } from './planner/carry';
@@ -624,9 +625,9 @@ export function App() {
         return;
       }
 
-      if ((e.key === ',' || e.key === '.') && selectedId) {
+      if ([',', '.', '<', '>'].includes(e.key) && selectedId) {
         const obj = objectsRef.current.find((o) => o.id === selectedId);
-        if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, e.key === ',' ? Math.PI / 4 : -Math.PI / 4);
+        if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, (e.key === ',' || e.key === '<' ? 1 : -1) * (e.key === ',' || e.key === '.' ? Math.PI / 4 : snapAngle()));
       } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
         setTransformMode('translate');
       } else if (e.key === 'c' || e.key === 'C') {
@@ -668,6 +669,7 @@ export function App() {
 
   // Taken from the catalogue or pasted, and put down with a click
   const carrying = useCarried() !== null;
+  const snapDegrees = useSnap().angle;
   useEffect(() => {
     if (carrying) setSelectedId(null);
   }, [carrying]);
@@ -2234,6 +2236,7 @@ export function App() {
                     <RotateCw size={16} /> Obróć
                   </button>
                 </div>
+                {transformMode === 'rotate' && !isMobile && <span><kbd>Shift</kbd> co {snapDegrees}°</span>}
               </>
             )}
             {workshopButton}

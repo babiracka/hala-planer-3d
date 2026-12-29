@@ -56,7 +56,9 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['Ctrl', 'V'], 'wklej i postaw kliknięciem'],
     [['Ctrl', 'D'], 'od razu weź kopię'],
     [['Shift'], 'przy stawianiu: kilka sztuk'],
-    [[',', '.'], 'obrót o 45°'],
+    [[',', '.'], 'obrót o 45° (z Shiftem o kąt z menu magnesu)'],
+    [['Shift'], 'przy obracaniu myszą: co zadany kąt'],
+    [['Alt'], 'przesuwanie bez siatki i ścian'],
     [['Delete'], 'usuń zaznaczone'],
   ]],
 ];

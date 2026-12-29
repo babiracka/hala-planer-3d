@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
+import { useThree } from '@react-three/fiber';
 import { Html, Line, TransformControls } from '@react-three/drei';
 import {
   CameraMode,
@@ -27,6 +28,8 @@ import { LiftModel } from './LiftModel';
 import { FittingModel } from '../../installations/FittingModel';
 import { RunModel } from '../../installations/RunModel';
 import { ScaledFurniture } from './ScaledFurniture';
+import { swallowClick } from '../../utils/pointerTool';
+import { snapAngle, useSnap } from '../../planner/snap';
 import { DimensionOverlay, dimensionsCoverName } from './DimensionOverlay';
 import { grabObject } from '../../planner/grab';
 import { TurningPathOverlay } from './TurningPathOverlay';
@@ -118,6 +121,8 @@ const SingleSceneObject: React.FC<{
   const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
   const controlsRef = useRef<any>(null);
   const spec = CATALOG[obj.kind];
+  const { grid } = useSnap();
+  const gl = useThree((state) => state.gl);
   const hoodOpen = useHoodOpen(obj.id);
   // Only the car standing on a lift follows its height (and re-renders with it)
   const carElevation = useLiftHeight(onLiftId);
@@ -133,6 +138,15 @@ const SingleSceneObject: React.FC<{
   const handleLiftHoldChange = React.useCallback((held: boolean) => {
     if (controlsRef.current) controlsRef.current.enabled = !held;
   }, []);
+
+  // Shift turns by the set angle
+  useEffect(() => {
+    if (!selected || transformMode !== 'rotate') return;
+    const onShift = (e: KeyboardEvent | PointerEvent) => controlsRef.current?.setRotationSnap(e.shiftKey ? snapAngle() : null);
+    const events = ['keydown', 'keyup', 'pointerdown'] as const;
+    events.forEach((name) => window.addEventListener(name, onShift, true));
+    return () => events.forEach((name) => window.removeEventListener(name, onShift, true));
+  }, [selected, transformMode]);
 
   // Sync TransformControls dragging event to disable OrbitControls while dragging
   // Throttles React state sync during active drag while keeping 60 FPS Three.js transforms!
@@ -176,6 +190,8 @@ const SingleSceneObject: React.FC<{
     const handleDragging = (event: { value: boolean }) => {
       onDraggingChange(event.value);
       if (!event.value) {
+        // Let go beside the object it would deselect it
+        swallowClick(gl.domElement);
         commitTransform();
         requestShadowMapUpdate(2);
       }
@@ -201,7 +217,7 @@ const SingleSceneObject: React.FC<{
       controls.removeEventListener('dragging-changed', handleDragging);
       controls.removeEventListener('objectChange', handleChange);
     };
-  }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate]);
+  }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate, gl]);
 
   // In the planner things are simply dragged; what hangs under the ceiling or on a duct keeps the arrows
   const canGrab = cameraMode !== 'walkthrough' && obj.kind !== 'installation';
@@ -356,6 +372,7 @@ const SingleSceneObject: React.FC<{
           ref={controlsRef}
           object={groupObj}
           mode={transformMode}
+          translationSnap={grid || null}
           size={cameraMode === '2d' ? 0.9 : 0.85}
           showX={transformMode === 'translate'}
           showY={transformMode === 'rotate'}

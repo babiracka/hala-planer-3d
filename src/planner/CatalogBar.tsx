@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Wrench, X, type LucideIcon } from 'lucide-react';
+import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Magnet, Wrench, X, type LucideIcon } from 'lucide-react';
 import { CATALOG, type ObjectKind } from '../types';
 import { cancelCarry, carryNew, useCarried } from './carry';
 import { CATALOG_GROUPS, matches, type GroupIcon } from './catalog';
 import { SearchField } from './ObjectList';
+import { SnapMenu } from './SnapMenu';
+import { useSnap } from './snap';
 import './planner.css';
 
 const ICONS: Record<GroupIcon, LucideIcon> = {
@@ -21,8 +23,10 @@ const Thumb: React.FC<{ kind: ObjectKind }> = ({ kind }) => {
 /** The catalogue along the bottom of the planner: a group, a tile, then a click in the hall */
 export const CatalogBar: React.FC = () => {
   const [open, setOpen] = useState<number | null>(null);
+  const [snapping, setSnapping] = useState(false);
   const [query, setQuery] = useState('');
   const carried = useCarried();
+  const { angle } = useSnap();
   const strip = useRef<HTMLDivElement>(null);
   const kinds = useMemo((): readonly ObjectKind[] => {
     if (query.trim()) return CATALOG_GROUPS.flatMap((g) => g.kinds.filter((k) => matches(query, CATALOG[k].name, g.title)));
@@ -52,7 +56,7 @@ export const CatalogBar: React.FC = () => {
           <strong>{carried.label}</strong>
           <span>Kliknij, gdzie postawić</span>
           <span><kbd>Shift</kbd> i klik: kilka sztuk</span>
-          <span><kbd>,</kbd> <kbd>.</kbd> obrót</span>
+          <span><kbd>,</kbd> <kbd>.</kbd> obrót o 45°, z <kbd>Shift</kbd> o {angle}°</span>
           <button type="button" className="btn-secondary" onClick={cancelCarry}>Odłóż <kbd>Esc</kbd></button>
         </div>
       )}
@@ -80,7 +84,23 @@ export const CatalogBar: React.FC = () => {
         </div>
       )}
       {query.trim() && kinds.length === 0 && <p className="catalog-none">Nie ma takiej rzeczy w katalogu.</p>}
+      {snapping && <SnapMenu />}
       <div className="catalog-groups">
+        <button
+          type="button"
+          className={snapping ? 'active' : ''}
+          aria-expanded={snapping}
+          title="Siatka, ściany i kąt obrotu"
+          aria-label="Siatka, ściany i kąt obrotu"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setSnapping(!snapping);
+            setQuery('');
+            setOpen(null);
+          }}
+        >
+          <Magnet size={20} />
+        </button>
         {CATALOG_GROUPS.map(({ title, icon }, i) => {
           const Icon = ICONS[icon];
           const active = open === i && !query.trim();
@@ -95,6 +115,7 @@ export const CatalogBar: React.FC = () => {
               onClick={(e) => {
                 e.currentTarget.blur();
                 setQuery('');
+                setSnapping(false);
                 setOpen(active ? null : i);
               }}
             >
@@ -102,7 +123,7 @@ export const CatalogBar: React.FC = () => {
             </button>
           );
         })}
-        <SearchField value={query} onChange={setQuery} label="Szukaj w katalogu" />
+        <SearchField value={query} onChange={(v) => { setSnapping(false); setQuery(v); }} label="Szukaj w katalogu" />
         {shown && (
           <button type="button" title="Zwiń katalog" aria-label="Zwiń katalog" onClick={() => { setQuery(''); setOpen(null); }}><X size={18} /></button>
         )}
