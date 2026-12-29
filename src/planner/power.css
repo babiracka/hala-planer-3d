@@ -1,0 +1,102 @@
+/* Circuits and what hangs on them */
+.power-section {
+  margin-bottom: 12px;
+}
+.power-section input,
+.power-settings input,
+.power-loose select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+.power-circuit {
+  margin-bottom: 14px;
+}
+.power-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.power-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.power-head span {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+.power-head .icon-btn {
+  margin-left: auto;
+}
+.power-load {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.power-load.tight {
+  color: var(--warn);
+}
+.power-load.over {
+  color: var(--bad);
+}
+.power-bar {
+  height: 5px;
+  margin: 4px 0 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--well);
+}
+.power-bar i {
+  display: block;
+  height: 100%;
+  background: var(--good);
+}
+.power-bar.tight i {
+  background: var(--warn);
+}
+.power-bar.over i {
+  background: var(--bad);
+}
+.power-warning {
+  margin: 0 0 6px;
+  color: var(--bad);
+  font-size: 14px;
+}
+.power-warning svg {
+  vertical-align: -2px;
+}
+.power-settings {
+  margin: 8px 0;
+}
+.power-pair {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 6px;
+}
+.power-circuit .run-row:disabled {
+  background: none;
+  cursor: default;
+}
+.power-box {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.power-box:hover {
+  text-decoration: underline;
+}
+.power-loose {
+  margin-bottom: 8px;
+}

@@ -5,6 +5,7 @@ import {
   COST_GROUPS, costCsv, costRows, loadCostSettings, MAX_PRICE, priceOf, saveCostSettings, valueOf, zl,
   type CostSettings,
 } from './costs';
+import { PowerPanel, type UpdateObject } from './PowerPanel';
 import './planner.css';
 
 /** Half-typed numbers stay in the field; an empty or wrong one leaves the price as it was */
@@ -111,16 +112,20 @@ const CostPanel: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
   );
 };
 
-/** The "Lista" tab: the objects, or what they would cost */
-export const ListOrCosts: React.FC<{ objects: SceneObject[]; children: React.ReactNode }> = ({ objects, children }) => {
-  const [costs, setCosts] = useState(false);
+type ListView = 'objects' | 'costs' | 'power';
+const VIEWS: Array<[ListView, string]> = [['objects', 'Obiekty'], ['costs', 'Kosztorys'], ['power', 'Prąd']];
+
+/** The "Lista" tab: the objects, what they would cost, or what they draw */
+export const ListOrCosts: React.FC<{ objects: SceneObject[]; onUpdate: UpdateObject; onSelect: (id: string) => void; children: React.ReactNode }> = ({ objects, onUpdate, onSelect, children }) => {
+  const [view, setView] = useState<ListView>('objects');
   return (
     <>
       <div className="segment cost-switch" role="group" aria-label="Widok listy">
-        <button type="button" className={costs ? '' : 'active'} aria-pressed={!costs} onClick={() => setCosts(false)}>Obiekty</button>
-        <button type="button" className={costs ? 'active' : ''} aria-pressed={costs} onClick={() => setCosts(true)}>Kosztorys</button>
+        {VIEWS.map(([id, label]) => (
+          <button key={id} type="button" className={view === id ? 'active' : ''} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>
+        ))}
       </div>
-      {costs ? <CostPanel objects={objects} /> : children}
+      {view === 'costs' ? <CostPanel objects={objects} /> : view === 'power' ? <PowerPanel objects={objects} onUpdate={onUpdate} onSelect={onSelect} /> : children}
     </>
   );
 };

@@ -17,6 +17,7 @@ import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeFitting } from '../installations/fitting';
 import { sameRun, sanitizeRun } from '../installations/run';
+import { isFuseBox, sanitizeCircuits, sanitizePower } from '../planner/power';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
@@ -76,7 +77,10 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     const run = sanitizeRun(o.run);
     if (run) return { ...obj, run };
     const fitting = sanitizeFitting(o.fitting);
-    return fitting && { ...obj, fitting };
+    if (!fitting) return null;
+    const circuits = isFuseBox({ fitting }) ? sanitizeCircuits(o.circuits) : undefined;
+    const drawn = isFuseBox({ fitting }) ? undefined : sanitizePower(o.power);
+    return { ...obj, fitting, ...(circuits && { circuits }), ...(drawn && { power: drawn }) };
   }
   if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
   if (isRackKind(kind) && typeof o.customHeight === 'number' && Number.isFinite(o.customHeight)) {
@@ -90,6 +94,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   const stretch = sanitizeStretch(kind, o.stretch ?? (o as { scale?: unknown }).scale);
   if (stretch) obj.stretch = stretch;
+  const power = CATALOG[kind].category === 'car' ? undefined : sanitizePower(o.power);
+  if (power) obj.power = power;
   // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
   if (CATALOG[kind].category === 'car') {
     if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -MAX_LEVEL, MAX_LEVEL);
@@ -215,6 +221,8 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&
     sameRun(a.run, b.run) &&
     (a.fitting === b.fitting || JSON.stringify(a.fitting) === JSON.stringify(b.fitting)) &&
+    (a.power === b.power || JSON.stringify(a.power) === JSON.stringify(b.power)) &&
+    (a.circuits === b.circuits || JSON.stringify(a.circuits) === JSON.stringify(b.circuits)) &&
     samePast(a.past, b.past) &&
     sameBarn(a.barn, b.barn) &&
     sameParts(a.parts, b.parts) &&

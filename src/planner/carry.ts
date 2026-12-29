@@ -39,7 +39,7 @@ export function carryNew(kind: ObjectKind): void {
 
 /** The same thing once more, without what there is only one of */
 export function copyOf(src: SceneObject, sameName = false): Template {
-  const { id: _id, x: _x, z: _z, y: _y, trailer: _trailer, liftHeight: _lift, past: _past, barn: _barn, parts: _parts, bailiff: _bailiff, rent: _rent, locked: _locked, ...rest } = src;
+  const { id: _id, x: _x, z: _z, y: _y, trailer: _trailer, liftHeight: _lift, past: _past, barn: _barn, parts: _parts, bailiff: _bailiff, rent: _rent, locked: _locked, circuits: _circuits, ...rest } = src;
   return { ...rest, label: sameName || src.label.endsWith('(kopia)') ? src.label : `${src.label} (kopia)` };
 }
 
