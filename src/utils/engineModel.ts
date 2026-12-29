@@ -194,6 +194,8 @@ const WANKEL: EngineSpec = {
 
 /** Engines of the pack's cars (src/data/packCars.ts); revs and gears come from the car */
 const PACK_ENGINES: Record<PackEngine, Partial<EngineSpec>> = {
+  // Small air-cooled twin of the sixties
+  i2: { cylinders: 2, bodyHz: 260, idleRpm: 1000, volume: 0.6, rasp: 0.42, uneven: 0.3, brightness: 3.2, popChance: 0.05 },
   i3t: { cylinders: 3, bodyHz: 250, volume: 0.65, rasp: 0.35, uneven: 0.24, brightness: 3.4, turbo: 0.35 },
   i4: { bodyHz: 225, volume: 0.68, rasp: 0.28, brightness: 3.4, breath: 0.26, popChance: 0.05 },
   i4t: { bodyHz: 205, volume: 0.74, rasp: 0.34, brightness: 3.4, turbo: 0.45 },

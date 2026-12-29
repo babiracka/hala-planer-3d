@@ -41,6 +41,7 @@ const PLACES: Partial<Record<ObjectKind, EnginePlace>> = {
   nissan_laurel_c33: { hinge: [1.08, 0.7], edge: [2.18, 0.66] },
   subaru_impreza_gg: { hinge: [1.14, 0.68], edge: [2.03, 0.46] },
   honda_prelude_88: { hinge: [1.11, 0.7], edge: [1.9, 0.68], across: true },
+  honda_civic_67: { hinge: [0.78, 0.5], edge: [1.5, 0.46], across: true, airCooled: true },
   toyota_sera: { hinge: [1.01, 0.68], edge: [1.74, 0.45], across: true },
   peugeot_106_rallye: { hinge: [0.99, 0.66], edge: [1.7, 0.44], across: true },
   bmw_e46_sedan: { hinge: [1.25, 0.7], edge: [2.05, 0.42] },

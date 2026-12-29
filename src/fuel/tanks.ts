@@ -39,6 +39,7 @@ const REAL_TANK_L: Partial<Record<ObjectKind, number>> = {
   mazdaspeed3_bl: 60,
   mazda_rx7_fc_infini: 72,
   smart_fortwo: 35,
+  honda_civic_67: 26,
   audi_a6_c8: 65,
   audi_s4_avant: 60,
   audi_q5: 65,

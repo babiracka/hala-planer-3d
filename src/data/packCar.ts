@@ -5,11 +5,12 @@ import type { GlbCarConfig } from '../components/objects/GlbCarModel';
 import type { ExhaustTip } from '../utils/exhaustTips';
 import { MOD_CARS, MOD_CAR_KINDS, type ModCarKind } from './modCars';
 import { PACK_CARS, PACK_CAR_KINDS, type PackCarKind } from './packCars';
+import { STREET_CARS, STREET_CAR_KINDS, type StreetCarKind } from './streetCars';
 
 /** Sound and character of the engine, see PACK_ENGINES in utils/engineModel.ts */
-export type PackEngine = 'i3t' | 'i4' | 'i4t' | 'i4d' | 'b4t' | 'i6' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'v12' | 'b6' | 'b6t' | 'r2' | 'r2t' | 'ev';
+export type PackEngine = 'i2' | 'i3t' | 'i4' | 'i4t' | 'i4d' | 'b4t' | 'i6' | 'i6t' | 'v6' | 'v6t' | 'v6d' | 'v8' | 'v8t' | 'v8d' | 'v10' | 'v12' | 'b6' | 'b6t' | 'r2' | 'r2t' | 'ev';
 
-/** One converted car: what the game's per-car tables need to know (scripts/assetto/pack-cars.mjs and mod-cars.mjs) */
+/** One converted car: what the game's per-car tables need to know (scripts/assetto/pack-cars.mjs and mod-cars.mjs, streetCars.ts) */
 export interface PackCar {
   name: string;
   short: string;
@@ -43,9 +44,9 @@ export interface PackCar {
   exhaust?: ExhaustTip[];
 }
 
-export type ConvertedCarKind = PackCarKind | ModCarKind;
-const CONVERTED_CARS: Readonly<Record<ConvertedCarKind, PackCar>> = { ...PACK_CARS, ...MOD_CARS };
-const CONVERTED_KINDS: readonly ConvertedCarKind[] = [...PACK_CAR_KINDS, ...MOD_CAR_KINDS];
+export type ConvertedCarKind = PackCarKind | ModCarKind | StreetCarKind;
+const CONVERTED_CARS: Readonly<Record<ConvertedCarKind, PackCar>> = { ...PACK_CARS, ...MOD_CARS, ...STREET_CARS };
+const CONVERTED_KINDS: readonly ConvertedCarKind[] = [...PACK_CAR_KINDS, ...MOD_CAR_KINDS, ...STREET_CAR_KINDS];
 
 /** Converted cars the test holds for */
 export function packKinds(test: (car: PackCar) => boolean): ConvertedCarKind[] {
