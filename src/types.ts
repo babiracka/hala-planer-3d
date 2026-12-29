@@ -3,6 +3,7 @@ import type { Fitting } from './installations/fitting';
 import type { InstallationRun } from './installations/run';
 import type { RentItem } from './rent/rules';
 import type { Circuit, DevicePower } from './planner/power';
+import { palletRackSize, type PalletRack } from './planner/palletRack';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
 
@@ -60,8 +61,10 @@ export type ObjectKind =
   | 'wall_tv'
   /** Duct, pipe or cable (its shape is in `run`), or a vent, fan, socket or fuse box (`fitting`) */
   | 'installation'
-  /** Part of the rent round (rent/rentItems.ts), never shown as an object. Last here and in CATALOG: police cars are sent by their place */
-  | 'rent';
+  /** Part of the rent round (rent/rentItems.ts), never shown as an object */
+  | 'rent'
+  /** New kinds come last, here and in CATALOG: police cars are sent by their place */
+  | 'pallet_rack';
 
 /** Go-karts: one seat, no cabin, no mirrors, no lamps */
 export const KART_KINDS: readonly ObjectKind[] = ['gokart_rental', 'gokart_racing'];
@@ -108,6 +111,8 @@ export interface SceneObject {
   locked?: true;
   /** Number of shelf levels for configurable storage racks (2..8) */
   shelfLevels?: number;
+  /** Pallet racks only: their standard sizes (absent = DEFAULT_PALLET_RACK) */
+  rack?: PalletRack;
   /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */
   tuning?: CarTuning;
   /** Bogdan's car only: where his trailer is and what it carries (absent = behind him, empty). See trailer.ts */
@@ -257,8 +262,8 @@ export const WIDTH_SPECS = {
 
 export const STRETCH_SPECS = { MIN: 0.1, MAX: 5 } as const;
 
-/** Cars and lifts stay in their real size: driving, wheels and lifting are worked out for it */
-export const isResizableKind = (kind: ObjectKind): boolean => CATALOG[kind].category === 'equipment' && kind !== 'installation' && kind !== 'rent';
+/** Cars and lifts stay in their real size: driving, wheels and lifting are worked out for it. Pallet racks come in standard sizes only */
+export const isResizableKind = (kind: ObjectKind): boolean => CATALOG[kind].category === 'equipment' && kind !== 'installation' && kind !== 'rent' && kind !== 'pallet_rack';
 
 const NO_STRETCH: Stretch = [1, 1, 1];
 
@@ -271,7 +276,7 @@ export function sanitizeStretch(kind: ObjectKind, raw: unknown): Stretch | undef
   return s.every((v) => v === 1) ? undefined : s;
 }
 
-type Sized = Pick<SceneObject, 'kind' | 'customWidth' | 'customHeight' | 'stretch'>;
+type Sized = Pick<SceneObject, 'kind' | 'customWidth' | 'customHeight' | 'stretch' | 'rack'>;
 
 /** What hangs grows around this height above the floor (m), the rest from the floor up */
 export const HANG_HEIGHT = 1.6;
@@ -281,6 +286,7 @@ const HUNG_HEIGHT: Partial<Record<ObjectKind, number>> = { jdm_poster: 1.34, hal
 
 /** Size of the model before stretching (m) */
 function nativeSize(o: Sized): Stretch {
+  if (o.kind === 'pallet_rack') return palletRackSize(o.rack);
   const spec = CATALOG[o.kind];
   const width = o.customWidth ?? spec.width;
   return [width, spec.length, o.kind === 'wall_tv' ? (width * 9) / 16 : HUNG_HEIGHT[o.kind] ?? o.customHeight ?? spec.height];
@@ -849,5 +855,17 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 0.01,
     defaultColor: '#475569',
     description: '',
+  },
+  pallet_rack: {
+    kind: 'pallet_rack',
+    name: 'Regał paletowy',
+    shortName: 'Regał paletowy',
+    category: 'equipment',
+    // Of DEFAULT_PALLET_RACK: 2.7 m beams and two uprights, with goods on the top level
+    width: 2.872,
+    length: 1.1,
+    height: 3.544,
+    defaultColor: '#1f4f96',
+    description: 'Belki 2,7 m, rama 3,0 × 1,1 m • Na palety EUR, od 1 do 4 pól w rzędzie, wymiary z typoszeregu',
   },
 };

@@ -18,6 +18,7 @@ import { tankLitres } from '../fuel/tanks';
 import { sanitizeFitting } from '../installations/fitting';
 import { sameRun, sanitizeRun } from '../installations/run';
 import { isFuseBox, sanitizeCircuits, sanitizePower } from '../planner/power';
+import { sanitizePalletRack } from '../planner/palletRack';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
@@ -91,6 +92,10 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   if (isWidthConfigurableKind(kind) && typeof o.customWidth === 'number' && Number.isFinite(o.customWidth)) {
     obj.customWidth = clamp(o.customWidth, WIDTH_SPECS.MIN_WIDTH, WIDTH_SPECS.MAX_WIDTH);
+  }
+  if (kind === 'pallet_rack') {
+    const rack = sanitizePalletRack(o.rack);
+    if (rack) obj.rack = rack;
   }
   const stretch = sanitizeStretch(kind, o.stretch ?? (o as { scale?: unknown }).scale);
   if (stretch) obj.stretch = stretch;
@@ -216,6 +221,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.shelfLevels === b.shelfLevels &&
     a.locked === b.locked &&
     (a.stretch === b.stretch || JSON.stringify(a.stretch) === JSON.stringify(b.stretch)) &&
+    (a.rack === b.rack || JSON.stringify(a.rack) === JSON.stringify(b.rack)) &&
     a.fuel === b.fuel &&
     a.bailiff === b.bailiff &&
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&

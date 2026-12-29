@@ -40,6 +40,7 @@ import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { FittingInspector, InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
 import { CATALOG_GROUPS } from '../../planner/catalog';
+import { PalletRackInspector } from '../../planner/PalletRackInspector';
 import { ObjectList } from '../../planner/ObjectList';
 import { ListOrCosts } from '../../planner/CostPanel';
 import { PowerInspector } from '../../planner/PowerInspector';
@@ -306,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
                     {selectedObj.fitting && <FittingInspector obj={selectedObj} fitting={selectedObj.fitting} onUpdate={onUpdateObject} />}
                     {size && selectedObj.kind !== 'installation' && <div className="obj-meta">
-                      {(isResizableKind(selectedObj.kind) ? size : [size[1], size[0], size[2]]).map((v) => v.toFixed(2)).join(' × ')} m
+                      {(CATALOG[selectedObj.kind].category === 'equipment' ? size : [size[1], size[0], size[2]]).map((v) => v.toFixed(2)).join(' × ')} m
                       {isRackKind(selectedObj.kind)
                         ? `, półki: ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS}`
                         : ''}
@@ -436,6 +437,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         </div>
                       );
                     })()}
+
+                    {selectedObj.kind === 'pallet_rack' && <PalletRackInspector obj={selectedObj} onUpdate={onUpdateObject} />}
 
                     {/* Configurable height (up to 3.2 m) & shelf levels for storage racks */}
                     {isRackKind(selectedObj.kind) && (() => {
