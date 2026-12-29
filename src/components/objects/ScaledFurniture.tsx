@@ -14,6 +14,7 @@ export const ScaledFurniture: React.FC<{ obj: SceneObject; selected: boolean }> 
         customWidth={obj.customWidth}
         customHeight={obj.customHeight}
         shelfLevels={obj.shelfLevels}
+        rack={obj.rack}
       />
     </group>
   );

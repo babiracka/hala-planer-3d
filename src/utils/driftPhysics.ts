@@ -554,6 +554,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   tire_rack: getDefaultDriftSpec(),
   tire_rack_tv: getDefaultDriftSpec(),
   parts_rack_bay: getDefaultDriftSpec(),
+  pallet_rack: getDefaultDriftSpec(),
   compressor: getDefaultDriftSpec(),
   rubber_mat: getDefaultDriftSpec(),
   office_desk: getDefaultDriftSpec(),

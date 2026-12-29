@@ -2,7 +2,9 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, isRackKind, isWidthConfigurableKind, ObjectKind, RACK_SPECS, WIDTH_SPECS } from '../../types';
 import { BannerId, createPitboxBannerTexture } from '../../utils/bannerTextures';
+import { DEFAULT_PALLET_RACK, encodePalletRack, type PalletRack } from '../../planner/palletRack';
 import { MergedGeometryBuilder } from '../../utils/meshMerge';
+import { buildPalletRack } from './palletRackModel';
 import {
   getBrushedMetalTextures,
   getFabricTextures,
@@ -21,6 +23,7 @@ interface FurnitureModelProps {
   customWidth?: number;
   customHeight?: number;
   shelfLevels?: number;
+  rack?: PalletRack;
 }
 
 interface MergedPartSpec {
@@ -90,7 +93,8 @@ function getFurnitureBundle(
   customWidth?: number,
   customHeight?: number,
   shelfLevels?: number,
-  color?: string
+  color?: string,
+  palletRack: PalletRack = DEFAULT_PALLET_RACK
 ): MergedPartSpec[] {
   const isRack = isRackKind(kind);
   const hasCustomW = isWidthConfigurableKind(kind);
@@ -122,7 +126,9 @@ function getFurnitureBundle(
       ? `${kind}:${effW.toFixed(2)}`
       : colorKeyed
         ? `${kind}:${accentHex}`
-        : kind;
+        : kind === 'pallet_rack'
+          ? `${kind}:${encodePalletRack(palletRack).join(':')}`
+          : kind;
 
   const existing = furnitureBundleCache.get(cacheKey);
   if (existing) return existing;
@@ -561,6 +567,8 @@ function getFurnitureBundle(
       { geometry: matte.build(), material: mats.matteVC },
       { geometry: pulls.build(), material: mats.metalVC }
     );
+  } else if (kind === 'pallet_rack') {
+    parts.push({ geometry: buildPalletRack(palletRack), material: mats.matteVC, castShadow: true, receiveShadow: true, highlightOnSelect: true });
   } else if (kind === 'tire_rack' || kind === 'tire_rack_tv' || kind === 'parts_rack_bay') {
     const W = effW;
     const D = spec.length;
@@ -1091,10 +1099,11 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = React.memo(({
   customWidth,
   customHeight,
   shelfLevels,
+  rack,
 }) => {
   const bundle = useMemo(
-    () => getFurnitureBundle(kind, customWidth, customHeight, shelfLevels, color),
-    [kind, customWidth, customHeight, shelfLevels, color]
+    () => getFurnitureBundle(kind, customWidth, customHeight, shelfLevels, color, rack),
+    [kind, customWidth, customHeight, shelfLevels, color, rack]
   );
   const shared = useMemo(() => getSharedFurnitureMaterials(), []);
   const ledColor = color || CATALOG.corner_led_lamp.defaultColor;

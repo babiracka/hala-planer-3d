@@ -39,6 +39,8 @@ const PER_BEND: Array<number[] | undefined> = [
 const PER_FITTING = [80, 60, 150, 250, 350, 500, 25, 40, 40, 120, 180, 260, 150, 300];
 const PER_PIECE: Partial<Record<ObjectKind, number>> = {
   ravaglioli_kps32: 12000, workbench: 1500, tool_cabinet: 1800, tire_rack: 600, tire_rack_tv: 900, parts_rack_bay: 500,
+  // One bay: a set of three costs about 3900 zł (mag-complex.pl, December 2026)
+  pallet_rack: 1300,
   compressor: 2500, rubber_mat: 400, office_desk: 600, sofa: 2000, armchair: 600, wheel_coffee_table: 300, engine_crane: 900,
   engine_stand: 400, workshop_heater: 2000, halina_tv_station: 1500, wheel_wall_display: 500, halina_banner: 100,
   bhp_lockers: 700, milling_machine: 40000, jdm_poster: 80, potted_plant: 100, corner_led_lamp: 150, wall_tv: 1500,
@@ -72,13 +74,13 @@ export function costRows(objects: readonly SceneObject[]): CostRow[] {
   }
   // Equipment and lifts: cars are not bought for the hall, and the rent round is only a game
   const counts = new Map<ObjectKind, number>();
-  for (const { kind } of objects) {
+  for (const { kind, rack } of objects) {
     if (kind === 'installation' || kind === 'rent' || CATALOG[kind].category === 'car') continue;
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    counts.set(kind, (counts.get(kind) ?? 0) + (rack?.bays ?? 1));
   }
   for (const kind of Object.keys(CATALOG) as ObjectKind[]) {
     const quantity = counts.get(kind);
-    if (quantity) rows.push({ key: `kind:${kind}`, group: 'gear', name: CATALOG[kind].name, quantity, unit: 'szt.', usualPrice: PER_PIECE[kind] ?? 0 });
+    if (quantity) rows.push({ key: `kind:${kind}`, group: 'gear', name: kind === 'pallet_rack' ? 'Regał paletowy, pole' : CATALOG[kind].name, quantity, unit: 'szt.', usualPrice: PER_PIECE[kind] ?? 0 });
   }
   return rows;
 }

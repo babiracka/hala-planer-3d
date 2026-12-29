@@ -19,6 +19,8 @@ const ROOM: Partial<Record<ObjectKind, { front?: number; back?: number }>> = {
   parts_rack_bay: { front: 0.8 },
   // Its front is closed by the TV wall
   tire_rack_tv: { back: 0.8 },
+  // A hand pallet truck. The other side may stand against a wall
+  pallet_rack: { front: 1.5 },
   bhp_lockers: { front: 0.7 },
   office_desk: { front: 0.8 },
   // The stove door

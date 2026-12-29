@@ -23,7 +23,7 @@ export const CATALOG_GROUPS: ReadonlyArray<{ title: string; icon: GroupIcon; kin
     title: 'Warsztat',
     icon: 'workshop',
     kinds: [
-      'ravaglioli_kps32', 'workbench', 'tool_cabinet', 'tire_rack', 'tire_rack_tv', 'parts_rack_bay', 'compressor', 'milling_machine',
+      'ravaglioli_kps32', 'workbench', 'tool_cabinet', 'tire_rack', 'tire_rack_tv', 'parts_rack_bay', 'pallet_rack', 'compressor', 'milling_machine',
       'engine_crane', 'engine_stand', 'workshop_heater', 'rubber_mat',
     ],
   },

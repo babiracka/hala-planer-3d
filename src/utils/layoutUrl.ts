@@ -11,6 +11,7 @@ import {
 import { sanitizeFitting } from '../installations/fitting';
 import { sanitizeRun, type RunPoint } from '../installations/run';
 import { decodePower, encodePower, type PowerTuple } from '../planner/power';
+import { decodePalletRack, encodePalletRack, type PalletRackTuple } from '../planner/palletRack';
 import type { PartState } from '../assembly/partList';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
@@ -43,7 +44,7 @@ type ObjectTuple = [
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
   run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1 | null,
-  power?: PowerTuple | null,
+  power?: PowerTuple | null, rack?: PalletRackTuple | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -158,6 +159,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 21) tuple.push(null);
         tuple.push(power);
       }
+      if (obj.rack) {
+        while (tuple.length < 22) tuple.push(null);
+        tuple.push(encodePalletRack(obj.rack));
+      }
       return tuple;
     }),
   };
@@ -181,7 +186,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -202,6 +207,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         isWidthConfigurableKind(objKind) && typeof customWidth === 'number' && !Number.isNaN(customWidth)
           ? Math.max(WIDTH_SPECS.MIN_WIDTH, Math.min(WIDTH_SPECS.MAX_WIDTH, customWidth))
           : undefined;
+      const rack = objKind === 'pallet_rack' ? decodePalletRack(rackSlot) : undefined;
       const stretch = sanitizeStretch(objKind, stretchSlot);
       objects.push({
         id: String(id),
@@ -216,6 +222,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
         ...(stretch ? { stretch } : {}),
         ...(lockedSlot === 1 ? { locked: true as const } : {}),
+        ...(rack ? { rack } : {}),
         ...(run ? { run } : {}),
         ...(fitting ? { fitting } : {}),
         ...decodePower(powerSlot),
