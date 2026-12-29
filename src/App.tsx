@@ -1,5 +1,8 @@
 import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
+import { CatalogBar } from './planner/CatalogBar';
+import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
+import { cancelCarry, copyOf, copyToClipboard, getCarried, onCarriedPlaced, paste, useCarried } from './planner/carry';
 import { onFittingPlaced, onRunFinished, useDrawing } from './installations/draw';
 import { fittingType } from './installations/fitting';
 import { placeRun, runLength, runName } from './installations/run';
@@ -301,6 +304,7 @@ export function App() {
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
   const [showLabels, setShowLabels] = useState<boolean>(true);
+  const [showDimensions, setShowDimensions] = useState<boolean>(false);
   const [gateOpen, setGateOpen] = useState<boolean>(true);
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
@@ -313,6 +317,7 @@ export function App() {
   const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
   const handleToggleOpenDoors = useCallback(() => setShowOpenDoors((v) => !v), []);
   const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
+  const handleToggleDimensions = useCallback(() => setShowDimensions((v) => !v), []);
   const handleToggleGate = useCallback(() => {
     const { mode, x, z } = localPlayerPose;
     if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH) {
@@ -557,7 +562,25 @@ export function App() {
     return () => clearTimeout(t);
   }, [statusMessage]);
 
+  /** Several edits in one tick build on each other, and what they computed is known at once */
+  const editObjects = useCallback((edit: (prev: SceneObject[]) => SceneObject[]): SceneObject[] => {
+    const next = edit(objectsRef.current);
+    objectsRef.current = next;
+    setObjects(next);
+    return next;
+  }, []);
+
+  /** An edit by hand in the planner: Ctrl+Z takes it back */
+  const planEdit = useCallback((edit: (prev: SceneObject[]) => SceneObject[]): SceneObject[] => {
+    const before = objectsRef.current;
+    const next = editObjects(edit);
+    rememberEdit(before, next);
+    return next;
+  }, [editObjects]);
+  useEffect(() => forgetEdits, [mpRoomCode]);
+
   // Global keyboard shortcuts (outside walkthrough & text inputs)
+  const turnObjectRef = useRef<((obj: SceneObject, by: number) => void) | null>(null);
   const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -565,7 +588,39 @@ export function App() {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
-      if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        const obj = objectsRef.current.find((o) => o.id === selectedId);
+        if (key === 'z' || key === 'y') {
+          e.preventDefault();
+          const back = key === 'z' && !e.shiftKey;
+          cancelCarry();
+          const next = (back ? undoEdit : redoEdit)(objectsRef.current, isPlannerLocked);
+          if (!next) return showToast(back ? 'Nie ma czego cofnąć' : 'Nie ma czego ponowić');
+          editObjects(() => next);
+          setSelectedId((id) => (next.some((o) => o.id === id) ? id : null));
+          return showToast(back ? 'Cofnięto. Ctrl+Y ponawia' : 'Ponowiono');
+        }
+        if (key === 'v') {
+          if (!paste()) return;
+          setSelectedId(null);
+        } else if (key === 'c' || key === 'x' || key === 'd') {
+          // Marked text is copied as everywhere
+          if (!obj || obj.kind === 'rent' || isPlannerLocked(obj.id) || (key === 'c' && window.getSelection()?.toString())) return;
+          copyToClipboard(obj);
+          if (key === 'c') showToast(`Skopiowano: ${obj.label}. Ctrl+V wkleja`);
+          if (key === 'x') planEdit((prev) => prev.filter((o) => o.id !== obj.id));
+          if (key === 'd') paste();
+          if (key !== 'c') setSelectedId(null);
+        } else return;
+        e.preventDefault();
+        return;
+      }
+
+      if ((e.key === ',' || e.key === '.') && selectedId) {
+        const obj = objectsRef.current.find((o) => o.id === selectedId);
+        if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, e.key === ',' ? Math.PI / 4 : -Math.PI / 4);
+      } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
         setTransformMode('translate');
       } else if (e.key === 'r' || e.key === 'R') {
         setTransformMode('rotate');
@@ -575,21 +630,13 @@ export function App() {
         driveSelectedCarRef.current?.(selectedId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         if (isPlannerLocked(selectedId)) return;
-        setObjects((prev) => prev.filter((o) => o.id !== selectedId));
+        planEdit((prev) => prev.filter((o) => o.id !== selectedId));
         setSelectedId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cameraMode, selectedId]);
-
-  /** Several edits in one tick build on each other, and what they computed is known at once */
-  const editObjects = useCallback((edit: (prev: SceneObject[]) => SceneObject[]): SceneObject[] => {
-    const next = edit(objectsRef.current);
-    objectsRef.current = next;
-    setObjects(next);
-    return next;
-  }, []);
+  }, [cameraMode, selectedId, showToast, planEdit, editObjects]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
     const driven = localCarPoseRef.current?.carId === id;
@@ -597,12 +644,31 @@ export function App() {
     if (patch.x !== undefined && driven) {
       localCarPoseRef.current = null; // `objects` has the real pose from now on
     }
-    editObjects((prev) => {
+    // Fuel and what happens in the game is not an edit of the plan
+    const byHand = localPlayerPose.mode === 'plan' && !driven && !('fuel' in patch);
+    (byHand ? planEdit : editObjects)((prev) => {
       // Somebody moves the car off the trailer
       const taken = patch.x !== undefined && resolveTrailer(prev)?.load === id ? withTrailer(prev, { load: null }) : prev;
       return taken.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj));
     });
-  }, [editObjects]);
+  }, [editObjects, planEdit]);
+
+  useEffect(() => {
+    turnObjectRef.current = (obj, by) => handleUpdateObject(obj.id, { rotationY: obj.rotationY + by });
+  }, [handleUpdateObject]);
+
+  // Taken from the catalogue or pasted, and put down with a click
+  const carrying = useCarried() !== null;
+  useEffect(() => {
+    if (carrying) setSelectedId(null);
+  }, [carrying]);
+  useEffect(() => onCarriedPlaced((what, at) => {
+    const count = objectsRef.current.filter((o) => o.kind === what.kind).length + 1;
+    const id = `${what.kind}-${Date.now()}`;
+    const label = what.label === CATALOG[what.kind].shortName ? `${what.label} #${count}` : what.label;
+    planEdit((prev) => [...prev, { ...what, ...at, id, label }]);
+    if (!getCarried()) setSelectedId(id);
+  }), [planEdit]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
   useEffect(() => onFuelCommit((carId, fuel) => handleUpdateObject(carId, { fuel })), [handleUpdateObject]);
@@ -636,12 +702,12 @@ export function App() {
         rotationY: Math.PI / 2,
         color: spec.defaultColor,
       };
-      setObjects((prev) => [...prev, newObj]);
+      planEdit((prev) => [...prev, newObj]);
       setSelectedId(newObj.id);
       setTransformMode('translate');
       showToast(`Dodano: ${newObj.label}`);
     },
-    [showToast]
+    [showToast, planEdit]
   );
 
   // Ducts, pipes and cables drawn in the planner
@@ -658,25 +724,24 @@ export function App() {
     if (done.extends) handleUpdateObject(id, { ...place, run });
     else {
       const count = objectsRef.current.filter((o) => o.run).length + 1;
-      editObjects((prev) => [...prev, { id, kind: 'installation', label: `${runName(run)} #${count}`, ...place, run }]);
+      planEdit((prev) => [...prev, { id, kind: 'installation', label: `${runName(run)} #${count}`, ...place, run }]);
     }
     setSelectedId(id);
     showToast(`Trasa: ${runLength(points).toFixed(2)} m`);
-  }), [editObjects, handleUpdateObject, showToast]);
+  }), [planEdit, handleUpdateObject, showToast]);
   useEffect(() => onFittingPlaced((type, { y, duct, ...place }) => {
     const count = objectsRef.current.filter((o) => o.fitting?.type === type).length + 1;
     const fitting = { type, y, ...(duct ? { duct } : {}) };
-    editObjects((prev) => [...prev, { id: `installation-${Date.now()}`, kind: 'installation', label: `${fittingType(fitting).name} #${count}`, ...place, fitting }]);
-  }), [editObjects]);
+    planEdit((prev) => [...prev, { id: `installation-${Date.now()}`, kind: 'installation', label: `${fittingType(fitting).name} #${count}`, ...place, fitting }]);
+  }), [planEdit]);
 
   const handleDuplicateObject = useCallback(
     (id: string) => {
       const src = objectsRef.current.find((o) => o.id === id);
       if (!src) return;
       const dup: SceneObject = {
-        ...src,
+        ...copyOf(src),
         id: `${src.kind}-${Date.now()}`,
-        label: `${src.label} (kopia)`,
         x: Math.min(HALL.LENGTH - 1, src.x + 1.2),
         z: Math.min(HALL.WIDTH - 1, src.z + 0.5),
       };
@@ -685,26 +750,21 @@ export function App() {
         dup.x = src.x + Math.cos(src.rotationY) * 0.5;
         dup.z = src.z - Math.sin(src.rotationY) * 0.5;
       }
-      delete dup.trailer; // there is only one
-      delete dup.liftHeight; // a new lift starts at the floor
-      delete dup.past; // only one was paid for
-      delete dup.barn; // only one was found
-      delete dup.parts; // what lies on the floor belongs to the first one
-      setObjects((prev) => [...prev, dup]);
+      planEdit((prev) => [...prev, dup]);
       setSelectedId(dup.id);
       showToast(`Zduplikowano: ${src.label}`);
     },
-    [showToast]
+    [showToast, planEdit]
   );
 
   const handleDeleteObject = useCallback(
     (id: string) => {
       if (isPlannerLocked(id)) return showToast('W trakcie rundy kradzionych aut nie da się ruszyć w planerze');
-      setObjects((prev) => prev.filter((o) => o.id !== id));
+      planEdit((prev) => prev.filter((o) => o.id !== id));
       setSelectedId((prev) => (prev === id ? null : prev));
       showToast('Usunięto obiekt');
     },
-    [showToast]
+    [showToast, planEdit]
   );
 
   const handlePlaceCarOnLift = useCallback(
@@ -757,14 +817,14 @@ export function App() {
       const saved = sanitizeLayoutPayload(JSON.parse(raw));
       if (!saved) throw new Error('Invalid');
       clearAllCarDamage();
-      setObjects(keepRent(supersedeTrailer(saved.objects, objectsRef.current), objectsRef.current));
+      planEdit((prev) => keepRent(supersedeTrailer(saved.objects, prev), prev));
       setAllLiftRestHeights(saved.objects);
       setSelectedId(null);
       showToast('Wczytano zapisany układ');
     } catch {
       showToast('Nie udało się odczytać zapisanego układu');
     }
-  }, [showToast]);
+  }, [showToast, planEdit]);
 
   const handleExportJson = useCallback(() => {
     const activeRoom = mpStatus === 'connected' && mpRoomCode ? mpRoomCode : null;
@@ -829,12 +889,12 @@ export function App() {
         return;
       }
       clearAllCarDamage();
-      setObjects(keepRent(supersedeTrailer(entry.objects, objectsRef.current), objectsRef.current));
+      planEdit((prev) => keepRent(supersedeTrailer(entry.objects, prev), prev));
       setAllLiftRestHeights(entry.objects);
       setSelectedId(null);
       showToast(`Wczytano migawkę: ${entry.name}`);
     },
-    [showToast]
+    [showToast, planEdit]
   );
 
   const handleDownloadAutosave = useCallback(
@@ -854,7 +914,7 @@ export function App() {
         const imported = sanitizeLayoutPayload(JSON.parse(jsonText));
         if (!imported) throw new Error('Invalid JSON');
         clearAllCarDamage();
-        setObjects(keepRent(supersedeTrailer(imported.objects, objectsRef.current), objectsRef.current));
+        planEdit((prev) => keepRent(supersedeTrailer(imported.objects, prev), prev));
         setAllLiftRestHeights(imported.objects);
         setSelectedId(null);
         showToast('Wczytano układ z pliku');
@@ -862,7 +922,7 @@ export function App() {
         showToast('Ten plik nie zawiera układu hali');
       }
     },
-    [showToast]
+    [showToast, planEdit]
   );
 
   const handleCopyShareLink = useCallback(async () => {
@@ -898,7 +958,7 @@ export function App() {
     // Same ids come back in the default layout: start them undamaged
     clearAllCarDamage();
     const layout = keepRent(supersedeTrailer(createInitialLayout(), objectsRef.current), objectsRef.current);
-    setObjects(layout);
+    planEdit(() => layout);
     setAllLiftRestHeights(layout);
     setSelectedId(null);
     // Clear any ?layout=... param from URL
@@ -906,7 +966,7 @@ export function App() {
     cleanUrl.searchParams.delete('layout');
     window.history.replaceState(null, '', cleanUrl.toString());
     showToast('Przywrócono układ domyślny');
-  }, [showToast]);
+  }, [showToast, planEdit]);
 
   const handleOpenCarDoor = useCallback((carId: string) => {
     setOpenDoorCarIds((prev) => ({ ...prev, [carId]: true }));
@@ -2069,6 +2129,8 @@ export function App() {
           onToggleOpenDoors={handleToggleOpenDoors}
           showLabels={showLabels}
           onToggleLabels={handleToggleLabels}
+          showDimensions={showDimensions}
+          onToggleDimensions={handleToggleDimensions}
           gateOpen={gateOpen}
           onToggleGate={handleToggleGate}
           settingsOpen={settingsOpen}
@@ -2132,6 +2194,7 @@ export function App() {
         )}
 
         {cameraMode !== 'walkthrough' && <DrawBar />}
+        {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar />}
         {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || workshop.canOpen) && (
           <div className="dock">
             {selected && (
@@ -2169,6 +2232,7 @@ export function App() {
           showGrid={showGrid}
           showOpenDoors={showOpenDoors}
           showLabels={showLabels && !workshop.car && !introOn}
+          showDimensions={showDimensions}
           gateOpen={gateOpen}
           rayTracing={rayTracing}
           liftCars={liftCars}

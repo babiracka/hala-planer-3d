@@ -8,7 +8,7 @@ import { isFigureBaked, SeatedDriver } from '../components/objects/seatedDriver'
 import { EngineBay } from '../engineBay/EngineBay';
 import { useHoodOpen } from '../engineBay/hood';
 import { forTrafficNear, setCustomerCar, type TrafficBody } from '../traffic/trafficSim';
-import { CATALOG, type SceneObject } from '../types';
+import { CATALOG, isWallKind, objectSize, type SceneObject } from '../types';
 import { boxContact } from '../utils/carContact';
 import { localPlayerPose } from '../utils/playerPresence';
 import { requestMovingShadow, requestShadowMapUpdate } from '../utils/renderControl';
@@ -48,13 +48,13 @@ function obstruction(body: TrafficBody, x: number, spawning: boolean, gateOpen: 
     boxContact(x, z, 1, 0, width / 2, length / 2, ox, oz, Math.sin(heading), Math.cos(heading), w / 2, l / 2);
   if (rig.exists && overlaps(rig.x, rig.z, rig.yaw, trailerType().w, trailerType().l)) return 'Przestaw przyczepę z drogi klienta';
   for (const o of objects) {
-    if (o.id === rig.load || o.kind === 'rubber_mat' || o.kind === 'installation' || o.kind === 'jdm_poster' || o.kind === 'halina_banner' || o.kind === 'wheel_wall_display') continue;
+    if (o.id === rig.load || o.kind === 'rubber_mat' || o.kind === 'installation' || isWallKind(o.kind)) continue;
     const group = groups.current[o.id];
     const ox = group?.position.x ?? o.x;
     const oz = group?.position.z ?? o.z;
     if (Math.abs(ox - x) > 8 || Math.abs(oz - z) > 8) continue;
-    const spec = CATALOG[o.kind];
-    if (overlaps(ox, oz, group?.rotation.y ?? o.rotationY, o.customWidth ?? spec.width, spec.length)) {
+    const size = objectSize(o);
+    if (overlaps(ox, oz, group?.rotation.y ?? o.rotationY, size.width, size.length)) {
       return `Zwolnij przejazd (${o.label})`;
     }
   }

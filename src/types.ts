@@ -54,6 +54,7 @@ export type ObjectKind =
   | 'jdm_poster'
   | 'potted_plant'
   | 'corner_led_lamp'
+  | 'wall_tv'
   /** Duct, pipe or cable (its shape is in `run`), or a vent, fan, socket or fuse box (`fitting`) */
   | 'installation'
   /** Part of the rent round (rent/rentItems.ts), never shown as an object. Last here and in CATALOG: police cars are sent by their place */
@@ -95,6 +96,8 @@ export interface SceneObject {
   customWidth?: number;
   /** Custom height for configurable storage racks (meters, 1.4..3.2 m) */
   customHeight?: number;
+  /** Equipment only: how many times bigger the whole model is (absent = 1) */
+  scale?: number;
   /** Number of shelf levels for configurable storage racks (2..8) */
   shelfLevels?: number;
   /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */
@@ -240,13 +243,39 @@ export const WIDTH_SPECS = {
   MAX_WIDTH: 4.0,
 } as const;
 
+export const SCALE_SPECS = { MIN: 0.5, MAX: 2 } as const;
+
+/** Cars and lifts stay in their real size: driving, wheels and lifting are worked out for it */
+export const isScalableKind = (kind: ObjectKind): boolean => CATALOG[kind].category === 'equipment' && kind !== 'installation' && kind !== 'rent';
+
+/** undefined: the model's own size */
+export function sanitizeScale(kind: ObjectKind, raw: unknown): number | undefined {
+  if (!isScalableKind(kind) || typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  const scale = Math.round(Math.max(SCALE_SPECS.MIN, Math.min(SCALE_SPECS.MAX, raw)) * 100) / 100;
+  return scale === 1 ? undefined : scale;
+}
+
+/** Size of an object as it stands in the hall (m) */
+export function objectSize(o: Pick<SceneObject, 'kind' | 'customWidth' | 'customHeight' | 'scale'>): { width: number; length: number; height: number } {
+  const spec = CATALOG[o.kind];
+  const s = o.scale ?? 1;
+  return { width: (o.customWidth ?? spec.width) * s, length: spec.length * s, height: (o.customHeight ?? spec.height) * s };
+}
+
+/** What hangs grows around this height above the floor (m), the rest from the floor up */
+export const HANG_HEIGHT = 1.6;
+
 export function isRackKind(kind: ObjectKind): boolean {
   return kind === 'tire_rack' || kind === 'tire_rack_tv' || kind === 'parts_rack_bay';
 }
 
 export function isWidthConfigurableKind(kind: ObjectKind): boolean {
-  return isRackKind(kind) || kind === 'workbench';
+  return isRackKind(kind) || kind === 'workbench' || kind === 'wall_tv';
 }
+
+/** Hangs on a wall, with its back to -Z. In the planner it catches the nearest one */
+export const isWallKind = (kind: ObjectKind): boolean =>
+  kind === 'wall_tv' || kind === 'jdm_poster' || kind === 'halina_banner' || kind === 'wheel_wall_display';
 
 export const CATALOG: Record<ObjectKind, CatalogItem> = {
   ravaglioli_kps32: {
@@ -720,6 +749,17 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 2.55,
     defaultColor: '#ef4444',
     description: '0,85 × 0,06 × 2,55 m • Pionowa flaga motoryzacyjna (Option / Ebisu / Japfest / HKS)',
+  },
+  wall_tv: {
+    kind: 'wall_tv',
+    name: 'Telewizor na ścianę',
+    shortName: 'Telewizor',
+    category: 'equipment',
+    width: 1.22,
+    length: 0.08,
+    height: 1.95,
+    defaultColor: '#0f172a',
+    description: '55 cali (od 36 do 85) • Wisi na uchwycie, środek ekranu 1,60 m nad podłogą',
   },
   installation: {
     kind: 'installation',

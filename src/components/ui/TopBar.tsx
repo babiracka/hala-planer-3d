@@ -15,6 +15,8 @@ interface TopBarProps {
   onToggleOpenDoors: () => void;
   showLabels: boolean;
   onToggleLabels: () => void;
+  showDimensions: boolean;
+  onToggleDimensions: () => void;
   gateOpen: boolean;
   onToggleGate: () => void;
   settingsOpen: boolean;
@@ -40,6 +42,8 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onToggleOpenDoors,
   showLabels,
   onToggleLabels,
+  showDimensions,
+  onToggleDimensions,
   gateOpen,
   onToggleGate,
   settingsOpen,
@@ -99,6 +103,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               <div className="view-menu-list">
                 <SwitchRow label="Siatka co 1 m" on={showGrid} onToggle={onToggleGrid} />
                 <SwitchRow label="Etykiety" on={showLabels} onToggle={onToggleLabels} />
+                {cameraMode === '2d' && <SwitchRow label="Wymiary obiektów" on={showDimensions} onToggle={onToggleDimensions} />}
                 <SwitchRow label="Miejsce na otwarte drzwi" on={showOpenDoors} onToggle={onToggleOpenDoors} />
                 <SwitchRow label="Brama otwarta" on={gateOpen} onToggle={onToggleGate} />
                 {canFullscreen && <SwitchRow label="Pełny ekran" on={isFullscreen} onToggle={toggleFullscreen} />}

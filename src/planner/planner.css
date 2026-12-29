@@ -1,0 +1,159 @@
+.planner-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--r-m);
+  background: var(--well);
+  color: var(--muted);
+}
+.planner-search input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+}
+.planner-search:focus-within {
+  outline: 2px solid var(--accent);
+}
+.segment.planner-order {
+  display: flex;
+  margin: 10px 0 4px;
+}
+.planner-order button {
+  flex: 1;
+  justify-content: center;
+}
+.planner-heading {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  padding: 12px 8px 4px;
+  background: var(--panel-solid);
+  font-size: 14px;
+  font-weight: 700;
+}
+.planner-heading span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* The catalogue along the bottom */
+.catalog-bar {
+  position: absolute;
+  bottom: 30px; /* clear of the credit of the map */
+  left: 12px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: calc(100% - 24px);
+  pointer-events: none;
+}
+.catalog-bar > * {
+  max-width: 100%;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.viewport-wrap:has(> .sidebar:not(.collapsed)) > .catalog-bar {
+  width: calc(100% - 402px);
+}
+.catalog-groups {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+}
+.catalog-groups > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 38px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.catalog-groups > button:hover {
+  background: var(--raised);
+}
+.catalog-groups > button.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+.catalog-groups .planner-search {
+  width: 200px;
+  min-width: 90px;
+}
+.catalog-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px;
+}
+.catalog-tile {
+  flex: none;
+  width: 124px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.catalog-tile:hover {
+  background: var(--raised-hover);
+}
+.catalog-tile :is(img, .catalog-tile-color) {
+  display: block;
+  width: 100%;
+  height: 72px;
+  margin-bottom: 4px;
+  border-radius: var(--r-s);
+  object-fit: contain;
+}
+.catalog-tile b {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-tile small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.catalog-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 8px 8px 14px;
+}
+.catalog-none {
+  padding: 10px 14px;
+}
+
+/* Above the catalogue: what can be done with the selected object, and the clock */
+.viewport-wrap:has(> .catalog-bar) > .dock {
+  bottom: 92px;
+}
+.viewport-wrap:has(> .catalog-bar .catalog-strip) > .dock {
+  bottom: 252px;
+}
+.viewport-wrap:has(> .catalog-bar .catalog-hint) > .dock {
+  display: none;
+}
+.viewport-wrap:has(> .catalog-bar) > .status-line {
+  top: 12px;
+  bottom: auto;
+}

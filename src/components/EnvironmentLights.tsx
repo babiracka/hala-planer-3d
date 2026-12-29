@@ -5,7 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { RT_PARAMS } from '../utils/skyMaterialPatch';
 import { cellarAt } from '../city/landmarks/cellarParks';
 import { CameraMode } from '../types';
-import { ENV, tickEnvironment } from '../utils/envState';
+import { ENV, setPlanDay, tickEnvironment } from '../utils/envState';
 import { CAMERA_FAR, CAMERA_FAR_SHORT, fogEnd, useGraphics } from '../utils/graphicsSettings';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { markReflectorDirty } from '../utils/renderControl';
@@ -112,6 +112,10 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
   const background = useMemo(() => new THREE.Color('#c8dcf0'), []);
   const show2D = cameraMode === '2d';
   const shortView = useGraphics().view === 'short' && cameraMode === 'walkthrough';
+  useEffect(() => {
+    setPlanDay(show2D);
+    return () => setPlanDay(false);
+  }, [show2D]);
   // What the fog hides is not drawn at all
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;

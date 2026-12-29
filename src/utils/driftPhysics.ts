@@ -572,6 +572,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   workshop_heater: getDefaultDriftSpec(),
   halina_tv_station: getDefaultDriftSpec(),
   wheel_wall_display: getDefaultDriftSpec(),
+  wall_tv: getDefaultDriftSpec(),
   halina_banner: getDefaultDriftSpec(),
 };
 

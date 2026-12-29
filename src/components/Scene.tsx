@@ -1,4 +1,5 @@
 import { RunEditor } from '../installations/RunEditor';
+import { CarryTool } from '../planner/CarryTool';
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
@@ -263,6 +264,9 @@ const STUCK_SLIP = [0.8, 0.8, 0.8, 0.8];
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const _carOrigin = new THREE.Vector3();
 const _carTilt = new THREE.Euler(0, 0, 0, 'YXZ');
+/** On the plan from above the left button drags the plan, as there is nothing to turn */
+const PLAN_BUTTONS = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+const ORBIT_BUTTONS = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 
 /** Draws far regions relative to a point there (utils/renderOrigin.ts). Mount first: others write positions for it */
@@ -587,6 +591,7 @@ interface SceneProps {
   showGrid: boolean;
   showOpenDoors: boolean;
   showLabels: boolean;
+  showDimensions: boolean;
   gateOpen: boolean;
   rayTracing: boolean;
   liftCars: LiftOccupancy;
@@ -2730,6 +2735,7 @@ const CameraRig: React.FC<{
       dampingFactor={0.08}
       enableRotate={!is2D}
       screenSpacePanning={is2D}
+      mouseButtons={is2D ? PLAN_BUTTONS : ORBIT_BUTTONS}
       minPolarAngle={is2D ? 0.0005 : 0}
       maxPolarAngle={is2D ? 0.001 : Math.PI / 2 - 0.03}
       minDistance={is2D ? 22 : 2.5}
@@ -2751,6 +2757,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   showGrid,
   showOpenDoors,
   showLabels,
+  showDimensions,
   gateOpen,
   rayTracing,
   liftCars,
@@ -3067,6 +3074,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onDraggingChange={setIsDraggingGizmo}
         showOpenDoors={showOpenDoors}
         showLabels={showLabels}
+        showDimensions={showDimensions}
         liftCars={liftCars}
         cameraMode={cameraMode}
         showTurningPath={showTurningPath}
@@ -3081,6 +3089,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
+      {cameraMode !== 'walkthrough' && <CarryTool cameraMode={cameraMode} />}
       {cameraMode !== 'walkthrough' && (
         <RunEditor objects={objects} selectedId={selectedId} above={cameraMode === '2d'} onUpdate={onUpdateObject} onDraggingChange={setIsDraggingGizmo} />
       )}
