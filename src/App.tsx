@@ -286,9 +286,8 @@ function isPlannerShut(): boolean {
   if (why) showCityNotice(why);
   return why !== null;
 }
-/** Stolen cars are part of the rent round: the planner leaves them where they are */
 const LOCKED_NOTE = 'Zablokowane. Klawisz L odblokowuje';
-/** Cars of a round of the stealing game */
+/** Stolen cars are part of the rent round: the planner leaves them where they are */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
 
 export function App() {
@@ -2305,7 +2304,7 @@ export function App() {
         )}
 
         {cameraMode !== 'walkthrough' && <DrawBar />}
-        {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar />}
+        {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar objects={sceneObjects} liftCars={liftCars} onSelect={handleSelectObject} />}
         {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || group.length > 0 || workshop.canOpen) && (
           <div className="dock">
             {group.length > 0 && (

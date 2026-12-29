@@ -4,6 +4,7 @@ import { CameraMode, PlanView } from '../../types';
 import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
 import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
+import { toggleConflicts, useConflictsShown } from '../../planner/conflicts';
 import { SwitchRow } from './SwitchRow';
 
 interface TopBarProps {
@@ -63,6 +64,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
     e.currentTarget.blur();
     onCameraModeChange(mode);
   };
+  const showConflicts = useConflictsShown();
   const [viewOpen, setViewOpen] = useState(false);
 
   return (
@@ -121,6 +123,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 <SwitchRow label="Siatka co 1 m" on={showGrid} onToggle={onToggleGrid} />
                 <SwitchRow label="Etykiety" on={showLabels} onToggle={onToggleLabels} />
                 {planning && <SwitchRow label="Wymiary obiektów" on={showDimensions} onToggle={onToggleDimensions} />}
+                {planning && <SwitchRow label="Kolizje i przejścia" on={showConflicts} onToggle={toggleConflicts} />}
                 <SwitchRow label="Miejsce na otwarte drzwi" on={showOpenDoors} onToggle={onToggleOpenDoors} />
                 <SwitchRow label="Brama otwarta" on={gateOpen} onToggle={onToggleGate} />
                 {canFullscreen && <SwitchRow label="Pełny ekran" on={isFullscreen} onToggle={toggleFullscreen} />}

@@ -6,6 +6,7 @@ import { getDraw } from '../installations/draw';
 import { getGroundY } from '../utils/geometry';
 import { CLICK_PX, swallowClick } from '../utils/pointerTool';
 import { getCarried } from './carry';
+import { getMeasure } from './measure';
 import { getGroup, isGizmoBusy, setGroup } from './group';
 
 const at = new THREE.Vector3();
@@ -26,7 +27,7 @@ export const MarqueeTool: React.FC<{
     let end: (() => void) | null = null;
     const onDown = (e: PointerEvent) => {
       const draw = getDraw();
-      if (e.button !== 0 || !e.shiftKey || !e.isPrimary || e.target !== el || end || getCarried() || draw.drawing || draw.placing !== null) return;
+      if (e.button !== 0 || !e.shiftKey || !e.isPrimary || e.target !== el || end || getCarried() || draw.drawing || draw.placing !== null || getMeasure().on) return;
       const { objects, selectedId, onDraggingChange } = live.current;
       // The points of a route have their own handles
       if (objects.some((o) => o.id === selectedId && o.run)) return;

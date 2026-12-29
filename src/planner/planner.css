@@ -171,6 +171,61 @@
   padding: 10px 14px;
 }
 
+.catalog-groups {
+  position: relative;
+}
+.catalog-groups > .conflict-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 12px;
+  color: var(--bad);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.conflict-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  overflow-y: auto;
+  min-width: 100%;
+  max-height: 120px;
+  margin: 0;
+  padding: 6px;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+.conflict-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.conflict-list span {
+  color: var(--muted);
+}
+.conflict-list button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.conflict-list button:hover {
+  background: var(--raised);
+}
+.measure-badge {
+  /* Above its line, not on it */
+  transform: translateY(-80%);
+  background: rgba(27, 30, 34, 0.92);
+  color: var(--text);
+}
+
 /* Above the catalogue: what can be done with the selected object, and the clock */
 .viewport-wrap:has(> .catalog-bar) > .dock {
   bottom: 92px;
@@ -180,6 +235,9 @@
 }
 .viewport-wrap:has(> .catalog-bar .snap-menu) > .dock {
   bottom: 290px;
+}
+.viewport-wrap:has(> .catalog-bar .conflict-list) > .dock {
+  bottom: 226px;
 }
 .viewport-wrap:has(> .catalog-bar .catalog-hint) > .dock {
   display: none;
