@@ -29,7 +29,11 @@ import { FittingModel } from '../../installations/FittingModel';
 import { RunModel } from '../../installations/RunModel';
 import { ScaledFurniture } from './ScaledFurniture';
 import { swallowClick } from '../../utils/pointerTool';
-import { snapAngle, useSnap } from '../../planner/snap';
+import { setGizmoBusy, useGroup } from '../../planner/group';
+import { holdStep } from '../../planner/history';
+import { MarqueeTool } from '../../planner/MarqueeTool';
+import { DragGuides } from '../../planner/SnapGuides';
+import { setSnapObjects, snapAngle, useSnap } from '../../planner/snap';
 import { DimensionOverlay, dimensionsCoverName } from './DimensionOverlay';
 import { grabObject } from '../../planner/grab';
 import { TurningPathOverlay } from './TurningPathOverlay';
@@ -45,7 +49,7 @@ import type { LiftOccupancy } from '../../utils/liftOccupancy';
 interface SceneObjectsProps {
   objects: SceneObject[];
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string | null, more?: boolean) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   transformMode: TransformMode;
   onDraggingChange: (dragging: boolean) => void;
@@ -73,7 +77,9 @@ interface SceneObjectsProps {
 const SingleSceneObject: React.FC<{
   obj: SceneObject;
   selected: boolean;
-  onSelect: (id: string) => void;
+  /** Selected with others: they move together, there is no gizmo */
+  members?: readonly SceneObject[];
+  onSelect: (id: string, more?: boolean) => void;
   onWalkthroughCarClick: (id: string) => void;
   onUpdate: (id: string, patch: Partial<SceneObject>) => void;
   transformMode: TransformMode;
@@ -98,6 +104,7 @@ const SingleSceneObject: React.FC<{
 }> = React.memo(({
   obj,
   selected,
+  members,
   onSelect,
   onWalkthroughCarClick,
   onUpdate,
@@ -188,6 +195,8 @@ const SingleSceneObject: React.FC<{
     };
 
     const handleDragging = (event: { value: boolean }) => {
+      setGizmoBusy(event.value);
+      holdStep(event.value);
       onDraggingChange(event.value);
       if (!event.value) {
         // Let go beside the object it would deselect it
@@ -220,8 +229,8 @@ const SingleSceneObject: React.FC<{
   }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate, gl]);
 
   // In the planner things are simply dragged; what hangs under the ceiling or on a duct keeps the arrows
-  const canGrab = cameraMode !== 'walkthrough' && obj.kind !== 'installation';
-  const showGizmo = selected && cameraMode !== 'walkthrough' && !(canGrab && transformMode === 'translate');
+  const canGrab = cameraMode !== 'walkthrough' && !obj.locked && (obj.kind !== 'installation' || members !== undefined);
+  const showGizmo = selected && !members && !obj.locked && cameraMode !== 'walkthrough' && !(canGrab && transformMode === 'translate');
   const size = objectSize(obj);
   const effectiveHeight = size.height;
   // Footprint of the soft contact shadow under equipment (cars bring their own, see CarModel)
@@ -263,7 +272,7 @@ const SingleSceneObject: React.FC<{
         position={[obj.x, groundY, obj.z]}
         rotation={[rampTilt.pitch, obj.rotationY, rampTilt.roll, 'YXZ']}
         // In 3D a drag turns the camera, so there a thing moves only once selected. So does a mat, which fills its whole bay
-        onPointerDown={canGrab && (selected || (cameraMode === '2d' && obj.kind !== 'rubber_mat')) ? (e) => grabObject(e, obj, onUpdate, onSelect, onDraggingChange) : undefined}
+        onPointerDown={canGrab && (selected || (cameraMode === '2d' && obj.kind !== 'rubber_mat')) ? (e) => grabObject(e, obj, onUpdate, onSelect, onDraggingChange, members) : undefined}
         onClick={(e) => {
           if (cameraMode === 'walkthrough') {
             if (spec.category === 'car' && !isDrivingThisCar) {
@@ -273,7 +282,7 @@ const SingleSceneObject: React.FC<{
             return;
           }
           e.stopPropagation();
-          onSelect(obj.id);
+          onSelect(obj.id, e.nativeEvent.shiftKey);
         }}
       >
         {/* Selection highlight border on floor (skip oversized circular ring on full-bay rubber mats, which highlight directly) */}
@@ -354,7 +363,7 @@ const SingleSceneObject: React.FC<{
             selected) && (
           <SpriteLabel
             position={[0, labelY + 0.14, 0]}
-            text={shownLabel(obj)}
+            text={obj.locked ? `🔒 ${shownLabel(obj)}` : shownLabel(obj)}
             variant={selected ? 'object-selected' : 'object'}
             height={selected ? 0.44 : 0.36}
           />
@@ -487,8 +496,14 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
     [objects, selectedId]
   );
 
+  const group = useGroup();
+  const members = useMemo(() => objects.filter((o) => group.includes(o.id) && !o.locked), [objects, group]);
+  useEffect(() => setSnapObjects(objects), [objects]);
+
   return (
     <group>
+      {cameraMode !== 'walkthrough' && <DragGuides objects={objects} />}
+      {cameraMode !== 'walkthrough' && <MarqueeTool objects={objects} selectedId={selectedId} onSelect={onSelect} onDraggingChange={onDraggingChange} />}
       {objects.map((obj) => {
         const carOnThisLift = liftMap.liftToCar.get(obj.id) ?? null;
 
@@ -496,7 +511,8 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
           <SingleSceneObject
             key={obj.id}
             obj={obj}
-            selected={obj.id === selectedId}
+            selected={obj.id === selectedId || group.includes(obj.id)}
+            members={group.includes(obj.id) ? members : undefined}
             onSelect={onSelect}
             onWalkthroughCarClick={onWalkthroughCarClick}
             onUpdate={onUpdateObject}

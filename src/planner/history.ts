@@ -2,13 +2,21 @@ import type { SceneObject } from '../types';
 
 /** Ctrl+Z of the planner. A step keeps only what it changed, so taking it back leaves alone what others did in the room since */
 interface Change { id: string; before: SceneObject | null; after: SceneObject | null }
-interface Step { changes: Change[]; at: number; what: string }
+interface Step { changes: Change[]; at: number; ids: string; what: string }
 
 const MAX_STEPS = 100;
 /** A drag or a slider commits many times a second: one step (ms) */
 const JOIN_MS = 700;
 /** They live on during the game and have their own rules for which one is newer */
 const NOT_OURS: ReadonlySet<string> = new Set(['fuel', 'trailer']);
+
+/** One drag is one step, however long the pointer rests on the way */
+let dragging = false;
+let dragStep: Step | null = null;
+export function holdStep(on: boolean): void {
+  dragging = on;
+  dragStep = null;
+}
 
 let done: Step[] = [];
 let undone: Step[] = [];
@@ -31,22 +39,26 @@ export function rememberEdit(before: readonly SceneObject[], after: readonly Sce
   for (const o of old.values()) changes.push({ id: o.id, before: o, after: null });
   if (changes.length === 0) return;
 
-  const [one] = changes;
-  // Only the same edit of the same object joins
-  const what = changes.length === 1 && one.before && one.after ? `${one.id}:${changedKeys(one.before, one.after).sort().join()}` : '';
+  // Only the same edit of the same objects joins
+  const edits = changes.every((c) => c.before && c.after);
+  const ids = edits ? changes.map((c) => c.id).join() : '';
+  const what = edits ? [...new Set(changes.flatMap((c) => changedKeys(c.before!, c.after!)))].sort().join() : '';
   const at = Date.now();
   undone = [];
   const last = done[done.length - 1];
-  const joins = last && what !== '' && at - last.at < JOIN_MS && last.changes.length === 1 && last.changes[0].id === one.id && !!last.changes[0].before
-    && (last.what === what || isMove(last.what) && isMove(what));
+  const joins = last && edits && (dragging ? last === dragStep : at - last.at < JOIN_MS) && last.ids === ids && (last.what === what || (isMove(last.what) && isMove(what)));
   if (joins) {
-    last.changes[0].after = one.after;
+    last.changes = last.changes.map((c, i) => ({ ...c, after: changes[i].after }));
     last.at = at;
-  } else done = [...done.slice(1 - MAX_STEPS), { changes, at, what }];
+  } else {
+    const step: Step = { changes, at, ids, what };
+    done = [...done.slice(1 - MAX_STEPS), step];
+    if (dragging) dragStep = step;
+  }
 }
 
 /** A drag along one axis and then along both is still the same drag */
-const isMove = (what: string): boolean => /:(rotationY|x|z|,)+$/.test(what);
+const isMove = (what: string): boolean => /^(rotationY|x|z|,)+$/.test(what);
 
 function apply(objects: readonly SceneObject[], step: Step, back: boolean): SceneObject[] {
   let next = [...objects];

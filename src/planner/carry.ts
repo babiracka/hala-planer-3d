@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import { CATALOG, type ObjectKind, type SceneObject } from '../types';
+import { CATALOG, isWallKind, type ObjectKind, type SceneObject } from '../types';
 import { fittingSize } from '../installations/fitting';
+import { turnOffset } from './group';
 import { startPlacing, setPlacingHeight, cancelDrawing } from '../installations/draw';
 
 /** What an object is before it stands somewhere */
-export type Template = Omit<SceneObject, 'id' | 'x' | 'z'>;
+export type Template = Omit<SceneObject, 'id' | 'x' | 'z'> & {
+  /** What was copied with it, and how far from it that stands (m) */
+  others?: Array<{ what: Omit<SceneObject, 'id' | 'x' | 'z'>; dx: number; dz: number }>;
+};
 
 /** What hangs on the pointer in the planner until a click puts it down, null = nothing. Nothing here is saved or shared */
 let carried: Template | null = null;
-let clipboard: SceneObject | null = null;
+let clipboard: readonly SceneObject[] = [];
 const listeners = new Set<() => void>();
 
 function set(next: Template | null): void {
@@ -35,28 +39,38 @@ export function carryNew(kind: ObjectKind): void {
 
 /** The same thing once more, without what there is only one of */
 export function copyOf(src: SceneObject): Template {
-  const { id: _id, x: _x, z: _z, y: _y, trailer: _trailer, liftHeight: _lift, past: _past, barn: _barn, parts: _parts, bailiff: _bailiff, rent: _rent, ...rest } = src;
+  const { id: _id, x: _x, z: _z, y: _y, trailer: _trailer, liftHeight: _lift, past: _past, barn: _barn, parts: _parts, bailiff: _bailiff, rent: _rent, locked: _locked, ...rest } = src;
   return { ...rest, label: src.label.endsWith('(kopia)') ? src.label : `${src.label} (kopia)` };
 }
 
-export const copyToClipboard = (obj: SceneObject): void => {
-  clipboard = obj;
+export const copyToClipboard = (...objs: readonly SceneObject[]): void => {
+  clipboard = objs;
 };
 
 /** false: nothing was copied yet */
 export function paste(): boolean {
-  if (!clipboard) return false;
+  if (clipboard.length === 0) return false;
   cancelDrawing();
-  if (clipboard.fitting) {
+  const [first, ...rest] = clipboard;
+  if (rest.length > 0) {
+    // By its sides the whole group catches walls and the grid
+    const main = clipboard.find((o) => o.kind !== 'installation' && !isWallKind(o.kind)) ?? first;
+    set({ ...copyOf(main), others: clipboard.filter((o) => o !== main).map((o) => ({ what: copyOf(o), dx: o.x - main.x, dz: o.z - main.z })) });
+  } else if (first.fitting) {
     set(null);
-    startPlacing(clipboard.fitting.type, fittingSize(clipboard.fitting));
-    setPlacingHeight(clipboard.fitting.y);
-  } else set(copyOf(clipboard));
+    startPlacing(first.fitting.type, fittingSize(first.fitting));
+    setPlacingHeight(first.fitting.y);
+  } else set(copyOf(first));
   return true;
 }
 
 export function turnCarried(by: number): void {
-  if (carried) set({ ...carried, rotationY: carried.rotationY + by });
+  if (!carried) return;
+  const others = carried.others?.map((o) => {
+    const [dx, dz] = turnOffset(o.dx, o.dz, by);
+    return { what: { ...o.what, rotationY: o.what.rotationY + by }, dx, dz };
+  });
+  set({ ...carried, rotationY: carried.rotationY + by, ...(others && { others }) });
 }
 
 export interface Spot { x: number; z: number; rotationY: number }

@@ -64,6 +64,13 @@
 .viewport-wrap:has(> .sidebar:not(.collapsed)) > .catalog-bar {
   width: calc(100% - 402px);
 }
+.planner-frame {
+  position: fixed;
+  z-index: 44;
+  border: 1px solid var(--accent);
+  background: rgb(255 199 46 / 12%);
+  pointer-events: none;
+}
 .snap-menu {
   display: grid;
   gap: 8px;
@@ -180,4 +187,56 @@
 .viewport-wrap:has(> .catalog-bar) > .status-line {
   top: 12px;
   bottom: auto;
+}
+
+/* Cost estimate */
+.segment.cost-switch {
+  flex: none;
+  margin-top: 6px;
+}
+.cost-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.cost-head strong {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.cost-total strong {
+  font-size: 18px;
+}
+.cost-off :is(.cost-head strong, .cost-row) {
+  opacity: 0.5;
+}
+.cost-row {
+  padding: 5px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cost-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cost-line input {
+  width: 84px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+}
+.cost-line strong {
+  margin-left: auto;
+  color: var(--text);
+}
+.cost-reset-all {
+  margin-top: 6px;
 }

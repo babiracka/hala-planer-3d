@@ -6,10 +6,12 @@ import { onLevel, pointerTool } from '../utils/pointerTool';
 import { CarModel } from '../components/objects/CarModel';
 import { ScaledFurniture } from '../components/objects/ScaledFurniture';
 import { DimensionOverlay } from '../components/objects/DimensionOverlay';
+import { FittingModel } from '../installations/FittingModel';
 import { RunModel } from '../installations/RunModel';
 import { cancelCarry, getCarried, putDown, turnCarried, useCarried, type Spot, type Template } from './carry';
 import { snapAngle, useSnap } from './snap';
-import { spotFor } from './spot';
+import { SnapGuides } from './SnapGuides';
+import { groupSpot, spotFor } from './spot';
 
 /** Ground under the pointer, and whether Alt lets it go anywhere */
 type At = [x: number, z: number, free: boolean];
@@ -18,6 +20,8 @@ const pointer = { clientX: 0, clientY: 0, altKey: false, over: null as EventTarg
 if (typeof window !== 'undefined') {
   window.addEventListener('pointermove', (e) => Object.assign(pointer, { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, over: e.target }), { passive: true });
 }
+
+const spotOf = (what: Template, at: At): Spot => (what.others ? groupSpot : spotFor)(what, ...at);
 
 const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, cameraMode }) => {
   const { gl, camera } = useThree();
@@ -31,7 +35,7 @@ const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, c
       const at = hit && onLevel(e, el, camera, getGroundY(hit[0], hit[1]));
       return at && [at[0], at[1], e.altKey];
     };
-    const spot = (p: At): Spot => spotFor(getCarried()!, ...p);
+    const spot = (p: At): Spot => spotOf(getCarried()!, p);
     if (pointer.over === el) setAt(pick(pointer));
     return pointerTool(el, {
       move: (e) => setAt(pick(e)),
@@ -53,17 +57,30 @@ const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, c
   }, [gl, camera]);
 
   const snap = useSnap();
-  const obj = useMemo((): SceneObject | null => (at ? { ...what, id: 'carried', ...spotFor(what, ...at) } : null), [what, at, snap]);
+  const obj = useMemo((): SceneObject | null => (at ? { ...what, id: 'carried', ...spotOf(what, at) } : null), [what, at, snap]);
   if (!obj) return null;
-  const isCar = CATALOG[obj.kind].category === 'car';
+  return (
+    <>
+      <Ghost obj={obj} cameraMode={cameraMode} />
+      {what.others?.map(({ what: other, dx, dz }, i) => (
+        <Ghost key={i} obj={{ ...other, id: `carried-${i}`, x: obj.x + dx, z: obj.z + dz }} cameraMode={cameraMode} />
+      ))}
+      {!obj.run && <SnapGuides obj={obj} />}
+    </>
+  );
+};
+
+const Ghost: React.FC<{ obj: SceneObject; cameraMode: CameraMode }> = ({ obj, cameraMode }) => {
+  const { category } = CATALOG[obj.kind];
   return (
     <group position={[obj.x, getGroundY(obj.x, obj.z), obj.z]} rotation={[0, obj.rotationY, 0]}>
       <Suspense fallback={null}>
-        {isCar && <CarModel kind={obj.kind} color={obj.color} tuning={obj.tuning} showOpenDoors={false} selected={false} />}
+        {category === 'car' && <CarModel kind={obj.kind} color={obj.color} tuning={obj.tuning} showOpenDoors={false} selected={false} />}
         {obj.run && <RunModel obj={obj} selected cameraMode={cameraMode} />}
-        {CATALOG[obj.kind].category === 'equipment' && !obj.run && <ScaledFurniture obj={obj} selected={false} />}
+        {obj.fitting && <FittingModel obj={obj} selected cameraMode={cameraMode} />}
+        {category === 'equipment' && obj.kind !== 'installation' && <ScaledFurniture obj={obj} selected={false} />}
       </Suspense>
-      {!obj.run && <DimensionOverlay obj={obj} above={cameraMode === '2d'} />}
+      {obj.kind !== 'installation' && <DimensionOverlay obj={obj} above={cameraMode === '2d'} />}
     </group>
   );
 };

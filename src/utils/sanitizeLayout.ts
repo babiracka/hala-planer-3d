@@ -67,6 +67,7 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     ...clampSite(finiteOr(o.x, 0), finiteOr(o.z, 0)),
     rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
   };
+  if (o.locked === true && kind !== 'rent') obj.locked = true;
   if (kind === 'rent') {
     const rent = sanitizeRentItem(o.rent);
     return rent && { ...obj, rent };
@@ -207,6 +208,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customWidth === b.customWidth &&
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
+    a.locked === b.locked &&
     (a.stretch === b.stretch || JSON.stringify(a.stretch) === JSON.stringify(b.stretch)) &&
     a.fuel === b.fuel &&
     a.bailiff === b.bailiff &&

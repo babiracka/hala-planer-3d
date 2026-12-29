@@ -587,7 +587,7 @@ export type DrivingTelemetry = DrivingTelemetryData;
 interface SceneProps {
   objects: SceneObject[];
   selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, more?: boolean) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   /** Change Bogdan's trailer, together with the cars that move with it (see withTrailer) */
   onTrailerChange: (patch: TrailerPatch, cars?: ReadonlyArray<{ id: string } & Pose2D>) => void;
