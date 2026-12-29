@@ -8,25 +8,30 @@ import { ScaledFurniture } from '../components/objects/ScaledFurniture';
 import { DimensionOverlay } from '../components/objects/DimensionOverlay';
 import { RunModel } from '../installations/RunModel';
 import { cancelCarry, getCarried, putDown, turnCarried, useCarried, type Spot, type Template } from './carry';
+import { snapAngle, useSnap } from './snap';
 import { spotFor } from './spot';
 
-const pointer = { clientX: 0, clientY: 0, over: null as EventTarget | null };
+/** Ground under the pointer, and whether Alt lets it go anywhere */
+type At = [x: number, z: number, free: boolean];
+
+const pointer = { clientX: 0, clientY: 0, altKey: false, over: null as EventTarget | null };
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointermove', (e) => Object.assign(pointer, { clientX: e.clientX, clientY: e.clientY, over: e.target }), { passive: true });
+  window.addEventListener('pointermove', (e) => Object.assign(pointer, { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, over: e.target }), { passive: true });
 }
 
 const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, cameraMode }) => {
   const { gl, camera } = useThree();
-  const [at, setAt] = useState<[number, number] | null>(null);
+  const [at, setAt] = useState<At | null>(null);
 
   useEffect(() => {
     const el = gl.domElement;
-    const pick = (e: { clientX: number; clientY: number }): [number, number] | null => {
+    const pick = (e: { clientX: number; clientY: number; altKey: boolean }): At | null => {
       const hit = onLevel(e, el, camera, 0);
       // The yard is lower than the hall
-      return hit && onLevel(e, el, camera, getGroundY(hit[0], hit[1]));
+      const at = hit && onLevel(e, el, camera, getGroundY(hit[0], hit[1]));
+      return at && [at[0], at[1], e.altKey];
     };
-    const spot = (p: [number, number]): Spot => spotFor(getCarried()!, p[0], p[1]);
+    const spot = (p: At): Spot => spotFor(getCarried()!, ...p);
     if (pointer.over === el) setAt(pick(pointer));
     return pointerTool(el, {
       move: (e) => setAt(pick(e)),
@@ -37,15 +42,18 @@ const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, c
       },
       key: (key) => {
         if (key === 'Escape' || key === 'Delete' || key === 'Backspace') cancelCarry();
-        else if (key === ',' || key === '<') turnCarried(Math.PI / 4);
-        else if (key === '.' || key === '>') turnCarried(-Math.PI / 4);
+        else if (key === ',') turnCarried(Math.PI / 4);
+        else if (key === '.') turnCarried(-Math.PI / 4);
+        else if (key === '<') turnCarried(snapAngle());
+        else if (key === '>') turnCarried(-snapAngle());
         else return false;
         return true;
       },
     });
   }, [gl, camera]);
 
-  const obj = useMemo((): SceneObject | null => (at ? { ...what, id: 'carried', ...spotFor(what, at[0], at[1]) } : null), [what, at]);
+  const snap = useSnap();
+  const obj = useMemo((): SceneObject | null => (at ? { ...what, id: 'carried', ...spotFor(what, ...at) } : null), [what, at, snap]);
   if (!obj) return null;
   const isCar = CATALOG[obj.kind].category === 'car';
   return (

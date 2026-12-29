@@ -38,7 +38,7 @@ export function grabObject(
     }
     const at = onLevel(ev, el, camera, level);
     if (!at) return;
-    const spot = spotFor(obj, obj.x + at[0] - from[0], obj.z + at[1] - from[1]);
+    const spot = spotFor(obj, obj.x + at[0] - from[0], obj.z + at[1] - from[1], ev.altKey);
     if (spot.x === last.x && spot.z === last.z) return;
     last = spot;
     onMove(obj.id, spot);
