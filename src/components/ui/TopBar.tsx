@@ -5,6 +5,7 @@ import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
 import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
 import { toggleConflicts, useConflictsShown } from '../../planner/conflicts';
+import { LayerChips } from '../../planner/LayerChips';
 import { SwitchRow } from './SwitchRow';
 
 interface TopBarProps {
@@ -126,6 +127,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 {planning && <SwitchRow label="Kolizje i przejścia" on={showConflicts} onToggle={toggleConflicts} />}
                 <SwitchRow label="Miejsce na otwarte drzwi" on={showOpenDoors} onToggle={onToggleOpenDoors} />
                 <SwitchRow label="Brama otwarta" on={gateOpen} onToggle={onToggleGate} />
+                {planning && <LayerChips />}
                 {canFullscreen && <SwitchRow label="Pełny ekran" on={isFullscreen} onToggle={toggleFullscreen} />}
               </div>
             </>

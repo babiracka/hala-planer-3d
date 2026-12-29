@@ -4,6 +4,7 @@ import type { SceneObject } from '../types';
 import { getGroundY } from '../utils/geometry';
 import type { LiftOccupancy } from '../utils/liftOccupancy';
 import { findConflicts, useConflictsShown } from './conflicts';
+import { isHidden, useHiddenLayers } from './layers';
 import { FloorSpan } from './MeasureTool';
 import type { Body } from './shapes';
 
@@ -24,10 +25,12 @@ const Outline: React.FC<{ body: Body; above: boolean }> = ({ body: { outline }, 
 const Marks: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupancy; above: boolean }> = ({ objects, liftCars, above }) => {
   const { collisions, passages } = findConflicts(objects, liftCars);
   const bodies = useMemo(() => [...new Set(collisions.flatMap(({ a, b }) => (b ? [a, b] : [a])))], [collisions]);
+  // With a layer hidden, half of what they are about may be missing
+  const hidden = useHiddenLayers().size > 0;
   return (
     <group>
-      {bodies.map((b) => <Outline key={`${b.id}${b.obj ? '' : '-trailer'}`} body={b} above={above} />)}
-      {passages.map((p, i) => <FloorSpan key={i} a={p.a} b={p.b} color={PASSAGE} width={4} />)}
+      {bodies.filter((b) => !hidden || !b.obj || !isHidden(b.obj)).map((b) => <Outline key={`${b.id}${b.obj ? '' : '-trailer'}`} body={b} above={above} />)}
+      {!hidden && passages.map((p, i) => <FloorSpan key={i} a={p.a} b={p.b} color={PASSAGE} width={4} />)}
     </group>
   );
 };

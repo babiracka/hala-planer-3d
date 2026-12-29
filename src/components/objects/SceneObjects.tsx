@@ -31,6 +31,7 @@ import { ScaledFurniture } from './ScaledFurniture';
 import { swallowClick } from '../../utils/pointerTool';
 import { setGizmoBusy, useGroup } from '../../planner/group';
 import { holdStep } from '../../planner/history';
+import { isHidden, useHiddenLayers } from '../../planner/layers';
 import { MarqueeTool } from '../../planner/MarqueeTool';
 import { DragGuides } from '../../planner/SnapGuides';
 import { setSnapObjects, snapAngle, useSnap } from '../../planner/snap';
@@ -498,13 +499,16 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
 
   const group = useGroup();
   const members = useMemo(() => objects.filter((o) => group.includes(o.id) && !o.locked), [objects, group]);
-  useEffect(() => setSnapObjects(objects), [objects]);
+  const hiddenLayers = useHiddenLayers();
+  const planning = cameraMode !== 'walkthrough';
+  const shown = useMemo(() => (planning && hiddenLayers.size > 0 ? objects.filter((o) => !isHidden(o)) : objects), [objects, planning, hiddenLayers]);
+  useEffect(() => setSnapObjects(shown), [shown]);
 
   return (
     <group>
       {cameraMode !== 'walkthrough' && <DragGuides objects={objects} />}
-      {cameraMode !== 'walkthrough' && <MarqueeTool objects={objects} selectedId={selectedId} onSelect={onSelect} onDraggingChange={onDraggingChange} />}
-      {objects.map((obj) => {
+      {cameraMode !== 'walkthrough' && <MarqueeTool objects={shown} selectedId={selectedId} onSelect={onSelect} onDraggingChange={onDraggingChange} />}
+      {shown.map((obj) => {
         const carOnThisLift = liftMap.liftToCar.get(obj.id) ?? null;
 
         return (

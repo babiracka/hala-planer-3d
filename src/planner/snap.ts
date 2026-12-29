@@ -80,7 +80,8 @@ function toWall(axis: 'x' | 'z', x: number, z: number, halfX: number, halfZ: num
 
 type Placed = Pick<SceneObject, 'kind' | 'rotationY' | 'customWidth' | 'stretch'>;
 
-function halves(obj: Placed): { x: number; z: number } {
+/** Half of its size along the axes of the hall */
+export function halves(obj: Placed): { x: number; z: number } {
   const { width, length } = objectSize(obj);
   const [c, s] = [Math.abs(Math.cos(obj.rotationY)), Math.abs(Math.sin(obj.rotationY))];
   return { x: (width * c + length * s) / 2, z: (width * s + length * c) / 2 };

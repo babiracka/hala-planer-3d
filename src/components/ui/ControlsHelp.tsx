@@ -61,6 +61,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['Alt'], 'przesuwanie bez przyciągania'],
     [['Shift'], 'i klik: zaznacz kilka, przeciągnięcie: ramka'],
     [['L'], 'zablokuj albo odblokuj zaznaczone'],
+    [['←', '↑', '→', '↓'], 'przesuń o krok siatki, z Shiftem o 1 cm'],
     [['Delete'], 'usuń zaznaczone'],
   ]],
 ];

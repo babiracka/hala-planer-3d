@@ -2,8 +2,12 @@ import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
 import { CatalogBar } from './planner/CatalogBar';
 import { GroupBar } from './planner/GroupBar';
-import { editGroup, getGroup, onGroupEdit, setGroup, turnedBy, useGroup } from './planner/group';
-import { snapAngle, useSnap } from './planner/snap';
+import { wayOf, type Side } from './planner/align';
+import { isHidden, revealLayerOf, useHiddenLayers } from './planner/layers';
+import { saveSet } from './planner/sets';
+import { groupSpot } from './planner/spot';
+import { editGroup, getGroup, movedBy, onGroupEdit, setGroup, turnedBy, useGroup } from './planner/group';
+import { getSnap, snapAngle, useSnap } from './planner/snap';
 import { setPlanDay } from './utils/envState';
 import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
 import { cancelCarry, copyOf, copyToClipboard, getCarried, onCarriedPlaced, paste, useCarried } from './planner/carry';
@@ -286,6 +290,7 @@ function isPlannerShut(): boolean {
   if (why) showCityNotice(why);
   return why !== null;
 }
+const ARROWS: Record<string, Side> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 const LOCKED_NOTE = 'Zablokowane. Klawisz L odblokowuje';
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
@@ -629,6 +634,27 @@ export function App() {
     planEdit((prev) => prev.filter((o) => !ids.has(o.id)));
     showToast(`Usunięto rzeczy: ${ids.size}. Ctrl+Z cofa`);
   }, [groupMembers, planEdit, showToast]);
+  const saveGroup = useCallback((name: string) => {
+    showToast(saveSet(name, groupMembers().filter((o) => o.kind !== 'rent')) ? 'Zestaw jest w katalogu, pod ikoną pudełka' : 'Nie udało się zapisać zestawu. Usuń któryś ze starych');
+  }, [groupMembers, showToast]);
+  /** Towards that side of the screen (m). false: nothing is selected */
+  const nudge = useCallback((side: Side, by: number): boolean => {
+    const { axis, sign } = wayOf(side);
+    const [dx, dz] = axis === 'x' ? [by * sign, 0] : [0, by * sign];
+    const single = objectsRef.current.find((o) => o.id === selectedIdRef.current);
+    if (single) nudgeObjectRef.current?.(single, dx, dz);
+    else editGroup(movedBy(groupMembers().filter((o) => !o.locked), dx, dz));
+    return Boolean(single) || getGroup().length > 0;
+  }, [groupMembers]);
+  // Hidden layers: what gets selected is shown, what gets hidden is let go of
+  const hiddenLayers = useHiddenLayers();
+  useEffect(() => {
+    for (const o of objectsRef.current) if (o.id === selectedId || group.includes(o.id)) revealLayerOf(o);
+  }, [selectedId, group]);
+  useEffect(() => {
+    setSelectedId((id) => (objectsRef.current.some((o) => o.id === id && isHidden(o)) ? null : id));
+    setGroup(getGroup().filter((id) => objectsRef.current.some((o) => o.id === id && !isHidden(o))));
+  }, [hiddenLayers]);
   /** All of them get the same state */
   const toggleLock = useCallback(() => {
     const picked = objectsRef.current.filter((o) => (getGroup().includes(o.id) || o.id === selectedIdRef.current) && o.kind !== 'rent');
@@ -641,6 +667,7 @@ export function App() {
   // Global keyboard shortcuts (outside walkthrough & text inputs)
   const planViewKeyRef = useRef<(() => void) | null>(null);
   const turnObjectRef = useRef<((obj: SceneObject, by: number) => void) | null>(null);
+  const nudgeObjectRef = useRef<((obj: SceneObject, dx: number, dz: number) => void) | null>(null);
   const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -691,6 +718,8 @@ export function App() {
         const obj = objectsRef.current.find((o) => o.id === selectedId);
         if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, by);
         else turnGroup(by);
+      } else if (e.key in ARROWS && !e.altKey) {
+        if (nudge(ARROWS[e.key], e.shiftKey ? 0.01 : getSnap().grid || 0.1)) e.preventDefault();
       } else if (e.key === 'l' || e.key === 'L') {
         toggleLock();
       } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
@@ -715,7 +744,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cameraMode, selectedId, showToast, planEdit, editObjects, groupMembers, deleteGroup, turnGroup, toggleLock]);
+  }, [cameraMode, selectedId, showToast, planEdit, editObjects, groupMembers, deleteGroup, turnGroup, toggleLock, nudge]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
     const driven = localCarPoseRef.current?.carId === id;
@@ -735,6 +764,10 @@ export function App() {
   }, [editObjects, planEdit, showToast]);
 
   useEffect(() => {
+    nudgeObjectRef.current = (obj, dx, dz) => {
+      const { x, z } = groupSpot(obj, obj.x + dx, obj.z + dz, true);
+      handleUpdateObject(obj.id, { x, z });
+    };
     turnObjectRef.current = (obj, by) => handleUpdateObject(obj.id, { rotationY: obj.rotationY + by });
   }, [handleUpdateObject]);
 
@@ -753,7 +786,9 @@ export function App() {
     const more = (others ?? []).map((o, i): SceneObject => ({
       ...o.what, id: `${o.what.kind}-${Date.now()}-${i}`, x: Math.round((at.x + o.dx) * 100) / 100, z: Math.round((at.z + o.dz) * 100) / 100,
     }));
-    planEdit((prev) => [...prev, { ...what, ...at, id, label }, ...more]);
+    const placed: SceneObject = { ...what, ...at, id, label };
+    planEdit((prev) => [...prev, placed, ...more]);
+    [placed, ...more].forEach(revealLayerOf);
     if (getCarried()) return;
     if (more.length === 0) setSelectedId(id);
     else setGroup([id, ...more.map((o) => o.id)]);
@@ -2309,8 +2344,8 @@ export function App() {
           <div className="dock">
             {group.length > 0 && (
               <GroupBar
-                count={group.length}
-                locked={groupMembers().every((o) => o.locked)}
+                members={objects.filter((o) => group.includes(o.id))}
+                onSaveSet={saveGroup}
                 onTurn={turnGroup}
                 onCopy={() => {
                   copyToClipboard(...groupMembers().filter((o) => o.kind !== 'rent'));

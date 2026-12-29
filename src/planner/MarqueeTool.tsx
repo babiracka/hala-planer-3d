@@ -5,6 +5,7 @@ import type { SceneObject } from '../types';
 import { getDraw } from '../installations/draw';
 import { getGroundY } from '../utils/geometry';
 import { CLICK_PX, swallowClick } from '../utils/pointerTool';
+import { setPlanCamera } from './align';
 import { getCarried } from './carry';
 import { getMeasure } from './measure';
 import { getGroup, isGizmoBusy, setGroup } from './group';
@@ -21,6 +22,11 @@ export const MarqueeTool: React.FC<{
   const { gl, camera } = useThree();
   const live = useRef(props);
   live.current = props;
+
+  useEffect(() => {
+    setPlanCamera(camera);
+    return () => setPlanCamera(null);
+  }, [camera]);
 
   useEffect(() => {
     const el = gl.domElement;
