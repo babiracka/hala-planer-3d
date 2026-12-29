@@ -4,9 +4,9 @@ import { FurnitureModel } from './FurnitureModel';
 
 /** A piece of equipment in the size it has in the hall */
 export const ScaledFurniture: React.FC<{ obj: SceneObject; selected: boolean }> = ({ obj, selected }) => {
-  const scale = obj.scale ?? 1;
+  const [w, l, h] = obj.stretch ?? [1, 1, 1];
   return (
-    <group scale={scale} position={[0, isWallKind(obj.kind) ? HANG_HEIGHT * (1 - scale) : 0, 0]}>
+    <group scale={[w, h, l]} position={[0, isWallKind(obj.kind) ? HANG_HEIGHT * (1 - h) : 0, 0]}>
       <FurnitureModel
         kind={obj.kind}
         selected={selected}

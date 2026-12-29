@@ -414,6 +414,10 @@
   .dock > strong {
     display: none;
   }
+  /* The open panel takes the whole screen */
+  .viewport-wrap:has(> .sidebar:not(.collapsed)) > :is(.dock, .status-line) {
+    display: none;
+  }
 }
 
 /* === IN THE GAME: the bottom centre === */

@@ -1,6 +1,6 @@
 import {
   CATALOG,
-  isRackKind, sanitizeScale,
+  isRackKind, sanitizeStretch, type Stretch,
   isWidthConfigurableKind,
   LIFT_SPECS,
   ObjectKind,
@@ -41,7 +41,7 @@ type ObjectTuple = [
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
-  run?: RunTuple | null, fitting?: FittingTuple | null, scale?: number | null,
+  run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -142,9 +142,9 @@ export function buildShareableLayoutUrl(
         const { type, y, duct } = obj.fitting;
         tuple.push(duct === undefined ? [type, y] : [type, y, duct]);
       }
-      if (obj.scale !== undefined) {
+      if (obj.stretch) {
         while (tuple.length < 19) tuple.push(null);
-        tuple.push(obj.scale);
+        tuple.push(obj.stretch);
       }
       return tuple;
     }),
@@ -169,7 +169,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, scaleSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -190,7 +190,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         isWidthConfigurableKind(objKind) && typeof customWidth === 'number' && !Number.isNaN(customWidth)
           ? Math.max(WIDTH_SPECS.MIN_WIDTH, Math.min(WIDTH_SPECS.MAX_WIDTH, customWidth))
           : undefined;
-      const scale = sanitizeScale(objKind, scaleSlot);
+      const stretch = sanitizeStretch(objKind, stretchSlot);
       objects.push({
         id: String(id),
         kind: objKind,
@@ -202,7 +202,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(parsedHeight !== undefined ? { customHeight: parsedHeight } : {}),
         ...(parsedLevels !== undefined ? { shelfLevels: parsedLevels } : {}),
         ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
-        ...(scale ? { scale } : {}),
+        ...(stretch ? { stretch } : {}),
         ...(run ? { run } : {}),
         ...(fitting ? { fitting } : {}),
       });

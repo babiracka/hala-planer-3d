@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Search, Trash2 } from 'lucide-react';
-import { CATALOG, type SceneObject } from '../types';
+import { CATALOG, shownLabel, type SceneObject } from '../types';
 import { listObjects, type ListOrder } from './catalog';
 import './planner.css';
 
@@ -50,7 +50,7 @@ export const ObjectList: React.FC<ObjectListProps> = ({ objects, selectedId, onS
               <div key={obj.id} className={`obj-list-row ${obj.id === selectedId ? 'active' : ''}`} onClick={() => onSelect(obj.id)}>
                 <span className="color-swatch small" style={{ backgroundColor: obj.color ?? spec.defaultColor }} />
                 <div className="obj-list-info">
-                  <div className="obj-list-name">{obj.label}</div>
+                  <div className="obj-list-name">{shownLabel(obj)}</div>
                   <div className="obj-list-coords">{spec.name}</div>
                 </div>
                 <button className="icon-btn danger" title="Usuń" aria-label={`Usuń: ${obj.label}`} onClick={(e) => { e.stopPropagation(); onDelete(obj.id); }}>

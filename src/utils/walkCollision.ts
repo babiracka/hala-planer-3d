@@ -97,7 +97,7 @@ function part(o: SceneObject, lx: number, lz: number, width: number, length: num
 function addObject(o: SceneObject, out: Obstacle[]): void {
   const spec = CATALOG[o.kind];
   const { width, length } = objectSize(o);
-  const k = o.scale ?? 1;
+  const [kx, kz] = o.stretch ?? [1, 1];
   switch (o.kind) {
     case 'rubber_mat': // flat on the floor
     case 'installation': // under the ceiling or along a wall
@@ -113,16 +113,16 @@ function addObject(o: SceneObject, out: Obstacle[]): void {
     }
     case 'sofa': // L-shaped, with the coffee table in the corner
       out.push(
-        part(o, -width / 2 + 0.45 * k, 0, 0.9 * k, length),
-        part(o, 0.45 * k, -length / 2 + 0.45 * k, width - 0.9 * k, 0.9 * k),
-        part(o, 0.42 * k, 0.42 * k, 0.68 * k, 1.1 * k)
+        part(o, -width / 2 + 0.45 * kx, 0, 0.9 * kx, length),
+        part(o, 0.45 * kx, -length / 2 + 0.45 * kz, width - 0.9 * kx, 0.9 * kz),
+        part(o, 0.42 * kx, 0.42 * kz, 0.68 * kx, 1.1 * kz)
       );
       return;
     case 'office_desk':
-      out.push(part(o, 0, 0, width, length), part(o, -0.08 * k, length / 2 + 0.24 * k, 0.46 * k, 0.46 * k));
+      out.push(part(o, 0, 0, width, length), part(o, -0.08 * kx, length / 2 + 0.24 * kz, 0.46 * kx, 0.46 * kz));
       return;
     case 'potted_plant': // the pot, not the leaves
-      out.push(part(o, 0, 0, 0.42 * k, 0.42 * k));
+      out.push(part(o, 0, 0, 0.42 * kx, 0.42 * kz));
       return;
     default:
       out.push(make(o.x, o.z, o.rotationY, width, length, spec.category === 'car' ? o.id : null));

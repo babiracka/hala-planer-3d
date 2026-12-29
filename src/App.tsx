@@ -12,6 +12,7 @@ import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
 import {
   CameraMode,
   PlanView,
+  shownLabel,
   CATALOG,
   HALL,
   isKartKind,
@@ -2216,7 +2217,7 @@ export function App() {
           <div className="dock">
             {selected && (
               <>
-                <strong>{selected.label}</strong>
+                <strong>{shownLabel(selected)}</strong>
                 <div className="segment" role="group" aria-label="Co robi mysz">
                   <button type="button" className={transformMode === 'translate' ? 'active' : ''} aria-pressed={transformMode === 'translate'} onClick={() => setTransformMode('translate')} title="Przesuwanie (G)">
                     <Move size={16} /> Przesuń

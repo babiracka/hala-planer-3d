@@ -1,7 +1,7 @@
 import { MOD_CAR_KINDS } from '../data/modCars';
 import { PACK_CAR_KINDS } from '../data/packCars';
 import { STREET_CAR_KINDS } from '../data/streetCars';
-import { CATALOG, HALL, type ObjectKind, type SceneObject } from '../types';
+import { CATALOG, HALL, shownLabel, type ObjectKind, type SceneObject } from '../types';
 import { isNearHalina } from '../utils/halina';
 import { plain } from '../travel/stops';
 
@@ -67,7 +67,7 @@ export function listObjects(objects: readonly SceneObject[], query: string, orde
   const heading = order === 'kind' ? groupOf : order === 'place' ? placeOf : () => '';
   const groups = new Map(headings.map((title) => [title, [] as SceneObject[]]));
   for (const o of objects) {
-    if (matches(query, o.label, CATALOG[o.kind].name, groupOf(o), placeOf(o))) groups.get(heading(o))?.push(o);
+    if (matches(query, shownLabel(o), CATALOG[o.kind].name, groupOf(o), placeOf(o))) groups.get(heading(o))?.push(o);
   }
   return [...groups]
     .filter(([, items]) => items.length > 0)
