@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Magnet, Wrench, X, type LucideIcon } from 'lucide-react';
-import { CATALOG, type ObjectKind } from '../types';
+import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Magnet, Ruler, Wrench, X, type LucideIcon } from 'lucide-react';
+import { CATALOG, type ObjectKind, type SceneObject } from '../types';
+import type { LiftOccupancy } from '../utils/liftOccupancy';
 import { cancelCarry, carryNew, useCarried } from './carry';
 import { CATALOG_GROUPS, matches, type GroupIcon } from './catalog';
+import { ConflictButton } from './ConflictList';
+import { clearMeasures, startMeasuring, stopMeasuring, useMeasure } from './measure';
 import { SearchField } from './ObjectList';
 import { SnapMenu } from './SnapMenu';
 import { useSnap } from './snap';
@@ -21,11 +24,12 @@ const Thumb: React.FC<{ kind: ObjectKind }> = ({ kind }) => {
 };
 
 /** The catalogue along the bottom of the planner: a group, a tile, then a click in the hall */
-export const CatalogBar: React.FC = () => {
+export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupancy; onSelect: (id: string) => void }> = ({ objects, liftCars, onSelect }) => {
   const [open, setOpen] = useState<number | null>(null);
   const [snapping, setSnapping] = useState(false);
   const [query, setQuery] = useState('');
   const carried = useCarried();
+  const { on: measuring, lines } = useMeasure();
   const { angle } = useSnap();
   const strip = useRef<HTMLDivElement>(null);
   const kinds = useMemo((): readonly ObjectKind[] => {
@@ -58,6 +62,16 @@ export const CatalogBar: React.FC = () => {
           <span><kbd>Shift</kbd> i klik: kilka sztuk</span>
           <span><kbd>,</kbd> <kbd>.</kbd> obrót o 45°, z <kbd>Shift</kbd> o {angle}°</span>
           <button type="button" className="btn-secondary" onClick={cancelCarry}>Odłóż <kbd>Esc</kbd></button>
+        </div>
+      )}
+      {measuring && (
+        <div className="catalog-hint">
+          <strong>Miarka</strong>
+          <span>Kliknij dwa punkty na podłodze</span>
+          <span><kbd>Shift</kbd> prosto</span>
+          <span><kbd>Alt</kbd> bez przyciągania</span>
+          {lines.length > 0 && <button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); clearMeasures(); }}>Wyczyść</button>}
+          <button type="button" className="btn-secondary" onClick={stopMeasuring}>Zakończ <kbd>Esc</kbd></button>
         </div>
       )}
       {shown && (
@@ -101,6 +115,23 @@ export const CatalogBar: React.FC = () => {
         >
           <Magnet size={20} />
         </button>
+        <button
+          type="button"
+          className={measuring ? 'active' : ''}
+          aria-pressed={measuring}
+          title="Miarka"
+          aria-label="Miarka"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            if (measuring) return stopMeasuring();
+            setSnapping(false);
+            setQuery('');
+            setOpen(null);
+            startMeasuring();
+          }}
+        >
+          <Ruler size={20} />
+        </button>
         {CATALOG_GROUPS.map(({ title, icon }, i) => {
           const Icon = ICONS[icon];
           const active = open === i && !query.trim();
@@ -127,6 +158,7 @@ export const CatalogBar: React.FC = () => {
         {shown && (
           <button type="button" title="Zwiń katalog" aria-label="Zwiń katalog" onClick={() => { setQuery(''); setOpen(null); }}><X size={18} /></button>
         )}
+        <ConflictButton objects={objects} liftCars={liftCars} onSelect={onSelect} />
       </div>
     </div>
   );

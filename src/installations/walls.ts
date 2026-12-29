@@ -32,7 +32,7 @@ export const WALLS: readonly Wall[] = [
 ].map((w) => ({ ...w, axis: w.xMax - w.xMin < w.zMax - w.zMin ? 'x' : 'z' }));
 
 /** The gate, the windows beside it and the doors of the office and the WC: no wall there */
-const OPENINGS = [
+export const OPENINGS = [
   { axis: 'x', at: 0, from: HALL.GATE_Z_MIN, to: HALL.GATE_Z_MAX, low: 0, high: HALL.GATE_HEIGHT },
   { axis: 'x', at: 0, from: 1.5, to: 3.5, low: 1.1, high: 2.5 },
   { axis: 'x', at: 0, from: 11.4, to: 13.2, low: 1.1, high: 2.5 },

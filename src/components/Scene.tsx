@@ -1,5 +1,7 @@
 import { RunEditor } from '../installations/RunEditor';
 import { CarryTool } from '../planner/CarryTool';
+import { ConflictMarks } from '../planner/ConflictMarks';
+import { MeasureTool } from '../planner/MeasureTool';
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
@@ -3107,6 +3109,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         carGroupRefs={carGroupRefs}
       />
       {cameraMode !== 'walkthrough' && <CarryTool cameraMode={cameraMode} />}
+      {cameraMode !== 'walkthrough' && <MeasureTool objects={objects} selectedId={selectedId} onDeselect={handleBackgroundClick} />}
+      {cameraMode !== 'walkthrough' && <ConflictMarks objects={objects} liftCars={liftCars} above={cameraMode === '2d'} />}
       {cameraMode !== 'walkthrough' && (
         <RunEditor objects={objects} selectedId={selectedId} above={cameraMode === '2d'} onUpdate={onUpdateObject} onDraggingChange={setIsDraggingGizmo} />
       )}

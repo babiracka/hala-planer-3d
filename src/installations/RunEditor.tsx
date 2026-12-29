@@ -19,7 +19,7 @@ const CATCH_PX = 14;
 const grid = (v: number): number => Math.round(v / GRID) / Math.round(1 / GRID);
 
 /** A ball of the same size on the screen from any distance: the plan from above looks from 100 m */
-const Dot: React.FC<{ at: RunPoint; y: number; px: number; color: string } & Pick<React.ComponentProps<'mesh'>, 'onPointerDown' | 'onClick'>> = ({
+export const Dot: React.FC<{ at: RunPoint; y: number; px: number; color: string } & Pick<React.ComponentProps<'mesh'>, 'onPointerDown' | 'onClick'>> = ({
   at, y, px, color, ...events
 }) => {
   const ref = useRef<THREE.Mesh>(null);
