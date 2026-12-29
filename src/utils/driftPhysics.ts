@@ -562,6 +562,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   milling_machine: getDefaultDriftSpec(),
   jdm_poster: getDefaultDriftSpec(),
   potted_plant: getDefaultDriftSpec(),
+  installation: getDefaultDriftSpec(),
   rent: getDefaultDriftSpec(),
   corner_led_lamp: getDefaultDriftSpec(),
   armchair: getDefaultDriftSpec(),

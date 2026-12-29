@@ -1,3 +1,4 @@
+import { RunEditor } from '../installations/RunEditor';
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
 import { Casinos } from '../gambling/Casinos';
@@ -3080,6 +3081,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onWalkthroughCarClick={onWalkthroughCarClick}
         carGroupRefs={carGroupRefs}
       />
+      {cameraMode !== 'walkthrough' && (
+        <RunEditor objects={objects} selectedId={selectedId} above={cameraMode === '2d'} onUpdate={onUpdateObject} onDraggingChange={setIsDraggingGizmo} />
+      )}
       <TrailerRig
         objects={objects}
         drivingCarId={drivingCarId}

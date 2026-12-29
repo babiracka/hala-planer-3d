@@ -1,4 +1,7 @@
 import { isIntroOwed } from './intro/introSeen';
+import { DrawBar } from './installations/DrawBar';
+import { onRunFinished, useDrawing } from './installations/draw';
+import { placeRun, runLength, runName } from './installations/run';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
 import {
@@ -639,6 +642,26 @@ export function App() {
     },
     [showToast]
   );
+
+  // Ducts, pipes and cables drawn in the planner
+  const drawingRun = useDrawing();
+  useEffect(() => {
+    if (!drawingRun) return;
+    setSelectedId(null);
+    if (detectMobileDevice()) setSidebarCollapsed(true);
+  }, [drawingRun]);
+  useEffect(() => onRunFinished((done) => {
+    const { points, ...place } = placeRun(done.points);
+    const run = { type: done.type, size: done.size, points };
+    const id = done.extends ?? `installation-${Date.now()}`;
+    if (done.extends) handleUpdateObject(id, { ...place, run });
+    else {
+      const count = objectsRef.current.filter((o) => o.run).length + 1;
+      editObjects((prev) => [...prev, { id, kind: 'installation', label: `${runName(run)} #${count}`, ...place, run }]);
+    }
+    setSelectedId(id);
+    showToast(`Trasa: ${runLength(points).toFixed(2)} m`);
+  }), [editObjects, handleUpdateObject, showToast]);
 
   const handleDuplicateObject = useCallback(
     (id: string) => {
@@ -2097,7 +2120,8 @@ export function App() {
           />
         )}
 
-        {!workshop.car && cameraMode !== 'walkthrough' && (selected || workshop.canOpen) && (
+        {cameraMode !== 'walkthrough' && <DrawBar />}
+        {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || workshop.canOpen) && (
           <div className="dock">
             {selected && (
               <>

@@ -48,7 +48,7 @@ function obstruction(body: TrafficBody, x: number, spawning: boolean, gateOpen: 
     boxContact(x, z, 1, 0, width / 2, length / 2, ox, oz, Math.sin(heading), Math.cos(heading), w / 2, l / 2);
   if (rig.exists && overlaps(rig.x, rig.z, rig.yaw, trailerType().w, trailerType().l)) return 'Przestaw przyczepę z drogi klienta';
   for (const o of objects) {
-    if (o.id === rig.load || o.kind === 'rubber_mat' || o.kind === 'jdm_poster' || o.kind === 'halina_banner' || o.kind === 'wheel_wall_display') continue;
+    if (o.id === rig.load || o.kind === 'rubber_mat' || o.kind === 'installation' || o.kind === 'jdm_poster' || o.kind === 'halina_banner' || o.kind === 'wheel_wall_display') continue;
     const group = groups.current[o.id];
     const ox = group?.position.x ?? o.x;
     const oz = group?.position.z ?? o.z;

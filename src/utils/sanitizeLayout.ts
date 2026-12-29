@@ -15,6 +15,7 @@ import { sameParts, sanitizeParts } from '../assembly/partList';
 import { sameBarn, sanitizeBarn } from '../barn/wreck';
 import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
+import { sameRun, sanitizeRun } from '../installations/run';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
@@ -68,6 +69,10 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   if (kind === 'rent') {
     const rent = sanitizeRentItem(o.rent);
     return rent && { ...obj, rent };
+  }
+  if (kind === 'installation') {
+    const run = sanitizeRun(o.run);
+    return run && { ...obj, run };
   }
   if (typeof o.color === 'string' && HEX_COLOR.test(o.color)) obj.color = o.color;
   if (isRackKind(kind) && typeof o.customHeight === 'number' && Number.isFinite(o.customHeight)) {
@@ -200,6 +205,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.fuel === b.fuel &&
     a.bailiff === b.bailiff &&
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&
+    sameRun(a.run, b.run) &&
     samePast(a.past, b.past) &&
     sameBarn(a.barn, b.barn) &&
     sameParts(a.parts, b.parts) &&
