@@ -142,3 +142,10 @@
 .run-bill + .run-bill {
   margin-top: 10px;
 }
+
+.hole-presets {
+  grid-template-columns: repeat(3, 1fr);
+}
+.rot-presets button.active {
+  background: var(--selected);
+}

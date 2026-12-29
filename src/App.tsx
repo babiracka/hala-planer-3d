@@ -4,8 +4,9 @@ import { CatalogBar } from './planner/CatalogBar';
 import { setPlanDay } from './utils/envState';
 import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
 import { cancelCarry, copyOf, copyToClipboard, getCarried, onCarriedPlaced, paste, useCarried } from './planner/carry';
-import { onFittingPlaced, onRunFinished, useDrawing } from './installations/draw';
-import { fittingType } from './installations/fitting';
+import { onFittingPlaced, onHolesWanted, onRunFinished, useDrawing } from './installations/draw';
+import { fittingType, sanitizeFitting } from './installations/fitting';
+import { drillFor } from './installations/holes';
 import { placeRun, runLength, runName } from './installations/run';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
@@ -737,11 +738,18 @@ export function App() {
     setSelectedId(id);
     showToast(`Trasa: ${runLength(points).toFixed(2)} m`);
   }), [planEdit, handleUpdateObject, showToast]);
-  useEffect(() => onFittingPlaced((type, { y, duct, ...place }) => {
+  useEffect(() => onFittingPlaced((type, { y, duct, w, h, ...place }) => {
     const count = objectsRef.current.filter((o) => o.fitting?.type === type).length + 1;
-    const fitting = { type, y, ...(duct ? { duct } : {}) };
+    const fitting = sanitizeFitting({ type, y, duct, w, h });
+    if (!fitting) return;
     planEdit((prev) => [...prev, { id: `installation-${Date.now()}`, kind: 'installation', label: `${fittingType(fitting).name} #${count}`, ...place, fitting }]);
   }), [planEdit]);
+  useEffect(() => onHolesWanted((runId) => {
+    const next = drillFor(runId, objectsRef.current);
+    if (next === objectsRef.current) return showToast('Ta trasa ma już otwory w ścianach');
+    planEdit(() => next);
+    showToast('Zrobiono otwory w ścianach');
+  }), [planEdit, showToast]);
 
   const handleDuplicateObject = useCallback(
     (id: string) => {

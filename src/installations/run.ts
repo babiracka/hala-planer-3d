@@ -1,5 +1,5 @@
-import { HALL, type SceneObject } from '../types';
-import { getGroundY, HALL_WALL_BOXES } from '../utils/geometry';
+import type { SceneObject } from '../types';
+import { getGroundY } from '../utils/geometry';
 
 /** Ducts, pipes and cables of the hall. A route is one scene object of the kind `installation` with its points inside */
 export interface InstallationRun {
@@ -148,37 +148,6 @@ export function placeRun(points: readonly RunPoint[]): { x: number; z: number; r
   // The heights count from the floor at the first point: the yard is lower than the hall
   if (Math.abs(getGroundY(x, z) - getGroundY(xs[0], zs[0])) > 0.01) [x, z] = [xs[0], zs[0]];
   return { x, z, rotationY: 0, points: points.map((p) => [cm(p[0] - x), p[1], cm(p[2] - z)]) };
-}
-
-/** Walls of the hall the route goes through: holes to drill. Running along a wall does not count */
-export function countWallPasses(points: readonly RunPoint[]): number {
-  let n = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
-    const crosses = (axis: 0 | 2, at: number, from: number, to: number, free?: (across: number, y: number) => boolean) => {
-      if ((a[axis] - at) * (b[axis] - at) >= 0) return;
-      const t = (at - a[axis]) / (b[axis] - a[axis]);
-      const other = axis === 0 ? 2 : 0;
-      const across = a[other] + (b[other] - a[other]) * t;
-      const y = a[1] + (b[1] - a[1]) * t;
-      if (across > from && across < to && y < HALL.HEIGHT && !free?.(across, y)) n++;
-    };
-    for (const w of HALL_WALL_BOXES) {
-      // The partitions are counted below, with what is above the corridor
-      if (w.name.startsWith('Ścianka')) continue;
-      const alongZ = w.xMax - w.xMin < w.zMax - w.zMin;
-      const gate = w.xMax === 0 && alongZ
-        ? (z: number, y: number) => z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX && y < HALL.GATE_HEIGHT
-        : undefined;
-      if (alongZ) crosses(0, (w.xMin + w.xMax) / 2, w.zMin, w.zMax, gate);
-      else crosses(2, (w.zMin + w.zMax) / 2, w.xMin, w.xMax);
-    }
-    for (const p of HALL.PARTITIONS) {
-      crosses(0, (p.xMin + p.xMax) / 2, 0, HALL.WIDTH, (z, y) => z > p.gapMin && z < p.gapMax && y < HALL.LINTEL_Y_MIN);
-    }
-  }
-  return n;
 }
 
 export interface BillRow {

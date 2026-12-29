@@ -32,8 +32,8 @@ type BarnTuple = [number, number, number];
 /** A duct, pipe or cable: type, size, points */
 type RunTuple = [number, number, RunPoint[]];
 
-/** A vent, fan, socket or fuse box: type, height, width of the duct */
-type FittingTuple = [number, number, number?];
+/** A vent, fan, socket, fuse box or hole: type, height, width of the duct, width and height of the hole */
+type FittingTuple = [number, number, (number | null)?, number?, number?];
 
 /** One object. New slots only at the end: old links lack them */
 type ObjectTuple = [
@@ -139,8 +139,9 @@ export function buildShareableLayoutUrl(
       }
       if (obj.fitting) {
         while (tuple.length < 18) tuple.push(null);
-        const { type, y, duct } = obj.fitting;
-        tuple.push(duct === undefined ? [type, y] : [type, y, duct]);
+        const { type, y, duct, w, h } = obj.fitting;
+        if (w !== undefined && h !== undefined) tuple.push([type, y, duct ?? null, w, h]);
+        else tuple.push(duct === undefined ? [type, y] : [type, y, duct]);
       }
       if (obj.stretch) {
         while (tuple.length < 19) tuple.push(null);
@@ -176,7 +177,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ? sanitizeRun({ type: runTuple[0], size: runTuple[1], points: runTuple[2] })
         : null;
       const fitting = objKind === 'installation' && Array.isArray(fittingTuple)
-        ? sanitizeFitting({ type: fittingTuple[0], y: fittingTuple[1], duct: fittingTuple[2] })
+        ? sanitizeFitting({ type: fittingTuple[0], y: fittingTuple[1], duct: fittingTuple[2], w: fittingTuple[3], h: fittingTuple[4] })
         : null;
       const parsedHeight =
         isRackKind(objKind) && typeof customHeight === 'number' && !Number.isNaN(customHeight)

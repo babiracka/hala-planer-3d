@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo } from 'react';
 import type { CameraMode, SceneObject } from '../types';
 import { useLayerHidden } from './draw';
-import { fittingType, type Fitting } from './fitting';
+import { fittingType, isHole, type Fitting } from './fitting';
+import { HoleModel } from './HoleModel';
 import { buildFittingGeometry } from './fittingGeometry';
 
 /** From above, from 100 m, a socket is one pixel: there everything is at least this wide (m) */
@@ -32,6 +33,10 @@ export const FittingMesh: React.FC<{ fitting: Pick<Fitting, 'type' | 'duct'>; li
 /** A vent, fan, socket or fuse box, inside the group of its scene object */
 export const FittingModel: React.FC<{ obj: SceneObject; selected: boolean; cameraMode: CameraMode }> = ({ obj, selected, cameraMode }) => {
   const hidden = useLayerHidden(obj.fitting ? fittingType(obj.fitting).layer : 'vent');
+  // It stays in the wall, whatever is hidden
+  if (obj.fitting && isHole(obj.fitting)) {
+    return <HoleModel id={obj.id} at={obj} fitting={obj.fitting} lit={selected} cameraMode={cameraMode} />;
+  }
   if (!obj.fitting || (hidden && cameraMode !== 'walkthrough' && !selected)) return null;
   return (
     <group position={[0, obj.fitting.y, 0]}>
