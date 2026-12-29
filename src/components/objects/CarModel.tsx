@@ -4,6 +4,7 @@ import { CATALOG, ObjectKind } from '../../types';
 import { getCarContactShadowTexture } from '../../utils/textures';
 import { GLB_CAR_CONFIGS, GlbCarMesh, GlbErrorBoundary } from './GlbCarModel';
 import { TOW_HOOKS } from '../../utils/trailer';
+import { doorRoom } from '../../utils/doorRoom';
 import type { CarTuning } from '../../utils/carTuning';
 import type { PaintLook } from '../../utils/paintFinish';
 import { applyCarPaint } from './carPaint';
@@ -590,21 +591,19 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
   const L = spec.length;
   const H = spec.height;
   const bodyColor = color ?? spec.defaultColor;
-  const doorSwing = spec.doorSwing ?? 0.8;
   const glbConfig = GLB_CAR_CONFIGS[kind];
   const contactShadowTex = useMemo(() => getCarContactShadowTexture(), []);
   const shadowOpacity = Math.max(0.18, 0.88 - liftElevation * 0.36);
   const shadowSpread = 1 + liftElevation * 0.14;
 
   const isRoadster = kind === 'mazda_mx5_nb';
-  const isCoupe = kind === 'bmw_e46_coupe';
   const isSuv = kind === 'subaru_forester_mk2' || kind === 'range_rover_p38';
   const isCube = kind === 'nissan_cube';
 
   const groundClearance = isSuv ? 0.2 : isRoadster ? 0.12 : 0.14;
   const beltlineY = isSuv ? H * 0.56 : isCube ? H * 0.52 : H * 0.58;
-  const doorLen = isCoupe || isRoadster ? 1.15 : 1.05;
-  const doorZ = isRoadster ? -0.05 : 0.08;
+  const doors = doorRoom(kind);
+  const { swing: doorSwing, length: doorLen, z: doorZ } = doors ?? { swing: 0.8, length: 1.05, z: 0.08 };
   const doorH = Math.max(0.65, beltlineY - groundClearance + 0.25);
 
   const fallbackMesh = (
@@ -710,7 +709,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
       )}
 
       {/* === SEMI-TRANSPARENT OPEN DOOR CLEARANCE VOLUMES (0.9 m E46, 0.8 m others) === */}
-      {showOpenDoors && (
+      {showOpenDoors && doors && (
         <group>
           {([-1, 1] as const).map((side) => (
             <group key={`door-${side}`}>

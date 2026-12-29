@@ -34,7 +34,7 @@ export interface WallPart {
 interface Pose { x: number; z: number; rotationY: number }
 
 /** A rectangle given by its middle and size in the axes of an object */
-function turned(at: Pose, width: number, length: number, mx = 0, mz = 0): Rect {
+export function turned(at: Pose, width: number, length: number, mx = 0, mz = 0): Rect {
   const [c, s] = [Math.cos(at.rotationY), Math.sin(at.rotationY)];
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]): Point => {
     const [x, z] = [mx + (i * width) / 2, mz + (j * length) / 2];
@@ -193,7 +193,7 @@ export function gapBetween(a: Rect, b: Rect): Gap {
 /** Is a round thing of this radius clear of the rectangle? */
 export const clearOf = (p: Point, radius: number, r: Rect): boolean => !isWithin(p, r) && distance(p, onRect(p, r)) >= radius;
 
-function isWithin(p: Point, r: Rect): boolean {
+export function isWithin(p: Point, r: Rect): boolean {
   return r.every((a, i) => {
     const b = r[(i + 1) % 4];
     return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0;
