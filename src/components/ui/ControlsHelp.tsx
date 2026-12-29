@@ -51,6 +51,7 @@ const KEYBOARD: Array<[string, Keys]> = [
   ]],
   ['Plan hali', [
     [['C'], 'widok 3D albo z góry'],
+    [['O'], 'kamera ortograficzna, bez perspektywy'],
     [['Ctrl', 'Z'], 'cofnij (Y ponawia)'],
     [['Ctrl', 'C'], 'kopiuj zaznaczone (X wycina)'],
     [['Ctrl', 'V'], 'wklej i postaw kliknięciem'],

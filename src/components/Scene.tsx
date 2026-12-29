@@ -1,6 +1,7 @@
 import { RunEditor } from '../installations/RunEditor';
 import { CarryTool } from '../planner/CarryTool';
 import { ConflictMarks } from '../planner/ConflictMarks';
+import { useOrtho } from '../planner/ortho';
 import { MeasureTool } from '../planner/MeasureTool';
 import { FuelStations } from '../fuel/FuelStations';
 import { Bars } from '../bar/Bars';
@@ -20,7 +21,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { CameraMode, CATALOG, HALL, SceneObject, TransformMode } from '../types';
+import { CameraMode, PlanView, CATALOG, HALL, SceneObject, TransformMode } from '../types';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import {
   checkCarDrivingCollision,
@@ -269,6 +270,9 @@ const _carTilt = new THREE.Euler(0, 0, 0, 'YXZ');
 /** The camera of the planner when it opens, from what it looks at, and its height over the plan from above (m) */
 const PLAN_FROM = new THREE.Vector3(21, 19, 17.75);
 const ABOVE = 105;
+/** Of the two views of the planner (deg) */
+const PLAN_FOV = 16;
+const ORBIT_FOV = 45;
 const _planTarget = new THREE.Vector3();
 const _planOffset = new THREE.Vector3();
 /** On the plan from above the left button drags the plan, as there is nothing to turn */
@@ -2662,14 +2666,28 @@ const CameraRig: React.FC<{
   onPointerLockChange,
   onLocalCarStateSample,
 }) => {
-  const { camera } = useThree();
+  const camera = useThree((st) => st.camera);
+  const setThree = useThree((st) => st.set);
+  const aspect = useThree((st) => st.size.width / Math.max(1, st.size.height));
   const orbitRef = useRef<any>(null);
-  const planBefore = useRef<CameraMode | null>(null);
-  const lastPlanDir = useRef(new THREE.Vector3());
+  const ortho = useOrtho() && cameraMode !== 'walkthrough';
+  /** The camera of the canvas and the one without perspective, which only the planner uses */
+  const persp = useRef(camera as THREE.PerspectiveCamera);
+  const flat = useRef<THREE.OrthographicCamera | null>(null);
+  /** What the planner showed last, for the other view and the other camera */
+  const planBefore = useRef<{ mode: PlanView; x: number; z: number; zoom: number } | null>(null);
+  const lastPlanDir = useRef(new THREE.Vector3().copy(PLAN_FROM).normalize());
 
   // Before the next frame: the controls would already tilt the old camera to the limits of the new view
   useLayoutEffect(() => {
-    const persp = camera as THREE.PerspectiveCamera;
+    if (ortho && !flat.current) {
+      flat.current = new THREE.OrthographicCamera();
+      // The canvas does not size it
+      Object.assign(flat.current, { manual: true });
+    }
+    const wanted = ortho ? flat.current! : persp.current;
+    // Comes back here with the new one
+    if (camera !== wanted) return setThree({ camera: wanted as THREE.PerspectiveCamera });
     if (cameraMode === 'walkthrough') {
       planBefore.current = null;
       return;
@@ -2677,40 +2695,65 @@ const CameraRig: React.FC<{
     // The other view of the planner shows the same place from about as near
     const orbit = orbitRef.current;
     const before = planBefore.current;
-    planBefore.current = cameraMode;
-    const same = orbit && before && before !== cameraMode;
-    const zoom = same ? camera.position.distanceTo(orbit.target) / (before === '3d' ? PLAN_FROM.length() : ABOVE) : 1;
-    if (same && before === '3d') lastPlanDir.current.subVectors(camera.position, orbit.target).normalize();
+    const above = cameraMode === '2d';
+    const usual = above ? ABOVE : PLAN_FROM.length();
+    const [least, most] = above ? [25, 400] : [5, 120];
+    const distance = THREE.MathUtils.clamp(usual * (before?.zoom ?? 1), least, most);
+    if (!before) lastPlanDir.current.copy(PLAN_FROM).normalize();
+    if (above) _planTarget.set(before?.x ?? HALL.LENGTH / 2, 0, before?.z ?? HALL.WIDTH / 2);
+    else _planTarget.set(before?.x ?? 11, 0.5, before?.z ?? 7.25);
     camera.up.set(0, 1, 0);
-    if (cameraMode === '3d') {
-      persp.fov = 45;
-      persp.near = 0.1;
-      _planTarget.set(11.0, 0.5, 7.25);
-      if (same) _planTarget.set(orbit.target.x, 0.5, orbit.target.z);
-      else lastPlanDir.current.copy(PLAN_FROM).normalize();
-      camera.position.copy(_planTarget).addScaledVector(lastPlanDir.current, THREE.MathUtils.clamp(PLAN_FROM.length() * zoom, 5, 120));
+    // +X camera offset keeps -X (North / entry gate) pointing UP and +X (South / back wall) pointing DOWN
+    const place = (d: number) => above
+      ? camera.position.copy(_planTarget).add(_planOffset.set(0.08, d, 0))
+      : camera.position.copy(_planTarget).addScaledVector(lastPlanDir.current, d);
+    if (wanted === flat.current) {
+      // As much as the other camera would show there. It stays put and zooms, so what is behind it is drawn too
+      const half = Math.tan(((above ? PLAN_FOV : ORBIT_FOV) * Math.PI) / 360) * distance;
+      place(usual);
+      Object.assign(wanted, { top: half, bottom: -half, left: -half * aspectNow.current, right: half * aspectNow.current, zoom: 1, near: above ? 5 : -150 });
+      if (orbit) Object.assign(orbit, { minZoom: distance / (above ? 560 : 240), maxZoom: distance / (above ? 22 : 2.5) });
     } else {
-      persp.fov = 16;
-      persp.near = 5.0;
-      _planTarget.set(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
-      if (same) _planTarget.set(orbit.target.x, 0, orbit.target.z);
-      // +X camera offset keeps -X (North / entry gate) pointing UP and +X (South / back wall) pointing DOWN
-      camera.position.copy(_planTarget).add(_planOffset.set(0.08, THREE.MathUtils.clamp(ABOVE * zoom, 25, 400), 0));
+      place(distance);
+      persp.current.fov = above ? PLAN_FOV : ORBIT_FOV;
+      persp.current.near = above ? 5 : 0.1;
     }
-    persp.updateProjectionMatrix();
+    wanted.updateProjectionMatrix();
+    planBefore.current = { mode: cameraMode, x: _planTarget.x, z: _planTarget.z, zoom: distance / usual };
     if (orbit) {
       orbit.target.copy(_planTarget);
       orbit.update();
     } else camera.lookAt(_planTarget);
-  }, [cameraMode, camera]);
+  }, [cameraMode, camera, ortho, setThree]);
 
-  // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes
+  const aspectNow = useRef(aspect);
+  useLayoutEffect(() => {
+    aspectNow.current = aspect;
+    const cam = flat.current;
+    if (!cam) return;
+    cam.left = -cam.top * aspect;
+    cam.right = cam.top * aspect;
+    cam.updateProjectionMatrix();
+  }, [aspect]);
+
   useFrame(() => {
-    if (cameraMode !== 'walkthrough' && orbitRef.current) {
-      setScreenCenterGround(orbitRef.current.target.x, orbitRef.current.target.z);
-    }
+    const orbit = orbitRef.current;
+    const before = planBefore.current;
+    if (cameraMode === 'walkthrough' || !orbit || !before || before.mode !== cameraMode) return;
+    // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes
+    setScreenCenterGround(orbit.target.x, orbit.target.z);
+    const above = cameraMode === '2d';
+    const distance = camera === flat.current
+      ? flat.current.top / flat.current.zoom / Math.tan(((above ? PLAN_FOV : ORBIT_FOV) * Math.PI) / 360)
+      : camera.position.distanceTo(orbit.target);
+    before.x = orbit.target.x;
+    before.z = orbit.target.z;
+    before.zoom = distance / (above ? ABOVE : PLAN_FROM.length());
+    if (!above) lastPlanDir.current.subVectors(camera.position, orbit.target).normalize();
   });
 
+  // The game needs the camera with perspective, it comes in a moment
+  if (cameraMode === 'walkthrough' && !(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return null;
   if (cameraMode === 'walkthrough') {
     return (
       <>
@@ -2836,6 +2879,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
     drivetrain: 'RWD',
   });
 
+  // These effects read depth as seen in perspective
+  const flat = useOrtho() && cameraMode !== 'walkthrough';
   return (
     <Canvas
       shadows
@@ -2866,9 +2911,9 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />
       {/* Time of day + weather: sky, clouds, fog, ambient probe and sky reflections */}
       <EnvironmentLights rayTracing={rayTracing} cameraMode={cameraMode} />
-      <RayTracingEffects enabled={rayTracing} cameraMode={cameraMode} insideCarId={drivingCarId ?? ride?.carId ?? null} carGroupRefs={carGroupRefs} />
+      <RayTracingEffects enabled={rayTracing && !flat} cameraMode={cameraMode} insideCarId={drivingCarId ?? ride?.carId ?? null} carGroupRefs={carGroupRefs} />
       {/* Plain 3D mode: the same bloom and vignette without the traced passes (2D stays flat) */}
-      <ScenePostFx enabled={!rayTracing && cameraMode !== '2d'} />
+      <ScenePostFx enabled={!rayTracing && !flat && cameraMode !== '2d'} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
       {/* A warm point light that walks (and drives) with the player */}

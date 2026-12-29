@@ -161,7 +161,7 @@ export const LiftControlBox: React.FC<LiftControlBoxProps> = React.memo(
         cap.position.z += (target - cap.position.z) * Math.min(1, delta * 22);
       }
 
-      if (COARSE_POINTER) {
+      if (COARSE_POINTER && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
         const persp = camera as THREE.PerspectiveCamera;
         const pxPerM = size.height / (2 * Math.tan((persp.fov * Math.PI) / 360) * Math.max(0.3, dist));
         const s = Math.min(TOUCH_MAX_SCALE, Math.max(1, TOUCH_TARGET_PX / (HIT_H * pxPerM)));

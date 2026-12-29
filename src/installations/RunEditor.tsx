@@ -26,7 +26,9 @@ export const Dot: React.FC<{ at: RunPoint; y: number; px: number; color: string 
   useFrame(({ camera, size }) => {
     const mesh = ref.current;
     if (!mesh) return;
-    const view = 2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * camera.position.distanceTo(mesh.position);
+    const view = camera instanceof THREE.OrthographicCamera
+      ? (camera.top - camera.bottom) / camera.zoom
+      : 2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * camera.position.distanceTo(mesh.position);
     mesh.scale.setScalar((view / size.height) * px);
   });
   return (

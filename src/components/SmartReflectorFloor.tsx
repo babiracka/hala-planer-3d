@@ -90,6 +90,7 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
       target: new THREE.Vector3(),
       q: new THREE.Vector4(),
       lastCamElements: new Float32Array(16),
+      lastZoom: 0,
       hasRenderedOnce: false,
       frameCounter: 0,
     };
@@ -114,6 +115,7 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
   useFrame(() => {
     const parent = meshRef.current;
     if (!parent) return;
+    const flat = !(camera as THREE.PerspectiveCamera).isPerspectiveCamera;
 
     // Skip reflection rendering completely if camera is far out in the exterior yard
     const cx = camera.position.x;
@@ -131,7 +133,9 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     const shadowVersion = getShadowMapVersion();
     const shadowStale = shadowVersion !== reflectedShadowVersionRef.current && !gl.shadowMap.needsUpdate;
     const camEl = camera.matrixWorld.elements;
-    let camMoved = !state.hasRenderedOnce;
+    // Without perspective a zoom changes only the projection
+    const zoomed = camera.projectionMatrix.elements[5];
+    let camMoved = !state.hasRenderedOnce || (flat && zoomed !== state.lastZoom);
     if (!camMoved) {
       for (let i = 0; i < 16; i++) {
         if (Math.abs(camEl[i] - state.lastCamElements[i]) > 1e-4) {
@@ -149,6 +153,7 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     state.frameCounter += 1;
     if (!floorEveryFrame && state.hasRenderedOnce && !dirty && (state.frameCounter & 1) === 1) return;
 
+    state.lastZoom = zoomed;
     for (let i = 0; i < 16; i++) {
       state.lastCamElements[i] = camEl[i];
     }
@@ -209,13 +214,13 @@ export const SmartReflectorFloor: React.FC<SmartReflectorFloorProps> = ({
     const pm = virtualCamera.projectionMatrix;
     q.x = (Math.sign(clipPlane.x) + pm.elements[8]) / pm.elements[0];
     q.y = (Math.sign(clipPlane.y) + pm.elements[9]) / pm.elements[5];
-    q.z = -1.0;
-    q.w = (1.0 + pm.elements[10]) / pm.elements[14];
+    q.z = flat ? (1.0 - pm.elements[14]) / pm.elements[10] : -1.0;
+    q.w = flat ? 1.0 : (1.0 + pm.elements[10]) / pm.elements[14];
     clipPlane.multiplyScalar(2.0 / clipPlane.dot(q));
     pm.elements[2] = clipPlane.x;
     pm.elements[6] = clipPlane.y;
-    pm.elements[10] = clipPlane.z + 1.0;
-    pm.elements[14] = clipPlane.w;
+    pm.elements[10] = clipPlane.z + (flat ? 0 : 1.0);
+    pm.elements[14] = clipPlane.w - (flat ? 1.0 : 0);
 
     // Cache lookup of ExteriorYard so we skip rendering 6 neighbor buildings + 28 trees in the indoor mirror
     if (!exteriorYardRef.current) {

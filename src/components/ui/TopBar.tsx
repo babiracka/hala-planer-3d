@@ -5,6 +5,7 @@ import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
 import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
 import { toggleConflicts, useConflictsShown } from '../../planner/conflicts';
+import { toggleOrtho, useOrtho } from '../../planner/ortho';
 import { LayerChips } from '../../planner/LayerChips';
 import { SwitchRow } from './SwitchRow';
 
@@ -66,6 +67,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
     onCameraModeChange(mode);
   };
   const showConflicts = useConflictsShown();
+  const ortho = useOrtho();
   const [viewOpen, setViewOpen] = useState(false);
 
   return (
@@ -122,6 +124,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               <div className="view-menu-back" onClick={() => setViewOpen(false)} />
               <div className="view-menu-list">
                 <SwitchRow label="Siatka co 1 m" on={showGrid} onToggle={onToggleGrid} />
+                {planning && <SwitchRow label="Bez perspektywy (O)" on={ortho} onToggle={toggleOrtho} />}
                 <SwitchRow label="Etykiety" on={showLabels} onToggle={onToggleLabels} />
                 {planning && <SwitchRow label="Wymiary obiektów" on={showDimensions} onToggle={onToggleDimensions} />}
                 {planning && <SwitchRow label="Kolizje i przejścia" on={showConflicts} onToggle={toggleConflicts} />}

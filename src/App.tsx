@@ -4,6 +4,7 @@ import { CatalogBar } from './planner/CatalogBar';
 import { GroupBar } from './planner/GroupBar';
 import { wayOf, type Side } from './planner/align';
 import { isHidden, revealLayerOf, useHiddenLayers } from './planner/layers';
+import { toggleOrtho } from './planner/ortho';
 import { saveSet } from './planner/sets';
 import { groupSpot } from './planner/spot';
 import { editGroup, getGroup, movedBy, onGroupEdit, setGroup, turnedBy, useGroup } from './planner/group';
@@ -724,6 +725,8 @@ export function App() {
         toggleLock();
       } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
         setTransformMode('translate');
+      } else if (e.key === 'o' || e.key === 'O') {
+        toggleOrtho();
       } else if (e.key === 'c' || e.key === 'C') {
         planViewKeyRef.current?.();
       } else if (e.key === 'r' || e.key === 'R') {
