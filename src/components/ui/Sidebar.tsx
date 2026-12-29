@@ -41,6 +41,7 @@ import { tunedCarHeight } from '../../utils/carTuning';
 import { FittingInspector, InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
 import { CATALOG_GROUPS } from '../../planner/catalog';
 import { ObjectList } from '../../planner/ObjectList';
+import { ListOrCosts } from '../../planner/CostPanel';
 import { useIsMobile } from '../../utils/mobileControls';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
@@ -751,15 +752,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
             {/* === TAB 3: PLACED OBJECTS LIST === */}
             {tab === 'list' && (
-              <ObjectList
-                objects={objects}
-                selectedId={selectedId}
-                onSelect={(id, more) => {
-                  onSelect(id, more);
-                  if (!more) setTab('inspector');
-                }}
-                onDelete={onDeleteObject}
-              />
+              <ListOrCosts objects={objects}>
+                <ObjectList
+                  objects={objects}
+                  selectedId={selectedId}
+                  onSelect={(id, more) => {
+                    onSelect(id, more);
+                    if (!more) setTab('inspector');
+                  }}
+                  onDelete={onDeleteObject}
+                />
+              </ListOrCosts>
             )}
 
             {/* === TAB 4: SAVE / LOAD JSON & LOCALSTORAGE === */}
