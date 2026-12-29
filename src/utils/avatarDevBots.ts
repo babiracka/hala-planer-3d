@@ -20,7 +20,7 @@ import {
 } from './playerPresence';
 
 const BOT_PATHS: Array<Array<[number, number]>> = [
-  // Up and down the central corridor (Z 5.75..8.75), with a detour into bay 3
+  // Up and down the central corridor, with a detour into bay 3
   [
     [2, 7.25],
     [21.3, 7.25],

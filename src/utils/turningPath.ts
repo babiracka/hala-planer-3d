@@ -6,7 +6,7 @@ import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isLevel, isOnSite } from '../city/bounds';
 import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
 import { boxContact, deeper, type CarContact } from './carContact';
-import { CATALOG, ObjectKind, SceneObject } from '../types';
+import { CATALOG, HALL, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_PLACE, HALINA_WALL_BOXES_CLOSED, halinaToWorld, isNearHalina } from './halina';
 import { isInPoznan, POZNAN_BOXES } from './poznanTrack';
@@ -152,8 +152,8 @@ const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
     w.name === 'Ściana lewa'
       ? [
-          { xMin: -0.3, xMax: 0, zMin: -0.3, zMax: 5.75, name: 'Ściana lewa (góra)' },
-          { xMin: -0.3, xMax: 0, zMin: 8.75, zMax: 14.8, name: 'Ściana lewa (dół)' },
+          { xMin: -0.3, xMax: 0, zMin: -0.3, zMax: HALL.GATE_Z_MIN, name: 'Ściana lewa (góra)' },
+          { xMin: -0.3, xMax: 0, zMin: HALL.GATE_Z_MAX, zMax: HALL.WIDTH + 0.3, name: 'Ściana lewa (dół)' },
         ]
       : [w]
   ),
@@ -553,7 +553,7 @@ export function findCarContact(
 
 /**
  * Real-time SAT collision check while driving a car inside the hall OR outside on the Smardzów yard.
- * Allows passing through the 3.0 m entry gate (X <= 0, Z: 5.75..8.75) when `gateOpen` is true.
+ * Allows passing through the 3.0 m entry gate (X <= 0) when `gateOpen` is true.
  * Uses live multiplayer poses from `remoteCars` when other players are driving those cars.
  */
 export function checkCarDrivingCollision(

@@ -5,7 +5,7 @@ import { KART_SITES } from '../utils/kartTracks';
 import { CATALOG, HALL, SceneObject } from '../types';
 
 /**
- * Generates editable bay rubber floor mats + rear-wall furniture row for every bay (5.40 m wide):
+ * Generates editable bay rubber floor mats + rear-wall furniture row for every bay (5.5 m wide):
  *   Wykładzina gumowa (5.34 × 5.68 m)
  *   Regał na części (Najemca A, 1.60 m) – Wspólny stół warsztatowy (2.00 m) – Regał na części (Najemca B, 1.60 m)
  */
@@ -70,7 +70,7 @@ export function createInitialLayout(): SceneObject[] {
   const trabantLen = CATALOG.trabant.length;
   const miniLen = CATALOG.mini_cooper_2000.length;
 
-  // Rear furniture (workbench 0.80 m deep) sits against Z = 0 (top bays) and Z = 14.5 (bottom bays).
+  // Rear furniture (workbench 0.80 m deep) sits against Z = 0 (top bays) and Z = 14.7 (bottom bays).
   const topCarZ = (len: number) => {
     const gap = len > 4.35 ? 0.22 : 0.28;
     return Math.round((0.82 + gap + len / 2) * 100) / 100;
@@ -91,13 +91,13 @@ export function createInitialLayout(): SceneObject[] {
       rotationY: 0,
       color: '#111318',
     },
-    // === STREFA PRZY BRAMIE (lewa strona od wejścia: X 0–6.6, Z 0–5.75) ===
+    // === STREFA PRZY BRAMIE (lewa strona od wejścia) ===
     // Podgrzebacz (w poprzek przy korytarzu): Nissan Cube (stanowisko do doraźnej pracy)
     {
       id: 'car-podgrzebacz-cube',
       kind: 'nissan_cube',
       label: 'Podgrzebacz – Nissan Cube',
-      x: 2.85,
+      x: 2.66,
       z: 4.65,
       rotationY: Math.PI / 2,
       color: '#f1f4f8',
@@ -116,7 +116,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-rack-tv',
       kind: 'tire_rack_tv',
       label: 'Regał ze ścianką TV',
-      x: 4.65,
+      x: 3.6,
       z: 1.05,
       rotationY: -Math.PI / 2,
     },
@@ -125,7 +125,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-rack-opony',
       kind: 'tire_rack',
       label: 'Regał na opony',
-      x: 6.28,
+      x: 5.2,
       z: 1.05,
       rotationY: -Math.PI / 2,
     },
@@ -134,7 +134,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-bench-podgrzebacz',
       kind: 'workbench',
       label: 'Stół warsztatowy',
-      x: 6.18,
+      x: 5.1,
       z: 3.25,
       rotationY: -Math.PI / 2,
     },
@@ -142,43 +142,43 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-cabinet-podgrzebacz',
       kind: 'tool_cabinet',
       label: 'Szafka narzędziowa',
-      x: 6.3,
+      x: 5.22,
       z: 4.75,
       rotationY: -Math.PI / 2,
     },
 
-    // === BIURO (18 m², X: 0–4.5, Z: 10.65–14.5) — 3 edytowalne biurka ===
+    // === BIURO (18 m²) — 3 edytowalne biurka ===
     {
       id: 'office-desk-1',
       kind: 'office_desk',
       label: 'Biurko #1',
-      x: 1.45,
-      z: 11.1,
+      x: 1.4,
+      z: 10.0,
       rotationY: 0,
     },
     {
       id: 'office-desk-2',
       kind: 'office_desk',
       label: 'Biurko #2',
-      x: 1.15,
-      z: 14.05,
+      x: 0.85,
+      z: 14.25,
       rotationY: Math.PI,
     },
     {
       id: 'office-desk-3',
       kind: 'office_desk',
       label: 'Biurko #3',
-      x: 3.25,
-      z: 14.05,
+      x: 2.55,
+      z: 14.25,
       rotationY: Math.PI,
     },
 
-    // === CIĄG SZAFEK BHP W PRZEJŚCIU DO WC (przy ściance działowej 1, X: 6.08–6.58, Z: 8.95–12.20) ===
+    // === CIĄG SZAFEK BHP W PRZEJŚCIU DO WC (przy ściance działowej 1) ===
     {
       id: 'eq-bhp-lockers-1',
       kind: 'bhp_lockers',
       label: 'Szafki BHP #1',
-      x: 6.33,
+      x: 5.25,
       z: 9.75,
       rotationY: -Math.PI / 2,
     },
@@ -186,7 +186,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-bhp-lockers-2',
       kind: 'bhp_lockers',
       label: 'Szafki BHP #2',
-      x: 6.33,
+      x: 5.25,
       z: 11.4,
       rotationY: -Math.PI / 2,
     },
@@ -194,12 +194,12 @@ export function createInitialLayout(): SceneObject[] {
     // === WYKŁADZINY GUMOWE + REGAŁ A – WSPÓLNY STÓŁ – REGAŁ B W KAŻDYM Z 6 BOKSÓW ===
     ...createBayRearFurniture(),
 
-    // === BOKS 1 (góra / lewa strona od bramy, X: 7.0–12.4, Z: 0–5.75) — Maks + Dominik ===
+    // === BOKS 1 (góra / lewa strona od bramy) — Maks + Dominik ===
     {
       id: 'car-maks',
       kind: 'mini_cooper_2000',
       label: 'Maks',
-      x: 8.45,
+      x: 7.42,
       z: topCarZ(miniLen),
       rotationY: 0,
       color: '#16181d',
@@ -208,19 +208,19 @@ export function createInitialLayout(): SceneObject[] {
       id: 'car-dominik',
       kind: 'bmw_e46_compact',
       label: 'Dominik',
-      x: 10.95,
+      x: 9.92,
       z: topCarZ(e46CompactLen),
       rotationY: 0,
       color: '#1e5296',
     },
 
-    // === BOKS 2 (góra / środek, X: 12.8–18.2, Z: 0–5.75) — STREFY WARSZTATOWE + PODNOŚNIK + FREZARKA ===
+    // === BOKS 2 (góra / środek) — STREFY WARSZTATOWE + PODNOŚNIK + FREZARKA ===
     {
       id: 'lift-1',
       kind: 'ravaglioli_kps32',
       liftHeight: 0,
       label: 'Ravaglioli KPS32',
-      x: 15.5,
+      x: 14.58,
       z: 3.3,
       rotationY: 0,
       color: '#1d5fa7',
@@ -229,15 +229,15 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-milling-1',
       kind: 'milling_machine',
       label: 'Frezarka CNC (2×1×2 m)',
-      x: 1.0,
-      z: 10.0,
-      rotationY: Math.PI,
+      x: 12.35,
+      z: 4.7,
+      rotationY: Math.PI / 2,
     },
     {
       id: 'eq-cabinet-ws',
       kind: 'tool_cabinet',
       label: 'Szafka narzędziowa',
-      x: 17.85,
+      x: 16.98,
       z: 2.25,
       rotationY: -Math.PI / 2,
     },
@@ -245,17 +245,17 @@ export function createInitialLayout(): SceneObject[] {
       id: 'eq-compressor-ws',
       kind: 'compressor',
       label: 'Kompresor',
-      x: 13.45,
+      x: 12.53,
       z: 1.35,
       rotationY: 0,
     },
 
-    // === BOKS 3 (góra / koniec hali, X: 18.6–24.0, Z: 0–5.75) — Karol + Borys ===
+    // === BOKS 3 (góra / koniec hali) — Karol + Borys ===
     {
       id: 'car-karol',
       kind: 'subaru_forester_mk2',
       label: 'Karol',
-      x: 20.05,
+      x: 19.23,
       z: topCarZ(foresterLen),
       rotationY: 0,
       color: '#c2cad2',
@@ -264,18 +264,18 @@ export function createInitialLayout(): SceneObject[] {
       id: 'car-borys',
       kind: 'mazda_mx5_nb',
       label: 'Borys',
-      x: 22.55,
+      x: 21.73,
       z: topCarZ(mx5Len),
       rotationY: 0,
       color: '#c4ccd4',
     },
 
-    // === BOKS 4 (dół / prawa strona od bramy, X: 7.0–12.4, Z: 8.75–14.5) — Grzesiek 1 + Grzesiek 2 ===
+    // === BOKS 4 (dół / prawa strona od bramy) — Grzesiek 1 + Grzesiek 2 ===
     {
       id: 'car-grzesiek-1',
       kind: 'bmw_e46_compact',
       label: 'Grzesiek 1',
-      x: 8.45,
+      x: 7.42,
       z: bottomCarZ(e46CompactLen),
       rotationY: Math.PI,
       color: '#3a2b7c',
@@ -284,18 +284,18 @@ export function createInitialLayout(): SceneObject[] {
       id: 'car-grzesiek-2',
       kind: 'mazda_mx5_nb',
       label: 'Grzesiek 2',
-      x: 10.95,
+      x: 9.92,
       z: bottomCarZ(mx5Len),
       rotationY: Math.PI,
       color: '#2b7047',
     },
 
-    // === BOKS 5 (dół / środek, X: 12.8–18.2, Z: 8.75–14.5) — Maciek + Julek ===
+    // === BOKS 5 (dół / środek) — Maciek + Julek ===
     {
       id: 'car-maciek',
       kind: 'mazda_mx5_nb',
       label: 'Maciek',
-      x: 14.25,
+      x: 13.33,
       z: bottomCarZ(mx5Len),
       rotationY: Math.PI,
       color: '#181a1f',
@@ -304,18 +304,18 @@ export function createInitialLayout(): SceneObject[] {
       id: 'car-julek',
       kind: 'trabant',
       label: 'Julek',
-      x: 16.75,
+      x: 15.83,
       z: bottomCarZ(trabantLen),
       rotationY: Math.PI,
       color: '#8cd17d',
     },
 
-    // === BOKS 6 (dół / koniec hali, X: 18.6–24.0, Z: 8.75–14.5) — Krzysiek + Wąski ===
+    // === BOKS 6 (dół / koniec hali) — Krzysiek + Wąski ===
     {
       id: 'car-krzysiek',
       kind: 'bmw_e46_compact',
       label: 'Krzysiek',
-      x: 20.05,
+      x: 19.23,
       z: bottomCarZ(e46CompactLen),
       rotationY: Math.PI,
       color: '#1e5296',
@@ -324,13 +324,13 @@ export function createInitialLayout(): SceneObject[] {
       id: 'car-waski',
       kind: 'subaru_forester_mk2',
       label: 'Wąski',
-      x: 22.55,
+      x: 21.73,
       z: bottomCarZ(foresterLen),
       rotationY: Math.PI,
       color: '#bac3cc',
     },
 
-    // === PLAC PRZED HALĄ (beton, obok rampy, z dala od pasa przed bramą Z 5,75–8,75) ===
+    // === PLAC PRZED HALĄ (beton, obok rampy, z dala od pasa przed bramą Z 5,9–8,9) ===
     // Druga fura Wąskiego: srebrna Miata, gwint tylko w dół (LOWER_ONLY_CAR_IDS w utils/carTuning)
     {
       id: 'car-waski-miata',
@@ -403,7 +403,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'corner_led_lamp-2',
       kind: 'corner_led_lamp',
       label: 'Lampa LED #2',
-      x: 13.7,
+      x: 12.78,
       z: 3.39,
       rotationY: (3 * Math.PI) / 2,
       color: '#ff6b35',
@@ -412,7 +412,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'corner_led_lamp-3',
       kind: 'corner_led_lamp',
       label: 'Lampa LED #3',
-      x: 17.29,
+      x: 16.37,
       z: 3.22,
       rotationY: Math.PI / 2,
       color: '#ff2e97',

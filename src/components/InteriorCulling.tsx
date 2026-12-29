@@ -38,8 +38,8 @@ function seenFromOutside(cx: number, cz: number, x0: number, x1: number, z0: num
       // The part of the box in front of this partition is reachable without crossing it
       if (x0 < p.xMin && hitsBox(cx, cz, lo, hi, x0, Math.min(x1, p.xMin), z0, z1)) return true;
       const px = p.xMin - cx;
-      lo = Math.max(lo, (HALL.CORRIDOR_Z_MIN - MARGIN - cz) / px);
-      hi = Math.min(hi, (HALL.CORRIDOR_Z_MAX + MARGIN - cz) / px);
+      lo = Math.max(lo, (p.gapMin - MARGIN - cz) / px);
+      hi = Math.min(hi, (p.gapMax + MARGIN - cz) / px);
       if (lo >= hi) break;
     }
     if (lo < hi && hitsBox(cx, cz, lo, hi, x0, x1, z0, z1)) return true;
@@ -80,8 +80,8 @@ function seenFromInside(cx: number, cz: number, x0: number, x1: number, z0: numb
     if (wall >= far) break;
     // The part of the box in front of this partition
     if (near < wall && hitsRange(cz, lo, hi, near, wall, z0, z1, margin)) return true;
-    lo = Math.max(lo, (HALL.CORRIDOR_Z_MIN - margin - cz) / wall);
-    hi = Math.min(hi, (HALL.CORRIDOR_Z_MAX + margin - cz) / wall);
+    lo = Math.max(lo, (p.gapMin - margin - cz) / wall);
+    hi = Math.min(hi, (p.gapMax + margin - cz) / wall);
     if (lo >= hi) return false;
   }
   return hitsRange(cz, lo, hi, near, far, z0, z1, margin);

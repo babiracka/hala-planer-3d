@@ -18,6 +18,7 @@ import { tankLitres } from '../fuel/tanks';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { moveHalinaToItsAddress } from './halina';
+import { moveToMeasuredHall } from './hallResize';
 import { moveKartsToTheirTrack } from './kartLine';
 import { keepKartsBelow } from './kartTracks';
 import { TRAILERS } from './trailerTypes';
@@ -146,12 +147,15 @@ export function sanitizeObjects(raw: unknown): SceneObject[] {
  * Parses a saved layout payload ({ objects, liftHeight }). Returns null when nothing usable is inside.
  * `liftHeight` is from the time all lifts moved together: it applies to every lift without its own
  * height. We write 0 there and keep the heights in the lifts.
+ * `fromRoom`: the caller moves an old layout to the measured hall in an edit, once for everybody. Done here it would
+ * repeat with every message, also for what has been moved since.
  */
-export function sanitizeLayoutPayload(raw: unknown): { objects: SceneObject[] } | null {
+export function sanitizeLayoutPayload(raw: unknown, fromRoom = false): { objects: SceneObject[] } | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (!Array.isArray(p.objects)) return null;
-  const objects = keepKartsBelow(moveKartsToTheirTrack(moveHalinaToItsAddress(sanitizeObjects(p.objects))));
+  const placed = keepKartsBelow(moveKartsToTheirTrack(moveHalinaToItsAddress(sanitizeObjects(p.objects))));
+  const objects = fromRoom ? placed : moveToMeasuredHall(placed);
   // An explicitly empty hall is valid (everything deleted); a non-empty list with nothing usable is not.
   if (objects.length === 0 && p.objects.length > 0) return null;
   const shared = clamp(finiteOr(p.liftHeight, 0), 0, LIFT_SPECS.MAX_LIFT_HEIGHT);

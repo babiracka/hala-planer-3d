@@ -178,6 +178,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
   const floorMeshRef = useRef<THREE.Mesh>(null);
   const extT = 0.25;
   const H = HALL.HEIGHT;
+  const gateZ = (HALL.GATE_Z_MIN + HALL.GATE_Z_MAX) / 2;
 
   const wallTexLong = useMemo(() => createRibbedWallTextures(20, 1), []);
   const wallTexShort = useMemo(() => createRibbedWallTextures(6, 1), []);
@@ -281,29 +282,29 @@ export const Hall: React.FC<HallProps> = React.memo(({
     addWindow(-extT / 2, 1.8, 12.3, 1.8, 1.4);
 
     // Entry gate frame & yellow safety bollards
-    details.addBox(0.12, 3.0, 0.08, 0.02, 1.5, 5.79, '#3c434c');
-    details.addBox(0.12, 3.0, 0.08, 0.02, 1.5, 8.71, '#3c434c');
-    details.addBox(0.12, 0.08, 3.0, 0.02, 2.98, 7.25, '#3c434c');
-    details.addCylinder(0.055, 0.055, 0.9, 10, 0.1, 0.45, 5.65, '#eab308');
-    details.addCylinder(0.055, 0.055, 0.9, 10, 0.1, 0.45, 8.85, '#eab308');
+    details.addBox(0.12, 3.0, 0.08, 0.02, 1.5, HALL.GATE_Z_MIN + 0.04, '#3c434c');
+    details.addBox(0.12, 3.0, 0.08, 0.02, 1.5, HALL.GATE_Z_MAX - 0.04, '#3c434c');
+    details.addBox(0.12, 0.08, 3.0, 0.02, 2.98, gateZ, '#3c434c');
+    details.addCylinder(0.055, 0.055, 0.9, 10, 0.1, 0.45, HALL.GATE_Z_MIN - 0.1, '#eab308');
+    details.addCylinder(0.055, 0.055, 0.9, 10, 0.1, 0.45, HALL.GATE_Z_MAX + 0.1, '#eab308');
 
     // Partition lintel trims, steel floor-track plinths, and corridor corner guards
     for (const p of HALL.PARTITIONS) {
       const cx = (p.xMin + p.xMax) / 2;
       const t = p.xMax - p.xMin;
-      details.addBox(t + 0.01, 0.03, 3.0, cx, HALL.LINTEL_Y_MIN + 0.015, 7.25, '#dce2ea');
-      details.addBox(t + 0.018, 0.09, HALL.CORRIDOR_Z_MIN + 0.01, cx, 0.045, HALL.CORRIDOR_Z_MIN / 2, '#334155');
+      details.addBox(t + 0.01, 0.03, p.gapMax - p.gapMin, cx, HALL.LINTEL_Y_MIN + 0.015, (p.gapMin + p.gapMax) / 2, '#dce2ea');
+      details.addBox(t + 0.018, 0.09, p.gapMin + 0.01, cx, 0.045, p.gapMin / 2, '#334155');
       details.addBox(
         t + 0.018,
         0.09,
-        HALL.WIDTH - HALL.CORRIDOR_Z_MAX + 0.01,
+        HALL.WIDTH - p.gapMax + 0.01,
         cx,
         0.045,
-        HALL.CORRIDOR_Z_MAX + (HALL.WIDTH - HALL.CORRIDOR_Z_MAX) / 2,
+        (p.gapMax + HALL.WIDTH) / 2,
         '#334155'
       );
-      details.addBox(t + 0.022, HALL.LINTEL_Y_MIN, 0.032, cx, HALL.LINTEL_Y_MIN / 2, HALL.CORRIDOR_Z_MIN, '#475569');
-      details.addBox(t + 0.022, HALL.LINTEL_Y_MIN, 0.032, cx, HALL.LINTEL_Y_MIN / 2, HALL.CORRIDOR_Z_MAX, '#475569');
+      details.addBox(t + 0.022, HALL.LINTEL_Y_MIN, 0.032, cx, HALL.LINTEL_Y_MIN / 2, p.gapMin, '#475569');
+      details.addBox(t + 0.022, HALL.LINTEL_Y_MIN, 0.032, cx, HALL.LINTEL_Y_MIN / 2, p.gapMax, '#475569');
     }
 
     // Perimeter floor-track plinths
@@ -312,20 +313,24 @@ export const Hall: React.FC<HallProps> = React.memo(({
     details.addBox(0.02, 0.09, HALL.WIDTH, HALL.LENGTH - 0.008, 0.045, HALL.WIDTH / 2, '#334155');
 
     // Biuro door frame + ajar door
-    details.addBox(0.06, 2.1, 0.18, 3.13, 1.05, 10.575, '#d4dbe3');
-    details.addBox(0.06, 2.1, 0.18, 3.97, 1.05, 10.575, '#d4dbe3');
+    const officeDoor = HALL.OFFICE_DOOR;
+    const wcDoor = HALL.WC_DOOR;
+    const officeZ = HALL.OFFICE_Z_MIN + HALL.OFFICE_WALL / 2;
+    const wcZ = HALL.WC_Z_MIN + HALL.OFFICE_WALL / 2;
+    details.addBox(0.06, 2.1, 0.18, officeDoor.xMin + 0.03, 1.05, officeZ, '#d4dbe3');
+    details.addBox(0.06, 2.1, 0.18, officeDoor.xMax - 0.03, 1.05, officeZ, '#d4dbe3');
     const bAng = 0.72;
     const bCos = Math.cos(bAng);
     const bSin = Math.sin(bAng);
-    details.addBox(0.82, 2.06, 0.045, 3.94 - 0.41 * bCos, 1.03, 10.62 + 0.41 * bSin, '#ffffff', 0, bAng, 0);
+    details.addBox(0.82, 2.06, 0.045, officeDoor.xMax - 0.06 - 0.41 * bCos, 1.03, officeZ + 0.045 + 0.41 * bSin, '#ffffff', 0, bAng, 0);
 
     // WC door frame + ajar door + fixtures
-    details.addBox(0.06, 2.1, 0.18, 5.28, 1.05, 12.575, '#d4dbe3');
-    details.addBox(0.06, 2.1, 0.18, 6.12, 1.05, 12.575, '#d4dbe3');
-    details.addBox(0.78, 2.06, 0.045, 6.09 - 0.39 * bCos, 1.03, 12.62 + 0.39 * bSin, '#ffffff', 0, bAng, 0);
-    details.addCylinder(0.18, 0.15, 0.42, 12, 5.6, 0.22, 14.05, '#f8fafc');
-    details.addBox(0.38, 0.42, 0.18, 5.6, 0.56, 14.26, '#f8fafc');
-    details.addBox(0.38, 0.14, 0.48, 4.88, 0.82, 13.8, '#f8fafc');
+    details.addBox(0.06, 2.1, 0.18, wcDoor.xMin + 0.03, 1.05, wcZ, '#d4dbe3');
+    details.addBox(0.06, 2.1, 0.18, wcDoor.xMax - 0.03, 1.05, wcZ, '#d4dbe3');
+    details.addBox(0.78, 2.06, 0.045, wcDoor.xMax - 0.06 - 0.39 * bCos, 1.03, wcZ + 0.045 + 0.39 * bSin, '#ffffff', 0, bAng, 0);
+    details.addCylinder(0.18, 0.15, 0.42, 12, 4.65, 0.22, 14.25, '#f8fafc');
+    details.addBox(0.38, 0.42, 0.18, 4.65, 0.56, 14.46, '#f8fafc');
+    details.addBox(0.38, 0.14, 0.48, 3.95, 0.82, 14.0, '#f8fafc');
 
     // 2 Fire extinguishers
     const addExtinguisher = (x: number, y: number, z: number, dirX: 1 | -1) => {
@@ -338,20 +343,20 @@ export const Hall: React.FC<HallProps> = React.memo(({
       details.addCylinder(0.012, 0.012, 0.36, 6, x + dirX * 0.02, y + 0.08, z + dirX * 0.07, '#111827');
     };
     addExtinguisher(0.095, 1.05, 5.42, 1);
-    addExtinguisher(12.31, 1.05, 5.45, -1);
+    addExtinguisher(HALL.PARTITIONS[1].xMin - 0.09, 1.05, 5.45, -1);
 
     // 400V electrical distribution cabinet + sockets right of gate
-    details.addBox(0.18, 0.68, 0.48, 0.09, 1.48, 9.35, '#cbd5e1');
-    details.addBox(0.025, 0.07, 0.07, 0.188, 1.42, 9.23, '#dc2626');
-    details.addBox(0.015, 0.08, 0.08, 0.184, 1.62, 9.35, '#facc15');
-    details.addCylinder(0.036, 0.036, 0.08, 10, 0.13, 1.04, 9.45, '#dc2626', 0, 0, Math.PI / 2);
-    details.addCylinder(0.032, 0.032, 0.08, 10, 0.13, 1.04, 9.27, '#2563eb', 0, 0, Math.PI / 2);
+    details.addBox(0.18, 0.68, 0.48, 0.09, 1.48, 9.16, '#cbd5e1');
+    details.addBox(0.025, 0.07, 0.07, 0.188, 1.42, 9.04, '#dc2626');
+    details.addBox(0.015, 0.08, 0.08, 0.184, 1.62, 9.16, '#facc15');
+    details.addCylinder(0.036, 0.036, 0.08, 10, 0.13, 1.04, 9.26, '#dc2626', 0, 0, Math.PI / 2);
+    details.addCylinder(0.032, 0.032, 0.08, 10, 0.13, 1.04, 9.08, '#2563eb', 0, 0, Math.PI / 2);
 
     // Overhead cable tray + compressed-air line + 12 ceiling suspension brackets (only shown when ceiling lights visible)
     const overhead = new MergedGeometryBuilder();
     overhead.addBox(HALL.LENGTH - 0.3, 0.036, 0.14, HALL.LENGTH / 2, H - 0.045, 6.08, '#94a3b8');
     overhead.addCylinder(0.022, 0.022, HALL.LENGTH - 0.3, 8, HALL.LENGTH / 2, H - 0.048, 8.42, '#2563eb', 0, 0, Math.PI / 2);
-    for (const bx of [3.5, 7.5, 11.5, 15.5, 19.5, 22.8]) {
+    for (const bx of [2.8, 6.8, 10.6, 14.6, 18.6, 22.4]) {
       overhead.addBox(0.024, 0.048, 0.16, bx, H - 0.024, 6.08, '#64748b');
       overhead.addBox(0.024, 0.052, 0.05, bx, H - 0.026, 8.42, '#64748b');
     }
@@ -376,15 +381,16 @@ export const Hall: React.FC<HallProps> = React.memo(({
       gateTrimLeftGeom: buildGateTrim(1),
       gateTrimRightGeom: buildGateTrim(-1),
     };
-  }, [extT, H]);
+  }, [extT, H, gateZ]);
 
   // ~25 wall segments collapse into one mesh per material + shadow flag (UVs kept, so textures match 1:1)
   const wallGeoms = useMemo(() => {
     const builder = () => new MergedGeometryBuilder({ vertexColors: false, keepUv: true });
     const long = builder();
-    long.addBox(HALL.LENGTH + extT * 2, H, extT, HALL.LENGTH / 2, H / 2, -extT / 2);
-    long.addBox(HALL.LENGTH + extT * 2, H, extT, HALL.LENGTH / 2, H / 2, HALL.WIDTH + extT / 2);
-    long.addBox(extT, H, HALL.WIDTH, HALL.LENGTH + extT / 2, H / 2, HALL.WIDTH / 2);
+    long.addBox(HALL.SHELL_LENGTH + extT * 2, H, extT, HALL.SHELL_LENGTH / 2, H / 2, -extT / 2);
+    long.addBox(HALL.SHELL_LENGTH + extT * 2, H, extT, HALL.SHELL_LENGTH / 2, H / 2, HALL.WIDTH + extT / 2);
+    const backT = HALL.SHELL_LENGTH + extT - HALL.LENGTH;
+    long.addBox(backT, H, HALL.WIDTH, HALL.LENGTH + backT / 2, H / 2, HALL.WIDTH / 2);
 
     // Left wall (X = 0) around the gate and the two windows
     const shortCasting = builder();
@@ -392,33 +398,36 @@ export const Hall: React.FC<HallProps> = React.memo(({
     shortCasting.addBox(extT, H, 1.5, -extT / 2, H / 2, 0.75);
     shortFlat.addBox(extT, 1.1, 2.0, -extT / 2, 0.55, 2.5);
     shortFlat.addBox(extT, 1.2, 2.0, -extT / 2, 3.1, 2.5);
-    shortCasting.addBox(extT, H, 5.75 - 3.5, -extT / 2, H / 2, (3.5 + 5.75) / 2);
-    shortCasting.addBox(extT, 0.7, 3.0, -extT / 2, 3.35, 7.25);
-    shortCasting.addBox(extT, H, 11.4 - 8.75, -extT / 2, H / 2, (8.75 + 11.4) / 2);
+    shortCasting.addBox(extT, H, HALL.GATE_Z_MIN - 3.5, -extT / 2, H / 2, (3.5 + HALL.GATE_Z_MIN) / 2);
+    shortCasting.addBox(extT, 0.7, 3.0, -extT / 2, 3.35, gateZ);
+    shortCasting.addBox(extT, H, 11.4 - HALL.GATE_Z_MAX, -extT / 2, H / 2, (HALL.GATE_Z_MAX + 11.4) / 2);
     shortFlat.addBox(extT, 1.1, 1.8, -extT / 2, 0.55, 12.3);
     shortFlat.addBox(extT, 1.2, 1.8, -extT / 2, 3.1, 12.3);
-    shortCasting.addBox(extT, H, 14.5 - 13.2, -extT / 2, H / 2, (13.2 + 14.5) / 2);
+    shortCasting.addBox(extT, H, HALL.WIDTH - 13.2, -extT / 2, H / 2, (13.2 + HALL.WIDTH) / 2);
 
     // 3 partition walls + corridor lintels
     const interior = builder();
     const interiorFlat = builder();
     const lintelY = (HALL.LINTEL_Y_MIN + HALL.LINTEL_Y_MAX) / 2;
-    const backLen = HALL.WIDTH - HALL.CORRIDOR_Z_MAX;
     for (const p of HALL.PARTITIONS) {
       const cx = (p.xMin + p.xMax) / 2;
       const t = p.xMax - p.xMin;
-      interior.addBox(t, H, HALL.CORRIDOR_Z_MIN, cx, H / 2, HALL.CORRIDOR_Z_MIN / 2);
-      interior.addBox(t, H, backLen, cx, H / 2, HALL.CORRIDOR_Z_MAX + backLen / 2);
-      interior.addBox(t, HALL.LINTEL_Y_MAX - HALL.LINTEL_Y_MIN, 3.0, cx, lintelY, 7.25);
+      const backLen = HALL.WIDTH - p.gapMax;
+      interior.addBox(t, H, p.gapMin, cx, H / 2, p.gapMin / 2);
+      interior.addBox(t, H, backLen, cx, H / 2, p.gapMax + backLen / 2);
+      interior.addBox(t, HALL.LINTEL_Y_MAX - HALL.LINTEL_Y_MIN, p.gapMax - p.gapMin, cx, lintelY, (p.gapMin + p.gapMax) / 2);
     }
     // Biuro & WC walls
-    interior.addBox(3.1, H, 0.15, 1.55, H / 2, 10.575);
-    interiorFlat.addBox(0.9, 1.6, 0.15, 3.55, 2.9, 10.575);
-    interior.addBox(0.65, H, 0.15, 4.325, H / 2, 10.575);
-    interior.addBox(0.15, H, 4.0, 4.575, H / 2, 12.5);
-    interior.addBox(0.6, H, 0.15, 4.95, H / 2, 12.575);
-    interiorFlat.addBox(0.9, 1.6, 0.15, 5.7, 2.9, 12.575);
-    interior.addBox(0.45, H, 0.15, 6.375, H / 2, 12.575);
+    const w = HALL.OFFICE_WALL;
+    const wallWithDoor = (x0: number, x1: number, door: { xMin: number; xMax: number }, z: number): void => {
+      interior.addBox(door.xMin - x0, H, w, (x0 + door.xMin) / 2, H / 2, z + w / 2);
+      interiorFlat.addBox(door.xMax - door.xMin, H - 2.1, w, (door.xMin + door.xMax) / 2, (H + 2.1) / 2, z + w / 2);
+      interior.addBox(x1 - door.xMax, H, w, (door.xMax + x1) / 2, H / 2, z + w / 2);
+    };
+    wallWithDoor(0, HALL.OFFICE_X_MAX + w, HALL.OFFICE_DOOR, HALL.OFFICE_Z_MIN);
+    wallWithDoor(HALL.WC_X_MIN + w, HALL.WC_X_MAX, HALL.WC_DOOR, HALL.WC_Z_MIN);
+    const sideLen = HALL.WIDTH - HALL.OFFICE_Z_MIN - w;
+    interior.addBox(w, H, sideLen, HALL.OFFICE_X_MAX + w / 2, H / 2, HALL.WIDTH - sideLen / 2);
 
     return {
       long: long.build(),
@@ -427,7 +436,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
       interior: interior.build(),
       interiorFlat: interiorFlat.build(),
     };
-  }, [extT, H]);
+  }, [extT, H, gateZ]);
 
   // 32 banners collapse into one mesh per banner texture
   const bannerGeoms = useMemo(() => {
@@ -448,9 +457,9 @@ export const Hall: React.FC<HallProps> = React.memo(({
     });
     // Far-end & entry gate header banners
     add('326power', 2.86, 0.88, HALL.LENGTH - 0.02, 3.2, 7.25, -Math.PI / 2);
-    add('greddy', 2.86, 0.62, 0.024, 3.35, 7.25, Math.PI / 2);
+    add('greddy', 2.86, 0.62, 0.024, 3.35, gateZ, Math.PI / 2);
     return Array.from(byId, ([id, b]) => ({ id, geom: b.build() }));
-  }, []);
+  }, [gateZ]);
 
   // Build crisp 1 m measurement grid geometry (1 m minor + 5 m major)
   const { minorGridGeom, majorGridGeom } = useMemo(() => {
@@ -486,14 +495,14 @@ export const Hall: React.FC<HallProps> = React.memo(({
       list.push({ pos: [cx - 1.35, y, cz], rotY: Math.PI / 2 });
       list.push({ pos: [cx + 1.35, y, cz], rotY: Math.PI / 2 });
     }
-    for (const x of [3.3, 9.7, 15.5, 21.3]) {
+    for (const x of [2.8, 8.67, 14.58, 20.48]) {
       list.push({ pos: [x, y, 7.25], rotY: 0 });
     }
     list.push({ pos: [2.1, y, 2.85], rotY: Math.PI / 2 });
-    list.push({ pos: [4.8, y, 2.85], rotY: Math.PI / 2 });
-    list.push({ pos: [2.25, y, 12.5], rotY: 0 });
-    list.push({ pos: [5.6, y, 13.5], rotY: 0 });
-    list.push({ pos: [5.6, y, 10.6], rotY: Math.PI / 2 });
+    list.push({ pos: [4.2, y, 2.85], rotY: Math.PI / 2 });
+    list.push({ pos: [1.78, y, 12.1], rotY: 0 });
+    list.push({ pos: [4.61, y, 13.8], rotY: 0 });
+    list.push({ pos: [4.61, y, 10.9], rotY: Math.PI / 2 });
 
     return list;
   }, []);
@@ -514,7 +523,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
 
   return (
     <group>
-      {/* === INDUSTRIAL CONCRETE FLOOR (exact 24.0 x 14.5 m) — Smart planar reflections when Ray Tracing is ON === */}
+      {/* === INDUSTRIAL CONCRETE FLOOR — Smart planar reflections when Ray Tracing is ON === */}
       <mesh
         ref={floorMeshRef}
         position={[HALL.LENGTH / 2, 0, HALL.WIDTH / 2]}
@@ -539,8 +548,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
       </mesh>
 
       {/* Biuro (18 m²) floor finish */}
-      <mesh position={[2.25, 0.003, 12.575]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[4.5, 3.85]} />
+      <mesh position={[HALL.OFFICE_X_MAX / 2, 0.003, (HALL.OFFICE_Z_MIN + HALL.WIDTH) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[HALL.OFFICE_X_MAX, HALL.WIDTH - HALL.OFFICE_Z_MIN]} />
         <meshStandardMaterial
           map={officeTileTex.map}
           normalMap={officeTileTex.normalMap}
@@ -553,8 +562,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
       </mesh>
 
       {/* WC floor finish */}
-      <mesh position={[5.625, 0.003, 13.575]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[1.95, 1.85]} />
+      <mesh position={[(HALL.WC_X_MIN + HALL.WC_X_MAX) / 2, 0.003, (HALL.WC_Z_MIN + HALL.WIDTH) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[HALL.WC_X_MAX - HALL.WC_X_MIN, HALL.WIDTH - HALL.WC_Z_MIN]} />
         <meshStandardMaterial
           map={wcTileTex.map}
           normalMap={wcTileTex.normalMap}
@@ -611,7 +620,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
       <mesh geometry={wallGeoms.shortFlat} material={sharedMaterials.wallShort} receiveShadow />
 
       {/* Double-leaf outward-swinging garage gate (6 draw calls total) */}
-      <group position={[-0.06, 0, 5.79]} rotation={[0, gateOpen ? -1.78 : 0, 0]}>
+      <group position={[-0.06, 0, HALL.GATE_Z_MIN + 0.04]} rotation={[0, gateOpen ? -1.78 : 0, 0]}>
         <mesh position={[0, 1.48, 0.725]} material={sharedMaterials.gateLeaf} castShadow receiveShadow>
           <boxGeometry args={[0.08, 2.94, 1.44]} />
         </mesh>
@@ -620,7 +629,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
           <boxGeometry args={[0.095, 0.42, 0.92]} />
         </mesh>
       </group>
-      <group position={[-0.06, 0, 8.71]} rotation={[0, gateOpen ? 1.78 : 0, 0]}>
+      <group position={[-0.06, 0, HALL.GATE_Z_MAX - 0.04]} rotation={[0, gateOpen ? 1.78 : 0, 0]}>
         <mesh position={[0, 1.48, -0.725]} material={sharedMaterials.gateLeaf} castShadow receiveShadow>
           <boxGeometry args={[0.08, 2.94, 1.44]} />
         </mesh>
@@ -674,33 +683,33 @@ export const Hall: React.FC<HallProps> = React.memo(({
               key={bay.id}
               position={[(bay.xMin + bay.xMax) / 2, 0.28, bay.zMin === 0 ? 5.45 : 9.05]}
               text={bay.id}
-              subtext="5,4 × 5,75 m"
+              subtext={bay.zMin === 0 ? '5,5 × 5,78 m' : '5,5 × 5,9 m'}
               variant="zone"
               height={0.42}
             />
           ))}
           <SpriteLabel
-            position={[3.4, 0.28, 5.55]}
+            position={[2.9, 0.28, 5.55]}
             text="PODGRZEBACZ / KANAPA"
-            subtext="6,6 × 5,75 m"
+            subtext="5,52 × 5,84 m"
             variant="zone-workshop"
             height={0.42}
           />
           <SpriteLabel
-            position={[2.25, 0.28, 12.2]}
+            position={[1.78, 0.28, 12.1]}
             text="BIURO"
             subtext="18 m²"
             variant="zone-office"
             height={0.42}
           />
           <SpriteLabel
-            position={[5.62, 0.28, 13.45]}
+            position={[4.61, 0.28, 13.7]}
             text="WC"
             variant="zone-office"
             height={0.4}
           />
           <SpriteLabel
-            position={[0.85, 0.28, 7.25]}
+            position={[0.85, 0.28, gateZ]}
             text="BRAMA 3,0 × 3,0 m"
             variant="zone-gate"
             height={0.42}

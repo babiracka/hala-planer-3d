@@ -129,9 +129,9 @@ function drawSpeechBubble(canvas: HTMLCanvasElement, text: string): void {
 
 // Coffee station tucked cleanly beside the hall entrance against the Biuro wall (out of driving lane)
 const COFFEE_STATION_X = 1.15;
-const COFFEE_STATION_Z = 9.95;
+const COFFEE_STATION_Z = 9.13;
 const COFFEE_STAND_X = 1.15;
-const COFFEE_STAND_Z = 9.15;
+const COFFEE_STAND_Z = 8.33;
 
 /**
  * Verified obstacle-free outdoor spots strictly on the open north concrete lane
@@ -156,7 +156,7 @@ const WEST_PLAZA_SPOTS: PatrolWaypoint[] = [
 ];
 
 const INDOOR_CORRIDOR_SPOTS: PatrolWaypoint[] = [
-  { x: 5.5, z: 7.25, pauseSec: 2.4, requiresGateOpen: true },
+  { x: 4.5, z: 7.25, pauseSec: 2.4, requiresGateOpen: true },
   { x: 11.5, z: 7.25, pauseSec: 2.8, requiresGateOpen: true },
   { x: 17.0, z: 7.25, pauseSec: 2.6, requiresGateOpen: true },
 ];
