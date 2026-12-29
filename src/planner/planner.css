@@ -64,6 +64,63 @@
 .viewport-wrap:has(> .sidebar:not(.collapsed)) > .catalog-bar {
   width: calc(100% - 402px);
 }
+.group-bar {
+  display: grid;
+  gap: 8px;
+}
+.group-bar > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.group-bar .btn-secondary.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+.group-bar .btn-secondary:disabled {
+  opacity: 0.4;
+}
+.group-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--well);
+  color: var(--text);
+}
+.layer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 300px;
+  padding: 8px 12px;
+}
+.layer-chips span {
+  flex-basis: 100%;
+}
+.layer-chips button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--well);
+  color: var(--muted);
+  cursor: pointer;
+}
+.layer-chips button.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+.catalog-set {
+  position: relative;
+  flex: none;
+}
+.catalog-set .icon-btn {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
 .planner-frame {
   position: fixed;
   z-index: 44;
@@ -101,7 +158,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
+  width: 40px;
   height: 38px;
   border: 0;
   border-radius: var(--r-m);
@@ -118,7 +175,7 @@
 }
 .catalog-groups .planner-search {
   width: 200px;
-  min-width: 90px;
+  min-width: 60px;
 }
 .catalog-strip {
   display: flex;

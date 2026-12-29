@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Magnet, Ruler, Wrench, X, type LucideIcon } from 'lucide-react';
+import { Archive, Armchair, Car, CarFront, CircleGauge, Image, Magnet, Package, Ruler, Trash2, Wrench, X, type LucideIcon } from 'lucide-react';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
 import type { LiftOccupancy } from '../utils/liftOccupancy';
-import { cancelCarry, carryNew, useCarried } from './carry';
+import { deleteSet, useSets } from './sets';
+import { cancelCarry, carryNew, carryObjects, useCarried } from './carry';
 import { CATALOG_GROUPS, matches, type GroupIcon } from './catalog';
 import { ConflictButton } from './ConflictList';
 import { clearMeasures, startMeasuring, stopMeasuring, useMeasure } from './measure';
@@ -14,6 +15,9 @@ import './planner.css';
 const ICONS: Record<GroupIcon, LucideIcon> = {
   car: Car, classic: CarFront, pack: Archive, kart: CircleGauge, workshop: Wrench, furniture: Armchair, decor: Image,
 };
+
+/** The player's own part, after the groups of the catalogue */
+const SETS = CATALOG_GROUPS.length;
 
 /** Made by scripts/catalog-thumbs. A new kind without one shows its colour */
 const Thumb: React.FC<{ kind: ObjectKind }> = ({ kind }) => {
@@ -32,14 +36,16 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
   const { on: measuring, lines } = useMeasure();
   const { angle } = useSnap();
   const strip = useRef<HTMLDivElement>(null);
+  const sets = useSets();
+  const shownSets = query.trim() ? sets.filter((s) => matches(query, s.name, 'zestaw')) : open === SETS ? sets : [];
   const kinds = useMemo((): readonly ObjectKind[] => {
     if (query.trim()) return CATALOG_GROUPS.flatMap((g) => g.kinds.filter((k) => matches(query, CATALOG[k].name, g.title)));
-    return open === null ? [] : CATALOG_GROUPS[open].kinds;
+    return open === null || open === SETS ? [] : CATALOG_GROUPS[open].kinds;
   }, [open, query]);
 
   // A mouse wheel goes along the strip
   // Out of the way while the thing looks for its place
-  const shown = kinds.length > 0 && !carried;
+  const shown = (kinds.length > 0 || shownSets.length > 0) && !carried;
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
@@ -76,6 +82,24 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
       )}
       {shown && (
         <div className="catalog-strip" ref={strip}>
+          {shownSets.map(({ id, name, objects: own }) => (
+            <div key={id} className="catalog-set">
+              <button type="button" className="catalog-tile" title={name} onClick={(e) => { e.currentTarget.blur(); carryObjects(own, true); }}>
+                <Thumb kind={(own.find((o) => o.kind !== 'installation' && o.kind !== 'rubber_mat') ?? own[0]).kind} />
+                <b>{name}</b>
+                <small>{own.length} szt.</small>
+              </button>
+              <button
+                type="button"
+                className="icon-btn danger"
+                title={`Usuń zestaw ${name}`}
+                aria-label={`Usuń zestaw ${name}`}
+                onClick={() => { if (window.confirm(`Usunąć zestaw „${name}” z katalogu? Rzeczy w hali zostaną.`)) deleteSet(id); }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
           {kinds.map((kind) => {
             const { name, shortName, length, width } = CATALOG[kind];
             return (
@@ -97,7 +121,8 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
           })}
         </div>
       )}
-      {query.trim() && kinds.length === 0 && <p className="catalog-none">Nie ma takiej rzeczy w katalogu.</p>}
+      {open === SETS && !query.trim() && sets.length === 0 && <p className="catalog-none">Zaznacz kilka rzeczy (Shift i klik) i zapisz je jako zestaw.</p>}
+      {query.trim() && kinds.length === 0 && shownSets.length === 0 && <p className="catalog-none">Nie ma takiej rzeczy w katalogu.</p>}
       {snapping && <SnapMenu />}
       <div className="catalog-groups">
         <button
@@ -154,6 +179,21 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
             </button>
           );
         })}
+        <button
+          type="button"
+          className={open === SETS && !query.trim() ? 'active' : ''}
+          aria-expanded={open === SETS && !query.trim()}
+          title="Moje zestawy"
+          aria-label="Moje zestawy"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setQuery('');
+            setSnapping(false);
+            setOpen(open === SETS && !query.trim() ? null : SETS);
+          }}
+        >
+          <Package size={20} />
+        </button>
         <SearchField value={query} onChange={(v) => { setSnapping(false); setQuery(v); }} label="Szukaj w katalogu" />
         {shown && (
           <button type="button" title="Zwiń katalog" aria-label="Zwiń katalog" onClick={() => { setQuery(''); setOpen(null); }}><X size={18} /></button>

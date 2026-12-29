@@ -38,9 +38,9 @@ export function carryNew(kind: ObjectKind): void {
 }
 
 /** The same thing once more, without what there is only one of */
-export function copyOf(src: SceneObject): Template {
+export function copyOf(src: SceneObject, sameName = false): Template {
   const { id: _id, x: _x, z: _z, y: _y, trailer: _trailer, liftHeight: _lift, past: _past, barn: _barn, parts: _parts, bailiff: _bailiff, rent: _rent, locked: _locked, ...rest } = src;
-  return { ...rest, label: src.label.endsWith('(kopia)') ? src.label : `${src.label} (kopia)` };
+  return { ...rest, label: sameName || src.label.endsWith('(kopia)') ? src.label : `${src.label} (kopia)` };
 }
 
 export const copyToClipboard = (...objs: readonly SceneObject[]): void => {
@@ -50,18 +50,22 @@ export const copyToClipboard = (...objs: readonly SceneObject[]): void => {
 /** false: nothing was copied yet */
 export function paste(): boolean {
   if (clipboard.length === 0) return false;
+  carryObjects(clipboard);
+  return true;
+}
+
+export function carryObjects(objs: readonly SceneObject[], sameName = false): void {
   cancelDrawing();
-  const [first, ...rest] = clipboard;
+  const [first, ...rest] = objs;
   if (rest.length > 0) {
     // By its sides the whole group catches walls and the grid
-    const main = clipboard.find((o) => o.kind !== 'installation' && !isWallKind(o.kind)) ?? first;
-    set({ ...copyOf(main), others: clipboard.filter((o) => o !== main).map((o) => ({ what: copyOf(o), dx: o.x - main.x, dz: o.z - main.z })) });
+    const main = objs.find((o) => o.kind !== 'installation' && !isWallKind(o.kind)) ?? first;
+    set({ ...copyOf(main, sameName), others: objs.filter((o) => o !== main).map((o) => ({ what: copyOf(o, sameName), dx: o.x - main.x, dz: o.z - main.z })) });
   } else if (first.fitting) {
     set(null);
     startPlacing(first.fitting.type, fittingSize(first.fitting));
     setPlacingHeight(first.fitting.y);
-  } else set(copyOf(first));
-  return true;
+  } else set(copyOf(first, sameName));
 }
 
 export function turnCarried(by: number): void {

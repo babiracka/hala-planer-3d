@@ -51,6 +51,7 @@ const KEYBOARD: Array<[string, Keys]> = [
   ]],
   ['Plan hali', [
     [['C'], 'widok 3D albo z góry'],
+    [['O'], 'kamera ortograficzna, bez perspektywy'],
     [['Ctrl', 'Z'], 'cofnij (Y ponawia)'],
     [['Ctrl', 'C'], 'kopiuj zaznaczone (X wycina)'],
     [['Ctrl', 'V'], 'wklej i postaw kliknięciem'],
@@ -61,6 +62,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['Alt'], 'przesuwanie bez przyciągania'],
     [['Shift'], 'i klik: zaznacz kilka, przeciągnięcie: ramka'],
     [['L'], 'zablokuj albo odblokuj zaznaczone'],
+    [['←', '↑', '→', '↓'], 'przesuń o krok siatki, z Shiftem o 1 cm'],
     [['Delete'], 'usuń zaznaczone'],
   ]],
 ];
