@@ -835,6 +835,14 @@ textarea {
   margin-bottom: 9px;
 }
 
+.size-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+.size-reset {
+  width: 100%;
+  margin-bottom: 9px;
+}
+
 .coord-grid label {
   display: flex;
   flex-direction: column;

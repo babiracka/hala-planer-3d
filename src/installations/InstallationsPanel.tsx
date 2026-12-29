@@ -1,12 +1,13 @@
 import React, { useMemo } from 'react';
-import { PencilLine, Trash2 } from 'lucide-react';
+import { Drill, PencilLine, Trash2 } from 'lucide-react';
 import { HALL, type SceneObject } from '../types';
-import { cancelDrawing, chooseSize, chooseType, extendRun, setDrawHeight, setSquare, startDrawing, startPlacing, toggleLayer, useDraw } from './draw';
-import { countFittings, FITTING_GROUPS, FITTINGS, fittingType, nearestWall, type Fitting } from './fitting';
+import { cancelDrawing, chooseSize, chooseType, drillWalls, extendRun, setDrawHeight, setPlacingSize, setSquare, startDrawing, startPlacing, toggleLayer, useDraw } from './draw';
+import { countFittings, FITTING_GROUPS, FITTINGS, fittingSize, fittingType, HOLE_SIZE, isHole, nearestWall, ROUND_HOLE, sanitizeFitting, type Fitting } from './fitting';
 import {
-  billOf, clampHeight, countBends, countWallPasses, LAYER_NAMES, MAX_HEIGHT, MIN_HEIGHT, RUN_TYPES, runLength, runName, runSize, worldPoints,
+  billOf, clampHeight, countBends, LAYER_NAMES, MAX_HEIGHT, MIN_HEIGHT, RUN_TYPES, runLength, runName, runSize, worldPoints,
   type InstallationRun, type RunLayer, type RunPoint,
 } from './run';
+import { wallPasses } from './walls';
 import './installations.css';
 
 const LAYERS = Object.keys(LAYER_NAMES) as RunLayer[];
@@ -32,6 +33,54 @@ const TypeAndSize: React.FC<{ type: number; size: number; onType: (t: number) =>
     </label>
   </>
 );
+
+/** For the sizes of pipes and ducts with some room around them (mm) */
+const ROUND_PRESETS = [25, 50, 130, 155, 190, 230, 280, 345, 430, 500];
+const RECT_PRESETS = [[230, 130], [330, 180], [330, 230], [430, 230], [530, 280], [630, 330]];
+
+const HoleSize: React.FC<{ type: number; w: number; h: number; onChange: (size: { w: number; h: number }) => void }> = ({ type, w, h, onChange }) => {
+  const mm = (v: number) => Math.round(v * 1000);
+  const slider = (name: string, value: number, max: number, set: (v: number) => void) => (
+    <>
+      <div className="rot-header">
+        <span>{name}</span>
+        <strong>{mm(value)} mm</strong>
+      </div>
+      <input
+        type="range" aria-label={name} min={mm(HOLE_SIZE.MIN)} max={mm(max)} step={5} value={mm(value)}
+        onChange={(e) => set(Number(e.target.value) / 1000)}
+      />
+    </>
+  );
+  if (type === ROUND_HOLE) {
+    return (
+      <div className="rotation-block">
+        {slider('Średnica otworu', w, HOLE_SIZE.ROUND, (v) => onChange({ w: v, h: v }))}
+        <div className="rot-presets">
+          {ROUND_PRESETS.map((d) => (
+            <button key={d} type="button" className={mm(w) === d ? 'active' : ''} onClick={() => onChange({ w: d / 1000, h: d / 1000 })}>Ø{d}</button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="rotation-block">
+      {slider('Szerokość otworu', w, HOLE_SIZE.RECT, (v) => onChange({ w: v, h }))}
+      {slider('Wysokość otworu', h, HOLE_SIZE.RECT, (v) => onChange({ w, h: v }))}
+      <div className="rot-presets hole-presets">
+        {RECT_PRESETS.map(([a, b]) => (
+          <button key={`${a}×${b}`} type="button" className={mm(w) === a && mm(h) === b ? 'active' : ''} onClick={() => onChange({ w: a / 1000, h: b / 1000 })}>{a}×{b}</button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const holeLabel = (f: Fitting): string => {
+  const { w, h } = fittingSize(f);
+  return f.type === ROUND_HOLE ? `Ø${Math.round(w * 1000)}, ` : `${Math.round(w * 1000)}×${Math.round(h * 1000)}, `;
+};
 
 /** The sidebar tab: a new route, what is shown and how much of everything there is */
 export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (id: string) => void }> = ({ objects, onSelect }) => {
@@ -82,6 +131,7 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
             ))}
           </div>
         ))}
+        {draw.placing !== null && isHole({ type: draw.placing }) && <HoleSize type={draw.placing} {...draw.placingSize} onChange={setPlacingSize} />}
       </section>
 
       <section className="panel-card">
@@ -126,7 +176,7 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
             {placed.map((o) => (
               <button key={o.id} type="button" className="run-row" onClick={() => onSelect(o.id)}>
                 <span>{o.label}</span>
-                <span>{o.run ? metres(runLength(o.run.points)) : `wys. ${metres(o.fitting?.y ?? 0, 2)}`}</span>
+                <span>{o.run ? metres(runLength(o.run.points)) : `${o.fitting && isHole(o.fitting) ? holeLabel(o.fitting) : ''}wys. ${metres(o.fitting?.y ?? 0, 2)}`}</span>
               </button>
             ))}
           </div>
@@ -136,12 +186,18 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
   );
 };
 
-/** The part of the inspector about the selected vent, fan, socket or fuse box */
+/** The part of the inspector about the selected vent, fan, socket, fuse box or hole */
 export const FittingInspector: React.FC<{ obj: SceneObject; fitting: Fitting; onUpdate: (id: string, patch: Partial<SceneObject>) => void }> = ({ obj, fitting, onUpdate }) => {
   const spec = fittingType(fitting);
-  const wall = spec.mount === 'wall' ? nearestWall(obj.x, obj.z, fitting.y, spec.w) : null;
+  const wall = spec.mount === 'wall' ? nearestWall(obj.x, obj.z, fitting.y, fittingSize(fitting).w) : null;
+  const hole = isHole(fitting);
+  const update = (patch: Partial<Fitting>) => {
+    const next = sanitizeFitting({ ...fitting, ...patch });
+    if (next) onUpdate(obj.id, { fitting: next });
+  };
   return (
     <>
+      {hole && <HoleSize type={fitting.type} {...fittingSize(fitting)} onChange={update} />}
       <div className="rotation-block">
         <div className="rot-header">
           <span>{spec.mount === 'ceiling' ? 'Wysokość zawieszenia' : 'Wysokość środka'}</span>
@@ -149,7 +205,7 @@ export const FittingInspector: React.FC<{ obj: SceneObject; fitting: Fitting; on
         </div>
         <input
           type="range" aria-label="Wysokość" min={MIN_HEIGHT} max={HALL.HEIGHT} step={0.05} value={Math.min(fitting.y, HALL.HEIGHT)}
-          onChange={(e) => onUpdate(obj.id, { fitting: { ...fitting, y: clampHeight(parseFloat(e.target.value)) } })}
+          onChange={(e) => update({ y: parseFloat(e.target.value) })}
         />
       </div>
       {wall && (
@@ -169,7 +225,7 @@ export const RunInspector: React.FC<{ obj: SceneObject; run: InstallationRun; on
   const convert = (type: number, size: number) =>
     onUpdate(obj.id, { run: { ...run, type, size }, label: `${runName({ type, size })} ${/#\d+.*$/.exec(obj.label)?.[0] ?? ''}`.trim() });
   const world = worldPoints(obj);
-  const passes = countWallPasses(world);
+  const passes = wallPasses(world).length;
   const top = Math.max(...run.points.map((p) => p[1])) + runSize(run).h / 2;
   return (
     <>
@@ -215,6 +271,12 @@ export const RunInspector: React.FC<{ obj: SceneObject; run: InstallationRun; on
         <PencilLine size={15} />
         <span>Rysuj dalej od ostatniego punktu</span>
       </button>
+      {passes > 0 && (
+        <button type="button" className="btn-secondary full mb-2" onClick={() => drillWalls(obj.id)}>
+          <Drill size={15} />
+          <span>Zrób otwory w ścianach</span>
+        </button>
+      )}
     </>
   );
 };

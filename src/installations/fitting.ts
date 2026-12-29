@@ -1,8 +1,9 @@
 import { HALL, type SceneObject } from '../types';
 import { HALL_WALL_BOXES } from '../utils/geometry';
+import { LINTELS } from './walls';
 import { clampHeight, runSize, runType, worldPoints, type RunLayer } from './run';
 
-/** Vents, fans, sockets and fuse boxes. Scene objects of the kind `installation`, as the routes are */
+/** Vents, fans, sockets, fuse boxes and holes in walls. Scene objects of the kind `installation`, as the routes are */
 export interface Fitting {
   /** Index in FITTINGS */
   type: number;
@@ -10,9 +11,12 @@ export interface Fitting {
   y: number;
   /** Duct fan only: width of the duct it sits on (m) */
   duct?: number;
+  /** Holes only: width and height (m), the same for a round one */
+  w?: number;
+  h?: number;
 }
 
-export type FittingShape = 'diffuser' | 'grille' | 'louvre' | 'ductFan' | 'wallFan' | 'ceilingFan' | 'socket' | 'socket400' | 'fuses';
+export type FittingShape = 'diffuser' | 'grille' | 'louvre' | 'ductFan' | 'wallFan' | 'ceilingFan' | 'socket' | 'socket400' | 'fuses' | 'hole';
 
 interface FittingType {
   name: string;
@@ -44,6 +48,8 @@ export const FITTINGS: readonly FittingType[] = [
   { name: 'Skrzynka na bezpieczniki, 12 miejsc', layer: 'cable', mount: 'wall', shape: 'fuses', height: 1.6, w: 0.3, h: 0.25, d: 0.1, count: 12 },
   { name: 'Skrzynka na bezpieczniki, 24 miejsca', layer: 'cable', mount: 'wall', shape: 'fuses', height: 1.6, w: 0.3, h: 0.4, d: 0.1, count: 24 },
   { name: 'Skrzynka na bezpieczniki, 36 miejsc', layer: 'cable', mount: 'wall', shape: 'fuses', height: 1.6, w: 0.3, h: 0.55, d: 0.1, count: 36 },
+  { name: 'Otwór okrągły', layer: 'vent', mount: 'wall', shape: 'hole', height: 3.2, w: 0.155, h: 0.155, d: 0 },
+  { name: 'Otwór prostokątny', layer: 'vent', mount: 'wall', shape: 'hole', height: 3.2, w: 0.43, h: 0.23, d: 0 },
 ];
 
 export const FITTING_GROUPS: ReadonlyArray<{ title: string; types: number[] }> = [
@@ -51,14 +57,38 @@ export const FITTING_GROUPS: ReadonlyArray<{ title: string; types: number[] }> =
   { title: 'Wentylatory', types: [3, 4, 5] },
   { title: 'Gniazdka', types: [6, 7, 8] },
   { title: 'Skrzynki na bezpieczniki', types: [9, 10, 11] },
+  { title: 'Otwory w ścianie', types: [12, 13] },
 ];
 
 export const fittingType = (f: { type: number }): FittingType => FITTINGS[f.type] ?? FITTINGS[0];
+
+export const ROUND_HOLE = 12;
+export const RECT_HOLE = 13;
+/** Smallest hole, largest round and largest rectangular one (m) */
+export const HOLE_SIZE = { MIN: 0.01, ROUND: 0.5, RECT: 1 };
+export const isHole = (f: { type: number }): boolean => fittingType(f).shape === 'hole';
+export const fittingSize = (f: Pick<Fitting, 'type' | 'w' | 'h'>): { w: number; h: number } => {
+  const spec = fittingType(f);
+  return { w: f.w ?? spec.w, h: f.h ?? spec.h };
+};
 
 export function sanitizeFitting(raw: unknown): Fitting | null {
   if (!raw || typeof raw !== 'object') return null;
   const f = raw as Record<string, unknown>;
   if (!FITTINGS[f.type as number] || typeof f.y !== 'number' || !Number.isFinite(f.y)) return null;
+  if (isHole({ type: f.type as number })) {
+    const round = f.type === ROUND_HOLE;
+    const spec = FITTINGS[f.type as number];
+    const size = (v: unknown, usual: number) => {
+      const m = typeof v === 'number' && Number.isFinite(v) ? v : usual;
+      return Math.round(Math.max(HOLE_SIZE.MIN, Math.min(round ? HOLE_SIZE.ROUND : HOLE_SIZE.RECT, m)) * 1000) / 1000;
+    };
+    const w = size(f.w, spec.w);
+    const h = round ? w : size(f.h, spec.h);
+    // All of it in the wall
+    const y = Math.max(h / 2, Math.min(HALL.HEIGHT - h / 2, clampHeight(f.y)));
+    return { type: f.type as number, y: Math.round(y * 1000) / 1000, w, h };
+  }
   const duct = typeof f.duct === 'number' && Number.isFinite(f.duct) ? Math.max(0.1, Math.min(0.7, f.duct)) : undefined;
   return { type: f.type as number, y: clampHeight(f.y), ...(duct ? { duct } : {}) };
 }
@@ -70,24 +100,34 @@ export interface FittingPose {
   rotationY: number;
   y: number;
   duct?: number;
+  w?: number;
+  h?: number;
 }
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
 
 /** A side of a wall of our hall: at `at` on its axis, from..to along the other one, looking towards `out` */
-interface Face { axis: 'x' | 'z'; at: number; from: number; to: number; out: 1 | -1 }
+interface Face { axis: 'x' | 'z'; at: number; from: number; to: number; out: 1 | -1; low: number }
 
-const FACES: readonly Face[] = HALL_WALL_BOXES.flatMap((w): Face[] => [
-  { axis: 'x', at: w.xMin, from: w.zMin, to: w.zMax, out: -1 },
-  { axis: 'x', at: w.xMax, from: w.zMin, to: w.zMax, out: 1 },
-  { axis: 'z', at: w.zMin, from: w.xMin, to: w.xMax, out: -1 },
-  { axis: 'z', at: w.zMax, from: w.xMin, to: w.xMax, out: 1 },
-]);
+const FACES: readonly Face[] = [
+  ...HALL_WALL_BOXES.flatMap((w): Face[] => [
+    { axis: 'x', at: w.xMin, from: w.zMin, to: w.zMax, out: -1, low: 0 },
+    { axis: 'x', at: w.xMax, from: w.zMin, to: w.zMax, out: 1, low: 0 },
+    { axis: 'z', at: w.zMin, from: w.xMin, to: w.xMax, out: -1, low: 0 },
+    { axis: 'z', at: w.zMax, from: w.xMin, to: w.xMax, out: 1, low: 0 },
+  ]),
+  ...LINTELS.flatMap((w): Face[] => [
+    { axis: 'x', at: w.xMin, from: w.zMin, to: w.zMax, out: -1, low: w.low },
+    { axis: 'x', at: w.xMax, from: w.zMin, to: w.zMax, out: 1, low: w.low },
+  ]),
+];
 
 /** Something can hang there: neither inside another wall nor in the open gate or a doorway */
 function isFree(f: Face, along: number, y: number): boolean {
   const x = f.axis === 'x' ? f.at + f.out * 0.05 : along;
   const z = f.axis === 'x' ? along : f.at + f.out * 0.05;
+  if (y < f.low) return false;
+  if (LINTELS.some((w) => y > w.low && x > w.xMin && x < w.xMax && z > w.zMin && z < w.zMax)) return false;
   if (HALL_WALL_BOXES.some((w) => x > w.xMin && x < w.xMax && z > w.zMin && z < w.zMax)) return false;
   if (x < 0.4 && f.axis === 'x' && y < HALL.GATE_HEIGHT && z > HALL.GATE_Z_MIN && z < HALL.GATE_Z_MAX) return false;
   if (f.axis !== 'z' || y > 2.1) return true;

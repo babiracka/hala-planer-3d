@@ -338,6 +338,7 @@ vec4 clouds(vec3 d, out float dist) {
 /** Defines: CAPTURE = reflection cube variant (no discs, no stars, no lightning, lit ground below) */
 export const SKY_FRAGMENT = /* glsl */ `
 precision highp float;
+uniform float uTime;
 uniform sampler2D uSkyBase;
 uniform sampler2D uSkyMie;
 uniform vec3 uSunDir;

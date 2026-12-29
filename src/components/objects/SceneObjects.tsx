@@ -7,6 +7,7 @@ import {
   HALL,
   LIFT_SPECS,
   objectSize,
+  shownLabel,
   SceneObject,
   TransformMode,
 } from '../../types';
@@ -337,7 +338,7 @@ const SingleSceneObject: React.FC<{
             selected) && (
           <SpriteLabel
             position={[0, labelY + 0.14, 0]}
-            text={obj.label}
+            text={shownLabel(obj)}
             variant={selected ? 'object-selected' : 'object'}
             height={selected ? 0.44 : 0.36}
           />

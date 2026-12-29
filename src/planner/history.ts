@@ -15,7 +15,7 @@ let undone: Step[] = [];
 
 function changedKeys(a: SceneObject, b: SceneObject): string[] {
   const [x, y] = [a, b] as unknown as Array<Record<string, unknown>>;
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => x[k] !== y[k] && !NOT_OURS.has(k));
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => x[k] !== y[k] && !NOT_OURS.has(k) && !(k === 'stretch' && String(x[k]) === String(y[k])));
 }
 
 export function rememberEdit(before: readonly SceneObject[], after: readonly SceneObject[]): void {

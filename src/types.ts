@@ -83,6 +83,9 @@ export interface CatalogItem {
   description: string;
 }
 
+/** Along the object's own width (X), length (Z) and height (Y) */
+export type Stretch = [width: number, length: number, height: number];
+
 export interface SceneObject {
   id: string;
   kind: ObjectKind;
@@ -98,8 +101,8 @@ export interface SceneObject {
   customWidth?: number;
   /** Custom height for configurable storage racks (meters, 1.4..3.2 m) */
   customHeight?: number;
-  /** Equipment only: how many times bigger the whole model is (absent = 1) */
-  scale?: number;
+  /** Equipment only: how many times wider, longer and taller the model is (absent = 1 each) */
+  stretch?: Stretch;
   /** Number of shelf levels for configurable storage racks (2..8) */
   shelfLevels?: number;
   /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */
@@ -245,27 +248,82 @@ export const WIDTH_SPECS = {
   MAX_WIDTH: 4.0,
 } as const;
 
-export const SCALE_SPECS = { MIN: 0.5, MAX: 2 } as const;
+export const STRETCH_SPECS = { MIN: 0.1, MAX: 5 } as const;
 
 /** Cars and lifts stay in their real size: driving, wheels and lifting are worked out for it */
-export const isScalableKind = (kind: ObjectKind): boolean => CATALOG[kind].category === 'equipment' && kind !== 'installation' && kind !== 'rent';
+export const isResizableKind = (kind: ObjectKind): boolean => CATALOG[kind].category === 'equipment' && kind !== 'installation' && kind !== 'rent';
 
-/** undefined: the model's own size */
-export function sanitizeScale(kind: ObjectKind, raw: unknown): number | undefined {
-  if (!isScalableKind(kind) || typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
-  const scale = Math.round(Math.max(SCALE_SPECS.MIN, Math.min(SCALE_SPECS.MAX, raw)) * 100) / 100;
-  return scale === 1 ? undefined : scale;
+const NO_STRETCH: Stretch = [1, 1, 1];
+
+/** undefined: the model's own size. One number is an old save, with the same scale on every side */
+export function sanitizeStretch(kind: ObjectKind, raw: unknown): Stretch | undefined {
+  const all = typeof raw === 'number' ? [raw, raw, raw] : raw;
+  if (!isResizableKind(kind) || !Array.isArray(all) || all.length !== 3) return undefined;
+  if (!all.every((v) => typeof v === 'number' && Number.isFinite(v))) return undefined;
+  const s = all.map((v: number) => Math.round(Math.max(STRETCH_SPECS.MIN, Math.min(STRETCH_SPECS.MAX, v)) * 1e4) / 1e4) as Stretch;
+  return s.every((v) => v === 1) ? undefined : s;
 }
 
-/** Size of an object as it stands in the hall (m) */
-export function objectSize(o: Pick<SceneObject, 'kind' | 'customWidth' | 'customHeight' | 'scale'>): { width: number; length: number; height: number } {
-  const spec = CATALOG[o.kind];
-  const s = o.scale ?? 1;
-  return { width: (o.customWidth ?? spec.width) * s, length: spec.length * s, height: (o.customHeight ?? spec.height) * s };
-}
+type Sized = Pick<SceneObject, 'kind' | 'customWidth' | 'customHeight' | 'stretch'>;
 
 /** What hangs grows around this height above the floor (m), the rest from the floor up */
 export const HANG_HEIGHT = 1.6;
+
+/** Height of what hangs on a wall, from its lower to its upper edge (m); CATALOG has the upper edge above the floor */
+const HUNG_HEIGHT: Partial<Record<ObjectKind, number>> = { jdm_poster: 1.34, halina_banner: 1.52, wheel_wall_display: 1.04 };
+
+/** Size of the model before stretching (m) */
+function nativeSize(o: Sized): Stretch {
+  const spec = CATALOG[o.kind];
+  const width = o.customWidth ?? spec.width;
+  return [width, spec.length, o.kind === 'wall_tv' ? (width * 9) / 16 : HUNG_HEIGHT[o.kind] ?? o.customHeight ?? spec.height];
+}
+
+/** Width, length and height of the thing itself (m) */
+export function modelSize(o: Sized): Stretch {
+  const s = o.stretch ?? NO_STRETCH;
+  return nativeSize(o).map((v, i) => v * s[i]) as Stretch;
+}
+
+/** Size of an object as it stands in the hall (m); the height is that of its top above the floor */
+export function objectSize(o: Sized): { width: number; length: number; height: number } {
+  const [width, length, height] = modelSize(o);
+  const top = o.kind === 'wall_tv' ? HANG_HEIGHT + height / 2
+    : isWallKind(o.kind) ? HANG_HEIGHT + (CATALOG[o.kind].height - HANG_HEIGHT) * (o.stretch?.[2] ?? 1)
+      : height;
+  return { width, length, height: top };
+}
+
+/** From the smallest to the biggest a side can be made (m): 0 width, 1 length, 2 height */
+export function sideLimits(o: Sized, side: number): [number, number] {
+  const native = nativeSize(o)[side];
+  return [Math.ceil(native * STRETCH_SPECS.MIN * 100) / 100, Math.floor(native * STRETCH_SPECS.MAX * 100) / 100];
+}
+
+/** The change that gives one side this many metres and leaves the others */
+export function withSide(o: Sized, side: number, metres: number): Pick<SceneObject, 'stretch'> {
+  const stretch = [...(o.stretch ?? NO_STRETCH)] as Stretch;
+  stretch[side] = metres / nativeSize(o)[side];
+  return { stretch: sanitizeStretch(o.kind, stretch) };
+}
+
+/** The label with the sizes written in it ("Stół 2,0×0,8") replaced by the real ones, once they were changed */
+export function shownLabel(o: Sized & Pick<SceneObject, 'label'>): string {
+  if (!o.stretch && o.customWidth === undefined && o.customHeight === undefined) return o.label;
+  const spec = CATALOG[o.kind];
+  const native = [spec.width, spec.length, spec.height];
+  const now = modelSize(o);
+  return o.label.replace(/\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)+/, (text) => {
+    // Which side each number tells: people write them in any order
+    const free = [0, 1, 2];
+    const sides = text.split(/[×x]/).map((n) => {
+      const at = free.findIndex((side) => Math.abs(native[side] - parseFloat(n.replace(',', '.'))) < 0.051);
+      return at < 0 ? -1 : free.splice(at, 1)[0];
+    });
+    if (sides.includes(-1)) return text;
+    return sides.map((side) => String(Math.round(now[side] * 100) / 100).replace('.', ',')).join('×');
+  });
+}
 
 export function isRackKind(kind: ObjectKind): boolean {
   return kind === 'tire_rack' || kind === 'tire_rack_tv' || kind === 'parts_rack_bay';

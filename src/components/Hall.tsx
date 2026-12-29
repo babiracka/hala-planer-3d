@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
+import { withHoles } from '../installations/wallHoles';
 import { PALETTE } from '../utils/palette';
 import {
   createConcreteFloorTextures,
@@ -204,7 +205,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
 
   // Shared memoized wall & gate materials (reused across all ~25 wall segments instead of 25 separate instances!)
   const sharedMaterials = useMemo(() => {
-    const wallLong = new THREE.MeshStandardMaterial({
+    const wallLong = withHoles(new THREE.MeshStandardMaterial({
       map: wallTexLong.map,
       normalMap: wallTexLong.normalMap,
       normalScale: normalScales.wall,
@@ -212,8 +213,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
       color: '#f7f9fc',
       roughness: 0.86,
       metalness: 0.05,
-    });
-    const wallShort = new THREE.MeshStandardMaterial({
+    }));
+    const wallShort = withHoles(new THREE.MeshStandardMaterial({
       map: wallTexShort.map,
       normalMap: wallTexShort.normalMap,
       normalScale: normalScales.wall,
@@ -221,7 +222,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
       color: '#f7f9fc',
       roughness: 0.86,
       metalness: 0.05,
-    });
+    }));
     const gateLeaf = new THREE.MeshStandardMaterial({
       map: gateMetalTex.map,
       normalMap: gateMetalTex.normalMap,
@@ -237,6 +238,8 @@ export const Hall: React.FC<HallProps> = React.memo(({
       roughness: 0.48,
       metalness: 0.35,
     });
+    // Its own: the trims of the gate are not in the coordinates of the hall
+    const details = withHoles(trimVC.clone());
     const glass = new THREE.MeshPhysicalMaterial({
       color: '#c8e3f8',
       transparent: true,
@@ -248,17 +251,17 @@ export const Hall: React.FC<HallProps> = React.memo(({
     // 18 shared banner materials (reused across all 31 pitbox banners!)
     const banners = {} as Record<BannerId, THREE.MeshStandardMaterial>;
     for (const id of ALL_BANNER_IDS) {
-      banners[id] = new THREE.MeshStandardMaterial({
+      banners[id] = withHoles(new THREE.MeshStandardMaterial({
         map: createPitboxBannerTexture(id),
         normalMap: bannerDepth.normalMap,
         normalScale: normalScales.banner,
         roughnessMap: bannerDepth.roughnessMap,
         roughness: 0.92,
         metalness: 0.04,
-      });
+      }));
     }
 
-    return { wallLong, wallShort, gateLeaf, trimVC, glass, banners };
+    return { wallLong, wallShort, gateLeaf, trimVC, details, glass, banners };
   }, [wallTexLong, wallTexShort, gateMetalTex, bannerDepth, normalScales]);
 
   // Merge all ~75 static architectural trims, frames, plinths, bollards, fire extinguishers, WC fixtures & 400V panel into 2 draw calls!
@@ -658,7 +661,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
       </group>
 
       {/* === MERGED STATIC DETAILS (frames, trims, plinths, bollards, doors, WC fixtures, fire extinguishers, 400V panel) === */}
-      <mesh geometry={staticDetailGeoms.detailsGeom} material={sharedMaterials.trimVC} receiveShadow />
+      <mesh geometry={staticDetailGeoms.detailsGeom} material={sharedMaterials.details} receiveShadow />
       <mesh geometry={staticDetailGeoms.windowsGlassGeom} material={sharedMaterials.glass} />
 
       {/* === CEILING (Y = 3.7 m), crisp 2-triangle plane with PBR normalMap === */}

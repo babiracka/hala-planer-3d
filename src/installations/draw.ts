@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { SceneObject } from '../types';
-import { FITTINGS, type FittingPose } from './fitting';
+import { FITTINGS, isHole, type FittingPose } from './fitting';
 import { clampHeight, MAX_POINTS, pathTo, RUN_TYPES, samePoint, worldPoints, type RunLayer, type RunPoint } from './run';
 
 /** The route being drawn in the planner and what the panel is set to. Nothing here is saved or shared */
@@ -9,6 +9,8 @@ interface DrawState {
   /** Index in FITTINGS of what a click puts up, null = nothing. Never together with `drawing` */
   placing: number | null;
   placingHeight: number;
+  /** Of a hole (m) */
+  placingSize: { w: number; h: number };
   /** The route that is being made longer, null = a new one */
   extends: string | null;
   type: number;
@@ -25,6 +27,7 @@ let state: DrawState = {
   drawing: false,
   placing: null,
   placingHeight: 0,
+  placingSize: { w: 0, h: 0 },
   extends: null,
   type: 0,
   size: 2,
@@ -84,11 +87,12 @@ export function startDrawing(): void {
   set({ drawing: true, placing: null, extends: null, points: [], hidden: { ...state.hidden, [RUN_TYPES[state.type].layer]: false } });
 }
 
-export function startPlacing(type: number): void {
-  const { height, layer } = FITTINGS[type];
-  set({ drawing: false, extends: null, points: [], placing: type, placingHeight: height, hidden: { ...state.hidden, [layer]: false } });
+export function startPlacing(type: number, size?: { w: number; h: number }): void {
+  const { height, layer, w, h } = FITTINGS[type];
+  set({ drawing: false, extends: null, points: [], placing: type, placingHeight: height, placingSize: size ?? { w, h }, hidden: { ...state.hidden, [layer]: false } });
 }
 export const setPlacingHeight = (y: number): void => set({ placingHeight: clampHeight(y) });
+export const setPlacingSize = (placingSize: { w: number; h: number }): void => set({ placingSize });
 
 let onPlaced: ((type: number, pose: FittingPose) => void) | null = null;
 
@@ -102,8 +106,19 @@ export function onFittingPlaced(cb: (type: number, pose: FittingPose) => void): 
 
 /** The next click puts up another one */
 export function placeFitting(pose: FittingPose): void {
-  if (state.placing !== null) onPlaced?.(state.placing, pose);
+  if (state.placing !== null) onPlaced?.(state.placing, { ...pose, ...(isHole({ type: state.placing }) ? state.placingSize : {}) });
 }
+
+let onDrill: ((runId: string) => void) | null = null;
+
+/** The planner makes holes where a route goes through walls */
+export function onHolesWanted(cb: (runId: string) => void): () => void {
+  onDrill = cb;
+  return () => {
+    if (onDrill === cb) onDrill = null;
+  };
+}
+export const drillWalls = (runId: string): void => onDrill?.(runId);
 
 /** Goes on from the last point of a route */
 export function extendRun(obj: SceneObject): void {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
+import { fittingSize } from '../installations/fitting';
 import { startPlacing, setPlacingHeight, cancelDrawing } from '../installations/draw';
 
 /** What an object is before it stands somewhere */
@@ -48,7 +49,7 @@ export function paste(): boolean {
   cancelDrawing();
   if (clipboard.fitting) {
     set(null);
-    startPlacing(clipboard.fitting.type);
+    startPlacing(clipboard.fitting.type, fittingSize(clipboard.fitting));
     setPlacingHeight(clipboard.fitting.y);
   } else set(copyOf(clipboard));
   return true;

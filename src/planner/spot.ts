@@ -10,7 +10,7 @@ const WALL_REACH = 1.5;
 const snap = (v: number): number => Math.round(v / STEP) / Math.round(1 / STEP);
 
 /** Where an object held at x, z goes: every 5 cm, or on the nearest wall when it belongs on one */
-export function spotFor(obj: Pick<SceneObject, 'kind' | 'rotationY' | 'customWidth' | 'scale'>, x: number, z: number): Spot {
+export function spotFor(obj: Pick<SceneObject, 'kind' | 'rotationY' | 'customWidth' | 'stretch'>, x: number, z: number): Spot {
   const { width, length } = objectSize(obj);
   if (isWallKind(obj.kind)) {
     const wall = nearestWall(x, z, HANG_HEIGHT, width, WALL_REACH);

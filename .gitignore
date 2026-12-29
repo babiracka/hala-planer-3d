@@ -14,3 +14,6 @@ dist/
 *.acd
 /scripts/assetto/out/
 /scripts/assetto/mods/
+
+# Working copies of agents
+/.claude/worktrees/

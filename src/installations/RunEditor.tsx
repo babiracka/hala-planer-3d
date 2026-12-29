@@ -6,8 +6,9 @@ import type { SceneObject } from '../types';
 import { getGroundY } from '../utils/geometry';
 import { onLevel, pointerTool, ray, swallowClick } from '../utils/pointerTool';
 import { addPoint, cancelDrawing, finishDrawing, getDraw, placeFitting, setDrawHeight, setPlacingHeight, undoPoint, useDraw } from './draw';
-import { FITTINGS, nearestWall, onDuct, underDuct, wallAlongRay, type FittingPose } from './fitting';
+import { FITTINGS, isHole, nearestWall, sanitizeFitting, onDuct, underDuct, wallAlongRay, type FittingPose } from './fitting';
 import { FittingMesh } from './FittingModel';
+import { HoleModel } from './HoleModel';
 import { pathTo, riserOf, runLength, worldPoints, type RunPoint } from './run';
 import { buildRunGeometry } from './runGeometry';
 
@@ -137,7 +138,8 @@ const RunDrawer: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
 /** Puts up vents, fans, sockets and fuse boxes: they catch the wall, the ceiling or the duct they belong on */
 const FittingPlacer: React.FC<{ objects: SceneObject[]; type: number; above: boolean }> = ({ objects, type, above }) => {
   const { gl, camera } = useThree();
-  const { placingHeight } = useDraw();
+  const { placingHeight, placingSize } = useDraw();
+  const hole = isHole({ type });
   const [cursor, setCursor] = useState<FittingPose | null>(null);
 
   useEffect(() => {
@@ -145,14 +147,15 @@ const FittingPlacer: React.FC<{ objects: SceneObject[]; type: number; above: boo
     const spec = FITTINGS[type];
     const pick = (e: PointerEvent): FittingPose | null => {
       const y = getDraw().placingHeight;
+      const width = hole ? getDraw().placingSize.w : spec.w;
       let at = onLevel(e, el, camera, y);
       if (at) at = onLevel(e, el, camera, y + getGroundY(at[0], at[1]));
       if (spec.mount === 'wall') {
         // `ray` still holds the pointer
-        const wall = above ? null : wallAlongRay(ray.ray.origin, ray.ray.direction, y, spec.w);
+        const wall = above ? null : wallAlongRay(ray.ray.origin, ray.ray.direction, y, width);
         if (wall) return wall;
-        const near = at && nearestWall(at[0], at[1], y, spec.w);
-        if (near) return near;
+        const near = at && nearestWall(at[0], at[1], y, width);
+        if (near || hole) return near;
       } else if (at) {
         const caught = spec.mount === 'duct' ? onDuct(at[0], at[1], objects) : underDuct(at[0], at[1], objects);
         if (caught) return caught;
@@ -175,16 +178,24 @@ const FittingPlacer: React.FC<{ objects: SceneObject[]; type: number; above: boo
         return true;
       },
     });
-  }, [gl, camera, type, above, objects]);
+  }, [gl, camera, type, hole, above, objects]);
 
   if (!cursor) return null;
+  const drilled = hole ? sanitizeFitting({ type, y: placingHeight, ...placingSize }) : null;
   // On a duct its height counts, elsewhere the chosen one, also when that changes under a still pointer
-  const y = FITTINGS[type].mount === 'wall' ? placingHeight : cursor.y;
+  const y = drilled?.y ?? (FITTINGS[type].mount === 'wall' ? placingHeight : cursor.y);
   return (
     <group position={[cursor.x, y + getGroundY(cursor.x, cursor.z), cursor.z]}>
-      <group rotation={[0, cursor.rotationY, 0]}>
-        <FittingMesh fitting={{ type, duct: cursor.duct }} lit cameraMode={above ? '2d' : '3d'} />
-      </group>
+      {drilled && (
+        <group rotation={[0, cursor.rotationY, 0]} position={[0, -y, 0]}>
+          <HoleModel id="preview" at={cursor} fitting={drilled} lit cameraMode={above ? '2d' : '3d'} />
+        </group>
+      )}
+      {!drilled && (
+        <group rotation={[0, cursor.rotationY, 0]}>
+          <FittingMesh fitting={{ type, duct: cursor.duct }} lit cameraMode={above ? '2d' : '3d'} />
+        </group>
+      )}
       <Html position={[0, 0.25, 0]} zIndexRange={[14, 0]} style={{ pointerEvents: 'none' }}>
         <div className="dim-badge run-badge">wys. {y.toFixed(2)} m</div>
       </Html>

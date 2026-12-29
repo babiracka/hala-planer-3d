@@ -272,6 +272,8 @@ const _planOffset = new THREE.Vector3();
 /** On the plan from above the left button drags the plan, as there is nothing to turn */
 const PLAN_BUTTONS = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 const ORBIT_BUTTONS = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+const PLAN_TOUCHES = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+const ORBIT_TOUCHES = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 
 /** Draws far regions relative to a point there (utils/renderOrigin.ts). Mount first: others write positions for it */
@@ -2750,6 +2752,7 @@ const CameraRig: React.FC<{
       enableRotate={!is2D}
       screenSpacePanning={is2D}
       mouseButtons={is2D ? PLAN_BUTTONS : ORBIT_BUTTONS}
+      touches={is2D ? PLAN_TOUCHES : ORBIT_TOUCHES}
       minPolarAngle={is2D ? 0.0005 : 0}
       maxPolarAngle={is2D ? 0.001 : Math.PI / 2 - 0.03}
       minDistance={is2D ? 22 : 2.5}

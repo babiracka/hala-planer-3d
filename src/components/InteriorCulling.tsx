@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CameraMode, HALL } from '../types';
 import { requestShadowMapUpdate } from '../utils/renderControl';
+import { isNearHole } from '../installations/wallHoles';
 import { photo } from '../photo/photoState';
 
 /** Name of the group in Hall.tsx holding everything that can only be seen from inside or through an opening */
@@ -167,7 +168,7 @@ export const InteriorCulling: React.FC<{
       changed = true;
     };
 
-    if (!outside && !inside) {
+    if ((!outside && !inside) || isNearHole(cx, cz)) {
       if (hidden.size > 0) hidden.forEach((o) => apply(o, false));
     } else {
       if (!interiorRef.current?.parent) {

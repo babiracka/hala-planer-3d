@@ -1,6 +1,6 @@
 import {
   CATALOG,
-  isRackKind, sanitizeScale,
+  isRackKind, sanitizeStretch,
   isWidthConfigurableKind,
   LIFT_SPECS,
   ObjectKind,
@@ -87,8 +87,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   if (isWidthConfigurableKind(kind) && typeof o.customWidth === 'number' && Number.isFinite(o.customWidth)) {
     obj.customWidth = clamp(o.customWidth, WIDTH_SPECS.MIN_WIDTH, WIDTH_SPECS.MAX_WIDTH);
   }
-  const scale = sanitizeScale(kind, o.scale);
-  if (scale) obj.scale = scale;
+  const stretch = sanitizeStretch(kind, o.stretch ?? (o as { scale?: unknown }).scale);
+  if (stretch) obj.stretch = stretch;
   // Workshop tuning: cars only; known keys, clamped ranges, bad field -> factory value, lower-only cars capped
   if (CATALOG[kind].category === 'car') {
     if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -MAX_LEVEL, MAX_LEVEL);
@@ -207,7 +207,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customWidth === b.customWidth &&
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
-    a.scale === b.scale &&
+    (a.stretch === b.stretch || JSON.stringify(a.stretch) === JSON.stringify(b.stretch)) &&
     a.fuel === b.fuel &&
     a.bailiff === b.bailiff &&
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&

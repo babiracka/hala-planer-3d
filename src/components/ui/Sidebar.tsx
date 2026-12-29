@@ -20,13 +20,15 @@ import {
   CATALOG,
   HALL,
   isRackKind,
-  isScalableKind,
+  isResizableKind,
+  modelSize,
+  shownLabel,
+  sanitizeStretch,
+  sideLimits,
+  withSide,
   isWidthConfigurableKind,
   ObjectKind,
   RACK_SPECS,
-  objectSize,
-  sanitizeScale,
-  SCALE_SPECS,
   SceneObject,
   WIDTH_SPECS,
 } from '../../types';
@@ -84,13 +86,18 @@ interface SidebarProps {
   onDownloadAutosave: (id: string) => void;
 }
 
+/** The sliders of racks and the TV rebuild the model in that size, so these sides are no longer stretched */
+const withoutStretch = (o: SceneObject, sides: number[]): Pick<SceneObject, 'stretch'> => ({
+  stretch: o.stretch && sanitizeStretch(o.kind, o.stretch.map((v, i) => (sides.includes(i) ? 1 : v))),
+});
+
 /** Half-typed numbers ("-", "1.") stay in the field; the object moves once what is there makes sense */
-const CoordInput: React.FC<{ value: number; min: number; max: number; onValue: (v: number) => void }> = ({ value, min, max, onValue }) => {
+const CoordInput: React.FC<{ value: number; min: number; max: number; step?: number; onValue: (v: number) => void }> = ({ value, min, max, step = 0.1, onValue }) => {
   const [text, setText] = useState<string | null>(null);
   return (
     <input
       type="number"
-      step={0.1}
+      step={step}
       min={min}
       max={max}
       value={text ?? value}
@@ -203,7 +210,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik' };
   }, [shownLift, carOnLift, selectedObj, cars, liftCars]);
 
-  const size = selectedObj && objectSize(selectedObj);
+  const size = selectedObj && modelSize(selectedObj);
   const deg = selectedObj
     ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
     : 0;
@@ -261,7 +268,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <section className="panel-card">
                     <div className="card-header">
                       <div className="card-title">
-                        <span>{selectedObj.label}</span>
+                        <span>{shownLabel(selectedObj)}</span>
                       </div>
                       <div className="card-actions">
                         <button
@@ -284,7 +291,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
                     {selectedObj.fitting && <FittingInspector obj={selectedObj} fitting={selectedObj.fitting} onUpdate={onUpdateObject} />}
                     {size && selectedObj.kind !== 'installation' && <div className="obj-meta">
-                      {[size.length, size.width, size.height].map((v) => v.toFixed(2)).join(' × ')} m
+                      {(isResizableKind(selectedObj.kind) ? size : [size[1], size[0], size[2]]).map((v) => v.toFixed(2)).join(' × ')} m
                       {isRackKind(selectedObj.kind)
                         ? `, półki: ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS}`
                         : ''}
@@ -293,35 +300,39 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         : ''}
                     </div>}
 
-                    {isScalableKind(selectedObj.kind) && (
-                      <div className="rotation-block" style={{ marginBottom: 10 }}>
-                        <div className="rot-header">
-                          <span>Skala modelu</span>
-                          <strong>{Math.round((selectedObj.scale ?? 1) * 100)}%</strong>
+                    {size && isResizableKind(selectedObj.kind) && (
+                      <>
+                        <div className="coord-grid size-grid">
+                          {['Szerokość, m', 'Głębokość, m', 'Wysokość, m'].map((name, side) => {
+                            const [min, max] = sideLimits(selectedObj, side);
+                            return (
+                              <label key={name}>
+                                <span>{name}</span>
+                                <CoordInput
+                                  key={selectedObj.id}
+                                  value={Math.round(size[side] * 100) / 100}
+                                  min={min}
+                                  max={max}
+                                  step={0.05}
+                                  onValue={(v) => onUpdateObject(selectedObj.id, withSide(selectedObj, side, v))}
+                                />
+                              </label>
+                            );
+                          })}
                         </div>
-                        <input
-                          type="range"
-                          aria-label="Skala modelu"
-                          min={SCALE_SPECS.MIN}
-                          max={SCALE_SPECS.MAX}
-                          step={0.05}
-                          value={selectedObj.scale ?? 1}
-                          onChange={(e) => onUpdateObject(selectedObj.id, { scale: sanitizeScale(selectedObj.kind, parseFloat(e.target.value)) })}
-                        />
-                        <div className="rot-presets">
-                          {[0.5, 0.75, 1, 1.5, 2].map((v) => (
-                            <button key={v} className={(selectedObj.scale ?? 1) === v ? 'active' : ''} onClick={() => onUpdateObject(selectedObj.id, { scale: sanitizeScale(selectedObj.kind, v) })}>
-                              {v * 100}%
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                        {selectedObj.stretch && (
+                          <button className="btn-secondary size-reset" onClick={() => onUpdateObject(selectedObj.id, { stretch: undefined })}>
+                            Przywróć wymiary fabryczne
+                          </button>
+                        )}
+                      </>
                     )}
 
                     {/* Configurable width for storage racks & workbenches */}
                     {isWidthConfigurableKind(selectedObj.kind) && (() => {
-                      const curW = selectedObj.customWidth ?? CATALOG[selectedObj.kind].width;
                       const isTv = selectedObj.kind === 'wall_tv';
+                      const curW = modelSize(selectedObj)[0];
+                      const setW = (customWidth: number) => onUpdateObject(selectedObj.id, { customWidth, ...withoutStretch(selectedObj, isTv ? [0, 2] : [0]) });
                       return (
                         <div className="rotation-block" style={{ marginBottom: 10 }}>
                           <div className="rot-header">
@@ -335,9 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             step={isTv ? 0.01 : 0.1}
                             value={curW}
                             onChange={(e) =>
-                              onUpdateObject(selectedObj.id, {
-                                customWidth: Math.round(parseFloat(e.target.value) * 100) / 100,
-                              })
+                              setW(Math.round(parseFloat(e.target.value) * 100) / 100)
                             }
                           />
                           <div className="rot-presets">
@@ -345,7 +354,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                               <button
                                 key={w}
                                 className={Math.abs(curW - w) < 0.05 ? 'active' : ''}
-                                onClick={() => onUpdateObject(selectedObj.id, { customWidth: w })}
+                                onClick={() => setW(w)}
                               >
                                 {isTv ? `${Math.round((w * 100) / 2.214)}″` : `${w.toFixed(1)} m`}
                               </button>
@@ -415,7 +424,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     {/* Configurable height (up to 3.2 m) & shelf levels for storage racks */}
                     {isRackKind(selectedObj.kind) && (() => {
-                      const rackHeight = selectedObj.customHeight ?? CATALOG[selectedObj.kind].height;
+                      const rackHeight = modelSize(selectedObj)[2];
+                      const setH = (customHeight: number) => onUpdateObject(selectedObj.id, { customHeight, ...withoutStretch(selectedObj, [2]) });
                       const rackLevels = selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS;
                       const levelGapCm =
                         rackLevels > 1
@@ -440,9 +450,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             step={0.1}
                             value={rackHeight}
                             onChange={(e) =>
-                              onUpdateObject(selectedObj.id, {
-                                customHeight: Math.round(parseFloat(e.target.value) * 100) / 100,
-                              })
+                              setH(Math.round(parseFloat(e.target.value) * 100) / 100)
                             }
                           />
                           <div className="rot-presets" style={{ marginBottom: 10 }}>
@@ -450,7 +458,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                               <button
                                 key={h}
                                 className={Math.abs(rackHeight - h) < 0.05 ? 'active' : ''}
-                                onClick={() => onUpdateObject(selectedObj.id, { customHeight: h })}
+                                onClick={() => setH(h)}
                               >
                                 {h.toFixed(1)} m
                               </button>
