@@ -9,7 +9,7 @@ import { isGpsVoiceOn, subscribeGpsVoice, toggleGpsVoice } from './voice';
 export function GpsPanel({ center, distance, canTeleport, onClose }: {
   center: (p: Position) => void;
   distance: React.RefObject<HTMLSpanElement>;
-  /** Only the host of a room, in the walkthrough */
+  /** The host of a room or whoever plays alone, in the walkthrough */
   canTeleport: boolean;
   onClose: () => void;
 }) {

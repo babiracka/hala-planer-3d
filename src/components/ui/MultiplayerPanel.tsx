@@ -112,6 +112,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   const isConnected = status === 'connected' && roomCode !== null;
   const isReconnecting = status === 'reconnecting';
   const isConnecting = status === 'connecting' || isReconnecting;
+  const solo = !isConnected && !isConnecting && !initialJoinCode;
 
   const hallNote =
     hallMode === 'server'
@@ -171,6 +172,77 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
       {ownTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
       {ROOM_SERVER_URL && <span className="mp-hint">Z własnym kodem hala zostaje na stałe, bez niego pokój znika po grze</span>}
     </div>
+  );
+
+  const carList = (
+    <>
+      <div className="mp-section-title" style={{ marginTop: 10 }}>
+        Auta
+      </div>
+      <div className="mp-car-list">
+        {cars.map((car) => {
+          const occupant = players.find((p) => p.carId === car.id);
+          const riders = players.filter((p) => p.ride?.carId === car.id);
+          const isRiding = riders.some((p) => p.peerId === localPeerId);
+          const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId || isRiding;
+          const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
+          const canRide = isTakenByOther && riders.length < passengerSeatCount(car.kind);
+          const isBroken = isDeadTrabant(car);
+          const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
+          return (
+            <div
+              key={car.id}
+              className={`mp-car-row ${isMine ? 'mine' : ''} ${isTakenByOther && !canRide && !isRiding ? 'taken' : ''}`}
+              onClick={() => {
+                if (isMobile && !isMine && !isTakenByOther) {
+                  onSelectCarToDrive(car.id);
+                }
+              }}
+            >
+              <div className="mp-car-info">
+                <span
+                  className="mp-car-swatch"
+                  style={{ background: car.color ?? CATALOG[car.kind].defaultColor }}
+                />
+                <div>
+                  <div className="mp-car-name">
+                    {car.label}
+                    {drivetrain && !isBroken && (
+                      <span className={`drivetrain-tag dt-${drivetrain.toLowerCase()} mp-dt-tag`}>
+                        {drivetrain}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mp-car-sub">
+                    {isTakenByOther && !isRiding
+                      ? `Zajęte: ${occupant!.nickname}`
+                      : isMine
+                        ? isRiding ? 'Jedziesz jako pasażer' : 'Twoje aktywne auto'
+                        : isBroken
+                          ? 'Nie odpala (statyczny)'
+                          : CATALOG[car.kind].shortName}
+                  </div>
+                </div>
+              </div>
+              {isMine ? (
+                <button className="btn-secondary mp-car-btn" onClick={onExitCar}>
+                  Wysiądź
+                </button>
+              ) : (
+                <button
+                  className="btn-primary mp-car-btn"
+                  disabled={isTakenByOther && !canRide}
+                  onClick={() => (canRide ? onRideCar : onSelectCarToDrive)(car.id)}
+                >
+                  <Car size={12} />
+                  <span>{canRide ? 'Jako pasażer' : isTakenByOther ? 'Zajęte' : 'Jedź'}</span>
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 
   return (
@@ -320,6 +392,14 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
               </>
             )}
           </p>
+          {/* Alone the player is their own host */}
+          {solo && (
+            <>
+              <div className="mp-section-title">Gra solo</div>
+              {raceSlot}
+              {carList}
+            </>
+          )}
         </div>
       ) : (
         <div className="mp-room">
@@ -391,73 +471,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           )}
 
-          {/* Car Selector */}
-          <div className="mp-section-title" style={{ marginTop: 10 }}>
-            Auta
-          </div>
-          <div className="mp-car-list">
-            {cars.map((car) => {
-              const occupant = players.find((p) => p.carId === car.id);
-              const riders = players.filter((p) => p.ride?.carId === car.id);
-              const isRiding = riders.some((p) => p.peerId === localPeerId);
-              const isMine = car.id === drivingCarId || occupant?.peerId === localPeerId || isRiding;
-              const isTakenByOther = Boolean(occupant && occupant.peerId !== localPeerId);
-              const canRide = isTakenByOther && riders.length < passengerSeatCount(car.kind);
-              const isBroken = isDeadTrabant(car);
-              const drivetrain = CAR_DRIFT_SPECS[car.kind]?.drivetrain;
-              return (
-                <div
-                  key={car.id}
-                  className={`mp-car-row ${isMine ? 'mine' : ''} ${isTakenByOther && !canRide && !isRiding ? 'taken' : ''}`}
-                  onClick={() => {
-                    if (isMobile && !isMine && !isTakenByOther) {
-                      onSelectCarToDrive(car.id);
-                    }
-                  }}
-                >
-                  <div className="mp-car-info">
-                    <span
-                      className="mp-car-swatch"
-                      style={{ background: car.color ?? CATALOG[car.kind].defaultColor }}
-                    />
-                    <div>
-                      <div className="mp-car-name">
-                        {car.label}
-                        {drivetrain && !isBroken && (
-                          <span className={`drivetrain-tag dt-${drivetrain.toLowerCase()} mp-dt-tag`}>
-                            {drivetrain}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mp-car-sub">
-                        {isTakenByOther && !isRiding
-                          ? `Zajęte: ${occupant!.nickname}`
-                          : isMine
-                            ? isRiding ? 'Jedziesz jako pasażer' : 'Twoje aktywne auto'
-                            : isBroken
-                              ? 'Nie odpala (statyczny)'
-                              : CATALOG[car.kind].shortName}
-                      </div>
-                    </div>
-                  </div>
-                  {isMine ? (
-                    <button className="btn-secondary mp-car-btn" onClick={onExitCar}>
-                      Wysiądź
-                    </button>
-                  ) : (
-                    <button
-                      className="btn-primary mp-car-btn"
-                      disabled={isTakenByOther && !canRide}
-                      onClick={() => (canRide ? onRideCar : onSelectCarToDrive)(car.id)}
-                    >
-                      <Car size={12} />
-                      <span>{canRide ? 'Jako pasażer' : isTakenByOther ? 'Zajęte' : 'Jedź'}</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          {carList}
         </div>
       )}
     </div>

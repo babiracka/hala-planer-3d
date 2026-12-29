@@ -2328,7 +2328,8 @@ export function App() {
           onExitCar={drivingCarId ? handleExitCar : handleLeaveRide}
           raceSlot={raceRoom && <>
             <RaceRoomButton room={raceRoom} onOpen={openRaceMap} />
-            <ChameleonRoomButton bringCar={bringRoundCar} onDone={() => setMpOpen(false)} />
+            {/* Hiding needs somebody who seeks */}
+            {!raceRoom.solo && <ChameleonRoomButton bringCar={bringRoundCar} onDone={() => setMpOpen(false)} />}
             <TandemRoomButton onDone={() => setMpOpen(false)} />
           </>}
           voiceSlot={<VoicePanel voice={voice} localPeerId={mpLocalPeerId} />}

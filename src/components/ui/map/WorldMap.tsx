@@ -346,7 +346,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         {events && <MapEvents onClose={() => setEvents(false)} onStarted={onClose} />}
         {meets && <MapMeets from={readMapPlayer(sources.current)} onShow={center} onClose={() => setMeets(false)} onStarted={onClose} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
-          canTeleport={hasPlayer && !!raceRoom?.isHost && !raceRoom.solo} onClose={onClose} />}
+          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
       </div>
 
       <div className="world-map-zoom">
