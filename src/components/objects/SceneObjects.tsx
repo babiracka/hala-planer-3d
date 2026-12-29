@@ -22,6 +22,7 @@ import { useHoodOpen } from '../../engineBay/hood';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
+import { RunModel } from '../../installations/RunModel';
 import { FurnitureModel } from './FurnitureModel';
 import { TurningPathOverlay } from './TurningPathOverlay';
 import { TurnDirection } from '../../utils/turningPath';
@@ -245,7 +246,7 @@ const SingleSceneObject: React.FC<{
         }}
       >
         {/* Selection highlight border on floor (skip oversized circular ring on full-bay rubber mats, which highlight directly) */}
-        {selected && obj.kind !== 'rubber_mat' && (
+        {selected && obj.kind !== 'rubber_mat' && !obj.run && (
           <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
@@ -290,7 +291,8 @@ const SingleSceneObject: React.FC<{
             {obj.bailiff && <BailiffSticker kind={obj.kind} />}
           </group>
         )}
-        {spec.category === 'equipment' && (
+        {obj.run && <RunModel obj={obj} selected={selected} cameraMode={cameraMode} />}
+        {spec.category === 'equipment' && !obj.run && (
           <FurnitureModel
             kind={obj.kind}
             selected={selected}
@@ -316,6 +318,7 @@ const SingleSceneObject: React.FC<{
         {showLabels &&
           cameraMode !== 'walkthrough' &&
           onLiftId === null &&
+          !obj.run &&
           !occupant &&
           !passengers &&
           ((!obj.id.startsWith('bay-') &&
@@ -489,7 +492,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
       })}
 
       {/* Floor measurement lines for selected object */}
-      {selectedObj && cameraMode !== 'walkthrough' && (
+      {selectedObj && !selectedObj.run && cameraMode !== 'walkthrough' && (
         <SelectedWallDimensionLines obj={selectedObj} />
       )}
 

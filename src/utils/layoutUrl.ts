@@ -8,6 +8,7 @@ import {
   SceneObject,
   WIDTH_SPECS,
 } from '../types';
+import { sanitizeRun, type RunPoint } from '../installations/run';
 import type { PartState } from '../assembly/partList';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
@@ -27,12 +28,16 @@ type PastTuple = [number, number, number];
 /** A car found in a barn: place, step, day */
 type BarnTuple = [number, number, number];
 
+/** A duct, pipe or cable: type, size, points */
+type RunTuple = [number, number, RunPoint[]];
+
 /** One object. New slots only at the end: old links lack them */
 type ObjectTuple = [
   id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
+  run?: RunTuple | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -124,6 +129,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 16) tuple.push(null);
         tuple.push(obj.parts);
       }
+      if (obj.run) {
+        while (tuple.length < 17) tuple.push(null);
+        tuple.push([obj.run.type, obj.run.size, obj.run.points]);
+      }
       return tuple;
     }),
   };
@@ -147,9 +156,12 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
+      const run = objKind === 'installation' && Array.isArray(runTuple)
+        ? sanitizeRun({ type: runTuple[0], size: runTuple[1], points: runTuple[2] })
+        : null;
       const parsedHeight =
         isRackKind(objKind) && typeof customHeight === 'number' && !Number.isNaN(customHeight)
           ? Math.max(RACK_SPECS.MIN_HEIGHT, Math.min(RACK_SPECS.MAX_HEIGHT, customHeight))
@@ -173,6 +185,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(parsedHeight !== undefined ? { customHeight: parsedHeight } : {}),
         ...(parsedLevels !== undefined ? { shelfLevels: parsedLevels } : {}),
         ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
+        ...(run ? { run } : {}),
       });
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));

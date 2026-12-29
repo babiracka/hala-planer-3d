@@ -1,4 +1,5 @@
 import type { PartState } from './assembly/partList';
+import type { InstallationRun } from './installations/run';
 import type { RentItem } from './rent/rules';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
@@ -52,6 +53,8 @@ export type ObjectKind =
   | 'jdm_poster'
   | 'potted_plant'
   | 'corner_led_lamp'
+  /** Duct, pipe or cable: drawn in the planner, its shape is in `run` */
+  | 'installation'
   /** Part of the rent round (rent/rentItems.ts), never shown as an object. Last here and in CATALOG: police cars are sent by their place */
   | 'rent';
 
@@ -101,6 +104,8 @@ export interface SceneObject {
   liftHeight?: number;
   /** Cars only: litres in the tank (absent = full). The one of the car driven here is in fuel/fuelState.ts */
   fuel?: number;
+  /** The kind `installation` only: what it is and the way it goes */
+  run?: InstallationRun;
   /** The kind `rent` only: what it is in the rent round */
   rent?: RentItem;
   /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
@@ -705,6 +710,17 @@ export const CATALOG: Record<ObjectKind, CatalogItem> = {
     height: 2.55,
     defaultColor: '#ef4444',
     description: '0,85 × 0,06 × 2,55 m • Pionowa flaga motoryzacyjna (Option / Ebisu / Japfest / HKS)',
+  },
+  installation: {
+    kind: 'installation',
+    name: 'Instalacja',
+    shortName: 'Instalacja',
+    category: 'equipment',
+    width: 0.3,
+    length: 0.3,
+    height: 0.05,
+    defaultColor: '#b9c2cb',
+    description: 'Kanał wentylacyjny, rura albo przewód',
   },
   rent: {
     kind: 'rent',

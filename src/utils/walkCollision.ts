@@ -99,6 +99,7 @@ function addObject(o: SceneObject, out: Obstacle[]): void {
   const width = o.customWidth ?? spec.width;
   switch (o.kind) {
     case 'rubber_mat': // flat on the floor
+    case 'installation': // under the ceiling or along a wall
     case 'jdm_poster': // on the wall
     case 'halina_banner': // hanging on the wall
     case 'wheel_wall_display': // mounted on the wall

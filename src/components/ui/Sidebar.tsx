@@ -32,6 +32,7 @@ import { computeWallDistances, moveLimits } from '../../utils/geometry';
 import type { AutosaveEntry } from '../../utils/autosave';
 import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
+import { InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
 import {
@@ -41,9 +42,9 @@ import {
   TurnDirection,
 } from '../../utils/turningPath';
 
-type SidebarTab = 'inspector' | 'catalog' | 'list' | 'storage';
+type SidebarTab = 'inspector' | 'catalog' | 'runs' | 'list' | 'storage';
 
-const TABS: Array<[SidebarTab, string]> = [['inspector', 'Obiekt'], ['catalog', 'Dodaj'], ['list', 'Lista'], ['storage', 'Zapis']];
+const TABS: Array<[SidebarTab, string]> = [['inspector', 'Obiekt'], ['catalog', 'Dodaj'], ['runs', 'Rury'], ['list', 'Lista'], ['storage', 'Zapis']];
 
 interface SidebarProps {
   collapsed: boolean;
@@ -329,7 +330,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       </div>
                     </div>
 
-                    <div className="obj-meta">
+                    {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
+                    {!selectedObj.run && <div className="obj-meta">
                       {CATALOG[selectedObj.kind].length.toFixed(2)} ×{' '}
                       {(selectedObj.customWidth ?? CATALOG[selectedObj.kind].width).toFixed(2)} ×{' '}
                       {(selectedObj.customHeight ?? CATALOG[selectedObj.kind].height).toFixed(2)} m
@@ -339,7 +341,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       {CATALOG[selectedObj.kind].doorSwing
                         ? `, drzwi +${CATALOG[selectedObj.kind].doorSwing!.toFixed(1)} m z każdej strony`
                         : ''}
-                    </div>
+                    </div>}
 
                     {/* Configurable width for storage racks & workbenches */}
                     {isWidthConfigurableKind(selectedObj.kind) && (() => {
@@ -663,7 +665,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     )}
 
                     {/* Exact distances from nearest walls. Named as on the plan from above: there -X is up and +Z is on the left */}
-                    <div className="wall-dist-section">
+                    {!selectedObj.run && <div className="wall-dist-section">
                       <div className="wall-dist-title">Odległość od ścian</div>
                       <div className="wall-dist-grid">
                         <div className={`dist-cell ${distClass(wallDists.bottom)}`}>
@@ -683,7 +685,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                           <strong>{formatDist(wallDists.right)}</strong>
                         </div>
                       </div>
-                    </div>
+                    </div>}
                   </section>
                 ) : (
                   <section className="panel-card empty-hint">
@@ -737,6 +739,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   </section>
                 ))}
               </div>
+            )}
+
+            {/* === DUCTS, PIPES AND CABLES === */}
+            {tab === 'runs' && (
+              <InstallationsPanel
+                objects={objects}
+                onSelect={(id) => {
+                  onSelect(id);
+                  setTab('inspector');
+                }}
+              />
             )}
 
             {/* === TAB 3: PLACED OBJECTS LIST === */}
