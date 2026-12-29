@@ -202,8 +202,8 @@ const SingleSceneObject: React.FC<{
     };
   }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate]);
 
-  // On the plan from above things are simply dragged; what hangs under the ceiling or on a duct keeps the arrows
-  const canGrab = cameraMode === '2d' && obj.kind !== 'installation';
+  // In the planner things are simply dragged; what hangs under the ceiling or on a duct keeps the arrows
+  const canGrab = cameraMode !== 'walkthrough' && obj.kind !== 'installation';
   const showGizmo = selected && cameraMode !== 'walkthrough' && !(canGrab && transformMode === 'translate');
   const size = objectSize(obj);
   const effectiveHeight = size.height;
@@ -245,8 +245,8 @@ const SingleSceneObject: React.FC<{
         ref={setGroupRef}
         position={[obj.x, groundY, obj.z]}
         rotation={[rampTilt.pitch, obj.rotationY, rampTilt.roll, 'YXZ']}
-        // A mat fills its whole bay: it moves only once selected
-        onPointerDown={canGrab && (selected || obj.kind !== 'rubber_mat') ? (e) => grabObject(e, obj, onUpdate, onSelect, onDraggingChange) : undefined}
+        // In 3D a drag turns the camera, so there a thing moves only once selected. So does a mat, which fills its whole bay
+        onPointerDown={canGrab && (selected || (cameraMode === '2d' && obj.kind !== 'rubber_mat')) ? (e) => grabObject(e, obj, onUpdate, onSelect, onDraggingChange) : undefined}
         onClick={(e) => {
           if (cameraMode === 'walkthrough') {
             if (spec.category === 'car' && !isDrivingThisCar) {
@@ -320,13 +320,13 @@ const SingleSceneObject: React.FC<{
           />
         )}
 
-        {showDimensions && <DimensionOverlay obj={obj} />}
+        {showDimensions && <DimensionOverlay obj={obj} above={cameraMode === '2d'} />}
 
         {/* Zero-DOM GPU floating object label */}
         {showLabels &&
           cameraMode !== 'walkthrough' &&
           onLiftId === null &&
-          !(showDimensions && dimensionsCoverName(obj)) &&
+          !(showDimensions && cameraMode === '2d' && dimensionsCoverName(obj)) &&
           obj.kind !== 'installation' &&
           !occupant &&
           !passengers &&
@@ -491,7 +491,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             occupant={carOccupants?.[obj.id]}
             passengers={carPassengers?.[obj.id]}
             showLabels={showLabels}
-            showDimensions={showDimensions && cameraMode === '2d' && obj.kind !== 'installation'}
+            showDimensions={showDimensions && cameraMode !== 'walkthrough' && obj.kind !== 'installation'}
             onLiftId={liftMap.carToLift.get(obj.id) ?? null}
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}

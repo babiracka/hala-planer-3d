@@ -18,8 +18,8 @@ export const dimensionsCoverName = (obj: SceneObject): boolean => {
 };
 
 /** Badge lying flat, readable from the plan camera (north, -X, is up and -Z is right) */
-const FlatBadge: React.FC<{ text: string; x: number; z: number; alongLength: boolean; rotationY: number; room: number; maxHeight: number }> = ({
-  text, x, z, alongLength, rotationY, room, maxHeight,
+const FlatBadge: React.FC<{ text: string; x: number; z: number; alongLength: boolean; rotationY: number; room: number; maxHeight: number; above: boolean }> = ({
+  text, x, z, alongLength, rotationY, room, maxHeight, above,
 }) => {
   const { texture, aspect } = getOrCreateBadgeTexture(text, undefined, 'object');
   const height = Math.min(BADGE_HEIGHT, maxHeight, room / aspect);
@@ -31,23 +31,23 @@ const FlatBadge: React.FC<{ text: string; x: number; z: number; alongLength: boo
   return (
     <mesh position={[x, 0.05, z]} rotation={[-Math.PI / 2, 0, turn]} renderOrder={19} raycast={() => null}>
       <planeGeometry args={[height * aspect, height]} />
-      <meshBasicMaterial map={texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} transparent depthTest={!above} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 };
 
-/** Outline and sizes of an object on the plan from above. Lives in the group of the object, so it follows a drag */
-export const DimensionOverlay: React.FC<{ obj: SceneObject }> = ({ obj }) => {
+/** Outline and sizes of an object on the floor; from `above` nothing covers them. Lives in the group of the object, so it follows a drag */
+export const DimensionOverlay: React.FC<{ obj: SceneObject; above: boolean }> = ({ obj, above }) => {
   const { width, length } = objectSize(obj);
   const outline = useMemo(() => {
     const [w, l] = [width / 2, length / 2];
     return [[-w, -l], [w, -l], [w, l], [-w, l], [-w, -l]].map(([x, z]) => new THREE.Vector3(x, 0.05, z));
   }, [width, length]);
-  const common = { rotationY: obj.rotationY };
+  const common = { rotationY: obj.rotationY, above };
 
   return (
     <group>
-      <Line points={outline} color={COLOR} lineWidth={1.5} depthTest={false} transparent renderOrder={18} raycast={() => null} />
+      <Line points={outline} color={COLOR} lineWidth={1.5} depthTest={!above} transparent renderOrder={18} raycast={() => null} />
       {dimensionsCoverName(obj) ? (
         <FlatBadge
           {...common}

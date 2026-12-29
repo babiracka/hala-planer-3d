@@ -264,6 +264,11 @@ const STUCK_SLIP = [0.8, 0.8, 0.8, 0.8];
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const _carOrigin = new THREE.Vector3();
 const _carTilt = new THREE.Euler(0, 0, 0, 'YXZ');
+/** The camera of the planner when it opens, from what it looks at, and its height over the plan from above (m) */
+const PLAN_FROM = new THREE.Vector3(21, 19, 17.75);
+const ABOVE = 105;
+const _planTarget = new THREE.Vector3();
+const _planOffset = new THREE.Vector3();
 /** On the plan from above the left button drags the plan, as there is nothing to turn */
 const PLAN_BUTTONS = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 const ORBIT_BUTTONS = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
@@ -2655,35 +2660,44 @@ const CameraRig: React.FC<{
 }) => {
   const { camera } = useThree();
   const orbitRef = useRef<any>(null);
+  const planBefore = useRef<CameraMode | null>(null);
+  const lastPlanDir = useRef(new THREE.Vector3());
 
-  useEffect(() => {
+  // Before the next frame: the controls would already tilt the old camera to the limits of the new view
+  useLayoutEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
+    if (cameraMode === 'walkthrough') {
+      planBefore.current = null;
+      return;
+    }
+    // The other view of the planner shows the same place from about as near
+    const orbit = orbitRef.current;
+    const before = planBefore.current;
+    planBefore.current = cameraMode;
+    const same = orbit && before && before !== cameraMode;
+    const zoom = same ? camera.position.distanceTo(orbit.target) / (before === '3d' ? PLAN_FROM.length() : ABOVE) : 1;
+    if (same && before === '3d') lastPlanDir.current.subVectors(camera.position, orbit.target).normalize();
+    camera.up.set(0, 1, 0);
     if (cameraMode === '3d') {
       persp.fov = 45;
       persp.near = 0.1;
-      persp.updateProjectionMatrix();
-      camera.position.set(32.0, 19.5, 25.0);
-      camera.up.set(0, 1, 0);
-      if (orbitRef.current) {
-        orbitRef.current.target.set(11.0, 0.5, 7.25);
-        orbitRef.current.update();
-      } else {
-        camera.lookAt(11.0, 0.5, 7.25);
-      }
-    } else if (cameraMode === '2d') {
+      _planTarget.set(11.0, 0.5, 7.25);
+      if (same) _planTarget.set(orbit.target.x, 0.5, orbit.target.z);
+      else lastPlanDir.current.copy(PLAN_FROM).normalize();
+      camera.position.copy(_planTarget).addScaledVector(lastPlanDir.current, THREE.MathUtils.clamp(PLAN_FROM.length() * zoom, 5, 120));
+    } else {
       persp.fov = 16;
       persp.near = 5.0;
-      persp.updateProjectionMatrix();
+      _planTarget.set(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
+      if (same) _planTarget.set(orbit.target.x, 0, orbit.target.z);
       // +X camera offset keeps -X (North / entry gate) pointing UP and +X (South / back wall) pointing DOWN
-      camera.position.set(HALL.LENGTH / 2 + 0.08, 105, HALL.WIDTH / 2);
-      camera.up.set(0, 1, 0);
-      if (orbitRef.current) {
-        orbitRef.current.target.set(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
-        orbitRef.current.update();
-      } else {
-        camera.lookAt(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
-      }
+      camera.position.copy(_planTarget).add(_planOffset.set(0.08, THREE.MathUtils.clamp(ABOVE * zoom, 25, 400), 0));
     }
+    persp.updateProjectionMatrix();
+    if (orbit) {
+      orbit.target.copy(_planTarget);
+      orbit.update();
+    } else camera.lookAt(_planTarget);
   }, [cameraMode, camera]);
 
   // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes

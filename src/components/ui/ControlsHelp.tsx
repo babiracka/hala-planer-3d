@@ -50,6 +50,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['?'], 'ta lista'],
   ]],
   ['Plan hali', [
+    [['C'], 'widok 3D albo z góry'],
     [['Ctrl', 'Z'], 'cofnij (Y ponawia)'],
     [['Ctrl', 'C'], 'kopiuj zaznaczone (X wycina)'],
     [['Ctrl', 'V'], 'wklej i postaw kliknięciem'],
