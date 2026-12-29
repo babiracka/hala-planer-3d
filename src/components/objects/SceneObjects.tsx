@@ -22,6 +22,7 @@ import { useHoodOpen } from '../../engineBay/hood';
 import { BailiffSticker } from '../../rent/BailiffSticker';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { LiftModel } from './LiftModel';
+import { FittingModel } from '../../installations/FittingModel';
 import { RunModel } from '../../installations/RunModel';
 import { FurnitureModel } from './FurnitureModel';
 import { TurningPathOverlay } from './TurningPathOverlay';
@@ -246,7 +247,7 @@ const SingleSceneObject: React.FC<{
         }}
       >
         {/* Selection highlight border on floor (skip oversized circular ring on full-bay rubber mats, which highlight directly) */}
-        {selected && obj.kind !== 'rubber_mat' && !obj.run && (
+        {selected && obj.kind !== 'rubber_mat' && obj.kind !== 'installation' && (
           <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
@@ -292,7 +293,8 @@ const SingleSceneObject: React.FC<{
           </group>
         )}
         {obj.run && <RunModel obj={obj} selected={selected} cameraMode={cameraMode} />}
-        {spec.category === 'equipment' && !obj.run && (
+        {obj.fitting && <FittingModel obj={obj} selected={selected} cameraMode={cameraMode} />}
+        {spec.category === 'equipment' && obj.kind !== 'installation' && (
           <FurnitureModel
             kind={obj.kind}
             selected={selected}
@@ -318,7 +320,7 @@ const SingleSceneObject: React.FC<{
         {showLabels &&
           cameraMode !== 'walkthrough' &&
           onLiftId === null &&
-          !obj.run &&
+          obj.kind !== 'installation' &&
           !occupant &&
           !passengers &&
           ((!obj.id.startsWith('bay-') &&
@@ -492,7 +494,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
       })}
 
       {/* Floor measurement lines for selected object */}
-      {selectedObj && !selectedObj.run && cameraMode !== 'walkthrough' && (
+      {selectedObj && selectedObj.kind !== 'installation' && cameraMode !== 'walkthrough' && (
         <SelectedWallDimensionLines obj={selectedObj} />
       )}
 

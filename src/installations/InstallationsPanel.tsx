@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { PencilLine, Trash2 } from 'lucide-react';
 import { HALL, type SceneObject } from '../types';
-import { chooseSize, chooseType, extendRun, setDrawHeight, setSquare, startDrawing, toggleLayer, useDraw } from './draw';
+import { cancelDrawing, chooseSize, chooseType, extendRun, setDrawHeight, setSquare, startDrawing, startPlacing, toggleLayer, useDraw } from './draw';
+import { countFittings, FITTING_GROUPS, FITTINGS, fittingType, nearestWall, type Fitting } from './fitting';
 import {
   billOf, clampHeight, countBends, countWallPasses, LAYER_NAMES, MAX_HEIGHT, MIN_HEIGHT, RUN_TYPES, runLength, runName, runSize, worldPoints,
   type InstallationRun, type RunLayer, type RunPoint,
@@ -36,7 +37,8 @@ const TypeAndSize: React.FC<{ type: number; size: number; onType: (t: number) =>
 export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (id: string) => void }> = ({ objects, onSelect }) => {
   const draw = useDraw();
   const bill = useMemo(() => billOf(objects), [objects]);
-  const routes = useMemo(() => objects.filter((o) => o.run), [objects]);
+  const fittings = useMemo(() => countFittings(objects), [objects]);
+  const placed = useMemo(() => objects.filter((o) => o.kind === 'installation'), [objects]);
   return (
     <>
       <section className="panel-card">
@@ -66,6 +68,23 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
       </section>
 
       <section className="panel-card">
+        <h3 className="card-title mb-2">Osprzęt</h3>
+        {FITTING_GROUPS.map((g) => (
+          <div key={g.title} className="fitting-group">
+            <span>{g.title}</span>
+            {g.types.map((t) => (
+              <button
+                key={t} type="button" className={`btn-secondary small ${draw.placing === t ? 'active' : ''}`} aria-pressed={draw.placing === t}
+                onClick={() => (draw.placing === t ? cancelDrawing() : startPlacing(t))}
+              >
+                {FITTINGS[t].name}
+              </button>
+            ))}
+          </div>
+        ))}
+      </section>
+
+      <section className="panel-card">
         <h3 className="card-title mb-2">Pokazuj w planerze</h3>
         {LAYERS.map((layer) => (
           <label key={layer} className="turning-toggle-row">
@@ -77,7 +96,7 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
 
       <section className="panel-card">
         <h3 className="card-title mb-2">Zestawienie</h3>
-        {bill.length === 0 && <p className="storage-note">Nie ma jeszcze żadnej trasy.</p>}
+        {placed.length === 0 && <p className="storage-note">Nie ma jeszcze żadnej instalacji.</p>}
         {bill.length > 0 && (
           <table className="run-bill">
             <thead><tr><th>Materiał</th><th>Długość</th><th>Kolana</th></tr></thead>
@@ -92,20 +111,51 @@ export const InstallationsPanel: React.FC<{ objects: SceneObject[]; onSelect: (i
             </tbody>
           </table>
         )}
+        {fittings.length > 0 && (
+          <table className="run-bill">
+            <thead><tr><th>Osprzęt</th><th>Sztuk</th></tr></thead>
+            <tbody>{fittings.map((f) => <tr key={f.type}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody>
+          </table>
+        )}
       </section>
 
-      {routes.length > 0 && (
+      {placed.length > 0 && (
         <section className="panel-card">
-          <h3 className="card-title mb-2">Trasy: {routes.length}</h3>
+          <h3 className="card-title mb-2">Na planie: {placed.length}</h3>
           <div className="obj-list">
-            {routes.map((o) => (
+            {placed.map((o) => (
               <button key={o.id} type="button" className="run-row" onClick={() => onSelect(o.id)}>
                 <span>{o.label}</span>
-                <span>{metres(runLength(o.run!.points))}</span>
+                <span>{o.run ? metres(runLength(o.run.points)) : `wys. ${metres(o.fitting?.y ?? 0, 2)}`}</span>
               </button>
             ))}
           </div>
         </section>
+      )}
+    </>
+  );
+};
+
+/** The part of the inspector about the selected vent, fan, socket or fuse box */
+export const FittingInspector: React.FC<{ obj: SceneObject; fitting: Fitting; onUpdate: (id: string, patch: Partial<SceneObject>) => void }> = ({ obj, fitting, onUpdate }) => {
+  const spec = fittingType(fitting);
+  const wall = spec.mount === 'wall' ? nearestWall(obj.x, obj.z, fitting.y, spec.w) : null;
+  return (
+    <>
+      <div className="rotation-block">
+        <div className="rot-header">
+          <span>{spec.mount === 'ceiling' ? 'Wysokość zawieszenia' : 'Wysokość środka'}</span>
+          <strong>{metres(fitting.y, 2)}</strong>
+        </div>
+        <input
+          type="range" aria-label="Wysokość" min={MIN_HEIGHT} max={HALL.HEIGHT} step={0.05} value={Math.min(fitting.y, HALL.HEIGHT)}
+          onChange={(e) => onUpdate(obj.id, { fitting: { ...fitting, y: clampHeight(parseFloat(e.target.value)) } })}
+        />
+      </div>
+      {wall && (
+        <button type="button" className="btn-secondary full mb-2" onClick={() => onUpdate(obj.id, { x: wall.x, z: wall.z, rotationY: wall.rotationY })}>
+          Dosuń do najbliższej ściany
+        </button>
       )}
     </>
   );

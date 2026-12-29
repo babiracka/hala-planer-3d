@@ -1,6 +1,7 @@
 import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
-import { onRunFinished, useDrawing } from './installations/draw';
+import { onFittingPlaced, onRunFinished, useDrawing } from './installations/draw';
+import { fittingType } from './installations/fitting';
 import { placeRun, runLength, runName } from './installations/run';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
@@ -662,6 +663,11 @@ export function App() {
     setSelectedId(id);
     showToast(`Trasa: ${runLength(points).toFixed(2)} m`);
   }), [editObjects, handleUpdateObject, showToast]);
+  useEffect(() => onFittingPlaced((type, { y, duct, ...place }) => {
+    const count = objectsRef.current.filter((o) => o.fitting?.type === type).length + 1;
+    const fitting = { type, y, ...(duct ? { duct } : {}) };
+    editObjects((prev) => [...prev, { id: `installation-${Date.now()}`, kind: 'installation', label: `${fittingType(fitting).name} #${count}`, ...place, fitting }]);
+  }), [editObjects]);
 
   const handleDuplicateObject = useCallback(
     (id: string) => {
@@ -674,6 +680,11 @@ export function App() {
         x: Math.min(HALL.LENGTH - 1, src.x + 1.2),
         z: Math.min(HALL.WIDTH - 1, src.z + 0.5),
       };
+      if (src.fitting) {
+        // Beside it on the same wall
+        dup.x = src.x + Math.cos(src.rotationY) * 0.5;
+        dup.z = src.z - Math.sin(src.rotationY) * 0.5;
+      }
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
       delete dup.past; // only one was paid for

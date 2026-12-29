@@ -4,7 +4,9 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import type { SceneObject } from '../types';
 import { getGroundY } from '../utils/geometry';
-import { addPoint, cancelDrawing, finishDrawing, getDraw, setDrawHeight, undoPoint, useDraw } from './draw';
+import { addPoint, cancelDrawing, finishDrawing, getDraw, placeFitting, setDrawHeight, setPlacingHeight, undoPoint, useDraw } from './draw';
+import { FITTINGS, nearestWall, onDuct, underDuct, wallAlongRay, type FittingPose } from './fitting';
+import { FittingMesh } from './FittingModel';
 import { pathTo, riserOf, runLength, worldPoints, type RunPoint } from './run';
 import { buildRunGeometry } from './runGeometry';
 
@@ -59,6 +61,58 @@ const Dot: React.FC<{ at: RunPoint; y: number; px: number; color: string } & Pic
   );
 };
 
+interface PointerTool {
+  move: (e: PointerEvent) => void;
+  leave: () => void;
+  click: (e: PointerEvent) => void;
+  /** true: the key was for the tool */
+  key: (key: string) => boolean;
+}
+
+/** Clicks in the hall go to the tool instead of selecting objects, turning the camera still works. Returns the end of it */
+function pointerTool(el: HTMLElement, tool: PointerTool): () => void {
+  let down: { x: number; y: number; id: number } | null = null;
+  const onMove = (e: PointerEvent) => {
+    if (!e.buttons) tool.move(e);
+  };
+  const onDown = (e: PointerEvent) => {
+    // A second finger is a zoom
+    down = e.button === 0 && !down ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+  };
+  const onUp = (e: PointerEvent) => {
+    const from = down;
+    down = null;
+    if (from?.id === e.pointerId && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= CLICK_PX) tool.click(e);
+  };
+  const onClick = (e: Event) => e.stopImmediatePropagation();
+  const onKey = (e: KeyboardEvent) => {
+    const field = e.target as HTMLInputElement | null;
+    if (field && ['INPUT', 'TEXTAREA', 'SELECT'].includes(field.tagName) && field.type !== 'range' && field.type !== 'checkbox') return;
+    if (!tool.key(e.key)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointerleave', tool.leave);
+  window.addEventListener('pointerup', onUp);
+  el.addEventListener('click', onClick, true);
+  window.addEventListener('keydown', onKey, true);
+  const cursorBefore = el.style.cursor;
+  el.style.cursor = 'crosshair';
+  return () => {
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerdown', onDown);
+    el.removeEventListener('pointerleave', tool.leave);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('keydown', onKey, true);
+    el.style.cursor = cursorBefore;
+    el.removeEventListener('click', onClick, true);
+    // The one that ended the route
+    swallowClick(el);
+  };
+}
+
 /** Draws a new route: a click adds a point at the chosen height */
 const RunDrawer: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
   const { gl, camera } = useThree();
@@ -73,7 +127,6 @@ const RunDrawer: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
   useEffect(() => {
     const el = gl.domElement;
     const v = new THREE.Vector3();
-    let down: { x: number; y: number; id: number } | null = null;
 
     const pick = (e: PointerEvent): RunPoint | null => {
       const draw = getDraw();
@@ -106,56 +159,24 @@ const RunDrawer: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
       return Math.abs(at[0] - last[0]) > Math.abs(at[1] - last[2]) ? [x, draw.height, last[2]] : [last[0], draw.height, z];
     };
 
-    const onMove = (e: PointerEvent) => {
-      if (!e.buttons) setCursor(pick(e));
-    };
-    const onDown = (e: PointerEvent) => {
-      // A second finger is a zoom
-      down = e.button === 0 && !down ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
-    };
-    const onUp = (e: PointerEvent) => {
-      const from = down;
-      down = null;
-      if (from?.id !== e.pointerId || Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_PX) return;
-      const p = pick(e);
-      if (p) addPoint(p);
-      setCursor(null);
-    };
-    const onLeave = () => setCursor(null);
-    // Objects under the pointer are not selected meanwhile
-    const onClick = (e: Event) => e.stopImmediatePropagation();
-    const onKey = (e: KeyboardEvent) => {
-      const field = e.target as HTMLInputElement | null;
-      if (field && ['INPUT', 'TEXTAREA', 'SELECT'].includes(field.tagName) && field.type !== 'range' && field.type !== 'checkbox') return;
-      if (e.key === 'Enter') finishDrawing();
-      else if (e.key === 'Escape') cancelDrawing();
-      else if (e.key === 'Backspace') undoPoint();
-      else if (e.key === 'PageUp') setDrawHeight(getDraw().height + 0.1);
-      else if (e.key === 'PageDown') setDrawHeight(getDraw().height - 0.1);
-      else return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-
-    el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointerleave', onLeave);
-    window.addEventListener('pointerup', onUp);
-    el.addEventListener('click', onClick, true);
-    window.addEventListener('keydown', onKey, true);
-    const cursorBefore = el.style.cursor;
-    el.style.cursor = 'crosshair';
-    return () => {
-      el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('pointerleave', onLeave);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('keydown', onKey, true);
-      el.style.cursor = cursorBefore;
-      el.removeEventListener('click', onClick, true);
-      // The one that ended the route
-      swallowClick(el);
-    };
+    return pointerTool(el, {
+      move: (e) => setCursor(pick(e)),
+      leave: () => setCursor(null),
+      click: (e) => {
+        const p = pick(e);
+        if (p) addPoint(p);
+        setCursor(null);
+      },
+      key: (key) => {
+        if (key === 'Enter') finishDrawing();
+        else if (key === 'Escape') cancelDrawing();
+        else if (key === 'Backspace') undoPoint();
+        else if (key === 'PageUp') setDrawHeight(getDraw().height + 0.1);
+        else if (key === 'PageDown') setDrawHeight(getDraw().height - 0.1);
+        else return false;
+        return true;
+      },
+    });
   }, [gl, camera, caught, floor]);
 
   const last = points[points.length - 1] as RunPoint | undefined;
@@ -186,6 +207,64 @@ const RunDrawer: React.FC<{ objects: SceneObject[] }> = ({ objects }) => {
           </Html>
         </>
       )}
+    </group>
+  );
+};
+
+/** Puts up vents, fans, sockets and fuse boxes: they catch the wall, the ceiling or the duct they belong on */
+const FittingPlacer: React.FC<{ objects: SceneObject[]; type: number; above: boolean }> = ({ objects, type, above }) => {
+  const { gl, camera } = useThree();
+  const { placingHeight } = useDraw();
+  const [cursor, setCursor] = useState<FittingPose | null>(null);
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const spec = FITTINGS[type];
+    const pick = (e: PointerEvent): FittingPose | null => {
+      const y = getDraw().placingHeight;
+      let at = onLevel(e, el, camera, y);
+      if (at) at = onLevel(e, el, camera, y + getGroundY(at[0], at[1]));
+      if (spec.mount === 'wall') {
+        // `ray` still holds the pointer
+        const wall = above ? null : wallAlongRay(ray.ray.origin, ray.ray.direction, y, spec.w);
+        if (wall) return wall;
+        const near = at && nearestWall(at[0], at[1], y, spec.w);
+        if (near) return near;
+      } else if (at) {
+        const caught = spec.mount === 'duct' ? onDuct(at[0], at[1], objects) : underDuct(at[0], at[1], objects);
+        if (caught) return caught;
+      }
+      return at && { x: grid(at[0]), z: grid(at[1]), y, rotationY: 0 };
+    };
+    return pointerTool(el, {
+      move: (e) => setCursor(pick(e)),
+      leave: () => setCursor(null),
+      click: (e) => {
+        const pose = pick(e);
+        if (pose) placeFitting(pose);
+      },
+      key: (key) => {
+        if (key === 'Enter' || key === 'Escape') cancelDrawing();
+        else if (key === 'PageUp') setPlacingHeight(getDraw().placingHeight + 0.1);
+        else if (key === 'PageDown') setPlacingHeight(getDraw().placingHeight - 0.1);
+        else return false;
+        setCursor(null);
+        return true;
+      },
+    });
+  }, [gl, camera, type, above, objects]);
+
+  if (!cursor) return null;
+  // On a duct its height counts, elsewhere the chosen one, also when that changes under a still pointer
+  const y = FITTINGS[type].mount === 'wall' ? placingHeight : cursor.y;
+  return (
+    <group position={[cursor.x, y + getGroundY(cursor.x, cursor.z), cursor.z]}>
+      <group rotation={[0, cursor.rotationY, 0]}>
+        <FittingMesh fitting={{ type, duct: cursor.duct }} lit cameraMode={above ? '2d' : '3d'} />
+      </group>
+      <Html position={[0, 0.25, 0]} zIndexRange={[14, 0]} style={{ pointerEvents: 'none' }}>
+        <div className="dim-badge run-badge">wys. {y.toFixed(2)} m</div>
+      </Html>
     </group>
   );
 };
@@ -276,10 +355,11 @@ export const RunEditor: React.FC<{
   onUpdate: (id: string, patch: Partial<SceneObject>) => void;
   onDraggingChange: (dragging: boolean) => void;
 }> = ({ objects, selectedId, above, onUpdate, onDraggingChange }) => {
-  const { drawing } = useDraw();
+  const { drawing, placing } = useDraw();
   // Leaving the planner
   useEffect(() => cancelDrawing, []);
   if (drawing) return <RunDrawer objects={objects} />;
+  if (placing !== null) return <FittingPlacer objects={objects} type={placing} above={above} />;
   const selected = objects.find((o) => o.id === selectedId);
   return selected?.run ? <RunHandles key={selected.id} obj={selected} above={above} onUpdate={onUpdate} onDraggingChange={onDraggingChange} /> : null;
 };

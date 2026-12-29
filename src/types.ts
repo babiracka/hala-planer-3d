@@ -1,4 +1,5 @@
 import type { PartState } from './assembly/partList';
+import type { Fitting } from './installations/fitting';
 import type { InstallationRun } from './installations/run';
 import type { RentItem } from './rent/rules';
 import { packTable, type ConvertedCarKind } from './data/packCar';
@@ -53,7 +54,7 @@ export type ObjectKind =
   | 'jdm_poster'
   | 'potted_plant'
   | 'corner_led_lamp'
-  /** Duct, pipe or cable: drawn in the planner, its shape is in `run` */
+  /** Duct, pipe or cable (its shape is in `run`), or a vent, fan, socket or fuse box (`fitting`) */
   | 'installation'
   /** Part of the rent round (rent/rentItems.ts), never shown as an object. Last here and in CATALOG: police cars are sent by their place */
   | 'rent';
@@ -104,8 +105,9 @@ export interface SceneObject {
   liftHeight?: number;
   /** Cars only: litres in the tank (absent = full). The one of the car driven here is in fuel/fuelState.ts */
   fuel?: number;
-  /** The kind `installation` only: what it is and the way it goes */
+  /** The kind `installation` has one of these two: a route, or what is put up at its ends */
   run?: InstallationRun;
+  fitting?: Fitting;
   /** The kind `rent` only: what it is in the rent round */
   rent?: RentItem;
   /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
