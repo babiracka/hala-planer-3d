@@ -10,6 +10,8 @@ import {
   Download,
   FolderOpen,
   Link2,
+  Lock,
+  LockOpen,
   Plus,
   RotateCcw,
   Save,
@@ -58,7 +60,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   objects: SceneObject[];
   selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, more?: boolean) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onAddObject: (kind: ObjectKind) => void;
   onDuplicateObject: (id: string) => void;
@@ -278,6 +280,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         >
                           <Copy size={14} />
                         </button>
+                        {selectedObj.kind !== 'rent' && (
+                          <button
+                            className="icon-btn"
+                            title={selectedObj.locked ? 'Odblokuj (L)' : 'Zablokuj w miejscu (L)'}
+                            aria-pressed={Boolean(selectedObj.locked)}
+                            onClick={() => onUpdateObject(selectedObj.id, { locked: selectedObj.locked ? undefined : true })}
+                          >
+                            {selectedObj.locked ? <Lock size={14} /> : <LockOpen size={14} />}
+                          </button>
+                        )}
                         <button
                           className="icon-btn danger"
                           title="Usuń obiekt (Delete)"
@@ -288,6 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       </div>
                     </div>
 
+                    {selectedObj.locked && <p className="storage-note">Zablokowane: nie da się przesunąć, obrócić ani usunąć, dopóki nie klikniesz kłódki.</p>}
                     {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
                     {selectedObj.fitting && <FittingInspector obj={selectedObj} fitting={selectedObj.fitting} onUpdate={onUpdateObject} />}
                     {size && selectedObj.kind !== 'installation' && <div className="obj-meta">
@@ -741,9 +754,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <ObjectList
                 objects={objects}
                 selectedId={selectedId}
-                onSelect={(id) => {
-                  onSelect(id);
-                  setTab('inspector');
+                onSelect={(id, more) => {
+                  onSelect(id, more);
+                  if (!more) setTab('inspector');
                 }}
                 onDelete={onDeleteObject}
               />

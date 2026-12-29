@@ -64,6 +64,13 @@
 .viewport-wrap:has(> .sidebar:not(.collapsed)) > .catalog-bar {
   width: calc(100% - 402px);
 }
+.planner-frame {
+  position: fixed;
+  z-index: 44;
+  border: 1px solid var(--accent);
+  background: rgb(255 199 46 / 12%);
+  pointer-events: none;
+}
 .snap-menu {
   display: grid;
   gap: 8px;

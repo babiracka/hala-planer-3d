@@ -1,6 +1,8 @@
 import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
 import { CatalogBar } from './planner/CatalogBar';
+import { GroupBar } from './planner/GroupBar';
+import { editGroup, getGroup, onGroupEdit, setGroup, turnedBy, useGroup } from './planner/group';
 import { snapAngle, useSnap } from './planner/snap';
 import { setPlanDay } from './utils/envState';
 import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
@@ -285,6 +287,8 @@ function isPlannerShut(): boolean {
   return why !== null;
 }
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
+const LOCKED_NOTE = 'Zablokowane. Klawisz L odblokowuje';
+/** Cars of a round of the stealing game */
 const isPlannerLocked = (id: string): boolean => isRoundOn() && isStolen(id);
 
 export function App() {
@@ -538,7 +542,18 @@ export function App() {
     setDrivingCameraView((prev) => (prev === 'cockpit' ? 'chase' : 'cockpit'));
   }, []);
 
-  const handleSelectObject = useCallback((id: string | null) => {
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  /** `more`: with Shift it joins what is selected already, or leaves it */
+  const handleSelectObject = useCallback((id: string | null, more = false) => {
+    if (id && more) {
+      const before = getGroup().length ? getGroup() : selectedIdRef.current ? [selectedIdRef.current] : [];
+      const next = before.includes(id) ? before.filter((o) => o !== id) : [...before, id];
+      setSelectedId(next.length === 1 ? next[0] : null);
+      setGroup(next);
+      return;
+    }
+    setGroup([]);
     setSelectedId(id);
     if (id) {
       const obj = objectsRef.current.find((o) => o.id === id);
@@ -586,6 +601,44 @@ export function App() {
   }, [editObjects]);
   useEffect(() => forgetEdits, [mpRoomCode]);
 
+  // Several objects selected at once
+  const group = useGroup();
+  useEffect(() => {
+    if (selectedId) setGroup([]);
+  }, [selectedId]);
+  useEffect(() => {
+    if (cameraMode === 'walkthrough') setGroup([]);
+  }, [cameraMode]);
+  useEffect(() => {
+    // Somebody in the room deleted one of them, or it was undone
+    const there = getGroup().filter((id) => objects.some((o) => o.id === id));
+    if (there.length !== getGroup().length) setGroup(there);
+  }, [objects]);
+  const groupMembers = useCallback(() => objectsRef.current.filter((o) => getGroup().includes(o.id)), []);
+  useEffect(() => onGroupEdit((patches) => planEdit((prev) => {
+    const load = resolveTrailer(prev)?.load;
+    const taken = load && patches.has(load) && !isPlannerLocked(load) ? withTrailer(prev, { load: null }) : prev;
+    return taken.map((o) => {
+      const patch = patches.get(o.id);
+      return patch && !isPlannerLocked(o.id) ? { ...o, ...patch } : o;
+    });
+  })), [planEdit]);
+  const turnGroup = useCallback((by: number) => editGroup(turnedBy(groupMembers().filter((o) => !o.locked), by)), [groupMembers]);
+  const deleteGroup = useCallback(() => {
+    const ids = new Set(groupMembers().filter((o) => !o.locked && !isPlannerLocked(o.id)).map((o) => o.id));
+    if (ids.size === 0) return showToast(LOCKED_NOTE);
+    planEdit((prev) => prev.filter((o) => !ids.has(o.id)));
+    showToast(`Usunięto rzeczy: ${ids.size}. Ctrl+Z cofa`);
+  }, [groupMembers, planEdit, showToast]);
+  /** All of them get the same state */
+  const toggleLock = useCallback(() => {
+    const picked = objectsRef.current.filter((o) => (getGroup().includes(o.id) || o.id === selectedIdRef.current) && o.kind !== 'rent');
+    if (picked.length === 0) return;
+    const locked = picked.every((o) => o.locked) ? undefined : true;
+    editGroup(new Map(picked.map((o) => [o.id, { locked }])));
+    showToast(locked ? 'Zablokowano w miejscu' : 'Odblokowano');
+  }, [showToast]);
+
   // Global keyboard shortcuts (outside walkthrough & text inputs)
   const planViewKeyRef = useRef<(() => void) | null>(null);
   const turnObjectRef = useRef<((obj: SceneObject, by: number) => void) | null>(null);
@@ -609,6 +662,15 @@ export function App() {
           setSelectedId((id) => (next.some((o) => o.id === id) ? id : null));
           return showToast(back ? 'Cofnięto. Ctrl+Y ponawia' : 'Ponowiono');
         }
+        const members = groupMembers();
+        if (members.length > 0 && (key === 'c' || key === 'x' || key === 'd')) {
+          copyToClipboard(...members.filter((o) => o.kind !== 'rent'));
+          if (key === 'c') showToast(`Skopiowano rzeczy: ${members.length}. Ctrl+V wkleja`);
+          if (key === 'x') deleteGroup();
+          if (key === 'd') paste();
+          e.preventDefault();
+          return;
+        }
         if (key === 'v') {
           if (!paste()) return;
           setSelectedId(null);
@@ -617,7 +679,7 @@ export function App() {
           if (!obj || obj.kind === 'rent' || isPlannerLocked(obj.id) || (key === 'c' && window.getSelection()?.toString())) return;
           copyToClipboard(obj);
           if (key === 'c') showToast(`Skopiowano: ${obj.label}. Ctrl+V wkleja`);
-          if (key === 'x') planEdit((prev) => prev.filter((o) => o.id !== obj.id));
+          if (key === 'x' && !obj.locked) planEdit((prev) => prev.filter((o) => o.id !== obj.id));
           if (key === 'd') paste();
           if (key !== 'c') setSelectedId(null);
         } else return;
@@ -625,9 +687,13 @@ export function App() {
         return;
       }
 
-      if ([',', '.', '<', '>'].includes(e.key) && selectedId) {
+      if ([',', '.', '<', '>'].includes(e.key)) {
+        const by = (e.key === ',' || e.key === '<' ? 1 : -1) * (e.key === ',' || e.key === '.' ? Math.PI / 4 : snapAngle());
         const obj = objectsRef.current.find((o) => o.id === selectedId);
-        if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, (e.key === ',' || e.key === '<' ? 1 : -1) * (e.key === ',' || e.key === '.' ? Math.PI / 4 : snapAngle()));
+        if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, by);
+        else turnGroup(by);
+      } else if (e.key === 'l' || e.key === 'L') {
+        toggleLock();
       } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
         setTransformMode('translate');
       } else if (e.key === 'c' || e.key === 'C') {
@@ -636,17 +702,21 @@ export function App() {
         setTransformMode('rotate');
       } else if (e.key === 'Escape') {
         setSelectedId(null);
+        setGroup([]);
       } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && selectedId) {
         driveSelectedCarRef.current?.(selectedId);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && getGroup().length > 0) {
+        deleteGroup();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         if (isPlannerLocked(selectedId)) return;
+        if (objectsRef.current.some((o) => o.id === selectedId && o.locked)) return showToast(LOCKED_NOTE);
         planEdit((prev) => prev.filter((o) => o.id !== selectedId));
         setSelectedId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cameraMode, selectedId, showToast, planEdit, editObjects]);
+  }, [cameraMode, selectedId, showToast, planEdit, editObjects, groupMembers, deleteGroup, turnGroup, toggleLock]);
 
   const handleUpdateObject = useCallback((id: string, patch: Partial<SceneObject>) => {
     const driven = localCarPoseRef.current?.carId === id;
@@ -656,12 +726,14 @@ export function App() {
     }
     // Fuel and what happens in the game is not an edit of the plan
     const byHand = localPlayerPose.mode === 'plan' && !driven && !('fuel' in patch);
+    const moves = patch.x !== undefined || patch.z !== undefined || patch.rotationY !== undefined;
+    if (byHand && moves && objectsRef.current.some((o) => o.id === id && o.locked)) return showToast(LOCKED_NOTE);
     (byHand ? planEdit : editObjects)((prev) => {
       // Somebody moves the car off the trailer
       const taken = patch.x !== undefined && resolveTrailer(prev)?.load === id ? withTrailer(prev, { load: null }) : prev;
       return taken.map((obj) => (obj.id === id ? { ...obj, ...patch } : obj));
     });
-  }, [editObjects, planEdit]);
+  }, [editObjects, planEdit, showToast]);
 
   useEffect(() => {
     turnObjectRef.current = (obj, by) => handleUpdateObject(obj.id, { rotationY: obj.rotationY + by });
@@ -671,14 +743,21 @@ export function App() {
   const carrying = useCarried() !== null;
   const snapDegrees = useSnap().angle;
   useEffect(() => {
-    if (carrying) setSelectedId(null);
+    if (!carrying) return;
+    setSelectedId(null);
+    setGroup([]);
   }, [carrying]);
-  useEffect(() => onCarriedPlaced((what, at) => {
+  useEffect(() => onCarriedPlaced(({ others, ...what }, at) => {
     const count = objectsRef.current.filter((o) => o.kind === what.kind).length + 1;
     const id = `${what.kind}-${Date.now()}`;
     const label = what.label === CATALOG[what.kind].shortName ? `${what.label} #${count}` : what.label;
-    planEdit((prev) => [...prev, { ...what, ...at, id, label }]);
-    if (!getCarried()) setSelectedId(id);
+    const more = (others ?? []).map((o, i): SceneObject => ({
+      ...o.what, id: `${o.what.kind}-${Date.now()}-${i}`, x: Math.round((at.x + o.dx) * 100) / 100, z: Math.round((at.z + o.dz) * 100) / 100,
+    }));
+    planEdit((prev) => [...prev, { ...what, ...at, id, label }, ...more]);
+    if (getCarried()) return;
+    if (more.length === 0) setSelectedId(id);
+    else setGroup([id, ...more.map((o) => o.id)]);
   }), [planEdit]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
@@ -778,6 +857,7 @@ export function App() {
   const handleDeleteObject = useCallback(
     (id: string) => {
       if (isPlannerLocked(id)) return showToast('W trakcie rundy kradzionych aut nie da się ruszyć w planerze');
+      if (objectsRef.current.some((o) => o.id === id && o.locked)) return showToast(LOCKED_NOTE);
       planEdit((prev) => prev.filter((o) => o.id !== id));
       setSelectedId((prev) => (prev === id ? null : prev));
       showToast('Usunięto obiekt');
@@ -2080,7 +2160,10 @@ export function App() {
 
   const enterWalk = useCallback(() => handleCameraModeChange('walkthrough'), [handleCameraModeChange]);
   const switchTo3d = useCallback(() => handleCameraModeChange('3d'), [handleCameraModeChange]);
-  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const clearSelection = useCallback(() => {
+    setSelectedId(null);
+    setGroup([]);
+  }, []);
   const workshop = useTuningWorkshop({
     objects,
     selectedId,
@@ -2223,8 +2306,21 @@ export function App() {
 
         {cameraMode !== 'walkthrough' && <DrawBar />}
         {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar />}
-        {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || workshop.canOpen) && (
+        {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || group.length > 0 || workshop.canOpen) && (
           <div className="dock">
+            {group.length > 0 && (
+              <GroupBar
+                count={group.length}
+                locked={groupMembers().every((o) => o.locked)}
+                onTurn={turnGroup}
+                onCopy={() => {
+                  copyToClipboard(...groupMembers().filter((o) => o.kind !== 'rent'));
+                  paste();
+                }}
+                onLock={toggleLock}
+                onDelete={deleteGroup}
+              />
+            )}
             {selected && (
               <>
                 <strong>{shownLabel(selected)}</strong>
@@ -2239,7 +2335,7 @@ export function App() {
                 {transformMode === 'rotate' && !isMobile && <span><kbd>Shift</kbd> co {snapDegrees}°</span>}
               </>
             )}
-            {workshopButton}
+            {group.length === 0 && workshopButton}
             {selectedCar && (
               <button type="button" className="btn-primary" onClick={() => handleDriveSelectedCar(selectedCar.id)} title="Wsiądź do zaznaczonego auta">
                 Wsiądź i jedź {!isMobile && <kbd>F</kbd>}

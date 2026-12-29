@@ -41,7 +41,7 @@ type ObjectTuple = [
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
-  run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null,
+  run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -147,6 +147,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 19) tuple.push(null);
         tuple.push(obj.stretch);
       }
+      if (obj.locked) {
+        while (tuple.length < 20) tuple.push(null);
+        tuple.push(1);
+      }
       return tuple;
     }),
   };
@@ -170,7 +174,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -204,6 +208,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(parsedLevels !== undefined ? { shelfLevels: parsedLevels } : {}),
         ...(parsedWidth !== undefined ? { customWidth: parsedWidth } : {}),
         ...(stretch ? { stretch } : {}),
+        ...(lockedSlot === 1 ? { locked: true as const } : {}),
         ...(run ? { run } : {}),
         ...(fitting ? { fitting } : {}),
       });

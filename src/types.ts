@@ -103,6 +103,8 @@ export interface SceneObject {
   customHeight?: number;
   /** Equipment only: how many times wider, longer and taller the model is (absent = 1 each) */
   stretch?: Stretch;
+  /** The planner does not move, turn or delete it */
+  locked?: true;
   /** Number of shelf levels for configurable storage racks (2..8) */
   shelfLevels?: number;
   /** Car workshop modifications (cars only; absent = factory spec). Validate with sanitizeTuning */

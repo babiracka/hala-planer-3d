@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Trash2 } from 'lucide-react';
+import { Lock, Search, Trash2 } from 'lucide-react';
 import { CATALOG, shownLabel, type SceneObject } from '../types';
+import { useGroup } from './group';
 import { listObjects, type ListOrder } from './catalog';
 import './planner.css';
 
@@ -23,11 +24,12 @@ const ORDERS: Array<[ListOrder, string]> = [['kind', 'Rodzaj'], ['place', 'Miejs
 interface ObjectListProps {
   objects: SceneObject[];
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, more: boolean) => void;
   onDelete: (id: string) => void;
 }
 
 export const ObjectList: React.FC<ObjectListProps> = ({ objects, selectedId, onSelect, onDelete }) => {
+  const group = useGroup();
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<ListOrder>('kind');
   const groups = useMemo(() => listObjects(objects, query, order), [objects, query, order]);
@@ -47,10 +49,10 @@ export const ObjectList: React.FC<ObjectListProps> = ({ objects, selectedId, onS
           {items.map((obj) => {
             const spec = CATALOG[obj.kind];
             return (
-              <div key={obj.id} className={`obj-list-row ${obj.id === selectedId ? 'active' : ''}`} onClick={() => onSelect(obj.id)}>
+              <div key={obj.id} className={`obj-list-row ${obj.id === selectedId || group.includes(obj.id) ? 'active' : ''}`} onClick={(e) => onSelect(obj.id, e.shiftKey || e.ctrlKey || e.metaKey)}>
                 <span className="color-swatch small" style={{ backgroundColor: obj.color ?? spec.defaultColor }} />
                 <div className="obj-list-info">
-                  <div className="obj-list-name">{shownLabel(obj)}</div>
+                  <div className="obj-list-name">{obj.locked && <Lock size={12} aria-label="Zablokowane" />} {shownLabel(obj)}</div>
                   <div className="obj-list-coords">{spec.name}</div>
                 </div>
                 <button className="icon-btn danger" title="Usuń" aria-label={`Usuń: ${obj.label}`} onClick={(e) => { e.stopPropagation(); onDelete(obj.id); }}>

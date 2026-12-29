@@ -6,7 +6,7 @@ const gridName = (m: number): string => (m === 0 ? 'Brak' : m < 1 ? `${Math.roun
 
 /** Grid, walls and the angle of turning */
 export const SnapMenu: React.FC = () => {
-  const { grid, walls, angle } = useSnap();
+  const { grid, walls, objects, angle } = useSnap();
   const row = (label: string, options: readonly number[], value: number, name: (v: number) => string, pick: (v: number) => void) => (
     <div className="snap-row">
       <span>{label}</span>
@@ -24,7 +24,8 @@ export const SnapMenu: React.FC = () => {
       {row('Siatka', GRIDS, grid, gridName, (v) => setSnap({ grid: v }))}
       {row('Obrót z Shiftem', ANGLES, angle, (v) => `${v}°`, (v) => setSnap({ angle: v }))}
       <SwitchRow label="Przyklejaj do ścian" on={walls} onToggle={() => setSnap({ walls: !walls })} />
-      <p>Z wciśniętym <kbd>Alt</kbd> przesuwasz bez siatki i ścian.</p>
+      <SwitchRow label="Przyklejaj do innych rzeczy" on={objects} onToggle={() => setSnap({ objects: !objects })} />
+      <p>Z wciśniętym <kbd>Alt</kbd> nic nie przyciąga.</p>
     </div>
   );
 };

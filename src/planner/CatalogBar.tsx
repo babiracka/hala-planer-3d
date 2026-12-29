@@ -53,7 +53,7 @@ export const CatalogBar: React.FC = () => {
     <div className="catalog-bar">
       {carried && (
         <div className="catalog-hint">
-          <strong>{carried.label}</strong>
+          <strong>{carried.others ? `Kopia, sztuk: ${carried.others.length + 1}` : carried.label}</strong>
           <span>Kliknij, gdzie postawić</span>
           <span><kbd>Shift</kbd> i klik: kilka sztuk</span>
           <span><kbd>,</kbd> <kbd>.</kbd> obrót o 45°, z <kbd>Shift</kbd> o {angle}°</span>
