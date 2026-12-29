@@ -249,7 +249,7 @@ export function createInitialLayout(): SceneObject[] {
       id: 'lift-1',
       kind: 'ravaglioli_kps32',
       liftHeight: 0,
-      label: 'Ravaglioli KPS32',
+      label: 'Ravaglioli KPS 306 C3',
       x: 8.68,
       z: 11.4,
       rotationY: Math.PI,

@@ -236,13 +236,15 @@ export const HALL = {
   ],
 } as const;
 
+/** Ravaglioli KPS 306 C3, from the drawing in its manual (0472-M001-5, page 15) */
 export const LIFT_SPECS = {
   TOTAL_WIDTH: 3.15,
   COLUMN_CLEARANCE: 2.5,
-  DRIVE_THROUGH: 2.35,
-  COLUMN_HEIGHT: 2.65,
+  DRIVE_THROUGH: 2.442,
+  COLUMN_HEIGHT: 2.69,
   COLUMN_WIDTH: (3.15 - 2.5) / 2, // 0.325 m
-  MAX_LIFT_HEIGHT: 2.0,
+  /** How far the wheels leave the floor: the pads go up to 2.055 m and meet the sills 0.215 m above it */
+  MAX_LIFT_HEIGHT: 1.84,
   SAFE_CEILING_MARGIN: 0.2, // 20 cm
 } as const;
 
@@ -353,14 +355,14 @@ export const isWallKind = (kind: ObjectKind): boolean =>
 export const CATALOG: Record<ObjectKind, CatalogItem> = {
   ravaglioli_kps32: {
     kind: 'ravaglioli_kps32',
-    name: 'Podnośnik Ravaglioli KPS32',
-    shortName: 'Ravaglioli KPS32',
+    name: 'Podnośnik Ravaglioli KPS 306 C3',
+    shortName: 'Ravaglioli KPS 306 C3',
     category: 'lift',
     width: 3.15,
-    length: 1.4,
-    height: 2.65,
+    length: 1.49,
+    height: 2.69,
     defaultColor: '#1d5fa7',
-    description: 'Dwukolumnowy elektromechaniczny (dolna rama, bez górnej belki), szer. 3,15 m, prześwit 2,50 m, wys. 2,65 m',
+    description: 'Dwukolumnowy elektromechaniczny (dolna rama, bez górnej belki), udźwig 3200 kg, szer. 3,15 m, przejazd 2,44 m, wys. 2,69 m',
   },
   mazda_mx5_nb: {
     kind: 'mazda_mx5_nb',

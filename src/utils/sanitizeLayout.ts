@@ -65,7 +65,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   const obj: SceneObject = {
     id,
     kind,
-    label: (typeof o.label === 'string' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
+    // Old saves have the lift under a shortened model name
+    label: (typeof o.label === 'string' && o.label !== 'Ravaglioli KPS32' ? o.label : CATALOG[kind].shortName).slice(0, MAX_LABEL_LENGTH),
     ...clampSite(finiteOr(o.x, 0), finiteOr(o.z, 0)),
     rotationY: normalizeAngle(finiteOr(o.rotationY, 0)),
   };
