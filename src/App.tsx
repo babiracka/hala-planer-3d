@@ -217,7 +217,7 @@ import {
   loadRoomSession,
   RoomSession,
 } from './utils/roomSession';
-import { isNormalMode } from './mode/gameMode';
+import { backToOwnMode, gameMode, isNormalMode, isRoomMode, isRoomToMake, makeRoomInMode, takeRoomToMake, type GameMode } from './mode/gameMode';
 import { dropFromGarage, isHomeHall, keepInGarage, LAYOUT_KEY, saveGarage, setHomeHall } from './mode/garage';
 import { buyThings, carBlock } from './mode/shop';
 import { careerStart, withoutFriendsCars } from './mode/start';
@@ -1775,6 +1775,12 @@ export function App() {
     const resumeTimer = window.setTimeout(() => {
       const session = resumeRoomSessionRef.current ?? loadRoomSession();
       resumeRoomSessionRef.current = null;
+      const toMake = session ? null : takeRoomToMake();
+      if (toMake) {
+        madeRoomRef.current = true;
+        setMpOpen(true);
+        manager.createRoom(localStorage.getItem(NICK_STORAGE_KEY) ?? 'Host', undefined, toMake.code);
+      }
       if (!session) return;
       const nickname = session.nickname || 'Gracz';
       if (session.hall === 'copy') {
@@ -1907,7 +1913,13 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [objects]);
 
-  const handleMpCreateRoom = useCallback((customCode?: string) => {
+  const handleMpCreateRoom = useCallback((customCode: string | undefined, mode: GameMode) => {
+    if (mode !== gameMode()) {
+      // The hall on the screen is of the other mode, and nobody asked to give it up
+      if (!isNormalMode()) handleManualAutosave();
+      try { localStorage.setItem(NICK_STORAGE_KEY, mpNickname); } catch { /* the room has another nick then */ }
+      return makeRoomInMode(mode, customCode);
+    }
     // The host owns the hall: leaving the car is a normal exit, its pose is published as usual
     if (drivingCarIdRef.current) {
       drivingCarIdRef.current = null;
@@ -1915,7 +1927,7 @@ export function App() {
     }
     madeRoomRef.current = true;
     mpManagerRef.current?.createRoom(mpNickname, undefined, customCode);
-  }, [mpNickname]);
+  }, [mpNickname, handleManualAutosave]);
 
   const handleMpJoinRoom = useCallback(
     (code: string) => {
@@ -2226,6 +2238,15 @@ export function App() {
 
   // After a failed join too: the message stays, but we are alone
   const alone = (mpStatus === 'disconnected' || mpStatus === 'error') && !mpRoomCode;
+  // Out of a room with another mode than our own. A message about what went wrong stays for a while
+  const wasRefused = mpTakenCode !== null;
+  useEffect(() => {
+    if (!alone || !isRoomMode() || wasRefused || isRoomToMake() || loadRoomSession()) return;
+    showToast('Za chwilę wrócisz do swojego trybu gry');
+    // Long enough for a host to tell the others that the room is closed
+    const timer = window.setTimeout(backToOwnMode, mpStatus === 'error' ? 5000 : 1200);
+    return () => window.clearTimeout(timer);
+  }, [alone, mpStatus, wasRefused, showToast]);
   // Normal mode: the hall saves itself, and after somebody else's room we are back in our own
   useEffect(() => {
     if (!isNormalMode()) return;

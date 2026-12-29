@@ -37,7 +37,7 @@ import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { usePwaInstall } from '../../utils/mobileControls';
 import { useCarAudio } from './carAudio';
 import { SwitchRow } from './SwitchRow';
-import { isNormalMode, setGameMode, type GameMode } from '../../mode/gameMode';
+import { isNormalMode, MODES, setGameMode, type GameMode } from '../../mode/gameMode';
 
 const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
 
@@ -172,8 +172,6 @@ const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
   );
 };
 
-const MODES: Array<[GameMode, string]> = [['normal', 'Normalny'], ['creative', 'Kreatywny']];
-
 const ModeField: React.FC<{ alone: boolean }> = ({ alone }) => {
   const mode: GameMode = isNormalMode() ? 'normal' : 'creative';
   const change = (next: GameMode): void => {
@@ -185,8 +183,8 @@ const ModeField: React.FC<{ alone: boolean }> = ({ alone }) => {
       <div className="settings-label">Tryb gry</div>
       <Segment label="Tryb gry" value={mode} options={MODES} disabled={!alone} onChange={change} />
       <p className="settings-hint">
-        {!alone ? 'Tryb zmienisz po wyjściu z pokoju.'
-          : mode === 'normal' ? 'Zaczynasz ze starym Trabantem. Zarabiasz, zdobywasz poziomy i kupujesz coraz mocniejsze auta. Wszędzie trzeba dojechać.'
+        {!alone ? 'To tryb tego pokoju. Swój zmienisz po wyjściu z niego.'
+          : mode === 'normal' ? 'Zaczynasz ze starym Nissanem Cube. Zarabiasz, zdobywasz poziomy i kupujesz coraz mocniejsze auta. Wszędzie trzeba dojechać.'
             : 'Wszystko od ręki: darmowy katalog, teleporty i szybka podróż.'}
       </p>
     </div>
