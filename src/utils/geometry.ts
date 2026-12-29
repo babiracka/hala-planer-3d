@@ -1,7 +1,7 @@
 import { clampKartWalker } from './kartTracks';
 import { clampToWorld, isInKrzywa, isOnSite } from '../city/bounds';
 import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
-import { CATALOG, HALL, SceneObject, WallDistances } from '../types';
+import { CATALOG, objectSize, HALL, SceneObject, WallDistances } from '../types';
 import {
   HALINA_CENTRE,
   HALINA_WALL_BOXES_CLOSED,
@@ -123,9 +123,9 @@ export function getObjectAABB(obj: SceneObject): {
   zMin: number;
   zMax: number;
 } {
-  const spec = CATALOG[obj.kind];
-  const hw = (obj.customWidth ?? spec.width) / 2;
-  const hl = spec.length / 2;
+  const size = objectSize(obj);
+  const hw = size.width / 2;
+  const hl = size.length / 2;
   const c = Math.abs(Math.cos(obj.rotationY));
   const s = Math.abs(Math.sin(obj.rotationY));
   const rx = hw * c + hl * s;

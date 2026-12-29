@@ -49,6 +49,15 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['V'], 'mów w pokoju (przytrzymaj)'],
     [['?'], 'ta lista'],
   ]],
+  ['Plan hali', [
+    [['Ctrl', 'Z'], 'cofnij (Y ponawia)'],
+    [['Ctrl', 'C'], 'kopiuj zaznaczone (X wycina)'],
+    [['Ctrl', 'V'], 'wklej i postaw kliknięciem'],
+    [['Ctrl', 'D'], 'od razu weź kopię'],
+    [['Shift'], 'przy stawianiu: kilka sztuk'],
+    [[',', '.'], 'obrót o 45°'],
+    [['Delete'], 'usuń zaznaczone'],
+  ]],
 ];
 
 const PAD: Array<[string, Keys]> = [

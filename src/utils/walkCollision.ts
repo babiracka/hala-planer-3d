@@ -1,4 +1,4 @@
-import { CATALOG, HALL, LIFT_SPECS, type SceneObject } from '../types';
+import { CATALOG, objectSize, HALL, LIFT_SPECS, type SceneObject } from '../types';
 import { freeDistance, getCarThreat, HIT_MIN_SPEED } from './carHitDetection';
 import { clampWalkthroughPosition } from './geometry';
 import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
@@ -96,11 +96,13 @@ function part(o: SceneObject, lx: number, lz: number, width: number, length: num
 
 function addObject(o: SceneObject, out: Obstacle[]): void {
   const spec = CATALOG[o.kind];
-  const width = o.customWidth ?? spec.width;
+  const { width, length } = objectSize(o);
+  const k = o.scale ?? 1;
   switch (o.kind) {
     case 'rubber_mat': // flat on the floor
     case 'installation': // under the ceiling or along a wall
     case 'jdm_poster': // on the wall
+    case 'wall_tv':
     case 'halina_banner': // hanging on the wall
     case 'wheel_wall_display': // mounted on the wall
       return;
@@ -111,19 +113,19 @@ function addObject(o: SceneObject, out: Obstacle[]): void {
     }
     case 'sofa': // L-shaped, with the coffee table in the corner
       out.push(
-        part(o, -width / 2 + 0.45, 0, 0.9, spec.length),
-        part(o, 0.45, -spec.length / 2 + 0.45, width - 0.9, 0.9),
-        part(o, 0.42, 0.42, 0.68, 1.1)
+        part(o, -width / 2 + 0.45 * k, 0, 0.9 * k, length),
+        part(o, 0.45 * k, -length / 2 + 0.45 * k, width - 0.9 * k, 0.9 * k),
+        part(o, 0.42 * k, 0.42 * k, 0.68 * k, 1.1 * k)
       );
       return;
     case 'office_desk':
-      out.push(part(o, 0, 0, width, spec.length), part(o, -0.08, spec.length / 2 + 0.24, 0.46, 0.46));
+      out.push(part(o, 0, 0, width, length), part(o, -0.08 * k, length / 2 + 0.24 * k, 0.46 * k, 0.46 * k));
       return;
     case 'potted_plant': // the pot, not the leaves
-      out.push(part(o, 0, 0, 0.42, 0.42));
+      out.push(part(o, 0, 0, 0.42 * k, 0.42 * k));
       return;
     default:
-      out.push(make(o.x, o.z, o.rotationY, width, spec.length, spec.category === 'car' ? o.id : null));
+      out.push(make(o.x, o.z, o.rotationY, width, length, spec.category === 'car' ? o.id : null));
   }
 }
 

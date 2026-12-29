@@ -323,6 +323,15 @@ export function setRoundEnv(env: RoundEnv | null): void {
   notify();
 }
 
+/** The plan from above is for arranging the hall: lit as a clear summer noon. Only the light, the clock and the weather go on */
+let planDay = false;
+const PLAN_DAY = { hour: 12, doy: seasonDayOfYear('summer') };
+export function setPlanDay(on: boolean): void {
+  if (planDay === on) return;
+  planDay = on;
+  forceRecompute = true;
+}
+
 /** Change local settings (ignored for the effective state while a host controls it) */
 export function setEnvSettings(patch: Partial<EnvSettings>): void {
   const next = sanitizeSettings({ ...local, ...patch });
@@ -466,20 +475,23 @@ export function tickEnvironment(dt: number): void {
     }
   }
 
+  if (planDay) ENV.flash = 0;
+
   // --- sun & palette at ~10 Hz (or immediately on a settings change) ---
   paletteAccum += dt;
   if (forceRecompute || (paletteAccum >= 0.1 && (airMoved || ENV.hour !== lastPaletteHour))) {
     paletteAccum = 0;
     airMoved = false;
     lastPaletteHour = ENV.hour;
-    const sun = sunPosition(ENV.doy, ENV.hour);
+    const { hour, doy } = planDay ? PLAN_DAY : ENV;
+    const sun = sunPosition(doy, hour);
     ENV.sunAltDeg = sun.altitudeDeg;
     ENV.sunDir = sun.dir;
-    ENV.moonDir = moonAt(ENV.doy, ENV.hour, sun.dir);
+    ENV.moonDir = moonAt(doy, hour, sun.dir);
     ENV.moonPhase = moonIllumination(sun.dir, ENV.moonDir);
-    ENV.starBasis = equatorialBasis(siderealAngle(YEAR, ENV.doy, ENV.hour - polishUtcOffset(ENV.doy)));
+    ENV.starBasis = equatorialBasis(siderealAngle(YEAR, doy, hour - polishUtcOffset(doy)));
     getSkyState(sun.altitudeDeg, ENV.sky);
-    ENV.palette = computePalette(sun.altitudeDeg, ENV.air, { sinAlt: ENV.moonDir[1], phase: ENV.moonPhase }, ENV.sky);
+    ENV.palette = computePalette(sun.altitudeDeg, planDay ? presetAir(WEATHER_PRESETS.clear) : ENV.air, { sinAlt: ENV.moonDir[1], phase: ENV.moonPhase }, ENV.sky);
     ENV.keyDir = ENV.palette.moonKey ? aboveHorizon(ENV.moonDir) : ENV.sunDir;
     ENV.paletteVersion += 1;
   }

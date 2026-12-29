@@ -29,7 +29,7 @@ function getVariantColors(variant: SpriteLabelVariant): {
   return { bg: 'rgba(27, 30, 34, 0.9)', border: 'rgba(27, 30, 34, 0.9)', text: '#f4f5f3', sub: '#b4bac0' };
 }
 
-function getOrCreateBadgeTexture(
+export function getOrCreateBadgeTexture(
   text: string,
   subtext: string | undefined,
   variant: SpriteLabelVariant

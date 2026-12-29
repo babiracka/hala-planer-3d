@@ -959,6 +959,21 @@ function getFurnitureBundle(
         }),
       }
     );
+  } else if (kind === 'wall_tv') {
+    const [w, h, cy] = [effW, (effW * 9) / 16, 1.6];
+    const tvTex = getTvScreenTexture();
+    const body = new MergedGeometryBuilder();
+    // Bracket on the wall behind a thin frame
+    body.addBox(Math.min(0.5, w * 0.45), Math.min(0.3, h * 0.6), 0.04, 0, cy, -0.02, '#334155');
+    body.addBox(w, h, 0.035, 0, cy, 0.017, '#0f172a');
+    const screen = new MergedGeometryBuilder({ vertexColors: false, keepUv: true }).addPlane(w - 0.02, h - 0.02, 0, cy, 0.036).build();
+    parts.push(
+      { geometry: body.build(), material: mats.matteVC, castShadow: true, highlightOnSelect: true },
+      {
+        geometry: screen,
+        material: new THREE.MeshStandardMaterial({ map: tvTex, emissiveMap: tvTex, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.25 }),
+      }
+    );
   } else if (kind === 'wheel_wall_display') {
     // Row of 5 silver alloy wheels mounted horizontally on OSB wall + wooden shelf above with trophies & steering wheel
     const display = new MergedGeometryBuilder();

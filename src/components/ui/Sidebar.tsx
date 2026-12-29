@@ -1,6 +1,3 @@
-import { MOD_CAR_KINDS } from '../../data/modCars';
-import { PACK_CAR_KINDS } from '../../data/packCars';
-import { STREET_CAR_KINDS } from '../../data/streetCars';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -23,9 +20,13 @@ import {
   CATALOG,
   HALL,
   isRackKind,
+  isScalableKind,
   isWidthConfigurableKind,
   ObjectKind,
   RACK_SPECS,
+  objectSize,
+  sanitizeScale,
+  SCALE_SPECS,
   SceneObject,
   WIDTH_SPECS,
 } from '../../types';
@@ -34,6 +35,9 @@ import type { AutosaveEntry } from '../../utils/autosave';
 import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
 import { FittingInspector, InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
+import { CATALOG_GROUPS } from '../../planner/catalog';
+import { ObjectList } from '../../planner/ObjectList';
+import { useIsMobile } from '../../utils/mobileControls';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
 import {
@@ -79,63 +83,6 @@ interface SidebarProps {
   onLoadAutosave: (id: string) => void;
   onDownloadAutosave: (id: string) => void;
 }
-
-const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
-  {
-    title: 'Samochody',
-    kinds: [
-      'mazda_mx5_nb',
-      'mazda_mx5_na_stock',
-      'mazda_mx5_na',
-      'bmw_e46_coupe',
-      'bmw_e46_compact',
-      'subaru_forester_mk2',
-      'nissan_cube',
-      'bmw_f11_laweta',
-      'trabant',
-      'mini_cooper_2000',
-      'range_rover_p38',
-      'mazda_rx7_fc',
-      'nissan_300zx',
-      'mazda_929_hb',
-      'lexus_is200',
-      'honda_nsx',
-    ],
-  },
-  { title: 'Gokarty', kinds: ['gokart_rental', 'gokart_racing'] },
-  { title: 'Klasyki i sportowe', kinds: [...MOD_CAR_KINDS, ...STREET_CAR_KINDS] },
-  { title: 'Auta z paczki 2real', kinds: PACK_CAR_KINDS },
-  {
-    title: 'Podnośnik',
-    kinds: ['ravaglioli_kps32'],
-  },
-  {
-    title: 'Dekoracje',
-    kinds: ['jdm_poster', 'halina_banner', 'wheel_wall_display', 'potted_plant', 'corner_led_lamp'],
-  },
-  {
-    title: 'Warsztat i biuro',
-    kinds: [
-      'rubber_mat',
-      'office_desk',
-      'bhp_lockers',
-      'sofa',
-      'armchair',
-      'wheel_coffee_table',
-      'halina_tv_station',
-      'workbench',
-      'tool_cabinet',
-      'engine_crane',
-      'engine_stand',
-      'workshop_heater',
-      'tire_rack',
-      'tire_rack_tv',
-      'parts_rack_bay',
-      'milling_machine',
-      'compressor',
-    ],
-  },
-];
 
 /** Half-typed numbers ("-", "1.") stay in the field; the object moves once what is there makes sense */
 const CoordInput: React.FC<{ value: number; min: number; max: number; onValue: (v: number) => void }> = ({ value, min, max, onValue }) => {
@@ -194,6 +141,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onLoadAutosave,
   onDownloadAutosave,
 }) => {
+  // On a big screen the catalogue lies along the bottom: planner/CatalogBar.tsx
+  const isMobile = useIsMobile();
   const [tab, setTab] = useState<SidebarTab>('inspector');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -254,6 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return { carId: tallest?.id ?? null, label: 'Wstaw auto na podnośnik' };
   }, [shownLift, carOnLift, selectedObj, cars, liftCars]);
 
+  const size = selectedObj && objectSize(selectedObj);
   const deg = selectedObj
     ? Math.round((((selectedObj.rotationY * 180) / Math.PI) % 360 + 360) % 360)
     : 0;
@@ -295,7 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         <div className="sidebar-inner">
           {/* Tabs */}
           <nav className="sidebar-tabs">
-            {TABS.map(([id, label]) => (
+            {TABS.filter(([id]) => id !== 'catalog' || isMobile).map(([id, label]) => (
               <button key={id} type="button" className={`tab-btn ${tab === id ? 'active' : ''}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
                 {label}
               </button>
@@ -316,7 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       <div className="card-actions">
                         <button
                           className="icon-btn"
-                          title="Duplikuj"
+                          title="Duplikuj (Ctrl+D)"
                           onClick={() => onDuplicateObject(selectedObj.id)}
                         >
                           <Copy size={14} />
@@ -333,10 +283,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
                     {selectedObj.fitting && <FittingInspector obj={selectedObj} fitting={selectedObj.fitting} onUpdate={onUpdateObject} />}
-                    {selectedObj.kind !== 'installation' && <div className="obj-meta">
-                      {CATALOG[selectedObj.kind].length.toFixed(2)} ×{' '}
-                      {(selectedObj.customWidth ?? CATALOG[selectedObj.kind].width).toFixed(2)} ×{' '}
-                      {(selectedObj.customHeight ?? CATALOG[selectedObj.kind].height).toFixed(2)} m
+                    {size && selectedObj.kind !== 'installation' && <div className="obj-meta">
+                      {[size.length, size.width, size.height].map((v) => v.toFixed(2)).join(' × ')} m
                       {isRackKind(selectedObj.kind)
                         ? `, półki: ${selectedObj.shelfLevels ?? RACK_SPECS.DEFAULT_LEVELS}`
                         : ''}
@@ -345,20 +293,46 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         : ''}
                     </div>}
 
+                    {isScalableKind(selectedObj.kind) && (
+                      <div className="rotation-block" style={{ marginBottom: 10 }}>
+                        <div className="rot-header">
+                          <span>Skala modelu</span>
+                          <strong>{Math.round((selectedObj.scale ?? 1) * 100)}%</strong>
+                        </div>
+                        <input
+                          type="range"
+                          aria-label="Skala modelu"
+                          min={SCALE_SPECS.MIN}
+                          max={SCALE_SPECS.MAX}
+                          step={0.05}
+                          value={selectedObj.scale ?? 1}
+                          onChange={(e) => onUpdateObject(selectedObj.id, { scale: sanitizeScale(selectedObj.kind, parseFloat(e.target.value)) })}
+                        />
+                        <div className="rot-presets">
+                          {[0.5, 0.75, 1, 1.5, 2].map((v) => (
+                            <button key={v} className={(selectedObj.scale ?? 1) === v ? 'active' : ''} onClick={() => onUpdateObject(selectedObj.id, { scale: sanitizeScale(selectedObj.kind, v) })}>
+                              {v * 100}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Configurable width for storage racks & workbenches */}
                     {isWidthConfigurableKind(selectedObj.kind) && (() => {
                       const curW = selectedObj.customWidth ?? CATALOG[selectedObj.kind].width;
+                      const isTv = selectedObj.kind === 'wall_tv';
                       return (
                         <div className="rotation-block" style={{ marginBottom: 10 }}>
                           <div className="rot-header">
-                            <span>Szerokość {selectedObj.kind === 'workbench' ? 'stołu' : 'regału'}</span>
+                            <span>{isTv ? `Telewizor ${Math.round((curW * 100) / 2.214)} cali, szerokość` : `Szerokość ${selectedObj.kind === 'workbench' ? 'stołu' : 'regału'}`}</span>
                             <strong>{curW.toFixed(2)} m</strong>
                           </div>
                           <input
                             type="range"
                             min={WIDTH_SPECS.MIN_WIDTH}
-                            max={WIDTH_SPECS.MAX_WIDTH}
-                            step={0.1}
+                            max={isTv ? 1.9 : WIDTH_SPECS.MAX_WIDTH}
+                            step={isTv ? 0.01 : 0.1}
                             value={curW}
                             onChange={(e) =>
                               onUpdateObject(selectedObj.id, {
@@ -367,13 +341,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             }
                           />
                           <div className="rot-presets">
-                            {[1.2, 1.6, 2.0, 2.4, 3.0].map((w) => (
+                            {(isTv ? [0.95, 1.22, 1.45, 1.67, 1.88] : [1.2, 1.6, 2.0, 2.4, 3.0]).map((w) => (
                               <button
                                 key={w}
                                 className={Math.abs(curW - w) < 0.05 ? 'active' : ''}
                                 onClick={() => onUpdateObject(selectedObj.id, { customWidth: w })}
                               >
-                                {w.toFixed(1)} m
+                                {isTv ? `${Math.round((w * 100) / 2.214)}″` : `${w.toFixed(1)} m`}
                               </button>
                             ))}
                           </div>
@@ -756,46 +730,15 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
             {/* === TAB 3: PLACED OBJECTS LIST === */}
             {tab === 'list' && (
-              <section className="panel-card">
-                <h3 className="card-title mb-2">W hali: {objects.length}</h3>
-                <div className="obj-list">
-                  {objects.map((obj) => {
-                    const spec = CATALOG[obj.kind];
-                    const active = obj.id === selectedId;
-                    return (
-                      <div
-                        key={obj.id}
-                        className={`obj-list-row ${active ? 'active' : ''}`}
-                        onClick={() => {
-                          onSelect(obj.id);
-                          setTab('inspector');
-                        }}
-                      >
-                        <span
-                          className="color-swatch small"
-                          style={{ backgroundColor: obj.color ?? spec.defaultColor }}
-                        />
-                        <div className="obj-list-info">
-                          <div className="obj-list-name">{obj.label}</div>
-                          <div className="obj-list-coords">
-                            {spec.name}
-                          </div>
-                        </div>
-                        <button
-                          className="icon-btn danger"
-                          title="Usuń"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteObject(obj.id);
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
+              <ObjectList
+                objects={objects}
+                selectedId={selectedId}
+                onSelect={(id) => {
+                  onSelect(id);
+                  setTab('inspector');
+                }}
+                onDelete={onDeleteObject}
+              />
             )}
 
             {/* === TAB 4: SAVE / LOAD JSON & LOCALSTORAGE === */}
