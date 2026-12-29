@@ -5,7 +5,9 @@ import type { RentItem } from './rent/rules';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
 
-export type CameraMode = '3d' | '2d' | 'walkthrough';
+/** 3d and 2d are two views of the same planner, walkthrough is the game */
+export type CameraMode = PlanView | 'walkthrough';
+export type PlanView = '3d' | '2d';
 
 export type TransformMode = 'translate' | 'rotate';
 

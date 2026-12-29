@@ -1,12 +1,11 @@
 import type { ThreeEvent } from '@react-three/fiber';
 import type { SceneObject } from '../types';
 import { getDraw } from '../installations/draw';
-import { getGroundY } from '../utils/geometry';
 import { CLICK_PX, onLevel, swallowClick } from '../utils/pointerTool';
 import { getCarried } from './carry';
 import { spotFor } from './spot';
 
-/** On the plan from above an object is moved by dragging it, as the rest of the plan is */
+/** In the planner an object is moved by dragging it */
 export function grabObject(
   e: ThreeEvent<PointerEvent>,
   obj: SceneObject,
@@ -17,7 +16,8 @@ export function grabObject(
   const draw = getDraw();
   if (e.button !== 0 || !e.nativeEvent.isPrimary || getCarried() || draw.drawing || draw.placing !== null) return;
   const el = e.nativeEvent.target as HTMLElement;
-  const level = getGroundY(obj.x, obj.z);
+  // Where it was caught stays under the pointer
+  const level = e.point.y;
   const from = onLevel(e.nativeEvent, el, e.camera, level);
   if (!from) return;
   e.stopPropagation();

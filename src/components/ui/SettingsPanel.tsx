@@ -122,6 +122,7 @@ const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
   return (
     <>
       {locked && <p className="settings-lock">Czas i pogodę ustawia host pokoju. Twoje ustawienia wrócą, gdy wyjdziesz.</p>}
+      {env.planDay && <p className="settings-hint">W planie hali zawsze jest jasny dzień. Tę porę i pogodę zobaczysz w grze.</p>}
       <div className="settings-field">
         <span className="settings-clock">{formatHour(env.hour)}</span>
         <input

@@ -55,7 +55,7 @@ const Carried: React.FC<{ what: Template; cameraMode: CameraMode }> = ({ what, c
         {obj.run && <RunModel obj={obj} selected cameraMode={cameraMode} />}
         {CATALOG[obj.kind].category === 'equipment' && !obj.run && <ScaledFurniture obj={obj} selected={false} />}
       </Suspense>
-      {!obj.run && <DimensionOverlay obj={obj} />}
+      {!obj.run && <DimensionOverlay obj={obj} above={cameraMode === '2d'} />}
     </group>
   );
 };

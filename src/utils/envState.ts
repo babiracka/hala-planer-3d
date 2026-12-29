@@ -271,8 +271,11 @@ export interface EnvUiSnapshot {
   hour: number;
   sunAltDeg: number;
   hostControlled: boolean;
+  /** What is seen now is the light of the planner */
+  planDay: boolean;
 }
 
+let planDay = false;
 const listeners = new Set<() => void>();
 let uiSnapshot: EnvUiSnapshot = buildSnapshot();
 
@@ -286,6 +289,7 @@ function buildSnapshot(): EnvUiSnapshot {
     hour: ENV.hour,
     sunAltDeg: ENV.sunAltDeg,
     hostControlled: host !== null,
+    planDay,
   };
 }
 
@@ -323,14 +327,15 @@ export function setRoundEnv(env: RoundEnv | null): void {
   notify();
 }
 
-/** The plan from above is for arranging the hall: lit as a clear summer noon. Only the light, the clock and the weather go on */
-let planDay = false;
+/** The planner is for arranging the hall: lit as a clear summer noon. Only the light, the clock and the weather go on */
 const PLAN_DAY = { hour: 12, doy: seasonDayOfYear('summer') };
 export function setPlanDay(on: boolean): void {
   if (planDay === on) return;
   planDay = on;
   forceRecompute = true;
+  notify();
 }
+export const isPlanDay = (): boolean => planDay;
 
 /** Change local settings (ignored for the effective state while a host controls it) */
 export function setEnvSettings(patch: Partial<EnvSettings>): void {

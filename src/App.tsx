@@ -1,6 +1,7 @@
 import { isIntroOwed } from './intro/introSeen';
 import { DrawBar } from './installations/DrawBar';
 import { CatalogBar } from './planner/CatalogBar';
+import { setPlanDay } from './utils/envState';
 import { forgetEdits, redoEdit, rememberEdit, undoEdit } from './planner/history';
 import { cancelCarry, copyOf, copyToClipboard, getCarried, onCarriedPlaced, paste, useCarried } from './planner/carry';
 import { onFittingPlaced, onRunFinished, useDrawing } from './installations/draw';
@@ -10,6 +11,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { AlertTriangle, Move, RotateCw, Wrench } from 'lucide-react';
 import {
   CameraMode,
+  PlanView,
   CATALOG,
   HALL,
   isKartKind,
@@ -300,6 +302,7 @@ export function App() {
   useEffect(() => setRentObjects(objects), [objects]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
+  const [planView, setPlanView] = useState<PlanView>('3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
@@ -339,6 +342,7 @@ export function App() {
     if (mode === 'walkthrough') {
       setSelectedId(null);
     } else {
+      setPlanView(mode);
       setDrivingCarId(null);
       mpManagerRef.current?.claimCar(null); // also a passenger's seat
       setNearbyCarId(null);
@@ -580,6 +584,7 @@ export function App() {
   useEffect(() => forgetEdits, [mpRoomCode]);
 
   // Global keyboard shortcuts (outside walkthrough & text inputs)
+  const planViewKeyRef = useRef<(() => void) | null>(null);
   const turnObjectRef = useRef<((obj: SceneObject, by: number) => void) | null>(null);
   const driveSelectedCarRef = useRef<((carId: string) => void) | null>(null);
   useEffect(() => {
@@ -622,6 +627,8 @@ export function App() {
         if (obj && !isPlannerLocked(obj.id)) turnObjectRef.current?.(obj, e.key === ',' ? Math.PI / 4 : -Math.PI / 4);
       } else if (e.key === 'g' || e.key === 'G' || e.key === 't' || e.key === 'T') {
         setTransformMode('translate');
+      } else if (e.key === 'c' || e.key === 'C') {
+        planViewKeyRef.current?.();
       } else if (e.key === 'r' || e.key === 'R') {
         setTransformMode('rotate');
       } else if (e.key === 'Escape') {
@@ -2100,6 +2107,15 @@ export function App() {
 
   // Give the workshop the whole viewport: fold the sidebar while it is open, restore it after
   const workshopOpen = Boolean(workshop.car);
+  const planDay = cameraMode !== 'walkthrough' && !workshopOpen && !introOn;
+  useEffect(() => {
+    setPlanDay(planDay);
+    return () => setPlanDay(false);
+  }, [planDay]);
+  // The same place seen the other way
+  useEffect(() => {
+    planViewKeyRef.current = workshopOpen || introOn ? null : () => handleCameraModeChange(planView === '3d' ? '2d' : '3d');
+  });
   useEffect(() => {
     if (!workshopOpen) return;
     let wasCollapsed = false;
@@ -2122,6 +2138,7 @@ export function App() {
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
+          planView={planView}
           onCameraModeChange={handleCameraModeChange}
           showGrid={showGrid}
           onToggleGrid={handleToggleGrid}

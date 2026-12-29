@@ -10,7 +10,7 @@ import { HALINA, HALINA_CENTRE, HALINA_PLACE, isNearHalina } from '../utils/hali
 import { renderOrigin } from '../utils/renderOrigin';
 import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
-import { ENV } from '../utils/envState';
+import { ENV, isPlanDay } from '../utils/envState';
 import { effectsAmount } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
 import { WEATHER_PRESETS } from '../utils/weather';
@@ -333,7 +333,7 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     const want = config.snow ? 'snow' : 'rain';
     const density = preset.precip === want ? ENV.precip : 0;
     const amount = effectsAmount();
-    mesh.visible = enabledRef.current && density > 0.01 && amount > 0;
+    mesh.visible = enabledRef.current && !isPlanDay() && density > 0.01 && amount > 0;
     // Nothing falls in a car park below the ground
     if (mesh.visible && cellarAt(camera.position.x, camera.position.z, camera.position.y + HALL_ELEVATION) < 0) mesh.visible = false;
     if (!mesh.visible) return;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Box, Eye, Gamepad2, Map, Settings, Users } from 'lucide-react';
-import { CameraMode } from '../../types';
+import { Box, Eye, Gamepad2, Map, Ruler, Settings, Users } from 'lucide-react';
+import { CameraMode, PlanView } from '../../types';
 import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
 import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
@@ -8,6 +8,8 @@ import { SwitchRow } from './SwitchRow';
 
 interface TopBarProps {
   cameraMode: CameraMode;
+  /** The view of the planner to go back to */
+  planView: PlanView;
   onCameraModeChange: (mode: CameraMode) => void;
   showGrid: boolean;
   onToggleGrid: () => void;
@@ -27,14 +29,15 @@ interface TopBarProps {
   onToggleMultiplayer: () => void;
 }
 
-const MODES: Array<{ mode: CameraMode; icon: typeof Box; label: string; short: string; title: string }> = [
-  { mode: '3d', icon: Box, label: 'Plan 3D', short: '3D', title: 'Ustawianie hali w 3D' },
-  { mode: '2d', icon: Map, label: 'Plan z góry', short: '2D', title: 'Rzut hali z góry' },
-  { mode: 'walkthrough', icon: Gamepad2, label: 'Gra', short: 'Gra', title: 'Chodzenie i jazda' },
+/** The two views of the planner */
+const VIEWS: Array<{ mode: PlanView; icon: typeof Box; label: string; title: string }> = [
+  { mode: '3d', icon: Box, label: '3D', title: 'Widok 3D (C)' },
+  { mode: '2d', icon: Map, label: 'Z góry', title: 'Widok z góry (C)' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
   cameraMode,
+  planView,
   onCameraModeChange,
   showGrid,
   onToggleGrid,
@@ -55,6 +58,11 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 }) => {
   const isMobile = useIsMobile();
   const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
+  const planning = cameraMode !== 'walkthrough';
+  const go = (mode: CameraMode) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    onCameraModeChange(mode);
+  };
   const [viewOpen, setViewOpen] = useState(false);
 
   return (
@@ -62,23 +70,32 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
       {!isMobile && <div className="topbar-brand">Planer Hali 3D</div>}
 
       <div className="segment" role="group" aria-label="Tryb">
-        {MODES.map(({ mode, icon: Icon, label, short, title }) => (
-          <button
-            key={mode}
-            type="button"
-            className={cameraMode === mode ? 'active' : ''}
-            aria-pressed={cameraMode === mode}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onCameraModeChange(mode);
-            }}
-            title={title}
-          >
-            {!isMobile && <Icon size={16} />}
-            {isMobile ? short : label}
-          </button>
-        ))}
+        <button type="button" className={planning ? 'active' : ''} aria-pressed={planning} onClick={go(planView)} title="Ustawianie rzeczy w hali">
+          {!isMobile && <Ruler size={16} />}
+          {isMobile ? 'Plan' : 'Plan hali'}
+        </button>
+        <button type="button" className={planning ? '' : 'active'} aria-pressed={!planning} onClick={go('walkthrough')} title="Chodzenie i jazda">
+          {!isMobile && <Gamepad2 size={16} />}
+          Gra
+        </button>
       </div>
+
+      {planning && !isMobile && (
+        <div className="segment" role="group" aria-label="Widok planu">
+          {VIEWS.map(({ mode, icon: Icon, label, title }) => (
+            <button key={mode} type="button" className={cameraMode === mode ? 'active' : ''} aria-pressed={cameraMode === mode} onClick={go(mode)} title={title}>
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {planning && isMobile && (
+        <button type="button" className="top-btn topbar-view" onClick={go(cameraMode === '2d' ? '3d' : '2d')} aria-label={cameraMode === '2d' ? 'Pokaż w 3D' : 'Pokaż z góry'}>
+          {cameraMode === '2d' ? <Box size={18} /> : <Map size={18} />}
+          <b>{cameraMode === '2d' ? '3D' : '2D'}</b>
+        </button>
+      )}
 
       <div className="topbar-right">
         <div className="view-menu" onKeyDown={(e) => { if (e.key === 'Escape') setViewOpen(false); }}>
@@ -103,7 +120,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               <div className="view-menu-list">
                 <SwitchRow label="Siatka co 1 m" on={showGrid} onToggle={onToggleGrid} />
                 <SwitchRow label="Etykiety" on={showLabels} onToggle={onToggleLabels} />
-                {cameraMode === '2d' && <SwitchRow label="Wymiary obiektów" on={showDimensions} onToggle={onToggleDimensions} />}
+                {planning && <SwitchRow label="Wymiary obiektów" on={showDimensions} onToggle={onToggleDimensions} />}
                 <SwitchRow label="Miejsce na otwarte drzwi" on={showOpenDoors} onToggle={onToggleOpenDoors} />
                 <SwitchRow label="Brama otwarta" on={gateOpen} onToggle={onToggleGate} />
                 {canFullscreen && <SwitchRow label="Pełny ekran" on={isFullscreen} onToggle={toggleFullscreen} />}
