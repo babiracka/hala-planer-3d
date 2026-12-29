@@ -175,7 +175,7 @@ export function countWallPasses(points: readonly RunPoint[]): number {
       else crosses(2, (w.zMin + w.zMax) / 2, w.xMin, w.xMax);
     }
     for (const p of HALL.PARTITIONS) {
-      crosses(0, (p.xMin + p.xMax) / 2, 0, HALL.WIDTH, (z, y) => z > HALL.CORRIDOR_Z_MIN && z < HALL.CORRIDOR_Z_MAX && y < HALL.LINTEL_Y_MIN);
+      crosses(0, (p.xMin + p.xMax) / 2, 0, HALL.WIDTH, (z, y) => z > p.gapMin && z < p.gapMax && y < HALL.LINTEL_Y_MIN);
     }
   }
   return n;

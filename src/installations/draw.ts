@@ -1,10 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import type { SceneObject } from '../types';
+import { FITTINGS, type FittingPose } from './fitting';
 import { clampHeight, MAX_POINTS, pathTo, RUN_TYPES, samePoint, worldPoints, type RunLayer, type RunPoint } from './run';
 
 /** The route being drawn in the planner and what the panel is set to. Nothing here is saved or shared */
 interface DrawState {
   drawing: boolean;
+  /** Index in FITTINGS of what a click puts up, null = nothing. Never together with `drawing` */
+  placing: number | null;
+  placingHeight: number;
   /** The route that is being made longer, null = a new one */
   extends: string | null;
   type: number;
@@ -19,6 +23,8 @@ interface DrawState {
 
 let state: DrawState = {
   drawing: false,
+  placing: null,
+  placingHeight: 0,
   extends: null,
   type: 0,
   size: 2,
@@ -43,7 +49,8 @@ const subscribe = (l: () => void) => {
 
 export const getDraw = (): DrawState => state;
 export const useDraw = (): DrawState => useSyncExternalStore(subscribe, getDraw);
-export const useDrawing = (): boolean => useSyncExternalStore(subscribe, () => state.drawing);
+/** Clicks in the hall draw a route or put something up, instead of selecting */
+export const useDrawing = (): boolean => useSyncExternalStore(subscribe, () => state.drawing || state.placing !== null);
 export const useLayerHidden = (layer: RunLayer): boolean => useSyncExternalStore(subscribe, () => state.hidden[layer]);
 
 export interface FinishedRun {
@@ -74,14 +81,35 @@ export const setSquare = (square: boolean): void => set({ square });
 export const toggleLayer = (layer: RunLayer): void => set({ hidden: { ...state.hidden, [layer]: !state.hidden[layer] } });
 
 export function startDrawing(): void {
-  set({ drawing: true, extends: null, points: [], hidden: { ...state.hidden, [RUN_TYPES[state.type].layer]: false } });
+  set({ drawing: true, placing: null, extends: null, points: [], hidden: { ...state.hidden, [RUN_TYPES[state.type].layer]: false } });
+}
+
+export function startPlacing(type: number): void {
+  const { height, layer } = FITTINGS[type];
+  set({ drawing: false, extends: null, points: [], placing: type, placingHeight: height, hidden: { ...state.hidden, [layer]: false } });
+}
+export const setPlacingHeight = (y: number): void => set({ placingHeight: clampHeight(y) });
+
+let onPlaced: ((type: number, pose: FittingPose) => void) | null = null;
+
+/** The planner takes over what is put up */
+export function onFittingPlaced(cb: (type: number, pose: FittingPose) => void): () => void {
+  onPlaced = cb;
+  return () => {
+    if (onPlaced === cb) onPlaced = null;
+  };
+}
+
+/** The next click puts up another one */
+export function placeFitting(pose: FittingPose): void {
+  if (state.placing !== null) onPlaced?.(state.placing, pose);
 }
 
 /** Goes on from the last point of a route */
 export function extendRun(obj: SceneObject): void {
   if (!obj.run) return;
   const points = worldPoints(obj);
-  set({ drawing: true, extends: obj.id, type: obj.run.type, size: obj.run.size, height: points[points.length - 1][1], points });
+  set({ drawing: true, placing: null, extends: obj.id, type: obj.run.type, size: obj.run.size, height: points[points.length - 1][1], points });
 }
 
 /** A click. On the last point again: the route is done */
@@ -99,7 +127,7 @@ export function undoPoint(): void {
 }
 
 export function cancelDrawing(): void {
-  if (state.drawing) set({ drawing: false, extends: null, points: [] });
+  if (state.drawing || state.placing !== null) set({ drawing: false, placing: null, extends: null, points: [] });
 }
 
 export function finishDrawing(): void {

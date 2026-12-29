@@ -33,7 +33,7 @@ import { computeWallDistances, moveLimits } from '../../utils/geometry';
 import type { AutosaveEntry } from '../../utils/autosave';
 import { liftOfCar, type LiftOccupancy } from '../../utils/liftOccupancy';
 import { tunedCarHeight } from '../../utils/carTuning';
-import { InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
+import { FittingInspector, InstallationsPanel, RunInspector } from '../../installations/InstallationsPanel';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
 import {
@@ -332,7 +332,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     </div>
 
                     {selectedObj.run && <RunInspector obj={selectedObj} run={selectedObj.run} onUpdate={onUpdateObject} />}
-                    {!selectedObj.run && <div className="obj-meta">
+                    {selectedObj.fitting && <FittingInspector obj={selectedObj} fitting={selectedObj.fitting} onUpdate={onUpdateObject} />}
+                    {selectedObj.kind !== 'installation' && <div className="obj-meta">
                       {CATALOG[selectedObj.kind].length.toFixed(2)} ×{' '}
                       {(selectedObj.customWidth ?? CATALOG[selectedObj.kind].width).toFixed(2)} ×{' '}
                       {(selectedObj.customHeight ?? CATALOG[selectedObj.kind].height).toFixed(2)} m
@@ -666,7 +667,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     )}
 
                     {/* Exact distances from nearest walls. Named as on the plan from above: there -X is up and +Z is on the left */}
-                    {!selectedObj.run && <div className="wall-dist-section">
+                    {selectedObj.kind !== 'installation' && <div className="wall-dist-section">
                       <div className="wall-dist-title">Odległość od ścian</div>
                       <div className="wall-dist-grid">
                         <div className={`dist-cell ${distClass(wallDists.bottom)}`}>

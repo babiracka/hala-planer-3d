@@ -127,3 +127,18 @@
     max-width: calc(100vw - 372px);
   }
 }
+
+.fitting-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.fitting-group > span {
+  width: 100%;
+  color: var(--muted);
+  font-size: 14px;
+}
+.run-bill + .run-bill {
+  margin-top: 10px;
+}
