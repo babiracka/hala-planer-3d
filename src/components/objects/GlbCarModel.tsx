@@ -1,6 +1,7 @@
 import { assetUrl } from '../../utils/assetUrl';
 import { packTable } from '../../data/packCar';
 import { MOD_CARS } from '../../data/modCars';
+import { STREET_CARS } from '../../data/streetCars';
 import React, { Component, ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -200,8 +201,8 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     popup: { mesh: 'popup_', hinge: { y: 0.687, z: 1.594 }, angle: 0.364, closed: true },
     doorTop: 0.7,
   },
-  // Made by scripts/assetto/pack-cars.mjs and mod-cars.mjs. Not preloaded: each is fetched when it is put in the scene
-  ...packTable(({ popup }, kind): GlbCarConfig => ({ popup, url: `/models/${kind in MOD_CARS ? 'mods' : 'pack'}/${kind}.glb`, yawOffset: 0, paintKeywords: ['carpaint'], keepMirrorWidth: true, doorTop: 0.7 })),
+  // Made by scripts/assetto/pack-cars.mjs, mod-cars.mjs and scripts/build-civic-67.mjs. Fetched when put in the scene, but for the Civic in the hall
+  ...packTable(({ popup }, kind): GlbCarConfig => ({ popup, url: `/models/${kind in STREET_CARS ? 'street' : kind in MOD_CARS ? 'mods' : 'pack'}/${kind}.glb`, yawOffset: 0, paintKeywords: ['carpaint'], keepMirrorWidth: true, doorTop: 0.7 })),
 };
 
 const DRACO_DECODER_PATH = '/draco/';
@@ -213,7 +214,7 @@ export const preloadModel = (url: string): void => useGLTF.preload(assetUrl(url.
 // Only the cars of the starting hall (data/initialLayout.ts). The others are fetched when they are put in the scene
 ([
   'mazda_mx5_nb', 'mazda_mx5_na', 'bmw_e46_compact', 'subaru_forester_mk2', 'nissan_cube', 'trabant',
-  'mini_cooper_2000', 'bmw_f11_laweta', 'range_rover_p38', 'lexus_is200',
+  'honda_civic_67', 'bmw_f11_laweta', 'range_rover_p38', 'lexus_is200',
 ] as const).forEach((kind) => preloadModel(GLB_CAR_CONFIGS[kind]!.url));
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */

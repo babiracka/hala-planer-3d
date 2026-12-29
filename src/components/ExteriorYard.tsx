@@ -170,11 +170,11 @@ interface NeighborHallDef {
 /**
  * Our own long building's neighbouring bays (elevated +80 cm with our hall) followed by every real
  * Smardzów estate building from OSM (compass: -X = North, +X = South, -Z = East, +Z = West).
- * Our hall (X: 0..24.0, Z: 0..14.5) is the 2nd bay from the western end of the 91 m long building.
+ * Our hall (from the corner 0, 0) is the 2nd bay from the western end of the 91 m long building.
  */
 const NEIGHBOR_HALLS: NeighborHallDef[] = [
   // 1a. Western end bay of our own 24 m deep dark-grey hall (elevated +80 cm with our hall)
-  { xMin: -0.25, xMax: 24.25, zMin: 14.78, zMax: RAMP_Z_MAX, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMin: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
+  { xMin: -0.25, xMax: 24.25, zMin: HALL.WIDTH + 0.28, zMax: RAMP_Z_MAX, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMin: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
   // 1b. Eastern continuation of our own 24 m deep dark-grey hall (elevated +80 cm with our hall)
   { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.28, wallHeight: HALL.HEIGHT, ridgeHeight: 2.0, ridgeAlong: 'z', baseY: 0, flushZMax: true, wallColor: '#cfd5dc', roofColor: '#4d535c' },
   // 2. All other estate buildings at yard level
@@ -472,7 +472,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
     }
 
     // Exterior floodlight housing above our gate (hall level)
-    details.addBox(0.16, 0.14, 0.36, -0.3, 3.45, 7.25, '#1e293b');
+    details.addBox(0.16, 0.14, 0.36, -0.3, 3.45, 7.4, '#1e293b');
 
     // White outdoor parking lines on the flat north concrete lane just past the 3.0 m ramp
     const lineMidX = -(RAMP_LENGTH + 2.5);
@@ -563,7 +563,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       </mesh>
 
       {/* Gate concrete threshold strip flush with hall floor (Y = 0) */}
-      <mesh position={[-0.25, -0.006, 7.25]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[-0.25, -0.006, 7.4]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[0.55, 3.3]} />
         <meshStandardMaterial color="#9ea4ab" roughness={0.75} />
       </mesh>
@@ -579,7 +579,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       <mesh geometry={mergedGeoms.detailsGeom} material={materials.detailsVC} receiveShadow />
 
       {/* Exterior LED floodlight emitter */}
-      <mesh position={[-0.385, 3.43, 7.25]}>
+      <mesh position={[-0.385, 3.43, 7.4]}>
         <boxGeometry args={[0.02, 0.1, 0.3]} />
         <meshStandardMaterial
           color="#ffffff"
@@ -591,14 +591,14 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
 
       {/* Our hall's exterior gable roof (visible only in walkthrough, spans seamlessly between west & east neighbor roofs) */}
       {cameraMode === 'walkthrough' && (
-        <group position={[HALL.LENGTH / 2, HALL.HEIGHT, HALL.WIDTH / 2]}>
+        <group position={[HALL.SHELL_LENGTH / 2, HALL.HEIGHT, HALL.WIDTH / 2]}>
           <mesh
-            position={[-HALL.LENGTH / 4, 1.0, 0]}
-            rotation={[0, 0, Math.atan2(2.0, HALL.LENGTH / 2)]}
+            position={[-HALL.SHELL_LENGTH / 4, 1.0, 0]}
+            rotation={[0, 0, Math.atan2(2.0, HALL.SHELL_LENGTH / 2)]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[Math.hypot(HALL.LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.56]} />
+            <boxGeometry args={[Math.hypot(HALL.SHELL_LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.56]} />
             <meshStandardMaterial
               map={neighborRoofTex.map}
               normalMap={neighborRoofTex.normalMap}
@@ -610,12 +610,12 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
             />
           </mesh>
           <mesh
-            position={[HALL.LENGTH / 4, 1.0, 0]}
-            rotation={[0, 0, -Math.atan2(2.0, HALL.LENGTH / 2)]}
+            position={[HALL.SHELL_LENGTH / 4, 1.0, 0]}
+            rotation={[0, 0, -Math.atan2(2.0, HALL.SHELL_LENGTH / 2)]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[Math.hypot(HALL.LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.56]} />
+            <boxGeometry args={[Math.hypot(HALL.SHELL_LENGTH / 2 + 0.35, 2.0), 0.14, HALL.WIDTH + 0.56]} />
             <meshStandardMaterial
               map={neighborRoofTex.map}
               normalMap={neighborRoofTex.normalMap}
@@ -637,7 +637,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       {showLabels && cameraMode !== 'walkthrough' && (
         <group>
           <SpriteLabel
-            position={[-1.6, 0.25, 7.25]}
+            position={[-1.6, 0.25, 7.4]}
             text="PODJAZD (+80 cm)"
             subtext="dł. 3,0 m • 26,7%"
             variant="zone-yard"

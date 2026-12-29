@@ -36,8 +36,8 @@ const YARD_Y = -HALL_ELEVATION;
 
 /** Wall lamps: head position (world) and the centre of its light pool on the yard */
 const YARD_LAMPS: { head: [number, number, number]; pool: [number, number]; r: number }[] = [
-  // Our long building's north facade (above the ramp), the gate floodlight is at z = 7.25
-  { head: [-0.32, 3.45, 7.25], pool: [-5.5, 7.25], r: 6.5 },
+  // Our long building's north facade (above the ramp), the gate floodlight is at z = 7.4
+  { head: [-0.32, 3.45, 7.4], pool: [-5.5, 7.4], r: 6.5 },
   { head: [-0.32, 3.45, 22.0], pool: [-5.5, 22.0], r: 5.5 },
   { head: [-0.32, 3.45, -10.0], pool: [-5.5, -10.0], r: 5.5 },
   { head: [-0.32, 3.45, -28.0], pool: [-5.5, -28.0], r: 5.5 },

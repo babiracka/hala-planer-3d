@@ -1,4 +1,4 @@
-import { CATALOG, LIFT_SPECS, type SceneObject } from '../types';
+import { CATALOG, HALL, LIFT_SPECS, type SceneObject } from '../types';
 import { freeDistance, getCarThreat, HIT_MIN_SPEED } from './carHitDetection';
 import { clampWalkthroughPosition } from './geometry';
 import { computeLiftOccupancy, liftOfCar } from './liftOccupancy';
@@ -59,14 +59,14 @@ interface Obstacle {
 
 /** Things overhead lower than a jumping head: the office and toilet door frames */
 const LOW_LINTELS: ReadonlyArray<[xMin: number, xMax: number, zMin: number, zMax: number, height: number]> = [
-  [3.0, 4.1, 10.25, 10.9, 2.1],
-  [5.15, 6.25, 12.25, 12.9, 2.1],
+  [HALL.OFFICE_DOOR.xMin - 0.1, HALL.OFFICE_DOOR.xMax + 0.1, HALL.OFFICE_Z_MIN - 0.25, HALL.OFFICE_Z_MIN + 0.4, 2.1],
+  [HALL.WC_DOOR.xMin - 0.1, HALL.WC_DOOR.xMax + 0.1, HALL.WC_Z_MIN - 0.25, HALL.WC_Z_MIN + 0.4, 2.1],
 ];
 
 /** Fixtures that belong to the building, not to the layout: toilet and washbasin */
 const FIXTURES: ReadonlyArray<[number, number, number, number]> = [
-  [5.6, 14.12, 0.38, 0.5],
-  [4.88, 13.8, 0.38, 0.48],
+  [4.65, 14.32, 0.38, 0.5],
+  [3.95, 14.0, 0.38, 0.48],
 ];
 
 let obstacles: Obstacle[] = [];

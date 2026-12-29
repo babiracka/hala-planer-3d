@@ -167,37 +167,45 @@ export interface WallDistances {
   };
 }
 
+/** Measured on site. X runs from the gate wall into the hall, Z from the left wall (seen from the gate) to the right one */
 export const HALL = {
-  LENGTH: 24.0,
-  WIDTH: 14.5,
+  LENGTH: 23.23,
+  WIDTH: 14.7,
   HEIGHT: 3.7,
-  CORRIDOR_Z_MIN: 5.75,
-  CORRIDOR_Z_MAX: 8.75,
-  GATE_Z_MIN: 5.75,
-  GATE_Z_MAX: 8.75,
+  /** The building outside is deeper: it is flush with its neighbours, the rest is behind our back wall */
+  SHELL_LENGTH: 24.0,
+  CORRIDOR_Z_MIN: 5.78,
+  CORRIDOR_Z_MAX: 8.8,
+  /** The gate ends 0.5 m before the wall of the office */
+  GATE_Z_MIN: 5.9,
+  GATE_Z_MAX: 8.9,
   GATE_HEIGHT: 3.0,
   LINTEL_Y_MIN: 2.7,
   LINTEL_Y_MAX: 3.7,
   WALL_THICKNESS: 0.4,
-  /** Biuro (18 m²): right side when entering through gate (X: 0–4.5, Z: 10.5–14.5) */
-  OFFICE_X_MAX: 4.5,
-  OFFICE_Z_MIN: 10.5,
-  /** WC: next to Biuro against Partition Wall 1 (X: 4.5–6.6, Z: 12.5–14.5) */
-  WC_X_MIN: 4.5,
-  WC_X_MAX: 6.6,
-  WC_Z_MIN: 12.5,
+  /** Biuro (3.55 × 5.15 m inside): right side when entering through the gate. These two are where its walls start */
+  OFFICE_X_MAX: 3.55,
+  OFFICE_Z_MIN: 9.4,
+  OFFICE_WALL: 0.15,
+  OFFICE_DOOR: { xMin: 2.44, xMax: 3.34 },
+  /** WC: behind the 1.8 m wide passage between Biuro and partition 1 */
+  WC_X_MIN: 3.55,
+  WC_X_MAX: 5.52,
+  WC_Z_MIN: 12.7,
+  WC_DOOR: { xMin: 4.0, xMax: 4.9 },
+  /** Each wall was measured on its own, so the ways through (gapMin..gapMax) differ by a few cm */
   PARTITIONS: [
-    { xMin: 6.6, xMax: 7.0 },
-    { xMin: 12.4, xMax: 12.8 },
-    { xMin: 18.2, xMax: 18.6 },
+    { xMin: 5.52, xMax: 5.92, gapMin: 5.84, gapMax: 8.84 },
+    { xMin: 11.42, xMax: 11.82, gapMin: 5.74, gapMax: 8.8 },
+    { xMin: 17.33, xMax: 17.73, gapMin: 5.78, gapMax: 8.8 },
   ],
   BAYS: [
-    { id: 'BOKS 1', xMin: 7.0, xMax: 12.4, zMin: 0, zMax: 5.75 },
-    { id: 'BOKS 2', xMin: 12.8, xMax: 18.2, zMin: 0, zMax: 5.75 },
-    { id: 'BOKS 3', xMin: 18.6, xMax: 24.0, zMin: 0, zMax: 5.75 },
-    { id: 'BOKS 4', xMin: 7.0, xMax: 12.4, zMin: 8.75, zMax: 14.5 },
-    { id: 'BOKS 5', xMin: 12.8, xMax: 18.2, zMin: 8.75, zMax: 14.5 },
-    { id: 'BOKS 6', xMin: 18.6, xMax: 24.0, zMin: 8.75, zMax: 14.5 },
+    { id: 'BOKS 1', xMin: 5.92, xMax: 11.42, zMin: 0, zMax: 5.78 },
+    { id: 'BOKS 2', xMin: 11.82, xMax: 17.33, zMin: 0, zMax: 5.78 },
+    { id: 'BOKS 3', xMin: 17.73, xMax: 23.23, zMin: 0, zMax: 5.78 },
+    { id: 'BOKS 4', xMin: 5.92, xMax: 11.42, zMin: 8.8, zMax: 14.7 },
+    { id: 'BOKS 5', xMin: 11.82, xMax: 17.33, zMin: 8.8, zMax: 14.7 },
+    { id: 'BOKS 6', xMin: 17.73, xMax: 23.23, zMin: 8.8, zMax: 14.7 },
   ],
 } as const;
 

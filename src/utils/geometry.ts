@@ -81,8 +81,8 @@ export function getRampTilt(x: number, z: number, rotY: number): { pitch: number
 
 /** Our own long building's neighbouring bays + every real Smardzów estate building, wall and tree */
 export const EXTERIOR_OBSTACLES: WallBox2D[] = [
-  // Western end unit of the same 24 m deep dark-grey hall (one bay west of our hall, Z = 14.75..29.5)
-  { xMin: -0.25, xMax: 24.25, zMin: 14.75, zMax: RAMP_Z_MAX, name: 'Hala sąsiednia (zachód — segment skrajny)' },
+  // Western end unit of the same 24 m deep dark-grey hall (one bay west of our hall, Z = 14.95..29.5)
+  { xMin: -0.25, xMax: 24.25, zMin: HALL.WIDTH + 0.25, zMax: RAMP_Z_MAX, name: 'Hala sąsiednia (zachód — segment skrajny)' },
   // Eastern continuation of our own long dark-grey hall (attached seamlessly to our Z = 0 east wall)
   { xMin: -0.25, xMax: 24.25, zMin: RAMP_Z_MIN, zMax: -0.25, name: 'Hala sąsiednia (wschód)' },
   ...SITE_OBSTACLES,
@@ -90,30 +90,30 @@ export const EXTERIOR_OBSTACLES: WallBox2D[] = [
 ];
 
 /**
- * All solid floor-level walls inside and bordering the 24.0 x 14.5 m hall.
+ * All solid floor-level walls inside and bordering the hall.
  * Mirrors the reference floorplan so Biuro (18 m²) and WC sit on the right side
  * when entering through the gate (+Z, bottom-left in 2D plan), while the open
  * workshop zone sits on the left side when entering (-Z, top-left in 2D plan).
  */
 export const HALL_WALL_BOXES: WallBox2D[] = [
-  // Exterior walls (inner face sits at exact 0 / 24.0 / 14.5)
+  // Exterior walls (inner face sits at exact 0 / LENGTH / WIDTH); the back one fills the building up to its outer wall
   { xMin: -0.3, xMax: 0, zMin: -0.3, zMax: HALL.WIDTH + 0.3, name: 'Ściana lewa' },
-  { xMin: HALL.LENGTH, xMax: HALL.LENGTH + 0.3, zMin: -0.3, zMax: HALL.WIDTH + 0.3, name: 'Ściana prawa' },
-  { xMin: -0.3, xMax: HALL.LENGTH + 0.3, zMin: -0.3, zMax: 0, name: 'Ściana górna' },
-  { xMin: -0.3, xMax: HALL.LENGTH + 0.3, zMin: HALL.WIDTH, zMax: HALL.WIDTH + 0.3, name: 'Ściana dolna' },
+  { xMin: HALL.LENGTH, xMax: HALL.SHELL_LENGTH + 0.3, zMin: -0.3, zMax: HALL.WIDTH + 0.3, name: 'Ściana prawa' },
+  { xMin: -0.3, xMax: HALL.SHELL_LENGTH + 0.3, zMin: -0.3, zMax: 0, name: 'Ściana górna' },
+  { xMin: -0.3, xMax: HALL.SHELL_LENGTH + 0.3, zMin: HALL.WIDTH, zMax: HALL.WIDTH + 0.3, name: 'Ściana dolna' },
 
   // 3 partition walls (thickness 0.4 m) — top & bottom sections
   ...HALL.PARTITIONS.flatMap((p, idx) => [
-    { xMin: p.xMin, xMax: p.xMax, zMin: 0, zMax: HALL.CORRIDOR_Z_MIN, name: `Ścianka ${idx + 1} (góra)` },
-    { xMin: p.xMin, xMax: p.xMax, zMin: HALL.CORRIDOR_Z_MAX, zMax: HALL.WIDTH, name: `Ścianka ${idx + 1} (dół)` },
+    { xMin: p.xMin, xMax: p.xMax, zMin: 0, zMax: p.gapMin, name: `Ścianka ${idx + 1} (góra)` },
+    { xMin: p.xMin, xMax: p.xMax, zMin: p.gapMax, zMax: HALL.WIDTH, name: `Ścianka ${idx + 1} (dół)` },
   ]),
 
-  // Biuro (18 m²: X 0..4.5, Z 10.5..14.5) — corridor-facing wall & right dividing wall
-  { xMin: 0, xMax: HALL.OFFICE_X_MAX + 0.15, zMin: HALL.OFFICE_Z_MIN, zMax: HALL.OFFICE_Z_MIN + 0.15, name: 'Ściana Biura (front)' },
-  { xMin: HALL.OFFICE_X_MAX, xMax: HALL.OFFICE_X_MAX + 0.15, zMin: HALL.OFFICE_Z_MIN, zMax: HALL.WIDTH, name: 'Ściana Biura (bok)' },
+  // Biuro (18 m²) — corridor-facing wall & right dividing wall
+  { xMin: 0, xMax: HALL.OFFICE_X_MAX + HALL.OFFICE_WALL, zMin: HALL.OFFICE_Z_MIN, zMax: HALL.OFFICE_Z_MIN + HALL.OFFICE_WALL, name: 'Ściana Biura (front)' },
+  { xMin: HALL.OFFICE_X_MAX, xMax: HALL.OFFICE_X_MAX + HALL.OFFICE_WALL, zMin: HALL.OFFICE_Z_MIN, zMax: HALL.WIDTH, name: 'Ściana Biura (bok)' },
 
-  // WC (X 4.65..6.6, Z 12.5..14.5) — corridor-facing wall
-  { xMin: HALL.WC_X_MIN + 0.15, xMax: HALL.WC_X_MAX, zMin: HALL.WC_Z_MIN, zMax: HALL.WC_Z_MIN + 0.15, name: 'Ściana WC (front)' },
+  // WC — corridor-facing wall
+  { xMin: HALL.WC_X_MIN + HALL.OFFICE_WALL, xMax: HALL.WC_X_MAX, zMin: HALL.WC_Z_MIN, zMax: HALL.WC_Z_MIN + HALL.OFFICE_WALL, name: 'Ściana WC (front)' },
 ];
 
 /** Compute world-space AABB (X/Z) of a rotated object */
@@ -264,7 +264,7 @@ function resolveClampWall(wall: WallBox2D): void {
 
 /**
  * Clamp walkthrough player position against solid hall walls AND exterior neighbor buildings.
- * Allows passing freely through the 3.0 m entry gate (Z: 5.75..8.75) onto the exterior yard when `gateOpen` is true.
+ * Allows passing freely through the 3.0 m entry gate onto the exterior yard when `gateOpen` is true.
  * Pass `out` to receive the result without allocating (per-frame callers).
  */
 export function clampWalkthroughPosition(
@@ -301,10 +301,10 @@ export function clampWalkthroughPosition(
     return out;
   }
 
-  // Biuro doorway at X = 3.1..4.0 on Z = 10.5..10.65
-  const inOfficeDoorX = clampX > 3.15 && clampX < 3.95;
-  // WC doorway at X = 5.25..6.15 on Z = 12.5..12.65
-  const inWcDoorX = clampX > 5.3 && clampX < 6.1;
+  // Doorway of the Biuro
+  const inOfficeDoorX = clampX > HALL.OFFICE_DOOR.xMin + 0.05 && clampX < HALL.OFFICE_DOOR.xMax - 0.05;
+  // Doorway of the WC
+  const inWcDoorX = clampX > HALL.WC_DOOR.xMin + 0.05 && clampX < HALL.WC_DOOR.xMax - 0.05;
 
   for (const wall of HALL_WALL_BOXES) {
     if (wall.name === 'Ściana Biura (front)' && inOfficeDoorX) {

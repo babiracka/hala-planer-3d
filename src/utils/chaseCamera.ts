@@ -133,11 +133,10 @@ function keepInHall(eye: THREE.Vector3, carX: number, carZ: number): void {
   const throughGate = eye.z > HALL.GATE_Z_MIN && eye.z < HALL.GATE_Z_MAX;
   eye.x = Math.max(throughGate ? eye.x : MARGIN, Math.min(HALL.LENGTH - MARGIN, eye.x));
   eye.z = Math.max(MARGIN, Math.min(HALL.WIDTH - MARGIN, eye.z));
-  if (eye.z < HALL.CORRIDOR_Z_MIN || eye.z > HALL.CORRIDOR_Z_MAX) {
-    for (const p of HALL.PARTITIONS) {
-      if (carX >= p.xMax && eye.x < p.xMax + MARGIN) eye.x = p.xMax + MARGIN;
-      else if (carX <= p.xMin && eye.x > p.xMin - MARGIN) eye.x = p.xMin - MARGIN;
-    }
+  for (const p of HALL.PARTITIONS) {
+    if (eye.z >= p.gapMin && eye.z <= p.gapMax) continue;
+    if (carX >= p.xMax && eye.x < p.xMax + MARGIN) eye.x = p.xMax + MARGIN;
+    else if (carX <= p.xMin && eye.x > p.xMin - MARGIN) eye.x = p.xMin - MARGIN;
   }
   // Pushed closer by a wall: go up instead, to still see the whole car
   eye.y = Math.min(HALL.HEIGHT - MARGIN, eye.y + Math.hypot(wantX - eye.x, wantZ - eye.z) * 0.35);

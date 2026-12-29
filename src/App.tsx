@@ -145,6 +145,7 @@ import { subscribeTrackTimer } from './utils/trackTimer';
 import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
+import { moveToMeasuredHall } from './utils/hallResize';
 import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
@@ -1394,7 +1395,7 @@ export function App() {
         return car && CATALOG[car.kind].category === 'car' ? passengerSeatCount(car.kind) : 0;
       },
       onRemoteLayout: (layout, ackedEditSeq) => {
-        const sanitized = sanitizeLayoutPayload(layout);
+        const sanitized = sanitizeLayoutPayload(layout, true);
         if (!sanitized) return;
         if (awaitingRoomLayoutRef.current) {
           // First layout after joining: the room's hall replaces ours, nothing of ours is pending
@@ -1417,6 +1418,7 @@ export function App() {
           hallAwayRef.current = false;
           editObjects(tidyAfterBreak); // an edit of ours like any other: the room gets it in a moment
         }
+        editObjects(moveToMeasuredHall);
         // Not only after a break: a hall where somebody always plays would never get them
         const entered = hallEnteredRef.current;
         hallEnteredRef.current = null;

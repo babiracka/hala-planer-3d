@@ -19,7 +19,7 @@ export interface WorkshopFocus {
 
 /** Camera offsets in car-local space (+Z = front, +X = side) */
 const PRESETS: Record<WorkshopFocus['view'], { eye: [number, number, number]; look: [number, number, number] }> = {
-  // Lateral offsets stay small: lift bays are 5.4 m wide, walls on both sides
+  // Lateral offsets stay small: lift bays are 5.5 m wide, walls on both sides
   overview: { eye: [2.1, 1.6, 5.0], look: [0, -0.15, 0.2] },
   wheel: { eye: [1.9, 0.5, 2.9], look: [0.6, -0.35, 1.15] },
   front: { eye: [0.9, 1.5, 5.4], look: [0, -0.1, 0.6] },

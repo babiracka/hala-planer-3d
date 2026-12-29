@@ -64,6 +64,7 @@ const STOCK_RIMS: Partial<Record<ObjectKind, { widthIn: number; etMm: number }>>
   gokart_rental: { widthIn: 5, etMm: 0 },
   gokart_racing: { widthIn: 5, etMm: 0 },
   trabant: { widthIn: 4, etMm: 30 },
+  honda_civic_67: { widthIn: 4, etMm: 35 },
   mini_cooper_2000: { widthIn: 5.5, etMm: 45 },
   range_rover_p38: { widthIn: 7, etMm: 57 },
   mazda_rx7_fc: { widthIn: 7, etMm: 40 },

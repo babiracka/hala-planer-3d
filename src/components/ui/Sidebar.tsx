@@ -1,5 +1,6 @@
 import { MOD_CAR_KINDS } from '../../data/modCars';
 import { PACK_CAR_KINDS } from '../../data/packCars';
+import { STREET_CAR_KINDS } from '../../data/streetCars';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -101,7 +102,7 @@ const CATALOG_GROUPS: Array<{ title: string; kinds: ObjectKind[] }> = [
     ],
   },
   { title: 'Gokarty', kinds: ['gokart_rental', 'gokart_racing'] },
-  { title: 'Klasyki i sportowe', kinds: MOD_CAR_KINDS },
+  { title: 'Klasyki i sportowe', kinds: [...MOD_CAR_KINDS, ...STREET_CAR_KINDS] },
   { title: 'Auta z paczki 2real', kinds: PACK_CAR_KINDS },
   {
     title: 'Podnośnik',
