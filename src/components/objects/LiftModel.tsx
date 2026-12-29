@@ -34,7 +34,7 @@ function getLiftGeoms(): LiftStaticGeoms {
 
   const totalW = LIFT_SPECS.TOTAL_WIDTH; // 3.15 m
   const colW = LIFT_SPECS.COLUMN_WIDTH; // 0.325 m
-  const colH = LIFT_SPECS.COLUMN_HEIGHT; // 2.65 m
+  const colH = LIFT_SPECS.COLUMN_HEIGHT; // 2.69 m
   const colCenterX = (LIFT_SPECS.COLUMN_CLEARANCE + colW) / 2; // 1.4125 m
   const colDepth = 0.36;
   const carriageX = 1.25 - 0.0375;
@@ -53,6 +53,8 @@ function getLiftGeoms(): LiftStaticGeoms {
   base.addBox(LIFT_SPECS.COLUMN_CLEARANCE, 0.018, 0.12, 0, 0.012, -0.25, '#4b5563', -0.24, 0, 0);
   for (const side of [-1, 1] as const) {
     base.addBox(colW + 0.14, 0.03, 0.62, side * colCenterX, 0.015, 0, '#27303a');
+    // Foot, longer on the side of the long arms
+    base.addBox(0.1, 0.03, 1.49, side * (totalW / 2 - 0.05), 0.015, 0.3, '#27303a');
     base.addBox(0.04, colH - 0.12, 0.14, side * (colCenterX - side * (colW / 2 - 0.015)), colH / 2, 0, '#1e293b');
     base.addBox(colW + 0.03, 0.04, colDepth + 0.03, side * colCenterX, colH - 0.02, 0, '#1e293b');
   }
@@ -66,23 +68,25 @@ function getLiftGeoms(): LiftStaticGeoms {
     arms.addBox(0.025, 0.28, 0.16, side * (carriageX - side * 0.045), 0.22, 0, '#111827');
 
     for (const dirZ of [-1, 1] as const) {
-      const pivotX = side * 1.15;
-      const pivotZ = dirZ * 0.16;
+      const pivotX = side * 1.236;
+      const pivotZ = dirZ * 0.181;
       const targetX = side * 0.7;
       const targetZ = dirZ * 0.88;
       const dx = targetX - pivotX;
       const dz = targetZ - pivotZ;
       const armLen = Math.hypot(dx, dz);
+      // The front arms reach 0.81 to 1.2 m, the back ones 0.5 to 0.9 m: shorter tube, pulled out further
+      const tube = dirZ > 0 ? 0.76 : 0.46;
       const angleY = Math.atan2(dx, dz);
       const sinA = Math.sin(angleY);
       const cosA = Math.cos(angleY);
 
       arms.addCylinder(0.045, 0.045, 0.12, 10, pivotX, 0.02, pivotZ, '#94a3b8');
-      arms.addBox(0.09, 0.075, armLen * 0.64, pivotX + sinA * armLen * 0.32, 0, pivotZ + cosA * armLen * 0.32, '#2c3540', 0, angleY, 0);
-      arms.addBox(0.068, 0.056, armLen * 0.44, pivotX + sinA * armLen * 0.78, 0, pivotZ + cosA * armLen * 0.78, '#64748b', 0, angleY, 0);
+      arms.addBox(0.09, 0.075, armLen * tube, pivotX + sinA * armLen * tube / 2, 0, pivotZ + cosA * armLen * tube / 2, '#2c3540', 0, angleY, 0);
+      arms.addBox(0.068, 0.056, armLen * (1 - tube), pivotX + sinA * armLen * (1 + tube) / 2, 0, pivotZ + cosA * armLen * (1 + tube) / 2, '#64748b', 0, angleY, 0);
       arms.addBox(0.072, 0.015, 0.09, pivotX + sinA * armLen * 0.9, 0.035, pivotZ + cosA * armLen * 0.9, '#f59e0b', 0, angleY, 0);
       arms.addCylinder(0.022, 0.022, 0.07, 8, targetX, 0.055, targetZ, '#cbd5e1');
-      arms.addCylinder(0.068, 0.068, 0.026, 12, targetX, 0.095, targetZ, '#181a1f');
+      arms.addCylinder(0.062, 0.062, 0.026, 12, targetX, 0.095, targetZ, '#181a1f');
     }
   }
 

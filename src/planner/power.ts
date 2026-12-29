@@ -42,7 +42,7 @@ const TIGHT = 0.8;
 
 /** Rough guesses, except for the lift (2 × 2.6 kW in its data sheet) */
 const USUAL: Partial<Record<ObjectKind, DevicePower>> = {
-  ravaglioli_kps32: { w: 5200, phases: 3 },
+  ravaglioli_kps32: { w: 3500, phases: 3 },
   milling_machine: { w: 7500, phases: 3 },
   compressor: { w: 2200, phases: 1 },
   // It burns fuel: only the fan and the burner

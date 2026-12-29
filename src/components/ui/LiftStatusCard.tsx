@@ -37,7 +37,7 @@ export const LiftStatusCard: React.FC<LiftStatusCardProps> = React.memo(
       <section className={`panel-card ${isCeilingWarning ? 'card-danger' : ''}`}>
         <div className="card-header">
           <div className="card-title">
-            <span>{lift?.label ?? 'Podnośnik Ravaglioli KPS32'}</span>
+            <span>{lift?.label ?? 'Podnośnik Ravaglioli KPS 306 C3'}</span>
           </div>
           <span className="pill-value">{liftHeight.toFixed(2)} m</span>
         </div>
