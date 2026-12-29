@@ -42,6 +42,7 @@ import { FittingInspector, InstallationsPanel, RunInspector } from '../../instal
 import { CATALOG_GROUPS } from '../../planner/catalog';
 import { ObjectList } from '../../planner/ObjectList';
 import { ListOrCosts } from '../../planner/CostPanel';
+import { PowerInspector } from '../../planner/PowerInspector';
 import { useIsMobile } from '../../utils/mobileControls';
 import { LiftStatusCard } from './LiftStatusCard';
 import { CarRepairButton } from './CarRepairButton';
@@ -517,6 +518,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
                     {CATALOG[selectedObj.kind].category === 'car' && <CarRepairButton carId={selectedObj.id} />}
 
+                    <PowerInspector obj={selectedObj} objects={objects} onUpdate={onUpdateObject} />
+
                     {/* Numeric X / Z / Rotation controls */}
                     <div className="coord-grid">
                       <label>
@@ -752,7 +755,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
             {/* === TAB 3: PLACED OBJECTS LIST === */}
             {tab === 'list' && (
-              <ListOrCosts objects={objects}>
+              <ListOrCosts
+                objects={objects}
+                onUpdate={onUpdateObject}
+                onSelect={(id) => {
+                  onSelect(id);
+                  setTab('inspector');
+                }}
+              >
                 <ObjectList
                   objects={objects}
                   selectedId={selectedId}

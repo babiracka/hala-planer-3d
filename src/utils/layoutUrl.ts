@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { sanitizeFitting } from '../installations/fitting';
 import { sanitizeRun, type RunPoint } from '../installations/run';
+import { decodePower, encodePower, type PowerTuple } from '../planner/power';
 import type { PartState } from '../assembly/partList';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
@@ -41,7 +42,8 @@ type ObjectTuple = [
   color?: string | null, customHeight?: number | null, shelfLevels?: number | null, customWidth?: number | null,
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
-  run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1,
+  run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1 | null,
+  power?: PowerTuple | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -151,6 +153,11 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 20) tuple.push(null);
         tuple.push(1);
       }
+      const power = encodePower(obj);
+      if (power) {
+        while (tuple.length < 21) tuple.push(null);
+        tuple.push(power);
+      }
       return tuple;
     }),
   };
@@ -174,7 +181,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -211,6 +218,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(lockedSlot === 1 ? { locked: true as const } : {}),
         ...(run ? { run } : {}),
         ...(fitting ? { fitting } : {}),
+        ...decodePower(powerSlot),
       });
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));

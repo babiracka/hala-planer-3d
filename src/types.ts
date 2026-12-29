@@ -2,6 +2,7 @@ import type { PartState } from './assembly/partList';
 import type { Fitting } from './installations/fitting';
 import type { InstallationRun } from './installations/run';
 import type { RentItem } from './rent/rules';
+import type { Circuit, DevicePower } from './planner/power';
 import { packTable, type ConvertedCarKind } from './data/packCar';
 import type { CarTuning } from './utils/carTuning';
 
@@ -118,6 +119,10 @@ export interface SceneObject {
   /** The kind `installation` has one of these two: a route, or what is put up at its ends */
   run?: InstallationRun;
   fitting?: Fitting;
+  /** What it draws and from which circuit (absent = the usual of its kind, from none). Not for cars and routes */
+  power?: DevicePower;
+  /** Fuse boxes only: the circuits that start there. See planner/power.ts */
+  circuits?: Circuit[];
   /** The kind `rent` only: what it is in the rent round */
   rent?: RentItem;
   /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
