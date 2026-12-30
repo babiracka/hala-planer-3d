@@ -1,5 +1,5 @@
 #!/bin/bash
-# Brings the server on the VPS up to date with main. Run by .github/workflows/server.yml after every push.
+# Brings the server on the VPS up to date with main. Run every minute by hala-update.timer.
 # Restarts only if the built server differs from the running one, so that other pushes do not interrupt a game.
 set -euo pipefail
 
@@ -8,6 +8,12 @@ main() {
   cd "$(dirname "$(readlink -f "$0")")"
   exec 9> /run/lock/hala-update.lock
   flock 9
+
+  # .commit is written at the end, so an update that failed is tried again
+  local newest
+  newest=$(git ls-remote origin refs/heads/main | cut -f1)
+  [[ -n "$newest" ]] || { echo "GitHub nie odpowiada"; exit 1; }
+  [[ "$newest" != "$(cat .commit 2> /dev/null)" ]] || return 0
 
   git fetch -q --depth 1 origin main
   git reset -q --hard origin/main
@@ -29,6 +35,7 @@ main() {
     echo "$built" > .deployed
     echo "Serwer zaktualizowany"
   fi
+  git rev-parse HEAD > .commit
   docker image prune -f > /dev/null
   docker builder prune -f --filter until=168h > /dev/null
 }

@@ -1,0 +1,9 @@
+[Unit]
+Description=Aktualizacja serwera pokoi z main
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/hala-planer-3d/server/update.sh
+TimeoutStartSec=10min
