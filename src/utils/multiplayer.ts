@@ -43,6 +43,7 @@ import { RELAY_TICK_MS, StateRelay } from './netRelay';
 import { ROOM_PROTO, type JoinRequest } from './roomProtocol';
 import { forgetHall, knownHalls, rememberHall, type HallMode } from './halls';
 import { ROOM_SERVER_URL, RoomServerLink, type LinkEnd, type Welcome } from './roomServer';
+import { followRoomMode, gameMode } from '../mode/gameMode';
 
 export { sanitizeRoomCode };
 
@@ -389,8 +390,8 @@ export function buildRoomShareUrl(roomCode: string): string {
   return url.toString();
 }
 
-/** Time and weather for the room, and whether its cars use fuel and there is police */
-const hostEnv = () => ({ ...getEnvStatePayload(), fuel: isFuelOn(), police: isPoliceOn() });
+/** Time and weather for the room, whether its cars use fuel and there is police, and its game mode. The server passes it on as it is */
+const hostEnv = () => ({ ...getEnvStatePayload(), mode: gameMode(), fuel: isFuelOn(), police: isPoliceOn() });
 
 /**
  * Multiplayer manager. A room is in one of two places:
@@ -481,6 +482,8 @@ export class MultiplayerManager {
   private lastRaceState = 'null';
   private sentRaceStates = new WeakMap<DataConnection, string>();
   private raceClockOffset = Infinity;
+  /** The mode of the room was compared with ours */
+  private modeKnown = false;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -1175,6 +1178,7 @@ export class MultiplayerManager {
     this.stopHostTimers();
     this.leaderOff?.();
     this.wasInServerRoom = false;
+    this.modeKnown = false;
     this.hallMode = null;
     this.clearRace();
     clearHostEnvState();
@@ -1666,6 +1670,8 @@ export class MultiplayerManager {
         });
       }
       this.broadcastRoster();
+      // Before the hall: a guest in another game mode reloads first
+      conn.send({ type: 'env_state', env: hostEnv() } satisfies WireMessage);
       // Host's hall is the shared one: everybody who joins gets it
       const layout = this.callbacks.getLocalLayout();
       conn.send({
@@ -1675,7 +1681,6 @@ export class MultiplayerManager {
         objects: layout.objects,
         liftHeight: 0,
       } satisfies WireMessage);
-      conn.send({ type: 'env_state', env: hostEnv() } satisfies WireMessage);
       conn.send(this.hostTraffic());
       if (this.damageHandler) {
         conn.send({ type: 'car_damage_all', data: this.damageHandler.getDamageSnapshot() } satisfies WireMessage);
@@ -2027,6 +2032,17 @@ export class MultiplayerManager {
     }, delayMs ?? this.nextBackoffMs(GUEST_RETRY_MAX_MS));
   }
 
+  /** The first word about the room comes before its hall. Another mode than ours: true, and the page reloads into it */
+  private followMode(env: unknown): boolean {
+    if (this.modeKnown || !env || typeof env !== 'object') return false;
+    this.modeKnown = true;
+    // Permanent halls from before there were modes were made in what is now the creative one
+    const next = (env as { mode?: unknown }).mode === 'normal' ? 'normal' : 'creative';
+    if (next === gameMode()) return false;
+    if (this.roomCode) touchRoomSession(this.roomCode);
+    return followRoomMode(next);
+  }
+
   private handleGuestIncoming(msg: WireMessage): void {
     if (!msg || typeof msg !== 'object') return;
     this.receiveState(msg, null);
@@ -2132,6 +2148,7 @@ export class MultiplayerManager {
     } else if (msg.type === 'car_damage_all') {
       this.damageHandler?.onDamageSnapshot(msg.data);
     } else if (msg.type === 'env_state') {
+      if (this.followMode(msg.env)) return;
       // Host is authoritative for time of day & weather (sanitized in envState)
       if (!this.leaderOff) {
         applyHostEnvState(msg.env);

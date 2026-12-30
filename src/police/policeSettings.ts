@@ -3,10 +3,12 @@
  * in a room its host does for all, in `env.police` of `env_state`. Without traffic there is no police either: it
  * needs the streets and the car models of the traffic.
  */
+import { isNormalMode } from '../mode/gameMode';
+
 const STORAGE_KEY = 'planer_hali_police_v1';
 
 let own = true;
-try { own = localStorage.getItem(STORAGE_KEY) !== 'off'; } catch { /* private mode */ }
+try { own = isNormalMode() || localStorage.getItem(STORAGE_KEY) !== 'off'; } catch { /* private mode */ }
 let room: { host: boolean; on: boolean } | null = null;
 const listeners = new Set<() => void>();
 const notify = (): void => { listeners.forEach((fn) => fn()); };
@@ -16,7 +18,7 @@ export const isPoliceOn = (): boolean => (room ? room.on : own);
 export const isPoliceLocked = (): boolean => room !== null && !room.host;
 
 export function setPoliceOn(on: boolean): void {
-  if (isPoliceLocked()) return;
+  if (isPoliceLocked() || isNormalMode()) return;
   own = on;
   try { localStorage.setItem(STORAGE_KEY, on ? 'on' : 'off'); } catch { /* for this session only */ }
   if (room) room.on = on;

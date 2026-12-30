@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { isEconomyOn, noteMoney, stakeCash, winCash } from '../economy/wallet';
 import { exactChance, FIELD, getRace, isOfficial, openRace, type Race } from './races';
+import { modeKey } from '../mode/gameMode';
 
 /** Bets of this player, kept in this browser like the wallet: a race is paid out after a reload too */
 export type BetKind = 'win' | 'top3' | 'exact';
@@ -38,7 +39,7 @@ export function payout(bet: Bet, order: readonly number[]): number {
   return won ? Math.round(bet.stake * bet.odds) : 0;
 }
 
-const KEY = 'planer_hali_totalizator_v1';
+const KEY = modeKey('planer_hali_totalizator_v1');
 const isBet = (b: Partial<Bet> | null): b is Bet =>
   Boolean(b) && Number.isInteger(b!.race) && typeof b!.kind === 'string' && Object.keys(KINDS).includes(b!.kind)
   && Array.isArray(b!.picks) && b!.picks.length === (b!.kind === 'exact' ? 2 : 1) && b!.picks.every((p) => Number.isInteger(p) && p >= 0 && p < FIELD)

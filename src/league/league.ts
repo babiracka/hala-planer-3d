@@ -7,12 +7,13 @@ import { isRoundOn } from '../rent/rentStore';
 import { challengeName, KIND_NAMES, resultText } from './challenges';
 import { challengesOf, isBetter, isOpen, PRIZES, splitId, weekOf, type LeagueView, type Sent } from './rules';
 import { isRealRun } from '../utils/realDriveSettings';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Our side of the league of the week: results wait here until the server has them, and the table comes back with the
  * answer. The queue is on the account like all progress, so it never goes out under somebody else's nick.
  */
-const KEY = 'planer_hali_liga_v1';
+const KEY = modeKey('planer_hali_liga_v1');
 const LOOK_MS = 10 * 60_000;
 
 /** `none`: no accounts here; `old`: the server does not know the league yet */

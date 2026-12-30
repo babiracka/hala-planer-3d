@@ -8,6 +8,7 @@ import { KRZYWA_LAP_LENGTH } from '../utils/raceTrack';
 import { getTrackTimerSnapshot, subscribeTrackTimer } from '../utils/trackTimer';
 import { LAP_RECORD, lapPrize } from './rewards';
 import { earn } from './wallet';
+import { modeKey } from '../mode/gameMode';
 
 /** Timed laps pay by their length, and a beaten record pays extra. A race or a drift in a pair has a prize of its own */
 function payLap(name: string, metres: number, record: boolean): void {
@@ -16,7 +17,7 @@ function payLap(name: string, metres: number, record: boolean): void {
 }
 
 /** The clock of Tor Krzywa forgets its record with the page: without this one every visit could beat it again */
-const KRZYWA_KEY = 'planer_hali_krzywa_rekord_v1';
+const KRZYWA_KEY = modeKey('planer_hali_krzywa_rekord_v1');
 function beatsKrzywa(ms: number): boolean {
   let best = 0;
   try { best = Number(localStorage.getItem(KRZYWA_KEY)) || 0; } catch { /* private mode */ }

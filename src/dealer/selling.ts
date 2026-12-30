@@ -3,6 +3,7 @@ import { hasNoCat, leaksOil, PAPERS, papersOf, carConditionPercent } from '../ut
 import type { SceneObject } from '../types';
 import { roundNow, TAKES_OFF, worth } from './offers';
 import { FAULT, isHot } from './past';
+import { modeKey } from '../mode/gameMode';
 
 /** What the lot gives for a player's car. Their gauge does not lie */
 const MARGIN = 0.6;
@@ -29,6 +30,6 @@ export function bidFor(car: SceneObject): Bid {
 }
 
 /** They buy one car for each new set of offers */
-const KEY = 'planer_hali_komis_v1';
+const KEY = modeKey('planer_hali_komis_v1');
 export const hasBoughtNow = (): boolean => { try { return localStorage.getItem(KEY) === String(roundNow()); } catch { return false; } };
 export const noteBought = (): void => { try { localStorage.setItem(KEY, String(roundNow())); } catch { /* full or blocked: then it buys again */ } };

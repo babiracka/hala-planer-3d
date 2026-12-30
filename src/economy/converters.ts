@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { takeFreshConverters } from '../rent/roundMoney';
 import { earn } from './wallet';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Catalytic converters cut out (qte/catTheft.ts) and not sold yet: what each is worth, the oldest first. Kept in this
  * browser, like the wallet. Saves from before the prices differed hold just their number.
  */
-const KEY = 'planer_hali_katalizatory_lup_v1';
+const KEY = modeKey('planer_hali_katalizatory_lup_v1');
 const OLD_PRICE = 900;
 const MAX = 999;
 

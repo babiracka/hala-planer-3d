@@ -27,6 +27,10 @@
 .money-cash { color: var(--good); font-size: 18px; font-weight: 700; }
 .money-bank { color: var(--muted); font-size: 14px; font-weight: 600; }
 
+.money-pill .money-level { display: grid; gap: 3px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.money-level i { display: block; width: 84px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--raised); }
+.money-level b { display: block; height: 100%; background: var(--accent); }
+
 .money-last {
   margin: 0;
   padding: 5px 10px;

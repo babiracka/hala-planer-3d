@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { onMoney } from '../economy/wallet';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * What this player has earned in the rent round that is on: only that may go into the safe. Kept in this browser
  * with the id of the round, so that a reload changes nothing.
  */
-const KEY = 'planer_hali_runda_kasa_v1';
+const KEY = modeKey('planer_hali_runda_kasa_v1');
 
 export interface RoundMoney {
   round: string;

@@ -4,6 +4,7 @@ import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { clearTeleport, getTeleport, requestTeleport, subscribeTeleport } from './teleport';
 import { nearestPost, TRAIN, type Stop } from './stops';
 import { isOffRails } from './offRails';
+import { isNormalMode } from '../mode/gameMode';
 
 export interface TravelState {
   /** The stop we stand at */
@@ -38,7 +39,7 @@ export function setTravel(patch: Partial<TravelState>): void {
 }
 
 /** Can T (or the pad) open the list right now? */
-export const canOpenTravel = (): boolean => state.at !== null && !state.blocked && !state.open && !state.going;
+export const canOpenTravel = (): boolean => !isNormalMode() && state.at !== null && !state.blocked && !state.open && !state.going;
 
 /** Everybody who stands here may set off at once, before seeing where the others have landed: each leaves places for those before */
 function placeInLine(localId: string | null): number {
@@ -51,7 +52,7 @@ function placeInLine(localId: string | null): number {
 }
 
 export function travelTo(stop: Stop, localId: string | null): void {
-  if (!state.at || state.going) return;
+  if (!state.at || state.going || isNormalMode()) return;
   if (state.blocked) return showCityNotice(state.blocked);
   if (stop === state.at) return showCityNotice('Już tu jesteś');
   const { post } = nearestPost(stop, localPlayerPose.x, localPlayerPose.z);

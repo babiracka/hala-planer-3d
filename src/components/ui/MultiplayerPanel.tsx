@@ -21,6 +21,7 @@ import {
   ROOM_CODE_TOO_SHORT,
   sanitizeRoomCode,
 } from '../../utils/roomCode';
+import { gameMode, isNormalMode, isRoomMode, MODES, type GameMode } from '../../mode/gameMode';
 
 interface MultiplayerPanelProps {
   open: boolean;
@@ -47,8 +48,8 @@ interface MultiplayerPanelProps {
   localPeerId: string | null;
   cars: SceneObject[];
   drivingCarId: string | null;
-  /** `customCode` empty: random code */
-  onCreateRoom: (customCode?: string) => void;
+  /** `customCode` empty: random code. `mode`: for everybody in the room */
+  onCreateRoom: (customCode: string | undefined, mode: GameMode) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onCopyRoomLink: () => void;
@@ -97,6 +98,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [customCode, setCustomCode] = useState(loadCustomRoomCode);
   const [copied, setCopied] = useState(false);
+  const [mode, setMode] = useState(gameMode);
   const playerColors = useMemo(() => assignPlayerColors(players), [players]);
 
   useEffect(() => {
@@ -137,7 +139,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   const joinTooShort = joinCode !== '' && !isValidRoomCode(joinTarget);
   const ownTooShort = customCode !== '' && !isValidRoomCode(ownCode);
   const createDisabled = isConnecting || !nickname.trim() || ownTooShort;
-  const createRoom = () => onCreateRoom(customCode || undefined);
+  const createRoom = () => onCreateRoom(customCode || undefined, mode);
 
   const codeInputProps = {
     type: 'text',
@@ -171,6 +173,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
       />
       {ownTooShort && <span className="mp-code-hint">{ROOM_CODE_TOO_SHORT}</span>}
       {ROOM_SERVER_URL && <span className="mp-hint">Z własnym kodem hala zostaje na stałe, bez niego pokój znika po grze</span>}
+      <span className="mp-field-label" id="mp-mode">Tryb pokoju</span>
+      <div className="segment" role="group" aria-labelledby="mp-mode">
+        {MODES.map(([id, name]) => (
+          <button key={id} type="button" className={id === mode ? 'active' : ''} aria-pressed={id === mode} disabled={isConnecting} onClick={() => setMode(id)}>{name}</button>
+        ))}
+      </div>
+      <span className="mp-hint">
+        Obowiązuje wszystkich w pokoju. {mode === 'normal' ? 'Każdy ma własne pieniądze i poziom.' : 'Bez poziomów, z teleportami i darmowym katalogiem.'}
+        {mode !== gameMode() && ' Gra wczyta się od nowa, a po wyjściu wrócisz do swojego trybu.'}
+      </span>
     </div>
   );
 
@@ -427,6 +439,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </div>
           </div>
 
+          <div className="mp-hint">Tryb pokoju: {isNormalMode() ? 'normalny' : 'kreatywny'}{isRoomMode() && '. Po wyjściu wrócisz do swojego'}</div>
           {hallNote && <div className={hallMode === 'server' ? 'mp-hint' : 'mp-error'}>{hallNote}</div>}
 
           {raceSlot}

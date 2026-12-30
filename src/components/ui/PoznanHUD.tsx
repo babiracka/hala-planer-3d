@@ -9,6 +9,7 @@ import { getPoznanTravel, requestTripHome, subscribePoznanTravel } from '../../u
 import { getTireOffView, subscribeTireOff } from '../../utils/tireOff';
 import { isUiModalOpen } from '../../utils/uiModal';
 import { useRealRun } from '../../utils/realDriveSettings';
+import { isNormalMode } from '../../mode/gameMode';
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -53,7 +54,7 @@ export const PoznanHUD: React.FC<{
 
   if (!active) return null;
 
-  const homeButton = !passenger && !stranded && (
+  const homeButton = !isNormalMode() && !passenger && !stranded && (
     <button className="btn-secondary small poznan-home-btn" onClick={() => requestTripHome(stolen)} title="Wróć do hali na skróty (H)">
       <Home size={13} />
       <span>Do hali</span> <kbd>{padHints ? 'View' : 'H'}</kbd>

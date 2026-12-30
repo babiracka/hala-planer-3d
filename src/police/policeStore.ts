@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { modeKey } from '../mode/gameMode';
 
 /** What the police HUD shows. Written by the driving loop, only when something visible changes */
 export interface Fine { text: string; amount: number; points: number }
@@ -59,7 +60,7 @@ export const usePoliceView = (): PoliceView => useSyncExternalStore(subscribe, g
 
 // --- what has come together on this device -------------------------------------------------------
 
-const KEY = 'planer_hali_mandaty_v1';
+const KEY = modeKey('planer_hali_mandaty_v1');
 export interface PoliceTotals { fines: number; caught: number; escaped: number }
 const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 let totals: PoliceTotals = { fines: 0, caught: 0, escaped: 0 };

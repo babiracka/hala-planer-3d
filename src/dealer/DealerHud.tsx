@@ -28,6 +28,10 @@ import { hasBoughtNow, noteBought } from './selling';
 import { syncPasts } from './syncPast';
 import { ActSlot } from '../components/ui/ActSlot';
 import './dealer.css';
+import { isNormalMode } from '../mode/gameMode';
+import { keepInGarage } from '../mode/garage';
+import { carBlock, deliveryFee } from '../mode/shop';
+import { BOGDAN_CAR } from '../mode/start';
 
 const CHECK_MS = 200;
 const SYNC_MS = 1000;
@@ -107,12 +111,13 @@ export const DealerHud: React.FC<Props> = (props) => {
     return () => window.clearInterval(timer);
   }, [active]);
 
-  const put = useCallback((o: Offer, id: string, label: string, past: SceneObject['past'], /** The slot belongs to another car once the offers have changed */ place = slotPlace(o.slot, !currentOffers().includes(o))): void => {
+  const put = useCallback((o: Offer, id: string, label: string, past: SceneObject['past'], /** The slot belongs to another car once the offers have changed */ place = slotPlace(o.slot, !currentOffers().includes(o))): SceneObject => {
     const car: SceneObject = {
       id, kind: o.kind, label, x: place.x, z: place.z, y: getGroundY(place.x, place.z), rotationY: place.rotY, color: COLORS[o.color],
       fuel: Math.round(tankLitres(o.kind) * 0.4), past,
     };
     editObjects((prev) => { const next = [...prev.filter((p) => p.id !== id), car]; noteLayout(next); return next; });
+    return car;
   }, [editObjects]);
 
   const begin = (o: Offer): void => {
@@ -176,12 +181,14 @@ export const DealerHud: React.FC<Props> = (props) => {
   const buy = (o: Offer, price: number, home: boolean): void => {
     setOffer(null);
     if (isTaken(o.id)) return showToast('Ktoś był szybszy');
-    if (!pay(price, `Kupione: ${CATALOG[o.kind].shortName}`)) return showToast('Za mało pieniędzy');
+    const block = carBlock(o.kind);
+    if (block) return showToast(block);
+    if (!pay(price + (home ? deliveryFee() : 0), `Kupione: ${CATALOG[o.kind].shortName}`)) return showToast('Za mało pieniędzy');
     const id = boughtCarId(o.id);
     const past = { faults: o.faults, history: o.faults, paid: isEconomyOn() ? price : 0 };
     const cars = live.current.objects.filter((c) => CATALOG[c.kind].category === 'car');
     const spot = home ? POZNAN_RETURN_SPOTS.find((s) => cars.every((c) => Math.hypot(c.x - s.x, c.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0] : undefined;
-    put(o, id, offerName(o), past, spot);
+    keepInGarage([put(o, id, offerName(o), past, spot)]);
     if (home) showToast('Kupione. Auto czeka przed halą');
     else if (onEnter(id)) showToast('Kupione. Szerokiej drogi');
   };
@@ -199,6 +206,7 @@ export const DealerHud: React.FC<Props> = (props) => {
     if (!driving) return;
     if (isExamCar(driving.id)) return showToast('„Elki z WORD-u nie biorę.”');
     if (driving.barn) return showToast('„Auto z tabliczką? Pan je sobie zostawi.”');
+    if (isNormalMode() && driving.id === BOGDAN_CAR) return showToast('„To auto Bogdana. Znam go, nie kupię.”');
     if (isStolen(driving.id)) return showToast('„Panie, tego nie widziałem.” Kradzione kupuje Petro Zenek');
     if (isEconomyOn() && hasBoughtNow()) return showToast('„Jedno już wziąłem.” Wróć, gdy zmieni się oferta');
     setSelling(driving);

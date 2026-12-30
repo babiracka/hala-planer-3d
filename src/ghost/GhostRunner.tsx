@@ -20,6 +20,8 @@ import { getGhostView, ghostDriver, setGhostView, showResult, useGhostView } fro
 import { GhostGap, makePose, poseAt } from './path';
 import { resultText } from './places';
 import { getLiveRun, stepRecorder, watchClocks } from './recorder';
+import { isJumpTooFar, leadInstead } from '../mode/lineUp';
+import { localPlayerPose } from '../utils/playerPresence';
 
 const OPACITY = 0.5;
 /** A ghost right around us would hide the road: it fades away between these distances (m) */
@@ -165,7 +167,8 @@ export function GhostRunner({ objects, drivingCarId, driftFxRef, walkthrough }: 
     if (view.going && fx.active && drivingCarId === view.going) {
       const { x, z, rotY } = run.start;
       setGhostView({ going: null });
-      requestTeleport({
+      if (isJumpTooFar(fx.active ? { x: fx.carX, z: fx.carZ } : localPlayerPose, run.start)) leadInstead({ x, z, name: 'Start ducha', radius: 20 });
+      else requestTeleport({
         x, z,
         // A little further back when somebody stands there
         places: () => [0, 8, 16, 24].map((back) => ({ x: x - Math.sin(rotY) * back, z: z - Math.cos(rotY) * back, rotY })),

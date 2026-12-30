@@ -1,5 +1,6 @@
 import { makeRecordBook } from '../utils/speedRecords';
 import data from './zones.json';
+import { modeKey } from '../mode/gameMode';
 
 /** Average speed checks where they really are (scripts/city/build-speed-zones.mjs), one direction each */
 export interface SpeedZone {
@@ -22,7 +23,7 @@ export const ZONES: readonly SpeedZone[] = (data as unknown as Array<[string, st
   return { id, name, road, limit, stars, x, z, at, length: at[at.length - 1] };
 });
 
-export const zoneRecords = makeRecordBook('planer_hali_strefy_v1', ZONES.length);
+export const zoneRecords = makeRecordBook(modeKey('planer_hali_strefy_v1'), ZONES.length);
 
 export const starsFor = (zone: SpeedZone, kmh: number | null): number => (kmh === null ? 0 : zone.stars.filter((s) => kmh >= s).length);
 export const avgText = (kmh: number): string => kmh.toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });

@@ -5,6 +5,7 @@ import { localPlayerPose } from '../utils/playerPresence';
 import { sanitizeObjects } from '../utils/sanitizeLayout';
 import { handedOverIds, rentItemsOf, roundObjects } from './rentItems';
 import { monthOf, safeTotal, type Month, type RentItem, type Round, type RoundResult } from './rules';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * The rent round for the rest of the game: what the objects of the hall say about it, and what this browser remembers
@@ -13,7 +14,7 @@ import { monthOf, safeTotal, type Month, type RentItem, type Round, type RoundRe
 
 // --- This player ------------------------------------------------------------------------------------
 
-const KEY = 'planer_hali_czynsz_v1';
+const KEY = modeKey('planer_hali_czynsz_v1');
 /** Rounds settled already */
 const KEPT = 50;
 /** Enough for a room of friends; crypto.randomUUID is not there on a plain http address */
@@ -52,7 +53,7 @@ export function claimRound(round: string): boolean {
 
 // --- Playing alone: the hall is not saved by itself, so the round is kept aside ----------------------
 
-const SOLO_KEY = 'planer_hali_runda_v1';
+const SOLO_KEY = modeKey('planer_hali_runda_v1');
 export function loadSoloRound(): SceneObject[] {
   try { return sanitizeObjects(JSON.parse(localStorage.getItem(SOLO_KEY) ?? '[]')); } catch { return []; }
 }

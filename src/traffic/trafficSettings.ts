@@ -3,11 +3,13 @@
  * switches it for all; the others only see it. The room's setting is remembered for its code as long as the tab
  * lives: a host who reloads, or a guest who opens the room again after the host is gone, goes on with it.
  */
+import { isNormalMode } from '../mode/gameMode';
+
 const STORAGE_KEY = 'planer_hali_traffic_v1';
 const ROOM_KEY = 'planer_hali_traffic_room_v1';
 
 let own = true;
-try { own = localStorage.getItem(STORAGE_KEY) !== 'off'; } catch { /* private mode */ }
+try { own = isNormalMode() || localStorage.getItem(STORAGE_KEY) !== 'off'; } catch { /* private mode */ }
 let room: { code: string; host: boolean; on: boolean } | null = null;
 let forced = false;
 const listeners = new Set<() => void>();
@@ -31,7 +33,7 @@ function setRoomTraffic(on: boolean): void {
 }
 
 export function setTrafficOn(on: boolean): void {
-  if (isTrafficLocked()) return;
+  if (isTrafficLocked() || isNormalMode()) return;
   own = on;
   try { localStorage.setItem(STORAGE_KEY, on ? 'on' : 'off'); } catch { /* for this session only */ }
   setRoomTraffic(on);

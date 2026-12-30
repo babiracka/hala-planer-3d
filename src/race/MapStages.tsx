@@ -6,6 +6,7 @@ import { requestTripToStage } from '../travel/regionTrip';
 import { stageFacts, STAGES, type RallyStage } from './stages';
 import '../police/police.css';
 import '../speedzone/zones.css';
+import { isNormalMode } from '../mode/gameMode';
 
 /** The stage picked from the list, drawn over the roads */
 export function drawStage(ctx: CanvasRenderingContext2D, stage: RallyStage, at: (x: number, z: number) => [number, number]): void {
@@ -67,10 +68,10 @@ export const MapStages: React.FC<Props> = ({ stage, driving, onPick, onClose, on
       </header>
       <p className="zone-facts"><span>{stage.pass}</span><span>{stageFacts(stage)}</span></p>
       <p className="zone-facts"><span>Na czas: „Zaplanuj wyścig”, tryb Rajd.</span></p>
-      <button type="button" className="police-go" disabled={!driving}
+      {!isNormalMode() && <button type="button" className="police-go" disabled={!driving}
         onClick={() => { requestTripToStage({ name: stage.name, ...start, back: stage.back }); onClose(); }}>
         <Flag size={14} /> {driving ? 'Jedź na start' : 'Wsiądź do auta, aby jechać na start'}
-      </button>
+      </button>}
       <button type="button" className="police-go" onClick={() => onNavigate(stage)}><Navigation size={14} /> Prowadź na start</button>
     </section>
   );

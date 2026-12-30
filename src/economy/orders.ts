@@ -10,6 +10,7 @@ import { CATALOG, type ObjectKind, type SceneObject } from '../types';
 import { showCityNotice } from '../city/cityNotice';
 import { isCarDamaged } from '../utils/carDamage';
 import { fencePrice, fenceState, fenceWorth, isStolen, KINDS, modelsOf, nearestFence, orderedKind, roundPrice } from './theft';
+import { modeKey } from '../mode/gameMode';
 
 /**
  * Orders from the fence: one certain car of the traffic, where it was seen last, a deadline and a condition. The
@@ -32,7 +33,7 @@ export interface Order extends Offer {
 /** What the HUD shows of the active one */
 export interface OrderView { order: Order | null; /** Where to look, or the way to the fence */ x: number; z: number; metres: number; have: boolean; left: number }
 
-const KEY = 'planer_hali_zlecenie_v1';
+const KEY = modeKey('planer_hali_zlecenie_v1');
 /** Well above the price of the same car without an order. The car of the hour pays double, but comes without a hint where it is */
 const BASE = 1500;
 const FACTOR = 1.5;

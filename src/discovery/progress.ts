@@ -1,7 +1,8 @@
 /** What this player has discovered, kept in the browser only */
 import { AREAS, areaAt } from './areas';
+import { modeKey } from '../mode/gameMode';
 
-const KEY = 'planer_hali_discovery_v1';
+const KEY = modeKey('planer_hali_discovery_v1');
 /** Where everybody starts */
 const HOME = 'wroclaw/hala';
 

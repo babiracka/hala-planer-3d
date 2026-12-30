@@ -3,8 +3,9 @@
  * Without a licence one can still drive, the police just minds. A leaf module: the police and the exam use it.
  */
 import { useSyncExternalStore } from 'react';
+import { modeKey } from '../mode/gameMode';
 
-const KEY = 'planer_hali_prawko_v1';
+const KEY = modeKey('planer_hali_prawko_v1');
 /** This many and the licence is gone */
 export const POINTS_LIMIT = 24;
 

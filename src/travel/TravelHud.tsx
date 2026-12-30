@@ -19,6 +19,7 @@ import { teleportBlock } from './teleport';
 import { cancelTravel, canOpenTravel, getTravel, setTravel, subscribeTravel, travelTo } from './travel';
 import { ActSlot } from '../components/ui/ActSlot';
 import './travel.css';
+import { isNormalMode } from '../mode/gameMode';
 
 const CHECK_MS = 250;
 const REACH = 15;
@@ -85,7 +86,7 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
       }
       // In a round nobody asks for it: the hint would only cover the road
       const playing = racing || isInRound();
-      const here = p.valid && !passenger && !playing && speed < (now.at ? MOVING : STILL) ? stopAt(pose.x, pose.z, now.at ? REACH_KEPT : REACH) : null;
+      const here = !isNormalMode() && p.valid && !passenger && !playing && speed < (now.at ? MOVING : STILL) ? stopAt(pose.x, pose.z, now.at ? REACH_KEPT : REACH) : null;
       setTravel({ at: here ?? (now.open ? now.at : null), blocked: why, open: now.open && !why });
     }, CHECK_MS);
     return () => {

@@ -3,6 +3,7 @@ import type { LandmarkId } from '../city/landmarks/model';
 import { ARENA, milenijnyAt, OLYMPIC, SEDESOWCE, TRZON, ZWIERZYNIECKI } from '../city/landmarks/plans';
 import { REDZIN } from '../city/landmarks/redzinPlan';
 import type { GpsGoal } from '../gps/navigation';
+import { modeKey } from '../mode/gameMode';
 
 /** Sights to visit. A new one needs a model in city/landmarks. Progress is stored by `id` */
 export interface Sight {
@@ -72,7 +73,7 @@ export function sightNear(x: number, z: number): Sight | null {
   return best;
 }
 
-const KEY = 'planer_hali_zabytki_v1';
+const KEY = modeKey('planer_hali_zabytki_v1');
 function read(): string[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');

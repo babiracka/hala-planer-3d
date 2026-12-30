@@ -5,6 +5,7 @@ import { movedWithCircuit } from '../utils/oldCircuit';
 import { getRoomCodeFromUrl } from '../utils/multiplayer';
 import { loadRoomSession } from '../utils/roomSession';
 import { sanitizeSceneObject } from '../utils/sanitizeLayout';
+import { isNormalMode } from '../mode/gameMode';
 
 /**
  * Where this tab's player and the cars were, so that a refresh (a new build comes out many times a day) puts
@@ -39,6 +40,8 @@ interface SavedPlace extends LivePlace {
   savedAt: number;
   map: string;
   room: string;
+  /** Missing in places from before there were modes */
+  normal?: boolean;
   view: DrivingCameraView;
   cars: Array<Pick<SceneObject, 'id' | 'x' | 'z' | 'y' | 'rotationY' | 'trailer' | 'fuel'> & { parts?: SceneObject['parts'] | null }>;
   /** The whole car we are in: it may never have been saved with the layout */
@@ -94,6 +97,7 @@ export function savePlace(live: LivePlace, objects: SceneObject[], isCar: (o: Sc
     savedAt: Date.now(),
     map: MAP,
     room: loadRoomSession()?.roomCode ?? getRoomCodeFromUrl() ?? '',
+    normal: isNormalMode(),
     view,
     cars: cars.map(({ id, x, z, y, rotationY, trailer, fuel, parts }) => ({ id, x, z, y, rotationY, trailer, fuel, parts: parts ?? null })),
     own: cars.find((o) => o.id === live.carId) ?? null,
@@ -105,6 +109,7 @@ export function savePlace(live: LivePlace, objects: SceneObject[], isCar: (o: Sc
 export function loadPlace(): ResumePlace | null {
   try {
     const p = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as SavedPlace | null;
+    if ((p?.normal ?? false) !== isNormalMode()) return null;
     if (!p || !(Date.now() - p.savedAt < TTL_MS) || !Array.isArray(p.cars)) return null;
     if (![p.x, p.z, p.y, p.rotY, p.yaw, p.pitch].every(Number.isFinite)) return null;
     // An invitation to another room wins

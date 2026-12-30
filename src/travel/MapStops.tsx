@@ -2,6 +2,7 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { isStopOpen, STOPS, stopColor, stopIcon, TRAIN, type Stop } from './stops';
 import { StopIcon } from './TravelHud';
 import { getTravel, setTravel, subscribeTravel, travelTo } from './travel';
+import { isNormalMode } from '../mode/gameMode';
 
 type At = (x: number, z: number) => [number, number];
 /** Pixels per metre: further out only the important places stay */
@@ -96,7 +97,7 @@ export const MapStops: React.FC<{
       <StopIcon stop={stop} />
       <span>
         <strong>{stop.name}</strong>
-        {stop === at ? 'Tu stoisz' : at ? blocked ?? stop.area?.name ?? 'Zawsze dostępne' : 'Podjedź pod dowolny przystanek, aby tam pojechać'}
+        {stop === at ? 'Tu stoisz' : isNormalMode() ? stop.area?.name ?? 'Przystanek' : at ? blocked ?? stop.area?.name ?? 'Zawsze dostępne' : 'Podjedź pod dowolny przystanek, aby tam pojechać'}
       </span>
       {at && at !== stop && !blocked && (
         <button type="button" onClick={() => { onClose(); travelTo(stop, localPeerId); }}>Jedź</button>

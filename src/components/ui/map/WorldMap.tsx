@@ -47,6 +47,7 @@ import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
 import { MapIndex, type MapIndexControl } from './MapIndex';
 import { drawFocus, focusNear, forgetFocus, placeGoal, type MapFocus } from './indexPlaces';
+import { isNormalMode } from '../../../mode/gameMode';
 
 const REFRESH_MS = 32;
 /** Pixels per metre */
@@ -305,7 +306,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         {!travelling && !editRace && (
           <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === null ? 'all' : null)); }}>Odcinki rajdowe</button>
         )}
-        {hasPlayer && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
+        {hasPlayer && !isNormalMode() && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
             title={driving ? 'Przenosi ciebie i auto na miejsce' : 'Najpierw wsiądź za kierownicę'}
             onClick={() => { p.travel!(); onClose(); }}>
@@ -346,7 +347,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         {events && <MapEvents onClose={() => setEvents(false)} onStarted={onClose} />}
         {meets && <MapMeets from={readMapPlayer(sources.current)} onShow={center} onClose={() => setMeets(false)} onStarted={onClose} />}
         {!travelling && <GpsPanel center={center} distance={gpsDistance}
-          canTeleport={hasPlayer && !!raceRoom?.isHost} onClose={onClose} />}
+          canTeleport={hasPlayer && !isNormalMode() && !!raceRoom?.isHost} onClose={onClose} />}
       </div>
 
       <div className="world-map-zoom">

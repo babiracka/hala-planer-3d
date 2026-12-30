@@ -326,7 +326,7 @@ textarea {
   gap: 4px;
 }
 
-.mp-field label {
+.mp-field :is(label, .mp-field-label) {
   font-size: 14px;
   color: var(--muted);
   font-weight: 600;

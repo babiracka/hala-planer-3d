@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { modeKey } from '../mode/gameMode';
 
 /** What the HUD shows. Written by the driving loop, only when something visible changes */
 export interface TramOffer {
@@ -66,7 +67,7 @@ export const canRaceTram = (): boolean => view.offer !== null && !view.waiting;
 // The best result on each stretch, on this device
 // ---------------------------------------------------------------------------
 
-const KEY = 'planer_hali_tramwaj_v1';
+const KEY = modeKey('planer_hali_tramwaj_v1');
 export interface TramRecord { /** Seconds before the tram */ margin: number; stars: number }
 
 function read(): Record<string, TramRecord> {

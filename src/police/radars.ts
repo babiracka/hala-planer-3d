@@ -1,5 +1,6 @@
 import { makeRecordBook } from '../utils/speedRecords';
 import data from './radars.json';
+import { modeKey } from '../mode/gameMode';
 
 /** Speed cameras: fixed places (scripts/city/build-radars.mjs) with a list of the fastest passes each, kept on this device */
 export interface Radar {
@@ -13,4 +14,4 @@ export interface Radar {
 export const RADARS: readonly Radar[] = (data as unknown as Array<[string, number, number, number, number, number]>)
   .map(([name, x, z, y, yaw, limit], id) => ({ id, name, x, z, y, yaw, limit }));
 
-export const radarRecords = makeRecordBook('planer_hali_fotoradary_v1', RADARS.length);
+export const radarRecords = makeRecordBook(modeKey('planer_hali_fotoradary_v1'), RADARS.length);
