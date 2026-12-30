@@ -2,7 +2,7 @@ import type { WireMessage } from './multiplayer';
 import { ACK_EVERY, BEAT_MS, encodeAck, type JoinRequest, type RefusedReason, type ServerMessage } from './roomProtocol';
 
 /** The server of every built game, unless VITE_ROOM_SERVER_URL says otherwise. `npm run dev` has none */
-const OUR_SERVER = 'wss://macbook.trex-reedfish.ts.net';
+const OUR_SERVER = 'wss://188-68-231-99.sslip.io';
 
 /** Address of the room server (server/README.md), '' = there is none: no accounts, and rooms go through a player's browser */
 export const ROOM_SERVER_URL: string = String(import.meta.env.VITE_ROOM_SERVER_URL ?? (import.meta.env.PROD ? OUR_SERVER : ''))
