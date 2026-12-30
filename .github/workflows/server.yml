@@ -1,0 +1,29 @@
+name: Serwer na VPS
+
+on:
+  push:
+    branches: [main]
+    paths: [server/**, src/**, tsconfig.json, .github/workflows/server.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+# One update at a time; of those waiting only the newest matters
+concurrency: server
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The key can only run server/update.sh on the VPS (authorized_keys), whatever the command here says
+      - name: Aktualizacja
+        env:
+          KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && echo "$KEY" > ~/.ssh/deploy)
+          echo '188.68.231.99 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC4ja/Lq1C07gwOZbUkGwFBbv0XKYaRRWHN7vKB2oYwCP8t4ddwNF8qVubdW1xAjvhqt6srb0pzGLxdCBwyQfkOYhhG5aXb3aX3tPuRrVKIS5XyF5tF9z5YLmC8feo0HsATpwX2M4H41YgHKI136IyZZBcNGLpLKANom4zY47uEg5hLDAgi6qVLP3/6uXAUBlqZi9B5IaXUPLwddhOix/JtvZHz22xiLcPTJ7fpiy1UDE4jWSytePtIczXiM1PZZOxlsWCtfbhmhNlTfXHn+b5nFNdwAwcYyAvTtNk7NKMYsJSEIqDLQEZnfPh5nfgccxjYYu5Ak9GOuC1BNFfyjgx7' > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 root@188.68.231.99
+      - name: Czy odpowiada z internetu
+        run: curl -fsS --retry 5 --retry-all-errors https://188-68-231-99.sslip.io/health

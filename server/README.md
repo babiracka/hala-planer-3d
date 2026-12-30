@@ -78,7 +78,11 @@ Polecenia uruchamiaj w `hala-planer-3d/server`.
 
 `docker compose down -v` kasuje wszystkie stałe hale i konta.
 
-**Kiedy aktualizować:** nie po każdej zmianie w grze. Serwer nie zna aut ani tuningu, więc nowe modele działają od
+**Aktualizacja automatyczna:** po pushu na `main` GitHub Actions (`.github/workflows/server.yml`) uruchamia na VPS
+`server/update.sh`. Skrypt buduje serwer i restartuje go tylko wtedy, gdy różni się od działającego. Klucz z sekretu
+`VPS_DEPLOY_KEY` potrafi na VPS uruchomić tylko ten skrypt. Ręcznie: zakładka Actions → „Serwer na VPS” → Run workflow.
+
+**Kiedy aktualizować bez automatu:** nie po każdej zmianie w grze. Serwer nie zna aut ani tuningu, więc nowe modele działają od
 razu. Trzeba go zaktualizować, gdy w `src/utils/roomProtocol.ts` wzrośnie `ROOM_PROTO`. Zrób to
 od razu po wdrożeniu gry: do tego czasu gra tworzy pokoje bez serwera, a w stałych halach ekipa gra na kopii, z której nic
 nie zostaje.
