@@ -1,5 +1,5 @@
 import type { WireMessage } from './multiplayer';
-import { ACK_EVERY, BEAT_MS, encodeAck, type JoinRequest, type RefusedReason, type ServerMessage } from './roomProtocol';
+import { ACK_EVERY, BEAT_MS, encodeAck, ROOM_PROTO, type JoinRequest, type RefusedReason, type ServerMessage } from './roomProtocol';
 
 /** The server of every built game, unless VITE_ROOM_SERVER_URL says otherwise. `npm run dev` has none */
 const OUR_SERVER = 'wss://188-68-231-99.sslip.io';
@@ -8,6 +8,17 @@ const OUR_SERVER = 'wss://188-68-231-99.sslip.io';
 export const ROOM_SERVER_URL: string = String(import.meta.env.VITE_ROOM_SERVER_URL ?? (import.meta.env.PROD ? OUR_SERVER : ''))
   .trim()
   .replace(/^http/, 'ws');
+
+/** null: the server does not answer, or is too old to have the open server */
+export async function playersOnPublicServer(): Promise<number | null> {
+  try {
+    const res = await fetch(`${ROOM_SERVER_URL.replace(/^ws/, 'http')}/health`, { signal: AbortSignal.timeout(OPEN_TIMEOUT_MS) });
+    const { proto, onPublic } = (await res.json()) as { proto?: unknown; onPublic?: unknown };
+    return proto === ROOM_PROTO && typeof onPublic === 'number' ? onPublic : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The server answers within this, or the room is made without it */
 const OPEN_TIMEOUT_MS = 4000;

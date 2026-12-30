@@ -14,6 +14,7 @@ import type { LiftMotionPacket, LiftStatePacket } from '../../src/utils/liftMoti
 import type { MultiplayerPlayer, WireMessage } from '../../src/utils/multiplayer';
 import { carTag, decodeEntries } from '../../src/utils/netCodec';
 import { StateRelay } from '../../src/utils/netRelay';
+import { isPublicServer, roomSlots } from '../../src/utils/publicServers';
 import { decodeAck, MAX_IN_FLIGHT, PLACE_KEPT_MS, type HallInfo, type JoinRequest, type ServerMessage } from '../../src/utils/roomProtocol';
 import type { SceneObject } from '../../src/types';
 import type { HallFile, HallState } from './halls';
@@ -26,13 +27,12 @@ import type { HallFile, HallState } from './halls';
  * whatever it receives anyway.
  */
 
-export const MAX_PLAYERS = 16;
 /** A room everybody has dropped out of (a reload, a lost network) waits this long */
 const EMPTY_KEPT_MS = 5 * 60_000;
 const MAX_OBJECTS = 2000;
 const MAX_OBJECT_CHARS = 8_000;
 const MAX_DAMAGE_CHARS = 64_000;
-const MAX_DAMAGED_CARS = 64;
+const MAX_DAMAGED_CARS = 128;
 const MAX_TRAFFIC_ROWS = 40;
 const MAX_ID = 128;
 /** As in liftMotion.ts: a player who holds a button of the lift but went silent */
@@ -41,6 +41,10 @@ const LIFT_SILENT_MS = 1000;
 const MAX_BACKLOG = 8 * 1024 * 1024;
 /** Race standings go out this often at most, except right after somebody's action */
 const RACE_UPDATE_MS = 200;
+/** Over TCP nothing is gained by small packets, and each costs the same */
+const MAX_PACKET = 8000;
+/** On an open server the roster is long and somebody always comes, goes or changes cars: at most this often (ms) */
+const ROSTER_EVERY_MS = 250;
 
 type Obj = Record<string, unknown>;
 type Outgoing = WireMessage | ServerMessage;
@@ -124,6 +128,8 @@ export class Room {
   private buildTime: number;
   /** Whose rights the host's are: the player who made the room, until they leave it for good */
   private owner: string;
+  private rosterDue = false;
+  private rosterSentAt = -Infinity;
   private keepUntil = 0;
   /** Brought back by the players after a restart of the server: the first one to come need not be the leader */
   private restored: boolean;
@@ -172,7 +178,7 @@ export class Room {
   public join(ws: WebSocket, req: JoinRequest, existed: boolean): boolean {
     if (req.version !== this.version) {
       // Same as when a host reloads to get a new version: the rest has to follow. Anybody else has to wait for them
-      const upgrade = req.buildTime > this.buildTime && (this.players.length === 0 || req.clientId === this.owner);
+      const upgrade = req.buildTime > this.buildTime && (this.players.length === 0 || req.clientId === this.owner || isPublicServer(this.code));
       const mismatch: WireMessage = { type: 'version_mismatch', hostVersion: this.version, hostBuildTime: this.buildTime };
       if (!upgrade) {
         send(ws, mismatch);
@@ -204,7 +210,7 @@ export class Room {
       p.ws?.close(4000, 'replaced');
       this.remove(p, false);
     }
-    if (this.players.length >= MAX_PLAYERS) {
+    if (this.players.length >= roomSlots(this.code)) {
       send(ws, { type: 'room_full' });
       return false;
     }
@@ -562,6 +568,11 @@ export class Room {
 
   /** `now`: performance.now() */
   public flush(now: number): void {
+    if (this.rosterDue && now - this.rosterSentAt >= ROSTER_EVERY_MS) {
+      this.rosterDue = false;
+      this.rosterSentAt = now;
+      this.broadcast(this.roster());
+    }
     this.judgeSamples();
     this.flushRace(now);
     this.flushChameleon(now);
@@ -573,7 +584,7 @@ export class Room {
       p.sent = (p.sent + 1) & 0xffff;
       p.ws!.send(bytes, { compress: false });
       return true;
-    });
+    }, MAX_PACKET);
   }
 
   // === Races (the host's part of multiplayer.ts) ===
@@ -662,7 +673,8 @@ export class Room {
   private broadcastRoster(except?: Player): void {
     // Who got out of the car is out of the race, even if they are back in it before the next standings
     this.race.tick(this.infos(), performance.now());
-    this.broadcast(this.roster(), except);
+    if (isPublicServer(this.code)) this.rosterDue = true;
+    else this.broadcast(this.roster(), except);
   }
 
   private broadcast(msg: Outgoing, except?: Player): void {

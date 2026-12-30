@@ -3,7 +3,7 @@ import { Box, Eye, Gamepad2, Map, Ruler, Settings, Users } from 'lucide-react';
 import { CameraMode, PlanView } from '../../types';
 import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
-import { MAX_MULTIPLAYER_PLAYERS } from '../../utils/multiplayer';
+import { roomSlots } from '../../utils/publicServers';
 import { toggleConflicts, useConflictsShown } from '../../planner/conflicts';
 import { toggleOrtho, useOrtho } from '../../planner/ortho';
 import { LayerChips } from '../../planner/LayerChips';
@@ -29,6 +29,7 @@ interface TopBarProps {
   onToggleSettings: () => void;
   mpOpen: boolean;
   mpPlayerCount: number;
+  mpRoomCode: string | null;
   mpConnected: boolean;
   onToggleMultiplayer: () => void;
 }
@@ -57,6 +58,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onToggleSettings,
   mpOpen,
   mpPlayerCount,
+  mpRoomCode,
   mpConnected,
   onToggleMultiplayer,
 }) => {
@@ -150,7 +152,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         >
           <Users size={18} />
           <span>Pokój</span>
-          {mpConnected && <b>{mpPlayerCount}/{MAX_MULTIPLAYER_PLAYERS}</b>}
+          {mpConnected && <b>{mpPlayerCount}/{roomSlots(mpRoomCode)}</b>}
         </button>
 
         <button

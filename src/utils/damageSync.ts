@@ -53,7 +53,7 @@ const LAUNCH_FRESH_SEC = 0.8;
 const DENT_WIRE_SCALE = 1000;
 /** The same car is reported as hit again within this window (s) only if the new hit is harder */
 const HIT_REPEAT_WINDOW_SEC = 0.35;
-const MAX_CARS = 64;
+const MAX_CARS = 128;
 const MAX_ID_LEN = 80;
 
 /** Pose of a part lying in the scene (debris container space), see carDamageRig.detachedPartPose */

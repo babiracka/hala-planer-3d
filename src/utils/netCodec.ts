@@ -66,10 +66,12 @@ export function carTag(carId: string): number {
 
 /** Whom an entry is about and how often it comes: filled in by the host for each recipient */
 export function stampEntry(bytes: Uint8Array, slot: number, tier: NetTier): void {
-  bytes[0] = (bytes[0] & 0x80) | (tier << 5) | (slot & 31);
+  bytes[0] = (bytes[0] & 0x80) | (tier << 5);
+  bytes[bytes.length - 1] = slot;
 }
 
-const cut = (length: number) => new Uint8Array(scratch.buffer.slice(0, length));
+/** One more byte at the end: the slot, for stampEntry */
+const cut = (length: number) => new Uint8Array(scratch.buffer.slice(0, length + 1));
 
 export function encodeCar(carId: string, s: CarFields, t: number, jump: number): Uint8Array<ArrayBuffer> {
   const v = scratch;
@@ -148,12 +150,11 @@ export function decodeEntries(raw: ArrayBuffer | ArrayBufferView): NetEntry[] {
   const out: NetEntry[] = [];
   let at = 0;
   try {
-    while (at < all.length && out.length < 64) {
+    while (at < all.length && out.length < 256) {
       const from = at;
       const head = v.getUint8(at);
       const flags = v.getUint8(at + 1);
       const base = {
-        slot: head & 31,
         tier: Math.min(2, (head >> 5) & 3) as NetTier,
         t: v.getUint16(at + 2),
         jump: flags >> 6,
@@ -178,7 +179,8 @@ export function decodeEntries(raw: ArrayBuffer | ArrayBufferView): NetEntry[] {
           pose.emoteT = v.getUint16(at + 1);
           at += 3;
         }
-        out.push({ kind: 'pose', ...base, pose, bytes: all.slice(from, at) });
+        const slot = v.getUint8(at++);
+        out.push({ kind: 'pose', ...base, slot, pose, bytes: all.slice(from, at) });
         continue;
       }
       const vx = v.getInt16(at + 16) / 100;
@@ -224,7 +226,8 @@ export function decodeEntries(raw: ArrayBuffer | ArrayBufferView): NetEntry[] {
           at += 11 + n;
         }
       }
-      out.push({ kind: 'car', ...base, tag, car, bytes: all.slice(from, at) });
+      const slot = v.getUint8(at++);
+      out.push({ kind: 'car', ...base, slot, tag, car, bytes: all.slice(from, at) });
     }
   } catch {
     // Cut short: DataView refuses to read past the end

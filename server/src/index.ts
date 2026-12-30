@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isValidRoomCode, sanitizeRoomCode } from '../../src/utils/roomCode';
+import { createInitialLayout } from '../../src/data/initialLayout';
+import { isPublicServer, PUBLIC_SERVER } from '../../src/utils/publicServers';
 import { BEAT_MS, ROOM_PROTO, type JoinRequest, type RefusedReason } from '../../src/utils/roomProtocol';
 import { AccountStore, answerAccount } from './accounts';
 import { HallStore } from './halls';
@@ -46,7 +48,8 @@ const http = createServer((req, res) => {
   }
   let players = 0;
   rooms.forEach((r) => (players += r.size));
-  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  // The game reads `onPublic` from another address
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
   res.end(JSON.stringify({
     ok: true,
     proto: ROOM_PROTO,
@@ -54,6 +57,7 @@ const http = createServer((req, res) => {
     accounts: accounts.ok,
     rooms: rooms.size,
     players,
+    onPublic: rooms.get(PUBLIC_SERVER)?.size ?? 0,
     uptimeS: Math.round((Date.now() - started) / 1000),
     memoryMb: Math.round(process.memoryUsage().rss / 1048576),
   }));
@@ -83,12 +87,17 @@ function readJoin(m: Record<string, unknown>): JoinRequest | null {
   };
 }
 
+const publicSeed = (): JoinRequest['seed'] => ({ objects: createInitialLayout(), rev: 0, damage: { cars: [] }, env: { hour: 12, mode: 'creative' }, traffic: true });
+
 /** The room the player is in now, or why not (null: they have been told) */
 function admit(ws: WebSocket, m: Record<string, unknown>): Room | RefusedReason | null {
   if (m.type !== 'join') return 'bad_request';
   if (m.proto !== ROOM_PROTO) return 'proto';
-  const req = readJoin(m);
-  if (!req) return 'bad_request';
+  const asked = readJoin(m);
+  if (!asked) return 'bad_request';
+  const isPublic = isPublicServer(asked.code);
+  // The open server is always there: whoever comes first makes it, from the ordinary hall and not from their own
+  const req = isPublic ? { ...asked, create: false, keep: true, seed: undefined, leader: false } : asked;
   let room = rooms.get(req.code);
   if (room && req.create) {
     if (room.size > 0) return 'code_taken';
@@ -98,11 +107,11 @@ function admit(ws: WebSocket, m: Record<string, unknown>): Room | RefusedReason 
   if (!room) {
     // They ask again with the seed in a moment, and that time they get in for sure
     if (req.resume && !req.seed) return 'no_room';
-    if (rooms.size >= MAX_ROOMS && !rooms.has(req.code)) return 'busy';
+    if (!isPublic && rooms.size >= MAX_ROOMS && !rooms.has(req.code)) return 'busy';
     const now = Date.now();
     const saved = store.load(req.code, now);
-    if (!saved && !req.seed) return 'no_room';
-    room = new Room(req.code, req, saved?.hall);
+    if (!saved && !req.seed && !isPublic) return 'no_room';
+    room = new Room(req.code, isPublic && !saved ? { ...req, seed: publicSeed() } : req, saved?.hall);
     if (saved) {
       existed = true;
       room.hall = store.ok;

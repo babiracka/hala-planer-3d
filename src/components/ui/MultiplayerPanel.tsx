@@ -12,8 +12,9 @@ import {
   MultiplayerStatus,
 } from '../../utils/multiplayer';
 import type { HallMode } from '../../utils/halls';
+import { isPublicServer, PUBLIC_SERVER, PUBLIC_SLOTS, roomSlots } from '../../utils/publicServers';
 import { accountNick } from '../../account/account';
-import { ROOM_SERVER_URL } from '../../utils/roomServer';
+import { playersOnPublicServer, ROOM_SERVER_URL } from '../../utils/roomServer';
 import {
   isValidRoomCode,
   loadCustomRoomCode,
@@ -74,7 +75,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
   notice = null,
   appVersion,
   viaServer = false,
-  halls,
+  halls: allHalls,
   hallMode,
   roomCode,
   initialJoinCode,
@@ -109,7 +110,21 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const inLobby = open && status !== 'connected';
+  const [onPublic, setOnPublic] = useState<number | null>(null);
+  useEffect(() => {
+    if (!inLobby || !ROOM_SERVER_URL) return;
+    let gone = false;
+    const ask = () => void playersOnPublicServer().then((n) => { if (!gone) setOnPublic(n); });
+    ask();
+    const timer = window.setInterval(ask, 10_000);
+    return () => { gone = true; window.clearInterval(timer); };
+  }, [inLobby]);
+
   if (!open) return null;
+
+  // It has a button of its own
+  const halls = allHalls.filter((code) => !isPublicServer(code));
 
   const isConnected = status === 'connected' && roomCode !== null;
   const isReconnecting = status === 'reconnecting';
@@ -269,7 +284,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
           <span>{hasInviteCode && !isConnected ? 'Dołącz do gry' : 'Pokój'}</span>
           {isConnected && (
             <span className="mp-pill">
-              {players.length}/{MAX_MULTIPLAYER_PLAYERS}
+              {players.length}/{roomSlots(roomCode)}
             </span>
           )}
         </div>
@@ -356,10 +371,28 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </>
           ) : (
             <>
+              {ROOM_SERVER_URL && (
+                <>
+                  <button
+                    className="btn-primary full mp-big-cta"
+                    onClick={() => onJoinRoom(PUBLIC_SERVER)}
+                    disabled={isConnecting || !nickname.trim() || onPublic === null || onPublic >= PUBLIC_SLOTS}
+                  >
+                    <Users size={16} />
+                    <span>{isConnecting ? 'Łączę…' : `Wejdź na serwer${onPublic === null ? '' : ` (${onPublic}/${PUBLIC_SLOTS})`}`}</span>
+                  </button>
+                  <span className="mp-hint">
+                    {onPublic === null ? 'Serwer nie odpowiada' : 'Otwarty dla wszystkich, tryb kreatywny, jedna wspólna hala'}
+                  </span>
+                  <div className="mp-divider">
+                    <span>lub pokój dla znajomych</span>
+                  </div>
+                </>
+              )}
               {halls.map((code, i) => (
                 <button
                   key={code}
-                  className={`${i === 0 ? 'btn-primary' : 'btn-secondary'} full`}
+                  className={`${i === 0 && !ROOM_SERVER_URL ? 'btn-primary' : 'btn-secondary'} full`}
                   onClick={() => onJoinRoom(code)}
                   disabled={isConnecting || !nickname.trim()}
                 >
@@ -372,7 +405,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                 </div>
               )}
               {ownCodeField}
-              <button className={`${halls.length ? 'btn-secondary' : 'btn-primary'} full`} onClick={createRoom} disabled={createDisabled}>
+              <button className={`${halls.length || ROOM_SERVER_URL ? 'btn-secondary' : 'btn-primary'} full`} onClick={createRoom} disabled={createDisabled}>
                 <Users size={14} />
                 <span>{isConnecting ? 'Łączę…' : 'Stwórz pokój'}</span>
               </button>
@@ -395,9 +428,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
             </>
           )}
           <p className="mp-hint">
-            {ROOM_SERVER_URL
-              ? `Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`
-              : `Do ${MAX_MULTIPLAYER_PLAYERS} graczy naraz.`}
+            Pokój: do {MAX_MULTIPLAYER_PLAYERS} graczy naraz.
             {appVersion && (
               <>
                 {' '}Wersja gry: <code className="mp-version">{appVersion}</code>

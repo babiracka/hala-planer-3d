@@ -106,6 +106,7 @@ nie zostaje.
 | 11 | tryb „Kameleon”: serwer sędziuje rundę, starszy nie zna jego wiadomości |
 | 12 | drift w parze: serwer sędziuje pojedynek, starszy nie zna jego wiadomości |
 | 13 | Tor Krzywa w prawdziwym miejscu i autostrada A4 do niego: starszy serwer nie zna tych granic świata |
+| 14 | otwarty serwer na 100 graczy: numer gracza ma w pozycjach osobny bajt |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`), driftu w parze (`src/tandem/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.
@@ -135,7 +136,12 @@ auta. Czasy okrążeń w tabeli pokoju zaczynają się od nowa, a trwający wyś
 
 **Pozycje** nie czekają w kolejce. Gdy łącze gracza nie nadąża, serwer pomija stare i wysyła najnowszą.
 
-**Limity:** 16 graczy w pokoju, 50 pokojów (`MAX_ROOMS`), 2 MB na wiadomość, 2000 obiektów w hali.
+**Otwarty serwer** (`SERWER`, `src/utils/publicServers.ts`) to stała hala dla wszystkich, na 100 graczy, w trybie
+kreatywnym. Jest zawsze: zakłada ją pierwszy, kto wejdzie, ze zwykłego układu hali. Gdy jest w niej ponad 16 osób, 30 pozycji na
+sekundę dostają tylko gracze bliżej niż 60 m albo na kursie kolizyjnym, reszta 10 lub 2 (`src/utils/netTiers.ts`). Zmierzone na
+VPS-ie z 1 vCPU: 100 graczy, z których każdy ma kogoś obok, zajmuje ok. 90% procesora. Drugi taki serwer już się nie zmieści.
+
+**Limity:** 16 graczy w pokoju, 100 na otwartym serwerze, 50 pokojów (`MAX_ROOMS`), 2 MB na wiadomość, 2000 obiektów w hali.
 
 ## Stałe hale
 
@@ -187,6 +193,7 @@ npm install        # w katalogu server
 npm run dev        # ws://127.0.0.1:8787
 npm run check      # typy (potrzebne też npm install w głównym katalogu)
 npm run load       # 16 sztucznych graczy, serwer musi już działać
+node dist/load.js ws://127.0.0.1:8787 100 # 100 na otwartym serwerze
 npm run load halls # czy stała hala zostaje (zostawia po sobie TEST-HALL)
 ```
 

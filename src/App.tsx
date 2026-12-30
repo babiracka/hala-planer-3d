@@ -2392,6 +2392,7 @@ export function App() {
           onToggleSettings={handleToggleSettings}
           mpOpen={mpOpen}
           mpPlayerCount={mpPlayers.length}
+          mpRoomCode={mpRoomCode}
           mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
           onToggleMultiplayer={handleToggleMultiplayer}
         />

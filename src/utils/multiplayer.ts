@@ -40,6 +40,8 @@ import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
 import { carTag, decodeEntries, encodeCar, encodePose, JumpCounter, type SampleTiming } from './netCodec';
 import type { Playback } from './netPlayback';
 import { RELAY_TICK_MS, StateRelay } from './netRelay';
+import { CROWD_BEAT_MS, mayTouch, TOUCH_EVERY_MS, TOUCH_KEPT_MS, type MovingPoint } from './netTiers';
+import { ROOM_SLOTS, roomSlots } from './publicServers';
 import { ROOM_PROTO, type JoinRequest } from './roomProtocol';
 import { forgetHall, knownHalls, rememberHall, type HallMode } from './halls';
 import { ROOM_SERVER_URL, RoomServerLink, type LinkEnd, type Welcome } from './roomServer';
@@ -47,7 +49,7 @@ import { followRoomMode, gameMode } from '../mode/gameMode';
 
 export { sanitizeRoomCode };
 
-export const MAX_MULTIPLAYER_PLAYERS = 16;
+export const MAX_MULTIPLAYER_PLAYERS = ROOM_SLOTS;
 // Bump on every incompatible wire change so old and new builds never share a room.
 // v3: host revisions + guest edits with acks and separate `added`.
 // v4: `player_pose` packets (player presence, playerPresence.ts) + PeerJS media calls (voice chat).
@@ -975,7 +977,32 @@ export class MultiplayerManager {
 
   // === Positions ===
 
-  private sendState(kind: 'car' | 'pose', bytes: Uint8Array<ArrayBuffer>, at: { x: number; z: number }, jump: number): void {
+  private stateSentAt = { car: -Infinity, pose: -Infinity };
+  /** Where the others were last heard of, for `isUrgent` */
+  private others = new Map<string, MovingPoint & { at: number }>();
+  private urgentUntil = -Infinity;
+  private urgencyAt = -Infinity;
+  /** The server times us by our positions */
+  private racing = false;
+
+  /** In a crowd all our samples go out only when somebody is near or coming at us; the relay thinks the same way */
+  private isUrgent(me: MovingPoint, now: number): boolean {
+    if (this.players.length <= ROOM_SLOTS || this.racing) return true;
+    if (now - this.urgencyAt >= TOUCH_EVERY_MS) {
+      this.urgencyAt = now;
+      for (const [peerId, p] of this.others) {
+        if (now - p.at > 5000) this.others.delete(peerId);
+        else if (mayTouch(me, p)) this.urgentUntil = now + TOUCH_KEPT_MS;
+      }
+    }
+    return now < this.urgentUntil;
+  }
+
+  private sendState(kind: 'car' | 'pose', bytes: Uint8Array<ArrayBuffer>, at: MovingPoint, jump: number): void {
+    const now = performance.now();
+    // A skipped teleport is not lost: `jump` counts them
+    if (!this.isUrgent(at, now) && now - this.stateSentAt[kind] < CROWD_BEAT_MS - 8) return;
+    this.stateSentAt[kind] = now;
     if (this.isHost) {
       const me = this.players.find((p) => p.peerId === this.localPeerId);
       // Between getting out and the scene noticing, a car that is no longer ours may still report
@@ -1038,6 +1065,8 @@ export class MultiplayerManager {
       const player = this.players.find((p) => (senderId ? p.peerId === senderId : p.slot === entry.slot));
       if (!player || player.peerId === this.localPeerId) continue;
       const { peerId, carId } = player;
+      const { x, z, vx, vz }: MovingPoint = entry.kind === 'car' ? entry.car : entry.pose;
+      if (entry.kind === 'car' || !carId) this.others.set(peerId, { x, z, vx, vz, at: performance.now() });
       if (entry.kind === 'pose') {
         this.poseHandler?.({ type: 'player_pose', peerId, ...entry.pose }, entry);
         if (senderId) this.relay.note(peerId, player.slot ?? 0, 'pose', entry.bytes, entry.pose, entry.jump);
@@ -2073,6 +2102,7 @@ export class MultiplayerManager {
       this.callbacks.onChameleonState?.(state && onOurClock(state, this.raceClockOffset));
     } else if (msg.type === 'race_state') {
       if (msg.state === null) {
+        this.racing = false;
         this.callbacks.onRaceState?.(null);
         return;
       }
@@ -2082,6 +2112,7 @@ export class MultiplayerManager {
       // Use the fastest packet on this connection so delayed standings never rewind the clock.
       this.raceClockOffset = Math.min(this.raceClockOffset, performance.now() - msg.hostNow);
       if (state.phase !== 'lobby') state.startAt += this.raceClockOffset;
+      this.racing = state.drivers.some((d) => d.peerId === this.localPeerId);
       this.callbacks.onRaceState?.(state);
     } else if (msg.type === 'tandem_error') {
       const error = sanitizeChatText(msg.error);
@@ -2109,7 +2140,7 @@ export class MultiplayerManager {
     } else if (msg.type === 'room_full') {
       clearRoomSession();
       this.disconnect();
-      this.callbacks.onStatusChange('error', `Pokój jest pełny (maks. ${MAX_MULTIPLAYER_PLAYERS} graczy)`);
+      this.callbacks.onStatusChange('error', `Pokój jest pełny (maks. ${roomSlots(this.roomCode)} graczy)`);
     } else if (msg.type === 'version_mismatch') {
       const hostOlder = typeof msg.hostBuildTime === 'number' && msg.hostBuildTime < APP_BUILD_TIME;
       const hostVersion = String(msg.hostVersion ?? '?').slice(0, 16);

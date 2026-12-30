@@ -31,6 +31,8 @@ const FADE_START_DIST = 20;
 /** Connected from this distance on and until that one (m): well before anything can be heard, a call takes a second */
 const LINK_DIST = 100;
 const UNLINK_DIST = 150;
+/** In a crowd no more calls than this are begun; each one costs the line and the processor */
+const MAX_LINKS = 15;
 /** A player who has just joined: wait this long for word of where they are before calling (ms) */
 const POSITION_WAIT_MS = 3000;
 /** Gain for players who aren't both standing in the world (planner view): heard like a radio */
@@ -252,6 +254,7 @@ export class VoiceChat {
     }
     for (const id of this.rosterIds) {
       if (this.peers.has(id) || localId > id || now - (this.dialledAt.get(id) ?? -Infinity) < REDIAL_MS) continue;
+      if (this.peers.size >= MAX_LINKS) break;
       if (!this.wantsLink(id, false)) continue;
       this.dialledAt.set(id, now);
       this.placeCall(id);

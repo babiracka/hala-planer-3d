@@ -1,9 +1,10 @@
 import WebSocket from 'ws';
 import { decodeEntries, encodeCar, encodePose } from '../../src/utils/netCodec';
+import { PUBLIC_SERVER, ROOM_SLOTS } from '../../src/utils/publicServers';
 import { ACK_EVERY, encodeAck, ROOM_PROTO } from '../../src/utils/roomProtocol';
 
 /**
- * A full room of artificial drivers: node dist/load.js [address] [players] [seconds]
+ * A full room of artificial drivers: node dist/load.js [address] [players] [seconds] [radius] [cars]
  * The last one stops reading for 5 seconds, as on a line that got stuck, and must not get old positions afterwards.
  *
  * Is a permanent hall kept: node dist/load.js halls [address]. Leaves TEST-HALL behind, so that it can be run again
@@ -13,6 +14,13 @@ const HALLS = process.argv[2] === 'halls';
 const URL = process.argv[HALLS ? 3 : 2] ?? 'ws://127.0.0.1:8787';
 const PLAYERS = Number(process.argv[3]) || 16;
 const SECONDS = Number(process.argv[4]) || 30;
+/** How far apart they drive (m). Over 16 players go to the open server */
+const SPREAD = Number(process.argv[5]) || 60;
+/** Brings the cars into the hall, so that they can be seen in the game. Only for a server of your own: they stay there */
+const WITH_CARS = process.argv[6] === 'cars';
+/** One after another: a hundred at the very same moment is not what happens */
+const JOIN_MS = PLAYERS > ROOM_SLOTS ? 60 : 0;
+const WARM_UP_MS = 3000 + PLAYERS * JOIN_MS;
 const SEND_MS = 1000 / 30;
 
 let bytesDown = 0;
@@ -30,7 +38,7 @@ const objects = Array.from({ length: 120 }, (_, i) => ({
 }));
 
 function drive(i: number): void {
-  const code = 'TEST-LOAD';
+  const code = PLAYERS > ROOM_SLOTS ? PUBLIC_SERVER : 'TEST-LOAD';
   const ws = new WebSocket(URL);
   const stuck = i === PLAYERS - 1;
   let received = 0;
@@ -60,14 +68,15 @@ function drive(i: number): void {
     const msg = JSON.parse(data.toString()) as { type: string; reason?: string };
     if (msg.type === 'refused' || msg.type === 'room_full') throw new Error(`refused: ${msg.reason ?? msg.type}`);
     if (msg.type !== 'welcome') return;
-    if (i === 0) for (let k = 1; k < PLAYERS; k++) drive(k);
+    if (i === 0 && WITH_CARS) ws.send(JSON.stringify({ type: 'layout_edit', seq: 1, changed: [], added: objects, removed: [] }));
+    if (i === 0) for (let k = 1; k < PLAYERS; k++) setTimeout(drive, k * JOIN_MS, k);
     inPlay += 1;
     ws.send(JSON.stringify({ type: 'claim_car', carId }));
     setInterval(() => {
       const t = performance.now();
       const a = t / 3000 + i;
-      const x = Math.cos(a) * 60;
-      const z = Math.sin(a) * 60;
+      const x = Math.cos(a) * SPREAD;
+      const z = Math.sin(a) * SPREAD;
       const car = encodeCar(carId, {
         x, z, rotY: a, steer: 0.1, isDrifting: true, rearWheelSlip: 0.5, frontWheelSlip: 0.2, wheelSlip: [0.1, 0.1, 0.5, 0.5],
         vx: 10, vz: 10, speed: 14, engine: [3, 5000, 0.8, 0, 1],
@@ -138,7 +147,7 @@ if (HALLS) {
   });
 } else {
   drive(0);
-  setTimeout(() => (measuring = true), 3000);
+  setTimeout(() => (measuring = true), WARM_UP_MS);
   setTimeout(() => {
     const kbit = (b: number) => Math.round((b * 8) / 1000 / SECONDS);
     console.log(JSON.stringify({
@@ -152,5 +161,5 @@ if (HALLS) {
       afterStuck: { stalePackets, freshPackets },
     }, null, 2));
     process.exit(0);
-  }, 3000 + SECONDS * 1000);
+  }, WARM_UP_MS + SECONDS * 1000);
 }
