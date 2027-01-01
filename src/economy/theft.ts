@@ -2,6 +2,7 @@ import { cars, DOOR_REACH, trafficClock, type TrafficCar } from '../traffic/traf
 import { nearestStation, STATIONS, type Station } from '../fuel/stations';
 import { playerLevel } from '../city/level';
 import { isOnSite } from '../city/bounds';
+import { isStolen, stolenId, stolenKey } from './stolenKey';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
 import { carConditionPercent } from '../utils/carDamage';
 import { STOCK_POWER_HP } from '../utils/carTuning';
@@ -24,14 +25,7 @@ const DRIVABLE: Readonly<Record<number, ObjectKind>> = {
   81: 'lexus_is200', 82: 'lada_riva', 83: 'trabant', 84: 'nissan_sentra_b12', 85: 'range_rover_p38', 86: 'mazda_mx5_nb',
 };
 
-const PREFIX = 'stolen-';
-export const isStolen = (carId: string): boolean => carId.startsWith(PREFIX);
-export const stolenId = (key: number): string => `${PREFIX}${key}-${Date.now()}`;
-/** The car of the traffic it was; null = not a stolen one */
-export function stolenKey(carId: string): number | null {
-  const key = isStolen(carId) ? Number(carId.split('-')[1]) : NaN;
-  return Number.isInteger(key) ? key : null;
-}
+export { isStolen, stolenId, stolenKey };
 /** Stolen after this moment on the clock of the room? */
 export const stolenSince = (carId: string, time: number): boolean =>
   isStolen(carId) && Number(carId.split('-')[2]) / 1000 >= time - (trafficClock() - Date.now() / 1000);
