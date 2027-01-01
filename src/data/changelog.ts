@@ -4,6 +4,7 @@ export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[]
     'Urzędy komunikacji z tablicami indywidualnymi',
   ] },
   { date: '2027-01-01', changes: [
+    'Sześć tras terenowych na czas',
     'Lista zmian w ustawieniach',
     'Tramwaje wzorowane na taborze MPK Wrocław',
     'Hamulce grzeją się, żarzą i słabną',

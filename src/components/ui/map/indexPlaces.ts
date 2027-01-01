@@ -6,6 +6,7 @@ import { stationGoal, STATIONS } from '../../../fuel/stations';
 import type { GpsGoal } from '../../../gps/navigation';
 import { isPoliceOn } from '../../../police/policeSettings';
 import { RADARS } from '../../../police/radars';
+import { trailFacts, trailGoal, TRAILS } from '../../../offroad/trails';
 import { STAGES } from '../../../race/stages';
 import { drawSight } from '../../../sights/MapSights';
 import { isSeen, sightGoal, SIGHTS } from '../../../sights/sights';
@@ -103,6 +104,13 @@ export const CATEGORIES: readonly IndexCategory[] = [
     items: () => STAGES.map((s) => {
       const { x, z } = s.route.points[0];
       return { id: s.id, name: s.name, detail: s.pass, x, z, goal: { x, z, name: `Start: ${s.name}`, radius: 20 } };
+    }),
+  },
+  {
+    id: 'trails', group: 'drive', name: 'Trasy terenowe', draw: sign('flag'),
+    items: () => TRAILS.map((t) => {
+      const { x, z } = t.route.points[0];
+      return { id: t.id, name: t.name, detail: trailFacts(t), x, z, goal: trailGoal(t) };
     }),
   },
   {
