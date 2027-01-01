@@ -143,6 +143,21 @@ export function getCarThreat(id: string): Readonly<CarThreat> | undefined {
   return threats.get(id);
 }
 
+/** Did this car drive into a figure standing at (x, z) during the last frame? `side`: where on its front, -1 to 1 */
+export function carMeets(id: string, x: number, z: number, radius: number): { vx: number; vz: number; side: number; rotY: number } | null {
+  const t = threats.get(id);
+  if (!t || Math.hypot(t.vx, t.vz) < HIT_MIN_SPEED || Math.abs(x - t.x1) + Math.abs(z - t.z1) > 20) return null;
+  const steps = Math.ceil(Math.hypot(t.x1 - t.x0, t.z1 - t.z0) / 0.5) || 1;
+  const [c, s] = [Math.cos(t.r1), Math.sin(t.r1)];
+  for (let n = 1; n <= steps; n++) {
+    const dx = x - (t.x0 + ((t.x1 - t.x0) * n) / steps);
+    const dz = z - (t.z0 + ((t.z1 - t.z0) * n) / steps);
+    const lx = dx * c - dz * s;
+    if (Math.abs(lx) < t.hw + radius && Math.abs(dx * s + dz * c) < t.hl + radius) return { vx: t.vx, vz: t.vz, side: Math.max(-1, Math.min(1, lx / t.hw)), rotY: t.r1 };
+  }
+  return null;
+}
+
 /**
  * Did a car touch a figure that moved from (px, pz) to (x, z) during the last frame?
  * Writes the strongest contact into `out` (a hit wins over a push, a faster car over a slower one).

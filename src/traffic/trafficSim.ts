@@ -11,6 +11,7 @@ import type { BarrierCar } from '../utils/segmentBarriers';
 import { rig, trailerType } from '../utils/trailer';
 import { forPoliceNear, units as police } from '../police/units';
 import { forRacersNear, racers } from '../racers/racerState';
+import { walkers } from '../pedestrians/walkers';
 import { disguisedCar, lookalike } from '../chameleon/disguise';
 import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
@@ -364,6 +365,19 @@ function collectRacers(): void {
   }
 }
 
+/** What people on a crossing are called among `inTheWay` */
+export const WALKER_ID = 'walker';
+/** People on a crossing, and the way in front of them, so that a car stops before they are in its lane */
+function collectWalkers(): void {
+  for (const w of walkers) {
+    if (w.fallen ? performance.now() - w.fallen.at < w.fallen.flight.landT * 1000 : !w.crossing || w.yields) continue;
+    const before = obstacles.length;
+    const ahead = w.fallen ? 0 : 1;
+    obstacle(w.x + Math.sin(w.yaw) * ahead, w.z + Math.cos(w.yaw) * ahead, w.y, w.yaw, 0.8, w.fallen ? 1.6 : 2.6, 0, 0);
+    if (obstacles.length > before) obstacles[before].id = WALKER_ID;
+  }
+}
+
 /** Does a player's car or somebody on foot stand on the track at this point? */
 export function blocksTrack(x: number, z: number, y: number): boolean {
   for (let i = 0; i < players; i++) {
@@ -594,7 +608,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectRacers(); }
+  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectRacers(); collectWalkers(); }
   cars.forEach((c) => {
     keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);

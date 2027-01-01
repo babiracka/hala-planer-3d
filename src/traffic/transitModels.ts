@@ -1,72 +1,38 @@
 import * as THREE from 'three';
 import { merged, painted, slab } from './trafficModels';
+import { box, DARK, GLASS, GREY, lit, span, wheels, type Geo } from './railShapes';
+import { FLEET, isTramPart, TRAM_PARTS, tramCar, tramLength, TRAMS, type TramPart } from './tramModels';
 import type { TransitKind } from './transitRoute';
 
 /**
- * Trams and trains out of boxes, one mesh per kind of car. Every car stands with its middle at 0, its front
+ * Trams (tramModels.ts) and trains out of boxes, one mesh per kind of car. Every car stands with its middle at 0, its front
  * towards +Z and the top of the rails at y = 0; the last car of a train is the first one turned round.
  */
-export const PARTS = ['tramCab', 'tramCar', 'tramMid', 'emuCab', 'emuCar', 'loco', 'tank', 'container'] as const;
+export const PARTS = [...TRAM_PARTS, 'emuCab', 'emuCar', 'loco', 'tank', 'container'] as const;
 export type Part = (typeof PARTS)[number];
 
 export interface Section { part: number; length: number; back: boolean }
 const of = (part: Part, length: number, back = false): Section => ({ part: PARTS.indexOf(part), length, back });
 
-/** Cars from the front on; their lengths add up to `length` in transitRoute.ts */
-export const TRAINS: Record<TransitKind, { width: number; sections: Section[] }> = {
-  tram: { width: 2.4, sections: [of('tramCab', 7.6), of('tramCar', 5.2), of('tramMid', 5.6), of('tramCar', 5.2, true), of('tramCab', 7.6, true)] },
-  emu: { width: 2.85, sections: [of('emuCab', 19.3), of('emuCar', 19.3), of('emuCar', 19.3), of('emuCab', 19.3, true)] },
-  freight: { width: 2.9, sections: [of('loco', 18.6), ...Array.from({ length: 9 }, (_, i) => of(i % 4 === 1 || i % 4 === 2 ? 'tank' : 'container', 14.6))] },
-};
+/** Lamp: height, distance from the middle, how far behind the front (m) */
+export interface Train { width: number; sections: Section[]; lamp: [y: number, x: number, back: number] }
 
-/** Lamps of a leading car: height, distance from the middle (m) */
-export const LAMPS: Record<TransitKind, [y: number, x: number]> = { tram: [0.82, 0.85], emu: [1.55, 1.0], freight: [1.6, 1.0] };
+/** Cars from the front on; their lengths add up to at most `length` in transitRoute.ts */
+const TRAM_TRAINS: Train[] = TRAMS.map(({ cars, lamp }) => ({
+  width: 2.4, lamp,
+  sections: cars.map((c) => { const back = c.startsWith('-'); const part = (back ? c.slice(1) : c) as TramPart; return of(part, tramLength(part), back); }),
+}));
+const EMU: Train = { width: 2.85, lamp: [1.55, 1.0, 0], sections: [of('emuCab', 19.3), of('emuCar', 19.3), of('emuCar', 19.3), of('emuCab', 19.3, true)] };
+const FREIGHT: Train = { width: 2.9, lamp: [1.6, 1.0, 0], sections: [of('loco', 18.6), ...Array.from({ length: 9 }, (_, i) => of(i % 4 === 1 || i % 4 === 2 ? 'tank' : 'container', 14.6))] };
+
+/** What runs as number `id` on a line: follows from the two alone, so everybody sees the same */
+export function trainOf(kind: TransitKind, line: number, id: number): Train {
+  return kind === 'tram' ? TRAM_TRAINS[FLEET[(line * 5 + id) % FLEET.length]] : kind === 'emu' ? EMU : FREIGHT;
+}
 /** Containers and tanks */
 export const FREIGHT_COLORS = ['#9a3b2c', '#2f5f86', '#5d6b55', '#b08a3a', '#7c8086', '#3f7a6b'] as const;
 
-const BLUE = '#1f4f96';
-const CREAM = '#e6e3d6';
 const YELLOW = '#f0b81e';
-const GLASS = '#1a232b';
-const DARK = '#202326';
-const GREY = '#8a9096';
-
-type Geo = THREE.BufferGeometry;
-/** How strongly the lights inside shine through after dark */
-const lit = (g: Geo, k: number): Geo => {
-  g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
-  return g;
-};
-const box = (w: number, h: number, l: number, x: number, y: number, z: number, color: string): Geo => painted(new THREE.BoxGeometry(w, h, l).translate(x, y + h / 2, z), color);
-const wheels = (r: number, gauge: number, at: number[]): Geo[] => at.map((z) => painted(new THREE.CylinderGeometry(r, r, gauge, 10).rotateZ(Math.PI / 2).translate(0, r, z), '#1b1c1e'));
-const span = (from: number, to: number, step: number): number[] => {
-  const n = Math.max(1, Math.round((to - from) / step));
-  return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
-};
-
-/** `front`, `rear`: ends of the body along z; the rest up to half of `length` is the bellows */
-function tram(length: number, cab: boolean, pantograph: boolean): Geo[] {
-  const w = 2.4;
-  const [f, r] = [cab ? length / 2 : length / 2 - 0.28, -length / 2 + 0.28];
-  const nose = (d: number): number => (cab ? f - d : f);
-  const out = [
-    slab([[nose(0.12), 0.24], [nose(0), 0.7], [nose(0.05), 1.12], [r, 1.12], [r, 0.24]], w, BLUE),
-    slab([[nose(0.05), 1.12], [nose(0.07), 1.2], [r, 1.2], [r, 1.12]], w + 0.01, YELLOW),
-    lit(slab([[nose(0.07), 1.2], [nose(0.55), 2.62], [r, 2.62], [r, 1.2]], w - 0.05, GLASS), 1),
-    slab([[nose(0.55), 2.62], [nose(0.8), 3.0], [nose(1.15), 3.22], [r, 3.22], [r, 2.62]], w, CREAM),
-    box(w - 0.5, 0.26, Math.max(1.5, length * 0.45), 0, 3.2, 0, GREY),
-    box(w - 0.35, 2.75, 0.32, 0, 0.42, -length / 2 + 0.14, '#17181a'),
-  ];
-  if (!cab) out.push(box(w - 0.35, 2.75, 0.32, 0, 0.42, length / 2 - 0.14, '#17181a'));
-  // Pillars between the windows, and a double door that reaches down to the floor
-  const door = cab ? -0.7 : 0;
-  for (const z of span(r + 0.05, cab ? f - 1.5 : f - 0.05, 1.45)) if (Math.abs(z - door) > 0.75) out.push(box(w - 0.02, 1.42, 0.13, 0, 1.2, z, CREAM));
-  out.push(box(w + 0.03, 2.25, 1.5, 0, 0.36, door, CREAM), lit(box(w + 0.05, 1.95, 0.6, 0, 0.5, door + 0.34, GLASS), 0.8), lit(box(w + 0.05, 1.95, 0.6, 0, 0.5, door - 0.34, GLASS), 0.8));
-  if (cab || pantograph) out.push(box(1.9, 0.34, 2.7, 0, 0.1, cab ? 1.6 : 0, DARK), ...wheels(0.3, 1.5, cab ? [0.75, 2.45] : [-0.85, 0.85]));
-  if (cab) out.push(lit(box(1.5, 0.24, 0.05, 0, 2.66, f - 0.56, '#2b2410'), 1.6), box(w - 0.3, 0.2, 0.3, 0, 0.1, f - 0.25, DARK));
-  if (pantograph) out.push(box(1.5, 0.05, 0.12, 0, 5.1, 0.2, DARK), painted(new THREE.BoxGeometry(0.07, 1.25, 0.07).rotateX(0.62).translate(0, 3.92, -0.2), DARK), painted(new THREE.BoxGeometry(0.06, 1.0, 0.06).rotateX(-0.6).translate(0, 4.72, -0.1), DARK));
-  return out;
-}
 
 function emu(length: number, cab: boolean): Geo[] {
   const w = 2.85;
@@ -118,7 +84,7 @@ function wagon(length: number, tank: boolean): Geo[] {
 }
 
 export function partGeometry(part: Part): THREE.BufferGeometry {
-  const parts = part === 'tramCab' ? tram(7.6, true, false) : part === 'tramCar' ? tram(5.2, false, false) : part === 'tramMid' ? tram(5.6, false, true)
+  const parts = isTramPart(part) ? tramCar(part)
     : part === 'emuCab' ? emu(19.3, true) : part === 'emuCar' ? emu(19.3, false) : part === 'loco' ? loco(18.6) : wagon(14.6, part === 'tank');
   return merged(parts.map((g) => (g.getAttribute('glow') ? g : lit(g, 0))), ['position', 'normal', 'color', 'glow']);
 }

@@ -6,7 +6,7 @@
 - **Mazda MX-5 NA** (seryjna): mod do Assetto Corsa „Mazda Miata NA” v1.1, plik moda nie podaje autora. Użyty za zgodą, odchudzony konwerterem ze `scripts/assetto`.
 - **Honda NSX 1991**: Siim Annuk, Modek, Arch, [mod do Assetto Corsa](https://www.overtake.gg/downloads/honda-nsx.4768/). Użyty za zgodą, odchudzony konwerterem ze `scripts/assetto`.
 - **Lexus IS200 TTE**: Nugget, GabeIS300 i HRZNsilvercross, mod do Assetto Corsa „Lexus IS 200 TTE” v1.1. Użyty za zgodą, odchudzony konwerterem ze `scripts/assetto`.
-- **Auta w ruchu ulicznym i 24 auta do jeżdżenia** (grupa „Samochody z paczki 2real”): paczka 2real do Assetto Corsa. Użyte za zgodą autora, przerobione tym samym konwerterem. Z tej samej paczki jest Honda Civic 1967 Rudolfa: nadwozie z ruchu ulicznego, koła dorobione (`scripts/build-civic-67.mjs`).
+- **Auta w ruchu ulicznym i 24 auta do jeżdżenia** (grupa „Samochody z paczki 2real”): paczka 2real do Assetto Corsa. Użyte za zgodą autora, przerobione tym samym konwerterem. Z tej samej paczki jest Honda Civic 1967 Rudolfa: nadwozie z ruchu ulicznego, koła dorobione (`scripts/build-civic-67.mjs`). W ruchu jeżdżą też mocno odchudzone wersje 27 aut wymienionych niżej i wyżej (`scripts/build-traffic-cars.mjs`), na tych samych licencjach co oryginały.
 - **Auta z grupy „Klasyki i sportowe”**: pojedyncze mody do Assetto Corsa. Użyte za zgodą autorów, przerobione tym samym konwerterem:
   - Nissan Laurel C33: World Drift Tour, Dmitrii Alekseev
   - Subaru Impreza GG: Stereo, aphidgod

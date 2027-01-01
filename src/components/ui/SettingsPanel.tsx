@@ -16,6 +16,7 @@ import {
 import { formatHour, Season } from '../../utils/dayCycle';
 import { ACCELERATED_RATE, SEASONS, TimeMode, getEnvUiSnapshot, setEnvSettings, subscribeEnv } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
+import { arePedestriansOn, setPedestriansOn, subscribePedestrians } from '../../pedestrians/pedestrianSettings';
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import { setEconomyOn, useWallet } from '../../economy/wallet';
 import { setSurvivalOn, useSurvival } from '../../needs/survival';
@@ -38,13 +39,14 @@ import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { usePwaInstall } from '../../utils/mobileControls';
 import { useCarAudio } from './carAudio';
 import { SwitchRow } from './SwitchRow';
+import { CHANGELOG } from '../../data/changelog';
 import { isNormalMode, MODES, setGameMode, type GameMode } from '../../mode/gameMode';
 
 const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
 
-export type SettingsTab = 'world' | 'game' | 'graphics' | 'sound';
+export type SettingsTab = 'world' | 'game' | 'graphics' | 'sound' | 'changes';
 
-const TABS: Array<[SettingsTab, string]> = [['world', 'Świat'], ['game', 'Gra'], ['graphics', 'Grafika'], ['sound', 'Dźwięk']];
+const TABS: Array<[SettingsTab, string]> = [['world', 'Świat'], ['game', 'Gra'], ['graphics', 'Grafika'], ['sound', 'Dźwięk'], ['changes', 'Zmiany']];
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
   clear: Sun,
@@ -201,6 +203,7 @@ const GameTab: React.FC<{ alone: boolean }> = ({ alone }) => {
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
   const racers = useSyncExternalStore(subscribeRacers, areRacersOn);
+  const pedestrians = useSyncExternalStore(subscribePedestrians, arePedestriansOn);
   const police = useSyncExternalStore(subscribePolice, isPoliceOn);
   const policeLocked = useSyncExternalStore(subscribePolice, isPoliceLocked);
   const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
@@ -216,6 +219,7 @@ const GameTab: React.FC<{ alone: boolean }> = ({ alone }) => {
     <ModeField alone={alone} />
     <div className="settings-switches">
       <SwitchRow label="Ruch uliczny" hint={trafficLocked ? HOST : normal ? ALWAYS : 'Auta, tramwaje i pociągi'} on={traffic} disabled={trafficLocked || normal} onToggle={() => setTrafficOn(!traffic)} />
+      <SwitchRow label="Piesi" hint="Chodzą po chodnikach i przechodzą przez pasy" on={pedestrians} onToggle={() => setPedestriansOn(!pedestrians)} />
       <SwitchRow label="Szybcy kierowcy" hint={traffic ? 'Driftują po mieście i zaczepiają do wyścigu' : NEEDS_TRAFFIC} on={racers} disabled={!traffic} onToggle={() => setRacersOn(!racers)} />
       <SwitchRow label="Policja i fotoradary" hint={!traffic ? NEEDS_TRAFFIC : policeLocked ? HOST : normal ? ALWAYS : undefined} on={police} disabled={policeLocked || !traffic || normal} onToggle={() => setPoliceOn(!police)} />
       <SwitchRow label="Zużycie paliwa" hint={fuelLocked ? HOST : normal ? ALWAYS : undefined} on={fuel} disabled={fuelLocked || normal} onToggle={() => setFuelOn(!fuel)} />
@@ -298,6 +302,20 @@ const SoundTab: React.FC = () => {
   );
 };
 
+// Noon, so that no time zone moves the day
+const changeDate = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+
+const ChangesTab: React.FC = () => (
+  <>
+    {CHANGELOG.map(({ date, changes }) => (
+      <section key={date} className="settings-changes">
+        <h3><time dateTime={date}>{changeDate(date)}</time></h3>
+        <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
+      </section>
+    ))}
+  </>
+);
+
 interface SettingsPanelProps {
   tab: SettingsTab;
   onTab: (tab: SettingsTab) => void;
@@ -331,6 +349,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ tab, onTab, onClos
         {tab === 'game' && <GameTab alone={alone} />}
         {tab === 'graphics' && <GraphicsTab rayTracing={rayTracing} onToggleRayTracing={onToggleRayTracing} />}
         {tab === 'sound' && <SoundTab />}
+        {tab === 'changes' && <ChangesTab />}
       </div>
       <footer>
         {canInstall && <button type="button" onClick={promptInstall}><Download size={15} /> Zainstaluj grę</button>}

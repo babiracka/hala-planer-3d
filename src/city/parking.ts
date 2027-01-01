@@ -1,3 +1,4 @@
+import { shareOf } from '../traffic/popularity.ts';
 import { FLEET } from '../traffic/trafficFleet.ts';
 import { AREA, LINE, TILE_SIZE, type CityTile, type Ring } from './tileFormat.ts';
 
@@ -17,17 +18,17 @@ const FULL_LARGE = 0.35;
 const FULL_FLOOR = 0.4;
 const LARGE = 120;
 /** Ordinary cars whose models are light enough to stand there by the dozen */
-const MODELS: readonly number[] = [0, 1, 6, 8, 10, 12, 14, 26, 28, 29, 30, 32, 34];
+const MODELS: readonly number[] = [0, 1, 6, 8, 10, 12, 14, 26, 28, 29, 30, 32, 34, 60, 61, 62, 63, 66, 67, 68, 69, 70, 71, 72, 74, 76, 82];
 export const PARKED_COLORS = 10;
 const HALF = TILE_SIZE / 2;
 
 type Spot = [x: number, z: number, yaw: number];
 interface Segment { ax: number; az: number; bx: number; bz: number; half: number; lane: boolean }
 
-const SHARES = MODELS.reduce((s, m) => s + FLEET[m].share, 0);
+const SHARES = MODELS.reduce((s, m) => s + shareOf(FLEET[m].id), 0);
 function pick(r: number): number {
   let left = r * SHARES;
-  return MODELS.find((m) => (left -= FLEET[m].share) < 0) ?? MODELS[0];
+  return MODELS.find((m) => (left -= shareOf(FLEET[m].id)) < 0) ?? MODELS[0];
 }
 
 function hash(a: number, b: number, c: number): number {
