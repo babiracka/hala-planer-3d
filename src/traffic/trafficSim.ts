@@ -2,7 +2,7 @@ import type { SceneObject } from '../types';
 import { CATALOG } from '../types';
 import { isInWorld, isOnSite } from '../city/bounds';
 import { parkedLevel } from '../city/carLevel';
-import { cityHeightAt, hitsCityWall } from '../city/cityWorld';
+import { cityHeightAt, citySurfaceAt, hitsCityWall } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
@@ -16,8 +16,10 @@ import { disguisedCar, lookalike } from '../chameleon/disguise';
 import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
-import { FIRST_ROUTE, CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
+import { lanesNear } from '../police/lanes';
+import { givesWay, TRAM, zebraBefore, type Comer } from './rightOfWay';
 import { forSceneCarsInLane, forSceneCarsNear, insideScene, passScenes } from '../incidents/incidents';
+import { FIRST_ROUTE, CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
 
 /**
  * The traffic. Every car keeps to the timetable of its route (routes.ts): its place is a function of the clock,
@@ -26,7 +28,7 @@ import { forSceneCarsInLane, forSceneCarsNear, insideScene, passScenes } from '.
  * to a stop, and later drives on or disappears.
  *
  * Waiting at traffic lights is part of the timetable (signalPlan.ts), so nobody gets late there. Only a car that is
- * late already looks at the lights itself.
+ * late already looks at the lights itself. Where no light decides, the rules of the road do (rightOfWay.ts): see `giveWay`.
  *
  * Only the cars around the player exist, up to a limit. In a room the player nearest to a car decides about its
  * braking, and whoever hit it about where it slides; the others follow (`takeReports`, `applyReport`).
@@ -62,15 +64,22 @@ export interface TrafficCar {
   off: { x: number; z: number; yaw: number; k: number } | null;
   /** Metres to the left of its lane, past an accident */
   aside: number;
+  /** To the left of its lane while it goes round a player (m), and where it wants to be */
+  side: number;
+  sideWant: number;
+  /** A player has been in its way for so long (s) */
+  held: number;
   /** 1 = there; shrinks when it has to go in sight */
   scale: number;
   leaving: boolean;
   /** A tram, a train or the car of an accident runs through it: neither drawn nor solid meanwhile */
   ghost: boolean;
   waited: number;
-  /** Waits at a red light, or behind somebody who does */
+  /** Waits at a red light or for those who go first, or behind somebody who does */
   queued: boolean;
-  /** Has waited for other traffic long enough: drives through it until then */
+  /** Has stood for so long to let others go first (s) */
+  patience: number;
+  /** Has stood nose to nose with somebody for long enough: drives through the others until then */
   pushyUntil: number;
   /** When somebody else last told us about it (s) */
   toldAt: number;
@@ -134,7 +143,7 @@ function makeCar(ri: number, slot: number): TrafficCar {
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: colorOf(key),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
-    braking: false, hazard: false, hit: null, off: null, aside: 0, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, pushyUntil: 0, toldAt: -Infinity, dist: 0,
+    braking: false, hazard: false, hit: null, off: null, aside: 0, side: 0, sideWant: 0, held: 0, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, patience: 0, pushyUntil: 0, toldAt: -Infinity, dist: 0,
     at: { x: 0, z: 0, y: 0, v: 0, i: 0 },
   };
   keepTime(car);
@@ -164,6 +173,9 @@ const rear: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const heightAt = (r: Route, p: RoutePoint, near: boolean): number => (!near ? p.y : cityHeightAt(p.x, p.z, p.y));
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Metres to the side per metre driven: a slow car turns its wheels further */
+const sideSlope = (v: number): number => Math.max(0.16, Math.min(0.6, 2.4 / Math.max(1, v)));
+
 function placeInLane(c: TrafficCar, dt: number): void {
   const tau = tauOf(c);
   pointAt(c.route, tau, c.lane, c.at);
@@ -190,6 +202,14 @@ function placeInLane(c: TrafficCar, dt: number): void {
   const { left } = passScenes(c.x, c.z, c.yaw);
   c.aside += (left - c.aside) * (dt > 0 ? Math.min(1, dt * 2) : 1);
   if (Math.abs(c.aside) > 0.005) { c.x += (dz / l) * c.aside; c.z -= (dx / l) * c.aside; }
+  if (c.side !== 0 || c.sideWant !== 0) {
+    const step = v * dt * sideSlope(v);
+    const before = c.side;
+    c.side += Math.max(-step, Math.min(step, c.sideWant - c.side));
+    c.x += Math.cos(c.yaw) * c.side;
+    c.z -= Math.sin(c.yaw) * c.side;
+    if (v * dt > 1e-3) c.yaw += Math.atan((c.side - before) / (v * dt));
+  }
   const o = c.off;
   if (o) {
     c.x += o.x * o.k;
@@ -313,7 +333,7 @@ function scan(view: TrafficView): void {
 // Braking
 // ---------------------------------------------------------------------------
 
-export interface Obstacle { id?: string; x: number; z: number; y: number; cos: number; sin: number; hw: number; hl: number; vx: number; vz: number }
+export interface Obstacle { id?: string; /** On rails; on foot: who */ rails?: boolean; walker?: string; x: number; z: number; y: number; cos: number; sin: number; hw: number; hl: number; vx: number; vz: number }
 const obstacles: Obstacle[] = [];
 /** Everything but the traffic itself that is in the way, a tenth of a second old at most */
 export const inTheWay = (): readonly Obstacle[] => obstacles;
@@ -323,6 +343,18 @@ let players = 0;
 function obstacle(x: number, z: number, y: number, yaw: number, width: number, length: number, vx: number, vz: number): void {
   if (isOnSite(x, z)) return;
   obstacles.push({ x, z, y, cos: Math.cos(yaw), sin: Math.sin(yaw), hw: width / 2, hl: length / 2, vx, vz });
+}
+
+/** People on foot: where they were last seen moving, and when. Whoever only stands at a zebra does not hold up the street for ever */
+const onFoot = new Map<string, { x: number; z: number; since: number }>();
+const LINGER = 6;
+function walker(who: string, x: number, z: number, y: number): void {
+  const before = obstacles.length;
+  obstacle(x, z, y, 0, 0.7, 0.7, 0, 0);
+  if (obstacles.length === before) return;
+  obstacles[before].walker = who;
+  const w = onFoot.get(who);
+  if (!w || Math.hypot(w.x - x, w.z - z) > 0.4) onFoot.set(who, { x, z, since: now });
 }
 
 export interface OwnCar { id: string | null; active: boolean; x: number; z: number; rotY: number; vx: number; vz: number }
@@ -346,15 +378,15 @@ function collectObstacles(objects: SceneObject[], own: OwnCar, remote: Map<strin
   const hidden = disguisedCar();
   if (hidden) obstacle(hidden.x, hidden.z, hidden.y, hidden.yaw, hidden.width, hidden.length, hidden.vx, hidden.vz);
   const me = localPlayerPose;
-  if (me.valid && me.mode === 'walk') obstacle(me.x, me.z, playerLevel.y, 0, 0.7, 0.7, 0, 0);
+  if (me.valid && me.mode === 'walk') walker('', me.x, me.z, playerLevel.y);
   for (const p of remotePlayerPosesRef.current.values()) {
-    if (p.mode === 'walk' && performance.now() - p.lastUpdateMs < POSE_STALE_MS) obstacle(p.x, p.z, p.y + HALL_ELEVATION - 1.7, 0, 0.7, 0.7, 0, 0);
+    if (p.mode === 'walk' && performance.now() - p.lastUpdateMs < POSE_STALE_MS) walker(p.peerId, p.x, p.z, p.y + HALL_ELEVATION - 1.7);
   }
 }
 
 /** Trams and trains, for the cars behind them and at crossings */
 function collectTransit(): void {
-  transit.forEach((v) => { for (const b of v.bodies) if (b.here) obstacle(b.x, b.z, b.y, b.yaw, b.width, b.length, b.vx, b.vz); });
+  transit.forEach((v) => { for (const b of v.bodies) if (b.here && !isOnSite(b.x, b.z)) { obstacle(b.x, b.z, b.y, b.yaw, b.width, b.length, b.vx, b.vz); obstacles[obstacles.length - 1].rails = true; } });
 }
 
 /** Police cars on the street: the others keep their distance and stop behind them */
@@ -362,11 +394,12 @@ function collectPolice(): void {
   police.forEach((u) => { if (u.role !== 'patrol') obstacle(u.x, u.z, u.y, u.yaw, u.width, u.length, u.vx, u.vz); });
 }
 
-/** Fast drivers (racers/racerSim.ts) */
 /** Accidents, as far as they are in the lane; those at the roadside are driven past */
 function collectScenes(): void {
   forSceneCarsInLane((c) => obstacle(c.x, c.z, c.y, c.yaw, c.width, c.length, c.vx, c.vz));
 }
+
+/** Fast drivers (racers/racerSim.ts) */
 function collectRacers(): void {
   for (const r of racers) {
     if (!r.here) continue;
@@ -399,7 +432,12 @@ export function blocksTrack(x: number, z: number, y: number): boolean {
   return false;
 }
 
+const boxOf = (t: TrafficCar): Obstacle => ({ x: t.x, z: t.z, y: t.y, cos: Math.cos(t.yaw), sin: Math.sin(t.yaw), hw: t.width / 2, hl: t.length / 2, vx: t.vx, vz: t.vz });
+
 const COMFORT = 4.5;
+const GENTLE = 3;
+/** From the stop line to where there has to be room behind a junction (m) */
+const BOX = 32;
 const HARD = 7;
 const path: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
 const sameLevel = (a: number, b: number): boolean => !(Math.abs(a - b) > 2.2);
@@ -411,7 +449,272 @@ function walkerBeside(c: TrafficCar): boolean {
   const me = localPlayerPose;
   if (!me.valid || me.mode !== 'walk' || !sameLevel(playerLevel.y, c.y)) return false;
   const [dx, dz, cos, sin] = [me.x - c.x, me.z - c.z, Math.cos(c.yaw), Math.sin(c.yaw)];
-  return Math.abs(dx * cos - dz * sin) < c.width / 2 + DOOR_REACH && Math.abs(dx * sin + dz * cos) < c.length / 2 + DOOR_REACH;
+  const [across, along] = [Math.abs(dx * cos - dz * sin), dx * sin + dz * cos];
+  // In front of its bonnet they are only in the way: `look` and `roundPlayer` deal with that, also on the way round them
+  if (c.side !== 0 || (along > c.length / 2 && across < c.width / 2 + 0.3)) return false;
+  return across < c.width / 2 + DOOR_REACH && Math.abs(along) < c.length / 2 + DOOR_REACH;
+}
+
+// --- who goes first ---
+
+/** One who may cross our way: the places it comes by in the next seconds */
+interface Rival { traffic: TrafficCar | null; x: Float32Array; z: Float32Array; y: number; n: number; /** To its tail and nose, and half its width (m) */ long: number; v: number; comer: Comer; standing: boolean }
+const RIVAL_STEP = 0.4;
+const RIVAL_STEPS = 20;
+/** Two ways this close to each other meet (m) */
+const MEET = 2;
+/** What a way comes from is looked up this far before the place where it meets the other (m) */
+const APPROACH = 10;
+/** Pulling away (m/s^2) */
+const PULL_AWAY = 2;
+/** The ways of all cars, once per look round */
+const rivals = new Map<object, Rival>();
+/** A car stops this far before the place where the ways meet, and goes on once its nose is closer than that (m) */
+const KEEP_OFF = 2;
+const COMMITTED = 0.5;
+/** Our own way, step by step (m) */
+const OWN_STEP = 0.75;
+const ownX = new Float32Array(96);
+const ownZ = new Float32Array(96);
+const ownV = new Float32Array(96);
+
+/** Stop line between two places on a route, as driving time from the first; `shut` = only one that says stop. Infinity = none */
+function lightBetween(r: Route, tau: number, seconds: number, shut: boolean): number {
+  const stops = r.plan?.stops;
+  if (!stops) return Infinity;
+  const from = ((tau % r.period) + r.period) % r.period;
+  let [lo, hi] = [0, stops.length];
+  while (lo < hi) { const m = (lo + hi) >> 1; if (stops[m].tau < from) lo = m + 1; else hi = m; }
+  for (let k = 0; k < stops.length; k++) {
+    const s = stops[(lo + k) % stops.length];
+    const far = (s.tau - from + r.period) % r.period;
+    if (far > seconds) break;
+    if (!shut || lightAt(s.junction, s.group, now) !== GREEN) return far;
+  }
+  return Infinity;
+}
+
+function rivalOf(t: TrafficCar): Rival {
+  const known = rivals.get(t);
+  if (known) return known;
+  const [x, z] = [new Float32Array(RIVAL_STEPS), new Float32Array(RIVAL_STEPS)];
+  const onTime = t.route.plan !== null && t.lag === 0;
+  const v = t.at.v * t.rate;
+  const tau = tauOf(t);
+  // Late and at a red light: it gets no further than that
+  const red = onTime ? Infinity : lightBetween(t.route, tau + 0.3, RIVAL_STEP * RIVAL_STEPS * 1.2, true);
+  path.i = t.at.i;
+  let n = 0;
+  for (; n < RIVAL_STEPS; n++) {
+    const at = onTime ? tauIn(t, n * RIVAL_STEP, 1) : tau + n * RIVAL_STEP * Math.max(0.7, t.rate);
+    if (at - tau > red) break;
+    pointAt(t.route, at, t.lane, path);
+    x[n] = path.x;
+    z[n] = path.z;
+  }
+  const r: Rival = { traffic: t, x, z, y: t.y, n, long: t.length / 2, v, comer: { rank: 0, yaw: 0, turn: 0, lit: false }, standing: v < 1 && !(onTime && t.want >= t.plan - 0.02) };
+  rivals.set(t, r);
+  return r;
+}
+
+/** A player, a tram, the police: straight on, from the street they are on */
+function rivalOfObstacle(o: Obstacle): Rival {
+  const known = rivals.get(o);
+  if (known) return known;
+  const [x, z] = [new Float32Array(RIVAL_STEPS), new Float32Array(RIVAL_STEPS)];
+  // Not as far ahead as the traffic: nobody knows where they turn
+  const n = o.rails ? 13 : 9;
+  for (let k = 0; k < n; k++) { x[k] = o.x + o.vx * k * RIVAL_STEP; z[k] = o.z + o.vz * k * RIVAL_STEP; }
+  const v = Math.hypot(o.vx, o.vz);
+  const [ux, uz] = [o.vx / v, o.vz / v];
+  // No lane of the traffic under them: a side street
+  const lane = o.rails ? undefined : lanesNear(o.x, o.z, o.y === o.y ? o.y : 0, 3.5).find((l) => l.ux * ux + l.uz * uz > 0.8);
+  const rank = o.rails ? TRAM : lane ? routes[lane.route].rank[lane.i] : 0;
+  const r: Rival = { traffic: null, x, z, y: o.y, n, long: o.hl, v, comer: { rank, yaw: Math.atan2(ux, uz), turn: 0, lit: false }, standing: false };
+  rivals.set(o, r);
+  return r;
+}
+
+const wayPoint: RoutePoint = { x: 0, z: 0, y: 0, v: 0, i: 0 };
+/** The direction a car goes at a time on its route */
+function yawAt(c: TrafficCar, tau: number, hint: number): number {
+  wayPoint.i = hint;
+  pointAt(c.route, tau - 0.15, c.lane, wayPoint);
+  const [x, z] = [wayPoint.x, wayPoint.z];
+  pointAt(c.route, tau + 0.15, c.lane, wayPoint);
+  return Math.atan2(wayPoint.x - x, wayPoint.z - z);
+}
+/** How a car comes to the place it reaches after `seconds` of driving */
+function comes(c: TrafficCar, seconds: number, out: Comer): void {
+  const tau = tauOf(c);
+  const before = Math.max(0, seconds - APPROACH / Math.max(4, c.at.v));
+  wayPoint.i = c.at.i;
+  pointAt(c.route, tau + before, c.lane, wayPoint);
+  out.rank = c.route.rank[wayPoint.i];
+  out.yaw = yawAt(c, tau + before, wayPoint.i);
+  pointAt(c.route, tau + seconds, c.lane, wayPoint);
+  out.turn = wrap(yawAt(c, tau + seconds + 9 / Math.max(3, wayPoint.v), wayPoint.i) - out.yaw);
+  out.lit = lightBetween(c.route, tau + seconds - 9, 9, false) < Infinity;
+}
+
+const me: Comer = { rank: 0, yaw: 0, turn: 0, lit: false };
+/** Metres from the middle of the car to where it has to wait for somebody who goes first, Infinity = the way is free */
+function giveWay(c: TrafficCar, reach: number, v: number, others: Rival[]): number {
+  const tau = tauOf(c);
+  const n = Math.min(ownX.length, Math.ceil((reach + 8) / OWN_STEP));
+  let time = tau;
+  path.i = c.at.i;
+  path.v = c.at.v;
+  for (let k = 0; k < n; k++) {
+    if (k) time += OWN_STEP / Math.max(1.5, path.v);
+    pointAt(c.route, time, c.lane, path);
+    ownX[k] = path.x;
+    ownZ[k] = path.z;
+    ownV[k] = path.v;
+  }
+  const nose = c.length / 2;
+  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < n; k++) { x0 = Math.min(x0, ownX[k]); x1 = Math.max(x1, ownX[k]); z0 = Math.min(z0, ownZ[k]); z1 = Math.max(z1, ownZ[k]); }
+  let nearest = Infinity;
+  for (const t of others) {
+    // The first place where its way meets ours
+    let [at, when, across] = [-1, 0, 1];
+    let apart = true;
+    for (let j = 0; j + 1 < t.n && apart; j++) {
+      apart = Math.max(t.x[j], t.x[j + 1]) < x0 - MEET || Math.min(t.x[j], t.x[j + 1]) > x1 + MEET || Math.max(t.z[j], t.z[j + 1]) < z0 - MEET || Math.min(t.z[j], t.z[j + 1]) > z1 + MEET;
+    }
+    if (apart) continue;
+    for (let k = 0; k < n && at < 0; k++) for (let j = 0; j + 1 < t.n; j++) {
+      const [ax, az] = [t.x[j], t.z[j]];
+      const [dx, dz] = [t.x[j + 1] - ax, t.z[j + 1] - az];
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 0.01) continue;
+      const f = Math.max(0, Math.min(1, ((ownX[k] - ax) * dx + (ownZ[k] - az) * dz) / l2));
+      if (Math.hypot(ax + dx * f - ownX[k], az + dz * f - ownZ[k]) > MEET) continue;
+      const q = Math.min(n - 2, k);
+      const l = Math.hypot(ownX[q + 1] - ownX[q], ownZ[q + 1] - ownZ[q]) * Math.sqrt(l2) || 1;
+      const same = ((ownX[q + 1] - ownX[q]) * dx + (ownZ[q + 1] - ownZ[q]) * dz) / l;
+      // Past each other in a narrow street
+      if (same < -0.94) continue;
+      at = k;
+      when = (j + f) * RIVAL_STEP;
+      across = same;
+      break;
+    }
+    if (at < 0) continue;
+    const gap = at * OWN_STEP - nose;
+    // In it already, or too late to stop
+    if (gap < COMMITTED || gap >= nearest || v * v > 2 * HARD * (gap - COMMITTED)) continue;
+    // When we would be in it, and out of it
+    let [u, s, enter, leave] = [v, 0, 0, 0];
+    const out = at * OWN_STEP + nose + (across > 0.5 ? 6 : 3.5);
+    for (let k = 0; s < out && k < 60; k++) {
+      u = Math.max(1, Math.min(ownV[Math.min(n - 1, Math.floor(s / OWN_STEP))], u + PULL_AWAY * 0.25));
+      s += u * 0.25;
+      leave += 0.25;
+      if (s < gap) enter = leave;
+    }
+    const tail = t.long / Math.max(2, t.v);
+    if (when - tail > leave + 4 || when + tail < enter - 0.2) continue;
+    let seconds = 0;
+    for (let k = 0; k < at; k++) seconds += OWN_STEP / Math.max(1.5, ownV[k]);
+    comes(c, seconds, me);
+    if (t.traffic) comes(t.traffic, when * (t.traffic.lag === 0 ? 1 : Math.max(0.7, t.traffic.rate)), t.comer);
+    // On in the same direction: the other one comes up from behind, faster. Long waits make a little bolder
+    const joins = Math.abs(wrap(me.yaw + me.turn - t.comer.yaw - t.comer.turn)) < 0.6;
+    if (when - tail > leave + Math.max(0.7, (joins ? 3 : 1.4) - c.patience * 0.04)) continue;
+    const wait = givesWay(me, t.comer) ?? (t.traffic !== null && t.traffic.key < c.key);
+    // A player who takes the right of way is let go all the same
+    if (!wait && !(t.traffic === null && when < 2)) continue;
+    // It lets somebody go itself: if everybody waits for everybody, one of them starts
+    if (t.standing && (c.patience > 2.5 + hash(c.key, 6) * 4 || (t.traffic !== null && c.key < t.traffic.key))) continue;
+    nearest = gap;
+  }
+  return nearest;
+}
+
+// --- round the player ---
+
+const SIDE_ROOM = 0.6;
+/** At most this far to the left of the lane, and to the right of it (m) */
+const MOST_LEFT = 3.3;
+const MOST_RIGHT = 1;
+/** Aside by more than this a car leaves its lane: not at once, and not past somebody who only waits at the lights (m) */
+const IN_LANE = 1.1;
+
+/**
+ * Where the car goes to get past a player who stands or dawdles in its lane, or comes towards it: metres to the left
+ * of the lane, 0 = it keeps to it. Only with room on the street and nobody in the way there; else it brakes (`look`).
+ * Everything is measured along the lane as it runs here: nobody swerves in a bend.
+ */
+function roundPlayer(c: TrafficCar, v: number): number {
+  if (!players) { c.held = 0; return 0; }
+  const tau = tauOf(c);
+  const yaw = yawAt(c, tau, c.at.i);
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  const [x, z] = [c.x - cos * c.side, c.z + sin * c.side];
+  const half = c.width / 2;
+  const sight = 14 + c.at.v * 2.2;
+  let [near, far, left, right] = [Infinity, -Infinity, -Infinity, Infinity];
+  let dodge = false;
+  /** Half the width and length of a box as seen along our lane */
+  const seen = (o: Obstacle): [number, number] => {
+    const turn = Math.abs(o.sin * cos - o.cos * sin);
+    const straight = Math.abs(o.cos * cos + o.sin * sin);
+    return [straight * o.hw + turn * o.hl, straight * o.hl + turn * o.hw];
+  };
+  for (let i = 0; i < players; i++) {
+    const o = obstacles[i];
+    const [dx, dz] = [o.x - x, o.z - z];
+    if (Math.abs(dx) > sight + 6 || Math.abs(dz) > sight + 6 || !sameLevel(o.y, c.y)) continue;
+    const along = dx * sin + dz * cos;
+    const to = dx * cos - dz * sin;
+    const [wide, long] = seen(o);
+    if (along - long > sight || along + long < -c.length / 2 - 0.5 || Math.abs(to) > wide + half + SIDE_ROOM) continue;
+    const speed = o.vx * sin + o.vz * cos;
+    // It gets on well enough, or is only crossing
+    if (speed > Math.min(5, c.at.v * 0.5) || Math.abs(o.vx * cos - o.vz * sin) > 1.5) continue;
+    if (speed < -1) dodge = true;
+    near = Math.min(near, along - long);
+    far = Math.max(far, along + long);
+    left = Math.max(left, to + wide + half + SIDE_ROOM);
+    right = Math.min(right, to - wide - half - SIDE_ROOM);
+  }
+  if (near === Infinity) { c.held = 0; return 0; }
+  c.held += 0.1;
+  // Next to them already: on, not back into their side
+  const stay = c.side !== 0 && near < c.length / 2 + 1 ? c.side : 0;
+  const ahead = Math.max(6, far + 6) / Math.max(3, c.at.v);
+  if (Math.abs(wrap(yawAt(c, tau + ahead, c.at.i) - yaw)) > 0.35) return stay;
+  const lights = lightBetween(c.route, tau, ahead + 1, true) < Infinity;
+  const ground = citySurfaceAt(x, z);
+  const second = c.lane ? c.route.left[c.at.i] : 0;
+  const fits = (to: number): boolean => {
+    if (to > MOST_LEFT - second || to < -Math.max(MOST_RIGHT, second)) return false;
+    if (Math.abs(to) > IN_LANE && c.side === 0 && !dodge && (lights || c.held < 1.5)) return false;
+    // On the street with all its wheels
+    const edge = to + Math.sign(to) * half;
+    for (const s of [Math.max(0, near), Math.max(0, (near + far) / 2), Math.max(0, far)]) if (citySurfaceAt(x + sin * s + cos * edge, z + cos * s - sin * edge) !== ground) return false;
+    // Seconds until it is back in its lane
+    const time = (Math.max(0, far) + c.length + 6) / Math.max(3.5, v);
+    const free = (o: Obstacle): boolean => {
+      if (!sameLevel(o.y, c.y)) return true;
+      const [dx, dz] = [o.x - x, o.z - z];
+      const off = dx * cos - dz * sin;
+      const [wide, long] = seen(o);
+      if (Math.abs(off - to) > wide + half + 0.3) return true;
+      const along = dx * sin + dz * cos;
+      // Behind us in our own lane
+      if (along < 0 && Math.abs(off - c.side) < wide + half) return true;
+      const gains = (o.vx * sin + o.vz * cos) * time;
+      return Math.min(along, along + gains) - long > far + c.length + 4 || Math.max(along, along + gains) + long < -c.length / 2 - 1;
+    };
+    if (!obstacles.every(free)) return false;
+    for (const t of cars.values()) if (t !== c && Math.hypot(t.x - x, t.z - z) < 140 && !free(boxOf(t))) return false;
+    return true;
+  };
+  const sides = Math.abs(right) < Math.abs(left) ? [right, left] : [left, right];
+  return sides.find(fits) ?? stay;
 }
 
 /** How fast the car may go for what is ahead, as a part of the timetable's speed */
@@ -420,34 +723,54 @@ function look(c: TrafficCar): number {
   const reach = Math.min(110, 9 + c.at.v * 0.6 + (Math.max(v, c.at.v * 0.5) ** 2) / (2 * COMFORT));
   const near: Array<{ o: Obstacle; traffic: TrafficCar | null }> = [];
   for (const o of obstacles) if (Math.hypot(o.x - c.x, o.z - c.z) < reach + 4 && sameLevel(o.y, c.y)) near.push({ o, traffic: null });
-  if (v < 2 && walkerBeside(c)) { c.queued = false; c.waited = 0; return 0; }
+  if (v < 2 && walkerBeside(c)) { c.queued = false; c.waited = 0; c.patience = 0; return 0; }
   const pushy = c.pushyUntil > now;
   let allowed = Infinity;
   let atRed = false;
-  const crossing: TrafficCar[] = [];
+  const crossing: Rival[] = [];
   cars.forEach((t) => {
-    if (t === c || t.leaving || Math.hypot(t.x - c.x, t.z - c.z) > reach + 4 || !sameLevel(t.y, c.y)) return;
-    if (pushy && !t.hit) return;
-    near.push({ o: { x: t.x, z: t.z, y: t.y, cos: Math.cos(t.yaw), sin: Math.sin(t.yaw), hw: t.width / 2, hl: t.length / 2, vx: t.vx, vz: t.vz }, traffic: t });
-    if (!t.hit && Math.cos(t.yaw - c.yaw) < 0.85 && t.key < c.key) crossing.push(t);
+    if (t === c || t.leaving || !sameLevel(t.y, c.y)) return;
+    const away = Math.hypot(t.x - c.x, t.z - c.z);
+    if (away > reach + 90 || (pushy && !t.hit)) return;
+    if (!t.hit && !(t.route === c.route && Math.cos(t.yaw - c.yaw) > 0.85)) crossing.push(rivalOf(t));
+    if (away > reach + 4) return;
+    near.push({ o: boxOf(t), traffic: t });
   });
+  let foot = Infinity;
+  const [ux0, uz0] = [Math.sin(c.yaw), Math.cos(c.yaw)];
+  for (const o of obstacles) {
+    if (!sameLevel(o.y, c.y)) continue;
+    const away = Math.hypot(o.x - c.x, o.z - c.z);
+    if (o.walker !== undefined) {
+      if (away > reach + 8 || now - (onFoot.get(o.walker)?.since ?? now) > LINGER) continue;
+      const g = zebraBefore(c.x, c.z, ux0, uz0, o.x, o.z) - c.length / 2;
+      // Not once it is on the zebra, or too late to stop
+      if (g > -1 && v * v < 2 * HARD * (g + 1)) foot = Math.min(foot, Math.max(0, g));
+    } else if (away < reach + 60 && Math.hypot(o.vx, o.vz) > 1.5) crossing.push(rivalOfObstacle(o));
+  }
+  const free = crossing.length ? giveWay(c, reach, v, crossing) : Infinity;
   const tau = tauOf(c);
   // On time it goes by its timetable. Late, it has to look: the next light that says stop, as driving time from here
   let red = Infinity;
   if (c.route.plan && c.lag !== 0) for (const s of c.route.plan.stops) {
     let far = (((s.tau - tau) % c.route.period) + c.route.period) % c.route.period;
-    if (far > c.route.period - 0.25) far = 0;
+    // Stands with its nose just over the line: waits all the same
+    if (far > c.route.period - Math.max(0.25, v < 2 ? 2 / Math.max(2, c.at.v) : 0)) far = 0;
     if (far > 14 || far > red) continue;
     const light = lightAt(s.junction, s.group, now);
     if (light !== GREEN && (light < GREEN || v * v < 2 * COMFORT * far * c.at.v) && v * v < 2 * HARD * (far * c.at.v + 1.5)) red = far;
   }
-  if (!near.length && red === Infinity) { c.queued = false; c.waited = 0; return Infinity; }
+  if (!near.length && red === Infinity && free === Infinity && foot === Infinity) { c.queued = false; c.waited = 0; c.patience = 0; return Infinity; }
   path.i = c.at.i;
-  let [px, pz] = [c.x, c.z];
+  let [px, pz] = [c.x - Math.cos(c.yaw) * c.side, c.z + Math.sin(c.yaw) * c.side];
+  const slope = sideSlope(Math.max(v, 2));
   let way = 0;
   let forTraffic: TrafficCar | null = null;
+  /** To the first one that stands in our lane (m) */
+  let jam = Infinity;
   const limit = (gap: number, along: number, traffic: TrafficCar | null): void => {
-    const g = gap - (traffic?.queued ? 0.5 : 2.2);
+    // Who comes towards us uses up a part of the gap as well
+    const g = (gap - (traffic?.queued ? 0.5 : 2.2)) * (!traffic && along < -1 ? Math.max(v, 1) / (Math.max(v, 1) - along) : 1);
     const a = g <= 0 ? Math.max(0, along - 1) : Math.sqrt(Math.max(0, along) ** 2 + 2 * COMFORT * g);
     if (a < allowed) { allowed = a; forTraffic = traffic; }
   };
@@ -463,48 +786,58 @@ function look(c: TrafficCar): number {
     way += step;
     px = path.x;
     pz = path.z;
+    // As it will really go, past the player
+    const aim = c.sideWant - c.side;
+    const to = c.side + Math.sign(aim) * Math.min(Math.abs(aim), way * slope);
+    const [cx, cz] = [px + uz * to, pz - ux * to];
     for (const { o, traffic } of near) {
-      const [dx, dz] = [px - o.x, pz - o.z];
+      const [dx, dz] = [cx - o.x, cz - o.z];
       const lx = Math.abs(dx * o.cos - dz * o.sin);
       const lz = Math.abs(dx * o.sin + dz * o.cos);
-      const side = c.width / 2 + 0.3;
+      // On its way round a player `roundPlayer` has left room enough, and the street may bend a little
+      const side = c.width / 2 + (c.sideWant !== 0 && !traffic ? 0.1 : 0.3);
       if (lx > o.hw + side || lz > o.hl + side) continue;
       // Beside us or behind already
       if (way < c.length / 2 && (o.x - c.x) * ux + (o.z - c.z) * uz < 0.5) continue;
       limit(way - c.length / 2 - side, o.vx * ux + o.vz * uz, traffic);
+      if (traffic && Math.hypot(o.vx, o.vz) < 1) jam = Math.min(jam, way);
     }
     // The light also counts for those behind somebody who still gets past it
-    if (allowed < Infinity && red === Infinity) break;
+    // The car in front may be on its way round a player, who stands behind it: then look further than the first
+    if (allowed < Infinity && red === Infinity && near[0]?.traffic !== null) break;
     if (time - tau >= red) {
       const g = way - (time - tau - red) * path.v - 0.3;
-      const a = g <= 0 ? 0 : Math.sqrt(2 * COMFORT * g);
+      // Early and gently: who still speeds up towards it can no longer stop when it turns red. The last bit counts as there
+      const a = g <= 0.4 ? 0 : Math.sqrt(2 * GENTLE * g);
       if (a < allowed) { allowed = a; atRed = true; forTraffic = null; }
       break;
     }
   }
-  // Cars from other streets, by where both will be in a moment: the lower number goes first
-  for (const t of crossing) {
-    for (let k = 1; k <= 7; k++) {
-      const ahead = k * 0.45;
-      path.i = c.at.i;
-      pointAt(c.route, c.route.plan && c.lag === 0 ? tauIn(c, ahead, 1) : tau + ahead, c.lane, path);
-      const [ax, az] = [path.x, path.z];
-      path.i = t.at.i;
-      pointAt(t.route, tauIn(t, ahead, 0.3), t.lane, path);
-      const [dx, dz] = [path.x - ax, path.z - az];
-      const [sin, cos] = [Math.sin(c.yaw), Math.cos(c.yaw)];
-      const across = Math.abs(Math.sin(t.yaw - c.yaw));
-      if (Math.abs(dx * cos - dz * sin) > 1.2 + across * 2.3 + (1 - across) * 0.9 || Math.abs(dx * sin + dz * cos) > 2.6 + (1 - across) * 2.3) continue;
-      limit(Math.hypot(ax - c.x, az - c.z) - 5.5, 0, t);
-      break;
+  // Nobody drives into a junction they cannot leave: with somebody standing behind it they wait at the line, green or not
+  if (jam < Infinity && c.route.plan) {
+    const line = lightBetween(c.route, tau, 6, false) * c.at.v;
+    if (line < jam && jam - line < BOX && v * v < 2 * HARD * (line + 0.5)) {
+      const a = line < 0.4 ? 0 : Math.sqrt(2 * COMFORT * line);
+      if (a < allowed) { allowed = a; atRed = true; forTraffic = null; }
     }
   }
+  // Who goes first: a stop before the place where the ways meet, or before the zebra
+  const letBy = Math.min(free - KEEP_OFF, foot);
+  let waiting = false;
+  if (letBy < Infinity) {
+    const a = Math.sqrt(2 * COMFORT * Math.max(0, letBy));
+    if (a < allowed) { allowed = a < 0.7 ? 0 : a; waiting = true; forTraffic = null; }
+  }
+  c.patience = waiting && v < 1 ? c.patience + 0.1 : v > 3 ? 0 : c.patience;
   // Read through a function: it was set in one
   const behind = ((): TrafficCar | null => forTraffic)();
-  c.queued = v < 1.5 && ((atRed && allowed < 1.5) || (c.route.plan !== null && c.lag === 0 && c.plan < 0.05) || (allowed < 1 && behind !== null && behind.queued));
-  c.waited = behind && !c.queued && allowed < 0.6 && v < 1 ? c.waited + 0.1 : 0;
-  // Everybody waits for everybody: somebody has to go
-  if (c.waited > 5 + hash(c.key, 6) * 3) { c.waited = 0; c.pushyUntil = now + 3; }
+  c.queued = v < 1.5 && (((atRed || waiting) && allowed < 1.5) || (c.route.plan !== null && c.lag === 0 && c.plan < 0.05) || (allowed < 1 && behind !== null && behind.queued));
+  // Whoever stands in front of us in our lane drives on by itself. Nose to nose nobody would: one of them has to go
+  const ahead = behind !== null && behind.route === c.route ? behind.at.i - c.at.i : 0;
+  const stuck = behind !== null && behind.at.v * behind.rate < 0.5 && !(ahead > 0 && ahead < 20)
+    && !(Math.cos(behind.yaw - c.yaw) > 0.8 && (behind.x - c.x) * ux0 + (behind.z - c.z) * uz0 > (c.length + behind.length) * 0.35);
+  c.waited = stuck && !c.queued && allowed < 0.6 && v < 1 ? c.waited + 0.1 : 0;
+  if (c.waited > 2 + hash(c.key, 6) * 2) { c.waited = 0; c.pushyUntil = now + 4; }
   return allowed;
 }
 
@@ -522,8 +855,10 @@ function drive(c: TrafficCar, dt: number, following: boolean): void {
     placeInLane(c, dt);
     return;
   }
+  // Only as far as the speed limit lets them
+  const most = Math.max(due, c.route.limit[c.at.i] / 3.6 / v);
   const usual = c.lag > 0.05 ? Math.min(c.lag > 5 ? 1.18 : 1.12, due + Math.sqrt((5 * c.lag) / v)) : c.lag < -0.05 ? due * 0.9 : due;
-  const want = Math.min(usual, c.want);
+  const want = Math.min(usual, most, c.want);
   c.braking = c.rate > want + 0.04 || (c.rate < 0.05 && want < 0.05);
   if (!following) {
     if (want < c.rate) c.rate = Math.max(want, c.rate - (dt * (c.want < 0.3 ? 9 : 6)) / v);
@@ -619,7 +954,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectScenes(); collectRacers(); collectWalkers(); }
+  if (looking) { nextLook = now + 0.1; rivals.clear(); collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectScenes(); collectRacers(); collectWalkers(); }
   cars.forEach((c) => {
     keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
@@ -637,6 +972,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
     const told = now - c.toldAt < 1.2;
     // Its place in the lane waits meanwhile where it was hit
     if (c.hit) { c.lag += dt * c.plan; slide(c, c.hit, dt); return; }
+    if (looking) c.sideWant = roundPlayer(c, c.at.v * c.rate);
     if (looking && !told) c.want = Math.min(1.18, Math.min(look(c), passScenes(c.x, c.z, c.yaw).top) / Math.max(2, c.at.v));
     drive(c, dt, told);
     if (c.lag > MAX_LAG) c.leaving = true;
