@@ -4,6 +4,7 @@ export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[]
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
   ] },
   { date: '2027-01-01', changes: [
+    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
     'Mgła przestrzenna: kłęby, smugi słońca, poświata latarni',
     'Sześć tras terenowych na czas',
     'Lista zmian w ustawieniach',
