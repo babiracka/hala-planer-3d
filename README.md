@@ -24,7 +24,7 @@
   - Mazda RX-7 FC Infini III: Jimbo, SwitchPro
 - **Datsun 240K GT 1972**: na bazie [„(FREE) 1972 Datsun 240k GT”](https://sketchfab.com/3d-models/free-1972-datsun-240k-gt-b2303a552b444e5b8637fdf5169b41cb), autor Karol Miklas, licencja CC-BY-SA-4.0. Odchudzony konwerterem ze `scripts/assetto`, przerobiony model jest na tej samej licencji.
 - **Toyota RAV4 Prime**: na bazie [„2021 Toyota RAV4 Prime Hybrid E-Four”](https://sketchfab.com/3d-models/2021-toyota-rav4-prime-hybrid-e-four-411da54827634c5abd462ab4e9e0eb34), autor Ddiaz Design, licencja CC-BY-NC-SA-4.0 (tylko użytek niekomercyjny). Odchudzona tym samym konwerterem, przerobiony model jest na tej samej licencji.
-- **Pozostałe auta z tej grupy**: pojedyncze mody do Assetto Corsa, przerobione tym samym konwerterem. Autorzy według plików modów:
+- **Pozostałe auta z tej grupy**: pojedyncze mody do Assetto Corsa. Użyte za zgodą autorów, przerobione tym samym konwerterem. Autorzy według plików modów:
   - Porsche 911 GT3 RS (991), Shelby GT350R: Hell.Hound.Racing.Clan (HHRC), autorzy pozwalają na dalsze udostępnianie za darmo
   - Peugeot 206 GTI: Redlex
   - BMW M140i: TGN Modding
