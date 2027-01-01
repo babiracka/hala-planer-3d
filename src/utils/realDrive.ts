@@ -1,7 +1,7 @@
 import type { CatalogItem, ObjectKind } from '../types';
 import { downforceGrip } from './bodyKit';
 import {
-  applyFlatTires, applyRoughGround, applySurfaceBodyShake, CAR_DRIFT_SPECS, clamp, DRAFT_DOWNFORCE, DRAFT_DRAG, drivenAxleAccel,
+  applyFlatTires, applyRoughGround, applySoftGround, applySurfaceBodyShake, CAR_DRIFT_SPECS, clamp, DRAFT_DOWNFORCE, DRAFT_DRAG, drivenAxleAccel,
   EASE_DECEL, isPositionInsideHall, MAX_STEP_DIST, moveAndCollide, REVERSE_ACCEL, scoreDrift, settleTelemetry, SIDE_DRAG, smoothstep,
   updateSurfaceContact, type CarDriftSpec, type DriftCarState, type DriftInput, type DriveHooks,
 } from './driftPhysics';
@@ -168,6 +168,9 @@ function steerCar(ds: DriftCarState, st: RealState, input: DriftInput, spec: Car
   ds.steer += clamp((target - ds.steer) * (1 - Math.exp(-22 * dt)), -rate, rate);
 }
 
+/** Pulling away on loose ground the wheels may spin this much more: that is how a car digs itself in */
+const LOOSE_START_SLIP = 1.5;
+
 export function stepRealDriving(ds: DriftCarState, input: DriftInput, carSpec: CatalogItem, spec: CarDriftSpec, dt: number, hooks: DriveHooks): void {
   const car = REAL_CARS[carSpec.kind];
   const stock = CAR_DRIFT_SPECS[carSpec.kind];
@@ -182,6 +185,7 @@ export function stepRealDriving(ds: DriftCarState, input: DriftInput, carSpec: C
   const speed0 = Math.hypot(ds.vx, ds.vz);
   const sc = updateSurfaceContact(ds, carSpec, spec);
   if (spec.roughLoss) applyRoughGround(sc, spec.roughLoss);
+  applySoftGround(sc, ds, carSpec, spec, dt);
   applyFlatTires(sc, ds.flatTires, speed0);
   const downShare = 1 - DRAFT_DOWNFORCE * ds.draft;
   for (let i = 0; i < 4; i++) {
@@ -331,7 +335,8 @@ export function stepRealDriving(ds: DriftCarState, input: DriftInput, carSpec: C
         const kick = input.clutchKick ? 1.5 : 1;
         pull = wanted * limiter * kick * st.tc;
         const angle = Math.abs(Math.atan2(vy + omega * rear.x, Math.max(vx, 2)));
-        const allowed = input.clutchKick || input.handbrake ? 5 : TC_SLIP + (TC_SLIP_SLIDE - TC_SLIP) * smoothstep(0.12, 0.3, angle);
+        const allowed = input.clutchKick || input.handbrake ? 5
+          : TC_SLIP + (TC_SLIP_SLIDE - TC_SLIP) * smoothstep(0.12, 0.3, angle) + LOOSE_START_SLIP * sc.loose * (1 - smoothstep(1, 5, Math.abs(vx)));
         const slip = (wheelV - vx) / Math.max(Math.abs(vx), 3);
         // A steering wheel comes with real pedals: no help there either
         st.tc = input.steerDirect != null ? 1 : clamp(st.tc + (allowed - slip) * 25 * h, 0.05, 1);

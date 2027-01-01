@@ -194,9 +194,13 @@ export class Room {
       const old = known.ws;
       known.ws = ws;
       known.sent = known.acked = 0;
+      // May have changed clothes during the break
+      const dressed = known.info.look !== req.look;
+      known.info.look = req.look;
       old?.terminate();
       this.sendTo(known, { type: 'welcome', peerId: known.info.peerId, resumed: true, got: known.got, ...this.hallInfo(existed) });
       this.sendRoom(known, true);
+      if (dressed) this.broadcastRoster(known);
       return true;
     }
     if (req.resume && !req.seed) {
@@ -219,6 +223,7 @@ export class Room {
     const info: MultiplayerPlayer = {
       peerId: free ? req.resume! : randomUUID(),
       nickname: req.nickname,
+      look: req.look,
       carId: null,
       isHost: false,
       slot: this.freeSlot(),
@@ -333,6 +338,11 @@ export class Room {
       case 'leave':
         this.remove(p, true);
         ws.close(1000);
+        break;
+      case 'look':
+        if (typeof msg.look !== 'string' || msg.look.length > 64 || msg.look === p.info.look) break;
+        p.info.look = msg.look;
+        this.broadcastRoster();
         break;
       case 'claim_car':
         this.claimCar(p, msg);

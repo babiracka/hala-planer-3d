@@ -1,4 +1,5 @@
 import { getGroundY } from './geometry';
+import { sinkAt } from './softGround';
 import { isOverDeck, trailerSurfaceY } from './trailer';
 
 /**
@@ -47,6 +48,8 @@ export interface SuspensionState {
   airDroop: number;
   /** Tied to a trailer: hills do not lift it */
   tied: boolean;
+  /** How far every wheel has sunk into mud, ruts or water (m): FL, FR, RL, RR */
+  sink: number[];
   flightX: number;
   flightZ: number;
   flightRoadY: number;
@@ -111,6 +114,7 @@ export function createSuspensionState(): SuspensionState {
     airGap: 0,
     airDroop: WHEEL_DROOP,
     tied: false,
+    sink: [0, 0, 0, 0],
     flightX: NaN,
     flightZ: NaN,
     flightRoadY: 0,
@@ -231,6 +235,22 @@ export interface CarRoadPose {
   roll: number;
 }
 
+/** Wheels go down and come up this fast (m/s): slower than they would fall, or they would count as being in the air */
+const SINK_RATE = 0.45;
+export const NO_SINK: ArrayLike<number> = [0, 0, 0, 0];
+const resting = [0, 0, 0, 0];
+
+/** Where the soft ground under each wheel lets it down to */
+function wheelSinks(x: number, z: number, rotY: number, carLength: number, carWidth: number, out: number[]): void {
+  const [s, c] = [Math.sin(rotY), Math.cos(rotY)];
+  const deck = isOverDeck(x, z, rotY);
+  for (let i = 0; i < 4; i++) {
+    const side = (i & 1 ? -0.4 : 0.4) * carWidth;
+    const along = (i < 2 ? 0.31 : -0.31) * carLength;
+    out[i] = deck ? 0 : sinkAt(x + side * c + along * s, z - side * s + along * c);
+  }
+}
+
 function roadOrDeckY(x: number, z: number, nearY?: number): number {
   return Math.max(getGroundY(x, z, nearY), trailerSurfaceY(x, z));
 }
@@ -247,7 +267,7 @@ export function carTrack(carWidth: number): number {
  * Static pose of a car resting on the road, from the ground height under its 4 wheels.
  * The single source of truth for driven, parked and released cars, so a car never
  * jumps when it changes hands. Writes into `out` (no allocation). `nearY`: height it had a moment ago, which
- * tells a bridge from the street below it.
+ * tells a bridge from the street below it. `sink`: how far the wheels are in soft ground, default: as deep as they go.
  */
 export function computeCarRoadPose(
   x: number,
@@ -256,7 +276,8 @@ export function computeCarRoadPose(
   carLength: number,
   carWidth: number,
   out: CarRoadPose,
-  nearY?: number
+  nearY?: number,
+  sink?: ArrayLike<number>
 ): CarRoadPose {
   const fx = Math.sin(rotY);
   const fz = Math.cos(rotY);
@@ -269,10 +290,12 @@ export function computeCarRoadPose(
 
   // On Bogdan's trailer the wheels roll on its ramps and deck
   const surfaceY = isOverDeck(x, z, rotY) ? roadOrDeckY : getGroundY;
-  const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY);
-  const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY);
-  const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY);
-  const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY);
+  if (!sink) wheelSinks(x, z, rotY, carLength, carWidth, resting);
+  const down = sink ?? resting;
+  const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY) - down[0];
+  const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY) - down[1];
+  const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY) - down[2];
+  const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY) - down[3];
 
   out.y = (yFL + yFR + yRL + yRR) * 0.25;
   // Positive pitch = nose down (front lower than rear)
@@ -298,7 +321,12 @@ function sampleRoad(
   carWidth: number,
   dt: number
 ): void {
-  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? s.roadY + s.airHeight : undefined);
+  wheelSinks(x, z, rotY, carLength, carWidth, resting);
+  // The ground itself, above the sunken wheels: a road height fed back would creep down with them
+  const ground = s.roadY + (s.sink[0] + s.sink[1] + s.sink[2] + s.sink[3]) * 0.25;
+  const step = s.roadReady ? SINK_RATE * dt : Infinity;
+  for (let i = 0; i < 4; i++) s.sink[i] += clamp((s.airborne ? 0 : resting[i]) - s.sink[i], -step, step);
+  const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? ground + s.airHeight : undefined, s.sink);
   const roadY = pose.y;
   const roadPitch = pose.pitch;
   const roadRoll = pose.roll;

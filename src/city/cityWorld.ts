@@ -13,7 +13,7 @@ import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { signs } from './signs';
 import { TILE_SIZE } from './tileFormat';
-import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
+import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_DIRT, R_FORD, R_GRASS, R_KERB, R_MUD, R_STREAM, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 import { underpassAt } from './underpass';
 
 /**
@@ -245,7 +245,24 @@ export function citySurfaceAt(x: number, z: number): number {
   if (jumpAt(x, z, levelAt(x, z))) return R_ASPHALT;
   const r = rasterAt(x, z);
   if (r & R_DECK || cellarAt(x, z, levelAt(x, z)) < 0) { cityHeightAt(x, z); if (onDeck >= 0) return onDeck; }
-  return (r & R_SURFACE) === R_WATER ? R_GRASS : r & R_SURFACE;
+  const s = r & R_SURFACE;
+  return s === R_WATER || s === R_STREAM ? R_FORD : s;
+}
+
+const STREAM_DEPTH = 0.14;
+const DEEP = 0.6;
+/** How deep the wheels stand in the water under a point that `citySurfaceAt` calls water (m) */
+export function cityWaterDepth(x: number, z: number): number {
+  const s = rasterAt(x, z) & R_SURFACE;
+  if (s === R_WATER) return DEEP;
+  if (s !== R_FORD) return STREAM_DEPTH;
+  // Deeper away from the bank
+  let depth = 0.1;
+  for (let i = 0; i < 4; i++) {
+    const n = rasterAt(x + (i < 2 ? i * 6 - 3 : 0), z + (i < 2 ? 0 : i * 6 - 15)) & R_SURFACE;
+    if (n === R_WATER || n === R_FORD) depth += 0.08;
+  }
+  return depth;
 }
 
 /** Height of the ground where grass grows, NaN elsewhere: on streets, water and bridges, under them and in buildings */
@@ -257,7 +274,8 @@ export function cityGrassAt(x: number, z: number): number {
   const t = tiles.get(tileKey(ix, iz));
   if (!t) return NaN;
   const r = rasterAt(x, z);
-  if ((r & ~(R_KERB | R_BUMP)) !== R_GRASS || isOnPolicePlot(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
+  const s = r & ~(R_KERB | R_BUMP);
+  if ((s !== R_GRASS && s !== R_DIRT && s !== R_MUD) || isOnPolicePlot(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const h = groundOf(t, lx, lz);
@@ -276,9 +294,11 @@ export function isDitch(x: number, z: number): boolean {
   return t !== undefined && ditchAt(t.ditches, t.ditchStart, t.ditchItems, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE) > IN_DITCH;
 }
 
-export function isCityWater(x: number, z: number): boolean {
+/** `deep`: only where a car would drown, not the shallows. Streams never count */
+export function isCityWater(x: number, z: number, deep = false): boolean {
   const r = rasterAt(x, z);
-  if ((r & R_SURFACE) !== R_WATER || !Number.isNaN(mountainHeight(x, z))) return false;
+  const s = r & R_SURFACE;
+  if ((s !== R_WATER && (deep || s !== R_FORD)) || !Number.isNaN(mountainHeight(x, z))) return false;
   cityHeightAt(x, z);
   return onDeck < 0;
 }

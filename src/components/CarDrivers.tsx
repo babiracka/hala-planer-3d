@@ -1,17 +1,18 @@
-import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
 import { passengerSeatCount } from '../utils/carSeats';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
+import { useMyFigure } from '../character/myLook';
 import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import { POSE_STALE_MS, remotePlayerPosesRef } from '../utils/playerPresence';
 import { isAiRiding, subscribeExam } from '../licence/exam';
 import { isArrested, isDriverOut } from '../police/arrest';
 import { getSprungBody } from '../utils/sprungBody';
 import { getWheelRig } from '../utils/wheelRig';
-import { PlayerAvatar, type AvatarRig } from './objects/PlayerAvatar';
-import { bakeFigure, isFigureBaked, SeatedDriver, TEMPLATE_COLOR } from './objects/seatedDriver';
+import { SeatedDriver } from './objects/seatedDriver';
+import { WhenBaked } from './objects/WhenBaked';
 
 /** Further than this a figure is a few pixels behind tinted glass (m) */
 const MAX_DISTANCE = 70;
@@ -25,6 +26,7 @@ interface Seat {
   carId: string;
   kind: ObjectKind;
   color: string;
+  look: string;
   /** 0 = at the wheel, 1 = next to the driver, 2+ = the rear bench */
   seat: number;
   /** null = the local player */
@@ -49,61 +51,50 @@ interface CarDriversProps {
 export const CarDrivers: React.FC<CarDriversProps> = ({
   objects, drivingCarId, firstPerson, players, localPeerId, carGroupRefs,
 }) => {
-  const template = useRef<AvatarRig>(null);
-  const [baked, setBaked] = useState(isFigureBaked);
-  useLayoutEffect(() => {
-    if (baked || !template.current) return;
-    bakeFigure(template.current);
-    setBaked(true);
-  }, [baked]);
-
+  const me = useMyFigure(players, localPeerId);
   const aiRiding = useSyncExternalStore(subscribeExam, isAiRiding);
   const seats = useMemo(() => {
     const colors = assignPlayerColors(players);
     const out: Seat[] = [];
-    const add = (carId: string, peerId: string | null, color: string, seat = 0) => {
+    const add = (carId: string, peerId: string | null, color: string, look = '', seat = 0) => {
       const kind = objects.find((o) => o.id === carId)?.kind;
       if (!kind || seat > passengerSeatCount(kind)) return;
-      if (!out.some((s) => s.carId === carId && s.seat === seat)) out.push({ carId, kind, color, seat, peerId });
+      if (!out.some((s) => s.carId === carId && s.seat === seat)) out.push({ carId, kind, color, look, seat, peerId });
     };
-    if (drivingCarId) add(drivingCarId, null, (localPeerId && colors[localPeerId]) || PLAYER_PALETTE[0]);
+    if (drivingCarId) add(drivingCarId, null, me.color, me.look);
     for (const p of players) {
       const local = p.peerId === localPeerId;
-      if (p.carId && !local) add(p.carId, p.peerId, colors[p.peerId]);
-      else if (p.ride && !(local && drivingCarId)) add(p.ride.carId, local ? null : p.peerId, colors[p.peerId], p.ride.seat);
+      if (p.carId && !local) add(p.carId, p.peerId, colors[p.peerId], p.look);
+      else if (p.ride && !(local && drivingCarId)) add(p.ride.carId, local ? null : p.peerId, local ? me.color : colors[p.peerId], local ? me.look : p.look, p.ride.seat);
     }
     // After the players: a friend's place is theirs
-    if (aiRiding && drivingCarId) add(drivingCarId, BOT, AI_COLOR, 1);
+    if (aiRiding && drivingCarId) add(drivingCarId, BOT, AI_COLOR, '', 1);
     if (DRIVER_BOTS) {
       objects.filter((o) => CATALOG[o.kind].category === 'car')
         .forEach((o, i) => {
           const seats = DRIVER_BOTS === '2' ? passengerSeatCount(o.kind) : 0;
-          for (let s = 0; s <= seats; s++) add(o.id, BOT, PLAYER_PALETTE[(i + s) % PLAYER_PALETTE.length], s);
+          for (let s = 0; s <= seats; s++) add(o.id, BOT, PLAYER_PALETTE[(i + s) % PLAYER_PALETTE.length], '', s);
         });
     }
     return out;
-  }, [objects, drivingCarId, players, localPeerId, aiRiding]);
+  }, [objects, drivingCarId, players, localPeerId, aiRiding, me]);
 
-  if (!baked) return <PlayerAvatar ref={template} color={TEMPLATE_COLOR} hidden />;
   return (
     <>
       {/* Mounted on entering a car, i.e. after whatever moves it: this frame's pose, not the last one's */}
       {seats.map((s) => (
-        <CarDriver
-          key={`${s.carId}|${s.seat}|${s.kind}|${s.peerId}|${s.color}`}
-          {...s}
-          firstPerson={firstPerson}
-          carGroupRefs={carGroupRefs}
-        />
+        <WhenBaked key={`${s.carId}|${s.seat}|${s.kind}|${s.peerId}|${s.color}|${s.look}`} color={s.color} look={s.look}>
+          <CarDriver {...s} firstPerson={firstPerson} carGroupRefs={carGroupRefs} />
+        </WhenBaked>
       ))}
     </>
   );
 };
 
 const CarDriver: React.FC<Seat & Pick<CarDriversProps, 'firstPerson' | 'carGroupRefs'>> = ({
-  carId, kind, color, seat, peerId, firstPerson, carGroupRefs,
+  carId, kind, color, look: dress, seat, peerId, firstPerson, carGroupRefs,
 }) => {
-  const driver = useMemo(() => new SeatedDriver(kind, color, seat), [kind, color, seat]);
+  const driver = useMemo(() => new SeatedDriver(kind, color, dress, seat), [kind, color, dress, seat]);
 
   useFrame(({ camera }) => {
     const { root } = driver;

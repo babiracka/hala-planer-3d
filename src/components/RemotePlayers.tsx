@@ -236,7 +236,7 @@ const RemotePlayerAvatar: React.FC<{
   });
 
   return (
-    <PlayerAvatar ref={rig} color={color}>
+    <PlayerAvatar ref={rig} color={color} look={player.look}>
       <group ref={label}>
         <SpriteLabel
           position={[0, 2.12, 0]}

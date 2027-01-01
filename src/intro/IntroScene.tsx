@@ -8,7 +8,8 @@ import { policeModel } from '../police/units';
 import { loadTrafficPack, trafficMaterial } from '../traffic/trafficPack';
 import { getGroundY } from '../utils/geometry';
 import { HALINA_PLACE, halinaToWorld } from '../utils/halina';
-import { PLAYER_PALETTE } from '../utils/playerColors';
+import { chosenColor, PLAYER_PALETTE } from '../character/look';
+import { useMyLook } from '../character/myLook';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
 import { clock, eye, getIntro, setIntro, useIntroOn, type IntroView } from './introStore';
 import { playRing, playWhoop } from './music';
@@ -232,6 +233,7 @@ function playYard(c: Cast, view: IntroView, t: number, dt: number): void {
 }
 
 const Players: React.FC = () => {
+  const look = useMyLook();
   const [ty, glina, partner] = [useRef<AvatarRig>(null), useRef<AvatarRig>(null), useRef<AvatarRig>(null)];
   const car = useMemo(makePoliceCar, []);
   const bag = useMemo(makeSuitcase, []);
@@ -296,7 +298,7 @@ const Players: React.FC = () => {
 
   return (
     <>
-      <PlayerAvatar ref={ty} color={PLAYER_PALETTE[0]} hidden />
+      <PlayerAvatar ref={ty} color={chosenColor(look) ?? PLAYER_PALETTE[0]} look={look} hidden />
       <PlayerAvatar ref={glina} color={UNIFORM} hidden />
       <PlayerAvatar ref={partner} color={UNIFORM} hidden />
       <primitive object={car.root} />

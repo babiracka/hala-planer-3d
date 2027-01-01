@@ -125,6 +125,7 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { RutMarks } from './objects/RutMarks';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
 import { ExamYard } from '../licence/ExamYard';
@@ -148,6 +149,7 @@ import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
+import { useMyFigure } from '../character/myLook';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
@@ -1555,6 +1557,8 @@ const WalkthroughController: React.FC<{
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement === dom;
       isLocked.current = locked;
+      // A drag from before the lock would jump from where it began
+      isDragging.current = false;
       // Esc with a captured cursor only reaches us this way
       if (!locked) closeWheel(false);
       onPointerLockChange(locked);
@@ -2866,6 +2870,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const me = useMyFigure(playerAvatars?.players ?? NO_PLAYERS, playerAvatars?.localPeerId ?? null);
   const photoActive = usePhotoActive();
   const photoOutside = usePhotoOutside();
   const assemblyObjects = useMechanicObjects(objects);
@@ -3038,6 +3043,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
+      <RutMarks />
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
@@ -3074,6 +3080,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
               visible={cameraMode === 'walkthrough' && !drivingCarId && !ride}
               sittingSofa={sittingSofaObj}
               eatKebabSeq={eatKebabSeq}
+              {...me}
             />
             <SofaKebabPlatter sofa={sittingSofaObj} kebabsRemaining={kebabsRemaining} />
           </>
