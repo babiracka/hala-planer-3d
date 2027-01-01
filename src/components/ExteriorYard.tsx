@@ -282,7 +282,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
       flatPolygon(SITE_GATE_APRON, -0.03, 5),
       flatRibbon(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, -0.031, 5),
     ]);
-    const tint = { grass: '#ffffff', scrub: '#c2b083', dirt: '#b39a76' } as const;
+    const tint = { grass: '#eedca0', scrub: '#c2b083', dirt: '#b39a76' } as const;
     const green = mergeFlat([
       ...SITE_GREEN.map((g) => flatPolygon(g.pts, -0.02, 6, tint[g.kind])),
       flatRibbon(SITE_TRACK, 3.6, -0.012, 6, '#a48e6c'),
@@ -477,7 +477,7 @@ export const ExteriorYard: React.FC<ExteriorYardProps> = React.memo(({
         {/* === WALLED ESTATE GROUND (OSM + satellite): concrete yard, lawns/scrub/dirt track, asphalt road & cycle path === */}
         <mesh geometry={siteGround.concrete} material={siteMats.concrete} receiveShadow />
         <mesh geometry={siteGround.green} material={siteMats.green} receiveShadow />
-        <mesh geometry={siteGround.asphalt} material={siteMats.asphalt} receiveShadow />
+        <mesh name="site-street" geometry={siteGround.asphalt} material={siteMats.asphalt} receiveShadow />
 
         {/* Instanced trees (3 draw calls total) */}
         <InstancedYardTrees trees={SITE_TREES} />

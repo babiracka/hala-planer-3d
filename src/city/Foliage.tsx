@@ -11,9 +11,10 @@ import { pointInPolygon, SITE_FIELD, SITE_TREES } from '../utils/smardzowSite';
 import { onForecourt } from '../fuel/canopy';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { isLevel, isOnSite } from './bounds';
-import { cityCoverAt, cityGrassAt, isCityReady } from './cityWorld';
+import { cityCoverAt, cityGrassAt, isCityReady, subscribeCityGround } from './cityWorld';
 import { CROP_CELL, Crops } from './plants/crops';
 import { COVER, TREE } from './plants/kinds';
+import { isOutsideWalls } from './siteGround';
 import { setTree, treeMesh, treeView } from './plants/models';
 
 /**
@@ -100,10 +101,18 @@ function lawnAt(x: number, z: number, boxes: readonly Box[]): number {
   const site = isOnSite(x, z);
   if (!site && !isLevel(x, z)) return cityGrassAt(x, z) - HALL_ELEVATION;
   if (getSurfaceAt(x, z) !== Surface.Grass) return NaN;
-  if (site && pointInPolygon(x, z, SITE_FIELD)) return NaN;
+  if (site && isOutsideWalls(x, z)) {
+    const y = cityGrassAt(x, z);
+    if (!Number.isNaN(y)) return y - HALL_ELEVATION;
+    // The city is asleep: the hall's own bare field
+    if (pointInPolygon(x, z, SITE_FIELD)) return NaN;
+  }
   for (const b of boxes) if (x > b.xMin && x < b.xMax && z > b.zMin && z < b.zMax) return NaN;
   return getGroundY(x, z);
 }
+
+/** Lawns of the hand-made maps. Outside the walls of the estate it is the country around it */
+const isMown = (x: number, z: number): boolean => (isOnSite(x, z) && !isOutsideWalls(x, z)) || isLevel(x, z);
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -118,7 +127,7 @@ function plant(mesh: THREE.InstancedMesh, x0: number, z0: number, rows: number):
   const step = CELL / rows;
   const [cx, cz] = [x0 + CELL / 2, z0 + CELL / 2];
   // The lawns of the hand-made maps are level and of a deeper green
-  const kept = isOnSite(cx, cz) || isLevel(cx, cz);
+  const kept = isMown(cx, cz);
   let n = 0;
   let [lo, hi] = [Infinity, -Infinity];
   for (let i = 0; i < rows; i++) {
@@ -196,6 +205,16 @@ class Carpet {
     this.cells.set(at.join(), { mesh, x: at[0], z: at[1] });
   }
 
+  /** Fills those on the hall's map anew: the ground there has come or gone */
+  refill(): void {
+    this.cells.forEach((c, key) => {
+      if (!isOnSite(c.x, c.z) && !isOnSite(c.x + CELL, c.z + CELL)) return;
+      c.mesh.visible = false;
+      this.spare.push(c.mesh);
+      this.cells.delete(key);
+    });
+  }
+
   dispose(): void {
     [...this.spare, ...[...this.cells.values()].map((c) => c.mesh)].forEach((m) => { m.removeFromParent(); m.dispose(); });
   }
@@ -209,6 +228,7 @@ class Meadow {
   private readonly crops = new Crops();
   private readonly grass: Carpet;
   private readonly fields: Carpet;
+  private readonly unsubscribe: () => void;
 
   constructor(root: THREE.Group, private readonly sparse: boolean) {
     const rows = sparse ? ROWS_SPARSE : ROWS;
@@ -219,20 +239,22 @@ class Meadow {
       m.raycast = () => undefined;
       return m;
     }, (mesh, x, z) => plant(mesh, x, z, rows));
-    const crop = (x: number, z: number) => (isOnSite(x, z) || isLevel(x, z) || onForecourt(x, z) ? NaN : cityGrassAt(x, z) - HALL_ELEVATION);
+    const crop = (x: number, z: number) => (isMown(x, z) || onForecourt(x, z) || (isOnSite(x, z) && getSurfaceAt(x, z) !== Surface.Grass) ? NaN : cityGrassAt(x, z) - HALL_ELEVATION);
     this.fields = new Carpet(root, sparse ? REACH_SPARSE : REACH_CROPS, () => this.crops.make(), (mesh, x, z) => this.crops.plant(mesh, x, z, sparse, hash, crop, cityCoverAt));
+    this.unsubscribe = subscribeCityGround(() => { this.grass.refill(); this.fields.refill(); });
   }
 
   /** Once per frame; `inCar`: keep the blades out of the cabin */
   update(x: number, z: number, time: number, inCar: boolean): void {
     const near = inCar ? 1.7 : 0;
-    this.uniform.value.set(time % 1000, this.sparse ? REACH_SPARSE : REACH, isOnSite(x, z) || isLevel(x, z) ? ENV.snow : 0, near);
+    this.uniform.value.set(time % 1000, this.sparse ? REACH_SPARSE : REACH, isMown(x, z) ? ENV.snow : 0, near);
     this.crops.view.value.set(time % 1000, this.sparse ? REACH_SPARSE : REACH_CROPS, 0, near);
     this.grass.update(x, z);
     this.fields.update(x, z);
   }
 
   dispose(): void {
+    this.unsubscribe();
     this.grass.dispose();
     this.fields.dispose();
     this.crops.dispose();

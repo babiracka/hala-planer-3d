@@ -25,7 +25,7 @@ export function getCityMaterials(): CityMaterials {
     buildings: facadeMaterial(),
     road: new THREE.MeshLambertMaterial({ vertexColors: true }),
   };
-  patchPavement(shared.road);
+  patchPavement(shared.road, 'stones');
   // Bridges and embankments are part of the building mesh
   patchPavement(shared.base);
   patchPavement(shared.overlay, 'stones', true);

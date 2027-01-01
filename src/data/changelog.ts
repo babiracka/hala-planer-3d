@@ -2,6 +2,8 @@
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
     'Więcej oznakowania na jezdni: strzałki, przystanki, przejazdy rowerowe',
+    'Wypukły asfalt, fasady i ściany Haliny (mapy normalnych)',
+    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
     'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',

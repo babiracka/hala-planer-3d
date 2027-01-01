@@ -6,6 +6,7 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { HALINA, HALINA_PLACE } from '../utils/halina';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import {
+  createNormalMapFromDepthCanvas,
   getCorrugatedMetalTextures,
   getSharedOsbTextures,
 } from '../utils/textures';
@@ -59,6 +60,53 @@ function createCheckerboardFloorTexture(): THREE.CanvasTexture {
   tex.anisotropy = 8;
   return tex;
 }
+
+/** Normal map of a square surface, tiled like its colour texture; `draw` paints heights, white = high */
+function reliefFor(map: THREE.Texture, size: number, strength: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  draw(ctx);
+  const tex = new THREE.CanvasTexture(createNormalMapFromDepthCanvas(canvas, strength));
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.copy(map.repeat);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Heights of `cells` x `cells` panels with seams between them */
+const panels = (cells: number, seam: number) => (ctx: CanvasRenderingContext2D): void => {
+  const size = ctx.canvas.width;
+  const cell = size / cells;
+  ctx.fillStyle = '#606060';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < cells * cells; i++) {
+    const v = 200 + ((i * 37) % 24);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect((i % cells) * cell + seam, Math.floor(i / cells) * cell + seam, cell - seam * 2, cell - seam * 2);
+  }
+};
+
+/** Heights of a rough surface: overlapping soft lumps of up to `grain` px */
+const lumps = (count: number, grain: number) => (ctx: CanvasRenderingContext2D): void => {
+  const size = ctx.canvas.width;
+  let seed = 4217;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < count; i++) {
+    const r = 1 + random() * grain;
+    const [x, y] = [random() * size, random() * size];
+    ctx.fillStyle = random() < 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)';
+    // Drawn again beyond the edges, so that it tiles
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+      if (x + dx < -r || x + dx > size + r || y + dy < -r || y + dy > size + r) continue;
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, r, 0, 7);
+      ctx.fill();
+    }
+  }
+};
 
 /** Procedural modular ceiling grid texture (white/grey panels with visible seams) */
 function createModularCeilingTexture(): THREE.CanvasTexture {
@@ -356,6 +404,10 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
   const ceilingTex = useMemo(() => createModularCeilingTexture(), []);
   const plasterTex = useMemo(() => createAgedPlasterTexture(), []);
   const carpetTex = useMemo(() => createGreyCarpetTexture(), []);
+  const checkerRelief = useMemo(() => reliefFor(checkerTex, 512, 0.6, panels(8, 1)), [checkerTex]);
+  const ceilingRelief = useMemo(() => reliefFor(ceilingTex, 512, 0.8, panels(4, 2)), [ceilingTex]);
+  const plasterRelief = useMemo(() => reliefFor(plasterTex, 256, 0.45, lumps(5000, 3)), [plasterTex]);
+  const carpetRelief = useMemo(() => reliefFor(carpetTex, 128, 1.2, lumps(3000, 1)), [carpetTex]);
   const osbTex = useMemo(() => getSharedOsbTextures(), []);
   const fenceTex = useMemo(() => getCorrugatedMetalTextures(6, 1), []);
   const roofTex = useMemo(() => getCorrugatedMetalTextures(8, 4), []);
@@ -693,13 +745,13 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
         }}
       >
         <planeGeometry args={[HALINA.LENGTH, HALINA.WIDTH]} />
-        <meshStandardMaterial map={checkerTex} roughness={0.58} metalness={0.08} />
+        <meshStandardMaterial map={checkerTex} normalMap={checkerRelief} roughness={0.58} metalness={0.08} />
       </mesh>
 
       {/* === RAISED CHILL ZONE PLATFORM WITH GREY CARPET === */}
       <mesh position={[chillCx, HALINA.CHILL_ELEVATION / 2 + 0.01, chillCz]} receiveShadow castShadow>
         <boxGeometry args={[chillW, HALINA.CHILL_ELEVATION, chillD]} />
-        <meshStandardMaterial map={carpetTex} roughness={0.92} metalness={0.02} />
+        <meshStandardMaterial map={carpetTex} normalMap={carpetRelief} roughness={0.92} metalness={0.02} />
       </mesh>
 
       {/* === OSB CLADDING ON CHILL ZONE WALLS + CORNER TV PARTITION === */}
@@ -753,7 +805,7 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
 
       {/* === AGED BEIGE-YELLOWISH PLASTER EXTERIOR WALLS === */}
       <mesh geometry={geoms.plasterWalls} castShadow receiveShadow>
-        <meshStandardMaterial map={plasterTex} roughness={0.92} metalness={0.04} />
+        <meshStandardMaterial map={plasterTex} normalMap={plasterRelief} roughness={0.92} metalness={0.04} />
       </mesh>
 
       {/* === DARK BROWN METAL FRAMES, PALLETS, RADIATOR, SHELF, PLATES, TREE TRUNKS === */}
@@ -831,6 +883,7 @@ export const HalinaHall: React.FC<HalinaHallProps> = React.memo(({
         <planeGeometry args={[HALINA.LENGTH, HALINA.WIDTH]} />
         <meshStandardMaterial
           map={ceilingTex}
+          normalMap={ceilingRelief}
           roughness={0.88}
           metalness={0.04}
           side={THREE.FrontSide}
