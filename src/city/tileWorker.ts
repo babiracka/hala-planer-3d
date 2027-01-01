@@ -8,6 +8,7 @@ import { decodeGreenery, squareOf } from './greenery';
 import { decodeTile, TILE_SIZE } from './tileFormat';
 import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
 import type { SignalFile } from '../traffic/signalPlan';
+import { withSiteGround } from './siteGround';
 import { trailsOnTile } from '../offroad/trailGround';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
@@ -98,7 +99,7 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     };
     const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || isOnPolicePlot(x + ox, z + oz) || onRoad(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
     const stops = waits.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z, , yaw]) => [x - ox, z - oz, Math.sin(yaw), Math.cos(yaw)]);
-    const tile = buildTile(withPolicePlots(withLandmarks(decodeTile(data), ix, iz), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz), trailsOnTile(ix, iz));
+    const tile = buildTile(withPolicePlots(withLandmarks(withSiteGround(decodeTile(data), ix, iz), ix, iz), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz), trailsOnTile(ix, iz));
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.cover.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
       tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer, tile.walks.buffer];
