@@ -135,6 +135,11 @@ export class CarDamageRig {
     }
   }
 
+  /** Cuts the body into parts ahead of the first dent. Kept for the model, so it happens once */
+  prepare(): void {
+    if (!this.rigGroup) this.getSplit();
+  }
+
   private build(): void {
     if (this.rigGroup) return;
     const tSplit = performance.now();

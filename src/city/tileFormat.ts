@@ -89,6 +89,8 @@ export interface TileBuilding {
   rings: Ring[];
   /** Drawn by the model of a landmark. Never in the file */
   model?: boolean;
+  /** Cut in two over a police station: storeys one passes under, or what is left of the ground floor. Never in the file */
+  part?: { of: TileBuilding; upper: boolean; roof: boolean };
 }
 /** Way through a building (archway): walls within `half` metres of it do not collide */
 export interface TilePassage {

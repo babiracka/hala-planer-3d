@@ -1,5 +1,5 @@
-import React, { useRef, useState, useSyncExternalStore } from 'react';
-import type * as THREE from 'three';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import { IBL_HOLDER } from '../utils/lighting';
@@ -31,9 +31,11 @@ function subscribe(fn: () => void): () => void {
 
 type Program = { isReady: () => boolean };
 
-const Warmup: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+const Warmup: React.FC<{ intoTexture: boolean; onDone: () => void }> = ({ intoTexture, onDone }) => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
+  const target = useMemo(() => (intoTexture ? new THREE.WebGLRenderTarget(1, 1) : null), [intoTexture]);
+  useEffect(() => () => target?.dispose(), [target]);
   const state = useRef({ since: performance.now(), at: 0, programs: -1 });
 
   // A positive priority also keeps R3F from drawing the scene
@@ -46,7 +48,12 @@ const Warmup: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     if (!IBL_HOLDER.environment && hasFloatTargets(gl)) return;
     const programs = gl.info.programs as unknown as Program[];
     if (!programs.every((p) => p.isReady())) return;
+    // Tone mapping and the colour space are a part of the programs, and both depend on what is drawn into: without this,
+    // all of them would be built a second time for the first picture, one after another
+    const before = gl.getRenderTarget();
+    gl.setRenderTarget(target);
     gl.compile(scene, camera as THREE.PerspectiveCamera);
+    gl.setRenderTarget(before);
     // Nothing new, twice in a row, and no model on its way
     if (programs.length === s.programs && !useProgress.getState().active) return onDone();
     s.programs = programs.length;
@@ -55,9 +62,10 @@ const Warmup: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   return null;
 };
 
-export const SceneWarmup: React.FC = () => {
+/** `intoTexture`: the scene goes through post-processing, not straight to the screen */
+export const SceneWarmup: React.FC<{ intoTexture: boolean }> = ({ intoTexture }) => {
   const [done, setDone] = useState(warm);
-  return done ? null : <Warmup onDone={() => { setWarm(); setDone(true); }} />;
+  return done ? null : <Warmup intoTexture={intoTexture} onDone={() => { setWarm(); setDone(true); }} />;
 };
 
 export const useSceneWarm = (): boolean => useSyncExternalStore(subscribe, isSceneWarm);

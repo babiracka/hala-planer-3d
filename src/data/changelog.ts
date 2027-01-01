@@ -1,10 +1,13 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
+    'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
+    'Komisariaty w swoich prawdziwych budynkach',
+    'Trasy terenowe zaznaczone na mapie',
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
   ] },
   { date: '2027-01-01', changes: [
-    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
     'Mgła przestrzenna: kłęby, smugi słońca, poświata latarni',
     'Sześć tras terenowych na czas',
     'Lista zmian w ustawieniach',
