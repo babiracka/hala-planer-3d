@@ -873,9 +873,10 @@ const archOf = (h: TileBuilding, tunnel: Tunnel | undefined, street: (x: number,
 function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8Array, tunnel: Tunnel | undefined, arch: number): void {
   let kind = h.kind;
   const photo = h.photo ? photo565(h.photo) : null;
-  const outline = h.rings[0];
+  const whole = h.part?.of ?? h;
+  const outline = whole.rings[0];
   // Long, thin and mapped in one piece, not under red tiles: a post-war block between the old houses
-  if (kind === BUILDING.tenement && h.height > 12 && outline.length <= 20 && !(photo && isRed(photo))) {
+  if (kind === BUILDING.tenement && whole.height > 12 && outline.length <= 20 && !(photo && isRed(photo))) {
     const long = ringSize(outline);
     if (long > 34 && Math.abs(signedArea(outline)) / long < 15.5) kind = BUILDING.block;
   }
@@ -978,6 +979,8 @@ function drawBuilding(b: Builder, tile: CityTile, h: TileBuilding, raster: Uint8
     }
     for (const rings of tunnel.covers) flat(b, rings, top, wall, undefined, true);
   }
+  if (h.part?.upper) flat(b, h.rings, y0, wall, undefined, true);
+  if (h.part && !h.part.roof) return;
   const r = h.rings[0];
   // Tiles on slopes, unless the building is a shed or a hall
   const cover = PLAIN - (kind === BUILDING.garage || kind === BUILDING.industrial || kind === BUILDING.workshop ? LAYER.felt : LAYER.tiles);
@@ -1909,7 +1912,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   drawRaised(over, tile, kerbs, kerbGrid, areaAt, ground);
 
   for (const h of tile.buildings) {
-    if (h.flags & (B_RAISED | B_SHELL)) continue;
+    if (h.flags & (B_RAISED | B_SHELL) || h.part?.upper) continue;
     fillPolygon(raster, h.rings, R_BUILDING, true);
     for (const ring of h.rings) {
       for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
