@@ -15,15 +15,16 @@ import { TREE, TREE_SIZE } from './plants/kinds';
 import { addTrees, NearTrees } from './plants/nearTrees';
 import { areaUrl, loadMountains, releaseMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
+import { isOutsideWalls } from './siteGround';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
 import { getTeleport } from '../travel/teleport';
+import { addWalks, dropWalks } from '../pedestrians/paths';
 
 /**
  * Wrocław or the mountains around the player: loads the 500 m tiles the fog does not hide, drops the ones left behind.
- * Asleep (no worker, no downloads, nothing drawn) until somebody on foot or in a car heads out of the hall's
- * own map. Tiles are built in a worker and handed to the GPU one per frame.
+ * Asleep (no worker, no downloads, nothing drawn) while everybody stays within the walls of the estate. Tiles are built in a worker and handed to the GPU one per frame.
  */
 const LOAD_RADIUS = 520; // a little beyond the fog
 const DROP_RADIUS = 850;
@@ -201,6 +202,7 @@ class CityLoader {
     const { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
     addCityGround(key, { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
     addParked(key, tile.parked);
+    addWalks(key, at[0], at[1], tile.walks);
     const made = makeTile(tile, at[0], at[1]);
     this.live.set(key, made);
     this.root.add(made.group);
@@ -213,6 +215,7 @@ class CityLoader {
     this.live.delete(key);
     removeCityGround(key);
     dropParked(key);
+    dropWalks(key);
   }
 
   get awake(): boolean { return this.on; }
@@ -256,11 +259,10 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     l.z = z;
 
     const awake = loader.current?.awake ?? false;
-    const outside = !isOnSite(x, z);
+    const outside = !isOnSite(x, z) || isOutsideWalls(x, z);
     const near = exitDistance(x, z);
     const jump = getTeleport();
-    // The kart track (x > 60) lies next to an exit, but one leaves only along the street
-    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
+    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : WAKE_DISTANCE));
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); trees.current?.update(gl, camera.position, clock.elapsedTime); cropSiteMeadow(scene, false); }

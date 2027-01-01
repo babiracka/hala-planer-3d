@@ -733,7 +733,7 @@ export interface DriftCarState extends SuspensionState {
   pressSide: number;
   impactOtherId: string | null;
   impactKind: ImpactMaterial;
-  /** Cooldown before next speed-bump launch (s) */
+  /** Cooldown before next speed-bump hit (s) */
   bumpCooldown: number;
   /** Underbody scrape intensity on speed bumps for lowered cars (0..1) */
   bumpScrape: number;

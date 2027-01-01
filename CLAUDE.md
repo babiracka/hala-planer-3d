@@ -10,6 +10,7 @@ Hobbystyczna gra 3D dla znajomych. Repozytorium jest publiczne.
 - Minimum testów: `npm run build` i jedno krótkie sprawdzenie w grze. Nie dodawaj zestawu testów.
 - Duże zmiany przez PR do `main`, drobne można wypchnąć prosto na `main`. Każdy push na `main` od razu trafia na stronę (Vercel).
 - Vercel buduje tylko `main`. Podglądy z gałęzi są wyłączone, bo zjadały miesięczny kredyt (`vercel.json`).
+- Zmianę widoczną dla gracza dopisz w kilku słowach, z datą, do `src/data/changelog.ts` (Ustawienia → Zmiany).
 - Commity po angielsku: `feat:`, `fix:` itd. Komentarze w kodzie po angielsku, teksty w grze i opisy PR po polsku.
 
 ## Komendy

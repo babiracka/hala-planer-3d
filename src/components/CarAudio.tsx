@@ -589,7 +589,7 @@ export const CarAudio: React.FC<CarAudioProps> = ({ drivingCarId, objects, remot
           v.tire.impact(ds.impactSpeed / 7, ds.impactKind);
           v.impactCooldown = 0.35;
         }
-        // Heavy landing thud & chassis crunch after jumping off a speed bump
+        // Heavy landing thud & chassis crunch: a speed bump taken fast, or a landing
         if (ds.bumpLandingImpact > 0) {
           const hit = ds.bumpLandingImpact;
           ds.bumpLandingImpact = 0;

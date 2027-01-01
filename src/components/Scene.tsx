@@ -45,7 +45,8 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
-import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
+import { fadedSpec, publishBrakeHeat, stepBrakes } from '../utils/brakeHeat';
+import { carLightFlags, LIGHT_BRAKE, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -112,11 +113,13 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
+import { SUN_LIGHT } from '../utils/volumeFog';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
-import { SceneWarmup } from './SceneWarmup';
+import { isSceneWarm, SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
+import { BrakeGlow } from './BrakeGlow';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
 import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
@@ -125,6 +128,7 @@ import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { RutMarks } from './objects/RutMarks';
+import { TrailMarks } from './objects/TrailMarks';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
 import { ExamYard } from '../licence/ExamYard';
@@ -163,6 +167,7 @@ import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { IncidentScenes } from '../incidents/IncidentScenes';
 import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
 import { StuntRamps } from '../stunts/StuntRamps';
@@ -208,6 +213,7 @@ import { AirportLive } from '../airport/Airport';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { CourierPeople } from '../courier/CourierPeople';
+import { Pedestrians } from '../pedestrians/Pedestrians';
 import { Hospitals } from '../kukirin/HospitalModels';
 import { MyScooter } from '../kukirin/MyScooter';
 import { Riders } from '../kukirin/RiderModels';
@@ -232,6 +238,7 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
+import { installShaderGate } from '../utils/shaderGate';
 import { resolveKartBarriers } from '../utils/kartTracks';
 import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
@@ -291,7 +298,12 @@ const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 const RenderOrigin: React.FC = () => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
-  useLayoutEffect(() => installRenderOrigin(gl, scene), [gl, scene]);
+  useLayoutEffect(() => {
+    // The gate outside: it looks at the scene before anything is moved
+    const undoOrigin = installRenderOrigin(gl, scene);
+    const undoGate = installShaderGate(gl, scene, isSceneWarm);
+    return () => { undoGate(); undoOrigin(); };
+  }, [gl, scene]);
   useFrame(({ camera }) => updateRenderOrigin(camera.position.x, camera.position.z));
   return null;
 };
@@ -455,8 +467,10 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     const light = lightRef.current;
     if (!light) return;
     scene.add(light.target);
+    SUN_LIGHT.current = light;
     centerRef.current = null; // force placement on the next frame
     return () => {
+      SUN_LIGHT.current = null;
       scene.remove(light.target);
     };
   }, [scene]);
@@ -1839,7 +1853,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
+      const driftSpec = fadedSpec(wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id), car.id, car.kind);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = isDeadTrabant(car);
@@ -2013,6 +2027,8 @@ const WalkthroughController: React.FC<{
       // The Trabant goes nowhere, but its brake pedal works
       const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
       publishLocalCarLights(activeCarId, lights);
+      stepBrakes(activeCarId, Math.hypot(ds.vx, ds.vz), lights & LIGHT_BRAKE && !ds.airborne ? Math.max(brakeRev, ds.vFwd < 0 || localEngine.gear < 0 ? throttle : 0) : 0, dt);
+      publishBrakeHeat(activeCarId, car.kind);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -2142,8 +2158,8 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
-      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt);
+      // Speed bumps: lowered car scrape & slowdown, sound & damage when taken fast
+      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
       if (rimWheel >= 0) {
         const rimSpeed = Math.hypot(ds.vx, ds.vz);
         if (rimSpeed > 1) {
@@ -2161,7 +2177,7 @@ const WalkthroughController: React.FC<{
       stepStunts(ds, car.label, dt);
       landJump(ds, car, performance.now() / 1000, isStuntLanding() ? 0.35 : 1);
 
-      // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
+      // Apply 60 FPS transform (road pose + height in the air + suspension deviation) directly to the car's Three.js Group
       const carGroundY = wheelsY(ds);
       if (carGroup) {
         // Wheels & contact shadow follow the road (+ airborne jump height); sprung body moves on the springs
@@ -2233,8 +2249,7 @@ const WalkthroughController: React.FC<{
           eye.add(_carOrigin.set(ds.x, ds.chassisY, ds.z));
         }
 
-        // The neck soaks up part of the body heave
-        camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
+        camera.position.set(eye.x + crankShakeX * cosR, eye.y + crankShakeY, eye.z - crankShakeX * sinR);
         lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
@@ -2907,7 +2922,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <RenderOrigin />
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
       <DevRenderProbe />
-      <SceneWarmup />
+      <SceneWarmup intoTexture={!flat && (rayTracing || cameraMode !== '2d')} />
       <SmartShadowUpdater
         objects={objects}
         gateOpen={gateOpen}
@@ -3026,11 +3041,12 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
-      <CarDamageLayer objects={damageObjects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <CarDamageLayer objects={damageObjects} drivingCarId={drivingCarId} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
       <RutMarks />
+      <TrailMarks />
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
@@ -3101,6 +3117,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Scrapyards />
       <Hospitals />
       <CourierPeople />
+      <Pedestrians active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
@@ -3117,6 +3134,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
+      <IncidentScenes />
 
       <NightLights
         objects={objects}
@@ -3126,6 +3144,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         gateOpen={gateOpen}
       />
+      <BrakeGlow carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
       <WeatherEffects cameraMode={cameraMode} />
 
       <Hall
@@ -3150,6 +3169,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showDimensions={showDimensions}
         liftCars={liftCars}
         cameraMode={cameraMode}
+        inWorkshop={workshopFocus !== null}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}
         turnProgress={turnProgress}

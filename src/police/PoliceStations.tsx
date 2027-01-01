@@ -89,9 +89,9 @@ function outside(): THREE.BufferGeometry {
     box(BLUE, 0.16, 0.42, HOUSE.z1 - HOUSE.z0 + 0.36, X_MID + s * ((HOUSE.x1 - HOUSE.x0) / 2 + 0.1), h + 0.27, Z_MID);
   }
   box('#aeb4b9', 1.5, 0.8, 1, -10.5, h + 0.6, -3.5);
-  // Lamp over the car park, and the posts of its sign
-  box(DARK, 0.12, 5, 0.12, 13.5, 2.5, -8);
-  box(DARK, 1.4, 0.08, 0.2, 12.9, 5, -8);
+  // Lamp over the car park, lower than the storeys above it (cutPlots.ts), and the posts of its sign
+  box(DARK, 0.12, 3.9, 0.12, 13.5, 1.95, -8);
+  box(DARK, 1.4, 0.08, 0.2, 12.9, 3.9, -8);
   for (const x of [8.3, 11.3]) box(DARK, 0.1, 3.4, 0.1, x, 1.7, PLOT.z - 0.15);
   return merged(parts);
 }
@@ -103,7 +103,7 @@ function glowing(): THREE.BufferGeometry {
   for (const x of [-12.2, -9.6, -7]) box('#ffe9b8', 1.5, 1.15, 0.04, x, 1.75, HOUSE.z1 + 0.01);
   for (let i = 0; i < CELLS; i++) box('#ffe9b8', 0.9, 0.4, 0.04, cellMiddle(i), 2.5, HOUSE.z0 - 0.01);
   box('#ffe9b8', 0.04, 1.1, 1.6, HOUSE.x0 - 0.01, 1.75, 2);
-  box('#e8f1ff', 0.7, 0.05, 0.16, 12.5, 4.94, -8);
+  box('#e8f1ff', 0.7, 0.05, 0.16, 12.5, 3.84, -8);
   return merged(parts);
 }
 

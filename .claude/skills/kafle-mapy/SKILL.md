@@ -26,6 +26,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 9. `build-ditches.mjs` (rowy przy drogach w Wrocławiu, Poznaniu i na obu trasach; na końcu, bo omija wszystko, co stoi przy drodze; `--region trasa-sowie` robi tylko jeden region, a resztę pliku zostawia)
 10. `build-scrap.mjs` (skupy złomu; pyta OSM przez Overpass, a miejsca sprawdza na gotowych kaflach)
 11. `build-greenery.py` (drzewa, pola i łąki z satelity do `public/green`, kwadraty po 2 km dla wszystkich regionów naraz; wejścia czyta sam z otwartych zbiorów na AWS). Uruchom tylko wtedy, gdy przybyło kafli: gotowe kwadraty pomija, więc przy nowych kaflach w istniejącym kwadracie najpierw usuń jego plik. Omijanie ulic i domów robi gra (`src/city/plants/planting.ts`), dlatego poprawki dróg nie wymagają przebudowy.
+12. `build-trails.ts` (trasy terenowe do `src/offroad/trails.json`; czyta gotowe kafle Wrocławia, `sowie` i `trasa-sowie`, a w ziemię wydeptuje je gra, `src/offroad/trailGround.ts`). Uruchom po zmianie kafli, przez które biegnie trasa. W raporcie na końcu wiersza mają być same zera. Identyfikatorów tras nie zmieniaj: są w zapisanych rekordach.
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
 

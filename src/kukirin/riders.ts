@@ -4,7 +4,7 @@ import { showCityNotice } from '../city/cityNotice';
 import { isCityBuilding } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { reportRunOver } from '../police/police';
-import { getCarThreat, HIT_MIN_SPEED } from '../utils/carHitDetection';
+import { carMeets } from '../utils/carHitDetection';
 import { getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import { playKnockdownSound } from '../utils/knockdownAudio';
 import { bakeFlight, launchSpeeds, type BakedFlight } from '../utils/knockdownSim';
@@ -140,20 +140,8 @@ function hit(r: Rider, vx: number, vz: number, side: number, rotY: number): void
 }
 
 function meetCar(r: Rider, carId: string): void {
-  const t = getCarThreat(carId);
-  if (!t || Math.hypot(t.vx, t.vz) < HIT_MIN_SPEED || Math.abs(r.x - t.x1) + Math.abs(r.z - t.z1) > 20) return;
-  if (!sameLevel(r)) return;
-  const steps = Math.ceil(Math.hypot(t.x1 - t.x0, t.z1 - t.z0) / 0.5) || 1;
-  const [c, s] = [Math.cos(t.r1), Math.sin(t.r1)];
-  for (let n = 1; n <= steps; n++) {
-    const dx = r.x - (t.x0 + ((t.x1 - t.x0) * n) / steps);
-    const dz = r.z - (t.z0 + ((t.z1 - t.z0) * n) / steps);
-    const lx = dx * c - dz * s;
-    if (Math.abs(lx) < t.hw + RADIUS && Math.abs(dx * s + dz * c) < t.hl + RADIUS) {
-      hit(r, t.vx, t.vz, Math.max(-1, Math.min(1, lx / t.hw)), t.r1);
-      return;
-    }
-  }
+  const t = sameLevel(r) ? carMeets(carId, r.x, r.z, RADIUS) : null;
+  if (t) hit(r, t.vx, t.vz, t.side, t.rotY);
 }
 
 /** Once per frame. (x, z): the eye */

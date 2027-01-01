@@ -14,7 +14,7 @@ import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
 import { COVER, COVER_CELL, COVER_N } from './plants/kinds';
 import { signs } from './signs';
-import { TILE_SIZE } from './tileFormat';
+import { BUMP, TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_DIRT, R_FORD, R_GRASS, R_KERB, R_MUD, R_STREAM, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
 import { underpassAt } from './underpass';
 
@@ -120,11 +120,12 @@ const hitTop = new Float64Array(4);
 /** Terrain with its ditches, at a point of a tile */
 const groundOf = (t: Ground, lx: number, lz: number): number => terrainAt(t.heights, lx, lz) - ditchAt(t.ditches, t.ditchStart, t.ditchItems, lx, lz);
 
-/** What the speed bumps of a tile add to a street of height `h` at a point of it (m) */
-function bumpOn(t: Ground, lx: number, lz: number, h: number): number {
+/** What the speed bumps of a tile add to a street of height `h` at a point of it (m); `street`: without the waves of a trail */
+function bumpOn(t: Ground, lx: number, lz: number, h: number, street = false): number {
   let up = 0;
   for (let i = 0; i < t.bumps.length; i += BUMP_SIZE) {
     if (Math.abs(t.bumps[i] - lx) > 12 || Math.abs(t.bumps[i + 1] - lz) > 12 || Math.abs(t.bumps[i + 7] - h) > 1.5) continue;
+    if (street && t.bumps[i + 6] === BUMP.wave) continue;
     up = Math.max(up, bumpHeight(t.bumps, i, lx, lz));
   }
   return up;
@@ -143,7 +144,7 @@ export function cityBumpAt(x: number, z: number): number {
   const iz = Math.floor(z / TILE_SIZE);
   const t = tiles.get(tileKey(ix, iz));
   if (!t || !(rasterAt(x, z) & R_BUMP)) return 0;
-  return bumpOn(t, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE, levelAt(x, z));
+  return bumpOn(t, x - (ix + 0.5) * TILE_SIZE, z - (iz + 0.5) * TILE_SIZE, levelAt(x, z), true);
 }
 
 /** How far the pavement under a point is raised off the terrain (m); 0 on bridges */
@@ -277,6 +278,8 @@ export function cityGrassAt(x: number, z: number): number {
   if (!t) return NaN;
   const r = rasterAt(x, z);
   const s = r & ~(R_KERB | R_BUMP);
+  // No pavement runs over earth: with the flag of one it is a trodden trail
+  if (r & R_KERB && s !== R_GRASS) return NaN;
   if ((s !== R_GRASS && s !== R_DIRT && s !== R_MUD) || isOnPolicePlot(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;

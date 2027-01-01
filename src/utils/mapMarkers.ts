@@ -175,7 +175,7 @@ export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, len
   ctx.restore();
 }
 
-export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon'] | 'radar' | 'scrap' | 'zone' | 'jump'): void {
+export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon'] | 'radar' | 'scrap' | 'zone' | 'jump' | 'crash'): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
@@ -285,6 +285,19 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.lineTo(0.6, -0.5);
     ctx.lineTo(0.42, 0);
     ctx.lineTo(0.31, -0.16);
+  } else if (icon === 'crash') {
+    // A warning triangle
+    ctx.moveTo(0, -0.66);
+    ctx.lineTo(0.64, 0.46);
+    ctx.lineTo(-0.64, 0.46);
+    ctx.closePath();
+    ctx.moveTo(-0.09, -0.3);
+    ctx.lineTo(-0.06, 0.12);
+    ctx.lineTo(0.06, 0.12);
+    ctx.lineTo(0.09, -0.3);
+    ctx.closePath();
+    ctx.moveTo(0.08, 0.28);
+    ctx.arc(0, 0.28, 0.08, 0, Math.PI * 2, true);
   } else if (icon === 'radar') {
     // A camera on its post
     ctx.rect(-0.45, -0.5, 0.9, 0.56);
