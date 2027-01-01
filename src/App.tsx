@@ -155,6 +155,7 @@ import { TandemHud, TandemRoomButton } from './tandem/TandemHud';
 import { connectTandem, onTandemError, onTandemState } from './tandem/tandemStore';
 import { sayNoMap, StageEnv, useBlindDriver } from './rally/crew';
 import { RallyHud } from './rally/RallyHud';
+import { rememberLastCar } from './utils/lastCar';
 import { GameMap } from './components/ui/map/GameMap';
 import { TravelHud } from './travel/TravelHud';
 import { WalkthroughHUD } from './components/ui/WalkthroughHUD';
@@ -1324,6 +1325,10 @@ export function App() {
   }, [showToast]);
 
   drivingCarIdRef.current = drivingCarId;
+  useEffect(() => {
+    // Not the cars of a round of "Kameleon": they are gone after it
+    if (drivingCarId && objectsRef.current.some((o) => o.id === drivingCarId)) rememberLastCar(drivingCarId);
+  }, [drivingCarId]);
 
   useEffect(() => connectRound(mpStatus === 'connected' ? mpLocalPeerId : null, (action) => mpManagerRef.current?.sendChameleonAction(action)), [mpStatus, mpLocalPeerId]);
   /** With the cars of a round of "Kameleon", which the layout knows nothing of */

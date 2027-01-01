@@ -1,5 +1,6 @@
 import { CATALOG, type SceneObject } from '../types';
 import { bogdanRuntime } from './bogdanShuttle';
+import { lastCarId } from './lastCar';
 import type { MultiplayerPlayer } from './multiplayer';
 import { isMarkerHidden } from '../chameleon/disguise';
 import { localPlayerPose, POSE_STALE_MS, remotePlayerPosesRef } from './playerPresence';
@@ -103,20 +104,32 @@ export function readMapCars(src: MapSources): MapMarker[] {
   for (const o of src.objects) {
     if (CATALOG[o.kind].category !== 'car' || o.id === src.drivingCarId) continue;
     if (src.players.some((p) => p.carId === o.id)) continue;
-    const b = bogdanRuntime;
-    const away = b.bogdanId === o.id && b.phase !== 'idle' && b.phase !== 'prompt';
-    const at = away ? { x: b.bx, z: b.bz, rotY: b.bRotY } : (src.getLiveCarPose(o.id) ?? { x: o.x, z: o.z, rotY: o.rotationY });
-    out.push({
-      id: o.id,
-      x: at.x,
-      z: at.z,
-      fx: Math.sin(at.rotY),
-      fz: Math.cos(at.rotY),
-      color: o.color ?? '#e2e8f0',
-      name: o.label,
-    });
+    out.push(carMarker(src, o));
   }
   return out;
+}
+
+function carMarker(src: MapSources, o: SceneObject): MapMarker {
+  const b = bogdanRuntime;
+  const away = b.bogdanId === o.id && b.phase !== 'idle' && b.phase !== 'prompt';
+  const at = away ? { x: b.bx, z: b.bz, rotY: b.bRotY } : (src.getLiveCarPose(o.id) ?? { x: o.x, z: o.z, rotY: o.rotationY });
+  return {
+    id: o.id,
+    x: at.x,
+    z: at.z,
+    fx: Math.sin(at.rotY),
+    fz: Math.cos(at.rotY),
+    color: o.color ?? '#e2e8f0',
+    name: o.label,
+  };
+}
+
+/** The car we drove last, also when somebody else has taken it since. Null while we sit in it */
+export function readLastCar(src: MapSources): MapMarker | null {
+  const id = lastCarId();
+  if (!id || id === src.drivingCarId) return null;
+  const car = src.objects.find((o) => o.id === id && CATALOG[o.kind].category === 'car');
+  return car ? carMarker(src, car) : null;
 }
 
 // --- Symbols, shared by both maps (own drawings) ------------------------------------------------
@@ -173,6 +186,58 @@ export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, len
   ctx.fillStyle = 'rgba(15, 18, 24, 0.75)';
   ctx.fillRect(-len * 0.17, -len * 0.2, len * 0.34, len * 0.15);
   ctx.restore();
+}
+
+/** Our last car: its front on a yellow disc */
+export function drawLastCar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffc72e';
+  ctx.fill();
+  ctx.lineWidth = 0.14;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  // Cabin with its windscreen cut out, body, wheels
+  ctx.moveTo(-0.36, -0.48);
+  ctx.lineTo(0.36, -0.48);
+  ctx.lineTo(0.52, -0.06);
+  ctx.lineTo(-0.52, -0.06);
+  ctx.closePath();
+  ctx.moveTo(-0.27, -0.36);
+  ctx.lineTo(-0.37, -0.08);
+  ctx.lineTo(0.37, -0.08);
+  ctx.lineTo(0.27, -0.36);
+  ctx.closePath();
+  ctx.rect(-0.6, -0.06, 1.2, 0.38);
+  ctx.rect(-0.54, 0.32, 0.24, 0.18);
+  ctx.rect(0.3, 0.32, 0.24, 0.18);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-0.38, 0.12, 0.1, 0, Math.PI * 2);
+  ctx.arc(0.38, 0.12, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** How far above the car the middle of its sign hangs, in radii: a place right beside it (the hall) stays readable */
+export const LAST_CAR_LIFT = 2.1;
+
+/** The same sign on a stem whose tip points at the car */
+export function drawLastCarPin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - r * 0.55, y - r * (LAST_CAR_LIFT - 0.8));
+  ctx.lineTo(x + r * 0.55, y - r * (LAST_CAR_LIFT - 0.8));
+  ctx.closePath();
+  ctx.fillStyle = INK;
+  ctx.fill();
+  drawLastCar(ctx, x, y - r * LAST_CAR_LIFT, r);
 }
 
 export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: MapPlace['icon'] | 'radar' | 'scrap' | 'zone' | 'jump' | 'crash'): void {

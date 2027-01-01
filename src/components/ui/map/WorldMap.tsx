@@ -11,8 +11,11 @@ import { getMapPlaces, type MapPlace } from '../../../utils/mapLayers';
 import {
   drawArrow,
   drawCar,
+  drawLastCarPin,
   drawNorth,
   drawPlace,
+  LAST_CAR_LIFT,
+  readLastCar,
   readMapCars,
   readMapPlayer,
   readMapPlayers,
@@ -47,7 +50,7 @@ import { drawStops, forgetStops, MapStops, stopNear } from '../../../travel/MapS
 import type { Stop } from '../../../travel/stops';
 import { getTravel } from '../../../travel/travel';
 import { MapIndex, type MapIndexControl } from './MapIndex';
-import { drawFocus, focusNear, forgetFocus, placeGoal, type MapFocus } from './indexPlaces';
+import { drawFocus, focusNear, forgetFocus, lastCarGoal, placeGoal, type MapFocus } from './indexPlaces';
 import { isNormalMode } from '../../../mode/gameMode';
 
 const REFRESH_MS = 32;
@@ -57,6 +60,8 @@ const MAX_ZOOM = 12;
 const START_ZOOM = 2.2;
 /** Empty cars are only worth showing close up */
 const CAR_ZOOM = 0.7;
+/** Radius of the sign over our last car (px) */
+const LAST_CAR_R = 12;
 const TILES_KEPT_OPEN = 420;
 const TILES_KEPT_CLOSED = 100;
 
@@ -210,6 +215,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         const { e: east, s, zoom } = view.current;
         if (Math.hypot(x - tap[0], y - tap[1]) <= 6 && Math.abs(x) < canvas.clientWidth / 2 && Math.abs(y) < canvas.clientHeight / 2) {
           const point = { x: s + y / zoom, z: -east - x / zoom };
+          const car = travelling || race.current || index.current?.focus ? null : readLastCar(sources.current);
+          const onCar = car && Math.hypot((mapE(car.z) - east) * zoom - x, (mapS(car.x) - s) * zoom - LAST_CAR_R * LAST_CAR_LIFT - y) <= LAST_CAR_R + 2;
           // One meaning per tap: a gate of the race being laid out, a stop, or else a GPS pin
           if (race.current?.add) {
             race.current.add(point);
@@ -217,6 +224,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
             const item = focusNear(x + canvas.clientWidth / 2, y + canvas.clientHeight / 2);
             if (item) index.current.select(item);
             else setGpsGoal({ ...point, name: 'Pinezka' });
+          } else if (onCar) {
+            closeCards();
+            setGpsGoal(lastCarGoal(car));
           } else {
             const off = (p: MapPlace) => Math.hypot(point.x - p.x, point.z - p.z) * zoom;
             const place = travelling ? undefined : places.find((p) => off(p) <= 12);
@@ -478,6 +488,15 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (stage && typeof stage !== 'string') drawStage(ctx, stage, at);
   }
   drawChameleon(ctx, v.zoom, at, label);
+
+  const lastCar = focus || race || getTravel().picking ? null : readLastCar(src);
+  if (lastCar) {
+    const [x, y] = at(lastCar.x, lastCar.z);
+    if (visible(x, y)) {
+      drawLastCarPin(ctx, x, y, LAST_CAR_R);
+      label(lastCar.name, x, y - LAST_CAR_R * (LAST_CAR_LIFT + 1) - 17, 13);
+    }
+  }
 
   for (const p of readMapPlayers(src)) {
     const [x, y] = at(p.x, p.z);
