@@ -1,10 +1,11 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
-    'Haliniarstwo w trybie normalnym: wynajem hal, czynsz co tydzień, ekipy i flagi',
+    'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
     'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
+    'Haliniarstwo w trybie normalnym: wynajem hal, czynsz co tydzień, ekipy i flagi',
   ] },
   { date: '2027-01-01', changes: [
     'Mgła przestrzenna: kłęby, smugi słońca, poświata latarni',

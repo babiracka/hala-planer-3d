@@ -25,8 +25,12 @@ import { clearLooseTires, syncTireOff } from './looseTires';
 import { setDebrisPoseProvider } from '../../utils/damageSync';
 import { applyFlatTirePose } from '../../utils/flatTirePose';
 
+/** Once the player has sat down, cut the car up for its first dent: done at the impact, the picture would stop for it (ms) */
+const PREPARE_MS = 700;
+
 interface CarDamageLayerProps {
   objects: SceneObject[];
+  drivingCarId: string | null;
   gateOpen: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }
@@ -38,7 +42,7 @@ interface CarDamageLayerProps {
  *   remounted / kind-changed models pick their state up again),
  * - forgets damage of cars that were removed from the layout.
  */
-export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpen, carGroupRefs }) => {
+export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, drivingCarId, gateOpen, carGroupRefs }) => {
   const containerRef = useRef<THREE.Group>(null);
   const three = useThree();
   const threeRef = useRef(three);
@@ -64,6 +68,19 @@ export const CarDamageLayer: React.FC<CarDamageLayerProps> = ({ objects, gateOpe
     for (const o of objects) if (CATALOG[o.kind].category === 'car') cars.push(o);
     pruneCarDamage(cars);
   }, [objects]);
+
+  useEffect(() => {
+    if (!drivingCarId) return;
+    // Again until the model is there
+    const timer = window.setInterval(() => {
+      const group = carGroupRefs.current[drivingCarId];
+      const rig = group ? getCarDamageRig(group, performance.now()) : null;
+      if (!rig) return;
+      window.clearInterval(timer);
+      rig.prepare();
+    }, PREPARE_MS);
+    return () => window.clearInterval(timer);
+  }, [drivingCarId, carGroupRefs]);
 
   // Multiplayer snapshots: where this player's detached parts lie (damageSync.ts)
   useEffect(() => {
