@@ -63,8 +63,8 @@ const [R_CONCRETE, R_ASPHALT, R_PAVING, R_GRAVEL, R_SETTS, R_GRAVEL_ROAD, R_CYCL
 const STREETS = new Set([R_ASPHALT, R_PAVING, R_SETTS, R_CYCLE_PATH, R_SIDEWALK]);
 
 /** Layers of the pavement texture (paveTexture.ts). A vertex carries PLAIN - layer as its alpha; facades stay below */
-export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4, asphalt: 5, worn: 6, slabs: 7, grass: 8, earth: 9, walk: 10, kerb: 11, tiles: 12, felt: 13, track: 14, water: 15 } as const;
-export const PAVE_LAYERS = 16;
+export const LAYER = { none: 0, pavers: 1, setts: 2, gravel: 3, grain: 4, asphalt: 5, worn: 6, slabs: 7, grass: 8, earth: 9, walk: 10, kerb: 11, tiles: 12, felt: 13, track: 14, water: 15, fresh: 16 } as const;
+export const PAVE_LAYERS = 17;
 
 export interface MeshArrays {
   pos: Int16Array; // x, y, z, 0
@@ -183,6 +183,8 @@ const AREA_LAYER: Record<number, number> = {
   [AREA.water]: LAYER.water,
 };
 const MAIN_ROAD = hex('6c6c6b');
+const FRESH_ROAD = hex('56575a');
+const FRESH_LOT = hex('646568');
 const KERB = hex('b5b1a8');
 const FOOTWAY = hex('9d9890');
 const CYCLEWAY = hex('8e5147');
@@ -1078,6 +1080,7 @@ function lineLook(l: TileLine): [RGB, number] {
   if (l.kind === LINE.cycleway) return [CYCLEWAY, LAYER.grain];
   if (isSidewalk(l)) return [FOOTWAY, LAYER.walk];
   if (l.kind === LINE.footway && l.pave !== PAVE.gravel) return [FOOTWAY, LAYER.grain];
+  if (l.fresh) return [FRESH_ROAD, LAYER.fresh];
   if (l.kind >= LINE.tertiary && l.pave === PAVE.asphalt) return [MAIN_ROAD, LAYER.asphalt];
   return [PAVE_COLOR[l.pave] ?? PAVE_COLOR[PAVE.asphalt], PAVE_LAYER[l.pave] ?? LAYER.none];
 }
@@ -1760,8 +1763,8 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   for (const [k, a] of tile.areas.entries()) {
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
-    over.style = PLAIN - (AREA_LAYER[a.kind] ?? LAYER.none);
-    flat(over, a.rings, null, a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    over.style = PLAIN - (a.fresh ? LAYER.fresh : AREA_LAYER[a.kind] ?? LAYER.none);
+    flat(over, a.rings, null, a.fresh ? FRESH_LOT : a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
     over.style = PLAIN;
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
