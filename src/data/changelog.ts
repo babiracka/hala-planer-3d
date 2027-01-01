@@ -1,6 +1,7 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Nowe ulice i parkingi przed lotniskiem: gładki asfalt, pasy i krawężniki',
     'Więcej oznakowania na jezdni: strzałki, przystanki, przejazdy rowerowe',
     'Ostatnio prowadzone auto zaznaczone na mapie i minimapie',
     'Wypukły asfalt, fasady i ściany Haliny (mapy normalnych)',

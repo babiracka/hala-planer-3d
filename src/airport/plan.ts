@@ -117,6 +117,17 @@ export const TOWER: SQ = [1411, -423];
 /** Wind sock and the aerials at the far end */
 export const WINDSOCK: SQ = [420, 62];
 
+/** Streets and car parks in front of the terminal, with the roundabout and the avenue towards the city: all of them are new */
+export const NEW_STREETS: readonly SQ[] = [
+  [340, -470], [812, -470], [812, -540], [1165, -540], [1165, -470], [1190, -470], [1190, -560], [1152, -728], [1140, -832], [1440, -935], [1460, -1000],
+  [1300, -940], [1180, -890], [960, -880], [945, -985], [915, -985], [905, -880], [893, -850], [893, -830], [690, -830], [655, -800], [655, -600], [340, -600],
+];
+/** Where service roads stay narrow: aisles of the car parks, driveways off the avenue */
+export const AISLES: ReadonlyArray<readonly SQ[]> = [
+  [[1036, -803], [1108, -803], [1135, -592], [1036, -592]], [[965, -594], [1036, -594], [1036, -640], [965, -640]], [[340, -600], [660, -600], [660, -560], [812, -560], [812, -470], [340, -470]],
+  [[1018, -560], [1168, -560], [1168, -540], [1018, -540]], [[893, -1010], [1470, -1010], [1470, -850], [893, -850]],
+];
+
 /** Rectangle around a point: half of its length along the heading, half of its width */
 export function boxAt(s: number, q: number, turn: number, l: number, w: number): SQ[] {
   const [c, n] = [Math.cos(turn), Math.sin(turn)];
