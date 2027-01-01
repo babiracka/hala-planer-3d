@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, Trophy, UserPlus, Wallet, X,
+  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Shirt, Smartphone, Trophy, UserPlus, Wallet, X,
 } from 'lucide-react';
+import { editLook } from '../character/myLook';
 import type { RoundCar } from '../chameleon/types';
 import { lotGoal } from '../dealer/lot';
 import { useWallet } from '../economy/wallet';
@@ -189,6 +190,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
         {key('Mapa', MapIcon, onMap)}
         {key('Portfel', Wallet, openWallet, wallet.on ? '' : 'Pieniądze są wyłączone')}
         {key('Aparat', Camera, () => enterPhoto(!inRoom))}
+        {key('Postać', Shirt, () => editLook(true))}
       </nav>
     </div>
   );

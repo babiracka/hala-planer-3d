@@ -4,7 +4,8 @@ import type * as THREE from 'three';
 import { CarInPieces } from '../assembly/CarInPieces';
 import { isLidOff, missingEngine } from '../assembly/state';
 import { CarModel } from '../components/objects/CarModel';
-import { isFigureBaked, SeatedDriver } from '../components/objects/seatedDriver';
+import { SeatedDriver } from '../components/objects/seatedDriver';
+import { WhenBaked } from '../components/objects/WhenBaked';
 import { EngineBay } from '../engineBay/EngineBay';
 import { useHoodOpen } from '../engineBay/hood';
 import { forTrafficNear, setCustomerCar, type TrafficBody } from '../traffic/trafficSim';
@@ -133,13 +134,15 @@ function Customer({ job, objects, gateOpen, carGroupRefs }: Props & { job: Job }
         {car.parts && <CarInPieces car={car} />}
         <EngineBay car={car} missing={missingEngine(car)} hoodOpen={hood || isLidOff(car)} />
       </group>
-      {phase !== 'repair' && isFigureBaked() && <CustomerDriver kind={kind} carGroup={root} />}
+      {phase !== 'repair' && <WhenBaked color={CUSTOMER_COLOR}><CustomerDriver kind={kind} carGroup={root} /></WhenBaked>}
     </>
   );
 }
 
+const CUSTOMER_COLOR = '#ab582b';
+
 function CustomerDriver({ kind, carGroup }: { kind: SceneObject['kind']; carGroup: React.RefObject<THREE.Group> }) {
-  const driver = useMemo(() => new SeatedDriver(kind, '#ab582b'), [kind]);
+  const driver = useMemo(() => new SeatedDriver(kind, CUSTOMER_COLOR, ''), [kind]);
 
   useFrame(() => {
     const group = carGroup.current;

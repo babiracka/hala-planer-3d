@@ -148,6 +148,7 @@ import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
+import { useMyFigure } from '../character/myLook';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
@@ -2866,6 +2867,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const me = useMyFigure(playerAvatars?.players ?? NO_PLAYERS, playerAvatars?.localPeerId ?? null);
   const photoActive = usePhotoActive();
   const photoOutside = usePhotoOutside();
   const assemblyObjects = useMechanicObjects(objects);
@@ -3074,6 +3076,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
               visible={cameraMode === 'walkthrough' && !drivingCarId && !ride}
               sittingSofa={sittingSofaObj}
               eatKebabSeq={eatKebabSeq}
+              {...me}
             />
             <SofaKebabPlatter sofa={sittingSofaObj} kebabsRemaining={kebabsRemaining} />
           </>
