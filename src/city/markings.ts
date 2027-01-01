@@ -2,9 +2,10 @@ import type { Builder, RGB } from './tileMesh';
 import { L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE, type Ring, type TileLine } from './tileFormat.ts';
 
 /**
- * Road markings, made from the tile alone: lane, edge and stop lines, zebras, give-way triangles; and the iron in the
- * road. Patterns follow the Polish ones (P-1, P-4, P-7, P-10, P-13, P-14). What the map does not know, such as turn
- * arrows, is left out rather than guessed.
+ * Road markings, made from the tile, the lights and the bus stops: lane, edge and stop lines, zebras, cycle crossings,
+ * give-way triangles, turn arrows, bus stops, bicycles on cycleways; and the iron in the road. Patterns follow the
+ * Polish ones (P-1, P-4, P-7, P-8, P-10, P-11, P-13, P-14, P-15, P-17, P-23). The map does not know the turn lanes:
+ * arrows show the ways that really leave the junction, shared out over the lanes as usual.
  */
 const HALF = TILE_SIZE / 2;
 /** Hard shoulder of a motorway, and the strip left of its fast lane (m); `build-tiles.mjs` adds 3 m for them */
@@ -25,9 +26,21 @@ interface Tools {
   rim: RGB;
   /** Stop lines at the lights: x, z, direction of travel */
   stops: readonly number[];
+  /** Posts of bus stops: x, z */
+  buses: readonly number[];
 }
 interface Road { ax: number; az: number; dx: number; dz: number; len: number; y0: number; y1: number; line: TileLine }
 interface Zebra { x: number; z: number; dx: number; dz: number; /** Along the street, across it */ clear: number; half: number }
+
+/** Edges of the part one drives on, and the lanes in it, both directions together */
+function lanesOf(l: TileLine): { left: number; right: number; lanes: number; shoulder: boolean } {
+  const one = (l.flags & L_ONEWAY) !== 0;
+  const side = l.width / 2;
+  const shoulder = l.kind === LINE.motorway && one && l.width > 6;
+  const [left, right] = shoulder ? [MARGIN - side, side - SHOULDER] : [-side, side];
+  const lanes = !(l.flags & L_MARKED) || (!one && l.width < 5.4) ? 1 : Math.max(one ? 1 : 2, Math.round((right - left) / (shoulder ? 3.7 : 3.4)));
+  return { left, right, lanes, shoulder };
+}
 
 /** What is painted along a road of this width; offsets to the right of its direction */
 function marksOf(l: TileLine): Mark[] {
@@ -36,10 +49,7 @@ function marksOf(l: TileLine): Mark[] {
   const marked = (l.flags & L_MARKED) !== 0;
   if ((!marked && !fast) || l.pave === PAVE.setts || l.pave === PAVE.gravel) return [];
   const out: Mark[] = [];
-  const side = l.width / 2;
-  const shoulder = l.kind === LINE.motorway && one && l.width > 6;
-  const [left, right] = shoulder ? [MARGIN - side, side - SHOULDER] : [-side, side];
-  const lanes = !marked || (!one && l.width < 5.4) ? 1 : Math.max(one ? 1 : 2, Math.round((right - left) / (shoulder ? 3.7 : 3.4)));
+  const { left, right, lanes, shoulder } = lanesOf(l);
   // Long gaps outside towns
   const [on, gap] = fast || !(l.flags & L_KERB) ? [4, 8] : [2, 4];
   for (let i = 1; i < lanes; i++) {
@@ -51,6 +61,12 @@ function marksOf(l: TileLine): Mark[] {
   }
   return out;
 }
+
+/** Turn arrows, metres ahead and to the right; every piece convex. The one to the left is the mirror image */
+const AHEAD = [[0, -0.08, 3.2, -0.08, 3.2, 0.08, 0, 0.08], [3.1, -0.36, 4.7, 0, 3.1, 0.36]];
+const ASIDE = [[0, -0.08, 1.9, -0.08, 2.1, 0.08, 0, 0.08], [1.9, -0.08, 2.6, 0.64, 2.3, 0.64, 1.75, 0.08], [1.8, 0.6, 3.1, 0.6, 2.75, 1.3]];
+/** Bicycle as its rider sees it: strokes from ahead, right to ahead, right */
+const FRAME = [[0.3, -0.5, 0.72, -0.2], [0.72, -0.2, 0.78, 0.3], [0.3, -0.5, 0.32, -0.02], [0.32, -0.02, 0.78, 0.3], [0.32, -0.02, 0.9, -0.24], [0.3, 0.5, 1, 0.26], [1, 0.26, 1, 0.42], [0.9, -0.36, 0.9, -0.12]];
 
 /** Distances along a polyline */
 class Way {
@@ -83,7 +99,7 @@ class Way {
 
 /** Paints the ground at once; bridges and embankments are painted by `deck`, once they are drawn */
 export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[], tools: Tools): { zebras: number[]; deck: (solid: Builder, d: PaintedDeck, lift: number) => void } {
-  const { edges, ribbon, ground, paint, stops } = tools;
+  const { edges, ribbon, ground, paint, stops, buses } = tools;
   const CELL = 25;
   const cells = Math.ceil((TILE_SIZE + 200) / CELL);
   const roads: Road[] = [];
@@ -133,8 +149,12 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
   };
 
   const zebras: Zebra[] = [];
+  /** Cycle crossings, in the same form */
+  const cycles: Zebra[] = [];
   /** Stop lines painted so far, as in `stops` */
   const waits: number[] = [];
+  /** Of each of them: how far its middle lies to the right of the place in `waits`, and its length. Painted once the cycle crossings are known */
+  const bars: Array<[number, number]> = [];
   const waitsNear = (x: number, z: number, dx: number, dz: number, r: number) => {
     for (let i = 0; i < waits.length; i += 4) if (Math.hypot(waits[i] - x, waits[i + 1] - z) < r && waits[i + 2] * dx + waits[i + 3] * dz > 0.7) return true;
     return false;
@@ -169,7 +189,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
         const stop = (side: number, o: number, w: number) => {
           const [sx, sz] = [x - dx * back * side, z - dz * back * side];
           waits.push(sx, sz, dx * side, dz * side);
-          bar(sx - dz * o, sz + dx * o, -dz, dx, w, 0.4);
+          bars.push([o * side, w]);
         };
         if (l.flags & L_ONEWAY) { stop(1, 0, l.width - 0.4); continue; }
         // One waits before the zebra that lies before the junction
@@ -201,9 +221,53 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     if (waitsNear(x, z, dx, dz, 8)) continue;
     waits.push(x, z, dx, dz);
     const w = road.line.width;
-    if (road.line.flags & L_ONEWAY) bar(x, z, -dz, dx, w - 0.4, 0.4);
-    else bar(x - (dz * w) / 4, z + (dx * w) / 4, -dz, dx, w / 2 - 0.4, 0.4);
+    bars.push(road.line.flags & L_ONEWAY ? [0, w - 0.4] : [w / 4, w / 2 - 0.4]);
   }
+  // Cycle crossings (P-11): two rows of squares where a cycleway runs over a street
+  for (const f of lines) {
+    if (f.kind !== LINE.cycleway) continue;
+    for (let i = 0; i + 3 < f.pts.length; i += 2) {
+      const [px, pz] = [f.pts[i], f.pts[i + 1]];
+      const long = Math.hypot(f.pts[i + 2] - px, f.pts[i + 3] - pz);
+      if (long < 0.05) continue;
+      const [ux, uz] = [(f.pts[i + 2] - px) / long, (f.pts[i + 3] - pz) / long];
+      const near = new Set<number>();
+      for (let q = cell(Math.min(px, px + ux * long)); q <= cell(Math.max(px, px + ux * long)); q++) for (let r = cell(Math.min(pz, pz + uz * long)); r <= cell(Math.max(pz, pz + uz * long)); r++) for (const k of grid[q * cells + r]) near.add(k);
+      for (const k of near) {
+        const { ax, az, dx, dz, len, line: l, y0 } = roads[k];
+        if (!Number.isNaN(y0) || l.kind < LINE.residential || l.kind >= LINE.trunk || l.pave === PAVE.setts || l.pave === PAVE.gravel) continue;
+        const det = ux * dz - uz * dx;
+        if (Math.abs(det) < 0.6) continue;
+        const t = ((ax - px) * dz - (az - pz) * dx) / det;
+        const s = ((ax - px) * uz - (az - pz) * ux) / det;
+        if (t < -0.02 || t > long + 0.02 || s < -0.05 || s > len + 0.05) continue;
+        const [x, z] = [px + ux * t, pz + uz * t];
+        const w = Math.max(1.8, Math.min(3, f.width)) / 2;
+        const clear = w / Math.abs(det) + 0.5;
+        // A zebra the cyclists share, or the same crossing again
+        if ([...zebras, ...cycles].some((m) => Math.abs((m.x - x) * dx + (m.z - z) * dz) < m.clear + clear - 0.7 && Math.abs((m.z - z) * dx - (m.x - x) * dz) < m.half) || covered(x, z, NaN, l, false)) continue;
+        cycles.push({ x, z, dx, dz, clear, half: l.width / 2 + 1 });
+        for (const o of [-w, w]) {
+          // Each row from kerb to kerb, also at an angle
+          const mid = (o * (ux * dx + uz * dz)) / det;
+          const n = Math.floor((l.width / Math.abs(det) - 0.3) / 1);
+          for (let m = 0; m < n; m++) { const a = mid + m - (n - 1) / 2; bar(x + ux * a - uz * o, z + uz * a + ux * o, ux, uz, 0.5, 0.5); }
+        }
+      }
+    }
+  }
+  // Stop lines, moved back where a cycle crossing comes first
+  bars.forEach(([o, w], i) => {
+    const [dx, dz] = [waits[i * 4 + 2], waits[i * 4 + 3]];
+    for (const m of cycles) {
+      const [x, z] = [waits[i * 4], waits[i * 4 + 1]];
+      const s = (m.x - x) * dx + (m.z - z) * dz;
+      if (Math.abs(s) > m.clear + 0.5 || Math.abs((m.z - z) * dx - (m.x - x) * dz) > m.half) continue;
+      waits[i * 4] += dx * (s - m.clear - 0.8);
+      waits[i * 4 + 1] += dz * (s - m.clear - 0.8);
+    }
+    bar(waits[i * 4] - dz * o, waits[i * 4 + 1] + dx * o, -dz, dx, w, 0.4);
+  });
   /** How far ahead the next zebra or stop line across this street lies, Infinity = none near; behind: negative `dx`, `dz` */
   const ahead = (x: number, z: number, dx: number, dz: number): number => {
     let best = Infinity;
@@ -218,7 +282,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     return best;
   };
   const free = (x: number, z: number, dx: number, dz: number, y = NaN) => {
-    if (Number.isNaN(y)) for (const m of zebras) if (Math.abs((x - m.x) * m.dx + (z - m.z) * m.dz) < m.clear && Math.abs((z - m.z) * m.dx - (x - m.x) * m.dz) < m.half) return false;
+    if (Number.isNaN(y)) for (const list of [zebras, cycles]) for (const m of list) if (Math.abs((x - m.x) * m.dx + (z - m.z) * m.dz) < m.clear && Math.abs((z - m.z) * m.dx - (x - m.x) * m.dz) < m.half) return false;
     return crossing(x, z, dx, dz, 1.5, y) === null;
   };
 
@@ -294,7 +358,15 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
         // Back from the junction to where the main road ends
         let s = main.line.width / 2;
         const place = (d: number) => way!.point(s0 - dir * d);
-        while (s < room - 4 && s < main.line.width / 2 + 9) { const [x, z, dx, dz] = place(s); if (crossing(x, z, dx, dz, 0.9) === null) break; s += 0.4; }
+        const clearing = () => { while (s < room - 4 && s < main.line.width / 2 + 9) { const [x, z, dx, dz] = place(s); if (crossing(x, z, dx, dz, 0.9) === null) break; s += 0.4; } };
+        clearing();
+        // Cyclists come first too
+        for (const m of cycles) {
+          const [x, z, dx, dz] = place(s);
+          const back = ((x - m.x) * dx + (z - m.z) * dz) * dir;
+          if (Math.abs(back) < m.clear + 0.8 && Math.abs((z - m.z) * m.dx - (x - m.x) * m.dz) < m.half) s += back + m.clear + 0.1;
+        }
+        clearing();
         // Between two carriageways, or at a junction wider than its map: nothing
         if (s >= room - 4 || s >= main.line.width / 2 + 9) continue;
         const [x, z, ux, uz] = place(s);
@@ -320,6 +392,164 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
           b.surface();
           b.drape(cx - dz * 0.25, cz + dx * 0.25, cx + dz * 0.25, cz - dx * 0.25, cx - dx * 0.7, cz - dz * 0.7, paint);
         }
+        // The triangle that announces them (P-15), and a centre line where the street has none
+        if (l.kind >= LINE.tertiary && s + 10 < room) {
+          const [tx, tz, vx, vz] = place(s + 5);
+          const [ax, az] = [vx * dir, vz * dir];
+          const o = one ? 0 : l.width / 4;
+          if (free(tx, tz, ax, az) && free(tx - ax * 3, tz - az * 3, ax, az)) for (const [f0, r0, f1, r1] of [[0, -0.6, 0, 0.6], [0, -0.53, -2.6, 0], [0, 0.53, -2.6, 0]]) {
+            ribbon(b, [tx + ax * f0 - az * (o + r0), tz + az * f0 + ax * (o + r0), tx + ax * f1 - az * (o + r1), tz + az * f1 + ax * (o + r1)], 0.16, paint, false);
+          }
+        }
+        if (!one && l.width >= 5 && !marksOf(l).length) {
+          for (let k = 1; k < 11 && s + k + 1 < room; k++) {
+            const [mx, mz, vx, vz] = place(s + k + 0.5);
+            if (!free(mx, mz, vx, vz)) break;
+            bar(mx, mz, vx, vz, 1.02, 0.12);
+          }
+        }
+      }
+    }
+  }
+
+  /** Convex shape on the road at x, z: pairs of metres ahead (dx, dz) and to the right, `turn` -1 = mirrored */
+  const shape = (x: number, z: number, dx: number, dz: number, p: readonly number[], turn = 1) => {
+    const at: number[] = [];
+    for (let k = 0; k < p.length; k += 2) at.push(x + dx * p[k] - dz * p[k + 1] * turn, z + dz * p[k] + dx * p[k + 1] * turn);
+    b.surface();
+    b.drapePolygon(at, p.length / 2, paint);
+  };
+
+  // Turn arrows (P-8) before the lights, where there is more than one lane to choose from
+  const under = (x: number, z: number, dx: number, dz: number): { road: Road; off: number } | null => {
+    let found: { road: Road; off: number } | null = null;
+    for (const k of grid[cell(x) * cells + cell(z)]) {
+      const o = roads[k];
+      const t = (x - o.ax) * o.dx + (z - o.az) * o.dz;
+      const along = o.dx * dx + o.dz * dz;
+      if (!Number.isNaN(o.y0) || t < -0.1 || t > o.len + 0.1 || Math.abs(along) < 0.95 || (along < 0 && o.line.flags & L_ONEWAY)) continue;
+      // Of its middle, seen in the direction of travel
+      const off = ((z - o.az) * o.dx - (x - o.ax) * o.dz) * Math.sign(along);
+      if (Math.abs(off) < o.line.width / 2 && (!found || Math.abs(off) < Math.abs(found.off))) found = { road: o, off };
+    }
+    return found;
+  };
+  /** Ways out of the junction ahead: left, straight on, right */
+  const exits = (x: number, z: number, dx: number, dz: number): [boolean, boolean, boolean] => {
+    const SIDE = 14;
+    const out: [boolean, boolean, boolean] = [false, false, false];
+    let far = 0;
+    const local = roads.filter((o) => Number.isNaN(o.y0) && o.line.kind >= LINE.residential).map((o) => {
+      const [f0, r0] = [(o.ax - x) * dx + (o.az - z) * dz, (o.az - z) * dx - (o.ax - x) * dz];
+      const [f, r] = [o.dx * dx + o.dz * dz, o.dz * dx - o.dx * dz];
+      return { f0, r0, f, r, len: o.len, one: (o.line.flags & L_ONEWAY) !== 0 };
+    });
+    for (const o of local) for (const side of [-1, 1]) {
+      if (Math.abs(o.r) < 0.5 || (o.one && o.r * side < 0)) continue;
+      const t = (SIDE * side - o.r0) / o.r;
+      const f = o.f0 + o.f * t;
+      if (t < 0 || t > o.len || f < 0 || f > 38) continue;
+      out[side + 1] = true;
+      far = Math.max(far, f);
+    }
+    for (const o of local) {
+      if (Math.abs(o.f) < 0.8 || (o.one && o.f < 0)) continue;
+      const t = (far + 14 - o.f0) / o.f;
+      if (t >= 0 && t <= o.len && Math.abs(o.r0 + o.r * t) < 9) out[1] = true;
+    }
+    return out;
+  };
+  for (let i = 0; i < waits.length; i += 4) {
+    const [x, z, dx, dz] = [waits[i], waits[i + 1], waits[i + 2], waits[i + 3]];
+    const own = under(x, z, dx, dz);
+    if (!own || own.road.line.pave === PAVE.setts || own.road.line.pave === PAVE.gravel) continue;
+    /** Lanes in the direction of travel; 0 = nobody can tell whose the middle one is */
+    const mine = (l: TileLine) => { const { lanes } = lanesOf(l); return l.flags & L_ONEWAY ? lanes : lanes % 2 ? 0 : lanes / 2; };
+    const n = mine(own.road.line);
+    if (n < 2) continue;
+    const [left, on, right] = exits(x, z, dx, dz);
+    if (!left && !right) continue;
+    for (const back of [7.5, 24]) {
+      const [px, pz] = [x - dx * back, z - dz * back];
+      const at = under(px, pz, dx, dz);
+      if (!at || mine(at.road.line) !== n) break;
+      const sign = Math.sign(at.road.dx * dx + at.road.dz * dz);
+      const [vx, vz] = [at.road.dx * sign, at.road.dz * sign];
+      if (!free(px, pz, vx, vz) || !free(px + vx * 4.7, pz + vz * 4.7, vx, vz)) break;
+      const whole = lanesOf(at.road.line);
+      const pitch = (whole.right - whole.left) / whole.lanes;
+      for (let k = 0; k < n; k++) {
+        const o = (at.road.line.flags & L_ONEWAY ? whole.left : 0) + (k + 0.5) * pitch - at.off;
+        const [ex, ez] = [px - vz * o, pz + vx * o];
+        if (covered(ex, ez, NaN, at.road.line, false)) continue;
+        // Without a way straight on the lanes are split between the sides
+        const goLeft = left && (on ? k === 0 : !right || k < n / 2);
+        const goRight = right && (on ? k === n - 1 : !left || k >= (n - 1) / 2);
+        const goOn = on && !(k === 0 && left && n > 2);
+        if (goOn) for (const p of AHEAD) shape(ex, ez, vx, vz, p);
+        if (goLeft) for (const p of ASIDE) shape(ex, ez, vx, vz, p, -1);
+        if (goRight) for (const p of ASIDE) shape(ex, ez, vx, vz, p);
+      }
+    }
+  }
+
+  // Bus stops (P-17): a zigzag along the kerb, on the side where the post stands
+  const served: number[] = [];
+  for (let i = 0; i < buses.length; i += 2) {
+    const [x, z] = [buses[i], buses[i + 1]];
+    let [road, best]: [Road | null, number] = [null, 5];
+    for (let q = cell(x - 12); q <= cell(x + 12); q++) for (let r = cell(z - 12); r <= cell(z + 12); r++) for (const k of grid[q * cells + r]) {
+      const o = roads[k];
+      const t = (x - o.ax) * o.dx + (z - o.az) * o.dz;
+      const off = (z - o.az) * o.dx - (x - o.ax) * o.dz;
+      const d = Math.abs(off) - o.line.width / 2;
+      if (!Number.isNaN(o.y0) || t < -0.5 || t > o.len + 0.5 || d < -0.5 || d >= best) continue;
+      best = d;
+      road = o;
+    }
+    if (!road) continue;
+    const l = road.line;
+    const t = Math.max(0, Math.min(road.len, (x - road.ax) * road.dx + (z - road.az) * road.dz));
+    const side = (z - road.az) * road.dx - (x - road.ax) * road.dz > 0 ? 1 : -1;
+    if (l.kind < LINE.residential || l.kind >= LINE.trunk || l.width < 5 || l.pave === PAVE.setts || l.pave === PAVE.gravel || (side < 0 && l.flags & L_ONEWAY)) continue;
+    const [hx, hz] = [road.ax + road.dx * t - road.dz * side * (l.width / 2), road.az + road.dz * t + road.dx * side * (l.width / 2)];
+    if (served.some((v, q) => q % 2 === 0 && Math.hypot(v - hx, served[q + 1] - hz) < 30)) continue;
+    served.push(hx, hz);
+    const way = new Way(l.pts);
+    let s0 = t;
+    for (let k = 0; k + 3 < l.pts.length && !(l.pts[k] === road.ax && l.pts[k + 1] === road.az); k += 2) s0 = way.at[k / 2 + 1] + t;
+    /** `a` metres past the post; near the kerb or a bus's width away */
+    const turn = (a: number, k: number) => {
+      const [cx, cz, dx, dz] = way.point(s0 + a * side);
+      const o = side * (l.width / 2 - (k % 2 ? 2.2 : 0.3));
+      return [cx - dz * o, cz + dx * o, dx, dz];
+    };
+    // From the post both ways, as far as the street is free
+    for (const dir of [1, -1]) for (let k = 0; k < (dir > 0 ? 3 : 10); k++) {
+      const [a, c] = [k * 2 * dir, (k + 1) * 2 * dir];
+      if (Math.min(s0 + a * side, s0 + c * side) < 0 || Math.max(s0 + a * side, s0 + c * side) > way.length) break;
+      const [p, q] = [turn(a, k), turn(c, k + 1)];
+      if (!free(q[0], q[1], q[2], q[3]) || !free(p[0], p[1], p[2], p[3])) break;
+      ribbon(b, [p[0], p[1], q[0], q[1]], 0.14, paint, false);
+    }
+  }
+
+  // Bicycles on the cycleways (P-23), for those who ride on the right
+  for (const l of lines) {
+    if (l.kind !== LINE.cycleway || l.width < 1.4 || l.pave === PAVE.gravel || l.pave === PAVE.setts) continue;
+    const way = new Way(l.pts);
+    for (let s = Math.min(12, way.length / 2); way.length > 10 && s < way.length - 2; s += 70) for (const dir of l.flags & L_ONEWAY || l.width < 2 ? [1] : [1, -1]) {
+      const [cx, cz, ux, uz] = way.point(s + dir * 2);
+      const [dx, dz] = [ux * dir, uz * dir];
+      const o = l.flags & L_ONEWAY || l.width < 2 ? 0 : l.width / 4;
+      const size = Math.min(1, (o ? l.width / 2 : l.width) / 1.5);
+      const [x, z] = [cx - dz * o, cz + dx * o];
+      if (Math.abs(x) > HALF || Math.abs(z) > HALF || crossing(x, z, dx, dz, 1) !== null || crossing(x, z, -dz, dx, 1) !== null) continue;
+      const put = (f: number, r: number) => [x + (dx * f - dz * r) * size, z + (dz * f + dx * r) * size];
+      for (const [f0, r0, f1, r1] of FRAME) ribbon(b, [...put(f0, r0), ...put(f1, r1)], 0.07, paint, false);
+      for (const r of [-0.5, 0.5]) {
+        const ring = Array.from({ length: 9 }, (_, k) => put(0.3 + 0.27 * Math.sin((k * Math.PI) / 4), r + 0.27 * Math.cos((k * Math.PI) / 4))).flat();
+        ribbon(b, ring, 0.07, paint, false);
       }
     }
   }
