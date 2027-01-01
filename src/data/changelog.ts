@@ -2,6 +2,7 @@
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
+    'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
   ] },
