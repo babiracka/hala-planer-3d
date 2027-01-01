@@ -26,7 +26,7 @@ import { GpsPanel } from '../../../gps/GpsPanel';
 import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
-import { drawStage, MapStages, stageView, type StageView } from '../../../race/MapStages';
+import { drawStage, drawTrailNames, drawTrails, MapStages, stageView, type StageView } from '../../../race/MapStages';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { drawOrder } from '../../../economy/MapOrder';
 import { drawBarnHint } from '../../../barn/mapHint';
@@ -35,6 +35,7 @@ import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
 import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
+import { drawIncidents } from '../../../incidents/mapIncidents';
 import type { Radar } from '../../../police/radars';
 import { drawJumps, forgetJumps, jumpGoal, jumpNear, jumpView, MapJumps } from '../../../stunts/MapJumps';
 import { drawZoneLines, drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
@@ -410,6 +411,8 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   // North is up, East to the right
   const angle = (m: { fx: number; fz: number }) => Math.atan2(-m.fz, -m.fx);
 
+  if (!picked || race || picked.category.id === 'trails') drawTrails(ctx, v.zoom, at);
+
   if (v.zoom >= CAR_ZOOM) {
     for (const c of readMapCars(src)) {
       const [x, y] = at(c.x, c.z);
@@ -450,12 +453,14 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
+  if (!focus && !race) drawTrailNames(at, visible, free, label);
   if (sights) drawSights(false, ctx, v.zoom, at, visible, free, label);
   if (focus) forgetStops();
   else drawStops(ctx, v.zoom, at, visible, free, label);
   if (!getTravel().picking && !race && !focus) {
     drawZones(ctx, at, visible, free, label);
     drawJumps(ctx, at, visible, free, label);
+    drawIncidents(ctx, v.zoom, at, visible, free, label);
     drawRadars(ctx, v.zoom, at, visible, free, label);
     drawScrapyards(ctx, v.zoom, at, visible, free, label);
     drawStations(ctx, v.zoom, at, visible, free, label);

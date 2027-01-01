@@ -2,8 +2,11 @@
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
+    'Trasy terenowe zaznaczone na mapie',
+    'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
   ] },
   { date: '2027-01-01', changes: [
+    'Mgła przestrzenna: kłęby, smugi słońca, poświata latarni',
     'Sześć tras terenowych na czas',
     'Lista zmian w ustawieniach',
     'Tramwaje wzorowane na taborze MPK Wrocław',
