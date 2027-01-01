@@ -1714,7 +1714,7 @@ function mendDecks(tile: CityTile): MendedDeck[] {
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
 /** `bare`: no trees may be added there, seen from the tile centre */
-export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = [], green: Greenery | null = null, trails: TrailGround | null = null): TileResult {
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = [], green: Greenery | null = null, trails: TrailGround | null = null, buses: readonly number[] = []): TileResult {
   const { heights } = tile;
   if (green) layFields(tile, green);
   const tileDecks = mendDecks(tile);
@@ -1798,7 +1798,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
   }
   over.style = PLAIN - LAYER.grain;
-  const { zebras, deck: paintDeck } = paintMarkings(over, tile.lines, tileDecks, { edges, ribbon, ground: (x, z) => terrainAt(heights, x, z), paint: PAINT, iron: IRON, rim: IRON_RIM, stops });
+  const { zebras, deck: paintDeck } = paintMarkings(over, tile.lines, tileDecks, { edges, ribbon, ground: (x, z) => terrainAt(heights, x, z), paint: PAINT, iron: IRON, rim: IRON_RIM, stops, buses });
   over.style = PLAIN;
 
   const solid = new Builder();
