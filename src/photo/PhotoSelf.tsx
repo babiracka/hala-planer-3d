@@ -1,9 +1,9 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useMyFigure } from '../character/myLook';
 import { PlayerAvatar, type AvatarRig } from '../components/objects/PlayerAvatar';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
-import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import { localEyeHeight } from '../utils/playerMoves';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { photo } from './photoState';
@@ -14,10 +14,7 @@ export const PhotoSelf: React.FC<{ onFoot: boolean; players: MultiplayerPlayer[]
 }) => {
   const rig = useRef<AvatarRig>(null);
   const euler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
-  const color = useMemo(
-    () => (localPeerId && assignPlayerColors(players)[localPeerId]) || PLAYER_PALETTE[0],
-    [players, localPeerId]
-  );
+  const me = useMyFigure(players, localPeerId);
 
   useFrame(() => {
     const r = rig.current;
@@ -31,5 +28,5 @@ export const PhotoSelf: React.FC<{ onFoot: boolean; players: MultiplayerPlayer[]
     r.root.rotation.y = euler.setFromQuaternion(photo.quat, 'YXZ').y + Math.PI;
   });
 
-  return <PlayerAvatar ref={rig} color={color} hidden />;
+  return <PlayerAvatar ref={rig} {...me} hidden />;
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Box, Eye, Gamepad2, Map, Ruler, Settings, Users } from 'lucide-react';
+import { Box, Eye, Gamepad2, Map, Ruler, Settings, Shirt, Users } from 'lucide-react';
 import { CameraMode, PlanView } from '../../types';
+import { editLook } from '../../character/myLook';
 import { AccountButton } from '../../account/AccountButton';
 import { useFullscreen, useIsMobile } from '../../utils/mobileControls';
 import { roomSlots } from '../../utils/publicServers';
@@ -141,6 +142,14 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             </>
           )}
         </div>
+
+        {/* On a touch screen it is in the phone: there is no room here */}
+        {!isMobile && (
+          <button type="button" className="top-btn" onClick={(e) => { e.currentTarget.blur(); editLook(true); }} title="Wygląd twojej postaci">
+            <Shirt size={18} />
+            <span>Postać</span>
+          </button>
+        )}
 
         <button
           type="button"

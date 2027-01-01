@@ -11,16 +11,13 @@ import type { AvatarRig } from './PlayerAvatar';
  * The player avatar sitting in a car: at the wheel, or as a passenger with the hands on the lap.
  *
  * The figure is baked from a mounted <PlayerAvatar> at rest, so it always looks like the one on foot,
- * whatever that component is made of. ~45 meshes become 7 with one shared material: legs (posed once
+ * whatever that component is made of and whatever the player wears. ~45 meshes become 7 with one shared material: legs (posed once
  * per car model), upper body, head, and two arms of two segments that follow the steering wheel.
  *
  * Car space as in cockpitSpecs.ts: +X = driver side, +Z = front, Y = 0 on the ground.
  */
 
 type Vec3 = [number, number, number];
-
-/** Colour the template avatar is mounted with; tells the player's garments from the rest */
-export const TEMPLATE_COLOR = '#ff00ff';
 
 /** The same joints as the avatar on foot bends at (avatarMoves.ts) */
 const {
@@ -37,20 +34,16 @@ const FULL_STEER = 0.6;
 
 const DRIVER_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.03 });
 
-interface Baked {
-  geometry: THREE.BufferGeometry;
-  /** Per vertex: 0 = colour is final, else share of the player's colour */
-  tint: Float32Array;
-}
-
 interface Figure {
-  thigh: [Baked, Baked];
-  shin: [Baked, Baked];
-  foot: [Baked, Baked];
-  torso: Baked;
-  head: Baked;
-  upperArm: [Baked, Baked];
-  forearm: [Baked, Baked];
+  thigh: [THREE.BufferGeometry, THREE.BufferGeometry];
+  shin: [THREE.BufferGeometry, THREE.BufferGeometry];
+  foot: [THREE.BufferGeometry, THREE.BufferGeometry];
+  torso: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  upperArm: [THREE.BufferGeometry, THREE.BufferGeometry];
+  forearm: [THREE.BufferGeometry, THREE.BufferGeometry];
+  /** Bent for every seat somebody dressed like this has sat in */
+  legs: Map<SeatSpec, THREE.BufferGeometry>;
 }
 
 /** Sides are indexed 0 = -X (the driver's right), 1 = +X */
@@ -59,19 +52,19 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const ORIGIN = new THREE.Vector3();
 const KNEE_HINT = new THREE.Vector3(0, 1, 0.25);
 
-let figure: Figure | null = null;
+/** By colour and look. A figure is about 0.4 MB and a room has few of them, so they stay */
+const figures = new Map<string, Figure>();
+const figureKey = (color: string, look: string): string => `${color}|${look}`;
 
-export function isFigureBaked(): boolean {
-  return figure !== null;
-}
+export const isFigureBaked = (color: string, look: string): boolean => figures.has(figureKey(color, look));
 
-/** Merge the avatar's meshes per body segment, each relative to its joint */
-export function bakeFigure(rig: AvatarRig): void {
-  if (figure) return;
+/** Merge the meshes of an avatar of this colour and look per body segment, each relative to its joint */
+export function bakeFigure(rig: AvatarRig, color: string, look: string): void {
+  if (isFigureBaked(color, look)) return;
   rig.root.updateWorldMatrix(true, true);
   const toRoot = rig.root.matrixWorld.clone().invert();
-  const parts = new Map<string, { geometries: THREE.BufferGeometry[]; tints: number[] }>();
-  const color = new THREE.Color();
+  const parts = new Map<string, THREE.BufferGeometry[]>();
+  const paint = new THREE.Color();
   // Innermost joint a mesh hangs from. The avatar's "L" is its -X side, the driver's right
   const joints = new Map<THREE.Object3D, [string, Vec3]>([[rig.head, ['head', [0, headY, headZ]]]]);
   const limbs = [
@@ -109,68 +102,31 @@ export function bakeFigure(rig: AvatarRig): void {
     }
     g.translate(-joint[0], -joint[1], -joint[2]);
 
-    color.copy((mesh.material as THREE.MeshStandardMaterial).color);
-    // Shades of the template colour (magenta) belong to the player
-    const tint = color.g === 0 && color.r > 0 && Math.abs(color.r - color.b) < 1e-3 ? color.r : 0;
+    paint.copy((mesh.material as THREE.MeshStandardMaterial).color);
     const n = g.getAttribute('position').count;
     const colors = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) color.toArray(colors, i * 3);
+    for (let i = 0; i < n; i++) paint.toArray(colors, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    let part = parts.get(key);
-    if (!part) parts.set(key, (part = { geometries: [], tints: [] }));
-    part.geometries.push(g);
-    for (let i = 0; i < n; i++) part.tints.push(tint);
+    const part = parts.get(key);
+    if (part) part.push(g);
+    else parts.set(key, [g]);
   });
 
-  const take = (key: string): Baked => {
+  const take = (key: string): THREE.BufferGeometry => {
     const part = parts.get(key);
-    const geometry = (part && mergeGeometries(part.geometries, false)) || new THREE.BufferGeometry();
-    part?.geometries.forEach((g) => g.dispose());
+    const geometry = (part && mergeGeometries(part, false)) || new THREE.BufferGeometry();
+    part?.forEach((g) => g.dispose());
     if (part) geometry.computeBoundingSphere();
-    return { geometry, tint: new Float32Array(part?.tints ?? []) };
+    return geometry;
   };
-  const pair = (key: string): [Baked, Baked] => [take(`${key}0`), take(`${key}1`)];
-  figure = {
+  const pair = (key: string): [THREE.BufferGeometry, THREE.BufferGeometry] => [take(`${key}0`), take(`${key}1`)];
+  figures.set(figureKey(color, look), {
     thigh: pair('thigh'), shin: pair('shin'), foot: pair('foot'),
     torso: take('torso'), head: take('head'),
     upperArm: pair('upperArm'), forearm: pair('forearm'),
-  };
-}
-
-interface TintedParts {
-  torso: THREE.BufferGeometry;
-  head: THREE.BufferGeometry;
-  upperArm: THREE.BufferGeometry[];
-  forearm: THREE.BufferGeometry[];
-}
-
-/** One set per palette colour: only the colour attribute is new, the rest is shared */
-const tintedCache = new Map<string, TintedParts>();
-
-function getTinted(f: Figure, hex: string): TintedParts {
-  let entry = tintedCache.get(hex);
-  if (entry) return entry;
-  const c = new THREE.Color(hex);
-  const tinted = ({ geometry, tint }: Baked) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', geometry.getAttribute('position'));
-    g.setAttribute('normal', geometry.getAttribute('normal'));
-    const colors = (geometry.getAttribute('color') as THREE.BufferAttribute).clone();
-    tint.forEach((t, i) => {
-      if (t > 0) colors.setXYZ(i, c.r * t, c.g * t, c.b * t);
-    });
-    g.setAttribute('color', colors);
-    g.setIndex(geometry.index);
-    g.boundingSphere = geometry.boundingSphere;
-    return g;
-  };
-  entry = {
-    torso: tinted(f.torso), head: tinted(f.head),
-    upperArm: f.upperArm.map(tinted), forearm: f.forearm.map(tinted),
-  };
-  tintedCache.set(hex, entry);
-  return entry;
+    legs: new Map(),
+  });
 }
 
 const _dir = new THREE.Vector3();
@@ -185,8 +141,6 @@ function middleJoint(from: THREE.Vector3, to: THREE.Vector3, a: number, b: numbe
   _bend.copy(hint).addScaledVector(_dir, -hint.dot(_dir)).normalize();
   out.copy(from).addScaledVector(_dir, along).addScaledVector(_bend, Math.sqrt(Math.max(0, a * a - along * along)));
 }
-
-const legsCache = new Map<SeatSpec, THREE.BufferGeometry>();
 
 /** A passenger's knee above the hip-to-foot line, relative to the hip (m) */
 function legJoints(seat: SeatSpec, floorY: number, driver: boolean, ankle: THREE.Vector3, knee: THREE.Vector3): void {
@@ -205,7 +159,7 @@ function legJoints(seat: SeatSpec, floorY: number, driver: boolean, ankle: THREE
 
 /** Legs down to the floor (and the seat, if the car has none), in car space. They never move. */
 function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind, driver: boolean): THREE.BufferGeometry {
-  let legs = legsCache.get(seat);
+  let legs = f.legs.get(seat);
   if (legs) return legs;
   const { shell, scale } = getCockpitSpec(kind);
   const s = seat.scale;
@@ -213,9 +167,9 @@ function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind, driver: boolean): 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const size = new THREE.Vector3(s, s, s);
-  const add = (part: Baked, at: THREE.Vector3, dir: THREE.Vector3) => {
+  const add = (part: THREE.BufferGeometry, at: THREE.Vector3, dir: THREE.Vector3) => {
     q.setFromUnitVectors(DOWN, dir);
-    list.push(part.geometry.clone().applyMatrix4(m.compose(at, q, size)));
+    list.push(part.clone().applyMatrix4(m.compose(at, q, size)));
   };
   const ankleAt = new THREE.Vector3();
   const kneeAt = new THREE.Vector3();
@@ -241,7 +195,7 @@ function getLegs(f: Figure, seat: SeatSpec, kind: ObjectKind, driver: boolean): 
   legs = mergeGeometries(flat, false) ?? new THREE.BufferGeometry();
   for (const g of [...list, ...flat]) g.dispose();
   legs.computeBoundingSphere();
-  legsCache.set(seat, legs);
+  f.legs.set(seat, legs);
   return legs;
 }
 
@@ -279,22 +233,21 @@ export class SeatedDriver {
   private posedLean = NaN;
   private posedLook = NaN;
 
-  /** `seatIndex` 0 = at the wheel */
-  constructor(kind: ObjectKind, color: string, seatIndex = 0) {
-    const f = figure!;
+  /** `seatIndex` 0 = at the wheel. The figure has to be baked before */
+  constructor(kind: ObjectKind, color: string, look: string, seatIndex = 0) {
+    const f = figures.get(figureKey(color, look))!;
     const spec = getCockpitSpec(kind);
     const seats = getCarSeats(kind);
     const seat = seats[seatIndex] ?? seats[0];
     const driver = seat === seats[0];
     this.seat = seat;
-    const parts = getTinted(f, color);
     const mesh = (g: THREE.BufferGeometry) => new THREE.Mesh(g, DRIVER_MATERIAL);
-    this.torso = mesh(parts.torso);
-    this.head = mesh(parts.head);
+    this.torso = mesh(f.torso);
+    this.head = mesh(f.head);
     this.head.position.set(0, headY - hipY, headZ);
     this.torso.add(this.head);
-    this.upperArms = parts.upperArm.map(mesh);
-    this.forearms = parts.forearm.map(mesh);
+    this.upperArms = f.upperArm.map(mesh);
+    this.forearms = f.forearm.map(mesh);
     this.figure.position.set(...seat.hip);
     this.figure.scale.setScalar(seat.scale);
     this.figure.add(this.torso, ...this.upperArms, ...this.forearms);

@@ -1,9 +1,9 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useMyFigure } from '../character/myLook';
 import { getGestureEye } from '../utils/gestureView';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
-import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import { isLocalKnockedDown } from '../utils/playerKnockdown';
 import { currentGesture, localEyeHeight, localMoves } from '../utils/playerMoves';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -21,10 +21,7 @@ export const GestureDirector: React.FC<{ players: MultiplayerPlayer[]; localPeer
   const moves = useMemo(createAvatarMoves, []);
   const anim = useMemo(createAvatarAnimState, []);
   const lastShadow = useRef(0);
-  const color = useMemo(
-    () => (localPeerId && assignPlayerColors(players)[localPeerId]) || PLAYER_PALETTE[0],
-    [players, localPeerId]
-  );
+  const me = useMyFigure(players, localPeerId);
 
   useFrame(({ camera }, delta) => {
     const r = rig.current;
@@ -55,5 +52,5 @@ export const GestureDirector: React.FC<{ players: MultiplayerPlayer[]; localPeer
     }
   });
 
-  return <PlayerAvatar ref={rig} color={color} hidden />;
+  return <PlayerAvatar ref={rig} {...me} hidden />;
 };
