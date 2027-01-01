@@ -352,11 +352,26 @@ function propertyRectRing(p: GarageProperty, padX: number, padZ: number): Ring {
   return [c0.x, c0.z, c1.x, c1.z, c2.x, c2.z, c3.x, c3.z];
 }
 
+/** Height of the ground in the middle of each hall, from the city tiles: theirs falls by up to half a metre under the floor. Redo after moving one */
+const HALL_GROUND: Record<string, number> = {
+  'hala-zerniki-1': -11.27, 'hala-zerniki-2': -10.33, 'hala-zerniki-3': -10.28,
+  'hala-kowale-1': -11.76, 'hala-kowale-2': -12.46, 'hala-kowale-3': -12.63,
+  'hala-siechnice-1': -7.5, 'hala-siechnice-2': -7.8, 'hala-siechnice-3': -7.24,
+  'hala-fabryczna-1': -10, 'hala-fabryczna-2': -8.44, 'hala-fabryczna-3': -10.35,
+  // The first two share a square of the height grid
+  'hala-krzyki-1': -8.8, 'hala-krzyki-2': -8.8, 'hala-krzyki-3': -9.25,
+  'hala-bielany-1': 6.03, 'hala-bielany-2': 6.9, 'hala-bielany-3': 6.56,
+};
+
 const RENTABLE_BUILDING_SITES: Site[] = ALL_PROPERTIES
   .filter((p) => !p.isMainHall && p.kind !== 'parking' && p.district !== 'Smardzów')
   .map((p): Site => {
     const footprint = propertyRectRing(p, 1.4, 1.4);
-    return { within: footprint, cut: true, clear: propertyRectRing(p, 5.0, 2.5), taken: [footprint] };
+    return { within: footprint, cut: true, clear: propertyRectRing(p, 5.0, 2.5), taken: [footprint],
+      // No lawn: its grass would grow through the floor
+      grounds: [{ kind: AREA.plaza, ring: footprint }],
+      flat: p.id in HALL_GROUND ? { ring: propertyRectRing(p, 0, 0), y: HALL_GROUND[p.id] } : undefined,
+    };
   });
 
 /** No trees, parked cars or lamps of the map where a hall's paint container stands */

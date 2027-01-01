@@ -38,6 +38,8 @@ export interface Site {
   spans?: readonly Span[];
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
+  /** ... or only what lies under this outline, with the squares of the height grid it touches */
+  flat?: { ring: Ring; y: number };
 }
 
 export const box = (x0: number, z0: number, x1: number, z1: number): Ring => [x0, z0, x1, z0, x1, z1, x0, z1];
@@ -139,6 +141,14 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       const trees: Ring = [];
       for (let i = 0; i < tile.trees.length; i += 2) if (!inside(tile.trees[i] + ox, tile.trees[i + 1] + oz, s.clear)) trees.push(tile.trees[i], tile.trees[i + 1]);
       tile.trees = trees;
+    }
+    if (s.flat) {
+      const ring = local(s.flat.ring);
+      for (let i = 0; i < HEIGHT_N; i++) for (let j = 0; j < HEIGHT_N; j++) {
+        const [x, z] = [i * HEIGHT_STEP - half, j * HEIGHT_STEP - half];
+        // The four squares around this point, those of the next tile included: both tiles have to agree
+        if (reaches(box(x - HEIGHT_STEP, z - HEIGHT_STEP, x + HEIGHT_STEP, z + HEIGHT_STEP), ring)) tile.heights[i * HEIGHT_N + j] = s.flat.y;
+      }
     }
     if (s.level) {
       const { x, z, rx, rz, fade, y } = s.level;
