@@ -1,7 +1,7 @@
 import { assetUrl } from '../utils/assetUrl';
 import { cityHeightAt } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
-import { FREIGHT_COLORS, TRAINS, type Section } from './transitModels';
+import { FREIGHT_COLORS, trainOf, type Section, type Train } from './transitModels';
 import { decodeTransit, PT, progressAt, timetableOf, trackAt, trackOf, TRANSIT_SPEC, type Progress, type Timetable, type TrackPoint, type TransitKind, type TransitLine, type TransitTrack } from './transitRoute';
 
 /**
@@ -30,6 +30,7 @@ export interface TransitVehicle {
   key: number;
   kind: TransitKind;
   service: Service;
+  lamp: Train['lamp'];
   tau: number;
   at: Progress;
   bodies: TransitBody[];
@@ -94,9 +95,9 @@ const spot: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
 
 function makeVehicle(service: Service, key: number): TransitVehicle {
   const { kind } = service.line;
-  const { width, sections } = TRAINS[kind];
+  const { width, sections, lamp } = trainOf(kind, Math.floor(key / KEYS), key % KEYS);
   return {
-    key, kind, service, tau: 0, at: { s: 0, v: 0, i: 0 }, dist: 0, seen: 0,
+    key, kind, service, lamp, tau: 0, at: { s: 0, v: 0, i: 0 }, dist: 0, seen: 0,
     ends: Array.from({ length: sections.length + 1 }, () => ({ x: 0, z: 0, y: 0, i: 0 })),
     bodies: sections.map((s: Section, i) => ({
       id: `rail:${key}:${i}`, part: s.part, back: s.back, color: kind === 'freight' && i ? (key * 7 + i * 5) % FREIGHT_COLORS.length : -1,
@@ -105,11 +106,23 @@ function makeVehicle(service: Service, key: number): TransitVehicle {
   };
 }
 
+const before: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
+const after: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
+/** In a bend the joints of a tram hang out over the rails, so that its bogies, nearer the middle of each car, stay on them */
+function swingOut(track: TransitTrack, s: number, half: number, p: TrackPoint): void {
+  before.i = after.i = p.i;
+  if (!trackAt(track, s - half, before) || !trackAt(track, s + half, after)) return;
+  p.x += (p.x - (before.x + after.x) / 2) * 0.8;
+  p.z += (p.z - (before.z + after.z) / 2) * 0.8;
+}
+
 /** Cars bend at their joints, and both ends of each stand on the rails */
 function place(v: TransitVehicle, x: number, z: number): void {
   const { track } = v.service;
   let s = v.at.s;
   let ok = trackAt(track, s, v.ends[0]);
+  const tram = v.kind === 'tram';
+  if (tram) swingOut(track, s, v.bodies[0].length / 2, v.ends[0]);
   v.dist = Infinity;
   for (let i = 0; i < v.bodies.length; i++) {
     const b = v.bodies[i];
@@ -117,6 +130,7 @@ function place(v: TransitVehicle, x: number, z: number): void {
     s -= b.length;
     q.i = p.i;
     const more = trackAt(track, s, q);
+    if (tram) swingOut(track, s, b.length / 2, q);
     b.here = ok && more;
     ok = more;
     if (!b.here) continue;

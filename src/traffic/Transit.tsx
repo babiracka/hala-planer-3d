@@ -10,7 +10,7 @@ import { detectMobileDevice } from '../utils/mobileControls';
 import { lampGeometry } from './trafficModels';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 import { blocksTrack, trafficClock } from './trafficSim';
-import { FREIGHT_COLORS, LAMPS, partGeometry, PARTS, transitMaterial } from './transitModels';
+import { FREIGHT_COLORS, partGeometry, PARTS, transitMaterial } from './transitModels';
 import { clearTransit, freeTrack, loadTransit, stepTransit, vehicles, type TransitBody, type TransitVehicle } from './transitSim';
 import { playTransit, silenceTransit } from './transitSound';
 
@@ -77,12 +77,12 @@ function put(mesh: THREE.InstancedMesh, y: number, z: number, sx: number, sy: nu
 function draw(v: TransitVehicle, b: TransitBody, i: number, ms: Meshes, ox: number, oz: number, night: number): void {
   _car.compose(_p.set(b.x - ox, b.y - HALL_ELEVATION, b.z - oz), _q.setFromEuler(_e.set(b.pitch, b.yaw, 0)), _s);
   put(ms.shadows, 0.04, 0, b.width * 1.5, 1, b.length * 1.12);
-  const [y, x] = LAMPS[v.kind];
+  const [y, x, back] = v.lamp;
   if (i === 0) {
-    put(ms.lamps, y, b.length / 2 + 0.01, x, 1.3, 1, _c.setScalar(1 + night));
+    put(ms.lamps, y, b.length / 2 + 0.01 - back, x, 1.3, 1, _c.setScalar(1 + night));
     if (night > 0.02 && b.dist < 260) put(ms.beams, 0.07, b.length / 2, 5.5, 1, 22);
   }
-  if (i === v.bodies.length - 1) put(ms.lamps, y, -b.length / 2 - 0.01, x, 1, 1, _c.setRGB(0.7 + night, 0.02, 0.02));
+  if (i === v.bodies.length - 1) put(ms.lamps, y, -b.length / 2 - 0.01 + back, x, 1, 1, _c.setRGB(0.7 + night, 0.02, 0.02));
   if (b.back) _car.multiply(_m.makeRotationY(Math.PI));
   put(ms.parts[b.part], 0, 0, 1, 1, 1, b.color < 0 ? PLAIN : tints[b.color]);
 }
