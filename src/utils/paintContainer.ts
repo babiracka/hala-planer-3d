@@ -83,17 +83,17 @@ export interface ExtraPaintBay {
  * building, gate or the 8 m in front of one, with room to drive in from +X. Redo after moving a hall
  */
 const BAY_SPOTS: Record<string, [number, number]> = {
-'hala-smardzow-extra-3': [-97.5, 144.5],
+  'hala-smardzow-extra-3': [-97.5, 144.5],
   'hala-smardzow-extra-4': [-74, 226.5],
-  'hala-fabryczna-1': [-8949, 5721],
-  'hala-fabryczna-2': [-8791.5, 5758],
-  'hala-fabryczna-3': [-8785.5, 5453.5],
+  'hala-fabryczna-1': [-8957, 5666],
+  'hala-fabryczna-2': [-8794.5, 5760.5],
+  'hala-fabryczna-3': [-8785, 5442],
   'hala-krzyki-1': [-6780.5, 623.5],
   'hala-krzyki-2': [-6746, 652],
-  'hala-krzyki-3': [-6924, 664],
+  'hala-krzyki-3': [-6926, 670],
   'hala-bielany-1': [-1421, 7130.5],
-  'hala-bielany-2': [-1473.5, 7103.5],
-  'hala-bielany-3': [-1495, 7452.5],
+  'hala-bielany-2': [-1496.5, 7136],
+  'hala-bielany-3': [-1496, 7448.5],
 };
 
 export function extraPaintBayOf(p: GarageProperty): ExtraPaintBay | null {

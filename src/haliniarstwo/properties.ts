@@ -83,7 +83,9 @@ const TIGHT_FRONTS: Record<string, { ahead?: number; blocked?: readonly number[]
   'hala-smardzow-extra-4': { blocked: [-3, 3] },
   'hala-zerniki-1': { ahead: 3.5, blocked: [-4, -3, 2, 3] },
   'hala-siechnice-2': { ahead: 5 },
-  'hala-bielany-2': { blocked: [4] },
+  'hala-fabryczna-1': { blocked: [-4] },
+  'hala-fabryczna-3': { blocked: [-4, -3] },
+  'hala-bielany-2': { blocked: [-4, -3, -2] },
 };
 
 /** How far in front of the gate the cars and Bogdan wait (m) */
@@ -365,7 +367,7 @@ export const ALL_PROPERTIES: readonly GarageProperty[] = [
     { wx: -3579.4, wz: -319.3, length: 6.4, width: 3.8, area: 24, rotY: 2.936 },
   ]),
   ...makeBuildings('tarnogaj', 'Blaszak Tarnogaj', 'Tarnogaj', 'ul. Armii Krajowej', 'blaszak', 140, 1, 'Garaż między zabudową na Tarnogaju z otwieraną bramą.', [
-    { wx: -6111.1, wz: 1426.5, length: 10.2, width: 8.4, area: 85, rotY: 0 },
+    { wx: -6111.9, wz: 1426.2, length: 8.4, width: 8.2, area: 69, rotY: 0 },
     { wx: -6130.7, wz: 1418.2, length: 5.7, width: 4.6, area: 26, rotY: 0.028 },
     { wx: -6108.1, wz: 1490.3, length: 9.7, width: 4.7, area: 45, rotY: -1.525 },
   ]),
@@ -387,7 +389,8 @@ export const ALL_PROPERTIES: readonly GarageProperty[] = [
     { wx: -5315.9, wz: 2870.8, length: 6.9, width: 5.6, area: 39, rotY: 3.055 },
   ]),
 
-  // Real industrial/commercial buildings across Wrocław for small & big halls
+  // Real industrial/commercial buildings across Wrocław for small & big halls. Each rectangle is the largest one
+  // that fits inside its building on the map, not the box around it: many of them are L-shaped or skewed
   ...makeBuildings('zerniki', 'Hala Żerniki', 'Żerniki / Muchobór Wielki', 'ul. Żernicka', 'hala_mala', 1_050, 4, 'Istniejąca hala na zachodnich obrzeżach, dobry dojazd i brama.', [
     { wx: -9402.9, wz: 10308.9, length: 11.8, width: 7.8, area: 92, rotY: 1.678 },
     { wx: -8256.8, wz: 9558.1, length: 24.0, width: 10.1, area: 328, rotY: -1.669 },
@@ -401,23 +404,23 @@ export const ALL_PROPERTIES: readonly GarageProperty[] = [
   ...makeBuildings('siechnice', 'Hala Siechnice', 'Siechnice / Radwanice', 'ul. Opolska', 'hala_mala', 1_250, 4, 'Przestronna hala przemysłowa w Siechnicach, dobry plac manewrowy.', [
     { wx: -1018.8, wz: -5385.0, length: 18.6, width: 12.4, area: 230, rotY: 2.732 },
     { wx: -1003.6, wz: -5481.2, length: 18.4, width: 8.8, area: 162, rotY: 2.793 },
-    { wx: -1199.9, wz: -5410.1, length: 12.8, width: 14.1, area: 181, rotY: 1.698 },
+    { wx: -1199.8, wz: -5409.4, length: 14.0, width: 9.5, area: 133, rotY: 0.142 },
   ]),
   ...makeBuildings('fabryczna', 'Hala Fabryczna', 'Fabryczna / Gądów', 'ul. Robotnicza', 'hala_duza', 2_400, 8, 'Duża hala przemysłowa przy Robotniczej z lakiernią i stacją paliw na terenie.', [
-    { wx: -8957.2, wz: 5697.3, length: 28.0, width: 12.6, area: 367, rotY: 2.058 },
-    { wx: -8763.7, wz: 5752.0, length: 28.0, width: 16.5, area: 578, rotY: 0.281 },
-    { wx: -8757.4, wz: 5458.9, length: 28.0, width: 18.0, area: 827, rotY: -0.251 },
+    { wx: -8958.0, wz: 5697.1, length: 20.5, width: 7.5, area: 154, rotY: -1.46 },
+    { wx: -8766.6, wz: 5754.6, length: 28.0, width: 13.5, area: 378, rotY: 0.279 },
+    { wx: -8757.4, wz: 5449.8, length: 28.0, width: 7.5, area: 210, rotY: -0.277 },
   ]),
   ...makeBuildings('krzyki', 'Duży Warsztat Krzyki', 'Krzyki / Księże', 'ul. Krakowska', 'hala_duza', 3_400, 10, 'Prestiżowa duża hala przy Krakowskiej z lakiernią i stacją paliw.', [
     // Shorter than its building at the gate end: #2 would stand 4 m in front of the gate
     { wx: -6782.2, wz: 605.4, length: 22.0, width: 18.0, area: 652, rotY: 2.315 },
     { wx: -6758.2, wz: 631.3, length: 28.0, width: 18.0, area: 592, rotY: 2.319 },
-    { wx: -6932.8, wz: 687.5, length: 24.8, width: 18.0, area: 551, rotY: -2.397 },
+    { wx: -6928.1, wz: 686.0, length: 16.0, width: 18.0, area: 288, rotY: -2.416 },
   ]),
   ...makeBuildings('bielany', 'Hala Bielany', 'Bielany Wrocławskie', 'ul. Logistyczna', 'hala_duza', 4_000, 10, 'Potężna hala na Bielanach przy A4 z lakiernią i stacją paliw na terenie.', [
     { wx: -1396.1, wz: 7136.9, length: 22.0, width: 11.9, area: 262, rotY: -0.245 },
-    { wx: -1474.0, wz: 7119.4, length: 16.2, width: 18.0, area: 464, rotY: -0.788 },
-    { wx: -1516.9, wz: 7446.2, length: 24.0, width: 18.0, area: 586, rotY: 3.105 },
+    { wx: -1473.5, wz: 7120.6, length: 28.0, width: 8.5, area: 238, rotY: 0.781 },
+    { wx: -1516.9, wz: 7443.0, length: 21.0, width: 17.5, area: 368, rotY: 3.133 },
   ]),
 ];
 
