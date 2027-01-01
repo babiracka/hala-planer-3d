@@ -105,6 +105,7 @@ function asphalt(coarse: number): Paint {
   return (x, y, out) => {
     const stone = random();
     out[0] = out[1] = out[2] = 0.9 + (grain[y * SIZE + x] - 0.5) * 0.35 * coarse + (random() - 0.5) * 0.22 + (stone > 1 - 0.05 * coarse ? 0.35 : stone < 0.06 * coarse ? -0.35 : 0);
+    out[3] = Math.max(0, Math.min(1, 0.5 + (grain[y * SIZE + x] - 0.5) * 0.9 + (stone > 1 - 0.05 * coarse ? 0.35 : stone < 0.06 * coarse ? -0.35 : 0)));
   };
 }
 
@@ -242,6 +243,9 @@ const WET: Record<number, number> = {
 /** Depth of the joints (m); layers without one stay flat */
 const DEPTH: Record<number, number> = { [LAYER.setts]: 0.03, [LAYER.gravel]: 0.022, [LAYER.pavers]: 0.009, [LAYER.walk]: 0.009, [LAYER.slabs]: 0.008 };
 
+/** Height of the grain (m) of layers too fine for the parallax: they only turn the light. Their cracks and patches have height too */
+const GRAIN: Record<number, number> = { [LAYER.asphalt]: 0.014, [LAYER.worn]: 0.013 };
+
 const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 /** 0 = flat, 1 = few steps close by, 2 = full; read anew with every upload, as the tier may step down */
 const relief = { get value(): number { return phone || currentSky.tier === 'low' ? 0 : currentSky.tier === 'medium' ? 1 : 2; } };
@@ -267,6 +271,14 @@ Relief reliefAt(vec3 px, vec3 py, vec2 gx, vec2 gy, vec3 toEye, float limit) {
   return r;
 }`;
 
+/** Height (m) of the cracks, patches and dents of a road; the same places that FRAGMENT darkens. px, py = derivatives of `at` */
+const ROAD_HEIGHT = `
+float roadHeight(vec2 at, vec2 worn, vec2 px, vec2 py) {
+  vec4 near_ = textureGrad(paveMacro, at * 0.2, px * 0.2, py * 0.2);
+  vec4 far_ = textureGrad(paveMacro, at.yx * 0.125 + 0.37, px.yx * 0.125, py.yx * 0.125);
+  return near_.a * 0.06 + (far_.b - 0.5) * worn.y * 0.09 - near_.g * smoothstep(0.42, 0.62, far_.r) * worn.x * 0.06;
+}`;
+
 const FRAGMENT = `#include <map_fragment>
 #ifdef CITY_RELIEF
   vec3 reliefBump = vec3(0.0);
@@ -277,6 +289,7 @@ const FRAGMENT = `#include <map_fragment>
   vec3 reliefCross = cross(reliefX, reliefY);
   bool reliefSound = dot(reliefCross, reliefCross) > 0.0;
 #endif
+  float paveShine = 0.0;
   float paveLayer = floor(${PLAIN}.5 - vColor.a * 255.0);
   if (paveLayer >= ${PAVE_LAYERS}.0) paveLayer = 0.0; // a facade
   // Slabs follow the houses around the Rynek; at just this angle (24:7) the pattern still meets at the edges of tiles
@@ -309,6 +322,26 @@ const FRAGMENT = `#include <map_fragment>
     float dv = textureLod(paveMap, vec3(paveAt + vec2(0.0, texel), paveStone), lod).a - here;
     reliefBump = -(r.u * du + r.v * dv) * paveDepth / texel;
     pave = textureGrad(paveMap, vec3(paveAt, paveStone), paveX, paveY).rgb;
+  }
+  float paveGrain = PAVE_GRAIN[int(paveStone)];
+  float grainReach = paveRelief > 1.5 ? 45.0 : 22.0;
+  if (paveRelief > 0.0 && paveGrain > 0.0 && reliefFar < grainReach && reliefSound) {
+    Relief r = reliefAt(reliefX, reliefY, paveX, paveY, vViewPosition / reliefFar, 2.5);
+    const float texel = ${(1 / SIZE).toFixed(8)};
+    vec2 tu = vec2(texel, 0.0), tv = vec2(0.0, texel);
+    float here = textureGrad(paveMap, vec3(paveAt, paveStone), paveX, paveY).a;
+    vec2 slope = vec2(textureGrad(paveMap, vec3(paveAt + tu, paveStone), paveX, paveY).a, textureGrad(paveMap, vec3(paveAt + tv, paveStone), paveX, paveY).a) - here;
+    slope *= paveGrain / texel;
+    // Cracks and patches, over a wider step: they are what one sees from a car
+    vec2 worn = PAVE_WEAR[int(paveLayer)].zw;
+    const float wide = ${(1 / 80).toFixed(8)};
+    float rough = roadHeight(paveAt, worn, paveX, paveY);
+    slope += (vec2(roadHeight(paveAt + vec2(wide, 0.0), worn, paveX, paveY), roadHeight(paveAt + vec2(0.0, wide), worn, paveX, paveY)) - rough) / wide;
+    float close_ = 1.0 - smoothstep(grainReach * 0.5, grainReach, reliefFar);
+    reliefBump = -(r.u * slope.x + r.v * slope.y) * close_;
+    // The binder between the grains lies in their shade, their tops are polished
+    pave *= 1.0 + (here - 0.5) * 0.5 * close_;
+    paveShine = smoothstep(0.35, 0.8, here) * close_;
   }
 #endif
   pave *= 255.0 / 128.0;
@@ -346,6 +379,16 @@ const FRAGMENT = `#include <map_fragment>
     rtMirror *= mix(0.5, 1.0, smoothstep(0.48, 0.6, paveFar.a * 0.6 + paveNear.r * 0.4));
   }`;
 
+/** Asphalt: the sun glints on the grains turned towards it. Taken from the light that arrived, so there is none in the shade */
+const GLINT = `
+#ifdef PAVE_RELIEF
+  if (paveShine > 0.0) {
+    vec3 toSun = normalize((viewMatrix * vec4(uKeyDir, 0.0)).xyz);
+    float glint = pow(max(dot(normal, normalize(toSun + normalize(vViewPosition))), 0.0), 24.0);
+    outgoingLight += reflectedLight.directDiffuse * glint * paveShine * 2.5;
+  }
+#endif`;
+
 /** Water: ripples from the stains of the pavement drifting in two directions, the sky on them, glints of the sun */
 const WATER = `
   if (paveLayer == ${LAYER.water}.0) {
@@ -377,6 +420,7 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
   const [compile, key] = [material.onBeforeCompile, material.customProgramCacheKey()];
   const wear = Array.from({ length: PAVE_LAYERS }, (_, i) => `vec4(${(WEAR[i] ?? [0, 0, 0, 0]).map((v) => v.toFixed(2)).join(', ')})`).join(', ');
   const depth = Array.from({ length: PAVE_LAYERS }, (_, i) => (DEPTH[i] ?? 0).toFixed(3)).join(', ');
+  const grain = Array.from({ length: PAVE_LAYERS }, (_, i) => (GRAIN[i] ?? 0).toFixed(3)).join(', ');
   // Markings lie on the roads without a pavement of their own; plain walls and roofs belong to other materials
   const wet = Array.from({ length: PAVE_LAYERS }, (_, i) => (WET[i] ?? (water && i === LAYER.none ? 0.7 : 0)).toFixed(2)).join(', ');
   material.onBeforeCompile = (shader, renderer) => {
@@ -391,10 +435,10 @@ export function patchPavement(material: THREE.Material, deep: 'stones' | 'window
       .replace('#include <common>', '#include <common>\nvarying vec2 vPave;\nvarying vec2 vAcross;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPave = position.xz * ${(MESH_STEP / REPEAT).toFixed(6)};\nvAcross = uv * ${UV_STEP.toFixed(6)};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\n${water ? SKY_GLSL : ''}\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});\nconst float PAVE_WET[${PAVE_LAYERS}] = float[](${wet});`)
+      .replace('#include <common>', `#include <common>\n#ifdef CITY_RELIEF${RELIEF}\n#endif\n${water ? SKY_GLSL : ''}\nuniform mediump sampler2DArray paveMap;\nuniform sampler2D paveMacro;\nvarying vec2 vPave;\nvarying vec2 vAcross;\nconst vec4 PAVE_WEAR[${PAVE_LAYERS}] = vec4[](${wear});\nconst float PAVE_DEPTH[${PAVE_LAYERS}] = float[](${depth});\nconst float PAVE_WET[${PAVE_LAYERS}] = float[](${wet});\n#ifdef PAVE_RELIEF\nconst float PAVE_GRAIN[${PAVE_LAYERS}] = float[](${grain});${ROAD_HEIGHT}\n#endif`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef PAVE_RELIEF\nnormal = normalize(normal + reliefBump);\n#endif')
       .replace('#include <map_fragment>', FRAGMENT);
-    if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', WATER);
+    if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', GLINT + WATER);
   };
   material.customProgramCacheKey = () => `city-pavement ${deep} ${water} ${key}`;
 }
