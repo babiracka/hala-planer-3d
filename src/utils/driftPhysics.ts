@@ -101,6 +101,8 @@ export interface CarDriftSpec {
   suspFreqHz: number;
   /** Suspension damping ratio (<1 overshoots; ~0.25 wallowy, ~0.5 taut) */
   suspZeta: number;
+  /** Damping of the body on its springs after tuning, does not change the handling (missing = `suspZeta`) */
+  bodyZeta?: number;
   /** Bump-stop compression travel (m) */
   suspTravel: number;
   /** 0..1: how much of the grip loss and drag of gravel and grass this car shrugs off (missing = none) */
