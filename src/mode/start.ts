@@ -9,6 +9,6 @@ const isCar = (o: SceneObject): boolean => CATALOG[o.kind].category === 'car' &&
 
 export const withoutFriendsCars = (objects: SceneObject[]): SceneObject[] => objects.filter((o) => !isCar(o));
 
-/** The hall as the normal mode begins: with the equipment, but the cars have to be earned */
-export const careerStart = (objects: SceneObject[]): SceneObject[] => objects.flatMap((o) =>
-  o.id === FIRST_CAR ? [{ ...o, label: 'Twój Cube' }] : isCar(o) && o.id !== BOGDAN_CAR ? [] : [o]);
+/** The hall as the normal mode begins: with the equipment, but the cars have to be earned. `choice`: the first car is picked at the mall instead */
+export const careerStart = (objects: SceneObject[], choice = false): SceneObject[] => objects.flatMap((o) =>
+  o.id === FIRST_CAR && !choice ? [{ ...o, label: 'Twój Cube' }] : isCar(o) && o.id !== BOGDAN_CAR ? [] : [o]);

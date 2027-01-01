@@ -35,6 +35,8 @@ import {
   saveCustomRoomCode,
 } from './roomCode';
 import { createRateLimiter, sanitizeChatText } from './chat';
+import { connectCrew } from '../haliniarstwo/crewNet';
+import { CREW_RATE, isCrewData } from './crewWire';
 import { readSectorStats, sanitizeLapStats, type SectorStats } from './lapSplits';
 import { firstFreeSeat, sanitizeRide, type Ride } from './carSeats';
 import { carTag, decodeEntries, encodeCar, encodePose, JumpCounter, type SampleTiming } from './netCodec';
@@ -286,6 +288,11 @@ export type WireMessage =
   | PlayerKnockdownPacket
   /** Games of a few players, told apart by `data.op`: qte/carRescue.ts, qte/catTheft.ts, meet/meet.ts. Untrusted; the room server passes on 500 characters */
   | { type: 'rescue'; peerId: string; data: unknown }
+  /**
+   * Crews of haliniarstwo (haliniarstwo/crewNet.ts): ads, joining, who is in. Guest -> host: only `data`. Host ->
+   * the others: the host fills in who sent it. Untrusted
+   */
+  | { type: 'crew'; data: unknown; peerId?: string; nickname?: string }
   /** Guest -> host: only `text`. Host -> everyone (author too): the host fills in who wrote it */
   | { type: 'chat'; text: string; peerId?: string; nickname?: string }
   /**
@@ -470,6 +477,8 @@ export class MultiplayerManager {
   /** Our own lines; the host checks each guest a bit more loosely, as the network bunches packets */
   private ownChatLimit = createRateLimiter(5, 5000);
   private guestChatLimit = createRateLimiter(8, 5000);
+  private crewLimit = createRateLimiter(CREW_RATE, 5000);
+  private crew = connectCrew((data) => this.sendCrew(data));
 
   private race: RaceHost | null = null;
   private chameleon: ChameleonHost | null = null;
@@ -488,7 +497,23 @@ export class MultiplayerManager {
   private modeKnown = false;
 
   constructor(callbacks: MultiplayerCallbacks) {
-    this.callbacks = callbacks;
+    this.callbacks = {
+      ...callbacks,
+      onRosterChange: (players, localPeerId, roomCode) => {
+        callbacks.onRosterChange(players, localPeerId, roomCode);
+        this.crew.roster(players, localPeerId);
+      },
+    };
+  }
+
+  /** To everybody else in the room */
+  private sendCrew(data: unknown): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    if (this.isHost) {
+      this.broadcastFromHost({ type: 'crew', peerId: this.localPeerId, nickname: this.localNickname, data });
+    } else if (this.hostConn?.open) {
+      this.hostConn.send({ type: 'crew', data } satisfies WireMessage);
+    }
   }
 
   /** Host: env_state heartbeat + settings-change subscription, and the relay's tick */
@@ -1229,6 +1254,7 @@ export class MultiplayerManager {
     this.guestClientIds.clear();
     this.ownChatLimit.clear();
     this.guestChatLimit.clear();
+    this.crewLimit.clear();
     this.reconnectDeadline = 0;
     this.retryAttempt = 0;
     this.callbacks.onRosterChange([], null, null);
@@ -1781,6 +1807,11 @@ export class MultiplayerManager {
       this.broadcastFromHost({ type: 'traffic', cars: [...cars, ...police] }, senderId);
     } else if (msg.type === 'chat') {
       if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
+    } else if (msg.type === 'crew') {
+      const player = this.players.find((p) => p.peerId === senderId);
+      if (!player || !isCrewData(msg.data) || !this.crewLimit.allow(senderId)) return;
+      this.crew.receive(senderId, player.nickname, msg.data);
+      this.broadcastFromHost({ type: 'crew', peerId: senderId, nickname: player.nickname, data: msg.data }, senderId);
     } else if (msg.type === 'lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
@@ -1864,6 +1895,7 @@ export class MultiplayerManager {
     this.guestClientIds.delete(peerId);
     this.relay.forget(peerId);
     this.guestChatLimit.forget(peerId);
+    this.crewLimit.forget(peerId);
     this.raceLimit.forget(peerId);
     this.raceSamples.delete(peerId);
     delete this.editAcks[peerId];
@@ -2130,6 +2162,9 @@ export class MultiplayerManager {
       const text = sanitizeChatText(msg.text);
       if (!text || typeof msg.peerId !== 'string') return;
       this.chatHandler?.({ peerId: msg.peerId, nickname: String(msg.nickname ?? 'Gracz').slice(0, 20), text });
+    } else if (msg.type === 'crew') {
+      if (typeof msg.peerId !== 'string' || msg.peerId === this.localPeerId || !isCrewData(msg.data)) return;
+      this.crew.receive(msg.peerId, String(msg.nickname ?? 'Gracz').slice(0, 20), msg.data);
     } else if (msg.type === 'player_knockdown') {
       if (msg.peerId === this.localPeerId) return;
       this.knockdownHandler?.(msg);

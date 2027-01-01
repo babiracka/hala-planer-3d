@@ -13,6 +13,8 @@ import { sanitizeRun, type RunPoint } from '../installations/run';
 import { decodePower, encodePower, type PowerTuple } from '../planner/power';
 import { decodePalletRack, encodePalletRack, type PalletRackTuple } from '../planner/palletRack';
 import type { PartState } from '../assembly/partList';
+import { isBannerId } from '../haliniarstwo/banners';
+import { sanitizeFlagDesign } from '../haliniarstwo/flagData';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
 export interface SavedLayoutPayload {
@@ -37,6 +39,9 @@ type RunTuple = [number, number, RunPoint[]];
 /** A vent, fan, socket, fuse box or hole: type, height, width of the duct, width and height of the hole */
 type FittingTuple = [number, number, (number | null)?, number?, number?];
 
+/** A garage's own flag: text, font, text colour, background, pattern */
+type FlagTuple = [string, string, string, string, string];
+
 /** One object. New slots only at the end: old links lack them */
 type ObjectTuple = [
   id: string, kind: ObjectKind, label: string, x: number, z: number, rotDeg: number,
@@ -45,6 +50,7 @@ type ObjectTuple = [
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
   run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1 | null,
   power?: PowerTuple | null, rack?: PalletRackTuple | null,
+  customFlag?: FlagTuple | null, bannerId?: string | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -163,6 +169,15 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 22) tuple.push(null);
         tuple.push(encodePalletRack(obj.rack));
       }
+      if (obj.customFlag) {
+        while (tuple.length < 23) tuple.push(null);
+        const f = obj.customFlag;
+        tuple.push([f.text, f.fontId, f.textColor, f.bgColor, f.patternId]);
+      }
+      if (obj.bannerId) {
+        while (tuple.length < 24) tuple.push(null);
+        tuple.push(obj.bannerId);
+      }
       return tuple;
     }),
   };
@@ -186,7 +201,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot, flagSlot, bannerSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -209,6 +224,10 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
           : undefined;
       const rack = objKind === 'pallet_rack' ? decodePalletRack(rackSlot) : undefined;
       const stretch = sanitizeStretch(objKind, stretchSlot);
+      const isFlag = objKind === 'halina_banner';
+      const customFlag = isFlag && Array.isArray(flagSlot)
+        ? sanitizeFlagDesign({ text: flagSlot[0], fontId: flagSlot[1], textColor: flagSlot[2], bgColor: flagSlot[3], patternId: flagSlot[4] })
+        : undefined;
       objects.push({
         id: String(id),
         kind: objKind,
@@ -226,6 +245,8 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         ...(run ? { run } : {}),
         ...(fitting ? { fitting } : {}),
         ...decodePower(powerSlot),
+        ...(customFlag ? { customFlag } : {}),
+        ...(isFlag && isBannerId(bannerSlot) ? { bannerId: bannerSlot } : {}),
       });
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));

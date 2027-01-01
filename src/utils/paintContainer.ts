@@ -5,6 +5,8 @@
  */
 import type { WallBox2D } from './geometry';
 import type { PaintFinish } from './paintFinish';
+import { ALL_PROPERTIES, type GarageProperty } from '../haliniarstwo/properties';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 
 /** The mouth faces +X (towards the hall), the container runs back towards -X */
 export const PAINT_CONTAINER = {
@@ -22,6 +24,7 @@ const BACK_X = PAINT_CONTAINER.mouthX - PAINT_CONTAINER.length;
 const HALF_W = PAINT_CONTAINER.innerWidth / 2;
 /** Collision thickness, also covers the doors folded back along the side walls */
 const WALL = 0.25;
+const MAIN_BAY = { backX: BACK_X, mouthX: PAINT_CONTAINER.mouthX, centerZ: PAINT_CONTAINER.centerZ, innerWidth: PAINT_CONTAINER.innerWidth };
 
 export const PAINT_CONTAINER_OBSTACLES: WallBox2D[] = [
   { xMin: BACK_X - WALL, xMax: BACK_X, zMin: PAINT_CONTAINER.centerZ - HALF_W - WALL, zMax: PAINT_CONTAINER.centerZ + HALF_W + WALL, name: 'Lakiernia (tył)' },
@@ -37,6 +40,13 @@ export const PAINT_PAD_RECT = {
   zMax: PAINT_CONTAINER.centerZ + HALF_W + WALL,
 } as const;
 
+/** The bay a car centred at (x, z) stands in, ours or one by another hall; null = none */
+function bayAt(x: number, z: number): { backX: number; mouthX: number; centerZ: number; innerWidth: number } | null {
+  const within = (b: { backX: number; mouthX: number; centerZ: number; innerWidth: number }): boolean =>
+    x > b.backX && x < b.mouthX && Math.abs(z - b.centerZ) < b.innerWidth / 2;
+  return within(MAIN_BAY) ? MAIN_BAY : EXTRA_PAINT_BAYS.find(within) ?? null;
+}
+
 /**
  * Where the driver steps out: the first candidate that doesn't end up behind a container wall
  * (the generic collision push would otherwise move it to the outer side).
@@ -46,17 +56,65 @@ export function pickPaintBayExit(
   carZ: number,
   candidates: ReadonlyArray<[number, number]>
 ): [number, number] {
-  if (carX <= BACK_X || carX >= PAINT_CONTAINER.mouthX || Math.abs(carZ - PAINT_CONTAINER.centerZ) >= HALF_W) {
-    return candidates[0];
-  }
+  const bay = bayAt(carX, carZ);
+  if (!bay) return candidates[0];
   const margin = 0.2;
-  const zMin = PAINT_CONTAINER.centerZ - HALF_W + margin;
-  const zMax = PAINT_CONTAINER.centerZ + HALF_W - margin;
-  const free = candidates.find(([x, z]) => x >= BACK_X + margin && z >= zMin && z <= zMax);
+  const zMin = bay.centerZ - bay.innerWidth / 2 + margin;
+  const zMax = bay.centerZ + bay.innerWidth / 2 - margin;
+  const free = candidates.find(([x, z]) => x >= bay.backX + margin && z >= zMin && z <= zMax);
   if (free) return free;
   const [x, z] = candidates[0];
-  return [Math.max(BACK_X + margin, x), Math.max(zMin, Math.min(zMax, z))];
+  return [Math.max(bay.backX + margin, x), Math.max(zMin, Math.min(zMax, z))];
 }
+
+/** Paint booth bay placement outside any non-main large hall (`hala_duza`) */
+export interface ExtraPaintBay {
+  propertyId: string;
+  mouthX: number;
+  backX: number;
+  centerZ: number;
+  length: number;
+  innerWidth: number;
+  height: number;
+}
+
+/**
+ * Mouth (x) and middle (z) of the container of each large hall. Picked by measurement so that it overlaps no
+ * building, gate or the 8 m in front of one, with room to drive in from +X. Redo after moving a hall
+ */
+const BAY_SPOTS: Record<string, [number, number]> = {
+'hala-smardzow-extra-3': [-97.5, 144.5],
+  'hala-smardzow-extra-4': [-74, 226.5],
+  'hala-fabryczna-1': [-8949, 5721],
+  'hala-fabryczna-2': [-8791.5, 5758],
+  'hala-fabryczna-3': [-8785.5, 5453.5],
+  'hala-krzyki-1': [-6780.5, 623.5],
+  'hala-krzyki-2': [-6746, 652],
+  'hala-krzyki-3': [-6924, 664],
+  'hala-bielany-1': [-1421, 7130.5],
+  'hala-bielany-2': [-1473.5, 7103.5],
+  'hala-bielany-3': [-1495, 7452.5],
+};
+
+export function extraPaintBayOf(p: GarageProperty): ExtraPaintBay | null {
+  const spot = BAY_SPOTS[p.id];
+  if (!spot || !isHaliniarstwoOn()) return null;
+  const length = PAINT_CONTAINER.length;
+  const [mouthX, centerZ] = spot;
+  return {
+    propertyId: p.id,
+    mouthX,
+    backX: mouthX - length,
+    centerZ,
+    length,
+    innerWidth: PAINT_CONTAINER.innerWidth,
+    height: PAINT_CONTAINER.height,
+  };
+}
+
+export const EXTRA_PAINT_BAYS: readonly ExtraPaintBay[] = ALL_PROPERTIES
+  .filter((p) => p.kind === 'hala_duza' && !p.isMainHall)
+  .flatMap((p) => extraPaintBayOf(p) ?? []);
 
 /**
  * Is a car centred at (x, z) parked in the bay? `inside` = already counted as inside,
@@ -64,15 +122,25 @@ export function pickPaintBayExit(
  */
 export function isCarInPaintBay(x: number, z: number, inside: boolean): boolean {
   const mouthMargin = inside ? 0.7 : 1.3;
-  return x > BACK_X && x < PAINT_CONTAINER.mouthX - mouthMargin && Math.abs(z - PAINT_CONTAINER.centerZ) < HALF_W;
+  if (x > BACK_X && x < PAINT_CONTAINER.mouthX - mouthMargin && Math.abs(z - PAINT_CONTAINER.centerZ) < HALF_W) {
+    return true;
+  }
+  for (const b of EXTRA_PAINT_BAYS) {
+    if (x > b.backX && x < b.mouthX - mouthMargin && Math.abs(z - b.centerZ) < b.innerWidth / 2) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Keeps the chase camera between the walls while the followed car is in the container */
 export function clampCameraToPaintBay(carX: number, carZ: number, cam: { x: number; z: number }): void {
-  if (carX <= BACK_X || carX >= PAINT_CONTAINER.mouthX || Math.abs(carZ - PAINT_CONTAINER.centerZ) >= HALF_W) return;
+  const bay = bayAt(carX, carZ);
+  if (!bay) return;
   const margin = 0.25;
-  cam.x = Math.max(cam.x, BACK_X + margin);
-  cam.z = Math.max(PAINT_CONTAINER.centerZ - HALF_W + margin, Math.min(PAINT_CONTAINER.centerZ + HALF_W - margin, cam.z));
+  const half = bay.innerWidth / 2 - margin;
+  cam.x = Math.max(cam.x, bay.backX + margin);
+  cam.z = Math.max(bay.centerZ - half, Math.min(bay.centerZ + half, cam.z));
 }
 
 // --- Store: which locally driven car stands in the bay (null = none) ---

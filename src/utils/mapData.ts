@@ -59,6 +59,8 @@ import {
   SITE_WALL_LINES,
   WALL_THICKNESS,
 } from './smardzowSite';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
+import { ALL_PROPERTIES, propertyLocalToWorld } from '../haliniarstwo/properties';
 
 /** Map layers of the regions that exist today, derived from the same data the 3D world is built from */
 
@@ -71,6 +73,18 @@ interface Box {
 const rect = (b: Box): MapPoint[] => [[b.xMin, b.zMin], [b.xMax, b.zMin], [b.xMax, b.zMax], [b.xMin, b.zMax]];
 const circle = (x: number, z: number, r: number): MapPoint[] =>
   Array.from({ length: 12 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 6), z + r * Math.sin((i * Math.PI) / 6)] as const);
+
+/** The estate's halls that are rented out are not in SITE_BUILDINGS then */
+function rentedSmardzowHalls(): MapBuilding[] {
+  if (!isHaliniarstwoOn()) return [];
+  return ALL_PROPERTIES.filter((p) => !p.isMainHall && p.district === 'Smardzów').map((p): MapBuilding => ({
+    pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]): MapPoint => {
+      const { x, z } = propertyLocalToWorld(p, (a * p.length) / 2, (b * p.width) / 2);
+      return [x, z];
+    }),
+    height: p.height,
+  }));
+}
 
 function registerSmardzow(): void {
   const bay = { xMin: -0.25, xMax: 24.25 };
@@ -93,6 +107,7 @@ function registerSmardzow(): void {
       ],
       buildings: [
         ...SITE_BUILDINGS.map((b): MapBuilding => ({ pts: rect(b), height: b.wallHeight + b.ridgeHeight / 2 })),
+        ...rentedSmardzowHalls(),
         ...SITE_SILOS.map((s): MapBuilding => ({ pts: circle(s.x, s.z, s.r), height: s.h })),
         // Our hall and the rest of the long building it is a part of
         { pts: rect({ ...bay, zMin: RAMP_Z_MIN, zMax: 0 }), height: 6 },

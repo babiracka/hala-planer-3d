@@ -11,6 +11,8 @@ export interface Site {
   within: Ring;
   /** ... do not even that: `solid` does it */
   open?: boolean;
+  /** Every block reaching into `within` goes, drawing and walls: something enterable stands there */
+  cut?: boolean;
   /** ... or lose a part: this outline is what stays of them, drawn and solid as before */
   rest?: Ring;
   /** Blocks around this place stay (x, z, radius) */
@@ -47,6 +49,20 @@ export function inside(x: number, z: number, r: Ring): boolean {
     if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) hit = !hit;
   }
   return hit;
+}
+
+/** Do two outlines overlap: a corner of one inside the other, or crossing edges */
+function reaches(a: Ring, b: Ring): boolean {
+  const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number) => Math.sign((qx - px) * (z - pz) - (qz - pz) * (x - px));
+  for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) {
+    if (inside(a[i], a[i + 1], b)) return true;
+    for (let k = 0, l = b.length - 2; k < b.length; l = k, k += 2) {
+      if (side(a[j], a[j + 1], a[i], a[i + 1], b[l], b[l + 1]) * side(a[j], a[j + 1], a[i], a[i + 1], b[k], b[k + 1]) < 0
+        && side(b[l], b[l + 1], b[k], b[k + 1], a[j], a[j + 1]) * side(b[l], b[l + 1], b[k], b[k + 1], a[i], a[i + 1]) < 0) return true;
+    }
+  }
+  for (let k = 0; k < b.length; k += 2) if (inside(b[k], b[k + 1], a)) return true;
+  return false;
 }
 
 function bounds(r: Ring): [number, number, number, number] {
@@ -88,7 +104,8 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       }
       return n > r.length / 4 && !s.keep?.some(([x, z, d]) => Math.hypot(mx + ox - x, mz + oz - z) < d);
     };
-    if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
+    if (s.cut) tile.buildings = tile.buildings.filter((b) => !reaches(b.rings[0], local(s.within)));
+    else if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
     else if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
     else for (const b of tile.buildings) if (covered(b)) { b.flags |= B_HIDDEN; b.model = true; }
     if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));

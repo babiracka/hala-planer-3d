@@ -1,6 +1,6 @@
 import stops from '../travel/stops.json';
 import { assetUrl } from '../utils/assetUrl';
-import { isLandmarkGround, withLandmarks } from './landmarks/sites';
+import { isLandmarkGround, setRentableSites, withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
 import { decodeTile, TILE_SIZE } from './tileFormat';
 import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
@@ -13,6 +13,8 @@ export type TileRequest = {
   url: string;
   /** The road of a mountain region: it is not part of the tiles, but nothing may grow on it */
   road?: string;
+  /** The rentable halls stand in their places (normal mode): only the main thread knows */
+  rent: boolean;
 };
 export type TileReply = { key: number; tile: TileResult | null; bytes: number; ms: number };
 
@@ -51,7 +53,8 @@ function getRoad(url: string): Promise<RoadIndex> {
 }
 
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
-  const { key, url, road: roadUrl } = e.data;
+  const { key, url, road: roadUrl, rent } = e.data;
+  setRentableSites(rent);
   try {
     const [res, dug, waits, strip] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null]);
     // A dev server answers unknown paths with index.html

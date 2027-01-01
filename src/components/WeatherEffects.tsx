@@ -8,7 +8,8 @@ import { CameraMode } from '../types';
 import { HOUSE, policeHouse, policeStationNear } from '../police/stations';
 import { HALINA, HALINA_CENTRE, HALINA_PLACE, isNearHalina } from '../utils/halina';
 import { renderOrigin } from '../utils/renderOrigin';
-import { HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
+import { getGroundY, HALL_ELEVATION, RAMP_Z_MAX, RAMP_Z_MIN } from '../utils/geometry';
+import { STRUCTURES } from '../haliniarstwo/walls';
 import { SITE_BUILDINGS } from '../utils/smardzowSite';
 import { ENV, isPlanDay } from '../utils/envState';
 import { effectsAmount } from '../utils/graphicsSettings';
@@ -156,8 +157,32 @@ function roofBoxes(): { boxes: THREE.Vector4[]; heights: number[] } {
   return { boxes, heights };
 }
 
+/** Rented halls near the camera that keep the weather out at once: enough for the four side by side in Smardzów */
+const MAX_HALLS = 4;
+const hallDist = new Array<number>(MAX_HALLS);
+
+/** Fills the uniforms with the nearest rented halls (none in creative): middle, cos and sin; half size and roof */
+function placeHallRoofs(camX: number, camZ: number, halls: THREE.Vector4[], sizes: THREE.Vector4[]): void {
+  hallDist.fill(Infinity);
+  for (let i = 0; i < MAX_HALLS; i++) sizes[i].set(0, 0, -100, 0);
+  for (const s of STRUCTURES) {
+    const p = s.property;
+    if (!p) continue;
+    // Further than the box of falling drops reaches
+    const d = Math.hypot(s.x - camX, s.z - camZ) - s.reach;
+    if (d > 25) continue;
+    let far = 0;
+    for (let i = 1; i < MAX_HALLS; i++) if (hallDist[i] > hallDist[far]) far = i;
+    if (d >= hallDist[far]) continue;
+    hallDist[far] = d;
+    halls[far].set(s.x - renderOrigin.x, s.z - renderOrigin.z, s.cos, s.sin);
+    sizes[far].set(p.length / 2, p.width / 2, getGroundY(s.x, s.z) + p.height + 0.3, 0);
+  }
+}
+
 const PRECIP_VERTEX = /* glsl */ `
 #define MAX_ROOFS ${MAX_ROOFS}
+#define MAX_HALLS ${MAX_HALLS}
 attribute vec3 aOffset;
 attribute float aRand;
 uniform float uTime;
@@ -173,6 +198,8 @@ uniform vec4 uRoofs[MAX_ROOFS];
 uniform float uRoofH[MAX_ROOFS];
 uniform vec4 uHouse;
 uniform vec4 uHouseSize;
+uniform vec4 uHalls[MAX_HALLS];
+uniform vec4 uHallSizes[MAX_HALLS];
 varying float vAlpha;
 varying vec2 vUv;
 
@@ -207,6 +234,10 @@ void main() {
   // The police station nearby may stand at any angle: middle, cos and sin, half its size and its roof
   vec2 h = p.xz - uHouse.xy;
   if (abs(h.x * uHouse.z - h.y * uHouse.w) < uHouseSize.x && abs(h.x * uHouse.w + h.y * uHouse.z) < uHouseSize.y && p.y < uHouseSize.z) { collapse(); return; }
+  for (int i = 0; i < MAX_HALLS; i++) {
+    vec2 q = p.xz - uHalls[i].xy;
+    if (abs(q.x * uHalls[i].z - q.y * uHalls[i].w) < uHallSizes[i].x && abs(q.x * uHalls[i].w + q.y * uHalls[i].z) < uHallSizes[i].y && p.y < uHallSizes[i].z) { collapse(); return; }
+  }
 
   vec3 toCam = normalize(uCam - p);
   vec3 world;
@@ -310,6 +341,8 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
           uRoofH: { value: heights },
           uHouse: { value: new THREE.Vector4() },
           uHouseSize: { value: new THREE.Vector4() },
+          uHalls: { value: Array.from({ length: MAX_HALLS }, () => new THREE.Vector4()) },
+          uHallSizes: { value: Array.from({ length: MAX_HALLS }, () => new THREE.Vector4(0, 0, -100, 0)) },
           uColor: { value: new THREE.Color() },
           uOpacity: { value: config.opacity },
         },
@@ -352,6 +385,7 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
       u.uHouse.value.set(HALINA_CENTRE.x - renderOrigin.x, HALINA_CENTRE.z - renderOrigin.z, Math.cos(HALINA_PLACE.rotY), Math.sin(HALINA_PLACE.rotY));
       u.uHouseSize.value.set(HALINA.LENGTH / 2, HALINA.WIDTH / 2, HALINA_PLACE.y - HALL_ELEVATION + HALINA.HEIGHT + 0.3, 0);
     } else u.uHouseSize.value.set(0, 0, -100, 0);
+    placeHallRoofs(camera.position.x, camera.position.z, u.uHalls.value, u.uHallSizes.value);
     // Tint with the ambient light level (and lightning)
     const lvl = Math.min(1, ENV.palette.hemiIntensity * 1.1 + 0.08 + ENV.flash * 0.8);
     if (config.snow) u.uColor.value.setRGB(0.95 * lvl, 0.96 * lvl, 1.0 * lvl);

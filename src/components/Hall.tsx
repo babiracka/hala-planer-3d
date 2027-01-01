@@ -16,6 +16,8 @@ import {
   createPitboxBannerTexture,
 } from '../utils/bannerTextures';
 import { HALL_INTERIOR_GROUP } from './InteriorCulling';
+import { ALL_BANNER_IDS, MAIN_HALL_BANNERS } from '../haliniarstwo/banners';
+import { useHaliniarstwo } from '../haliniarstwo/store';
 import { ExteriorYard } from './ExteriorYard';
 import { HalinaHall } from './HalinaHall';
 import { PopeClock } from './PopeClock';
@@ -108,65 +110,6 @@ const InstancedLedFixtures: React.FC<{
   );
 });
 
-const PARTITION_BANNER_ROWS: Array<{
-  front: Array<{ id: BannerId; z: number; w: number }>;
-  back: Array<{ id: BannerId; z: number; w: number }>;
-}> = [
-  {
-    front: [
-      { id: '326power', z: 1.44, w: 2.74 },
-      { id: 'bride', z: 4.31, w: 2.74 },
-      { id: 'nightride', z: 7.25, w: 2.86 },
-      { id: 'driftworks', z: 10.62, w: 3.35 },
-    ],
-    back: [
-      { id: 'work', z: 1.44, w: 2.74 },
-      { id: 'bmw_m', z: 4.31, w: 2.74 },
-      { id: 'option', z: 7.25, w: 2.86 },
-      { id: 'mazdaspeed', z: 10.19, w: 2.74 },
-      { id: 'nardi', z: 13.06, w: 2.74 },
-    ],
-  },
-  {
-    front: [
-      { id: 'tomei', z: 1.44, w: 2.74 },
-      { id: 'bmw_m', z: 4.31, w: 2.74 },
-      { id: 'ebisu', z: 7.25, w: 2.86 },
-      { id: 'mazdaspeed', z: 10.19, w: 2.74 },
-      { id: 'recaro', z: 13.06, w: 2.74 },
-    ],
-    back: [
-      { id: 'nismo', z: 1.44, w: 2.74 },
-      { id: 'greddy', z: 4.31, w: 2.74 },
-      { id: 'hks', z: 7.25, w: 2.86 },
-      { id: '326power', z: 10.19, w: 2.74 },
-      { id: 'work', z: 13.06, w: 2.74 },
-    ],
-  },
-  {
-    front: [
-      { id: 'recaro', z: 1.44, w: 2.74 },
-      { id: 'driftworks', z: 4.31, w: 2.74 },
-      { id: 'japfest', z: 7.25, w: 2.86 },
-      { id: 'option', z: 10.19, w: 2.74 },
-      { id: 'nardi', z: 13.06, w: 2.74 },
-    ],
-    back: [
-      { id: 'sti', z: 1.44, w: 2.74 },
-      { id: 'mazdaspeed', z: 4.31, w: 2.74 },
-      { id: 'advan', z: 7.25, w: 2.86 },
-      { id: 'bmw_m', z: 10.19, w: 2.74 },
-      { id: 'sti', z: 13.06, w: 2.74 },
-    ],
-  },
-];
-
-const ALL_BANNER_IDS: BannerId[] = [
-  'nightride', 'ebisu', 'japfest', '326power', 'option', 'hks',
-  'advan', 'greddy', 'bride', 'nismo', 'sti', 'mazdaspeed',
-  'work', 'tomei', 'recaro', 'nardi', 'driftworks', 'bmw_m',
-];
-
 export const Hall: React.FC<HallProps> = React.memo(({
   showGrid,
   showLabels,
@@ -176,6 +119,7 @@ export const Hall: React.FC<HallProps> = React.memo(({
   onBackgroundClick,
   onToggleGate,
 }) => {
+  const stolenWallBannerSlots = useHaliniarstwo().stolenWallBannerSlots;
   const floorMeshRef = useRef<THREE.Mesh>(null);
   const extT = 0.25;
   const H = HALL.HEIGHT;
@@ -441,28 +385,21 @@ export const Hall: React.FC<HallProps> = React.memo(({
     };
   }, [extT, H, gateZ]);
 
-  // 32 banners collapse into one mesh per banner texture
+  // Wall banners collapse into one mesh per banner texture (excluding any stolen slots!)
   const bannerGeoms = useMemo(() => {
+    const stolen = new Set(stolenWallBannerSlots);
     const byId = new Map<BannerId, MergedGeometryBuilder>();
-    const add = (id: BannerId, w: number, h: number, x: number, y: number, z: number, ry: number) => {
-      let b = byId.get(id);
-      if (!b) {
-        b = new MergedGeometryBuilder({ vertexColors: false, keepUv: true });
-        byId.set(id, b);
+    for (const b of MAIN_HALL_BANNERS) {
+      if (stolen.has(b.slotId)) continue;
+      let builder = byId.get(b.bannerId);
+      if (!builder) {
+        builder = new MergedGeometryBuilder({ vertexColors: false, keepUv: true });
+        byId.set(b.bannerId, builder);
       }
-      b.addPlane(w, h, x, y, z, undefined, 0, ry, 0);
-    };
-    const lintelY = (HALL.LINTEL_Y_MIN + HALL.LINTEL_Y_MAX) / 2;
-    HALL.PARTITIONS.forEach((p, idx) => {
-      const row = PARTITION_BANNER_ROWS[idx];
-      for (const b of row.front) add(b.id, b.w, 0.88, p.xMin - 0.018, lintelY, b.z, -Math.PI / 2);
-      for (const b of row.back) add(b.id, b.w, 0.88, p.xMax + 0.018, lintelY, b.z, Math.PI / 2);
-    });
-    // Far-end & entry gate header banners
-    add('326power', 2.86, 0.88, HALL.LENGTH - 0.02, 3.2, 7.25, -Math.PI / 2);
-    add('greddy', 2.86, 0.62, 0.024, 3.35, gateZ, Math.PI / 2);
+      builder.addPlane(b.w, b.h, b.x, b.y, b.z, undefined, 0, b.ry, 0);
+    }
     return Array.from(byId, ([id, b]) => ({ id, geom: b.build() }));
-  }, [gateZ]);
+  }, [stolenWallBannerSlots]);
 
   // Build crisp 1 m measurement grid geometry (1 m minor + 5 m major)
   const { minorGridGeom, majorGridGeom } = useMemo(() => {

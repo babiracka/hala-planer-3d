@@ -16,6 +16,7 @@ import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { getTeleport } from '../travel/teleport';
 
 /**
@@ -209,7 +210,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(from, window.location.href).href;
-    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href } satisfies TileRequest);
+    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, rent: isHaliniarstwoOn() } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {
@@ -282,8 +283,11 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const outside = !isOnSite(x, z);
     const near = exitDistance(x, z);
     const jump = getTeleport();
-    // The kart track (x > 60) lies next to an exit, but one leaves only along the street
-    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
+    // The kart track (x > 60) lies next to an exit, but one leaves only along the street.
+    // In 3D / 2D planning over any Wrocław garage/parking outside Smardzów, also load the real city tiles around it!
+    const wanted = cameraMode === 'walkthrough'
+      ? (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0))
+      : isHaliniarstwoOn() && outside;
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
