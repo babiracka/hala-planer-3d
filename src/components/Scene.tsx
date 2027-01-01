@@ -113,6 +113,7 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
+import { SUN_LIGHT } from '../utils/volumeFog';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SceneWarmup } from './SceneWarmup';
@@ -458,8 +459,10 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     const light = lightRef.current;
     if (!light) return;
     scene.add(light.target);
+    SUN_LIGHT.current = light;
     centerRef.current = null; // force placement on the next frame
     return () => {
+      SUN_LIGHT.current = null;
       scene.remove(light.target);
     };
   }, [scene]);
