@@ -1,5 +1,7 @@
 import { inzynierska, karmelkowa, krucza } from './addresses';
 import { afrykarium } from './afrykarium';
+import { airfieldA, airfieldB, airfieldC, airfieldD } from '../../airport/airfield';
+import { airport, airportTower } from '../../airport/terminal';
 import { arena } from './arena';
 import { michal, wojciech } from './brickChurches';
 import { cathedral } from './cathedral';
@@ -42,12 +44,13 @@ const MODELS: Record<LandmarkId, (far: boolean) => Model> = {
   magdalena, piasek, holyCross, waterTower, trzonolinowiec, marketHall, opera, nationalMuseum, panorama, milenijny,
   michal, wojciech, wojewodzki, swiebodzki, nadodrze, poczta, grobla, kredka, zwierzyniecki, afrykarium,
   kartLemans, kartTop1, kartBuforowa, kartPitlane,
+  airport, airportTower, airfieldA, airfieldB, airfieldC, airfieldD,
 };
 
 self.onmessage = (e: MessageEvent<ModelRequest>) => {
   const { id, far } = e.data;
   const t0 = performance.now();
   const model = MODELS[id](far);
-  const { pos, nor, col, glo, index } = model.near;
-  (self as unknown as Worker).postMessage({ id, far, model, ms: performance.now() - t0 } satisfies ModelReply, [pos.buffer, nor.buffer, col.buffer, glo.buffer, index.buffer] as Transferable[]);
+  const moved = [model.near, model.flat].flatMap((a) => (a ? [a.pos.buffer, a.nor.buffer, a.col.buffer, a.glo.buffer, a.index.buffer] : []));
+  (self as unknown as Worker).postMessage({ id, far, model, ms: performance.now() - t0 } satisfies ModelReply, moved as Transferable[]);
 };
