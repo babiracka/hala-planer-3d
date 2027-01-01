@@ -4,6 +4,8 @@ import { CatalogItem, HALL, ObjectKind } from '../types';
 import { isPositionInsideHalina } from './halina';
 import { resolveContact, type CarContact, type ImpactMaterial } from './carContact';
 import { Surface, SURFACE_PARAMS, SurfaceParams, sampleWheelSurfaces, WHEEL_AXLE_FACTOR, WHEEL_TRACK_FACTOR } from './surfaces';
+import { rutAt, softnessOf, workGround } from './softGround';
+import { cityWaterDepth } from '../city/cityWorld';
 import { oilGrip, stains } from './oil';
 import { WEATHER_GRIP_LAT, WEATHER_GRIP_LONG, WEATHER_GRIP_STIFF } from './weather';
 import { createSuspensionState, stepSuspension, SuspensionState } from './suspensionPhysics';
@@ -111,7 +113,7 @@ export interface CarDriftSpec {
  * The converter gives every car the same tyres and brakes. Here they follow the car: power per tonne tells who came
  * on sports tyres, the height who is a van or an off-roader. `beacon`: the measured height includes a light bar.
  */
-function tyreClass(car: PackCar, beacon: boolean): CarDriftSpec {
+function tyreClass(car: PackCar, beacon: boolean, offroad?: number): CarDriftSpec {
   const d = car.drift;
   // The converter's own line from mass to inertia, read backwards
   const tonnes = 1 + (d.inertiaFactor - 0.78) / 0.4;
@@ -122,6 +124,7 @@ function tyreClass(car: PackCar, beacon: boolean): CarDriftSpec {
   const scaled = (v: number, by: number) => Math.round(v * by * 1000) / 1000;
   return {
     ...d,
+    offroad,
     frontGrip: scaled(d.frontGrip, grip),
     rearGrip: scaled(d.rearGrip, grip),
     frontStiffness: scaled(d.frontStiffness, stiff),
@@ -129,6 +132,11 @@ function tyreClass(car: PackCar, beacon: boolean): CarDriftSpec {
     brakeDecel: scaled(d.brakeDecel, 1 + 0.08 * sport - 0.22 * tall),
   };
 }
+
+/** See `offroad` in CarDriftSpec */
+const PACK_OFFROAD: Record<string, number | undefined> = {
+  mercedes_g63: 0.6, toyota_land_cruiser_200: 0.6, fiat_toro: 0.35, audi_q5: 0.25, subaru_impreza_gg: 0.2,
+};
 
 export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
   // RWD Drift Kings
@@ -266,6 +274,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspFreqHz: 1.5,
     suspZeta: 0.32,
     suspTravel: 0.085,
+    offroad: 0.3,
   },
   // Go-karts: glued to the road, no body roll, and the rear wheels share one axle without a differential
   gokart_rental: {
@@ -523,7 +532,7 @@ export const CAR_DRIFT_SPECS: Record<ObjectKind, CarDriftSpec> = {
     suspZeta: 0.48,
     suspTravel: 0.05,
   },
-  ...packTable((c, kind) => tyreClass(c, kind.endsWith('_policja'))),
+  ...packTable((c, kind) => tyreClass(c, kind.endsWith('_policja'), PACK_OFFROAD[kind])),
   // 26 KM. Only one rebuilt after a find in a barn ever moves (barn/trabant.ts)
   trabant: {
     drivetrain: 'FWD',
@@ -700,6 +709,8 @@ export interface DriftCarState extends SuspensionState {
   wheelSurfaces: Surface[];
   /** Wheel on a bare rim, in the same order (its tyre has come off, tireOff.ts); -1 = none */
   bareRim: number;
+  /** 0..1: how deep the driven wheels have dug themselves in */
+  dugIn: number;
   /** Surface under most wheels (HUD) */
   surface: Surface;
   /** Punctured tyres, bit i = wheel i (FL, FR, RL, RR); set by the driving loop (tirePuncture.ts) */
@@ -767,6 +778,7 @@ export function createInitialDriftState(
     colliding: false,
     wheelSurfaces: [Surface.Concrete, Surface.Concrete, Surface.Concrete, Surface.Concrete],
     bareRim: -1,
+    dugIn: 0,
     surface: Surface.Concrete,
     flatTires: 0,
     impactSpeed: 0,
@@ -1018,7 +1030,7 @@ export interface SurfaceContact {
   roughness: number;
   /** Mean longitudinal grip for the service brakes: on pavers and setts a slammed car keeps most of it */
   brakeLong: number;
-  /** Share of the wheels on gravel or grass, 0..1 */
+  /** Share of the wheels on loose ground, 0..1 */
   loose: number;
   /** Mean torque-curve multiplier of the 4 wheels (not a speed limit) */
   topSpeed: number;
@@ -1059,7 +1071,7 @@ function surfacesFor(offroad = 0): readonly SurfaceParams[] {
   if (!table) {
     const up = (k: number) => k + Math.max(0, 1 - k) * offroad;
     table = SURFACE_PARAMS.map((p, i) =>
-      i === Surface.Gravel || i === Surface.GravelRoad || i === Surface.Grass
+      SURFACE_PARAMS[i].fx !== 'rubber'
         ? {
             ...p,
             longGrip: up(p.longGrip),
@@ -1168,6 +1180,62 @@ export function applyRoughGround(sc: SurfaceContact, roughLoss: number): void {
   sc.rearLong *= k;
   for (let i = 0; i < 4; i++) sc.wheelLong[i] *= k;
   sc.brakeLong *= roughLoss > 0 && sc.roughness < PAVED_ROUGHNESS ? 1 - roughLoss * rough * ROUGH_BRAKE_SHARE : k;
+}
+
+/** Grip lost in the deepest rut, and how hard it holds the wheels (m/s^2); less once the car has got going */
+const RUT_GRIP_LOSS = 0.4;
+const RUT_DRAG = 2.6;
+const RUT_FREE_SPEED = 6;
+/** Wave in front of a car in the water: drag per metre of depth and (m/s)^2, its limit, and grip lost as the tyres float up */
+const WAVE_DRAG = 0.07;
+const WAVE_MAX = 5;
+const FLOAT_LOSS = 0.09;
+
+/** Ruts and water under the wheels; the wheels dig on in turn. After `updateSurfaceContact`, which knows the surfaces */
+export function applySoftGround(sc: SurfaceContact, ds: DriftCarState, carSpec: CatalogItem, driftSpec: CarDriftSpec, dt: number): void {
+  ds.dugIn = 0;
+  if (sc.loose === 0 || ds.airborne) return;
+  const offroad = driftSpec.offroad ?? 0;
+  const [sin, cos] = [Math.sin(ds.rotY), Math.cos(ds.rotY)];
+  const speed = Math.hypot(ds.vx, ds.vz);
+  const driven = driftSpec.drivetrain === 'FWD' ? 0 : 2;
+  let kFront = 0;
+  let kRear = 0;
+  for (let i = 0; i < 4; i++) {
+    const surface = ds.wheelSurfaces[i];
+    const side = (i & 1 ? -1 : 1) * carSpec.width * WHEEL_TRACK_FACTOR;
+    const along = (i < 2 ? 1 : -1) * carSpec.length * WHEEL_AXLE_FACTOR;
+    const x = ds.x + side * cos + along * sin;
+    const z = ds.z - side * sin + along * cos;
+    let k = 1;
+    let drag = 0;
+    if (surface === Surface.Water) {
+      const depth = cityWaterDepth(x, z);
+      drag = Math.min(WAVE_MAX, WAVE_DRAG * depth * speed * speed);
+      k = 1 - Math.min(0.5, FLOAT_LOSS * depth * speed);
+    } else {
+      const soft = softnessOf(surface);
+      if (soft > 0) {
+        workGround(x, z, ds.rotY, surface, speed, ds.wheelSpin[i], offroad, dt);
+        const rut = rutAt(x, z);
+        const held = rut * (1 - 0.7 * offroad);
+        k = 1 - RUT_GRIP_LOSS * held;
+        drag = (RUT_DRAG * held) / (1 + speed / RUT_FREE_SPEED);
+        if (i >> 1 === driven >> 1) ds.dugIn += rut * 0.5;
+      }
+    }
+    sc.wheelLong[i] *= k;
+    if (i < 2) kFront += k * 0.5;
+    else kRear += k * 0.5;
+    // The mean of the two wheels on a side, like the rolling resistance
+    if (i & 1) sc.rightRoll += drag * 0.5;
+    else sc.leftRoll += drag * 0.5;
+  }
+  sc.frontLat *= kFront;
+  sc.frontLong *= kFront;
+  sc.rearLat *= kRear;
+  sc.rearLong *= kRear;
+  sc.brakeLong *= (kFront + kRear) * 0.5;
 }
 
 /** Tyres gain a little less than the load they get, and lose a little less than it loses */
@@ -1455,6 +1523,7 @@ export function stepDriftPhysics(
   // Per-wheel surface (epoxy floor, concrete, asphalt, paving, gravel, grass) -> per-axle grip & side drag
   const sc = updateSurfaceContact(ds, carSpec, driftSpec);
   if (driftSpec.roughLoss) applyRoughGround(sc, driftSpec.roughLoss);
+  applySoftGround(sc, ds, carSpec, driftSpec, dt);
   applyRoadLoad(sc, ds.gLoad);
   applyFlatTires(sc, ds.flatTires, Math.hypot(ds.vx, ds.vz));
   // Wings work with the air along the car, so a slide takes their force away; brakes and drive get their share too

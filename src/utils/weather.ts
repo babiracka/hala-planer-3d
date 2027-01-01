@@ -1,4 +1,4 @@
-import { Surface } from './surfaces';
+import { setGroundWetness, Surface } from './surfaces';
 import type { PaletteWeather } from './dayCycle';
 
 /**
@@ -140,13 +140,14 @@ export function isWeatherKind(v: unknown): v is WeatherKind {
  * Wet asphalt & concrete lose ~30 %, wet paving a bit more; loose gravel and grass (already slippery)
  * lose less. Compacted snow is slippery everywhere outdoors.
  * Setts, gravel road, cycle path and sidewalk behave like paving, gravel, asphalt and paving.
+ * Mud and water are wet anyway, wet sand is firmer than dry one.
  */
-const WET_LONG = [1, 0.7, 0.72, 0.66, 0.85, 0.82, 0.58, 0.66, 0.85, 0.72, 0.66];
-const WET_LAT = [1, 0.74, 0.76, 0.7, 0.88, 0.85, 0.6, 0.7, 0.88, 0.76, 0.7];
-const WET_STIFF = [1, 0.9, 0.9, 0.88, 0.95, 0.95, 0.82, 0.88, 0.95, 0.9, 0.88];
-const SNOW_LONG = [1, 0.36, 0.36, 0.35, 0.48, 0.5, 0.32, 0.35, 0.48, 0.36, 0.35];
-const SNOW_LAT = [1, 0.4, 0.4, 0.38, 0.52, 0.55, 0.34, 0.38, 0.52, 0.4, 0.38];
-const SNOW_STIFF = [1, 0.6, 0.6, 0.6, 0.7, 0.72, 0.55, 0.6, 0.7, 0.6, 0.6];
+const WET_LONG = [1, 0.7, 0.72, 0.66, 0.85, 0.82, 0.58, 0.66, 0.85, 0.72, 0.66, 0.8, 0.92, 1.05, 1];
+const WET_LAT = [1, 0.74, 0.76, 0.7, 0.88, 0.85, 0.6, 0.7, 0.88, 0.76, 0.7, 0.82, 0.92, 1.05, 1];
+const WET_STIFF = [1, 0.9, 0.9, 0.88, 0.95, 0.95, 0.82, 0.88, 0.95, 0.9, 0.88, 0.9, 0.95, 1.05, 1];
+const SNOW_LONG = [1, 0.36, 0.36, 0.35, 0.48, 0.5, 0.32, 0.35, 0.48, 0.36, 0.35, 0.48, 0.7, 0.6, 0.9];
+const SNOW_LAT = [1, 0.4, 0.4, 0.38, 0.52, 0.55, 0.34, 0.38, 0.52, 0.4, 0.38, 0.52, 0.75, 0.62, 0.9];
+const SNOW_STIFF = [1, 0.6, 0.6, 0.6, 0.7, 0.72, 0.55, 0.6, 0.7, 0.6, 0.6, 0.7, 0.8, 0.75, 1];
 
 const SURFACE_COUNT = WET_LONG.length;
 export const WEATHER_GRIP_LONG = new Float32Array(SURFACE_COUNT).fill(1);
@@ -158,6 +159,7 @@ export const WEATHER_GRIP_STIFF = new Float32Array(SURFACE_COUNT).fill(1);
  * Snow dominates wetness: the factor is the lower of the two curves.
  */
 export function updateWeatherGrip(wetness: number, snow: number): void {
+  setGroundWetness(wetness * (1 - snow));
   for (let s = 0; s < SURFACE_COUNT; s++) {
     if (s === Surface.HallFloor) {
       WEATHER_GRIP_LONG[s] = 1;

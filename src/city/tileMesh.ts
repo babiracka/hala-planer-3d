@@ -41,6 +41,10 @@ const ARCH = 4;
 export const R_SURFACE = 15;
 export const R_GRASS = 5;
 export const R_WATER = 15;
+/** Water that cars can wade through, near the bank; and streams, which one also crosses on foot */
+export const R_FORD = 14;
+export const R_STREAM = 6;
+export const [R_DIRT, R_MUD, R_SAND] = [11, 12, 13];
 export const R_BUILDING = 0x80;
 export const R_DECK = 0x40;
 /** A speed bump is about here */
@@ -164,7 +168,7 @@ const PAVE_COLOR: Record<number, RGB> = {
 };
 const PAVE_LAYER: Record<number, number> = { [PAVE.setts]: LAYER.setts, [PAVE.gravel]: LAYER.gravel, [PAVE.pavers]: LAYER.pavers, [PAVE.asphalt]: LAYER.worn, [PAVE.concrete]: LAYER.grain };
 const AREA_LAYER: Record<number, number> = {
-  [AREA.residential]: LAYER.grass, [AREA.built]: LAYER.grain, [AREA.farmland]: LAYER.earth, [AREA.wetland]: LAYER.grass, [AREA.park]: LAYER.grass, [AREA.grass]: LAYER.grass,
+  [AREA.residential]: LAYER.grass, [AREA.built]: LAYER.grain, [AREA.farmland]: LAYER.earth, [AREA.wetland]: LAYER.earth, [AREA.park]: LAYER.grass, [AREA.grass]: LAYER.grass,
   [AREA.scrub]: LAYER.grass, [AREA.wood]: LAYER.grass, [AREA.sand]: LAYER.gravel, [AREA.pitch]: LAYER.grass, [AREA.parking]: LAYER.worn, [AREA.plaza]: LAYER.slabs, [AREA.bridge]: LAYER.grain,
   [AREA.water]: LAYER.water,
 };
@@ -652,6 +656,38 @@ function paintLine(out: Uint8Array, p: Ring, half: number, value: number, mode: 
         else out[iz * N + ix] = value;
       }
     }
+  }
+}
+
+/** Reach of the shallows from the bank, and of the mud from the water (m) */
+const FORD = 4;
+const WET_BANK = 2;
+
+/**
+ * Last of all, once houses, trees and posts stand where they did: what is grass or gravel for all of them is field,
+ * marsh, sand, a bank or a stream for the wheels. Keeps the flags of the raster
+ */
+function paintWild(raster: Uint8Array, areas: CityTile['areas'], topArea: Int16Array, lines: TileLine[]): void {
+  const streams = new Uint8Array(N * N);
+  for (const l of lines) if (l.kind === LINE.stream) paintLine(streams, l.pts, Math.max(0.75, l.width / 2), 1);
+  const isWater = (i: number) => { const s = raster[i] & R_SURFACE; return s === R_WATER || s === R_FORD; };
+  /** Is there water (or dry land) within `reach` along the axes? What lies in the next tile does not count */
+  const near = (i: number, reach: number, water: boolean) => {
+    const [x, z] = [i % N, Math.floor(i / N)];
+    return (x >= reach && isWater(i - reach) === water) || (x < N - reach && isWater(i + reach) === water) ||
+      (z >= reach && isWater(i - reach * N) === water) || (z < N - reach && isWater(i + reach * N) === water);
+  };
+  for (let i = 0; i < raster.length; i++) {
+    const s = raster[i] & R_SURFACE;
+    const kind = topArea[i] < 0 ? -1 : areas[topArea[i]].kind;
+    let to = s;
+    if (s === R_WATER) { if (near(i, FORD, false)) to = R_FORD; }
+    else if (s === R_GRASS) {
+      if (streams[i]) to = R_STREAM;
+      else if (kind === AREA.wetland || near(i, WET_BANK, true)) to = R_MUD;
+      else if (kind === AREA.farmland) to = R_DIRT;
+    } else if (s === R_GRAVEL && kind === AREA.sand) to = R_SAND;
+    if (to !== s) raster[i] = (raster[i] & ~R_SURFACE) | to;
   }
 }
 
@@ -1909,6 +1945,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   for (const u of under) paintLine(raster, [u.ax, u.az, u.bx, u.bz], u.half + 1, R_DECK, 'or');
   // Bare asphalt only: no building, bridge, kerb or bump about
   const parked = parkCars(tile, ix, iz, (x, z) => raster[Math.floor(z + HALF) * N + Math.floor(x + HALF)] === R_ASPHALT);
+  paintWild(raster, tile.areas, topArea, tile.lines);
   const wallGrid = bucket(walls, 4, () => 0);
   // Meshes are done; physics works with heights above the hall
   const lift = tile.base ?? 0;
