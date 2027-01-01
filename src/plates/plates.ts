@@ -2,6 +2,7 @@
  * Number plates as data: the default number of a car, the numbers of the street and the custom ones. Everybody gets the
  * same from the same id, so nothing is sent. Node runs this too (scripts/check-plates.ts).
  */
+import { offerOf } from '../dealer/past.ts';
 import { stolenKey } from '../economy/stolenKey.ts';
 import type { ObjectKind, SceneObject } from '../types.ts';
 import { isSmallPlate } from './spots.ts';
@@ -52,6 +53,9 @@ function numberIn(region: string, small: boolean, random: () => number): string 
 export const regionalPlate = (region: string, key: string, small: boolean): string =>
   numberIn(region, small, randomFrom(key));
 
+/** The number of a car of the used-car lot: by its offer, so it is one on the lot, on the test drive and in the hall */
+export const offerPlate = (offerId: string, small: boolean): string => regionalPlate('DWR', offerId, small);
+
 /** How many different numbers the traffic and the parked cars have */
 export const STREET_POOL = 256;
 export const streetIndex = (key: string | number): number => hash(String(key)) % STREET_POOL;
@@ -74,7 +78,8 @@ export function plateOf(car: SceneObject): string {
   const key = stolenKey(car.id);
   // A stolen car keeps the number it had in the street
   if (key !== null) return streetPlate(streetIndex(key), isSmallPlate(car.kind));
-  return regionalPlate('DWR', car.id, isSmallPlate(car.kind));
+  // Any other car goes by its id, which for one of the lot would differ between the test drive and the purchase
+  return offerPlate(offerOf(car.id) || car.id, isSmallPlate(car.kind));
 }
 
 /** Letter, digit, space, then letters without Q with at most two digits at their end: "D0 HALIN" */
