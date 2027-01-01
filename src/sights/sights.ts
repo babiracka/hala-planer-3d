@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { TERMINAL, toWorld } from '../airport/plan';
 import type { LandmarkId } from '../city/landmarks/model';
 import { ARENA, milenijnyAt, OLYMPIC, SEDESOWCE, TRZON, ZWIERZYNIECKI } from '../city/landmarks/plans';
 import { REDZIN } from '../city/landmarks/redzinPlan';
@@ -19,6 +20,8 @@ export interface Sight {
   cut?: number;
 }
 
+/** Middle of the terminal */
+const AIRPORT_MID = toWorld((TERMINAL.s0 + TERMINAL.s1) / 2, (TERMINAL.front + TERMINAL.back) / 2);
 /** Between its pylons */
 const MILENIJNY_MID = milenijnyAt(127.5, 0);
 
@@ -57,6 +60,7 @@ export const SIGHTS: readonly Sight[] = [
   { id: 'kredka', name: 'Kredka i Ołówek', x: -9387, z: 617, r: 50, h: 85, fact: 'Akademiki Uniwersytetu Wrocławskiego. Kredka ma 25 kondygnacji, a Ołówek 20.' },
   { id: 'zwierzyniecki', name: 'Most Zwierzyniecki', x: (ZWIERZYNIECKI.from[0] + ZWIERZYNIECKI.to[0]) / 2, z: (ZWIERZYNIECKI.from[1] + ZWIERZYNIECKI.to[1]) / 2, r: 36, h: 13, fact: 'Stoi od 1897 roku i prowadzi do zoo. Wjazdów pilnują cztery obeliski z czerwonego piaskowca.' },
   { id: 'afrykarium', name: 'Afrykarium', x: -8308, z: 28, r: 88, h: 15, fact: 'Otwarte w 2014 roku. W akwariach jest około 15 milionów litrów wody, a rekiny pływają nad głowami.' },
+  { id: 'airport', name: 'Lotnisko Wrocław', x: AIRPORT_MID[0], z: AIRPORT_MID[1], r: 105, h: 20, cut: 260, fact: 'Terminal pod falującym dachem otwarto w 2012 roku, tuż przed Euro. Patronem lotniska jest Mikołaj Kopernik.' },
 ];
 /** Offered from this far outside of `r` */
 const REACH = 50;
