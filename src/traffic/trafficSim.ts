@@ -17,6 +17,7 @@ import { COLORS, MODELS, pickModel } from './trafficModels';
 import { forTransitNear, insideTransit, vehicles as transit } from './transitSim';
 import { GREEN, lightAt, planAt, planLane, RED_AMBER, slotsOn } from './signalPlan';
 import { FIRST_ROUTE, CHUNK, pointAt, routes, routesReady, type Route, type RoutePoint } from './routes';
+import { forSceneCarsInLane, forSceneCarsNear, insideScene, passScenes } from '../incidents/incidents';
 
 /**
  * The traffic. Every car keeps to the timetable of its route (routes.ts): its place is a function of the clock,
@@ -59,10 +60,12 @@ export interface TrafficCar {
   hit: Hit | null;
   /** On the way back into its lane: offset from it, dying down */
   off: { x: number; z: number; yaw: number; k: number } | null;
+  /** Metres to the left of its lane, past an accident */
+  aside: number;
   /** 1 = there; shrinks when it has to go in sight */
   scale: number;
   leaving: boolean;
-  /** A tram or train runs through it: neither drawn nor solid meanwhile */
+  /** A tram, a train or the car of an accident runs through it: neither drawn nor solid meanwhile */
   ghost: boolean;
   waited: number;
   /** Waits at a red light, or behind somebody who does */
@@ -131,7 +134,7 @@ function makeCar(ri: number, slot: number): TrafficCar {
   const car: TrafficCar = {
     key, id: `traffic:${key}`, route, slot, lane: route.plan ? planLane(route.plan, slot) : hash(key, 3) < 0.4 ? 1 : 0, model, color: colorOf(key),
     width: MODELS[model].width, length: MODELS[model].length, tau: 0, plan: 1, lag: 0, rate: 1, want: 1, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0,
-    braking: false, hazard: false, hit: null, off: null, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, pushyUntil: 0, toldAt: -Infinity, dist: 0,
+    braking: false, hazard: false, hit: null, off: null, aside: 0, scale: 1, leaving: false, ghost: false, waited: 0, queued: false, pushyUntil: 0, toldAt: -Infinity, dist: 0,
     at: { x: 0, z: 0, y: 0, v: 0, i: 0 },
   };
   keepTime(car);
@@ -183,6 +186,10 @@ function placeInLane(c: TrafficCar, dt: number): void {
   const v = c.at.v * c.rate;
   c.vx = (dx / l) * v;
   c.vz = (dz / l) * v;
+  // Round an accident at the roadside, or out of the way of the police
+  const { left } = passScenes(c.x, c.z, c.yaw);
+  c.aside += (left - c.aside) * (dt > 0 ? Math.min(1, dt * 2) : 1);
+  if (Math.abs(c.aside) > 0.005) { c.x += (dz / l) * c.aside; c.z -= (dx / l) * c.aside; }
   const o = c.off;
   if (o) {
     c.x += o.x * o.k;
@@ -356,6 +363,10 @@ function collectPolice(): void {
 }
 
 /** Fast drivers (racers/racerSim.ts) */
+/** Accidents, as far as they are in the lane; those at the roadside are driven past */
+function collectScenes(): void {
+  forSceneCarsInLane((c) => obstacle(c.x, c.z, c.y, c.yaw, c.width, c.length, c.vx, c.vz));
+}
 function collectRacers(): void {
   for (const r of racers) {
     if (!r.here) continue;
@@ -608,7 +619,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
   if (Math.abs(now - before) > 3) { clearTraffic(); return; }
   if (now >= nextScan || nextScan - now > 1) { nextScan = now + 0.25; scan(view); }
   const looking = now >= nextLook || nextLook - now > 1;
-  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectRacers(); collectWalkers(); }
+  if (looking) { nextLook = now + 0.1; collectObstacles(objects, own, remote); players = obstacles.length; collectTransit(); collectPolice(); collectScenes(); collectRacers(); collectWalkers(); }
   cars.forEach((c) => {
     keepTime(c);
     c.dist = Math.hypot(c.x - view.x, c.z - view.z);
@@ -617,7 +628,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
       const seen = c.dist < view.fogFar && (c.x - view.x) * view.fx + (c.z - view.z) * view.fz > 0;
       c.scale -= seen ? dt * 2.5 : 1;
     }
-    if (looking) c.ghost = transit.size > 0 && insideTransit(c.x, c.z, c.y, c.width, c.length, c.yaw);
+    if (looking) c.ghost = (transit.size > 0 && insideTransit(c.x, c.z, c.y, c.width, c.length, c.yaw)) || insideScene(c.x, c.z, c.y, c.width, c.length);
     if (c.scale <= 0 || c.dist > view.fogFar + MARGIN + 30) {
       if (c.scale <= 0 || Math.abs(c.lag) > 3 || c.hit) gone.set(c.key, now + 40);
       cars.delete(c.key);
@@ -626,7 +637,7 @@ export function stepTraffic(view: TrafficView, objects: SceneObject[], own: OwnC
     const told = now - c.toldAt < 1.2;
     // Its place in the lane waits meanwhile where it was hit
     if (c.hit) { c.lag += dt * c.plan; slide(c, c.hit, dt); return; }
-    if (looking && !told) c.want = Math.min(1.18, look(c) / Math.max(2, c.at.v));
+    if (looking && !told) c.want = Math.min(1.18, Math.min(look(c), passScenes(c.x, c.z, c.yaw).top) / Math.max(2, c.at.v));
     drive(c, dt, told);
     if (c.lag > MAX_LAG) c.leaving = true;
   });
@@ -670,6 +681,7 @@ export function forTrafficNear(x: number, z: number, radius: number, fn: (c: Tra
   if (customer && Math.abs(customer.x - x) < radius && Math.abs(customer.z - z) < radius) fn(customer);
   if (transit.size) forTransitNear(x, z, radius, fn);
   if (police.size) forPoliceNear(x, z, playerLevel.y, radius, fn);
+  forSceneCarsNear(x, z, playerLevel.y, radius, fn);
   forRacersNear(x, z, playerLevel.y, radius, fn);
   const hidden = disguisedCar();
   if (hidden && !hidden.ghost && Math.abs(hidden.x - x) < radius && Math.abs(hidden.z - z) < radius && sameLevel(hidden.y, playerLevel.y)) fn(hidden);

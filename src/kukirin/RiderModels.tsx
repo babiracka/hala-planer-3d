@@ -29,7 +29,7 @@ const [SKIN, JEANS, SHOES, HAIR, BLACK] = ['#e3b08f', '#3d4a63', '#e8e8e8', '#4a
 /** Heights from the ground, then moved so that 0 is the middle of the body: that is what a flight turns about */
 const centred = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => merged(parts).translate(0, -BODY_CENTER, 0);
 
-const head = (y: number, z: number): THREE.BufferGeometry[] => [
+export const head = (y: number, z: number): THREE.BufferGeometry[] => [
   painted(new THREE.SphereGeometry(0.135, 12, 10).translate(0, y, z), SKIN),
   painted(new THREE.SphereGeometry(0.145, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, y + 0.02, z - 0.015), HAIR),
   // Round glasses and a scarf: a scholar
@@ -48,7 +48,7 @@ const body = (hands: V[], feet: V[]): THREE.BufferGeometry => centred([
   ...hands.map(([x, y, z]) => painted(new THREE.SphereGeometry(0.06, 8, 6).translate(x, y, z), SKIN)),
   ...feet.flatMap((f, i) => [limb(JEANS, 0.085, [i ? 0.1 : -0.1, 0.95, 0], f), box(SHOES, 0.11, 0.09, 0.26, f[0], f[1] - 0.05, f[2] + 0.05)]),
 ]);
-const scooter = (): THREE.BufferGeometry => centred([
+export const scooter = (): THREE.BufferGeometry => centred([
   box(BLACK, 0.2, 0.07, 0.72, 0, 0.17, 0.02),
   box('#e2571e', 0.21, 0.02, 0.5, 0, 0.21, 0),
   limb(BLACK, 0.03, [0, 0.2, 0.4], [0, 1.16, 0.44]),

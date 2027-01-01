@@ -9,7 +9,7 @@ import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
-import { clearPolice, policeHolds, stepPolice, type PolicePlayer } from '../police/police';
+import { clearPolice, isPoliceRacing, policeHolds, stepPolice, type PolicePlayer } from '../police/police';
 import { carLabel } from '../police/policeNet';
 import { isPoliceOn } from '../police/policeSettings';
 import { setSiren } from '../police/siren';
@@ -18,10 +18,13 @@ import { stolenKey } from '../economy/theft';
 import { moveCar, signalFor, type Motion } from './carMotion';
 import { getDisguise, stepDisguised } from '../chameleon/disguise';
 import { insideTransit } from './transitSim';
+import { clearIncidents, sceneCars, stepIncidents } from '../incidents/incidents';
+import { isInRound } from '../chameleon/round';
+import { isInExam } from '../licence/exam';
 import { loadRoutes, routes } from './routes';
 import { COLORS, MODELS } from './trafficModels';
 import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
-import { cars, clearTraffic, stepTraffic, takeTrafficCar, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
+import { cars, clearTraffic, stepTraffic, takeTrafficCar, trafficClock, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
 import { isWorldFrozen } from '../photo/photoState';
 
@@ -105,15 +108,19 @@ function put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, sx: num
   mesh.setMatrixAt(mesh.count++, _m);
 }
 
-type Drawn = Pick<TrafficCar, 'model' | 'color' | 'x' | 'y' | 'z' | 'pitch' | 'yaw' | 'scale' | 'hazard' | 'braking' | 'dist'>;
+type Drawn = Pick<TrafficCar, 'model' | 'color' | 'x' | 'y' | 'z' | 'pitch' | 'yaw' | 'scale' | 'hazard' | 'braking' | 'dist'> & { /** Over on its side or roof (rad) */ roll?: number };
 function draw(c: Drawn, move: Motion, signal: number, meshes: Meshes, ox: number, oz: number, night: number, blink: boolean): void {
   const m = MODELS[c.model];
-  _car.compose(_p.set(c.x - ox, c.y - HALL_ELEVATION, c.z - oz), _q.setFromEuler(_e.set(c.pitch, c.yaw, 0)), _s.setScalar(Math.max(0.001, c.scale)));
+  const roll = c.roll ?? 0;
+  // It turns about the ground under it, and must not sink into it
+  const lift = roll ? (meshes.bodies[c.model].roof.y * (1 - Math.cos(roll)) + m.width * Math.abs(Math.sin(roll))) / 2 : 0;
+  _car.compose(_p.set(c.x - ox, c.y - HALL_ELEVATION + lift, c.z - oz), _q.setFromEuler(_e.set(c.pitch, c.yaw, roll)), _s.setScalar(Math.max(0.001, c.scale)));
   const { mesh, lamps, pose } = meshes.bodies[c.model];
   mesh.setColorAt(mesh.count, paints[c.color]);
   lamps.setXYZ(mesh.count, 0.15 + night * 1.6, c.braking ? 2 : 0.1 + night * 0.6, blink ? (c.hazard ? 2 : signal) : 0);
   pose.setXYZW(mesh.count, move.roll, move.steer, move.dive, move.lean);
   put(mesh, 0, 0, 0, 1, 1, 1);
+  if (roll > 0.3) return;
   put(meshes.shadows, 0, 0.03, 0, m.width * 1.55, 1, m.length * 1.3);
   if (night > 0.02 && c.dist < 220) put(meshes.beams, 0, 0.06, m.length / 2, 5, 1, 17);
 }
@@ -150,7 +157,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
   const police = useRef<PolicePlayer>({ own: own.current, object: undefined, car: '', length: 4.4, width: 1.8, few: limit === LIMIT_MOBILE });
   const policeOff = useRef(true);
 
-  useEffect(() => () => { clearTraffic(); clearPolice(); setSiren(Infinity); meshes.current?.dispose(); meshes.current = null; }, []);
+  useEffect(() => () => { clearTraffic(); clearPolice(); clearIncidents(); setSiren(Infinity); meshes.current?.dispose(); meshes.current = null; }, []);
 
   // Stolen by anybody in the room: it no longer drives along with the traffic
   const stolen = useRef(new Set<string>());
@@ -170,6 +177,7 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     if (!root.current) return;
     if (!cityState.awake) {
       if (cars.size) clearTraffic();
+      clearIncidents();
       if (!policeOff.current) { policeOff.current = true; clearPolice(); }
       setSiren(Infinity);
       meshes.current?.all.forEach((m) => { m.count = 0; });
@@ -206,6 +214,8 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     if (common.current !== getDisguise()?.model) { common.current = getDisguise()?.model; clearTraffic(); }
     const hidden = stepDisguised(v.x, v.z, v.fogFar + 15, delta);
     if (hidden) hidden.ghost = insideTransit(hidden.x, hidden.z, hidden.y, hidden.width, hidden.length, hidden.yaw);
+    // In a race, an exam and a round of "Kameleon" the streets have to be as everybody expects them
+    stepIncidents(trafficClock(), v.x, v.z, v.fogFar, isPoliceRacing() || isInExam() || isInRound());
     stepTraffic(v, objects, o, remoteCarStatesRef?.current);
     if (isPoliceOn()) {
       policeOff.current = false;
@@ -251,6 +261,12 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
       // At an arrest only the lights stay on
       if (!policeHolds()) siren = Math.min(siren, Math.hypot(u.x - v.x, u.z - v.z));
     });
+    for (const c of sceneCars) {
+      if (c.dist > v.fogFar + 20 || n++ >= MAX) continue;
+      draw(c, moveCar(c, dt, c.locked), 0, ms, ox, oz, night, blink);
+      if (c.blue) drawBlue(c.model, ms, c.dist);
+      if (c.siren) siren = Math.min(siren, c.dist);
+    }
     setSiren(siren);
     ms.all.forEach((m) => {
       m.instanceMatrix.needsUpdate = true;

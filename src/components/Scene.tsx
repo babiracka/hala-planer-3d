@@ -166,6 +166,7 @@ import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { IncidentScenes } from '../incidents/IncidentScenes';
 import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
 import { StuntRamps } from '../stunts/StuntRamps';
@@ -3123,6 +3124,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
+      <IncidentScenes />
 
       <NightLights
         objects={objects}
