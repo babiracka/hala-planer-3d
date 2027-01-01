@@ -40,7 +40,7 @@ const PARTS: readonly Part[] = [
   ...FRONT,
   { x: 0, z: COUNTER.z, w: ROOM.half * 2, l: COUNTER.depth },
   { ...RECEPTION },
-  // So that nobody walks in behind the receptionist
+  // The low gate beside it
   { x: RECEPTION.x - RECEPTION.w / 2 - 0.5, z: RECEPTION.z, w: 1, l: 0.5 },
   ...CHAIRS.map(([x, z, w]) => ({ x, z, w, l: 0.5 })),
   { x: 5.1, z: -1.1, w: 0.5, l: 0.5 }, // a plant

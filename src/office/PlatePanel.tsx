@@ -88,7 +88,7 @@ export const PlatePanel: React.FC<Props> = ({ office, objects, editObjects, onCl
             </label>
             <div className="office-plate" aria-hidden="true"><i>PL</i><b>{plate ?? (text.trim().toUpperCase() || ' ')}</b></div>
             <p className="office-note" role="status">
-              {done ?? (same ? 'To auto już ma ten numer.' : error ?? (poor ? `Brakuje pieniędzy: tablice kosztują ${zl(PLATE_PRICE)}.` : 'Numer wolny. Tablice od ręki.'))}
+              {done ?? (same ? 'To auto już ma ten numer.' : error ?? (poor ? `Brakuje pieniędzy: tablice kosztują ${zl(PLATE_PRICE)}.` : 'Numer w porządku. Tablice od ręki.'))}
             </p>
             <button type="submit" className="office-buy" disabled={!plate || same || poor}>
               Zamów tablice{wallet.on && `, ${zl(PLATE_PRICE)}`}
