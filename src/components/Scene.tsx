@@ -214,6 +214,7 @@ import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { isHomeHall } from '../mode/garage';
 import { WorldProperties } from '../haliniarstwo/WorldProperties';
 import { Landmarks } from '../city/landmarks/Landmarks';
+import { AirportLive } from '../airport/Airport';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { CourierPeople } from '../courier/CourierPeople';
@@ -3170,6 +3171,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       />}
       <Mountains cameraMode={cameraMode} />
       <Landmarks />
+      <AirportLive remoteCarStatesRef={remoteCarStatesRef} />
       <Foliage active={cameraMode === 'walkthrough'} inCar={Boolean(drivingCarId || ride)} />
       <StreetLamps objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
       <StreetFurniture objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />

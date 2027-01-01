@@ -1,3 +1,5 @@
+import { FIELD_Y, toWorld } from '../airport/plan.ts';
+
 /**
  * Stunt jumps: ramps off the roof of every car park above the ground and at a few places in the city.
  * Numbers in, numbers out (no three.js): physics (city/cityWorld.ts), the model, the map and the scoring share them.
@@ -36,6 +38,8 @@ export const JUMPS: readonly StuntJump[] = [
   jump('Na drugi brzeg', 'Oława', [-7844, 1288], 40, [14, 2.2, -10.05, 3.6], [56, 68, 82], [-7930, 1186]),
   jump('Odra na raz', 'Odra', [-10036, 3968], 160, [15, 2.2, -16.72, 4], [60, 72, 86], [-10082, 4095]),
   jump('Opóźniony pociąg', 'tory towarowe', [-6916, 1720], -60, [13, 2.2, -8.54, 3], [45, 60, 75], [-6795, 1650]),
+  // Over the fence of the airport (airport/plan.ts), straight down the street between its car parks
+  jump('Bez odprawy', 'Lotnisko, płyta postojowa', toWorld(676, -479.5), 66.62, [14, 2.4, FIELD_Y, 3.2], [25, 40, 55], toWorld(680, -770)),
 ].map((j, id) => ({ ...j, id }));
 
 /** The first part of a ramp bends up, the rest is straight */

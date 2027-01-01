@@ -17,6 +17,8 @@ const M = W / COLS;
 const TINT = 0;
 const OWN = 128;
 const GLASS = 255;
+/** Steepness of the edges in the normal map */
+const SLOPE = 1.6;
 
 type Draw = (p: Pen, col: number) => void;
 
@@ -230,6 +232,48 @@ const GROUNDS: Record<number, Draw> = {
   },
 };
 
+function filtered(t: THREE.DataArrayTexture): THREE.DataArrayTexture {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * Normal map of the facades, taken from the drawing itself: glass lies deepest, frames and doors above it, and on
+ * the plaster light paint stands out (cornices, surrounds) while dark paint is a groove. Two channels, x and y.
+ */
+function normalArray(facades: THREE.DataArrayTexture): THREE.DataArrayTexture {
+  const src = facades.image.data as Uint8Array;
+  const layers = facades.image.depth;
+  const data = new Uint8Array(W * H * 2 * layers);
+  const height = new Float32Array(W * H);
+  for (let l = 0; l < layers; l++) {
+    for (let i = 0; i < W * H; i++) {
+      const s = (l * W * H + i) * 4;
+      const mask = src[s + 3];
+      const light = src[s + 1] / 255;
+      height[i] = mask > 200 ? 0 : mask > 60 ? 0.3 + light * 0.15 : light;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      // Storeys repeat upwards, a ground floor does not
+      const [up, down] = l < FLOOR_LAYERS ? [(y + 1) % H, (y + H - 1) % H] : [Math.min(H - 1, y + 1), Math.max(0, y - 1)];
+      const nx = (height[y * W + ((x + W - 1) % W)] - height[y * W + ((x + 1) % W)]) * SLOPE;
+      const ny = (height[down * W + x] - height[up * W + x]) * SLOPE;
+      const k = 127 / Math.hypot(nx, ny, 1);
+      const t = (l * W * H + y * W + x) * 2;
+      data[t] = Math.round(128 + nx * k);
+      data[t + 1] = Math.round(128 + ny * k);
+    }
+  }
+  const t = new THREE.DataArrayTexture(data, W, H, layers);
+  t.format = THREE.RGFormat;
+  return filtered(t);
+}
+
 function facadeArray(): THREE.DataArrayTexture {
   const layers = FLOOR_LAYERS + Object.keys(GROUNDS).length;
   const data = new Uint8Array(W * H * 4 * layers);
@@ -253,14 +297,8 @@ function facadeArray(): THREE.DataArrayTexture {
     }
   }
   const t = new THREE.DataArrayTexture(data, W, H, layers);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
+  return filtered(t);
 }
 
 const FRAGMENT = /* glsl */ `
@@ -276,12 +314,18 @@ const FRAGMENT = /* glsl */ `
     // Windows, doors and shop fronts lie deeper than the wall: seen from the side, their edge covers a part of them.
     // reliefAt and what it needs come with the pavement (paveTexture.ts)
 #ifdef CITY_RELIEF
-    if (paveRelief > 0.0 && f.a > 0.1 && reliefFar < 45.0 && reliefSound) {
+    if (paveRelief > 0.0 && reliefFar < 90.0 && reliefSound) {
       Relief r = reliefAt(reliefX, reliefY, gx, gy, vViewPosition / reliefFar, 2.0);
-      vec2 at = vFacade + r.slide * 0.14 * (1.0 - smoothstep(25.0, 45.0, reliefFar));
-      if (low) at.y = clamp(at.y, 0.01, 0.99);
-      vec4 deep = textureGrad(facades, vec3(at * size, float(layer)), gx * size, gy * size);
-      f = mix(f, mix(vec4(0.62, 0.61, 0.6, 0.0), deep, smoothstep(0.1, 0.35, deep.a)), smoothstep(0.1, 0.35, f.a));
+      vec2 at = vec2(vFacade.x, max(vFacade.y, 0.01));
+      if (f.a > 0.1 && reliefFar < 45.0) {
+        at = vFacade + r.slide * 0.14 * (1.0 - smoothstep(25.0, 45.0, reliefFar));
+        if (low) at.y = clamp(at.y, 0.01, 0.99);
+        vec4 deep = textureGrad(facades, vec3(at * size, float(layer)), gx * size, gy * size);
+        f = mix(f, mix(vec4(0.62, 0.61, 0.6, 0.0), deep, smoothstep(0.1, 0.35, deep.a)), smoothstep(0.1, 0.35, f.a));
+      }
+      vec2 bump = (textureGrad(facadeNormals, vec3(at * size, float(layer)), gx * size, gy * size).rg * 255.0 - 128.0) / 127.0;
+      bump *= 1.0 - smoothstep(50.0, 90.0, reliefFar);
+      facadeBump = (r.u * bump.x / max(length(r.u), 1e-5) + r.v * bump.y / max(length(r.v), 1e-5)) / sqrt(max(1.0 - dot(bump, bump), 0.05));
     }
 #endif
     diffuseColor.rgb *= f.rgb * mix(vColor.rgb, vec3(1.0), min(1.0, f.a * 2.0));
@@ -319,15 +363,18 @@ const GLASS_SKY = /* glsl */ `
 export function facadeMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0 });
   const facades = { value: facadeArray() };
+  const normals = { value: normalArray(facades.value) };
   m.onBeforeCompile = (s) => {
     s.uniforms.facades = facades;
+    s.uniforms.facadeNormals = normals;
     addSkyUniforms(s);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;')
       .replace('#include <color_vertex>', `#include <color_vertex>\nvFacade = uv * ${UV_STEP};`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;\nuniform highp sampler2DArray facades;' + SKY_GLSL)
-      .replace('#include <color_fragment>', `vec3 cityGlow = vec3(0.0);\nfloat cityGlass = 0.0;\nvec2 cityPane = vec2(0.0);\n${FRAGMENT}`)
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFacade;\nuniform highp sampler2DArray facades;\nuniform mediump sampler2DArray facadeNormals;' + SKY_GLSL)
+      .replace('#include <color_fragment>', `vec3 facadeBump = vec3(0.0);\nvec3 cityGlow = vec3(0.0);\nfloat cityGlass = 0.0;\nvec2 cityPane = vec2(0.0);\n${FRAGMENT}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + facadeBump);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= cityGlow * cityLit;')
       .replace('#include <opaque_fragment>', GLASS_SKY);
   };

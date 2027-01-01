@@ -5,6 +5,8 @@ import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
+import { boxAt, FENCE, FENCE_HEIGHT, FIELD_Y, fencePieces, HULL, LEVEL, BRIDGE_LEGS, MASTS, PARKED, PAVED, ASPHALT, TERMINAL, toWorld, TOWER, VEHICLE_SIZE, VEHICLES, world } from '../../airport/plan';
+import { FIELDS } from '../../airport/fields';
 import { KART_HALLS, kartHallSite } from './kartHalls';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
@@ -56,6 +58,8 @@ const kartHall = (id: keyof typeof KART_HALLS, level?: { x: number; z: number; r
   let built: ReturnType<typeof carParkSite> | undefined;
   return { id, x: park.x, z: park.z, site: kartHallSite(KART_HALLS[id], () => (built ??= carParkSite(park)), level) };
 };
+
+const [AIRPORT, TOWER_AT] = [toWorld(915, -500), toWorld(...TOWER)];
 
 export const LANDMARKS: readonly LandmarkPlace[] = [
   cellar('nfmPark'), cellar('pkpPark'), cellar('kartPitlane'),
@@ -316,7 +320,41 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     },
   },
   { id: 'afrykarium', x: -8308, z: 28, site: { within: [-8300, -59, -8245, -33, -8268, 12, -8276, 32, -8217, 41, -8219, 59, -8286, 50, -8319, 116, -8371, 90], closed: true } },
+  {
+    // With the walkways to the aircraft, which the map has as houses
+    id: 'airport', x: AIRPORT[0], z: AIRPORT[1],
+    site: {
+      within: world([[795, -575], [1032, -575], [1032, -405], [795, -405]]), open: true, closed: true,
+      solid: [
+        { rings: [world([[TERMINAL.s0, TERMINAL.back + 12], [TERMINAL.s1, TERMINAL.back + 12], [TERMINAL.s1, TERMINAL.front], [TERMINAL.s0, TERMINAL.front]])], y: FIELD_Y, height: 15 },
+        ...BRIDGE_LEGS.map(([s, q]) => ({ rings: [world(boxAt(s, q, 0, 0.9, 0.9))], y: FIELD_Y, height: 3 })),
+      ],
+    },
+  },
+  { id: 'airportTower', x: TOWER_AT[0], z: TOWER_AT[1], tall: { from: 14, reach: 2600 }, site: { within: square(TOWER_AT[0], TOWER_AT[1], 10) } },
+  // Markings, lights and signs, a stretch of the runway each
+  ...FIELDS.map(({ id, from, to }) => { const [x, z] = toWorld((from + to) / 2, -60); return { id, x, z, site: { within: [x, z, x + 0.01, z, x, z + 0.01] } }; }),
 ];
+
+/** The airfield itself: level ground, pavement, the fence and what stands about. Takes no blocks away, its outline is only a diagonal */
+const [NW, SE] = [[Math.min(...FENCE.map((p) => toWorld(...p)[0])), Math.min(...FENCE.map((p) => toWorld(...p)[1]))], [Math.max(...FENCE.map((p) => toWorld(...p)[0])), Math.max(...FENCE.map((p) => toWorld(...p)[1]))]];
+const AIRFIELD_SITE: Site = {
+  within: [NW[0], NW[1], SE[0], SE[1], SE[0], SE[1] - 0.01],
+  grounds: [
+    ...PAVED.map((r) => ({ kind: AREA.built, ring: world(r), color: 0x98968f, under: true })),
+    ...ASPHALT.map((r) => ({ kind: AREA.built, ring: world(r), color: 0x5c5d5f })),
+  ],
+  clear: world(FENCE),
+  // The service road of the apron is a viaduct on the map. In front of the stunt ramp the bays stay empty: the jump needs room for a mistake
+  taken: [world(FENCE), world([[666, -565], [687, -565], [687, -474], [666, -474]])],
+  rails: fencePieces(12).map(([a, b]) => { const [ax, az] = toWorld(...a); const [bx, bz] = toWorld(...b); return { ax, az, bx, bz, lo: FIELD_Y - 1, hi: FIELD_Y + FENCE_HEIGHT }; }),
+  solid: [
+    ...PARKED.map(([s, q, turn]) => ({ rings: [world(boxAt(s, q, turn, HULL.length, HULL.width))], y: FIELD_Y, height: 5 })),
+    ...VEHICLES.map(([kind, s, q, turn]) => ({ rings: [world(boxAt(s, q, turn, VEHICLE_SIZE[kind][0] / 2, VEHICLE_SIZE[kind][1] / 2))], y: FIELD_Y, height: 2.5 })),
+    ...MASTS.map(([s, q]) => ({ rings: [world(boxAt(s, q, 0, 0.5, 0.5))], y: FIELD_Y, height: 20 })),
+  ],
+  plain: { ring: world(LEVEL), fade: 70, y: FIELD_Y },
+};
 
 /** The old hall takes the eastern end of a long building; its model is HalinaHall.tsx, its walls are in turningPath.ts and geometry.ts */
 const HALINA_WALL = { x: HALINA.X_MIN - HALINA.WALL_T, z: HALINA.Z_MIN - HALINA.WALL_T, end: HALINA.Z_MAX + HALINA.WALL_T };
@@ -381,7 +419,7 @@ const PAINT_BAY_SITES: Site[] = EXTRA_PAINT_BAYS.map((b): Site => {
 });
 RENTABLE_BUILDING_SITES.push(...PAINT_BAY_SITES);
 
-const BASE_SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE];
+const BASE_SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE, AIRFIELD_SITE];
 /** Right on the main thread; the tile worker does not know the mode and is told by `setRentableSites` */
 let SITES = isHaliniarstwoOn() ? [...BASE_SITES, ...RENTABLE_BUILDING_SITES] : BASE_SITES;
 export function setRentableSites(on: boolean): void {
@@ -391,8 +429,8 @@ export function setRentableSites(on: boolean): void {
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);
 
-/** For the map, which otherwise shows the blocks as they are: only makes room for the old hall */
-export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE]);
+/** For the map, which otherwise shows the blocks as they are: only makes room for the old hall, and paves the airfield */
+export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE, AIRFIELD_SITE]);
 
 /** In or right in front of a gateway through a landmark, in the steel of one, in a car park or on the ramp of an underpass: no place for a street lamp of the map */
 export const isGateway = (x: number, z: number): boolean => inTruss(x, z) || isUnderpassRamp(x, z, 0.4) || SITES.some((s) => ((s.plates || s.park) && (inside(x, z, s.within) || s.taken?.some((r) => inside(x, z, r)))) || s.passages?.some(({ half, pts: [ax, az, bx, bz] }) => inside(x, z, strip(ax * 1.1 - bx * 0.1, az * 1.1 - bz * 0.1, bx, bz, -half - 0.5, half + 0.5))));

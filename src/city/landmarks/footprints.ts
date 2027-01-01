@@ -24,7 +24,11 @@ export interface Site {
   /** Archways of the map that the model does not have */
   closed?: boolean;
   /** Lawns and squares, painted over the others */
-  grounds?: ReadonlyArray<{ kind: number; ring: Ring; color?: number }>;
+  grounds?: ReadonlyArray<{
+    kind: number; ring: Ring; color?: number;
+    /** Below the lawns of the map instead: shows where they leave a gap */
+    under?: boolean;
+  }>;
   /** No trees in here */
   clear?: Ring;
   /** Floors and ramps above the ground, and what stops cars on them */
@@ -40,6 +44,8 @@ export interface Site {
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
   /** ... or only what lies under this outline, with the squares of the height grid it touches */
   flat?: { ring: Ring; y: number };
+  /** The same within any outline */
+  plain?: { ring: Ring; fade: number; y: number };
 }
 
 export const box = (x0: number, z0: number, x1: number, z1: number): Ring => [x0, z0, x1, z0, x1, z1, x0, z1];
@@ -65,6 +71,16 @@ function reaches(a: Ring, b: Ring): boolean {
   }
   for (let k = 0; k < b.length; k += 2) if (inside(b[k], b[k + 1], a)) return true;
   return false;
+}
+
+function edgeDistance(x: number, z: number, r: Ring): number {
+  let best = Infinity;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const [dx, dz] = [r[i] - r[j], r[i + 1] - r[j + 1]];
+    const t = Math.max(0, Math.min(1, ((x - r[j]) * dx + (z - r[j + 1]) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - r[j] - t * dx, z - r[j + 1] - t * dz));
+  }
+  return best;
 }
 
 function bounds(r: Ring): [number, number, number, number] {
@@ -135,7 +151,7 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     }
     for (const g of s.grounds ?? []) {
       const ring = crop(local(g.ring), half);
-      if (ring.length >= 6) tile.areas.push({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });
+      if (ring.length >= 6) tile.areas[g.under ? 'unshift' : 'push']({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });
     }
     if (s.clear) {
       const trees: Ring = [];
@@ -160,6 +176,14 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
         const k = Math.max(0, Math.min(1, 1 - edge / fade));
         const at = i * HEIGHT_N + j;
         tile.heights[at] += (y - tile.heights[at]) * k;
+      }
+    }
+    if (s.plain) {
+      const { ring, fade, y } = s.plain;
+      for (let i = 0; i < HEIGHT_N; i++) for (let j = 0; j < HEIGHT_N; j++) {
+        const [px, pz] = [ox - half + i * HEIGHT_STEP, oz - half + j * HEIGHT_STEP];
+        const k = inside(px, pz, ring) ? 1 : 1 - edgeDistance(px, pz, ring) / fade;
+        if (k > 0) tile.heights[i * HEIGHT_N + j] += (y - tile.heights[i * HEIGHT_N + j]) * k;
       }
     }
   }
