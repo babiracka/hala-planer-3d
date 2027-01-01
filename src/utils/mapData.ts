@@ -47,7 +47,6 @@ import {
   SITE_BIKE_PATH,
   SITE_BIKE_PATH_WIDTH,
   SITE_BUILDINGS,
-  SITE_FIELD,
   SITE_GATE_APRON,
   SITE_GATE_ROAD,
   SITE_GATE_ROAD_WIDTH,
@@ -78,7 +77,6 @@ function registerSmardzow(): void {
     id: 'smardzow',
     features: {
       areas: [
-        { kind: 'field', pts: SITE_FIELD },
         { kind: 'yard', pts: ESTATE_POLYGON },
         ...SITE_GREEN.map((g): MapArea => ({ kind: g.kind, pts: g.pts })),
         { kind: 'paved', pts: SITE_GATE_APRON },

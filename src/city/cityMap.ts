@@ -6,7 +6,7 @@ import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind,
 import { isUiModalOpen } from '../utils/uiModal';
 import { MAP_AREA_COLORS } from '../utils/mapRaster';
 import { groundColor, roofColor } from '../utils/mapTint';
-import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
+import { CITY_BOUNDS, HOME_AREA, isInArea, SITE_RECTS, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
 import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
 import { F_LAST } from './mountainRoad';
@@ -20,6 +20,16 @@ const AREA_KIND: Record<number, MapAreaKind> = {
   [AREA.grass]: 'grass', [AREA.scrub]: 'scrub', [AREA.wood]: 'wood', [AREA.sand]: 'dirt', [AREA.pitch]: 'grass',
   [AREA.parking]: 'paved', [AREA.plaza]: 'paved', [AREA.water]: 'water', [AREA.bridge]: 'paved',
 };
+
+/** The tiles are cut out along the hall's own map. Around the estate it is farmland, in the colour of the fields next to it (RGB565) */
+const SITE_FIELDS = SITE_RECTS.map(([x0, z0, x1, z1]) => ({
+  x0, z0, x1, z1,
+  area: { kind: 'field', pts: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], color: groundColor(MAP_AREA_COLORS.field, (16 << 11) | (31 << 5) | 10) } satisfies MapArea,
+}));
+/** Whole in every tile they reach into: cut up, they would show seams */
+const siteFields = (ox: number, oz: number): MapArea[] => SITE_FIELDS
+  .filter((r) => Math.abs((r.x0 + r.x1) / 2 - ox) < (r.x1 - r.x0 + TILE_SIZE) / 2 && Math.abs((r.z0 + r.z1) / 2 - oz) < (r.z1 - r.z0 + TILE_SIZE) / 2)
+  .map((r) => r.area);
 
 function lineKind(kind: number): MapLineKind | null {
   if (kind === LINE.stream || kind === LINE.tram) return null;
@@ -51,10 +61,10 @@ async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures |
   const world = (r: Ring): MapPoint[] => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2] + ox, r[i * 2 + 1] + oz] as const);
   const trees: MapPoint[] = Array.from({ length: tile.trees.length / 2 }, (_, i) => [tile.trees[i * 2] + ox, tile.trees[i * 2 + 1] + oz] as const);
   return {
-    areas: tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => {
+    areas: [...siteFields(ox, oz), ...tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => {
       const kind = AREA_KIND[a.kind];
       return { kind, pts: world(a.rings[0]), color: a.photo ? groundColor(MAP_AREA_COLORS[kind], a.photo) : undefined };
-    }),
+    })],
     lines: [...tile.lines, ...tile.decks].flatMap((l): MapLine[] => {
       const kind = lineKind(l.kind);
       return kind ? [{ kind, width: l.width, pts: world(l.pts) }] : [];
