@@ -1,0 +1,32 @@
+.office-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.office-act kbd { padding: 2px 7px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; }
+.office-said { max-width: min(420px, 90vw); margin: 0 0 8px; padding: 10px 14px; border-radius: var(--r-m); background: var(--panel); color: var(--text); font-size: 15px; text-align: center; }
+
+.gamble-panel.office-panel { width: min(460px, 100%); }
+.office-panel h2 small { display: block; color: var(--muted); font-size: 14px; font-weight: 500; }
+.office-empty { margin: 0; padding: 20px 16px; }
+.office-panel form { display: grid; gap: 14px; padding: 14px 16px 18px; }
+.office-panel label { display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+.office-panel select, .office-panel input { min-height: 46px; padding: 0 12px; border: 0; border-radius: var(--r-m); background: var(--raised); color: var(--text); font: inherit; font-size: 17px; }
+.office-panel input { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.office-plate { display: flex; justify-self: center; width: min(100%, 330px); height: 72px; overflow: hidden; border: 2px solid #15181b; border-radius: 7px; background: #f6f6f2; color: #111; }
+.office-plate i { display: grid; place-items: end center; width: 34px; padding-bottom: 7px; background: #1a3f9c; color: #fff; font-size: 15px; font-style: normal; font-weight: 700; }
+.office-plate b { flex: 1; align-self: center; font-size: 42px; font-weight: 700; line-height: 1; letter-spacing: 0.04em; text-align: center; white-space: nowrap; }
+.office-note { min-height: 22px; margin: 0; text-align: center; }
+.gamble-panel .office-buy { min-height: 50px; border: 0; border-radius: var(--r-m); background: var(--key); color: var(--on-key); font-size: 17px; font-weight: 700; }
+.gamble-panel .office-buy:disabled { background: var(--raised); color: var(--muted); }

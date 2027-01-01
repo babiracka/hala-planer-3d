@@ -112,6 +112,7 @@ import { whyNoDrive } from './assembly/state';
 import { BarnHud } from './barn/BarnHud';
 import { isWreck } from './barn/wreck';
 import { BarHud } from './bar/BarHud';
+import { OfficeHud } from './office/OfficeHud';
 import { HoodHud } from './engineBay/HoodHud';
 import { MechanicHud } from './mechanic/MechanicHud';
 import { cancelJob, useMechanicObjects } from './mechanic/jobs';
@@ -2766,6 +2767,13 @@ export function App() {
           active={cameraMode === 'walkthrough' && !photoActive}
           free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
           touch={isMobile}
+        />
+        <OfficeHud
+          active={cameraMode === 'walkthrough' && !photoActive}
+          free={!drivingCar && !seatedCarId && !nearbyCarId && !nearbySofaId && !sittingSofaId}
+          touch={isMobile}
+          objects={objects}
+          editObjects={editObjects}
         />
         <RoadHud
           active={cameraMode === 'walkthrough' && !photoActive}

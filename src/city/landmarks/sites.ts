@@ -9,8 +9,9 @@ import { KART_HALLS, kartHallSite } from './kartHalls';
 import { MALLS } from './mallPlans';
 import { MILL, mill, millBays, millBox, millPark, millRing } from './millPlan';
 import type { LandmarkId } from './model';
-import { AREA } from '../tileFormat';
+import { AREA, TILE_SIZE } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
+import { officePassages } from '../../office/offices';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES, ZWIERZYNIECKI, zwierzynieckiRect } from './plans';
 
@@ -341,7 +342,13 @@ const BIELANY_SITE: Site = {
 const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
-export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);
+export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withOffices(withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz), ix, iz);
+
+/** Registration offices: their halls are cut out of the ground floor of the house like an archway */
+function withOffices(tile: CityTile, ix: number, iz: number): CityTile {
+  tile.passages.push(...officePassages((ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE, TILE_SIZE / 2));
+  return tile;
+}
 
 /** For the map, which otherwise shows the blocks as they are: only makes room for the old hall */
 export const withHalina = (tile: CityTile, ix: number, iz: number): CityTile => applySites(tile, ix, iz, [HALINA_SITE]);

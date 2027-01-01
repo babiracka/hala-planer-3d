@@ -5,6 +5,7 @@ import { ditchAt } from './ditches';
 import { flightAt, levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
 import { jumpAt, jumpHeight, jumpWalls } from '../stunts/jumps';
+import { isInOffice, officeHeight } from '../office/offices';
 import { isOnPolicePlot, policePlotHeight } from '../police/stations';
 import { halinaFloorAt } from '../utils/halina';
 import { furniture } from './furniture';
@@ -186,7 +187,7 @@ function heightBelow(x: number, z: number, near: number): number {
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const ground = groundOf(t, lx, lz);
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
-  if (!(r & R_DECK)) return policePlotHeight(x, z, ground + groundLift(t, lx, lz, ground, r));
+  if (!(r & R_DECK)) return officeHeight(x, z, policePlotHeight(x, z, ground + groundLift(t, lx, lz, ground, r)));
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
   // The highest one per rank: past its end, beside it; those on foot below the street they cross or join
   let n = 0;
@@ -276,7 +277,7 @@ export function cityGrassAt(x: number, z: number): number {
   if (!t) return NaN;
   const r = rasterAt(x, z);
   const s = r & ~(R_KERB | R_BUMP);
-  if ((s !== R_GRASS && s !== R_DIRT && s !== R_MUD) || isOnPolicePlot(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
+  if ((s !== R_GRASS && s !== R_DIRT && s !== R_MUD) || isOnPolicePlot(x, z) || isInOffice(x, z) || !Number.isNaN(halinaFloorAt(x, z))) return NaN;
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const h = groundOf(t, lx, lz);

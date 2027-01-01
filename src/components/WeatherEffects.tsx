@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CameraMode } from '../types';
+import { officeHall, officeNear, ROOM } from '../office/offices';
 import { HOUSE, policeHouse, policeStationNear } from '../police/stations';
 import { HALINA, HALINA_CENTRE, HALINA_PLACE, isNearHalina } from '../utils/halina';
 import { renderOrigin } from '../utils/renderOrigin';
@@ -342,10 +343,15 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
     u.uCam.value.set(camera.position.x - renderOrigin.x, camera.position.y, camera.position.z - renderOrigin.z);
     u.uGroundY.value = isInHills(camera.position.x, camera.position.z) ? (playerLevel.y || 0) - 30 : -HALL_ELEVATION;
     const s = policeStationNear(camera.position.x, camera.position.z);
+    const office = officeNear(camera.position.x, camera.position.z);
     if (s) {
       const m = policeHouse(s);
       u.uHouse.value.set(m.x - renderOrigin.x, m.z - renderOrigin.z, Math.cos(s.rotY), Math.sin(s.rotY));
       u.uHouseSize.value.set(m.width / 2, m.length / 2, s.y - HALL_ELEVATION + HOUSE.height + 0.3, 0);
+    } else if (office) {
+      const m = officeHall(office);
+      u.uHouse.value.set(m.x - renderOrigin.x, m.z - renderOrigin.z, Math.cos(office.rotY), Math.sin(office.rotY));
+      u.uHouseSize.value.set(m.width / 2, m.length / 2, office.y - HALL_ELEVATION + ROOM.height + 0.5, 0);
     } else if (isNearHalina(camera.position.x, camera.position.z)) {
       u.uHouse.value.set(HALINA_CENTRE.x - renderOrigin.x, HALINA_CENTRE.z - renderOrigin.z, Math.cos(HALINA_PLACE.rotY), Math.sin(HALINA_PLACE.rotY));
       u.uHouseSize.value.set(HALINA.LENGTH / 2, HALINA.WIDTH / 2, HALINA_PLACE.y - HALL_ELEVATION + HALINA.HEIGHT + 0.3, 0);

@@ -13,6 +13,7 @@ import { PARTYNICE, partyniceGoal } from '../horses/track';
 import { LOT, lotGoal } from '../dealer/lot';
 import { registerCourier } from '../courier/courier';
 import { registerHospitals } from '../kukirin/mapHospitals';
+import { registerOffices } from '../office/mapOffices';
 import { registerPoliceStations } from '../police/mapStations';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
@@ -214,6 +215,7 @@ export function registerBuiltInMapLayers(): void {
   registerCasinos();
   registerBars();
   registerPoliceStations();
+  registerOffices();
   registerHospitals();
   registerCourier();
   registerMapPlace({ id: LOT.id, ...lotGoal(), icon: 'cars' });
