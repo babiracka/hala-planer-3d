@@ -125,6 +125,7 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { RutMarks } from './objects/RutMarks';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
 import { ExamYard } from '../licence/ExamYard';
@@ -3040,6 +3041,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
+      <RutMarks />
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}

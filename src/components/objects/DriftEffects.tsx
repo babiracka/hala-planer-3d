@@ -6,6 +6,7 @@ import { getGroundY } from '../../utils/geometry';
 import { effectsAmount } from '../../utils/graphicsSettings';
 import { renderOrigin, renderOriginVersion } from '../../utils/renderOrigin';
 import { getSurfaceAt, SURFACE_PARAMS } from '../../utils/surfaces';
+import { workGroundUnderCar } from '../../utils/softGround';
 import { RemoteCarLiveState } from '../../utils/multiplayer';
 import { CATALOG, SceneObject } from '../../types';
 
@@ -15,6 +16,8 @@ const MAX_SMOKE_PUFFS = 150;
 const REAR_MARK_SLIP = 0.22;
 const REAR_SMOKE_SLIP = 0.3;
 const FRONT_SLIP = 0.45;
+/** Other players' cars leave ruts this near to us (m) */
+const RUT_REACH = 150;
 
 interface SmokePuff {
   alive: boolean;
@@ -110,7 +113,7 @@ export const DriftEffects: React.FC<{
     }
   }, []);
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     if (origin.current !== renderOriginVersion()) {
       // Another region: the marks and the smoke left behind are out of sight anyway
       origin.current = renderOriginVersion();
@@ -134,11 +137,11 @@ export const DriftEffects: React.FC<{
     const smokeMesh = smokeMeshRef.current;
 
     const stampSkid = (wx: number, wz: number, velYaw: number, segLen: number, slip: number) => {
-      if (!skidMesh) return;
+      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
+      if (!skidMesh || sp.fx === 'water') return;
       const idx = skidIndex.current;
       skidIndex.current = (idx + 1) % MAX_SKID_MARKS;
       // Surface-tinted marks: black rubber on floor/concrete/asphalt, light scuffs on gravel, brown ruts on grass
-      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
       const fade = (1 - Math.min(1, slip)) * (sp.fx === 'rubber' ? 0.22 : 0.08);
       tempColor.setRGB(sp.markR + fade, sp.markG + fade, sp.markB + fade + 0.01);
       dummy.position.set(wx - renderOrigin.x, getGroundY(wx, wz) + 0.016, wz - renderOrigin.z);
@@ -158,11 +161,12 @@ export const DriftEffects: React.FC<{
     const smokeAmount = effectsAmount();
     const spawnPuff = (wx: number, wz: number, slip: number, vx: number, vz: number) => {
       if (smokeAmount < 1 && Math.random() >= smokeAmount) return;
+      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
+      if (sp.fx === 'water') return; // splashes: CarParticles.tsx
       const idx = smokeCursor.current;
       const p = puffs.current[idx];
       smokeCursor.current = (smokeCursor.current + 1) % MAX_SMOKE_PUFFS;
       if (!p.alive) activePuffCount.current += 1;
-      const sp = SURFACE_PARAMS[getSurfaceAt(wx, wz)];
       p.alive = true;
       p.age = 0;
       p.x = wx + (Math.random() - 0.5) * 0.16;
@@ -300,6 +304,9 @@ export const DriftEffects: React.FC<{
 
         const kind = objList?.find((o) => o.id === carId)?.kind;
         const spec = kind ? CATALOG[kind] : null;
+        if (spec && Math.hypot(rc.interpX - camera.position.x, rc.interpZ - camera.position.z) < RUT_REACH) {
+          workGroundUnderCar(rc.interpX, rc.interpZ, rc.interpRotY, spec.width, spec.length, rc.wheelSlip, rc.speed, dt);
+        }
         emitWheels(
           rc.interpX, rc.interpZ, rc.interpRotY, spec?.width ?? 1.72, spec?.length ?? 4.1,
           rc.wheelSlip, (kind && CAR_DRIFT_SPECS[kind]?.drivetrain) || 'RWD', rc.vx, rc.vz, rc.speed, timers, 1.2

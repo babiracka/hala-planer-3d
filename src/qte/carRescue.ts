@@ -5,6 +5,8 @@ import { getTeleport, requestTeleport } from '../travel/teleport';
 import type { DriftCarState } from '../utils/driftPhysics';
 import { cancelGesture, currentGesture, startGesture } from '../utils/playerMoves';
 import { localPlayerPose } from '../utils/playerPresence';
+import { isOnSite } from '../city/bounds';
+import { fillRuts } from '../utils/softGround';
 import { playBeat, playHit } from './beatSound';
 import { POINTS, RhythmTrack, type Arrow, type Verdict } from './rhythm';
 import { TRAP_TEXT, trapAt, type Trap } from './traps';
@@ -19,6 +21,11 @@ const FAST_KMH = 30;
 const FAST_WITHIN_MS = 4000;
 const SLOW_KMH = 8;
 const STUCK_AFTER_S = 0.7;
+/** Wheels this deep (0..1) that still spin for so long have dug the car in; the first warning comes earlier */
+const DUG_IN = 0.85;
+const DUG_AFTER_S = 2.5;
+const DIGGING = 0.4;
+const DUG_TEXT = 'Auto się zakopało!';
 const TOW_S = 40;
 const HELP_REACH = 6;
 const TOGETHER = 1;
@@ -45,6 +52,7 @@ interface StuckCar {
 }
 
 interface OwnStuck extends StuckCar {
+  text: string;
   helperSeen: number;
   /** Beats hit by the driver and by the friend */
   hits: [Set<number>, Set<number>];
@@ -65,6 +73,8 @@ let streak = 0;
 
 let fastAt = -Infinity;
 let slowFor = 0;
+let dugFor = 0;
+let warned = false;
 let trapDir = { x: 0, z: 0 };
 /** Freed here: not caught again before it has left the place */
 let immune = false;
@@ -103,7 +113,7 @@ export interface RescueView {
 }
 export function getRescueView(): RescueView {
   return {
-    stuck: live() && !own!.loaded ? { text: TRAP_TEXT[own!.trap], tow: Math.ceil(own!.tow) } : null,
+    stuck: live() && !own!.loaded ? { text: own!.text, tow: Math.ceil(own!.tow) } : null,
     offer: !helping && !live() && carToHelp() !== null,
     game: track ? { driver: !helping, progress: (helping ? helping.car : own)?.progress ?? 0 } : null,
   };
@@ -138,6 +148,8 @@ function dropHelper(o: OwnStuck): void {
 function release(done: boolean): void {
   if (!own) return;
   send?.({ op: 'free', done });
+  fillRuts(own.x, own.z, own.length);
+  dugFor = 0;
   own = null;
   if (!helping) track = null;
   slowFor = 0;
@@ -192,8 +204,16 @@ export function stepStuckCar(
     const caught = kmh < SLOW_KMH && now - fastAt < FAST_WITHIN_MS && !racing && !towing && !immune
       ? trapAt(ds.x, ds.z, ds.rotY, length) : null;
     slowFor = caught ? slowFor + dt : 0;
-    if (!stickNow && (!caught || slowFor < STUCK_AFTER_S)) return false;
-    getStuck(carId, ds, length, caught ?? 'gravel');
+    const digs = ds.dugIn > DIGGING && kmh < SLOW_KMH && Math.max(...ds.wheelSpin) > 0.3;
+    if (digs && !warned) showCityNotice('Koła się zakopują: odpuść gaz i spróbuj wstecz');
+    warned = digs || (warned && ds.dugIn > 0.2);
+    // By the hall nobody is held for good, as with the other traps
+    dugFor = digs && ds.dugIn > DUG_IN && kmh < 2 && !racing && !towing && !isOnSite(ds.x, ds.z) ? dugFor + dt : 0;
+    const dug = dugFor > DUG_AFTER_S;
+    if (!stickNow && !dug && (!caught || slowFor < STUCK_AFTER_S)) return false;
+    if (dug) trapDir = { x: Math.sin(ds.rotY), z: Math.cos(ds.rotY) };
+    // For the others it is a car in gravel: older games know no other kind
+    getStuck(carId, ds, length, caught ?? 'gravel', dug ? DUG_TEXT : undefined);
     stickNow = false;
   }
   const o = own!;
@@ -232,10 +252,10 @@ export function stepStuckCar(
 /** The wheels spin in vain for a moment after a hit */
 export const isRocking = (): boolean => own !== null && performance.now() - own.kickAt < ROCK_MS;
 
-function getStuck(carId: string, ds: DriftCarState, length: number, trap: Trap): void {
+function getStuck(carId: string, ds: DriftCarState, length: number, trap: Trap, text = TRAP_TEXT[trap]): void {
   const ahead = Math.sin(ds.rotY) * trapDir.x + Math.cos(ds.rotY) * trapDir.z;
   own = {
-    carId, trap, length, x: ds.x, z: ds.z, rotY: ds.rotY, dir: ahead > 0 ? -1 : 1,
+    carId, trap, text, length, x: ds.x, z: ds.z, rotY: ds.rotY, dir: ahead > 0 ? -1 : 1,
     progress: 0, helper: null, seed: 0, helperSeen: 0, hits: [new Set(), new Set()],
     tow: 0, loaded: false, kickAt: -Infinity, stepAt: 0, sentAt: -Infinity,
   };

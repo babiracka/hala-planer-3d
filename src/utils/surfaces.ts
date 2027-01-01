@@ -39,7 +39,7 @@ import {
  * Two layers, both derived from the same data the ground meshes are drawn from:
  *  - `SURFACE_ZONES`: exact rectangles that win first (epoxy hall floor, concrete ramp);
  *  - a 1 m raster of the whole Smardzów site, built once from `smardzowSite.ts` (concrete yard,
- *    lawns/scrub, dirt track & storage yard as gravel, Mikołaja Reja road and cycle path as asphalt),
+ *    lawns/scrub, dirt track & storage yard as earth, Mikołaja Reja road and cycle path as asphalt),
  *    and another one of Tor Krzywa (`raceTrack.ts`: asphalt track on the concrete slab of the old runway).
  * Off the site the city tiles take over (`city/cityWorld.ts`).
  * When the map changes, edit `smardzowSite.ts`; physics, effects and HUD all follow.
@@ -60,9 +60,15 @@ export enum Surface {
   GravelRoad = 8,
   CyclePath = 9,
   Sidewalk = 10,
+  // Off the road; what gives way under the wheels is in softGround.ts
+  Dirt = 11,
+  Mud = 12,
+  Sand = 13,
+  /** Shallow enough to drive through: streams, and ponds and rivers near their banks */
+  Water = 14,
 }
 
-export type SurfaceFx = 'rubber' | 'dust' | 'mud';
+export type SurfaceFx = 'rubber' | 'dust' | 'mud' | 'water';
 
 export interface SurfaceParams {
   /** Short Polish label for the driving HUD */
@@ -241,6 +247,25 @@ export const SURFACE_PARAMS: readonly SurfaceParams[] = [
   { ...BASE_PARAMS[Surface.Asphalt], label: 'Rowerowa' },
   // Surface.Sidewalk — the same concrete pavers as elsewhere
   { ...BASE_PARAMS[Surface.Paving], label: 'Chodnik' },
+  // Surface.Dirt — dry earth of fields and tracks: firmer than gravel, dusty; rain turns it into mud
+  {
+    ...BASE_PARAMS[Surface.Gravel], label: 'Ziemia', longGrip: 0.7, latGrip: 0.64, stiffness: 0.72, rollRes: 0.55, rollDrag: 0.03, topSpeed: 0.84, roughness: 0.6,
+    markR: 0.25, markG: 0.19, markB: 0.13, puffR: 0.6, puffG: 0.49, puffB: 0.36, puffAmount: 1.3,
+  },
+  // Surface.Mud — hardly any grip, holds the wheels
+  {
+    ...BASE_PARAMS[Surface.Grass], label: 'Błoto', longGrip: 0.46, latGrip: 0.4, stiffness: 0.5, rollRes: 1, rollDrag: 0.07, topSpeed: 0.62, roughness: 0.5,
+    markR: 0.13, markG: 0.09, markB: 0.05, puffR: 0.25, puffG: 0.18, puffB: 0.11, puffAmount: 1.6,
+  },
+  // Surface.Sand — smooth but deep: heavy going
+  {
+    ...BASE_PARAMS[Surface.Gravel], label: 'Piasek', longGrip: 0.54, latGrip: 0.5, stiffness: 0.5, rollRes: 1.1, rollDrag: 0.06, topSpeed: 0.66, roughness: 0.3,
+    markR: 0.45, markG: 0.38, markB: 0.26, puffR: 0.8, puffG: 0.71, puffB: 0.54,
+  },
+  // Surface.Water — stones and silt under it; the wave in front of the car comes on top (driftPhysics.ts)
+  {
+    ...BASE_PARAMS[Surface.Grass], label: 'Woda', longGrip: 0.58, latGrip: 0.52, stiffness: 0.65, rollRes: 0.7, rollDrag: 0.05, topSpeed: 0.75, roughness: 0.45, fx: 'water',
+  },
 ];
 
 export interface SurfaceZone {
@@ -281,8 +306,8 @@ const SITE_LAYERS: Layer[] = [
   line(SITE_GATE_ROAD, SITE_GATE_ROAD_WIDTH, Surface.Concrete),
   poly(SITE_GATE_APRON, Surface.Concrete),
   poly(ESTATE_POLYGON, Surface.Concrete),
-  ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Gravel : Surface.Grass)),
-  line(SITE_TRACK, 3.6, Surface.Gravel), // dirt track (top layer)
+  ...SITE_GREEN.map((g) => poly(g.pts, g.kind === 'dirt' ? Surface.Dirt : Surface.Grass)),
+  line(SITE_TRACK, 3.6, Surface.Dirt), // dirt track (top layer)
 ];
 
 /** The same for Tor Krzywa (TorKrzywa.tsx) */
@@ -379,9 +404,16 @@ if (typeof window !== 'undefined') {
   else window.setTimeout(prebuild, 1500);
 }
 
+/** 0..1, follows the weather (weather.ts) */
+export let groundWetness = 0;
+export function setGroundWetness(wetness: number): void { groundWetness = wetness; }
+/** From here on earth is mud */
+const SOAKED = 0.6;
+
 /** Surface type under world point (x, z). Safe to call per wheel per frame. */
 export function getSurfaceAt(x: number, z: number): Surface {
   const s = mappedSurfaceAt(x, z);
+  if (s === Surface.Dirt && groundWetness > SOAKED) return Surface.Mud;
   // Petrol stations have a slab of their own where the map knows only a lawn
   return (s === Surface.Grass || s === Surface.Gravel || s === Surface.GravelRoad) && onForecourt(x, z) ? Surface.Concrete : s;
 }

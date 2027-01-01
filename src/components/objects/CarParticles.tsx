@@ -202,13 +202,14 @@ function emitFromWheels(
   x: number, y: number, z: number, rotY: number, width: number, length: number, vx: number, vz: number, slip: number
 ): void {
   const speed = Math.hypot(vx, vz);
+  const wading = getSurfaceAt(x, z) === Surface.Water;
   // Spinning wheels throw water and snow also when the car hardly moves
   const throwing = Math.max(speed, slip * 9);
   const k = Math.min(1, Math.max(0, (throwing - 3.5) / 24));
   const c = Math.cos(rotY);
   const s = Math.sin(rotY);
   if (k > 0) {
-    e.water += air.water * (18 + 82 * k) * amount * dt;
+    e.water += (wading ? 2.2 : air.water) * (18 + 82 * k) * amount * dt;
     e.snow += air.snow * (18 + 52 * k) * amount * dt;
   }
   while (e.water >= 1 || e.snow >= 1) {
@@ -225,20 +226,22 @@ function emitFromWheels(
     const surface = getSurfaceAt(px, pz);
     if (surface === Surface.HallFloor) continue;
     // Loose ground drinks the water
-    if (!snow && SURFACE_PARAMS[surface].fx !== 'rubber' && Math.random() < 0.7) continue;
+    if (!snow && surface !== Surface.Water && SURFACE_PARAMS[surface].fx !== 'rubber' && Math.random() < 0.7) continue;
     const out = side * (0.3 + 0.9 * k * Math.random());
-    const drop = Math.random() < 0.3;
+    const drop = Math.random() < (wading ? 0.6 : 0.3);
+    // The wheels are under the surface
+    const from = y + (wading ? 0.25 : 0);
     if (drop) {
       const keep = 0.35 + Math.random() * 0.3;
       spawnParticle(
-        snow ? Particle.SnowClod : Particle.Drop, px, y + 0.12 + Math.random() * 0.15, pz,
+        snow ? Particle.SnowClod : Particle.Drop, px, from + 0.12 + Math.random() * 0.15, pz,
         vx * keep + out * c + rand(0.6), 1 + Math.random() * (1 + 2.4 * k), vz * keep - out * s + rand(0.6),
         0.35 + Math.random() * 0.3, snow ? 0.02 + Math.random() * 0.035 : 0.012 + Math.random() * 0.01, y, snow ? 0.95 : 0.6
       );
     } else {
       const keep = 0.3 + Math.random() * 0.25;
       spawnParticle(
-        snow ? Particle.SnowPuff : Particle.Mist, px, y + 0.15 + Math.random() * 0.12, pz,
+        snow ? Particle.SnowPuff : Particle.Mist, px, from + 0.15 + Math.random() * 0.12, pz,
         vx * keep + out * c + rand(0.4), 0.4 + Math.random() * (0.5 + 1.5 * k), vz * keep - out * s + rand(0.4),
         0.5 + 0.55 * k + Math.random() * 0.3, 0.26 + 0.5 * k, y, snow ? 0.32 + 0.3 * k : 0.17 + 0.24 * k
       );
