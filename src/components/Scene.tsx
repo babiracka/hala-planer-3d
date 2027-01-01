@@ -2201,8 +2201,8 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
-      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt);
+      // Speed bumps: lowered car scrape & slowdown, sound & damage when taken fast
+      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
       if (rimWheel >= 0) {
         const rimSpeed = Math.hypot(ds.vx, ds.vz);
         if (rimSpeed > 1) {
@@ -2220,7 +2220,7 @@ const WalkthroughController: React.FC<{
       stepStunts(ds, car.label, dt);
       landJump(ds, car, performance.now() / 1000, isStuntLanding() ? 0.35 : 1);
 
-      // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
+      // Apply 60 FPS transform (road pose + height in the air + suspension deviation) directly to the car's Three.js Group
       const carGroundY = wheelsY(ds);
       if (carGroup) {
         // Wheels & contact shadow follow the road (+ airborne jump height); sprung body moves on the springs
@@ -2292,8 +2292,7 @@ const WalkthroughController: React.FC<{
           eye.add(_carOrigin.set(ds.x, ds.chassisY, ds.z));
         }
 
-        // The neck soaks up part of the body heave
-        camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
+        camera.position.set(eye.x + crankShakeX * cosR, eye.y + crankShakeY, eye.z - crankShakeX * sinR);
         lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(

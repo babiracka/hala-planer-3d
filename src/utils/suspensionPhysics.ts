@@ -30,7 +30,7 @@ export interface SuspensionState {
   chassisY: number;
   chassisPitch: number;
   chassisRoll: number;
-  /** Wheels off the road: over a crest, an edge or a speed bump */
+  /** Wheels off the road: over a crest or an edge */
   airborne: boolean;
   /** Height of the wheels above the road (m) */
   airHeight: number;
@@ -45,7 +45,6 @@ export interface SuspensionState {
   landingSpeed: number;
   /** Height the car would have if it flew freely, minus the road (m); the springs reach down the first part of it */
   airGap: number;
-  airDroop: number;
   /** Tied to a trailer: hills do not lift it */
   tied: boolean;
   /** How far every wheel has sunk into mud, ruts or water (m): FL, FR, RL, RR */
@@ -112,7 +111,6 @@ export function createSuspensionState(): SuspensionState {
     gLoad: 1,
     landingSpeed: 0,
     airGap: 0,
-    airDroop: WHEEL_DROOP,
     tied: false,
     sink: [0, 0, 0, 0],
     flightX: NaN,
@@ -142,16 +140,7 @@ function groundCar(s: SuspensionState): void {
   s.airborne = false;
   s.airHeight = s.airVy = s.airPitch = s.airRoll = s.airGap = s.flightRoadVy = 0;
   s.gLoad = 1;
-  s.airDroop = WHEEL_DROOP;
   s.flightX = NaN;
-}
-
-/** Throws the car up from the road at `vy` (m/s) relative to it, e.g. off a speed bump */
-export function launchCar(s: SuspensionState, vy: number): void {
-  s.airborne = true;
-  s.airGap = 0;
-  s.airDroop = 0;
-  s.airVy = s.flightRoadVy + vy;
 }
 
 /**
@@ -176,19 +165,16 @@ function stepFlight(s: SuspensionState, x: number, z: number, dt: number): void 
   s.gLoad += (clamp(1 + dVy / dt / GRAVITY, MIN_LOAD, MAX_LOAD) - s.gLoad) * (1 - Math.exp(-dt / LOAD_TIME));
   s.airVy -= GRAVITY * dt;
   s.airGap += s.airVy * dt - rise;
-  // The bump itself still rises under a car it has just thrown up
-  if (s.airGap < 0 && s.airDroop === 0 && s.airVy > s.flightRoadVy) s.airGap = 0;
-  else if (s.airGap <= 0 || (s.tied && s.airDroop > 0)) {
+  if (s.airGap <= 0 || s.tied) {
     if (s.airborne) s.landingSpeed = Math.max(0, s.flightRoadVy - s.airVy);
     s.airborne = false;
     s.airGap = 0;
-    s.airDroop = WHEEL_DROOP;
     s.airVy = s.flightRoadVy;
-  } else if (s.airGap > s.airDroop) {
+  } else if (s.airGap > WHEEL_DROOP) {
     s.airborne = true;
   }
 
-  s.airHeight = s.airborne ? Math.max(0, s.airGap - s.airDroop) : 0;
+  s.airHeight = s.airborne ? Math.max(0, s.airGap - WHEEL_DROOP) : 0;
 
   if (s.airborne) {
     // It leaves the road as it stood on it, then the nose slowly drops into the direction of flight
@@ -214,11 +200,11 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
-/** Max road-borne velocity kick per frame (tyre compliance absorbs the rest) */
-const MAX_HEAVE_KICK = 1.4; // m/s
-const MAX_ANGLE_KICK = 1.6; // rad/s
-/** Fraction of an abrupt road velocity change transmitted to the body (tyre flex) */
-const ROAD_KICK_GAIN = 0.75;
+/** Dampers resist slow body motion fully; faster than this (m/s at the wheel) they give way, so a bump does not shove the body up */
+const DAMPER_KNEE = 0.35;
+const DAMPER_FAST = 0.25;
+/** The hardest a rubber bump stop pushes the body (m/s^2) */
+const STOP_ACCEL = 45;
 /** Velocity reflected when hitting a bump stop (rubber stop bounce) */
 const BUMP_RESTITUTION = 0.3;
 /** Clamp for chassis acceleration fed into the springs (m/s^2) */
@@ -309,8 +295,8 @@ const scratchPose: CarRoadPose = { y: 0, pitch: 0, roll: 0 };
 
 /**
  * Sample the road under the 4 contact patches and update road pose + rates.
- * Abrupt changes in road vertical / angular velocity (ramp foot, ramp crest, hall lip)
- * become velocity kicks into the sprung body, producing compression and rebound.
+ * The wheels follow the road at once and the body keeps its own momentum: whatever the road does
+ * goes into the springs first, and only they (and the stops) move the body.
  */
 function sampleRoad(
   s: SuspensionState,
@@ -349,11 +335,12 @@ function sampleRoad(
   const rVel = (roadRoll - s.roadRoll) * invDt;
 
   // The body keeps its absolute momentum while the road under it changes rate,
-  // so the deviation (body - road) receives the opposite velocity change.
+  // so the deviation (body - road) receives the whole opposite velocity change. Any part left out
+  // here, or a limit, would lift the body together with the wheels.
   if (!s.airborne) {
-    s.heaveVel -= clamp((yVel - s.roadYVel) * ROAD_KICK_GAIN, -MAX_HEAVE_KICK, MAX_HEAVE_KICK);
-    s.pitchVel -= clamp((pVel - s.roadPitchVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
-    s.rollVel -= clamp((rVel - s.roadRollVel) * ROAD_KICK_GAIN, -MAX_ANGLE_KICK, MAX_ANGLE_KICK);
+    s.heaveVel -= yVel - s.roadYVel;
+    s.pitchVel -= pVel - s.roadPitchVel;
+    s.rollVel -= rVel - s.roadRollVel;
   }
 
   s.roadY = roadY;
@@ -364,6 +351,12 @@ function sampleRoad(
   s.roadRollVel = rVel;
 }
 
+/** Velocity as the dampers feel it; `arm` turns an angular one into that of the wheels (m) */
+function damped(v: number, arm: number): number {
+  const knee = DAMPER_KNEE / arm;
+  return Math.abs(v) <= knee ? v : Math.sign(v) * (knee + (Math.abs(v) - knee) * DAMPER_FAST);
+}
+
 /**
  * Keep every wheel's spring deflection within its bump / rebound stops.
  * Corner deflection (m, + = extended) = heave + a * pitch + b * roll, where
@@ -371,9 +364,11 @@ function sampleRoad(
  * b = +half-track for left / - for right (roll + = left side up).
  * Symmetric Jacobi solve: all violated corners are evaluated against the same pose and
  * their minimum-change corrections averaged, so symmetric loads (pure braking, a straight
- * ramp) never create roll. A few passes converge; closing velocity bounces off the rubber.
+ * ramp) never create roll. A few passes converge; closing velocity bounces off the rubber,
+ * which gives at most `maxKick` (m/s) per call: a kerb met in one frame must not fire the body upwards.
  */
-function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: number, extMax: number): void {
+function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: number, extMax: number, maxKick: number): void {
+  let left = maxKick;
   for (let pass = 0; pass < 4; pass++) {
     let dH = 0;
     let dP = 0;
@@ -382,6 +377,7 @@ function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: n
     let dVP = 0;
     let dVR = 0;
     let active = 0;
+    let used = 0;
     for (let ci = 0; ci < 4; ci++) {
       const a = ci < 2 ? -hw : hw;
       const b = (ci & 1) === 0 ? ht : -ht;
@@ -399,10 +395,11 @@ function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: n
       const vn = s.heaveVel + a * s.pitchVel + b * s.rollVel;
       // Only reflect motion that drives further into the stop
       if (vn * excess > 0) {
-        const kv = ((1 + BUMP_RESTITUTION) * vn) / g2;
+        const kv = clamp((1 + BUMP_RESTITUTION) * vn, -left, left) / g2;
         dVH -= kv;
         dVP -= kv * a;
         dVR -= kv * b;
+        used = Math.max(used, Math.abs(kv) * g2);
       }
     }
     if (active === 0) return;
@@ -413,6 +410,7 @@ function solveCornerStops(s: SuspensionState, hw: number, ht: number, compMax: n
     s.heaveVel += dVH * inv;
     s.pitchVel += dVP * inv;
     s.rollVel += dVR * inv;
+    left -= used;
   }
 }
 
@@ -488,15 +486,15 @@ export function stepSuspension(
     const h = dt / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) {
       // Semi-implicit Euler: stable for w*h well below 2 even at the 50 ms frame clamp
-      s.heaveVel += (w2 * (targetHeave - s.heave) - c * s.heaveVel) * h;
+      s.heaveVel += (w2 * (targetHeave - s.heave) - c * damped(s.heaveVel, 1)) * h;
       s.heave += s.heaveVel * h;
-      s.pitchVel += (w2 * (targetPitch - s.bodyPitch) - c * s.pitchVel) * h;
+      s.pitchVel += (w2 * (targetPitch - s.bodyPitch) - c * damped(s.pitchVel, hw)) * h;
       s.bodyPitch += s.pitchVel * h;
-      s.rollVel += (wr2 * (targetRoll - s.bodyRoll) - cr * s.rollVel) * h;
+      s.rollVel += (wr2 * (targetRoll - s.bodyRoll) - cr * damped(s.rollVel, ht)) * h;
       s.bodyRoll += s.rollVel * h;
 
       // Bump stops (dobicie) and rebound stops at each of the 4 wheels
-      solveCornerStops(s, hw, ht, compMax, extMax);
+      solveCornerStops(s, hw, ht, compMax, extMax, STOP_ACCEL * h);
     }
   }
 
