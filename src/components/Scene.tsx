@@ -3157,6 +3157,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showDimensions={showDimensions}
         liftCars={liftCars}
         cameraMode={cameraMode}
+        inWorkshop={workshopFocus !== null}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}
         turnProgress={turnProgress}
