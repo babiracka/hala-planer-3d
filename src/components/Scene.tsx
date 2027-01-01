@@ -45,7 +45,8 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
-import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
+import { fadedSpec, publishBrakeHeat, stepBrakes } from '../utils/brakeHeat';
+import { carLightFlags, LIGHT_BRAKE, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -117,6 +118,7 @@ import { DevRenderProbe } from './DevRenderProbe';
 import { SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
+import { BrakeGlow } from './BrakeGlow';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
 import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
@@ -1839,7 +1841,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
+      const driftSpec = fadedSpec(wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id), car.id, car.kind);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = isDeadTrabant(car);
@@ -2013,6 +2015,8 @@ const WalkthroughController: React.FC<{
       // The Trabant goes nowhere, but its brake pedal works
       const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
       publishLocalCarLights(activeCarId, lights);
+      stepBrakes(activeCarId, Math.hypot(ds.vx, ds.vz), lights & LIGHT_BRAKE && !ds.airborne ? Math.max(brakeRev, ds.vFwd < 0 || localEngine.gear < 0 ? throttle : 0) : 0, dt);
+      publishBrakeHeat(activeCarId, car.kind);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -3126,6 +3130,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         gateOpen={gateOpen}
       />
+      <BrakeGlow carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
       <WeatherEffects cameraMode={cameraMode} />
 
       <Hall
