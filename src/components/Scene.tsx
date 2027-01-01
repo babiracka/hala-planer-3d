@@ -208,6 +208,7 @@ import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { CourierPeople } from '../courier/CourierPeople';
+import { Pedestrians } from '../pedestrians/Pedestrians';
 import { Hospitals } from '../kukirin/HospitalModels';
 import { MyScooter } from '../kukirin/MyScooter';
 import { Riders } from '../kukirin/RiderModels';
@@ -3113,6 +3114,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Scrapyards />
       <Hospitals />
       <CourierPeople />
+      <Pedestrians active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
