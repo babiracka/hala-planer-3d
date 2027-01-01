@@ -3,6 +3,7 @@ import { NotebookPen, Wrench } from 'lucide-react';
 import { isInRound, useChameleonView } from '../chameleon/round';
 import { isEngineStage, withEngineDelivered } from '../assembly/state';
 import { isOnSite } from '../city/bounds';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { showCityNotice } from '../city/cityNotice';
 import { earnOnce } from '../economy/once';
 import { BARN_FOUND, BARN_REBUILT } from '../economy/rewards';
@@ -239,7 +240,7 @@ export const BarnHud: React.FC<Props> = (props) => {
           </button>
         </ActSlot>
       ))}
-      {!notebook && !patient && (
+      {!notebook && !patient && (fresh || isHaliniarstwoOn()) && (
         <button type="button" className="rail-btn barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
           <NotebookPen size={17} />
           <span>{fresh ? 'Nowa wskazówka' : 'Wskazówki'}</span>

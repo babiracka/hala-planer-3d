@@ -200,7 +200,7 @@ import { TorKrzywa } from './TorKrzywa';
 import { GokartTrack } from './GokartTrack';
 import { KartTracks } from './KartTracks';
 import { CityTiles } from '../city/CityTiles';
-import { propertyById, propertyFrontSpot } from '../haliniarstwo/properties';
+import { propertyById, walkFront } from '../haliniarstwo/properties';
 import { getHaliniarstwo, getHomeProperty, useHaliniarstwo } from '../haliniarstwo/store';
 import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { isHomeHall } from '../mode/garage';
@@ -871,6 +871,8 @@ const COCKPIT_FOV = 76;
 
 /** Haliniarstwo: where the walk was left for the planner, to go on from there. `fromCar`: stand beside that spot */
 let lastWalkPose: { x: number; y: number; z: number; yaw: number; pitch: number; fromCar: boolean } | null = null;
+/** The next walk begins afresh, not where the last one was left */
+export const forgetWalkPose = (): void => { lastWalkPose = null; };
 /** As far as a head in a seat turns: enough to see out of the rear window (rad) */
 const HEAD_YAW_MAX = 2.7;
 const HEAD_PITCH_MAX = 0.75;
@@ -1558,9 +1560,7 @@ const WalkthroughController: React.FC<{
       pitch.current = p.pitch;
     } else if (home && !home.isMainHall) {
       // Player rents another hall/blaszak or owns a mall parking spot (NOT Smardzów Main Hall!)
-      const front = home.kind === 'parking'
-        ? { x: home.x + Math.sin(home.rotationY) * 5.6, z: home.z + Math.cos(home.rotationY) * 5.6, rotY: home.rotationY }
-        : propertyFrontSpot(home, 5.5, 0);
+      const front = walkFront(home);
       const gy = getGroundY(front.x, front.z);
       if (!isOnSite(front.x, front.z) && !isCityReady(front.x, front.z, ARRIVAL_RADIUS)) {
         requestTeleport({ x: front.x, z: front.z, yard: true, cell: true }, null);

@@ -9,7 +9,7 @@ import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 import { halinaToWorld } from '../utils/halina';
 import { POZNAN_PADDOCK } from '../utils/poznanTrack';
 import { mill } from '../city/landmarks/millPlan';
-import { ALL_PROPERTIES, getActiveHomePropertyId, propertyFrontSpot } from '../haliniarstwo/properties';
+import { ALL_PROPERTIES, frontAhead, getActiveHomePropertyId, propertyFrontSpot } from '../haliniarstwo/properties';
 import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import data from './stops.json';
 import stations from './stations.json';
@@ -52,8 +52,8 @@ export const PROPERTY_STOPS: readonly Stop[] = (isHaliniarstwoOn() ? ALL_PROPERT
   .filter((p) => p.kind !== 'parking' && !p.isMainHall)
   .map((p) => {
     // Beside the gate; at Fabryczna #1 the paint container takes the usual side
-    const ahead = p.id === 'blaszak-gaj-1' || p.id === 'hala-zerniki-1' ? 4 : 7; // a neighbour stands further out
-    const front = propertyFrontSpot(p, ahead, p.width * (p.id === 'hala-fabryczna-1' ? 0.35 : -0.35));
+    const ahead = Math.min(7, frontAhead(p));
+    const front = propertyFrontSpot(p, ahead, p.width * (p.id === 'hala-fabryczna-1' || p.id === 'blaszak-gaj-1' ? 0.35 : -0.35));
     return place(
       `prop-stop-${p.id}`,
       `Twój garaż: ${p.name}`,

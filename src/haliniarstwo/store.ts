@@ -536,6 +536,8 @@ function backToParking(packed: SceneObject[]): HaliniarstwoState {
   };
 }
 
+const CAR_FIRST = 'Najpierw wybierz pierwsze auto na parkingu';
+
 /** Pay the first week and move in, packing what is ours where we were */
 function moveIn(
   prop: GarageProperty,
@@ -583,6 +585,7 @@ export function rentProperty(
   if (!ON) return { ok: false, message: 'Wynajem działa tylko w trybie normalnym' };
   const prop = propertyById(propertyId);
   if (!prop) return { ok: false, message: 'Nie znaleziono miejscówki' };
+  if (!state.starterChosen) return { ok: false, message: CAR_FIRST };
   if (prop.id === state.homePropertyId) return { ok: false, message: `Już tu urzędujesz: ${prop.name}` };
   const crew = crewNamesGiven.length > 0 ? crewNamesGiven : ['Ty'];
   return moveIn(prop, crew, null, onPackOwnedItems, existingRentStartedAt);
@@ -600,6 +603,7 @@ export function moveIntoCrew(
 ): { ok: boolean; message: string } {
   const prop = propertyById(propertyId);
   if (!ON || !prop || prop.weeklyRent <= 0) return { ok: false, message: 'Nie można dołączyć' };
+  if (!state.starterChosen) return { ok: false, message: CAR_FIRST };
   if (prop.id === state.homePropertyId) {
     setCrew(crew);
     return { ok: true, message: `Jesteś w ekipie: ${prop.name}` };

@@ -68,6 +68,37 @@ export function propertyFrontSpot(
   return { x: pt.x, z: pt.z, rotY: p.rotationY };
 }
 
+/**
+ * Where a neighbouring building is in the way of the usual places in front of the gate: how far ahead the cars
+ * stand instead, and which places beside it (in multiples of 3.2 m) are taken. Measured on the city tiles
+ */
+const TIGHT_FRONTS: Record<string, { ahead?: number; blocked?: readonly number[] }> = {
+  'blaszak-gaj-1': { ahead: 4, blocked: [-1, 0] },
+  'blaszak-gaj-2': { ahead: 6 },
+  'blaszak-psiepole-1': { blocked: [3, 4] },
+  'blaszak-psiepole-2': { ahead: 6 },
+  'blaszak-psiepole-3': { ahead: 4 },
+  'blaszak-muchobor-1': { blocked: [3, 4] },
+  'blaszak-muchobor-2': { blocked: [-3, -2] },
+  'hala-smardzow-extra-4': { blocked: [-3, 3] },
+  'hala-zerniki-1': { ahead: 3.5, blocked: [-4, -3, 2, 3] },
+  'hala-siechnice-2': { ahead: 5 },
+  'hala-bielany-2': { blocked: [4] },
+};
+
+/** How far in front of the gate the cars and Bogdan wait (m) */
+export const frontAhead = (p: GarageProperty): number => TIGHT_FRONTS[p.id]?.ahead ?? 7.2;
+
+/** Places in a row beside the gate (in multiples of 3.2 m from its middle): the way in stays open */
+export const frontRow = (p: GarageProperty): number[] =>
+  [1, -1, 2, -2, 3, -3, 4, -4].filter((i) => !TIGHT_FRONTS[p.id]?.blocked?.includes(i));
+
+/** Where somebody on foot arrives at their place: before the gate, or before the bays on a car park */
+export function walkFront(p: GarageProperty): { x: number; z: number } {
+  if (p.kind === 'parking') return { x: p.x + Math.sin(p.rotationY) * 5.6, z: p.z + Math.cos(p.rotationY) * 5.6 };
+  return propertyFrontSpot(p, p.isMainHall ? 5.5 : Math.min(5.5, frontAhead(p)), 0);
+}
+
 /** 5 big shopping mall parking lots across Wrocław (verified inside 9,300–30,000 m² AREA.parking polygons) */
 export const MALL_PARKINGS: readonly GarageProperty[] = [
   {

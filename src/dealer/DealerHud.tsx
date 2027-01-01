@@ -28,6 +28,9 @@ import { hasBoughtNow, noteBought } from './selling';
 import { syncPasts } from './syncPast';
 import { ActSlot } from '../components/ui/ActSlot';
 import './dealer.css';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
+import { cityHome, homeCarSpot } from '../haliniarstwo/parkCars';
+import { getGarageDisplayName, getHaliniarstwo, registerOwnedCar } from '../haliniarstwo/store';
 import { isNormalMode } from '../mode/gameMode';
 import { keepInGarage } from '../mode/garage';
 import { carBlock, deliveryFee } from '../mode/shop';
@@ -116,6 +119,10 @@ export const DealerHud: React.FC<Props> = (props) => {
       id, kind: o.kind, label, x: place.x, z: place.z, y: getGroundY(place.x, place.z), rotationY: place.rotY, color: COLORS[o.color],
       fuel: Math.round(tankLitres(o.kind) * 0.4), past,
     };
+    if (isHaliniarstwoOn() && !isTestCar(id)) {
+      const { playerId, homePropertyId } = getHaliniarstwo();
+      Object.assign(car, { ownerId: playerId, keyAccess: 'crew', propertyId: homePropertyId } satisfies Partial<SceneObject>);
+    }
     editObjects((prev) => { const next = [...prev.filter((p) => p.id !== id), car]; noteLayout(next); return next; });
     return car;
   }, [editObjects]);
@@ -187,9 +194,14 @@ export const DealerHud: React.FC<Props> = (props) => {
     const id = boughtCarId(o.id);
     const past = { faults: o.faults, history: o.faults, paid: isEconomyOn() ? price : 0 };
     const cars = live.current.objects.filter((c) => CATALOG[c.kind].category === 'car');
-    const spot = home ? POZNAN_RETURN_SPOTS.find((s) => cars.every((c) => Math.hypot(c.x - s.x, c.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0] : undefined;
+    // Delivered to our place in the city; with no room left there, to the yard of the main hall
+    const city = home ? cityHome() : null;
+    const atCity = city ? homeCarSpot(city, live.current.objects, o.kind) : null;
+    const spot = home ? atCity ?? POZNAN_RETURN_SPOTS.find((s) => cars.every((c) => Math.hypot(c.x - s.x, c.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0] : undefined;
     keepInGarage([put(o, id, offerName(o), past, spot)]);
-    if (home) showToast('Kupione. Auto czeka przed halą');
+    if (isHaliniarstwoOn()) registerOwnedCar(id);
+    if (home) showToast(!city || !atCity ? 'Kupione. Auto czeka przed halą'
+      : city.kind === 'parking' ? 'Kupione. Auto czeka na Twoim parkingu' : `Kupione. Auto czeka przed: ${getGarageDisplayName(city)}`);
     else if (onEnter(id)) showToast('Kupione. Szerokiej drogi');
   };
 

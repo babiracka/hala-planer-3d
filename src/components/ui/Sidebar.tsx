@@ -834,6 +834,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                             className="catalog-item"
                             onClick={() => {
                               onAddObject(kind);
+                              if (!isHaliniarstwoOn()) setTab('inspector');
                             }}
                           >
                             <span

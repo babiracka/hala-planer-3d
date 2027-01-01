@@ -26,6 +26,10 @@ let myPeerId: string | null = null;
 let others = new Map<string, string>();
 let helloTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHello = '';
+/** Who speaks for which playerId, among the players in the room */
+const peerOf = new Map<string, string>();
+/** A `hello` refused because its playerId was taken: by peerId, tried again once that other peer has left */
+const held = new Map<string, { nickname: string; msg: Record<string, unknown> }>();
 /** Accepted, not yet moved in: by playerId */
 const accepted = new Map<string, { crewId: string; until: number }>();
 /** Our own request on its way */
@@ -43,6 +47,27 @@ let asking: {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown, max = 80): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const newId = (prefix: string): string => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+/**
+ * May this peer speak as `playerId`? Not as ourselves, not as somebody another peer here already is, and one peer is
+ * one player. Nothing proves who an absent player is: the first to say so is believed.
+ */
+function claim(peerId: string, playerId: string): boolean {
+  if (!playerId || playerId === getHaliniarstwo().playerId) return false;
+  if ((peerOf.get(playerId) ?? peerId) !== peerId) return false;
+  for (const [id, peer] of peerOf) if (peer === peerId && id !== playerId) return false;
+  peerOf.set(playerId, peerId);
+  return true;
+}
+
+/** Take over what somebody says of a member: never from the future, never more people than the hall holds */
+function take(members: Record<string, CrewMember>, id: string, m: CrewMember, max: number): void {
+  const old = members[id];
+  const at = Math.min(Date.now(), m.at);
+  if (old ? old.at >= at : Object.keys(members).length >= MAX_CREW_ENTRIES) return;
+  if (!m.out && (!old || old.out) && Object.values(members).filter((x) => !x.out).length >= max) return;
+  members[id] = { ...m, at };
+}
 
 function hello(): Record<string, unknown> {
   const s = getHaliniarstwo();
@@ -104,7 +129,7 @@ function onAsk(peerId: string, msg: Record<string, unknown>): void {
   const s = getHaliniarstwo();
   const req = str(msg.req);
   const them = str(msg.me);
-  if (!req || !them || them === s.playerId) return;
+  if (!req || !claim(peerId, them)) return;
   const no = (reason: string) => send({ op: 'no', to: peerId, req, reason });
   const ad = s.crewAds.find((a) => a.mine && a.id === msg.ad);
   const prop = propertyById(s.homePropertyId);
@@ -126,14 +151,20 @@ function onYes(peerId: string, nickname: string, msg: Record<string, unknown>): 
   const author = str(msg.me);
   const cancel = () => send({ op: 'cancel', to: peerId, req: msg.req, me: s.playerId });
   // Moved somewhere else in the meantime, or an answer about another hall than the ad's
-  if (!crew || !author || msg.home !== asking.propertyId || s.homePropertyId !== asking.home) {
+  const prop = propertyById(asking.propertyId);
+  if (!crew || !prop || !claim(peerId, author) || msg.home !== asking.propertyId || s.homePropertyId !== asking.home) {
     cancel();
     return finish({ ok: false, message: 'Ogłoszenie nieaktualne' });
   }
-  crew.members[author] = { n: nickname, at: crew.members[author]?.at ?? Date.now() };
-  crew.members[s.playerId] = { n: '', at: Date.now() };
+  const members: Record<string, CrewMember> = {
+    [author]: { n: nickname, at: Math.min(Date.now(), crew.members[author]?.at ?? Date.now()) },
+    [s.playerId]: { n: '', at: Date.now() },
+  };
+  for (const [id, m] of Object.entries(crew.members)) {
+    if (id !== author && id !== s.playerId) take(members, id, m, prop.maxCrew);
+  }
   const rentStartedAt = typeof msg.rentStartedAt === 'number' ? msg.rentStartedAt : undefined;
-  const res = moveIntoCrew(asking.propertyId, crew, rentStartedAt, asking.pack);
+  const res = moveIntoCrew(asking.propertyId, { id: crew.id, members }, rentStartedAt, asking.pack);
   if (!res.ok) cancel();
   // Their `hello`, sent after the change, is the confirmation
   else announce(true);
@@ -145,19 +176,24 @@ function compareCrews(nickname: string, msg: Record<string, unknown>): void {
   const s = getHaliniarstwo();
   const mine = s.crew;
   const them = str(msg.me);
-  if (!mine || !them || them === s.playerId) return;
+  if (!mine || !them) return;
   const known = mine.members[them];
   const theirs: Crew | null = readCrew(msg.crew);
   const members: Record<string, CrewMember> = { ...mine.members };
   if (theirs?.id === mine.id && msg.home === s.homePropertyId) {
-    // Somebody we don't know only says so: in only if we have accepted them
-    if (!known && accepted.get(them)?.crewId !== mine.id) return;
+    // Only a member is listened to: somebody new, or back again, only says so until we or a mate have accepted them
+    const member = !!known && !known.out;
+    if (!member && accepted.get(them)?.crewId !== mine.id) return;
     accepted.delete(them);
-    members[them] = { n: nickname, at: known && !known.out ? known.at : Math.max(Date.now(), (known?.at ?? 0) + 1) };
-    for (const [id, m] of Object.entries(theirs.members)) {
-      if (id === s.playerId || id === them || (members[id] && members[id].at >= m.at)) continue;
-      if (members[id] || Object.keys(members).length < MAX_CREW_ENTRIES) members[id] = m;
+    const max = propertyById(s.homePropertyId)?.maxCrew ?? 1;
+    // Those who left first, as they make room
+    const rest = Object.entries(theirs.members).filter(([id]) => id !== s.playerId && id !== them);
+    for (const [id, m] of rest) if (m.out) take(members, id, m, max);
+    if (member) members[them] = { n: nickname, at: known.at };
+    else if (mateIds({ id: mine.id, members }, s.playerId).length + 1 < max) {
+      members[them] = { n: nickname, at: Math.max(Date.now(), (known?.at ?? 0) + 1) };
     }
+    for (const [id, m] of rest) if (!m.out) take(members, id, m, max);
     // Anything newer about the flag of the hall we share
     const flag = isRecord(msg.flag) ? msg.flag : null;
     const design = sanitizeFlagDesign(flag?.design);
@@ -179,6 +215,11 @@ function compareCrews(nickname: string, msg: Record<string, unknown>): void {
 }
 
 function onHello(peerId: string, nickname: string, msg: Record<string, unknown>): void {
+  if (!claim(peerId, str(msg.me))) {
+    held.set(peerId, { nickname, msg });
+    return;
+  }
+  held.delete(peerId);
   const ad = isRecord(msg.ad) ? msg.ad : null;
   const prop = propertyById(str(msg.home, 120));
   const id = str(ad?.id);
@@ -210,7 +251,7 @@ export function connectCrew(sendToRoom: (data: unknown) => void) {
       if (data.to !== myPeerId) return;
       if (data.op === 'ask') onAsk(peerId, data);
       else if (data.op === 'yes') onYes(peerId, nickname, data);
-      else if (data.op === 'cancel') accepted.delete(str(data.me));
+      else if (data.op === 'cancel' && claim(peerId, str(data.me))) accepted.delete(str(data.me));
       else if (data.op === 'no' && asking?.peerId === peerId && asking.req === data.req) {
         finish({
           ok: false,
@@ -219,14 +260,19 @@ export function connectCrew(sendToRoom: (data: unknown) => void) {
       }
     },
     roster(players: MultiplayerPlayer[], localPeerId: string | null): void {
+      // A new id after a reconnect: the others have dropped what they heard from the old one
+      const renamed = !!localPeerId && localPeerId !== myPeerId;
       myPeerId = localPeerId;
       const next = new Map(players.filter((p) => p.peerId !== localPeerId).map((p) => [p.peerId, p.nickname]));
       const somebodyNew = [...next.keys()].some((id) => !others.has(id));
       others = next;
+      for (const [id, peer] of peerOf) if (!next.has(peer)) peerOf.delete(id);
+      for (const peer of held.keys()) if (!next.has(peer)) held.delete(peer);
       if (!isHaliniarstwoOn()) return;
       keepCrewAdsOf(new Set(next.keys()));
       if (asking && !next.has(asking.peerId)) finish({ ok: false, message: `${asking.author} nie ma już w pokoju.` });
-      if (somebodyNew) announce(true);
+      for (const [peer, { nickname, msg }] of [...held]) onHello(peer, nickname, msg);
+      if (somebodyNew || renamed) announce(true);
     },
   };
 }

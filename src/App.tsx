@@ -85,7 +85,7 @@ import {
 import { DrivingCameraView } from './utils/driftPhysics';
 import { passengerSeatCount, type Ride } from './utils/carSeats';
 import { HIT_MIN_SPEED } from './utils/carHitDetection';
-import { Scene } from './components/Scene';
+import { forgetWalkPose, Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
@@ -105,10 +105,10 @@ import { getTeleport, requestTeleport } from './travel/teleport';
 import { clearParkedFor } from './city/parkedCars';
 import { HaliniarstwoHud } from './haliniarstwo/HaliniarstwoHud';
 import { isHaliniarstwoOn } from './haliniarstwo/enabled';
-import { cityHome, homeCarSpot, isNearHome, parkCarsAtHome } from './haliniarstwo/parkCars';
+import { bogdanSpot, cityHome, homeCarSpot, isNearHome, parkCarsAtHome } from './haliniarstwo/parkCars';
 import { canPlaceInProperty } from './haliniarstwo/prices';
 import { bannerDisplayName, MOTORSPORT_FLAGS } from './haliniarstwo/banners';
-import { nearestProperty, propertyById, propertyFrontSpot } from './haliniarstwo/properties';
+import { nearestProperty, propertyById, walkFront, type GarageProperty } from './haliniarstwo/properties';
 import type { BannerId } from './utils/bannerTextures';
 import type { CustomFlagDesign } from './haliniarstwo/flagCreator';
 import { setGpsGoal } from './gps/navigation';
@@ -352,6 +352,15 @@ function isPlannerShut(preview = false): boolean {
   if (why) showCityNotice(why);
   return why !== null;
 }
+/**
+ * To the front of a place of ours, whatever the ban on fast travel says: or we would be left without a car.
+ * From the planner, the next walk begins afresh
+ */
+function bringToFront(place: GarageProperty): void {
+  if (localPlayerPose.mode === 'plan') return forgetWalkPose();
+  const { x, z } = walkFront(place);
+  requestTeleport({ x, z, yard: true, cell: true }, null);
+}
 const ARROWS: Record<string, Side> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 const LOCKED_NOTE = 'Zablokowane. Klawisz L odblokowuje';
 /** Stolen cars are part of the rent round: the planner leaves them where they are */
@@ -579,6 +588,8 @@ export function App() {
   const mpConnectingRef = useRef(false);
   /** The room began with our own hall */
   const madeRoomRef = useRef(false);
+  /** The room was joined from the panel just now: not resumed after a reload */
+  const joinedByHandRef = useRef(false);
   const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
@@ -990,7 +1001,7 @@ export function App() {
     if (car && (used(car.id) || (trailer?.hitch && used(trailer.hitch)))) return;
     if (trailer?.load || rig.load || rig.guest || rig.cargo) return;
     if (bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt') return;
-    const spot = prop.isMainHall ? BOGDAN_HOME : propertyFrontSpot(prop, 7.2, prop.width * 0.28);
+    const spot = prop.isMainHall ? BOGDAN_HOME : bogdanSpot(prop);
     const pose = { x: spot.x, z: spot.z, rotY: spot.rotY };
     forgetEdits();
     if (!car) {
@@ -1096,7 +1107,7 @@ export function App() {
       // Spawn at the center of the user's current screen (clamped safely within site bounds)
       const center = getScreenCenterGround();
       const home = cityHome();
-      const spot = home ? homeCarSpot(home, objectsRef.current) : {
+      const spot = (home && homeCarSpot(home, objectsRef.current, kind)) || {
         x: Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20,
         z: Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20,
         rotY: Math.PI / 2,
@@ -2060,7 +2071,12 @@ export function App() {
           if (!madeRoomRef.current) {
             saveGarage(objectsRef.current);
             setHomeHall(false);
+            // Joined from our place in the city: the room's cars are at the main hall. Not after a reload or reconnect
+            const { x, z } = localPlayerPose;
+            const main = propertyById('hala-smardzow-main');
+            if (joinedByHandRef.current && isHaliniarstwoOn() && !isOnSite(x, z) && main) bringToFront(main);
           }
+          joinedByHandRef.current = false;
           syncBaselineRef.current = null;
         }
         // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
@@ -2305,6 +2321,7 @@ export function App() {
         setDrivingCarId(null);
       }
       madeRoomRef.current = false;
+      joinedByHandRef.current = true;
       manager.joinRoom(code, mpNickname); // disconnects first, which resets the join state
       if (!mpConnectingRef.current) return; // invalid code: nothing started
       // Everything below runs in the same tick, so no input can slip in between
@@ -2633,6 +2650,8 @@ export function App() {
     editObjects((prev) => supersedeTrailer(own, prev));
     setAllLiftRestHeights(own);
     if (drivingCarIdRef.current && !own.some((o) => o.id === drivingCarIdRef.current)) handleExitCar();
+    const city = cityHome();
+    if (city && !isNearHome(localPlayerPose.x, localPlayerPose.z)) bringToFront(city);
   }, [alone, editObjects, handleExitCar]);
 
   // A new career: three cars to choose from at the mall we park at. Only alone and in our own world, after the opening film
@@ -2647,7 +2666,8 @@ export function App() {
       setCameraMode('walkthrough');
       if (!hasPlaceSource() || getTeleport()) return;
       askAgainAt = performance.now() + 20_000;
-      const spot = getHomeProperty();
+      // The car park, even for whoever has somehow rented before choosing: never inside a garage
+      const spot = propertyById(getHaliniarstwo().homeParkingId) ?? getHomeProperty();
       const yaw = spot.rotationY;
       requestTeleport({
         x: spot.x + Math.sin(yaw) * 5.6, z: spot.z + Math.cos(yaw) * 5.6, yard: true, cell: true,

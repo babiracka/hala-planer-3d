@@ -7,6 +7,7 @@ import { COLORS } from '../traffic/trafficModels';
 import { argue, canDrive, COST, FACTORY, lookUnder, measure, PANELS, useLook } from './inspection';
 import { bitsOf, offerName, priceWith, type Offer } from './offers';
 import { FAULT } from './past';
+import { cityHome } from '../haliniarstwo/parkCars';
 import { carBlock, deliveryFee } from '../mode/shop';
 
 const SEEN: Readonly<Record<number, string>> = {
@@ -70,7 +71,7 @@ export const OfferPanel: React.FC<Props> = ({ offer, onClose, onTest, onBuy }) =
           <div className="dealer-checks">
             {on && fresh.length > 0 && <button type="button" className="dealer-argue" onClick={() => argue(offer)}>Zbij cenę do {zl(priceWith(offer.ask, look.found))}</button>}
             <button type="button" disabled={short > 0 || block !== null} onClick={() => onBuy(price, false)}>Kup i jedź</button>
-            <button type="button" disabled={short > 0 || block !== null || price + fee > funds()} onClick={() => onBuy(price, true)}>Kup z dostawą do hali{fee > 0 && ` (+${zl(fee)})`}</button>
+            <button type="button" disabled={short > 0 || block !== null || price + fee > funds()} onClick={() => onBuy(price, true)}>Kup z dostawą {cityHome() ? 'do siebie' : 'do hali'}{fee > 0 && ` (+${zl(fee)})`}</button>
           </div>
           {block && <p>{block}</p>}
           {short > 0 && <p>Brakuje ci {zl(short)}.</p>}

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleUserRound, X } from 'lucide-react';
 import { accountNick, changePassword, logout, useSaveState, type SaveState } from './account';
-import { failureText, HAS_ACCOUNTS } from './api';
+import { failureText } from './api';
 import { MAX_PASSWORD, MIN_PASSWORD } from './protocol';
 import './account.css';
 
@@ -13,28 +13,23 @@ const STATE_TEXT: Partial<Record<SaveState, string>> = {
   too_big: 'Zapis konta jest za duży. Usuń stare układy lub tuningi.',
 };
 
-/** Profile / account button in the top bar (desktop & mobile) */
+/** The player's nick in the top bar; opens the account. Nothing when the game runs without accounts */
 export const AccountButton: React.FC<{ className: string }> = ({ className }) => {
   const [open, setOpen] = useState(false);
   const state = useSaveState();
   const nick = accountNick();
-  const trouble = nick !== null && (state === 'offline' || state === 'too_big');
+  if (nick === null) return null;
+  const trouble = state === 'offline' || state === 'too_big';
   return <>
-    <button
-      type="button"
-      className={`${className} ${trouble ? 'active-amber' : ''}`}
-      onClick={() => setOpen(true)}
-      title={nick ? `Profil: ${nick}` : 'Profil'}
-      aria-label="Profil"
-    >
-      <CircleUserRound size={18} />
-      <span>{nick ?? 'Profil'}</span>
+    <button type="button" className={`${className} ${trouble ? 'active-amber' : ''}`} onClick={() => setOpen(true)} title="Twoje konto">
+      <CircleUserRound size={14} />
+      <span>{nick}</span>
     </button>
     {open && createPortal(<AccountPanel nick={nick} state={state} onClose={() => setOpen(false)} />, document.body)}
   </>;
 };
 
-const AccountPanel: React.FC<{ nick: string | null; state: SaveState; onClose: () => void }> = ({ nick, state, onClose }) => {
+const AccountPanel: React.FC<{ nick: string; state: SaveState; onClose: () => void }> = ({ nick, state, onClose }) => {
   const [changing, setChanging] = useState(false);
   const [old, setOld] = useState('');
   const [next, setNext] = useState('');
@@ -59,19 +54,13 @@ const AccountPanel: React.FC<{ nick: string | null; state: SaveState; onClose: (
   return (
     // The game must not drive or walk on what is typed here
     <div className="account-back" onClick={onClose} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
-      <div className="account-panel" role="dialog" aria-label="Profil" onClick={(e) => e.stopPropagation()}>
+      <div className="account-panel" role="dialog" aria-label="Twoje konto" onClick={(e) => e.stopPropagation()}>
         <header>
-          <h2>{nick ?? 'Profil lokalny'}</h2>
+          <h2>{nick}</h2>
           <button type="button" className="account-close" onClick={onClose} aria-label="Zamknij" autoFocus><X size={16} /></button>
         </header>
-        <p>
-          {nick
-            ? STATE_TEXT[state]
-            : HAS_ACCOUNTS
-              ? 'Nie jesteś zalogowany na konto.'
-              : 'Grasz w trybie lokalnym (bez serwera kont). Postępy zapisują się w tej przeglądarce.'}
-        </p>
-        {nick && changing && (
+        <p>{STATE_TEXT[state]}</p>
+        {changing && (
           <form onSubmit={submit}>
             <input type="text" name="username" autoComplete="username" value={nick} readOnly hidden />
             <label htmlFor="account-old">Obecne hasło</label>
@@ -83,22 +72,8 @@ const AccountPanel: React.FC<{ nick: string | null; state: SaveState; onClose: (
         )}
         {message && <p className={message.bad ? 'gate-error' : 'account-good'} role="status">{message.text}</p>}
         <footer>
-          {nick ? (
-            <>
-              {!changing && <button type="button" onClick={() => { setChanging(true); setMessage(null); }}>Zmień hasło</button>}
-              <button type="button" disabled={busy} onClick={() => run(logout())}>Wyloguj się</button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                try { localStorage.removeItem('hala_konto_v1'); } catch { /* ignore */ }
-                window.location.reload();
-              }}
-            >
-              Wyloguj się
-            </button>
-          )}
+          {!changing && <button type="button" onClick={() => { setChanging(true); setMessage(null); }}>Zmień hasło</button>}
+          <button type="button" disabled={busy} onClick={() => run(logout())}>Wyloguj się</button>
         </footer>
       </div>
     </div>

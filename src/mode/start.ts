@@ -3,7 +3,7 @@ import { CATALOG, isKartKind, type SceneObject } from '../types';
 /** Bogdan's car pulls the trailer that brings wrecks home. It is his, so it is lent once the level allows it, and never sold */
 export const BOGDAN_CAR = 'car-bogdan-f11';
 /** The one car a career begins with. Not the Trabant of the default hall: that one never starts (barn/trabant.ts) */
-const FIRST_CAR = 'car-podgrzebacz-cube';
+export const FIRST_CAR = 'car-podgrzebacz-cube';
 
 const isCar = (o: SceneObject): boolean => CATALOG[o.kind].category === 'car' && !isKartKind(o.kind);
 
