@@ -112,7 +112,6 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
-import { PlayerLight } from './PlayerLight';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SceneWarmup } from './SceneWarmup';
@@ -2934,8 +2933,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <ScenePostFx enabled={!rayTracing && !flat && cameraMode !== '2d'} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
-      {/* A warm point light that walks (and drives) with the player */}
-      <PlayerLight enabled={cameraMode === 'walkthrough'} cockpit={Boolean(drivingCarId || ride) && drivingCameraView === 'cockpit'} />
       {/* Soft contact shadows under furniture, people and props (cars carry their own) */}
       <SoftShadows />
 
