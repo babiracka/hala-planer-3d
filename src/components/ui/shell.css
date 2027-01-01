@@ -192,6 +192,9 @@
 .settings > .segment {
   margin: 0 18px;
 }
+.settings > .segment button {
+  padding: 0 4px;
+}
 .settings-body {
   display: grid;
   gap: 16px;
@@ -282,6 +285,19 @@
 .settings-switches {
   display: grid;
   gap: 4px;
+}
+.settings-changes h3 {
+  margin-bottom: 5px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.settings-changes ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 14px;
 }
 .settings > footer {
   display: flex;
