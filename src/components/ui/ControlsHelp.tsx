@@ -32,6 +32,7 @@ const KEYBOARD: Array<[string, Keys]> = [
     [['X'], 'tankowanie i pomoc drogowa'],
     [['R'], 'mrugnięcie światłami'],
     [['1'], 'podnoszone lampy'],
+    [['2'], 'dach kabrioletu'],
     [['O'], 'dźwięk aut'],
     [['U'], 'warsztat, gdy auto jest na podnośniku'],
     [['Y'], 'maska, gdy stoisz przed autem'],
@@ -91,7 +92,7 @@ const PAD: Array<[string, Keys]> = [
     [['X'], 'kamera, przytrzymany: oddal'],
     [['R'], 'rozglądanie się'],
     [['✚↓'], 'tankowanie i naprawa'],
-    [['✚→'], 'podnoszone lampy'],
+    [['✚→'], 'podnoszone lampy, przytrzymany: dach kabrioletu'],
     [['✚↑'], 'brama hali'],
   ]],
 ];

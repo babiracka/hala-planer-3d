@@ -3,6 +3,7 @@ import { isCarBatch, setBodyBatched } from './carBatch';
 import { getSprungBody } from './sprungBody';
 import { BODY_KIT_MESH_NAME } from './bodyKit';
 import { CAR_LIGHTS_NAME } from './carLights';
+import { ROOF_MESH } from '../roof/RoofRig';
 import type { CockpitSpec, CutBox, ShellSpec } from './cockpitSpecs';
 
 /**
@@ -179,6 +180,8 @@ export class CockpitShell {
         this.conceal(mesh);
         continue;
       }
+      // It moves, and nothing of it is in the way
+      if (mesh.name === ROOF_MESH) continue;
       const g = mesh.geometry;
       const p = g.getAttribute('position');
       const n = g.getAttribute('normal');

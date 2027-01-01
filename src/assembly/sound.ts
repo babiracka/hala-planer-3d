@@ -40,3 +40,10 @@ export function playClank(): void {
 }
 /** The whole engine is together */
 export const playDone = (): void => [392, 523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.22, 0.3, i * 0.11));
+/** A folding roof sets off: the latch lets go, then cloth, or the motors of a hard top */
+export function playRoof(hard: boolean): void {
+  tone('square', 900, 500, 0.08, 0.05);
+  tone('triangle', 240, 110, 0.25, 0.09, 0.03);
+  if (!hard) return;
+  for (let i = 0; i < 11; i++) tone('sawtooth', 150, 138, 0.035, 0.6, 0.15 + i * 0.38);
+}

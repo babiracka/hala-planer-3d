@@ -1,3 +1,4 @@
+import { ROOF_KEY } from '../roof/roof';
 import { getExamView, isExaminer } from '../licence/exam';
 import { getPoliceView } from '../police/policeStore';
 import { getInspectionView, isInInspection } from '../qte/inspection';
@@ -72,7 +73,7 @@ export const pad = {
   lookY: 0,
 };
 
-/** At the wheel these two do something else when held: X moves the camera away, Menu is the cruise control */
+/** At the wheel these do something else when held: X moves the camera away, Menu is the cruise control, right is the roof */
 const HOLD_MS = 400;
 /** Pressed since then and not held long enough yet, 0 = no */
 const holdSince: number[] = new Array(BUTTON_COUNT).fill(0);
@@ -324,6 +325,10 @@ function press(b: number, c: PadContext): void {
   }
   const code = keyFor(b, c);
   if (!code) return;
+  if (b === RIGHT && code === 'Digit1' && c.drivingCarId) {
+    holdSince[b] = performance.now();
+    return;
+  }
   heldKey[b] = code;
   sendKey('keydown', code);
 }
@@ -397,11 +402,12 @@ function pollPad(gp: Gamepad, c: PadContext | null, mute: boolean): void {
       }
     }
   }
-  for (const b of [X, MENU]) {
+  for (const b of [X, MENU, RIGHT]) {
     if (!holdSince[b] || performance.now() - holdSince[b] < HOLD_MS) continue;
     holdSince[b] = 0;
     if (!c?.drivingCarId) continue;
     if (b === X) zoomAsked = true;
+    else if (b === RIGHT) tapKey(ROOF_KEY);
     else toggleCruise();
   }
   for (let i = 0; i < 4 && !used; i++) used = Math.abs(axes[i] ?? 0) > 0.4;

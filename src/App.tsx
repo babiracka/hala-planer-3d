@@ -47,6 +47,8 @@ import {
   withLiveLiftHeights,
 } from './utils/liftMotion';
 import { getScreenCenterGround } from './utils/renderControl';
+import { hasRoof, ROOFS, toggledRoof } from './roof/roof';
+import { playRoof } from './assembly/sound';
 import { tunedCarHeight } from './utils/carTuning';
 import {
   bringTrailerHome, isOnRemoteAutopilot, isTrailerStill, loadPose, parkCar, receiveRig, resolveTrailer, rig, supersedeTrailer,
@@ -837,6 +839,14 @@ export function App() {
   }), [addThings]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
+  /** The driver opens or closes the folding roof. It stays like that when they get out, and the whole room sees it */
+  const handleToggleRoof = useCallback(() => {
+    const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
+    if (!car || !hasRoof(car.kind)) return;
+    playRoof(ROOFS[car.kind]!.type === 'hard');
+    handleUpdateObject(car.id, { roof: toggledRoof(car) });
+  }, [handleUpdateObject]);
+
   useEffect(() => onFuelCommit((carId, fuel) => handleUpdateObject(carId, { fuel })), [handleUpdateObject]);
   useEffect(() => noteLayoutFuel(objects), [objects]);
 
@@ -2526,6 +2536,7 @@ export function App() {
           onInteractKey={handleWalkthroughInteractKey}
           onTakeWheel={handleTakeWheel}
           onToggleGate={handleToggleGate}
+          onToggleRoof={handleToggleRoof}
           onToggleDrivingCamera={handleToggleDrivingCamera}
           onPointerLockChange={setPointerLocked}
           fpsRef={fpsRef}
@@ -2838,6 +2849,7 @@ export function App() {
             mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
             onOpenMultiplayer={() => setMpOpen(true)}
             onExitCar={handleExitCar}
+            onToggleRoof={handleToggleRoof}
           />
         )}
 

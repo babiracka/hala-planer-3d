@@ -325,6 +325,7 @@ const SingleSceneObject: React.FC<{
               liftElevation={carElevation}
               ceilingWarning={carCeilingWarning}
               tuning={obj.tuning}
+              roof={obj.roof}
             />
             {obj.barn && <WreckParts kind={obj.kind} find={obj.barn} />}
             {obj.parts && <CarInPieces car={obj} />}
