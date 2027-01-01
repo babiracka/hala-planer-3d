@@ -1,3 +1,4 @@
+import { airportWalls } from '../airport/obstacles';
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
@@ -402,7 +403,7 @@ export function hitsCityWall(x: number, z: number, rotY: number, width: number, 
   bl = length / 2;
   const rx = bw * Math.abs(bCos) + bl * Math.abs(bSin);
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
-  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || lamps.hits(x, z, wallFrom - 0.3, rotY, width, length)
+  return someWall(x - rx, z - rz, x + rx, z + rz, wallCrossesBox) || airportWalls(x, z, wallFrom, wallCrossesBox) || lamps.hits(x, z, wallFrom - 0.3, rotY, width, length)
     || furniture.hits(x, z, wallFrom - 0.3, rotY, width, length) || signs.hits(x, z, wallFrom - 0.3, rotY, width, length);
 }
 
@@ -434,6 +435,7 @@ export function findCityContact(x: number, z: number, rotY: number, width: numbe
   const rz = bw * Math.abs(bSin) + bl * Math.abs(bCos);
   touch = null;
   someWall(x - rx, z - rz, x + rx, z + rz, touchWall);
+  airportWalls(x, z, wallFrom, touchWall);
   if (!jumpAt(x, z, wallFrom)) jumpWalls(x, z, wallFrom, touchWall);
   touch = deeper(touch, lamps.contact(x, z, wallFrom - 0.3, rotY, width, length));
   touch = deeper(touch, signs.contact(x, z, wallFrom - 0.3, rotY, width, length));
@@ -472,6 +474,7 @@ export function clampCityWalker(x: number, z: number, radius: number, out: [numb
   wallFrom = cityHeightAt(x, z) + 0.3;
   if (isCityWater(wx, wz) || isInsideBuilding(wx, wz)) stepToDryLand();
   for (let i = 0; i < 3; i++) someWall(wx - wr, wz - wr, wx + wr, wz + wr, pushFromWall);
+  airportWalls(wx, wz, wallFrom, pushFromWall);
   out[0] = wx;
   out[1] = wz;
   pushOutOfMountainBarriers(radius, out);
