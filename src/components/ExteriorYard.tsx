@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CameraMode, HALL } from '../types';
+import { TREE } from '../city/plants/kinds';
+import { setTree, treeMesh } from '../city/plants/models';
 import { HALL_ELEVATION, RAMP_LENGTH, RAMP_SLOPE_RAD, RAMP_Z_MAX, RAMP_Z_MIN, YARD } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { flatPolygon, flatRibbon, mergeFlat } from '../utils/siteGeometry';
@@ -43,89 +45,35 @@ interface ExteriorYardProps {
   onBackgroundClick: () => void;
 }
 
-const CROWN_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
-const CROWN_MATERIAL = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
-
-/** Side of the squares the crowns are grouped by (m) */
-const GROVE = 90;
-
-/**
- * Instanced layered deciduous trees & bushes. The crowns are nearly all of their triangles, so they come in groves:
- * those out of view, or out of the sun's shadow map, are skipped. Trunks and contact shadows are one draw call each.
- */
+/** Deciduous trees of the yard, one draw call per kind, and their contact shadows */
 const InstancedYardTrees: React.FC<{
   trees: Array<{ pos: [number, number, number]; scale: number; shade: string }>;
 }> = React.memo(({ trees }) => {
   const shadowRef = useRef<THREE.InstancedMesh>(null);
-  const trunkRef = useRef<THREE.InstancedMesh>(null);
-  const canopyRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
-  const groves = useMemo(() => {
-    const byCell = new Map<string, typeof trees>();
-    for (const t of trees) {
-      const key = `${Math.floor(t.pos[0] / GROVE)},${Math.floor(t.pos[2] / GROVE)}`;
-      const list = byCell.get(key);
-      if (list) list.push(t);
-      else byCell.set(key, [t]);
-    }
-    return [...byCell.values()];
-  }, [trees]);
+  // Always the full models: in the planning views one looks down on them
+  const meshes = useMemo(() => [TREE.oak, TREE.ash, TREE.birch].map((kind, k) => {
+    const list = trees.filter((_, i) => (i * 7) % 10 < 5 ? k === 0 : (i * 7) % 10 < 8 ? k === 1 : k === 2);
+    const mesh = treeMesh(kind, list.length);
+    list.forEach((t, i) => setTree(mesh, i, ...t.pos, t.scale * 5.2));
+    mesh.computeBoundingSphere();
+    return mesh;
+  }), [trees]);
+  useEffect(() => () => meshes.forEach((m) => m.dispose()), [meshes]);
 
   useEffect(() => {
     const shadow = shadowRef.current;
-    const trunk = trunkRef.current;
-    if (!shadow || !trunk) return;
-
+    if (!shadow) return;
     const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-
     trees.forEach((t, i) => {
-      const [x, y, z] = t.pos;
-      const s = t.scale;
-
       // Contact shadow sits just above the highest ground layer (concrete -0.03, lawns -0.02, track -0.012)
-      dummy.position.set(x, y + 0.004, z);
+      dummy.position.set(t.pos[0], t.pos[1] + 0.004, t.pos[2]);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
-      dummy.scale.set(s, s, s);
+      dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
       shadow.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, y + 1.35 * s, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trunk.setMatrixAt(i, dummy.matrix);
     });
-
-    const plant = (canopy: THREE.InstancedMesh, t: (typeof trees)[number], i: number) => {
-      const [x, y, z] = t.pos;
-      const s = t.scale;
-      const lobes: Array<[number, number, number, number, string]> = [
-        [0, 3.65, 0, 1.55, t.shade],
-        [0.85, 3.15, 0.5, 1.05, '#4b7b3f'],
-        [-0.75, 3.25, -0.45, 1.02, '#31592a'],
-        [-0.2, 4.25, 0.15, 0.95, '#568747'],
-      ];
-      lobes.forEach(([ox, oy, oz, r, hex], li) => {
-        dummy.position.set(x + ox * s, y + oy * s, z + oz * s);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(r * s, r * s, r * s);
-        dummy.updateMatrix();
-        canopy.setMatrixAt(i * 4 + li, dummy.matrix);
-        canopy.setColorAt(i * 4 + li, color.set(hex));
-      });
-    };
-    groves.forEach((grove, g) => {
-      const canopy = canopyRefs.current[g];
-      if (!canopy) return;
-      grove.forEach((t, i) => plant(canopy, t, i));
-      canopy.instanceMatrix.needsUpdate = true;
-      if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
-      canopy.computeBoundingSphere();
-    });
-
     shadow.instanceMatrix.needsUpdate = true;
-    trunk.instanceMatrix.needsUpdate = true;
-  }, [trees, groves]);
+  }, [trees]);
 
   return (
     <group>
@@ -133,19 +81,7 @@ const InstancedYardTrees: React.FC<{
         <circleGeometry args={[1.9, 10]} />
         <meshBasicMaterial color="#1a2e16" transparent opacity={0.28} depthWrite={false} />
       </instancedMesh>
-      <instancedMesh ref={trunkRef} args={[undefined, undefined, trees.length]} castShadow>
-        <cylinderGeometry args={[0.15, 0.25, 2.75, 6]} />
-        <meshStandardMaterial color="#59422e" roughness={0.95} />
-      </instancedMesh>
-      {groves.map((grove, g) => (
-        <instancedMesh
-          key={g}
-          ref={(m) => { canopyRefs.current[g] = m; }}
-          args={[CROWN_GEOMETRY, CROWN_MATERIAL, grove.length * 4]}
-          castShadow
-          receiveShadow
-        />
-      ))}
+      {meshes.map((m) => <primitive key={m.uuid} object={m} />)}
     </group>
   );
 });

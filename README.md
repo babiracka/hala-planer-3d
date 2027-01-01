@@ -63,3 +63,4 @@
 
 - Mapa: © OpenStreetMap contributors (ODbL). Wysokości i kolory ze zdjęć lotniczych: GUGiK (geoportal.gov.pl).
 - Kolory pól, łąk i lasów w Górach Sowich i na trasie do nich: zawiera zmodyfikowane dane Copernicus Sentinel 2025.
+- Drzewa, pola i łąki (`public/green`): wysokość koron z [Canopy Height Maps v2](https://registry.opendata.aws/dataforgood-fb-forests/) (Meta i World Resources Institute, CC BY 4.0), rodzaje upraw i lasów ze zmodyfikowanych danych Copernicus Sentinel 2025, granice pól i łąk także z ESA WorldCover 2021 (© ESA WorldCover project, zawiera zmodyfikowane dane Copernicus Sentinel 2021, CC BY 4.0).
