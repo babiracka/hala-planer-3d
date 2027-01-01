@@ -1,5 +1,6 @@
 import { assetUrl } from '../utils/assetUrl';
 import { planRoute, planSlots, type RoutePlan } from './signalPlan';
+import { ON_RING, isOnRing, rankOfSpeed } from './rightOfWay';
 import { loadSignals, stopLines } from './signals';
 
 /**
@@ -19,6 +20,8 @@ export interface Route {
   v: Float32Array;
   /** Speed limit from every point on (km/h) */
   limit: Uint8Array;
+  /** What street it is at every point, for who goes first (rightOfWay.ts) */
+  rank: Uint8Array;
   /** Time of arrival at every point (s) */
   t: Float64Array;
   /** Once round (s) */
@@ -52,6 +55,8 @@ export function makeRoute(src: Pt[], headway: number): Route {
   });
   const [x, z, y, left, v] = Array.from({ length: 5 }, () => new Float32Array(n));
   const limit = new Uint8Array(n);
+  const rank = new Uint8Array(n);
+  let street = rankOfSpeed(src.find((p) => rankOfSpeed(p[4]))?.[4] ?? 12);
   let sign = limitOf(src.find((p) => limitOf(p[4]))?.[4] ?? 12);
   let o = 0;
   for (let i = 0; i <= count; i++) {
@@ -59,6 +64,8 @@ export function makeRoute(src: Pt[], headway: number): Route {
     const q = src[(i + 1) % count];
     const k = i === count ? 1 : parts[i];
     sign = limitOf(p[4]) || sign;
+    street = rankOfSpeed(p[4]) || street;
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     for (let j = 0; j < k; j++, o++) {
       const f = j / k;
       x[o] = p[0] + (q[0] - p[0]) * f;
@@ -67,6 +74,7 @@ export function makeRoute(src: Pt[], headway: number): Route {
       left[o] = Math.min(p[3], q[3]);
       v[o] = p[4];
       limit[o] = sign;
+      rank[o] = isOnRing(x[o], z[o], (q[0] - p[0]) / l, (q[1] - p[1]) / l) ? ON_RING : street;
     }
   }
   const len = new Float32Array(n);
@@ -102,7 +110,7 @@ export function makeRoute(src: Pt[], headway: number): Route {
     }
     boxes.set([x0, z0, x1, z1], c);
   }
-  return { n, x, z, y, left, v, limit, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), boxes, plan: null };
+  return { n, x, z, y, left, v, limit, rank, t, period: t[n - 1], slots: Math.max(1, Math.round(t[n - 1] / headway)), boxes, plan: null };
 }
 
 /** The raw points of every route; making the routes out of them is spread over a few frames */
