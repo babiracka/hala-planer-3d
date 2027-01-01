@@ -81,6 +81,7 @@ function readJoin(m: Record<string, unknown>): JoinRequest | null {
     code,
     clientId,
     nickname: text(m.nickname, 20) || 'Gracz',
+    look: text(m.look, 64),
     version: text(m.version, 16),
     buildTime: Number.isFinite(m.buildTime) ? (m.buildTime as number) : 0,
     resume: text(m.resume, 64) || undefined,

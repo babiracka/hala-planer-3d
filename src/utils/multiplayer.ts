@@ -3,6 +3,8 @@ import { applyHostFuel, enterFuelRoom, isFuelOn, leaveFuelRoom, subscribeFuel } 
 import { applyPoliceRows, sanitizePoliceRows, takePoliceRows } from '../police/policeNet';
 import { applyHostPolice, enterPoliceRoom, isPoliceOn, leavePoliceRoom, subscribePolice } from '../police/policeSettings';
 import { applyHostTraffic, enterTrafficRoom, isTrafficOn, leaveTrafficRoom, subscribeTraffic, trafficSetting } from '../traffic/trafficSettings';
+import { cleanLook } from '../character/look';
+import { getMyLook } from '../character/myLook';
 import { ChameleonHost } from '../chameleon/engine';
 import { onOurClock, readChameleonState } from '../chameleon/rules';
 import type { ChameleonAction, ChameleonState } from '../chameleon/types';
@@ -102,6 +104,8 @@ export type MultiplayerStatus = 'disconnected' | 'connecting' | 'reconnecting' |
 export interface MultiplayerPlayer extends SectorStats {
   peerId: string;
   nickname: string;
+  /** Their character, as the text of character/look.ts; none = the default one */
+  look?: string;
   /** The car this player drives */
   carId: string | null;
   /** The car this player is a passenger in; never together with `carId` */
@@ -226,7 +230,9 @@ export interface RemoteCarLiveState {
 }
 
 export type WireMessage =
-  | { type: 'join'; nickname: string; clientId?: string; version?: string; buildTime?: number }
+  | { type: 'join'; nickname: string; look?: string; clientId?: string; version?: string; buildTime?: number }
+  /** Guest -> host: the character has changed clothes */
+  | { type: 'look'; look: string }
   /** Host -> guest: different build, the guest is not admitted */
   | { type: 'version_mismatch'; hostVersion: string; hostBuildTime: number }
   /** Host -> guests: the host left with "Opuść pokój", don't wait for it to come back */
@@ -1114,6 +1120,20 @@ export class MultiplayerManager {
     this.sendState('pose', encodePose(pose, Math.round(now), jump), pose, jump);
   }
 
+  /** Our character has changed clothes: tell the room */
+  public sendLook(): void {
+    if (!this.localPeerId || !this.roomCode) return;
+    const look = getMyLook();
+    const me = this.players.find((p) => p.peerId === this.localPeerId);
+    if (!me || me.look === look) return;
+    if (this.isHost) {
+      me.look = look;
+      this.broadcastRoster();
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'look', look } satisfies WireMessage);
+    }
+  }
+
   /** Publish local player's Tor Poznań lap timing stats to the room leaderboard */
   public sendPoznanLapUpdate(stats: LapStats): void {
     if (!this.localPeerId || !this.roomCode) return;
@@ -1349,6 +1369,7 @@ export class MultiplayerManager {
       proto: ROOM_PROTO,
       code,
       nickname: this.localNickname,
+      look: getMyLook(),
       clientId: getClientId(),
       version: APP_VERSION,
       buildTime: APP_BUILD_TIME,
@@ -1547,6 +1568,7 @@ export class MultiplayerManager {
         {
           peerId: id,
           nickname: this.localNickname,
+          look: getMyLook(),
           carId: null,
           isHost: true,
           slot: 0,
@@ -1681,6 +1703,7 @@ export class MultiplayerManager {
       const nick = (msg.nickname || 'Gracz').trim().slice(0, 20) || 'Gracz';
       if (existing) {
         existing.nickname = nick;
+        existing.look = cleanLook(msg.look);
       } else {
         if (this.players.length >= MAX_MULTIPLAYER_PLAYERS) {
           conn.send({ type: 'room_full' } satisfies WireMessage);
@@ -1690,6 +1713,7 @@ export class MultiplayerManager {
         this.players.push({
           peerId: senderId,
           nickname: nick,
+          look: cleanLook(msg.look),
           carId: null,
           isHost: false,
           slot: this.freeSlot(),
@@ -1781,6 +1805,12 @@ export class MultiplayerManager {
       this.broadcastFromHost({ type: 'traffic', cars: [...cars, ...police] }, senderId);
     } else if (msg.type === 'chat') {
       if (this.guestChatLimit.allow(senderId)) this.hostRelayChat(senderId, msg.text);
+    } else if (msg.type === 'look') {
+      const player = this.players.find((p) => p.peerId === senderId);
+      const look = cleanLook(msg.look);
+      if (!player || player.look === look) return;
+      player.look = look;
+      this.broadcastRoster();
     } else if (msg.type === 'lap_update') {
       const player = this.players.find((p) => p.peerId === senderId);
       if (!player) return;
@@ -1973,6 +2003,7 @@ export class MultiplayerManager {
       conn.send({
         type: 'join',
         nickname: this.localNickname,
+        look: getMyLook(),
         clientId: getClientId(),
         version: APP_VERSION,
         buildTime: APP_BUILD_TIME,
@@ -2079,6 +2110,7 @@ export class MultiplayerManager {
       if (!Array.isArray(msg.players)) return;
       this.players = msg.players.map((p) => ({
         ...p,
+        look: cleanLook(p.look),
         ride: p.carId ? null : sanitizeRide(p.ride),
         slot: Number.isInteger(p.slot) ? p.slot : undefined,
         ...readSectorStats(p),

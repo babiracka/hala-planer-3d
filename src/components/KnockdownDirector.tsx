@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { useMyFigure } from '../character/myLook';
 import { HALL, type SceneObject } from '../types';
 import { createCarContact, detectCarContact, freeDistance, updateCarThreats } from '../utils/carHitDetection';
 import type { DriftFxFrameData } from '../utils/driftPhysics';
 import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer, RemoteCarLiveState } from '../utils/multiplayer';
-import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
 import {
   applyFlightPose,
   cancelLocalKnockdown,
@@ -60,10 +60,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   const rig = useRef<AvatarRig>(null);
   const prev = useRef({ valid: false, x: 0, z: 0 });
   const lastShadow = useRef(0);
-  const color = useMemo(
-    () => (localPeerId && assignPlayerColors(players)[localPeerId]) || PLAYER_PALETTE[0],
-    [players, localPeerId]
-  );
+  const me = useMyFigure(players, localPeerId);
 
   useEffect(() => {
     if (!onFoot) {
@@ -126,7 +123,7 @@ export const KnockdownDirector: React.FC<KnockdownDirectorProps> = ({
   });
 
   return (
-    <PlayerAvatar ref={rig} color={color} hidden />
+    <PlayerAvatar ref={rig} {...me} hidden />
   );
 };
 

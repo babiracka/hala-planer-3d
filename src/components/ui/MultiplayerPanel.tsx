@@ -495,7 +495,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = React.memo(({
                     <span
                       className="mp-player-color"
                       style={{ background: playerColors[p.peerId] }}
-                      title="Kolor kurtki i czapki postaci"
+                      title="Kolor ubrania postaci"
                     />
                     {p.isHost && <Crown size={12} className="mp-crown" />}
                     {p.nickname}

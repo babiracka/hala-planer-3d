@@ -101,6 +101,8 @@ import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { StuntHud } from './stunts/StuntHud';
 import { GhostHud } from './ghost/GhostHud';
+import { CharacterEditor } from './character/CharacterEditor';
+import { subscribeMyLook } from './character/myLook';
 import { Phone } from './phone/Phone';
 import { usePhoneOpen } from './phone/phoneStore';
 import { TramHud } from './tramrace/TramHud';
@@ -1779,6 +1781,7 @@ export function App() {
     }
     mpManagerRef.current = manager;
     const damageSync = attachDamageSync(manager);
+    const offLook = subscribeMyLook(() => manager.sendLook());
 
     // Back in the room this tab was in before the reload (deferred: StrictMode mounts twice in dev).
     // Later mounts (dev HMR) resume whatever is stored, since the cleanup below left the room.
@@ -1823,6 +1826,7 @@ export function App() {
       window.clearTimeout(resumeTimer);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
+      offLook();
       damageSync.detach();
       manager.disconnect();
       mpManagerRef.current = null;
@@ -2818,6 +2822,8 @@ export function App() {
           drivingCarId={seatedCarId}
           getLiveCarPose={getLiveCarPose}
         />
+
+        <CharacterEditor />
 
         <Phone
           active={cameraMode === 'walkthrough' && !photoActive && !workshopOpen && !mapOpen}

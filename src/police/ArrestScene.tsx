@@ -9,7 +9,7 @@ import { photo } from '../photo/photoState';
 import { getCarDamage } from '../utils/carDamage';
 import { getGroundY } from '../utils/geometry';
 import type { MultiplayerPlayer } from '../utils/multiplayer';
-import { assignPlayerColors, PLAYER_PALETTE } from '../utils/playerColors';
+import { useMyFigure } from '../character/myLook';
 import { markReflectorDirty, requestShadowMapUpdate } from '../utils/renderControl';
 import { arrestTime, getStage, isArrested, isCrowded, stagePoint, stepArrest, T, type Stage } from './arrest';
 
@@ -218,10 +218,7 @@ export const ArrestScene: React.FC<Props> = ({ players, localPeerId, carGroupRef
   /** The scene played last, to put everything back after it */
   const played = useRef<Stage | null>(null);
   const lastShadow = useRef(0);
-  const color = useMemo(
-    () => (localPeerId && assignPlayerColors(players)[localPeerId]) || PLAYER_PALETTE[0],
-    [players, localPeerId]
-  );
+  const me = useMyFigure(players, localPeerId);
 
   useEffect(() => {
     const added = [dressOfficer(officer.current!), dressOfficer(partner.current!), makeCuffs(suspect.current!)];
@@ -278,7 +275,7 @@ export const ArrestScene: React.FC<Props> = ({ players, localPeerId, carGroupRef
 
   return (
     <>
-      <PlayerAvatar ref={suspect} color={color} hidden />
+      <PlayerAvatar ref={suspect} {...me} hidden />
       <PlayerAvatar ref={officer} color={UNIFORM} hidden />
       <PlayerAvatar ref={partner} color={UNIFORM} hidden />
     </>
