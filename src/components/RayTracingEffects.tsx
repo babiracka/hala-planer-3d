@@ -13,6 +13,7 @@ import { renderOrigin } from '../utils/renderOrigin';
 import { RtAround } from '../utils/rtAround';
 import { SsrPass, TRACED_PICTURE } from '../utils/ssrPass';
 import { createVignettePass } from '../utils/vignettePass';
+import { VolumeFogPass } from '../utils/volumeFog';
 
 interface RayTracingEffectsProps {
   enabled: boolean;
@@ -35,11 +36,11 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
   const { gl, scene, camera, size } = useThree();
   const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
   const dpr = useThree((s) => s.viewport.dpr);
-  const { resolution, tracing } = useGraphics();
+  const { resolution, tracing, fog } = useGraphics();
   // The slider makes a new pipeline (its `key` below)
   const level = TRACING[tracing];
 
-  const { composer, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
+  const { composer, fogPass, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2 } = useMemo(() => {
     const pixelRatio = gl.getPixelRatio();
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
@@ -104,6 +105,10 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
     });
     comp.addPass(gtao);
 
+    // After two passes the picture is back in the buffer whose depth it reads, and it writes to the other one
+    const volume = fog === 'off' ? null : new VolumeFogPass(camera as THREE.PerspectiveCamera, fog);
+    if (volume) comp.addPass(volume);
+
     // Subtle HDR bloom strictly on bright emissive LED tubes & lamps
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(aoW, aoH),
@@ -127,6 +132,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
 
     return {
       composer: comp,
+      fogPass: volume,
       ssrPass: ssr,
       gtaoPass: gtao,
       bloomPass: bloom,
@@ -135,7 +141,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       depthTex1: dt1,
       depthTex2: dt2,
     };
-  }, [gl, scene, camera, level]);
+  }, [gl, scene, camera, level, fog]);
 
   const resize = useCallback((pixelRatio: number) => {
     // Whole pixels: with a fraction the depth no longer reaches its texture, and all that is traced goes missing
@@ -158,6 +164,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
   // Dispose all GPU render targets, depth textures & shaders cleanly when Ray Tracing toggles off
   useEffect(() => {
     return () => {
+      fogPass?.dispose();
       ssrPass.dispose();
       gtaoPass.dispose();
       bloomPass.dispose();
@@ -167,7 +174,7 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       depthTex1.dispose();
       depthTex2.dispose();
     };
-  }, [composer, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2]);
+  }, [composer, fogPass, ssrPass, gtaoPass, bloomPass, vignettePass, renderTarget, depthTex1, depthTex2]);
 
   const draw = useCallback(() => {
     const persp = camera as THREE.PerspectiveCamera;
@@ -187,8 +194,9 @@ const PostProcessingPipeline: React.FC<Pick<RayTracingEffectsProps, 'cameraMode'
       gtaoPass.gtaoMaterial.uniforms.tDepth.value = activeDepth;
       gtaoPass.pdMaterial.uniforms.tDepth.value = activeDepth;
     }
+    fogPass?.update(activeDepth);
     composer.render();
-  }, [camera, composer, ssrPass, gtaoPass, bloomPass]);
+  }, [camera, composer, fogPass, ssrPass, gtaoPass, bloomPass]);
 
   // Photos are taken at a resolution of their own
   useEffect(() => {

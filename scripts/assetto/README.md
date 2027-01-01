@@ -140,7 +140,16 @@ Paczki TrafficTool (foldery `traffic_*`) mają osobny skrypt. Robi jeden plik ze
 node scripts/assetto/traffic.mjs <rozpakowana paczka>/apps/lua/TrafficTool/data
 ```
 
-Zapisuje `public/models/traffic-cars.bin` i `src/traffic/trafficFleet.ts` (wymiary i częstość). Nowe auto: dopisz je w `CARS` i uruchom skrypt. Szerokość jest liczona poniżej lusterek; gdy wyjdzie zła, podaj `width`.
+Zapisuje `public/models/traffic-cars.bin` i `src/traffic/trafficFleet.ts` (wymiary). Nowe auto: dopisz je w `CARS` i uruchom skrypt. Szerokość jest liczona poniżej lusterek; gdy wyjdzie zła, podaj `width`.
+
+Auta, które są już w grze do jeżdżenia, trafiają do ruchu drugim skryptem, który dopisuje ich odchudzone modele na koniec tego samego pliku (po `traffic.mjs` trzeba go puścić jeszcze raz):
+
+```bash
+node scripts/build-traffic-cars.mjs             # wszystkie, ok. minuty
+node scripts/build-traffic-cars.mjs vw_golf_4   # tylko wybrane
+```
+
+Jak często auto jeździ, mówi `src/traffic/popularity.ts` (tysiące sztuk w Polsce według CEPiK). Numer auta to jego miejsce na liście: używają go `src/economy/theft.ts`, `src/city/parking.ts`, `src/chameleon/rules.ts` i `src/police/units.ts`, więc nowe dopisuj tylko na końcu `CARS` w `build-traffic-cars.mjs`.
 
 ## Skąd liczby
 

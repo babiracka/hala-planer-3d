@@ -45,7 +45,8 @@ import {
   updateSurfaceContact,
   stepCarSuspension,
 } from '../utils/driftPhysics';
-import { carLightFlags, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
+import { fadedSpec, publishBrakeHeat, stepBrakes } from '../utils/brakeHeat';
+import { carLightFlags, LIGHT_BRAKE, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
 import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
@@ -104,7 +105,7 @@ import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
-import { filterMouse } from '../utils/mouseFilter';
+import { filterMouse, lockPointer } from '../utils/mouseFilter';
 import { PhotoSelf } from '../photo/PhotoSelf';
 import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
 import { usePhotoRig } from '../photo/usePhotoRig';
@@ -112,12 +113,13 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
-import { PlayerLight } from './PlayerLight';
+import { SUN_LIGHT } from '../utils/volumeFog';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
 import { SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
+import { BrakeGlow } from './BrakeGlow';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
 import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
@@ -126,6 +128,7 @@ import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
 import { RutMarks } from './objects/RutMarks';
+import { TrailMarks } from './objects/TrailMarks';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
 import { ExamYard } from '../licence/ExamYard';
@@ -164,6 +167,7 @@ import { IntroScene, useIntroCamera } from '../intro/IntroScene';
 import { ArrestScene, getArrestEye, useArrestCamera } from '../police/ArrestScene';
 import { policeHolds, reportPlayerHit } from '../police/police';
 import { PolicePosts } from '../police/PolicePosts';
+import { IncidentScenes } from '../incidents/IncidentScenes';
 import { MovingWorld } from '../moving/MovingWorld';
 import { SpeedZones } from '../speedzone/SpeedZones';
 import { StuntRamps } from '../stunts/StuntRamps';
@@ -213,6 +217,7 @@ import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
 import { CourierPeople } from '../courier/CourierPeople';
+import { Pedestrians } from '../pedestrians/Pedestrians';
 import { Hospitals } from '../kukirin/HospitalModels';
 import { MyScooter } from '../kukirin/MyScooter';
 import { Riders } from '../kukirin/RiderModels';
@@ -460,8 +465,10 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     const light = lightRef.current;
     if (!light) return;
     scene.add(light.target);
+    SUN_LIGHT.current = light;
     centerRef.current = null; // force placement on the next frame
     return () => {
+      SUN_LIGHT.current = null;
       scene.remove(light.target);
     };
   }, [scene]);
@@ -1618,18 +1625,7 @@ const WalkthroughController: React.FC<{
       }
       isDragging.current = true;
       lastMouse.current = { x: e.clientX, y: e.clientY };
-      if (document.pointerLockElement !== dom && typeof dom.requestPointerLock === 'function') {
-        try {
-          const maybePromise = dom.requestPointerLock() as unknown as Promise<void> | undefined;
-          if (maybePromise && typeof maybePromise.catch === 'function') {
-            maybePromise.catch(() => {
-              // Embedded/sandboxed context: click-drag look fallback stays active
-            });
-          }
-        } catch {
-          // Fallback to click-drag look
-        }
-      }
+      if (document.pointerLockElement !== dom) void lockPointer(dom);
     };
 
     const handleMouseUp = () => {
@@ -1894,7 +1890,7 @@ const WalkthroughController: React.FC<{
       if (!car) return;
 
       const spec = CATALOG[car.kind];
-      const driftSpec = wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id);
+      const driftSpec = fadedSpec(wornSpec(towedSpec(applyTuningToDriftSpec(CAR_DRIFT_SPECS[car.kind], car.kind, car.tuning), car.id, car.kind), car.id), car.id, car.kind);
       const ds = driveState.current;
       ds.flatTires = trackDrivenTires(car.id, car.kind);
       const isBrokenTrabant = isDeadTrabant(car);
@@ -2068,6 +2064,8 @@ const WalkthroughController: React.FC<{
       // The Trabant goes nowhere, but its brake pedal works
       const lights = carLightFlags(throttle, brakeRev, ds.vFwd, localEngine.gear, localDrive.manual || isBrokenTrabant);
       publishLocalCarLights(activeCarId, lights);
+      stepBrakes(activeCarId, Math.hypot(ds.vx, ds.vz), lights & LIGHT_BRAKE && !ds.airborne ? Math.max(brakeRev, ds.vFwd < 0 || localEngine.gear < 0 ? throttle : 0) : 0, dt);
+      publishBrakeHeat(activeCarId, car.kind);
 
       if (isBrokenTrabant) {
         // Trabant won't start: completely immobile, only slight starter-crank vibration on W/S
@@ -2997,8 +2995,6 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <ScenePostFx enabled={!rayTracing && !flat && cameraMode !== '2d'} />
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
-      {/* A warm point light that walks (and drives) with the player */}
-      <PlayerLight enabled={cameraMode === 'walkthrough'} />
       {/* Soft contact shadows under furniture, people and props (cars carry their own) */}
       <SoftShadows />
 
@@ -3107,6 +3103,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
       <RutMarks />
+      <TrailMarks />
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
@@ -3182,6 +3179,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <Scrapyards />
       <Hospitals />
       <CourierPeople />
+      <Pedestrians active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       <PoliceStations />
       <DealerLot objects={objects} />
       <ExamSign />
@@ -3198,6 +3196,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <EventCargo />
       <AlarmLights />
       <TrafficCars objects={objects} drivingCarId={drivingCarId} driftFxRef={driftFxRef} remoteCarStatesRef={remoteCarStatesRef} />
+      <IncidentScenes />
 
       <NightLights
         objects={objects}
@@ -3207,6 +3206,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         remoteCarStatesRef={remoteCarStatesRef}
         gateOpen={gateOpen}
       />
+      <BrakeGlow carGroupRefs={carGroupRefs} remoteCarStatesRef={remoteCarStatesRef} />
       <WeatherEffects cameraMode={cameraMode} />
 
       <Hall
@@ -3231,6 +3231,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         showDimensions={showDimensions}
         liftCars={liftCars}
         cameraMode={cameraMode}
+        inWorkshop={workshopFocus !== null}
         showTurningPath={showTurningPath}
         turnDirection={turnDirection}
         turnProgress={turnProgress}

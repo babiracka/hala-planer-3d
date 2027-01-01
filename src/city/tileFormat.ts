@@ -54,8 +54,8 @@ export const L_KERB = 8;
 export const L_CROSSING = 16;
 export const L_SIGNALS = 32;
 
-/** Speed bumps, `traffic_calming` in OpenStreetMap */
-export const BUMP = { bump: 0, hump: 1, table: 2, cushion: 3, rumble: 4 } as const;
+/** Speed bumps, `traffic_calming` in OpenStreetMap; `wave`: earth on an off-road trail, never in the file */
+export const BUMP = { bump: 0, hump: 1, table: 2, cushion: 3, rumble: 4, wave: 5 } as const;
 
 export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centre, not closed
 
@@ -89,6 +89,8 @@ export interface TileBuilding {
   rings: Ring[];
   /** Drawn by the model of a landmark. Never in the file */
   model?: boolean;
+  /** Cut in two over a police station: storeys one passes under, or what is left of the ground floor. Never in the file */
+  part?: { of: TileBuilding; upper: boolean; roof: boolean };
 }
 /** Way through a building (archway): walls within `half` metres of it do not collide */
 export interface TilePassage {

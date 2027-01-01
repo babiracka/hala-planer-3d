@@ -272,6 +272,10 @@ const FRAGMENT = `#include <map_fragment>
   vec3 reliefBump = vec3(0.0);
   float reliefFar = length(vViewPosition);
   vec3 reliefX = -dFdx(vViewPosition), reliefY = -dFdy(vViewPosition);
+  // Has to be a part of every condition around reliefAt: otherwise graphics cards put off the derivatives until inside the
+  // branch, where a neighbouring pixel may be missing. That gives NaN, and the bloom makes a black screen of a single one
+  vec3 reliefCross = cross(reliefX, reliefY);
+  bool reliefSound = dot(reliefCross, reliefCross) > 0.0;
 #endif
   float paveLayer = floor(${PLAIN}.5 - vColor.a * 255.0);
   if (paveLayer >= ${PAVE_LAYERS}.0) paveLayer = 0.0; // a facade
@@ -287,7 +291,7 @@ const FRAGMENT = `#include <map_fragment>
   vec2 paveX = dFdx(paveAt), paveY = dFdy(paveAt);
   float paveDepth = PAVE_DEPTH[int(paveStone)];
   float paveReach = paveRelief > 1.5 ? 20.0 : 11.0;
-  if (paveRelief > 0.0 && paveDepth > 0.0 && reliefFar < paveReach) {
+  if (paveRelief > 0.0 && paveDepth > 0.0 && reliefFar < paveReach && reliefSound) {
     paveDepth *= 1.0 - smoothstep(paveReach * 0.45, paveReach, reliefFar);
     // At flat angles the shift is cut short, or the stones would smear
     Relief r = reliefAt(reliefX, reliefY, paveX, paveY, vViewPosition / reliefFar, 2.5);

@@ -1,12 +1,14 @@
 import { assetUrl } from '../utils/assetUrl';
 import { cityHeightAt } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
-import { FREIGHT_COLORS, TRAINS, type Section } from './transitModels';
+import { lagAt, offRailsAt, planRailway, zigzag } from '../incidents/railway';
+import { FREIGHT_COLORS, trainOf, type Section, type Train } from './transitModels';
 import { decodeTransit, PT, progressAt, timetableOf, trackAt, trackOf, TRANSIT_SPEC, type Progress, type Timetable, type TrackPoint, type TransitKind, type TransitLine, type TransitTrack } from './transitRoute';
 
 /**
  * Trams and trains around the player. They run strictly to their timetable (transitRoute.ts) and give way to nobody:
- * nothing about them is ever sent, and every player in a room sees them in the same place.
+ * nothing about them is ever sent, and every player in a room sees them in the same place. Now and then one jumps the
+ * rails and holds up the others; that, too, follows from the clock (incidents/railway.ts).
  */
 export interface Service { line: TransitLine; track: TransitTrack; times: Timetable; /** Vehicles under way at the same time */ count: number }
 
@@ -20,7 +22,7 @@ export interface TransitBody {
   width: number;
   length: number;
   /** Middle, height of the rails above the yard of the hall, heading of travel, tilt */
-  x: number; z: number; y: number; yaw: number; pitch: number;
+  x: number; z: number; y: number; yaw: number; pitch: number; roll: number;
   vx: number; vz: number;
   dist: number;
   /** On the map: a train comes in and leaves car by car */
@@ -30,6 +32,7 @@ export interface TransitVehicle {
   key: number;
   kind: TransitKind;
   service: Service;
+  lamp: Train['lamp'];
   tau: number;
   at: Progress;
   bodies: TransitBody[];
@@ -42,6 +45,7 @@ export interface TransitVehicle {
 export const vehicles = new Map<number, TransitVehicle>();
 const services: Service[] = [];
 let requested = false;
+let complete = false;
 let rails: Float32Array[] | null = null;
 let stamp = 0;
 let nextScan = 0;
@@ -57,7 +61,7 @@ export function loadTransit(): void {
       rails = chains;
       const next = () => {
         const line = lines.shift();
-        if (!line) return;
+        if (!line) { complete = true; return; }
         const track = trackOf(chains, line);
         const times = timetableOf(track, line.kind, line.stops, line.rounds * line.headway);
         services.push({ line, track, times, count: line.rounds || Math.ceil(times.total / line.headway) });
@@ -94,22 +98,35 @@ const spot: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
 
 function makeVehicle(service: Service, key: number): TransitVehicle {
   const { kind } = service.line;
-  const { width, sections } = TRAINS[kind];
+  const { width, sections, lamp } = trainOf(kind, Math.floor(key / KEYS), key % KEYS);
   return {
-    key, kind, service, tau: 0, at: { s: 0, v: 0, i: 0 }, dist: 0, seen: 0,
+    key, kind, service, lamp, tau: 0, at: { s: 0, v: 0, i: 0 }, dist: 0, seen: 0,
     ends: Array.from({ length: sections.length + 1 }, () => ({ x: 0, z: 0, y: 0, i: 0 })),
     bodies: sections.map((s: Section, i) => ({
       id: `rail:${key}:${i}`, part: s.part, back: s.back, color: kind === 'freight' && i ? (key * 7 + i * 5) % FREIGHT_COLORS.length : -1,
-      width, length: s.length, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, vx: 0, vz: 0, dist: Infinity, here: false,
+      width, length: s.length, x: 0, z: 0, y: NaN, yaw: 0, pitch: 0, roll: 0, vx: 0, vz: 0, dist: Infinity, here: false,
     })),
   };
 }
 
+const before: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
+const after: TrackPoint = { x: 0, z: 0, y: 0, i: 0 };
+/** In a bend the joints of a tram hang out over the rails, so that its bogies, nearer the middle of each car, stay on them */
+function swingOut(track: TransitTrack, s: number, half: number, p: TrackPoint): void {
+  before.i = after.i = p.i;
+  if (!trackAt(track, s - half, before) || !trackAt(track, s + half, after)) return;
+  p.x += (p.x - (before.x + after.x) / 2) * 0.8;
+  p.z += (p.z - (before.z + after.z) / 2) * 0.8;
+}
+
 /** Cars bend at their joints, and both ends of each stand on the rails */
-function place(v: TransitVehicle, x: number, z: number): void {
+function place(v: TransitVehicle, x: number, z: number, clock: number): void {
   const { track } = v.service;
+  const off = offRailsAt(v.key, clock);
   let s = v.at.s;
   let ok = trackAt(track, s, v.ends[0]);
+  const tram = v.kind === 'tram';
+  if (tram) swingOut(track, s, v.bodies[0].length / 2, v.ends[0]);
   v.dist = Infinity;
   for (let i = 0; i < v.bodies.length; i++) {
     const b = v.bodies[i];
@@ -117,6 +134,7 @@ function place(v: TransitVehicle, x: number, z: number): void {
     s -= b.length;
     q.i = p.i;
     const more = trackAt(track, s, q);
+    if (tram) swingOut(track, s, b.length / 2, q);
     b.here = ok && more;
     ok = more;
     if (!b.here) continue;
@@ -124,8 +142,18 @@ function place(v: TransitVehicle, x: number, z: number): void {
     b.z = (p.z + q.z) / 2;
     b.dist = Math.hypot(b.x - x, b.z - z);
     v.dist = Math.min(v.dist, b.dist);
-    const [dx, dz] = [p.x - q.x, p.z - q.z];
+    let [dx, dz] = [p.x - q.x, p.z - q.z];
     const l = Math.hypot(dx, dz) || 1;
+    b.roll = 0;
+    if (off) {
+      const [front, rear] = [zigzag(i) * off.k * off.side, zigzag(i + 1) * off.k * off.side];
+      const [lx, lz] = [dz / l, -dx / l];
+      b.x += (lx * (front + rear)) / 2;
+      b.z += (lz * (front + rear)) / 2;
+      dx += lx * (front - rear);
+      dz += lz * (front - rear);
+      b.roll = -0.03 * (front + rear);
+    }
     // Close by, the ground the wheels are seen on
     const [yp, yq] = b.dist < 160 ? [groundAt(p), groundAt(q)] : [p.y, q.y];
     b.y = (yp + yq) / 2;
@@ -140,8 +168,14 @@ function groundAt(p: TrackPoint): number {
   return Math.abs(y - p.y) < 0.9 ? y : p.y;
 }
 
+/** A late one on a closed route may not have finished its last round yet */
+function delayed(tau: number, lag: number, line: TransitLine): number {
+  return tau - lag < 0 && line.rounds ? tau - lag + line.rounds * line.headway : tau - lag;
+}
+
 /** Once per frame. `clock`: that of the traffic; `sparse`: every other vehicle only */
 export function stepTransit(clock: number, x: number, z: number, reach: number, sparse: boolean): void {
+  planRailway(clock, services, complete);
   const scan = clock >= nextScan || nextScan - clock > 1;
   if (scan) { nextScan = clock + 0.4; stamp++; }
   if (scan) {
@@ -154,13 +188,13 @@ export function stepTransit(clock: number, x: number, z: number, reach: number, 
         const turn = line.rounds || KEYS;
         const id = (((n - k) % turn) + turn) % turn;
         if (tau > times.total || (sparse && id % 2)) continue;
+        const key = r * KEYS + id;
         probe.i = -1;
-        progressAt(times, tau, probe);
+        progressAt(times, delayed(tau, lagAt(key, clock).lag, line), probe);
         spot.i = -1;
         const half = TRANSIT_SPEC[line.kind].length / 2;
         trackAt(track, line.rounds ? probe.s - half : Math.max(0, Math.min(track.length, probe.s - half)), spot);
         if (Math.hypot(spot.x - x, spot.z - z) > reach + half + 30) continue;
-        const key = r * KEYS + id;
         let v = vehicles.get(key);
         if (!v) { v = makeVehicle(services[r], key); vehicles.set(key, v); }
         v.seen = stamp;
@@ -173,8 +207,10 @@ export function stepTransit(clock: number, x: number, z: number, reach: number, 
     const id = v.key % KEYS;
     const whole = (line.rounds || KEYS) * line.headway;
     v.tau = (((clock - line.phase - id * line.headway) % whole) + whole) % whole;
-    progressAt(v.service.times, v.tau, v.at);
-    place(v, x, z);
+    const { lag, pace } = lagAt(v.key, clock);
+    progressAt(v.service.times, delayed(v.tau, lag, line), v.at);
+    v.at.v *= pace;
+    place(v, x, z, clock);
   });
 }
 

@@ -14,6 +14,8 @@ const OPTIONS = {
   view: ['short', 'full'],
   grass: ['off', 'low', 'full'],
   effects: ['off', 'low', 'full'],
+  /** Fog with a body (volumeFog.ts); without it the plain one stays */
+  fog: ['off', 'low', 'full'],
   mirrors: ['off', 'on'],
   /** Read once, when the WebGL context is created */
   antialias: ['off', 'on'],
@@ -28,9 +30,9 @@ export type GraphicsPreset = 'low' | 'medium' | 'high';
 const KEYS = Object.keys(OPTIONS) as GraphicsKey[];
 
 export const GRAPHICS_PRESETS: Record<GraphicsPreset, Omit<GraphicsSettings, 'tracing'>> = {
-  low: { resolution: 'low', shadows: 'off', sky: 'low', view: 'short', grass: 'off', effects: 'low', mirrors: 'off', antialias: 'off' },
-  medium: { resolution: 'medium', shadows: 'low', sky: 'medium', view: 'full', grass: 'low', effects: 'full', mirrors: 'on', antialias: 'on' },
-  high: { resolution: 'full', shadows: 'full', sky: 'auto', view: 'full', grass: 'full', effects: 'full', mirrors: 'on', antialias: 'on' },
+  low: { resolution: 'low', shadows: 'off', sky: 'low', view: 'short', grass: 'off', effects: 'low', fog: 'off', mirrors: 'off', antialias: 'off' },
+  medium: { resolution: 'medium', shadows: 'low', sky: 'medium', view: 'full', grass: 'low', effects: 'full', fog: 'low', mirrors: 'on', antialias: 'on' },
+  high: { resolution: 'full', shadows: 'full', sky: 'auto', view: 'full', grass: 'full', effects: 'full', fog: 'full', mirrors: 'on', antialias: 'on' },
 };
 
 function load(): GraphicsSettings {
@@ -41,6 +43,8 @@ function load(): GraphicsSettings {
       const v = raw?.[k];
       if ((OPTIONS[k] as readonly unknown[]).includes(v)) out[k] = v as string;
     }
+    // Settings from before this fog: as in the preset with the same sky
+    if (raw && !raw.fog) out.fog = raw.sky === 'low' ? 'off' : raw.sky === 'medium' ? 'low' : 'full';
   } catch {
     /* damaged entry or private mode: the defaults */
   }

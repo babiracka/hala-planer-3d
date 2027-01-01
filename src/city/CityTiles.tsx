@@ -20,6 +20,7 @@ import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
 import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { getTeleport } from '../travel/teleport';
+import { addWalks, dropWalks } from '../pedestrians/paths';
 
 /**
  * Wrocław or the mountains around the player: loads the 500 m tiles the fog does not hide, drops the ones left behind.
@@ -202,6 +203,7 @@ class CityLoader {
     const { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
     addCityGround(key, { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
     addParked(key, tile.parked);
+    addWalks(key, at[0], at[1], tile.walks);
     const made = makeTile(tile, at[0], at[1]);
     this.live.set(key, made);
     this.root.add(made.group);
@@ -214,6 +216,7 @@ class CityLoader {
     this.live.delete(key);
     removeCityGround(key);
     dropParked(key);
+    dropWalks(key);
   }
 
   get awake(): boolean { return this.on; }

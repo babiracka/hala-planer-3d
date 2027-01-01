@@ -21,6 +21,7 @@ import { ControlsHelp } from './ControlsHelp';
 import { GearBadge, GearboxToggle, RealDrivingToggle } from './GearboxControls';
 import { INTERACT, useInteract } from '../../utils/interact';
 import { usePadHints } from '../../utils/gamepad';
+import { BrakeTag } from './BrakeTag';
 import { CruiseTag } from './CruiseControls';
 import { useScooting } from '../../kukirin/scooting';
 import { useLiftAim } from '../../utils/liftMotion';
@@ -217,6 +218,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                 {t.colliding && <span className="drive-tag bad">Przeszkoda</span>}
                 {t.handbrake && <span className="drive-tag warn">Ręczny</span>}
                 {t.clutchKick && <span className="drive-tag">Sprzęgło</span>}
+                <BrakeTag />
                 <CruiseTag />
                 <CarRepairButton carId={drivingCar.id} compact />
               </div>

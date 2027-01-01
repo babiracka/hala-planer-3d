@@ -5,7 +5,6 @@ import {
   flushEnvSettings, getEnvUiSnapshot, setEnvSettings, settleWeather, subscribeEnv, type EnvSettings,
 } from '../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, type WeatherKind } from '../utils/weather';
-import { filterMouse } from '../utils/mouseFilter';
 import { CREDIT } from './capture';
 import {
   enterPhoto, exitPhoto, FILTERS, photo, photoInput, setPhotoSettings, usePhoto, type PhotoFilter,
@@ -135,10 +134,8 @@ const PhotoInputLayer: React.FC = () => {
       if (pointers.size === 1) {
         const dx = e.clientX - p.x;
         const dy = e.clientY - p.y;
-        // A mouse gets the same guard against bogus jumps as in the game; a finger cannot report one
-        const move = e.pointerType === 'mouse' ? filterMouse(dx, dy) : { dx, dy };
-        photoInput.lookX += (move?.dx ?? 0) * 0.0032;
-        photoInput.lookY += (move?.dy ?? 0) * 0.0032;
+        photoInput.lookX += dx * 0.0032;
+        photoInput.lookY += dy * 0.0032;
         p.x = e.clientX;
         p.y = e.clientY;
         return;

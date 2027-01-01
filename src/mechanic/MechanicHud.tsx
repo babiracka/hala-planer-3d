@@ -1,3 +1,4 @@
+import { lockPointer } from '../utils/mouseFilter';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClipboardList, X } from 'lucide-react';
@@ -129,10 +130,7 @@ export function MechanicHud({ active, touch }: { active: boolean; touch: boolean
   const hint = job ? repairHint(job, hood, bench.held?.carId === job.car.id ? bench.held.part : undefined, bench.wrench, touch) : '';
   const closeAfterAction = () => {
     setOpen(false);
-    if (lockTarget.current?.isConnected) {
-      const lock = lockTarget.current.requestPointerLock?.() as Promise<void> | undefined;
-      lock?.catch(() => {});
-    }
+    if (lockTarget.current?.isConnected) void lockPointer(lockTarget.current);
   };
   return (
     <>

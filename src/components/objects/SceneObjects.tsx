@@ -63,6 +63,8 @@ interface SceneObjectsProps {
   showDimensions: boolean;
   liftCars: LiftOccupancy;
   cameraMode: CameraMode;
+  /** The tuning workshop is open: nothing is selected or moved with the pointer */
+  inWorkshop: boolean;
   showTurningPath: boolean;
   turnDirection: TurnDirection;
   turnProgress: number;
@@ -113,6 +115,7 @@ const SingleSceneObject: React.FC<{
   carOnLiftHeight: number | null;
   carOnLiftName: string | null;
   cameraMode: CameraMode;
+  inWorkshop: boolean;
   isDriving: boolean;
   carGroupRefs: React.MutableRefObject<Record<string, THREE.Group | null>>;
 }> = React.memo(({
@@ -136,6 +139,7 @@ const SingleSceneObject: React.FC<{
   carOnLiftHeight,
   carOnLiftName,
   cameraMode,
+  inWorkshop,
   isDriving,
   carGroupRefs,
 }) => {
@@ -243,7 +247,7 @@ const SingleSceneObject: React.FC<{
   }, [obj.id, selected, transformMode, cameraMode, groupObj, onDraggingChange, onUpdate, gl]);
 
   // In the planner things are simply dragged; what hangs under the ceiling or on a duct keeps the arrows
-  const canGrab = cameraMode !== 'walkthrough' && !obj.locked && (obj.kind !== 'installation' || members !== undefined);
+  const canGrab = cameraMode !== 'walkthrough' && !inWorkshop && !obj.locked && (obj.kind !== 'installation' || members !== undefined);
   const showGizmo = selected && !members && !obj.locked && cameraMode !== 'walkthrough' && !(canGrab && transformMode === 'translate');
   const size = objectSize(obj);
   const effectiveHeight = size.height;
@@ -298,6 +302,7 @@ const SingleSceneObject: React.FC<{
             return;
           }
           e.stopPropagation();
+          if (inWorkshop) return;
           onSelect(obj.id, e.nativeEvent.shiftKey);
         }}
       >
@@ -484,6 +489,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   showDimensions,
   liftCars,
   cameraMode,
+  inWorkshop,
   showTurningPath,
   turnDirection,
   turnProgress,
@@ -525,7 +531,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
   return (
     <group>
       {cameraMode !== 'walkthrough' && <DragGuides objects={objects} />}
-      {cameraMode !== 'walkthrough' && <MarqueeTool objects={shown} selectedId={selectedId} onSelect={onSelect} onDraggingChange={onDraggingChange} />}
+      {cameraMode !== 'walkthrough' && !inWorkshop && <MarqueeTool objects={shown} selectedId={selectedId} onSelect={onSelect} onDraggingChange={onDraggingChange} />}
       {shown.map((obj) => {
         const carOnThisLift = liftMap.liftToCar.get(obj.id) ?? null;
 
@@ -552,6 +558,7 @@ export const SceneObjects: React.FC<SceneObjectsProps> = React.memo(({
             carOnLiftHeight={carOnThisLift ? tunedCarHeight(carOnThisLift.kind, carOnThisLift.tuning) : null}
             carOnLiftName={carOnThisLift ? carOnThisLift.label : null}
             cameraMode={cameraMode}
+            inWorkshop={inWorkshop}
             isDriving={drivingCarId !== null}
             carGroupRefs={carGroupRefs}
           />

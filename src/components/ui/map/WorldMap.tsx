@@ -1,3 +1,4 @@
+import { lockPointer } from '../../../utils/mouseFilter';
 import { chameleonArea, drawChameleon } from '../../../chameleon/draw';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
@@ -25,8 +26,7 @@ import { GpsPanel } from '../../../gps/GpsPanel';
 import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
-import { drawStage, MapStages, stageView } from '../../../race/MapStages';
-import type { RallyStage } from '../../../race/stages';
+import { drawStage, drawTrailNames, drawTrails, MapStages, stageView, type StageView } from '../../../race/MapStages';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { drawOrder } from '../../../economy/MapOrder';
 import { drawBarnHint } from '../../../barn/mapHint';
@@ -35,6 +35,7 @@ import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
 import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
+import { drawIncidents } from '../../../incidents/mapIncidents';
 import type { Radar } from '../../../police/radars';
 import { drawJumps, forgetJumps, jumpGoal, jumpNear, jumpView, MapJumps } from '../../../stunts/MapJumps';
 import { drawZoneLines, drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
@@ -86,7 +87,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   /** Number of an average speed check, or the list of them all */
   const [zone, setZone] = useState<number | 'all' | null>(null);
   const [jump, setJump] = useState<number | 'all' | null>(null);
-  const [stage, setStage] = useState<RallyStage | 'all' | null>(null);
+  const [stage, setStage] = useState<StageView | null>(null);
   const drawnStage = useRef(stage);
   drawnStage.current = stage;
   const [meets, setMeets] = useState(false);
@@ -138,8 +139,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         closeRef.current();
         // Back to looking around without another click (Esc means "give me the cursor")
         if (e.code === 'KeyM' && lockedOn?.isConnected) {
-          const again = lockedOn.requestPointerLock?.() as unknown as Promise<void> | undefined;
-          again?.catch?.(() => {});
+          void lockPointer(lockedOn);
         }
       } else if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.5);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.5);
@@ -304,7 +304,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setStage(null); setMeets(false); setEvents(false); setJump((j) => (j === null ? 'all' : null)); }}>Skoki kaskaderskie</button>
         )}
         {!travelling && !editRace && (
-          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === null ? 'all' : null)); }}>Odcinki rajdowe</button>
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === 'all' ? null : 'all')); }}>Odcinki rajdowe</button>
+        )}
+        {!travelling && !editRace && (
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === 'trails' ? null : 'trails')); }}>Trasy terenowe</button>
         )}
         {hasPlayer && !isNormalMode() && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
@@ -341,7 +344,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           onNavigate={(to) => { setGpsGoal(jumpGoal(to)); setJump(null); }} />}
         {stage !== null && !travelling && <MapStages stage={stage} driving={driving} onPick={(s) => {
           setStage(s);
-          if (s !== 'all') Object.assign(view.current, stageView(s));
+          if (typeof s !== 'string') Object.assign(view.current, stageView(s));
         }} onClose={() => setStage(null)}
           onNavigate={(s) => { setGpsGoal({ ...s.route.points[0], name: `Start: ${s.name}`, radius: 20 }); setStage(null); }} />}
         {events && <MapEvents onClose={() => setEvents(false)} onStarted={onClose} />}
@@ -371,7 +374,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   );
 };
 
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: RallyStage | 'all' | null, picked: MapFocus | null): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: StageView | null, picked: MapFocus | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -407,6 +410,8 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   const visible = (x: number, y: number) => x > -40 && x < w + 40 && y > -40 && y < h + 40;
   // North is up, East to the right
   const angle = (m: { fx: number; fz: number }) => Math.atan2(-m.fz, -m.fx);
+
+  if (!picked || race || picked.category.id === 'trails') drawTrails(ctx, v.zoom, at);
 
   if (v.zoom >= CAR_ZOOM) {
     for (const c of readMapCars(src)) {
@@ -448,12 +453,14 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
     if (!isFogged(p.x, p.z)) label(p.name, x, y + 15, 13);
   }
 
+  if (!focus && !race) drawTrailNames(at, visible, free, label);
   if (sights) drawSights(false, ctx, v.zoom, at, visible, free, label);
   if (focus) forgetStops();
   else drawStops(ctx, v.zoom, at, visible, free, label);
   if (!getTravel().picking && !race && !focus) {
     drawZones(ctx, at, visible, free, label);
     drawJumps(ctx, at, visible, free, label);
+    drawIncidents(ctx, v.zoom, at, visible, free, label);
     drawRadars(ctx, v.zoom, at, visible, free, label);
     drawScrapyards(ctx, v.zoom, at, visible, free, label);
     drawStations(ctx, v.zoom, at, visible, free, label);
@@ -468,7 +475,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   else {
     drawBarnHint(ctx, v.zoom, at, label);
     drawOrder(ctx, v.zoom, at, label);
-    if (stage && stage !== 'all') drawStage(ctx, stage, at);
+    if (stage && typeof stage !== 'string') drawStage(ctx, stage, at);
   }
   drawChameleon(ctx, v.zoom, at, label);
 
