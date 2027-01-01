@@ -72,8 +72,10 @@ const TICKET_TIME = 5;
 const PAY_TIME = 4;
 /** To choose what to say (s); src/police/police.css shows it running out */
 const TALK_TIME = 15;
-/** From here a patrol makes out that a car has no papers (m) */
+/** From here a patrol takes an interest in a car without papers (m), how long it then looks, and how often it may start (s) */
 const PAPERS_SIGHT = 40;
+const PAPERS_TIME = 6;
+const PAPERS_EVERY = 45;
 /** How often they check a car that was stolen before it was bought (s), and how likely they look it up */
 const PLATES_EVERY = 45;
 const PLATES_CHANCE = 0.4;
@@ -157,7 +159,7 @@ const quiet = new Map<string, number>();
 /** Our car as the police last saw it in this chase */
 let seenLook: Look | null = null;
 /** The patrol taking an interest in our car: why, and how far it has got (0-1) */
-let stare: { carId: string; look: Wanted | null; hot: boolean; /** How tuned it looks (0-1), 0 = not what they mind */ wild: number; got: number } | null = null;
+let stare: { carId: string; look: Wanted | null; hot: boolean; /** The registration papers are gone */ papers: boolean; /** How tuned it looks (0-1), 0 = not what they mind */ wild: number; got: number } | null = null;
 /** By the page's own clock: the room's may jump */
 let nextStare = 0;
 
@@ -189,6 +191,7 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 function dropChase(): void {
   hasContact = dispatchPending = told = false;
+  calls.clear();
   lastKnown = undefined;
   seenAt = -1;
   if (talkUntil) { talkUntil = 0; held = false; }
@@ -206,6 +209,7 @@ function dropChase(): void {
 
 export function clearPolice(): void {
   hasContact = dispatchPending = told = false;
+  calls.clear();
   lastKnown = undefined;
   units.clear();
   strips.clear();
@@ -332,18 +336,46 @@ function offend(kind: OffenceKind, w: Witness, fine: Fine, worth: number, minor 
 const offence = (kind: Exclude<OffenceKind, 'speed'>, w: Witness): void => offend(kind, w, OFFENCES[kind], OFFENCES[kind].stars);
 
 const ALARM = 0.4;
+/** Nobody of the police saw it: somebody has to get the phone out, call and explain first (s) */
+const CALL_TIME: readonly [number, number] = [12, 22];
+/** From further away than this no car sent to the scene would find the player (m) */
+const CALL_REACH = 260;
+type CallKind = 'theft' | 'runOver' | 'drugs';
+/** Calls still being made, once per kind. `seenAt`: where on the trail it happened */
+const calls = new Map<CallKind, { due: number; at: TrailPoint; seenAt: number }>();
+
+function phone(kind: CallKind): void {
+  if (calls.has(kind)) return;
+  calls.set(kind, { due: now + CALL_TIME[0] + Math.random() * (CALL_TIME[1] - CALL_TIME[0]), at: { x: me.x, z: me.z, y: me.y }, seenAt: trailFrom + trail.length - 1 });
+}
+
+/** The call is over: a car goes to the scene, whoever is far away by then is not found */
+function stepCalls(): void {
+  if (held) return;
+  calls.forEach((call, kind) => {
+    if (now < call.due) return;
+    calls.delete(kind);
+    if (isInExam() || now < immuneUntil) return;
+    if (stars) { if (!fines.has(kind)) fines.set(kind, OFFENCES[kind]); return; }
+    if (Math.hypot(me.x - call.at.x, me.z - call.at.z) > CALL_REACH) { showCityNotice('Policja dojechała na miejsce, ale ciebie już tam nie ma'); return; }
+    called(kind, 1);
+    seenAt = call.seenAt;
+    lastKnown = call.at;
+    showCityNotice('Zgłoszenie przyjęte: policja jedzie na miejsce');
+  });
+}
 /** A car of the traffic was stolen. Seen by the police they come at once; else its alarm may still call them */
 export function reportTheft(): void {
   if (!isPoliceOn()) return;
   const w = witness();
   if (w) { offence('theft', w); return; }
   if (stars || racing || now < immuneUntil || Math.random() > ALARM) return;
-  called('theft', 3);
-  showCityNotice('Alarm! Policja już jedzie');
+  phone('theft');
+  showCityNotice('Alarm! Ktoś dzwoni na policję');
 }
 
 /** A caller reports the scene, not the player's movements afterwards. */
-function called(kind: 'theft' | 'meet' | 'runOver' | 'drugs', unitIn: number): void {
+function called(kind: CallKind | 'meet', unitIn: number): void {
   fines.set(kind, OFFENCES[kind]);
   startChase(OFFENCES[kind].stars);
   hasContact = told = false;
@@ -356,7 +388,7 @@ export function reportRunOver(): void {
   if (!isPoliceOn()) return;
   const w = witness();
   if (w) offence('runOver', w);
-  else if (!stars && !racing && !isInExam() && now >= immuneUntil) called('runOver', 5);
+  else if (!stars && !racing && !isInExam() && now >= immuneUntil) phone('runOver');
 }
 
 /** A customer of a courier run got the goods (src/courier). In sight of a patrol they come at once, else somebody may call them */
@@ -365,8 +397,8 @@ export function reportDeal(chance: number): void {
   const w = witness();
   if (w) { offence('drugs', w); return; }
   if (stars || racing || isInExam() || now < immuneUntil || Math.random() > chance) return;
-  called('drugs', 6);
-  showCityNotice('Sąsiad zadzwonił po policję. Znikaj!');
+  phone('drugs');
+  showCityNotice('Sąsiad dzwoni po policję. Znikaj!');
 }
 
 /** Somebody called them to a meet on a car park (src/meet): they come for everybody who is there */
@@ -466,9 +498,14 @@ function stareAt(w: Witness | null, dt: number): void {
       hot = Math.random() < PLATES_CHANCE;
     }
     if (look || hot) {
-      stare = { carId: car.id, look, hot, wild: 0, got: 0 };
+      stare = { carId: car.id, look, hot, papers: false, wild: 0, got: 0 };
       nextStare = clock + STARE_EVERY;
     }
+  }
+  // No valid inspection: every patrol close enough looks, but there is time to get away
+  if (!stare && near && (w.d ?? Infinity) < PAPERS_SIGHT && papersOf(car.id) === PAPERS.taken && now > (quiet.get('papers') ?? 0)) {
+    quiet.set('papers', now + PAPERS_EVERY);
+    stare = { carId: car.id, look: null, hot: false, papers: true, wild: 0, got: 0 };
   }
   // The more a car stands out, the likelier they want a closer look. One from the factory never does
   if (!stare && near && now > (quiet.get('tuning') ?? 0)) {
@@ -476,23 +513,24 @@ function stareAt(w: Witness | null, dt: number): void {
     if (wild > 0) {
       const minds = Math.random() < wild * TUNING_CHANCE;
       quiet.set('tuning', now + (minds ? TUNING_PEACE_MOST + (TUNING_PEACE - TUNING_PEACE_MOST) * wild : TUNING_EVERY));
-      if (minds) stare = { carId: car.id, look: null, hot: false, wild, got: 0 };
+      if (minds) stare = { carId: car.id, look: null, hot: false, papers: false, wild, got: 0 };
     }
   }
   if (!stare) return;
-  const time = Math.min(stare.hot ? PLATES_TIME : Infinity, stare.look ? timeToKnow(stare.look, car, me.x, me.z) : Infinity, stare.wild ? TUNING_TIME : Infinity);
+  const time = Math.min(stare.hot ? PLATES_TIME : Infinity, stare.look ? timeToKnow(stare.look, car, me.x, me.z) : Infinity, stare.papers ? PAPERS_TIME : Infinity, stare.wild ? TUNING_TIME : Infinity);
   stare.got += near ? dt / time : -dt / STARE_FADE;
   if (stare.got >= 1 && w) {
-    const { look, hot, wild } = stare;
+    const { look, hot, papers, wild } = stare;
     stare = null;
     // Not a new offence: the old ones are still to be paid
     look?.fines.forEach(([kind, fine]) => fines.set(kind, fine));
     if (hot) fines.set('theft', { text: 'Auto figuruje jako kradzione', amount: 2000, points: 0 });
     if (wild) fines.set('tuning', { ...OFFENCES.tuning, amount: Math.round((OFFENCES.tuning.amount + 900 * wild) / 50) * 50 });
-    startChase(wild ? OFFENCES.tuning.stars : KNOWN_STARS);
+    if (papers) fines.set('papers', OFFENCES.papers);
+    startChase(papers ? OFFENCES.papers.stars : wild ? OFFENCES.tuning.stars : KNOWN_STARS);
     seenLook = lookOf(car);
     pursue(w);
-    showCityNotice(look ? 'Patrol rozpoznał auto' : wild ? 'Kontrola: auto za bardzo rzuca się w oczy' : 'Tablice sprawdzone: auto kradzione');
+    showCityNotice(look ? 'Patrol rozpoznał auto' : papers ? 'Kontrola: auto bez ważnego przeglądu' : wild ? 'Kontrola: auto za bardzo rzuca się w oczy' : 'Tablice sprawdzone: auto kradzione');
   } else if (stare.got <= 0) stare = null;
   setPoliceView({ stare: stare ? Math.max(1, Math.round(stare.got * 20)) : 0 });
 }
@@ -536,10 +574,7 @@ function watch(dt: number): void {
   const gun = limit && speedFine(over) ? witness(true) : null;
   if (gun) offend('speed', gun, { text: `Prędkość ${kmh} km/h przy ${limit} km/h`, amount: speedFine(over), points: speedPoints(over) }, over > 50 ? 2 : 1, over <= 30);
   if (wrongFor > 3.5) offence('wrongWay', w);
-  if (isLicenceTaken() && (w.d ?? Infinity) < PAPERS_SIGHT) offence('licence', w);
-  if (!me.object) return;
-  if (leaksOil(me.object.id)) offence('oil', w);
-  if (papersOf(me.object.id) === PAPERS.taken && (w.d ?? Infinity) < PAPERS_SIGHT) offence('papers', w);
+  if (me.object && leaksOil(me.object.id)) offence('oil', w);
 }
 
 // ---------------------------------------------------------------------------
@@ -922,7 +957,7 @@ function checkCar(): string {
 
 /** What they would stop us for again at once */
 function leaveCarAlone(): void {
-  for (const kind of ['oil', 'papers', 'licence']) quiet.set(kind, now + CAR_PEACE);
+  for (const kind of ['oil', 'papers']) quiet.set(kind, now + CAR_PEACE);
   quiet.set('tuning', Math.max(quiet.get('tuning') ?? 0, now + CAR_PEACE));
 }
 
@@ -930,6 +965,9 @@ function leaveCarAlone(): void {
 function startTalk(): boolean {
   // Everybody who is stopped at the wheel blows into the breathalyser
   if (me.driving && isOverLimit()) fines.set('drunk', OFFENCES.drunk);
+  // Nobody can tell from outside that the licence is gone: it only comes out now, with the car's papers
+  if (me.driving && isLicenceTaken()) fines.set('licence', OFFENCES.licence);
+  if (me.driving && me.object && papersOf(me.object.id) === PAPERS.taken) fines.set('papers', OFFENCES.papers);
   if (hasGoods()) fines.set('drugs', OFFENCES.drugs);
   const fine = Array.from(fines.values()).reduce((s, f) => s + f.amount, 0);
   if (!fine) return false;
@@ -982,6 +1020,7 @@ function caught(jail = false): void {
   const seized = paid ? 0 : payArrest(sum);
   stars = stopping = 0;
   chased = false;
+  calls.clear();
   fines.clear();
   seenLook = null;
   forgetAll();
@@ -1142,6 +1181,7 @@ export function stepPolice(view: TrafficView, player: PolicePlayer): void {
   }
   if (ticketUntil && now > ticketUntil) { ticketUntil = 0; setPoliceView({ ticket: null }); }
   if (cardUntil && now > cardUntil) { cardUntil = 0; setPoliceView({ card: null }); }
+  stepCalls();
   if (stars && !talkUntil) stepWanted(view, dt, player.few);
   if (stepHeli(me, stars === 5 && (heli.on || told), stars > 0 && told, now, dt)) showCityNotice('Helikopter! Schowaj się pod mostem albo w garażu');
 
