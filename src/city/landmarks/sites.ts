@@ -5,7 +5,7 @@ import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
 import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
-import { boxAt, FENCE, FENCE_HEIGHT, FIELD_Y, fencePieces, HULL, LEVEL, BRIDGE_LEGS, MASTS, PARKED, PAVED, ASPHALT, TERMINAL, toWorld, TOWER, VEHICLE_SIZE, VEHICLES, world } from '../../airport/plan';
+import { AISLES, boxAt, FENCE, FENCE_HEIGHT, FIELD_Y, fencePieces, HULL, LEVEL, BRIDGE_LEGS, MASTS, NEW_STREETS, PARKED, PAVED, ASPHALT, TERMINAL, toWorld, TOWER, VEHICLE_SIZE, VEHICLES, world } from '../../airport/plan';
 import { FIELDS } from '../../airport/fields';
 import { KART_HALLS, kartHallSite } from './kartHalls';
 import { MALLS } from './mallPlans';
@@ -347,6 +347,7 @@ const AIRFIELD_SITE: Site = {
   clear: world(FENCE),
   // The service road of the apron is a viaduct on the map. In front of the stunt ramp the bays stay empty: the jump needs room for a mistake
   taken: [world(FENCE), world([[666, -565], [687, -565], [687, -474], [666, -474]])],
+  renewed: { within: world(NEW_STREETS), lanes: AISLES.map(world) },
   rails: fencePieces(12).map(([a, b]) => { const [ax, az] = toWorld(...a); const [bx, bz] = toWorld(...b); return { ax, az, bx, bz, lo: FIELD_Y - 1, hi: FIELD_Y + FENCE_HEIGHT }; }),
   solid: [
     ...PARKED.map(([s, q, turn]) => ({ rings: [world(boxAt(s, q, turn, HULL.length, HULL.width))], y: FIELD_Y, height: 5 })),

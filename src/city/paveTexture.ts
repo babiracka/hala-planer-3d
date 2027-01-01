@@ -171,6 +171,7 @@ function paveTexture(): THREE.DataArrayTexture {
     [LAYER.tiles, roofTiles(11, 7)],
     [LAYER.felt, felt()],
     [LAYER.kerb, (_x, _y, out) => { out[0] = out[1] = out[2] = 0.9 + random() * 0.2; }],
+    [LAYER.fresh, asphalt(0.45)],
   ];
   const px = new Float32Array(SIZE * SIZE * 3);
   const c: [number, number, number, number] = [1, 1, 1, 1];
@@ -229,14 +230,14 @@ function macroTexture(): THREE.DataTexture {
 /** How strongly a layer takes on large stains, small stains, cracks and patches */
 const WEAR: Record<number, [number, number, number, number]> = {
   [LAYER.pavers]: [0.3, 0.25, 0, 0], [LAYER.walk]: [0.3, 0.25, 0, 0], [LAYER.setts]: [0.35, 0.25, 0, 0], [LAYER.gravel]: [0.35, 0.3, 0, 0],
-  [LAYER.grain]: [0.3, 0.3, 0.35, 0], [LAYER.asphalt]: [0.28, 0.22, 0.5, 0.45], [LAYER.worn]: [0.4, 0.35, 1, 1], [LAYER.slabs]: [0.3, 0.25, 0, 0],
+  [LAYER.grain]: [0.3, 0.3, 0.35, 0], [LAYER.asphalt]: [0.28, 0.22, 0.5, 0.45], [LAYER.worn]: [0.4, 0.35, 1, 1], [LAYER.fresh]: [0.12, 0.1, 0, 0], [LAYER.slabs]: [0.3, 0.25, 0, 0],
   [LAYER.grass]: [0.7, 0.55, 0, 0], [LAYER.earth]: [0.6, 0.5, 0, 0], [LAYER.kerb]: [0.2, 0.2, 0, 0],
   [LAYER.tiles]: [0.45, 0.35, 0, 0], [LAYER.felt]: [0.5, 0.4, 0.4, 0.5], [LAYER.track]: [0.35, 0.3, 0, 0],
 };
 
 /** How much a layer mirrors when it is wet. Water always does */
 const WET: Record<number, number> = {
-  [LAYER.pavers]: 0.7, [LAYER.walk]: 0.7, [LAYER.setts]: 0.65, [LAYER.grain]: 0.8, [LAYER.asphalt]: 1, [LAYER.worn]: 0.9, [LAYER.slabs]: 0.8, [LAYER.kerb]: 0.5,
+  [LAYER.pavers]: 0.7, [LAYER.walk]: 0.7, [LAYER.setts]: 0.65, [LAYER.grain]: 0.8, [LAYER.asphalt]: 1, [LAYER.fresh]: 1, [LAYER.worn]: 0.9, [LAYER.slabs]: 0.8, [LAYER.kerb]: 0.5,
   [LAYER.tiles]: 0.8,
 };
 
@@ -244,7 +245,7 @@ const WET: Record<number, number> = {
 const DEPTH: Record<number, number> = { [LAYER.setts]: 0.03, [LAYER.gravel]: 0.022, [LAYER.pavers]: 0.009, [LAYER.walk]: 0.009, [LAYER.slabs]: 0.008 };
 
 /** Height of the grain (m) of layers too fine for the parallax: they only turn the light. Their cracks and patches have height too */
-const GRAIN: Record<number, number> = { [LAYER.asphalt]: 0.014, [LAYER.worn]: 0.013 };
+const GRAIN: Record<number, number> = { [LAYER.asphalt]: 0.014, [LAYER.worn]: 0.013, [LAYER.fresh]: 0.009 };
 
 const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 /** 0 = flat, 1 = few steps close by, 2 = full; read anew with every upload, as the tier may step down */
@@ -356,7 +357,7 @@ const FRAGMENT = `#include <map_fragment>
   if (paveLayer == ${LAYER.kerb}.0) {
     float past = abs(vAcross.x) - vAcross.y; // m beyond the edge of the road
     pave *= past < 0.07 ? 0.32 : 0.84 + 0.3 * smoothstep(0.07, 0.12, past);
-  } else if (paveLayer == ${LAYER.asphalt}.0 || paveLayer == ${LAYER.worn}.0) {
+  } else if (paveLayer == ${LAYER.asphalt}.0 || paveLayer == ${LAYER.worn}.0 || paveLayer == ${LAYER.fresh}.0) {
     // Wheels polish two tracks into every lane, the edges collect dust
     float half_ = max(vAcross.y, 0.01);
     float lane = (vAcross.x / half_ * 0.5 + 0.5) * max(1.0, floor(half_ * 2.0 / 3.4 + 0.5));

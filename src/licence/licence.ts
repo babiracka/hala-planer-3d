@@ -1,6 +1,6 @@
 /**
  * Penalty points and the driving licence. Kept in this browser only, like the wallet: nobody else needs to know.
- * Without a licence one can still drive, the police just minds. A leaf module: the police and the exam use it.
+ * Without a licence one can still drive, the police only finds out after stopping the car. A leaf module: the police and the exam use it.
  */
 import { useSyncExternalStore } from 'react';
 import { modeKey } from '../mode/gameMode';

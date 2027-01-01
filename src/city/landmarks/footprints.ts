@@ -1,4 +1,4 @@
-import { B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, TILE_SIZE, type CityTile, type Plate, type Rail, type Ring, type Span, type TileBuilding } from '../tileFormat';
+import { AREA, B_HIDDEN, BUILDING, HEIGHT_N, HEIGHT_STEP, L_KERB, L_MARKED, LINE, PAVE, TILE_SIZE, type CityTile, type Plate, type Rail, type Ring, type Span, type TileBuilding } from '../tileFormat';
 
 /**
  * Where landmark models stand: takes the plain blocks of the city tiles off their places and gives physics the
@@ -40,6 +40,11 @@ export interface Site {
   taken?: readonly Ring[];
   /** Bridges with piers of their own: where the map may put any under them */
   spans?: readonly Span[];
+  /**
+   * Streets and car parks laid anew: smooth asphalt. Service roads, which the map draws as narrow lanes, and small
+   * streets become proper ones with kerbs and lane lines, except in `lanes` (aisles of car parks, driveways)
+   */
+  renewed?: { within: Ring; lanes: readonly Ring[] };
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
   /** ... or only what lies under this outline, with the squares of the height grid it touches */
@@ -72,6 +77,9 @@ function reaches(a: Ring, b: Ring): boolean {
   for (let k = 0; k < b.length; k += 2) if (inside(b[k], b[k + 1], a)) return true;
   return false;
 }
+
+/** Two lanes (m); any wider and they would cover the pavements beside them */
+const RENEWED_WIDTH = 6;
 
 function edgeDistance(x: number, z: number, r: Ring): number {
   let best = Infinity;
@@ -152,6 +160,28 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
     for (const g of s.grounds ?? []) {
       const ring = crop(local(g.ring), half);
       if (ring.length >= 6) tile.areas[g.under ? 'unshift' : 'push']({ kind: g.kind, rings: [ring], photo: g.color === undefined ? undefined : rgb565(g.color) });
+    }
+    if (s.renewed) {
+      const { within, lanes } = s.renewed;
+      for (const a of tile.areas) {
+        if (a.kind !== AREA.parking) continue;
+        const r = a.rings[0];
+        let [x, z] = [ox, oz];
+        for (let i = 0; i < r.length; i += 2) { x += (r[i] * 2) / r.length; z += (r[i + 1] * 2) / r.length; }
+        if (inside(x, z, within)) a.fresh = true;
+      }
+      for (const l of tile.lines) {
+        if (l.pave !== PAVE.asphalt || l.kind < LINE.service) continue;
+        const i = (l.pts.length >> 2) * 2; // the middle piece
+        const [x, z] = [(l.pts[i] + l.pts[i - 2]) / 2 + ox, (l.pts[i + 1] + l.pts[i - 1]) / 2 + oz];
+        if (!inside(x, z, within)) continue;
+        l.fresh = true;
+        if (l.kind > LINE.residential || lanes.some((r) => inside(x, z, r))) continue;
+        l.kind = LINE.tertiary;
+        l.flags |= L_MARKED | L_KERB;
+        l.width = Math.max(l.width, RENEWED_WIDTH);
+      }
+      tile.lines.sort((a, b) => a.kind - b.kind);
     }
     if (s.clear) {
       const trees: Ring = [];

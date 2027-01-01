@@ -66,8 +66,14 @@ export interface TileArea {
   photo?: number;
   /** What grows on it: CROP in greenery.ts. Never in the file */
   crop?: number;
+  /** Newly laid asphalt. Never in the file */
+  fresh?: boolean;
 }
-export interface TileLine { kind: number; pave: number; flags: number; width: number; pts: Ring }
+export interface TileLine {
+  kind: number; pave: number; flags: number; width: number; pts: Ring;
+  /** Newly laid asphalt. Never in the file */
+  fresh?: boolean;
+}
 /** Road, path or railway above the terrain: a bridge (L_BRIDGE, open underneath) or the embankment leading to it */
 export interface TileDeck extends TileLine { y: number[] }
 export interface TileBuilding {

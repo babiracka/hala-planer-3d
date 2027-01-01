@@ -9,7 +9,7 @@ import { gpsLabel, turnDistance, type Guidance } from '../gps/navigation';
 import { drawChameleonMini } from '../chameleon/draw';
 import { drawPin, drawRoute, drawTurn } from '../gps/draw';
 import { getMapPlaces, queryMapBuildings, type MapBuilding, type MapRect } from './mapLayers';
-import { drawArrow, drawCar, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
+import { drawArrow, drawCar, drawLastCar, drawLastCarPin, drawNorth, drawPlace, type MapMarker, type MapPlayer } from './mapMarkers';
 import { drawMapGround, MAP_COLORS, trimMapTiles } from './mapRaster';
 import { shade } from './mapTint';
 
@@ -63,6 +63,8 @@ export interface MinimapFrame {
   gps: Guidance | null;
   player: MapPlayer;
   cars: readonly MapMarker[];
+  lastCar: MapMarker | null;
+  onFoot: boolean;
   players: readonly MapMarker[];
   /** Camera height (m): the zoom */
   height: number;
@@ -203,6 +205,12 @@ export class MinimapRenderer {
       if (Math.abs(s.x - me.x) > 2500 || Math.abs(s.z - me.z) > 2500) continue;
       const at = locate(s.x, s.z);
       if (at.inside) drawPlace(ctx, at.x, at.y, 6.5, 'fuel');
+    }
+    if (frame.lastCar) {
+      const at = locate(frame.lastCar.x, frame.lastCar.z);
+      if (at.inside) drawLastCarPin(ctx, at.x, at.y, 7);
+      // On foot it also shows the way back to the car
+      else if (frame.onFoot && !gps) drawLastCar(ctx, at.x, at.y, 7);
     }
     drawChameleonMini(ctx, locate);
     const [nx, ny] = toEdge(-1, 0);
