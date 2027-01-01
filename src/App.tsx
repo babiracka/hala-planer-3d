@@ -224,6 +224,7 @@ import {
 import { backToOwnMode, gameMode, isNormalMode, isRoomMode, isRoomToMake, makeRoomInMode, takeRoomToMake, type GameMode } from './mode/gameMode';
 import { dropFromGarage, isHomeHall, keepInGarage, LAYOUT_KEY, saveGarage, setHomeHall } from './mode/garage';
 import { buyThings, carBlock } from './mode/shop';
+import { asBought } from './plates/region';
 import { careerStart, withoutFriendsCars } from './mode/start';
 import { isExamCar } from './licence/exam';
 import { isOnSite } from './city/bounds';
@@ -809,11 +810,12 @@ export function App() {
   /** In the normal mode they are bought, and Ctrl+Z does not give the money back. False = they are not ours */
   const addThings = useCallback((things: SceneObject[]): boolean => {
     if (!buyThings(things)) return false;
+    const ours = things.map(asBought);
     if (isNormalMode()) {
       forgetEdits();
-      saveGarage(editObjects((prev) => [...prev, ...things]));
-      keepInGarage(things);
-    } else planEdit((prev) => [...prev, ...things]);
+      saveGarage(editObjects((prev) => [...prev, ...ours]));
+      keepInGarage(ours);
+    } else planEdit((prev) => [...prev, ...ours]);
     return true;
   }, [editObjects, planEdit]);
 

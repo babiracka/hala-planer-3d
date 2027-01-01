@@ -30,6 +30,7 @@ import { ActSlot } from '../components/ui/ActSlot';
 import './dealer.css';
 import { isNormalMode } from '../mode/gameMode';
 import { keepInGarage } from '../mode/garage';
+import { asBought } from '../plates/region';
 import { carBlock, deliveryFee } from '../mode/shop';
 import { BOGDAN_CAR } from '../mode/start';
 
@@ -111,11 +112,12 @@ export const DealerHud: React.FC<Props> = (props) => {
     return () => window.clearInterval(timer);
   }, [active]);
 
-  const put = useCallback((o: Offer, id: string, label: string, past: SceneObject['past'], /** The slot belongs to another car once the offers have changed */ place = slotPlace(o.slot, !currentOffers().includes(o))): SceneObject => {
-    const car: SceneObject = {
+  const put = useCallback((o: Offer, id: string, label: string, past: SceneObject['past'], /** The slot belongs to another car once the offers have changed */ place = slotPlace(o.slot, !currentOffers().includes(o)), bought = false): SceneObject => {
+    const made: SceneObject = {
       id, kind: o.kind, label, x: place.x, z: place.z, y: getGroundY(place.x, place.z), rotationY: place.rotY, color: COLORS[o.color],
       fuel: Math.round(tankLitres(o.kind) * 0.4), past,
     };
+    const car = bought ? asBought(made) : made;
     editObjects((prev) => { const next = [...prev.filter((p) => p.id !== id), car]; noteLayout(next); return next; });
     return car;
   }, [editObjects]);
@@ -188,7 +190,7 @@ export const DealerHud: React.FC<Props> = (props) => {
     const past = { faults: o.faults, history: o.faults, paid: isEconomyOn() ? price : 0 };
     const cars = live.current.objects.filter((c) => CATALOG[c.kind].category === 'car');
     const spot = home ? POZNAN_RETURN_SPOTS.find((s) => cars.every((c) => Math.hypot(c.x - s.x, c.z - s.z) > 5)) ?? POZNAN_RETURN_SPOTS[0] : undefined;
-    keepInGarage([put(o, id, offerName(o), past, spot)]);
+    keepInGarage([put(o, id, offerName(o), past, spot, true)]);
     if (home) showToast('Kupione. Auto czeka przed halą');
     else if (onEnter(id)) showToast('Kupione. Szerokiej drogi');
   };
