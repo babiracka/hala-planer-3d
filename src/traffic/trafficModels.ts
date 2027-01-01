@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { shareOf } from './popularity';
 import { FLEET } from './trafficFleet';
 
 export interface TrafficModel {
   /** Without the mirrors (m) */
   width: number;
   length: number;
-  /** How many of them there are, against the others */
+  /** How many of them there are, against the others (popularity.ts) */
   share: number;
 }
 
@@ -13,7 +14,7 @@ export interface TrafficModel {
  * The cars in public/models/traffic-cars.bin. Every player has to pick the same car from the same number, so this
  * table does not wait for the file.
  */
-export const MODELS: readonly TrafficModel[] = FLEET;
+export const MODELS: readonly TrafficModel[] = FLEET.map(({ id, width, length }) => ({ width, length, share: shareOf(id) }));
 export const COLORS = ['#d9dce0', '#e9e9e6', '#8d949c', '#4b525b', '#363b43', '#7d1f22', '#24406e', '#3f5a4a', '#9b8f7a', '#b5552a'] as const;
 
 /** Lorries and buses longer than this (m) need room */

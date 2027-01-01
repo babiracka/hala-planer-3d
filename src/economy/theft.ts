@@ -3,7 +3,6 @@ import { nearestStation, STATIONS, type Station } from '../fuel/stations';
 import { playerLevel } from '../city/level';
 import { isOnSite } from '../city/bounds';
 import { CATALOG, type ObjectKind, type SceneObject } from '../types';
-import type { PackCarKind } from '../data/packCars';
 import { carConditionPercent } from '../utils/carDamage';
 import { STOCK_POWER_HP } from '../utils/carTuning';
 
@@ -12,12 +11,17 @@ import { STOCK_POWER_HP } from '../utils/carTuning';
  * id: that is saved and shared with the room as it is, and tells the others which car of the traffic is gone.
  */
 
-/** Models of the traffic (their place in trafficFleet.ts) that can be driven. The others are lorries, buses and cars without a model of their own */
-const DRIVABLE: Readonly<Record<number, PackCarKind>> = {
+/** Models of the traffic (their place in trafficFleet.ts) that can be driven. The others are lorries, buses, cars without a
+ *  model of their own, the F11 (it comes with a trailer) and the E92 (700 hp: too much money for such a common car) */
+const DRIVABLE: Readonly<Record<number, ObjectKind>> = {
   0: 'vw_golf_8', 1: 'smart_fortwo', 2: 'toyota_corolla', 3: 'audi_a6_c8', 4: 'audi_s4_avant', 5: 'mercedes_e63', 6: 'tesla_model_y',
   7: 'porsche_panamera', 8: 'porsche_911_targa', 9: 'audi_r8', 10: 'audi_q5', 11: 'toyota_land_cruiser_200', 12: 'fiat_ducato',
   14: 'audi_a4_2019', 15: 'hyundai_elantra', 16: 'fiat_toro', 17: 'toyota_avalon', 18: 'toyota_supra', 19: 'mercedes_s_w223',
   20: 'mercedes_g63', 21: 'tesla_model_s', 22: 'audi_rs6_policja', 23: 'mercedes_sprinter_policja', 29: 'audi_a4_2019', 49: 'dodge_charger_policja',
+  60: 'vw_golf_4_tdi', 61: 'bmw_e46_sedan', 62: 'bmw_m3_e36', 63: 'bmw_m5_e60', 65: 'bmw_m140i', 67: 'peugeot_206_gti', 68: 'peugeot_106_rallye',
+  69: 'renault_clio_williams', 70: 'honda_civic_ek9', 71: 'honda_civic_fn2', 72: 'mazdaspeed3_bl', 73: 'mazda3_bp', 74: 'toyota_rav4',
+  75: 'toyota_corolla_ae82', 76: 'saab_93_aero', 77: 'subaru_forester_mk2', 78: 'subaru_impreza_gg', 79: 'mitsubishi_evo_x', 80: 'mini_cooper_2000',
+  81: 'lexus_is200', 82: 'lada_riva', 83: 'trabant', 84: 'nissan_sentra_b12', 85: 'range_rover_p38', 86: 'mazda_mx5_nb',
 };
 
 const PREFIX = 'stolen-';

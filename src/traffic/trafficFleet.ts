@@ -1,63 +1,90 @@
-/** Written by scripts/assetto/traffic.mjs together with public/models/traffic-cars.bin, in the same order: do not edit */
+/** Written by scripts/assetto/lib/traffic-pack.mjs together with public/models/traffic-cars.bin, in the same order: do not edit */
 export const FLEET = [
-  { width: 1.76, length: 4.20, share: 6 }, // vw_golf_2024
-  { width: 1.57, length: 2.57, share: 3 }, // smart_fortwo
-  { width: 1.77, length: 4.67, share: 6 }, // toyota_corolla
-  { width: 1.80, length: 4.73, share: 4 }, // audi_a6_2021
-  { width: 1.80, length: 4.60, share: 4 }, // audi_s4
-  { width: 1.81, length: 4.69, share: 3 }, // mercedes_e63
-  { width: 1.92, length: 4.69, share: 3 }, // tesla_model_y_2021
-  { width: 1.85, length: 4.74, share: 1.5 }, // porsche_panamera
-  { width: 1.79, length: 4.37, share: 1 }, // porsche_targa
-  { width: 1.94, length: 4.71, share: 0.7 }, // audi_r8
-  { width: 1.91, length: 4.71, share: 4 }, // audi_q5_suv
-  { width: 1.85, length: 4.78, share: 2 }, // toyota_cruiser_j200
-  { width: 1.98, length: 5.38, share: 4 }, // fiat_ducato
-  { width: 2.10, length: 6.22, share: 2 }, // truck_medium
-  { width: 1.82, length: 4.77, share: 4 }, // audi_a4_2019_np
-  { width: 1.85, length: 4.80, share: 3 }, // hyundai_elantra_np
-  { width: 1.94, length: 4.96, share: 1 }, // fiat_toro
-  { width: 1.71, length: 4.68, share: 1 }, // toyota_avalon
-  { width: 2.01, length: 4.70, share: 0.7 }, // toyota_supra
-  { width: 1.75, length: 4.79, share: 1.5 }, // mercedes_w223
-  { width: 1.89, length: 4.63, share: 1 }, // mercedes_g63
-  { width: 1.95, length: 4.99, share: 2 }, // tesla_model_s_2018
-  { width: 1.91, length: 4.89, share: 1 }, // audi_police
-  { width: 1.85, length: 5.47, share: 0.7 }, // mercedes_police
-  { width: 2.32, length: 10.87, share: 2.5 }, // mercedes_citaro
-  { width: 2.60, length: 11.10, share: 1.5 }, // truck_huge
-  { width: 1.86, length: 4.66, share: 3 }, // alfa_159
-  { width: 1.72, length: 4.07, share: 3 }, // alfa_mito
-  { width: 1.80, length: 4.36, share: 3 }, // alfaromeo_giulietta
-  { width: 1.80, length: 4.72, share: 4 }, // audi_a4_eu
-  { width: 1.83, length: 4.39, share: 1.5 }, // bmw_1m
-  { width: 1.64, length: 4.33, share: 2 }, // bmw_e30_w
-  { width: 1.89, length: 4.83, share: 4 }, // volvo_v70
-  { width: 1.97, length: 4.74, share: 2 }, // rtm_volkswagen_touareg_r50
-  { width: 1.91, length: 4.22, share: 4 }, // toyota_rav4
-  { width: 1.79, length: 4.46, share: 3 }, // toyota_prius_eu
-  { width: 1.97, length: 4.85, share: 2 }, // toyota_camry
-  { width: 1.81, length: 4.43, share: 2 }, // nissan_leaf
-  { width: 1.91, length: 4.77, share: 2 }, // range_rover_ss
-  { width: 1.92, length: 4.69, share: 1.5 }, // porsche_macan
-  { width: 1.72, length: 5.63, share: 3 }, // mercedes_sprinter
-  { width: 1.69, length: 4.34, share: 0.7 }, // beetleboi
-  { width: 1.30, length: 3.21, share: 0.5 }, // 1967_Honda_civic
-  { width: 1.94, length: 4.78, share: 0.7 }, // unissan_stagea_dspec
-  { width: 1.87, length: 4.32, share: 1 }, // jeep_wrangler_rubicon
-  { width: 1.96, length: 5.12, share: 0.5 }, // cadillac_escalade
-  { width: 1.86, length: 5.09, share: 0.5 }, // chevy_imp
-  { width: 1.94, length: 5.40, share: 0.4 }, // crown_vic
-  { width: 1.87, length: 5.05, share: 0.7 }, // dodge_challenger_srt
-  { width: 1.79, length: 4.78, share: 0.3 }, // dodge_charger_us_police
-  { width: 1.97, length: 5.11, share: 0.7 }, // dodge_grand_caravan_taxi
-  { width: 1.67, length: 4.46, share: 0.5 }, // taxi_nissan_bluebird_u12
-  { width: 2.00, length: 7.43, share: 1 }, // isuzu_npr
-  { width: 2.01, length: 6.06, share: 0.5 }, // isuzu_flatbed
-  { width: 2.24, length: 7.86, share: 0.5 }, // isuzu_hauler
-  { width: 2.24, length: 7.86, share: 0.4 }, // isuzu_haulerb
-  { width: 2.01, length: 6.54, share: 0.7 }, // isuzu_tanker
-  { width: 1.81, length: 5.67, share: 0.7 }, // ra_trf_truck_05
-  { width: 2.35, length: 11.94, share: 1 }, // truck
-  { width: 2.65, length: 9.60, share: 0.7 }, // hino_rainbow_bus
-];
+  { id: 'vw_golf_2024', width: 1.76, length: 4.20 },
+  { id: 'smart_fortwo', width: 1.57, length: 2.57 },
+  { id: 'toyota_corolla', width: 1.77, length: 4.67 },
+  { id: 'audi_a6_2021', width: 1.80, length: 4.73 },
+  { id: 'audi_s4', width: 1.80, length: 4.60 },
+  { id: 'mercedes_e63', width: 1.81, length: 4.69 },
+  { id: 'tesla_model_y_2021', width: 1.92, length: 4.69 },
+  { id: 'porsche_panamera', width: 1.85, length: 4.74 },
+  { id: 'porsche_targa', width: 1.79, length: 4.37 },
+  { id: 'audi_r8', width: 1.94, length: 4.71 },
+  { id: 'audi_q5_suv', width: 1.91, length: 4.71 },
+  { id: 'toyota_cruiser_j200', width: 1.85, length: 4.78 },
+  { id: 'fiat_ducato', width: 1.98, length: 5.38 },
+  { id: 'truck_medium', width: 2.10, length: 6.22 },
+  { id: 'audi_a4_2019_np', width: 1.82, length: 4.77 },
+  { id: 'hyundai_elantra_np', width: 1.85, length: 4.80 },
+  { id: 'fiat_toro', width: 1.94, length: 4.96 },
+  { id: 'toyota_avalon', width: 1.71, length: 4.68 },
+  { id: 'toyota_supra', width: 2.01, length: 4.70 },
+  { id: 'mercedes_w223', width: 1.75, length: 4.79 },
+  { id: 'mercedes_g63', width: 1.89, length: 4.63 },
+  { id: 'tesla_model_s_2018', width: 1.95, length: 4.99 },
+  { id: 'audi_police', width: 1.91, length: 4.89 },
+  { id: 'mercedes_police', width: 1.85, length: 5.47 },
+  { id: 'mercedes_citaro', width: 2.32, length: 10.87 },
+  { id: 'truck_huge', width: 2.60, length: 11.10 },
+  { id: 'alfa_159', width: 1.86, length: 4.66 },
+  { id: 'alfa_mito', width: 1.72, length: 4.07 },
+  { id: 'alfaromeo_giulietta', width: 1.80, length: 4.36 },
+  { id: 'audi_a4_eu', width: 1.80, length: 4.72 },
+  { id: 'bmw_1m', width: 1.83, length: 4.39 },
+  { id: 'bmw_e30_w', width: 1.64, length: 4.33 },
+  { id: 'volvo_v70', width: 1.89, length: 4.83 },
+  { id: 'rtm_volkswagen_touareg_r50', width: 1.97, length: 4.74 },
+  { id: 'toyota_rav4', width: 1.91, length: 4.22 },
+  { id: 'toyota_prius_eu', width: 1.79, length: 4.46 },
+  { id: 'toyota_camry', width: 1.97, length: 4.85 },
+  { id: 'nissan_leaf', width: 1.81, length: 4.43 },
+  { id: 'range_rover_ss', width: 1.91, length: 4.77 },
+  { id: 'porsche_macan', width: 1.92, length: 4.69 },
+  { id: 'mercedes_sprinter', width: 1.72, length: 5.63 },
+  { id: 'beetleboi', width: 1.69, length: 4.34 },
+  { id: '1967_Honda_civic', width: 1.30, length: 3.21 },
+  { id: 'unissan_stagea_dspec', width: 1.94, length: 4.78 },
+  { id: 'jeep_wrangler_rubicon', width: 1.87, length: 4.32 },
+  { id: 'cadillac_escalade', width: 1.96, length: 5.12 },
+  { id: 'chevy_imp', width: 1.86, length: 5.09 },
+  { id: 'crown_vic', width: 1.94, length: 5.40 },
+  { id: 'dodge_challenger_srt', width: 1.87, length: 5.05 },
+  { id: 'dodge_charger_us_police', width: 1.79, length: 4.78 },
+  { id: 'dodge_grand_caravan_taxi', width: 1.97, length: 5.11 },
+  { id: 'taxi_nissan_bluebird_u12', width: 1.67, length: 4.46 },
+  { id: 'isuzu_npr', width: 2.00, length: 7.43 },
+  { id: 'isuzu_flatbed', width: 2.01, length: 6.06 },
+  { id: 'isuzu_hauler', width: 2.24, length: 7.86 },
+  { id: 'isuzu_haulerb', width: 2.24, length: 7.86 },
+  { id: 'isuzu_tanker', width: 2.01, length: 6.54 },
+  { id: 'ra_trf_truck_05', width: 1.81, length: 5.67 },
+  { id: 'truck', width: 2.35, length: 11.94 },
+  { id: 'hino_rainbow_bus', width: 2.65, length: 9.60 },
+  { id: 'vw_golf_4', width: 1.74, length: 4.14 },
+  { id: 'bmw_e46_sedan', width: 1.74, length: 4.46 },
+  { id: 'bmw_e36', width: 1.72, length: 4.46 },
+  { id: 'bmw_e60', width: 1.85, length: 4.85 },
+  { id: 'bmw_e92', width: 1.81, length: 4.63 },
+  { id: 'bmw_f20', width: 1.82, length: 4.37 },
+  { id: 'bmw_f11', width: 1.86, length: 4.92 },
+  { id: 'peugeot_206', width: 1.69, length: 3.87 },
+  { id: 'peugeot_106', width: 1.61, length: 3.69 },
+  { id: 'renault_clio_1', width: 1.66, length: 3.88 },
+  { id: 'honda_civic_ek', width: 1.73, length: 4.20 },
+  { id: 'honda_civic_fn2', width: 1.85, length: 4.25 },
+  { id: 'mazda3_bl', width: 1.78, length: 4.51 },
+  { id: 'mazda3_bp', width: 1.81, length: 4.45 },
+  { id: 'toyota_rav4_2021', width: 1.86, length: 4.60 },
+  { id: 'toyota_corolla_ae82', width: 1.70, length: 4.02 },
+  { id: 'saab_93', width: 1.72, length: 4.61 },
+  { id: 'subaru_forester', width: 1.75, length: 4.45 },
+  { id: 'subaru_impreza_gg', width: 1.69, length: 4.40 },
+  { id: 'mitsubishi_lancer', width: 1.81, length: 4.50 },
+  { id: 'mini_cooper', width: 1.70, length: 3.63 },
+  { id: 'lexus_is200', width: 1.77, length: 4.52 },
+  { id: 'lada_riva', width: 1.64, length: 4.11 },
+  { id: 'trabant_601', width: 1.54, length: 3.56 },
+  { id: 'nissan_sunny_b12', width: 1.66, length: 4.26 },
+  { id: 'range_rover_p38', width: 1.93, length: 4.71 },
+  { id: 'mazda_mx5_nb', width: 1.71, length: 3.95 },
+] as const;
