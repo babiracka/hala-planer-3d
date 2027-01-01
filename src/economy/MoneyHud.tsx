@@ -28,6 +28,7 @@ import { nearestScrapyard, scrapyardAt, scrapyardGoal } from './scrapyards';
 import { isFence, isStolen, nearestFence, orderedKind, orderedName, stealTarget } from './theft';
 import { claimRace, deposit, earn, useWallet, withdraw, zl } from './wallet';
 import { offerWallet } from './walletPanel';
+import { resumePhoneFrom } from '../phone/phoneStore';
 import { ActSlot } from '../components/ui/ActSlot';
 import './money.css';
 
@@ -191,7 +192,7 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
           <section className="money-panel" aria-label="Portfel">
             <header>
               <strong>Portfel</strong>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Zamknij portfel"><X size={16} /></button>
+              <button type="button" onClick={() => { setOpen(false); resumePhoneFrom('wallet'); }} aria-label="Zamknij portfel"><X size={16} /></button>
             </header>
             <button type="button" className="money-go" onClick={() => lead('atm')}><Navigation size={14} /> Najbliższy bankomat</button>
             <button type="button" className="money-go" onClick={() => lead('fence')}><Navigation size={14} /> Najbliższy skup aut</button>

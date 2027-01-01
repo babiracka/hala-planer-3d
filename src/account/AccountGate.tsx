@@ -11,7 +11,8 @@ const DRIVE_IN_MS = 900;
 type Stage = 'checking' | 'asking' | 'entering' | 'playing';
 
 export const AccountGate: React.FC = () => {
-  const [stage, setStage] = useState<Stage>(!HAS_ACCOUNTS ? 'playing' : isSignedIn() ? 'checking' : 'asking');
+  const freshStart = new URLSearchParams(window.location.search).has('fresh');
+  const [stage, setStage] = useState<Stage>(freshStart || !HAS_ACCOUNTS ? 'playing' : isSignedIn() ? 'checking' : 'asking');
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(false);
 

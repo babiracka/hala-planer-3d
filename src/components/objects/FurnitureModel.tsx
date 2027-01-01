@@ -13,6 +13,11 @@ import {
   getTvScreenTexture,
   getWoodGrainTextures,
 } from '../../utils/textures';
+import {
+  createCustomFlagTexture,
+  customFlagCacheKey,
+  type CustomFlagDesign,
+} from '../../haliniarstwo/flagCreator';
 
 interface FurnitureModelProps {
   kind: ObjectKind;
@@ -21,6 +26,8 @@ interface FurnitureModelProps {
   customWidth?: number;
   customHeight?: number;
   shelfLevels?: number;
+  customFlag?: CustomFlagDesign;
+  bannerId?: BannerId;
 }
 
 interface MergedPartSpec {
@@ -90,7 +97,9 @@ function getFurnitureBundle(
   customWidth?: number,
   customHeight?: number,
   shelfLevels?: number,
-  color?: string
+  color?: string,
+  customFlag?: CustomFlagDesign,
+  explicitBannerId?: BannerId
 ): MergedPartSpec[] {
   const isRack = isRackKind(kind);
   const hasCustomW = isWidthConfigurableKind(kind);
@@ -116,13 +125,17 @@ function getFurnitureBundle(
     kind === 'sofa' ||
     kind === 'armchair' ||
     kind === 'compressor';
-  const cacheKey = isRack
-    ? `${kind}:${effW.toFixed(2)}:${rackH.toFixed(2)}:${rackLevels}`
-    : hasCustomW
-      ? `${kind}:${effW.toFixed(2)}`
-      : colorKeyed
-        ? `${kind}:${accentHex}`
-        : kind;
+  const cacheKey = kind === 'halina_banner' && customFlag
+    ? `${kind}:custom:${customFlagCacheKey(customFlag)}`
+    : kind === 'halina_banner' && explicitBannerId
+      ? `${kind}:banner:${explicitBannerId}`
+      : isRack
+        ? `${kind}:${effW.toFixed(2)}:${rackH.toFixed(2)}:${rackLevels}`
+        : hasCustomW
+          ? `${kind}:${effW.toFixed(2)}`
+          : colorKeyed
+            ? `${kind}:${accentHex}`
+            : kind;
 
   const existing = furnitureBundleCache.get(cacheKey);
   if (existing) return existing;
@@ -995,15 +1008,15 @@ function getFurnitureBundle(
       highlightOnSelect: true,
     });
   } else if (kind === 'halina_banner') {
-    // Vertical JDM automotive flag/banner (Option / Ebisu / Japfest / HKS mapped by accent color)
+    // Vertical JDM automotive flag/banner (custom garage flag OR Option / Ebisu / Japfest / HKS)
     const bannerMap: Record<string, BannerId> = {
       '#ef4444': 'option',
       '#2563eb': 'ebisu',
       '#f59e0b': 'japfest',
       '#a855f7': 'hks',
     };
-    const bannerId: BannerId = bannerMap[accentHex.toLowerCase()] ?? 'option';
-    const bannerTex = createPitboxBannerTexture(bannerId);
+    const bannerId: BannerId = explicitBannerId ?? bannerMap[accentHex.toLowerCase()] ?? 'option';
+    const bannerTex = customFlag ? createCustomFlagTexture(customFlag) : createPitboxBannerTexture(bannerId);
 
     const rod = new MergedGeometryBuilder();
     rod.addCylinder(0.015, 0.015, 0.92, 8, 0, 2.52, 0.015, '#334155', 0, 0, Math.PI / 2);
@@ -1076,10 +1089,12 @@ export const FurnitureModel: React.FC<FurnitureModelProps> = React.memo(({
   customWidth,
   customHeight,
   shelfLevels,
+  customFlag,
+  bannerId,
 }) => {
   const bundle = useMemo(
-    () => getFurnitureBundle(kind, customWidth, customHeight, shelfLevels, color),
-    [kind, customWidth, customHeight, shelfLevels, color]
+    () => getFurnitureBundle(kind, customWidth, customHeight, shelfLevels, color, customFlag, bannerId),
+    [kind, customWidth, customHeight, shelfLevels, color, customFlag, bannerId]
   );
   const shared = useMemo(() => getSharedFurnitureMaterials(), []);
   const ledColor = color || CATALOG.corner_led_lamp.defaultColor;

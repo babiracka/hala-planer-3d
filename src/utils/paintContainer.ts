@@ -5,6 +5,7 @@
  */
 import type { WallBox2D } from './geometry';
 import type { PaintFinish } from './paintFinish';
+import { ALL_PROPERTIES, propertyFrontSpot, type GarageProperty } from '../haliniarstwo/properties';
 
 /** The mouth faces +X (towards the hall), the container runs back towards -X */
 export const PAINT_CONTAINER = {
@@ -58,13 +59,51 @@ export function pickPaintBayExit(
   return [Math.max(BACK_X + margin, x), Math.max(zMin, Math.min(zMax, z))];
 }
 
+/** Paint booth bay placement outside any non-main large hall (`hala_duza`) */
+export interface ExtraPaintBay {
+  propertyId: string;
+  mouthX: number;
+  backX: number;
+  centerZ: number;
+  length: number;
+  innerWidth: number;
+  height: number;
+}
+
+export function extraPaintBayOf(p: GarageProperty): ExtraPaintBay {
+  const length = PAINT_CONTAINER.length;
+  const front = propertyFrontSpot(p, 5.5, -p.width * 0.35);
+  const mouthX = front.x;
+  return {
+    propertyId: p.id,
+    mouthX,
+    backX: mouthX - length,
+    centerZ: front.z,
+    length,
+    innerWidth: PAINT_CONTAINER.innerWidth,
+    height: PAINT_CONTAINER.height,
+  };
+}
+
+export const EXTRA_PAINT_BAYS: readonly ExtraPaintBay[] = ALL_PROPERTIES
+  .filter((p) => p.kind === 'hala_duza' && !p.isMainHall)
+  .map(extraPaintBayOf);
+
 /**
  * Is a car centred at (x, z) parked in the bay? `inside` = already counted as inside,
  * which widens the range so the panel doesn't flicker at the threshold.
  */
 export function isCarInPaintBay(x: number, z: number, inside: boolean): boolean {
   const mouthMargin = inside ? 0.7 : 1.3;
-  return x > BACK_X && x < PAINT_CONTAINER.mouthX - mouthMargin && Math.abs(z - PAINT_CONTAINER.centerZ) < HALF_W;
+  if (x > BACK_X && x < PAINT_CONTAINER.mouthX - mouthMargin && Math.abs(z - PAINT_CONTAINER.centerZ) < HALF_W) {
+    return true;
+  }
+  for (const b of EXTRA_PAINT_BAYS) {
+    if (x > b.backX && x < b.mouthX - mouthMargin && Math.abs(z - b.centerZ) < b.innerWidth / 2) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Keeps the chase camera between the walls while the followed car is in the container */

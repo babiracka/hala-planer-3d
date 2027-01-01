@@ -71,6 +71,11 @@ function add(who: Who, text: string, answers: readonly Answer[] = [], mine = fal
   change([...before, { id: ++ids, who, mine, text, at: Date.now(), answers }]);
 }
 
+/** Push a system/landlord/crew message straight into the phone chat */
+export function pushPhoneMessage(who: Who, text: string): void {
+  add(who, text);
+}
+
 export function answer(id: number, i: number): void {
   const m = messages.find((o) => o.id === id);
   const chosen = m?.answers[i];

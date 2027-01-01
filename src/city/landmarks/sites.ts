@@ -12,6 +12,7 @@ import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
+import { ALL_PROPERTIES, propertyLocalToWorld, type GarageProperty } from '../../haliniarstwo/properties';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES, ZWIERZYNIECKI, zwierzynieckiRect } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
@@ -338,7 +339,30 @@ const BIELANY_SITE: Site = {
   level: { x: -1486, z: 7778, rx: 38, rz: 50, fade: 20, y: 6.5 },
 };
 
-const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE];
+/** Cut out the original sealed OSM dummy blocks where our enterable Wrocław garages & halls stand */
+function propertyRectRing(p: GarageProperty, padX: number, padZ: number): Ring {
+  const hx = p.length / 2 + padX;
+  const hz = p.width / 2 + padZ;
+  const c0 = propertyLocalToWorld(p, -hx, -hz);
+  const c1 = propertyLocalToWorld(p, hx, -hz);
+  const c2 = propertyLocalToWorld(p, hx, hz);
+  const c3 = propertyLocalToWorld(p, -hx, hz);
+  return [c0.x, c0.z, c1.x, c1.z, c2.x, c2.z, c3.x, c3.z];
+}
+
+const RENTABLE_BUILDING_SITES: Site[] = ALL_PROPERTIES
+  .filter((p) => !p.isMainHall && p.kind !== 'parking' && p.district !== 'Smardzów')
+  .map((p): Site => {
+    const footprint = propertyRectRing(p, 1.4, 1.4);
+    const yard = propertyRectRing(p, 5.0, 2.5);
+    return {
+      within: footprint,
+      clear: yard,
+      taken: [footprint],
+    };
+  });
+
+const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE, ...RENTABLE_BUILDING_SITES];
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);

@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, Trophy, UserPlus, Wallet, X,
+  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Smartphone, Trophy, UserPlus, Wallet, Warehouse, X,
 } from 'lucide-react';
+import { GaragesScreen } from '../haliniarstwo/GaragesScreen';
 import type { RoundCar } from '../chameleon/types';
 import { lotGoal } from '../dealer/lot';
 import { useWallet } from '../economy/wallet';
@@ -25,7 +26,7 @@ import { isUiModalOpen } from '../utils/uiModal';
 import { isBusy } from './busy';
 import { answer, ask, isUnread, PEOPLE, ping, readAll, stepMessages, useMessages, useUnread, type Who, type World } from './messages';
 import { buttonOf, CLOCK_GOAL, lead, metresTo, MODES, placeOf, startMode, whyNot, type Mode, type PhoneContext } from './modes';
-import { setPhone, usePhone, type Screen } from './phoneStore';
+import { setPhone, suspendPhoneFor, usePhone, type PhoneSubView, type Screen } from './phoneStore';
 import { suggest } from './suggest';
 import { PHONE_KEY, usePhoneKeys } from './usePhoneKeys';
 import './phone.css';
@@ -50,6 +51,13 @@ interface Props {
   bringCar: () => RoundCar | null;
   onRoom: () => void;
   onSend: (text: string) => ChatSendResult;
+  localNick: string;
+  onPreviewProperty: (propertyId: string) => void;
+  onOpenFlagCreator: () => void;
+  onRentProperty: (propertyId: string, crew?: string[]) => { ok: boolean; message: string };
+  onJoinCrewAd: (adId: string) => { ok: boolean; message: string };
+  onLeaveProperty: () => void;
+  onToast: (msg: string) => void;
 }
 
 const far = (m: number): string => (m >= 1000 ? `${(m / 1000).toFixed(m < 10_000 ? 1 : 0).replace('.', ',')}\u00a0km` : `${Math.max(10, Math.round(m / 10) * 10)}\u00a0m`);
@@ -138,23 +146,26 @@ export const Phone: React.FC<Props> = (props) => {
   );
 };
 
-const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', league: 'Liga tygodnia', contacts: 'Kontakty' };
+const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', garages: 'Garaże i hale', league: 'Liga tygodnia', contacts: 'Kontakty' };
 
 const Handset: React.FC<Props & { world: () => World }> = (props) => {
-  const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom } = props;
+  const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom, onSend, localNick, onPreviewProperty, onOpenFlagCreator, onRentProperty, onJoinCrewAd, onLeaveProperty, onToast } = props;
   const { screen, muted } = usePhone();
   const wallet = useWallet();
   const unread = useUnread();
   const [writing, setWriting] = useState(false);
-  const close = () => setPhone({ open: false });
+  const close = () => setPhone({ open: false, reopenAfter: null });
   const panel = usePhoneKeys(screen, (s) => setPhone({ screen: s }), close);
   /** Into the pocket first: the other screen wants the keys too */
-  const go = (fn: () => void) => { flushSync(close); fn(); };
+  const go = (fn: () => void, remember?: PhoneSubView) => {
+    flushSync(() => (remember ? suspendPhoneFor(remember) : close()));
+    fn();
+  };
 
-  const key = (label: string, Icon: typeof MapIcon, to: Screen | (() => void), off = '') => (
+  const key = (label: string, Icon: typeof MapIcon, to: Screen | (() => void), off = '', remember?: PhoneSubView) => (
     <button
       key={label} type="button" className="phone-key" aria-pressed={typeof to === 'string' ? to === screen : undefined} disabled={!!off} title={off || undefined}
-      onClick={() => (typeof to === 'string' ? setPhone({ screen: to }) : go(to))}
+      onClick={() => (typeof to === 'string' ? setPhone({ screen: to }) : go(to, remember))}
     >
       <Icon size={20} />{label}{to === 'chat' && unread > 0 && <b>{unread}</b>}
     </button>
@@ -177,6 +188,20 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
           <h2>{SCREENS[screen]}</h2>
           {screen === 'chat' ? <Chat {...props} onWriting={setWriting} onRoom={() => go(onRoom)} />
             : screen === 'todo' ? <Todo context={context} go={go} />
+              : screen === 'garages' ? (
+                <GaragesScreen
+                  inRoom={inRoom}
+                  localNick={localNick}
+                  onPreviewProperty={(id) => go(() => onPreviewProperty(id))}
+                  onOpenFlagCreator={() => go(onOpenFlagCreator)}
+                  onRentProperty={onRentProperty}
+                  onJoinCrewAd={onJoinCrewAd}
+                  onLeaveProperty={onLeaveProperty}
+                  onPostCrewAdChat={(text) => { onSend(text); }}
+                  onClosePhone={close}
+                  onToast={onToast}
+                />
+              )
               : screen === 'league' ? <LeagueScreen context={context} go={go} />
                 : <Contacts {...props} context={context} go={go} />}
         </section>
@@ -184,11 +209,12 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
       <nav className="phone-keys" aria-label="Klawisze telefonu">
         {key('Czat', MessageSquare, 'chat')}
         {key('Co robić', Compass, 'todo')}
+        {key('Garaże', Warehouse, 'garages')}
         {key('Liga', Trophy, 'league')}
         {key('Kontakty', Contact, 'contacts')}
-        {key('Mapa', MapIcon, onMap)}
-        {key('Portfel', Wallet, openWallet, wallet.on ? '' : 'Pieniądze są wyłączone')}
-        {key('Aparat', Camera, () => enterPhoto(!inRoom))}
+        {key('Mapa', MapIcon, onMap, '', 'map')}
+        {key('Portfel', Wallet, openWallet, wallet.on ? '' : 'Pieniądze są wyłączone', 'wallet')}
+        {key('Aparat', Camera, () => enterPhoto(!inRoom), '', 'photo')}
       </nav>
     </div>
   );

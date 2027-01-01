@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import * as THREE from 'three';
+import { resumePhoneFrom } from '../phone/phoneStore';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 
@@ -145,6 +146,7 @@ export function exitPhoto(): void {
   photo.outside = false;
   photo.captureRequested = false;
   emit();
+  resumePhoneFrom('photo');
 }
 
 /** The world stands still while a lone player frames a picture */

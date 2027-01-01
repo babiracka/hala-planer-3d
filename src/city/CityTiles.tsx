@@ -282,8 +282,11 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const outside = !isOnSite(x, z);
     const near = exitDistance(x, z);
     const jump = getTeleport();
-    // The kart track (x > 60) lies next to an exit, but one leaves only along the street
-    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
+    // The kart track (x > 60) lies next to an exit, but one leaves only along the street.
+    // In 3D / 2D planning over any Wrocław garage/parking outside Smardzów, also load the real city tiles around it!
+    const wanted = cameraMode === 'walkthrough'
+      ? (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0))
+      : outside;
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }

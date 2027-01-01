@@ -12,7 +12,7 @@ import {
   TransformMode,
 } from './types';
 import { areTrackKartsDue, createHalinaInitialObjects, createInitialLayout, createKartObjects, withTrackKarts } from './data/initialLayout';
-import { YARD } from './utils/geometry';
+import { getGroundY, moveLimits, YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
   attachLiftMotion,
@@ -81,7 +81,38 @@ import { ZoneHud } from './speedzone/ZoneHud';
 import { StuntHud } from './stunts/StuntHud';
 import { GhostHud } from './ghost/GhostHud';
 import { Phone } from './phone/Phone';
-import { usePhoneOpen } from './phone/phoneStore';
+import { resumePhoneFrom, usePhoneOpen } from './phone/phoneStore';
+import { requestTeleport } from './travel/teleport';
+import { isOnSite } from './city/bounds';
+import { clearParkedFor } from './city/parkedCars';
+import { HaliniarstwoHud } from './haliniarstwo/HaliniarstwoHud';
+import { canPlaceInProperty, itemPrice } from './haliniarstwo/prices';
+import { bannerDisplayName, MOTORSPORT_FLAGS } from './haliniarstwo/banners';
+import { propertyById, propertyFrontSpot } from './haliniarstwo/properties';
+import type { BannerId } from './utils/bannerTextures';
+import type { CustomFlagDesign } from './haliniarstwo/flagCreator';
+import { setGpsGoal } from './gps/navigation';
+import {
+  addItemToBackpack,
+  canEnterCarByKeys,
+  checkWeeklyRent,
+  clearJustRentedProperty,
+  getGarageDisplayName,
+  getHaliniarstwo,
+  getHomeProperty,
+  isOwnedPackableObject,
+  joinCrewAd,
+  leaveProperty,
+  markStarterChosen,
+  registerOwnedCar,
+  removeItemFromBackpack,
+  rentProperty,
+  saveGarageFlag,
+  setPreviewProperty,
+  stealFlagToBackpack,
+  useHaliniarstwo,
+  type BackpackItem,
+} from './haliniarstwo/store';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { AssemblyHud } from './assembly/AssemblyHud';
@@ -107,7 +138,7 @@ import { getRent, isHandedOver, isRoundOn, loadSoloRound, rentTravelBlock, setRe
 import { monthOf } from './rent/rules';
 import { closeOrder, quote } from './economy/orders';
 import { isAbandoned, isFence, isStolen, stealTarget, stolenId, stolenSince } from './economy/theft';
-import { earn, isEconomyOn, zl } from './economy/wallet';
+import { earn, isEconomyOn, pay, zl } from './economy/wallet';
 import { COLORS } from './traffic/trafficModels';
 import { takeTrafficCar } from './traffic/trafficSim';
 import { tankLitres } from './fuel/tanks';
@@ -149,10 +180,10 @@ import { CityHud } from './city/CityHud';
 import { ActStack } from './components/ui/ActSlot';
 import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
-import { loadPlace, withSavedCars } from './travel/resume';
+import { hasPlaceSource, loadPlace, setLook, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
 import { IntroHud, askIntro } from './intro/IntroHud';
-import { useIntroOn } from './intro/introStore';
+import { useIntro, useIntroOn } from './intro/introStore';
 import { SightsHud } from './sights/SightsHud';
 import { useVisiting } from './sights/visit';
 import { LoadingFade } from './components/SceneWarmup';
@@ -289,7 +320,7 @@ export function App() {
   const hallObjects = useMemo(() => withoutRent(objects), [objects]);
   useEffect(() => setRentObjects(objects), [objects]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place || !getHaliniarstwo().starterChosen ? 'walkthrough' : '3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showOpenDoors, setShowOpenDoors] = useState<boolean>(false);
@@ -301,6 +332,7 @@ export function App() {
   const [raceStore] = useState(createRaceStore);
   const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
+  const [requestedSidebarTab, setRequestedSidebarTab] = useState<{ tab: 'garage'; seq: number } | null>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
 
   const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
@@ -308,7 +340,10 @@ export function App() {
   const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
   const handleToggleGate = useCallback(() => {
     const { mode, x, z } = localPlayerPose;
-    if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH) {
+    const home = getHomeProperty();
+    const nearMain = Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) <= GATE_REACH;
+    const nearHome = Math.hypot(x - home.x, z - home.z) <= GATE_REACH + Math.max(home.length, home.width);
+    if (mode !== 'plan' && !nearMain && !nearHome) {
       return setStatusMessage('Za daleko od hali, żeby ruszyć bramę');
     }
     setGateOpen((v) => !v);
@@ -322,6 +357,9 @@ export function App() {
   const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
   const handleCameraModeChange = useCallback((mode: CameraMode) => {
     if (mode !== 'walkthrough' && isPlannerShut()) return;
+    if (mode === 'walkthrough' && getHaliniarstwo().previewPropertyId) {
+      setPreviewProperty(null);
+    }
     setCameraMode(mode);
     if (mode === 'walkthrough') {
       setSelectedId(null);
@@ -611,27 +649,296 @@ export function App() {
     if (resolveTrailer(next)?.load === carId) showToast('Auto zabezpieczone na lawecie');
   }, [editObjects, showToast]);
 
+  const hali = useHaliniarstwo();
+
+  /** Remove local player's owned furniture/flags/lifts from the scene so they return to Backpack */
+  const packOwnedItems = useCallback((): SceneObject[] => {
+    const owned = objectsRef.current.filter(isOwnedPackableObject);
+    if (owned.length > 0) {
+      const ids = new Set(owned.map((o) => o.id));
+      setObjects((prev) => prev.filter((o) => !ids.has(o.id)));
+    }
+    return owned;
+  }, []);
+
+  // Weekly rent check (Sunday 20:00 real-time calendar week)
+  useEffect(() => {
+    checkWeeklyRent(packOwnedItems);
+    const timer = window.setInterval(() => checkWeeklyRent(packOwnedItems), 30_000);
+    return () => window.clearInterval(timer);
+  }, [packOwnedItems]);
+
+  /** Place/move the real drivable shared Bogdan + car trailer (`bmw_f11_laweta`) outside the rented hall */
+  const syncHallBogdan = useCallback((propertyId: string) => {
+    const prop = propertyById(propertyId);
+    if (!prop || !prop.hasChillAndBogdan) return;
+    const spot = prop.isMainHall
+      ? { x: -9.8, z: 16.5, rotY: 0 }
+      : propertyFrontSpot(prop, 7.2, prop.width * 0.28);
+    const gy = isOnSite(spot.x, spot.z) ? undefined : getGroundY(spot.x, spot.z);
+    setObjects((prev) => {
+      const idx = prev.findIndex((o) => o.kind === 'bmw_f11_laweta');
+      if (idx >= 0) {
+        return prev.map((o, i) =>
+          i === idx
+            ? {
+                ...o,
+                label: 'Bogdan – Laweta',
+                x: spot.x,
+                z: spot.z,
+                y: gy,
+                rotationY: spot.rotY,
+                ownerId: undefined, // shared property of everyone renting this hall
+                keyAccess: 'crew',
+                propertyId: prop.id,
+                trailer: undefined, // trailer re-hitches cleanly behind Bogdan at the new hall
+              }
+            : o,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `hall-bogdan-${prop.id}`,
+          kind: 'bmw_f11_laweta',
+          label: 'Bogdan – Laweta',
+          x: spot.x,
+          z: spot.z,
+          y: gy,
+          rotationY: spot.rotY,
+          color: '#111318',
+          keyAccess: 'crew',
+          propertyId: prop.id,
+        },
+      ];
+    });
+  }, []);
+
+  // Keep Bogdan's real tow truck parked outside our rented hall when the game loads with a non-main hall
+  useEffect(() => {
+    const home = propertyById(hali.homePropertyId);
+    if (home && home.hasChillAndBogdan && !home.isMainHall) {
+      syncHallBogdan(home.id);
+    }
+  }, [hali.homePropertyId, syncHallBogdan]);
+
+  const handleRentProperty = useCallback(
+    (propertyId: string, crew?: string[]) => {
+      const res = rentProperty(propertyId, crew, packOwnedItems);
+      if (res.ok) syncHallBogdan(propertyId);
+      return res;
+    },
+    [packOwnedItems, syncHallBogdan],
+  );
+  const handleJoinCrewAd = useCallback(
+    (adId: string) => {
+      const res = joinCrewAd(adId, packOwnedItems);
+      if (res.ok) syncHallBogdan(getHaliniarstwo().homePropertyId);
+      return res;
+    },
+    [packOwnedItems, syncHallBogdan],
+  );
+  const handleLeaveProperty = useCallback(
+    () => leaveProperty(packOwnedItems),
+    [packOwnedItems],
+  );
+
+  const handlePreviewProperty = useCallback((propertyId: string) => {
+    setPreviewProperty(propertyId);
+    setCameraMode('3d');
+    setSelectedId(null);
+  }, []);
+
+  const handleOpenFlagCreator = useCallback(() => {
+    setPreviewProperty(null);
+    setCameraMode('3d');
+    setSidebarCollapsed(false);
+    setRequestedSidebarTab((prev) => ({ tab: 'garage', seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  const handleExitPreview = useCallback(() => {
+    setPreviewProperty(null);
+    setCameraMode('walkthrough');
+  }, []);
+
+  const handleStealSceneFlag = useCallback(
+    (flagObj: SceneObject) => {
+      const res = stealFlagToBackpack(flagObj.label, {
+        color: flagObj.color,
+        bannerId: flagObj.bannerId,
+      });
+      if (res.ok) {
+        setObjects((prev) => prev.filter((o) => o.id !== flagObj.id));
+      }
+      showToast(res.message);
+    },
+    [showToast],
+  );
+
+  const handleBuyMotorsportFlag = useCallback(
+    (bannerId: BannerId) => {
+      const price = itemPrice('halina_banner');
+      const name = bannerDisplayName(bannerId);
+      if (isEconomyOn() && price > 0 && !pay(price, `Zakup: ${name}`)) {
+        showToast(`Za mało pieniędzy! Potrzebujesz ${zl(price)}.`);
+        return;
+      }
+      const info = MOTORSPORT_FLAGS.find((f) => f.id === bannerId);
+      addItemToBackpack({
+        kind: 'halina_banner',
+        label: name,
+        color: info?.accent ?? '#ef4444',
+        bannerId,
+      });
+      showToast(`Kupiono: ${name} (${zl(price)}) — trafiła do Plecaka!`);
+    },
+    [showToast],
+  );
+
   const handleAddObject = useCallback(
     (kind: ObjectKind) => {
       const spec = CATALOG[kind];
+      const price = itemPrice(kind);
+      if (isEconomyOn() && price > 0 && !pay(price, `Zakup: ${spec.shortName}`)) {
+        showToast(`Za mało pieniędzy! Potrzebujesz ${zl(price)}.`);
+        return;
+      }
+      const currentHali = getHaliniarstwo();
+      const home = getHomeProperty();
+      // Furniture, flags, and lifts go into the Backpack ("Plecak") to be placed in your hall/blaszak
+      if (spec.category !== 'car') {
+        addItemToBackpack({
+          kind,
+          label: spec.shortName,
+          color: spec.defaultColor,
+        });
+        showToast(`Kupiono: ${spec.shortName} (${zl(price)}) — trafiło do Plecaka!`);
+        return;
+      }
       const count = objectsRef.current.filter((o) => o.kind === kind).length + 1;
-      // Spawn at the center of the user's current screen (clamped safely within site bounds)
       const center = getScreenCenterGround();
-      const spawnX = Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20;
-      const spawnZ = Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20;
+      const homePad = Math.max(home.length, home.width) * 0.55 + 6;
+      const centerNearHome = Math.hypot(center.x - home.x, center.z - home.z) <= homePad;
+      const spawnX = home.isMainHall
+        ? Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20
+        : Math.round((centerNearHome ? center.x : home.x) * 20) / 20;
+      const spawnZ = home.isMainHall
+        ? Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20
+        : Math.round((centerNearHome ? center.z : home.z) * 20) / 20;
       const newObj: SceneObject = {
         id: `${kind}-${Date.now()}`,
         kind,
         label: `${spec.shortName} #${count}`,
         x: spawnX,
         z: spawnZ,
-        rotationY: Math.PI / 2,
+        rotationY: home.isMainHall ? Math.PI / 2 : home.rotationY,
         color: spec.defaultColor,
+        ownerId: currentHali.playerId,
+        keyAccess: 'crew',
+        propertyId: home.id,
+      };
+      registerOwnedCar(newObj.id, 'crew');
+      setObjects((prev) => [...prev, newObj]);
+      setSelectedId(newObj.id);
+      setTransformMode('translate');
+      showToast(`Kupiono auto: ${newObj.label} (${zl(price)})`);
+    },
+    [showToast]
+  );
+
+  const handleSaveGarageFlag = useCallback(
+    (propertyId: string, design: CustomFlagDesign) => {
+      const saved = saveGarageFlag(propertyId, design);
+      const label = `Flaga garażu: ${saved.text.trim() || 'HALA'}`;
+      // For the main Smardzów hall, also hang/update 1 copy directly on the hall wall!
+      // (All other halls & blaszaki automatically render the wall flag in WorldProperties.tsx)
+      if (propertyId === 'hala-smardzow-main') {
+        const wallFlagId = `garage-wall-flag-${propertyId}`;
+        const currentHali = getHaliniarstwo();
+        setObjects((prev) => {
+          const exists = prev.some((o) => o.id === wallFlagId);
+          if (exists) {
+            return prev.map((o) =>
+              o.id === wallFlagId ? { ...o, label, color: saved.bgColor, customFlag: saved } : o,
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: wallFlagId,
+              kind: 'halina_banner',
+              label,
+              x: 7.05,
+              z: 2.8,
+              rotationY: Math.PI / 2,
+              color: saved.bgColor,
+              ownerId: currentHali.playerId,
+              propertyId,
+              customFlag: saved,
+            },
+          ];
+        });
+      }
+      showToast('Zapisano flagę garażu! 1 szt. trafiła do Plecaka, 1 wisi na ścianie, dodatkowe dostępne w „Kup”.');
+    },
+    [showToast],
+  );
+
+  const handleBuyCustomGarageFlag = useCallback(
+    (design: CustomFlagDesign) => {
+      const price = itemPrice('halina_banner');
+      if (isEconomyOn() && price > 0 && !pay(price, `Zakup: Flaga ${design.text || 'garażu'}`)) {
+        showToast(`Za mało pieniędzy! Potrzebujesz ${zl(price)}.`);
+        return;
+      }
+      addItemToBackpack({
+        kind: 'halina_banner',
+        label: `Flaga garażu: ${design.text.trim() || 'HALA'}`,
+        color: design.bgColor,
+        customFlag: design,
+      });
+      showToast(`Kupiono flagę garażu (${zl(price)}) — trafiła do Plecaka!`);
+    },
+    [showToast],
+  );
+
+  const handlePlaceBackpackItem = useCallback(
+    (item: BackpackItem) => {
+      const currentHali = getHaliniarstwo();
+      const home = getHomeProperty();
+      const check = canPlaceInProperty(item.kind, home.kind);
+      if (!check.ok) {
+        showToast(check.reason ?? 'Nie możesz tu tego postawić');
+        return;
+      }
+      const removed = removeItemFromBackpack(item.id);
+      if (!removed) return;
+      const center = getScreenCenterGround();
+      const homePad = Math.max(home.length, home.width) * 0.48;
+      const centerNearHome = Math.hypot(center.x - home.x, center.z - home.z) <= homePad;
+      const spawnX = home.isMainHall
+        ? Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20
+        : Math.round((centerNearHome ? center.x : home.x) * 20) / 20;
+      const spawnZ = home.isMainHall
+        ? Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20
+        : Math.round((centerNearHome ? center.z : home.z) * 20) / 20;
+      const newObj: SceneObject = {
+        id: `${item.kind}-${Date.now()}`,
+        kind: item.kind,
+        label: item.label,
+        x: spawnX,
+        z: spawnZ,
+        rotationY: home.isMainHall ? Math.PI / 2 : home.rotationY,
+        color: item.color ?? CATALOG[item.kind].defaultColor,
+        ownerId: currentHali.playerId,
+        propertyId: home.id,
+        ...(item.customFlag ? { customFlag: item.customFlag } : {}),
+        ...(item.bannerId ? { bannerId: item.bannerId } : {}),
       };
       setObjects((prev) => [...prev, newObj]);
       setSelectedId(newObj.id);
       setTransformMode('translate');
-      showToast(`Dodano: ${newObj.label}`);
+      showToast(`Postawiono z Plecaka: ${newObj.label}`);
     },
     [showToast]
   );
@@ -640,12 +947,13 @@ export function App() {
     (id: string) => {
       const src = objectsRef.current.find((o) => o.id === id);
       if (!src) return;
+      const lim = moveLimits(src);
       const dup: SceneObject = {
         ...src,
         id: `${src.kind}-${Date.now()}`,
         label: `${src.label} (kopia)`,
-        x: Math.min(HALL.LENGTH - 1, src.x + 1.2),
-        z: Math.min(HALL.WIDTH - 1, src.z + 0.5),
+        x: Math.min(lim.X_MAX - 1, src.x + 1.2),
+        z: Math.min(lim.Z_MAX - 1, src.z + 0.5),
       };
       delete dup.trailer; // there is only one
       delete dup.liftHeight; // a new lift starts at the floor
@@ -945,7 +1253,34 @@ export function App() {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
         return false;
       }
-      if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+      const targetCarObj = objectsRef.current.find((o) => o.id === carId);
+      const keyCheck = canEnterCarByKeys(targetCarObj);
+      if (!keyCheck.ok) {
+        showToast(keyCheck.reason ?? 'Auto zamknięte');
+        return false;
+      }
+      if (!getHaliniarstwo().starterChosen && carId.startsWith('starter-')) {
+        const currentHali = getHaliniarstwo();
+        const home = getHomeProperty();
+        markStarterChosen(carId);
+        setObjects((prev) =>
+          prev
+            .filter((o) => !o.id.startsWith('starter-') || o.id === carId)
+            .map((o) =>
+              o.id === carId
+                ? {
+                    ...o,
+                    label: CATALOG[o.kind].shortName,
+                    ownerId: currentHali.playerId,
+                    keyAccess: 'crew',
+                    propertyId: home.id,
+                  }
+                : o,
+            ),
+        );
+        showToast(`Wybrano pierwsze auto! Twoje miejsce: ${home.name}`);
+      }
+      if (isWreck(targetCarObj)) {
         showToast('To jeszcze wrak: najpierw odbudowa w hali');
         return false;
       }
@@ -1222,7 +1557,7 @@ export function App() {
   }, [getLiveCarPose]);
 
   const { dark: resuming, saveNow } = useResume({
-    place: initial.place,
+    place: hali.starterChosen ? initial.place : null,
     cameraMode,
     view: drivingCameraView,
     seatedCarId,
@@ -1911,6 +2246,7 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
+  const introPhase = useIntro().phase;
   const opening = useIntroOn();
   /** A film is on: only the picture and its own words */
   const introOn = useVisiting() || opening;
@@ -1918,6 +2254,79 @@ export function App() {
   useEffect(() => {
     if (isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
   }, [initial, initialRoomFromUrl]);
+
+  // First-launch starter car showcase at the randomly assigned Wrocław mall parking lot
+  // Runs right after the intro finishes or is skipped (introPhase === 'off' && !isIntroOwed())
+  const starterTeleportedRef = useRef(false);
+  useEffect(() => {
+    if (hali.starterChosen || starterTeleportedRef.current || introOn || introPhase !== 'off' || isIntroOwed()) return;
+    const spot = getHomeProperty();
+    setCameraMode('walkthrough');
+
+    // Wait until WalkthroughController is mounted before firing the teleport (StrictMode-safe!)
+    const tryJump = () => {
+      if (starterTeleportedRef.current || !hasPlaceSource()) return false;
+      starterTeleportedRef.current = true;
+      // Use the verified painted parking-bay center & aisle heading from the city tile data
+      const yaw = spot.rotationY;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const sideX = Math.cos(yaw);
+      const sideZ = -Math.sin(yaw);
+      const bayStep = 2.6; // matches BAY = 2.6 in src/city/parking.ts
+      const standX = spot.x + fwdX * 5.6;
+      const standZ = spot.z + fwdZ * 5.6;
+
+      requestTeleport(
+        {
+          x: standX,
+          z: standZ,
+          yard: true,
+          cell: true,
+          onArrive: () => {
+            const makeStarter = (id: string, kind: ObjectKind, label: string, offset: number): SceneObject => {
+              const x = spot.x + sideX * offset;
+              const z = spot.z + sideZ * offset;
+              return {
+                id,
+                kind,
+                label,
+                x,
+                z,
+                y: getGroundY(x, z),
+                rotationY: yaw,
+                color: CATALOG[kind].defaultColor,
+                propertyId: spot.id,
+              };
+            };
+
+            const starters: SceneObject[] = [
+              makeStarter('starter-mx5-nb', 'mazda_mx5_nb', 'Mazda MX-5 NB (Start)', -bayStep),
+              makeStarter('starter-e46-compact', 'bmw_e46_compact', 'BMW E46 Compact (Start)', 0),
+              makeStarter('starter-smart-09t', 'smart_fortwo', 'Smart Fortwo 0.9T (Start)', bayStep),
+            ];
+
+            setObjects((prev) => {
+              const next = [...prev.filter((o) => !o.id.startsWith('starter-')), ...starters];
+              clearParkedFor(next);
+              window.setTimeout(() => clearParkedFor(objectsRef.current), 600);
+              return next;
+            });
+            // Camera forward vector is (-sin(yaw), -cos(yaw)), which points from stand back toward the 3 bays
+            setLook({ carId: null, yaw, pitch: -0.06, awayCarId: null });
+          },
+        },
+        null,
+      );
+      return true;
+    };
+    if (!tryJump()) {
+      const wait = window.setInterval(() => {
+        if (tryJump()) window.clearInterval(wait);
+      }, 120);
+      return () => window.clearInterval(wait);
+    }
+  }, [hali.starterChosen, introOn, introPhase]);
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
@@ -1948,7 +2357,14 @@ export function App() {
   useEffect(() => (tandemId ? connectTandem(tandemId, (action) => mpManagerRef.current?.sendTandemAction(action)) : undefined), [tandemId]);
   const blind = useBlindDriver(raceStore, racerId);
   useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
-  const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
+  const showMap = useCallback(
+    (open: boolean) => {
+      if (open && blind) return sayNoMap();
+      setMapOpen(open);
+      if (!open) resumePhoneFrom('map');
+    },
+    [blind],
+  );
   const openMap = useCallback(() => showMap(true), [showMap]);
   const openRaceMap = () => {
     if (blind) return sayNoMap();
@@ -2438,7 +2854,70 @@ export function App() {
           bringCar={bringRoundCar}
           onRoom={() => setMpOpen(true)}
           onSend={sendChat}
+          localNick={mpNickname || 'Ty'}
+          onPreviewProperty={handlePreviewProperty}
+          onOpenFlagCreator={handleOpenFlagCreator}
+          onRentProperty={handleRentProperty}
+          onJoinCrewAd={handleJoinCrewAd}
+          onLeaveProperty={handleLeaveProperty}
+          onToast={showToast}
         />
+
+        <HaliniarstwoHud
+          active={cameraMode === 'walkthrough' && !photoActive && !workshopOpen && !mapOpen}
+          objects={hallObjects}
+          onFoot={!seatedCarId && !sittingSofaId}
+          onRentProperty={handleRentProperty}
+          onStealSceneFlag={handleStealSceneFlag}
+          onToast={showToast}
+        />
+
+        {cameraMode !== 'walkthrough' && hali.previewPropertyId && (() => {
+          const previewProp = propertyById(hali.previewPropertyId);
+          if (!previewProp) return null;
+          const isMine = hali.homePropertyId === previewProp.id;
+          const displayLabel = getGarageDisplayName(previewProp);
+          return (
+            <div className="property-preview-banner" role="status">
+              <div>
+                <strong>Podgląd {cameraMode === '2d' ? '2D' : '3D'}: {displayLabel}</strong>
+                <small>
+                  {previewProp.district} · {previewProp.areaM2} m² ·{' '}
+                  {previewProp.weeklyRent > 0 ? `${zl(previewProp.weeklyRent)}/tydz.` : 'Darmowy parking'}
+                </small>
+              </div>
+              {previewProp.weeklyRent > 0 && !isMine && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const res = handleRentProperty(previewProp.id, [mpNickname || 'Ty']);
+                    showToast(res.message);
+                  }}
+                >
+                  Wynajmij
+                </button>
+              )}
+              {isMine && previewProp.weeklyRent > 0 && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setGpsGoal({ x: previewProp.x, z: previewProp.z, name: displayLabel });
+                    clearJustRentedProperty();
+                    handleExitPreview();
+                    showToast(`Trasa GPS: ${displayLabel}`);
+                  }}
+                >
+                  Jedź do – {displayLabel}
+                </button>
+              )}
+              <button type="button" onClick={handleExitPreview}>
+                Wróć do gry
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map, nor with the phone out */}
         {isMobileDriving && drivingCar && !mapOpen && !photoActive && !phoneOpen && (
@@ -2496,6 +2975,12 @@ export function App() {
             onSelect={handleSelectObject}
             onUpdateObject={handleUpdateObject}
             onAddObject={handleAddObject}
+            onBuyCustomGarageFlag={handleBuyCustomGarageFlag}
+            onBuyMotorsportFlag={handleBuyMotorsportFlag}
+            onSaveGarageFlag={handleSaveGarageFlag}
+            onPlaceBackpackItem={handlePlaceBackpackItem}
+            onToast={showToast}
+            requestedTab={requestedSidebarTab}
             onDuplicateObject={handleDuplicateObject}
             onDeleteObject={handleDeleteObject}
             liftCars={liftCars}

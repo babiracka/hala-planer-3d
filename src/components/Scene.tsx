@@ -188,6 +188,9 @@ import { TorKrzywa } from './TorKrzywa';
 import { GokartTrack } from './GokartTrack';
 import { KartTracks } from './KartTracks';
 import { CityTiles } from '../city/CityTiles';
+import { propertyById, propertyFrontSpot } from '../haliniarstwo/properties';
+import { getHomeProperty, useHaliniarstwo } from '../haliniarstwo/store';
+import { WorldProperties } from '../haliniarstwo/WorldProperties';
 import { Landmarks } from '../city/landmarks/Landmarks';
 import { Foliage } from '../city/Foliage';
 import { StreetFurniture } from '../city/StreetFurniture';
@@ -210,7 +213,7 @@ import { showCityNotice } from '../city/cityNotice';
 import { forgetRoadTrail, stepRoadRescue } from '../city/roadRescue';
 import { requestTripTo } from '../travel/regionTrip';
 import { hasPlaceSource, offerPlace, pausedWalk, takeLook } from '../travel/resume';
-import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, teleportBlock, type Jump } from '../travel/teleport';
+import { ARRIVAL_RADIUS, clearTeleport, findStreetSpot, getTeleport, isTeleportLate, requestTeleport, teleportBlock, type Jump } from '../travel/teleport';
 import { StopPosts } from '../travel/StopPosts';
 import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
@@ -837,6 +840,9 @@ const RemoteCarsAnimator: React.FC<{
 const WALK_FOV = 68;
 /** Wider lens in the car, so the dash, the road and the door mirrors fit in one view */
 const COCKPIT_FOV = 76;
+
+/** Remember the player's last walkthrough pose when entering 2D/3D planner so returning to Gra never dumps them in Smardzów Main Hall */
+let lastWalkPose: { x: number; y: number; z: number; yaw: number; pitch: number; homeId: string } | null = null;
 /** As far as a head in a seat turns: enough to see out of the rear window (rad) */
 const HEAD_YAW_MAX = 2.7;
 const HEAD_PITCH_MAX = 0.75;
@@ -1511,9 +1517,35 @@ const WalkthroughController: React.FC<{
     persp.fov = WALK_FOV;
     persp.near = 0.05;
     persp.updateProjectionMatrix();
-    camera.position.set(1.5, 1.7, 7.25);
-    yaw.current = -Math.PI / 2;
-    pitch.current = -0.04;
+
+    const home = getHomeProperty();
+    if (lastWalkPose && lastWalkPose.homeId === home.id) {
+      // Returning from Plan 2D / Plan 3D / preview: restore exact previous walkthrough position
+      const p = lastWalkPose;
+      if (!isOnSite(p.x, p.z) && !isCityReady(p.x, p.z, ARRIVAL_RADIUS)) {
+        requestTeleport({ x: p.x, z: p.z, yard: true, cell: true }, null);
+      }
+      camera.position.set(p.x, p.y, p.z);
+      yaw.current = p.yaw;
+      pitch.current = p.pitch;
+    } else if (!home.isMainHall) {
+      // Player rents another hall/blaszak or owns a mall parking spot (NOT Smardzów Main Hall!)
+      const front = home.kind === 'parking'
+        ? { x: home.x + Math.sin(home.rotationY) * 5.6, z: home.z + Math.cos(home.rotationY) * 5.6, rotY: home.rotationY }
+        : propertyFrontSpot(home, 5.5, 0);
+      const gy = getGroundY(front.x, front.z);
+      if (!isOnSite(front.x, front.z) && !isCityReady(front.x, front.z, ARRIVAL_RADIUS)) {
+        requestTeleport({ x: front.x, z: front.z, yard: true, cell: true }, null);
+      }
+      camera.position.set(front.x, (Number.isFinite(gy) ? gy : 0) + 1.7, front.z);
+      // Look toward the garage entrance / parking bay
+      yaw.current = home.kind === 'parking' ? home.rotationY : Math.atan2(front.x - home.x, front.z - home.z);
+      pitch.current = -0.04;
+    } else {
+      camera.position.set(1.5, 1.7, 7.25);
+      yaw.current = -Math.PI / 2;
+      pitch.current = -0.04;
+    }
     euler.current.set(pitch.current, yaw.current, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler.current);
 
@@ -1691,6 +1723,17 @@ const WalkthroughController: React.FC<{
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      // Save our walkthrough position so switching Gra -> Plan 2D/3D -> Gra brings us right back here
+      if (!isLocalKnockedDown() && Number.isFinite(camera.position.x) && Number.isFinite(camera.position.z)) {
+        lastWalkPose = {
+          x: camera.position.x,
+          y: camera.position.y,
+          z: camera.position.z,
+          yaw: yaw.current,
+          pitch: pitch.current,
+          homeId: getHomeProperty().id,
+        };
+      }
       // Commit car position if user switched out of walkthrough while still driving
       const activeId = driveState.current.carId;
       if (activeId) {
@@ -2641,41 +2684,70 @@ const CameraRig: React.FC<{
 }) => {
   const { camera } = useThree();
   const orbitRef = useRef<any>(null);
+  const hali = useHaliniarstwo();
+  const planGroundYRef = useRef<number>(0);
 
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
+    const focusProp = propertyById(hali.previewPropertyId) ?? getHomeProperty();
+    const useMainHall = !focusProp || focusProp.isMainHall;
+    const fx = useMainHall ? HALL.LENGTH / 2 : focusProp.x;
+    const fz = useMainHall ? HALL.WIDTH / 2 : focusProp.z;
+    const fy = useMainHall ? 0 : (Number.isFinite(getGroundY(fx, fz)) ? getGroundY(fx, fz) : 0);
+    planGroundYRef.current = fy;
+
     if (cameraMode === '3d') {
       persp.fov = 45;
       persp.near = 0.1;
       persp.updateProjectionMatrix();
-      camera.position.set(32.0, 19.5, 25.0);
+      if (useMainHall) {
+        camera.position.set(32.0, 19.5, 25.0);
+      } else {
+        camera.position.set(fx + 22.0, fy + 16.0, fz + 18.0);
+      }
       camera.up.set(0, 1, 0);
+      const tx = useMainHall ? 11.0 : fx;
+      const tz = useMainHall ? 7.25 : fz;
       if (orbitRef.current) {
-        orbitRef.current.target.set(11.0, 0.5, 7.25);
+        orbitRef.current.target.set(tx, fy + 0.5, tz);
         orbitRef.current.update();
       } else {
-        camera.lookAt(11.0, 0.5, 7.25);
+        camera.lookAt(tx, fy + 0.5, tz);
       }
     } else if (cameraMode === '2d') {
       persp.fov = 16;
       persp.near = 5.0;
       persp.updateProjectionMatrix();
       // +X camera offset keeps -X (North / entry gate) pointing UP and +X (South / back wall) pointing DOWN
-      camera.position.set(HALL.LENGTH / 2 + 0.08, 105, HALL.WIDTH / 2);
+      camera.position.set(fx + 0.08, fy + 105, fz);
       camera.up.set(0, 1, 0);
       if (orbitRef.current) {
-        orbitRef.current.target.set(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
+        orbitRef.current.target.set(fx, fy, fz);
         orbitRef.current.update();
       } else {
-        camera.lookAt(HALL.LENGTH / 2, 0, HALL.WIDTH / 2);
+        camera.lookAt(fx, fy, fz);
       }
     }
-  }, [cameraMode, camera]);
+  }, [cameraMode, camera, hali.previewPropertyId, hali.homePropertyId]);
 
-  // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes
+  // Keep screen-center ground target synced for "Add object at center of screen" in 3D & 2D modes,
+  // and adjust camera/target height once distant Wrocław terrain tiles finish loading
   useFrame(() => {
     if (cameraMode !== 'walkthrough' && orbitRef.current) {
-      setScreenCenterGround(orbitRef.current.target.x, orbitRef.current.target.z);
+      const tx = orbitRef.current.target.x;
+      const tz = orbitRef.current.target.z;
+      setScreenCenterGround(tx, tz);
+      const focusProp = propertyById(hali.previewPropertyId) ?? getHomeProperty();
+      if (focusProp && !focusProp.isMainHall) {
+        const gy = getGroundY(focusProp.x, focusProp.z);
+        if (Number.isFinite(gy) && Math.abs(gy - planGroundYRef.current) > 0.15) {
+          const dy = gy - planGroundYRef.current;
+          planGroundYRef.current = gy;
+          camera.position.y += dy;
+          orbitRef.current.target.y += dy;
+          orbitRef.current.update();
+        }
+      }
     }
   });
 
@@ -2987,6 +3059,12 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <KartTracks />
       <PoznanWorld cameraMode={cameraMode} />
       <CityTiles cameraMode={cameraMode} />
+      <WorldProperties
+        cameraMode={cameraMode}
+        gateOpen={gateOpen}
+        showGrid={showGrid}
+        onBackgroundClick={handleBackgroundClick}
+      />
       <Mountains cameraMode={cameraMode} />
       <Landmarks />
       <Foliage active={cameraMode === 'walkthrough'} inCar={Boolean(drivingCarId || ride)} />

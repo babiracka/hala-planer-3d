@@ -1,6 +1,6 @@
 import { MOD_CAR_KINDS } from '../../data/modCars';
 import { PACK_CAR_KINDS } from '../../data/packCars';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +18,23 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { useConverters } from '../../economy/converters';
+import { useWallet, zl } from '../../economy/wallet';
+import { canPlaceInProperty, itemPrice } from '../../haliniarstwo/prices';
+import { MOTORSPORT_FLAGS } from '../../haliniarstwo/banners';
+import { PROPERTY_KIND_LABEL } from '../../haliniarstwo/properties';
+import type { BannerId } from '../../utils/bannerTextures';
+import type { CustomFlagDesign } from '../../haliniarstwo/flagCreator';
+import { GarageTab } from '../../haliniarstwo/GarageTab';
+import {
+  getCarKeyAccess,
+  getGarageFlag,
+  getHomeProperty,
+  setCarKeyAccess,
+  useHaliniarstwo,
+  type BackpackItem,
+  type CarKeyAccess,
+} from '../../haliniarstwo/store';
 import {
   CATALOG,
   HALL,
@@ -41,9 +58,16 @@ import {
   TurnDirection,
 } from '../../utils/turningPath';
 
-type SidebarTab = 'inspector' | 'catalog' | 'list' | 'storage';
+type SidebarTab = 'inspector' | 'catalog' | 'backpack' | 'garage' | 'list' | 'storage';
 
-const TABS: Array<[SidebarTab, string]> = [['inspector', 'Obiekt'], ['catalog', 'Dodaj'], ['list', 'Lista'], ['storage', 'Zapis']];
+const TABS: Array<[SidebarTab, string]> = [
+  ['inspector', 'Obiekt'],
+  ['catalog', 'Kup'],
+  ['backpack', 'Plecak'],
+  ['garage', 'Garaż'],
+  ['list', 'Lista'],
+  ['storage', 'Zapis'],
+];
 
 interface SidebarProps {
   collapsed: boolean;
@@ -53,6 +77,12 @@ interface SidebarProps {
   onSelect: (id: string | null) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onAddObject: (kind: ObjectKind) => void;
+  onBuyCustomGarageFlag: (design: CustomFlagDesign) => void;
+  onBuyMotorsportFlag: (bannerId: BannerId) => void;
+  onSaveGarageFlag: (propertyId: string, design: CustomFlagDesign) => void;
+  onPlaceBackpackItem: (item: BackpackItem) => void;
+  onToast: (msg: string) => void;
+  requestedTab?: { tab: SidebarTab; seq: number } | null;
   onDuplicateObject: (id: string) => void;
   onDeleteObject: (id: string) => void;
   liftCars: LiftOccupancy;
@@ -168,6 +198,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onSelect,
   onUpdateObject,
   onAddObject,
+  onBuyCustomGarageFlag,
+  onBuyMotorsportFlag,
+  onSaveGarageFlag,
+  onPlaceBackpackItem,
+  onToast,
+  requestedTab,
   onDuplicateObject,
   onDeleteObject,
   liftCars,
@@ -193,7 +229,15 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onDownloadAutosave,
 }) => {
   const [tab, setTab] = useState<SidebarTab>('inspector');
+  useEffect(() => {
+    if (requestedTab) setTab(requestedTab.tab);
+  }, [requestedTab]);
+  const [expandedCarId, setExpandedCarId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wallet = useWallet();
+  const converters = useConverters();
+  const hali = useHaliniarstwo();
+  const homeProp = getHomeProperty();
 
   const selectedObj = useMemo(
     () => objects.find((o) => o.id === selectedId) ?? null,
@@ -703,22 +747,79 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </>
             )}
 
-            {/* === TAB 2: ADD OBJECTS CATALOG === */}
+            {/* === TAB 2: BUY OBJECTS CATALOG === */}
             {tab === 'catalog' && (
               <div className="catalog-wrap">
+                {homeProp.kind !== 'parking' && (() => {
+                  const customFlag = getGarageFlag(homeProp.id);
+                  if (!customFlag) return null;
+                  const price = itemPrice('halina_banner');
+                  return (
+                    <section className="panel-card">
+                      <h3 className="card-title mb-2">Flaga Twojego garażu</h3>
+                      <div className="catalog-list">
+                        <button
+                          className="catalog-item"
+                          onClick={() => onBuyCustomGarageFlag(customFlag)}
+                        >
+                          <span
+                            className="color-swatch"
+                            style={{ backgroundColor: customFlag.bgColor, border: `2px solid ${customFlag.textColor}` }}
+                          />
+                          <div className="catalog-info">
+                            <div className="catalog-name">Flaga: {customFlag.text || 'HALA'}</div>
+                            <div className="catalog-desc">Własna flaga Twojej ekipy — dostępna dla wynajmujących ten garaż</div>
+                          </div>
+                          <span className="catalog-price-tag">
+                            {wallet.on ? zl(price) : '0 zł'}
+                          </span>
+                          <Plus size={15} className="catalog-plus" />
+                        </button>
+                      </div>
+                    </section>
+                  );
+                })()}
+                <section className="panel-card">
+                  <h3 className="card-title mb-2">Flagi motoryzacyjne (JDM / Drift)</h3>
+                  <div className="catalog-list">
+                    {MOTORSPORT_FLAGS.map((flag) => {
+                      const price = itemPrice('halina_banner');
+                      return (
+                        <button
+                          key={flag.id}
+                          className="catalog-item"
+                          onClick={() => onBuyMotorsportFlag(flag.id)}
+                        >
+                          <span
+                            className="color-swatch"
+                            style={{ backgroundColor: flag.accent }}
+                          />
+                          <div className="catalog-info">
+                            <div className="catalog-name">{flag.name}</div>
+                            <div className="catalog-desc">Flaga na ścianę hali/garażu (można też ukraść w innych halach)</div>
+                          </div>
+                          <span className="catalog-price-tag">
+                            {wallet.on ? zl(price) : '0 zł'}
+                          </span>
+                          <Plus size={15} className="catalog-plus" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
                 {CATALOG_GROUPS.map((group) => (
                   <section key={group.title} className="panel-card">
                     <h3 className="card-title mb-2">{group.title}</h3>
                     <div className="catalog-list">
                       {group.kinds.map((kind) => {
                         const item = CATALOG[kind];
+                        const price = itemPrice(kind);
                         return (
                           <button
                             key={kind}
                             className="catalog-item"
                             onClick={() => {
                               onAddObject(kind);
-                              setTab('inspector');
                             }}
                           >
                             <span
@@ -729,6 +830,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                               <div className="catalog-name">{item.name}</div>
                               <div className="catalog-desc">{item.description}</div>
                             </div>
+                            <span className="catalog-price-tag">
+                              {wallet.on ? zl(price) : '0 zł'}
+                            </span>
                             <Plus size={15} className="catalog-plus" />
                           </button>
                         );
@@ -739,7 +843,182 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </div>
             )}
 
-            {/* === TAB 3: PLACED OBJECTS LIST === */}
+            {/* === TAB 3: BACKPACK (PLECAK) === */}
+            {tab === 'backpack' && (
+              <div className="backpack-section">
+                <section className="panel-card">
+                  <h3 className="card-title mb-2">Katalizatory</h3>
+                  <div className="backpack-card">
+                    <div className="backpack-card-row">
+                      <span>Wycięte katalizatory: <strong>{converters.count} szt.</strong></span>
+                      <span className="catalog-price-tag">{zl(converters.worth)}</span>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="panel-card">
+                  <h3 className="card-title mb-2">
+                    Skradzione flagi ({hali.backpackItems.filter((i) => i.stolen).length}/1)
+                  </h3>
+                  {hali.backpackItems.filter((i) => i.stolen).length === 0 ? (
+                    <div className="empty-hint">
+                      Brak skradzionych flag. Odwiedź cudzy garaż i kliknij „Ukradnij flagę”!
+                    </div>
+                  ) : (
+                    hali.backpackItems
+                      .filter((i) => i.stolen)
+                      .map((item) => {
+                        const check = canPlaceInProperty(item.kind, homeProp.kind);
+                        return (
+                          <div key={item.id} className="backpack-card">
+                            <div className="backpack-card-row">
+                              <strong>{item.label}</strong>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                disabled={!check.ok}
+                                title={check.reason}
+                                onClick={() => {
+                                  onPlaceBackpackItem(item);
+                                  setTab('inspector');
+                                }}
+                              >
+                                Postaw
+                              </button>
+                            </div>
+                            {!check.ok && <small style={{ color: '#fca5a5' }}>{check.reason}</small>}
+                          </div>
+                        );
+                      })
+                  )}
+                </section>
+
+                <section className="panel-card">
+                  <h3 className="card-title mb-2">
+                    Kupione graty ({hali.backpackItems.filter((i) => !i.stolen).length})
+                  </h3>
+                  <small style={{ color: '#94a3b8', display: 'block', marginBottom: 6 }}>
+                    Przypisana miejscówka: <b>{homeProp.name}</b> ({PROPERTY_KIND_LABEL[homeProp.kind]})
+                  </small>
+                  {hali.backpackItems.filter((i) => !i.stolen).length === 0 ? (
+                    <div className="empty-hint">
+                      Pusto — kup meble, flagi lub podnośnik w zakładce „Kup”.
+                    </div>
+                  ) : (
+                    hali.backpackItems
+                      .filter((i) => !i.stolen)
+                      .map((item) => {
+                        const check = canPlaceInProperty(item.kind, homeProp.kind);
+                        return (
+                          <div key={item.id} className="backpack-card">
+                            <div className="backpack-card-row">
+                              <span>{item.label}</span>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                disabled={!check.ok}
+                                title={check.reason}
+                                onClick={() => {
+                                  onPlaceBackpackItem(item);
+                                  setTab('inspector');
+                                }}
+                              >
+                                Postaw
+                              </button>
+                            </div>
+                            {!check.ok && <small style={{ color: '#fca5a5' }}>{check.reason}</small>}
+                          </div>
+                        );
+                      })
+                  )}
+                </section>
+
+                <section className="panel-card">
+                  <h3 className="card-title mb-2">Twoje auta i wspólne fury z hali</h3>
+                  {objects
+                    .filter(
+                      (o) =>
+                        CATALOG[o.kind]?.category === 'car' &&
+                        (o.ownerId === hali.playerId || hali.ownedCarIds.includes(o.id) || !o.ownerId),
+                    )
+                    .map((car) => {
+                      const expanded = expandedCarId === car.id;
+                      const isLegacyShared = !car.ownerId && !hali.ownedCarIds.includes(car.id);
+                      const keyAccess = getCarKeyAccess(car);
+                      return (
+                        <div key={car.id} className="backpack-card">
+                          <div className="backpack-card-row">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ flex: 1, justifyContent: 'space-between' }}
+                              onClick={() => {
+                                setExpandedCarId(expanded ? null : car.id);
+                                onSelect(car.id);
+                              }}
+                            >
+                              <span>{car.label}</span>
+                              <small style={{ opacity: 0.75 }}>
+                                {isLegacyShared
+                                  ? '🤝 Wspólne'
+                                  : keyAccess === 'owner'
+                                    ? '🔒 Tylko ja'
+                                    : keyAccess === 'crew'
+                                      ? '🔑 Ekipa'
+                                      : '🌐 Każdy'}
+                              </small>
+                            </button>
+                          </div>
+                          {expanded && (
+                            <div className="backpack-car-controls">
+                              {isLegacyShared && (
+                                <small style={{ color: '#94a3b8' }}>
+                                  Stare wspólne auto — każdy może wsiąść, dopóki ktoś nie przejmie go na siebie.
+                                </small>
+                              )}
+                              <label>
+                                <small>Nazwa auta:</small>
+                                <input
+                                  type="text"
+                                  maxLength={48}
+                                  value={car.label}
+                                  onChange={(e) => onUpdateObject(car.id, { label: e.target.value })}
+                                />
+                              </label>
+                              <label>
+                                <small>Kto ma kluczyki:</small>
+                                <select
+                                  value={keyAccess}
+                                  onChange={(e) => {
+                                    const next = e.target.value as CarKeyAccess;
+                                    setCarKeyAccess(car.id, next);
+                                    onUpdateObject(car.id, {
+                                      ownerId: car.ownerId ?? hali.playerId,
+                                      keyAccess: next,
+                                      propertyId: hali.homePropertyId,
+                                    });
+                                  }}
+                                >
+                                  <option value="owner">Tylko ja (zamknięte)</option>
+                                  <option value="crew">Ekipa z hali</option>
+                                  <option value="all">Wszyscy gracze (wspólne)</option>
+                                </select>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </section>
+              </div>
+            )}
+
+            {/* === TAB 4: RENTED GARAGE & FLAG CREATOR === */}
+            {tab === 'garage' && (
+              <GarageTab onSaveGarageFlag={onSaveGarageFlag} onToast={onToast} />
+            )}
+
+            {/* === TAB 5: PLACED OBJECTS LIST === */}
             {tab === 'list' && (
               <section className="panel-card">
                 <h3 className="card-title mb-2">W hali: {objects.length}</h3>

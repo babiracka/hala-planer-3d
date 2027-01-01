@@ -52,11 +52,8 @@ export const SITE_BUILDINGS: SiteBuilding[] = [
   // North-west part of the estate
   { name: 'Hala magazynowa północno-zachodnia', xMin: -185.4, xMax: -94.8, zMin: 198.5, zMax: 223.6, wallHeight: 6.2, ridgeHeight: 2.4, ridgeAlong: 'x', roof: 'gable', wallColor: '#d3d7dc', roofColor: '#6b7178' },
   { name: 'Wiata przy hali NW', xMin: -198.7, xMax: -185.4, zMin: 198.9, zMax: 223.6, wallHeight: 4.0, ridgeHeight: 1.0, ridgeAlong: 'z', roof: 'gable', wallColor: '#c9ced4', roofColor: '#5a6068' },
-  { name: 'Hala warsztatowa A', xMin: -156.7, xMax: -143.0, zMin: 110.3, zMax: 147.1, wallHeight: 4.4, ridgeHeight: 1.8, ridgeAlong: 'z', roof: 'gable', wallColor: '#d2d6db', roofColor: '#3f454d' },
-  { name: 'Hala warsztatowa B', xMin: -132.6, xMax: -122.8, zMin: 110.6, zMax: 144.3, wallHeight: 4.2, ridgeHeight: 1.6, ridgeAlong: 'z', roof: 'gable', wallColor: '#d2d6db', roofColor: '#3f454d' },
-  { name: 'Hala warsztatowa C', xMin: -100.9, xMax: -87.7, zMin: 96.7, zMax: 139.4, wallHeight: 4.6, ridgeHeight: 1.8, ridgeAlong: 'z', roof: 'gable', wallColor: '#d0d5da', roofColor: '#555b63' },
+  // Hala warsztatowa A, B, C & Hala przy parkingu (zachód) are converted into enterable rentable halls in WorldProperties.tsx
   { name: 'Hala długa (zachód)', xMin: -46.8, xMax: -32.8, zMin: 109.2, zMax: 179.7, wallHeight: 4.4, ridgeHeight: 1.6, ridgeAlong: 'z', roof: 'gable', wallColor: '#cfd4da', roofColor: '#2f343b' },
-  { name: 'Hala przy parkingu (zachód)', xMin: -82.2, xMax: -64.0, zMin: 181.1, zMax: 218.5, wallHeight: 4.8, ridgeHeight: 1.8, ridgeAlong: 'z', roof: 'gable', wallColor: '#d0d5da', roofColor: '#3b4048' },
   // South-west: two-storey office building in the wooded corner + gatehouse at the main entrance
   { name: 'Biurowiec', xMin: -14.5, xMax: 12.5, zMin: 127.0, zMax: 147.3, wallHeight: 6.4, ridgeHeight: 2.6, ridgeAlong: 'x', roof: 'gable', wallColor: '#e6e1d8', roofColor: '#4a4f57' },
   { name: 'Portiernia', xMin: 12.2, xMax: 19.1, zMin: 83.6, zMax: 93.3, wallHeight: 3.0, ridgeHeight: 0.9, ridgeAlong: 'z', roof: 'gable', wallColor: '#d8dde3', roofColor: '#464c56' },

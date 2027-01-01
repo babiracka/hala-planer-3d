@@ -9,6 +9,7 @@ import { KRZYWA_ORIGIN } from '../city/krzywaSite';
 import { halinaToWorld } from '../utils/halina';
 import { POZNAN_PADDOCK } from '../utils/poznanTrack';
 import { mill } from '../city/landmarks/millPlan';
+import { ALL_PROPERTIES, getActiveHomePropertyId, propertyFrontSpot } from '../haliniarstwo/properties';
 import data from './stops.json';
 import stations from './stations.json';
 
@@ -33,6 +34,8 @@ export interface Stop {
   area: { id: string; name: string } | null;
   /** Cars go to the usual places in front of the hall */
   home?: boolean;
+  /** Private fast-travel stop belonging to a rented garage/hall (always open to its renter) */
+  propertyId?: string;
 }
 
 /** Its post stands exactly there, and cars arrive on the hard ground next to it */
@@ -43,6 +46,20 @@ const place = (id: string, name: string, x: number, z: number, more?: Partial<St
 /** On the gravel, to the side of the gate: the opening scene leaves the player there on foot, with all the cars 8 km away */
 const HALINA_POST = halinaToWorld(-5.6, 42.5);
 
+/** Private fast-travel stops for every blaszak & hall site (always open to whoever rents it) */
+export const PROPERTY_STOPS: readonly Stop[] = ALL_PROPERTIES
+  .filter((p) => p.kind !== 'parking' && !p.isMainHall)
+  .map((p) => {
+    const front = propertyFrontSpot(p, 7.0, -p.width * 0.35);
+    return place(
+      `prop-stop-${p.id}`,
+      `Twój garaż: ${p.name}`,
+      Math.round(front.x * 10) / 10,
+      Math.round(front.z * 10) / 10,
+      { propertyId: p.id },
+    );
+  });
+
 /** Always open. Keep the post within 15 m of where a car can stand, off the racing line */
 export const PLACES: readonly Stop[] = [
   place('hall', 'Hala', -14.5, 52, { home: true }),
@@ -50,6 +67,7 @@ export const PLACES: readonly Stop[] = [
   place('tor-krzywa', 'Tor Krzywa', KRZYWA_ORIGIN.x + 112, KRZYWA_ORIGIN.z + 296),
   place('tor-poznan', 'Tor Poznań', POZNAN_PADDOCK.xMin + 45, POZNAN_PADDOCK.zMin + 190),
   place('mlyn-sulkowice', 'Zlot KSW – Młyn Sułkowice', ...mill(112.6, 48.5)),
+  ...PROPERTY_STOPS,
 ];
 
 export const STOPS: readonly Stop[] = [
@@ -69,7 +87,10 @@ export const STOPS: readonly Stop[] = [
   }),
 ];
 
-export const isStopOpen = (s: Stop): boolean => !s.area || isFound(s.area.id);
+export const isStopOpen = (s: Stop): boolean => {
+  if (s.propertyId) return getActiveHomePropertyId() === s.propertyId;
+  return !s.area || isFound(s.area.id);
+};
 export const stopIcon = (s: Stop): string => (s.kind === 0 ? '★' : s.kind === TRAIN ? '🚆' : s.kind & TRAM ? 'T' : 'A');
 export const stopColor = (s: Stop): string => (s.kind === 0 ? '#e0a100' : s.kind === TRAIN ? '#1b7a3d' : s.kind & TRAM ? '#c8102e' : '#1d5fbf');
 /** What else one may type to find a station */
@@ -89,6 +110,7 @@ export function nearestPost(s: Stop, x: number, z: number): { post: Post; d: num
 export function stopAt(x: number, z: number, reach: number): Stop | null {
   let best: Stop | null = null;
   for (const s of STOPS) {
+    if (s.propertyId && !isStopOpen(s)) continue;
     if (Math.abs(s.posts[0].x - x) > 900 || Math.abs(s.posts[0].z - z) > 900) continue;
     const { d } = nearestPost(s, x, z);
     if (d < reach) { reach = d; best = s; }
@@ -106,4 +128,4 @@ export function matchesStop(s: Stop, query: string): boolean {
   return plain(query).split(/\s+/).every((w) => text!.includes(w));
 }
 
-export const lockedCount = (): number => STOPS.reduce((n, s) => n + (isStopOpen(s) ? 0 : 1), 0);
+export const lockedCount = (): number => STOPS.reduce((n, s) => n + (s.propertyId || isStopOpen(s) ? 0 : 1), 0);

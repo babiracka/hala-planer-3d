@@ -17,6 +17,8 @@ import { samePast, sanitizePast } from '../dealer/past';
 import { tankLitres } from '../fuel/tanks';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
+import { isBannerId } from '../haliniarstwo/banners';
+import { sanitizeFlagDesign } from '../haliniarstwo/flagData';
 import { moveHalinaToItsAddress } from './halina';
 import { moveKartsToTheirTrack } from './kartLine';
 import { keepKartsBelow } from './kartTracks';
@@ -98,6 +100,14 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   }
   if (kind === 'ravaglioli_kps32' && typeof o.liftHeight === 'number' && Number.isFinite(o.liftHeight)) {
     obj.liftHeight = clamp(o.liftHeight, 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
+  }
+  if (typeof o.ownerId === 'string' && o.ownerId) obj.ownerId = o.ownerId.slice(0, 80);
+  if (o.keyAccess === 'owner' || o.keyAccess === 'crew' || o.keyAccess === 'all') obj.keyAccess = o.keyAccess;
+  if (typeof o.propertyId === 'string' && o.propertyId) obj.propertyId = o.propertyId.slice(0, 80);
+  if (kind === 'halina_banner') {
+    const customFlag = sanitizeFlagDesign(o.customFlag);
+    if (customFlag) obj.customFlag = customFlag;
+    if (isBannerId(o.bannerId)) obj.bannerId = o.bannerId;
   }
   return obj;
 }

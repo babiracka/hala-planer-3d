@@ -910,9 +910,9 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
       {/* 3D Coffee Machine Station right inside the hall entrance */}
       <CoffeeStation />
 
-      {/* Pan Janek NPC */}
+      {/* Pan Mirek NPC */}
       <group ref={rootRef} position={[initialSetup.startX, 0, initialSetup.startZ]}>
-        <SpriteLabel position={[0, 2.08, 0]} text="Pan Janek" subtext="Mechanik" height={0.42} />
+        <SpriteLabel position={[0, 2.08, 0]} text="Pan Mirek" subtext="Mechanik" height={0.42} />
 
         {/* Comic speech bubble above head (visible for 10s when stopped) */}
         <sprite ref={bubbleSpriteRef} position={[0, 2.58, 0]} scale={[2.35, 0.53, 1]} visible={false} renderOrder={20}>

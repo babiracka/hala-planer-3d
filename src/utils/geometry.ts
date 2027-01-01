@@ -12,6 +12,7 @@ import {
   worldToHalina,
 } from './halina';
 import { PAINT_CONTAINER_OBSTACLES } from './paintContainer';
+import { ALL_PROPERTIES, propertyById } from '../haliniarstwo/properties';
 import { clampPoznanWalker, isInPoznan } from './poznanTrack';
 import { TOR_KRZYWA_OBSTACLES } from './raceTrack';
 import { SITE_BOUNDS, SITE_OBSTACLES } from './smardzowSite';
@@ -36,11 +37,38 @@ export const YARD = {
   COORDS_LABEL: '51.029760°N, 17.069983°E',
 } as const;
 
-/** How far an object may be moved in the planner: over the estate, or within the old hall when it stands there */
-export function moveLimits(o: { x: number; z: number }): { X_MIN: number; X_MAX: number; Z_MIN: number; Z_MAX: number } {
-  if (!isPositionInsideHalina(o.x, o.z)) return YARD;
-  const { x, z } = HALINA_CENTRE;
-  return { X_MIN: x - 9, X_MAX: x + 9, Z_MIN: z - 9, Z_MAX: z + 9 };
+/** How far an object may be moved in the planner: over the estate, inside Halina, or within any rented hall/blaszak */
+export function moveLimits(o: { x: number; z: number; propertyId?: string }): {
+  X_MIN: number;
+  X_MAX: number;
+  Z_MIN: number;
+  Z_MAX: number;
+} {
+  if (isPositionInsideHalina(o.x, o.z)) {
+    const { x, z } = HALINA_CENTRE;
+    return { X_MIN: x - 9, X_MAX: x + 9, Z_MIN: z - 9, Z_MAX: z + 9 };
+  }
+  const byId = o.propertyId ? propertyById(o.propertyId) : undefined;
+  if (byId && !byId.isMainHall) {
+    const pad = Math.max(byId.length, byId.width) * 0.65 + 16;
+    return { X_MIN: byId.x - pad, X_MAX: byId.x + pad, Z_MIN: byId.z - pad, Z_MAX: byId.z + pad };
+  }
+  if (!isOnSite(o.x, o.z)) {
+    const nearby = ALL_PROPERTIES.find(
+      (p) => !p.isMainHall && Math.hypot(p.x - o.x, p.z - o.z) <= Math.max(p.length, p.width) + 28,
+    );
+    if (nearby) {
+      const pad = Math.max(nearby.length, nearby.width) * 0.65 + 16;
+      return {
+        X_MIN: nearby.x - pad,
+        X_MAX: nearby.x + pad,
+        Z_MIN: nearby.z - pad,
+        Z_MAX: nearby.z + pad,
+      };
+    }
+    return { X_MIN: o.x - 25, X_MAX: o.x + 25, Z_MIN: o.z - 25, Z_MAX: o.z + 25 };
+  }
+  return YARD;
 }
 
 /** Our hall + southern building sits 80 cm above the surrounding Smardzów yard,
