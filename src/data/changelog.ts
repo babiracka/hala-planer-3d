@@ -1,6 +1,8 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Brak prawa jazdy wychodzi dopiero po zatrzymaniu, a autu bez przeglądu patrol najpierw się przygląda',
+    'Policja rusza dopiero, gdy świadek potrącenia, kradzieży lub dostawy skończy dzwonić',
     'Wypukły asfalt, fasady i ściany Haliny (mapy normalnych)',
     'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
