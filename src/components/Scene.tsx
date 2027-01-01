@@ -2935,7 +2935,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       <SunLight rayTracing={rayTracing} cameraMode={cameraMode} />
       {/* A warm point light that walks (and drives) with the player */}
-      <PlayerLight enabled={cameraMode === 'walkthrough'} />
+      <PlayerLight enabled={cameraMode === 'walkthrough'} cockpit={Boolean(drivingCarId || ride) && drivingCameraView === 'cockpit'} />
       {/* Soft contact shadows under furniture, people and props (cars carry their own) */}
       <SoftShadows />
 
