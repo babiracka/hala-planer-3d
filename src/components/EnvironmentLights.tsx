@@ -6,6 +6,7 @@ import { RT_PARAMS } from '../utils/skyMaterialPatch';
 import { cellarAt } from '../city/landmarks/cellarParks';
 import { CameraMode } from '../types';
 import { ENV, tickEnvironment } from '../utils/envState';
+import { volumeFogAmount } from '../utils/volumeFog';
 import { CAMERA_FAR, CAMERA_FAR_SHORT, fogEnd, useGraphics } from '../utils/graphicsSettings';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { markReflectorDirty } from '../utils/renderControl';
@@ -166,7 +167,9 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
       baseL0.copy(probe.sh.coefficients[0]);
     }
     const fogFar = fogEnd(p.fogFar, shortView);
-    applyFog(fog, p.fogNear * (fogFar / p.fogFar), fogFar, cam.position.x, cam.position.z, dt, shortView);
+    // The banks of volumeFog.ts stand in for the near part of the plain fog
+    const fogNear = THREE.MathUtils.lerp(p.fogNear * (fogFar / p.fogFar), fogFar * 0.4, show2D ? 0 : volumeFogAmount());
+    applyFog(fog, Math.max(fogNear, p.fogNear * (fogFar / p.fogFar)), fogFar, cam.position.x, cam.position.z, dt, shortView);
     const traced = rayTracing && !show2D;
     RT_PARAMS[0] = traced ? 1 : 0;
     RT_PARAMS[1] = traced && !(cellarAt(cam.position.x, cam.position.z, cam.position.y + HALL_ELEVATION) < 0) ? ENV.wetness * (1 - ENV.snow) : 0;
