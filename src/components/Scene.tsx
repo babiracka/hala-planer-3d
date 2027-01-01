@@ -116,7 +116,7 @@ import { ScenePostFx } from './ScenePostFx';
 import { SUN_LIGHT } from '../utils/volumeFog';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
-import { SceneWarmup } from './SceneWarmup';
+import { isSceneWarm, SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
 import { BrakeGlow } from './BrakeGlow';
@@ -237,6 +237,7 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
+import { installShaderGate } from '../utils/shaderGate';
 import { resolveKartBarriers } from '../utils/kartTracks';
 import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
@@ -296,7 +297,12 @@ const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 const RenderOrigin: React.FC = () => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
-  useLayoutEffect(() => installRenderOrigin(gl, scene), [gl, scene]);
+  useLayoutEffect(() => {
+    // The gate outside: it looks at the scene before anything is moved
+    const undoOrigin = installRenderOrigin(gl, scene);
+    const undoGate = installShaderGate(gl, scene, isSceneWarm);
+    return () => { undoGate(); undoOrigin(); };
+  }, [gl, scene]);
   useFrame(({ camera }) => updateRenderOrigin(camera.position.x, camera.position.z));
   return null;
 };
@@ -2151,8 +2157,8 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      // Speed bumps: lowered car scrape & slowdown, >30 km/h jump (max 0.5m) & landing damage
-      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt);
+      // Speed bumps: lowered car scrape & slowdown, sound & damage when taken fast
+      stepSpeedBumpPhysics(ds, car, spec, driftSpec, dt, performance.now() / 1000);
       if (rimWheel >= 0) {
         const rimSpeed = Math.hypot(ds.vx, ds.vz);
         if (rimSpeed > 1) {
@@ -2170,7 +2176,7 @@ const WalkthroughController: React.FC<{
       stepStunts(ds, car.label, dt);
       landJump(ds, car, performance.now() / 1000, isStuntLanding() ? 0.35 : 1);
 
-      // Apply 60 FPS transform (road pose + speed-bump jump height + suspension deviation) directly to the car's Three.js Group
+      // Apply 60 FPS transform (road pose + height in the air + suspension deviation) directly to the car's Three.js Group
       const carGroundY = wheelsY(ds);
       if (carGroup) {
         // Wheels & contact shadow follow the road (+ airborne jump height); sprung body moves on the springs
@@ -2242,8 +2248,7 @@ const WalkthroughController: React.FC<{
           eye.add(_carOrigin.set(ds.x, ds.chassisY, ds.z));
         }
 
-        // The neck soaks up part of the body heave
-        camera.position.set(eye.x + crankShakeX * cosR, eye.y - ds.heave * 0.4 + crankShakeY, eye.z - crankShakeX * sinR);
+        camera.position.set(eye.x + crankShakeX * cosR, eye.y + crankShakeY, eye.z - crankShakeX * sinR);
         lookOffsetYaw.current = clampHeadYaw(lookOffsetYaw.current);
         const worldYaw = ds.rotY + Math.PI + lookOffsetYaw.current + smoothDriftLookYaw.current;
         euler.current.set(
@@ -2916,7 +2921,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <RenderOrigin />
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
       <DevRenderProbe />
-      <SceneWarmup />
+      <SceneWarmup intoTexture={!flat && (rayTracing || cameraMode !== '2d')} />
       <SmartShadowUpdater
         objects={objects}
         gateOpen={gateOpen}
@@ -3035,7 +3040,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
-      <CarDamageLayer objects={damageObjects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <CarDamageLayer objects={damageObjects} drivingCarId={drivingCarId} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}

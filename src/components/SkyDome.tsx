@@ -70,18 +70,36 @@ function buildStarGeometry(count: number): THREE.BufferGeometry {
   return g;
 }
 
-function bakeMilkyWay(gl: THREE.WebGLRenderer, size: number): THREE.WebGLRenderTarget {
+/** Its shader takes most of a second to build, so that goes on off the main thread first. Call until it gives the picture */
+function startMilkyWay(gl: THREE.WebGLRenderer, size: number): { bake: () => THREE.WebGLRenderTarget | null; cancel: () => void } {
   const rt = new THREE.WebGLRenderTarget(size, size / 2, { depthBuffer: false });
   rt.texture.wrapS = THREE.RepeatWrapping;
   const mat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: MILKY_WAY_FRAGMENT, depthTest: false, depthWrite: false });
   const quad = new FullScreenQuad(mat);
-  const prev = gl.getRenderTarget();
-  gl.setRenderTarget(rt);
-  quad.render(gl);
-  gl.setRenderTarget(prev);
-  mat.dispose();
-  quad.dispose();
-  return rt;
+  const into = (draw: () => void) => {
+    const prev = gl.getRenderTarget();
+    gl.setRenderTarget(rt);
+    draw();
+    gl.setRenderTarget(prev);
+  };
+  into(() => gl.compile(new THREE.Mesh(new THREE.BufferGeometry(), mat), new THREE.Camera()));
+  const program = (gl.properties.get(mat) as { currentProgram?: { isReady: () => boolean } }).currentProgram;
+  const clean = () => {
+    mat.dispose();
+    quad.dispose();
+  };
+  return {
+    bake: () => {
+      if (program && !program.isReady()) return null;
+      into(() => quad.render(gl));
+      clean();
+      return rt;
+    },
+    cancel: () => {
+      clean();
+      rt.dispose();
+    },
+  };
 }
 
 const toHalf = THREE.DataUtils.toHalfFloat;
@@ -196,10 +214,13 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
   // The Milky Way is baked on the first night of the session (and again after a lost context)
   const lastVersion = useRef(-1);
   const milkyRef = useRef<THREE.WebGLRenderTarget | null>(null);
+  const milkyJob = useRef<ReturnType<typeof startMilkyWay> | null>(null);
   useEffect(
     () => () => {
       milkyRef.current?.dispose();
       milkyRef.current = null;
+      milkyJob.current?.cancel();
+      milkyJob.current = null;
       lastVersion.current = -1;
     },
     [contextEpoch]
@@ -254,6 +275,13 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     lastFlash.current = ENV.flash;
     u.uFlash.value = ENV.flash;
 
+    const milky = milkyJob.current?.bake();
+    if (milky) {
+      milkyJob.current = null;
+      milkyRef.current = milky;
+      u.uMilky.value = milky.texture;
+    }
+
     // --- sun, Moon and palette (~10 Hz while anything moves) ---
     if (lastVersion.current === ENV.paletteVersion) return;
     lastVersion.current = ENV.paletteVersion;
@@ -278,10 +306,7 @@ export const SkyDome: React.FC<SkyDomeProps> = ({ cameraMode, rayTracing, onTier
     _col.set(...GALACTIC_CENTER, ...GALACTIC_EAST, ...GALACTIC_POLE);
     u.uToGalactic.value.copy(u.uStarBasis.value).transpose().premultiply(_col);
     u.uStars.value = p.stars * (1 - ENV.air.cloudCover * 0.6);
-    if (p.stars > 0.01 && !milkyRef.current) {
-      milkyRef.current = bakeMilkyWay(gl, config.tier === 'high' ? 1024 : 512);
-      u.uMilky.value = milkyRef.current.texture;
-    }
+    if (p.stars > 0.01 && !milkyRef.current) milkyJob.current ??= startMilkyWay(gl, config.tier === 'high' ? 1024 : 512);
 
     u.uMoonDir.value.fromArray(ENV.moonDir);
     // Lunar north points roughly to the celestial pole
