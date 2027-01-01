@@ -62,6 +62,8 @@ export interface SuspensionSpec {
   suspFreqHz: number;
   /** Damping ratio (<1 overshoots; ~0.25 wallowy, ~0.5 taut) */
   suspZeta: number;
+  /** The same for what the eye sees of a tuned car (missing = `suspZeta`) */
+  bodyZeta?: number;
   /** Bump-stop compression travel (m); also scales pitch / roll stops */
   suspTravel: number;
   /** Static lean gain (rad per m/s^2 lateral accel) */
@@ -200,9 +202,12 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
-/** Dampers resist slow body motion fully; faster than this (m/s at the wheel) they give way, so a bump does not shove the body up */
+/**
+ * A spring squeezed faster than this (m/s at the wheel) makes its damper give way, so a bump does not shove the
+ * body up. Only then: the way back is always damped in full, or the car would bob as if the dampers had leaked.
+ */
 const DAMPER_KNEE = 0.35;
-const DAMPER_FAST = 0.25;
+const DAMPER_FAST = 0.3;
 /** The hardest a rubber bump stop pushes the body (m/s^2) */
 const STOP_ACCEL = 45;
 /** Velocity reflected when hitting a bump stop (rubber stop bounce) */
@@ -351,10 +356,23 @@ function sampleRoad(
   s.roadRollVel = rVel;
 }
 
-/** Velocity as the dampers feel it; `arm` turns an angular one into that of the wheels (m) */
-function damped(v: number, arm: number): number {
-  const knee = DAMPER_KNEE / arm;
-  return Math.abs(v) <= knee ? v : Math.sign(v) * (knee + (Math.abs(v) - knee) * DAMPER_FAST);
+/** Dampers of the 4 wheels over `h` seconds: `c` for heave and pitch, `cr` for roll (1/s) */
+function stepDampers(s: SuspensionState, hw: number, ht: number, c: number, cr: number, h: number): void {
+  let heave = 0;
+  let pitch = 0;
+  let roll = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = i < 2 ? -hw : hw;
+    const b = (i & 1) === 0 ? ht : -ht;
+    const v = s.heaveVel + a * s.pitchVel + b * s.rollVel;
+    const f = v < -DAMPER_KNEE ? -DAMPER_KNEE + (v + DAMPER_KNEE) * DAMPER_FAST : v;
+    heave += f;
+    pitch += f * a;
+    roll += f * b;
+  }
+  s.heaveVel -= (c * heave * h) / 4;
+  s.pitchVel -= (c * pitch * h) / (4 * hw * hw);
+  s.rollVel -= (cr * roll * h) / (4 * ht * ht);
 }
 
 /**
@@ -463,11 +481,12 @@ export function stepSuspension(
 
     const w = 2 * Math.PI * spec.suspFreqHz;
     const w2 = w * w;
-    const c = 2 * spec.suspZeta * w;
+    const zeta = spec.bodyZeta ?? spec.suspZeta;
+    const c = 2 * zeta * w;
     // Anti-roll bars make roll a bit stiffer than heave/pitch
     const wr = w * 1.15;
     const wr2 = wr * wr;
-    const cr = 2 * spec.suspZeta * wr;
+    const cr = 2 * zeta * wr;
 
     if (impulseLong !== 0) {
       s.pitchVel += clamp(-w2 * spec.pitchFactor * impulseLong, -MAX_IMPACT_KICK, MAX_IMPACT_KICK);
@@ -486,11 +505,12 @@ export function stepSuspension(
     const h = dt / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) {
       // Semi-implicit Euler: stable for w*h well below 2 even at the 50 ms frame clamp
-      s.heaveVel += (w2 * (targetHeave - s.heave) - c * damped(s.heaveVel, 1)) * h;
+      s.heaveVel += w2 * (targetHeave - s.heave) * h;
+      s.pitchVel += w2 * (targetPitch - s.bodyPitch) * h;
+      s.rollVel += wr2 * (targetRoll - s.bodyRoll) * h;
+      stepDampers(s, hw, ht, c, cr, h);
       s.heave += s.heaveVel * h;
-      s.pitchVel += (w2 * (targetPitch - s.bodyPitch) - c * damped(s.pitchVel, hw)) * h;
       s.bodyPitch += s.pitchVel * h;
-      s.rollVel += (wr2 * (targetRoll - s.bodyRoll) - cr * damped(s.rollVel, ht)) * h;
       s.bodyRoll += s.rollVel * h;
 
       // Bump stops (dobicie) and rebound stops at each of the 4 wheels
