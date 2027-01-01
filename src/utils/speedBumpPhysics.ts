@@ -13,6 +13,9 @@ const JUMP_MAX_KMH = 110;
 /** Hard maximum vertical jump height (meters) */
 export const MAX_SPEED_BUMP_JUMP_M = 0.5;
 
+/** The scraping belly slows a lowered car down to this speed and no further (m/s): the drag is stronger than any engine, so it would hang on the bump */
+const SCRAPE_MIN_SPEED = 3;
+
 /** This jump began too fast for a stretched tyre */
 let tireAtRisk = false;
 /** The car is in the air because of a bump, not a hill */
@@ -86,7 +89,7 @@ export function stepSpeedBumpPhysics(
     const bumpFrac = clamp(maxBump / 0.055, 0.35, 1.4);
     // Strong underside friction slows lowered cars down over the bump
     const dragDecel = (5.5 + 15.0 * lowerFrac) * bumpFrac;
-    const nextSpeed = Math.max(0.25, speed - dragDecel * dt);
+    const nextSpeed = Math.max(Math.min(speed, SCRAPE_MIN_SPEED), speed - dragDecel * dt);
     const ratio = nextSpeed / speed;
     ds.vx *= ratio;
     ds.vz *= ratio;
