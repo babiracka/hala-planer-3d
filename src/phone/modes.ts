@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Timer,
+  Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Stamp, Timer,
   Ticket, Tornado, Tractor, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
@@ -31,6 +31,8 @@ import { EXAM_START } from '../licence/route';
 import { LOTS } from '../meet/lots';
 import { isMeetOn, startMeet } from '../meet/meet';
 import { doMovingAction, getMovingView } from '../moving/moving';
+import { nearestOffice, officeGoal } from '../office/offices';
+import { PLATE_PRICE } from '../office/price';
 import { isPoliceOn } from '../police/policeSettings';
 import { RADARS, radarRecords } from '../police/radars';
 import { STAGES } from '../race/stages';
@@ -316,6 +318,11 @@ export const MODES: readonly Mode[] = [
     id: 'dealer', name: 'Komis', icon: Car, kind: 'luz',
     text: 'Igła i Syn. Obejrzyj, przejedź się i znajdź usterki, zanim zapłacisz. Swoje auto też tu sprzedasz.',
     place: lotGoal, blocked: () => (isEconomyOn() ? null : 'Pieniądze są wyłączone'),
+  },
+  {
+    id: 'office', name: 'Urząd komunikacji', icon: Stamp, kind: 'luz', money: PLATE_PRICE,
+    text: 'Tablice z własnym numerem dla dowolnego z twoich aut. Okienko 3.',
+    place: (c) => officeGoal(nearestOffice(c.x, c.z)),
   },
   {
     id: 'casino', name: 'Kasyno', icon: Spade, kind: 'luz', money: 50,

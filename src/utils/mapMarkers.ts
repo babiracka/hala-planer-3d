@@ -243,6 +243,11 @@ export function drawPlace(ctx: CanvasRenderingContext2D, x: number, y: number, r
     ctx.rect(-0.17, -0.55, 0.34, 1.1);
     ctx.rect(-0.55, -0.17, 0.38, 0.34);
     ctx.rect(0.17, -0.17, 0.38, 0.34);
+  } else if (icon === 'office') {
+    // A number plate with its two bolts
+    ctx.rect(-0.62, -0.3, 1.24, 0.6);
+    ctx.rect(0.42, -0.16, -0.66, 0.32);
+    ctx.rect(-0.36, -0.16, -0.12, 0.32);
   } else if (icon === 'exam') {
     // The L of a learner
     ctx.rect(-0.3, -0.55, 0.22, 1.1);

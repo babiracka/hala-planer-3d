@@ -10,6 +10,7 @@ import { hospitalSolids } from '../kukirin/hospitals';
 import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
 import { partyniceSolids } from '../horses/track';
+import { officeWalls } from '../office/offices';
 import { policeWalls } from '../police/stations';
 import { forTrafficNear } from '../traffic/trafficSim';
 import { stationsAt, stationSolids, type SolidBox } from '../fuel/stations';
@@ -182,6 +183,7 @@ export function updateWalkObstacles(
   scrapSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   hospitalSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   policeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
+  officeWalls(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   lotSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   partyniceSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);
   barnSolids(localPlayerPose.x, localPlayerPose.z).forEach(solid);

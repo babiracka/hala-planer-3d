@@ -133,6 +133,8 @@ export interface SceneObject {
   rent?: RentItem;
   /** Cars only: the driver has the bailiff after them (rent/BailiffSticker.tsx) */
   bailiff?: true;
+  /** Cars only: the number plate, only when it is not the default one. Read it with plateOf (plates/plates.ts) */
+  plate?: string;
   /** Cars from the used-car lot only (absent = none): dealer/past.ts */
   past?: CarPast;
   /** Cars found in a barn only (absent = none): barn/wreck.ts */

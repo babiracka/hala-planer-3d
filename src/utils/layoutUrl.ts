@@ -13,6 +13,7 @@ import { sanitizeRun, type RunPoint } from '../installations/run';
 import { decodePower, encodePower, type PowerTuple } from '../planner/power';
 import { decodePalletRack, encodePalletRack, type PalletRackTuple } from '../planner/palletRack';
 import type { PartState } from '../assembly/partList';
+import { sanitizePlate } from '../plates/plates';
 import { hasRoof } from '../roof/roof';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
 
@@ -46,6 +47,8 @@ type ObjectTuple = [
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
   run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1 | null,
   power?: PowerTuple | null, rack?: PalletRackTuple | null, roof?: 0 | 1 | null,
+  // Two slots kept free for PR #223 (custom flag and banner), so that their links and ours read alike in any order
+  customFlag?: null, bannerId?: null, plate?: string | null,
 ];
 
 /** Compact tuple format for sharing layout inside URL query param (?layout=...) */
@@ -168,6 +171,10 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 23) tuple.push(null);
         tuple.push(obj.roof === 'open' ? 1 : 0);
       }
+      if (obj.plate) {
+        while (tuple.length < 26) tuple.push(null);
+        tuple.push(obj.plate);
+      }
       return tuple;
     }),
   };
@@ -191,7 +198,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot, roofSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot, roofSlot, _customFlag, _bannerId, plateSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -237,6 +244,8 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
         if (tuning) objects[objects.length - 1].tuning = tuning;
         if (hasRoof(objKind) && (roofSlot === 0 || roofSlot === 1)) objects[objects.length - 1].roof = roofSlot ? 'open' : 'closed';
         if (typeof fuel === 'number') objects[objects.length - 1].fuel = fuel;
+        const plate = sanitizePlate(plateSlot);
+        if (plate) objects[objects.length - 1].plate = plate;
         // Checked by the caller, as the trailer below
         if (Array.isArray(past)) objects[objects.length - 1].past = { faults: past[0], history: past[1], paid: past[2] };
         if (Array.isArray(barn)) objects[objects.length - 1].barn = { place: barn[0], step: barn[1], day: barn[2] };

@@ -1,5 +1,8 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
+  { date: '2027-01-02', changes: [
+    'Urzędy komunikacji z tablicami indywidualnymi',
+  ] },
   { date: '2027-01-01', changes: [
     'Sześć tras terenowych na czas',
     'Lista zmian w ustawieniach',

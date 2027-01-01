@@ -55,7 +55,7 @@ export interface MapPlace {
   name: string;
   x: number;
   z: number;
-  icon: 'home' | 'flag' | 'paint' | 'pin' | 'fuel' | 'casino' | 'bar' | 'police' | 'exam' | 'cars' | 'hospital';
+  icon: 'home' | 'flag' | 'paint' | 'pin' | 'fuel' | 'casino' | 'bar' | 'police' | 'exam' | 'cars' | 'hospital' | 'office';
   /** Offers a transfer there instead of a drive */
   travel?: () => void;
   /** Stays on the edge of the minimap when out of view */

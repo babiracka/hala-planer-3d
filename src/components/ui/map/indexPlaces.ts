@@ -126,6 +126,7 @@ export const CATEGORIES: readonly IndexCategory[] = [
     items: () => STATIONS.map((s) => ({ ...goalItem(s.id, stationGoal(s)), name: s.name, x: s.x, z: s.z })),
   },
   { id: 'paint', group: 'car', name: 'Lakiernia', draw: sign('paint'), items: withIcon('paint') },
+  { id: 'office', group: 'car', name: 'Urzędy komunikacji', draw: sign('office'), items: withIcon('office') },
   { id: 'dealer', group: 'car', name: 'Komis', draw: sign('cars'), items: withIcon('cars') },
   {
     id: 'fence', group: 'car', name: 'Skup aut', draw: sign('fuel'),

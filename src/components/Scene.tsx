@@ -158,6 +158,7 @@ import { isStolen } from '../economy/theft';
 import { isRoundOn } from '../rent/rentStore';
 import { noteOwnHit } from '../events/damage';
 import { EventCargo } from '../events/EventCargo';
+import { OfficeHalls } from '../office/OfficeHalls';
 import { PoliceStations } from '../police/PoliceStations';
 import { getIntroEye } from '../intro/introStore';
 import { getVisitEye, isVisiting } from '../sights/visit';
@@ -3108,6 +3109,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <CourierPeople />
       <Pedestrians active={cameraMode === 'walkthrough'} drivingCarId={drivingCarId} />
       <PoliceStations />
+      <OfficeHalls />
       <DealerLot objects={objects} />
       <ExamSign />
       <ExamYard />
