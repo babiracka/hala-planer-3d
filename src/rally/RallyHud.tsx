@@ -11,6 +11,7 @@ import { NoteIcon } from './NoteIcon';
 import { callFrom, LINKED, roundGap, type Note } from './notes';
 import { stageChallenge } from '../league/challenges';
 import { leagueResult } from '../league/league';
+import { trailOf } from '../offroad/trails';
 import { getRecord, saveRecord, type StageRecord } from './records';
 import { placeOnStage, recover, stageRoadOf } from './stageRoad';
 import { Service } from './Service';
@@ -35,9 +36,10 @@ interface Props { room: RaceRoom; seatedCarId: string | null }
 /** Everything on screen during a stage besides the standings: pace notes, split times, the way back to the road */
 export const RallyHud: React.FC<Props> = ({ room, seatedCarId }) => {
   const { state } = useRace(room.store);
+  const timed = state && (isRally(state.route) || trailOf(state.route));
   const me = state && isRally(state.route) ? state.drivers.find((d) => d.carId === seatedCarId) : undefined;
   // Also for whoever has got out before the others are done
-  useNewRecord(state, state && isRally(state.route) ? state.drivers.find((d) => d.peerId === room.localId || d.coDriver?.peerId === room.localId) : undefined, room.localId);
+  useNewRecord(state, state && timed ? state.drivers.find((d) => d.peerId === room.localId || d.coDriver?.peerId === room.localId) : undefined, room.localId);
   if (!state || !me || state.phase === 'lobby' || (me.status !== 'joined' && me.status !== 'racing')) return null;
   if (state.phase === 'service') return me.peerId === room.localId ? <Service room={room} state={state} me={me} /> : null;
   return <Stage key={`${state.id}/${state.leg}`} room={room} state={state} me={me} />;
@@ -48,9 +50,9 @@ function useNewRecord(state: RaceState | null, me: RaceDriver | undefined, local
   useEffect(() => {
     if (!state || !me || (me.peerId !== localId && me.coDriver?.peerId !== localId) || me.status !== 'finished' || (state.route.legs && state.phase !== 'finished') || saved.current === state.id) return;
     saved.current = state.id;
-    const challenge = me.peerId === localId ? stageChallenge(state.route) : null;
+    const challenge = me.peerId === localId && isRally(state.route) ? stageChallenge(state.route) : null;
     if (challenge) leagueResult(challenge, totalMs(me));
-    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : state.route.legs ? 'rajdu' : 'odcinka'}: ${formatLapTime(totalMs(me))}`);
+    if (saveRecord(state.route, me)) showCityNotice(`Nowy rekord ${me.coDriver ? 'załogi' : state.route.legs ? 'rajdu' : isRally(state.route) ? 'odcinka' : 'trasy'}: ${formatLapTime(totalMs(me))}`);
   }, [state, me, localId]);
 }
 

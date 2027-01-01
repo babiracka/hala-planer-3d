@@ -12,6 +12,8 @@ import type { Greenery } from './greenery';
 import { TREE } from './plants/kinds';
 import { coverOf, layFields, plantTrees } from './plants/planting';
 import { paintMarkings } from './markings';
+import type { TrailGround } from '../offroad/trailGround';
+import { TRAIL_HALF } from '../offroad/trails';
 import { cropRing, type Tunnel, tunnelsOf } from './passages';
 import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
@@ -191,6 +193,8 @@ const BUMP_YELLOW = hex('e0b020');
 const BUMP_BLACK = hex('2c2b2a');
 const BUMP_RED = hex('a8382c');
 const BUMP_PAVED = hex('96695c');
+const TRAIL_EARTH = hex('7d6546');
+const TRAIL_MUD = hex('4a3a28');
 
 const WALLS: Record<number, RGB[]> = {
   [BUILDING.block]: ['ece4d2', 'ecd59a', 'e6bd9f', 'c3d3b6', 'b9cbd8', 'e9e7e2', 'dfa88c', 'd9d3c6', 'f0dfb4'].map(hex),
@@ -687,6 +691,7 @@ function paintWild(raster: Uint8Array, areas: CityTile['areas'], topArea: Int16A
     const kind = topArea[i] < 0 ? -1 : areas[topArea[i]].kind;
     let to = s;
     if (s === R_WATER) { if (near(i, FORD, false)) to = R_FORD; }
+    else if (BARE.has(s)) { if (streams[i]) to = R_STREAM; } // a trail
     else if (s === R_GRASS) {
       if (streams[i]) to = R_STREAM;
       else if (kind === AREA.wetland || near(i, WET_BANK, true)) to = R_MUD;
@@ -694,6 +699,30 @@ function paintWild(raster: Uint8Array, areas: CityTile['areas'], topArea: Int16A
     } else if (s === R_GRAVEL && kind === AREA.sand) to = R_SAND;
     if (to !== s) raster[i] = (raster[i] & ~R_SURFACE) | to;
   }
+}
+
+const BARE = new Set([R_DIRT, R_MUD]);
+/** Around a trail no tree stands this close (m) */
+const TRAIL_ROOM = 1.5;
+
+/** Treads the trails into the ground: 2 = the trail itself, 1 = the room beside it */
+function layTrails(b: Builder, raster: Uint8Array, { lines, mud }: TrailGround): Uint8Array {
+  const trodden = new Uint8Array(N * N);
+  b.style = PLAIN - LAYER.earth;
+  for (const p of lines) {
+    ribbon(b, p, TRAIL_HALF * 2, TRAIL_EARTH, true);
+    paintLine(trodden, p, TRAIL_HALF + TRAIL_ROOM, 1);
+  }
+  for (const p of lines) paintLine(trodden, p, TRAIL_HALF, 2);
+  for (const p of mud) ribbon(b, p, TRAIL_HALF * 2 + 1.6, TRAIL_MUD, true);
+  b.style = PLAIN;
+  const wet = new Uint8Array(N * N);
+  for (const p of mud) paintLine(wet, p, TRAIL_HALF + 0.8, 1);
+  for (let i = 0; i < raster.length; i++) {
+    if (wet[i]) trodden[i] = 2;
+    if (trodden[i] === 2 && raster[i] !== R_WATER) raster[i] = wet[i] ? R_MUD : raster[i] === R_GRAVEL ? R_GRAVEL : R_DIRT;
+  }
+  return trodden;
 }
 
 // --- buildings --------------------------------------------------------------
@@ -1099,10 +1128,12 @@ function bumpProfile(kind: number, half: number, length: number, along: number, 
     case BUMP.table: return 0.09 * ramps(a, length, 1.2) * Math.min(1, (half - c) / 0.3);
     // One pillow in every lane, narrow enough for a bus to straddle
     case BUMP.cushion: { const o = half < 2.4 ? c : Math.abs(c - half / 2); return o < CUSHION_HALF ? 0.065 * ramps(a, length, 0.6) * Math.min(1, (CUSHION_HALF - o) / 0.3) : 0; }
+    case BUMP.wave: return WAVE_HEIGHT * ramps(a, length, length / 2) * Math.min(1, (half - c) / 0.8);
     default: return 0.012 * Math.sin((a / length) * 3 * Math.PI) ** 2;
   }
 }
 const CUSHION_HALF = 0.9;
+const WAVE_HEIGHT = 0.3;
 
 /** What the speed bump at `i` adds to the street at a point (m) */
 export function bumpHeight(b: Float32Array, i: number, x: number, z: number): number {
@@ -1113,6 +1144,7 @@ export function bumpHeight(b: Float32Array, i: number, x: number, z: number): nu
 /** Speed bump as a solid body, in bands of two colours across the street */
 function drawBump(b: Builder, bumps: Float32Array, i: number, base: (x: number, z: number) => number, zebra: boolean): void {
   const [x, z, dx, dz, half, length, kind] = bumps.subarray(i, i + BUMP_SIZE);
+  const wave = kind === BUMP.wave;
   const bands = Math.max(2, Math.round((half * 2) / 0.5));
   // Where the height bends: along the street
   const cuts = kind === BUMP.table ? [0, 0.4, 0.8, 1.2, length - 1.2, length - 0.8, length - 0.4, length] : Array.from({ length: 9 }, (_, k) => (k * length) / 8);
@@ -1123,7 +1155,8 @@ function drawBump(b: Builder, bumps: Float32Array, i: number, base: (x: number, 
   const corner = (a: number, c: number, color: RGB) => {
     const h = (p: number, q: number) => bumpProfile(kind, half, length, p, q);
     // Shaded twice as steep as it is: it has to be seen from a distance
-    const [sa, sc] = [(h(a + 0.05, c) - h(a - 0.05, c)) * 20, (h(a, c + 0.05) - h(a, c - 0.05)) * 20];
+    const steep = wave ? 10 : 20;
+    const [sa, sc] = [(h(a + 0.05, c) - h(a - 0.05, c)) * steep, (h(a, c + 0.05) - h(a, c - 0.05)) * steep];
     const l = Math.hypot(sa, 1, sc);
     const [px, py, pz] = at(a, c);
     return b.vert(px, py, pz, (-sa * dx + sc * dz) / l, 1 / l, (-sa * dz - sc * dx) / l, color, 1);
@@ -1134,13 +1167,14 @@ function drawBump(b: Builder, bumps: Float32Array, i: number, base: (x: number, 
       if (paint) b.quad(corner(a0, c0, paint), corner(a0, c1, paint), corner(a1, c1, paint), corner(a1, c0, paint));
     }
   };
-  b.style = PLAIN - (kind === BUMP.table ? LAYER.pavers : LAYER.grain);
+  b.style = PLAIN - (wave ? LAYER.earth : kind === BUMP.table ? LAYER.pavers : LAYER.grain);
   if (kind === BUMP.cushion) {
     for (const o of half < 2.4 ? [0] : [-half / 2, half / 2]) for (const [c0, c1] of [[-CUSHION_HALF, -0.6], [-0.6, 0], [0, 0.6], [0.6, CUSHION_HALF]]) strip(o + c0, o + c1, (k) => (k === 1 || k === 6 ? PAINT : BUMP_RED));
   } else {
     for (let n = 0; n < bands; n++) {
       const [c0, c1, even] = [(n / bands) * half * 2 - half, ((n + 1) / bands) * half * 2 - half, n % 2 === 0];
       strip(c0, c1, (k) => {
+        if (wave) return TRAIL_EARTH;
         if (kind === BUMP.bump) return even ? BUMP_YELLOW : BUMP_BLACK;
         if (kind === BUMP.hump) return even ? BUMP_RED : PAINT;
         if (kind === BUMP.rumble) return k % 3 === 1 ? PAINT : null;
@@ -1674,7 +1708,7 @@ function mendDecks(tile: CityTile): MendedDeck[] {
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
 /** `bare`: no trees may be added there, seen from the tile centre */
-export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = [], green: Greenery | null = null): TileResult {
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = [], green: Greenery | null = null, trails: TrailGround | null = null): TileResult {
   const { heights } = tile;
   if (green) layFields(tile, green);
   const tileDecks = mendDecks(tile);
@@ -1732,6 +1766,8 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     const [x, z] = [(i % N) + 0.5 - HALF, Math.floor(i / N) + 0.5 - HALF];
     if (terrainAt(heights, x, z) - terrainAt(level, x, z) > 0.4) raster[i] = R_GRASS;
   }
+  // Trails lie on the fields; streams and streets cross them on top
+  const trodden = trails && layTrails(over, raster, trails);
   // Kerbs go over the pavements and under all streets, so that side streets stay open. Where the pavement is raised (`drawRaised`), it hides them
   let painted = false;
   const drawKerbs = () => {
@@ -1846,8 +1882,9 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     for (let i = deckGrid.start[c]; i < deckGrid.start[c + 1]; i++) { const h = deckHeight(decks, deckGrid.items[i] * DECK_SIZE, x, z, 0.3); if (h > y && h < ground + 2.5) y = h; }
     return y;
   };
-  const bumps = new Float32Array(tile.bumps.length * BUMP_SIZE);
-  tile.bumps.forEach((q, k) => {
+  const tileBumps = trails ? [...tile.bumps, ...trails.waves] : tile.bumps;
+  const bumps = new Float32Array(tileBumps.length * BUMP_SIZE);
+  tileBumps.forEach((q, k) => {
     bumps.set([q.x, q.z, Math.cos(q.dir), Math.sin(q.dir), q.half, q.length, q.kind, street(q.x, q.z)], k * BUMP_SIZE);
     const reach = Math.ceil(Math.hypot(q.half, q.length / 2)) + 1;
     for (let v = Math.max(0, Math.floor(q.z + HALF) - reach); v <= Math.min(N - 1, Math.floor(q.z + HALF) + reach); v++) {
@@ -1932,7 +1969,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   }
 
   // Grass alone: no path, house, bridge or raised pavement
-  const lawn = (x: number, z: number) => surfaceAt(x, z) === R_GRASS && !bare(x, z) && ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z) === 0;
+  const lawn = (x: number, z: number) => surfaceAt(x, z) === R_GRASS && !bare(x, z) && !trodden?.[Math.floor(z + HALF) * N + Math.floor(x + HALF)] && ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z) === 0;
   const kindAt = (x: number, z: number) => { const a = areaAt(x, z); return a < 0 ? -1 : tile.areas[a].kind; };
   // Squares and yards, but no street, car park or house
   const paved = (x: number, z: number) => {
@@ -1945,6 +1982,8 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   for (let i = 0; i < spots.length; i += 4) {
     const [x, z, tall, kind] = [spots[i], spots[i + 1], spots[i + 2], spots[i + 3]];
     if (under.length && isUnderpassRamp(x + (ix + 0.5) * TILE_SIZE, z + (iz + 0.5) * TILE_SIZE, 1)) continue;
+    // The ones the map has one by one are planted whatever lies there
+    if (trodden && Math.abs(x) < HALF && Math.abs(z) < HALF && trodden[Math.floor(z + HALF) * N + Math.floor(x + HALF)]) continue;
     const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z) - ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z);
     grown.push(x, y, z, tall, kind);
     if (kind === TREE.bush) continue;
@@ -1961,6 +2000,8 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   // Bare asphalt only: no building, bridge, kerb or bump about
   const parked = parkCars(tile, ix, iz, (x, z) => raster[Math.floor(z + HALF) * N + Math.floor(x + HALF)] === R_ASPHALT);
   paintWild(raster, tile.areas, topArea, tile.lines);
+  // Neither grass nor crops on the trail itself: cityGrassAt
+  if (trodden) for (let i = 0; i < raster.length; i++) if (trodden[i] === 2 && BARE.has(raster[i] & R_SURFACE)) raster[i] |= R_KERB;
   const wallGrid = bucket(walls, 4, () => 0);
   // Meshes are done; physics works with heights above the hall
   const lift = tile.base ?? 0;

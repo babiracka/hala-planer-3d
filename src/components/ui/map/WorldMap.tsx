@@ -26,8 +26,7 @@ import { GpsPanel } from '../../../gps/GpsPanel';
 import { getGpsGoal, gpsLabel, readGuidance, setGpsGoal } from '../../../gps/navigation';
 import { drawPin, drawRoute } from '../../../gps/draw';
 import { RaceMap, drawRace, type MapRace } from '../../../race/RaceMap';
-import { drawStage, MapStages, stageView } from '../../../race/MapStages';
-import type { RallyStage } from '../../../race/stages';
+import { drawStage, MapStages, stageView, type StageView } from '../../../race/MapStages';
 import type { RaceRoom } from '../../../race/RaceStore';
 import { drawOrder } from '../../../economy/MapOrder';
 import { drawBarnHint } from '../../../barn/mapHint';
@@ -87,7 +86,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   /** Number of an average speed check, or the list of them all */
   const [zone, setZone] = useState<number | 'all' | null>(null);
   const [jump, setJump] = useState<number | 'all' | null>(null);
-  const [stage, setStage] = useState<RallyStage | 'all' | null>(null);
+  const [stage, setStage] = useState<StageView | null>(null);
   const drawnStage = useRef(stage);
   drawnStage.current = stage;
   const [meets, setMeets] = useState(false);
@@ -304,7 +303,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           <button type="button" onClick={() => { setRadar(null); setStop(null); setZone(null); setStage(null); setMeets(false); setEvents(false); setJump((j) => (j === null ? 'all' : null)); }}>Skoki kaskaderskie</button>
         )}
         {!travelling && !editRace && (
-          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === null ? 'all' : null)); }}>Odcinki rajdowe</button>
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === 'all' ? null : 'all')); }}>Odcinki rajdowe</button>
+        )}
+        {!travelling && !editRace && (
+          <button type="button" onClick={() => { setRadar(null); setStop(null); setJump(null); setZone(null); setMeets(false); setEvents(false); setStage((s) => (s === 'trails' ? null : 'trails')); }}>Trasy terenowe</button>
         )}
         {hasPlayer && !isNormalMode() && places.filter((p) => p.travel && p.id !== region?.id).map((p) => (
           <button key={`${p.id}-travel`} type="button" className="world-map-travel" disabled={!driving}
@@ -341,7 +343,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
           onNavigate={(to) => { setGpsGoal(jumpGoal(to)); setJump(null); }} />}
         {stage !== null && !travelling && <MapStages stage={stage} driving={driving} onPick={(s) => {
           setStage(s);
-          if (s !== 'all') Object.assign(view.current, stageView(s));
+          if (typeof s !== 'string') Object.assign(view.current, stageView(s));
         }} onClose={() => setStage(null)}
           onNavigate={(s) => { setGpsGoal({ ...s.route.points[0], name: `Start: ${s.name}`, radius: 20 }); setStage(null); }} />}
         {events && <MapEvents onClose={() => setEvents(false)} onStarted={onClose} />}
@@ -371,7 +373,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
   );
 };
 
-function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: RallyStage | 'all' | null, picked: MapFocus | null): void {
+function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom: number }, src: MapSources, race: MapRace | null, distance: HTMLSpanElement | null, stage: StageView | null, picked: MapFocus | null): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (!w || !h) return;
@@ -468,7 +470,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   else {
     drawBarnHint(ctx, v.zoom, at, label);
     drawOrder(ctx, v.zoom, at, label);
-    if (stage && stage !== 'all') drawStage(ctx, stage, at);
+    if (stage && typeof stage !== 'string') drawStage(ctx, stage, at);
   }
   drawChameleon(ctx, v.zoom, at, label);
 

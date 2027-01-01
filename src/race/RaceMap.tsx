@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronUp, Flag, Undo2 } from 'lucide-react';
 import { GATE_RADIUS, isRally, nextTarget, normalizeRoute, splitGates, stageRadius } from './engine';
 import { StagePicker } from '../rally/StagePicker';
+import { formatLapTime } from '../utils/trackTimer';
+import { trailFacts, trailLine, trailOf, TRAILS } from '../offroad/trails';
+import { getRecord } from '../rally/records';
 import { stageLine } from '../rally/stageRoad';
 import { isInMountains } from '../city/bounds';
 import { localPlayerPose } from '../utils/playerPresence';
@@ -119,6 +122,8 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
   const rally = isRally(draft);
   const loop = mode === 'circuit';
   const normalized = normalizeRoute(draft);
+  const trail = normalized && trailOf(normalized);
+  const record = trail && getRecord(trail.route);
   const full = rally || points.length >= (drag ? 2 : 32);
   const add = ({ x, z }: RacePoint) => {
     if (!full) setDraft({ ...draft, points: [...points, { x, z }] });
@@ -135,7 +140,7 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
   });
   const load = (route: RaceRoute) => {
     setDraft(route);
-    if (isRally(route)) fit(route.points);
+    if (isRally(route) || trailOf(route)) fit(route.points);
     else center(route.points[0]);
   };
   if (state) return (
@@ -182,6 +187,13 @@ export function RaceMap({ room, overlay, center, fit, onClose, editRace }: {
           {STAGES.map((s) => <option key={s.id} value={s.id}>{s.name} · {stageFacts(s)}</option>)}
         </select>
       </div>
+      <div className="race-row">
+        <select aria-label="Trasa terenowa" value={trail?.id ?? ''} onChange={(e) => load(TRAILS.find((t) => t.id === e.target.value)!.route)}>
+          <option value="" disabled>Trasa terenowa…</option>
+          {TRAILS.map((t) => <option key={t.id} value={t.id}>{t.name} · {trailFacts(t)}</option>)}
+        </select>
+      </div>
+      {trail && <p>{trail.place}. Błoto, garby i gleba: najlepiej jechać czymś z terenowymi oponami. {record ? `Twój rekord: ${formatLapTime(record.ms)}.` : 'Nie masz tu jeszcze rekordu.'}</p>}
       <p>{!name.trim() ? 'Podaj nazwę trasy.' : !points.length ? 'Wskaż start na mapie. Przeciągnij, aby przesunąć mapę.'
         : drag ? normalized ? 'Meta 402,34 m od każdego auta.' : 'Wskaż kierunek jazdy na mapie.'
         : !normalized && points.length >= (loop ? 3 : 2) ? 'Rozsuń sąsiednie punkty na co najmniej 35 m.'
@@ -213,10 +225,11 @@ export function drawRace(ctx: CanvasRenderingContext2D, overlay: MapRace, zoom: 
   if (!points.length) return;
   // The road itself instead of straight lines across its bends, and only the gates one is timed at
   const rally = isRally(overlay.route);
+  const trail = trailOf(overlay.route);
   const timed = rally ? [0, ...splitGates(overlay.route), points.length - 1] : null;
   ctx.save();
   ctx.beginPath();
-  (rally ? stageLine(overlay.route) : points).forEach((p) => ctx.lineTo(...at(p.x, p.z)));
+  (rally ? stageLine(overlay.route) : trail ? trailLine(trail) : points).forEach((p) => ctx.lineTo(...at(p.x, p.z)));
   if (mode === 'circuit') ctx.closePath();
   ctx.strokeStyle = '#172033';
   ctx.lineWidth = 5;
