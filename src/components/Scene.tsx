@@ -1557,6 +1557,8 @@ const WalkthroughController: React.FC<{
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement === dom;
       isLocked.current = locked;
+      // A drag from before the lock would jump from where it began
+      isDragging.current = false;
       // Esc with a captured cursor only reaches us this way
       if (!locked) closeWheel(false);
       onPointerLockChange(locked);
