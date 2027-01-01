@@ -320,6 +320,12 @@ export const STOCK_DOWNFORCE: Partial<Record<ObjectKind, readonly [number, numbe
   porsche_911_singer: [1e-5, 1.5e-5],
   porsche_911_targa: [1e-5, 1.5e-5],
   toyota_supra: [1e-5, 1.5e-5],
+  audi_r8_gt: [1.5e-5, 2e-5],
+  lexus_lfa: [1e-5, 1.5e-5],
+  mercedes_amg_gtr: [1e-5, 1.5e-5],
+  porsche_911_gt3rs_991: [1.5e-5, 2e-5],
+  porsche_911_rs30: [1e-5, 1.5e-5],
+  shelby_gt350r: [1e-5, 1.5e-5],
 };
 
 /** Grip multiplier of an axle at a speed along the car; 1 for a car without downforce */

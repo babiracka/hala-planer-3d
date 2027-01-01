@@ -210,10 +210,14 @@ export async function simplifyAll(parts, limit) {
   // a bigger error can leave more triangles: pieces that spread go back to their original ones
   for (const [flags, worst] of [[['LockBorder'], 0.01], [[], 0.04]]) {
     let error = 0.0001;
-    let best = run(error, flags);
-    while (count(best) > limit && error < worst) best = run((error = Math.min(worst, error * 1.35)), flags);
-    if (count(best) > limit && flags.length) continue;
-    parts.forEach((p, i) => Object.assign(p, compact({ ...p, idx: best[i] })));
-    return { before, after: triangles(parts), error };
+    let now = run(error, flags);
+    let best = { idx: now, error };
+    while (count(now) > limit && error < worst) {
+      now = run((error = Math.min(worst, error * 1.35)), flags);
+      if (count(now) < count(best.idx)) best = { idx: now, error };
+    }
+    if (count(best.idx) > limit && flags.length) continue;
+    parts.forEach((p, i) => Object.assign(p, compact({ ...p, idx: best.idx[i] })));
+    return { before, after: triangles(parts), error: best.error };
   }
 }

@@ -70,7 +70,15 @@ Kierownicę skrypt wycina z wnętrza po kształcie. Auta bez wnętrza (Golf, Sma
 node scripts/assetto/mod-cars.mjs <folder z rozpakowanymi modami> [auto ...]
 ```
 
-Robi auta z grupy „Klasyki i sportowe”: modele w `public/models/mods` i dane w `src/data/modCars.ts`, które trafiają do tych samych tabel co paczka 2real. Nowe auto to jeden wpis w `CARS` na górze skryptu: folder moda, dane fabryczne i ewentualne poprawki (`fix` jak w `--poprawki`, `lights` dla źle znalezionych lamp). Gdy lampy i listwy są tylko narysowane na teksturze lakieru, dodaj `drawn: true`.
+Robi auta z grupy „Klasyki i sportowe”: modele w `public/models/mods` i dane w `src/data/modCars.ts`, które trafiają do tych samych tabel co paczka 2real. Nowe auto to jeden wpis w `CARS` na górze skryptu: folder moda, dane fabryczne i ewentualne poprawki (`fix` jak w `--poprawki`, `lights` dla źle znalezionych lamp). Gdy lampy i listwy są tylko narysowane na teksturze lakieru, dodaj `drawn: true`. Model bez własnej kabiny i kierownicy dostaje `noCabin: true`, wtedy gra pożycza kokpit E46.
+
+Zwykły model GLB (np. ze Sketchfaba, bez kompresji) najpierw zamień na folder moda:
+
+```bash
+node scripts/assetto/glb-to-mod.mjs <model.glb> <folder moda> [kola.json]
+```
+
+W `kola.json` wskaż węzły kół (`LF`, `RF`, `LR`, `RR`) i to, co pominąć (`skip`), np. podłoże albo drugą warstwę lakieru.
 
 ## Czego narzędzie nie robi
 

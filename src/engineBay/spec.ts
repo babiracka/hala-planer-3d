@@ -23,7 +23,7 @@ type EngineCar = Pick<SceneObject, 'kind' | 'tuning' | 'barn'>;
 
 const PACK: Record<ConvertedCarKind, PackEngine> = packTable((c) => c.engine);
 /** Engines with a turbo on each bank, or two in a row */
-const TWIN: readonly (EngineSwapId | string)[] = ['n63', 'rb26dett', 'jz2gte', '13brew', 'n57top', 'nissan_300zx', 'bmw_f11_laweta'];
+const TWIN: readonly (EngineSwapId | string)[] = ['n63', 'rb26dett', 'jz2gte', '13brew', 'n57top', 'nissan_300zx', 'bmw_f11_laweta', 'nissan_skyline_r32', 'nissan_skyline_r34', 'bmw_m3_g80', 'bmw_m4_f82'];
 const COVERS: Partial<Record<EngineSwapId | string, string>> = {
   f136: '#a3161c', ls1: '#2b2e33', k24t: '#a3161c', rb26dett: '#8f1a20', sr20det: '#a3161c', jz2gte: '#2b2e33', bp18t: '#9aa0a6',
   honda_nsx: '#a3161c', ferrari_512tr: '#a3161c', lamborghini_diablo_vt: '#c9a227', peugeot_106_rallye: '#b3b7bc', nissan_laurel_c33: '#a3161c',
