@@ -276,7 +276,7 @@ const FRAGMENT = /* glsl */ `
     // Windows, doors and shop fronts lie deeper than the wall: seen from the side, their edge covers a part of them.
     // reliefAt and what it needs come with the pavement (paveTexture.ts)
 #ifdef CITY_RELIEF
-    if (paveRelief > 0.0 && f.a > 0.1 && reliefFar < 45.0) {
+    if (paveRelief > 0.0 && f.a > 0.1 && reliefFar < 45.0 && reliefSound) {
       Relief r = reliefAt(reliefX, reliefY, gx, gy, vViewPosition / reliefFar, 2.0);
       vec2 at = vFacade + r.slide * 0.14 * (1.0 - smoothstep(25.0, 45.0, reliefFar));
       if (low) at.y = clamp(at.y, 0.01, 0.99);
