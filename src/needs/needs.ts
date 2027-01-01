@@ -10,8 +10,8 @@ import { modeKey } from '../mode/gameMode';
 const KEY = modeKey('planer_hali_potrzeby_v1');
 const MAX = 100;
 /** From full to nothing (s of play) */
-const FOOD_S = 50 * 60;
-const REST_S = 70 * 60;
+const FOOD_S = 200 * 60;
+const REST_S = 280 * 60;
 export const HUNGRY = 30;
 export const TIRED = 35;
 const DROWSY = 15;

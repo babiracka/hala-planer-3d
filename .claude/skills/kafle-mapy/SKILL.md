@@ -25,12 +25,13 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 8. `build-fuel.mjs` (stacje benzynowe; czyta też kafle Poznania i trasy, więc uruchom go również po ich zmianie), a zaraz po nim `build-canopies.mjs` (obrysy wiat nad dystrybutorami, bez żadnych wejść)
 9. `build-ditches.mjs` (rowy przy drogach w Wrocławiu, Poznaniu i na obu trasach; na końcu, bo omija wszystko, co stoi przy drodze; `--region trasa-sowie` robi tylko jeden region, a resztę pliku zostawia)
 10. `build-scrap.mjs` (skupy złomu; pyta OSM przez Overpass, a miejsca sprawdza na gotowych kaflach)
+11. `build-greenery.py` (drzewa, pola i łąki z satelity do `public/green`, kwadraty po 2 km dla wszystkich regionów naraz; wejścia czyta sam z otwartych zbiorów na AWS). Uruchom tylko wtedy, gdy przybyło kafli: gotowe kwadraty pomija, więc przy nowych kaflach w istniejącym kwadracie najpierw usuń jego plik. Omijanie ulic i domów robi gra (`src/city/plants/planting.ts`), dlatego poprawki dróg nie wymagają przebudowy.
 
 Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli przejdź więc wszystkie następne, nie tylko pierwszy.
 
 ## Bez wejść (OSM, GUGiK)
 
-- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach (`gardens.ts`), oznakowanie poziome i studzienki (`markings.ts`; szerokości pasów autostrad czyta stąd też `build-traffic.mjs`).
+- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach tam, gdzie brakuje danych z satelity (`gardens.ts`), oznakowanie poziome i studzienki (`markings.ts`; szerokości pasów autostrad czyta stąd też `build-traffic.mjs`).
 - Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, tory `level-rails.mjs`, zbyt strome ulice `grade-streets.mjs`, zapadnięte krawędzie jezdni między wiaduktami `close-gaps.mjs`, a domy i drzewa na jezdni `clear-streets.mjs` (każdy region osobno; drugie uruchomienie nic nie zmienia), potem `build-traffic.mjs` i `build-transit.mjs` (te dwa, tak jak `build-gps.mjs`, czytają tylko kafle).
 - Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
 

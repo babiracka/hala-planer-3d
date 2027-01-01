@@ -47,6 +47,8 @@ import {
   withLiveLiftHeights,
 } from './utils/liftMotion';
 import { getScreenCenterGround } from './utils/renderControl';
+import { hasRoof, ROOFS, toggledRoof } from './roof/roof';
+import { playRoof } from './assembly/sound';
 import { tunedCarHeight } from './utils/carTuning';
 import {
   bringTrailerHome, isOnRemoteAutopilot, isTrailerStill, loadPose, parkCar, receiveRig, resolveTrailer, rig, supersedeTrailer,
@@ -99,6 +101,8 @@ import { MovingHud } from './moving/MovingHud';
 import { ZoneHud } from './speedzone/ZoneHud';
 import { StuntHud } from './stunts/StuntHud';
 import { GhostHud } from './ghost/GhostHud';
+import { CharacterEditor } from './character/CharacterEditor';
+import { subscribeMyLook } from './character/myLook';
 import { Phone } from './phone/Phone';
 import { resumePhoneFrom, usePhoneOpen } from './phone/phoneStore';
 import { getTeleport, requestTeleport } from './travel/teleport';
@@ -939,6 +943,14 @@ export function App() {
   }), [addThings, addOwned, showToast]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
+  /** The driver opens or closes the folding roof. It stays like that when they get out, and the whole room sees it */
+  const handleToggleRoof = useCallback(() => {
+    const car = objectsRef.current.find((o) => o.id === drivingCarIdRef.current);
+    if (!car || !hasRoof(car.kind)) return;
+    playRoof(ROOFS[car.kind]!.type === 'hard');
+    handleUpdateObject(car.id, { roof: toggledRoof(car) });
+  }, [handleUpdateObject]);
+
   useEffect(() => onFuelCommit((carId, fuel) => handleUpdateObject(carId, { fuel })), [handleUpdateObject]);
   useEffect(() => noteLayoutFuel(objects), [objects]);
 
@@ -2151,6 +2163,7 @@ export function App() {
     }
     mpManagerRef.current = manager;
     const damageSync = attachDamageSync(manager);
+    const offLook = subscribeMyLook(() => manager.sendLook());
 
     // Back in the room this tab was in before the reload (deferred: StrictMode mounts twice in dev).
     // Later mounts (dev HMR) resume whatever is stored, since the cleanup below left the room.
@@ -2195,6 +2208,7 @@ export function App() {
       window.clearTimeout(resumeTimer);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
+      offLook();
       damageSync.detach();
       manager.disconnect();
       mpManagerRef.current = null;
@@ -2961,6 +2975,7 @@ export function App() {
           onInteractKey={handleWalkthroughInteractKey}
           onTakeWheel={handleTakeWheel}
           onToggleGate={handleToggleGate}
+          onToggleRoof={handleToggleRoof}
           onToggleDrivingCamera={handleToggleDrivingCamera}
           onPointerLockChange={setPointerLocked}
           fpsRef={fpsRef}
@@ -3243,6 +3258,8 @@ export function App() {
           getLiveCarPose={getLiveCarPose}
         />
 
+        <CharacterEditor />
+
         <Phone
           active={cameraMode === 'walkthrough' && !photoActive && !workshopOpen && !mapOpen}
           touch={isMobile}
@@ -3336,6 +3353,7 @@ export function App() {
             mpConnected={mpStatus === 'connected' && mpRoomCode !== null}
             onOpenMultiplayer={() => setMpOpen(true)}
             onExitCar={handleExitCar}
+            onToggleRoof={handleToggleRoof}
           />
         )}
 

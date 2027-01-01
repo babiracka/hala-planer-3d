@@ -30,7 +30,7 @@ export function stepRoadRescue(
   if (isOnSite(car.x, car.z)) { stuck = 0; if (trail.length) trail = []; return null; }
 
   let reason: RescueReason | null = null;
-  if (isCityWater(car.x, car.z)) reason = 'water';
+  if (isCityWater(car.x, car.z, true)) reason = 'water';
   else if (Math.hypot(car.vx, car.vz) < 0.5 && hitsCityWall(car.x, car.z, car.rotY, width, length)) {
     stuck += dt;
     if (stuck > STUCK_AFTER) reason = 'stuck';

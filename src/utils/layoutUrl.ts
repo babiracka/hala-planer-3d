@@ -13,6 +13,7 @@ import { sanitizeRun, type RunPoint } from '../installations/run';
 import { decodePower, encodePower, type PowerTuple } from '../planner/power';
 import { decodePalletRack, encodePalletRack, type PalletRackTuple } from '../planner/palletRack';
 import type { PartState } from '../assembly/partList';
+import { hasRoof } from '../roof/roof';
 import { isBannerId } from '../haliniarstwo/banners';
 import { sanitizeFlagDesign } from '../haliniarstwo/flagData';
 import { decodeTuningTuple, encodeTuningTuple, TuningTuple } from './carTuning';
@@ -49,7 +50,7 @@ type ObjectTuple = [
   tuning?: TuningTuple | null, trailer?: TrailerTuple | null, liftHeight?: number | null,
   fuel?: number | null, past?: PastTuple | null, barn?: BarnTuple | null, parts?: PartState[] | null,
   run?: RunTuple | null, fitting?: FittingTuple | null, stretch?: Stretch | number | null, locked?: 1 | null,
-  power?: PowerTuple | null, rack?: PalletRackTuple | null,
+  power?: PowerTuple | null, rack?: PalletRackTuple | null, roof?: 0 | 1 | null,
   customFlag?: FlagTuple | null, bannerId?: string | null,
 ];
 
@@ -169,13 +170,17 @@ export function buildShareableLayoutUrl(
         while (tuple.length < 22) tuple.push(null);
         tuple.push(encodePalletRack(obj.rack));
       }
-      if (obj.customFlag) {
+      if (obj.roof) {
         while (tuple.length < 23) tuple.push(null);
+        tuple.push(obj.roof === 'open' ? 1 : 0);
+      }
+      if (obj.customFlag) {
+        while (tuple.length < 24) tuple.push(null);
         const f = obj.customFlag;
         tuple.push([f.text, f.fontId, f.textColor, f.bgColor, f.patternId]);
       }
       if (obj.bannerId) {
-        while (tuple.length < 24) tuple.push(null);
+        while (tuple.length < 25) tuple.push(null);
         tuple.push(obj.bannerId);
       }
       return tuple;
@@ -201,7 +206,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
     const objects: SceneObject[] = [];
     for (const entry of parsed.o) {
       if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot, flagSlot, bannerSlot] = entry;
+      const [id, kind, label, x, z, rotDeg, color, customHeight, shelfLevels, customWidth, tuningTuple, trailerTuple, liftHeight, fuel, past, barn, parts, runTuple, fittingTuple, stretchSlot, lockedSlot, powerSlot, rackSlot, roofSlot, flagSlot, bannerSlot] = entry;
       if (!(kind in CATALOG)) continue;
       const objKind = kind as ObjectKind;
       const run = objKind === 'installation' && Array.isArray(runTuple)
@@ -251,6 +256,7 @@ export function parseLayoutFromUrl(): { objects: SceneObject[]; liftHeight: numb
       if (CATALOG[objKind].category === 'car') {
         const tuning = decodeTuningTuple(tuningTuple, String(id));
         if (tuning) objects[objects.length - 1].tuning = tuning;
+        if (hasRoof(objKind) && (roofSlot === 0 || roofSlot === 1)) objects[objects.length - 1].roof = roofSlot ? 'open' : 'closed';
         if (typeof fuel === 'number') objects[objects.length - 1].fuel = fuel;
         // Checked by the caller, as the trailer below
         if (Array.isArray(past)) objects[objects.length - 1].past = { faults: past[0], history: past[1], paid: past[2] };

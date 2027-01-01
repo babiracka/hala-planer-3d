@@ -21,6 +21,7 @@ import { isFuseBox, sanitizeCircuits, sanitizePower } from '../planner/power';
 import { sanitizePalletRack } from '../planner/palletRack';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
+import { sanitizeRoof } from '../roof/roof';
 import { isBannerId } from '../haliniarstwo/banners';
 import { sanitizeFlagDesign } from '../haliniarstwo/flagData';
 import { moveHalinaToItsAddress } from './halina';
@@ -109,6 +110,8 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
     if (typeof o.y === 'number' && Number.isFinite(o.y)) obj.y = clamp(o.y, -MAX_LEVEL, MAX_LEVEL);
     const tuning = sanitizeTuning(o.tuning, id);
     if (tuning) obj.tuning = tuning;
+    const roof = sanitizeRoof(kind, o.roof);
+    if (roof) obj.roof = roof;
     if (typeof o.fuel === 'number' && Number.isFinite(o.fuel)) obj.fuel = clamp(o.fuel, 0, tankLitres(kind));
     if (o.bailiff === true) obj.bailiff = true;
     const past = sanitizePast(o.past);
@@ -239,6 +242,7 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     (a.stretch === b.stretch || JSON.stringify(a.stretch) === JSON.stringify(b.stretch)) &&
     (a.rack === b.rack || JSON.stringify(a.rack) === JSON.stringify(b.rack)) &&
     a.fuel === b.fuel &&
+    a.roof === b.roof &&
     a.bailiff === b.bailiff &&
     (a.rent === b.rent || JSON.stringify(a.rent) === JSON.stringify(b.rent)) &&
     sameRun(a.run, b.run) &&

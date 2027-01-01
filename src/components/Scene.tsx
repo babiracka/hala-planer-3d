@@ -51,6 +51,8 @@ import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
+import { getMoneyKey } from '../economy/moneyKey';
+import { ROOF_KEY } from '../roof/roof';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { landJump, stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
 import { AlarmLights } from '../qte/AlarmLights';
@@ -123,6 +125,7 @@ import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
 import { DriftEffects } from './objects/DriftEffects';
+import { RutMarks } from './objects/RutMarks';
 import { examFault, examinerBrakes } from '../licence/exam';
 import { ExamSign } from '../licence/ExamSign';
 import { ExamYard } from '../licence/ExamYard';
@@ -146,6 +149,7 @@ import { SOLO_ID } from '../race/soloRace';
 import { ChatBubbles } from './ChatBubbles';
 import { InteriorCulling } from './InteriorCulling';
 import { PanJanek } from './objects/PanJanek';
+import { useMyFigure } from '../character/myLook';
 import { FirstPersonAvatar, SofaKebabPlatter } from './objects/FirstPersonAvatar';
 import { CarDamageLayer } from './objects/CarDamageLayer';
 import { isStolen } from '../economy/theft';
@@ -633,6 +637,7 @@ interface SceneProps {
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   fpsRef: React.RefObject<HTMLSpanElement>;
@@ -918,6 +923,7 @@ const WalkthroughController: React.FC<{
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
@@ -942,6 +948,7 @@ const WalkthroughController: React.FC<{
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   onLocalCarStateSample,
@@ -982,6 +989,8 @@ const WalkthroughController: React.FC<{
   interactRef.current = onInteractKey;
   const toggleGateRef = useRef(onToggleGate);
   toggleGateRef.current = onToggleGate;
+  const toggleRoofRef = useRef(onToggleRoof);
+  toggleRoofRef.current = onToggleRoof;
   const toggleCamRef = useRef(onToggleDrivingCamera);
   toggleCamRef.current = onToggleDrivingCamera;
   const updateObjRef = useRef(onUpdateObject);
@@ -1582,6 +1591,8 @@ const WalkthroughController: React.FC<{
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement === dom;
       isLocked.current = locked;
+      // A drag from before the lock would jump from where it began
+      isDragging.current = false;
       // Esc with a captured cursor only reaches us this way
       if (!locked) closeWheel(false);
       onPointerLockChange(locked);
@@ -1718,6 +1729,7 @@ const WalkthroughController: React.FC<{
         else if (e.code === 'KeyL') toggleManualGearbox();
         else if (e.code === CRUISE_KEY) toggleCruise();
         // In the paint shop digits pick a colour
+        else if (e.code === ROOF_KEY && !e.repeat && getPaintBayCarId() !== drivingCarIdRef.current && getMoneyKey() !== ROOF_KEY) toggleRoofRef.current();
         else if (e.code === 'Digit1' && getPaintBayCarId() !== drivingCarIdRef.current) toggleLocalPopups();
       }
     };
@@ -2683,6 +2695,7 @@ const CameraRig: React.FC<{
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
@@ -2707,6 +2720,7 @@ const CameraRig: React.FC<{
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   onLocalCarStateSample,
@@ -2840,6 +2854,7 @@ const CameraRig: React.FC<{
           onInteractKey={onInteractKey}
           onTakeWheel={onTakeWheel}
           onToggleGate={onToggleGate}
+          onToggleRoof={onToggleRoof}
           onToggleDrivingCamera={onToggleDrivingCamera}
           onPointerLockChange={onPointerLockChange}
           onLocalCarStateSample={onLocalCarStateSample}
@@ -2905,6 +2920,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   fpsRef,
@@ -2917,6 +2933,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   raceStore,
 }) => {
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const me = useMyFigure(playerAvatars?.players ?? NO_PLAYERS, playerAvatars?.localPeerId ?? null);
   const photoActive = usePhotoActive();
   const photoOutside = usePhotoOutside();
   const assemblyObjects = useMechanicObjects(objects);
@@ -3018,6 +3035,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onInteractKey={onInteractKey}
         onTakeWheel={onTakeWheel}
         onToggleGate={onToggleGate}
+        onToggleRoof={onToggleRoof}
         onToggleDrivingCamera={onToggleDrivingCamera}
         onPointerLockChange={onPointerLockChange}
         onLocalCarStateSample={onLocalCarStateSample}
@@ -3088,6 +3106,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}
+      <RutMarks />
       <DriftEffects
         fxRef={driftFxRef}
         remoteCarStatesRef={remoteCarStatesRef}
@@ -3124,6 +3143,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
               visible={cameraMode === 'walkthrough' && !drivingCarId && !ride}
               sittingSofa={sittingSofaObj}
               eatKebabSeq={eatKebabSeq}
+              {...me}
             />
             <SofaKebabPlatter sofa={sittingSofaObj} kebabsRemaining={kebabsRemaining} />
           </>

@@ -56,6 +56,10 @@ const SURFACE_SOUND: Record<Surface, SurfaceSound> = {
   [Surface.GravelRoad]: { squeal: 0, squealPitch: 1, crunch: 0.85, swish: 0.1, roll: 0.9, rollBright: 0.8, rattle: 0.2 },
   [Surface.CyclePath]: { squeal: 1.0, squealPitch: 0.95, crunch: 0, swish: 0, roll: 0.7, rollBright: 1.0, rattle: 0 },
   [Surface.Sidewalk]: { squeal: 0.7, squealPitch: 1.0, crunch: 0, swish: 0, roll: 0.9, rollBright: 1.2, rattle: 0.6 },
+  [Surface.Dirt]: { squeal: 0, squealPitch: 1, crunch: 0.4, swish: 0.3, roll: 0.7, rollBright: 0.6, rattle: 0.2 },
+  [Surface.Mud]: { squeal: 0, squealPitch: 1, crunch: 0, swish: 1.3, roll: 0.4, rollBright: 0.35, rattle: 0.05 },
+  [Surface.Sand]: { squeal: 0, squealPitch: 1, crunch: 0.3, swish: 1, roll: 0.4, rollBright: 0.5, rattle: 0 },
+  [Surface.Water]: { squeal: 0, squealPitch: 1, crunch: 0, swish: 1.8, roll: 0.3, rollBright: 0.6, rattle: 0.1 },
 };
 
 const TAU = 0.04;

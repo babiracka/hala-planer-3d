@@ -64,6 +64,8 @@ export interface TileArea {
   rings: Ring[];
   /** RGB565 from the aerial photo, 0 = the usual colour of its kind */
   photo?: number;
+  /** What grows on it: CROP in greenery.ts. Never in the file */
+  crop?: number;
 }
 export interface TileLine { kind: number; pave: number; flags: number; width: number; pts: Ring }
 /** Road, path or railway above the terrain: a bridge (L_BRIDGE, open underneath) or the embankment leading to it */

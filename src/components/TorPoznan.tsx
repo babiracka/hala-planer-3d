@@ -37,7 +37,7 @@ import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
 import { addKartStart, addKartTrack, addKartTyres } from './kartKit';
 import {
-  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, buildTreeGeometry, buildTrees, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
+  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, buildTrees, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
 } from './roadKit';
 
@@ -293,15 +293,14 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
   const a = useMemo(() => {
     const ground = buildGround();
     const signMat = new THREE.MeshStandardMaterial({ map: makeSignTexture(), roughness: 0.6 });
-    const treeGeom = buildTreeGeometry();
     const poolTex = makeGradientTexture('pool');
     return {
       ground, signMat, barriers: buildBarriers(), buildings: buildBuildings(), signs: buildSigns(),
-      treeGeom, trees: buildTrees(POZNAN_TREES, treeGeom, mats.trees), poolTex, poolMat: additive(poolTex, '#ffd9a8'),
+      trees: buildTrees(POZNAN_TREES), poolTex, poolMat: additive(poolTex, '#ffd9a8'),
       headMat: new THREE.MeshBasicMaterial({ color: '#ffe9c8', toneMapped: false }),
       plane: new THREE.PlaneGeometry(1, 1), head: new THREE.BoxGeometry(0.7, 0.14, 0.7),
     };
-  }, [mats]);
+  }, []);
 
   const lamps = useMemo(() => {
     const pools = new THREE.InstancedMesh(a.plane, a.poolMat, LAMPS.length);
@@ -322,10 +321,11 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
   useEffect(() => {
     requestShadowMapUpdate(2);
     return () => {
+      a.trees.fell();
       Object.values(a.ground).forEach((g) => g.dispose());
-      [a.buildings, a.signs, a.treeGeom, a.plane, a.head, ...a.barriers].forEach((g) => g.dispose());
+      [a.buildings, a.signs, a.plane, a.head, ...a.barriers].forEach((g) => g.dispose());
       a.signMat.map?.dispose();
-      [a.signMat, a.poolTex, a.poolMat, a.headMat, ...a.trees, lamps.pools, lamps.heads].forEach((d) => d.dispose());
+      [a.signMat, a.poolTex, a.poolMat, a.headMat, lamps.pools, lamps.heads].forEach((d) => d.dispose());
     };
   }, [a, lamps]);
 
@@ -347,7 +347,7 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
       {a.barriers.map((g, i) => (
         <mesh key={i} geometry={g} material={mats.solid} castShadow receiveShadow />
       ))}
-      {a.trees.map((t, i) => (
+      {a.trees.groups.map((t, i) => (
         <primitive key={i} object={t} />
       ))}
       <group ref={lampsOn}>

@@ -75,7 +75,7 @@ const Ghost: React.FC<{ obj: SceneObject; cameraMode: CameraMode }> = ({ obj, ca
   return (
     <group position={[obj.x, getGroundY(obj.x, obj.z), obj.z]} rotation={[0, obj.rotationY, 0]}>
       <Suspense fallback={null}>
-        {category === 'car' && <CarModel kind={obj.kind} color={obj.color} tuning={obj.tuning} showOpenDoors={false} selected={false} />}
+        {category === 'car' && <CarModel kind={obj.kind} color={obj.color} tuning={obj.tuning} roof={obj.roof} showOpenDoors={false} selected={false} />}
         {obj.run && <RunModel obj={obj} selected cameraMode={cameraMode} />}
         {obj.fitting && <FittingModel obj={obj} selected cameraMode={cameraMode} />}
         {category === 'equipment' && obj.kind !== 'installation' && <ScaledFurniture obj={obj} selected={false} />}

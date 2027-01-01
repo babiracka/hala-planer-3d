@@ -22,9 +22,10 @@
  * 12: drift in a pair (src/tandem/engine.ts), again with the server as the referee.
  * 13: Tor Krzywa in its real place and the A4 to it (bounds of the world, where the course for pairs is).
  * 14: the open server for 100 players: the slot has a byte of its own at the end of every position.
- * 15: `crew`, ads and crews of haliniarstwo.
+ * 15: `look`, the character of every player.
+ * 16: `crew`, ads and crews of haliniarstwo.
  */
-export const ROOM_PROTO = 15;
+export const ROOM_PROTO = 16;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {
@@ -40,6 +41,8 @@ export interface JoinRequest {
   proto: number;
   code: string;
   nickname: string;
+  /** The player's character (src/character/look.ts). The server only passes it on */
+  look?: string;
   clientId: string;
   version: string;
   buildTime: number;

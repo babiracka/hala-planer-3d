@@ -13,6 +13,8 @@ import { isLocalKnockedDown } from '../../utils/playerKnockdown';
 import { getScooter } from '../../kukirin/scooting';
 import { landingDip, localMoves } from '../../utils/playerMoves';
 import { bendLeg } from './avatarMoves';
+import { readLook } from '../../character/look';
+import { FIXED, outfitOf, type Outfit } from '../../character/outfit';
 import { CHAR_GEO, CHAR_RIG } from './characterParts';
 
 /** Synthesizes a playful Minecraft-style crunchy chomp sound via Web Audio API */
@@ -85,15 +87,8 @@ function playKebabChomp(isFinishGulp = false): void {
   pop.stop(t + 0.06);
 }
 
-/** Shared materials for the first-person avatar body & 3D kebabs */
+/** Shared materials for the 3D kebabs */
 const FP_MATS = {
-  skin: new THREE.MeshStandardMaterial({ color: '#e5ae87', roughness: 0.68, metalness: 0.02 }),
-  jacket: new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.74, metalness: 0.04 }),
-  zip: new THREE.MeshStandardMaterial({ color: '#d9dde3', roughness: 0.35, metalness: 0.6 }),
-  trousers: new THREE.MeshStandardMaterial({ color: '#2f3640', roughness: 0.84, metalness: 0.04 }),
-  trouserCuff: new THREE.MeshStandardMaterial({ color: '#3d4652', roughness: 0.86, metalness: 0.03 }),
-  boot: new THREE.MeshStandardMaterial({ color: '#22252a', roughness: 0.72, metalness: 0.08 }),
-  sole: new THREE.MeshStandardMaterial({ color: '#121417', roughness: 0.92 }),
   // Kebab materials
   foil: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.28, metalness: 0.85 }),
   pita: new THREE.MeshStandardMaterial({ color: '#d4a36a', roughness: 0.82, metalness: 0.02 }),
@@ -195,6 +190,9 @@ interface FirstPersonAvatarProps {
   sittingSofa: SceneObject | null;
   /** Monotonic trigger counter incremented each time the user clicks "Zjedz kebaba" */
   eatKebabSeq: number;
+  /** Our colour and look (character/myLook.ts) */
+  color: string;
+  look: string;
 }
 
 const EAT_DURATION_SEC = 3.8;
@@ -202,18 +200,18 @@ const EAT_DURATION_SEC = 3.8;
 const { kneeDrop: KNEE, ankleDrop: ANKLE } = CHAR_RIG;
 
 /** One leg with a knee and an ankle (bent only when crouching or jumping) */
-const FpLeg: React.FC<{ x: number; legRef: React.RefObject<THREE.Group>; shinRef: React.RefObject<THREE.Group>; footRef: React.RefObject<THREE.Group> }> = ({
-  x, legRef, shinRef, footRef,
+const FpLeg: React.FC<{ x: number; legRef: React.RefObject<THREE.Group>; shinRef: React.RefObject<THREE.Group>; footRef: React.RefObject<THREE.Group>; outfit: Outfit }> = ({
+  x, legRef, shinRef, footRef, outfit,
 }) => (
   <group ref={legRef} position={[x, CHAR_RIG.hipY, 0]}>
-    <mesh geometry={CHAR_GEO.thigh} material={FP_MATS.trousers} position={[0, -0.18, 0]} />
+    <mesh geometry={CHAR_GEO.thigh} material={outfit.bottom} position={[0, -0.18, 0]} />
     <group ref={shinRef} position={[0, -KNEE, 0]}>
-      <mesh geometry={CHAR_GEO.calf} material={FP_MATS.trousers} position={[0, KNEE - 0.46, 0]} />
-      <mesh geometry={CHAR_GEO.cuffBand} material={FP_MATS.trouserCuff} position={[0, KNEE - 0.635, 0]} />
+      <mesh geometry={CHAR_GEO.calf} material={outfit.calf} position={[0, KNEE - 0.46, 0]} />
+      <mesh geometry={CHAR_GEO.cuffBand} material={outfit.cuff} position={[0, KNEE - 0.635, 0]} />
       <group ref={footRef} position={[0, -ANKLE, 0]}>
-        <mesh geometry={CHAR_GEO.bootShaft} material={FP_MATS.boot} position={[0, -0.01, 0.01]} />
-        <mesh geometry={CHAR_GEO.bootToe} material={FP_MATS.boot} position={[0, -0.025, 0.068]} rotation={[Math.PI / 2, 0, 0]} />
-        <mesh geometry={CHAR_GEO.bootSole} material={FP_MATS.sole} position={[0, -0.068, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={CHAR_GEO.bootShaft} material={outfit.boot} position={[0, -0.01, 0.01]} />
+        <mesh geometry={CHAR_GEO.bootToe} material={outfit.boot} position={[0, -0.025, 0.068]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={CHAR_GEO.bootSole} material={FIXED.sole} position={[0, -0.068, 0.042]} rotation={[Math.PI / 2, 0, 0]} />
       </group>
     </group>
   </group>
@@ -231,7 +229,11 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
   visible,
   sittingSofa,
   eatKebabSeq,
+  color,
+  look,
 }) => {
+  const dress = useMemo(() => readLook(look), [look]);
+  const outfit = useMemo(() => outfitOf(dress, color), [dress, color]);
   const { camera } = useThree();
   const rootRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
@@ -458,28 +460,28 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
       <group ref={rootRef} visible={false}>
       <group ref={bodyRef}>
         {/* Left leg (+X), right leg (-X) */}
-        <FpLeg x={CHAR_RIG.hipX} legRef={legLRef} shinRef={shinLRef} footRef={footLRef} />
-        <FpLeg x={-CHAR_RIG.hipX} legRef={legRRef} shinRef={shinRRef} footRef={footRRef} />
+        <FpLeg x={CHAR_RIG.hipX} legRef={legLRef} shinRef={shinLRef} footRef={footLRef} outfit={outfit} />
+        <FpLeg x={-CHAR_RIG.hipX} legRef={legRRef} shinRef={shinRRef} footRef={footRRef} outfit={outfit} />
 
         {/* Torso & work jacket (headless & collarless so camera never clips inside hollow neck!) */}
-        <mesh geometry={CHAR_GEO.hips} material={FP_MATS.trousers} position={[0, 0.86, 0]} scale={[1.12, 0.78, 0.82]} />
-        <mesh geometry={CHAR_GEO.chest} material={FP_MATS.jacket} position={[0, 1.12, 0]} scale={[1.06, 0.92, 0.8]} />
-        <mesh geometry={ZIP_GEO} material={FP_MATS.zip} position={[0, 1.1, 0.168]} />
+        <mesh geometry={CHAR_GEO.hips} material={outfit.bottom} position={[0, 0.86, 0]} scale={[1.12, 0.78, 0.82]} />
+        <mesh geometry={CHAR_GEO.chest} material={outfit.top} position={[0, 1.12, 0]} scale={[1.06, 0.92, 0.8]} />
+        {dress.top === 0 && <mesh geometry={ZIP_GEO} material={FIXED.zip} position={[0, 1.1, 0.168]} />}
 
         {/* Left Arm (+X) */}
         <group ref={armLRef} position={[CHAR_RIG.shoulderX, CHAR_RIG.shoulderY - 0.04, 0]}>
-          <mesh geometry={CHAR_GEO.shoulder} material={FP_MATS.jacket} />
-          <mesh geometry={CHAR_GEO.upperArm} material={FP_MATS.jacket} position={[0.02, -0.14, 0]} />
-          <mesh geometry={CHAR_GEO.forearm} material={FP_MATS.jacket} position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
-          <mesh geometry={CHAR_GEO.hand} material={FP_MATS.skin} position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
+          <mesh geometry={CHAR_GEO.shoulder} material={outfit.sleeve} />
+          <mesh geometry={CHAR_GEO.upperArm} material={outfit.sleeve} position={[0.02, -0.14, 0]} />
+          <mesh geometry={CHAR_GEO.forearm} material={outfit.forearm} position={[0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
+          <mesh geometry={CHAR_GEO.hand} material={outfit.skin} position={[0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
         </group>
 
         {/* Right Arm (-X) */}
         <group ref={armRRef} position={[-CHAR_RIG.shoulderX, CHAR_RIG.shoulderY - 0.04, 0]}>
-          <mesh geometry={CHAR_GEO.shoulder} material={FP_MATS.jacket} />
-          <mesh geometry={CHAR_GEO.upperArm} material={FP_MATS.jacket} position={[-0.02, -0.14, 0]} />
-          <mesh geometry={CHAR_GEO.forearm} material={FP_MATS.jacket} position={[-0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
-          <mesh geometry={CHAR_GEO.hand} material={FP_MATS.skin} position={[-0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
+          <mesh geometry={CHAR_GEO.shoulder} material={outfit.sleeve} />
+          <mesh geometry={CHAR_GEO.upperArm} material={outfit.sleeve} position={[-0.02, -0.14, 0]} />
+          <mesh geometry={CHAR_GEO.forearm} material={outfit.forearm} position={[-0.025, -0.33, 0.02]} rotation={[-0.12, 0, 0]} />
+          <mesh geometry={CHAR_GEO.hand} material={outfit.skin} position={[-0.025, -0.465, 0.035]} scale={[0.85, 1.15, 0.9]} />
         </group>
       </group>
       </group>
@@ -487,11 +489,11 @@ export const FirstPersonAvatar: React.FC<FirstPersonAvatarProps> = React.memo(({
       {/* Camera-space first-person right hand + kebab viewmodel (right in front of your face while eating!) */}
       <group ref={fpEatGroupRef} visible={false}>
         {/* Sleeve forearm coming from bottom-right */}
-        <mesh position={[0.04, -0.16, 0.08]} rotation={[0.55, 0, 0.25]} material={FP_MATS.jacket}>
+        <mesh position={[0.04, -0.16, 0.08]} rotation={[0.55, 0, 0.25]} material={outfit.forearm}>
           <capsuleGeometry args={[0.044, 0.16, 8, 12]} />
         </mesh>
         {/* Hand gripping the silver foil base of the kebab */}
-        <mesh position={[0, -0.045, 0.01]} scale={[0.95, 1.05, 0.95]} material={FP_MATS.skin}>
+        <mesh position={[0, -0.045, 0.01]} scale={[0.95, 1.05, 0.95]} material={outfit.skin}>
           <sphereGeometry args={[0.046, 12, 10]} />
         </mesh>
         {/* Kebab shrinking bite by bite right in front of your face! */}

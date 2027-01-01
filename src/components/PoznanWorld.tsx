@@ -34,7 +34,7 @@ const Land: React.FC<{ rect: Rect }> = ({ rect }) => {
   const a = useMemo(() => ({ mats: makeAwayMaterials(), grass: meadow(rect) }), [rect]);
   useEffect(() => {
     const m = a.mats;
-    const unregister = registerWeatherMaterials({ ground: [m.road, m.paint, m.base], grass: [m.grass, m.trees], roof: [m.solid] });
+    const unregister = registerWeatherMaterials({ ground: [m.road, m.paint, m.base], grass: [m.grass], roof: [m.solid] });
     requestShadowMapUpdate(2);
     return () => {
       unregister();

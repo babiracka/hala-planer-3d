@@ -8,8 +8,10 @@ import {
 } from './dayCycle';
 import { SkyState, createSkyState, getSkyState } from './atmosphere';
 import { equatorialBasis, moonIllumination, moonPosition, siderealAngle } from './celestial';
-import { CloudLook, WEATHER_PRESETS, WeatherKind, WeatherPreset, isWeatherKind, updateWeatherGrip } from './weather';
+import { CloudLook, PrecipKind, WEATHER_PRESETS, WeatherKind, WeatherPreset, isWeatherKind, updateWeatherGrip } from './weather';
 import type { PaletteWeather } from './dayCycle';
+import { nextSpell } from './weatherCycle';
+import { isInMountains, mountainDepth } from '../city/bounds';
 import { isNormalMode, modeKey } from '../mode/gameMode';
 
 /**
@@ -36,6 +38,10 @@ export interface EnvSettings {
   hour: number;
   season: Season;
   weather: WeatherKind;
+  /** The weather changes by itself (weatherCycle.ts); `weather` and `hills` are then what there is now */
+  auto: boolean;
+  /** With `auto`: the weather in the mountains */
+  hills: WeatherKind;
 }
 
 /** Wire format of the host's environment (multiplayer `env_state`) */
@@ -46,6 +52,8 @@ export interface EnvStatePayload {
   /** Host's day of year, so guests on another date (season 'today') see the same sun */
   doy: number;
   weather: WeatherKind;
+  auto: boolean;
+  hills: WeatherKind;
 }
 
 export interface EnvRuntime {
@@ -72,6 +80,8 @@ export interface EnvRuntime {
   snow: number;
   /** Smoothed precipitation strength 0..1 (fades in/out when the weather changes) */
   precip: number;
+  /** What falls, or fell last: it goes on while `precip` fades out */
+  precipKind: PrecipKind;
   /** Lightning flash brightness 0..1 (storm only) */
   flash: number;
   /** Bumped whenever palette values change (consumers can skip unchanged frames) */
@@ -85,6 +95,8 @@ const DEFAULT_SETTINGS: EnvSettings = {
   hour: 12,
   season: 'summer',
   weather: 'clear',
+  auto: true,
+  hills: 'clear',
 };
 
 function clampHour(h: number): number {
@@ -94,11 +106,15 @@ function clampHour(h: number): number {
 
 function sanitizeSettings(raw: unknown): EnvSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const weather = isWeatherKind(r.weather) ? r.weather : DEFAULT_SETTINGS.weather;
   return {
     timeMode: TIME_MODES.includes(r.timeMode as TimeMode) ? (r.timeMode as TimeMode) : DEFAULT_SETTINGS.timeMode,
     hour: typeof r.hour === 'number' ? clampHour(r.hour) : DEFAULT_SETTINGS.hour,
     season: SEASONS.includes(r.season as Season) ? (r.season as Season) : DEFAULT_SETTINGS.season,
-    weather: isWeatherKind(r.weather) ? r.weather : DEFAULT_SETTINGS.weather,
+    weather,
+    // Saves and hosts from before the changing weather know neither
+    auto: r.auto !== false,
+    hills: isWeatherKind(r.hills) ? r.hills : weather,
   };
 }
 
@@ -108,7 +124,7 @@ export function sanitizeEnvPayload(raw: unknown): EnvStatePayload | null {
   if (!isWeatherKind(r.weather) || typeof r.hour !== 'number' || !Number.isFinite(r.hour)) return null;
   const s = sanitizeSettings(r);
   const doy = typeof r.doy === 'number' && Number.isFinite(r.doy) ? Math.min(366, Math.max(1, Math.round(r.doy))) : 172;
-  return { timeMode: s.timeMode, hour: s.hour, season: s.season, doy, weather: s.weather };
+  return { timeMode: s.timeMode, hour: s.hour, season: s.season, doy, weather: s.weather, auto: s.auto, hills: s.hills };
 }
 
 /** In normal mode the time goes by, whatever was saved or taken over from a host */
@@ -174,12 +190,15 @@ function wallClockHour(): number {
 export interface RoundEnv { hour: () => number; season?: Season; weather?: WeatherKind }
 let roundEnv: RoundEnv | null = null;
 
+/** The player is in the mountains, which have a weather of their own */
+let inHills = false;
+
 interface EnvChoice { timeMode: TimeMode; season: Season; weather: WeatherKind }
-const baseChoice = (): EnvChoice => (host ? host.payload : local);
+const baseChoice = (): EnvChoice & Pick<EnvSettings, 'auto' | 'hills'> => (host ? host.payload : local);
 function effective(): EnvChoice {
   const base = baseChoice();
-  if (!roundEnv) return base;
-  return { timeMode: base.timeMode, season: roundEnv.season ?? base.season, weather: roundEnv.weather ?? base.weather };
+  const weather = base.auto && inHills ? base.hills : base.weather;
+  return { timeMode: base.timeMode, season: roundEnv?.season ?? base.season, weather: roundEnv?.weather ?? weather };
 }
 
 const baseDoy = (): number => (host ? host.payload.doy : seasonDayOfYear(local.season));
@@ -202,9 +221,9 @@ function presetAir(p: WeatherPreset): Air {
 }
 /** Full-scale spans, used to snap the fade once it is no longer visible */
 const AIR_SPAN: Air = { cloudCover: 1, sunMul: 1, fogNear: 150, fogFar: 480, haze: 1, coverage: 1, density: 1, base: 1, thickness: 2, cumulus: 1, shadow: 1 };
-/** Fade the live weather towards the preset (~10 s to look settled). Returns whether anything moved */
-function approachAir(air: Air, target: Air, dt: number): boolean {
-  const k = 1 - Math.exp(-dt / 3.2);
+/** Fade the live weather towards the preset (looks settled after ~3 x `seconds`). Returns whether anything moved */
+function approachAir(air: Air, target: Air, dt: number, seconds: number): boolean {
+  const k = 1 - Math.exp(-dt / seconds);
   let moving = false;
   for (const key of AIR_KEYS) {
     const diff = target[key] - air[key];
@@ -257,6 +276,7 @@ export const ENV: EnvRuntime = {
   wetness: initialWeather.wetTarget,
   snow: initialWeather.snowTarget,
   precip: initialWeather.precipIntensity,
+  precipKind: initialWeather.precip,
   flash: 0,
   paletteVersion: 1,
 };
@@ -272,6 +292,8 @@ export interface EnvUiSnapshot {
   timeMode: TimeMode;
   season: Season;
   weather: WeatherKind;
+  /** The weather changes by itself */
+  auto: boolean;
   hour: number;
   sunAltDeg: number;
   hostControlled: boolean;
@@ -290,6 +312,7 @@ function buildSnapshot(): EnvUiSnapshot {
     timeMode: e.timeMode,
     season: e.season,
     weather: e.weather,
+    auto: baseChoice().auto,
     hour: ENV.hour,
     sunAltDeg: ENV.sunAltDeg,
     hostControlled: host !== null,
@@ -341,9 +364,17 @@ export function setPlanDay(on: boolean): void {
 }
 export const isPlanDay = (): boolean => planDay;
 
-/** Change local settings (ignored for the effective state while a host controls it) */
+/** Seconds left of the weather there is now. Not saved: the saved weather goes on for a while after a reload */
+let spellLeft = 60 + Math.random() * 120;
+
+/**
+ * Change local settings (ignored for the effective state while a host controls it). Weather without `auto` stays as
+ * chosen, `auto` without weather starts with a new draw.
+ */
 export function setEnvSettings(patch: Partial<EnvSettings>): void {
   const next = sanitizeSettings({ ...local, ...patch });
+  if (patch.weather && patch.auto === undefined) next.auto = false;
+  if (patch.auto && !patch.weather) spellLeft = 0;
   // Switching into accelerated mode from real time: continue from the current clock
   if (patch.timeMode === 'accelerated' && local.timeMode === 'realtime' && patch.hour === undefined) {
     next.hour = clampHour(wallClockHour());
@@ -361,7 +392,7 @@ export function setEnvSettings(patch: Partial<EnvSettings>): void {
 /** Snapshot of what this client shows (the host sends it to guests) */
 export function getEnvStatePayload(): EnvStatePayload {
   const e = baseChoice();
-  return { timeMode: e.timeMode, hour: baseHour(), season: e.season, doy: baseDoy(), weather: e.weather };
+  return { timeMode: e.timeMode, hour: baseHour(), season: e.season, doy: baseDoy(), weather: e.weather, auto: e.auto, hills: e.hills };
 }
 
 /** Guest: take over the host's environment. Small clock drift is corrected smoothly. */
@@ -371,6 +402,8 @@ export function applyHostEnvState(raw: unknown): void {
   const changed =
     !host ||
     host.payload.weather !== payload.weather ||
+    host.payload.hills !== payload.hills ||
+    host.payload.auto !== payload.auto ||
     host.payload.timeMode !== payload.timeMode ||
     host.payload.season !== payload.season ||
     host.payload.doy !== payload.doy;
@@ -395,8 +428,8 @@ export function applyHostEnvState(raw: unknown): void {
 /** The host's rights passed to us: go on from the weather and time the room has now */
 export function adoptHostEnvState(): void {
   if (!host) return;
-  const { timeMode, season, weather } = host.payload;
-  local = ownSettings({ timeMode, hour: host.hour, season, weather });
+  const { timeMode, season, weather, auto, hills } = host.payload;
+  local = ownSettings({ timeMode, hour: host.hour, season, weather, auto, hills });
   saveSettingsSoon();
   clearHostEnvState();
 }
@@ -426,9 +459,43 @@ function approach(cur: number, target: number, ratePerSec: number, dt: number): 
   return Math.abs(target - cur) <= step ? target : cur + Math.sign(target - cur) * step;
 }
 
-/** Advance the clock, the sun and the weather transitions. Call once per frame. */
-export function tickEnvironment(dt: number): void {
+/** How deep (m) in the mountains their weather begins; it ends at the edge, so a road along it does not flip it */
+const HILLS_FROM = 300;
+/** Further than that (m) in one frame is a jump: there the weather is what it is, nothing fades */
+const JUMP = 1000;
+const seenAt = { x: NaN, z: NaN };
+
+function lookWhere(x: number, z: number): void {
+  const jumped = Math.hypot(x - seenAt.x, z - seenAt.z) > JUMP;
+  seenAt.x = x;
+  seenAt.z = z;
+  const now = jumped || !inHills ? mountainDepth(x, z) > HILLS_FROM : isInMountains(x, z);
+  if (now === inHills) return;
+  const before = effective().weather;
+  inHills = now;
+  if (effective().weather === before) return;
+  if (jumped) settleWeather();
+  notify();
+}
+
+function tickSpell(dt: number): void {
+  if (host || !local.auto) return;
+  spellLeft -= dt;
+  if (spellLeft > 0) return;
+  const { weather, hills, seconds } = nextSpell(baseHour(), baseDoy());
+  spellLeft = seconds;
+  if (weather === local.weather && hills === local.hills) return;
+  local = { ...local, weather, hills };
+  saveSettingsSoon();
+  notify();
+  changeListeners.forEach((fn) => fn());
+}
+
+/** Advance the clock, the sun and the weather of the place the player is in (x, z). Call once per frame. */
+export function tickEnvironment(dt: number, x: number, z: number): void {
   dt = Math.min(dt, 0.25);
+  lookWhere(x, z);
+  tickSpell(dt);
   const e = effective();
 
   // --- clock ---
@@ -460,10 +527,13 @@ export function tickEnvironment(dt: number): void {
   const prevSnow = ENV.snow;
   ENV.wetness = approach(ENV.wetness, preset.wetTarget, preset.wetTarget > ENV.wetness ? 1 / 25 : 1 / 90, dt);
   ENV.snow = approach(ENV.snow, preset.snowTarget, preset.snowTarget > ENV.snow ? 1 / 40 : 1 / 120, dt);
-  ENV.precip = approach(ENV.precip, preset.precipIntensity, 0.5, dt);
+  // Chosen by hand it comes at once, by itself the clouds gather first
+  const slow = baseChoice().auto && !roundEnv;
+  if (preset.precip !== 'none') ENV.precipKind = preset.precip;
+  ENV.precip = approach(ENV.precip, preset.precipIntensity, slow ? 0.04 : 0.5, dt);
   if (ENV.wetness !== prevWet || ENV.snow !== prevSnow) updateWeatherGrip(ENV.wetness, ENV.snow);
 
-  if (approachAir(ENV.air, presetAir(preset), dt)) airMoved = true;
+  if (approachAir(ENV.air, presetAir(preset), dt, slow ? 9 : 3.2)) airMoved = true;
 
   // --- lightning ---
   if (preset.lightning) {
@@ -519,6 +589,7 @@ export function settleWeather(): void {
   ENV.wetness = preset.wetTarget;
   ENV.snow = preset.snowTarget;
   ENV.precip = preset.precipIntensity;
+  ENV.precipKind = preset.precip;
   Object.assign(ENV.air, presetAir(preset));
   updateWeatherGrip(ENV.wetness, ENV.snow);
   forceRecompute = true;
@@ -539,6 +610,10 @@ if (typeof window !== 'undefined' && import.meta.env?.DEV) {
     },
     flash: () => {
       flashT = 0;
+    },
+    /** End this spell of the changing weather */
+    next: () => {
+      spellLeft = 0;
     },
     get: () => ({ settings: local, env: ENV }),
   };

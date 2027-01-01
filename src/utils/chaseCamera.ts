@@ -126,19 +126,21 @@ function orbit(cam: ChaseCamera, t: ChaseTarget): void {
   eye.y = Math.max(eye.y, getGroundY(eye.x, eye.z, t.groundY) + MARGIN);
 }
 
+/** The deeper into an opening, the further the camera may stand beyond the wall: no jump at the edges */
+const roomThrough = (z: number, min: number, max: number) => Math.max(0, Math.min(z - min, max - z)) * 8;
+
 /** A car in the hall is watched from inside it: no looking through the outer walls or the partitions */
 function keepInHall(eye: THREE.Vector3, carX: number, carZ: number): void {
   if (carX < 0 || carX > HALL.LENGTH || carZ < 0 || carZ > HALL.WIDTH) return;
   const wantX = eye.x;
   const wantZ = eye.z;
   // Out through the gate is fine: that is where the car came from
-  const throughGate = eye.z > HALL.GATE_Z_MIN && eye.z < HALL.GATE_Z_MAX;
-  eye.x = Math.max(throughGate ? eye.x : MARGIN, Math.min(HALL.LENGTH - MARGIN, eye.x));
+  eye.x = Math.max(MARGIN - roomThrough(eye.z, HALL.GATE_Z_MIN, HALL.GATE_Z_MAX), Math.min(HALL.LENGTH - MARGIN, eye.x));
   eye.z = Math.max(MARGIN, Math.min(HALL.WIDTH - MARGIN, eye.z));
   for (const p of HALL.PARTITIONS) {
-    if (eye.z >= p.gapMin && eye.z <= p.gapMax) continue;
-    if (carX >= p.xMax && eye.x < p.xMax + MARGIN) eye.x = p.xMax + MARGIN;
-    else if (carX <= p.xMin && eye.x > p.xMin - MARGIN) eye.x = p.xMin - MARGIN;
+    const room = roomThrough(eye.z, p.gapMin, p.gapMax) - MARGIN;
+    if (carX >= p.xMax) eye.x = Math.max(eye.x, p.xMax - room);
+    else if (carX <= p.xMin) eye.x = Math.min(eye.x, p.xMin + room);
   }
   // Pushed closer by a wall: go up instead, to still see the whole car
   eye.y = Math.min(HALL.HEIGHT - MARGIN, eye.y + Math.hypot(wantX - eye.x, wantZ - eye.z) * 0.35);

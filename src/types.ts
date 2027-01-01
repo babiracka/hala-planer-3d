@@ -1,3 +1,4 @@
+import type { RoofState } from './roof/roof';
 import type { PartState } from './assembly/partList';
 import type { Fitting } from './installations/fitting';
 import type { InstallationRun } from './installations/run';
@@ -138,6 +139,8 @@ export interface SceneObject {
   past?: CarPast;
   /** Cars found in a barn only (absent = none): barn/wreck.ts */
   barn?: BarnFind;
+  /** Cars with a folding roof only: how it was left (absent = as the car comes): roof/roof.ts */
+  roof?: RoofState;
   /** Cars only: parts taken off or not bolted down (absent = whole): assembly/partList.ts */
   parts?: PartState[];
   /** Haliniarstwo: player ID who bought/owns this object (returns to backpack on eviction/move) */
