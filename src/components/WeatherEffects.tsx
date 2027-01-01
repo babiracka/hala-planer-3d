@@ -13,7 +13,6 @@ import { SITE_BUILDINGS } from '../utils/smardzowSite';
 import { ENV, isPlanDay } from '../utils/envState';
 import { effectsAmount } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
-import { WEATHER_PRESETS } from '../utils/weather';
 
 /**
  * Weather visuals:
@@ -329,9 +328,8 @@ const Precipitation: React.FC<{ config: PrecipConfig; enabledRef: React.MutableR
   useFrame(({ camera, clock }) => {
     const mesh = meshRef.current;
     if (!mesh) return;
-    const preset = WEATHER_PRESETS[ENV.weather];
     const want = config.snow ? 'snow' : 'rain';
-    const density = preset.precip === want ? ENV.precip : 0;
+    const density = ENV.precipKind === want ? ENV.precip : 0;
     const amount = effectsAmount();
     mesh.visible = enabledRef.current && !isPlanDay() && density > 0.01 && amount > 0;
     // Nothing falls in a car park below the ground

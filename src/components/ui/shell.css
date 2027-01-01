@@ -265,6 +265,9 @@
   font-weight: 600;
   cursor: pointer;
 }
+.settings-weather button.auto {
+  grid-column: 1 / -1;
+}
 .settings-weather button:hover:not(:disabled, .active) {
   color: var(--text);
 }

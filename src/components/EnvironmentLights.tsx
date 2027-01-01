@@ -156,7 +156,7 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
   const marked = useRef({ t: 0, hemi: -1, key: -1, fog: -1 });
 
   useFrame(({ camera: cam }, dt) => {
-    tickEnvironment(dt);
+    tickEnvironment(dt, cam.position.x, cam.position.z);
     const p = ENV.palette;
     const flash = ENV.flash;
 

@@ -10,6 +10,7 @@ import {
   Moon,
   Snowflake,
   Sun,
+  SunSnow,
   X,
 } from 'lucide-react';
 import { formatHour, Season } from '../../utils/dayCycle';
@@ -153,16 +154,21 @@ const WorldTab: React.FC<{ onIntro?: () => void }> = ({ onIntro }) => {
       <div className="settings-field">
         <div className="settings-label">Pogoda</div>
         <div className="settings-weather">
+          <button type="button" className={`auto${env.auto ? ' active' : ''}`} aria-pressed={env.auto} disabled={locked} onClick={() => { if (!env.auto) setEnvSettings({ auto: true }); }}>
+            <SunSnow size={20} />
+            Zmienna
+          </button>
           {WEATHER_KINDS.map((w) => {
             const Icon = WEATHER_ICON[w];
             return (
-              <button key={w} type="button" className={env.weather === w ? 'active' : ''} aria-pressed={env.weather === w} disabled={locked} onClick={() => setEnvSettings({ weather: w })}>
+              <button key={w} type="button" className={!env.auto && env.weather === w ? 'active' : ''} aria-pressed={!env.auto && env.weather === w} disabled={locked} onClick={() => setEnvSettings({ weather: w })}>
                 <Icon size={20} />
                 {WEATHER_PRESETS[w].label}
               </button>
             );
           })}
         </div>
+        {env.auto && <p className="settings-hint">Pogoda zmienia się sama. Teraz: {WEATHER_PRESETS[env.weather].label.toLowerCase()}. W górach bywa inna niż w mieście.</p>}
         {(wet || env.weather === 'snow') && (
           <p className="settings-hint">{wet ? 'Mokro: na dworze dłużej hamujesz.' : 'Na dworze jest bardzo ślisko.'} W hali bez zmian.</p>
         )}
