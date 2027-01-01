@@ -39,13 +39,14 @@ import { setCarAudioSettings } from '../../utils/carAudioSettings';
 import { usePwaInstall } from '../../utils/mobileControls';
 import { useCarAudio } from './carAudio';
 import { SwitchRow } from './SwitchRow';
+import { CHANGELOG } from '../../data/changelog';
 import { isNormalMode, MODES, setGameMode, type GameMode } from '../../mode/gameMode';
 
 const GITHUB_URL = 'https://github.com/babiracka/hala-planer-3d';
 
-export type SettingsTab = 'world' | 'game' | 'graphics' | 'sound';
+export type SettingsTab = 'world' | 'game' | 'graphics' | 'sound' | 'changes';
 
-const TABS: Array<[SettingsTab, string]> = [['world', 'Świat'], ['game', 'Gra'], ['graphics', 'Grafika'], ['sound', 'Dźwięk']];
+const TABS: Array<[SettingsTab, string]> = [['world', 'Świat'], ['game', 'Gra'], ['graphics', 'Grafika'], ['sound', 'Dźwięk'], ['changes', 'Zmiany']];
 
 const WEATHER_ICON: Record<WeatherKind, LucideIcon> = {
   clear: Sun,
@@ -301,6 +302,20 @@ const SoundTab: React.FC = () => {
   );
 };
 
+// Noon, so that no time zone moves the day
+const changeDate = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+
+const ChangesTab: React.FC = () => (
+  <>
+    {CHANGELOG.map(({ date, changes }) => (
+      <section key={date} className="settings-changes">
+        <h3><time dateTime={date}>{changeDate(date)}</time></h3>
+        <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
+      </section>
+    ))}
+  </>
+);
+
 interface SettingsPanelProps {
   tab: SettingsTab;
   onTab: (tab: SettingsTab) => void;
@@ -334,6 +349,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ tab, onTab, onClos
         {tab === 'game' && <GameTab alone={alone} />}
         {tab === 'graphics' && <GraphicsTab rayTracing={rayTracing} onToggleRayTracing={onToggleRayTracing} />}
         {tab === 'sound' && <SoundTab />}
+        {tab === 'changes' && <ChangesTab />}
       </div>
       <footer>
         {canInstall && <button type="button" onClick={promptInstall}><Download size={15} /> Zainstaluj grę</button>}
