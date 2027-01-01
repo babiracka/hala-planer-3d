@@ -22,6 +22,42 @@
   - Mazda 3 BP: Blaze, model Fisherman3D
   - Mazda 3 MPS (BL): Blaze, model z Forza Horizon 3
   - Mazda RX-7 FC Infini III: Jimbo, SwitchPro
+- **Datsun 240K GT 1972**: na bazie [„(FREE) 1972 Datsun 240k GT”](https://sketchfab.com/3d-models/free-1972-datsun-240k-gt-b2303a552b444e5b8637fdf5169b41cb), autor Karol Miklas, licencja CC-BY-SA-4.0. Odchudzony konwerterem ze `scripts/assetto`, przerobiony model jest na tej samej licencji.
+- **Toyota RAV4 Prime**: na bazie [„2021 Toyota RAV4 Prime Hybrid E-Four”](https://sketchfab.com/3d-models/2021-toyota-rav4-prime-hybrid-e-four-411da54827634c5abd462ab4e9e0eb34), autor Ddiaz Design, licencja CC-BY-NC-SA-4.0 (tylko użytek niekomercyjny). Odchudzona tym samym konwerterem, przerobiony model jest na tej samej licencji.
+- **Pozostałe auta z tej grupy**: pojedyncze mody do Assetto Corsa, przerobione tym samym konwerterem. Autorzy według plików modów:
+  - Porsche 911 GT3 RS (991), Shelby GT350R: Hell.Hound.Racing.Clan (HHRC), autorzy pozwalają na dalsze udostępnianie za darmo
+  - Peugeot 206 GTI: Redlex
+  - BMW M140i: TGN Modding
+  - Honda NSX-R: Siim Annuk, Modek, Arch
+  - BMW 318i Cabrio: MrN designs
+  - Audi R8 GT: No Hesi, TimTheSpy, Hugo
+  - BMW M3 G80: Spectre
+  - BMW M3 E36, Nissan Skyline R32: HSRC
+  - BMW M3 E46: kiev
+  - BMW M3 E92, BMW M4 F82: Redd
+  - BMW M5 E60: Fazani
+  - Datsun 510 kombi: BooMoon – Magic Oh Dae
+  - VW Golf IV TDI: Alex_Technik
+  - Honda Civic EG: Pushin P / Assetto Corsa Real Mod, JakubP, Flyingsaucer
+  - Honda Civic EK9, Mazda Roadster RS: Jugee8
+  - Subaru Impreza STI: Markos Kass, Kursat Erdogan, Mike08, ATS
+  - Łada Riva: Kulakov A.
+  - Autozam AZ-1: 101Creative
+  - Mercedes-AMG GT R: Flixs
+  - Mercedes CLS 63: TGN (baza) x P
+  - MG TF: Dimitris Oikonomou
+  - Nissan 180SX: ebissou
+  - Nissan Sentra B12: Graham
+  - Nissan Silvia S14: Esprit3905
+  - Honda Civic Type R FN2: FunkySelicon
+  - Hyundai Ioniq 6 N: carbit
+  - Mitsubishi Lancer Evolution X: No107064
+  - Porsche 911 RS 3.0: JAVS Motor
+  - Suzuki Cappuccino: RYABIKOV MAGAZINE x Bankai Factory
+  - VW Golf 8 Clubsport: Bi7s
+  - Nissan Skyline R34: EGCU
+  - Saab 9-3 Aero: Wack, poprawki Assettoland
+  - Renault Clio Williams, Toyota Corolla AE82, Volvo 245, Lexus LFA: pliki modów nie podają autora modelu
 
 ## Dane mapy
 
