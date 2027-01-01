@@ -6,7 +6,11 @@ import {
 import { DITCH_BOTTOM, DITCH_CELLS, DITCH_HALF, DITCH_SIZE, ditchAt } from './ditches';
 import { parkCars } from './parking.ts';
 import { drawCatenary } from './catenary';
+import { isInMountains } from './bounds.ts';
 import { gardenTrees } from './gardens';
+import type { Greenery } from './greenery';
+import { TREE } from './plants/kinds';
+import { coverOf, layFields, plantTrees } from './plants/planting';
 import { paintMarkings } from './markings';
 import { cropRing, type Tunnel, tunnelsOf } from './passages';
 import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
@@ -69,8 +73,9 @@ export interface TileResult {
   base: MeshArrays;
   overlay: MeshArrays | null;
   buildings: MeshArrays | null;
-  /** x, y, z, size per tree (m from the tile centre) */
+  /** TREE_SIZE numbers per tree, and what covers the ground (plants/kinds.ts) */
   trees: Float32Array;
+  cover: Uint8Array;
   raster: Uint8Array;
   /** ax, az, bx, bz per wall (m from the tile centre) */
   walls: Float32Array;
@@ -148,7 +153,7 @@ const photo565 = (v: number): RGB => [((v >> 11) & 31) * 8.226, ((v >> 5) & 63) 
 const MEADOW = '6f7a4e';
 const AREA_COLOR: Record<number, RGB> = {
   [AREA.residential]: hex('7d8263'), [AREA.built]: hex('8f8d86'), [AREA.farmland]: hex('8b8558'), [AREA.wetland]: hex('5f6d48'),
-  [AREA.park]: hex('62753f'), [AREA.grass]: hex('6b7d45'), [AREA.scrub]: hex('55683a'), [AREA.wood]: hex('43572f'),
+  [AREA.park]: hex('62753f'), [AREA.grass]: hex('6b7d45'), [AREA.scrub]: hex('55683a'), [AREA.wood]: hex('6a6246'), // litter: from the air one sees the trees instead
   [AREA.sand]: hex('b0a27f'), [AREA.pitch]: hex('5f8a4a'), [AREA.parking]: hex('77787a'), [AREA.plaza]: hex('a39d92'),
   [AREA.water]: hex('3f5a5e'), [AREA.bridge]: hex('96938c'),
 };
@@ -165,7 +170,7 @@ const PAVE_COLOR: Record<number, RGB> = {
 const PAVE_LAYER: Record<number, number> = { [PAVE.setts]: LAYER.setts, [PAVE.gravel]: LAYER.gravel, [PAVE.pavers]: LAYER.pavers, [PAVE.asphalt]: LAYER.worn, [PAVE.concrete]: LAYER.grain };
 const AREA_LAYER: Record<number, number> = {
   [AREA.residential]: LAYER.grass, [AREA.built]: LAYER.grain, [AREA.farmland]: LAYER.earth, [AREA.wetland]: LAYER.grass, [AREA.park]: LAYER.grass, [AREA.grass]: LAYER.grass,
-  [AREA.scrub]: LAYER.grass, [AREA.wood]: LAYER.grass, [AREA.sand]: LAYER.gravel, [AREA.pitch]: LAYER.grass, [AREA.parking]: LAYER.worn, [AREA.plaza]: LAYER.slabs, [AREA.bridge]: LAYER.grain,
+  [AREA.scrub]: LAYER.grass, [AREA.wood]: LAYER.earth, [AREA.sand]: LAYER.gravel, [AREA.pitch]: LAYER.grass, [AREA.parking]: LAYER.worn, [AREA.plaza]: LAYER.slabs, [AREA.bridge]: LAYER.grain,
   [AREA.water]: LAYER.water,
 };
 const MAIN_ROAD = hex('6c6c6b');
@@ -1427,7 +1432,7 @@ function drawRaised(b: Builder, tile: CityTile, kerbs: Float32Array, grid: { sta
       const id = areaAt((kerbs[i] + kerbs[i + 2]) / 2 + mx * probe, (kerbs[i + 1] + kerbs[i + 3]) / 2 + mz * probe);
       const a = id < 0 ? null : tile.areas[id];
       b.style = PLAIN - (a ? AREA_LAYER[a.kind] ?? LAYER.none : LAYER.grass);
-      lay(r, !a ? meadow : a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
+      lay(r, !a ? meadow : a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
     }
   }
   // Pavements and paths, cut to those parts
@@ -1633,8 +1638,9 @@ function mendDecks(tile: CityTile): MendedDeck[] {
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
 /** `bare`: no trees may be added there, seen from the tile centre */
-export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = []): TileResult {
+export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0, bare: (x: number, z: number) => boolean = () => false, stops: readonly number[] = [], green: Greenery | null = null): TileResult {
   const { heights } = tile;
+  if (green) layFields(tile, green);
   const tileDecks = mendDecks(tile);
   const raster = new Uint8Array(N * N).fill(R_GRASS);
   const base = new Builder();
@@ -1679,7 +1685,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
     over.style = PLAIN - (AREA_LAYER[a.kind] ?? LAYER.none);
-    flat(over, a.rings, null, a.photo ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    flat(over, a.rings, null, a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
     over.style = PLAIN;
     over.heights = heights;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
@@ -1891,15 +1897,24 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
 
   // Grass alone: no path, house, bridge or raised pavement
   const lawn = (x: number, z: number) => surfaceAt(x, z) === R_GRASS && !bare(x, z) && ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z) === 0;
-  const spots = [...tile.trees, ...gardenTrees(tile, ix, iz, (x, z) => { const a = areaAt(x, z); return a < 0 ? -1 : tile.areas[a].kind; }, lawn)];
-  const trees = new Float32Array(spots.length * 2);
-  for (let i = 0; i < spots.length; i += 2) {
-    const [x, z] = [spots[i], spots[i + 1]];
+  const kindAt = (x: number, z: number) => { const a = areaAt(x, z); return a < 0 ? -1 : tile.areas[a].kind; };
+  // Squares and yards, but no street, car park or house
+  const paved = (x: number, z: number) => {
+    const [s, k] = [surfaceAt(x, z), kindAt(x, z)];
+    return (s === R_PAVING || s === R_CONCRETE) && (k === AREA.plaza || k === AREA.built) && !bare(x, z);
+  };
+  const site = { tile, ix, iz, green, mountains: isInMountains((ix + 0.5) * TILE_SIZE, (iz + 0.5) * TILE_SIZE), lawn, paved, areaAt: kindAt };
+  const spots = plantTrees(site, () => [...tile.trees, ...gardenTrees(tile, ix, iz, kindAt, lawn)]);
+  const grown: number[] = [];
+  for (let i = 0; i < spots.length; i += 4) {
+    const [x, z, tall, kind] = [spots[i], spots[i + 1], spots[i + 2], spots[i + 3]];
     if (under.length && isUnderpassRamp(x + (ix + 0.5) * TILE_SIZE, z + (iz + 0.5) * TILE_SIZE, 1)) continue;
     const y = terrainAt(heights, x, z) + liftAt(kerbs, kerbGrid.start, kerbGrid.items, x, z) - ditchAt(ditchList, ditchGrid.start, ditchGrid.items, x, z);
-    trees.set([x, y, z, 0.75 + (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * 0.6], i * 2);
-    wall(x - 0.22, z, x + 0.22, z, y - 1, y + 3);
-    wall(x, z - 0.22, x, z + 0.22, y - 1, y + 3);
+    grown.push(x, y, z, tall, kind);
+    if (kind === TREE.bush) continue;
+    const r = Math.min(0.4, 0.1 + tall * 0.013);
+    wall(x - r, z, x + r, z, y - 1, y + 3);
+    wall(x, z - r, x, z + r, y - 1, y + 3);
   }
   for (let i = 0; i < kerbs.length; i += KERB_SIZE) {
     const w = Math.max(kerbs[i + 8], kerbs[i + 9]) + KERB_BACK;
@@ -1919,7 +1934,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     for (let i = 0; i < bumps.length; i += BUMP_SIZE) bumps[i + 7] += lift;
   }
   return {
-    base: base.build()!, overlay: over.build(), buildings: solid.build(), trees, raster, heights, lift,
+    base: base.build()!, overlay: over.build(), buildings: solid.build(), trees: new Float32Array(grown), cover: coverOf(site, areaAt), raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
     decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, ditches: ditchList, ditchStart: ditchGrid.start, ditchItems: ditchGrid.items, buildingCount: count, parked,
   };

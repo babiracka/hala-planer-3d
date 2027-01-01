@@ -6,11 +6,13 @@ import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { areaDistance, HOME_AREA, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
-import { bushesAround, bushMesh, plantBushes } from './bushes';
+import { type Bush, plantBushes } from './bushes';
 import { registerCityMap } from './cityMap';
 import { getCityMaterials } from './cityMaterials';
-import { addCityGround, cityGrassAt, removeCityGround, setCityIndex, tileKey } from './cityWorld';
+import { addCityGround, removeCityGround, setCityIndex, tileKey } from './cityWorld';
 import { addParked, dropParked } from './parkedCars';
+import { TREE, TREE_SIZE } from './plants/kinds';
+import { addTrees, NearTrees } from './plants/nearTrees';
 import { areaUrl, loadMountains, releaseMountains, type AreaIndex } from './mountains';
 import { cropSiteMeadow } from './siteMeadow';
 import { TILE_SIZE } from './tileFormat';
@@ -50,9 +52,7 @@ function geometryOf(m: MeshArrays): THREE.BufferGeometry {
   return g;
 }
 
-const _tint = new THREE.Color();
-
-function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): LiveTile {
+function makeTile(t: TileResult, ix: number, iz: number): LiveTile {
   const mat = getCityMaterials();
   const group = new THREE.Group();
   group.position.set((ix + 0.5) * TILE_SIZE, t.lift, (iz + 0.5) * TILE_SIZE);
@@ -72,35 +72,12 @@ function makeTile(t: TileResult, ix: number, iz: number, spruces: boolean): Live
   add(t.base, mat.base, BASE_Y, -20, false);
   add(t.overlay, mat.overlay, GROUND_Y, -19, false);
   add(t.buildings, mat.buildings, GROUND_Y, 0, true);
-  const n = t.trees.length / 4;
-  if (n > 0) {
-    const trees = new THREE.InstancedMesh(spruces ? mat.spruceGeometry : mat.treeGeometry, mat.trees, n);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    const c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      const [x, y, z, size] = [t.trees[i * 4], t.trees[i * 4 + 1], t.trees[i * 4 + 2], t.trees[i * 4 + 3]];
-      // From broad to slender, from yellowish to bluish: no two of them the same
-      const [shape, tone] = [Math.abs(x * 3.7 + z) % 1, Math.abs(x * 1.3 + z * 2.1) % 1];
-      const wide = spruces ? size : size * (1.15 - shape * 0.4);
-      m.compose(p.set(x, y + GROUND_Y, z), q.setFromAxisAngle(up, x * 7.3 + z), s.set(wide, size * (0.9 + shape * 0.35), wide));
-      trees.setMatrixAt(i, m);
-      trees.setColorAt(i, spruces ? c.setScalar(0.8 + tone * 0.4) : c.setScalar(0.78 + tone * 0.4).multiply(_tint.setRGB(0.85 + shape * 0.4, 1, 0.9 - shape * 0.25)));
-    }
-    trees.castShadow = true;
-    trees.receiveShadow = true;
-    trees.computeBoundingSphere();
-    owned.push(trees);
-    group.add(trees);
-    const [cx, cz] = [group.position.x, group.position.z];
-    const spots = Array.from({ length: n }, (_, i) => [t.trees[i * 4], t.trees[i * 4 + 2]] as const);
-    const grown = bushesAround(spots, (x, z) => cityGrassAt(x + cx, z + cz) - t.lift + GROUND_Y);
-    const bushes = bushMesh(grown);
-    if (bushes) { owned.push(bushes, { dispose: plantBushes(cx, cz, grown) }); group.add(bushes); }
-  }
+  const [cx, cz] = [group.position.x, group.position.z];
+  const { cards, fell } = addTrees(cx, cz, t.lift, GROUND_Y, t.trees);
+  cards.forEach((c) => group.add(c));
+  const bushes: Bush[] = [];
+  for (let i = 0; i < t.trees.length; i += TREE_SIZE) if (t.trees[i + 4] === TREE.bush) bushes.push({ x: t.trees[i], z: t.trees[i + 2], size: t.trees[i + 3] * 0.6 });
+  owned.push({ dispose: fell }, { dispose: plantBushes(cx, cz, bushes) });
   group.updateMatrixWorld(true);
   group.traverse((o) => { o.matrixAutoUpdate = false; });
   return { group, dispose: () => owned.forEach((o) => o.dispose()) };
@@ -209,7 +186,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(from, window.location.href).href;
-    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href } satisfies TileRequest);
+    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, green: new URL(`${import.meta.env.BASE_URL}green/`, window.location.href).href } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {
@@ -221,11 +198,10 @@ class CityLoader {
     this.stats.bytes += bytes;
     this.stats.workerMs += ms;
     if (far(at[0], at[1])) return;
-    // The bushes ask it what grows there
-    const { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
-    addCityGround(key, { raster, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
+    const { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems } = tile;
+    addCityGround(key, { raster, cover, heights, walls, wallY, wallStart, wallItems, decks, deckStart, deckItems, bumps, kerbs, kerbStart, kerbItems, ditches, ditchStart, ditchItems });
     addParked(key, tile.parked);
-    const made = makeTile(tile, at[0], at[1], isInMountains((at[0] + 0.5) * TILE_SIZE, (at[1] + 0.5) * TILE_SIZE));
+    const made = makeTile(tile, at[0], at[1]);
     this.live.set(key, made);
     this.root.add(made.group);
     requestShadowMapUpdate(1);
@@ -263,11 +239,12 @@ function exitDistance(x: number, z: number): number {
 export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) => {
   const root = useRef<THREE.Group>(null);
   const loader = useRef<CityLoader | null>(null);
+  const trees = useRef<NearTrees | null>(null);
   const last = useRef({ x: NaN, z: NaN, vx: 0, vz: 0 });
 
-  useEffect(() => () => { loader.current?.sleep(); loader.current = null; cityState.awake = false; }, []);
+  useEffect(() => () => { loader.current?.sleep(); loader.current = null; trees.current?.dispose(); trees.current = null; cityState.awake = false; }, []);
 
-  useFrame(({ camera, scene }, delta) => {
+  useFrame(({ camera, scene, gl, clock }, delta) => {
     const { x, z } = camera.position;
     const l = last.current;
     if (Number.isFinite(l.x) && delta > 0 && Math.hypot(x - l.x, z - l.z) < 20) {
@@ -286,7 +263,7 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : x < 60 || z < 0 ? WAKE_DISTANCE : 0));
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
-      if (awake) { loader.current!.sleep(); cropSiteMeadow(scene, false); }
+      if (awake) { loader.current!.sleep(); trees.current?.update(gl, camera.position, clock.elapsedTime); cropSiteMeadow(scene, false); }
       return;
     }
     if (!root.current) return;
@@ -294,6 +271,8 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     loader.current ??= new CityLoader(root.current);
     if (jump) loader.current.update(x, z, jump.x, jump.z, true);
     else loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD, false);
+    trees.current ??= new NearTrees(root.current);
+    trees.current.update(gl, camera.position, clock.elapsedTime);
     // Lit windows from dusk to dawn
     getCityMaterials().buildings.emissiveIntensity = 0.85 * THREE.MathUtils.smoothstep(-ENV.sunAltDeg, -3, 5);
     if (import.meta.env.DEV) (window as unknown as { __city?: CityLoader }).__city = loader.current;

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { TREE } from '../city/plants/kinds';
+import { addTrees } from '../city/plants/nearTrees';
+import { TILE_SIZE } from '../city/tileFormat';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { createAsphaltRoadTextures, createGrassTextures } from '../utils/textures';
@@ -99,40 +102,26 @@ export function mergeSigns(signs: Sign[]): THREE.BufferGeometry {
   return out;
 }
 
-export function buildTreeGeometry(): THREE.BufferGeometry {
-  const b = new MergedGeometryBuilder();
-  b.addCylinder(0.14, 0.24, 2.6, 5, 0, 1.1, 0, '#6a5038');
-  // Pine-like: this is the wood around Przeźmierowo, a tall trunk with the crown on top
-  b.addCylinder(0, 1.7, 2.4, 7, 0, 3.1, 0, '#e8efe4');
-  b.addCylinder(0, 1.3, 2.1, 7, 0, 4.4, 0, '#ffffff');
-  b.addCylinder(0, 0.85, 1.7, 6, 0, 5.6, 0, '#f3f8ef');
-  return b.build();
-}
-
-/** Trees grouped into map squares, one instanced mesh each, so squares out of view are skipped */
-export function buildTrees(list: readonly PoznanTree[], geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh[] {
+/** The woods of the circuit: pines with some birches, in squares like the trees of the city (city/plants/) */
+export function buildTrees(list: readonly PoznanTree[]): { groups: THREE.Group[]; fell: () => void } {
   const cells = new Map<string, PoznanTree[]>();
   for (const t of list) {
-    const key = `${Math.floor((t.x - OX) / 300)}|${Math.floor((t.z - OZ) / 300)}`;
-    cells.set(key, [...(cells.get(key) ?? []), t]);
+    const key = `${Math.floor(t.x / TILE_SIZE)},${Math.floor(t.z / TILE_SIZE)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(t); else cells.set(key, [t]);
   }
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const col = new THREE.Color();
-  return [...cells.values()].map((cell) => {
-    const mesh = new THREE.InstancedMesh(geometry, material, cell.length);
-    cell.forEach((t, i) => {
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.tone * 6.28);
-      m.compose(p.set(t.x - OX, 0, t.z - OZ), q, s.set(t.scale, t.scale * (0.9 + t.tone * 0.4), t.scale));
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, col.setHSL(0.27 + t.tone * 0.05, 0.32, 0.2 + t.tone * 0.08));
-    });
-    mesh.castShadow = true;
-    mesh.computeBoundingSphere();
-    return mesh;
+  const fells: Array<() => void> = [];
+  const groups = [...cells].map(([key, cell]) => {
+    const [x, z] = key.split(',').map((v) => (Number(v) + 0.5) * TILE_SIZE);
+    const trees = new Float32Array(cell.flatMap((t) => [t.x - x, Y_GRASS, t.z - z, t.scale * 6.5 * (0.9 + t.tone * 0.4), t.tone < 0.25 ? TREE.birch : TREE.pine]));
+    const { cards, fell } = addTrees(x, z, Y0, 0, trees);
+    fells.push(fell);
+    const group = new THREE.Group();
+    group.position.set(x - OX, 0, z - OZ);
+    group.add(...cards);
+    return group;
   });
+  return { groups, fell: () => fells.forEach((f) => f()) };
 }
 
 export function pbr(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }, layer: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
@@ -155,7 +144,6 @@ export function makeAwayMaterials() {
     base: flat(0),
     paint: flat(-2),
     solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
-    trees: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
   };
 }
 

@@ -2,6 +2,7 @@ import stops from '../travel/stops.json';
 import { assetUrl } from '../utils/assetUrl';
 import { isLandmarkGround, withLandmarks } from './landmarks/sites';
 import { decodeDitches } from './ditches';
+import { decodeGreenery, squareOf } from './greenery';
 import { decodeTile, TILE_SIZE } from './tileFormat';
 import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
 import type { SignalFile } from '../traffic/signalPlan';
@@ -13,6 +14,8 @@ export type TileRequest = {
   url: string;
   /** The road of a mountain region: it is not part of the tiles, but nothing may grow on it */
   road?: string;
+  /** Folder of the squares of greenery.ts */
+  green: string;
 };
 export type TileReply = { key: number; tile: TileResult | null; bytes: number; ms: number };
 
@@ -50,10 +53,33 @@ function getRoad(url: string): Promise<RoadIndex> {
   return road.index;
 }
 
+/** The last few squares of trees and fields, unpacked: each holds 16 tiles */
+const squares = new Map<string, Promise<ArrayBuffer | null>>();
+/** Without its square a tile has the trees of the map; a lost connection: the tile is asked for again */
+function getGreen(folder: string, square: string): Promise<ArrayBuffer | null> {
+  let found = squares.get(square);
+  if (!found) {
+    found = fetch(`${folder}${square}.bin`).then(async (r) => {
+      if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return null;
+      const packed = new Uint8Array(await r.arrayBuffer());
+      // Some servers say that the file is packed, then the browser has unpacked it already
+      if (packed[0] !== 0x1f || packed[1] !== 0x8b) return packed.buffer;
+      return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    });
+    found.catch(() => { squares.delete(square); });
+  }
+  squares.delete(square);
+  squares.set(square, found);
+  if (squares.size > 6) squares.delete(squares.keys().next().value!);
+  return found;
+}
+
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
-  const { key, url, road: roadUrl } = e.data;
+  const { key, url, road: roadUrl, green } = e.data;
   try {
-    const [res, dug, waits, strip] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null]);
+    const at = [Math.floor(key / 1024) - 512, (key % 1024) - 512] as const;
+    const [res, dug, waits, strip, plants] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null, getGreen(green, squareOf(...at))]);
     // A dev server answers unknown paths with index.html
     if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${res.status}`);
     const data = await res.arrayBuffer();
@@ -69,8 +95,8 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     };
     const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || onRoad(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
     const stops = waits.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z, , yaw]) => [x - ox, z - oz, Math.sin(yaw), Math.cos(yaw)]);
-    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops);
-    const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
+    const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz));
+    const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.cover.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
       tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer];
     for (const m of [tile.base, tile.overlay, tile.buildings] as Array<MeshArrays | null>) {

@@ -11,6 +11,7 @@ import { furniture } from './furniture';
 import { cellarAt } from './landmarks/cellarParks';
 import { isParkedAt } from './parkedCars';
 import { lamps } from './lampPosts';
+import { COVER, COVER_CELL, COVER_N } from './plants/kinds';
 import { signs } from './signs';
 import { TILE_SIZE } from './tileFormat';
 import { BUMP_SIZE, bumpHeight, DECK_BANK, DECK_FOOT, DECK_SIZE, deckHeight, deckOffset, deckPast, liftAt, R_BUILDING, R_BUMP, R_DECK, R_GRASS, R_KERB, R_SURFACE, R_WATER, terrainAt, WALL_CELL, WALL_CELLS, type TileResult } from './tileMesh';
@@ -28,7 +29,7 @@ import { underpassAt } from './underpass';
  *
  * Two levels over one point: see level.ts.
  */
-type Ground = Pick<TileResult, 'raster' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems' | 'ditches' | 'ditchStart' | 'ditchItems'>;
+type Ground = Pick<TileResult, 'raster' | 'cover' | 'heights' | 'walls' | 'wallY' | 'wallStart' | 'wallItems' | 'decks' | 'deckStart' | 'deckItems' | 'bumps' | 'kerbs' | 'kerbStart' | 'kerbItems' | 'ditches' | 'ditchStart' | 'ditchItems'>;
 
 const R_ASPHALT = 2;
 /** Asphalt, paving, setts */
@@ -262,6 +263,13 @@ export function cityGrassAt(x: number, z: number): number {
   const lz = z - (iz + 0.5) * TILE_SIZE;
   const h = groundOf(t, lx, lz);
   return h + groundLift(t, lx, lz, h, r);
+}
+
+/** What grows on the ground there: COVER of plants/kinds.ts. Ask `cityGrassAt` first whether anything does */
+export function cityCoverAt(x: number, z: number): number {
+  const [ix, iz] = [Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE)];
+  const t = tiles.get(tileKey(ix, iz));
+  return t ? t.cover[Math.floor((x - ix * TILE_SIZE) / COVER_CELL) * COVER_N + Math.floor((z - iz * TILE_SIZE) / COVER_CELL)] : COVER.lawn;
 }
 
 /** This deep (m) one is in the ditch, not just on its lip */

@@ -11,17 +11,21 @@ import { pointInPolygon, SITE_FIELD, SITE_TREES } from '../utils/smardzowSite';
 import { onForecourt } from '../fuel/canopy';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
 import { isLevel, isOnSite } from './bounds';
-import { bushMesh, bushesAround } from './bushes';
-import { cityGrassAt, isCityReady } from './cityWorld';
+import { cityCoverAt, cityGrassAt, isCityReady } from './cityWorld';
+import { CROP_CELL, Crops } from './plants/crops';
+import { COVER, TREE } from './plants/kinds';
+import { setTree, treeMesh, treeView } from './plants/models';
 
 /**
  * Tufts of grass around the player, wherever the ground is grass: at the hall, in the city, in the mountains and at
  * Tor Poznań. Square cells of one instanced mesh each, filled one per frame and used again once left behind.
  * Only for the eye: nothing collides with them.
  */
-const CELL = 16;
+const CELL = CROP_CELL;
 /** Tufts per side of a cell (they stand on a shaken grid), and how far they are drawn (m) */
 const [ROWS, REACH] = [27, 50];
+/** The same for what is tall: crops, meadows, ferns */
+const REACH_CROPS = 76;
 /** On phones and with sparse grass in the graphics settings */
 const [ROWS_SPARSE, REACH_SPARSE] = [16, 34];
 /** The ground of the tiles is drawn up to 6 cm below the height the wheels feel */
@@ -126,10 +130,12 @@ function plant(mesh: THREE.InstancedMesh, x0: number, z0: number, rows: number):
       const z = z0 + (j + h2) * step;
       const lush = patches(x % 8192, z % 8192);
       if (h3 > 0.35 + lush * 0.75) continue;
+      const cover = kept ? COVER.lawn : cityCoverAt(x, z);
+      if (cover === COVER.cereal || cover === COVER.rape || cover === COVER.corn || (cover === COVER.wood && h1 > 0.35)) continue;
       const y = lawnAt(x, z, boxes);
       // Blades must not hang over the edge of a road
       if (Number.isNaN(y) || Number.isNaN(lawnAt(x - 0.25, z - 0.25, boxes)) || Number.isNaN(lawnAt(x + 0.25, z + 0.25, boxes))) continue;
-      const size = 0.65 + lush * 0.35 + h3 * 0.25;
+      const size = (0.65 + lush * 0.35 + h3 * 0.25) * (cover === COVER.meadow ? 1.9 : 1);
       _m.compose(_p.set(x - cx, y - (kept ? 0.02 : SINK), z - cz), _q.setFromAxisAngle(UP, h1 * 40), _s.set(size * 1.25, size, size * 1.25));
       mesh.setMatrixAt(n, _m);
       // From fresh green to dry straw
@@ -151,30 +157,22 @@ function plant(mesh: THREE.InstancedMesh, x0: number, z0: number, rows: number):
   mesh.boundingSphere!.set(_p.set(0, (lo + hi) / 2, 0), Math.hypot(CELL * 0.71, (hi - lo) / 2) + 0.4);
 }
 
-class Meadow {
-  private readonly uniform: Uniform = { value: new THREE.Vector4() };
-  private readonly geometry = tuftGeometry();
-  private readonly material = grassMaterial(this.uniform);
+/** Square cells of plants around the player, one filled per frame */
+class Carpet {
   private readonly cells = new Map<string, { mesh: THREE.InstancedMesh; x: number; z: number }>();
   private readonly spare: THREE.InstancedMesh[] = [];
 
-  constructor(private readonly root: THREE.Group, private readonly rows: number, private readonly reach: number) {}
+  constructor(private readonly root: THREE.Group, private readonly reach: number, private readonly make: () => THREE.InstancedMesh, private readonly fill: (mesh: THREE.InstancedMesh, x0: number, z0: number) => void) {}
 
   private take(): THREE.InstancedMesh {
     const old = this.spare.pop();
     if (old) return old;
-    const m = new THREE.InstancedMesh(this.geometry, this.material, this.rows * this.rows);
-    m.boundingSphere = new THREE.Sphere();
-    m.receiveShadow = true;
-    m.matrixAutoUpdate = true;
-    m.raycast = () => undefined;
+    const m = this.make();
     this.root.add(m);
     return m;
   }
 
-  /** Once per frame; `inCar`: keep the blades out of the cabin */
-  update(x: number, z: number, time: number, inCar: boolean): void {
-    this.uniform.value.set(time % 1000, this.reach, isOnSite(x, z) || isLevel(x, z) ? ENV.snow : 0, inCar ? 1.7 : 0);
+  update(x: number, z: number): void {
     const far = (cx: number, cz: number) => Math.hypot(Math.max(cx - x, 0, x - cx - CELL), Math.max(cz - z, 0, z - cz - CELL));
     this.cells.forEach((c, key) => {
       if (far(c.x, c.z) < this.reach + CELL / 2) return;
@@ -194,12 +192,50 @@ class Meadow {
     }
     if (!at) return;
     const mesh = this.take();
-    plant(mesh, at[0], at[1], this.rows);
+    this.fill(mesh, at[0], at[1]);
     this.cells.set(at.join(), { mesh, x: at[0], z: at[1] });
   }
 
   dispose(): void {
     [...this.spare, ...[...this.cells.values()].map((c) => c.mesh)].forEach((m) => { m.removeFromParent(); m.dispose(); });
+  }
+}
+
+/** Grass underfoot, and what stands in the fields, meadows and woods */
+class Meadow {
+  private readonly uniform: Uniform = { value: new THREE.Vector4() };
+  private readonly geometry = tuftGeometry();
+  private readonly material = grassMaterial(this.uniform);
+  private readonly crops = new Crops();
+  private readonly grass: Carpet;
+  private readonly fields: Carpet;
+
+  constructor(root: THREE.Group, private readonly sparse: boolean) {
+    const rows = sparse ? ROWS_SPARSE : ROWS;
+    this.grass = new Carpet(root, sparse ? REACH_SPARSE : REACH, () => {
+      const m = new THREE.InstancedMesh(this.geometry, this.material, rows * rows);
+      m.boundingSphere = new THREE.Sphere();
+      m.receiveShadow = true;
+      m.raycast = () => undefined;
+      return m;
+    }, (mesh, x, z) => plant(mesh, x, z, rows));
+    const crop = (x: number, z: number) => (isOnSite(x, z) || isLevel(x, z) || onForecourt(x, z) ? NaN : cityGrassAt(x, z) - HALL_ELEVATION);
+    this.fields = new Carpet(root, sparse ? REACH_SPARSE : REACH_CROPS, () => this.crops.make(), (mesh, x, z) => this.crops.plant(mesh, x, z, sparse, hash, crop, cityCoverAt));
+  }
+
+  /** Once per frame; `inCar`: keep the blades out of the cabin */
+  update(x: number, z: number, time: number, inCar: boolean): void {
+    const near = inCar ? 1.7 : 0;
+    this.uniform.value.set(time % 1000, this.sparse ? REACH_SPARSE : REACH, isOnSite(x, z) || isLevel(x, z) ? ENV.snow : 0, near);
+    this.crops.view.value.set(time % 1000, this.sparse ? REACH_SPARSE : REACH_CROPS, 0, near);
+    this.grass.update(x, z);
+    this.fields.update(x, z);
+  }
+
+  dispose(): void {
+    this.grass.dispose();
+    this.fields.dispose();
+    this.crops.dispose();
     this.geometry.dispose();
     this.material.dispose();
   }
@@ -215,24 +251,34 @@ export const Foliage: React.FC<{ active: boolean; inCar: boolean }> = ({ active,
 
   // Bushes under the trees around the hall; those of the city come with its tiles
   const bushes = useMemo(() => {
-    const spots = bushesAround(SITE_TREES.map((t) => [t.pos[0], t.pos[2]] as const), (x, z) => lawnAt(x, z, SITE_BOXES));
-    return bushMesh(spots);
+    const spots = SITE_TREES.flatMap(({ pos: [tx, , tz] }) => {
+      const turn = hash(tx, tz) * 60;
+      const away = 1.3 + hash(tz, tx) * 1.6;
+      const [x, z] = [tx + Math.cos(turn) * away, tz + Math.sin(turn) * away];
+      const free = [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].every(([dx, dz]) => !Number.isNaN(lawnAt(x + dx, z + dz, SITE_BOXES)));
+      return hash(tx, tz) < 0.55 && free ? [[x, lawnAt(x, z, SITE_BOXES) - 0.05, z, 0.9 + hash(x, z) * 0.9]] : [];
+    });
+    const mesh = treeMesh(TREE.bush, spots.length);
+    spots.forEach(([x, y, z, height], i) => setTree(mesh, i, x, y, z, height));
+    mesh.computeBoundingSphere();
+    return mesh;
   }, []);
-  useEffect(() => () => { bushes?.dispose(); }, [bushes]);
+  useEffect(() => () => { bushes.dispose(); }, [bushes]);
   useEffect(() => () => { meadow.current?.dispose(); meadow.current = null; }, [sparse, grass]);
 
   useFrame(({ camera, clock }) => {
+    treeView.value.x = clock.elapsedTime % 1000;
     if (!root.current) return;
     root.current.visible = active;
     if (!active || grass === 'off') return;
-    meadow.current ??= new Meadow(root.current, sparse ? ROWS_SPARSE : ROWS, sparse ? REACH_SPARSE : REACH);
+    meadow.current ??= new Meadow(root.current, sparse);
     meadow.current.update(camera.position.x, camera.position.z, clock.elapsedTime, inCar);
   });
 
   return (
     <>
       <group ref={root} name="foliage" />
-      {bushes && <primitive object={bushes} />}
+      <primitive object={bushes} />
     </>
   );
 };

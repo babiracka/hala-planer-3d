@@ -365,7 +365,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
       </div>
 
       <div className="world-map-legend">
-        <p>© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025</p>
+        <p>© OpenStreetMap contributors · GUGiK (geoportal.gov.pl) · zawiera zmodyfikowane dane Copernicus Sentinel 2025 · drzewa: Meta/WRI Canopy Height (CC BY 4.0) · ESA WorldCover 2021 (CC BY 4.0)</p>
       </div>
     </div>
   );
