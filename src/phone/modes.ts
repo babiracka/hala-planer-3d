@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Ambulance, Armchair, Beer, Bike, Camera, Car, CarFront, Dices, Flag, Gauge, GraduationCap, HandCoins, Headphones, KeyRound, Landmark, MapPinned, Mountain, Package, PartyPopper, Recycle, Rocket, Spade, Timer,
-  Ticket, Tornado, TramFront, Trophy, Users, VenetianMask, Warehouse,
+  Ticket, Tornado, Tractor, TramFront, Trophy, Users, VenetianMask, Warehouse,
 } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
 import { showClues } from '../barn/barnKey';
@@ -34,6 +34,7 @@ import { doMovingAction, getMovingView } from '../moving/moving';
 import { isPoliceOn } from '../police/policeSettings';
 import { RADARS, radarRecords } from '../police/radars';
 import { STAGES } from '../race/stages';
+import { trailGoal, TRAILS } from '../offroad/trails';
 import { isInHall, isRoundOn, roundMonth } from '../rent/rentStore';
 import { isSeen, sightGoal, SIGHTS } from '../sights/sights';
 import { zoneGoal } from '../speedzone/MapZones';
@@ -139,6 +140,8 @@ const nearestStage = (c: At): GpsGoal | null => {
   const s = nearestOf(c, STAGES.map((stage) => ({ name: stage.name, ...stage.route.points[0] })));
   return s && { x: s.x, z: s.z, name: `Start: ${s.name}`, radius: 20 };
 };
+const nearestTrail = (c: At) => nearestOf(c, TRAILS.map((t) => ({ ...t, ...t.route.points[0] })));
+const nearTrail = (c: At): boolean => { const t = nearestTrail(c); return !!t && away(c, t) < 150; };
 const nearestTram = (c: At): GpsGoal | null => {
   const p = nearestOf(c, STOPS.flatMap((s) => (s.kind & TRAM ? s.posts.map(({ x, z }) => ({ x, z, name: s.name })) : [])));
   return p && { ...p, name: `Tramwaj: ${p.name}`, radius: 15 };
@@ -205,6 +208,13 @@ export const MODES: readonly Mode[] = [
       if (from) lead({ x: from.x, z: from.z, name: `Tramwaj: ${from.name}`, radius: 15 });
       else showCityNotice('Z okolicznych przystanków nie ma uczciwego wyścigu');
     },
+  },
+  {
+    id: 'offroad', name: 'Trasa terenowa', icon: Tractor, kind: 'jazda', car: true, earns: true,
+    text: 'Błoto, brody, garby i leśne zjazdy. Dojedź na start, a potem wybierz trasę w „Zaplanuj wyścig”, żeby pojechać na czas.',
+    place: (c) => { const t = nearestTrail(c); return t && trailGoal(t); },
+    button: (c) => (nearTrail(c) ? 'Zaplanuj' : 'Prowadź'),
+    run: (c) => { const t = nearestTrail(c); if (nearTrail(c)) c.planRace(); else if (t) lead(trailGoal(t)); },
   },
   {
     id: 'rally', name: 'Odcinek rajdowy', icon: Mountain, kind: 'jazda', car: true, earns: true,

@@ -54,8 +54,8 @@ export const L_KERB = 8;
 export const L_CROSSING = 16;
 export const L_SIGNALS = 32;
 
-/** Speed bumps, `traffic_calming` in OpenStreetMap */
-export const BUMP = { bump: 0, hump: 1, table: 2, cushion: 3, rumble: 4 } as const;
+/** Speed bumps, `traffic_calming` in OpenStreetMap; `wave`: earth on an off-road trail, never in the file */
+export const BUMP = { bump: 0, hump: 1, table: 2, cushion: 3, rumble: 4, wave: 5 } as const;
 
 export type Ring = number[]; // x0, z0, x1, z1 ... in metres from the tile centre, not closed
 

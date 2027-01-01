@@ -1,10 +1,13 @@
 import type { RaceDriver, RaceRoute } from '../race/types';
 import { totalMs } from '../race/engine';
+import { trailOf } from '../offroad/trails';
 import { stageKey } from './stages';
 import { isRealRun } from '../utils/realDriveSettings';
 import { modeKey } from '../mode/gameMode';
 
-/** Best times on the stages, on this device */
+const keyOf = (route: RaceRoute): string => { const trail = trailOf(route); return trail ? `trail:${trail.id}` : stageKey(route); };
+
+/** Best times on the stages and the off-road trails, on this device */
 export interface StageRecord { ms: number; splits: number[] }
 const KEY = modeKey('planer_hali_rally_records_v1');
 const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -18,7 +21,7 @@ function read(): Record<string, StageRecord> {
   }
 }
 
-export const getRecord = (route: RaceRoute): StageRecord | null => read()[stageKey(route)] ?? null;
+export const getRecord = (route: RaceRoute): StageRecord | null => read()[keyOf(route)] ?? null;
 
 /** True: a new record */
 export function saveRecord(route: RaceRoute, d: RaceDriver): boolean {
@@ -26,7 +29,7 @@ export function saveRecord(route: RaceRoute, d: RaceDriver): boolean {
   if (!ms || isRealRun()) return false;
   const splits = route.legs ? [] : d.splits ?? [];
   const all = read();
-  const key = stageKey(route);
+  const key = keyOf(route);
   if (all[key] && all[key].ms <= ms) return false;
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...all, [key]: { ms, splits } }));

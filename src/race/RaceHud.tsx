@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUp, ChevronDown, ChevronUp, Flag, Map, Trophy } from 'lucide-react';
 import { formatLapTime } from '../utils/trackTimer';
 import { driverStart, isRally, nextTarget, splitGates, stageRadius, targetCount, totalMs } from './engine';
+import { isNormalMode } from '../mode/gameMode';
+import { goToTrail } from '../offroad/goToTrail';
+import { trailOf } from '../offroad/trails';
 import { StageStart } from '../rally/StagePicker';
 import { useRace, type RaceRoom } from './RaceStore';
 import type { RaceDriver, RaceRoute, RaceState } from './types';
@@ -104,6 +107,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
   const active = me && (me.status === 'joined' || me.status === 'racing');
   const [folded, setFolded] = useState(false);
   const ready = drivers.filter((d) => d.ready).length;
+  const trail = trailOf(route);
   const heading = finished ? 'Wyniki' : lobby ? me ? `Gotowi ${ready}/${drivers.length}` : 'Zaproszenie'
     : active && isRally(route) ? route.legs ? `Etap ${race.leg! + 1}/${route.legs.length}` : modeNames[route.mode]
     : active ? `P${drivers.indexOf(me) + 1}/${drivers.length}` : 'Wyścig';
@@ -127,6 +131,7 @@ export function RacePanel({ room, race, onOpen, onClose }: {
           ? `Zatrzymaj auto przed linią startu (do ${stageRadius(route)} m). Startujecie co 15 s, najbliższy linii pierwszy.`
           : `Zatrzymaj auto do ${stageRadius(route)} m od startu. Rusz na sygnał START.`}</p>}
         {((phase === 'service' && active) || (lobby && !me?.ready)) && isRally(route) && <StageStart room={room} route={route} onGo={onClose} />}
+        {lobby && !me?.ready && trail && room.drivingCarId && <button onClick={() => { goToTrail(trail, room.drivingCarId); onClose?.(); }}>{isNormalMode() ? 'Prowadź na start trasy' : 'Jedź na start trasy'}</button>}
         {drivers.length > 0 && <ol className="race-ranking">
           {drivers.map((d, i) => <li key={d.peerId} className={me === d ? 'race-good' : ''}>
             <span>{i + 1}</span>
