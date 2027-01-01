@@ -6,10 +6,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { HALL } from '../types';
-import { ACTIVE_ANTIALIAS } from '../utils/graphicsSettings';
+import { ACTIVE_ANTIALIAS, useGraphics } from '../utils/graphicsSettings';
 import { GRADING } from '../utils/palette';
 import { TRACED_PICTURE } from '../utils/ssrPass';
 import { createVignettePass } from '../utils/vignettePass';
+import { VolumeFogPass } from '../utils/volumeFog';
 import { isSceneWarm } from './SceneWarmup';
 
 /**
@@ -20,7 +21,9 @@ const PlainPostProcessing: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
   const dpr = useThree((s) => s.viewport.dpr);
 
-  const { composer, bloomPass, vignettePass, renderTarget } = useMemo(() => {
+  const { fog } = useGraphics();
+
+  const { composer, fogPass, bloomPass, vignettePass, renderTarget } = useMemo(() => {
     const pixelRatio = gl.getPixelRatio();
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
@@ -28,10 +31,14 @@ const PlainPostProcessing: React.FC = () => {
       type: THREE.HalfFloatType,
       samples: ACTIVE_ANTIALIAS === 'on' ? 4 : 0,
     });
+    // Read by the fog. The composer's second buffer gets a copy of its own
+    if (fog !== 'off') rt.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
     const comp = new EffectComposer(gl, rt);
     comp.setPixelRatio(1);
     comp.setSize(width, height);
     comp.addPass(new RenderPass(scene, camera));
+    const volume = fog === 'off' ? null : new VolumeFogPass(camera as THREE.PerspectiveCamera, fog);
+    if (volume) comp.addPass(volume);
 
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(width, height),
@@ -43,8 +50,8 @@ const PlainPostProcessing: React.FC = () => {
     comp.addPass(new OutputPass());
     const vignette = createVignettePass();
     comp.addPass(vignette);
-    return { composer: comp, bloomPass: bloom, vignettePass: vignette, renderTarget: rt };
-  }, [gl, scene, camera]);
+    return { composer: comp, fogPass: volume, bloomPass: bloom, vignettePass: vignette, renderTarget: rt };
+  }, [gl, scene, camera, fog]);
 
   const resize = useCallback((pixelRatio: number) => {
     const width = Math.max(1, Math.floor(size.width * pixelRatio));
@@ -58,19 +65,21 @@ const PlainPostProcessing: React.FC = () => {
   useEffect(() => resize(gl.getPixelRatio()), [resize, gl, dpr]);
 
   useEffect(() => () => {
+    fogPass?.dispose();
     bloomPass.dispose();
     vignettePass.dispose();
     composer.dispose();
     renderTarget.dispose();
-  }, [composer, bloomPass, vignettePass, renderTarget]);
+  }, [composer, fogPass, bloomPass, vignettePass, renderTarget]);
 
   const draw = useCallback(() => {
     const { x, z } = camera.position;
     // Under the lamps of the hall the white ceiling is bright too: only the tubes themselves glow
     const inHall = x > 0 && x < HALL.LENGTH && z > 0 && z < HALL.WIDTH;
     bloomPass.threshold = inHall ? GRADING.bloom.hallThreshold : GRADING.bloom.threshold;
+    fogPass?.update(composer.readBuffer.depthTexture);
     composer.render();
-  }, [camera, composer, bloomPass]);
+  }, [camera, composer, fogPass, bloomPass]);
 
   // Photos are taken at a resolution of their own
   useEffect(() => {

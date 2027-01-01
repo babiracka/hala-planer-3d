@@ -86,6 +86,7 @@ const ROWS: Row[] = [
   { key: 'view', label: 'Zasięg widoku', options: [['short', 'Krótki'], ['full', 'Pełny']] },
   { key: 'sky', label: 'Chmury i odbicia nieba', options: [['low', 'Proste'], ['medium', 'Średnie'], ['high', 'Pełne'], ['auto', 'Auto']] },
   { key: 'grass', label: 'Trawa', options: [['off', 'Brak'], ['low', 'Rzadka'], ['full', 'Gęsta']] },
+  { key: 'fog', label: 'Mgła przestrzenna', options: [['off', 'Brak'], ['low', 'Prosta'], ['full', 'Pełna']] },
   { key: 'effects', label: 'Dym, iskry, deszcz i śnieg', options: [['off', 'Brak'], ['low', 'Mniej'], ['full', 'Pełne']] },
 ];
 

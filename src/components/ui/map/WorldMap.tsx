@@ -35,6 +35,7 @@ import { scrapyardGoal } from '../../../economy/scrapyards';
 import { drawStations, forgetStations, stationNear } from '../../../fuel/MapStations';
 import { stationGoal } from '../../../fuel/stations';
 import { drawRadars, forgetRadars, MapRadar, radarNear } from '../../../police/MapRadars';
+import { drawIncidents } from '../../../incidents/mapIncidents';
 import type { Radar } from '../../../police/radars';
 import { drawJumps, forgetJumps, jumpGoal, jumpNear, jumpView, MapJumps } from '../../../stunts/MapJumps';
 import { drawZoneLines, drawZones, forgetZones, MapZones, zoneGoal, zoneNear, zoneView } from '../../../speedzone/MapZones';
@@ -459,6 +460,7 @@ function drawWorldMap(canvas: HTMLCanvasElement, v: { e: number; s: number; zoom
   if (!getTravel().picking && !race && !focus) {
     drawZones(ctx, at, visible, free, label);
     drawJumps(ctx, at, visible, free, label);
+    drawIncidents(ctx, v.zoom, at, visible, free, label);
     drawRadars(ctx, v.zoom, at, visible, free, label);
     drawScrapyards(ctx, v.zoom, at, visible, free, label);
     drawStations(ctx, v.zoom, at, visible, free, label);
