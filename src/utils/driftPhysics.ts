@@ -1336,23 +1336,18 @@ function velSlip(vLat: number, vFwd: number): number {
   return Math.atan2(vLat, Math.max(Math.abs(vFwd), 0.6));
 }
 
-/** Small random body shake on rough ground + raised-kerb roll lift & rumble kick. */
+/** Small random body shake on rough ground + rumble of a race track's kerbs; their height is in the road pose (trackKerbLift) */
 export function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, clearance?: number): void {
-  // A slammed car rolls less on a kerb, or its sills would go through the road
+  // A slammed car shakes less on a kerb, or its sills would go through the road
   const give = clearance === undefined ? 1 : clamp(clearance / 0.08, 0.25, 1);
   const ws = ds.wheelSurfaces;
-  const leftKerb = (ws[0] === Surface.Kerb ? 0.5 : 0) + (ws[2] === Surface.Kerb ? 0.5 : 0);
-  const rightKerb = (ws[1] === Surface.Kerb ? 0.5 : 0) + (ws[3] === Surface.Kerb ? 0.5 : 0);
-  const anyKerb = leftKerb + rightKerb;
+  let anyKerb = 0;
+  for (let i = 0; i < 4; i++) if (ws[i] === Surface.Kerb) anyKerb += 0.5;
 
-  if (anyKerb > 0) {
-    // Kerb sits physically higher than the asphalt: tilts the car away from the raised side
-    ds.bodyRoll += (rightKerb - leftKerb) * 0.036 * give;
-    if (speed > 0.6) {
-      const rumble = Math.sin(performance.now() * 0.045 * Math.min(18, speed)) * Math.min(1, speed / 8);
-      ds.bodyPitch += rumble * 0.011 * anyKerb * give;
-      ds.bodyRoll += rumble * 0.013 * anyKerb * give;
-    }
+  if (anyKerb > 0 && speed > 0.6) {
+    const rumble = Math.sin(performance.now() * 0.045 * Math.min(18, speed)) * Math.min(1, speed / 8);
+    ds.bodyPitch += rumble * 0.011 * anyKerb * give;
+    ds.bodyRoll += rumble * 0.013 * anyKerb * give;
   }
 
   if (roughness <= 0.01 || speed < 0.5) return;

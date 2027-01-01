@@ -102,7 +102,7 @@ export function GhostCar({ run, elapsed, fade: [gone, full] = [GONE, FULL], subt
     g.visible = d < REACH && t < run.timeMs + LINGER_MS && (isOnSite(x, z) || isCityReady(x, z, 5));
     if (!g.visible) { s.known = false; return; }
     // The height a moment ago tells a bridge from the street below it
-    computeCarRoadPose(x, z, rotY, length, width, s.road, s.known ? s.road.y : undefined, NO_SINK);
+    computeCarRoadPose(x, z, rotY, length, width, s.road, s.known ? s.road.y - (s.road.kerb ?? 0) : undefined, NO_SINK);
     s.known = true;
     g.position.set(x, s.road.y, z);
     g.rotation.set(s.road.pitch, rotY, s.road.roll, 'YXZ');

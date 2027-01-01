@@ -1,5 +1,6 @@
 import { getGroundY } from './geometry';
 import { sinkAt } from './softGround';
+import { trackKerbLift } from './surfaces';
 import { isOverDeck, trailerSurfaceY } from './trailer';
 
 /**
@@ -19,6 +20,8 @@ export interface SuspensionState {
   rollVel: number;
   /** Road pose under the 4 contact patches */
   roadY: number;
+  /** Part of roadY that is kerbs of a race track (m) */
+  roadKerb: number;
   roadPitch: number;
   roadRoll: number;
   roadYVel: number;
@@ -96,6 +99,7 @@ export function createSuspensionState(): SuspensionState {
     bodyRoll: 0,
     rollVel: 0,
     roadY: 0,
+    roadKerb: 0,
     roadPitch: 0,
     roadRoll: 0,
     roadYVel: 0,
@@ -221,6 +225,8 @@ const SUBSTEPS = 4;
 const MAX_IMPACT_KICK = 1.2;
 
 export interface CarRoadPose {
+  /** Part of `y` that is kerbs of a race track: to be left out of the next `nearY`, or the car would climb where no tile is loaded */
+  kerb?: number;
   y: number;
   pitch: number;
   roll: number;
@@ -240,6 +246,14 @@ function wheelSinks(x: number, z: number, rotY: number, carLength: number, carWi
     const along = (i < 2 ? 0.31 : -0.31) * carLength;
     out[i] = deck ? 0 : sinkAt(x + side * c + along * s, z - side * s + along * c);
   }
+}
+
+let kerbSum = 0;
+/** The ground as a wheel feels it: with the kerbs of the race tracks */
+function wheelGroundY(x: number, z: number, nearY?: number): number {
+  const kerb = trackKerbLift(x, z);
+  kerbSum += kerb;
+  return getGroundY(x, z, nearY) + kerb;
 }
 
 function roadOrDeckY(x: number, z: number, nearY?: number): number {
@@ -280,15 +294,17 @@ export function computeCarRoadPose(
   const ht = track * 0.5;
 
   // On Bogdan's trailer the wheels roll on its ramps and deck
-  const surfaceY = isOverDeck(x, z, rotY) ? roadOrDeckY : getGroundY;
+  const surfaceY = isOverDeck(x, z, rotY) ? roadOrDeckY : wheelGroundY;
   if (!sink) wheelSinks(x, z, rotY, carLength, carWidth, resting);
   const down = sink ?? resting;
+  kerbSum = 0;
   const yFL = surfaceY(x + fx * hw + lx * ht, z + fz * hw + lz * ht, nearY) - down[0];
   const yFR = surfaceY(x + fx * hw - lx * ht, z + fz * hw - lz * ht, nearY) - down[1];
   const yRL = surfaceY(x - fx * hw + lx * ht, z - fz * hw + lz * ht, nearY) - down[2];
   const yRR = surfaceY(x - fx * hw - lx * ht, z - fz * hw - lz * ht, nearY) - down[3];
 
   out.y = (yFL + yFR + yRL + yRR) * 0.25;
+  out.kerb = kerbSum * 0.25;
   // Positive pitch = nose down (front lower than rear)
   out.pitch = Math.atan2((yRL + yRR - yFL - yFR) * 0.5, wheelbase);
   // Positive roll = left side up
@@ -313,12 +329,13 @@ function sampleRoad(
   dt: number
 ): void {
   wheelSinks(x, z, rotY, carLength, carWidth, resting);
-  // The ground itself, above the sunken wheels: a road height fed back would creep down with them
-  const ground = s.roadY + (s.sink[0] + s.sink[1] + s.sink[2] + s.sink[3]) * 0.25;
+  // The ground itself, above the sunken wheels and below a kerb: a road height fed back would creep down or up with them
+  const ground = s.roadY - s.roadKerb + (s.sink[0] + s.sink[1] + s.sink[2] + s.sink[3]) * 0.25;
   const step = s.roadReady ? SINK_RATE * dt : Infinity;
   for (let i = 0; i < 4; i++) s.sink[i] += clamp((s.airborne ? 0 : resting[i]) - s.sink[i], -step, step);
   const pose = computeCarRoadPose(x, z, rotY, carLength, carWidth, scratchPose, s.roadReady ? ground + s.airHeight : undefined, s.sink);
   const roadY = pose.y;
+  s.roadKerb = pose.kerb ?? 0;
   const roadPitch = pose.pitch;
   const roadRoll = pose.roll;
 
