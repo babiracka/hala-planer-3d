@@ -4,7 +4,7 @@ import { readGuidance } from '../../../gps/navigation';
 import { announce } from '../../../gps/voice';
 import { Maximize2 } from 'lucide-react';
 import { MINIMAP_MARGIN, MinimapRenderer } from '../../../utils/minimapRenderer';
-import { readMapCars, readMapPlayer, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
+import { readLastCar, readMapCars, readMapPlayer, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
 import { isUiModalOpen } from '../../../utils/uiModal';
 
 /** Redraw interval (ms): every second frame at 60 Hz */
@@ -65,6 +65,8 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({ sources, isMobile, 
         gps,
         height,
         cars: readMapCars(src),
+        lastCar: readLastCar(src),
+        onFoot: !src.drivingCarId,
         players: readMapPlayers(src),
       });
     };

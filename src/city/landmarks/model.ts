@@ -8,6 +8,8 @@ export interface Model {
   /** Height of the ground it stands on */
   ground: number;
   signs?: Sign[];
+  /** Paint on level ground, drawn over it whatever the distance */
+  flat?: Arrays;
 }
 
 export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centennial' | 'townHall' | 'cathedral' | 'grunwaldzki'
@@ -15,6 +17,7 @@ export type LandmarkId = 'skyTower' | 'station' | 'arena' | 'olympic' | 'centenn
   | 'wroclavia' | 'magnolia' | 'pasaz' | 'dominikanska' | 'korona' | 'magnoliaDeck' | 'koronaGarage' | 'nfmPark' | 'pkpPark' | 'mill' | 'redzinski'
   | 'magdalena' | 'piasek' | 'holyCross' | 'waterTower' | 'trzonolinowiec' | 'marketHall' | 'opera' | 'nationalMuseum' | 'panorama' | 'milenijny'
   | 'michal' | 'wojciech' | 'wojewodzki' | 'swiebodzki' | 'nadodrze' | 'poczta' | 'grobla' | 'kredka' | 'zwierzyniecki' | 'afrykarium'
-  | 'kartLemans' | 'kartTop1' | 'kartBuforowa' | 'kartPitlane';
+  | 'kartLemans' | 'kartTop1' | 'kartBuforowa' | 'kartPitlane'
+  | 'airport' | 'airportTower' | 'airfieldA' | 'airfieldB' | 'airfieldC' | 'airfieldD';
 export interface ModelRequest { id: LandmarkId; far: boolean }
 export interface ModelReply extends ModelRequest { model: Model; ms: number }

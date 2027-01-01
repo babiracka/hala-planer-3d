@@ -5,6 +5,7 @@ import { HALL_ELEVATION } from '../../utils/geometry';
 import { ENV } from '../../utils/envState';
 import { requestShadowMapUpdate } from '../../utils/renderControl';
 import { cityState } from '../CityTiles';
+import type { Arrays } from './kit';
 import type { LandmarkId, Model, ModelReply, ModelRequest, Sign } from './model';
 import { LANDMARKS, type LandmarkPlace } from './sites';
 
@@ -22,7 +23,7 @@ const GROUND_Y = -HALL_ELEVATION - 0.01;
 type Uniforms = { uNight: { value: number }; uHaze: { value: number }; uFrom: { value: number } };
 
 /** Painted vertices that glow at night, or at any hour where their alpha is below 1 (Paint.day), and mirror the sky, with a fog that keeps the shape of what is tall */
-function material(from: number): { mat: THREE.MeshLambertMaterial; uniforms: Uniforms } {
+export function landmarkMaterial(from: number): { mat: THREE.MeshLambertMaterial; uniforms: Uniforms } {
   const uniforms: Uniforms = { uNight: { value: 0 }, uHaze: { value: 1 }, uFrom: { value: from } };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
@@ -50,6 +51,21 @@ function material(from: number): { mat: THREE.MeshLambertMaterial; uniforms: Uni
   return { mat, uniforms };
 }
 
+export function landmarkGeometry(a: Arrays): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(a.pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(a.nor, 4, true));
+  g.setAttribute('color', new THREE.BufferAttribute(a.col, 4, true));
+  g.setAttribute('glow', new THREE.BufferAttribute(a.glo, 4, true));
+  g.setIndex(new THREE.BufferAttribute(a.index, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Paint on the ground: wins against it at any distance, and hides nothing that stands on it */
+const paintMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, depthWrite: false });
+const PAINT_ORDER = -15; // after the ground of the tiles, before what stands on it
+
 function signMesh(s: Sign): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
@@ -76,29 +92,29 @@ class Live {
   readonly group = new THREE.Group();
   readonly mesh: { near?: THREE.Mesh; far?: THREE.Mesh } = {};
   readonly asked = { near: 0, far: 0 };
+  private paint: THREE.Mesh | null = null;
   private readonly signs: Array<{ mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; glow: number; color: THREE.Color }> = [];
-  private readonly shared: ReturnType<typeof material>;
+  private readonly shared: ReturnType<typeof landmarkMaterial>;
 
   constructor(readonly place: LandmarkPlace) {
-    this.shared = material(place.tall?.from ?? 1e6);
+    this.shared = landmarkMaterial(place.tall?.from ?? 1e6);
     this.group.name = `landmark-${place.id}`;
   }
 
   accept(m: Model, far: boolean): void {
-    const g = new THREE.BufferGeometry();
     // Heights count from its own ground: the haze thins with them
-    for (let i = 1; i < m.near.pos.length; i += 3) m.near.pos[i] -= m.ground;
-    g.setAttribute('position', new THREE.BufferAttribute(m.near.pos, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(m.near.nor, 4, true));
-    g.setAttribute('color', new THREE.BufferAttribute(m.near.col, 4, true));
-    g.setAttribute('glow', new THREE.BufferAttribute(m.near.glo, 4, true));
-    g.setIndex(new THREE.BufferAttribute(m.near.index, 1));
-    g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, this.shared.mat);
+    for (const a of [m.near, m.flat]) if (a) for (let i = 1; i < a.pos.length; i += 3) a.pos[i] -= m.ground;
+    const mesh = new THREE.Mesh(landmarkGeometry(m.near), this.shared.mat);
     mesh.castShadow = mesh.receiveShadow = !far;
     mesh.position.y = m.ground;
     this.mesh[far ? 'far' : 'near'] = mesh;
     this.group.add(mesh);
+    if (!far && m.flat) {
+      this.paint = new THREE.Mesh(landmarkGeometry(m.flat), paintMaterial);
+      this.paint.receiveShadow = true;
+      this.paint.renderOrder = PAINT_ORDER;
+      mesh.add(this.paint);
+    }
     if (!far) for (const s of m.signs ?? []) {
       const sign = signMesh(s);
       sign.position.set(s.at[0] - this.place.x, s.at[1] - m.ground, s.at[2] - this.place.z);
@@ -115,6 +131,7 @@ class Live {
     this.group.remove(mesh);
     mesh.geometry.dispose();
     delete this.mesh[which];
+    if (which === 'near') { this.paint?.geometry.dispose(); this.paint = null; }
     if (which === 'near') for (const s of this.signs.splice(0)) { s.mesh.geometry.dispose(); s.mesh.material.map?.dispose(); s.mesh.material.dispose(); }
   }
 
