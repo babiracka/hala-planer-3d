@@ -1,3 +1,4 @@
+import { lockPointer } from '../../../utils/mouseFilter';
 import { chameleonArea, drawChameleon } from '../../../chameleon/draw';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
@@ -138,8 +139,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ raceRoom, editRace, sources,
         closeRef.current();
         // Back to looking around without another click (Esc means "give me the cursor")
         if (e.code === 'KeyM' && lockedOn?.isConnected) {
-          const again = lockedOn.requestPointerLock?.() as unknown as Promise<void> | undefined;
-          again?.catch?.(() => {});
+          void lockPointer(lockedOn);
         }
       } else if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.5);
       else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.5);

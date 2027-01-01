@@ -1,3 +1,4 @@
+import { lockPointer } from '../utils/mouseFilter';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Bus, Lock, Map as MapIcon, Search, Star, TrainFront, TramFront, X } from 'lucide-react';
 import { progressVersion, subscribeProgress } from '../discovery/progress';
@@ -163,9 +164,7 @@ const TravelList: React.FC<{ at: Stop; localPeerId: string | null; onOpenMap: ()
   const close = () => setTravel({ open: false });
   /** Back to looking around without another click */
   const lockAgain = () => {
-    if (!lockedOn.current?.isConnected) return;
-    const again = lockedOn.current.requestPointerLock?.() as unknown as Promise<void> | undefined;
-    again?.catch?.(() => {});
+    if (lockedOn.current?.isConnected) void lockPointer(lockedOn.current);
   };
   const go = (stop: Stop) => {
     travelTo(stop, localPeerId);

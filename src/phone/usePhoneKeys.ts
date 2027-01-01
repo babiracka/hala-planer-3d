@@ -1,3 +1,4 @@
+import { lockPointer } from '../utils/mouseFilter';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { resetMobileDriveInput } from '../utils/mobileControls';
 import { acquireUiModal } from '../utils/uiModal';
@@ -29,8 +30,7 @@ export function usePhoneKeys(screen: Screen, onScreen: (s: Screen) => void, onCl
         if (!e.repeat) close();
         // Back to looking around without another click (Esc means "give me the cursor")
         if (e.code === PHONE_KEY && lockedOn?.isConnected) {
-          const again = lockedOn.requestPointerLock?.() as unknown as Promise<void> | undefined;
-          again?.catch?.(() => {});
+          void lockPointer(lockedOn);
         }
       } else if (typing) {
         // The field gets its letters, the game below does not. Enter is dealt with by the form

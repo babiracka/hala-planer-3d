@@ -104,7 +104,7 @@ import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
 import { attachTouchLook } from '../utils/touchLook';
-import { filterMouse } from '../utils/mouseFilter';
+import { filterMouse, lockPointer } from '../utils/mouseFilter';
 import { PhotoSelf } from '../photo/PhotoSelf';
 import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
 import { usePhotoRig } from '../photo/usePhotoRig';
@@ -1583,18 +1583,7 @@ const WalkthroughController: React.FC<{
       }
       isDragging.current = true;
       lastMouse.current = { x: e.clientX, y: e.clientY };
-      if (document.pointerLockElement !== dom && typeof dom.requestPointerLock === 'function') {
-        try {
-          const maybePromise = dom.requestPointerLock() as unknown as Promise<void> | undefined;
-          if (maybePromise && typeof maybePromise.catch === 'function') {
-            maybePromise.catch(() => {
-              // Embedded/sandboxed context: click-drag look fallback stays active
-            });
-          }
-        } catch {
-          // Fallback to click-drag look
-        }
-      }
+      if (document.pointerLockElement !== dom) void lockPointer(dom);
     };
 
     const handleMouseUp = () => {

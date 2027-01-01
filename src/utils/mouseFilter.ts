@@ -1,7 +1,8 @@
 /**
  * Chromium now and then reports one bogus movementX/Y of hundreds of pixels under pointer lock, most often
  * right after locking, on coming back to the window and after a dropped frame: the view would jump.
- * Ordinary movement passes through untouched.
+ * It works the movement out from the system cursor, which it keeps putting back in the middle. Raw input
+ * (lockPointer) has no such jumps, so the filter is only for where that is missing: it also delays real flicks.
  */
 
 /** Ignored after locking the cursor or coming back to the window (ms) */
@@ -70,14 +71,46 @@ export function createMouseFilter() {
 }
 
 const filter = createMouseFilter();
+/** The movement comes straight from the mouse, not from the system cursor */
+let raw = false;
+let quietUntil = 0;
 
-/** For every mouse movement that turns a view or picks on the wheel */
+/** Capture the cursor, with raw mouse input where there is any. Every lock in the game goes through here */
+export async function lockPointer(el: Element): Promise<void> {
+  if (typeof el.requestPointerLock !== 'function') return;
+  // Typed as void in older DOM typings, and old browsers do return nothing
+  const request = (options?: { unadjustedMovement: boolean }) =>
+    (el.requestPointerLock as (o?: object) => Promise<void> | undefined)(options);
+  raw = false;
+  try {
+    const asked = request({ unadjustedMovement: true });
+    if (!asked) return;
+    await asked;
+    raw = true;
+  } catch (err) {
+    // Embedded/sandboxed context: no lock at all, looking by dragging stays
+    if ((err as DOMException)?.name !== 'NotSupportedError') return;
+    try {
+      await request();
+    } catch {
+      // As above
+    }
+  }
+}
+
+/** For every movement under pointer lock that turns a view or picks on the wheel */
 export function filterMouse(dx: number, dy: number): Movement | null {
-  return filter.push(dx, dy, performance.now());
+  const now = performance.now();
+  if (raw) return now < quietUntil ? null : { dx, dy };
+  return filter.push(dx, dy, now);
 }
 
 if (typeof document !== 'undefined') {
-  const settle = () => filter.settle(performance.now());
+  const settle = () => {
+    const now = performance.now();
+    quietUntil = now + SETTLE_MS;
+    filter.settle(now);
+  };
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement) settle();
   });
