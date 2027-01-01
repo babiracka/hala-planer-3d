@@ -386,7 +386,12 @@ export function App() {
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
-  objectsRef.current = objects;
+  // Only when the state has changed: a render of something else may come before an edit of ours gets there
+  const shownObjectsRef = useRef(objects);
+  if (shownObjectsRef.current !== objects) {
+    shownObjectsRef.current = objects;
+    objectsRef.current = objects;
+  }
   /** What stands in the hall, without the bookkeeping of the rent round */
   const hallObjects = useMemo(() => withoutRent(objects), [objects]);
   useEffect(() => setRentObjects(objects), [objects]);

@@ -181,8 +181,9 @@ const PropertyShell: React.FC<{
       }
       const openFrac = gateProgressRef.current;
       // Sectional door rises straight up into the header space
-      gateLeafRef.current.position.y = gateHeight / 2 + openFrac * (gateHeight - 0.25);
-      gateLeafRef.current.scale.y = Math.max(0.08, 1 - openFrac * 0.92);
+      const left = 1 - openFrac * 0.92;
+      gateLeafRef.current.position.y = gateHeight * (1 - left / 2);
+      gateLeafRef.current.scale.y = left;
     }
   });
 
