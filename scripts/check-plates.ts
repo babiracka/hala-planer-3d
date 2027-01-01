@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  checkCustomPlate, plateOf, regionalPlate, sanitizePlate, STREET_POOL, streetIndex, streetPlate,
+  checkCustomPlate, offerPlate, plateOf, regionalPlate, sanitizePlate, STREET_POOL, streetIndex, streetPlate,
 } from '../src/plates/plates.ts';
+import { isSmallPlate } from '../src/plates/spots.ts';
+import { boughtCarId, testCarId } from '../src/dealer/past.ts';
 import type { SceneObject } from '../src/types.ts';
 
 const na = { id: 'halina-car-mx5-na', kind: 'mazda_mx5_na' } as SceneObject;
@@ -15,6 +17,11 @@ test('the default number follows from the car', () => {
   assert.match(regionalPlate('DWR', 'a', false), /^DWR [0-9A-Z]{4,5}$/);
   assert.match(regionalPlate('DWR', 'a', true), /^D [0-9A-Z]{3}$/);
   assert.equal(plateOf({ ...nb, plate: 'D0 HALIN' }), 'D0 HALIN');
+});
+test('a used car keeps its number from the lot to the hall', () => {
+  const number = offerPlate('x', isSmallPlate(nb.kind));
+  assert.equal(plateOf({ ...nb, id: testCarId('x') }), number);
+  assert.equal(plateOf({ ...nb, id: boughtCarId('x') }), number);
 });
 test('a custom number is corrected or refused', () => {
   assert.deepEqual(checkCustomPlate(' d0halin ', 'mazda_mx5_nb'), { plate: 'D0 HALIN' });
