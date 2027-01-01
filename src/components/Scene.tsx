@@ -51,6 +51,8 @@ import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
+import { getMoneyKey } from '../economy/moneyKey';
+import { ROOF_KEY } from '../roof/roof';
 import { applyTuningToDriftSpec } from '../utils/carTuning';
 import { landJump, stepSpeedBumpPhysics } from '../utils/speedBumpPhysics';
 import { AlarmLights } from '../qte/AlarmLights';
@@ -628,6 +630,7 @@ interface SceneProps {
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   fpsRef: React.RefObject<HTMLSpanElement>;
@@ -908,6 +911,7 @@ const WalkthroughController: React.FC<{
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
@@ -932,6 +936,7 @@ const WalkthroughController: React.FC<{
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   onLocalCarStateSample,
@@ -972,6 +977,8 @@ const WalkthroughController: React.FC<{
   interactRef.current = onInteractKey;
   const toggleGateRef = useRef(onToggleGate);
   toggleGateRef.current = onToggleGate;
+  const toggleRoofRef = useRef(onToggleRoof);
+  toggleRoofRef.current = onToggleRoof;
   const toggleCamRef = useRef(onToggleDrivingCamera);
   toggleCamRef.current = onToggleDrivingCamera;
   const updateObjRef = useRef(onUpdateObject);
@@ -1684,6 +1691,7 @@ const WalkthroughController: React.FC<{
         else if (e.code === 'KeyL') toggleManualGearbox();
         else if (e.code === CRUISE_KEY) toggleCruise();
         // In the paint shop digits pick a colour
+        else if (e.code === ROOF_KEY && !e.repeat && getPaintBayCarId() !== drivingCarIdRef.current && getMoneyKey() !== ROOF_KEY) toggleRoofRef.current();
         else if (e.code === 'Digit1' && getPaintBayCarId() !== drivingCarIdRef.current) toggleLocalPopups();
       }
     };
@@ -2639,6 +2647,7 @@ const CameraRig: React.FC<{
   onInteractKey: () => void;
   onTakeWheel: () => void;
   onToggleGate: () => void;
+  onToggleRoof: () => void;
   onToggleDrivingCamera: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onLocalCarStateSample?: (state: Omit<CarStatePacket, 'type' | 'peerId'>) => void;
@@ -2663,6 +2672,7 @@ const CameraRig: React.FC<{
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   onLocalCarStateSample,
@@ -2777,6 +2787,7 @@ const CameraRig: React.FC<{
           onInteractKey={onInteractKey}
           onTakeWheel={onTakeWheel}
           onToggleGate={onToggleGate}
+          onToggleRoof={onToggleRoof}
           onToggleDrivingCamera={onToggleDrivingCamera}
           onPointerLockChange={onPointerLockChange}
           onLocalCarStateSample={onLocalCarStateSample}
@@ -2842,6 +2853,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
   onInteractKey,
   onTakeWheel,
   onToggleGate,
+  onToggleRoof,
   onToggleDrivingCamera,
   onPointerLockChange,
   fpsRef,
@@ -2955,6 +2967,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         onInteractKey={onInteractKey}
         onTakeWheel={onTakeWheel}
         onToggleGate={onToggleGate}
+        onToggleRoof={onToggleRoof}
         onToggleDrivingCamera={onToggleDrivingCamera}
         onPointerLockChange={onPointerLockChange}
         onLocalCarStateSample={onLocalCarStateSample}

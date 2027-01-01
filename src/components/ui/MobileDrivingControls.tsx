@@ -11,12 +11,15 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  Sun,
+  Umbrella,
   Users,
   Zap,
 } from 'lucide-react';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
 import { TireOffCard } from './TireOffCard';
 import { SceneObject } from '../../types';
+import { hasRoof, isRoofOpen } from '../../roof/roof';
 import { hasPopups, toggleLocalPopups } from '../../utils/carLights';
 import { DrivingCameraView } from '../../utils/driftPhysics';
 import { mobileDriveInput, onMobileDriveReset, resetMobileDriveInput, useFullscreen } from '../../utils/mobileControls';
@@ -40,6 +43,7 @@ interface MobileDrivingControlsProps {
   mpConnected: boolean;
   onOpenMultiplayer: () => void;
   onExitCar: () => void;
+  onToggleRoof: () => void;
 }
 
 type PedalKey = 'throttle' | 'brakeRev' | 'drift';
@@ -61,6 +65,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   mpConnected,
   onOpenMultiplayer,
   onExitCar,
+  onToggleRoof,
 }) => {
   const [telemetry, setTelemetry] = useState<DrivingTelemetryData>(getLatestDrivingTelemetry);
   const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
@@ -302,6 +307,11 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
           {hasPopups(drivingCar.kind) && (
             <button type="button" className="mobile-hud-btn" onClick={toggleLocalPopups} title="Podnieś / schowaj lampy">
               <Lightbulb size={16} />
+            </button>
+          )}
+          {hasRoof(drivingCar.kind) && (
+            <button type="button" className="mobile-hud-btn" onClick={onToggleRoof} title={isRoofOpen(drivingCar) ? 'Zamknij dach' : 'Otwórz dach'}>
+              {isRoofOpen(drivingCar) ? <Umbrella size={16} /> : <Sun size={16} />}
             </button>
           )}
           <button

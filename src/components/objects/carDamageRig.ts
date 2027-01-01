@@ -118,11 +118,13 @@ export class CarDamageRig {
   /** Factory materials of the merged body, before any swap */
   private readonly stockMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private swaps: ReadonlyMap<THREE.Material, THREE.Material> = new Map();
+  /** Glass that is no part of the body (folding roof): only follows the swaps */
+  readonly panes: THREE.Mesh[] = [];
 
   /** Draw some of the model's own materials with others (window tint), on the whole car and on its loose parts */
   setMaterialSwaps(swaps: ReadonlyMap<THREE.Material, THREE.Material>): void {
     this.swaps = swaps;
-    for (const m of this.intactMeshes) {
+    for (const m of [...this.intactMeshes, ...this.panes]) {
       const mesh = m as THREE.Mesh;
       const stock = this.stockMaterials.get(mesh) ?? mesh.material;
       this.stockMaterials.set(mesh, stock);

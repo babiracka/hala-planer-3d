@@ -1,3 +1,4 @@
+import { isRoofOpen, type RoofState } from '../../roof/roof';
 import React, { Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { CATALOG, ObjectKind } from '../../types';
@@ -61,6 +62,8 @@ interface CarModelProps {
   tuning?: CarTuning;
   /** Overrides the saved finish while the paint shop previews another one */
   paintFinish?: PaintLook;
+  /** Cars with a folding roof: how it was left (absent = as the car comes) */
+  roof?: RoofState;
 }
 
 /** Procedural part in the car's paint */
@@ -585,6 +588,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
   ceilingWarning = false,
   tuning,
   paintFinish = tuning?.paintFinish ?? 0,
+  roof,
 }) => {
   const spec = CATALOG[kind];
   const W = spec.width;
@@ -647,6 +651,7 @@ export const CarModel: React.FC<CarModelProps> = React.memo(({
               tuning={tuning}
               liftElevation={liftElevation}
               paintFinish={paintFinish}
+              roofOpen={isRoofOpen({ kind, roof })}
             />
           </Suspense>
         </GlbErrorBoundary>

@@ -29,6 +29,9 @@ import { getRimMaterial } from '../../utils/rimDesignGeometry';
 import { releaseRims } from '../../utils/rimRig';
 import { releaseTireStretch } from '../../utils/tireStretch';
 import { releaseTread } from '../../utils/tireTread';
+import { ROOFS, SOFT_TOP_DONOR } from '../../roof/roof';
+import { borrowRoof, takeRoof, type RoofPart } from '../../roof/roofParts';
+import { RoofRig } from '../../roof/RoofRig';
 import { addPopupGeometry, PopupConfig, PopupLights, PopupTemplate } from './popupLights';
 import {
   FIXED_WHEEL_PART_RE,
@@ -274,6 +277,8 @@ interface CarModelTemplate {
   tailgate?: TailgateLimits;
   popup?: PopupTemplate;
   doorTop?: number;
+  /** Pieces of the folding roof, taken out of the parts above */
+  roof: RoofPart[];
 }
 
 // Shared invisible depth-only material for 24-triangle car shadow proxies (3,875x fewer shadow triangles!)
@@ -652,10 +657,12 @@ function getOrBuildCarTemplate(
     }
   });
 
+  const roof: RoofPart[] = [];
   const paintParts: PaintPartTemplate[] = [];
   for (const bucket of paintBuckets.values()) {
     const mergedList = safeMergeGeometries(bucket.geoms);
     for (const g of mergedList) {
+      if (!bucket.wheel) takeRoof(kind, g, null, roof);
       paintParts.push({
         geometry: g,
         wheel: bucket.wheel,
@@ -673,6 +680,7 @@ function getOrBuildCarTemplate(
     const mergedList = safeMergeGeometries(bucket.geoms);
     for (const g of mergedList) {
       const { wheel, wheelIndex, wheelPart, material } = bucket;
+      if (!wheel) takeRoof(kind, g, material, roof);
       const lamps = !wheel && isWindow(material) ? splitHeadlights(g, spec.length, spec.height) : null;
       staticParts.push({ geometry: g, wheel, wheelIndex, wheelPart, material });
       if (!lamps) continue;
@@ -693,6 +701,7 @@ function getOrBuildCarTemplate(
     tailgate: config.tailgate,
     popup,
     doorTop: config.doorTop,
+    roof,
   };
 
   templateCache.set(cacheKey, template);
@@ -811,6 +820,8 @@ interface GlbCarMeshProps {
   /** Height of the car above the floor on a lift: light from under the car stays on the floor */
   liftElevation?: number;
   paintFinish: PaintLook;
+  /** The folding roof is open, for cars that have one */
+  roofOpen?: boolean;
 }
 
 export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
@@ -822,6 +833,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   tuning,
   liftElevation = 0,
   paintFinish,
+  roofOpen = false,
 }) => {
   const { scene } = useModel(config.url);
 
@@ -830,9 +842,17 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     () => getOrBuildCarTemplate(kind, config, scene),
     [kind, config, scene]
   );
+  // A car made without a roof wears the one of another model
+  const borrowed = ROOFS[kind]?.borrowed;
+  const donorConfig = borrowed ? GLB_CAR_CONFIGS[SOFT_TOP_DONOR]! : config;
+  const { scene: donorScene } = useModel(donorConfig.url);
+  const roofParts = useMemo(
+    () => (borrowed ? borrowRoof(getOrBuildCarTemplate(SOFT_TOP_DONOR, donorConfig, donorScene).roof, borrowed) : template.roof),
+    [borrowed, donorConfig, donorScene, template]
+  );
 
   // Build ONLY per-instance smooth satin-gloss paint material(s) — zero clearcoat distortion & 2x faster shader!
-  const { wrapper, paintMaterials, damageRig, bodyKit, carStyle, popups } = useMemo(() => {
+  const { wrapper, paintMaterials, damageRig, bodyKit, carStyle, popups, roof } = useMemo(() => {
     const root = new THREE.Group();
     // Sprung body (everything but wheels) — Scene moves it with the suspension; wheels stay in `root`
     const sprung = new THREE.Group();
@@ -908,11 +928,13 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     const popups = template.popup && paintMats[0] ? new PopupLights(sprung, template.popup, paintMats[0], Boolean(engineAt && !isRearEngine(engineAt))) : null;
 
     const rig = new CarDamageRig(bodyParent, intactMeshes, () => getOrBuildDamageSplit(template, kind), paintMats);
+    const roof = roofParts.length && paintMats[0] ? new RoofRig(sprung, kind, roofParts, paintMats[0]) : null;
+    if (roof) rig.panes.push(...roof.panes);
     // Parts have no UVs for the model's own maps, so they get a plain copy of the paint
     const kitPaint = new THREE.MeshStandardMaterial();
     paintMats.push(kitPaint);
     const kit = new BodyKitRig(sprung, kitPaint, () => getOrBuildScan(template, CATALOG[kind].height));
-    const glass = template.staticParts.filter((p) => !p.wheel && isWindow(p.material)).map((p) => p.material as THREE.MeshStandardMaterial);
+    const glass = [...new Set([...template.staticParts.filter((p) => !p.wheel), ...roofParts].flatMap((p) => (p.material && isWindow(p.material) ? [p.material as THREE.MeshStandardMaterial] : [])))];
     const style = new CarStyleRig({
       root,
       sprung,
@@ -924,8 +946,9 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     rig.attachments.push(kit, style);
     if (popups) rig.attachments.push(popups);
 
-    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, carStyle: style, popups };
-  }, [template, kind]);
+    return { wrapper: root, paintMaterials: paintMats, damageRig: rig, bodyKit: kit, carStyle: style, popups, roof };
+  }, [template, roofParts, kind]);
+  useEffect(() => () => roof?.dispose(), [roof]);
 
   // Dispose only per-instance paint materials on unmount (shared template geometries/materials persist in cache)
   useEffect(() => {
@@ -960,6 +983,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
   const boundMatsRef = useRef<THREE.MeshStandardMaterial[] | null>(null);
   useFrame((_, delta) => {
     popups?.update(delta, wrapper);
+    roof?.update(delta, roofOpen);
 
     const env = IBL_HOLDER.environment;
     // Re-bind when the env OR the material set changes (e.g. a layout import swaps the car kind
@@ -977,6 +1001,7 @@ export const GlbCarMesh: React.FC<GlbCarMeshProps> = React.memo(({
     };
     for (const mat of paintMaterials) apply(mat);
     for (const part of template.staticParts) apply(part.material);
+    for (const part of roofParts) if (part.material) apply(part.material);
     for (const mat of batchMaterials()) apply(mat);
     for (const part of template.popup?.parts ?? []) if (part.material) apply(part.material);
     apply(getBodyKitMaterial());
