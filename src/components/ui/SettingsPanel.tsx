@@ -16,6 +16,7 @@ import {
 import { formatHour, Season } from '../../utils/dayCycle';
 import { ACCELERATED_RATE, SEASONS, TimeMode, getEnvUiSnapshot, setEnvSettings, subscribeEnv } from '../../utils/envState';
 import { WEATHER_KINDS, WEATHER_PRESETS, WeatherKind } from '../../utils/weather';
+import { arePedestriansOn, setPedestriansOn, subscribePedestrians } from '../../pedestrians/pedestrianSettings';
 import { isTrafficLocked, isTrafficOn, setTrafficOn, subscribeTraffic } from '../../traffic/trafficSettings';
 import { setEconomyOn, useWallet } from '../../economy/wallet';
 import { setSurvivalOn, useSurvival } from '../../needs/survival';
@@ -201,6 +202,7 @@ const GameTab: React.FC<{ alone: boolean }> = ({ alone }) => {
   const traffic = useSyncExternalStore(subscribeTraffic, isTrafficOn);
   const trafficLocked = useSyncExternalStore(subscribeTraffic, isTrafficLocked);
   const racers = useSyncExternalStore(subscribeRacers, areRacersOn);
+  const pedestrians = useSyncExternalStore(subscribePedestrians, arePedestriansOn);
   const police = useSyncExternalStore(subscribePolice, isPoliceOn);
   const policeLocked = useSyncExternalStore(subscribePolice, isPoliceLocked);
   const fuel = useSyncExternalStore(subscribeFuel, isFuelOn);
@@ -216,6 +218,7 @@ const GameTab: React.FC<{ alone: boolean }> = ({ alone }) => {
     <ModeField alone={alone} />
     <div className="settings-switches">
       <SwitchRow label="Ruch uliczny" hint={trafficLocked ? HOST : normal ? ALWAYS : 'Auta, tramwaje i pociągi'} on={traffic} disabled={trafficLocked || normal} onToggle={() => setTrafficOn(!traffic)} />
+      <SwitchRow label="Piesi" hint="Chodzą po chodnikach i przechodzą przez pasy" on={pedestrians} onToggle={() => setPedestriansOn(!pedestrians)} />
       <SwitchRow label="Szybcy kierowcy" hint={traffic ? 'Driftują po mieście i zaczepiają do wyścigu' : NEEDS_TRAFFIC} on={racers} disabled={!traffic} onToggle={() => setRacersOn(!racers)} />
       <SwitchRow label="Policja i fotoradary" hint={!traffic ? NEEDS_TRAFFIC : policeLocked ? HOST : normal ? ALWAYS : undefined} on={police} disabled={policeLocked || !traffic || normal} onToggle={() => setPoliceOn(!police)} />
       <SwitchRow label="Zużycie paliwa" hint={fuelLocked ? HOST : normal ? ALWAYS : undefined} on={fuel} disabled={fuelLocked || normal} onToggle={() => setFuelOn(!fuel)} />

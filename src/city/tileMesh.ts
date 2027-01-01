@@ -15,6 +15,7 @@ import { paintMarkings } from './markings';
 import { cropRing, type Tunnel, tunnelsOf } from './passages';
 import { drawDormers, drawRoofThings, resetRoofs } from './roofs';
 import { KERB_BACK, KERB_SIZE, kerbLift, raisePavements } from './kerbs';
+import { walksOf } from './walks';
 import { isUnderpassRamp, UNDER_CLEAR, underpassesOf, type UnderPiece } from './underpass';
 
 /**
@@ -107,6 +108,8 @@ export interface TileResult {
   /** Height at which the meshes and trees are to be placed: in the mountains 16-bit vertices would not reach. The rest of the numbers here has it added already */
   lift: number;
   buildingCount: number;
+  /** Where people walk, WALK_SIZE numbers per piece (walks.ts) */
+  walks: Float32Array;
   /** Cars on the car parks, PARKED_SIZE numbers each (parking.ts) */
   parked: Float32Array;
 }
@@ -1974,5 +1977,6 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     base: base.build()!, overlay: over.build(), buildings: solid.build(), trees: new Float32Array(grown), cover: coverOf(site, areaAt), raster, heights, lift,
     walls: new Float32Array(walls), wallY: new Float32Array(wallY), wallStart: wallGrid.start, wallItems: wallGrid.items,
     decks, deckStart: deckGrid.start, deckItems: deckGrid.items, bumps, kerbs, kerbStart: kerbGrid.start, kerbItems: kerbGrid.items, ditches: ditchList, ditchStart: ditchGrid.start, ditchItems: ditchGrid.items, buildingCount: count, parked,
+    walks: site.mountains ? new Float32Array(0) : walksOf(tile, (x, z) => terrainAt(heights, x, z), lift),
   };
 }

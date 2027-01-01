@@ -98,7 +98,7 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     const tile = buildTile(withLandmarks(decodeTile(data), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz));
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.cover.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
-      tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer];
+      tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer, tile.walks.buffer];
     for (const m of [tile.base, tile.overlay, tile.buildings] as Array<MeshArrays | null>) {
       if (m) moved.push(m.pos.buffer, m.norm.buffer, m.color.buffer, m.uv.buffer, m.index.buffer);
     }
