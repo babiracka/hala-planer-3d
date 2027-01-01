@@ -115,7 +115,7 @@ import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
-import { SceneWarmup } from './SceneWarmup';
+import { isSceneWarm, SceneWarmup } from './SceneWarmup';
 import { SUN_DIR } from '../utils/lighting';
 import { EnvironmentLights } from './EnvironmentLights';
 import { BrakeGlow } from './BrakeGlow';
@@ -235,6 +235,7 @@ import { applySlope } from '../city/slope';
 import { PoznanWorld } from './PoznanWorld';
 import { isInPoznan, resolvePoznanBarriers } from '../utils/poznanTrack';
 import { installRenderOrigin, updateRenderOrigin } from '../utils/renderOrigin';
+import { installShaderGate } from '../utils/shaderGate';
 import { resolveKartBarriers } from '../utils/kartTracks';
 import { stepKartTimer, stopKartTimer } from '../utils/kartTimer';
 import { stepPoznanTimer, stopPoznanTimer } from '../utils/poznanTimer';
@@ -294,7 +295,12 @@ const NO_PLAYERS: PlayerAvatarsProps['players'] = [];
 const RenderOrigin: React.FC = () => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
-  useLayoutEffect(() => installRenderOrigin(gl, scene), [gl, scene]);
+  useLayoutEffect(() => {
+    // The gate outside: it looks at the scene before anything is moved
+    const undoOrigin = installRenderOrigin(gl, scene);
+    const undoGate = installShaderGate(gl, scene, isSceneWarm);
+    return () => { undoGate(); undoOrigin(); };
+  }, [gl, scene]);
   useFrame(({ camera }) => updateRenderOrigin(camera.position.x, camera.position.z));
   return null;
 };
@@ -2912,7 +2918,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <RenderOrigin />
       <PerformanceGovernor fpsRef={fpsRef} rayTracing={rayTracing} />
       <DevRenderProbe />
-      <SceneWarmup />
+      <SceneWarmup intoTexture={!flat && (rayTracing || cameraMode !== '2d')} />
       <SmartShadowUpdater
         objects={objects}
         gateOpen={gateOpen}
@@ -3031,7 +3037,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
         players={playerAvatars?.players ?? NO_PLAYERS}
         localPeerId={playerAvatars?.localPeerId ?? null}
       />
-      <CarDamageLayer objects={damageObjects} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
+      <CarDamageLayer objects={damageObjects} drivingCarId={drivingCarId} gateOpen={gateOpen} carGroupRefs={carGroupRefs} />
 
       {/* Before the players' sounds: the console handle of CarAudio belongs to those */}
       {cameraMode === 'walkthrough' && <Racers driftFxRef={driftFxRef} drivingCarId={drivingCarId} />}

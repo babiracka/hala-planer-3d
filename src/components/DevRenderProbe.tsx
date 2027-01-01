@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 
 /**
@@ -25,6 +26,10 @@ export const DevRenderProbe: React.FC = () => {
       const gpu: number[] = [];
       const cpu: number[] = [];
       const queries: WebGLQuery[] = [];
+      // Into a texture as in the game: straight to the screen the materials need other programs
+      const target = new THREE.WebGLRenderTarget(ctx.drawingBufferWidth, ctx.drawingBufferHeight, { type: THREE.HalfFloatType, samples: 4 });
+      const before = gl.getRenderTarget();
+      gl.setRenderTarget(target);
       // GPU_DISJOINT_EXT reports discontinuities since the last read: read once to set the boundary
       if (ext) ctx.getParameter(ext.GPU_DISJOINT_EXT);
       for (let i = 0; i < n; i++) {
@@ -39,6 +44,8 @@ export const DevRenderProbe: React.FC = () => {
           queries.push(q);
         }
       }
+      gl.setRenderTarget(before);
+      target.dispose();
       ctx.finish();
       // Wait until the last query resolves (up to 2 s; a throttled background tab can be slow)
       const last = queries[queries.length - 1];
