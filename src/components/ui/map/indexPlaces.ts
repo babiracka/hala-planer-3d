@@ -18,7 +18,7 @@ import { isTrafficOn } from '../../../traffic/trafficSettings';
 import { drawStopSign } from '../../../travel/MapStops';
 import { BUS, isStopOpen, STOPS, TRAIN, TRAM, type Stop } from '../../../travel/stops';
 import { getMapPlaces, type MapPlace } from '../../../utils/mapLayers';
-import { drawArrow, drawCar, drawPlace, OTHER_PLAYER_COLOR, readMapCars, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
+import { drawArrow, drawCar, drawLastCar, drawPlace, OTHER_PLAYER_COLOR, readLastCar, readMapCars, readMapPlayers, type MapSources } from '../../../utils/mapMarkers';
 
 /** What the index of the big map lists. A new kind of place is one entry in `CATEGORIES` */
 
@@ -56,6 +56,9 @@ const places = (fits: (p: MapPlace) => boolean) => (): IndexItem[] =>
   getMapPlaces().filter(fits).map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, goal: placeGoal(p) }));
 const withIcon = (...icons: Array<MapPlace['icon']>) => places((p) => !isNow(p) && icons.includes(p.icon));
 
+/** To the car we drove last */
+export const lastCarGoal = ({ x, z, name }: { x: number; z: number; name: string }): GpsGoal => ({ x, z, name: `Ostatnie auto: ${name}` });
+
 const goalItem = (id: string, goal: GpsGoal): IndexItem => ({ id, name: goal.name, x: goal.x, z: goal.z, goal });
 
 function stops(id: string, name: string, fits: (s: Stop) => boolean): IndexCategory {
@@ -85,6 +88,13 @@ export const CATEGORIES: readonly IndexCategory[] = [
   {
     id: 'players', group: 'now', name: 'Gracze', draw: (ctx, x, y, r) => drawArrow(ctx, x, y, r, 0, OTHER_PLAYER_COLOR),
     items: (src) => readMapPlayers(src).map(({ id, name, x, z }) => ({ id, name, x, z, goal: { x, z, name } })),
+  },
+  {
+    id: 'last-car', group: 'now', name: 'Ostatnie auto', draw: drawLastCar,
+    items: (src) => {
+      const car = readLastCar(src);
+      return car ? [{ id: car.id, name: car.name, x: car.x, z: car.z, goal: lastCarGoal(car) }] : [];
+    },
   },
   {
     id: 'cars', group: 'now', name: 'Zaparkowane auta', draw: (ctx, x, y, r) => drawCar(ctx, x, y, r * 1.9, 0, '#ef4444'),
