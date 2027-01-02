@@ -39,7 +39,6 @@ const TEXTS: Record<AccountError | 'offline', string> = {
   nick_taken: 'Ten nick jest już zajęty. Wybierz inny.',
   bad_nick: 'Nick musi mieć od 2 do 20 znaków: litery, cyfry, spacje, kropki i myślniki.',
   bad_password: 'Hasło musi mieć co najmniej 6 znaków.',
-  bad_invite: 'Kod zaproszenia się nie zgadza. Zapytaj o niego osobę, która Cię zaprosiła.',
   wrong_login: 'Nick lub hasło się nie zgadza.',
   too_many_tries: 'Za dużo nieudanych prób. Spróbuj za 5 minut.',
   signed_out: 'Sesja wygasła. Zaloguj się ponownie.',

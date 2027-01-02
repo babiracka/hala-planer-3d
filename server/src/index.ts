@@ -27,7 +27,7 @@ const log = (text: string): void => console.log(`${new Date().toISOString()} ${t
 
 const store = new HallStore(process.env.HALL_DIR || 'halls', log);
 const accountDir = process.env.ACCOUNT_DIR || 'accounts';
-const accounts = new AccountStore(accountDir, (process.env.INVITE_CODE ?? '').trim(), log);
+const accounts = new AccountStore(accountDir, log);
 /** Beside the accounts, so it is kept and copied with them; their files all end in .json */
 const league = new LeagueStore(join(accountDir, 'liga'));
 
