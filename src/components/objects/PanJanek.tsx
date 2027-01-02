@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { useProgress } from '@react-three/drei';
+import { useSceneWarm } from '../SceneWarmup';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HALL } from '../../types';
 import { DriftFxFrameData } from '../../utils/driftPhysics';
@@ -582,17 +582,14 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   // Hit by a car: the flight being played (local to this client, like Pan Janek himself)
   const knockdownRef = useRef<ActiveKnockdown | null>(null);
 
-  // His model is 3 MB: it waits until the hall and its cars have been fetched, but no longer than 15 s, and until somebody comes near
-  const [hallLoaded, setHallLoaded] = useState(false);
+  // His model is 3 MB: it comes once the game is on the screen, so that the loading screen does not wait for it, and somebody is near
+  const sceneWarm = useSceneWarm();
+  const [modelWanted, setModelWanted] = useState(false);
   useEffect(() => {
-    if (hallLoaded) return;
-    const since = performance.now();
-    const timer = window.setInterval(() => {
-      if (animStateRef.current.away) return;
-      if (!useProgress.getState().active || performance.now() - since > 15_000) setHallLoaded(true);
-    }, 500);
+    if (!sceneWarm || modelWanted) return;
+    const timer = window.setInterval(() => { if (!animStateRef.current.away) setModelWanted(true); }, 500);
     return () => window.clearInterval(timer);
-  }, [hallLoaded]);
+  }, [sceneWarm, modelWanted]);
 
   const gateOpenRef = useRef(gateOpen);
   gateOpenRef.current = gateOpen;
@@ -924,7 +921,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
         <group ref={bodyRef}>
           <GlbErrorBoundary fallback={null}>
             <Suspense fallback={null}>
-              {hallLoaded && <PanJanekGlbModel animStateRef={animStateRef} />}
+              {modelWanted && <PanJanekGlbModel animStateRef={animStateRef} />}
             </Suspense>
           </GlbErrorBoundary>
         </group>

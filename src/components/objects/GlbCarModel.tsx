@@ -205,7 +205,7 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
     popup: { mesh: 'popup_', hinge: { y: 0.687, z: 1.594 }, angle: 0.364, closed: true },
     doorTop: 0.7,
   },
-  // Made by scripts/assetto/pack-cars.mjs, mod-cars.mjs and scripts/build-civic-67.mjs. Fetched when put in the scene, but for the Civic in the hall
+  // Made by scripts/assetto/pack-cars.mjs, mod-cars.mjs and scripts/build-civic-67.mjs. Fetched when put in the scene
   ...packTable(({ popup }, kind): GlbCarConfig => ({ popup, url: `/models/${kind in STREET_CARS ? 'street' : kind in MOD_CARS ? 'mods' : 'pack'}/${kind}.glb`, yawOffset: 0, paintKeywords: ['carpaint'], keepMirrorWidth: true, doorTop: 0.7 })),
 };
 
@@ -215,11 +215,13 @@ const DRACO_DECODER_PATH = '/draco/';
 export const useModel = (url: string) => useGLTF(assetUrl(url.slice(1)), DRACO_DECODER_PATH, undefined, capTextures);
 export const preloadModel = (url: string): void => useGLTF.preload(assetUrl(url.slice(1)), DRACO_DECODER_PATH, undefined, capTextures);
 
-// Only the cars of the starting hall (data/initialLayout.ts). The others are fetched when they are put in the scene
-([
-  'mazda_mx5_nb', 'mazda_mx5_na', 'bmw_e46_compact', 'subaru_forester_mk2', 'nissan_cube', 'trabant',
-  'honda_civic_67', 'bmw_f11_laweta', 'range_rover_p38', 'lexus_is200',
-] as const).forEach((kind) => preloadModel(GLB_CAR_CONFIGS[kind]!.url));
+/** Starts fetching the cars of the scene before it is mounted. The loading screen waits for every model, so only for those that are there */
+export function preloadCars(kinds: Iterable<ObjectKind>): void {
+  for (const kind of new Set(kinds)) {
+    const config = GLB_CAR_CONFIGS[kind];
+    if (config) preloadModel(config.url);
+  }
+}
 
 /** Placement of a template part: body (wheelIndex -1) or one of the 4 wheels (see utils/wheelRig) */
 interface WheelPlacement {

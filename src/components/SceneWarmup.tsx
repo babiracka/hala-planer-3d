@@ -47,15 +47,15 @@ const Warmup: React.FC<{ intoTexture: boolean; onDone: () => void }> = ({ intoTe
     // Reflections of the sky are a part of the car materials' programs
     if (!IBL_HOLDER.environment && hasFloatTargets(gl)) return;
     const programs = gl.info.programs as unknown as Program[];
-    if (!programs.every((p) => p.isReady())) return;
     // Tone mapping and the colour space are a part of the programs, and both depend on what is drawn into: without this,
     // all of them would be built a second time for the first picture, one after another
     const before = gl.getRenderTarget();
     gl.setRenderTarget(target);
     gl.compile(scene, camera as THREE.PerspectiveCamera);
     gl.setRenderTarget(before);
-    // Nothing new, twice in a row, and no model on its way
-    if (programs.length === s.programs && !useProgress.getState().active) return onDone();
+    // Materials of models that come in meanwhile are built next to the earlier ones, not after them.
+    // Done when all are ready, there was nothing new twice in a row, and no model is on its way
+    if (programs.length === s.programs && !useProgress.getState().active && programs.every((p) => p.isReady())) return onDone();
     s.programs = programs.length;
     s.at = performance.now();
   }, 1);

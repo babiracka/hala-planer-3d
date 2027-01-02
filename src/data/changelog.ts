@@ -27,6 +27,7 @@ export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[]
     'Wypukły asfalt, fasady i ściany Haliny (mapy normalnych)',
     'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi, także na mapie',
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
+    'Krótszy ekran ładowania: gra pobiera od razu tylko auta, które stoją w Twojej hali',
     'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',

@@ -88,6 +88,7 @@ import { DrivingCameraView } from './utils/driftPhysics';
 import { passengerSeatCount, type Ride } from './utils/carSeats';
 import { HIT_MIN_SPEED } from './utils/carHitDetection';
 import { forgetWalkPose, Scene } from './components/Scene';
+import { preloadCars } from './components/objects/GlbCarModel';
 import { TopBar } from './components/ui/TopBar';
 import { lazyPanel, preloadPanels } from './utils/lazyPanel';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
@@ -389,6 +390,7 @@ export function App() {
     setAllLiftRestHeights(loaded.objects);
     // Going back into a room: the hall we get there may not be ours
     if (loadRoomSession()) setHomeHall(false);
+    preloadCars(loaded.objects.map((o) => o.kind));
     return { ...loaded, place };
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
