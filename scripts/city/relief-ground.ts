@@ -9,7 +9,7 @@ import { GOKART_AREA, isLevel, KEPT_RECTS, WORLD_AREAS } from '../../src/city/bo
 import { decodeDitches } from '../../src/city/ditches.ts';
 import { inside } from '../../src/city/landmarks/footprints.ts';
 import { isLandmarkGround, LANDMARKS, setRentableSites, withLandmarks } from '../../src/city/landmarks/sites.ts';
-import { AREA, B_RAISED, decodeTile, HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE, type CityTile } from '../../src/city/tileFormat.ts';
+import { AREA, B_RAISED, decodeTile, HEIGHT_N, HEIGHT_STEP, LINE, shapeLines, TILE_SIZE, type CityTile, type TileLine } from '../../src/city/tileFormat.ts';
 import { underpassesOf } from '../../src/city/underpass.ts';
 import { POZNAN_PLATE } from '../../src/city/poznanSite.ts';
 import { ALL_PROPERTIES } from '../../src/haliniarstwo/properties.ts';
@@ -30,7 +30,8 @@ const out = fs.openSync(process.argv[2], 'w');
 const buffer = (f: string): ArrayBuffer => { const b = fs.readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; };
 const ditches = decodeDitches(buffer('public/ditches-city.bin'));
 // With the halls for rent and without them: what moves in either stays
-const load = (data: ArrayBuffer, ix: number, iz: number, rent: boolean): CityTile => { setRentableSites(rent); return withLandmarks(decodeTile(data), ix, iz); };
+const load = (data: ArrayBuffer, ix: number, iz: number, rent: boolean): CityTile => { setRentableSites(rent); return withLandmarks(shapeLines(decodeTile(data)), ix, iz); };
+const widest = (l: TileLine): number => Math.max(l.width, ...(l.widths ?? []));
 const places: Array<{ x: number; z: number }> = [...LANDMARKS, ...ALL_PROPERTIES, ...POLICE_STATIONS];
 /** Landmarks that only stand there: no floors, ramps or gateways of their own that the ground outside has to meet */
 const SOLID = LANDMARKS.map((l) => l.site).filter((s) => !s.park && !s.plates && !s.passages && !s.level && !s.plain && !s.flat);
@@ -69,12 +70,12 @@ for (const area of WORLD_AREAS) {
       ix, iz, heights: Array.from(tile.heights, cm), keep,
       water: tile.areas.filter((a) => a.kind === AREA.water).map((a) => a.rings.map(world)),
       lines: [
-        ...tile.lines.filter((l) => l.kind !== LINE.stream).map((l) => [l.kind, l.width, world(l.pts)]),
+        ...tile.lines.filter((l) => l.kind !== LINE.stream).map((l) => [l.kind, widest(l), world(l.pts)]),
         // Ditches and trails stay too: kind 99
         ...Array.from({ length: dug.length / 10 }, (_, i) => [99, 2.4, world(dug.slice(i * 10, i * 10 + 4))]),
         ...(trailsOnTile(ix, iz)?.lines ?? []).map((l) => [99, TRAIL_HALF * 2, world(l)]),
       ],
-      decks: tile.decks.map((d) => [d.kind, d.flags, d.width, world(d.pts), d.y.map(cm)]),
+      decks: tile.decks.map((d) => [d.kind, d.flags, widest(d), world(d.pts), d.y.map(cm)]),
       houses: tile.buildings.filter((b) => !(b.flags & B_RAISED) && b.minHeight < 2).map((b) => [cm(b.ground), cm(b.drop), world(b.rings[0])]),
     })}\n`);
   }

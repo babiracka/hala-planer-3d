@@ -10,7 +10,7 @@ import { WORLD_AREAS } from '../../src/city/bounds.ts';
 import { squareOf } from '../../src/city/greenery.ts';
 import { withLandmarks } from '../../src/city/landmarks/sites.ts';
 import { decodeRelief, withRelief } from '../../src/city/relief.ts';
-import { decodeTile, L_BRIDGE, LINE, TILE_SIZE, type CityTile } from '../../src/city/tileFormat.ts';
+import { decodeTile, L_BRIDGE, LINE, shapeLines, TILE_SIZE, type CityTile } from '../../src/city/tileFormat.ts';
 import { buildTile, terrainAt } from '../../src/city/tileMesh.ts';
 
 const [part, parts] = [+(process.argv[2] ?? 0), +(process.argv[3] ?? 1)];
@@ -26,7 +26,7 @@ const square = (name: string): ArrayBuffer | null => {
 const load = (ix: number, iz: number): [CityTile, CityTile] | null => {
   const f = files.get(`${ix}_${iz}`);
   if (!f) return null;
-  const read = () => withLandmarks(decodeTile(buffer(fs.readFileSync(f))), ix, iz);
+  const read = () => withLandmarks(shapeLines(decodeTile(buffer(fs.readFileSync(f)))), ix, iz);
   const data = square(squareOf(ix, iz));
   return [read(), withRelief(read(), data && decodeRelief(data, ix, iz))];
 };

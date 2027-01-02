@@ -588,10 +588,14 @@ function flat(b: Builder, rings: Ring[], y: number | null, c: RGB, along?: reado
   }
 }
 
+/** Width of a street as `edges` takes it: per point where its lanes change. Lines cut by hand-made sites fall back to one */
+const widthOf = (l: TileLine): number | number[] => (l.widths && l.widths.length * 2 === l.pts.length ? l.widths : l.width);
+/** Half of the width over the piece that ends at point `i` */
+const widened = (l: TileLine, by: number): number | number[] => { const w = widthOf(l); return typeof w === 'number' ? w + by : w.map((v) => v + by); };
+const halfOf = (l: TileLine, i: number): number => { const w = widthOf(l); return typeof w === 'number' ? w / 2 : Math.max(w[i - 1], w[i]) / 2; };
 /** Both edges of a strip along a line, with mitred joints: ax, az, bx, bz, dx, dz per point */
-function edges(p: Ring, width: number, offset: number): number[] {
+function edges(p: Ring, widths: number | number[], offsets: number | number[]): number[] {
   const n = p.length / 2;
-  const half = width / 2;
   const out: number[] = [];
   for (let i = 0; i < n; i++) {
     const x = p[i * 2];
@@ -606,16 +610,17 @@ function edges(p: Ring, width: number, offset: number): number[] {
     const l = Math.hypot(dx, dz);
     if (l < 1e-3) { dx = ix; dz = iz; } else { dx /= l; dz /= l; }
     const k = 1 / Math.max(0.5, dx * ix + dz * iz);
+    const half = (typeof widths === 'number' ? widths : widths[i]) / 2;
+    const offset = typeof offsets === 'number' ? offsets : offsets[i];
     out.push(x - dz * (offset - half) * k, z + dx * (offset - half) * k, x - dz * (offset + half) * k, z + dx * (offset + half) * k, dx, dz);
   }
   return out;
 }
 
 /** Strip along a line, lying on the terrain, with rounded ends. `axis`: see Builder.axis, 0 = none */
-function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offset = 0, axis = 0): void {
+function ribbon(b: Builder, p: Ring, width: number | number[], c: RGB, caps: boolean, offset: number | number[] = 0, axis = 0): void {
   const e = edges(p, width, offset);
   const last = e.length - 6;
-  const half = width / 2;
   b.surface();
   for (let i = 0; i <= last; i += 6) {
     if (axis) {
@@ -632,6 +637,7 @@ function ribbon(b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offse
     if (caps && (i === 0 || i === last)) {
       const [dx, dz] = i === 0 ? [-e[4], -e[5]] : [e[i + 4], e[i + 5]]; // half octagon beyond the end closes the notches at junctions
       const [x, z] = [p[i / 3], p[i / 3 + 1]];
+      const half = (typeof width === 'number' ? width : width[i / 6]) / 2;
       const r = half * 0.71;
       const q = [e[i], e[i + 1], x + dx * r, z + dz * r, x + dx * half, z + dz * half, x + dx * r, z + dz * r, e[i + 2], e[i + 3]];
       const [sx, sz] = [((e[i] - x) / half) * r, ((e[i + 1] - z) / half) * r];
@@ -696,6 +702,12 @@ function paintLine(out: Uint8Array, p: Ring, half: number, value: number, mode: 
 }
 
 /** Reach of the shallows from the bank, and of the mud from the water (m) */
+/** A street as wide as it is in every place, and `more` to each side */
+function paintStreet(out: Uint8Array, l: TileLine, more: number, value: number, mode: 'set' | 'or' | 'clear' = 'set'): void {
+  if (typeof widthOf(l) === 'number') return paintLine(out, l.pts, Math.max(0.75, l.width / 2 + more), value, mode);
+  for (let i = 1; i * 2 < l.pts.length; i++) paintLine(out, l.pts.slice(i * 2 - 2, i * 2 + 2), halfOf(l, i) + more, value, mode);
+}
+
 const FORD = 4;
 const WET_BANK = 2;
 
@@ -1236,7 +1248,7 @@ function bucket(items: ArrayLike<number>, size: number, pad: (i: number) => numb
 
 /** `footing`: is there room for a pillar at a point, along a direction, this far to both sides, under a bridge of that height? */
 function drawDeck(b: Builder, d: MendedDeck, heights: Float32Array, footing: (x: number, z: number, dx: number, dz: number, reach: number, top: number) => boolean, open: (x: number, z: number, y: number, ex: number, ez: number) => boolean, wall: (ax: number, az: number, bx: number, bz: number, lo: number, hi: number) => void, spans: readonly Span[], room: (x: number, z: number, dx: number, dz: number, far: number) => number, abuts: (x: number, z: number) => boolean, paint: (b: Builder, d: MendedDeck, lift: number) => void): void {
-  const e = edges(d.pts, d.width, 0);
+  const e = edges(d.pts, widthOf(d), 0);
   const bridge = (d.flags & L_BRIDGE) !== 0;
   // How far out the foot of an embankment lies at each point, left and right: as far as nothing stands in its way
   const feet = bridge ? null : [0, 2].map((side) => {
@@ -1655,6 +1667,8 @@ function mendDecks(tile: CityTile): MendedDeck[] {
       const pts = [line[0], line[1]];
       const base = [start];
       const need = [start];
+      const wide = widthOf(line === l.pts ? l : { ...l, widths: l.widths && [...l.widths].reverse() });
+      const widths = [typeof wide === 'number' ? wide : wide[0]];
       let last = 0;
       for (let i = 2; i < m && (pts.length / 2 - 1) * BANK_STEP < BANK_REACH; i += 2) {
         const [dx, dz] = [line[i] - line[i - 2], line[i + 1] - line[i - 1]];
@@ -1667,6 +1681,7 @@ function mendDecks(tile: CityTile): MendedDeck[] {
           const [g, a, b] = [terrainAt(tile.heights, x, z), terrainAt(tile.heights, x + sx, z + sz), terrainAt(tile.heights, x - sx, z - sz)];
           if (k === 1 && i === 2 && Math.min(terrainAt(tile.heights, line[0] + sx, line[1] + sz), terrainAt(tile.heights, line[0] - sx, line[1] - sz)) < start - LEAN) last = 1;
           pts.push(x, z);
+          widths.push(typeof wide === 'number' ? wide : wide[i / 2 - 1] + ((wide[i / 2] - wide[i / 2 - 1]) * k) / n);
           base.push(g + 0.02);
           need.push(Math.max(g, a, b) + 0.02);
           if (g - Math.min(a, b) > LEAN) last = base.length - 1;
@@ -1679,7 +1694,7 @@ function mendDecks(tile: CityTile): MendedDeck[] {
       const y = base.slice(0, count).map((v, i) => Math.min(need[i], v + away(i)));
       if (y.some((v, i) => need[i] - v > LEAN)) continue; // the slope above would stick out of it
       level.add(keyOf(line[0], line[1]));
-      banks.push({ ...l, bank: true, flags: l.flags & ~L_BRIDGE, pts: pts.slice(0, count * 2), y });
+      banks.push({ ...l, bank: true, flags: l.flags & ~L_BRIDGE, pts: pts.slice(0, count * 2), y, widths: typeof wide === 'number' ? undefined : widths.slice(0, count), bounds: undefined });
     }
   }
 
@@ -1846,7 +1861,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const drawKerbs = () => {
     painted = true;
     over.style = PLAIN - LAYER.kerb;
-    for (const l of tile.lines) if (l.flags & L_KERB) ribbon(over, l.pts, l.width + 0.5, KERB, false, 0, l.width / 2);
+    for (const l of tile.lines) if (l.flags & L_KERB) ribbon(over, l.pts, widened(l, 0.5), KERB, false, 0, l.width / 2);
   };
   for (const l of tile.lines) {
     if (!painted && l.kind > LINE.cycleway) drawKerbs();
@@ -1857,9 +1872,9 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     }
     const [color, layer] = lineLook(l);
     over.style = PLAIN - layer;
-    ribbon(over, l.pts, l.width, color, l.kind > LINE.cycleway, 0, layer === LAYER.walk ? -1 : l.kind > LINE.track ? l.width / 2 : 0);
+    ribbon(over, l.pts, widthOf(l), color, l.kind > LINE.cycleway, 0, layer === LAYER.walk ? -1 : l.kind > LINE.track ? l.width / 2 : 0);
     over.style = PLAIN;
-    paintLine(raster, l.pts, Math.max(0.75, l.width / 2), lineSurface(l));
+    paintStreet(raster, l, 0, lineSurface(l));
   }
   for (const l of tile.lines) {
     if (l.kind === LINE.rail || l.kind === LINE.tram) for (const s of [-0.72, 0.72]) ribbon(over, l.pts, 0.12, RAIL, false, s);
@@ -1881,8 +1896,8 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     return (d.tilt[at * 2 + 1] * dx - d.tilt[at * 2] * dz) / (Math.hypot(dx, dz) || 1);
   };
   for (const d of tileDecks) {
-    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], d.width / 2, lineSurface(d) + (d.kind === LINE.rail || (d.kind >= LINE.path && d.kind <= LINE.cycleway) ? DECK_FOOT : 0) + (d.bank ? DECK_BANK : 0), across(d, i, i - 1), across(d, i, i));
-    paintLine(raster, d.pts, d.width / 2 + 1, R_DECK, 'or');
+    for (let i = 1; i < d.y.length; i++) deckList.push(d.pts[i * 2 - 2], d.pts[i * 2 - 1], d.pts[i * 2], d.pts[i * 2 + 1], d.y[i - 1], d.y[i], halfOf(d, i), lineSurface(d) + (d.kind === LINE.rail || (d.kind >= LINE.path && d.kind <= LINE.cycleway) ? DECK_FOOT : 0) + (d.bank ? DECK_BANK : 0), across(d, i, i - 1), across(d, i, i));
+    paintStreet(raster, d, 1, R_DECK, 'or');
   }
   // Floors of car parks: their model draws them
   for (const p of tile.plates ?? []) {
@@ -1903,7 +1918,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   };
   // Streets on the ground that run into an embankment, or along it at next to its height: no barrier across them
   const roads = tileDecks.length ? new Uint8Array(N * N) : null;
-  if (roads) for (const l of tile.lines) if (l.kind >= LINE.service) paintLine(roads, l.pts, l.width / 2 - 0.3, 1);
+  if (roads) for (const l of tile.lines) if (l.kind >= LINE.service) paintStreet(roads, l, -0.3, 1);
   const open = (x: number, z: number, y: number, ex: number, ez: number) => {
     if (joins(x, z, y)) return true;
     for (const [px, pz] of [[x, z], [ex, ez]]) {

@@ -121,10 +121,13 @@ function layDown(tile: CityTile, cells: Uint8Array): void {
       let to = from + 1;
       while (to < d.y.length - 1 && (low[to] && low[to + 1]) === down) to++;
       const pts = d.pts.slice(from * 2, to * 2 + 2);
-      const { y, ...line } = d;
+      const { y, ...rest } = d;
+      // Streets whose lanes change have a width at every point
+      const cut = <T>(v: T[] | undefined) => (v && v.length === y.length ? v.slice(from, to + 1) : undefined);
+      const line = { ...rest, widths: cut(d.widths), bounds: cut(d.bounds) };
       if (down) lines.push({ ...line, pts });
       // What is left of it runs out onto the ground at its new ends
-      else decks.push({ ...d, pts, y: y.slice(from, to + 1).map((v, i) => ((i === 0 && from > 0) || (i === to - from && to < y.length - 1) ? ground(pts[i * 2], pts[i * 2 + 1]) + 0.02 : v)) });
+      else decks.push({ ...line, pts, y: y.slice(from, to + 1).map((v, i) => ((i === 0 && from > 0) || (i === to - from && to < y.length - 1) ? ground(pts[i * 2], pts[i * 2 + 1]) + 0.02 : v)) });
       from = to;
     }
   }

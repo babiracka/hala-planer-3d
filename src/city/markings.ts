@@ -1,11 +1,12 @@
 import type { Builder, RGB } from './tileMesh';
-import { L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE, type Ring, type TileLine } from './tileFormat.ts';
+import { L_CROSSING, L_KERB, L_MARKED, L_ONEWAY, L_SIGNALS, LINE, PAVE, TILE_SIZE, TURN, type Ring, type TileLine } from './tileFormat.ts';
 
 /**
  * Road markings, made from the tile, the lights and the bus stops: lane, edge and stop lines, zebras, cycle crossings,
  * give-way triangles, turn arrows, bus stops, bicycles on cycleways; and the iron in the road. Patterns follow the
- * Polish ones (P-1, P-4, P-7, P-8, P-10, P-11, P-13, P-14, P-15, P-17, P-23). The map does not know the turn lanes:
- * arrows show the ways that really leave the junction, shared out over the lanes as usual.
+ * Polish ones (P-1, P-4, P-7, P-8, P-10, P-11, P-13, P-14, P-15, P-17, P-23). Lanes and turn
+ * arrows are those of the map (`lanes` of a line, scripts/city/lay-lanes.mjs); where it does not know them, arrows show
+ * the ways that really leave the junction, shared out over the lanes as usual.
  */
 const HALF = TILE_SIZE / 2;
 /** Hard shoulder of a motorway, and the strip left of its fast lane (m); `build-tiles.mjs` adds 3 m for them */
@@ -15,11 +16,17 @@ export const MARGIN = 0.5;
 const APPROACH = 20;
 
 export interface PaintedDeck extends TileLine { y: number[]; tilt?: ArrayLike<number> }
-interface Mark { offset: number; on: number; gap: number; width: number; edge?: boolean }
-type Edges = (p: Ring, width: number, offset: number) => number[];
+interface Mark {
+  /** To the right of the middle (m); per point of the line where its lanes change */
+  offset: number | number[];
+  on: number; gap: number; width: number; edge?: boolean;
+  /** Edges of the narrower lane beside it, per point: no line where that one has yet to open */
+  room?: number[];
+}
+type Edges = (p: Ring, width: number, offset: number | number[]) => number[];
 interface Tools {
   edges: Edges;
-  ribbon: (b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offset?: number) => void;
+  ribbon: (b: Builder, p: Ring, width: number, c: RGB, caps: boolean, offset?: number | number[]) => void;
   ground: (x: number, z: number) => number;
   paint: RGB;
   iron: RGB;
@@ -29,35 +36,43 @@ interface Tools {
   /** Posts of bus stops: x, z */
   buses: readonly number[];
 }
-interface Road { ax: number; az: number; dx: number; dz: number; len: number; y0: number; y1: number; line: TileLine }
+interface Road { ax: number; az: number; dx: number; dz: number; len: number; y0: number; y1: number; /** Width here */ w: number; line: TileLine }
 interface Zebra { x: number; z: number; dx: number; dz: number; /** Along the street, across it */ clear: number; half: number }
 
-/** Edges of the part one drives on, and the lanes in it, both directions together */
-function lanesOf(l: TileLine): { left: number; right: number; lanes: number; shoulder: boolean } {
+/** Edges of the part one drives on, and the lanes in it, both directions together; `back`: how many of them come towards us, -1 = nobody knows */
+function lanesOf(l: TileLine): { left: number; right: number; lanes: number; back: number; shoulder: boolean } {
   const one = (l.flags & L_ONEWAY) !== 0;
   const side = l.width / 2;
   const shoulder = l.kind === LINE.motorway && one && l.width > 6;
   const [left, right] = shoulder ? [MARGIN - side, side - SHOULDER] : [-side, side];
+  if (l.lanes) return { left, right, lanes: l.lanes.back + l.lanes.fwd, back: l.lanes.back, shoulder };
   const lanes = !(l.flags & L_MARKED) || (!one && l.width < 5.4) ? 1 : Math.max(one ? 1 : 2, Math.round((right - left) / (shoulder ? 3.7 : 3.4)));
-  return { left, right, lanes, shoulder };
+  return { left, right, lanes, back: one ? 0 : lanes % 2 ? -1 : lanes / 2, shoulder };
 }
 
 /** What is painted along a road of this width; offsets to the right of its direction */
 function marksOf(l: TileLine): Mark[] {
   const one = (l.flags & L_ONEWAY) !== 0;
   const fast = l.kind >= LINE.trunk;
-  const marked = (l.flags & L_MARKED) !== 0;
+  const marked = (l.flags & L_MARKED) !== 0 || (l.lanes !== undefined && l.lanes.back + l.lanes.fwd > 1);
   if ((!marked && !fast) || l.pave === PAVE.setts || l.pave === PAVE.gravel) return [];
   const out: Mark[] = [];
-  const { left, right, lanes, shoulder } = lanesOf(l);
+  const { left, right, lanes, back, shoulder } = lanesOf(l);
+  const bounds = l.bounds && l.bounds.length * 2 === l.pts.length ? l.bounds : null;
+  const moved = (v: number | number[], by: number) => (typeof v === 'number' ? v + by : v.map((q) => q + by));
   // Long gaps outside towns
   const [on, gap] = fast || !(l.flags & L_KERB) ? [4, 8] : [2, 4];
   for (let i = 1; i < lanes; i++) {
-    if (!one && i * 2 === lanes && lanes > 2) for (const s of [-0.14, 0.14]) out.push({ offset: s, on: 1, gap: 0, width: 0.12 });
-    else out.push({ offset: left + ((right - left) * i) / lanes, on, gap, width: 0.14 });
+    const offset = bounds ? bounds.map((q) => q[i]) : left + ((right - left) * i) / lanes;
+    const room = bounds?.map((q) => Math.min(q[i] - q[i - 1], q[i + 1] - q[i]));
+    // The middle stays where it is, whatever opens beside it
+    if (!one && i === back && lanes > 2) for (const s of [-0.14, 0.14]) out.push({ offset: moved(offset, s), on: 1, gap: 0, width: 0.12 });
+    else out.push({ offset, on, gap, width: 0.14, room: !one && i === back ? undefined : room });
   }
   if (fast || (l.kind >= LINE.secondary && !(l.flags & L_KERB))) {
-    for (const offset of shoulder ? [left, right] : [left + 0.3, right - 0.3]) out.push({ offset, on: 1, gap: 0, width: fast ? 0.24 : 0.14, edge: true });
+    const half = bounds && l.widths ? l.widths.map((w) => w / 2) : null;
+    const outer: Array<number | number[]> = bounds && half ? (shoulder ? [bounds.map((q) => q[0]), bounds.map((q) => q[lanes])] : [half.map((h) => 0.3 - h), half.map((h) => h - 0.3)]) : shoulder ? [left, right] : [left + 0.3, right - 0.3];
+    for (const offset of outer) out.push({ offset, on: 1, gap: 0, width: fast ? 0.24 : 0.14, edge: true });
   }
   return out;
 }
@@ -111,9 +126,10 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
       const [ax, az, bx, bz] = [l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3]];
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.05) continue;
-      const pad = l.width / 2 + 1;
+      const w = l.widths ? (l.widths[i / 2] + l.widths[i / 2 + 1]) / 2 : l.width;
+      const pad = w / 2 + 1;
       for (let q = cell(Math.min(ax, bx) - pad); q <= cell(Math.max(ax, bx) + pad); q++) for (let r = cell(Math.min(az, bz) - pad); r <= cell(Math.max(az, bz) + pad); r++) grid[q * cells + r].push(roads.length);
-      roads.push({ ax, az, dx: (bx - ax) / len, dz: (bz - az) / len, len, y0: y ? y[i / 2] : NaN, y1: y ? y[i / 2 + 1] : NaN, line: l });
+      roads.push({ ax, az, dx: (bx - ax) / len, dz: (bz - az) / len, len, y0: y ? y[i / 2] : NaN, y1: y ? y[i / 2 + 1] : NaN, w, line: l });
     }
   };
   for (const l of lines) add(l);
@@ -132,7 +148,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
       if (Math.abs(o.dx * dz - o.dz * dx) < 0.4) continue;
       const t = Math.max(0, Math.min(o.len, (x - o.ax) * o.dx + (z - o.az) * o.dz));
       const [px, pz] = [o.ax + o.dx * t - x, o.az + o.dz * t - z];
-      const d = Math.hypot(px, pz) - o.line.width / 2;
+      const d = Math.hypot(px, pz) - o.w / 2;
       if (d < best && level(o, t, x, z, y)) { best = d; where = px * dx + pz * dz; }
     }
     return where;
@@ -141,9 +157,9 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
   const covered = (x: number, z: number, y: number, l: TileLine, edge: boolean): boolean => {
     for (const k of grid[cell(x) * cells + cell(z)]) {
       const o = roads[k];
-      if (o.line === l || (!edge && o.line.width < l.width + 0.5)) continue;
+      if (o.line === l || (!edge && o.w < l.width + 0.5)) continue;
       const t = (x - o.ax) * o.dx + (z - o.az) * o.dz;
-      if (t > 0 && t < o.len && Math.abs((x - o.ax) * o.dz - (z - o.az) * o.dx) < o.line.width / 2 - 0.5 && level(o, t, x, z, y)) return true;
+      if (t > 0 && t < o.len && Math.abs((x - o.ax) * o.dz - (z - o.az) * o.dx) < o.w / 2 - 0.5 && level(o, t, x, z, y)) return true;
     }
     return false;
   };
@@ -166,7 +182,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
       const [px, pz] = [f.pts[i], f.pts[i + 1]];
       const [fx, fz] = [f.pts[i + 2] - px, f.pts[i + 3] - pz];
       for (let q = cell(Math.min(px, px + fx)); q <= cell(Math.max(px, px + fx)); q++) for (let r = cell(Math.min(pz, pz + fz)); r <= cell(Math.max(pz, pz + fz)); r++) for (const k of grid[q * cells + r]) {
-        const { ax, az, dx, dz, len, line: l, y0 } = roads[k];
+        const { ax, az, dx, dz, len, line: l, y0, w: wide } = roads[k];
         if (!Number.isNaN(y0)) continue; // on a bridge
         const det = fx * dz - fz * dx;
         if (Math.abs(det) < 0.5 * Math.hypot(fx, fz)) continue;
@@ -177,25 +193,28 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
         const [x, z] = [px + fx * t, pz + fz * t];
         // Where a slip road runs into the street, one zebra for both
         if (zebras.some((m) => Math.hypot(m.x - x, m.z - z) < 1.5) || covered(x, z, NaN, l, false)) continue;
-        const half = l.width / 2;
+        const half = wide / 2;
         const long = l.kind >= LINE.tertiary ? 4 : 3;
         const lights = (f.flags & L_SIGNALS) !== 0 && l.kind >= LINE.tertiary;
         zebras.push({ x, z, dx, dz, clear: long / 2 + (lights ? 1.7 : 0.6), half: half + 1 });
         const skew = (fx * dx + fz * dz) / (fx * -dz + fz * dx); // the footway may cross at an angle
-        const n = Math.max(2, Math.floor(l.width - 0.7));
+        const n = Math.max(2, Math.floor(wide - 0.7));
         for (let m = 0; m < n; m++) { const o = m - (n - 1) / 2; bar(x - dz * o + dx * o * skew, z + dx * o + dz * o * skew, dx, dz, long, 0.5); }
         if (!lights) continue;
         const back = long / 2 + 1.5;
+        // Only the lanes that come towards it
+        const { lanes, back: against } = lanesOf(l);
+        const mid = against > 0 ? (wide * against) / lanes - half : 0;
         const stop = (side: number, o: number, w: number) => {
           const [sx, sz] = [x - dx * back * side, z - dz * back * side];
           waits.push(sx, sz, dx * side, dz * side);
           bars.push([o * side, w]);
         };
-        if (l.flags & L_ONEWAY) { stop(1, 0, l.width - 0.4); continue; }
+        if (l.flags & L_ONEWAY) { stop(1, 0, wide - 0.4); continue; }
         // One waits before the zebra that lies before the junction
         const junction = crossing(x, z, dx, dz, 22);
-        if (junction === null || junction >= 0) stop(1, half / 2, half - 0.4);
-        if (junction === null || junction < 0) stop(-1, -half / 2, half - 0.4);
+        if (junction === null || junction >= 0) stop(1, (mid + half) / 2, half - mid - 0.4);
+        if (junction === null || junction < 0) stop(-1, (mid - half) / 2, mid + half - 0.4);
       }
     }
   }
@@ -220,8 +239,10 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     }
     if (waitsNear(x, z, dx, dz, 8)) continue;
     waits.push(x, z, dx, dz);
-    const w = road.line.width;
-    bars.push(road.line.flags & L_ONEWAY ? [0, w - 0.4] : [w / 4, w / 2 - 0.4]);
+    const w = road.w;
+    const { lanes, back } = lanesOf(road.line);
+    const own = back > 0 ? (w * (side > 0 ? lanes - back : back)) / lanes : w / 2;
+    bars.push(road.line.flags & L_ONEWAY ? [0, w - 0.4] : [(w - own) / 2, own - 0.4]);
   }
   // Cycle crossings (P-11): two rows of squares where a cycleway runs over a street
   for (const f of lines) {
@@ -286,6 +307,8 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     return crossing(x, z, dx, dz, 1.5, y) === null;
   };
 
+  /** Of a value per point of a line, or one for all of it */
+  const along = (way: Way, v: number | number[], s: number): number => { if (typeof v === 'number') return v; const [i, t] = way.find(s); return v[i] + (v[i + 1] - v[i]) * t; };
   /** Calls `put` with every stretch to paint for one mark of a road: from, to in metres along it */
   const stretches = (l: TileLine, way: Way, y: ((s: number) => number) | null, m: Mark, put: (from: number, to: number) => void) => {
     const total = way.length;
@@ -298,7 +321,9 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     const on = m.gap ? (step * m.on) / (m.on + m.gap) : step;
     const clear = (s: number) => {
       const [cx, cz, dx, dz] = way.point(s);
-      const [x, z] = [cx - dz * m.offset, cz + dx * m.offset];
+      const off = along(way, m.offset, s);
+      const [x, z] = [cx - dz * off, cz + dx * off];
+      if (m.room && along(way, m.room, s) < 1.6) return false;
       const h = y ? y(s) : NaN;
       return Math.abs(cx) <= HALF && Math.abs(cz) <= HALF && free(x, z, dx, dz, h) && !covered(x, z, h, l, !!m.edge);
     };
@@ -321,7 +346,10 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     const marks = marksOf(l);
     if (!marks.length) continue;
     const way = new Way(l.pts);
-    for (const m of marks) stretches(l, way, null, m, (from, to) => ribbon(b, way.corners(from, to).flatMap((s) => way.point(s).slice(0, 2)), m.width, paint, false, m.offset));
+    for (const m of marks) stretches(l, way, null, m, (from, to) => {
+      const at = way.corners(from, to);
+      ribbon(b, at.flatMap((s) => way.point(s).slice(0, 2)), m.width, paint, false, at.map((s) => along(way, m.offset, s)));
+    });
   }
 
   // Give way (P-13): where a lesser street meets a main one, or anything meets a roundabout. Teeth point at who has to wait
@@ -430,7 +458,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
       if (!Number.isNaN(o.y0) || t < -0.1 || t > o.len + 0.1 || Math.abs(along) < 0.95 || (along < 0 && o.line.flags & L_ONEWAY)) continue;
       // Of its middle, seen in the direction of travel
       const off = ((z - o.az) * o.dx - (x - o.ax) * o.dz) * Math.sign(along);
-      if (Math.abs(off) < o.line.width / 2 && (!found || Math.abs(off) < Math.abs(found.off))) found = { road: o, off };
+      if (Math.abs(off) < o.w / 2 && (!found || Math.abs(off) < Math.abs(found.off))) found = { road: o, off };
     }
     return found;
   };
@@ -464,28 +492,39 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     const own = under(x, z, dx, dz);
     if (!own || own.road.line.pave === PAVE.setts || own.road.line.pave === PAVE.gravel) continue;
     /** Lanes in the direction of travel; 0 = nobody can tell whose the middle one is */
-    const mine = (l: TileLine) => { const { lanes } = lanesOf(l); return l.flags & L_ONEWAY ? lanes : lanes % 2 ? 0 : lanes / 2; };
-    const n = mine(own.road.line);
-    if (n < 2) continue;
+    const mine = (l: TileLine, sign: number) => { const { lanes, back } = lanesOf(l); return l.flags & L_ONEWAY ? lanes : back < 0 ? 0 : sign > 0 ? lanes - back : back; };
+    const n = mine(own.road.line, Math.sign(own.road.dx * dx + own.road.dz * dz));
+    /** Left to right as the driver sees them */
+    const signs = (l: TileLine, sign: number) => { const t = l.lanes?.turns; if (!t) return null; const q = sign > 0 ? t.slice(l.lanes!.back) : t.slice(0, l.lanes!.back).reverse(); return q.some(Boolean) ? q : null; };
+    if (n < 2 && !(n === 1 && signs(own.road.line, Math.sign(own.road.dx * dx + own.road.dz * dz)))) continue;
     const [left, on, right] = exits(x, z, dx, dz);
-    if (!left && !right) continue;
+    if (!left && !right && !own.road.line.lanes?.turns) continue;
     for (const back of [7.5, 24]) {
       const [px, pz] = [x - dx * back, z - dz * back];
       const at = under(px, pz, dx, dz);
-      if (!at || mine(at.road.line) !== n) break;
-      const sign = Math.sign(at.road.dx * dx + at.road.dz * dz);
+      const sign = at ? Math.sign(at.road.dx * dx + at.road.dz * dz) : 1;
+      if (!at || mine(at.road.line, sign) !== n) break;
+      const known = signs(at.road.line, sign);
+      if (!known && !left && !right) break;
       const [vx, vz] = [at.road.dx * sign, at.road.dz * sign];
       if (!free(px, pz, vx, vz) || !free(px + vx * 4.7, pz + vz * 4.7, vx, vz)) break;
       const whole = lanesOf(at.road.line);
       const pitch = (whole.right - whole.left) / whole.lanes;
       for (let k = 0; k < n; k++) {
-        const o = (at.road.line.flags & L_ONEWAY ? whole.left : 0) + (k + 0.5) * pitch - at.off;
+        // Counted from the right edge: the lanes of the other direction may be more or fewer
+        const o = (sign > 0 ? whole.right : -whole.left) - (n - k - 0.5) * pitch - at.off;
+        // Not where the lane is only opening
+        if (at.road.w < at.road.line.width - 1) continue;
         const [ex, ez] = [px - vz * o, pz + vx * o];
         if (covered(ex, ez, NaN, at.road.line, false)) continue;
         // Without a way straight on the lanes are split between the sides
         const goLeft = left && (on ? k === 0 : !right || k < n / 2);
         const goRight = right && (on ? k === n - 1 : !left || k >= (n - 1) / 2);
         const goOn = on && !(k === 0 && left && n > 2);
+        if (known) {
+          for (const [bit, p, turn] of [[TURN.on, AHEAD, 1], [TURN.left, ASIDE, -1], [TURN.right, ASIDE, 1]] as const) if (known[k] & bit) for (const q of p) shape(ex, ez, vx, vz, q, turn);
+          continue;
+        }
         if (goOn) for (const p of AHEAD) shape(ex, ez, vx, vz, p);
         if (goLeft) for (const p of ASIDE) shape(ex, ez, vx, vz, p, -1);
         if (goRight) for (const p of ASIDE) shape(ex, ez, vx, vz, p);
@@ -502,7 +541,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
       const o = roads[k];
       const t = (x - o.ax) * o.dx + (z - o.az) * o.dz;
       const off = (z - o.az) * o.dx - (x - o.ax) * o.dz;
-      const d = Math.abs(off) - o.line.width / 2;
+      const d = Math.abs(off) - o.w / 2;
       if (!Number.isNaN(o.y0) || t < -0.5 || t > o.len + 0.5 || d < -0.5 || d >= best) continue;
       best = d;
       road = o;
@@ -590,7 +629,7 @@ export function paintMarkings(b: Builder, lines: TileLine[], decks: PaintedDeck[
     for (const m of marks) stretches(d, way, (s) => mix(s, (k) => d.y[k]), m, (from, to) => {
       const at = way.corners(from, to);
       const pts = at.flatMap((s) => way.point(s).slice(0, 2));
-      const e = edges(pts, m.width, m.offset);
+      const e = edges(pts, m.width, at.map((s) => along(way, m.offset, s)));
       at.forEach((s, k) => {
         const y = mix(s, (q) => d.y[q]) + lift + 0.02;
         for (const side of [0, 2]) {
