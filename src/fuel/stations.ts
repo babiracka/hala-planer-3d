@@ -199,6 +199,13 @@ export function nearestStation(x: number, z: number, among: readonly Station[] =
   return among.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
 }
 
+/** The pump nearest to a point, and the cash machine under the sign: where their icons stand */
+export function pumpPlace(s: Station, x: number, z: number): { x: number; z: number } {
+  const lx = (x - s.x) * Math.cos(s.rotY) - (z - s.z) * Math.sin(s.rotY);
+  return place(s, s.islands.reduce((a, b) => (Math.abs(b - lx) < Math.abs(a - lx) ? b : a)), 0);
+}
+export const atmPlace = (s: Station): { x: number; z: number } => place(s, ...s.sign);
+
 /** Is somebody at the cash machine under the price sign, or in a car at a pump? */
 export function atmAt(x: number, z: number): Station | null {
   for (const s of stationsAt(x, z)) {

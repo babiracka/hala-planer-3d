@@ -261,6 +261,9 @@ import { buyThings, carBlock, isCarKind, shopPrice } from './mode/shop';
 import { BOGDAN_CAR, careerStart, withoutFriendsCars } from './mode/start';
 import { isExamCar } from './licence/exam';
 import { isOnSite } from './city/bounds';
+import { InteractLayer } from './interact/InteractLayer';
+import { WorldAct } from './interact/WorldAct';
+import { carSide } from './interact/places';
 
 /** Read before the ghost takes itself out of the address bar */
 const openedWithGhost = window.location.hash.length > 1;
@@ -2831,9 +2834,9 @@ export function App() {
 
   const selected = selectedId ? objects.find((o) => o.id === selectedId) : undefined;
   const workshopButton = workshop.canOpen && workshop.liftCar && (
-    <button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); workshop.open(); }} title={`Na podnośniku: ${workshop.liftCar.label}`}>
+    <WorldAct id="workshop" order={3} group={`car:${workshop.liftCar.id}`} at={carSide(workshop.liftCar)} icon={Wrench} label="Warsztat" title={workshop.liftCar.label} run={workshop.open} keyLabel="U"><button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); workshop.open(); }} title={`Na podnośniku: ${workshop.liftCar.label}`}>
       <Wrench size={16} /> Warsztat {!isMobile && <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>}
-    </button>
+    </button></WorldAct>
   );
 
   return (
@@ -2865,6 +2868,8 @@ export function App() {
 
       <main className="viewport-wrap">
         <ActStack />
+        <InteractLayer active={cameraMode === 'walkthrough'} hidden={photoActive || Boolean(mapOpen) || workshopOpen} onFoot={!seatedCarId && !sittingSofaId}
+          drivingId={drivingCarId} objects={objects} gateOpen={gateOpen} onToggleGate={handleToggleGate} getLiveCarPose={getLiveCarPose} />
         <CityHud />
         <ResumeFade on={resuming} />
         <LoadingFade />

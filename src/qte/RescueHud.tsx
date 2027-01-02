@@ -19,6 +19,11 @@ import {
 import { type Arrow, type RhythmTrack } from './rhythm';
 import { ActSlot } from '../components/ui/ActSlot';
 import './rescue.css';
+import { WorldAct } from '../interact/WorldAct';
+import { pumpAt, pumpPlace } from '../fuel/stations';
+import { ourPlace } from '../interact/places';
+import { helpPlace } from './carRescue';
+import { coverPlace, cutPlace } from './catTheft';
 
 const KEYS: Record<string, Arrow> = {
   ArrowLeft: 0, KeyA: 0, ArrowUp: 1, KeyW: 1, ArrowDown: 2, KeyS: 2, ArrowRight: 3, KeyD: 3,
@@ -273,15 +278,17 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
   }
   if (inspection.offer) {
     const text = inspection.offer === 'honest' ? 'Przegląd techniczny' : 'Psst, przegląd?';
+    const at = ourPlace();
+    const station = pumpAt(at.x, at.z);
     return (
-      <ActSlot>
+      <WorldAct id="inspection" group={station ? `pump:${station.id}` : 'inspection'} at={station && pumpPlace(station, at.x, at.z)} icon={ClipboardCheck} label={text} run={startInspection} keyLabel="E"><ActSlot>
         <div className="fuel-prompt rescue-prompt inspection-prompt" role="status">
           <ClipboardCheck size={18} />
           {isMobile
             ? <><span>{text}</span><button type="button" className="fuel-hold" onClick={startInspection}>Podjedź</button></>
             : <span><strong>{text}</strong> Naciśnij <kbd>{padHints ? '✚→' : eInspects ? 'E' : '4'}</kbd></span>}
         </div>
-      </ActSlot>
+      </ActSlot></WorldAct>
     );
   }
 
@@ -289,36 +296,36 @@ export const RescueHud: React.FC<Props> = ({ active, isMobile, raceStore, localP
     // A player's car has the button in its own banner
     if (!theft.canCut || !theft.parked) return null;
     return (
-      <ActSlot>
+      <WorldAct id="parked-cut" at={cutPlace} icon={Scissors} label="Wytnij katalizator" title="Zaparkowane auto" run={startCut} keyLabel="X"><ActSlot>
         <div className="fuel-prompt rescue-prompt" role="status">
           <Scissors size={18} />
           {isMobile
             ? <><span>Zaparkowane auto</span><button type="button" className="fuel-hold" onClick={startCut}>Wytnij katalizator</button></>
             : <span>Naciśnij <kbd>X</kbd>, żeby wyciąć katalizator</span>}
         </div>
-      </ActSlot>
+      </ActSlot></WorldAct>
     );
   }
   if (!offer) {
     return (
-      <ActSlot>
+      <WorldAct id="cover" at={coverPlace} icon={Music} label="Zagłuszaj" title="Ziomek wycina katalizator!" run={offerCover} keyLabel="E"><ActSlot>
         <div className="fuel-prompt rescue-prompt" role="status">
           <Music size={18} />
           {isMobile
             ? <><span>Ziomek wycina katalizator!</span><button type="button" className="fuel-hold" onClick={offerCover}>Zagłuszaj</button></>
             : <span>Ziomek wycina katalizator! Naciśnij {helpKey}, żeby zagłuszać tańcem</span>}
         </div>
-      </ActSlot>
+      </ActSlot></WorldAct>
     );
   }
   return (
-    <ActSlot>
+    <WorldAct id="help" at={helpPlace} icon={LifeBuoy} label="Pomóż pchać" title="Ziomek utknął!" run={offerHelp} keyLabel="E"><ActSlot>
       <div className="fuel-prompt rescue-prompt" role="status">
         <LifeBuoy size={18} />
         {isMobile
           ? <><span>Ziomek utknął!</span><button type="button" className="fuel-hold" onClick={offerHelp}>Pomóż pchać</button></>
           : <span>Ziomek utknął! Naciśnij {helpKey}, żeby pomóc pchać</span>}
       </div>
-    </ActSlot>
+    </ActSlot></WorldAct>
   );
 };
