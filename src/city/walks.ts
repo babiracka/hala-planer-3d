@@ -34,7 +34,7 @@ export function walksOf(tile: CityTile, ground: (x: number, z: number) => number
     for (let i = 0; i + 3 < n; i += 2) {
       (walked === undefined ? roads : walks).push({
         ax: l.pts[i], az: l.pts[i + 1], ay: y(i), bx: l.pts[i + 2], bz: l.pts[i + 3], by: y(i + 2),
-        half: rails ? RAILS : l.width / 2, kind: walked ?? 0, flags: l.flags, deck: ys !== undefined,
+        half: rails ? RAILS : (l.widths?.[i / 2] ?? l.width) / 2, kind: walked ?? 0, flags: l.flags, deck: ys !== undefined,
       });
     }
     if (walked !== undefined && n >= 4) ends.push(l.pts[0], l.pts[1], y(0), l.pts[n - 2], l.pts[n - 1], y(n - 2));

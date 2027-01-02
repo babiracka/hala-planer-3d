@@ -73,7 +73,18 @@ export interface TileLine {
   kind: number; pave: number; flags: number; width: number; pts: Ring;
   /** Newly laid asphalt. Never in the file */
   fresh?: boolean;
+  /** Lanes against and along its direction, left to right; `turns`: TURN of each, missing = nobody knows */
+  lanes?: { back: number; fwd: number; turns?: number[] };
+  /** How it is drawn where its lanes change (scripts/city/lay-lanes.mjs); `pts` keep the plain axis, which joins the other streets */
+  shape?: LaneShape;
+  /** Per point of `pts`, once `shapeLines` has put the shape in its place */
+  widths?: number[];
+  bounds?: number[][];
 }
+/** Middle of the road, its width and the edges of its lanes (m to the right of the middle) at every point; `y` on decks */
+export interface LaneShape { pts: Ring; widths: number[]; bounds: number[][]; y?: number[] }
+/** Ways a lane may go, as a sum */
+export const TURN = { left: 1, on: 2, right: 4 } as const;
 /** Road, path or railway above the terrain: a bridge (L_BRIDGE, open underneath) or the embankment leading to it */
 export interface TileDeck extends TileLine { y: number[] }
 export interface TileBuilding {
@@ -148,6 +159,7 @@ export interface Rail { ax: number; az: number; bx: number; bz: number; lo: numb
 // Optional sections after the trees, each with a mark of its own; older tiles end before them
 const PHOTO = 0x4850; // "PH"
 const BUMPS = 0x5542; // "BU"
+const LANES = 0x4e4c; // "LN"
 
 /**
  * Colours read off the aerial photo (`scripts/city/aerial.mjs`), appended to a finished tile: the tile itself
@@ -187,6 +199,16 @@ export function encodeTile(t: CityTile): Uint8Array {
   u16(t.passages.length); for (const p of t.passages) { u8(p.half * 20); pts(p.pts); }
   pts(t.trees);
   if (t.bumps.length) { u16(BUMPS); u16(t.bumps.length); for (const b of t.bumps) { i16(b.x / POINT_STEP); i16(b.z / POINT_STEP); u8(((b.dir / Math.PI) * 256) & 255); u8(b.half * 10); u8(Math.min(25.5, b.length) * 10); u8(b.kind); } }
+  const laid = [...t.lines, ...t.decks].flatMap((l, i) => (l.lanes ? [[i, l, l.lanes] as const] : []));
+  if (laid.length) {
+    u16(LANES); u16(laid.length);
+    for (const [i, l, { back, fwd, turns }] of laid) {
+      u16(i); u8(back); u8(fwd); u8(turns ? 1 : 0); turns?.forEach(u8);
+      const s = l.shape;
+      u16(s ? s.widths.length : 0);
+      s?.widths.forEach((w, k) => { i16(s.pts[k * 2] / POINT_STEP); i16(s.pts[k * 2 + 1] / POINT_STEP); i16((s.y?.[k] ?? 0) * 100); u16(w * 100); s.bounds[k].forEach((v) => i16(v * 100)); });
+    }
+  }
   return new Uint8Array(buf.buffer, 0, o);
 }
 
@@ -221,10 +243,32 @@ export function decodeTile(data: ArrayBuffer): CityTile {
   while (o + 2 <= data.byteLength) {
     const mark = u16();
     if (mark === BUMPS) tile.bumps = list(() => ({ x: i16() * POINT_STEP, z: i16() * POINT_STEP, dir: (u8() / 256) * Math.PI, half: u8() / 10, length: u8() / 10, kind: u8() }));
-    else if (mark === PHOTO) {
+    else if (mark === LANES) {
+      const all: TileLine[] = [...tile.lines, ...tile.decks];
+      list(() => {
+        const [i, back, fwd, known] = [u16(), u8(), u8(), u8()];
+        const lanes = { back, fwd, turns: known ? Array.from({ length: back + fwd }, u8) : undefined };
+        const s: LaneShape = { pts: [], widths: [], bounds: [], y: [] };
+        for (let n = u16(); n > 0; n--) { s.pts.push(i16() * POINT_STEP, i16() * POINT_STEP); s.y!.push(i16() / 100); s.widths.push(u16() / 100); s.bounds.push(Array.from({ length: back + fwd + 1 }, () => i16() / 100)); }
+        if (!all[i]) return;
+        all[i].lanes = lanes;
+        if (i < tile.lines.length) delete s.y;
+        if (s.widths.length) all[i].shape = s;
+      });
+    } else if (mark === PHOTO) {
       for (const a of tile.areas) a.photo = u16();
       for (const b of tile.buildings) b.photo = u16();
     } else break;
   }
   return tile;
+}
+
+/** Puts the streets whose lanes change into their real shape, for drawing and driving. Scripts keep the plain axes */
+export function shapeLines(tile: CityTile): CityTile {
+  const put = <L extends TileLine>(l: L): L => {
+    if (!l.shape) return l;
+    const { pts, widths, bounds, y } = l.shape;
+    return { ...l, pts, widths, bounds, shape: undefined, ...('y' in l ? { y } : {}) };
+  };
+  return { ...tile, lines: tile.lines.map(put), decks: tile.decks.map(put) };
 }

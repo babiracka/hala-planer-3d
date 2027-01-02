@@ -17,6 +17,7 @@ Komenda i wejścia każdego skryptu są na początku jego pliku. Przeczytaj nag�
 
 1. `osm-extract.mjs`
 2. `build-tiles.mjs`, potem `aerial.mjs sample` i `apply`, dalej `lift-redzin.mjs` (niweleta i rozstaw jezdni A8 na Moście Rędzińskim), `mend-tiles.mjs` (podnosi zapadliska między mostami i dopisuje drogi przejazdów podziemnych), `level-rails.mjs` (równa wiadukty kolejowe i robi przęsła nad ulicami), `grade-streets.mjs` (łagodzi teren pod zbyt stromymi ulicami), `close-gaps.mjs` (nasypy na krótkich odcinkach między wiaduktami i lista pojedynczych miejsc z poprawionymi wysokościami, `PLACES`) i na końcu `clear-streets.mjs` (cofa narożniki domów i usuwa drzewa z jezdni, dodaje bramy ulicom na nasypach i tym, które przechodzą przez dom na wylot; wnętrza bram robi gra, `src/city/passages.ts`)
+   Potem dwa skrypty dla wszystkich regionów naraz: `smooth-decks.mjs` (zaokrągla załamania wiaduktów, mostów i najazdów, wyrównuje jezdnie leżące obok siebie; uruchamiaj raz na świeżych kaflach, bo każdy kolejny raz jeszcze trochę ścina garby) i `lay-lanes.mjs dls.v8 wlkp.v8` (układ pasów z OSM, płynne poszerzenia, rozjazdy i zjazdy; drugie uruchomienie nic nie zmienia). W kaflu zostają proste osie ulic, a kształt do rysowania jest osobno (`LaneShape` w `src/city/tileFormat.ts`, wstawia go `shapeLines`). Po zmianie osi lub szerokości ulic uruchom `lay-lanes.mjs` od nowa. Oba przesuwają też latarnie, znaki, ławki i światła, więc po przebudowie tych plików (kroki 4–6) uruchom `lay-lanes.mjs` jeszcze raz i powtórz sprawdzenia
 3. `build-stops.mjs`, `build-traffic.mjs`, `build-transit.mjs`, `build-gps.mjs` (ulice dla GPS; potem `scripts/check-gps.ts`)
 4. `build-lamps.mjs`, `lift-redzin.mjs --lamps` (latarnie na Moście Rędzińskim), potem `check-lamps.mjs`
 5. `build-signals.mjs`, potem `check-signals.mjs`
@@ -32,7 +33,7 @@ Późniejsze kroki czytają gotowe wyniki wcześniejszych. Po zmianie kafli prze
 
 ## Bez wejść (OSM, GUGiK)
 
-- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach tam, gdzie brakuje danych z satelity (`gardens.ts`), oznakowanie poziome i studzienki (`markings.ts`; szerokości pasów autostrad czyta stąd też `build-traffic.mjs`).
+- Część detali powstaje w grze z samych kafli, bez skryptów: kominy, lukarny i reszta na dachach (`src/city/roofs.ts`), sieć trakcyjna tramwajów (`catenary.ts`), drzewa na podwórkach tam, gdzie brakuje danych z satelity (`gardens.ts`), oznakowanie poziome i studzienki (`markings.ts`; pasy, którymi jadą auta, liczy `lane-place.mjs`).
 - Drobne błędy wysokości można poprawić na gotowych kaflach: `mend-tiles.mjs`, tory `level-rails.mjs`, zbyt strome ulice `grade-streets.mjs`, zapadnięte krawędzie jezdni między wiaduktami `close-gaps.mjs`, a domy i drzewa na jezdni `clear-streets.mjs` (każdy region osobno; drugie uruchomienie nic nie zmienia), potem `build-traffic.mjs` i `build-transit.mjs` (te dwa, tak jak `build-gps.mjs`, czytają tylko kafle).
 - Tuneli drogowych nie ma w kaflach. Ich osie, wysokości i przykryte odcinki są w `src/city/underpass.ts`; nowy tunel dopisz tam razem z drogą w `UNDERPASS_ROADS`.
 
