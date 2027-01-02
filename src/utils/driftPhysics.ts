@@ -1336,8 +1336,11 @@ function velSlip(vLat: number, vFwd: number): number {
   return Math.atan2(vLat, Math.max(Math.abs(vFwd), 0.6));
 }
 
+/** How hard the teeth of a track kerb shake the body (rad/s per square root of a second) */
+const KERB_RUMBLE = 1.4;
+
 /** Small random body shake on rough ground + rumble of a race track's kerbs; their height is in the road pose (trackKerbLift) */
-export function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, clearance?: number): void {
+export function applySurfaceBodyShake(ds: DriftCarState, roughness: number, speed: number, dt: number, clearance?: number): void {
   // A slammed car shakes less on a kerb, or its sills would go through the road
   const give = clearance === undefined ? 1 : clamp(clearance / 0.08, 0.25, 1);
   const ws = ds.wheelSurfaces;
@@ -1345,9 +1348,10 @@ export function applySurfaceBodyShake(ds: DriftCarState, roughness: number, spee
   for (let i = 0; i < 4; i++) if (ws[i] === Surface.Kerb) anyKerb += 0.5;
 
   if (anyKerb > 0 && speed > 0.6) {
-    const rumble = Math.sin(performance.now() * 0.045 * Math.min(18, speed)) * Math.min(1, speed / 8);
-    ds.bodyPitch += rumble * 0.011 * anyKerb * give;
-    ds.bodyRoll += rumble * 0.013 * anyKerb * give;
+    // A push, not a new position: the springs and dampers of the setup decide what becomes of it
+    const push = KERB_RUMBLE * anyKerb * give * Math.min(1, speed / 8) * Math.sqrt(dt);
+    ds.pitchVel += (Math.random() - 0.5) * push;
+    ds.rollVel += (Math.random() - 0.5) * push * 1.2;
   }
 
   if (roughness <= 0.01 || speed < 0.5) return;
@@ -1971,7 +1975,7 @@ export function stepDriftPhysics(
 
   // Rough ground (paving, grass ruts) rattles the body: a small disturbance of the sprung
   // state, which stepCarSuspension then lets the springs absorb
-  applySurfaceBodyShake(ds, sc.roughness, finalSpeed, driftSpec.scrapeClearance);
+  applySurfaceBodyShake(ds, sc.roughness, finalSpeed, dt, driftSpec.scrapeClearance);
 }
 
 /**
