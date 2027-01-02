@@ -1,6 +1,7 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Prawdziwe ukształtowanie terenu: bulwary, nabrzeża, wały i skarpy na całej mapie',
     'Konto założysz bez kodu zaproszenia: wystarczy nick i hasło',
     'Cały Poznań na mapie: ulice, budynki, latarnie, ruch uliczny i GPS, połączony z Torem Poznań, GoKartem i trasą z Wrocławia',
     'W Poznaniu tramwaje i pociągi, przystanki, światła, znaki, ławki, stacje paliw, rowy i komisariaty',

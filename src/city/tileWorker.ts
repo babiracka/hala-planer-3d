@@ -9,6 +9,7 @@ import { decodeTile, shapeLines, TILE_SIZE } from './tileFormat';
 import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
 import { SIGNAL_FILES, type SignalFile } from '../traffic/signalPlan';
 import { withPoznanPiers, withSiteGround } from './siteGround';
+import { decodeRelief, withRelief } from './relief';
 import { trailsOnTile } from '../offroad/trailGround';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
 
@@ -18,8 +19,9 @@ export type TileRequest = {
   url: string;
   /** The road of a mountain region: it is not part of the tiles, but nothing may grow on it */
   road?: string;
-  /** Folder of the squares of greenery.ts */
+  /** Folders of the squares of greenery.ts and relief.ts */
   green: string;
+  relief: string;
   /** The rentable halls stand in their places (normal mode): only the main thread knows */
   rent: boolean;
 };
@@ -63,13 +65,14 @@ function getRoad(url: string): Promise<RoadIndex> {
   return road.index;
 }
 
-/** The last few squares of trees and fields, unpacked: each holds 16 tiles */
+/** The last few squares of trees and fields and of finer ground, unpacked: each holds 16 tiles */
 const squares = new Map<string, Promise<ArrayBuffer | null>>();
-/** Without its square a tile has the trees of the map; a lost connection: the tile is asked for again */
-function getGreen(folder: string, square: string): Promise<ArrayBuffer | null> {
-  let found = squares.get(square);
+/** Without its square a tile has the trees of the map and the coarse ground; a lost connection: the tile is asked for again */
+function getSquare(folder: string, square: string): Promise<ArrayBuffer | null> {
+  const name = folder + square;
+  let found = squares.get(name);
   if (!found) {
-    found = fetch(`${folder}${square}.bin`).then(async (r) => {
+    found = fetch(`${name}.bin`).then(async (r) => {
       if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
       if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return null;
       const packed = new Uint8Array(await r.arrayBuffer());
@@ -77,20 +80,20 @@ function getGreen(folder: string, square: string): Promise<ArrayBuffer | null> {
       if (packed[0] !== 0x1f || packed[1] !== 0x8b) return packed.buffer;
       return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     });
-    found.catch(() => { squares.delete(square); });
+    found.catch(() => { squares.delete(name); });
   }
-  squares.delete(square);
-  squares.set(square, found);
-  if (squares.size > 6) squares.delete(squares.keys().next().value!);
+  squares.delete(name);
+  squares.set(name, found);
+  if (squares.size > 12) squares.delete(squares.keys().next().value!);
   return found;
 }
 
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
-  const { key, url, road: roadUrl, green, rent } = e.data;
+  const { key, url, road: roadUrl, green, relief, rent } = e.data;
   setRentableSites(rent);
   try {
     const at = [Math.floor(key / 1024) - 512, (key % 1024) - 512] as const;
-    const [res, dug, waits, strip, plants] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null, getGreen(green, squareOf(...at))]);
+    const [res, dug, waits, strip, plants, fine] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null, getSquare(green, squareOf(...at)), getSquare(relief, squareOf(...at))]);
     // A dev server answers unknown paths with index.html
     if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(`HTTP ${res.status}`);
     const data = await res.arrayBuffer();
@@ -107,7 +110,8 @@ self.onmessage = async (e: MessageEvent<TileRequest>) => {
     const bare = (x: number, z: number) => isLandmarkGround(x + ox, z + oz) || isOnPolicePlot(x + ox, z + oz) || onRoad(x + ox, z + oz) || shelters.some(([a, b]) => Math.hypot(x + ox - a, z + oz - b) < 4.6);
     const stops = waits.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z, , yaw]) => [x - ox, z - oz, Math.sin(yaw), Math.cos(yaw)]);
     const buses = BUSES.filter(([x, z]) => Math.abs(x - ox) < TILE_SIZE / 2 + 30 && Math.abs(z - oz) < TILE_SIZE / 2 + 30).flatMap(([x, z]) => [x - ox, z - oz]);
-    const tile = buildTile(withPolicePlots(withPoznanPiers(withLandmarks(withSiteGround(shapeLines(decodeTile(data)), ix, iz), ix, iz), ix, iz), ix, iz), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz), trailsOnTile(ix, iz), buses);
+    const whole = withPolicePlots(withPoznanPiers(withLandmarks(withSiteGround(shapeLines(decodeTile(data)), ix, iz), ix, iz), ix, iz), ix, iz);
+    const tile = buildTile(withRelief(whole, fine && decodeRelief(fine, ix, iz)), dug.get(`${ix}_${iz}`), ix, iz, bare, stops, plants && decodeGreenery(plants, ix, iz), trailsOnTile(ix, iz), buses);
     const moved: ArrayBufferLike[] = [tile.trees.buffer, tile.cover.buffer, tile.raster.buffer, tile.heights.buffer, tile.walls.buffer, tile.wallY.buffer, tile.wallStart.buffer, tile.wallItems.buffer,
       tile.decks.buffer, tile.deckStart.buffer, tile.deckItems.buffer, tile.bumps.buffer, tile.kerbs.buffer, tile.kerbStart.buffer, tile.kerbItems.buffer,
       tile.ditches.buffer, tile.ditchStart.buffer, tile.ditchItems.buffer, tile.parked.buffer, tile.walks.buffer];

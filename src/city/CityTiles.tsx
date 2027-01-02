@@ -188,7 +188,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(from, window.location.href).href;
-    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, green: new URL(`${import.meta.env.BASE_URL}green/`, window.location.href).href, rent: isHaliniarstwoOn() } satisfies TileRequest);
+    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, green: new URL(`${import.meta.env.BASE_URL}green/`, window.location.href).href, relief: new URL(`${import.meta.env.BASE_URL}relief/`, window.location.href).href, rent: isHaliniarstwoOn() } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {
