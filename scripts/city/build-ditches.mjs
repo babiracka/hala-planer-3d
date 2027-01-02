@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { isInArea, isKept, siteDistance, SOWIE } from '../../src/city/bounds.ts';
+import { isInArea, isLevel, isOnSite, siteDistance, SOWIE } from '../../src/city/bounds.ts';
 import { DITCH_HALF, encodeDitches } from '../../src/city/ditches.ts';
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
@@ -57,6 +57,7 @@ for (const [, x, z] of json('src/police/radars.json')) thing(x, z, 2);
 const SOFT = new Set([AREA.residential, AREA.farmland, AREA.wetland, AREA.park, AREA.grass, AREA.scrub, AREA.wood]);
 /** Between the edge of a road and the lip of a ditch (m) */
 const VERGE = 0.45;
+const isKept = (x, z) => isOnSite(x, z) || isLevel(x, z);
 function isFree(x, z) {
   if (only !== null && !isMine(x, z)) return false;
   if (isKept(x, z) || siteDistance(x, z) < 5 || isKept(x + 5, z) || isKept(x - 5, z) || isKept(x, z + 5) || isKept(x, z - 5) || isInArea(SOWIE, x, z)) return false;

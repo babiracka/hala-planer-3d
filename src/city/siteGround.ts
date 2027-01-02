@@ -1,5 +1,6 @@
 import { ESTATE_POLYGON, type Point2, pointInPolygon, SITE_BIKE_PATH, SITE_BIKE_PATH_WIDTH, SITE_ROAD, SITE_ROAD_WIDTH } from '../utils/smardzowSite';
 import { isOnSite, SITE_RECTS } from './bounds';
+import { POZNAN_VIADUCT } from './poznanSite.ts';
 import { type CityTile, L_MARKED, LINE, PAVE, TILE_SIZE } from './tileFormat';
 
 /**
@@ -14,6 +15,15 @@ const ROAD: Point2[] = [WEST, ...SITE_ROAD.filter(([, z]) => z < WEST[1] && z > 
 
 /** On the hall's own map, but outside the walls of the estate: looks like the country around it */
 export const isOutsideWalls = (x: number, z: number): boolean => isOnSite(x, z) && !pointInPolygon(x, z, ESTATE_POLYGON);
+
+/** Tor Poznań is not in the tiles: without this the viaduct over it would have a pier on the asphalt */
+export function withPoznanPiers(tile: CityTile, ix: number, iz: number): CityTile {
+  const { at, reach, ...v } = POZNAN_VIADUCT;
+  const [x, z] = [v.x - ix * TILE_SIZE - HALF, v.z - iz * TILE_SIZE - HALF];
+  if (Math.max(Math.abs(x), Math.abs(z)) > HALF + reach) return tile;
+  const within = [x - reach, z - reach, x + reach, z - reach, x + reach, z + reach, x - reach, z + reach];
+  return { ...tile, spans: [...(tile.spans ?? []), { ...v, at, within, x, z }] };
+}
 
 /** The tile with its ground whole again. In the tile worker */
 export function withSiteGround(tile: CityTile, ix: number, iz: number): CityTile {

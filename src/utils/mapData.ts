@@ -1,5 +1,6 @@
 import { WORLD_AREAS } from '../city/bounds';
 import { KRZYWA_PLATE } from '../city/krzywaSite';
+import { POZNAN_VIADUCT } from '../city/poznanSite';
 import { requestTripTo } from '../travel/regionTrip';
 import { lonLatToHall } from '../city/geo';
 import { HALL } from '../types';
@@ -17,9 +18,6 @@ import { registerPoliceStations } from '../police/mapStations';
 import { registerMapLayer, registerMapPlace, type MapArea, type MapBuilding, type MapLine, type MapPoint } from './mapLayers';
 import { PAINT_CONTAINER, PAINT_PAD_RECT } from './paintContainer';
 import {
-  POZNAN_ACCESS,
-  POZNAN_ACCESS_HALF_WIDTH,
-  POZNAN_BOUNDS,
   POZNAN_GRAVEL,
   POZNAN_GRAVEL_FROM,
   POZNAN_HALF_WIDTH,
@@ -171,19 +169,17 @@ function poznanGravel(): MapArea[] {
   return out;
 }
 
+/** Its woods, yards and the way in come with the tiles */
 function registerTorPoznan(): void {
-  const b = POZNAN_BOUNDS;
   registerMapLayer({
     id: 'tor-poznan',
     features: {
       areas: [
-        { kind: 'grass', pts: rect({ xMin: b.X_MIN, xMax: b.X_MAX, zMin: b.Z_MIN, zMax: b.Z_MAX }) },
         { kind: 'paved', pts: rect(POZNAN_PADDOCK) },
         ...poznanGravel(),
       ],
       lines: [
         { kind: 'road', width: POZNAN_PIT_WIDTH, pts: POZNAN_PIT_LANE },
-        { kind: 'road', width: POZNAN_ACCESS_HALF_WIDTH * 2, pts: POZNAN_ACCESS },
         { kind: 'track', width: POZNAN_KART.half * 2, pts: POZNAN_KART.line.pts },
         {
           kind: 'track',
@@ -191,6 +187,7 @@ function registerTorPoznan(): void {
           closed: true,
           pts: Array.from(POZNAN_LINE.x, (x, i) => [x, POZNAN_LINE.z[i]] as const),
         },
+        { kind: 'road', width: 6, over: true, pts: [-30, 30].map((d) => [POZNAN_VIADUCT.x + POZNAN_VIADUCT.ux * d, POZNAN_VIADUCT.z + POZNAN_VIADUCT.uz * d] as const) },
       ],
       buildings: [
         { pts: rect(POZNAN_PIT_BUILDING), height: 7, style: 'special' },

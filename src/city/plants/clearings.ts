@@ -8,6 +8,7 @@ import { YARD } from '../../licence/yard';
 import radars from '../../police/radars.json';
 import police from '../../police/stations.json';
 import { JUMPS } from '../../stunts/jumps';
+import { POZNAN_ENTRANCE } from '../poznanSite';
 import { TILE_SIZE } from '../tileFormat';
 
 /**
@@ -24,6 +25,7 @@ const CIRCLES: readonly Circle[] = [
   ...at(scrapyards, 1, 2, 22), ...at(fuel, 1, 2, 28), ...at(police, 2, 3, 26), ...at(hospitals, 2, 3, 12), ...at(radars, 1, 2, 3),
   ...(chameleon as unknown as Array<{ spots: number[][] }>).flatMap((a) => at(a.spots, 0, 1, 2)),
   [YARD.x, YARD.z, 24],
+  ...[0, 10, 20, 30].map((d) => [POZNAN_ENTRANCE.x, POZNAN_ENTRANCE.z + d, 7] as const), // the board at the way into Tor Poznań
   [-8421, 7447, 24], // the used cars of src/dealer/lot.ts
   // The race course at Partynice, and the run-up and landing of the stunt jumps
   ...Array.from({ length: Math.ceil(LAP / 9) }, (_, i) => { const p = railAt(i * 9, 7); return [p.x, p.z, 11] as const; }),

@@ -37,34 +37,6 @@ export class SegmentGrid {
   }
 }
 
-/** Distance from a polyline, looked up through a grid; Infinity further than `reach` away */
-export class LineIndex {
-  private grid: SegmentGrid;
-
-  private pts: ReadonlyArray<readonly [number, number]>;
-
-  constructor(pts: ReadonlyArray<readonly [number, number]>, reach = 16) {
-    this.pts = pts;
-    this.grid = new SegmentGrid(pts.length - 1, (i) => [pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]], reach);
-  }
-
-  distance(x: number, z: number): number {
-    const items = this.grid.at(x, z);
-    let best = Infinity;
-    for (let n = 0; n < items.length; n++) {
-      const a = this.pts[items[n]];
-      const b = this.pts[items[n] + 1];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const px = x - a[0];
-      const pz = z - a[1];
-      const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz)));
-      best = Math.min(best, (px - dx * t) ** 2 + (pz - dz * t) ** 2);
-    }
-    return Math.sqrt(best);
-  }
-}
-
 export type BarrierKind = 'rail' | 'tire' | 'wall';
 export interface SegmentBarrier {
   x0: number;

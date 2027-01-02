@@ -1,4 +1,5 @@
-import { isLevel, isOnSite } from '../bounds';
+import { poznanClear } from '../../utils/poznanTrack';
+import { isInKrzywa, isLevel, isOnSite } from '../bounds';
 import type { Greenery } from '../greenery';
 import { AREA, type CityTile, TILE_SIZE } from '../tileFormat';
 import { clearingsOf } from './clearings';
@@ -55,7 +56,7 @@ export function plantTrees(s: Site, fallback: () => number[]): number[] {
   const out: number[] = [];
   const clear = clearingsOf(s.ix, s.iz);
   const [ox, oz] = [(s.ix + 0.5) * TILE_SIZE, (s.iz + 0.5) * TILE_SIZE];
-  const kept = (x: number, z: number) => isOnSite(x + ox, z + oz) || isLevel(x + ox, z + oz) || clear.some(([a, b, r]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
+  const kept = (x: number, z: number) => isOnSite(x + ox, z + oz) || isInKrzywa(x + ox, z + oz) || (isLevel(x + ox, z + oz) && poznanClear(x + ox, z + oz, 14)) || clear.some(([a, b, r]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
   const add = (x: number, z: number, height: number, needles: boolean) => out.push(x, z, height, kindOf(x + ox, z + oz, height, needles, mountains));
   if (!green) {
     const spots = fallback();

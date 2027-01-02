@@ -1,11 +1,8 @@
 import * as THREE from 'three';
-import { TREE } from '../city/plants/kinds';
-import { addTrees } from '../city/plants/nearTrees';
-import { TILE_SIZE } from '../city/tileFormat';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
-import { createAsphaltRoadTextures, createGrassTextures } from '../utils/textures';
-import { POZNAN_BARRIERS, POZNAN_START, poznanOffset, type PoznanTree } from '../utils/poznanTrack';
+import { createAsphaltRoadTextures } from '../utils/textures';
+import { POZNAN_BARRIERS, POZNAN_START, poznanOffset } from '../utils/poznanTrack';
 import type { SegmentBarrier } from '../utils/segmentBarriers';
 
 /** Building blocks of Tor Poznań (TorPoznan.tsx) */
@@ -15,7 +12,6 @@ export const OX = POZNAN_START.x;
 export const OZ = POZNAN_START.z;
 export const Y0 = -HALL_ELEVATION;
 /** Ground layers (m, relative to the ground), at least 2 cm apart; polygonOffset separates them far away */
-export const Y_GRASS = -0.16;
 export const Y_GRAVEL = -0.1;
 export const Y_PADDOCK = -0.1;
 export const Y_PIT = -0.07;
@@ -102,28 +98,6 @@ export function mergeSigns(signs: Sign[]): THREE.BufferGeometry {
   return out;
 }
 
-/** The woods of the circuit: pines with some birches, in squares like the trees of the city (city/plants/) */
-export function buildTrees(list: readonly PoznanTree[]): { groups: THREE.Group[]; fell: () => void } {
-  const cells = new Map<string, PoznanTree[]>();
-  for (const t of list) {
-    const key = `${Math.floor(t.x / TILE_SIZE)},${Math.floor(t.z / TILE_SIZE)}`;
-    const cell = cells.get(key);
-    if (cell) cell.push(t); else cells.set(key, [t]);
-  }
-  const fells: Array<() => void> = [];
-  const groups = [...cells].map(([key, cell]) => {
-    const [x, z] = key.split(',').map((v) => (Number(v) + 0.5) * TILE_SIZE);
-    const trees = new Float32Array(cell.flatMap((t) => [t.x - x, Y_GRASS, t.z - z, t.scale * 6.5 * (0.9 + t.tone * 0.4), t.tone < 0.25 ? TREE.birch : TREE.pine]));
-    const { cards, fell } = addTrees(x, z, Y0, 0, trees);
-    fells.push(fell);
-    const group = new THREE.Group();
-    group.position.set(x - OX, 0, z - OZ);
-    group.add(...cards);
-    return group;
-  });
-  return { groups, fell: () => fells.forEach((f) => f()) };
-}
-
 export function pbr(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }, layer: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     map: tex.map, normalMap: tex.normalMap, roughnessMap: tex.roughnessMap, roughness: 0.96,
@@ -134,12 +108,11 @@ export function pbr(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughne
 
 export type AwayMaterials = ReturnType<typeof makeAwayMaterials>;
 
-/** Materials of the circuit and the ground it stands on */
+/** Materials of the circuit */
 export function makeAwayMaterials() {
   const flat = (layer: number) =>
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer * 4 });
   return {
-    grass: pbr(createGrassTextures(1, 1), 5, { roughness: 0.98 }),
     road: pbr(createAsphaltRoadTextures(1), -1, { vertexColors: true }),
     base: flat(0),
     paint: flat(-2),

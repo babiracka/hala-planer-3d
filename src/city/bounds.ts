@@ -107,11 +107,11 @@ export const SITE_RECTS: ReadonlyArray<readonly [number, number, number, number]
   [60, 250, 235, 318], // the rest of the field
 ];
 
-/** Everything the tiles leave out: the hall's own map and the circuits */
-export const KEPT_RECTS = [...SITE_RECTS, POZNAN_PLATE, KRZYWA_PLATE];
-export const isKept = (x: number, z: number): boolean => isOnSite(x, z) || isLevel(x, z);
+/** Everything the tiles leave out: the hall's own map and Tor Krzywa. Tor Poznań lies on its tiles */
+export const KEPT_RECTS = [...SITE_RECTS, KRZYWA_PLATE];
+export const isKept = (x: number, z: number): boolean => isOnSite(x, z) || isInKrzywa(x, z);
 const within = (r: readonly [number, number, number, number], x: number, z: number): boolean => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
-/** Ground of exactly height 0 away from the hall: on one of the circuits */
+/** Ground of exactly height 0 away from the hall: on one of the circuits. Only the viaduct of Tor Poznań is above it */
 export const isLevel = (x: number, z: number): boolean => within(POZNAN_PLATE, x, z) || isInKrzywa(x, z);
 export const isInKrzywa = (x: number, z: number): boolean => within(KRZYWA_PLATE, x, z);
 

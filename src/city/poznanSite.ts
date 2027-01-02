@@ -17,7 +17,7 @@ export const POZNAN_ORIGIN = { x: -153724, z: 25202 } as const;
 export const POZNAN_LEVEL = -41;
 
 /**
- * The circuit's own ground, x0, z0, x1, z1: left out of the tiles. Tight around its barriers, because ul. Bukowska
+ * The circuit's own level ground, x0, z0, x1, z1: the tiles have only its surroundings there. Tight around its barriers, because ul. Bukowska
  * passes 10 m from it in the south (X +661 from the origin).
  */
 export const POZNAN_PLATE: readonly [number, number, number, number] = [
@@ -25,9 +25,9 @@ export const POZNAN_PLATE: readonly [number, number, number, number] = [
 ];
 
 /**
- * The real way in, offsets from the origin: from the edge of the plate, across the straight between turns 13 and 14
- * (in reality on a viaduct) and through the infield to the paddock. West of the plate the tiles carry on with it, to
- * ul. Rzemieślnicza.
+ * The real way in for the GPS, offsets from the origin: from the edge of the plate, on a viaduct over the straight between
+ * turns 13 and 14 and through the infield to the paddock. The tiles have the road itself and carry on with it to
+ * ul. Rzemieślnicza in the west.
  */
 export const POZNAN_ACCESS_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [304.8, 488], [306.3, 473.3], [308.3, 460.7], [327, 359], [328.3, 347.1], [327.1, 335], [321.9, 318.9], [300.5, 276.5],
@@ -35,3 +35,9 @@ export const POZNAN_ACCESS_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [172.1, 213], [157.4, 208.4], [140.3, 206.6], [125.1, 205.7], [112.8, 202.6], [104.8, 196.8], [96.6, 188.4], [89.4, 173.4],
   [87.7, 159], [89.7, 141.9], [97.6, 86.8], [100.8, 47.3], [104.6, 36.1], [70.1, 30],
 ];
+
+/** Piers of that viaduct stand behind the rails: where it crosses the centreline, its direction, and metres from there */
+export const POZNAN_VIADUCT = { x: POZNAN_ORIGIN.x + 315.5, z: POZNAN_ORIGIN.z + 420.7, ux: 0.1831, uz: -0.9831, at: [-27, 27], reach: 70 } as const;
+
+/** Welcome board beside the way in, where it begins to climb */
+export const POZNAN_ENTRANCE = { x: POZNAN_ORIGIN.x + 316, z: POZNAN_ORIGIN.z + 519 } as const;
