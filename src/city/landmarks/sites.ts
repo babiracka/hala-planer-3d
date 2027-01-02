@@ -3,7 +3,7 @@ import type { CityTile, Ring } from '../tileFormat';
 import { withKarmelkowaYard } from './karmelkowaYard';
 import { isUnderpassRamp } from '../underpass';
 import { arc, carParkSite, widened, type CarPark } from './carPark';
-import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
+import { castoramaRing, dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, pasazRoom, rampRings, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
 import { AISLES, boxAt, FENCE, FENCE_HEIGHT, FIELD_Y, fencePieces, HULL, LEVEL, BRIDGE_LEGS, MASTS, NEW_STREETS, PARKED, PAVED, ASPHALT, TERMINAL, toWorld, TOWER, VEHICLE_SIZE, VEHICLES, world } from '../../airport/plan';
 import { FIELDS } from '../../airport/fields';
@@ -205,7 +205,7 @@ export const LANDMARKS: readonly LandmarkPlace[] = [
     },
   },
   { id: 'magnolia', x: -9658, z: 6098, site: { within: grown(MALLS.magnolia, 1), closed: true } },
-  { id: 'magnoliaDeck', x: magnoliaPark.x, z: magnoliaPark.z, site: { within: widened(magnoliaPark.floors[0].ring, 1), closed: true, clear: widened(magnoliaPark.floors[0].ring, 9), ...parked(magnoliaPark, [], 0, { x: -9505, z: 6321, rx: 106, rz: 66 }) } },
+  { id: 'magnoliaDeck', x: magnoliaPark.x, z: magnoliaPark.z, site: { within: widened(magnoliaPark.floors[0].ring, 1), closed: true, clear: widened(magnoliaPark.floors[0].ring, 9), ...parked(magnoliaPark, [castoramaRing], 7, { x: -9505, z: 6321, rx: 106, rz: 66 }) } },
   {
     id: 'pasaz', x: -9169, z: 1181, site: {
       within: grown(MALLS.pasaz, 1), closed: true, ...parked(pasazPark, [MALLS.pasaz, pasazRoom], 20, { x: -9210, z: 1245, rx: 78, rz: 65 }),

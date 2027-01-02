@@ -1,9 +1,12 @@
-import { mall } from './mall';
-import { carPark } from './carParkModel';
-import { dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, wroclaviaPark } from './carParks';
+import { letters } from './facade';
+import { Kit, outward, type P2, type Paint } from './kit';
+import { entrance, mall, pairs } from './mall';
+import { carPark, drawCarPark } from './carParkModel';
+import { castoramaRing, dominikanskaPark, koronaPark, magnoliaPark, PASAZ_EXIT, pasazPark, wroclaviaPark } from './carParks';
 import { CELLARS } from './cellarParks';
 import { MALLS } from './mallPlans';
 import type { Model } from './model';
+import { axis, edges } from './parts';
 import { points } from './plans';
 
 /**
@@ -99,7 +102,41 @@ export const korona = (): Model => mall({
   skylights: [[[-12525, -660], [-12495, -560], 8], [[-12590, -770], [-12590, -740], 7]],
 }, -12545, -649);
 
-export const magnoliaDeck = (): Model => carPark(magnoliaPark);
+/** The wall of the Castorama whose middle is nearest to a point */
+const wallBy = (x: number, z: number): readonly [P2, P2] => {
+  const off = ([a, b]: readonly [P2, P2]) => Math.hypot((a[0] + b[0]) / 2 - x, (a[1] + b[1]) / 2 - z);
+  return edges(outward(pairs(castoramaRing))).reduce((s, e) => (off(e) < off(s) ? e : s));
+};
+/** The Castorama beside Magnolia Park: a closed box of grey panels with a blue band, cars on its roof */
+export const magnoliaDeck = (): Model => {
+  const p = magnoliaPark;
+  const k = new Kit(p.x, p.z);
+  const [G, roof] = [p.ground, p.ground + p.floors[0].y];
+  const band = roof - 2.2;
+  const blue: Paint = { color: '#0a62b5', glow: '#06203c' };
+  drawCarPark(k, p);
+  // Underside of the corner over the ramp down
+  k.paint({ color: '#d2d1cc' }); k.slab(outward(pairs(p.floors[0].ring)), roof - 0.45, false);
+  for (const [a, b] of edges(outward(pairs(castoramaRing)))) {
+    const l = axis(a, b);
+    const n = Math.max(1, Math.round(l.length / 6));
+    k.paint({ color: '#6b6a67' }); k.wall(a, b, G - 1.2, G + 0.5);
+    for (let i = 0; i < n; i++) { k.paint({ color: '#c9cccd', glow: '#14120f' }, i % 2 ? 0.94 : 1); k.wall(l.at((i * l.length) / n), l.at(((i + 1) * l.length) / n), G + 0.5, band); }
+    k.paint(blue); k.wall(a, b, band, roof - 0.45);
+  }
+  // Long side towards the large car park
+  const [a, b] = wallBy(-9450, 6295);
+  const l = axis(a, b);
+  const door = l.length / 2;
+  entrance(k, a, b, door, G, { at: l.at(door), width: 14, height: 3.9 }, blue, '#c9cccd', roof);
+  const [c, d] = wallBy(-9478, 6371); // towards the roundabout
+  const sign = (s: number, size: number) => letters(a, b, s, band + 0.85, 'CASTORAMA', size, '#ffd500', 1, 0.15);
+  const { from, to, y, text } = p.signs![0];
+  return {
+    near: k.arrays(), ground: G,
+    signs: [sign(door, 1.5), sign(door - 36, 1.3), sign(door + 36, 1.3), letters(c, d, axis(c, d).length / 2, band + 0.85, 'CASTORAMA', 1.5, '#ffd500', 1, 0.15), letters(from, to, Math.hypot(to[0] - from[0], to[1] - from[1]) / 2, G + y, text, 1, '#ffffff', 1, 0.3)],
+  };
+};
 export const koronaGarage = (): Model => carPark(koronaPark);
 export const nfmPark = (): Model => carPark(CELLARS.nfmPark);
 export const kartPitlane = (): Model => carPark(CELLARS.kartPitlane);
