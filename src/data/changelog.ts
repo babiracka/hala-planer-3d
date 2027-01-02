@@ -1,6 +1,7 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Nowe światło na całej mapie: jaśniejszy dzień, czytelniejsza noc, miękka poświata latarni, dłuższe cienie o zachodzie',
     'Równe wiadukty i mosty, bez załamań na najazdach',
     'Pasy ułożone jak w rzeczywistości: jezdnie płynnie się zwężają, poszerzają i rozdzielają, a auta jadą swoim pasem',
     'Castorama przy Magnolii zamiast parkingu piętrowego: auta parkują na jej dachu',

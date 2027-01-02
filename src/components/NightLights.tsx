@@ -12,7 +12,7 @@ import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isLevel } from '../city/bounds';
-import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS } from '../utils/nightLight';
+import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS, softLight } from '../utils/nightLight';
 import { renderOrigin } from '../utils/renderOrigin';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { lampLost } from '../utils/carDamage';
@@ -103,7 +103,7 @@ export function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
 }
 
 export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
+  return softLight(new THREE.MeshBasicMaterial({
     map,
     color,
     transparent: true,
@@ -114,7 +114,7 @@ export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMate
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
-  });
+  }));
 }
 
 const _m = new THREE.Matrix4();
@@ -190,7 +190,7 @@ class FlashHalos {
   private readonly material: THREE.SpriteMaterial;
   private n = 0;
   constructor(map: THREE.Texture) {
-    this.material = new THREE.SpriteMaterial({ map, color: PALETTE.lampHalo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.material = softLight(new THREE.SpriteMaterial({ map, color: PALETTE.lampHalo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     for (let i = 0; i < 8; i++) {
       const s = new THREE.Sprite(this.material);
       s.scale.setScalar(1.3);

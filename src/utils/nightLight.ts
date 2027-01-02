@@ -98,6 +98,20 @@ export const NIGHT_LIGHTS = /* glsl */ `
 #endif
 `;
 
+const SOFT_FADE = 'diffuseColor.a = opacity * pow( diffuseColor.a / max( opacity, 0.0001 ), 2.2 );';
+
+/**
+ * For light that is added to the picture: patches, beams, halos. Adding comes before the tone mapping, where a fade drawn
+ * for the screen ends in a hard rim. This is the same fade in linear light
+ */
+export function softLight<T extends THREE.Material>(m: T): T {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(/#include <map(_particle)?_fragment>/, (chunk) => `${chunk}\n${SOFT_FADE}`);
+  };
+  m.customProgramCacheKey = () => 'soft-light';
+  return m;
+}
+
 /** A painted patch of light that gives way to the real thing near the eye */
 export function fadeNear<T extends THREE.MeshBasicMaterial>(m: T): T {
   m.onBeforeCompile = (s) => {
@@ -108,6 +122,7 @@ export function fadeNear<T extends THREE.MeshBasicMaterial>(m: T): T {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vNightEye;\nuniform vec4 nightParams;')
       .replace('#include <map_fragment>', `#include <map_fragment>
+  ${SOFT_FADE}
   if ( nightParams.y > 0.0 ) diffuseColor.a *= smoothstep( 0.6 * nightParams.x, nightParams.x, length( vNightEye ) );`);
   };
   m.customProgramCacheKey = () => 'night-patch';

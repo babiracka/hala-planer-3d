@@ -284,7 +284,7 @@ export class VolumeFogPass extends Pass {
     u.tShadow.value = map?.texture ?? null;
     if (sun) {
       u.shadowMatrix.value.copy(sun.shadow.matrix);
-      u.sunColor.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity * 0.16);
+      u.sunColor.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity * 0.09);
     }
   }
 

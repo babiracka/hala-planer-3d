@@ -31,9 +31,10 @@ const PlainPostProcessing: React.FC = () => {
       type: THREE.HalfFloatType,
       samples: ACTIVE_ANTIALIAS === 'on' ? 4 : 0,
     });
-    // Read by the fog. The composer's second buffer gets a copy of its own
-    if (fog !== 'off') rt.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
     const comp = new EffectComposer(gl, rt);
+    // Read by the fog. Each buffer needs one of its own: a cloned texture shares its memory on the GPU, and without
+    // antialiasing the fog would read the depth it is attached to (black picture)
+    if (fog !== 'off') for (const t of [comp.renderTarget1, comp.renderTarget2]) t.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
     comp.setPixelRatio(1);
     comp.setSize(width, height);
     comp.addPass(new RenderPass(scene, camera));
