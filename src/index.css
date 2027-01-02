@@ -1479,19 +1479,23 @@ textarea {
   font-size: 15px;
 }
 
-.mobile-ctrl-btn.drift {
-  flex-direction: row;
-  width: clamp(92px, 26vw, 120px);
+.mobile-ctrl-btn.handbrake {
+  width: 74px;
   height: 44px;
-  border-radius: var(--r-l);
   font-size: 14px;
-  color: var(--text);
 }
 
-.mobile-ctrl-btn.drift.pressed {
+.mobile-ctrl-btn.handbrake.pressed,
+.mobile-ctrl-btn.clutch.pressed {
   transform: scale(0.94);
-  background: var(--warn);
-  color: var(--on-accent);
+  background: var(--key);
+  color: var(--on-key);
+}
+
+.mobile-ctrl-btn.clutch {
+  width: clamp(60px, 17vw, 78px);
+  height: clamp(66px, 12dvh, 76px);
+  font-size: 13px;
 }
 
 .mobile-ctrl-btn.brake {

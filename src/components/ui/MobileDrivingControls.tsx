@@ -45,8 +45,9 @@ interface MobileDrivingControlsProps {
   onToggleRoof: () => void;
 }
 
-type PedalKey = 'throttle' | 'brakeRev' | 'drift';
-const PEDALS: readonly PedalKey[] = ['throttle', 'brakeRev', 'drift'];
+type PedalKey = 'throttle' | 'brakeRev' | 'clutch' | 'handbrake';
+const PEDALS: readonly PedalKey[] = ['throttle', 'brakeRev', 'clutch', 'handbrake'];
+const NONE_PRESSED: Record<PedalKey, boolean> = { throttle: false, brakeRev: false, clutch: false, handbrake: false };
 
 /** Small turns take more of the stick's way; its edge is the full lock, as with a key */
 const STEER_CURVE = 1.4;
@@ -110,7 +111,7 @@ const capture = (e: React.PointerEvent<HTMLElement>): void => {
  * Asphalt-inspired mobile multi-touch driving controls:
  * - Fixed to 100dvh so Chrome/Safari bottom bars NEVER cut off buttons
  * - Left thumb: a stick that appears under it, the further to the side the sharper the turn
- * - Right thumb: optional AUTO-GAZ (Asphalt-style), dedicated DRIFT button, plus GAZ & HAM/R pedals
+ * - Right thumb: clutch, brake and gas as in a car, with the handbrake and the optional AUTO-GAZ above them
  * - Every control follows its own finger (pointer id), also when it slides off the button
  */
 export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React.memo(({
@@ -131,16 +132,18 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   const autoGasRef = useRef<boolean>(false);
 
   const controlsRef = useRef<HTMLDivElement>(null);
-  const [pressed, setPressed] = useState<Record<PedalKey, boolean>>({ throttle: false, brakeRev: false, drift: false });
+  const [pressed, setPressed] = useState(NONE_PRESSED);
   /** The finger on each pedal */
-  const pedalPointers = useRef<Record<PedalKey, number | null>>({ throttle: null, brakeRev: null, drift: null });
+  const pedalPointers = useRef<Record<PedalKey, number | null>>({ throttle: null, brakeRev: null, clutch: null, handbrake: null });
 
   const syncPedals = useCallback(() => {
-    const { throttle, brakeRev, drift } = pedalPointers.current;
+    const { throttle, brakeRev, clutch, handbrake } = pedalPointers.current;
     // Brake/Reverse always overrides Auto-Gas so you can stop or reverse immediately
     mobileDriveInput.throttle = brakeRev === null && (throttle !== null || autoGasRef.current);
     mobileDriveInput.brakeRev = brakeRev !== null;
-    mobileDriveInput.handbrake = mobileDriveInput.clutchKick = drift !== null;
+    // As Shift and Space on a keyboard
+    mobileDriveInput.clutchKick = clutch !== null;
+    mobileDriveInput.handbrake = handbrake !== null;
   }, []);
 
   useEffect(() => {
@@ -152,7 +155,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
   useEffect(() => {
     const stopListening = onMobileDriveReset(() => {
       for (const key of PEDALS) pedalPointers.current[key] = null;
-      setPressed({ throttle: false, brakeRev: false, drift: false });
+      setPressed(NONE_PRESSED);
       autoGasRef.current = false;
       setAutoGas(false);
     });
@@ -177,7 +180,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
     return () => el.removeEventListener('touchstart', hold);
   }, []);
 
-  // === RIGHT THUMB: PEDALS & DRIFT ===
+  // === RIGHT THUMB: PEDALS & HANDBRAKE ===
   const bindPedal = (key: PedalKey) => {
     const release = (e: React.PointerEvent) => {
       if (e.pointerId !== pedalPointers.current[key]) return;
@@ -278,7 +281,7 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
       {/* Bottom Asphalt-Style Multi-Touch Controls */}
       {!isBrokenTrabant && (
         <div className="mobile-drive-controls" ref={controlsRef}>
-          {/* Right Thumb: Auto-Gas + Drift + Brake/Rev + Gas */}
+          {/* Right Thumb: Auto-Gas + Handbrake, then Clutch + Brake/Rev + Gas */}
           <div className="mobile-pedal-pad">
             <MobileShiftButtons />
             <div className="mobile-top-pedal-row">
@@ -293,15 +296,22 @@ export const MobileDrivingControls: React.FC<MobileDrivingControlsProps> = React
               </button>
               <button
                 type="button"
-                className={`mobile-ctrl-btn drift ${pressed.drift ? 'pressed' : ''}`}
-                aria-label="Drift / Ręczny"
-                {...bindPedal('drift')}
+                className={`mobile-ctrl-btn handbrake ${pressed.handbrake ? 'pressed' : ''}`}
+                aria-label="Hamulec ręczny"
+                {...bindPedal('handbrake')}
               >
-                <Flame size={18} />
-                <span>Drift</span>
+                <span>Ręczny</span>
               </button>
             </div>
             <div className="mobile-pedal-row">
+              <button
+                type="button"
+                className={`mobile-ctrl-btn clutch ${pressed.clutch ? 'pressed' : ''}`}
+                aria-label="Sprzęgło"
+                {...bindPedal('clutch')}
+              >
+                <span>Sprzęgło</span>
+              </button>
               <button
                 type="button"
                 className={`mobile-ctrl-btn brake ${pressed.brakeRev ? 'pressed' : ''}`}
