@@ -2,6 +2,8 @@
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
     'Castorama przy Magnolii zamiast parkingu piętrowego: auta parkują na jej dachu',
+    'Kalendarz w telefonie: zloty, rajdy i wyścigi. Nowe: zlot JDM na dachu Magnolii w niedziele i sobotni rajd',
+    'Tor Poznań wtopiony w okolicę: prawdziwy las, drogi i budynki oraz wjazd wiaduktem nad torem',
     'Mapa przy oddalaniu traci szczegóły stopniowo, a nie naraz',
     'Nowe ulice i parkingi przed lotniskiem: gładki asfalt, pasy i krawężniki',
     'Brak prawa jazdy wychodzi dopiero po zatrzymaniu, a autu bez przeglądu patrol najpierw się przygląda',

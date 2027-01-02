@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Shirt, Smartphone, Trophy, UserPlus, Wallet, Warehouse, X,
+  Bell, BellOff, CalendarDays, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Shirt, Smartphone, Trophy, UserPlus, Wallet, Warehouse, X,
 } from 'lucide-react';
 import { editLook } from '../character/myLook';
 import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
@@ -26,6 +26,7 @@ import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { rig } from '../utils/trailer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { isBusy } from './busy';
+import { CalendarScreen } from './CalendarScreen';
 import { answer, ask, isUnread, PEOPLE, ping, readAll, stepMessages, useMessages, useUnread, type Who, type World } from './messages';
 import { buttonOf, CLOCK_GOAL, lead, metresTo, MODES, placeOf, startMode, whyNot, type Mode, type PhoneContext } from './modes';
 import { setPhone, suspendPhoneFor, usePhone, type PhoneSubView, type Screen } from './phoneStore';
@@ -148,7 +149,7 @@ export const Phone: React.FC<Props> = (props) => {
   );
 };
 
-const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', garages: 'Garaże i hale', league: 'Liga tygodnia', contacts: 'Kontakty' };
+const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', calendar: 'Kalendarz', garages: 'Garaże i hale', league: 'Liga tygodnia', contacts: 'Kontakty' };
 
 const Handset: React.FC<Props & { world: () => World }> = (props) => {
   const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom, onSend, localNick, onPreviewProperty, onOpenFlagCreator, onRentProperty, onJoinCrewAd, onLeaveProperty, onToast } = props;
@@ -190,6 +191,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
           <h2>{SCREENS[screen]}</h2>
           {screen === 'chat' ? <Chat {...props} onWriting={setWriting} onRoom={() => go(onRoom)} />
             : screen === 'todo' ? <Todo context={context} go={go} />
+              : screen === 'calendar' ? <CalendarScreen context={context} go={go} raceStore={props.raceStore} />
               : screen === 'garages' ? (
                 <GaragesScreen
                   inRoom={inRoom}
@@ -211,6 +213,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
       <nav className="phone-keys" aria-label="Klawisze telefonu">
         {key('Czat', MessageSquare, 'chat')}
         {key('Co robić', Compass, 'todo')}
+        {key('Kalendarz', CalendarDays, 'calendar')}
         {isHaliniarstwoOn() && key('Garaże', Warehouse, 'garages')}
         {key('Liga', Trophy, 'league')}
         {key('Kontakty', Contact, 'contacts')}

@@ -1,6 +1,6 @@
 import { isInKrzywa, isOnSite } from '../city/bounds';
 import { KRZYWA_PLATE } from '../city/krzywaSite';
-import { citySurfaceAt } from '../city/cityWorld';
+import { citySurfaceAt, isAboveCircuit } from '../city/cityWorld';
 import { onForecourt } from '../fuel/canopy';
 import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
@@ -420,7 +420,11 @@ export function getSurfaceAt(x: number, z: number): Surface {
 }
 
 function mappedSurfaceAt(x: number, z: number): Surface {
-  if (isInPoznan(x, z)) return POZNAN_SURFACE[poznanGroundAt(x, z)];
+  if (isInPoznan(x, z)) {
+    const ground = isAboveCircuit(x, z) ? 'grass' : poznanGroundAt(x, z);
+    // Around the circuit, and on the viaduct over it, the tiles know better
+    return ground === 'grass' ? citySurfaceAt(x, z) as Surface : POZNAN_SURFACE[ground];
+  }
   if (isInKrzywa(x, z)) return krzywaRaster.at(x, z);
   for (let i = 0; i < ZONE_COUNT; i++) {
     const zone = SURFACE_ZONES[i];

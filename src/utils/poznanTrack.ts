@@ -11,10 +11,10 @@
  * from geometry / surfaces, which call into this one.
  */
 import { POZNAN_ACCESS_OFFSETS, POZNAN_ORIGIN, POZNAN_PLATE } from '../city/poznanSite.ts';
-import { kartGroundAt, kartKerbLift, kartTyres, kerbRise, POZNAN_KART, type KartProjection } from './kartLine';
+import { kartGroundAt, kartKerbLift, kartTyres, kerbRise, POZNAN_KART, type KartProjection } from './kartLine.ts';
 import {
-  LineIndex, makeBarrierSet, pushOutOfBarriers, resample, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier,
-} from './segmentBarriers';
+  makeBarrierSet, pushOutOfBarriers, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier,
+} from './segmentBarriers.ts';
 
 export const POZNAN_LAP_LENGTH = 4083;
 export const POZNAN_HALF_WIDTH = 6;
@@ -273,24 +273,17 @@ export const POZNAN_BOXES: readonly PoznanBox[] = [
   POZNAN_PIT_BUILDING, POZNAN_TOWER, POZNAN_STAND, POZNAN_BOARD, ...POZNAN_GANTRY,
 ];
 
-/**
- * The real way in: from the edge of the circuit's ground through a gap in the outer rail, level across the straight
- * between turns 13 and 14 (in reality on a viaduct) and through the infield to the paddock.
- */
-export const POZNAN_ACCESS_HALF_WIDTH = 4;
+/** The real way in, which is part of the tiles: over the straight between turns 13 and 14 and through the infield to the paddock */
 export const POZNAN_ACCESS: ReadonlyArray<readonly [number, number]> = POZNAN_ACCESS_OFFSETS.map(([x, z]) => [ORIGIN_X + x, ORIGIN_Z + z] as const);
-const accessIndex = new LineIndex(resample(POZNAN_ACCESS, 12));
-/** Distance from the middle of the access road (Infinity when nowhere near) */
-export function poznanAccessDistance(x: number, z: number): number {
-  return accessIndex.distance(x, z);
-}
-
 const kartProj: KartProjection = { s: 0, d: 0, i: -1 };
 /** Distance from the middle of the kart track (Infinity when nowhere near) */
 const kartDistance = (x: number, z: number): number => Math.abs(POZNAN_KART.line.project(x, z, kartProj).d);
 
 /** Painted starting grid: right / left of the centreline, metres behind the line */
 export const POZNAN_GRID_SLOTS = Array.from({ length: 16 }, (_, i) => ({ d: i % 2 ? -3 : 3, back: 8 + i * 8 }));
+
+/** Nothing of the surroundings closer than this to the centreline where there is no gravel: tracks end, no tree grows (m) */
+const VERGE = 12;
 
 // ---------------------------------------------------------------------------
 // Kerbs, gravel traps, barriers
@@ -349,7 +342,6 @@ function buildBarriers(): SegmentBarrier[] {
       if (Math.abs(proj.d) < o - 1.2) return null;
       // The paddock side of the start straight stays open
       if (sign > 0 && x < SX + 40 && Math.abs(z - SZ) < 262) return null;
-      if (poznanAccessDistance(x, z) < POZNAN_ACCESS_HALF_WIDTH + 1.5) return null;
       // Open where the kart track leaves the circuit and comes back
       if (kartDistance(x, z) < POZNAN_KART.half + 2) return null;
       return POZNAN_BOXES.some((b) => inBox(x, z, b, 1)) ? null : [x, z];
@@ -377,7 +369,7 @@ export const POZNAN_KART_BARRIERS: readonly SegmentBarrier[] = (() => {
   return kartTyres(line, half + 4, 0.5, 2, (x, z, i, side) => {
     let bend = 0;
     for (let o = -4; o <= 4; o++) bend += line.k[line.index(i + o)] / 9;
-    return bend * side < -1 / 60 && Math.abs(projectPoznan(x, z, proj).d) > 27 && poznanAccessDistance(x, z) > POZNAN_ACCESS_HALF_WIDTH + 1.5;
+    return bend * side < -1 / 60 && Math.abs(projectPoznan(x, z, proj).d) > 27;
   });
 })();
 
@@ -393,67 +385,14 @@ export const POZNAN_CORNER_SIGNS: ReadonlyArray<{ x: number; z: number; rotY: nu
   return { x, z, rotY: Math.atan2(-L.tx[i], -L.tz[i]), corner: n + 1 };
 });
 
-export interface PoznanTree {
-  x: number;
-  z: number;
-  scale: number;
-  tone: number;
-}
-/** Woods as on the map, sketch ellipses: centre east / south, radii, number of trees */
-const WOODS: ReadonlyArray<readonly [number, number, number, number, number]> = [
-  [925, 340, 100, 58, 95], // inside turn 1
-  [700, 430, 95, 48, 75], // inside turns 2 and 3
-  [500, 512, 60, 38, 30],
-  [405, 445, 40, 42, 20],
-  [370, 600, 45, 45, 22],
-  [510, 710, 115, 45, 70], // south of turns 10 to 12
-  [500, 185, 170, 32, 70], // north of the start straight
-  [860, 195, 200, 25, 50],
-  [205, 600, 65, 150, 95], // west of the straight between 13 and 14
-  [1110, 380, 45, 150, 60],
-  [780, 545, 55, 28, 22],
-];
-function buildTrees(): PoznanTree[] {
-  let seed = 4083;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const proj: PoznanProjection = { s: 0, d: 0, i: 0 };
-  const out: PoznanTree[] = [];
-  for (const [e, s, re, rs, count] of WOODS) {
-    for (let n = 0; n < count; n++) {
-      const a = rand() * Math.PI * 2;
-      const r = Math.sqrt(rand());
-      const [x, z] = sketchToWorld(e + Math.cos(a) * r * re, s + Math.sin(a) * r * rs);
-      const tree = { x, z, scale: 1.3 + rand() * 1.3, tone: rand() };
-      const pad = POZNAN_PADDOCK;
-      const nearPaddock = x > pad.xMin - 60 && x < pad.xMax + 8 && z > pad.zMin - 12 && z < pad.zMax + 12;
-      // The woods around the circuit's ground are the city's
-      if (!isInPoznan(x - 3, z - 3) || !isInPoznan(x + 3, z + 3)) continue;
-      if (poznanAccessDistance(x, z) < 11 + tree.scale) continue;
-      if (kartDistance(x, z) < POZNAN_KART.half + 9) continue;
-      if (nearPaddock || Math.abs(projectPoznan(x, z, proj).d) < 34) continue;
-      if (POZNAN_BOXES.some((b) => x > b.xMin - 8 && x < b.xMax + 8 && z > b.zMin - 8 && z < b.zMax + 8)) continue;
-      if (out.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) continue;
-      out.push(tree);
-    }
-  }
-  return out;
-}
-export const POZNAN_TREES: readonly PoznanTree[] = buildTrees();
-
-/** Everything a car or a walker bumps into besides the buildings: barriers and tree trunks */
-const COLLIDERS: readonly SegmentBarrier[] = [
-  ...POZNAN_BARRIERS,
-  ...POZNAN_KART_BARRIERS,
-  ...POZNAN_TREES.map((t): SegmentBarrier => ({
-    x0: t.x - 0.1, z0: t.z, x1: t.x + 0.1, z1: t.z, r: 0.2 * t.scale, kind: 'wall', i: 0,
-  })),
-];
-export const POZNAN_COLLIDERS = makeBarrierSet(COLLIDERS);
+/** Everything of the circuit a car or a walker bumps into besides the buildings */
+export const POZNAN_COLLIDERS = makeBarrierSet([...POZNAN_BARRIERS, ...POZNAN_KART_BARRIERS]);
 
 // ---------------------------------------------------------------------------
 // Surface
 // ---------------------------------------------------------------------------
 
+/** What lies there; 'grass' = whatever the tiles have */
 export type PoznanGround = 'asphalt' | 'kerb' | 'gravel' | 'concrete' | 'grass';
 const surfProj: PoznanProjection = { s: 0, d: 0, i: 0 };
 
@@ -479,11 +418,20 @@ export function poznanGroundAt(x: number, z: number): PoznanGround {
   if (a <= POZNAN_HALF_WIDTH + POZNAN_KERB_WIDTH && POZNAN_KERBS[p.i] & (p.d > 0 ? 1 : 2)) return 'kerb';
   const kart = kartGroundAt(POZNAN_KART, x, z);
   if (kart) return kart;
-  if (onPitLane(x, z) || poznanAccessDistance(x, z) <= POZNAN_ACCESS_HALF_WIDTH) return 'asphalt';
+  if (onPitLane(x, z)) return 'asphalt';
   const pad = POZNAN_PADDOCK;
   if (x > pad.xMin && x < pad.xMax && z > pad.zMin && z < pad.zMax) return 'concrete';
   if (a > POZNAN_GRAVEL_FROM && p.i >= 0 && a <= (p.d > 0 ? POZNAN_GRAVEL.right : POZNAN_GRAVEL.left)[p.i]) return 'gravel';
   return 'grass';
+}
+
+const clearProj: PoznanProjection = { s: 0, d: 0, i: 0 };
+/** Ground of the circuit, `margin` metres around it included: no road, house or tree of the city tiles there */
+export function poznanClear(x: number, z: number, margin: number): boolean {
+  const p = projectPoznan(x, z, clearProj);
+  if (p.i >= 0 && Math.abs(p.d) < margin + Math.max(VERGE, (p.d > 0 ? POZNAN_GRAVEL.right : POZNAN_GRAVEL.left)[p.i])) return true;
+  const inside = (b: PoznanBox) => x > b.xMin - margin && x < b.xMax + margin && z > b.zMin - margin && z < b.zMax + margin;
+  return kartDistance(x, z) < POZNAN_KART.half + margin || onPitLane(x, z) || inside(POZNAN_PADDOCK) || POZNAN_BOXES.some(inside);
 }
 
 /** How high the kerb under a point is (m); none where the kart track leaves or joins */
@@ -531,7 +479,7 @@ export function clampPoznanWalker(x: number, z: number, radius: number, out: [nu
   return out;
 }
 
-/** Barriers and trees, for a driven car; the way since the last call is swept. Also counts just beyond the edge */
+/** Barriers, for a driven car; the way since the last call is swept. Also counts just beyond the edge */
 export function resolvePoznanBarriers(car: BarrierCar, prevX: number, prevZ: number, width: number, length: number): boolean {
   return resolveSegmentBarriers(POZNAN_COLLIDERS, car, prevX, prevZ, width, length);
 }
