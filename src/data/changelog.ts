@@ -1,6 +1,8 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Lampy wszystkich aut świecą z wnętrza klosza, a nie sprzed niego',
+    'Tylne lampy jak w prawdziwych autach: czerwone szkło świeci, białe to wsteczny, a pomarańczowe czeka na kierunkowskaz (m.in. MX-5)',
     'Nowe światło na całej mapie: jaśniejszy dzień, czytelniejsza noc, miękka poświata latarni, dłuższe cienie o zachodzie',
     'Równe wiadukty i mosty, bez załamań na najazdach',
     'Pasy ułożone jak w rzeczywistości: jezdnie płynnie się zwężają, poszerzają i rozdzielają, a auta jadą swoim pasem',

@@ -203,11 +203,12 @@ class FlashHalos {
     for (let i = 0; i < this.n; i++) this.group.children[i].visible = false;
     this.n = 0;
   }
-  add(x: number, y: number, z: number): void {
+  /** Round the bulb as the eye sees it, drawn just in front of the glass; from behind the car hides it */
+  add(bulb: THREE.Vector3, eye: THREE.Vector3): void {
     const s = this.group.children[this.n];
     if (!s) return;
     this.n++;
-    s.position.set(x, y, z);
+    s.position.copy(eye).sub(bulb).setLength(0.4).add(bulb);
     s.visible = true;
   }
   dispose(): void { this.material.dispose(); }
@@ -401,7 +402,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             if (k <= 0) continue;
           }
           _p.copy(lamp).applyMatrix4(space.matrixWorld);
-          if (flash > 0.5) halos.add(_p.x + dx * 0.3, _p.y, _p.z + dz * 0.3);
+          if (flash > 0.5) halos.add(_p, camera.position);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
           if (slot >= 0) {
