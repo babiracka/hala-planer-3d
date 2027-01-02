@@ -48,7 +48,7 @@ import {
 import { fadedSpec, publishBrakeHeat, stepBrakes } from '../utils/brakeHeat';
 import { carLightFlags, LIGHT_BRAKE, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
-import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
+import { mobileDriveInput, mobileWalkInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
@@ -104,7 +104,7 @@ import {
 import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
-import { attachTouchLook } from '../utils/touchLook';
+import { attachTouchLook, isMouseFromTouch } from '../utils/touchLook';
 import { filterMouse, lockPointer } from '../utils/mouseFilter';
 import { PhotoSelf } from '../photo/PhotoSelf';
 import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
@@ -1617,7 +1617,8 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0 || getWheel().open || policeHolds()) return;
+      // A tap would capture the cursor on Android, and lift buttons then wait for the crosshair
+      if (e.button !== 0 || getWheel().open || policeHolds() || isMouseFromTouch()) return;
       // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
       if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
@@ -1643,8 +1644,17 @@ const WalkthroughController: React.FC<{
       isDragging.current = false;
     };
 
+    const turnView = (dx: number, dy: number) => {
+      if (drivingCarIdRef.current || rideRef.current) {
+        turnCarView(dx, dy);
+      } else {
+        yaw.current -= dx;
+        pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
+      }
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
-      if (photo.active) return;
+      if (photo.active || isMouseFromTouch()) return;
       // The mouse picks a gesture; while one plays, the view we come back to must not turn
       if (getWheel().open || getGestureEye()) {
         lastMouse.current = { x: e.clientX, y: e.clientY };
@@ -1670,12 +1680,7 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      if (drivingCarIdRef.current || rideRef.current) {
-        turnCarView(dx, dy);
-      } else {
-        yaw.current -= dx;
-        pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
-      }
+      turnView(dx, dy);
     };
 
     const isTypingTarget = (target: EventTarget | null) => {
@@ -1750,9 +1755,14 @@ const WalkthroughController: React.FC<{
     };
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
-    const detachTouchLook = attachTouchLook(
-      dom, () => Boolean(drivingCarIdRef.current || rideRef.current), turnCarView
-    );
+    const inCar = () => Boolean(drivingCarIdRef.current || rideRef.current);
+    // A finger on a lift button only holds the button
+    const handsFree = () => !photo.active && !isUiModalOpen() && !getLiftHold();
+    const detachTouchLook = attachTouchLook(dom, {
+      canLook: () => inCar() || (handsFree() && !getWheel().open && !getGestureEye()),
+      onLook: turnView,
+      canStick: handsFree,
+    });
     // The wheel moves the outside camera closer or further
     const handleWheel = (e: WheelEvent) => {
       if (!(drivingCarIdRef.current || rideRef.current) || !isChaseView()) return;
@@ -1848,6 +1858,7 @@ const WalkthroughController: React.FC<{
     // Keys held when a modal opened must not keep walking / driving underneath it
     if (isUiModalOpen()) {
       for (const code in keys.current) keys.current[code] = false;
+      mobileWalkInput.moveX = mobileWalkInput.moveY = 0;
     }
     stepVitals(drivingCarIdRef.current ?? rideRef.current?.carId ?? null, dt);
 
@@ -1911,11 +1922,12 @@ const WalkthroughController: React.FC<{
 
       let throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
       let brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
-      const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft;
-      const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight;
-      const steerAnalog = !keyLeft && !keyRight && pad.steer !== 0;
-      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
-      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
+      const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steer <= -1;
+      const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steer >= 1;
+      const stick = pad.steer || mobileDriveInput.steer;
+      const steerAnalog = !keyLeft && !keyRight && stick !== 0;
+      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -stick) : 0;
+      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, stick) : 0;
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
       let steerDirect = wheelAt === null ? null : -wheelAt;
       let handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
@@ -2484,6 +2496,9 @@ const WalkthroughController: React.FC<{
     }
 
     padLookOnFoot(yaw, pitch, dt);
+    // The gamepad's stick, or the one on the screen
+    const walkX = pad.moveX || mobileWalkInput.moveX;
+    const walkY = pad.moveY || mobileWalkInput.moveY;
 
     // === MODE A2: SITTING ON THE SOFA WATCHING EBISU DRIFT TV ===
     if (sittingSofaIdRef.current) {
@@ -2500,7 +2515,7 @@ const WalkthroughController: React.FC<{
         keys.current['ArrowUp'] ||
         keys.current['ArrowDown'] ||
         keys.current['Space'] ||
-        Math.hypot(pad.moveX, pad.moveY) > 0.5
+        Math.hypot(walkX, walkY) > 0.5
       ) {
         standUpSofaRef.current();
         return;
@@ -2541,7 +2556,7 @@ const WalkthroughController: React.FC<{
     if (scooter) {
       const held = (...codes: string[]) => (codes.some((c) => keys.current[c]) ? 1 : 0);
       yaw.current += driveScooter(
-        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || pad.moveY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || pad.moveX, dt
+        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || walkY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || walkX, dt
       );
     }
 
@@ -2563,12 +2578,12 @@ const WalkthroughController: React.FC<{
 
     // Keys always mean full pace, a stick may ask for less
     if (move.current.lengthSq() > 0) move.current.normalize();
-    else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
+    else move.current.addScaledVector(forward.current, walkY).addScaledVector(right.current, walkX);
 
     if (scooter) move.current.copy(forward.current).multiplyScalar(scooter.speed);
     if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
-    const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
+    const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run || mobileWalkInput.run);
     const fullSpeed = trySprint(wantsRun && moving && !scooter && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
     const speed = scooter ? 1 : fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);

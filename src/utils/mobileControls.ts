@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 export interface MobileDriveInput {
   throttle: boolean;
   brakeRev: boolean;
-  steerLeft: boolean;
-  steerRight: boolean;
+  /** -1 left .. +1 right; a full ±1 counts as a key held down */
+  steer: number;
   handbrake: boolean;
   clutchKick: boolean;
   /** The fuel button (X on a keyboard) */
@@ -17,14 +17,16 @@ export interface MobileDriveInput {
 export const mobileDriveInput: MobileDriveInput = {
   throttle: false,
   brakeRev: false,
-  steerLeft: false,
-  steerRight: false,
+  steer: 0,
   handbrake: false,
   clutchKick: false,
   fuel: false,
 };
 
-/** For what stays pressed on its own, like the automatic gas */
+/** The walking stick, as `pad` has it: +x right, +y forward, length up to 1. `run`: pushed to the edge */
+export const mobileWalkInput = { moveX: 0, moveY: 0, run: false };
+
+/** For what the controls keep themselves, like the automatic gas and the finger on a pedal */
 const resetListeners = new Set<() => void>();
 export function onMobileDriveReset(fn: () => void): () => void {
   resetListeners.add(fn);
@@ -34,11 +36,12 @@ export function onMobileDriveReset(fn: () => void): () => void {
 export function resetMobileDriveInput(): void {
   mobileDriveInput.throttle = false;
   mobileDriveInput.brakeRev = false;
-  mobileDriveInput.steerLeft = false;
-  mobileDriveInput.steerRight = false;
+  mobileDriveInput.steer = 0;
   mobileDriveInput.handbrake = false;
   mobileDriveInput.clutchKick = false;
   mobileDriveInput.fuel = false;
+  mobileWalkInput.moveX = mobileWalkInput.moveY = 0;
+  mobileWalkInput.run = false;
   for (const fn of resetListeners) fn();
 }
 
@@ -64,6 +67,30 @@ export function useIsMobile(): boolean {
   }, []);
 
   return isMobile;
+}
+
+/** Keeps the screen lit: a thumb resting on the gas is no touch to the phone, and it would go dark */
+export function useWakeLock(on: boolean): void {
+  useEffect(() => {
+    if (!on || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let gone = false;
+    const take = () => {
+      if (document.hidden) return;
+      navigator.wakeLock.request('screen').then((l) => {
+        if (gone) void l.release();
+        else lock = l;
+      }).catch(() => { /* battery saver: the phone decides */ });
+    };
+    take();
+    // The browser drops it whenever the page is hidden
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', take);
+      void lock?.release().catch(() => {});
+    };
+  }, [on]);
 }
 
 /** Browser Fullscreen API hook (hides Chrome/Android top & bottom bars in 1 tap) */

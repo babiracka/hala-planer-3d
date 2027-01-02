@@ -1,0 +1,31 @@
+/* Rests in the corner as a hint; from the first touch on it stands under the thumb (Joystick.tsx) */
+.joystick {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + var(--joystick-left, 24px));
+  top: calc(100dvh - env(safe-area-inset-bottom) - var(--joystick-bottom, 24px) - var(--joystick-size));
+  z-index: 45;
+  width: var(--joystick-size);
+  height: var(--joystick-size);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.22);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.joystick i {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.joystick.held {
+  opacity: 1;
+}
+
+.joystick.full {
+  border-color: var(--accent);
+}
