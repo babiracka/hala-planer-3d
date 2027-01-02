@@ -40,7 +40,6 @@ const isTaken = (x: number, z: number): boolean => (isLandmarkGround(x, z) && !i
 const cm = (v: number): number => Math.round(v * 100) / 100;
 const seen = new Set<string>();
 for (const area of WORLD_AREAS) {
-  if (area.mountains) continue; // its tiles along the road have a grid of 5 m already
   const dir = `public/city/${area.dir}`;
   for (const f of fs.readdirSync(dir)) {
     const m = /^(-?\d+)_(-?\d+)\.bin$/.exec(f);
@@ -51,7 +50,7 @@ for (const area of WORLD_AREAS) {
     const [ox, oz] = [ix * TILE_SIZE + HALF, iz * TILE_SIZE + HALF];
     const data = buffer(dir + f);
     const [map, tile, rented] = [decodeTile(data), load(data, ix, iz, false), load(data, ix, iz, true)];
-    if (tile.uneven) continue; // shaped by hand
+    if (tile.uneven || tile.heights.length !== HEIGHT_N * HEIGHT_N) continue; // shaped by hand, or finer already
     const keep: number[] = [];
     // The whole grid only where there is something: a large one shows at the coarse nodes
     const near = places.some((p) => Math.hypot(p.x - ox, p.z - oz) < 600) || Array.from({ length: HEIGHT_N * HEIGHT_N }, (_, k) => k).some((k) => isTaken(ox - HALF + Math.floor(k / HEIGHT_N) * HEIGHT_STEP, oz - HALF + (k % HEIGHT_N) * HEIGHT_STEP));
@@ -65,9 +64,11 @@ for (const area of WORLD_AREAS) {
     }
     for (const u of underpassesOf(ix, iz)) keep.push(u.ax + ox, u.az + oz, 50);
     const world = (p: ArrayLike<number>): number[] => Array.from(p, (v, i) => cm(v + (i % 2 ? oz : ox)));
+    // Each tile of the mountains has a zero of its own
+    const up = (v: number): number => cm(v + (tile.base ?? 0));
     const dug = ditches.get(`${ix}_${iz}`) ?? [];
     fs.writeSync(out, `${JSON.stringify({
-      ix, iz, heights: Array.from(tile.heights, cm), keep,
+      ix, iz, heights: Array.from(tile.heights, up), keep,
       water: tile.areas.filter((a) => a.kind === AREA.water).map((a) => a.rings.map(world)),
       lines: [
         ...tile.lines.filter((l) => l.kind !== LINE.stream).map((l) => [l.kind, widest(l), world(l.pts)]),
@@ -75,8 +76,8 @@ for (const area of WORLD_AREAS) {
         ...Array.from({ length: dug.length / 10 }, (_, i) => [99, 2.4, world(dug.slice(i * 10, i * 10 + 4))]),
         ...(trailsOnTile(ix, iz)?.lines ?? []).map((l) => [99, TRAIL_HALF * 2, world(l)]),
       ],
-      decks: tile.decks.map((d) => [d.kind, d.flags, widest(d), world(d.pts), d.y.map(cm)]),
-      houses: tile.buildings.filter((b) => !(b.flags & B_RAISED) && b.minHeight < 2).map((b) => [cm(b.ground), cm(b.drop), world(b.rings[0])]),
+      decks: tile.decks.map((d) => [d.kind, d.flags, widest(d), world(d.pts), d.y.map(up)]),
+      houses: tile.buildings.filter((b) => !(b.flags & B_RAISED) && b.minHeight < 2).map((b) => [up(b.ground), cm(b.drop), world(b.rings[0])]),
     })}\n`);
   }
 }

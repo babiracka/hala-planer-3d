@@ -132,7 +132,8 @@ def coarse_ground(tiles, gi, gj, n):
     i, j, u, v = i[:, None], i[None, :], f[:, None], f[None, :]
     p, q, r, s = c[i, j], c[i + 1, j], c[i, j + 1], c[i + 1, j + 1]
     # The same triangles as in the game
-    return c, np.where(u > v, p + (q - p) * u + (s - q) * v, p + (r - p) * v + (s - r) * u)
+    missing = 0 * (p + q + r + s)  # three known corners do not make a square
+    return c, np.where(u > v, p + (q - p) * u + (s - q) * v, p + (r - p) * v + (s - r) * u) + missing
 
 
 def level_of(key):
@@ -288,6 +289,8 @@ def shape_ground(tiles, x0, z0, n, cache):
 
     def within(v):
         return np.minimum(np.maximum(v, bottom), roof)
+    want = np.where(there, want, 0)
+    bottom, roof, flat = (np.where(there, v, 0) for v in (bottom, roof, flat))
     off = within(want - flat)
     # Where it was held back its crest would show as teeth on the grid
     held = nd.binary_dilation(np.abs(off - (want - flat)) > 0.05, iterations=2) & ~bed

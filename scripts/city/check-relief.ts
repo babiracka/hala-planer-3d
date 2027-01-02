@@ -17,7 +17,7 @@ const [part, parts] = [+(process.argv[2] ?? 0), +(process.argv[3] ?? 1)];
 const HALF = TILE_SIZE / 2;
 const buffer = (b: Buffer): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer;
 const files = new Map<string, string>();
-for (const a of WORLD_AREAS) if (!a.mountains) for (const f of fs.readdirSync(`public/city/${a.dir}`)) if (/^-?\d+_-?\d+\.bin$/.test(f) && !files.has(f.slice(0, -4))) files.set(f.slice(0, -4), `public/city/${a.dir}${f}`);
+for (const a of WORLD_AREAS) for (const f of fs.readdirSync(`public/city/${a.dir}`)) if (/^-?\d+_-?\d+\.bin$/.test(f) && !files.has(f.slice(0, -4))) files.set(f.slice(0, -4), `public/city/${a.dir}${f}`);
 const squares = new Map<string, ArrayBuffer | null>();
 const square = (name: string): ArrayBuffer | null => {
   if (!squares.has(name)) squares.set(name, fs.existsSync(`public/relief/${name}.bin`) ? buffer(zlib.gunzipSync(fs.readFileSync(`public/relief/${name}.bin`))) : null);
