@@ -123,7 +123,7 @@ import { EnvironmentLights } from './EnvironmentLights';
 import { BrakeGlow } from './BrakeGlow';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
-import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
+import { ACTIVE_ANTIALIAS, CAMERA_FAR, PHONE, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
 import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
@@ -552,7 +552,11 @@ const governedDpr = { value: 0 };
  * - Updates the FPS badge directly via DOM ref twice per second
  * - Gently adjusts renderer pixelRatio if sustained FPS dips below 42, and restores up to target when >= 56,
  *   within the range the graphics settings allow (dprLimits)
+ * - On phones: if the lowest resolution did not make it any faster (battery saving caps the frame rate at 30), the
+ *   sharp picture comes back and stays until the frame rate changes
  */
+/** At the lowest resolution that long (half seconds) before it is judged: the sky gets simpler in the meantime (SkyLoadWatch) */
+const FLOOR_TICKS = 20;
 const PerformanceGovernor: React.FC<{
   fpsRef: React.RefObject<HTMLSpanElement>;
   rayTracing: boolean;
@@ -562,6 +566,8 @@ const PerformanceGovernor: React.FC<{
   const lastTime = useRef(performance.now());
   const lowStreak = useRef(0);
   const highStreak = useRef(0);
+  /** `before`: FPS at which the resolution began to fall; `held`: FPS that it cannot help; `done`: it does help after all */
+  const trial = useRef({ before: 0, ticks: 0, held: 0, done: false });
   const { resolution, tracing } = useGraphics();
   const { min: minDpr, max: maxDpr } = dprLimits(rayTracing);
 
@@ -570,6 +576,7 @@ const PerformanceGovernor: React.FC<{
     setDpr(governedDpr.value);
     lowStreak.current = 0;
     highStreak.current = 0;
+    trial.current = { before: 0, ticks: 0, held: 0, done: false };
   }, [rayTracing, resolution, tracing, setDpr]);
 
   useFrame(() => {
@@ -582,7 +589,29 @@ const PerformanceGovernor: React.FC<{
         fpsRef.current.textContent = `${fps} FPS`;
       }
 
-      if (fps < 42) {
+      const t = trial.current;
+      if (fps >= 56) {
+        t.held = 0;
+        t.done = false;
+      } else if (fps < t.held * 0.8) {
+        // Slower with the sharp picture: no second try, or the two would take turns
+        t.held = 0;
+        t.done = true;
+      }
+      if (fps >= 42) t.before = t.ticks = 0;
+      else if (PHONE && !rayTracing && !t.held && !t.done) {
+        t.before ||= fps;
+        t.ticks = governedDpr.value <= minDpr + 0.02 ? t.ticks + 1 : 0;
+        if (t.ticks >= FLOOR_TICKS && fps < t.before * 1.15) {
+          Object.assign(t, { before: 0, ticks: 0, held: fps });
+          governedDpr.value = dprLimits(rayTracing).start;
+          setDpr(governedDpr.value);
+        }
+      }
+
+      if (t.held) {
+        lowStreak.current = 0;
+      } else if (fps < 42) {
         lowStreak.current += 1;
         highStreak.current = 0;
         if (lowStreak.current >= 2 && governedDpr.value > minDpr + 0.02) {
@@ -2978,7 +3007,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       style={{ width: '100%', height: '100%', display: 'block' }}
       camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: CAMERA_FAR }}
       gl={{
-        antialias: ACTIVE_ANTIALIAS === 'on',
+        // On a phone only the picture itself is smoothed (ScenePostFx), not the canvas it is copied to as well
+        antialias: ACTIVE_ANTIALIAS === 'on' && !PHONE,
         powerPreference: 'high-performance',
         // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
         toneMapping: THREE.NeutralToneMapping,

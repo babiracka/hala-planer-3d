@@ -26,6 +26,7 @@ import { COLORS, MODELS } from './trafficModels';
 import { loadTrafficPack, trafficMaterial, type TrafficBody } from './trafficPack';
 import { cars, clearTraffic, stepTraffic, takeTrafficCar, trafficClock, type OwnCar, type TrafficCar, type TrafficView } from './trafficSim';
 import { isTrafficOn, subscribeTraffic } from './trafficSettings';
+import { fogEnd, getGraphics, PHONE } from '../utils/graphicsSettings';
 import { isWorldFrozen } from '../photo/photoState';
 
 /**
@@ -205,7 +206,8 @@ const Traffic: React.FC<Props> = ({ objects, drivingCarId, driftFxRef, remoteCar
     v.z = camera.position.z;
     v.fx = _forward.x / l;
     v.fz = _forward.z / l;
-    v.fogFar = ENV.palette.fogFar;
+    // On a phone the few cars it has stay where they can be seen
+    v.fogFar = fogEnd(ENV.palette.fogFar, PHONE && getGraphics().view === 'short');
     v.limit = limit;
     const [fx, o] = [driftFxRef.current, own.current];
     o.id = drivingCarId;
