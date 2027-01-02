@@ -1,13 +1,9 @@
-// Lightweight network-first Service Worker so Android Chrome enables PWA installation
-self.addEventListener('install', (event) => {
+// Here only to take over from the older version, which passed every request through itself and slowed all of them down.
+// The browser's own cache does the work (vercel.json), and the game can be installed without a fetch handler
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
-});
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(fetch(event.request));
 });
