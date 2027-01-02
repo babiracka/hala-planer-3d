@@ -4,7 +4,7 @@
  *
  *   node scripts/city/build-fuel.mjs > fuel.txt        (the question to Overpass: 10 km squares with tiles one can drive on)
  *   curl -o fuel.osm.json https://overpass-api.de/api/interpreter --data-urlencode data@fuel.txt
- *   node scripts/city/build-fuel.mjs fuel.osm.json
+ *   node scripts/city/build-fuel.mjs fuel.osm.json [poznan]
  *
  * Under a roof that is on the map already only pumps and the price sign go up; elsewhere a small station with a roof of
  * its own, on the nearest clear ground. One row each: [id, x, z, rotY, islands, roof, sign], see `Station`.
@@ -18,8 +18,9 @@ import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, roofsNear, root, useRegions } from './street-tiles.mjs';
+import { isPoznan, POZNAN } from './which-city.mjs';
 
-useRegions('sowie/', 'poznan/', 'trasa/', 'trasa-sowie/', 'krzywa/', 'trasa-krzywa/');
+useRegions('sowie/', 'poznan/', 'gokart/', 'poznan-miasto/', 'trasa/', 'trasa-sowie/', 'krzywa/', 'trasa-krzywa/');
 /** The mountain roads are not in the tiles */
 const strips = (() => { const b = fs.readFileSync(path.join(root, 'public/city/sowie/road.bin')); return new RoadIndex(decodeRoad(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))); })();
 const lists = new Map();
@@ -58,7 +59,7 @@ const MAX_MOVE = 45;
 /** Lamps, benches and bins, in 10 m cells */
 const posts = new Map();
 const cell = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`;
-for (const f of ['lamps-city.bin', 'furniture-city.bin']) {
+for (const f of ['lamps-city.bin', 'furniture-city.bin', 'lamps-poznan.bin', 'furniture-poznan.bin']) {
   const b = fs.readFileSync(path.join(root, 'public', f));
   for (const [, l] of decodeLamps(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))) for (let k = 0; k < l.length; k += LAMP_N) {
     const c = cell(l[k], l[k + 1]);
@@ -147,14 +148,16 @@ function onOpenGround(ax, az, roofs) {
   return null;
 }
 
-const out = [], left = [];
+/** `poznan`: only adds those of Poznań, all others stay as they are */
+const ADD = POZNAN;
+const out = ADD ? JSON.parse(fs.readFileSync(path.join(root, 'src/fuel/stations.json'), 'utf8')) : [], left = [];
 let outside = 0, twice = 0, under = 0;
 const round = (v, n) => Math.round(v * 10 ** n) / 10 ** n;
 // Outlines before points: where both are mapped the outline knows the middle better
 const elements = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).elements.sort((a, b) => (a.type === 'node') - (b.type === 'node') || a.id - b.id);
 for (const e of elements) {
   const [x, z] = lonLatToHall((e.center ?? e).lon, (e.center ?? e).lat);
-  if (!open(x, z)) { outside++; continue; }
+  if (!open(x, z) || (ADD && !isPoznan(x))) { outside++; continue; }
   if (/^(private|no)$/.test(e.tags.access ?? '')) { left.push([e.id, 'private']); continue; }
   if (out.some((s) => Math.hypot(s[1] - x, s[2] - z) < 60)) { twice++; continue; }
   const roofs = roofsNear(x, z);

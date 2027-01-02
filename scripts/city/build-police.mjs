@@ -4,7 +4,7 @@
  *
  *   curl -A osm-game-build -o police.json https://overpass-api.de/api/interpreter --data-urlencode \
  *     'data=[out:json][timeout:25][bbox:50.68,16.40,52.45,17.25];nwr["amenity"="police"];out geom;'
- *   node scripts/city/build-police.mjs police.json
+ *   node scripts/city/build-police.mjs police.json [poznan]
  *
  * Each is on the ground floor of the real building, its front in line with a wall of it and its gate open to a street.
  * The game cuts the plot out of the ground floor (src/police/cutPlots.ts). One row each: [id, name, x, z, rotY, y].
@@ -17,8 +17,9 @@ import { lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, root, tileOf, useRegions } from './street-tiles.mjs';
+import { isPoznan, POZNAN } from './which-city.mjs';
 
-useRegions('poznan/', 'trasa/');
+useRegions('poznan/', 'gokart/', 'poznan-miasto/', 'trasa/');
 /** Closer than this one is enough */
 const SAME = 1500;
 /** Half of the plot (PLOT in src/police/stations.ts), the way out of its gate, and the house on it (HOUSE) */
@@ -37,7 +38,7 @@ const open = (x, z) => {
   return !!lists.get(dir)[Math.floor(x / TILE_SIZE)]?.includes(Math.floor(z / TILE_SIZE));
 };
 const posts = [];
-for (const f of ['lamps-city.bin', 'furniture-city.bin']) {
+for (const f of ['lamps-city.bin', 'furniture-city.bin', 'lamps-poznan.bin', 'furniture-poznan.bin']) {
   const b = fs.readFileSync(path.join(root, 'public', f));
   for (const [, l] of decodeLamps(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))) for (let k = 0; k < l.length; k += LAMP_N) posts.push([l[k], l[k + 1]]);
 }
@@ -152,17 +153,19 @@ function place(house, markX, markZ) {
 }
 
 /** Mapped without the name of their town */
-const TOWNS = { 4317504594: 'Siechnice', 10313739996: 'Przeźmierowo' };
+const TOWNS = { 4317504594: 'Siechnice', 10313739996: 'Przeźmierowo', 1483341952: 'Poznań' };
 const wanted = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).elements
   .filter((e) => /^(Komisariat|Komenda|Posterunek)/.test(e.tags.name ?? '') && !/Straż|Wojewódzk|Wodny|Kolejowy|Rewir/.test(e.tags.name))
   .sort((a, b) => (/^Komis/.test(b.tags.name) - /^Komis/.test(a.tags.name)) || a.id - b.id);
-const out = [];
+/** `poznan`: only adds those of Poznań, all others stay as they are */
+const ADD = POZNAN;
+const out = ADD ? JSON.parse(fs.readFileSync(path.join(root, 'src/police/stations.json'), 'utf8')) : [];
 let [outside, twice] = [0, 0];
 const round = (v, n) => Math.round(v * 10 ** n) / 10 ** n;
 for (const e of wanted) {
   const { lon, lat } = e.bounds ? { lon: (e.bounds.minlon + e.bounds.maxlon) / 2, lat: (e.bounds.minlat + e.bounds.maxlat) / 2 } : e;
   const [x, z] = lonLatToHall(lon, lat);
-  if (!open(x, z)) { outside++; continue; }
+  if (!open(x, z) || (ADD && !isPoznan(x))) { outside++; continue; }
   if (out.some((s) => Math.hypot(s[2] - x, s[3] - z) < SAME)) { twice++; continue; }
   const house = buildingOf(e, x, z);
   const spot = house && place(house, x, z);

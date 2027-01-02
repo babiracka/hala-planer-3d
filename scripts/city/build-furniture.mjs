@@ -3,7 +3,7 @@
  * src/city/furniture.ts).
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
- *   node scripts/city/build-furniture.mjs wroclaw.v8        (after build-lamps.mjs and build-signals.mjs; needs Node 22.18+)
+ *   node scripts/city/build-furniture.mjs wroclaw.v8 (or: poznan.v8 poznan)        (after build-lamps.mjs and build-signals.mjs; needs Node 22.18+)
  *   node scripts/city/check-lamps.mjs furniture-city.bin
  *
  * Those mapped in OpenStreetMap stand where they are, moved to the edge of the path they are on. A few are added where
@@ -17,6 +17,7 @@ import { lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, encodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, root, tileOf } from './street-tiles.mjs';
+import { cityFile, isPoznan, POZNAN } from './which-city.mjs';
 
 const KIND = { bench: 0, backless: 1, concrete: 2, bin: 3, stoneBin: 4 }; // as in src/city/furniture.ts
 const { ways, furniture } = v8.deserialize(fs.readFileSync(process.argv[2]));
@@ -30,9 +31,9 @@ class Cells {
   some(x, z, reach, fn) { for (let a = Math.floor((x - reach) / C); a <= Math.floor((x + reach) / C); a++) for (let b = Math.floor((z - reach) / C); b <= Math.floor((z + reach) / C); b++) for (const o of this.map.get(a * 65536 + b) ?? []) if (Math.hypot(o.x - x, o.z - z) < reach && fn(o)) return true; return false; }
 }
 const fixed = new Cells(), placed = new Cells(), all = [];
-for (const l of decodeLamps(pub('lamps-city.bin')).values()) for (let i = 0; i < l.length; i += LAMP_N) fixed.add(l[i], l[i + 1], 0.55);
-for (const [x, z] of JSON.parse(fs.readFileSync(path.join(root, 'public/signals-city.json'), 'utf8')).heads) fixed.add(x, z, 0.6);
-const stops = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
+for (const l of decodeLamps(pub(cityFile('lamps-city.bin'))).values()) for (let i = 0; i < l.length; i += LAMP_N) fixed.add(l[i], l[i + 1], 0.55);
+for (const [x, z] of JSON.parse(fs.readFileSync(path.join(root, 'public', cityFile('signals-city.json')), 'utf8')).heads) fixed.add(x, z, 0.6);
+const stops = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3))).filter(([x]) => isPoznan(x) === POZNAN);
 for (const [x, z, roof] of stops) fixed.add(x, z, roof ? 4.6 : 0.9); // the shelter may stand on either side of the sign
 
 const why = {}, isBench = (k) => k < KIND.bin;
@@ -88,7 +89,7 @@ function facing(lon, lat, d) {
   return Math.atan2(p - x, q - z);
 }
 const pick = (x, z) => Math.abs(Math.round(x * 7) * 31 + Math.round(z * 7) * 17) % 10; // the same every time
-const RYNEK = lonLatToHall(17.0322, 51.1097), inOld = (x, z) => Math.hypot(x - RYNEK[0], z - RYNEK[1]) < 480;
+const RYNEK = POZNAN ? lonLatToHall(16.934, 52.4082) : lonLatToHall(17.0322, 51.1097), inOld = (x, z) => Math.hypot(x - RYNEK[0], z - RYNEK[1]) < 480;
 const HARD = /concrete|stone|granite/;
 const benchKind = (x, z, t = {}) => (HARD.test(t.material ?? '') ? KIND.concrete : t.backrest === 'no' ? KIND.backless : t.backrest || pick(x, z) < 7 ? KIND.bench : KIND.backless);
 const binKind = (x, z, t = {}) => (HARD.test(t.material ?? '') || (!t.material && inOld(x, z)) ? KIND.stoneBin : KIND.bin);
@@ -142,5 +143,5 @@ for (const b of all.filter((o) => isBench(o.kind))) {
 const tiles = new Map(), kinds = [0, 0, 0, 0, 0];
 for (const l of all) { const k = `${Math.floor(l.x / T)}_${Math.floor(l.z / T)}`; (tiles.get(k) ?? tiles.set(k, []).get(k)).push(l.x, l.z, l.y, l.yaw, l.kind); kinds[l.kind]++; }
 const data = encodeLamps(tiles);
-fs.writeFileSync(path.join(root, 'public/furniture-city.bin'), data);
+fs.writeFileSync(path.join(root, 'public', cityFile('furniture-city.bin')), data);
 console.log({ mapped: mapped.length, count, kinds, all: all.length, nearRynek: all.filter((o) => inOld(o.x, o.z)).length, tiles: tiles.size, kB: Math.round(data.length / 1000), refused: why });

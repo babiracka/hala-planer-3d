@@ -15,11 +15,11 @@ function terrainAt(h, x, z) { // as in tileMesh.ts
 }
 
 /** Everything the routes need from the tiles: segments of tracks and main streets, terrain, which tiles there are */
-export function readTiles(dir) {
+export function readTiles(...dirs) {
   const heights = new Map(), segs = { tram: [], rail: [], road: [] };
-  for (const f of fs.readdirSync(dir)) {
+  for (const dir of dirs) for (const f of fs.readdirSync(dir)) {
     const m = f.match(/^(-?\d+)_(-?\d+)\.bin$/);
-    if (!m) continue;
+    if (!m || heights.has(`${m[1]}_${m[2]}`) || (dirs.length > 1 && !(m[1] < -272))) continue; // of the road from Wrocław only the end
     const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, f));
     const tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
     heights.set(`${i}_${j}`, tile.heights);

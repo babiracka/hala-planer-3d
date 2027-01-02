@@ -1,7 +1,7 @@
 /**
  * The traffic of the A4 -> public/traffic-a4.bin, one closed loop in the format of traffic-city.bin (src/traffic/routes.ts).
  *
- *   node scripts/city/build-traffic-a4.mjs        (after build-tiles.mjs; needs Node 22.18+, reads only public/city)
+ *   node scripts/city/build-traffic-a4.mjs        (after lay-lanes.mjs; needs Node 22.18+, reads only public/city)
  *
  * From Bielany to the exit Krzywa and back: the shortest way on the finished tiles through a point on each carriageway
  * near both ends, so the cars turn round on the real slip roads. A file of its own, because the place of a route in the
@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOnSite } from '../../src/city/bounds.ts';
-import { MARGIN, SHOULDER } from '../../src/city/markings.ts';
 import { HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { laneAt } from './lane-place.mjs';
 import { readRoute } from './regions.mjs';
 import { key, streetSegments } from './street-segments.mjs';
 
@@ -72,8 +72,9 @@ for (const e of out.flat()) {
     const [dx, dz] = [pos[n][0] - p[0], pos[n][1] - p[1]], s = dx * ux + dz * uz;
     if (s < 0.3 || s > e.len - 0.3 || Math.abs(dx * uz - dz * ux) > 0.7) continue;
     const y = e.s.y && e.s.y[0] + ((e.s.y[1] - e.s.y[0]) * (e.back ? e.len - s : s)) / e.len;
-    out[e.a].push({ ...e, b: n, len: s, s: { ...e.s, y: y && (e.back ? [y, e.s.y[1]] : [e.s.y[0], y]) } });
-    out[n].push({ ...e, a: n, len: e.len - s, s: { ...e.s, y: y && (e.back ? [e.s.y[0], y] : [y, e.s.y[1]]) } });
+    const whole = e.whole ?? e.len;
+    out[e.a].push({ ...e, b: n, len: s, whole, s: { ...e.s, y: y && (e.back ? [y, e.s.y[1]] : [e.s.y[0], y]) } });
+    out[n].push({ ...e, a: n, len: e.len - s, whole, skip: (e.skip ?? 0) + s, s: { ...e.s, y: y && (e.back ? [e.s.y[0], y] : [y, e.s.y[1]]) } });
   }
 }
 const reached = new Set(out.flat().map((e) => e.b));
@@ -114,22 +115,14 @@ const dirOf = (e) => [(pos[e.b][0] - pos[e.a][0]) / e.len, (pos[e.b][1] - pos[e.
 loop.forEach((e, i) => { const f = loop[(i + 1) % loop.length]; if (e.a === f.b) throw new Error(`turns round on the spot at ${pos[e.b]}`); });
 
 // --- the lane -----------------------------------------------------------------------
-/** Metres right of the axis, and how much further left the second lane lies. Merging lanes on the right stay free */
-const laneOf = ({ one, w, kind }) => {
-  if (one && kind === LINE.motorway && w > 6) { // between the edge lines: src/city/markings.ts
-    const right = w / 2 - SHOULDER, all = right - MARGIN + w / 2, n = Math.max(1, Math.round(all / 3.7)), wide = all / n, k = n > 2 ? 1 : 0;
-    return [right - wide * (k + 0.5), n > 1 ? wide : 0];
-  }
-  return !one ? [w / 4, 0] : w >= 6.2 ? [w / 4, Math.min(3.6, w / 2)] : [0, 0];
-};
 const main = (e) => e.s.kind === LINE.motorway && e.s.w > 8;
 /** Every STEP metres: x, z, height, right of the axis, left lane, speed, on the motorway itself */
 let pts = [];
 for (const e of loop) {
-  const [ux, uz] = dirOf(e), [off, left] = laneOf(e.s), y = e.s.y && (e.back ? [e.s.y[1], e.s.y[0]] : e.s.y), n = Math.max(1, Math.round(e.len / STEP));
+  const [ux, uz] = dirOf(e), y = e.s.y && (e.back ? [e.s.y[1], e.s.y[0]] : e.s.y), n = Math.max(1, Math.round(e.len / STEP));
   const v = main(e) ? SPEED[LINE.motorway] : Math.min(SLIP, SPEED[e.s.kind]);
   for (let k = 0; k < n; k++) {
-    const s = ((k + 0.5) / n) * e.len, [x, z] = [pos[e.a][0] + ux * s, pos[e.a][1] + uz * s];
+    const s = ((k + 0.5) / n) * e.len, [x, z] = [pos[e.a][0] + ux * s, pos[e.a][1] + uz * s], place = s + (e.skip ?? 0), [off, left] = laneAt(e.s, e.back ? (e.whole ?? e.len) - place : place, e.back, true);
     pts.push({ x, z, y: y ? y[0] + (y[1] - y[0]) * (s / e.len) : null, off, left, v, main: main(e), ux, uz });
   }
 }

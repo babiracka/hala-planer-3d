@@ -4,16 +4,17 @@
  *   - no car of the timetable passes a red light, none stands inside another one of its route,
  *   - no post stands on a street, a track or in a building.
  *
- *   node scripts/city/check-signals.mjs        (Node 22.18+)
+ *   node scripts/city/check-signals.mjs [poznan]        (Node 22.18+)
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { AMBER, CYCLE, decodeSignals, GREEN, indexLines, lightAt, planAt, planRoute, planSlots, walkAt } from '../../src/traffic/signalPlan.ts';
 import { blockedAt, root } from './street-tiles.mjs';
+import { cityFile } from './which-city.mjs';
 
 const read = (f) => { const b = fs.readFileSync(path.join(root, 'public', f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
-const data = decodeSignals(JSON.parse(fs.readFileSync(path.join(root, 'public/signals-city.json'), 'utf8')));
+const data = decodeSignals(JSON.parse(fs.readFileSync(path.join(root, 'public', cityFile('signals-city.json')), 'utf8')));
 const bend = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
 const bad = { crossing: 0, walk: 0, redRun: 0, order: 0, overlap: 0, post: 0 }, info = {};
 const where = [];
@@ -38,7 +39,7 @@ buildSync({ entryPoints: [path.join(root, 'src/traffic/routes.ts')], bundle: tru
 const { CHUNK, decodeCity, makeRoute, pointAt } = await import(out);
 const index = indexLines(data.lines);
 let [stops, waits, km, slowest, withPlan, ms, n] = [0, 0, 0, 1, 0, 0, 0];
-decodeCity(read('traffic-city.bin')).forEach((pts, i) => {
+decodeCity(read(cityFile('traffic-city.bin'))).forEach((pts, i) => {
   const r = makeRoute(pts, 10, false), t0 = performance.now(), plan = planRoute(r, index, data.junctions, i + 1, CHUNK);
   ms = Math.max(ms, performance.now() - t0); n++;
   if (!plan) return;

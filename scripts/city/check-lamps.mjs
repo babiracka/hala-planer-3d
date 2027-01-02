@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
-import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_CROSSING, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_CROSSING, LINE, shapeLines, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 
 const root = path.join(import.meta.dirname, '../..');
 const buf = (f) => { const b = fs.readFileSync(path.join(root, 'public', f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
@@ -38,7 +38,7 @@ const lanes = new Map(), ck = (x, z) => Math.floor(x / 50) * 65536 + Math.floor(
 }
 const signs = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
 for (const [key, l] of decodeLamps(buf(process.argv[2] ?? 'lamps-city.bin'))) {
-  const [i, j] = key.split('_').map(Number), tile = decodeTile(buf(tileFile(key))), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
+  const [i, j] = key.split('_').map(Number), tile = shapeLines(decodeTile(buf(tileFile(key)))), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   for (let k = 0; k < l.length; k += LAMP_N) {
     n++;
     const [wx, wz, y] = [l[k], l[k + 1], l[k + 2]], [x, z] = [wx - ox, wz - oz];
@@ -47,13 +47,13 @@ for (const [key, l] of decodeLamps(buf(process.argv[2] ?? 'lamps-city.bin'))) {
     const ground = (at(a, b) * (1 - u + a) + at(a + 1, b) * (u - a)) * (1 - v + b) + (at(a, b + 1) * (1 - u + a) + at(a + 1, b + 1) * (u - a)) * (v - b);
     if (Math.abs(y - ground) < 1.4) for (const s of tile.lines) for (let q = 0; q + 3 < s.pts.length; q += 2) {
       const [d] = dist(x, z, s.pts[q], s.pts[q + 1], s.pts[q + 2], s.pts[q + 3]);
-      if (s.kind >= LINE.service && d < s.width / 2) note('street', wx, wz);
+      if (s.kind >= LINE.service && d < (s.widths ? Math.min(s.widths[q / 2], s.widths[q / 2 + 1]) : s.width) / 2) note('street', wx, wz);
       if ((s.kind === LINE.tram || s.kind === LINE.rail) && d < 1.6) note('track', wx, wz);
       if (s.flags & L_CROSSING && d < 2) note('zebra', wx, wz);
     }
     for (const s of tile.decks) for (let q = 0; q + 3 < s.pts.length; q += 2) {
       const [d, f] = dist(x, z, s.pts[q], s.pts[q + 1], s.pts[q + 2], s.pts[q + 3]);
-      if (Math.abs(s.y[q / 2] + (s.y[q / 2 + 1] - s.y[q / 2]) * f - y) < 1.4 && s.kind >= LINE.service && d < s.width / 2) note('street', wx, wz);
+      if (Math.abs(s.y[q / 2] + (s.y[q / 2 + 1] - s.y[q / 2]) * f - y) < 1.4 && s.kind >= LINE.service && d < (s.widths ? Math.min(s.widths[q / 2], s.widths[q / 2 + 1]) : s.width) / 2) note('street', wx, wz);
     }
     if (signs.some(([a, b, roof]) => Math.hypot(a - wx, b - wz) < (roof ? 4.5 : 0.9))) note('stop', wx, wz);
     for (const b of tile.buildings) if (inRing(x, z, b.rings[0]) && !b.rings.slice(1).some((r) => inRing(x, z, r))) note('building', wx, wz);

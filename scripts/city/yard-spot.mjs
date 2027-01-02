@@ -9,7 +9,7 @@ import { decodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { AREA, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { blockedAt, groundAt, inRing, linesAt, root, tileOf, useRegions } from './street-tiles.mjs';
 
-useRegions('poznan/', 'trasa/');
+useRegions('poznan/', 'gokart/', 'poznan-miasto/', 'trasa/');
 const MAX_MOVE = 90;
 
 const lists = new Map();
@@ -22,7 +22,7 @@ export const open = (x, z) => {
 };
 
 const posts = [];
-for (const f of ['lamps-city.bin', 'furniture-city.bin']) {
+for (const f of ['lamps-city.bin', 'furniture-city.bin', 'lamps-poznan.bin', 'furniture-poznan.bin']) {
   const b = fs.readFileSync(path.join(root, 'public', f));
   for (const [, l] of decodeLamps(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))) for (let k = 0; k < l.length; k += LAMP_N) posts.push([l[k], l[k + 1]]);
 }

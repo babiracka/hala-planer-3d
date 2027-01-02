@@ -62,8 +62,8 @@ function segments(lines: TileLine[], reach: number, wanted: (l: TileLine) => boo
   for (const line of lines) {
     if (!wanted(line)) continue;
     const p = line.pts;
-    const half = line.kind === LINE.rail || line.kind === LINE.tram ? TRAM_HALF : line.width / 2;
     for (let i = 0; i + 3 < p.length; i += 2) {
+      const half = line.kind === LINE.rail || line.kind === LINE.tram ? TRAM_HALF : line.widths ? (line.widths[i / 2] + line.widths[i / 2 + 1]) / 4 : line.width / 2;
       const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.05) continue;
@@ -87,13 +87,13 @@ const CUT = -1;
 interface Station { s: number; x: number; z: number; nx: number; nz: number; w: number; bend: boolean }
 
 /** `blocked`: nothing may be raised at a point (bridges, the hall's own map); `areaAt`: index of the topmost ground area there, -1 = none */
-export function raisePavements(tile: CityTile, edges: (p: Ring, width: number, offset: number) => number[], blocked: (x: number, z: number) => boolean, areaAt: (x: number, z: number) => number): Float32Array {
+export function raisePavements(tile: CityTile, edges: (p: Ring, width: number | number[], offset: number) => number[], blocked: (x: number, z: number) => boolean, areaAt: (x: number, z: number) => number): Float32Array {
   const out: number[] = [];
   const kerbed = tile.lines.filter((l) => l.flags & L_KERB && l.kind >= LINE.living);
   if (!kerbed.length) return new Float32Array(0);
   const streets = segments(tile.lines, DEEPEST + KERB_BACK + 1, (l) => l.kind >= LINE.track || l.kind === LINE.rail || l.kind === LINE.tram);
   const paths = segments(tile.lines, DEEPEST + 1, (l) => l.kind >= LINE.path && l.kind <= LINE.cycleway);
-  const ends = new Map<string, Array<[TileLine, number, number]>>();
+  const ends = new Map<string, Array<[TileLine, number, number, number]>>();
   const endKey = (x: number, z: number) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
   for (const l of kerbed) {
     const [p, n] = [l.pts, l.pts.length];
@@ -101,7 +101,7 @@ export function raisePavements(tile: CityTile, edges: (p: Ring, width: number, o
       const len = Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1]) || 1;
       const k = endKey(p[a], p[a + 1]);
       if (!ends.has(k)) ends.set(k, []);
-      ends.get(k)!.push([l, (p[b] - p[a]) / len, (p[b + 1] - p[a + 1]) / len]);
+      ends.get(k)!.push([l, l.widths?.[a / 2] ?? l.width, (p[b] - p[a]) / len, (p[b + 1] - p[a + 1]) / len]);
     }
   }
 
@@ -158,7 +158,7 @@ export function raisePavements(tile: CityTile, edges: (p: Ring, width: number, o
   };
 
   for (const l of kerbed) {
-    const e = edges(l.pts, l.width, 0);
+    const e = edges(l.pts, l.widths ?? l.width, 0);
     const points = e.length / 6;
     for (const side of [0, 2]) {
       // The edge of the road, walked with the pavement on the right
@@ -170,7 +170,7 @@ export function raisePavements(tile: CityTile, edges: (p: Ring, width: number, o
         const i = side ? q : points - 1 - q;
         px.push(e[i * 6 + side]);
         pz.push(e[i * 6 + side + 1]);
-        const r = l.width / 2;
+        const r = (l.widths?.[i] ?? l.width) / 2;
         mx.push((e[i * 6 + side] - l.pts[i * 2]) / r);
         mz.push((e[i * 6 + side + 1] - l.pts[i * 2 + 1]) / r);
       }
@@ -223,7 +223,7 @@ export function raisePavements(tile: CityTile, edges: (p: Ring, width: number, o
         const k = i ? i - 2 : 2;
         const len = Math.hypot(l.pts[k] - l.pts[i], l.pts[k + 1] - l.pts[i + 1]) || 1;
         const [dx, dz] = [(l.pts[k] - l.pts[i]) / len, (l.pts[k + 1] - l.pts[i + 1]) / len];
-        return (ends.get(endKey(l.pts[i], l.pts[i + 1])) ?? []).some(([o, ox, oz]) => o !== l && ox * dx + oz * dz < -0.8 && Math.abs(o.width - l.width) < 1.2);
+        return (ends.get(endKey(l.pts[i], l.pts[i + 1])) ?? []).some(([o, w, ox, oz]) => o !== l && ox * dx + oz * dz < -0.8 && Math.abs(w - (l.widths?.[i / 2] ?? l.width)) < 1.2);
       };
       for (let i = 0; i < stations.length; i++) {
         if (stations[i].w <= 0) continue;
