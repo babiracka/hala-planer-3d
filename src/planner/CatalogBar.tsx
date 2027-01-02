@@ -28,8 +28,16 @@ const Thumb: React.FC<{ kind: ObjectKind }> = ({ kind }) => {
     : <img src={`/catalog/${kind}.webp`} alt="" loading="lazy" draggable={false} onError={() => setMissing(true)} />;
 };
 
+interface Props {
+  objects: SceneObject[];
+  liftCars: LiftOccupancy;
+  onSelect: (id: string) => void;
+  /** Normal mode: equipment goes straight to the Backpack instead of onto the pointer */
+  onBuy?: (kind: ObjectKind) => void;
+}
+
 /** The catalogue along the bottom of the planner: a group, a tile, then a click in the hall */
-export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupancy; onSelect: (id: string) => void }> = ({ objects, liftCars, onSelect }) => {
+export const CatalogBar: React.FC<Props> = ({ objects, liftCars, onSelect, onBuy }) => {
   const [open, setOpen] = useState<number | null>(null);
   const [snapping, setSnapping] = useState(false);
   const [query, setQuery] = useState('');
@@ -111,7 +119,8 @@ export const CatalogBar: React.FC<{ objects: SceneObject[]; liftCars: LiftOccupa
                 title={name}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  carryNew(kind);
+                  if (onBuy && CATALOG[kind].category !== 'car') onBuy(kind);
+                  else carryNew(kind);
                 }}
               >
                 <Thumb kind={kind} />

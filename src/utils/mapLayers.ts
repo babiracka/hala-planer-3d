@@ -171,7 +171,7 @@ export function registerMapLayer(layer: { id: string; features: MapFeatures }): 
 /**
  * Data loaded square by square, only where somebody looks. Tile (ix, iz) covers
  * x: ix*tileSize .. (ix+1)*tileSize and the same for z; null = nothing there.
- * Above `maxMpp` metres per pixel the layer is left out (register the main roads as a plain layer).
+ * Above `maxMpp` metres per pixel the layer is left out (register the main roads as a plain layer, see also setMapPictures).
  */
 export function registerMapTileLayer(layer: Omit<TileLayer, 'chunks'>): () => void {
   const own: TileLayer = { ...layer, chunks: new Map() };
@@ -252,6 +252,69 @@ function eachSet(rect: MapRect, mpp: number, fn: (set: FeatureSet) => void): voi
       }
     }
   }
+}
+
+/**
+ * Ready pictures of the ground for the zoomed-out map, where the tile layers are left out:
+ * squares of `px` pixels at two scales, (ie, is) counted from the origin to the East and South.
+ */
+export const MAP_PICTURE = { px: 512, mpp: [8, 32] } as const;
+/** Each takes 1 MB in memory */
+const MAX_PICTURES = 90;
+
+export interface MapPicture extends MapRect {
+  image: ImageBitmap;
+}
+let loadPicture: ((mpp: number, ie: number, is: number) => Promise<ImageBitmap | null>) | null = null;
+const pictures = new Map<string, { picture: MapPicture | null; used: number }>();
+
+export function setMapPictures(load: NonNullable<typeof loadPicture>): void {
+  loadPicture = load;
+  emit(EVERYWHERE);
+}
+
+/** The pictures touching `rect` that are ready; the others are fetched and reported to the subscribers */
+export function queryMapPictures(rect: MapRect, mpp: number): MapPicture[] {
+  const load = loadPicture;
+  if (!load) return [];
+  const scale = mpp < MAP_PICTURE.mpp[1] ? MAP_PICTURE.mpp[0] : MAP_PICTURE.mpp[1];
+  const s = MAP_PICTURE.px * scale;
+  const now = performance.now();
+  const found: MapPicture[] = [];
+  for (let ie = Math.floor(-rect.z1 / s); ie * s < -rect.z0; ie++) {
+    for (let is = Math.floor(rect.x0 / s); is * s < rect.x1; is++) {
+      const key = `${scale}_${ie}_${is}`;
+      const known = pictures.get(key);
+      if (known) {
+        known.used = now;
+        if (known.picture) found.push(known.picture);
+        continue;
+      }
+      const own: { picture: MapPicture | null; used: number } = { picture: null, used: now };
+      pictures.set(key, own);
+      const area = { x0: is * s, x1: (is + 1) * s, z0: -(ie + 1) * s, z1: -ie * s };
+      load(scale, ie, is).then(
+        (image) => {
+          if (!image) return;
+          own.picture = { ...area, image };
+          emit(area);
+        },
+        () => setTimeout(() => {
+          pictures.delete(key);
+          emit(area);
+        }, RETRY_MS)
+      );
+    }
+  }
+  const held = [...pictures].filter(([, p]) => p.picture);
+  if (held.length > MAX_PICTURES) {
+    const old = held.filter(([, p]) => now - p.used > 10_000).sort((a, b) => a[1].used - b[1].used);
+    for (const [key, p] of old.slice(0, held.length - MAX_PICTURES)) {
+      p.picture?.image.close();
+      pictures.delete(key);
+    }
+  }
+  return found;
 }
 
 /** Only the buildings touching `rect`: the minimap asks for them many times a second */

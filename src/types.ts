@@ -2,6 +2,8 @@ import type { RoofState } from './roof/roof';
 import type { PartState } from './assembly/partList';
 import type { Fitting } from './installations/fitting';
 import type { InstallationRun } from './installations/run';
+import type { CustomFlagDesign } from './haliniarstwo/flagData';
+import type { BannerId } from './utils/bannerTextures';
 import type { RentItem } from './rent/rules';
 import type { Circuit, DevicePower } from './planner/power';
 import { palletRackSize, type PalletRack } from './planner/palletRack';
@@ -141,6 +143,16 @@ export interface SceneObject {
   roof?: RoofState;
   /** Cars only: parts taken off or not bolted down (absent = whole): assembly/partList.ts */
   parts?: PartState[];
+  /** Haliniarstwo: player ID who bought/owns this object (returns to backpack on eviction/move) */
+  ownerId?: string;
+  /** Haliniarstwo (cars): who is allowed to enter the car ('owner' | 'crew' | 'all') */
+  keyAccess?: 'owner' | 'crew' | 'all';
+  /** Haliniarstwo: property ID (hall/blaszak/parking) where this object belongs */
+  propertyId?: string;
+  /** Haliniarstwo (flags): custom garage banner design created in the Garage tab */
+  customFlag?: CustomFlagDesign;
+  /** Haliniarstwo (flags): motorsport banner texture ID (ebisu, option, hks, bmw_m, mazdaspeed, etc.) */
+  bannerId?: BannerId;
 }
 
 /** A car found in a barn */

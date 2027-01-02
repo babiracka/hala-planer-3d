@@ -659,7 +659,7 @@ function suspensionSetup(t: CarTuning, rideMm: number, fwd: boolean, holdsDrift:
     // Stiff springs do not let the driven axle squat
     traction: contact * (1 - 0.06 * (fwd ? springFront : springRear)),
     // What the eye sees: the same springs and height that move the load
-    lean: clamp(((1 - low / 200) / (1 + 0.8 * spring)) * (1 - 0.06 * bars), 0.35, 1.7),
+    lean: clamp(((1 - low / 200) / (1 + (spring > 0 ? 1.3 : 0.8) * spring)) * (1 - (bars > 0 ? 0.08 : 0.06) * bars), 0.2, 1.7),
     freq: clamp(1 + low / 300, 0.85, 1.3) * Math.sqrt(1 + spring),
   };
 }

@@ -14,6 +14,9 @@ import type { LandmarkId } from './model';
 import { AREA } from '../tileFormat';
 import { REDZIN, redzinAt } from './redzinPlan';
 import { HALINA, HALINA_CENTRE, halinaRing } from '../../utils/halina';
+import { ALL_PROPERTIES, propertyLocalToWorld, type GarageProperty } from '../../haliniarstwo/properties';
+import { isHaliniarstwoOn } from '../../haliniarstwo/enabled';
+import { EXTRA_PAINT_BAYS } from '../../utils/paintContainer';
 import { ARENA, arenaGrounds, arenaStairs, arenaWells, between, bridgeAnchors, BRIDGE, CATHEDRAL_PORCH, grown, inTruss, joined, mastLegs, MILENIJNY, milenijnyRect, NEEDLE, needleLegs, OLYMPIC, olympicColumns, olympicFence, olympicGrounds, SEDESOWCE, shedColumns, shift, square, strip, TRZON, UNI_GATES, ZWIERZYNIECKI, zwierzynieckiRect } from './plans';
 
 /** Where the landmarks are and what they replace; the models themselves load when one gets near */
@@ -377,7 +380,52 @@ const BIELANY_SITE: Site = {
   level: { x: -1486, z: 7778, rx: 38, rz: 50, fade: 20, y: 6.5 },
 };
 
-const SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE, AIRFIELD_SITE];
+/** Cut out the original sealed OSM dummy blocks where our enterable Wrocław garages & halls stand */
+function propertyRectRing(p: GarageProperty, padX: number, padZ: number): Ring {
+  const hx = p.length / 2 + padX;
+  const hz = p.width / 2 + padZ;
+  const c0 = propertyLocalToWorld(p, -hx, -hz);
+  const c1 = propertyLocalToWorld(p, hx, -hz);
+  const c2 = propertyLocalToWorld(p, hx, hz);
+  const c3 = propertyLocalToWorld(p, -hx, hz);
+  return [c0.x, c0.z, c1.x, c1.z, c2.x, c2.z, c3.x, c3.z];
+}
+
+/** Height of the ground in the middle of each hall, from the city tiles: theirs falls by up to half a metre under the floor. Redo after moving one */
+const HALL_GROUND: Record<string, number> = {
+  'hala-zerniki-1': -11.27, 'hala-zerniki-2': -10.33, 'hala-zerniki-3': -10.28,
+  'hala-kowale-1': -11.76, 'hala-kowale-2': -12.46, 'hala-kowale-3': -12.63,
+  'hala-siechnice-1': -7.5, 'hala-siechnice-2': -7.8, 'hala-siechnice-3': -7.24,
+  'hala-fabryczna-1': -10, 'hala-fabryczna-2': -8.44, 'hala-fabryczna-3': -10.35,
+  // The first two share a square of the height grid
+  'hala-krzyki-1': -8.8, 'hala-krzyki-2': -8.8, 'hala-krzyki-3': -9.25,
+  'hala-bielany-1': 6.03, 'hala-bielany-2': 6.9, 'hala-bielany-3': 6.56,
+};
+
+const RENTABLE_BUILDING_SITES: Site[] = ALL_PROPERTIES
+  .filter((p) => !p.isMainHall && p.kind !== 'parking' && p.district !== 'Smardzów')
+  .map((p): Site => {
+    const footprint = propertyRectRing(p, 1.4, 1.4);
+    return { within: footprint, cut: true, clear: propertyRectRing(p, 5.0, 2.5), taken: [footprint],
+      // No lawn: its grass would grow through the floor
+      grounds: [{ kind: AREA.plaza, ring: footprint }],
+      flat: p.id in HALL_GROUND ? { ring: propertyRectRing(p, 0, 0), y: HALL_GROUND[p.id] } : undefined,
+    };
+  });
+
+/** No trees, parked cars or lamps of the map where a hall's paint container stands */
+const PAINT_BAY_SITES: Site[] = EXTRA_PAINT_BAYS.map((b): Site => {
+  const ring = box(b.backX - 1, b.centerZ - b.innerWidth / 2 - 1, b.mouthX + 5, b.centerZ + b.innerWidth / 2 + 1);
+  return { within: ring, cut: true, clear: ring, taken: [ring] };
+});
+RENTABLE_BUILDING_SITES.push(...PAINT_BAY_SITES);
+
+const BASE_SITES = [...LANDMARKS.map((l) => l.site), HALINA_SITE, BIELANY_SITE, AIRFIELD_SITE];
+/** Right on the main thread; the tile worker does not know the mode and is told by `setRentableSites` */
+let SITES = isHaliniarstwoOn() ? [...BASE_SITES, ...RENTABLE_BUILDING_SITES] : BASE_SITES;
+export function setRentableSites(on: boolean): void {
+  if (on !== SITES.length > BASE_SITES.length) SITES = on ? [...BASE_SITES, ...RENTABLE_BUILDING_SITES] : BASE_SITES;
+}
 
 /** The tile as the game wants it: the plain blocks make room for the models */
 export const withLandmarks = (tile: CityTile, ix: number, iz: number): CityTile => withKarmelkowaYard(applySites(tile, ix, iz, SITES), ix, iz);

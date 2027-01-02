@@ -18,9 +18,14 @@ let home = true;
 export const isHomeHall = (): boolean => home;
 export function setHomeHall(on: boolean): void { home = on; }
 
-/** Ids that the shop and the used-car lot give; the default hall has names instead, the same for everybody */
-const isBoughtId = (id: string): boolean => /-\d{13}(-\d+)?$/.test(id) || id.startsWith('komis-');
-const isLasting = (o: SceneObject): boolean => !isTestCar(o.id) && !isExamCar(o.id) && (!isStolen(o.id) || isOnSite(o.x, o.z));
+/** The player has not picked the first car yet: the ones on offer are not theirs, and a reload shows the choice again */
+let starterDue = false;
+export function setStarterDue(on: boolean): void { starterDue = on; }
+export const STARTER_PREFIX = 'starter-';
+
+/** Ids that the shop, the used-car lot and the choice of the first car give; the default hall has names instead, the same for everybody */
+export const isBoughtId = (id: string): boolean => /-\d{13}(-\d+)?$/.test(id) || id.startsWith('komis-') || id.startsWith(STARTER_PREFIX);
+const isLasting = (o: SceneObject): boolean => !(starterDue && o.id.startsWith(STARTER_PREFIX)) && !isTestCar(o.id) && !isExamCar(o.id) && (!isStolen(o.id) || isOnSite(o.x, o.z));
 
 let written = '';
 function write(objects: readonly SceneObject[]): void {
@@ -58,4 +63,12 @@ export function dropFromGarage(id: string): void {
   if (!isNormalMode() || home) return;
   const saved = read();
   if (saved?.some((o) => o.id === id)) write(saved.filter((o) => o.id !== id));
+}
+/** In somebody else's room: takes things out of our own hall, which is not on the screen */
+export function takeFromGarage(wanted: (o: SceneObject) => boolean): SceneObject[] {
+  if (!isNormalMode() || home) return [];
+  const saved = read() ?? [];
+  const taken = saved.filter(wanted);
+  if (taken.length > 0) write(saved.filter((o) => !wanted(o)));
+  return taken;
 }

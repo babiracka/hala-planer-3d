@@ -31,7 +31,7 @@ import {
   TransformMode,
 } from './types';
 import { areTrackKartsDue, createHalinaInitialObjects, createInitialLayout, createKartObjects, withTrackKarts } from './data/initialLayout';
-import { YARD } from './utils/geometry';
+import { getGroundY, YARD } from './utils/geometry';
 import { LIFT_LOWERED_MAX, liftOfCar, useLiftOccupancy, type CarPose } from './utils/liftOccupancy';
 import {
   attachLiftMotion,
@@ -54,7 +54,7 @@ import {
   bringTrailerHome, isOnRemoteAutopilot, isTrailerStill, loadPose, parkCar, receiveRig, resolveTrailer, rig, supersedeTrailer,
   withTrailer, type Pose2D, type TrailerPatch,
 } from './utils/trailer';
-import { bogdanRuntime } from './utils/bogdanShuttle';
+import { BOGDAN_HOME, bogdanRuntime } from './utils/bogdanShuttle';
 import { TrailerHUD } from './components/ui/TrailerHUD';
 import { isUiModalOpen } from './utils/uiModal';
 import { TurnDirection } from './utils/turningPath';
@@ -87,7 +87,7 @@ import {
 import { DrivingCameraView } from './utils/driftPhysics';
 import { passengerSeatCount, type Ride } from './utils/carSeats';
 import { HIT_MIN_SPEED } from './utils/carHitDetection';
-import { Scene } from './components/Scene';
+import { forgetWalkPose, Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
 import { Sidebar } from './components/ui/Sidebar';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
@@ -104,7 +104,40 @@ import { GhostHud } from './ghost/GhostHud';
 import { CharacterEditor } from './character/CharacterEditor';
 import { subscribeMyLook } from './character/myLook';
 import { Phone } from './phone/Phone';
-import { usePhoneOpen } from './phone/phoneStore';
+import { resumePhoneFrom, usePhoneOpen } from './phone/phoneStore';
+import { getTeleport, requestTeleport } from './travel/teleport';
+import { clearParkedFor } from './city/parkedCars';
+import { HaliniarstwoHud } from './haliniarstwo/HaliniarstwoHud';
+import { isHaliniarstwoOn } from './haliniarstwo/enabled';
+import { bogdanSpot, cityHome, homeCarSpot, isNearHome, parkCarsAtHome } from './haliniarstwo/parkCars';
+import { canPlaceInProperty } from './haliniarstwo/prices';
+import { bannerDisplayName, MOTORSPORT_FLAGS } from './haliniarstwo/banners';
+import { nearestProperty, propertyById, propertyLocalToWorld, walkFront, worldToPropertyLocal, type GarageProperty } from './haliniarstwo/properties';
+import type { BannerId } from './utils/bannerTextures';
+import type { CustomFlagDesign } from './haliniarstwo/flagCreator';
+import { setGpsGoal } from './gps/navigation';
+import {
+  addItemToBackpack,
+  canEnterCarByKeys,
+  checkWeeklyRent,
+  clearJustRentedProperty,
+  getGarageDisplayName,
+  getHaliniarstwo,
+  getHomeProperty,
+  isOwnedPackableObject,
+  packObject,
+  joinCrewAd,
+  leaveProperty,
+  markStarterChosen,
+  registerOwnedCar,
+  removeItemFromBackpack,
+  rentProperty,
+  saveGarageFlag,
+  setPreviewProperty,
+  stealFlagToBackpack,
+  useHaliniarstwo,
+  type BackpackItem,
+} from './haliniarstwo/store';
 import { TramHud } from './tramrace/TramHud';
 import { onArrest, reportTheft } from './police/police';
 import { AssemblyHud } from './assembly/AssemblyHud';
@@ -170,16 +203,16 @@ import { PoznanHUD } from './components/ui/PoznanHUD';
 import { getPoznanTimer, subscribePoznanTimer } from './utils/poznanTimer';
 import { knownHalls, loadHallCopy, saveHallCopy } from './utils/halls';
 import { moveToMeasuredHall } from './utils/hallResize';
-import { parkAwayCarsAtHome, tidyAfterBreak } from './utils/parkHome';
+import { tidyAfterBreak } from './utils/parkHome';
 import { noteCarLevel, parkedLevel } from './city/carLevel';
 import { CityHud } from './city/CityHud';
 import { ActStack } from './components/ui/ActSlot';
 import { RoadHud } from './breakdown/RoadHud';
 import { VitalsHud } from './vitals/VitalsHud';
-import { loadPlace, withSavedCars } from './travel/resume';
+import { hasPlaceSource, loadPlace, setLook, withSavedCars } from './travel/resume';
 import { ResumeFade, useResume } from './travel/useResume';
 import { IntroHud, askIntro } from './intro/IntroHud';
-import { useIntroOn } from './intro/introStore';
+import { useIntro, useIntroOn } from './intro/introStore';
 import { SightsHud } from './sights/SightsHud';
 import { useVisiting } from './sights/visit';
 import { LoadingFade } from './components/SceneWarmup';
@@ -223,9 +256,9 @@ import {
   RoomSession,
 } from './utils/roomSession';
 import { backToOwnMode, gameMode, isNormalMode, isRoomMode, isRoomToMake, makeRoomInMode, takeRoomToMake, type GameMode } from './mode/gameMode';
-import { dropFromGarage, isHomeHall, keepInGarage, LAYOUT_KEY, saveGarage, setHomeHall } from './mode/garage';
-import { buyThings, carBlock } from './mode/shop';
-import { careerStart, withoutFriendsCars } from './mode/start';
+import { dropFromGarage, isBoughtId, isHomeHall, keepInGarage, LAYOUT_KEY, saveGarage, setHomeHall, setStarterDue, STARTER_PREFIX, takeFromGarage } from './mode/garage';
+import { buyThings, carBlock, isCarKind, shopPrice } from './mode/shop';
+import { BOGDAN_CAR, careerStart, withoutFriendsCars } from './mode/start';
 import { isExamCar } from './licence/exam';
 import { isOnSite } from './city/bounds';
 
@@ -236,8 +269,19 @@ const openedWithGhost = window.location.hash.length > 1;
 const GATE_REACH = 150;
 
 const STORAGE_KEY = LAYOUT_KEY;
+const STARTERS: readonly ObjectKind[] = ['mazda_mx5_nb', 'bmw_e46_compact', 'smart_fortwo'];
+const WALL_FLAG_PREFIX = 'garage-wall-flag-';
+/** The cars on offer carry the player's id: in a room everybody has their own three */
+const starterPrefix = (): string => `${STARTER_PREFIX}${getHaliniarstwo().playerId}-`;
+/** Without the tuning a saved set may bring: that is not in the price */
+const asMyCar = ({ tuning: _tuning, ...car }: SceneObject): SceneObject => {
+  const { playerId, homePropertyId } = getHaliniarstwo();
+  return { ...car, ownerId: playerId, keyAccess: 'crew', propertyId: homePropertyId };
+};
 const NOT_FOR_FREE = 'Dostępne tylko w trybie kreatywnym';
-const startLayout = (): SceneObject[] => (isNormalMode() ? careerStart(createInitialLayout()) : createInitialLayout());
+/** A new career begins with picking one of three cars at a shopping mall */
+const isStarterDue = (): boolean => isHaliniarstwoOn() && !getHaliniarstwo().starterChosen;
+const startLayout = (): SceneObject[] => (isNormalMode() ? careerStart(createInitialLayout(), isStarterDue()) : createInitialLayout());
 /** How often the hall of the normal mode saves itself (ms) */
 const GARAGE_SAVE_MS = 10_000;
 const NICK_STORAGE_KEY = 'planer_hali_mp_nick_v1';
@@ -258,7 +302,7 @@ function loadSavedInitialState(): {
   //    The param is stripped from the address bar after mount (see App), so later saves win on reload.
   const fromUrl = sanitizeLayoutPayload(parseLayoutFromUrl());
   if (fromUrl) {
-    return { ...fromUrl, objects: bringTrailerHome(parkAwayCarsAtHome(fromUrl.objects)), fromUrl: true };
+    return { ...fromUrl, objects: bringTrailerHome(parkCarsAtHome(fromUrl.objects)), fromUrl: true };
   }
 
   // 2. Fallback to localStorage
@@ -291,7 +335,7 @@ function loadSavedInitialState(): {
         // Saved before there were go-karts
         if (!saved.objects.some((o) => isKartKind(o.kind))) objs = [...objs, ...createKartObjects()];
         if (areTrackKartsDue('solo')) objs = withTrackKarts(objs);
-        return { ...saved, objects: bringTrailerHome(parkAwayCarsAtHome(objs)), fromUrl: false };
+        return { ...saved, objects: bringTrailerHome(parkCarsAtHome(objs)), fromUrl: false };
       }
     }
   } catch {
@@ -300,13 +344,27 @@ function loadSavedInitialState(): {
   return { objects: startLayout(), fromUrl: false };
 }
 
+/** The places one can plan at in the normal mode: the estate and our own place in the city */
+type Area = 'estate' | 'home';
+const areaOf = (x: number, z: number): Area | null => (isOnSite(x, z) ? 'estate' : isNearHome(x, z) ? 'home' : null);
+
 /** Closing the walkthrough takes the player off the streets: no way home in the rent round, no way out of a chase */
-function isPlannerShut(): boolean {
+function isPlannerShut(preview = false): boolean {
   if (localPlayerPose.mode === 'plan') return false;
+  const { x, z } = localPlayerPose;
   const why = policeBlock() ?? (rentTravelBlock() ? 'W trakcie rundy planer działa tylko przy hali' : null)
-    ?? (isNormalMode() && !isOnSite(localPlayerPose.x, localPlayerPose.z) ? 'W trybie normalnym planer działa tylko przy hali' : null);
+    ?? (isNormalMode() && !preview && areaOf(x, z) === null ? 'W trybie normalnym planer działa tylko przy hali' : null);
   if (why) showCityNotice(why);
   return why !== null;
+}
+/**
+ * To the front of a place of ours, whatever the ban on fast travel says: or we would be left without a car.
+ * From the planner, the next walk begins afresh
+ */
+function bringToFront(place: GarageProperty): void {
+  if (localPlayerPose.mode === 'plan') return forgetWalkPose();
+  const { x, z } = walkFront(place);
+  requestTeleport({ x, z, yard: true, cell: true }, null);
 }
 const ARROWS: Record<string, Side> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 const LOCKED_NOTE = 'Zablokowane. Klawisz L odblokowuje';
@@ -317,7 +375,9 @@ export function App() {
   const initial = useMemo(() => {
     const loaded = loadSavedInitialState();
     // Refreshed: back to where we were. A shared layout is a fresh start
-    const place = loaded.fromUrl ? null : loadPlace();
+    const due = isStarterDue();
+    setStarterDue(due);
+    const place = loaded.fromUrl || (due && !loadRoomSession()) ? null : loadPlace();
     if (place) loaded.objects = withSavedCars(loaded.objects, place);
     loaded.objects = keepRent(loaded.objects, loadSoloRound());
     setAllLiftRestHeights(loaded.objects);
@@ -327,12 +387,19 @@ export function App() {
   }, []);
   const [objects, setObjects] = useState<SceneObject[]>(initial.objects);
   const objectsRef = useRef<SceneObject[]>(objects);
-  objectsRef.current = objects;
+  // Only when the state has changed: a render of something else may come before an edit of ours gets there
+  const shownObjectsRef = useRef(objects);
+  if (shownObjectsRef.current !== objects) {
+    shownObjectsRef.current = objects;
+    objectsRef.current = objects;
+  }
   /** What stands in the hall, without the bookkeeping of the rent round */
   const hallObjects = useMemo(() => withoutRent(objects), [objects]);
   useEffect(() => setRentObjects(objects), [objects]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>(initial.place ? 'walkthrough' : '3d');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(
+    initial.place || (isStarterDue() && !getRoomCodeFromUrl() && !loadRoomSession()) ? 'walkthrough' : '3d'
+  );
   const [planView, setPlanView] = useState<PlanView>('3d');
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [showGrid, setShowGrid] = useState<boolean>(true);
@@ -346,6 +413,7 @@ export function App() {
   const [raceStore] = useState(createRaceStore);
   const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
+  const [requestedSidebarTab, setRequestedSidebarTab] = useState<{ tab: 'garage'; seq: number } | null>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
 
   const handleToggleGrid = useCallback(() => setShowGrid((v) => !v), []);
@@ -354,7 +422,8 @@ export function App() {
   const handleToggleDimensions = useCallback(() => setShowDimensions((v) => !v), []);
   const handleToggleGate = useCallback(() => {
     const { mode, x, z } = localPlayerPose;
-    if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH) {
+    if (mode !== 'plan' && Math.hypot(x - HALL.LENGTH / 2, z - HALL.WIDTH / 2) > GATE_REACH
+      && !(isHaliniarstwoOn() && nearestProperty(x, z, 60))) {
       return setStatusMessage('Za daleko od hali, żeby ruszyć bramę');
     }
     if (gateOpen && customerInHallGate()) return setStatusMessage('Poczekaj, aż auto klienta przejedzie przez bramę');
@@ -367,8 +436,20 @@ export function App() {
   const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
   const handleToggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
   const handleToggleTurningPath = useCallback(() => setShowTurningPath((v) => !v), []);
+  /** Where the walk was left for the planner. null: it began there */
+  const planFromRef = useRef<Area | 'away' | null>(null);
+  const notePlanFrom = useCallback(() => {
+    const { mode, valid, x, z } = localPlayerPose;
+    if (valid && mode !== 'plan') planFromRef.current = areaOf(x, z) ?? 'away';
+  }, []);
   const handleCameraModeChange = useCallback((mode: CameraMode) => {
-    if (mode !== 'walkthrough' && isPlannerShut()) return;
+    if (mode !== 'walkthrough') {
+      if (isPlannerShut()) return;
+      notePlanFrom();
+    }
+    if (mode === 'walkthrough' && getHaliniarstwo().previewPropertyId) {
+      setPreviewProperty(null);
+    }
     setCameraMode(mode);
     if (mode === 'walkthrough') {
       setSelectedId(null);
@@ -379,7 +460,7 @@ export function App() {
       setNearbyCarId(null);
       setOpenDoorCarIds({});
     }
-  }, []);
+  }, [notePlanFrom]);
   const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(
     initial.fromUrl ? 'Wczytano układ z linku' : null
@@ -456,10 +537,12 @@ export function App() {
   const isTooFarToEnter = useCallback((carId: string): boolean => {
     const inPlan = localPlayerPose.mode === 'plan';
     const at = getLiveCarPose(carId) ?? objectsRef.current.find((o) => o.id === carId);
-    // In the normal mode only within the estate, and from the planner too
-    const apart = isNormalMode() && at && !(isOnSite(at.x, at.z) && (inPlan || isOnSite(localPlayerPose.x, localPlayerPose.z)));
+    // In the normal mode only within the estate or our place in the city, and from the planner too
+    const from = inPlan ? planFromRef.current : areaOf(localPlayerPose.x, localPlayerPose.z);
+    const area = at ? areaOf(at.x, at.z) : null;
+    const apart = isNormalMode() && at && !(area && (from === area || (inPlan && from === null && !getHaliniarstwo().previewPropertyId)));
     if (apart && inPlan) {
-      showCityNotice('To auto stoi daleko od hali');
+      showCityNotice('To auto stoi za daleko od ciebie');
       return true;
     }
     const block = inPlan ? null : rentTravelBlock() ?? (apart ? 'Do tego auta trzeba dojść' : null);
@@ -515,6 +598,8 @@ export function App() {
   const mpConnectingRef = useRef(false);
   /** The room began with our own hall */
   const madeRoomRef = useRef(false);
+  /** The room was joined from the panel just now: not resumed after a reload */
+  const joinedByHandRef = useRef(false);
   const savePlaceRef = useRef(() => {});
   const joinTimeoutRef = useRef<number | null>(null);
   // Plain functions over refs and state setters: stable enough for the manager's callbacks
@@ -818,6 +903,15 @@ export function App() {
     return true;
   }, [editObjects, planEdit]);
 
+  /** Ours already, paid for or from the Backpack. Ctrl+Z must not take it back, or it would be there twice */
+  const addOwned = useCallback((things: SceneObject[]) => {
+    if (things.length === 0) return;
+    forgetEdits();
+    saveGarage(editObjects((prev) => [...prev, ...things]));
+    keepInGarage(things);
+    things.forEach((o) => { if (isCarKind(o.kind)) registerOwnedCar(o.id, 'crew'); });
+  }, [editObjects]);
+
   // Taken from the catalogue or pasted, and put down with a click
   const carrying = useCarried() !== null;
   const snapDegrees = useSnap().angle;
@@ -834,12 +928,25 @@ export function App() {
       ...o.what, id: `${o.what.kind}-${Date.now()}-${i}`, x: Math.round((at.x + o.dx) * 100) / 100, z: Math.round((at.z + o.dz) * 100) / 100,
     }));
     const placed: SceneObject = { ...what, ...at, id, label };
+    if (isHaliniarstwoOn()) {
+      // Cars and what is fixed to the walls stand where they were put, the rest waits in the Backpack
+      const all = [placed, ...more];
+      const standing = all.filter((o) => isCarKind(o.kind) || o.kind === 'installation').map((o) => (isCarKind(o.kind) ? asMyCar(o) : o));
+      const packed = all.filter((o) => !isCarKind(o.kind) && o.kind !== 'installation');
+      if (!buyThings(all)) return cancelCarry();
+      addOwned(standing);
+      packed.forEach((o) => addItemToBackpack(packObject(o)));
+      standing.forEach(revealLayerOf);
+      if (packed.length > 0) showToast(packed.length === 1 ? `Kupiono: ${packed[0].label}. Czeka w Plecaku` : `Kupione rzeczy w Plecaku: ${packed.length}`);
+      if (!getCarried() && standing.length === 1) setSelectedId(standing[0].id);
+      return;
+    }
     if (!addThings([placed, ...more])) return cancelCarry();
     [placed, ...more].forEach(revealLayerOf);
     if (getCarried()) return;
     if (more.length === 0) setSelectedId(id);
     else setGroup([id, ...more.map((o) => o.id)]);
-  }), [addThings]);
+  }), [addThings, addOwned, showToast]);
 
   // Fuel of the car driven here: written down now and then, taken over from the previous driver
   /** The driver opens or closes the folding roof. It stays like that when they get out, and the whole room sees it */
@@ -864,29 +971,285 @@ export function App() {
     if (resolveTrailer(next)?.load === carId) showToast('Auto zabezpieczone na lawecie');
   }, [editObjects, showToast]);
 
+  const hali = useHaliniarstwo();
+
+  /** What we bought leaves the hall for the Backpack. In somebody else's room their hall stays as it is, ours at home is emptied */
+  const packOwnedItems = useCallback((): SceneObject[] => {
+    // Bought before things had owners: in our own hall the ids tell
+    const ours = (o: SceneObject) => isOwnedPackableObject(o)
+      || (!o.ownerId && isBoughtId(o.id) && !isCarKind(o.kind) && o.kind !== 'installation' && o.kind !== 'rent');
+    let taken: SceneObject[];
+    if (isHomeHall()) {
+      taken = objectsRef.current.filter(ours);
+      if (taken.length > 0) {
+        forgetEdits();
+        const ids = new Set(taken.map((o) => o.id));
+        saveGarage(editObjects((prev) => prev.filter((o) => !ids.has(o.id))));
+      }
+    } else taken = takeFromGarage(ours);
+    // The one on the wall of the hall came for free with the design
+    return taken.filter((o) => !o.id.startsWith(WALL_FLAG_PREFIX));
+  }, [editObjects]);
+
+  // The rent is due every 7 days, counted from the day we moved in
+  useEffect(() => {
+    if (!isHaliniarstwoOn()) return;
+    checkWeeklyRent(packOwnedItems);
+    const timer = window.setInterval(() => checkWeeklyRent(packOwnedItems), 30_000);
+    return () => window.clearInterval(timer);
+  }, [packOwnedItems]);
+
+  // The keys of our cars go to the crew of the place we live in now
+  useEffect(() => {
+    if (!isHaliniarstwoOn()) return;
+    const { playerId, homePropertyId } = getHaliniarstwo();
+    const moved = (o: SceneObject) => isCarKind(o.kind) && o.ownerId === playerId && o.propertyId !== homePropertyId;
+    if (objectsRef.current.some(moved)) editObjects((prev) => prev.map((o) => (moved(o) ? { ...o, propertyId: homePropertyId } : o)));
+  }, [hali.homePropertyId, editObjects]);
+
+  /** Bogdan waits with his trailer where we have just moved in, unless he or the trailer is busy */
+  const syncHallBogdan = useCallback((propertyId: string) => {
+    const prop = propertyById(propertyId);
+    if (!prop?.hasChillAndBogdan || !isHomeHall()) return;
+    const now = objectsRef.current;
+    const car = now.find((o) => o.kind === 'bmw_f11_laweta');
+    const trailer = resolveTrailer(now);
+    const used = (id: string) => drivingCarIdRef.current === id || rideCarIdRef.current === id
+      || mpPlayersRef.current.some((p) => p.carId === id || p.ride?.carId === id);
+    if (car && (used(car.id) || (trailer?.hitch && used(trailer.hitch)))) return;
+    if (trailer?.load || rig.load || rig.guest || rig.cargo) return;
+    if (bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt') return;
+    const spot = prop.isMainHall ? BOGDAN_HOME : bogdanSpot(prop);
+    const pose = { x: spot.x, z: spot.z, rotY: spot.rotY };
+    forgetEdits();
+    if (!car) {
+      editObjects((prev) => [{
+        id: BOGDAN_CAR, kind: 'bmw_f11_laweta', label: 'Bogdan', x: pose.x, z: pose.z, rotationY: pose.rotY, color: '#111318',
+      }, ...prev]);
+      return;
+    }
+    // Hitched to another car it stays with that one
+    const elsewhere = trailer?.hitch && trailer.hitch !== car.id;
+    editObjects((prev) => withTrailer(prev, elsewhere ? {} : { hitch: car.id, angle: 0 }, [{ id: car.id, ...pose }]));
+  }, [editObjects]);
+
+  const handleRentProperty = useCallback(
+    (propertyId: string, crew?: string[]) => {
+      const res = rentProperty(propertyId, crew, packOwnedItems);
+      if (res.ok) syncHallBogdan(propertyId);
+      return res;
+    },
+    [packOwnedItems, syncHallBogdan],
+  );
+  const handleJoinCrewAd = useCallback(
+    (adId: string) => {
+      // The answer comes from the one who wrote it
+      return joinCrewAd(adId, packOwnedItems, (res) => {
+        showToast(res.message);
+        if (res.ok) syncHallBogdan(getHaliniarstwo().homePropertyId);
+      });
+    },
+    [packOwnedItems, syncHallBogdan, showToast],
+  );
+  const handleLeaveProperty = useCallback(
+    () => leaveProperty(packOwnedItems),
+    [packOwnedItems],
+  );
+
+  const handlePreviewProperty = useCallback((propertyId: string) => {
+    if (drivingCarIdRef.current || rideCarIdRef.current) return showToast('Najpierw wysiądź z auta');
+    if (isPlannerShut(true)) return;
+    notePlanFrom();
+    setPreviewProperty(propertyId);
+    setCameraMode('3d');
+    setPlanView('3d');
+    setSelectedId(null);
+  }, [notePlanFrom, showToast]);
+
+  const handleOpenFlagCreator = useCallback(() => {
+    if (isPlannerShut()) return;
+    setPreviewProperty(null);
+    handleCameraModeChange('3d');
+    setSidebarCollapsed(false);
+    setRequestedSidebarTab((prev) => ({ tab: 'garage', seq: (prev?.seq ?? 0) + 1 }));
+  }, [handleCameraModeChange]);
+
+  const handleExitPreview = useCallback(() => {
+    setPreviewProperty(null);
+    setCameraMode('walkthrough');
+  }, []);
+
+  const handleStealSceneFlag = useCallback(
+    (flagObj: SceneObject) => {
+      const res = stealFlagToBackpack(flagObj.label, {
+        color: flagObj.color,
+        bannerId: flagObj.bannerId,
+        customFlag: flagObj.customFlag,
+      });
+      if (res.ok) {
+        forgetEdits();
+        editObjects((prev) => prev.filter((o) => o.id !== flagObj.id));
+      }
+      showToast(res.message);
+    },
+    [showToast, editObjects],
+  );
+
+  const handleBuyMotorsportFlag = useCallback(
+    (bannerId: BannerId) => {
+      if (!isHaliniarstwoOn() || !buyThings([{ kind: 'halina_banner' }])) return;
+      const name = bannerDisplayName(bannerId);
+      const info = MOTORSPORT_FLAGS.find((f) => f.id === bannerId);
+      addItemToBackpack({
+        kind: 'halina_banner',
+        label: name,
+        color: info?.accent ?? '#ef4444',
+        bannerId,
+      });
+      showToast(`Kupiono: ${name} (${zl(shopPrice('halina_banner'))}) — trafiła do Plecaka!`);
+    },
+    [showToast],
+  );
+
   const handleAddObject = useCallback(
     (kind: ObjectKind) => {
       const spec = CATALOG[kind];
+      // Equipment goes into the Backpack, to be put up in the place we rent
+      if (isHaliniarstwoOn() && !isCarKind(kind)) {
+        if (!buyThings([{ kind }])) return;
+        addItemToBackpack({ kind, label: spec.shortName, color: spec.defaultColor });
+        showToast(`Kupiono: ${spec.shortName} (${zl(shopPrice(kind))}). Czeka w Plecaku`);
+        return;
+      }
       const count = objectsRef.current.filter((o) => o.kind === kind).length + 1;
       // Spawn at the center of the user's current screen (clamped safely within site bounds)
       const center = getScreenCenterGround();
-      const spawnX = Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20;
-      const spawnZ = Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20;
+      const home = cityHome();
+      const spot = (home && homeCarSpot(home, objectsRef.current, kind)) || {
+        x: Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20,
+        z: Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20,
+        rotY: Math.PI / 2,
+      };
       const newObj: SceneObject = {
         id: `${kind}-${Date.now()}`,
         kind,
         label: `${spec.shortName} #${count}`,
-        x: spawnX,
-        z: spawnZ,
-        rotationY: Math.PI / 2,
+        x: spot.x,
+        z: spot.z,
+        rotationY: spot.rotY,
         color: spec.defaultColor,
       };
-      if (!addThings([newObj])) return;
+      if (isHaliniarstwoOn()) {
+        if (!buyThings([newObj])) return;
+        addOwned([asMyCar(newObj)]);
+      } else if (!addThings([newObj])) return;
       setSelectedId(newObj.id);
       setTransformMode('translate');
       showToast(`Dodano: ${newObj.label}`);
     },
-    [showToast, addThings]
+    [showToast, addThings, addOwned]
+  );
+
+  const handleSaveGarageFlag = useCallback(
+    (propertyId: string, design: CustomFlagDesign) => {
+      if (!isHaliniarstwoOn()) return;
+      const saved = saveGarageFlag(propertyId, design);
+      const label = `Flaga garażu: ${saved.text.trim() || 'HALA'}`;
+      // For the main Smardzów hall, also hang/update 1 copy directly on the hall wall!
+      // (All other halls & blaszaki automatically render the wall flag in WorldProperties.tsx)
+      if (propertyId === 'hala-smardzow-main' && isHomeHall()) {
+        const wallFlagId = `${WALL_FLAG_PREFIX}${propertyId}`;
+        const currentHali = getHaliniarstwo();
+        editObjects((prev) => {
+          const exists = prev.some((o) => o.id === wallFlagId);
+          if (exists) {
+            return prev.map((o) =>
+              o.id === wallFlagId ? { ...o, label, color: saved.bgColor, customFlag: saved } : o,
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: wallFlagId,
+              kind: 'halina_banner',
+              label,
+              x: 7.05,
+              z: 2.8,
+              rotationY: Math.PI / 2,
+              color: saved.bgColor,
+              ownerId: currentHali.playerId,
+              propertyId,
+              customFlag: saved,
+            },
+          ];
+        });
+      }
+      showToast('Zapisano flagę garażu! 1 szt. trafiła do Plecaka, 1 wisi na ścianie, dodatkowe dostępne w „Kup”.');
+    },
+    [showToast, editObjects],
+  );
+
+  const handleBuyCustomGarageFlag = useCallback(
+    (design: CustomFlagDesign) => {
+      if (!isHaliniarstwoOn() || !buyThings([{ kind: 'halina_banner' }])) return;
+      addItemToBackpack({
+        kind: 'halina_banner',
+        label: `Flaga garażu: ${design.text.trim() || 'HALA'}`,
+        color: design.bgColor,
+        customFlag: design,
+      });
+      showToast(`Kupiono flagę garażu (${zl(shopPrice('halina_banner'))}) — trafiła do Plecaka!`);
+    },
+    [showToast],
+  );
+
+  const handlePlaceBackpackItem = useCallback(
+    (item: BackpackItem) => {
+      if (!isHaliniarstwoOn()) return;
+      const currentHali = getHaliniarstwo();
+      const home = getHomeProperty();
+      const check = canPlaceInProperty(item.kind, home.kind);
+      if (!check.ok) {
+        showToast(check.reason ?? 'Nie możesz tu tego postawić');
+        return;
+      }
+      const removed = removeItemFromBackpack(item.id);
+      if (!removed) return;
+      const center = getScreenCenterGround();
+      // At a place in the city: where we look if that is inside and free, otherwise the first free spot from its middle
+      const inHome = worldToPropertyLocal(home, center.x, center.z);
+      const centerInHome = Math.abs(inHome.x) <= home.length / 2 - 1 && Math.abs(inHome.z) <= home.width / 2 - 1;
+      const isTaken = (p: { x: number; z: number }) => objectsRef.current.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.5);
+      const freeSpots = [0, 2, -2, 4, -4, 6, -6, 8, -8].filter((lx) => Math.abs(lx) <= home.length / 2 - 1)
+        .flatMap((lx) => [0, 2, -2].filter((lz) => Math.abs(lz) <= home.width / 2 - 1).map((lz) => propertyLocalToWorld(home, lx, lz)));
+      const spot = centerInHome && !isTaken(center) ? center : freeSpots.find((p) => !isTaken(p)) ?? home;
+      const spawnX = home.isMainHall
+        ? Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20
+        : Math.round(spot.x * 20) / 20;
+      const spawnZ = home.isMainHall
+        ? Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20
+        : Math.round(spot.z * 20) / 20;
+      const newObj: SceneObject = {
+        ...item.props,
+        id: `${item.kind}-${Date.now()}`,
+        kind: item.kind,
+        label: item.label,
+        x: spawnX,
+        z: spawnZ,
+        rotationY: home.isMainHall ? Math.PI / 2 : home.rotationY,
+        color: item.color ?? CATALOG[item.kind].defaultColor,
+        ownerId: currentHali.playerId,
+        propertyId: home.id,
+        ...(item.customFlag ? { customFlag: item.customFlag } : {}),
+        ...(item.bannerId ? { bannerId: item.bannerId } : {}),
+      };
+      addOwned([newObj]);
+      setPreviewProperty(null);
+      setSelectedId(newObj.id);
+      setTransformMode('translate');
+      showToast(`Postawiono z Plecaka: ${newObj.label}`);
+    },
+    [showToast, addOwned]
   );
 
   // Ducts, pipes and cables drawn in the planner
@@ -981,6 +1344,11 @@ export function App() {
   );
 
   const handleSaveLocal = useCallback(() => {
+    if (isNormalMode()) {
+      // Not as it is on the screen: that may be somebody else's hall
+      saveGarage(objectsRef.current);
+      return showToast('Zapisano układ');
+    }
     const payload: SavedPayload = {
       version: 1,
       savedAt: new Date().toISOString(),
@@ -1237,7 +1605,17 @@ export function App() {
         showToast(`Auto zajęte przez: ${otherOccupant.nickname}`);
         return false;
       }
-      if (isWreck(objectsRef.current.find((o) => o.id === carId))) {
+      // Borrowed for a round, an exam or a test drive, or Bogdan's: no keys needed. Nor alone, where nobody could open it
+      const targetCarObj = objectsRef.current.find((o) => o.id === carId);
+      const isLent = carId === BOGDAN_CAR || isStolen(carId) || isTestCar(carId) || isExamCar(carId) || !mpManagerRef.current?.isInRoom();
+      const keyCheck = canEnterCarByKeys(targetCarObj);
+      if (!isLent && !keyCheck.ok) {
+        showToast(keyCheck.reason ?? 'Auto zamknięte');
+        return false;
+      }
+      const starters = starterPrefix();
+      const isChoice = isStarterDue() && carId.startsWith(starters);
+      if (isWreck(targetCarObj)) {
         showToast('To jeszcze wrak: najpierw odbudowa w hali');
         return false;
       }
@@ -1248,7 +1626,7 @@ export function App() {
       }
       // In a room the others lend theirs
       const car = objectsRef.current.find((o) => o.id === carId);
-      const tooStrong = car && !car.past && !car.barn && !isStolen(carId) && !isTestCar(carId) && !isExamCar(carId)
+      const tooStrong = car && !carId.startsWith(STARTER_PREFIX) && !car.past && !car.barn && !isStolen(carId) && !isTestCar(carId) && !isExamCar(carId)
         && !mpManagerRef.current?.isInRoom() && carBlock(car.kind);
       if (tooStrong) {
         showCityNotice(tooStrong);
@@ -1275,6 +1653,15 @@ export function App() {
         handleTrailerChange({ load: null }, rig.load === carId ? [{ id: carId, ...loadPose() }] : []);
         showToast('Pasy odpięte: zjedź powoli z lawety');
       }
+      if (isChoice) {
+        markStarterChosen(carId);
+        setStarterDue(false);
+        forgetEdits();
+        saveGarage(editObjects((prev) => prev
+          .filter((o) => !o.id.startsWith(starters) || o.id === carId)
+          .map((o) => (o.id === carId ? { ...asMyCar(o), label: CATALOG[o.kind].shortName } : o))));
+        showToast(`To twoje pierwsze auto! Twoje miejsce: ${getHomeProperty().name}`);
+      }
       setOpenDoorCarIds((prev) => {
         const next = { ...prev };
         delete next[carId];
@@ -1284,7 +1671,7 @@ export function App() {
       mpManagerRef.current?.claimCar(carId);
       return true;
     },
-    [showToast, isOnRaisedLift, handleTrailerChange]
+    [showToast, isOnRaisedLift, handleTrailerChange, editObjects]
   );
 
   /** A passenger moves over to the empty driver's seat */
@@ -1542,7 +1929,7 @@ export function App() {
     enterCar: handleEnterCar,
     claimSeat: (carId) => mpManagerRef.current?.claimSeat(carId),
     onUnreachable: () => {
-      if (!loadRoomSession()) editObjects((prev) => bringTrailerHome(parkAwayCarsAtHome(prev)));
+      if (!loadRoomSession()) editObjects((prev) => bringTrailerHome(parkCarsAtHome(prev)));
     },
   });
   savePlaceRef.current = saveNow;
@@ -1711,7 +2098,12 @@ export function App() {
           if (!madeRoomRef.current) {
             saveGarage(objectsRef.current);
             setHomeHall(false);
+            // Joined from our place in the city: the room's cars are at the main hall. Not after a reload or reconnect
+            const { x, z } = localPlayerPose;
+            const main = propertyById('hala-smardzow-main');
+            if (joinedByHandRef.current && isHaliniarstwoOn() && !isOnSite(x, z) && main) bringToFront(main);
           }
+          joinedByHandRef.current = false;
           syncBaselineRef.current = null;
         }
         // Our edits the host hasn't merged yet: treat them as already there, not as rolled back
@@ -1958,6 +2350,7 @@ export function App() {
         setDrivingCarId(null);
       }
       madeRoomRef.current = false;
+      joinedByHandRef.current = true;
       manager.joinRoom(code, mpNickname); // disconnects first, which resets the join state
       if (!mpConnectingRef.current) return; // invalid code: nothing started
       // Everything below runs in the same tick, so no input can slip in between
@@ -2116,7 +2509,8 @@ export function App() {
   );
   useEffect(() => {
     const id = nearbyCar?.id ?? '';
-    setCatTarget(nearbyCar, () => !isOnRaisedLift(id) && rig.load !== id && !isOnRemoteAutopilot(id, false)
+    // The first cars to choose from are not anybody's yet
+    setCatTarget(nearbyCar, () => !(isStarterDue() && id.startsWith(starterPrefix())) && !isOnRaisedLift(id) && rig.load !== id && !isOnRemoteAutopilot(id, false)
       && !(bogdanRuntime.bogdanId === id && bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt'));
   }, [nearbyCar, isOnRaisedLift]);
   const drivingCar = useMemo(
@@ -2242,13 +2636,14 @@ export function App() {
     mpManagerRef.current?.sendPoznanLapUpdate({ ...s });
   }, [mpStatus, mpRoomCode]);
 
+  const introPhase = useIntro().phase;
   const opening = useIntroOn();
   /** A film is on: only the picture and its own words */
   const introOn = useVisiting() || opening;
   // Not for those who came for something else: a friend's room, layout or ghost
-  useEffect(() => {
-    if (isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost) askIntro();
-  }, [initial, initialRoomFromUrl]);
+  const [introWanted] = useState(() => isIntroOwed() && !initial.place && !initial.fromUrl && !initialRoomFromUrl && !resumeRoomSessionRef.current && !openedWithGhost);
+  useEffect(() => { if (introWanted) askIntro(); }, [introWanted]);
+
   const photoActive = usePhotoActive();
   const phoneOpen = usePhoneOpen();
   const isMobileDriving = isMobile && cameraMode === 'walkthrough' && Boolean(drivingCar);
@@ -2285,7 +2680,51 @@ export function App() {
     editObjects((prev) => supersedeTrailer(own, prev));
     setAllLiftRestHeights(own);
     if (drivingCarIdRef.current && !own.some((o) => o.id === drivingCarIdRef.current)) handleExitCar();
+    const city = cityHome();
+    if (city && !isNearHome(localPlayerPose.x, localPlayerPose.z)) bringToFront(city);
   }, [alone, editObjects, handleExitCar]);
+
+  // A new career: three cars to choose from at the mall we park at. Only alone and in our own world, after the opening film
+  const starterReady = isStarterDue() && alone && !mpOpen && !resuming && !introOn && introPhase === 'off' && !(introWanted && isIntroOwed());
+  useEffect(() => {
+    if (!starterReady) return;
+    let cancelled = false;
+    let askAgainAt = 0;
+    const areThere = () => objectsRef.current.some((o) => o.id.startsWith(starterPrefix()));
+    const tick = () => {
+      if (!isHomeHall() || areThere() || drivingCarIdRef.current || performance.now() < askAgainAt) return;
+      setCameraMode('walkthrough');
+      if (!hasPlaceSource() || getTeleport()) return;
+      askAgainAt = performance.now() + 20_000;
+      // The car park, even for whoever has somehow rented before choosing: never inside a garage
+      const spot = propertyById(getHaliniarstwo().homeParkingId) ?? getHomeProperty();
+      const yaw = spot.rotationY;
+      requestTeleport({
+        x: spot.x + Math.sin(yaw) * 5.6, z: spot.z + Math.cos(yaw) * 5.6, yard: true, cell: true,
+        onArrive: () => {
+          if (cancelled || !isStarterDue() || !isHomeHall() || areThere()) return;
+          const { playerId } = getHaliniarstwo();
+          const starters = STARTERS.map((kind, i): SceneObject => {
+            const x = spot.x + Math.cos(yaw) * (i - 1) * 2.6;
+            const z = spot.z - Math.sin(yaw) * (i - 1) * 2.6;
+            return {
+              id: `${starterPrefix()}${kind}`, kind, label: `${CATALOG[kind].shortName} (do wyboru)`, x, z, y: getGroundY(x, z), rotationY: yaw,
+              color: CATALOG[kind].defaultColor, ownerId: playerId, keyAccess: 'owner', propertyId: spot.id,
+            };
+          });
+          const next = editObjects((prev) => [...prev, ...starters]);
+          clearParkedFor(next);
+          // Parked cars of a tile that came a moment later
+          window.setTimeout(() => clearParkedFor(objectsRef.current), 600);
+          setLook({ carId: null, yaw, pitch: -0.06, awayCarId: null });
+        },
+        onFail: () => { askAgainAt = performance.now() + 5000; },
+      }, null);
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [starterReady, editObjects]);
   const mechanicEnabled = alone && cameraMode === 'walkthrough' && !resuming;
   const mechanicObjects = useMechanicObjects(objects);
   useLayoutEffect(() => {
@@ -2313,7 +2752,14 @@ export function App() {
   useEffect(() => (tandemId ? connectTandem(tandemId, (action) => mpManagerRef.current?.sendTandemAction(action)) : undefined), [tandemId]);
   const blind = useBlindDriver(raceStore, racerId);
   useEffect(() => { if (blind) setMapOpen(false); }, [blind]);
-  const showMap = useCallback((open: boolean) => (open && blind ? sayNoMap() : setMapOpen(open)), [blind]);
+  const showMap = useCallback(
+    (open: boolean) => {
+      if (open && blind) return sayNoMap();
+      setMapOpen(open);
+      if (!open) resumePhoneFrom('map');
+    },
+    [blind],
+  );
   const openMap = useCallback(() => showMap(true), [showMap]);
   const openRaceMap = () => {
     if (blind) return sayNoMap();
@@ -2470,7 +2916,7 @@ export function App() {
         )}
 
         {cameraMode !== 'walkthrough' && <DrawBar />}
-        {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar objects={sceneObjects} liftCars={liftCars} onSelect={handleSelectObject} />}
+        {cameraMode !== 'walkthrough' && !isMobile && !workshop.car && !introOn && !drawingRun && <CatalogBar objects={sceneObjects} liftCars={liftCars} onSelect={handleSelectObject} onBuy={isHaliniarstwoOn() ? handleAddObject : undefined} />}
         {!workshop.car && !drawingRun && cameraMode !== 'walkthrough' && (selected || group.length > 0 || workshop.canOpen) && (
           <div className="dock">
             {group.length > 0 && (
@@ -2846,7 +3292,70 @@ export function App() {
           bringCar={bringRoundCar}
           onRoom={() => setMpOpen(true)}
           onSend={sendChat}
+          localNick={mpNickname || 'Ty'}
+          onPreviewProperty={handlePreviewProperty}
+          onOpenFlagCreator={handleOpenFlagCreator}
+          onRentProperty={handleRentProperty}
+          onJoinCrewAd={handleJoinCrewAd}
+          onLeaveProperty={handleLeaveProperty}
+          onToast={showToast}
         />
+
+        {isHaliniarstwoOn() && <HaliniarstwoHud
+          active={cameraMode === 'walkthrough' && !introOn && (hali.starterChosen || sceneObjects.some((o) => o.id.startsWith(starterPrefix()))) && !photoActive && !workshopOpen && !mapOpen}
+          objects={hallObjects}
+          onFoot={!seatedCarId && !sittingSofaId}
+          onRentProperty={handleRentProperty}
+          onStealSceneFlag={handleStealSceneFlag}
+          onToast={showToast}
+        />}
+
+        {isHaliniarstwoOn() && cameraMode !== 'walkthrough' && hali.previewPropertyId && (() => {
+          const previewProp = propertyById(hali.previewPropertyId);
+          if (!previewProp) return null;
+          const isMine = hali.homePropertyId === previewProp.id;
+          const displayLabel = getGarageDisplayName(previewProp);
+          return (
+            <div className="property-preview-banner" role="status">
+              <div>
+                <strong>Podgląd {cameraMode === '2d' ? '2D' : '3D'}: {displayLabel}</strong>
+                <small>
+                  {previewProp.district} · {previewProp.areaM2} m² ·{' '}
+                  {previewProp.weeklyRent > 0 ? `${zl(previewProp.weeklyRent)}/tydz.` : 'Darmowy parking'}
+                </small>
+              </div>
+              {previewProp.weeklyRent > 0 && !isMine && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const res = handleRentProperty(previewProp.id, [mpNickname || 'Ty']);
+                    showToast(res.message);
+                  }}
+                >
+                  Wynajmij
+                </button>
+              )}
+              {isMine && previewProp.weeklyRent > 0 && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setGpsGoal({ x: previewProp.x, z: previewProp.z, name: displayLabel });
+                    clearJustRentedProperty();
+                    handleExitPreview();
+                    showToast(`Trasa GPS: ${displayLabel}`);
+                  }}
+                >
+                  Jedź do – {displayLabel}
+                </button>
+              )}
+              <button type="button" onClick={handleExitPreview}>
+                Wróć do gry
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Unmounting lets go of every pedal, auto-gas included: nobody drives blind under the map, nor with the phone out */}
         {isMobileDriving && drivingCar && !mapOpen && !photoActive && !phoneOpen && (
@@ -2905,6 +3414,13 @@ export function App() {
             onSelect={handleSelectObject}
             onUpdateObject={handleUpdateObject}
             onAddObject={handleAddObject}
+            onBuyCustomGarageFlag={handleBuyCustomGarageFlag}
+            onBuyMotorsportFlag={handleBuyMotorsportFlag}
+            onSaveGarageFlag={handleSaveGarageFlag}
+            onPlaceBackpackItem={handlePlaceBackpackItem}
+            onToast={showToast}
+            canClaim={alone && isHomeHall()}
+            requestedTab={requestedSidebarTab}
             onDuplicateObject={handleDuplicateObject}
             onDeleteObject={handleDeleteObject}
             liftCars={liftCars}
