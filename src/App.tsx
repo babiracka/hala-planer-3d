@@ -1216,13 +1216,13 @@ export function App() {
       const removed = removeItemFromBackpack(item.id);
       if (!removed) return;
       const center = getScreenCenterGround();
-      // At a place in the city: where we look if that is inside, otherwise the first free spot from its middle
+      // At a place in the city: where we look if that is inside and free, otherwise the first free spot from its middle
       const inHome = worldToPropertyLocal(home, center.x, center.z);
       const centerInHome = Math.abs(inHome.x) <= home.length / 2 - 1 && Math.abs(inHome.z) <= home.width / 2 - 1;
       const isTaken = (p: { x: number; z: number }) => objectsRef.current.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.5);
       const freeSpots = [0, 2, -2, 4, -4, 6, -6, 8, -8].filter((lx) => Math.abs(lx) <= home.length / 2 - 1)
         .flatMap((lx) => [0, 2, -2].filter((lz) => Math.abs(lz) <= home.width / 2 - 1).map((lz) => propertyLocalToWorld(home, lx, lz)));
-      const spot = centerInHome ? center : freeSpots.find((p) => !isTaken(p)) ?? home;
+      const spot = centerInHome && !isTaken(center) ? center : freeSpots.find((p) => !isTaken(p)) ?? home;
       const spawnX = home.isMainHall
         ? Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20
         : Math.round(spot.x * 20) / 20;
