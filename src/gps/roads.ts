@@ -1,4 +1,4 @@
-import { GPS_CITY_JOINTS, GPS_ONEWAY, GPS_ORIGIN, GPS_RING, GPS_STEP } from './gpsFormat';
+import { GPS_CITY_JOINTS, GPS_ONEWAY, GPS_POZNAN_GATE, GPS_RING, GPS_STEP } from './gpsFormat';
 import { LINE } from '../city/tileFormat';
 import type { MapLine, MapPoint } from '../utils/mapLayers';
 import { SITE_GATE_ROAD, SITE_ROAD } from '../utils/smardzowSite';
@@ -142,7 +142,7 @@ function addPoznan(road: AddRoad) {
   // Through the paddock, past the tower into the pit lane; the wall is in the way of the start line itself
   const pit = POZNAN_PIT_LANE;
   const door: MapPoint = [x + 17, z + 52];
-  road([...POZNAN_ACCESS, [x + 45, z + 52], door], YARD);
+  road([...GPS_POZNAN_GATE, ...POZNAN_ACCESS, [x + 45, z + 52], door], YARD);
   road([joining(pit[0]), ...pit.slice(0, 4), door, ...pit.slice(4), joining(pit[pit.length - 1])], YARD, true);
   road([...lap, lap[0]], YARD);
   const kart = POZNAN_KART_POINTS;
@@ -159,11 +159,14 @@ function addKrzywa(road: AddRoad) {
   RACE_TRACK_ROADS.forEach((line) => road(line, YARD));
 }
 
+/** A file of gpsFormat.ts and the point its coordinates are measured from */
+export interface CityStreets { data: ArrayBuffer; origin: Position }
+
 /**
  * Built on first use. Share only explicit junctions, never merge crossing roads at bridges.
- * `streets`: public/gps-city.bin, then `lines` need not have the streets of the city.
+ * `streets`: public/gps-city.bin, then `lines` need not have the streets of the city; and gps-poznan.bin.
  */
-export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArray<readonly MapPoint[]> = [], streets: ArrayBuffer | null = null) {
+export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArray<readonly MapPoint[]> = [], streets: readonly CityStreets[] = []) {
   const nodes: Position[] = [];
   const into: Edge[][] = [];
   const out: Edge[][] = [];
@@ -212,10 +215,11 @@ export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArra
     }
   };
 
-  if (streets) {
-    const data = new Int16Array(streets);
-    const X = (v: number) => GPS_ORIGIN.x + v * GPS_STEP;
-    const Z = (v: number) => GPS_ORIGIN.z + v * GPS_STEP;
+  for (const { data: file, origin } of streets) {
+    const data = new Int16Array(file);
+    const X = (v: number) => origin.x + v * GPS_STEP;
+    const Z = (v: number) => origin.z + v * GPS_STEP;
+    const first = nodes.length;
     let i = 1;
     for (let n = data[0]; n > 0; n--, i += 2) {
       const [x, z] = [X(data[i]), Z(data[i + 1])];
@@ -228,8 +232,8 @@ export function buildRoads(lines: readonly MapLine[], carriageways: ReadonlyArra
       const inner: Position[] = [];
       for (let k = 0; k < count; k++, i += 2) inner.push({ x: X(data[i]), z: Z(data[i + 1]) });
       const flags = what >> 4;
-      if ((what & 15) >= LINE.secondary) main[a] = main[b] = true;
-      street(a, b, inner, PACE[what & 15], !!(flags & GPS_ONEWAY), !!(flags & GPS_RING));
+      if ((what & 15) >= LINE.secondary) main[first + a] = main[first + b] = true;
+      street(first + a, first + b, inner, PACE[what & 15], !!(flags & GPS_ONEWAY), !!(flags & GPS_RING));
     }
   }
 

@@ -2,6 +2,7 @@
  * Streets of Wrocław for the GPS -> public/gps-city.bin (read by src/gps/roads.ts).
  *
  *   node scripts/city/build-gps.mjs        (after build-tiles.mjs; needs Node 22.18+, reads only public/city)
+ *   node scripts/city/build-gps.mjs poznan        (those of Poznań -> public/gps-poznan.bin)
  *
  * All streets from `living` up out of the finished tiles, joined where they share a point, with one-way streets and
  * roundabouts. Between junctions they are lines within TOLERANCE of the real ones.
@@ -14,16 +15,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LINE } from '../../src/city/tileFormat.ts';
 import { UNDERPASS_ROADS } from '../../src/city/underpass.ts';
-import { GPS_CITY_JOINTS, GPS_ONEWAY, GPS_ORIGIN, GPS_RING, GPS_STEP } from '../../src/gps/gpsFormat.ts';
-import { key, streetSegments } from './street-segments.mjs';
+import { GPS_CITY_JOINTS, GPS_ONEWAY, GPS_ORIGIN, GPS_POZNAN_ARRIVAL, GPS_POZNAN_DEPARTURE, GPS_POZNAN_GATE, GPS_POZNAN_ORIGIN, GPS_RING, GPS_STEP } from '../../src/gps/gpsFormat.ts';
+import { key, POZNAN_REGIONS, streetSegments } from './street-segments.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TOLERANCE = 1.5;
+const POZNAN = process.argv[2] === 'poznan', ORIGIN = POZNAN ? GPS_POZNAN_ORIGIN : GPS_ORIGIN;
 
 const ids = new Map(), pos = [];
 const node = (p) => { const k = key(...p); let n = ids.get(k); if (n === undefined) { ids.set(k, (n = pos.length)); pos.push(p); } return n; };
 const segs = [];
-for (const s of streetSegments(LINE.living).values()) { const [a, b] = [node(s.a), node(s.b)]; if (a !== b) segs.push({ a, b, kind: s.kind, one: s.one, ring: false }); }
+for (const s of (POZNAN ? streetSegments(LINE.living, undefined, POZNAN_REGIONS, true) : streetSegments(LINE.living)).values()) { const [a, b] = [node(s.a), node(s.b)]; if (a !== b) segs.push({ a, b, kind: s.kind, one: s.one, ring: false }); }
 const N = pos.length, at = Array.from({ length: N }, () => []);
 for (const s of segs) { at[s.a].push(s); at[s.b].push(s); }
 const other = (s, n) => (s.a === n ? s.b : s.a);
@@ -80,11 +82,11 @@ const keep = new Set(), coords = pos.map((p) => p);
 const nearest = (x, z, fits = () => true) => { let n = -1, d = Infinity; pos.forEach((p, i) => { const e = dist(p, [x, z]); if (e < d && fits(i)) { d = e; n = i; } }); return { n, d }; };
 const sowie = JSON.parse(fs.readFileSync(path.join(root, 'public/city/trasa-sowie/gps.json'), 'utf8')), trasa = JSON.parse(fs.readFileSync(path.join(root, 'public/city/trasa/gps.json'), 'utf8'));
 const ends = (p) => [p.slice(0, 2), p.slice(-2)];
-for (const [x, z] of [...GPS_CITY_JOINTS, ...UNDERPASS_ROADS.flatMap(ends), ...ends(sowie.city)]) {
+for (const [x, z] of POZNAN ? [GPS_POZNAN_ARRIVAL, GPS_POZNAN_DEPARTURE, GPS_POZNAN_GATE[0]] : [...GPS_CITY_JOINTS, ...UNDERPASS_ROADS.flatMap(ends), ...ends(sowie.city)]) {
   const { n, d } = nearest(x, z);
   if (d < 3) { keep.add(n); coords[n] = [x, z]; } else console.log('joins nothing:', x, z, 'nearest', d.toFixed(1), pos[n]);
 }
-for (const [x, z] of [trasa.there, trasa.back, sowie.there, sowie.back].flatMap(ends)) {
+if (!POZNAN) for (const [x, z] of [trasa.there, trasa.back, sowie.there, sowie.back].flatMap(ends)) {
   const { n, d } = nearest(x, z, (i) => at[i].some((s) => s.kind >= LINE.secondary));
   if (d < 100) { keep.add(n); console.log('carriageway end', x, z, 'joins', d.toFixed(1), 'm away'); }
 }
@@ -118,12 +120,12 @@ for (const n of [...keep]) for (const s of at[n]) if (!used.has(s)) follow(n, s)
 for (const s of segs) if (!used.has(s)) { keep.add(s.a); follow(s.a, s); } // closed loops with nothing joined
 
 const junctions = [...keep].filter((n) => at[n].length), index = new Map(junctions.map((n, i) => [n, i]));
-const pack = ([x, z]) => [Math.round((x - GPS_ORIGIN.x) / GPS_STEP), Math.round((z - GPS_ORIGIN.z) / GPS_STEP)];
+const pack = ([x, z]) => [Math.round((x - ORIGIN.x) / GPS_STEP), Math.round((z - ORIGIN.z) / GPS_STEP)];
 const out = [junctions.length, ...junctions.flatMap((n) => pack(coords[n]))];
 for (const { way, kind, one, ring } of streets) {
   const inner = simplify(way.map((n) => coords[n])).slice(1, -1);
   out.push(index.get(way[0]), index.get(way[way.length - 1]), kind | ((one ? GPS_ONEWAY : 0) | (ring ? GPS_RING : 0)) << 4, inner.length, ...inner.flatMap(pack));
 }
 if (out.some((v) => v < -32768 || v > 32767)) throw new Error('Beyond the range of Int16');
-fs.writeFileSync(path.join(root, 'public/gps-city.bin'), new Uint8Array(Int16Array.from(out).buffer));
+fs.writeFileSync(path.join(root, POZNAN ? 'public/gps-poznan.bin' : 'public/gps-city.bin'), new Uint8Array(Int16Array.from(out).buffer));
 console.log({ junctions: junctions.length, streets: streets.length, rings, turns, opened, km: Math.round(segs.reduce((q, s) => q + dist(pos[s.a], pos[s.b]), 0) / 1000), kB: Math.round(out.length * 2 / 1000) });

@@ -24,8 +24,9 @@
  * 14: the open server for 100 players: the slot has a byte of its own at the end of every position.
  * 15: `look`, the character of every player.
  * 16: `crew`, ads and crews of haliniarstwo.
+ * 17: Poznań (bounds of the world).
  */
-export const ROOM_PROTO = 16;
+export const ROOM_PROTO = 17;
 
 /** The room as one player knows it: a new room starts from it, and so does one lost in a restart of the server */
 export interface RoomSeed {

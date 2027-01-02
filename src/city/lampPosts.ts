@@ -34,7 +34,7 @@ export class Posts {
   private readonly reach: number;
 
   /** `fellSpeed`: knocked over from here on (m/s). `gone`: not where a landmark stands */
-  constructor(private readonly file: string, readonly shapes: readonly PostShape[], private readonly fellSpeed: number, private readonly gone: (x: number, z: number) => boolean) {
+  constructor(private readonly files: readonly string[], readonly shapes: readonly PostShape[], private readonly fellSpeed: number, private readonly gone: (x: number, z: number) => boolean) {
     this.reach = Math.max(...shapes.map((s) => s.radius + s.half));
   }
 
@@ -42,11 +42,10 @@ export class Posts {
     if (this.requested) return;
     this.requested = true;
     this.every = sparse ? 2 : 1;
-    fetch(assetUrl(this.file))
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
-      .then((b) => {
+    Promise.all(this.files.map((file) => fetch(assetUrl(file)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })))
+      .then((all) => {
         const next = new Map<number, Float64Array>();
-        decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); next.set(keyOf(ix, iz), this.without(l)); });
+        for (const b of all) decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); next.set(keyOf(ix, iz), this.without(l)); });
         this.tiles = next;
       })
       .catch(() => window.setTimeout(() => { this.requested = false; }, 10_000));
@@ -186,4 +185,4 @@ export class Posts {
   }
 }
 
-export const lamps = new Posts('lamps-city.bin', LAMP_SIZE.map(() => ({ radius: 0.16, half: 0 })), 11, isGateway);
+export const lamps = new Posts(['lamps-city.bin', 'lamps-poznan.bin'], LAMP_SIZE.map(() => ({ radius: 0.16, half: 0 })), 11, isGateway);

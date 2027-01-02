@@ -10,12 +10,19 @@ const HALF = T / 2;
 /** Points this close are one */
 export const key = (x, z) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
 
-/** Straight pieces of the streets of kind `from` and up: { a, b, kind, one, w, y }, from a to b if `one` way. `regions`: folders in public/city, '' = Wrocław */
-export function streetSegments(from, onTile, regions = ['']) {
+/** Straight pieces of the streets of kind `from` and up: { a, b, kind, one, w, y }, from a to b if `one` way. `regions`: folders in public/city, '' = Wrocław. `open`: leave out the outermost tiles, which nobody can enter */
+/** Poznań: the city and what lies among it; of the road from Wrocław the end along the city */
+export const POZNAN_REGIONS = ['poznan-miasto', 'poznan', 'gokart', 'trasa'];
+const inPoznan = (i) => i < -272;
+
+export function streetSegments(from, onTile, regions = [''], open = false) {
   const segs = new Map(), cut = [];
-  for (const region of regions) for (const f of fs.readdirSync(path.join(dir, region))) {
+  for (const region of regions) {
+   const { rows } = JSON.parse(fs.readFileSync(path.join(dir, region, 'index.json'), 'utf8'));
+   for (const f of fs.readdirSync(path.join(dir, region))) {
     const m = f.match(/^(-?\d+)_(-?\d+)\.bin$/);
     if (!m) continue;
+    if (open && (!rows[m[1]]?.includes(Number(m[2])) || (region === 'trasa' && !inPoznan(Number(m[1]))))) continue;
     const [i, j] = [Number(m[1]), Number(m[2])], ox = (i + 0.5) * T, oz = (j + 0.5) * T, b = fs.readFileSync(path.join(dir, region, f));
     const tile = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
     onTile?.(i, j, tile);
@@ -32,6 +39,7 @@ export function streetSegments(from, onTile, regions = ['']) {
         segs.set(`${key(...s.a)}>${key(...s.b)}`, s);
       }
     }
+   }
   }
   {
     const done = new Set();

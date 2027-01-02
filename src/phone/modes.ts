@@ -124,9 +124,9 @@ export const tripTo = (area: WorldArea): void => (isNormalMode() ? lead({ ...are
 export const tripLabel = (label: string): string => (isNormalMode() ? 'Prowadź' : label);
 
 export const KART_GOALS = KART_SITES.map((s) => ({ id: s.id, ...s.gate, name: s.name, radius: s.id === 'gokart' ? 25 : 12 }));
-const kartGoal = (c: At) => nearestOf(c, isNormalMode() ? KART_GOALS.filter((g) => g.id !== 'gokart') : KART_GOALS)!;
-/** Only GoKart Poznań is beyond the roads of the game */
-const kartTrip = (c: At): boolean => kartGoal(c).id === 'gokart' && !inGokart(c);
+const kartGoal = (c: At) => nearestOf(c, KART_GOALS)!;
+/** To GoKart Poznań one may jump, unless in the normal mode */
+const kartTrip = (c: At): boolean => !isNormalMode() && kartGoal(c).id === 'gokart' && !inGokart(c);
 
 const nearestZone = (c: At) => {
   const all = ZONES.map((z) => ({ id: z.id, x: z.x[0], z: z.z[0], stars: starsFor(z, zoneRecords.ownBest(z.id)) }));
@@ -360,7 +360,7 @@ export const MODES: readonly Mode[] = [
   },
   {
     id: 'gokart', name: 'Gokarty', icon: CarFront, kind: 'tor', car: true, earns: true,
-    text: isNormalMode() ? 'Najbliższy z pięciu torów we Wrocławiu i na Bielanach. Karty czekają na miejscu, czas liczy się sam.' : 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
+    text: 'Najbliższy tor: pięć jest we Wrocławiu i na Bielanach, jeden w Poznaniu. Karty czekają na miejscu, czas liczy się sam.',
     place: kartGoal,
     blocked: (c) => (kartTrip(c) ? noTrip(c) : null),
     button: (c) => (kartTrip(c) ? 'Jedź na tor' : 'Prowadź'),

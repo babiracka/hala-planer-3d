@@ -21,7 +21,7 @@ export function wayTo(id: string, c: PhoneContext): Way | null {
     case 'lap': return key === 'krzywa' ? trip(KRZYWA, c, drive(krzywaGoal())) : trip(POZNAN, c, drive({ ...POZNAN.start!, name: POZNAN.name, radius: 12 }));
     case 'kart': {
       const goal = KART_GOALS.find((g) => g.id === key);
-      return goal ? (key === 'gokart' && isNormalMode() ? { button: 'Prowadź', blocked: 'Nie prowadzi tam żadna droga', run: () => {} } : key === 'gokart' ? trip(GOKART_AREA, c, drive(goal)) : drive(goal)) : null;
+      return goal ? (key === 'gokart' && !isNormalMode() ? trip(GOKART_AREA, c, drive(goal)) : drive(goal)) : null;
     }
     case 'jump': return drive(jumpGoal(Number(key)));
     case 'zone': return drive(zoneGoal(Number(key)));

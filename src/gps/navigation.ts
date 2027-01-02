@@ -1,6 +1,6 @@
 import { isInWorld } from '../city/bounds';
 import type { MapLine, MapPoint } from '../utils/mapLayers';
-import { buildRoads, distance, type Position, type Traveller, type Turn, type Way } from './roads';
+import { buildRoads, distance, type CityStreets, type Position, type Traveller, type Turn, type Way } from './roads';
 
 export interface GpsGoal extends Position {
   name: string;
@@ -22,7 +22,7 @@ export interface Guidance {
 
 let city: readonly MapLine[] = [];
 let carriageways: ReadonlyArray<readonly MapPoint[]> = [];
-let streets: ArrayBuffer | null = null;
+let streets: readonly CityStreets[] = [];
 let roads: ReturnType<typeof buildRoads> | undefined;
 let route: ((from: Traveller) => Way) | undefined;
 let goal: GpsGoal | null = null;
@@ -33,9 +33,9 @@ let arrivedAt = 0;
 
 /**
  * `oneWay`: carriageways of a dual road leading out of the city, there and back.
- * `all`: every street of the city (public/gps-city.bin); without it `lines` have to hold the main ones
+ * `all`: every street of the cities (public/gps-city.bin, gps-poznan.bin); without that of Wrocław `lines` have to hold the main ones
  */
-export function setGpsRoads(lines: readonly MapLine[], oneWay: ReadonlyArray<readonly MapPoint[]> = [], all: ArrayBuffer | null = null) {
+export function setGpsRoads(lines: readonly MapLine[], oneWay: ReadonlyArray<readonly MapPoint[]> = [], all: readonly CityStreets[] = []) {
   city = lines;
   streets = all;
   carriageways = oneWay;

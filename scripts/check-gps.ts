@@ -2,7 +2,9 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import type { MapLine } from '../src/utils/mapLayers';
 import { lonLatToHall } from '../src/city/geo';
+import { GPS_ORIGIN, GPS_POZNAN_ARRIVAL, GPS_POZNAN_DEPARTURE, GPS_POZNAN_ORIGIN } from '../src/gps/gpsFormat';
 import { POZNAN_ACCESS, POZNAN_START } from '../src/utils/poznanTrack';
+import { GOKART_AT } from '../src/city/gokartSite';
 import { RACE_TRACK_ACCESS, TOR_KRZYWA_FINISH_LINE } from '../src/utils/raceTrack';
 import { clearGpsGoal, getGpsGoal, gpsCode, parseGpsCode, readGuidance, setGpsGoal, setGpsRoads } from '../src/gps/navigation';
 
@@ -62,7 +64,11 @@ const east = readGuidance(krzywa, false, 9990)!;
 assert(east.distance > 100_000 && east.distance < 120_000 && east.path.some(near(middle(motorway[1]))), `Krzywa, back: ${east.distance}`);
 // With every street of the city: to the Market Square, turns and all
 const file = readFileSync('public/gps-city.bin');
-setGpsRoads([], [there, back, ...motorway], file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
+const streetsOf = (b: Buffer, origin: { x: number; z: number }) => ({ data: b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer, origin });
+const at = (p: typeof there, [x, z]: readonly number[]) => p.findIndex((q) => q[0] === x && q[1] === z);
+const arrival = at(there, GPS_POZNAN_ARRIVAL), departure = at(back, GPS_POZNAN_DEPARTURE);
+assert(arrival > 0 && departure > 0);
+setGpsRoads([], [there.slice(0, arrival + 1), back.slice(departure), ...motorway], [streetsOf(file, GPS_ORIGIN), streetsOf(readFileSync('public/gps-poznan.bin'), GPS_POZNAN_ORIGIN)]);
 setGpsGoal({ x: rx, z: rz, name: 'Rynek' });
 const town = readGuidance({ ...hall, x: 5 }, false, 20_000)!;
 assert(town.distance > 9000 && town.distance < 14_000 && town.seconds > 500 && town.turns.length === 2, `Rynek: ${town.distance}`);
@@ -70,6 +76,16 @@ setGpsGoal(poznan);
 assert(readGuidance(hall, false, 21_000)!.distance < 200_000);
 setGpsGoal(krzywa);
 assert(readGuidance(hall, false, 21_500)!.distance < 120_000);
+// To the middle of Poznań and back, across it to GoKart Poznań, and from there to the circuit
+const [mx, mz] = lonLatToHall(16.934, 52.4082);
+const market = { x: mx, z: mz, name: 'Stary Rynek' }, kart = { x: GOKART_AT.x, z: GOKART_AT.z, name: 'GoKart' };
+const lengths = [[hall, market, 170, 205], [market, hall, 170, 205], [market, kart, 4, 10], [kart, poznan, 12, 25]] as const;
+lengths.forEach(([from, to, least, most], i) => {
+  setGpsGoal(to);
+  const km = readGuidance(from, false, 21_600 + i * 50)!.distance / 1000;
+  assert(km > least && km < most, `${from.name} - ${to.name}: ${km} km`);
+  console.log(`${from.name} - ${to.name}: ${km.toFixed(1)} km`);
+});
 // Going the wrong way: turn round
 setGpsGoal(hall);
 const away = readGuidance({ x: 64.3, z: -88, fx: 0.13, fz: -0.99, speed: 15 }, false, 22_000)!;
