@@ -112,7 +112,7 @@ import { isHaliniarstwoOn } from './haliniarstwo/enabled';
 import { bogdanSpot, cityHome, homeCarSpot, isNearHome, parkCarsAtHome } from './haliniarstwo/parkCars';
 import { canPlaceInProperty } from './haliniarstwo/prices';
 import { bannerDisplayName, MOTORSPORT_FLAGS } from './haliniarstwo/banners';
-import { nearestProperty, propertyById, walkFront, type GarageProperty } from './haliniarstwo/properties';
+import { nearestProperty, propertyById, propertyLocalToWorld, walkFront, worldToPropertyLocal, type GarageProperty } from './haliniarstwo/properties';
 import type { BannerId } from './utils/bannerTextures';
 import type { CustomFlagDesign } from './haliniarstwo/flagCreator';
 import { setGpsGoal } from './gps/navigation';
@@ -1216,14 +1216,19 @@ export function App() {
       const removed = removeItemFromBackpack(item.id);
       if (!removed) return;
       const center = getScreenCenterGround();
-      const homePad = Math.max(home.length, home.width) * 0.48;
-      const centerNearHome = Math.hypot(center.x - home.x, center.z - home.z) <= homePad;
+      // At a place in the city: where we look if that is inside, otherwise the first free spot from its middle
+      const inHome = worldToPropertyLocal(home, center.x, center.z);
+      const centerInHome = Math.abs(inHome.x) <= home.length / 2 - 1 && Math.abs(inHome.z) <= home.width / 2 - 1;
+      const isTaken = (p: { x: number; z: number }) => objectsRef.current.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.5);
+      const freeSpots = [0, 2, -2, 4, -4, 6, -6, 8, -8].filter((lx) => Math.abs(lx) <= home.length / 2 - 1)
+        .flatMap((lx) => [0, 2, -2].filter((lz) => Math.abs(lz) <= home.width / 2 - 1).map((lz) => propertyLocalToWorld(home, lx, lz)));
+      const spot = centerInHome ? center : freeSpots.find((p) => !isTaken(p)) ?? home;
       const spawnX = home.isMainHall
         ? Math.round(Math.max(YARD.X_MIN + 2, Math.min(YARD.X_MAX - 2, center.x)) * 20) / 20
-        : Math.round((centerNearHome ? center.x : home.x) * 20) / 20;
+        : Math.round(spot.x * 20) / 20;
       const spawnZ = home.isMainHall
         ? Math.round(Math.max(YARD.Z_MIN + 2, Math.min(YARD.Z_MAX - 2, center.z)) * 20) / 20
-        : Math.round((centerNearHome ? center.z : home.z) * 20) / 20;
+        : Math.round(spot.z * 20) / 20;
       const newObj: SceneObject = {
         ...item.props,
         id: `${item.kind}-${Date.now()}`,
@@ -2504,7 +2509,8 @@ export function App() {
   );
   useEffect(() => {
     const id = nearbyCar?.id ?? '';
-    setCatTarget(nearbyCar, () => !isOnRaisedLift(id) && rig.load !== id && !isOnRemoteAutopilot(id, false)
+    // The first cars to choose from are not anybody's yet
+    setCatTarget(nearbyCar, () => !(isStarterDue() && id.startsWith(starterPrefix())) && !isOnRaisedLift(id) && rig.load !== id && !isOnRemoteAutopilot(id, false)
       && !(bogdanRuntime.bogdanId === id && bogdanRuntime.phase !== 'idle' && bogdanRuntime.phase !== 'prompt'));
   }, [nearbyCar, isOnRaisedLift]);
   const drivingCar = useMemo(

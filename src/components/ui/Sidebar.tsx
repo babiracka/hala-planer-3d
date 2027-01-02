@@ -78,6 +78,7 @@ import {
   TurnDirection,
 } from '../../utils/turningPath';
 import { isNormalMode } from '../../mode/gameMode';
+import { isOnSite } from '../../city/bounds';
 import { PriceTag } from '../../mode/PriceTag';
 
 type SidebarTab = 'inspector' | 'catalog' | 'backpack' | 'garage' | 'runs' | 'list' | 'storage';
@@ -722,7 +723,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     )}
 
                     {/* Exact distances from nearest walls. Named as on the plan from above: there -X is up and +Z is on the left */}
-                    {selectedObj.kind !== 'installation' && <div className="wall-dist-section">
+                    {/* Measured to the walls of the main hall: nonsense at a place in the city */}
+                    {selectedObj.kind !== 'installation' && isOnSite(selectedObj.x, selectedObj.z) && <div className="wall-dist-section">
                       <div className="wall-dist-title">Odległość od ścian</div>
                       <div className="wall-dist-grid">
                         <div className={`dist-cell ${distClass(wallDists.bottom)}`}>

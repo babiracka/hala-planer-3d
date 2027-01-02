@@ -55,6 +55,13 @@ export function propertyLocalToWorld(
   };
 }
 
+/** The other way round */
+export function worldToPropertyLocal(p: GarageProperty, x: number, z: number): { x: number; z: number } {
+  const c = Math.cos(p.rotationY);
+  const s = Math.sin(p.rotationY);
+  return { x: (x - p.x) * c - (z - p.z) * s, z: (x - p.x) * s + (z - p.z) * c };
+}
+
 /** Position `distAhead` metres in front of the property's gate (with optional lateral offset `side`) */
 export function propertyFrontSpot(
   p: GarageProperty,
