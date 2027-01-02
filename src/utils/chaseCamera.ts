@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HALL } from '../types';
 import { getGroundY } from './geometry';
+import { clampCameraToProperty } from '../haliniarstwo/walls';
 
 /** Limits of the player's own turning of the view from behind (rad, distance factor) */
 export const TILT_MIN = -0.45;
@@ -121,6 +122,7 @@ function orbit(cam: ChaseCamera, t: ChaseTarget): void {
   target.set(t.x + (look.x - t.x) * ahead, look.y, t.z + (look.z - t.z) * ahead);
 
   if (t.insideHall) keepInHall(eye, t.x, t.z);
+  clampCameraToProperty(t.x, t.z, t.groundY, eye);
   eye.y = Math.max(eye.y, getGroundY(eye.x, eye.z, t.groundY) + MARGIN);
 }
 

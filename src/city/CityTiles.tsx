@@ -19,6 +19,7 @@ import { isOutsideWalls } from './siteGround';
 import { TILE_SIZE } from './tileFormat';
 import { MESH_STEP, type MeshArrays, type TileResult } from './tileMesh';
 import type { TileReply, TileRequest } from './tileWorker';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import { getTeleport } from '../travel/teleport';
 import { addWalks, dropWalks } from '../pedestrians/paths';
 
@@ -187,7 +188,7 @@ class CityLoader {
     const key = tileKey(bx, bz);
     this.pending.set(key, [bx, bz]);
     const url = new URL(from, window.location.href).href;
-    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, green: new URL(`${import.meta.env.BASE_URL}green/`, window.location.href).href } satisfies TileRequest);
+    this.worker.postMessage({ key, url, road: road && new URL(road, window.location.href).href, green: new URL(`${import.meta.env.BASE_URL}green/`, window.location.href).href, rent: isHaliniarstwoOn() } satisfies TileRequest);
   }
 
   private accept({ key, tile, bytes, ms }: TileReply, far: (ix: number, iz: number) => boolean): void {
@@ -262,7 +263,10 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     const outside = !isOnSite(x, z) || isOutsideWalls(x, z);
     const near = exitDistance(x, z);
     const jump = getTeleport();
-    const wanted = cameraMode === 'walkthrough' && (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : WAKE_DISTANCE));
+    // In 3D / 2D planning over any Wrocław garage/parking outside Smardzów, also load the real city tiles around it!
+    const wanted = cameraMode === 'walkthrough'
+      ? (jump !== null || outside || near < (awake ? SLEEP_DISTANCE : WAKE_DISTANCE))
+      : isHaliniarstwoOn() && !isOnSite(x, z);
     cityState.awake = wanted && !isInMountains(x, z);
     if (!wanted) {
       if (awake) { loader.current!.sleep(); trees.current?.update(gl, camera.position, clock.elapsedTime); cropSiteMeadow(scene, false); }

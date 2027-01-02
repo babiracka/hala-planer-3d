@@ -14,6 +14,7 @@ export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[]
     'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',
     'Wypadki, potrącenia i wykolejenia, do których przyjeżdża policja',
+    'Haliniarstwo w trybie normalnym: wynajem hal, czynsz co tydzień, ekipy i flagi',
   ] },
   { date: '2027-01-01', changes: [
     'Mgła przestrzenna: kłęby, smugi słońca, poświata latarni',

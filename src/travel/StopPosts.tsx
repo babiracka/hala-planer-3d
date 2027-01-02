@@ -7,7 +7,7 @@ import { getGroundY } from '../utils/geometry';
 import { hasRails, railDistance, railsNear } from '../traffic/transitSim';
 import { localPlayerPose } from '../utils/playerPresence';
 import { getSurfaceAt, Surface } from '../utils/surfaces';
-import { STOPS, stopColor, TRAIN, TRAM, type Post, type Stop } from './stops';
+import { isStopOpen, STOPS, stopColor, TRAIN, TRAM, type Post, type Stop } from './stops';
 
 /** Posts and shelters of the stops around the player. Nothing to bump into: they stand clear of the road and of the trams */
 const RADIUS = 260;
@@ -193,6 +193,8 @@ export function StopPosts() {
       if (!valid) return;
       const near: Array<{ spot: Spot; d: number }> = [];
       for (const stop of STOPS) {
+        // "Twój garaż" stands only at ours
+        if (stop.propertyId && !isStopOpen(stop)) { for (const post of stop.posts) spots.current.delete(post); continue; }
         for (const post of stop.posts) {
           const d = Math.hypot(post.x - x, post.z - z);
           if (d > RADIUS) { spots.current.delete(post); continue; }
