@@ -54,14 +54,16 @@ const KEYS = 4096;
 export function loadTransit(): void {
   if (requested) return;
   requested = true;
-  fetch(assetUrl('transit-city.bin'))
-    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
-    .then((b) => {
-      const { chains, lines } = decodeTransit(b);
-      rails = chains;
+  // Wrocław first: a vehicle's number contains that of its line
+  Promise.all(['transit-city.bin', 'transit-poznan.bin'].map((f) => fetch(assetUrl(f)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })))
+    .then((files) => {
+      const cities = files.map(decodeTransit);
+      rails = cities.flatMap((c) => c.chains);
+      const todo = cities.flatMap(({ chains, lines }) => lines.map((line) => ({ chains, line })));
       const next = () => {
-        const line = lines.shift();
-        if (!line) { complete = true; return; }
+        const one = todo.shift();
+        if (!one) { complete = true; return; }
+        const { chains, line } = one;
         const track = trackOf(chains, line);
         const times = timetableOf(track, line.kind, line.stops, line.rounds * line.headway);
         services.push({ line, track, times, count: line.rounds || Math.ceil(times.total / line.headway) });

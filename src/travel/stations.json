@@ -33,5 +33,22 @@
 ["pkp-wroclaw-wojszyce","Wrocław Wojszyce",-4260.3,2850.8],
 ["pkp-wroclaw-zachodni","Wrocław Zachodni",-6357.5,8655.2],
 ["pkp-wroclaw-zakrzow","Wrocław Zakrzów",-14498.2,-2998.5],
-["pkp-wroclaw-zerniki","Wrocław Żerniki",-10189.3,11292.4]
+["pkp-wroclaw-zerniki","Wrocław Żerniki",-10189.3,11292.4],
+["pkp-balbinka","Balbinka",-152505,13395.5],
+["pkp-maltanka","Maltanka",-152847.1,14951.1],
+["pkp-poznan-antoninek","Poznań Antoninek",-153296,10327.8],
+["pkp-poznan-debiec","Poznań Dębiec",-148327,18533.9],
+["pkp-poznan-debina","Poznań Dębina",-148771.9,17860.3],
+["pkp-poznan-garbary","Poznań Garbary",-153688.3,16208.6],
+["pkp-poznan-glowny","Poznań Główny",-151941.8,18094.3],
+["pkp-poznan-gorczyn","Poznań Górczyn",-149540.5,20066.2],
+["pkp-poznan-karolin","Poznań Karolin",-156271.9,13440.3],
+["pkp-poznan-krzesiny","Poznań Krzesiny",-145342.1,13122.7],
+["pkp-poznan-podolany","Poznań Podolany",-157062.2,20301.1],
+["pkp-poznan-staroleka","Poznań Starołęka",-147950.5,16136.7],
+["pkp-poznan-strzeszyn","Poznań Strzeszyn",-158412.3,21445.4],
+["pkp-poznan-wola","Poznań Wola",-155205.3,22341.7],
+["pkp-poznan-wschod","Poznań Wschód",-154124.3,13840.8],
+["pkp-ptys","Ptyś",-152641.2,13649.6],
+["pkp-zwierzyniec","Zwierzyniec",-152113.8,12480.7]
 ]

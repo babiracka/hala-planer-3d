@@ -7,7 +7,7 @@ import { decodeDitches } from './ditches';
 import { decodeGreenery, squareOf } from './greenery';
 import { decodeTile, shapeLines, TILE_SIZE } from './tileFormat';
 import { decodeRoad, RoadIndex, VERGE } from './mountainRoad';
-import type { SignalFile } from '../traffic/signalPlan';
+import { SIGNAL_FILES, type SignalFile } from '../traffic/signalPlan';
 import { withPoznanPiers, withSiteGround } from './siteGround';
 import { trailsOnTile } from '../offroad/trailGround';
 import { buildTile, type MeshArrays, type TileResult } from './tileMesh';
@@ -42,8 +42,9 @@ function getDitches(): Promise<Map<string, number[]>> {
 let lights: Promise<number[][]> | null = null;
 /** Stop lines at the lights, for painting: x, z, height, direction ... Fetched once; without the file there are none */
 function getLights(): Promise<number[][]> {
-  lights ??= fetch(assetUrl('signals-city.json'))
-    .then(async (r) => (!r.ok || r.headers.get('content-type')?.includes('text/html') ? [] : ((await r.json()) as SignalFile).lines))
+  lights ??= Promise.all(SIGNAL_FILES.map((f) => fetch(assetUrl(f))
+    .then(async (r) => (!r.ok || r.headers.get('content-type')?.includes('text/html') ? [] : ((await r.json()) as SignalFile).lines))))
+    .then((all) => all.flat())
     .catch((e) => { lights = null; throw e; });
   return lights;
 }
