@@ -71,7 +71,7 @@ export const GRADING = {
   },
   vignette: {
     /** How far the corners darken (0..1) */
-    strength: 0.26,
+    strength: 0.18,
     /** Distance from the centre (0..1, corner = 1.41) where the falloff starts */
     start: 0.45,
     /** Distance where the falloff is complete */

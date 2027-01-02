@@ -2,6 +2,7 @@ import { assetUrl } from '../utils/assetUrl';
 import * as THREE from 'three';
 import { MODELS } from './trafficModels';
 import { findWheels } from './wheels';
+import { findLenses, LAMP_EYE, LAMP_GLOW } from '../utils/lampBulbs';
 
 /** Reads public/models/traffic-cars.bin (scripts/assetto/traffic.mjs): one mesh and one picture per car */
 export interface TrafficBody { geometry: THREE.BufferGeometry; map: THREE.Texture }
@@ -11,6 +12,31 @@ const GLASS = 64;
 const PATCHES = 256;
 
 interface Head { id: string; count: number; indices: number; spans: Array<[number, number]> }
+
+/** A bulb inside every lamp: its place and the size of the glass, for the vertices of that glass */
+function addBulbs(geometry: THREE.BufferGeometry, marks: Float32Array): void {
+  const at = geometry.getAttribute('position');
+  const index = geometry.index!;
+  const bulbs = new Float32Array(at.count * 3);
+  const reaches = new Float32Array(at.count * 2);
+  for (const lamp of [1, 2]) {
+    for (const side of [1, -1]) {
+      const corners: number[] = [];
+      for (let i = 0; i + 2 < index.count; i += 3) {
+        const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+        if (tri.every((v) => marks[v * 2 + 1] === lamp) && (at.getX(tri[0]) + at.getX(tri[1]) + at.getX(tri[2])) * side >= 0) corners.push(...tri);
+      }
+      const { lenses, of } = findLenses(corners.flatMap((v) => [at.getX(v), at.getY(v), at.getZ(v)]), lamp === 1 ? -1 : 1);
+      corners.forEach((v, i) => {
+        const { bulb, reach } = lenses[of[Math.floor(i / 3)]];
+        bulb.toArray(bulbs, v * 3);
+        reaches.set(reach, v * 2);
+      });
+    }
+  }
+  geometry.setAttribute('bulb', new THREE.BufferAttribute(bulbs, 3));
+  geometry.setAttribute('reach', new THREE.BufferAttribute(reaches, 2));
+}
 
 async function readCar(file: ArrayBuffer, base: number, { count, indices, spans }: Head): Promise<TrafficBody> {
   const [pos, uv, idx, nrm, mark] = spans.map(([at]) => base + at);
@@ -40,6 +66,7 @@ async function readCar(file: ArrayBuffer, base: number, { count, indices, spans 
       if (marks[i * 2] === 0 && marks[i * 2 + 1] === 0 && y < GLASS && x > PATCHES - GLASS && x < PATCHES) marks[i * 2] = -1;
     }
     geometry.setAttribute('mark', new THREE.BufferAttribute(marks, 2));
+    addBulbs(geometry, marks);
     return { geometry, map };
   } finally {
     URL.revokeObjectURL(url);
@@ -75,13 +102,15 @@ const MOVE = `
  * Only the marked bodywork takes the instance's colour. `lamps` of an instance: brightness of the headlights and
  * of the tail lights, and its indicators while they are lit (1 left, -1 right, 2 both). A car that `moves` has a
  * `pose` too: metres rolled, angle of the front wheels, nose down, right side down.
+ * The lamps glow from a bulb inside them (utils/lampBulbs.ts). Cars that stay dark can do without `bulb` and `reach`.
  * Paint and glass mirror the sky, which is as bright as the fog, and the sun: far cheaper than a real reflection.
  */
 export function trafficMaterial(map: THREE.Texture, moves = false): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ map });
+  const varyings = 'varying float vPaint;\n// Colour, and 1 = indicator\nvarying vec4 vLamp;\nvarying vec3 vLampAt;\nvarying vec3 vLampEye;\nvarying vec3 vBulb;\n// Size of the glass, and 1 = headlight\nvarying vec3 vReach;';
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec2 mark;\nattribute vec3 lamps;\nvarying float vPaint;\nvarying vec3 vLamp;${moves ? MOVE : ''}`)
+      .replace('#include <common>', `#include <common>\nattribute vec2 mark;\nattribute vec3 lamps;\nattribute vec3 bulb;\nattribute vec2 reach;\n${varyings}\n${LAMP_EYE}${moves ? MOVE : ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>${moves ? '\nif (wheel.w > 0.5) objectNormal = turned(objectNormal);' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${moves ? `if (wheel.w > 0.5) transformed = turned(transformed - wheel.xyz) + wheel.xyz;
@@ -91,11 +120,20 @@ export function trafficMaterial(map: THREE.Texture, moves = false): THREE.MeshLa
         // The outer part of the lamps, on the side that blinks
         float side = lamps.z > 1.5 ? 1.0 : step(0.5, lamps.z * sign(position.x));
         float amber = side * smoothstep(0.35, 0.6, abs(position.x));
-        vLamp = step(0.5, mark.y) * mix(mix(vec3(1.0, 0.95, 0.85) * lamps.x, vec3(1.0, 0.03, 0.02) * lamps.y, isTail), vec3(2.4, 1.0, 0.05), amber);`);
+        vLamp = step(0.5, mark.y) * vec4(mix(mix(vec3(1.0, 0.95, 0.85) * lamps.x, vec3(1.0, 0.03, 0.02) * lamps.y, isTail), vec3(2.4, 1.0, 0.05), amber), amber);
+        vLampAt = position;
+        vLampEye = vec3(0.0);
+        #ifdef USE_INSTANCING
+          if (mark.y > 0.5) vLampEye = lampEye(modelViewMatrix * instanceMatrix);
+        #endif
+        vBulb = bulb;
+        vReach = vec3(reach, 1.0 - isTail);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vPaint;\nvarying vec3 vLamp;')
+      .replace('#include <common>', `#include <common>\n${varyings}\n${LAMP_GLOW}`)
       .replace('#include <color_fragment>', 'if (vPaint > 0.0) diffuseColor.rgb = min(diffuseColor.rgb * vPaint, vec3(1.0)) * vColor;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vLamp * (0.35 + diffuseColor.rgb);')
+      .replace('#include <emissivemap_fragment>', `if (vLamp.r > 0.0 && vReach.x > 0.0) {
+        totalEmissiveRadiance += vLamp.rgb * (0.35 + diffuseColor.rgb) * mix(lampGlow(vLampAt, vLampEye, vBulb, vReach.xy, vReach.z), 1.0, vLamp.a);
+      }`)
       .replace('#include <opaque_fragment>', `
         float gloss = vPaint < -0.5 ? 1.0 : vPaint > 0.0 ? 0.45 : 0.0;
         if (gloss > 0.0) {

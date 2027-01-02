@@ -186,9 +186,9 @@ export const EnvironmentLights: React.FC<EnvironmentLightsProps> = React.memo(({
       h[2] += flash * 0.13;
     }
     SKY_UNIFORMS.uFogColor.value.set(h[0], h[1], h[2]);
-    // three.js mixes fog in AFTER tone mapping when drawing to the screen; in RT the whole picture is
-    // tone mapped at the end instead. Match the dome in both cases.
-    const f = rayTracing && !show2D ? h : neutralToneMap(h);
+    // three.js mixes fog in AFTER tone mapping when drawing to the screen, as the flat views of the planner do. Everywhere
+    // else the whole picture is tone mapped at the end. Match the dome in both cases.
+    const f = show2D || (cam as THREE.OrthographicCamera).isOrthographicCamera ? neutralToneMap(h) : h;
     fog.color.setRGB(f[0], f[1], f[2]);
     background.setRGB(h[0], h[1], h[2]);
 

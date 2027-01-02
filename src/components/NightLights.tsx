@@ -12,7 +12,7 @@ import { GroundGlow } from '../utils/groundGlow';
 import { HALINA, isNearHalina, worldToHalina } from '../utils/halina';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
 import { isLevel } from '../city/bounds';
-import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS } from '../utils/nightLight';
+import { BEAM_DIR, BEAM_INSIDE, BEAM_POS, fadeNear, MAX_BEAMS, NIGHT_PARAMS, softLight } from '../utils/nightLight';
 import { renderOrigin } from '../utils/renderOrigin';
 import { isOnRemoteAutopilot, rig as trailerRigState } from '../utils/trailer';
 import { lampLost } from '../utils/carDamage';
@@ -103,7 +103,7 @@ export function makeGradientTexture(kind: 'pool' | 'beam'): THREE.Texture {
 }
 
 export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
+  return softLight(new THREE.MeshBasicMaterial({
     map,
     color,
     transparent: true,
@@ -114,7 +114,7 @@ export function additive(map: THREE.Texture, color: string): THREE.MeshBasicMate
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
-  });
+  }));
 }
 
 const _m = new THREE.Matrix4();
@@ -190,7 +190,7 @@ class FlashHalos {
   private readonly material: THREE.SpriteMaterial;
   private n = 0;
   constructor(map: THREE.Texture) {
-    this.material = new THREE.SpriteMaterial({ map, color: PALETTE.lampHalo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.material = softLight(new THREE.SpriteMaterial({ map, color: PALETTE.lampHalo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     for (let i = 0; i < 8; i++) {
       const s = new THREE.Sprite(this.material);
       s.scale.setScalar(1.3);
@@ -203,11 +203,12 @@ class FlashHalos {
     for (let i = 0; i < this.n; i++) this.group.children[i].visible = false;
     this.n = 0;
   }
-  add(x: number, y: number, z: number): void {
+  /** Round the bulb as the eye sees it, drawn just in front of the glass; from behind the car hides it */
+  add(bulb: THREE.Vector3, eye: THREE.Vector3): void {
     const s = this.group.children[this.n];
     if (!s) return;
     this.n++;
-    s.position.set(x, y, z);
+    s.position.copy(eye).sub(bulb).setLength(0.4).add(bulb);
     s.visible = true;
   }
   dispose(): void { this.material.dispose(); }
@@ -401,7 +402,7 @@ export const NightLights: React.FC<NightLightsProps> = React.memo(
             if (k <= 0) continue;
           }
           _p.copy(lamp).applyMatrix4(space.matrixWorld);
-          if (flash > 0.5) halos.add(_p.x + dx * 0.3, _p.y, _p.z + dz * 0.3);
+          if (flash > 0.5) halos.add(_p, camera.position);
           litInside = isPositionInsideHall(_p.x, _p.z);
           const reach = beamReach(_p.x, _p.z, dx, dz, Math.atan2(dx, dz), gateOpen);
           if (slot >= 0) {

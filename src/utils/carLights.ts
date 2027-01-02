@@ -6,7 +6,8 @@ import type { ObjectKind } from '../types';
  * Car lights: where every model has its lamps, and which of them are on.
  *
  * A new car needs one entry in CAR_LIGHTS. The boxes only say where to look: the glowing surface is
- * cut from the model's own lamp triangles (see objects/carLightRig.ts), so it always fits.
+ * cut from the model's own lamp triangles (see objects/carLightRig.ts), so it always fits. Red glass glows as the
+ * tail and brake light and clear glass as the reversing one, so the boxes of both may cover the whole lamp.
  */
 
 /** [x0, x1, y0, y1, z0, z1] in car space: +X left, y up from the ground, +Z front (m) */
@@ -28,6 +29,10 @@ export interface CarLightSpec {
   /** Lit only when braking (third brake light): leave out if the real car has none */
   stop?: LampBox[];
   reverse?: LampBox[];
+  /** The model's glass does not show the reversing lamp, which is round: light the ellipse in its box */
+  roundReverse?: boolean;
+  /** Tail and brake lights whatever the colour of the glass */
+  anyGlass?: boolean;
   /** Names of the model's lamp materials (lowercase); keeps bodywork inside a box dark */
   material: RegExp;
 }
@@ -47,6 +52,61 @@ function scaled(spec: CarLightSpec, sx: number, sy: number, sz: number): CarLigh
   return { ...spec, head: f(spec.head), tail: f(spec.tail)!, stop: f(spec.stop), reverse: f(spec.reverse) };
 }
 
+/** The converter measured the boxes by the middles of triangles, which often left out the rim of the lamp */
+function wider([x0, x1, y0, y1, z0, z1]: LampBox, by = 0.12): LampBox {
+  const inner = x0 - by;
+  // Lamps that run across the whole car meet in the middle
+  return [x0 < 0 ? inner : inner < 0.1 ? 0 : inner, x1 + by, y0 - by * 0.6, y1 + by * 0.6, z0 - 0.1, z1 + (z1 > 0 ? 0.1 : 0.25)];
+}
+
+const CONVERTED_LAMPS = /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens)(_\d+)?$/;
+
+/** Converted cars whose lamps the converter got wrong: these replace what is in their data */
+const CONVERTED_FIXES: Partial<Record<ObjectKind, Partial<CarLightSpec>>> = {
+  audi_a6_c8: { stop: [[-0.18, 0.18, 0.85, 0.92, -2.5, -2.3]] },
+  toyota_avalon: { stop: [[-0.22, 0.22, 0.89, 0.95, -2.5, -2.3]] },
+  mercedes_g63: { stop: [[-0.2, 0.2, 1.78, 1.87, -2.05, -1.9]] },
+  mazda_rx7_fc_infini: { tail: [[0.346, 0.89, 0.5, 0.8, -2.2, -1.5]], reverse: [[0.25, 0.343, 0.57, 0.76, -2.12, -1.9]], anyGlass: true },
+  mazda_roadster_rs: { tail: [[0.3, 0.85, 0.54, 0.8, -1.95, -1.4]], reverse: [[0.415, 0.525, 0.6, 0.71, -1.95, -1.6]], roundReverse: true },
+  bmw_m3_e46: { reverse: [[0.345, 0.52, 0.62, 0.7, -2.2, -1.95]] },
+  bmw_m3_e92: { reverse: [[0.36, 0.47, 0.77, 0.85, -2.25, -2.05]] },
+  bmw_m4_f82: { reverse: [[0.35, 0.46, 0.775, 0.83, -2.26, -2.05]] },
+  audi_r8_gt: { reverse: [[0.36, 0.45, 0.685, 0.72, -2.2, -1.9]] },
+  bmw_e46_sedan: { tail: [[0.33, 0.87, 0.7, 0.92, -2.35, -1.88]], reverse: [[0.33, 0.52, 0.79, 0.9, -2.35, -2.1]] },
+  // Measured on the lamps of the number plate
+  honda_civic_eg: { reverse: [[0.36, 0.56, 0.58, 0.76, -1.98, -1.8]] },
+  honda_civic_ek9: { reverse: undefined },
+  lexus_lfa: { reverse: undefined },
+  shelby_gt350r: { reverse: undefined, stop: undefined },
+  suzuki_cappuccino: { head: [[0.247, 0.68, 0.43, 0.623, 1.217, 1.705]], reverse: [[0.3, 0.38, 0.56, 0.64, -1.65, -1.4]], roundReverse: true },
+  nissan_180sx: { tail: [[0.278, 0.86, 0.6, 0.9, -2.2, -1.7]] },
+  nissan_sentra_b12: { head: [[0.216, 0.763, 0.56, 0.761, 1.609, 2.211]], reverse: [[0.44, 0.64, 0.66, 0.76, -2.05, -1.85]] },
+  // Without the indicators in the bumper
+  porsche_911_singer: { head: [[0.455, 0.797, 0.53, 0.76, 1.548, 2.046]] },
+  datsun_240k: { head: [[0.368, 0.769, 0.52, 0.721, 1.965, 2.297]] },
+  nissan_laurel_c33: { head: [[0.295, 0.845, 0.47, 0.658, 1.818, 2.451]] },
+  autozam_az1: { head: [[0.248, 0.562, 0.39, 0.586, 1.318, 1.722]] },
+  datsun_510_wagon: { head: [[0.308, 0.722, 0.475, 0.666, 1.798, 2.112]] },
+  // Smoked lamps without red in them
+  nissan_silvia_s14: { material: /^(lamp_(white|red)|glass_(headlight|taillight)|window_glass|headlight_lens)(_\d+)?$/, anyGlass: true },
+  saab_93_aero: {
+    tail: [[0.47, 0.85, 0.68, 0.9, -2.25, -1.8]],
+    reverse: [[0.33, 0.45, 0.71, 0.79, -2.25, -2.05]],
+    material: /^(lamp_(white|red)|glass_(headlight|taillight)|window_glass|headlight_lens)(_\d+)?$/,
+  },
+  mitsubishi_evo_x: {
+    tail: [[0.56, 0.86, 0.84, 1.06, -2.25, -1.6]],
+    reverse: [[0.42, 0.52, 0.92, 0.99, -2.25, -1.95]],
+    material: /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens|window_glass)(_\d+)?$/,
+    anyGlass: true,
+  },
+  nissan_skyline_r34: {
+    stop: [[-0.22, 0.22, 0.9, 0.97, -2.35, -2.1]],
+    material: /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens|part_10)(_\d+)?$/,
+    anyGlass: true,
+  },
+};
+
 export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
   mazda_mx5_nb: {
     head: [[0.34, 0.75, 0.53, 0.71, 1.56, 1.87]],
@@ -55,22 +115,18 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     reverse: [[0.4, 0.53, 0.62, 0.78, -1.9, -1.82]],
     material: /redglass|clearglass/,
   },
-  // Tail boxes leave out the amber indicator and the white reverse lamp in the middle
   mazda_mx5_na: {
     headParts: ['popup_l', 'popup_r'],
-    tail: [
-      [0.294, 0.706, 0.691, 0.767, -1.912, -1.569],
-      [0.294, 0.706, 0.553, 0.616, -1.912, -1.569],
-      [0.451, 0.52, 0.616, 0.691, -1.912, -1.569],
-      [0.294, 0.373, 0.616, 0.691, -1.912, -1.569],
-    ],
-    reverse: [[0.373, 0.451, 0.616, 0.691, -1.912, -1.569]],
+    tail: [[0.294, 0.745, 0.54, 0.775, -1.912, -1.5]],
+    reverse: [[0.294, 0.5, 0.54, 0.775, -1.912, -1.569]],
     stop: [[-0.118, 0.118, 0.729, 0.817, -1.912, -1.716]],
     material: /^(headlight_lens|bulb|lamps)$/,
   },
   mazda_mx5_na_stock: {
     headParts: ['popup_l', 'popup_r'],
-    tail: [[0.329, 0.776, 0.422, 0.753, -1.873, -1.479]],
+    tail: [[0.329, 0.776, 0.52, 0.77, -1.873, -1.479]],
+    reverse: [[0.363, 0.459, 0.617, 0.713, -1.873, -1.6]],
+    roundReverse: true,
     // `lamp_white` is the black housing round the pop-up lamp here
     material: /^(glass_taillight|headlight_lens)(_\d+)?$/,
   },
@@ -111,7 +167,7 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     tail: [[0.53, 0.72, 0.67, 0.88, -1.71, -1.55]],
     stop: [[-0.19, 0.19, 1.28, 1.34, -1.41, -1.34]],
     reverse: [[0.53, 0.72, 0.6, 0.67, -1.71, -1.55]],
-    material: /matte__6eff1|m_0021_darkred|vehiclelights2|translucent_glass/,
+    material: /matte__6eff1|m_0021_darkred|vehiclelights2|translucent_glass|headlight_glass/,
   },
   range_rover_p38: {
     head: [[0.4, 0.8, 0.77, 1.0, 1.9, 2.36]],
@@ -151,7 +207,13 @@ export const CAR_LIGHTS: Partial<Record<ObjectKind, CarLightSpec>> = {
     stop: [[-0.148, 0.148, 0.663, 0.908, -2.119, -2.075]],
     material: /^(lamp_(white|red)|glass_taillight|headlight_lens)(_\d+)?$/,
   },
-  ...packTable((c): CarLightSpec => ({ ...c.lights, material: c.lampsOnBody ? /^(lamp_white|glass_headlight|part)(_\d+)?$/ : /^(lamp_(white|red)|glass_(headlight|taillight)|headlight_lens)(_\d+)?$/ })),
+  ...packTable((c, kind): CarLightSpec => ({
+    ...c.lights,
+    head: c.lampsOnBody ? c.lights.head : c.lights.head?.map((b) => wider(b, 0.04)),
+    tail: c.lampsOnBody ? c.lights.tail : c.lights.tail.map((b) => wider(b)),
+    material: c.lampsOnBody ? /^(lamp_white|glass_headlight|part)(_\d+)?$/ : CONVERTED_LAMPS,
+    ...CONVERTED_FIXES[kind],
+  })),
 };
 
 /** Car trailer: red lenses at the back of the frame (its front and side ones are only reflectors) */

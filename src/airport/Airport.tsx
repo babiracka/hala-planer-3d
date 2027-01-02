@@ -8,6 +8,7 @@ import { landmarkGeometry, landmarkMaterial } from '../city/landmarks/Landmarks'
 import { playerLevel } from '../city/level';
 import { makeGradientTexture } from '../components/NightLights';
 import { isWorldFrozen } from '../photo/photoState';
+import { softLight } from '../utils/nightLight';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import type { RemoteCarLiveState } from '../utils/multiplayer';
@@ -66,7 +67,7 @@ class Craft {
     this.wheels = new THREE.Mesh(wheels, this.shared.mat);
     this.tilt.add(new THREE.Mesh(body, this.shared.mat), this.wheels);
     for (const [kind, color, x, y, z] of [['land', '#fff4d8', 1.6, 2.2, 4], ['land', '#fff4d8', -1.6, 2.2, 4], ['beacon', '#ff2818', 0, 5.8, 0], ['strobe', '#ffffff', 17.3, 4.4, -5], ['strobe', '#ffffff', -17.3, 4.4, -5]] as const) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
+      const sprite = new THREE.Sprite(softLight(new THREE.SpriteMaterial({ map: glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })));
       sprite.position.set(x, y, z);
       sprite.renderOrder = 4;
       this.lamps.push({ sprite, kind });
@@ -221,7 +222,7 @@ class Airport {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const m = new THREE.PointsMaterial({ map, size: 9, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, toneMapped: false });
+    const m = softLight(new THREE.PointsMaterial({ map, size: 9, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, toneMapped: false }));
     this.trash.push(g, m);
     const p = new THREE.Points(g, m);
     p.position.set(CENTRE[0], GROUND, CENTRE[1]);

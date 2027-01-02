@@ -2,12 +2,11 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { additive, makeGradientTexture } from '../components/NightLights';
-import { RT_PARAMS } from '../utils/skyMaterialPatch';
 import { merged, painted } from '../traffic/trafficModels';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
-import { fadeNear } from '../utils/nightLight';
+import { fadeNear, softLight } from '../utils/nightLight';
 import { PALETTE } from '../utils/palette';
 import { isInMountains } from './bounds';
 import { cityState } from './CityTiles';
@@ -27,6 +26,7 @@ const MAX_POOLS = 160;
 const POSTS = 330;
 const POSTS_MOBILE = 180;
 const POOLS = 170;
+const POOLS_MOBILE = 90;
 /** Everything is laid out afresh after this much driving (m) */
 const MOVE = 12;
 /** The meshes stand this near the player: metres 20 km from the origin are too coarse for the GPU */
@@ -94,14 +94,7 @@ function makeMeshes() {
   const dots = new THREE.BufferGeometry();
   dots.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
   dots.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
-  const haze = new THREE.PointsMaterial({ map: pool, size: 3.2, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  // Ray Tracing mode adds light before the tone mapping, where the same fade would end in a hard edge
-  haze.onBeforeCompile = (shader) => {
-    shader.uniforms.rtParams = { value: RT_PARAMS };
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 rtParams;')
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (rtParams.x > 0.5) gl_FragColor.a = pow(gl_FragColor.a, 2.2);');
-  };
+  const haze = softLight(new THREE.PointsMaterial({ map: pool, size: 3.2, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   const halos = new THREE.Points(dots, haze);
   halos.frustumCulled = false;
   halos.renderOrder = 3;
@@ -137,15 +130,16 @@ function layOut(ms: Meshes, v: View): void {
   const at = dots.attributes.position as THREE.BufferAttribute;
   const tint = dots.attributes.color as THREE.BufferAttribute;
   let halos = 0;
+  const pools = v.mobile ? POOLS_MOBILE : POOLS;
   /** Light on the ground around (cx, cz), tilted along with it; `d`: distance to the eye */
   const patch = (cx: number, cz: number, near: number, d: number, pool: number, color: THREE.Color, strength: number) => {
-    if (v.mobile || d > POOLS || ms.pools.count >= MAX_POOLS) return;
+    if (d > pools || ms.pools.count >= MAX_POOLS) return;
     const h = cityHeightAt(cx, cz, near);
     const r = pool * 0.3;
     const slope = (ax: number, az: number) => { const k = (cityHeightAt(cx + ax * r, cz + az * r, near) - cityHeightAt(cx - ax * r, cz - az * r, near)) / (2 * r); return Math.abs(k) < 0.25 ? k : 0; };
     _q.setFromUnitVectors(UP, _n.set(-slope(1, 0), 1, -slope(0, 1)).normalize());
     _m.compose(_p.set(cx - v.ox, h - HALL_ELEVATION + 0.07, cz - v.oz), _q, _s.set(pool, 1, pool));
-    ms.pools.setColorAt(ms.pools.count, _c.copy(color).multiplyScalar(strength * Math.min(1, (POOLS - d) / 45)));
+    ms.pools.setColorAt(ms.pools.count, _c.copy(color).multiplyScalar(strength * Math.min(1, (pools - d) / 45)));
     ms.pools.setMatrixAt(ms.pools.count++, _m);
   };
   // The light masts of the meets at the mill belong to its model; only their light is laid here
