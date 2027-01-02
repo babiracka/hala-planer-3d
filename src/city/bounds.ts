@@ -46,13 +46,17 @@ export const POZNAN: WorldArea = {
 };
 const [KART_X, KART_Z] = gokartToWorld([24.4, 20]);
 /**
- * GoKart Poznań and the streets around it, on the other side of Poznań. No road of the game leads there: one gets there
- * from the map. It lies within the rectangle of `TRASA`, far from that road; the start is the lane
+ * GoKart Poznań and the streets around it, in the east of Poznań, within the rectangle of `POZNAN_MIASTO`; the start is the lane
  * of the car park right beside the track
  */
 export const GOKART_AREA: WorldArea = {
   id: 'gokart', dir: 'gokart/', name: 'GoKart Poznań', X_MIN: -150500, X_MAX: -148000, Z_MIN: 11500, Z_MAX: 14500,
   start: { x: KART_X, z: KART_Z, rotY: Math.PI - GOKART_TURN },
+};
+/** Poznań within its administrative limits, around the two before it; the start is Plac Wolności */
+export const POZNAN_MIASTO: WorldArea = {
+  id: 'poznan-miasto', dir: 'poznan-miasto/', name: 'Poznań', X_MIN: -165500, X_MAX: -138500, Z_MIN: 5500, Z_MAX: 32000,
+  start: { x: -152732, z: 16930 },
 };
 /** The road from Wrocław to Tor Poznań, 1:1. After them in the list: where the rectangles overlap, theirs counts */
 export const TRASA: WorldArea = { id: 'trasa', dir: 'trasa/', name: 'Trasa Wrocław – Poznań', X_MIN: -153500, X_MAX: -23000, Z_MIN: 1500, Z_MAX: 45500 };
@@ -66,7 +70,7 @@ export const KRZYWA: WorldArea = {
 /** The way there from Wrocław, most of it the A4, 1:1. After those it leaves and joins, for the same reason */
 export const TRASA_KRZYWA: WorldArea = { id: 'trasa-krzywa', dir: 'trasa-krzywa/', name: 'Autostrada A4: Wrocław – Krzywa', X_MIN: -26000, X_MAX: 3000, Z_MIN: 2000, Z_MAX: 93500 };
 export const HOME_AREA = WROCLAW;
-export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, GOKART_AREA, TRASA, TRASA_SOWIE, KRZYWA, TRASA_KRZYWA];
+export const WORLD_AREAS: readonly WorldArea[] = [WROCLAW, SOWIE, POZNAN, GOKART_AREA, POZNAN_MIASTO, TRASA, TRASA_SOWIE, KRZYWA, TRASA_KRZYWA];
 
 /** Distance (m) from a region's rectangle, 0 in it */
 export const areaDistance = (a: WorldArea, x: number, z: number): number =>

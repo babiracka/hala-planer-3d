@@ -1,7 +1,7 @@
 /**
  * Lanes of the main streets, and the shape of the road where their number changes, added to the finished tiles.
  *
- *   node scripts/city/lay-lanes.mjs dls.v8 wlkp.v8 [--dry]     (after smooth-decks.mjs; needs Node 22.18+, all regions at once)
+ *   node scripts/city/lay-lanes.mjs dls.v8 wlkp.v8 [--only=region,region] [--dry]     (after smooth-decks.mjs; needs Node 22.18+, all regions at once)
  *   node scripts/city/build-traffic.mjs, build-traffic-a4.mjs     (cars keep to these lanes)
  *
  * dls.v8, wlkp.v8: osm-extract.mjs with the boxes 15.66,50.5,17.3,51.7 and 16.33,51.50,17.05,52.50. What they say about
@@ -22,10 +22,12 @@ import { MARGIN, SHOULDER } from '../../src/city/markings.ts';
 import { decodeLamps, encodeLamps, LAMP_N } from '../../src/city/lampFormat.ts';
 import { HEIGHT_N as N, HEIGHT_STEP as S, L_CROSSING, L_MARKED, LINE, TILE_SIZE as T, TURN } from '../../src/city/tileFormat.ts';
 import { root } from './street-tiles.mjs';
-import { streetSegments } from './street-segments.mjs';
+import { POZNAN_REGIONS, streetSegments } from './street-segments.mjs';
 import { readTiles, writeTiles } from './tile-files.mjs';
 
-const REGIONS = ['', 'poznan', 'trasa', 'krzywa', 'trasa-krzywa', 'trasa-sowie'];
+/** `--only a,b`: change the tiles of these alone, for a region that has come later; the others are read, and stay */
+const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
+const REGIONS = ['', 'poznan', 'gokart', 'poznan-miasto', 'trasa', 'krzywa', 'trasa-krzywa', 'trasa-sowie'];
 const DRY = process.argv.includes('--dry'), inputs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 /** Metres along the road for a metre aside, in town and on fast roads; shortest and longest change */
 const RUN = (kind) => (kind >= LINE.trunk ? 18 : 9), SHORT = 8, LONG = 75;
@@ -322,8 +324,11 @@ function pieceAt(x, z, u, kind, deckY) {
   return best;
 }
 const total = { tiles: 0, changed: 0, lanes: 0, shapes: 0, unknown: 0 };
+const poznan = new Map();
 for (const region of REGIONS) {
   const dir = path.join(root, 'public/city', region), tiles = readTiles(dir), changed = [];
+  if (POZNAN_REGIONS.includes(region)) for (const [k, q] of tiles) if (!poznan.has(k)) poznan.set(k, q);
+  if (ONLY && !ONLY.includes(region)) continue;
   for (const [k, { t, ox, oz }] of tiles) {
     total.tiles++;
     let any = false;
@@ -385,10 +390,11 @@ for (const region of REGIONS) {
   }
   total.changed += changed.length;
   if (!DRY) writeTiles(dir, tiles, changed);
-  if (!region) clearOf(tiles);
+  if (!region) clearOf(tiles, ['lamps-city.bin', 'furniture-city.bin', 'signs-city.bin'], 'signals-city.json');
 }
-/** Lamps, benches, signs and signals of Wrocław that stand where the street has become wider step aside; those that find no room go, signals stay */
-function clearOf(tiles) {
+if (!ONLY || ONLY.some((r) => POZNAN_REGIONS.includes(r))) clearOf(poznan, ['lamps-poznan.bin', 'furniture-poznan.bin', 'signs-poznan.bin'], 'signals-poznan.json');
+/** Lamps, benches, signs and signals that stand where the street has become wider step aside; those that find no room go, signals stay */
+function clearOf(tiles, files, signals) {
   const C = 25, cells = new Map(), plain = new Map(), taken = new Map(), ck = (x, z) => Math.floor(x / C) * 1048576 + Math.floor(z / C);
   const add = (to, a, b, wa, wb) => { const r = Math.max(wa, wb) / 2 + 2; for (let i = Math.floor((Math.min(a[0], b[0]) - r) / C); i <= (Math.max(a[0], b[0]) + r) / C; i++) for (let j = Math.floor((Math.min(a[1], b[1]) - r) / C); j <= (Math.max(a[1], b[1]) + r) / C; j++) { const k = i * 1048576 + j; (to.get(k) ?? to.set(k, []).get(k)).push([a, b, wa, wb]); } };
   for (const { t, ox, oz } of tiles.values()) for (const l of [...t.lines, ...t.decks]) {
@@ -417,7 +423,7 @@ function clearOf(tiles) {
     return inside(cells, a, b, y, 0.15) || inside(plain, a, b, y, 0.15) || inside(taken, a, b, y, 0) ? 'gone' : [a, b];
   };
   const pub = (f) => path.join(root, 'public', f), things = {};
-  for (const f of ['lamps-city.bin', 'furniture-city.bin', 'signs-city.bin']) {
+  for (const f of files.filter((f) => fs.existsSync(pub(f)))) {
     const data = fs.readFileSync(pub(f)), all = decodeLamps(data.buffer.slice(data.byteOffset, data.byteOffset + data.length)), c = (things[f] = { aside: 0, gone: 0 });
     for (const [k, l] of all) {
       const out = [];
@@ -426,7 +432,8 @@ function clearOf(tiles) {
     }
     if (!DRY && c.aside + c.gone) fs.writeFileSync(pub(f), encodeLamps(all));
   }
-  const f = pub('signals-city.json'), all = JSON.parse(fs.readFileSync(f, 'utf8')), c = (things.signals = { aside: 0, kept: 0 });
+  if (!fs.existsSync(pub(signals))) return console.log(things);
+  const f = pub(signals), all = JSON.parse(fs.readFileSync(f, 'utf8')), c = (things.signals = { aside: 0, kept: 0 });
   for (const q of all.heads) { const to = aside(q[0], q[1], q[2]); if (to === 'gone') c.kept++; else if (to) { q[0] = +to[0].toFixed(2); q[1] = +to[1].toFixed(2); c.aside++; } }
   if (!DRY && c.aside) fs.writeFileSync(f, JSON.stringify(all));
   console.log(things);

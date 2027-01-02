@@ -1,5 +1,6 @@
 import { assetUrl } from '../utils/assetUrl';
 import { setClearRoutes } from '../discovery/fog';
+import { GPS_ORIGIN, GPS_POZNAN_ARRIVAL, GPS_POZNAN_DEPARTURE, GPS_POZNAN_ORIGIN } from '../gps/gpsFormat';
 import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
 import { registerMapLayer, registerMapTileLayer, setMapPictures, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
@@ -156,8 +157,14 @@ const loadPasses = (): Promise<MapLine[]> =>
   loadGps<{ roads: number[][] }>(SOWIE).then((o) => o.roads.map((p): MapLine => ({ kind: 'road', width: 7, pts: pairs(p) })));
 
 /** Every street of the city; without the file the GPS makes do with the main ones of the overview */
-const loadStreets = (): Promise<ArrayBuffer | null> =>
-  fetch(assetUrl('gps-city.bin')).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+const loadStreets = (file: string): Promise<ArrayBuffer | null> =>
+  fetch(assetUrl(file)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+
+/** Both carriageways only as far as the streets of Poznań, which take over from there */
+function untilPoznan([there, back]: MapPoint[][]): MapPoint[][] {
+  const at = (line: MapPoint[], [x, z]: MapPoint) => line.findIndex((p) => p[0] === x && p[1] === z);
+  return [there.slice(0, at(there, GPS_POZNAN_ARRIVAL) + 1), back.slice(at(back, GPS_POZNAN_DEPARTURE))];
+}
 
 let registered = false;
 /** Nothing of the city is fetched before this: called on leaving the hall or on opening the big map */
@@ -169,14 +176,16 @@ export function registerCityMap(): void {
   registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: MAX_MPP, load: loadTile });
   WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
-    Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE), loadTrasa(TRASA_KRZYWA), loadStreets()]).then(([features, passes, poznan, sowie, krzywa, streets]) => {
+    Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE), loadTrasa(TRASA_KRZYWA), loadStreets('gps-city.bin'), loadStreets('gps-poznan.bin')]).then(([features, passes, poznan, sowie, krzywa, streets, poznanStreets]) => {
       const trasa = [...poznan.lanes, ...sowie.lanes, ...krzywa.lanes];
       const more = [...passes, ...poznan.streets, ...sowie.streets, ...krzywa.streets];
       registerMapLayer({ id: 'wroclaw-main', features });
       registerMapLayer({ id: 'trasa-main', features: { lines: trasa.map((pts): MapLine => ({ kind: 'road', width: 11, pts })) } });
       setClearRoutes(trasa);
       registerMapLayer({ id: 'passes-main', features: { lines: more } });
-      setGpsRoads(streets ? [...more, ...UNDERPASSES] : [...(features.lines ?? []), ...more], trasa, streets);
+      setGpsRoads(streets ? [...more, ...UNDERPASSES] : [...(features.lines ?? []), ...more],
+        poznanStreets ? [...untilPoznan(poznan.lanes), ...sowie.lanes, ...krzywa.lanes] : trasa,
+        [...(streets ? [{ data: streets, origin: GPS_ORIGIN }] : []), ...(poznanStreets ? [{ data: poznanStreets, origin: GPS_POZNAN_ORIGIN }] : [])]);
     }).catch(() => window.setTimeout(overview, 15_000));
   };
   overview();

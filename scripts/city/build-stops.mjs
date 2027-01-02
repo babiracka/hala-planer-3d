@@ -2,7 +2,7 @@
  * OpenStreetMap -> bus and tram stops for fast travel (src/travel/stops.json, read by src/travel/stops.ts).
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
- *   node scripts/city/build-stops.mjs wroclaw.v8
+ *   node scripts/city/build-stops.mjs wroclaw.v8        (or: poznan.v8 poznan)
  *
  * The game itself leaves out those on the hand-made maps. Posts of one name standing close together are one stop: [id, name, 1 bus | 2 tram | 3 both, [x, z, shelter, …]].
  * Data © OpenStreetMap contributors, ODbL.
@@ -10,11 +10,10 @@
 import fs from 'node:fs';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { isOpen, withOthers } from './which-city.mjs';
 
 const { stops } = v8.deserialize(fs.readFileSync(process.argv[2]));
 const read = (p) => JSON.parse(fs.readFileSync(new URL(p, import.meta.url), 'utf8'));
-const { rows } = read('../../public/city/index.json');
 const areas = read('../../src/discovery/areas.json');
 /** Posts of one name further apart than this are different stops (every village has its "Szkoła") */
 const JOIN = 260;
@@ -30,7 +29,7 @@ const inArea = (x, z) => areas.some((a) => a.parts.some((p) => inside(p, x, z)))
 
 const all = stops.flatMap(([lon, lat, t]) => {
   const [x, z] = lonLatToHall(lon, lat);
-  if (!rows[Math.floor(x / TILE_SIZE)]?.includes(Math.floor(z / TILE_SIZE)) || !inArea(x, z)) return [];
+  if (!isOpen(x, z) || !inArea(x, z)) return [];
   const tram = t.tram === 'yes' || t.railway === 'tram_stop';
   const bus = t.bus === 'yes' || t.highway === 'bus_stop';
   if (!tram && !bus && t.train === 'yes') return [];
@@ -63,5 +62,5 @@ const out = groups.map((g) => {
   ids.add(id);
   return [id, g.name, kind, posts.flatMap((p) => [Math.round(p.x), Math.round(p.z), p.shelter ? 1 : 0])];
 });
-fs.writeFileSync(new URL('../../src/travel/stops.json', import.meta.url), `[\n${out.map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
+fs.writeFileSync(new URL('../../src/travel/stops.json', import.meta.url), `[\n${withOthers('src/travel/stops.json', out, (s) => s[3][0]).map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
 console.log(`${out.length} stops, ${out.reduce((n, s) => n + s[3].length / 3, 0)} posts, ${out.filter((s) => s[2] & 2).length} with trams, ${out.filter((s) => s[3].filter((_, i) => i % 3 === 2).some(Boolean)).length} with a shelter`);

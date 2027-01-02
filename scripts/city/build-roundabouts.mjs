@@ -11,11 +11,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LINE } from '../../src/city/tileFormat.ts';
-import { key, streetSegments } from './street-segments.mjs';
+import { key, POZNAN_REGIONS, streetSegments } from './street-segments.mjs';
 
 const MAX_LENGTH = 420;
 const out = new Map();
-for (const s of streetSegments(LINE.residential).values()) {
+for (const s of [...streetSegments(LINE.residential).values(), ...streetSegments(LINE.residential, undefined, POZNAN_REGIONS, true).values()]) {
   if (!s.one) continue;
   const k = key(...s.a);
   (out.get(k) ?? out.set(k, []).get(k)).push({ ...s, to: key(...s.b), len: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) });

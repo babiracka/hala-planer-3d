@@ -42,6 +42,7 @@ SLOPE, LANE, HOUSE = 0.8, 0.1, 0.7
 SEED, JOIN = 0.8, 0.5
 UNIT = 0.05
 WATER_UP = 0.3
+GENTLE, MUCH, FADE = 0.17, 0.04, 0.12  # small streets: steeper than this and by so much more than before; how fast the relief comes back around
 UNDERPASS = 4  # a path this far below the ground (m)
 MAGIC = 0x4C52  # "RL"
 
@@ -58,7 +59,7 @@ def to_world(x, z):
 
 
 def heights_at(x, z, cache):
-    """Real ground above sea level"""
+    """Real ground above sea level; NaN where nobody has measured it this finely (an empty file in the cache)"""
     u, v = to_world(x, z)
     i0, j0 = int(u.min()) // PX, int(v.min()) // PX
     i1, j1 = (int(u.max()) + 1) // PX, (int(v.max()) + 1) // PX
@@ -68,10 +69,18 @@ def heights_at(x, z, cache):
     if miss:
         part = f'.{os.getpid()}'
         args = [a for i, j, f in miss for a in ('-o', f + part, f'https://tiles.mapterhorn.com/{ZOOM}/{i}/{j}.webp')]
-        subprocess.run(['curl', '-sSf', '--retry', '4', '--retry-all-errors', '-m', '120', '-Z', '--parallel-max', '8', *args], check=True)
+        got = subprocess.run(['curl', '-sS', '--retry', '4', '--retry-connrefused', '-m', '120', '-Z', '--parallel-max', '8', '-w', '%{http_code} %{filename_effective}\n', *args], check=True, capture_output=True, text=True)
+        codes = {f: code for code, f in (line.split(' ', 1) for line in got.stdout.splitlines())}
         for _, _, f in miss:
+            code = codes.get(f + part)
+            if code == '404':
+                open(f + part, 'w').close()
+            elif code != '200':
+                raise RuntimeError(f'{f}: HTTP {code}')
             os.replace(f + part, f)
     for i, j, f in want:
+        if not os.path.getsize(f):
+            continue
         a = np.asarray(Image.open(f).convert('RGB'), dtype=np.float64)
         src[(j - j0) * PX:(j - j0 + 1) * PX, (i - i0) * PX:(i - i0 + 1) * PX] = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
     return nd.map_coordinates(src, [v - j0 * PX, u - i0 * PX], order=1)
@@ -141,7 +150,10 @@ def level_of(key):
     differ by 0.2 m, so that regions built from one or the other do as well"""
     k = np.arange(CELLS + 1) * COARSE
     x, z = np.meshgrid(key[0] * TILE + k, key[1] * TILE + k, indexing='ij')
-    off = np.sort((heights_at(x, z, _cache) - np.array(_tiles[key]['heights']).reshape(x.shape)).ravel())
+    off = (heights_at(x, z, _cache) - np.array(_tiles[key]['heights']).reshape(x.shape)).ravel()
+    off = np.sort(off[~np.isnan(off)])
+    if off.size < (CELLS + 1) ** 2 / 4:
+        return None
     # Where most of the nodes agree, whatever banks and cuttings there are: the shortest stretch with 40 % of them
     n = int(off.size * 0.4)
     i = int(np.argmin(off[n:] - off[:-n]))
@@ -203,6 +215,14 @@ def shape_ground(tiles, x0, z0, n, cache):
             for hole in rings[1:]:
                 cv.ring(draw, hole, 0)
             water |= np.asarray(img) > 0
+    if np.isnan(real).any():
+        # Back to the coarse ground before the measured one ends
+        edge = np.minimum(1, nd.distance_transform_edt(~np.isnan(real)) * STEP / 40)
+        real = np.where(np.isnan(flat), real, flat + (np.nan_to_num(real) - flat) * edge)
+        unknown = np.isnan(real) & np.isnan(flat)  # only beyond the edge of the world
+        if unknown.any() and not unknown.all():
+            near = nd.distance_transform_edt(unknown, return_distances=False, return_indices=True)
+            real = np.where(np.isnan(real), flat, real)[tuple(near)]
     want = nd.gaussian_filter(np.where(np.isnan(real), flat, real), 0.5)
     if water.any():
         inner = nd.distance_transform_edt(np.pad(water, 1, mode='edge'))[1:-1, 1:-1] * STEP / 2
@@ -263,6 +283,9 @@ def shape_ground(tiles, x0, z0, n, cache):
 
     def stays(q):
         return q[1] & L_BRIDGE or q[0] >= LINE_MAIN or q[0] in RAIL
+    small = [(pts, None) for t in tiles for kind, _, pts in t['lines'] if LINE_MINOR <= kind < LINE_MAIN]
+    small += [(q[3], q[4]) for q in decks if not stays(q) and q[0] >= LINE_MINOR]
+    held_up = []
     joints = {(round(q[3][k * 2] * 2), round(q[3][k * 2 + 1] * 2)) for q in decks if stays(q) for k in range(len(q[4]))}
     for q in decks:
         kind, flags, width, pts, y = q
@@ -274,6 +297,8 @@ def shape_ground(tiles, x0, z0, n, cache):
             # ones that pass under an embankment
             if not stays(q) and not below and not any((round(pts[k * 2] * 2), round(pts[k * 2 + 1] * 2)) in joints for k in (i - 1, i)):
                 continue
+            if not below:
+                held_up.append((pts[i * 2 - 2:i * 2 + 2], y[i - 1:i + 1]))
             parts.append((min(y[i - 1], y[i]) + (0.5 if below else -3 if flags & L_BRIDGE else -0.06), width / 2 + 0.8, pts[i * 2 - 2:i * 2 + 2]))
     for y, half, pts in sorted(parts, key=lambda q: -q[0]):
         cv.line(deck, pts, half)
@@ -296,10 +321,60 @@ def shape_ground(tiles, x0, z0, n, cache):
     held = nd.binary_dilation(np.abs(off - (want - flat)) > 0.05, iterations=2) & ~bed
     for _ in range(2):
         off = np.where(held, within(nd.gaussian_filter(off, 0.9)), off)
-    return np.where(there, off, 0), there, np.asarray(house_i)[::2, ::2] > 0, d_lane < 2
+    return np.where(there, off, 0), there, np.asarray(house_i)[::2, ::2] > 0, d_lane < 2, (x0, z0, flat, small, held_up, np.where(d_fixed < 0.1, 0, -0.3))
 
 
-def select(off, there, house, lane):
+def soften(off, x0, z0, flat, small, held_up, cut):
+    """Takes the relief back where a small street would become steep, or where the ground would cover a deck that stays;
+    `cut`: how far down the ground may go for that"""
+    n = off.shape[0]
+
+    def along(pts, step):
+        p = np.asarray(pts, float).reshape(-1, 2)
+        for i in range(1, len(p)):
+            k = np.arange(0, max(np.hypot(*(p[i] - p[i - 1])), 1e-6), step) / max(np.hypot(*(p[i] - p[i - 1])), 1e-6)
+            yield i, k, p[i - 1] + (p[i] - p[i - 1]) * k[:, None]
+
+    a, b, old = [], [], []
+    for pts, y in small:
+        for i, k, q in along(pts, 1.25):
+            if len(k) < 5:
+                continue
+            a.append(q[:-4])
+            b.append(q[4:])
+            old.append(np.full(len(k) - 4, np.nan if y is None else abs(y[i] - y[i - 1]) * (k[4] - k[0]) / 5))
+    if a:
+        a, b, old = [(np.concatenate(v) - o) / STEP for v, o in ((a, (x0, z0)), (b, (x0, z0)))] + [np.concatenate(old)]
+        ok = ((a >= 0) & (a < n - 1) & (b >= 0) & (b < n - 1)).all(1)
+        a, b, old = a[ok].T, b[ok].T, old[ok]
+        ground = np.nan_to_num(flat)
+        at = lambda h, p: nd.map_coordinates(h, p, order=1)
+        old = np.where(np.isnan(old), np.abs(at(ground, a) - at(ground, b)) / 5, old)
+        bad = np.zeros((n, n), bool)
+        for _ in range(6):
+            now = np.abs(at(ground + off, a) - at(ground + off, b)) / 5
+            steep = (now > GENTLE) & (now > old + MUCH) & (np.maximum(np.abs(at(off, a)), np.abs(at(off, b))) > 0.03)
+            if not steep.any():
+                break
+            for p in (a, b):
+                bad[tuple(np.round(p[:, steep]).astype(int))] = True
+            room = np.maximum(0, nd.distance_transform_edt(~bad) * STEP - 4) * FADE
+            off = np.clip(off, -room, room)
+    for pts, y in held_up:
+        p = np.asarray(pts, float).reshape(-1, 2)
+        for i in range(1, len(p)):
+            k = np.linspace(0, 1, int(np.hypot(*(p[i] - p[i - 1]))) + 2)
+            q = p[i - 1] + (p[i] - p[i - 1]) * k[:, None]
+            u, v = np.floor((q.T - np.array([[x0], [z0]])) / STEP).astype(int)
+            top = y[0] + (y[1] - y[0]) * k - 0.05
+            ok = (u >= 0) & (v >= 0) & (u < n - 1) & (v < n - 1)
+            for c, d in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                e = u[ok] + c, v[ok] + d
+                np.minimum.at(off, e, np.nan_to_num(np.maximum(top[ok] - flat[e], cut[e])))
+    return off
+
+
+def select(off, there, house, lane, rest):
     """Squares of 20 m that get the finer grid, and the heights with level borders around them"""
     n = (off.shape[0] - 1) // PER
     # A few nodes at least, and none of those that a house hides
@@ -319,7 +394,7 @@ def select(off, there, house, lane):
     fine = np.pad(fine, ((1, 1), (1, 1)))
     inside = fine[:-1, :-1] & fine[1:, :-1] & fine[:-1, 1:] & fine[1:, 1:]
     d = nd.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1] * STEP
-    return on, np.clip(off, -d * 0.4, d * 0.4) * inside
+    return on, soften(np.clip(off, -d * 0.4, d * 0.4) * inside, *rest) * inside
 
 
 _tiles, _levels, _cache = None, {}, None
@@ -412,7 +487,7 @@ class Finer:
 
 def move_things(was, now):
     """Lamps, benches and signs keep their height in files of their own (src/city/lampFormat.ts)"""
-    for name in ('lamps-city.bin', 'furniture-city.bin', 'signs-city.bin'):
+    for name in [f'{what}-{city}.bin' for city in ('city', 'poznan') for what in ('lamps', 'furniture', 'signs')]:
         path, moved, o = os.path.join(ROOT, 'public', name), 0, 4
         data = bytearray(open(path, 'rb').read())
         for _ in range(struct.unpack_from('<H', data, 2)[0]):
@@ -463,11 +538,12 @@ def main():
             levels[k] = v
             if len(levels) % 500 == 0:
                 print(len(levels), 'of', len(need), 'tiles looked at', flush=True)
+        levels = {k: v for k, v in levels.items() if v is not None}
         # One that stands out among its neighbours is a mistake
         levels = {(a, b): float(np.median([levels[k] for k in ((a + p, b + q) for p in (-1, 0, 1) for q in (-1, 0, 1)) if k in levels])) for a, b in levels}
         print('heights start from', *np.round(np.percentile(list(levels.values()), (0, 5, 50, 95, 100)), 2), 'm', flush=True)
         built = {}
-        for name, on, off in pool.map(build, [(s, {k: levels[k] for k in around(s)}) for s in squares]):
+        for name, on, off in pool.map(build, [(s, {k: levels[k] for k in around(s) if k in levels}) for s in squares]):
             built[name] = on, off
             if len(built) % 50 == 0:
                 print(len(built), 'of', len(squares), 'squares shaped', flush=True)

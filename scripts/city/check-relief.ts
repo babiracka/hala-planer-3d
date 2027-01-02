@@ -67,6 +67,19 @@ for (const key of files.keys()) {
       }
     }
   }
+  // The same for those that were embankments and now lie on the ground
+  for (const d of old.decks) if (d.kind >= LINE.service && d.kind < LINE.tertiary && !(d.flags & L_BRIDGE)) for (let i = 1; i < d.y.length; i++) {
+    const [ax, az, bx, bz] = d.pts.slice(i * 2 - 2, i * 2 + 2);
+    const len = Math.hypot(bx - ax, bz - az);
+    for (let s = 0; s + 5 <= len; s += 5) {
+      const [p, q] = [s / len, (s + 5) / len].map((k) => ({ x: ax + (bx - ax) * k, z: az + (bz - az) * k, y: d.y[i - 1] + (d.y[i] - d.y[i - 1]) * k }));
+      if (Math.max(Math.abs(p.x), Math.abs(p.z), Math.abs(q.x), Math.abs(q.z)) > HALF) continue;
+      const [a, b] = [p, q].map((v) => terrainAt(tile.heights, v.x, v.z));
+      if (Math.abs(a - p.y) > 0.8 || Math.abs(b - q.y) > 0.8) continue;
+      const [now, was] = [Math.abs(a - b) / 5, Math.abs(p.y - q.y) / 5];
+      if (now > 0.2 && now > was + 0.05) steep.push([+now.toFixed(2), `deck ${Math.round(p.x + ix * TILE_SIZE + HALF)} ${Math.round(p.z + iz * TILE_SIZE + HALF)}`]);
+    }
+  }
   // Embankments that the ground now covers and did not before
   const under = (t: CityTile) => t.decks.flatMap((d) => d.y.flatMap((y, i) => {
     const [x, z] = [d.pts[i * 2], d.pts[i * 2 + 1]];

@@ -29,7 +29,7 @@ const region = opts.includes('--region') ? await loadRegion(opts[opts.indexOf('-
 const { isOnSite, SITE_RECTS } = region ?? hall;
 const T = TILE_SIZE;
 const WROCLAW = 451516; // boundary relation
-const RYNEK = lonLatToHall(17.0322, 51.1097);
+const RYNEK = region?.centre ?? lonLatToHall(17.0322, 51.1097);
 const GATE = [43, 100];
 /** The town and villages east of the hall: boundary relations, and the centres its roads lead to */
 const EAST = [3049638, 4197583, 6374586, 6374575]; // Siechnice, Radwanice, Święta Katarzyna, Iwiny
@@ -310,7 +310,8 @@ for (const r of rels) {
   if (!r.tags.building && areaKind(r.tags) < 0) continue;
   for (const { outer, holes } of assemble(r)) if (r.tags.building) addBuilding(r.tags, outer, holes, -r.id); else addArea(r.tags, outer, holes);
 }
-const admin = region ? [] : assemble(rels.find((r) => r.id === WROCLAW)).map((q) => q.outer);
+const limits = region ? region.boundary : WROCLAW;
+const admin = !limits ? [] : assemble(rels.find((r) => r.id === limits)).map((q) => q.outer);
 const graph = region ? null : buildGraph(ways);
 const way = graph && route(graph, GATE, RYNEK);
 if (way) console.log(`corridor: ${way.names.join(' > ')}`);
@@ -523,6 +524,7 @@ function addRing(ring) {
   for (let i = Math.floor(q[0] / T); i <= q[2] / T; i++) for (let j = Math.floor(q[1] / T); j <= q[3] / T; j++)
     for (let k = 0; k < 9; k++) if (inRing((i + 0.1 + 0.4 * (k % 3)) * T, (j + 0.1 + 0.4 * Math.floor(k / 3)) * T, ring)) { wanted.add(key(i, j)); break; }
 }
+region?.settle?.(wanted);
 // One more ring that can be seen but not entered, so that the world does not end in a void
 const core = new Set(wanted);
 const addEdge = (of) => { for (const k of of) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) wanted.add(key(i + p, j + q)); } };

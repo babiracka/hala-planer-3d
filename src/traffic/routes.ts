@@ -6,7 +6,7 @@ import { loadSignals, stopLines } from './signals';
 /**
  * Routes of the traffic: closed loops of lane centrelines with a timetable. Where a car is follows from the time
  * alone, the same for every player. They come from public/traffic-city.bin (scripts/city/build-traffic.mjs) and, after
- * those of the city, public/traffic-a4.bin (build-traffic-a4.mjs).
+ * those of the city, public/traffic-a4.bin (build-traffic-a4.mjs) and public/traffic-poznan.bin.
  */
 export interface Route {
   /** Closed: the last point is the first one again */
@@ -149,11 +149,12 @@ export function loadRoutes(): void {
   Promise.all([
     load('traffic-city.bin'),
     load('traffic-a4.bin'),
+    load('traffic-poznan.bin'),
     loadSignals(),
   ])
-    .then(([city, a4, { junctions }]) => {
+    .then(([city, a4, poznan, { junctions }]) => {
       // New ones only at the end: see FIRST_ROUTE
-      const todo = [...decodeCity(city).map((pts) => ({ pts, headway: HEADWAY })), ...decodeCity(a4).map((pts) => ({ pts, headway: HEADWAY_A4 }))];
+      const todo = [...decodeCity(city).map((pts) => ({ pts, headway: HEADWAY })), ...decodeCity(a4).map((pts) => ({ pts, headway: HEADWAY_A4 })), ...decodeCity(poznan).map((pts) => ({ pts, headway: HEADWAY }))];
       const next = () => {
         const src = todo.shift();
         if (!src) { ready = true; return; }

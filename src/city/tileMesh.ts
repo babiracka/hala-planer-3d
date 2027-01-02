@@ -1788,6 +1788,51 @@ function fillUp(level: Float32Array, h: Float32Array, uneven: Uint8Array): void 
 }
 const WATER_UP = 0.3;
 
+/**
+ * Heights to draw the ground with: on the grid a bank would meet the water in teeth, so below the surface it goes on as
+ * steeply as it comes down to the outline of the water, and crosses it right there. Nobody sees or walks on that part
+ */
+function sinkBanks(tile: CityTile, h: Float32Array, level: Float32Array, uneven: Uint8Array): Float32Array {
+  const n = gridSize(h);
+  const S = TILE_SIZE / (n - 1);
+  const far = S * 1.5;
+  const wet = new Uint8Array(n * n);
+  const near = new Float32Array(n * n).fill(far);
+  for (const a of tile.areas) if (a.kind === AREA.water) for (const r of a.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const [ax, az, dx, dz] = [r[j], r[j + 1], r[i] - r[j], r[i + 1] - r[j + 1]];
+    const l = dx * dx + dz * dz || 1;
+    const range = (p: number, d: number) => [Math.max(0, Math.ceil((Math.min(p, p + d) - far + HALF) / S)), Math.min(n - 1, Math.floor((Math.max(p, p + d) + far + HALF) / S))];
+    const [[i0, i1], [j0, j1]] = [range(ax, dx), range(az, dz)];
+    for (let u = i0; u <= i1; u++) for (let v = j0; v <= j1; v++) {
+      const [x, z] = [u * S - HALF - ax, v * S - HALF - az];
+      const t = Math.max(0, Math.min(1, (x * dx + z * dz) / l));
+      near[u * n + v] = Math.min(near[u * n + v], Math.hypot(x - dx * t, z - dz * t));
+    }
+  }
+  for (const a of tile.areas) if (a.kind === AREA.water) for (let u = 0; u < n; u++) {
+    // Inside or not along a whole row of nodes at once
+    const x = Math.min(HALF - 0.01, Math.max(0.01 - HALF, u * S - HALF));
+    const cuts: number[] = [];
+    for (const r of a.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i] > x !== r[j] > x) cuts.push(r[j + 1] + ((r[i + 1] - r[j + 1]) * (x - r[j])) / (r[i] - r[j]));
+    cuts.sort((p, q) => p - q);
+    for (let c = 0; c + 1 < cuts.length; c += 2) for (let v = Math.max(0, Math.ceil((cuts[c] + HALF) / S)); v <= Math.min(n - 1, Math.floor((cuts[c + 1] + HALF) / S)); v++) wet[u * n + v] = 1;
+  }
+  const out = h.slice();
+  for (let u = 0; u < n; u++) for (let v = 0; v < n; v++) {
+    const at = u * n + v;
+    if (!wet[at] || near[at] >= far || !uneven[cellAt(u * S - HALF, HEIGHT_N - 1) * (HEIGHT_N - 1) + cellAt(v * S - HALF, HEIGHT_N - 1)]) continue;
+    // The gentlest way down around: any steeper, and the ground would dip before the water begins
+    let slope = Infinity;
+    for (let p = Math.max(0, u - 1); p <= Math.min(n - 1, u + 1); p++) for (let q = Math.max(0, v - 1); q <= Math.min(n - 1, v + 1); q++) {
+      const k = p * n + q;
+      if (wet[k] || h[k] <= level[at]) continue;
+      slope = Math.min(slope, (h[k] - level[at]) / Math.max(0.3, near[k]));
+    }
+    if (slope < Infinity) out[at] = Math.min(h[at], level[at] - Math.min(4, slope * near[at]));
+  }
+  return out;
+}
+
 /** Is there water within a few metres of a point? */
 function besideWater(tile: CityTile): (x: number, z: number) => boolean {
   const wet = new Uint8Array(N * N);
@@ -1808,7 +1853,11 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   const raster = new Uint8Array(N * N).fill(R_GRASS);
   const base = new Builder();
   const over = new Builder();
-  base.heights = over.heights = heights;
+  // Water stays level: it lies on the lowest ground around, and banks rise out of it
+  const level = lowest(heights);
+  if (tile.uneven) fillUp(level, heights, tile.uneven);
+  const drawn = tile.uneven ? sinkBanks(tile, heights, level, tile.uneven) : heights;
+  base.heights = over.heights = drawn;
   if (tile.uneven) {
     base.uneven = over.uneven = tile.uneven;
     base.quay = over.quay = besideWater(tile);
@@ -1826,9 +1875,6 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     base.drape(x0, z0, x1, z1, x1, z0, ground);
   }
   if (tile.base) base.skirt(ground);
-  // Water stays level: it lies on the lowest ground around, and banks rise out of it
-  const level = lowest(heights);
-  if (tile.uneven) fillUp(level, heights, tile.uneven);
   // Which ground area is on top, for what is laid over it once more
   const topArea = new Int16Array(N * N).fill(-1);
   // Paved from wall to wall under a house
@@ -1843,8 +1889,15 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     over.style = PLAIN - (a.fresh ? LAYER.fresh : AREA_LAYER[a.kind] ?? LAYER.none);
     over.quay = water ? null : base.quay;
     flat(over, a.rings, null, a.fresh ? FRESH_LOT : a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
+    // It reaches a little under its banks, and lower: where one dips too early there would be a hole between the two
+    if (water) over.raise = () => -0.3;
+    if (water && tile.uneven) for (const r of a.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const [x, z] = [(r[i] + r[j]) / 2, (r[i + 1] + r[j + 1]) / 2];
+      if (tile.uneven[cellAt(x, HEIGHT_N - 1) * (HEIGHT_N - 1) + cellAt(z, HEIGHT_N - 1)]) ribbon(over, [r[j], r[j + 1], r[i], r[i + 1]], 0.8, AREA_COLOR[a.kind], false);
+    }
+    over.raise = null;
     over.style = PLAIN;
-    over.heights = heights;
+    over.heights = drawn;
     fillPolygon(raster, a.rings, AREA_RASTER[a.kind] ?? R_GRASS);
     fillPolygon(topArea, a.rings, k);
   }

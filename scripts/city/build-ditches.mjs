@@ -30,11 +30,11 @@ import { inRing, root, tileOf, useRegions } from './street-tiles.mjs';
 
 const args = process.argv.slice(2), only = args[0] === '--region' ? args.splice(0, 2)[1] : null;
 const [nmt, ...maps] = args;
-const REGIONS = ['', 'trasa', 'poznan', 'trasa-sowie'];
+const REGIONS = ['', 'trasa', 'poznan', 'trasa-sowie', 'poznan-miasto', 'gokart'];
 /** A part of Wrocław */
 const PART = only === 'bielany' ? BIELANY : null;
 if (only !== null && !PART && !REGIONS.includes(only)) throw new Error(`no ditches in ${only}`);
-useRegions('poznan', 'trasa', 'trasa-sowie');
+useRegions('poznan', 'gokart', 'poznan-miasto', 'trasa', 'trasa-sowie');
 const json = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
 const bytes = (f) => { const b = fs.readFileSync(path.join(root, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 
@@ -46,8 +46,8 @@ const C = 50, ck = (x, z) => Math.floor(x / C) * 65536 + Math.floor(z / C), thin
 const put = (map, x, z, v) => { const k = ck(x, z); (map.get(k) ?? map.set(k, []).get(k)).push(v); };
 const any = (map, x, z, fn) => { for (const a of [-C, 0, C]) for (const b of [-C, 0, C]) for (const v of map.get(ck(x + a, z + b)) ?? []) if (fn(v)) return true; return false; };
 const thing = (x, z, r) => put(things, x, z, [x, z, r + DITCH_HALF]);
-for (const f of ['lamps-city.bin', 'furniture-city.bin']) for (const l of decodeLamps(bytes(`public/${f}`)).values()) for (let i = 0; i < l.length; i += LAMP_N) thing(l[i], l[i + 1], 0.4);
-for (const h of json('public/signals-city.json').heads) thing(h[0], h[1], 0.5);
+for (const f of ['lamps-city.bin', 'furniture-city.bin', 'lamps-poznan.bin', 'furniture-poznan.bin']) for (const l of decodeLamps(bytes(`public/${f}`)).values()) for (let i = 0; i < l.length; i += LAMP_N) thing(l[i], l[i + 1], 0.4);
+for (const f of ['signals-city.json', 'signals-poznan.json']) for (const h of json(`public/${f}`).heads) thing(h[0], h[1], 0.5);
 for (const [, , , p] of json('src/travel/stops.json')) for (let i = 0; i < p.length; i += 3) thing(p[i], p[i + 1], p[i + 2] ? 5 : 2);
 for (const [, , x, z] of json('src/travel/stations.json')) thing(x, z, 3);
 for (const [, x, z] of json('src/fuel/stations.json')) thing(x, z, 18);
@@ -138,7 +138,7 @@ const inPart = (i, j) => !!PART[j] && i >= PART[j][0] && i <= PART[j][1];
 function isMine(x, z) {
   if (PART) return inPart(Math.floor(x / T), Math.floor(z / T));
   const f = `${Math.floor(x / T)}_${Math.floor(z / T)}.bin`, has = (d) => fs.existsSync(path.join(root, 'public/city', d, f));
-  return has(only) && !['', 'poznan', 'trasa', 'trasa-sowie'].some((d, i, all) => i < all.indexOf(only) && has(d));
+  return has(only) && !['', 'poznan', 'gokart', 'poznan-miasto', 'trasa', 'trasa-sowie'].some((d, i, all) => i < all.indexOf(only) && has(d));
 }
 /** Lines of the file as it is: { bytes, p: points } */
 function oldLines() {

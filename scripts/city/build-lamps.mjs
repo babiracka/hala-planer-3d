@@ -3,6 +3,7 @@
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
  *   node scripts/city/build-lamps.mjs wroclaw.v8        (after build-tiles.mjs and build-stops.mjs; needs Node 22.18+)
+ *   node scripts/city/build-lamps.mjs poznan.v8 poznan        (those of Poznań -> public/lamps-poznan.bin; the map: regions.mjs)
  *
  * Lamps mapped in OpenStreetMap stand where they are; the other lit streets (lit=yes, or without the tag where there
  * are houses) get one every 34 m or so. Each is checked against the finished tiles: never on a street, a track, a
@@ -14,10 +15,14 @@ import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
 import { decodeLamps, encodeLamps, LAMP, LAMP_N, LAMP_SIZE } from '../../src/city/lampFormat.ts';
 import { LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
-import { blockedAt, deckAt, groundAt, housesNear, linesAt, root, tileOf } from './street-tiles.mjs';
+import { POZNAN_REGIONS } from './street-segments.mjs';
+import { blockedAt, deckAt, groundAt, housesNear, linesAt, root, tileOf, useRegions } from './street-tiles.mjs';
 
 const { ways, points = [] } = v8.deserialize(fs.readFileSync(process.argv[2]));
-const OLD = [[...lonLatToHall(17.0322, 51.1097), 480], [...lonLatToHall(17.0465, 51.1145), 330]]; // round the Rynek, Ostrów Tumski
+const POZNAN = process.argv[3] === 'poznan';
+if (POZNAN) useRegions(...POZNAN_REGIONS);
+// Round the Rynek, Ostrów Tumski; in Poznań they have the same names
+const OLD = POZNAN ? [[...lonLatToHall(16.934, 52.4082), 330], [...lonLatToHall(16.9485, 52.4115), 300]] : [[...lonLatToHall(17.0322, 51.1097), 480], [...lonLatToHall(17.0465, 51.1145), 330]];
 const inOld = (x, z) => OLD.some(([a, b, r]) => Math.hypot(x - a, z - b) < r);
 
 // --- the lamps so far --------------------------------------------------------
@@ -154,7 +159,7 @@ for (const chain of chains) {
 // --- write, read back and check ---------------------------------------------------
 const tiles = new Map();
 for (const l of lamps) { const k = `${Math.floor(l.x / T)}_${Math.floor(l.z / T)}`; (tiles.get(k) ?? tiles.set(k, []).get(k)).push(l.x, l.z, l.y, l.yaw, l.kind); }
-const data = encodeLamps(tiles), file = path.join(root, 'public/lamps-city.bin');
+const data = encodeLamps(tiles), file = path.join(root, POZNAN ? 'public/lamps-poznan.bin' : 'public/lamps-city.bin');
 fs.writeFileSync(file, data);
 const kinds = [0, 0, 0];
 let most = 0;

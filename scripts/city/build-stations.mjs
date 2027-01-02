@@ -4,7 +4,7 @@
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
  *   curl -o stations.osm.json https://overpass-api.de/api/interpreter --data-urlencode \
  *     'data=[out:json];nwr["railway"~"^(station|halt)$"](50.99,16.76,51.24,17.24);out center tags;'
- *   node scripts/city/build-stations.mjs wroclaw.v8 stations.osm.json
+ *   node scripts/city/build-stations.mjs wroclaw.v8 stations.osm.json        (or: poznan.v8 stations.osm.json poznan)
  *   node scripts/city/check-stations.mjs wroclaw.v8
  *
  * One post per station, [id, name, x, z]: beside the public street nearest to the station building (or, where
@@ -14,14 +14,14 @@
 import fs from 'node:fs';
 import v8 from 'node:v8';
 import { lonLatToHall } from '../../src/city/geo.ts';
-import { LINE, PAVE, TILE_SIZE } from '../../src/city/tileFormat.ts';
+import { LINE, PAVE } from '../../src/city/tileFormat.ts';
 import { distanceTo, inRing, railGeometry } from './station-geometry.mjs';
 import { blockedAt, groundAt, linesAt, root } from './street-tiles.mjs';
+import { isOpen, withOthers } from './which-city.mjs';
 
 const [, , extract, nodes] = process.argv;
 const osm = v8.deserialize(fs.readFileSync(extract));
 const read = (p) => JSON.parse(fs.readFileSync(`${root}/${p}`, 'utf8'));
-const { rows } = read('public/city/index.json');
 const areas = read('src/discovery/areas.json');
 
 /**
@@ -91,7 +91,7 @@ for (const e of JSON.parse(fs.readFileSync(nodes, 'utf8')).elements) {
   const name = e.tags.name?.trim();
   const c = e.center ?? e;
   const [x, z] = lonLatToHall(c.lon, c.lat);
-  if (!name || seen.has(name) || !rows[Math.floor(x / TILE_SIZE)]?.includes(Math.floor(z / TILE_SIZE)) || !inArea(x, z)) continue;
+  if (!name || seen.has(name) || !isOpen(x, z) || !inArea(x, z)) continue;
   seen.add(name);
   const near = (points, reach) => points.filter(([px, pz]) => Math.hypot(px - x, pz - z) < reach);
   const off = (b) => Math.min(...b.map(([px, pz]) => Math.hypot(px - x, pz - z)));
@@ -104,5 +104,5 @@ for (const e of JSON.parse(fs.readFileSync(nodes, 'utf8')).elements) {
   out.push([`pkp-${slug(name)}`, name, post.x, post.z]);
 }
 out.sort((a, b) => a[1].localeCompare(b[1], 'pl'));
-fs.writeFileSync(`${root}/src/travel/stations.json`, `[\n${out.map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
+fs.writeFileSync(`${root}/src/travel/stations.json`, `[\n${withOthers('src/travel/stations.json', out, (s) => s[2]).map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
 console.log(`${out.length} stations`);

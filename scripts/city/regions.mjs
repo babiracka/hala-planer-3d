@@ -26,6 +26,9 @@
  *
  * obwodnica: the eastern ring road from Siechnice to the S8 at Długołęka (obwodnica-line.json), with the map of Wrocław.
  *   Build it into any folder of that name, then join-tiles.mjs moves it into public/city.
+ * poznan-miasto: Poznań within its administrative limits, between the tiles of poznan, gokart and trasa, which have to be in
+ *   public/city already; it opens the outermost ones within the limits. Map: osm-extract.mjs wielkopolskie.osm.pbf
+ *   poznan.v8 16.68,52.26,17.12,52.54; heights: squares 490_340 to 515_370 (heights-mapterhorn.py).
  * bielany: Bielany Wrocławskie, between the tiles of Wrocław and those of trasa-sowie, with the map of Wrocław and squares
  *   350_350 to 355_360. It opens the outermost tiles of both there; then as with obwodnica.
  *   Those of trasa-sowie within it have since moved to public/city, where traffic and GPS see them.
@@ -169,6 +172,41 @@ function gokart() {
     // Paved, but not a car park: the game would park cars on the track
     tagsOf: (w) => (w.id === KART_GROUND ? { landuse: 'commercial' } : w.id === KART_OFFICE ? { building: 'service', height: '2.8' } : w.tags),
     addTiles(around) { around(GOKART_AT.x, GOKART_AT.z, 700); },
+  };
+}
+
+/** Poznań: boundary relation, and the middle of Stary Rynek */
+const POZNAN_LIMITS = 2989158, STARY_RYNEK = lonLatToHall(16.934, 52.4082);
+/** The tiles around GoKart Poznań have heights of their own (0 = the track): from so far off the two meet, over so many metres */
+const KART_REACH = 1800, KART_BLEND = 1500;
+function poznanMiasto() {
+  const old = oldGround(['poznan', 'gokart', 'trasa']), opened = [], { level, from, to } = { level: POZNAN_LEVEL, ...WAYS.trasa.ramp };
+  let mine = [];
+  return {
+    SITE_RECTS: [], isOnSite: () => false, boundary: POZNAN_LIMITS, centre: STARY_RYNEK,
+    bounds: { X_MIN: -165500, X_MAX: -138500, Z_MIN: 5500, Z_MAX: 32000 },
+    // Its map is made of pictures and gps-poznan.bin
+    finish(outDir) { fs.rmSync(path.join(outDir, 'overview.json')); old.enter(opened); return finish(outDir); },
+    opened: () => opened,
+    fine(raw) {
+      const kart = raw(GOKART_AT.x, GOKART_AT.z);
+      return (x, z) => {
+        const h = raw(x, z);
+        if (Number.isNaN(h)) return 0;
+        const zero = HALL_ZERO + level * Math.max(0, Math.min(1, (x - from) / (to - from)));
+        return h - zero - (kart - zero) * (1 - smooth((gokartDistance(x, z) - KART_REACH) / KART_BLEND));
+      };
+    },
+    /** The terrain meets that of the older tiles at their borders */
+    shape(x, z, h) { const was = old.node(x, z); return Number.isNaN(was) ? h : was; },
+    addTiles() {},
+    /** Within the limits, less what is there already */
+    settle(wanted) {
+      for (const k of [...wanted]) if (old.tile(...k.split('_').map(Number))) { wanted.delete(k); opened.push(k); }
+      mine = [...wanted];
+    },
+    addScenery(wanted) { for (const k of [...mine, ...opened]) { const [i, j] = k.split('_').map(Number); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (!old.tile(i + p, j + q)) wanted.add(`${i + p}_${j + q}`); } },
+    ownTrees: true,
   };
 }
 
@@ -483,7 +521,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), 'tor-poznan': torPoznan, gokart, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), 'tor-poznan': torPoznan, gokart, 'poznan-miasto': poznanMiasto, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first

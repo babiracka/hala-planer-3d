@@ -95,12 +95,15 @@ const UNDER = 5;
 function layDown(tile: CityTile, cells: Uint8Array): void {
   const half = TILE_SIZE / 2;
   const cell = (v: number) => Math.max(0, Math.min(CELLS - 1, Math.floor((v + half) / HEIGHT_STEP)));
+  // On the triangles that are drawn, as `terrainAt`
   const ground = (x: number, z: number) => {
     const [u, v] = [x, z].map((q) => Math.max(0, Math.min(N - 1.001, (q + half) / STEP)));
     const [i, j] = [Math.floor(u), Math.floor(v)];
-    const at = (a: number, b: number) => tile.heights[(i + a) * N + j + b];
     const [fu, fv] = [u - i, v - j];
-    return (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv;
+    const at = i * N + j;
+    const [p, r] = [tile.heights[at], tile.heights[at + N + 1]];
+    const q = tile.heights[fu > fv ? at + N : at + 1];
+    return fu > fv ? p + (q - p) * fu + (r - q) * fv : p + (q - p) * fv + (r - q) * fu;
   };
   const stays = (d: TileDeck) => (d.flags & L_BRIDGE) !== 0 || d.kind >= LINE.tertiary || d.kind === LINE.rail || d.kind === LINE.tram;
   const spot = (x: number, z: number) => `${Math.round(x * 2)}_${Math.round(z * 2)}`;
