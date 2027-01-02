@@ -212,6 +212,9 @@ function clamp(v: number, min: number, max: number): number {
  */
 const DAMPER_KNEE = 0.35;
 const DAMPER_FAST = 0.3;
+/** ...a track damper gives way less: added to DAMPER_FAST per damping ratio above that of a taut road car */
+const DAMPER_FAST_TRACK = 1;
+const ROAD_ZETA = 0.5;
 /** The hardest a rubber bump stop pushes the body (m/s^2) */
 const STOP_ACCEL = 45;
 /** Velocity reflected when hitting a bump stop (rubber stop bounce) */
@@ -373,8 +376,8 @@ function sampleRoad(
   s.roadRollVel = rVel;
 }
 
-/** Dampers of the 4 wheels over `h` seconds: `c` for heave and pitch, `cr` for roll (1/s) */
-function stepDampers(s: SuspensionState, hw: number, ht: number, c: number, cr: number, h: number): void {
+/** Dampers of the 4 wheels over `h` seconds: `c` for heave and pitch, `cr` for roll (1/s), `fast`: what is left of them in a quick squeeze */
+function stepDampers(s: SuspensionState, hw: number, ht: number, c: number, cr: number, fast: number, h: number): void {
   let heave = 0;
   let pitch = 0;
   let roll = 0;
@@ -382,7 +385,7 @@ function stepDampers(s: SuspensionState, hw: number, ht: number, c: number, cr: 
     const a = i < 2 ? -hw : hw;
     const b = (i & 1) === 0 ? ht : -ht;
     const v = s.heaveVel + a * s.pitchVel + b * s.rollVel;
-    const f = v < -DAMPER_KNEE ? -DAMPER_KNEE + (v + DAMPER_KNEE) * DAMPER_FAST : v;
+    const f = v < -DAMPER_KNEE ? -DAMPER_KNEE + (v + DAMPER_KNEE) * fast : v;
     heave += f;
     pitch += f * a;
     roll += f * b;
@@ -504,6 +507,7 @@ export function stepSuspension(
     const wr = w * 1.15;
     const wr2 = wr * wr;
     const cr = 2 * zeta * wr;
+    const fast = DAMPER_FAST + DAMPER_FAST_TRACK * Math.max(0, zeta - ROAD_ZETA);
 
     if (impulseLong !== 0) {
       s.pitchVel += clamp(-w2 * spec.pitchFactor * impulseLong, -MAX_IMPACT_KICK, MAX_IMPACT_KICK);
@@ -525,7 +529,7 @@ export function stepSuspension(
       s.heaveVel += w2 * (targetHeave - s.heave) * h;
       s.pitchVel += w2 * (targetPitch - s.bodyPitch) * h;
       s.rollVel += wr2 * (targetRoll - s.bodyRoll) * h;
-      stepDampers(s, hw, ht, c, cr, h);
+      stepDampers(s, hw, ht, c, cr, fast, h);
       s.heave += s.heaveVel * h;
       s.bodyPitch += s.pitchVel * h;
       s.bodyRoll += s.rollVel * h;
