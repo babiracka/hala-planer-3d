@@ -1,13 +1,15 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Mapa przy oddalaniu traci szczegóły stopniowo, a nie naraz',
     'Nowe ulice i parkingi przed lotniskiem: gładki asfalt, pasy i krawężniki',
     'Brak prawa jazdy wychodzi dopiero po zatrzymaniu, a autu bez przeglądu patrol najpierw się przygląda',
     'Policja rusza dopiero, gdy świadek potrącenia, kradzieży lub dostawy skończy dzwonić',
+    'Świadek potrącenia opisuje auto: patrole szukają go przez 12 godzin w grze',
     'Więcej oznakowania na jezdni: strzałki, przystanki, przejazdy rowerowe',
     'Ostatnio prowadzone auto zaznaczone na mapie i minimapie',
     'Wypukły asfalt, fasady i ściany Haliny (mapy normalnych)',
-    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi',
+    'Okolica hali w Smardzowie łączy się z resztą mapy: pola i ulica bez widocznej krawędzi, także na mapie',
     'Szybsze wczytywanie i mniej zacięć w czasie jazdy',
     'Komisariaty w swoich prawdziwych budynkach',
     'Trasy terenowe zaznaczone na mapie',

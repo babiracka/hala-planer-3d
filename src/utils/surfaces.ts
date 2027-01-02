@@ -6,9 +6,9 @@ import { HALL } from '../types';
 import { RAMP_LENGTH, RAMP_Z_MAX, RAMP_Z_MIN } from './geometry';
 import { isPositionInsideHalina } from './halina';
 import { PAINT_PAD_RECT } from './paintContainer';
-import { kartGroundAt } from './kartLine';
+import { kartGroundAt, kartKerbLift } from './kartLine';
 import { kartSiteAt } from './kartTracks';
-import { isInPoznan, poznanGroundAt, type PoznanGround } from './poznanTrack';
+import { isInPoznan, poznanGroundAt, poznanKerbLift, type PoznanGround } from './poznanTrack';
 import {
   ESTATE_POLYGON,
   SITE_BIKE_PATH,
@@ -31,6 +31,7 @@ import {
   RACE_TRACK_ROAD_WIDTH,
   RACE_TRACK_ROADS,
   RACE_TRACK_RUNWAY,
+  torKrzywaKerbLift,
 } from './raceTrack';
 
 /**
@@ -436,6 +437,14 @@ function mappedSurfaceAt(x: number, z: number): Surface {
   if (isPositionInsideHalina(x, z)) return Surface.HallFloor;
   if (!isOnSite(x, z)) return citySurfaceAt(x, z) as Surface;
   return siteRaster.at(x, z);
+}
+
+/** How high a race track's kerb lifts a wheel above the ground (m); those of the city are part of cityHeightAt */
+export function trackKerbLift(x: number, z: number): number {
+  if (isInPoznan(x, z)) return poznanKerbLift(x, z);
+  if (isInKrzywa(x, z)) return torKrzywaKerbLift(x, z);
+  const kart = kartSiteAt(x, z);
+  return kart ? kartKerbLift(kart.road, x, z) : 0;
 }
 
 export function getSurfaceParams(surface: Surface): SurfaceParams {

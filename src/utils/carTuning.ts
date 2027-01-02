@@ -595,6 +595,8 @@ function trackMm(t: CarTuning, front: boolean): number {
 /** Below the old limit every millimetre counts for a quarter: a slammed car is harsh, but still drives */
 const SLAM_FROM_MM = 80;
 const SLAM_SHARE = 0.25;
+/** Damping ratio of the stiffest track suspension: the body settles at once, without a second swing */
+const TRACK_ZETA = 0.85;
 
 function suspensionSetup(t: CarTuning, rideMm: number, fwd: boolean, holdsDrift: boolean, tyres: { front: number; rear: number }) {
   const low = -rideMm <= SLAM_FROM_MM ? -rideMm : SLAM_FROM_MM + (-rideMm - SLAM_FROM_MM) * SLAM_SHARE;
@@ -657,7 +659,7 @@ function suspensionSetup(t: CarTuning, rideMm: number, fwd: boolean, holdsDrift:
     // Stiff springs do not let the driven axle squat
     traction: contact * (1 - 0.06 * (fwd ? springFront : springRear)),
     // What the eye sees: the same springs and height that move the load
-    lean: clamp(((1 - low / 200) / (1 + 0.8 * spring)) * (1 - 0.06 * bars), 0.35, 1.7),
+    lean: clamp(((1 - low / 200) / (1 + (spring > 0 ? 1.3 : 0.8) * spring)) * (1 - (bars > 0 ? 0.08 : 0.06) * bars), 0.2, 1.7),
     freq: clamp(1 + low / 300, 0.85, 1.3) * Math.sqrt(1 + spring),
   };
 }
@@ -761,6 +763,8 @@ export function applyTuningToDriftSpec(
   const brakes = brakeSetup(t);
   const dampFront = damping(t, true);
   const dampRear = damping(t, false);
+  // Stiffer and shorter springs come with dampers to match, in place of the tired factory ones
+  const firm = clamp(0.12 * (dampFront + dampRear) + 0.006 * Math.max(0, t.springRate + t.springRateRear) + 0.004 * clamp(-ride, 0, SLAM_FROM_MM), -0.6, 1);
   const maxSteerDrift = clamp(base.maxSteerDrift * (1 + 0.004 * trackMm(t, true)) + (t.steerAngleDeg * Math.PI) / 180, 0.45, 1.15);
   const trackLean = 1 - (trackMm(t, true) + trackMm(t, false)) * 0.002;
 
@@ -818,6 +822,7 @@ export function applyTuningToDriftSpec(
     // A lowered car rides on shorter springs (bump stops come sooner)
     suspFreqHz: base.suspFreqHz * susp.freq,
     suspZeta: base.suspZeta * (1 + 0.05 * (dampFront + dampRear)),
+    bodyZeta: firm > 0 ? base.suspZeta + Math.max(0, TRACK_ZETA - base.suspZeta) * firm : base.suspZeta * (1 + firm),
     // Slammed: the stops come before the body reaches the road (the bumpers stick out past the wheels)
     suspTravel: slammed
       ? Math.min(base.suspTravel * 0.6, Math.max(0.008, clearance * 0.6))

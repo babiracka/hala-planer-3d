@@ -17,6 +17,8 @@ import { modeKey } from '../mode/gameMode';
 
 /** Playing time until it is forgotten (s) */
 const LIFE = 20 * 60;
+/** What a witness told them: 12 hours of the accelerated day, in which 24 h take 20 minutes (s) */
+const REPORT_LIFE = 10 * 60;
 /** They look hardest this near the place it got away (m), and hardly from the second one on */
 const NEAR = 1500;
 const FAR = 7000;
@@ -45,6 +47,8 @@ export interface Wanted extends Look {
   left: number;
   /** What it got away with: still to be paid when it is found */
   fines: Array<[OffenceKind, Fine]>;
+  /** Described by a witness: the patrols look out for it more often */
+  reported?: boolean;
 }
 
 const colorOf = (car: SceneObject): string => car.color ?? CATALOG[car.kind].defaultColor;
@@ -133,6 +137,13 @@ export function useWanted(car: SceneObject | null | undefined): Wanted | null {
 export function remember(look: Look, x: number, z: number, fines: Array<[OffenceKind, Fine]>): void {
   const rest = list.filter((w) => !(w.kind === look.kind && sameColor(w.color, look.color)));
   set([{ ...look, x: Math.round(x), z: Math.round(z), place: areaAt(x, z)?.name ?? '', left: LIFE, fines }, ...rest].slice(0, KEPT));
+}
+/** A witness described it. What they knew of the same look already still counts */
+export function rememberReport(look: Look, x: number, z: number, fines: Array<[OffenceKind, Fine]>): void {
+  const old = list.find((w) => w.kind === look.kind && sameColor(w.color, look.color));
+  const rest = list.filter((w) => w !== old);
+  const owed = [...new Map([...(old?.fines ?? []), ...fines])];
+  set([{ ...look, x: Math.round(x), z: Math.round(z), place: areaAt(x, z)?.name ?? '', left: Math.max(old?.left ?? 0, REPORT_LIFE), fines: owed, reported: true }, ...rest].slice(0, KEPT));
 }
 /** After an arrest the matter is closed */
 export const forgetAll = (): void => { if (list.length) set([]); };

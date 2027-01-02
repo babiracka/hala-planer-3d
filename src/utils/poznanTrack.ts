@@ -11,7 +11,7 @@
  * from geometry / surfaces, which call into this one.
  */
 import { POZNAN_ACCESS_OFFSETS, POZNAN_ORIGIN, POZNAN_PLATE } from '../city/poznanSite.ts';
-import { kartGroundAt, kartTyres, POZNAN_KART, type KartProjection } from './kartLine';
+import { kartGroundAt, kartKerbLift, kartTyres, kerbRise, POZNAN_KART, type KartProjection } from './kartLine';
 import {
   LineIndex, makeBarrierSet, pushOutOfBarriers, resample, resolveSegmentBarriers, SegmentGrid, type BarrierCar, type SegmentBarrier,
 } from './segmentBarriers';
@@ -484,6 +484,16 @@ export function poznanGroundAt(x: number, z: number): PoznanGround {
   if (x > pad.xMin && x < pad.xMax && z > pad.zMin && z < pad.zMax) return 'concrete';
   if (a > POZNAN_GRAVEL_FROM && p.i >= 0 && a <= (p.d > 0 ? POZNAN_GRAVEL.right : POZNAN_GRAVEL.left)[p.i]) return 'gravel';
   return 'grass';
+}
+
+/** How high the kerb under a point is (m); none where the kart track leaves or joins */
+export function poznanKerbLift(x: number, z: number): number {
+  const p = projectPoznan(x, z, surfProj);
+  const from = Math.abs(p.d) - POZNAN_HALF_WIDTH;
+  const lift = POZNAN_KERBS[p.i] & (p.d > 0 ? 1 : 2) ? kerbRise(from, POZNAN_KERB_WIDTH) : 0;
+  if (lift > 0) return kartDistance(x, z) < POZNAN_KART.half + 1 ? 0 : lift;
+  // The kart track has no kerbs where the two are one
+  return from <= 0 ? 0 : kartKerbLift(POZNAN_KART, x, z);
 }
 
 // ---------------------------------------------------------------------------

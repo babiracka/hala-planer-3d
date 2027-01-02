@@ -410,5 +410,5 @@ export function stepRealDriving(ds: DriftCarState, input: DriftInput, carSpec: C
   ds.frontWheelSlip = Math.max(ds.wheelSlip[0], ds.wheelSlip[1]);
   ds.rearWheelSlip = Math.max(ds.wheelSlip[2], ds.wheelSlip[3]);
   scoreDrift(ds, speed, -rear.x, dt);
-  applySurfaceBodyShake(ds, sc.roughness, speed, spec.scrapeClearance);
+  applySurfaceBodyShake(ds, sc.roughness, speed, dt, spec.scrapeClearance);
 }

@@ -38,7 +38,7 @@
       ]
     },
     {
-      "source": "/city/(.*)\\.bin",
+      "source": "/city/(.*)\\.(bin|webp)",
       "headers": [
         {
           "key": "Cache-Control",

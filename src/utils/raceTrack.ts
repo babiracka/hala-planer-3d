@@ -296,6 +296,28 @@ export function getTorKrzywaKerbStrips(): readonly TorKrzywaKerbStrip[] {
   return strips;
 }
 
+/** The top of the kerb blocks above the ground the wheels feel, as drawn in TorKrzywa.tsx (m) */
+const KRZYWA_KERB_RISE = 0.055;
+/** Their sides, with the width of a tyre: it climbs them over this distance (m) */
+const KRZYWA_KERB_SIDE = 0.3;
+let kerbBoxes: { strip: TorKrzywaKerbStrip; x0: number; x1: number; z0: number; z1: number }[] | null = null;
+
+/** How high the kerb of Tor Krzywa under a point is (m) */
+export function torKrzywaKerbLift(x: number, z: number): number {
+  kerbBoxes ??= getTorKrzywaKerbStrips().map((strip) => {
+    const xs = strip.pts.map((p) => p[0]);
+    const zs = strip.pts.map((p) => p[1]);
+    return { strip, x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+  });
+  let lift = 0;
+  for (const { strip, x0, x1, z0, z1 } of kerbBoxes) {
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    const past = strip.width * 0.52 + 0.1 - distPointToPolyline(x, z, strip.pts);
+    lift = Math.max(lift, KRZYWA_KERB_RISE * Math.max(0, Math.min(1, past / KRZYWA_KERB_SIDE)));
+  }
+  return lift;
+}
+
 export interface TorKrzywaWallSegment {
   x0: number;
   z0: number;

@@ -4,6 +4,7 @@
  */
 import {
   queryMapFeatures,
+  queryMapPictures,
   queryMapTrees,
   rectsOverlap,
   subscribeMapLayers,
@@ -81,12 +82,26 @@ function trace(ctx: CanvasRenderingContext2D, pts: readonly MapPoint[], closed: 
   if (closed) ctx.closePath();
 }
 
+/** From this scale on (m per pixel) the ready pictures lie under the features */
+const PICTURE_MPP = 4;
+/** How much of the detail is left at a scale: all of it up to 4 m per pixel, a bit less with every step, none at 128 */
+const detailLeft = (mpp: number): number => Math.max(0, Math.min(1, 1 - Math.log2(mpp / 4) / 5));
+/** From this scale on a level passes smoothly into the coarser one */
+const BLEND_MPP = 2;
+
 function paint(tile: Tile, mpp: number): void {
   const ctx = tile.canvas.getContext('2d')!;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = MAP_COLORS.land;
   ctx.fillRect(0, 0, TILE, TILE);
   ctx.setTransform(1 / mpp, 0, 0, 1 / mpp, -mapE(tile.z1) / mpp, -mapS(tile.x0) / mpp);
+  const left = mpp >= PICTURE_MPP ? detailLeft(mpp) : 0;
+  if (left > 0) {
+    ctx.globalAlpha = left;
+    ctx.imageSmoothingQuality = 'high';
+    for (const p of queryMapPictures(tile, mpp)) ctx.drawImage(p.image, mapE(p.z1), mapS(p.x0), p.z1 - p.z0, p.x1 - p.x0);
+    ctx.globalAlpha = 1;
+  }
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   // Lines keep a minimum width in pixels, so look a little past the edge
@@ -186,7 +201,8 @@ export function trimMapTiles(max: number): void {
  */
 export function drawMapGround(ctx: CanvasRenderingContext2D, view: MapRect, mpp: number, budgetMs: number): boolean {
   tick++;
-  const level = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round(Math.log2(mpp / BASE_MPP))));
+  const exact = Math.log2(mpp / BASE_MPP);
+  const level = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round(exact)));
   const tileMpp = BASE_MPP * 2 ** level;
   const size = TILE * tileMpp;
   const t0 = performance.now();
@@ -213,6 +229,21 @@ export function drawMapGround(ctx: CanvasRenderingContext2D, view: MapRect, mpp:
         break;
       }
     }
+  }
+  // The coarser level shows through more and more, and is all there is by the time it takes over
+  const blend = Math.min(1, (exact - level) * 2);
+  if (tileMpp >= BLEND_MPP && level < MAX_LEVEL && blend > 0.02) {
+    const s = size * 2;
+    ctx.save();
+    ctx.globalAlpha = blend;
+    for (let ie = Math.floor(-view.z1 / s); ie * s < -view.z0; ie++) {
+      for (let is = Math.floor(view.x0 / s); is * s < view.x1; is++) {
+        const tile = getTile(level + 1, ie, is, performance.now() - t0 < budgetMs);
+        if (!tile || tile.stale) complete = false;
+        if (tile) ctx.drawImage(tile.canvas, ie * s, is * s, s, s);
+      }
+    }
+    ctx.restore();
   }
   return complete;
 }

@@ -2,11 +2,11 @@ import { assetUrl } from '../utils/assetUrl';
 import { setClearRoutes } from '../discovery/fog';
 import { setGpsRoads } from '../gps/navigation';
 import { AREA, B_HIDDEN, B_SHELL, decodeTile, LINE, TILE_SIZE, type Ring } from './tileFormat';
-import { registerMapLayer, registerMapTileLayer, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
+import { registerMapLayer, registerMapTileLayer, setMapPictures, type MapArea, type MapAreaKind, type MapBuilding, type MapFeatures, type MapLine, type MapLineKind, type MapPoint } from '../utils/mapLayers';
 import { isUiModalOpen } from '../utils/uiModal';
 import { MAP_AREA_COLORS } from '../utils/mapRaster';
 import { groundColor, roofColor } from '../utils/mapTint';
-import { CITY_BOUNDS, HOME_AREA, isInArea, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
+import { CITY_BOUNDS, HOME_AREA, isInArea, SITE_RECTS, SOWIE, TRASA, TRASA_KRZYWA, TRASA_SOWIE, WORLD_AREAS, type WorldArea } from './bounds';
 import { withHalina } from './landmarks/sites';
 import { playerLevel } from './level';
 import { F_LAST } from './mountainRoad';
@@ -20,6 +20,16 @@ const AREA_KIND: Record<number, MapAreaKind> = {
   [AREA.grass]: 'grass', [AREA.scrub]: 'scrub', [AREA.wood]: 'wood', [AREA.sand]: 'dirt', [AREA.pitch]: 'grass',
   [AREA.parking]: 'paved', [AREA.plaza]: 'paved', [AREA.water]: 'water', [AREA.bridge]: 'paved',
 };
+
+/** The tiles are cut out along the hall's own map. Around the estate it is farmland, in the colour of the fields next to it (RGB565) */
+const SITE_FIELDS = SITE_RECTS.map(([x0, z0, x1, z1]) => ({
+  x0, z0, x1, z1,
+  area: { kind: 'field', pts: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], color: groundColor(MAP_AREA_COLORS.field, (16 << 11) | (31 << 5) | 10) } satisfies MapArea,
+}));
+/** Whole in every tile they reach into: cut up, they would show seams */
+const siteFields = (ox: number, oz: number): MapArea[] => SITE_FIELDS
+  .filter((r) => Math.abs((r.x0 + r.x1) / 2 - ox) < (r.x1 - r.x0 + TILE_SIZE) / 2 && Math.abs((r.z0 + r.z1) / 2 - oz) < (r.z1 - r.z0 + TILE_SIZE) / 2)
+  .map((r) => r.area);
 
 function lineKind(kind: number): MapLineKind | null {
   if (kind === LINE.stream || kind === LINE.tram) return null;
@@ -40,7 +50,7 @@ function loadIndex(dir = ''): Promise<AreaIndex> {
 }
 
 /** One 500 m square: x from ix * 500, z from iz * 500. Null where the city has nothing; rejects when offline */
-async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures | null> {
+export async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures | null> {
   const { v, rows } = await loadIndex(dir);
   if (!rows[ix]?.includes(iz)) return null;
   const res = await fetch(areaUrl(dir, `${ix}_${iz}.bin?${v}`));
@@ -51,10 +61,10 @@ async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures |
   const world = (r: Ring): MapPoint[] => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2] + ox, r[i * 2 + 1] + oz] as const);
   const trees: MapPoint[] = Array.from({ length: tile.trees.length / 2 }, (_, i) => [tile.trees[i * 2] + ox, tile.trees[i * 2 + 1] + oz] as const);
   return {
-    areas: tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => {
+    areas: [...siteFields(ox, oz), ...tile.areas.filter((a) => AREA_KIND[a.kind]).map((a): MapArea => {
       const kind = AREA_KIND[a.kind];
       return { kind, pts: world(a.rings[0]), color: a.photo ? groundColor(MAP_AREA_COLORS[kind], a.photo) : undefined };
-    }),
+    })],
     lines: [...tile.lines, ...tile.decks].flatMap((l): MapLine[] => {
       const kind = lineKind(l.kind);
       return kind ? [{ kind, width: l.width, pts: world(l.pts) }] : [];
@@ -66,6 +76,22 @@ async function loadTile(ix: number, iz: number, dir = ''): Promise<MapFeatures |
     })),
     trees,
   };
+}
+
+/** Further out (m per pixel) the map shows the pictures instead of the tiles */
+const MAX_MPP = 6;
+
+let farIndex: Promise<{ v: string; have: Set<string> }> | null = null;
+/** One ready picture of the ground, see `scripts/city/build-far-map.mjs`. Null where there is nothing */
+async function loadFar(mpp: number, ie: number, is: number): Promise<ImageBitmap | null> {
+  farIndex ??= fetch(areaUrl('far/', 'index.json')).then((r) => r.json() as Promise<{ v: string; have: string[] }>)
+    .then(({ v, have }) => ({ v, have: new Set(have) })).catch((e) => { farIndex = null; throw e; });
+  const { v, have } = await farIndex;
+  const name = `${mpp}_${ie}_${is}`;
+  if (!have.has(name)) return null;
+  const res = await fetch(areaUrl('far/', `${name}.webp?${v}`));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return createImageBitmap(await res.blob());
 }
 
 /** Main roads, railways and large waters of the whole city in one small file, for the zoomed-out map */
@@ -99,7 +125,7 @@ function registerRegion(area: WorldArea): void {
   };
   const long = area === TRASA || area === TRASA_SOWIE || area === TRASA_KRZYWA;
   const layer = () => registerMapTileLayer({
-    id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: long ? 6 : 12, keep: long ? 200 : undefined,
+    id, tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: MAX_MPP, keep: long ? 200 : undefined,
     load: (ix, iz) => { if (!undo) road(); return loadTile(ix, iz, dir); },
   });
   let unregister = layer();
@@ -138,8 +164,9 @@ let registered = false;
 export function registerCityMap(): void {
   if (registered) return;
   registered = true;
+  setMapPictures(loadFar);
   const { X_MIN: x0, X_MAX: x1, Z_MIN: z0, Z_MAX: z1 } = CITY_BOUNDS;
-  registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: 3, load: loadTile });
+  registerMapTileLayer({ id: 'wroclaw', tileSize: TILE_SIZE, bounds: { x0, x1, z0, z1 }, maxMpp: MAX_MPP, load: loadTile });
   WORLD_AREAS.forEach((a) => { if (a !== HOME_AREA) registerRegion(a); });
   const overview = () => {
     Promise.all([loadOverview(), loadPasses(), loadTrasa(TRASA), loadTrasa(TRASA_SOWIE), loadTrasa(TRASA_KRZYWA), loadStreets()]).then(([features, passes, poznan, sowie, krzywa, streets]) => {

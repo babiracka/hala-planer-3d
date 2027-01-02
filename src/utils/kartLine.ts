@@ -131,6 +131,21 @@ export function makeRoad(line: KartLine, half: number, kerb: number, radius: num
   return { line, half, kerb, kerbs };
 }
 
+/** Kerbs rise this much from the asphalt to their outer edge, as drawn (m) */
+export const KERB_RISE = 0.05;
+/** A tyre is this wide to either side of its middle (m): it climbs a kerb before its middle is on it */
+const TYRE_HALF = 0.1;
+
+/** Height of a sloped kerb `from` metres beside the asphalt (m), 0 past its outer edge */
+export const kerbRise = (from: number, width: number): number =>
+  from <= -TYRE_HALF || from > width + TYRE_HALF ? 0 : KERB_RISE * Math.min(1, (from + TYRE_HALF) / width);
+
+/** How high the kerb of a kart track is under a point (m) */
+export function kartKerbLift({ line, half, kerb, kerbs }: KartRoad, x: number, z: number): number {
+  const { d, i } = line.project(x, z, groundProj);
+  return kerbs[i] & (d > 0 ? 1 : 2) ? kerbRise(Math.abs(d) - half, kerb) : 0;
+}
+
 export type KartGround = 'asphalt' | 'kerb' | null;
 const groundProj: KartProjection = { s: 0, d: 0, i: -1 };
 
