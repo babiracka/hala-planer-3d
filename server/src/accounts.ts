@@ -26,7 +26,7 @@ interface AccountFile {
 }
 
 const MAX_SESSIONS = 10;
-/** Wrong passwords for one nick (or wrong invitations) within TRIES_MS, then a break */
+/** Wrong passwords for one nick within TRIES_MS, then a break */
 const MAX_TRIES = 10;
 const TRIES_MS = 5 * 60_000;
 
@@ -44,8 +44,7 @@ export class AccountStore {
   public readonly ok: boolean;
   private tries = new Map<string, { count: number; until: number }>();
 
-  /** `invite`: the code asked for when signing up, '' = anybody may */
-  constructor(private readonly dir: string, private readonly invite: string, private readonly log: (text: string) => void) {
+  constructor(private readonly dir: string, private readonly log: (text: string) => void) {
     let ok = false;
     try {
       mkdirSync(dir, { recursive: true });
@@ -57,18 +56,9 @@ export class AccountStore {
     this.ok = ok;
   }
 
-  public get needsInvite(): boolean { return this.invite !== ''; }
-
-  public async register(rawNick: unknown, password: unknown, invite: unknown): Promise<SignedIn> {
+  public async register(rawNick: unknown, password: unknown): Promise<SignedIn> {
     const nick = cleanNick(rawNick);
     if (!nick) throw new Refusal('bad_nick');
-    if (this.invite) {
-      this.checkTries('invite:');
-      if (typeof invite !== 'string' || !same(sha(invite.trim().toLowerCase()), sha(this.invite.toLowerCase()))) {
-        this.countTry('invite:');
-        throw new Refusal('bad_invite');
-      }
-    }
     const { salt, hash } = await this.newPassword(password);
     // After the wait above: somebody else may have taken the nick meanwhile
     if (existsSync(this.path(nick))) throw new Refusal('nick_taken');
@@ -253,12 +243,12 @@ export async function answerAccount(store: AccountStore, league: LeagueStore, re
   if (req.method === 'OPTIONS') return reply(200, {});
   try {
     const what = (req.url ?? '').split('?')[0].slice('/account/'.length);
-    if (req.method === 'GET' && what === 'info') return reply(200, { invite: store.needsInvite, ok: store.ok });
+    if (req.method === 'GET' && what === 'info') return reply(200, { ok: store.ok });
     if (req.method !== 'POST') return reply(404, { error: 'bad_request' });
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const body = await readBody(req);
     switch (what) {
-      case 'register': return reply(200, await store.register(body.nick, body.password, body.invite));
+      case 'register': return reply(200, await store.register(body.nick, body.password));
       case 'login': return reply(200, await store.login(body.nick, body.password));
       case 'open': return reply(200, store.open(token));
       case 'save': store.put(token, body.changes); return reply(200, {});

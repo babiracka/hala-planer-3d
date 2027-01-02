@@ -149,8 +149,8 @@ async function enter(signed: SignedIn): Promise<void> {
 
 export const login = async (nick: string, password: string): Promise<void> =>
   enter(await callAccount<SignedIn>('login', { body: { nick, password } }));
-export const register = async (nick: string, password: string, invite: string): Promise<void> =>
-  enter(await callAccount<SignedIn>('register', { body: { nick, password, invite } }));
+export const register = async (nick: string, password: string): Promise<void> =>
+  enter(await callAccount<SignedIn>('register', { body: { nick, password } }));
 
 /** The browser remembers the player. false: it has to be asked. Without the server the game starts from what is here */
 export async function resume(): Promise<boolean> {

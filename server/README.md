@@ -41,8 +41,6 @@ gracza i działa dalej, gdy jego twórca wyjdzie.
    cp env.example .env && sed -i 's/pokoje.example.com/pokoje.twojadomena.pl/' .env
    ```
 
-   W tym samym pliku ustaw `INVITE_CODE`, czyli kod zaproszenia dla znajomych: `nano .env`
-
 7. Uruchom. Pierwszy raz trwa parę minut:
 
    ```bash
@@ -167,7 +165,7 @@ Powrót do kopii, gdy w hali nikogo nie ma:
 
 ## Konta
 
-Gracz zakłada konto w grze: nick, hasło i kod zaproszenia z `INVITE_CODE`. Na koncie jest wszystko, co gra zapisuje
+Konto może założyć każdy, w grze: nick i hasło. Na koncie jest wszystko, co gra zapisuje
 w przeglądarce, poza ustawieniami komputera (grafika, dźwięk, kierownica, skrzynia, głosy).
 
 - **Pliki** są w wolumenie `accounts`, w kontenerze w `/accounts`: jeden plik na gracza. Hasła są zahaszowane.
@@ -200,8 +198,7 @@ node dist/load.js ws://127.0.0.1:8787 100 # 100 na otwartym serwerze
 npm run load halls # czy stała hala zostaje (zostawia po sobie TEST-HALL)
 ```
 
-Lokalnie hale są w `server/halls` (inny katalog: `HALL_DIR`), a konta w `server/accounts` (`ACCOUNT_DIR`). Bez
-`INVITE_CODE` w `server/.env` konto założy każdy. Pliki hal sprawdza
-`node --experimental-strip-types scripts/check-halls.ts` w głównym katalogu.
+Lokalnie hale są w `server/halls` (inny katalog: `HALL_DIR`), a konta w `server/accounts` (`ACCOUNT_DIR`).
+Pliki hal sprawdza `node --experimental-strip-types scripts/check-halls.ts` w głównym katalogu.
 
 Gra z lokalnym serwerem: `VITE_ROOM_SERVER_URL=ws://127.0.0.1:8787 npm run dev` w głównym katalogu.
