@@ -11,7 +11,7 @@ import { flashCar } from '../utils/carLights';
 import { registerMapPlace } from '../utils/mapLayers';
 import type { CarStatePacket, MultiplayerPlayer } from '../utils/multiplayer';
 import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
-import { CATEGORIES, LOTS } from './lots';
+import { CATEGORIES, LOTS, spotGoal } from './lots';
 
 /**
  * Meets on car parks. Whoever calls one runs it: their game sees who has come, presents the cars one by one, counts
@@ -356,9 +356,9 @@ function take(next: MeetState, end: number): void {
     unmark?.();
     unmark = registerMapPlace({ id: 'meet', name: `Spot: ${lot.name}`, x: lot.x, z: lot.z, icon: 'flag', pinned: true });
     if (!invited()) showCityNotice(`Spot: ${lot.name}`);
-    else if (setGpsGoal({ x: lot.x, z: lot.z, name: `Spot: ${lot.name}`, radius: lot.radius - 25 })) {
+    else if (setGpsGoal(spotGoal(lot))) {
       ownGoal = getGpsGoal();
-      showCityNotice(`Czwartkowy spot: ${lot.name}. GPS prowadzi`);
+      showCityNotice(`Spot: ${lot.name}. GPS prowadzi`);
     }
   }
   if (next.win >= 0 && (next.phase === 'result' || next.phase === 'warn')) {

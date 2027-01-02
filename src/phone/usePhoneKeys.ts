@@ -6,7 +6,7 @@ import { acquireUiModal } from '../utils/uiModal';
 import type { Screen } from './phoneStore';
 
 export const PHONE_KEY = 'Tab';
-const ORDER: readonly Screen[] = isHaliniarstwoOn() ? ['chat', 'todo', 'garages', 'league', 'contacts'] : ['chat', 'todo', 'league', 'contacts'];
+const ORDER: readonly Screen[] = isHaliniarstwoOn() ? ['chat', 'todo', 'calendar', 'garages', 'league', 'contacts'] : ['chat', 'todo', 'calendar', 'league', 'contacts'];
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /**

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Is the phone out of the pocket, on which screen, and may it make a sound */
-export type Screen = 'chat' | 'todo' | 'garages' | 'league' | 'contacts';
+export type Screen = 'chat' | 'todo' | 'calendar' | 'garages' | 'league' | 'contacts';
 export type PhoneSubView = 'map' | 'wallet' | 'photo';
 interface PhoneView { open: boolean; screen: Screen; muted: boolean; reopenAfter: PhoneSubView | null }
 

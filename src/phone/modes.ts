@@ -28,7 +28,7 @@ import { setGpsGoal, type GpsGoal } from '../gps/navigation';
 import { hospitalGoal, nearestHospital } from '../kukirin/hospitals';
 import { EXAM_FEE, getExamView } from '../licence/exam';
 import { EXAM_START } from '../licence/route';
-import { LOTS } from '../meet/lots';
+import { LOTS, spotGoal } from '../meet/lots';
 import { isMeetOn, startMeet } from '../meet/meet';
 import { doMovingAction, getMovingView } from '../moving/moving';
 import { isPoliceOn } from '../police/policeSettings';
@@ -229,14 +229,14 @@ export const MODES: readonly Mode[] = [
   {
     id: 'meet', name: 'Spot na parkingu', icon: Users, kind: 'ekipa', people: 2, car: true, earns: true,
     text: 'Zwołujesz wszystkich z pokoju, głosujecie mrugając światłami. Hałas ściąga policję.',
-    place: (c) => { const l = nearestOf(c, LOTS); return l && { x: l.x, z: l.z, name: l.name, radius: l.radius }; },
+    place: (c) => { const l = nearestOf(c, LOTS); return l && spotGoal(l); },
     blocked: () => (isMeetOn() ? 'Spot już trwa' : null),
     button: 'Zwołaj',
     run: (c) => {
       const lot = nearestOf(c, LOTS);
       if (!lot) return;
       startMeet(LOTS.indexOf(lot));
-      lead({ x: lot.x, z: lot.z, name: lot.name, radius: lot.radius });
+      lead(spotGoal(lot));
     },
   },
   {
