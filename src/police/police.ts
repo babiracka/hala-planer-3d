@@ -24,7 +24,7 @@ import { endArrest, isArrestOver, startArrest } from './arrest';
 import { isOverLimit } from '../needs/needs';
 import { bribeChance, bribePrice, OFFENCES, speedFine, speedPoints, TOLERANCE, type OffenceKind } from './fines';
 import { lanesNear, tauAt, type Lane } from './lanes';
-import { forgetAll, lookOf, remember, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
+import { forgetAll, lookOf, remember, rememberReport, timeToKnow, wantedAs, type Look, type Wanted } from './memory';
 import { stepGuest, stepStrips, tellRecord } from './policeNet';
 import { ESCAPE_PER_STAR, RADAR_RECORD } from '../economy/rewards';
 import { earn, getWallet, isEconomyOn, payArrest, payFine, payOnTheSpot } from '../economy/wallet';
@@ -97,6 +97,8 @@ const TUNING_PEACE_MOST = 480;
 /** After an escape, and between two patrols that take an interest in our car (s) */
 const FIRST_STARE = 60;
 const STARE_EVERY = 480;
+/** The same while they have a witness's description (s) */
+const REPORT_STARE_EVERY = 60;
 /** Stars when a wanted car is recognised */
 const KNOWN_STARS = 2;
 /** In a chase an offence brings another star only this long after the last one (s), its fine counts at once */
@@ -341,12 +343,13 @@ const CALL_TIME: readonly [number, number] = [12, 22];
 /** From further away than this no car sent to the scene would find the player (m) */
 const CALL_REACH = 260;
 type CallKind = 'theft' | 'runOver' | 'drugs';
-/** Calls still being made, once per kind. `seenAt`: where on the trail it happened */
-const calls = new Map<CallKind, { due: number; at: TrailPoint; seenAt: number }>();
+/** Calls still being made, once per kind. `seenAt`: where on the trail it happened, `look`: the car the witness describes */
+const calls = new Map<CallKind, { due: number; at: TrailPoint; seenAt: number; look: Look | null }>();
 
 function phone(kind: CallKind): void {
   if (calls.has(kind)) return;
-  calls.set(kind, { due: now + CALL_TIME[0] + Math.random() * (CALL_TIME[1] - CALL_TIME[0]), at: { x: me.x, z: me.z, y: me.y }, seenAt: trailFrom + trail.length - 1 });
+  calls.set(kind, { due: now + CALL_TIME[0] + Math.random() * (CALL_TIME[1] - CALL_TIME[0]), at: { x: me.x, z: me.z, y: me.y }, seenAt: trailFrom + trail.length - 1,
+    look: kind === 'runOver' && me.driving && me.object ? lookOf(me.object) : null });
 }
 
 /** The call is over: a car goes to the scene, whoever is far away by then is not found */
@@ -356,8 +359,12 @@ function stepCalls(): void {
     if (now < call.due) return;
     calls.delete(kind);
     if (isInExam() || now < immuneUntil) return;
+    if (call.look) {
+      rememberReport(call.look, call.at.x, call.at.z, [[kind, OFFENCES[kind]]]);
+      nextStare = performance.now() / 1000 + FIRST_STARE;
+    }
     if (stars) { if (!fines.has(kind)) fines.set(kind, OFFENCES[kind]); return; }
-    if (Math.hypot(me.x - call.at.x, me.z - call.at.z) > CALL_REACH) { showCityNotice('Policja dojechała na miejsce, ale ciebie już tam nie ma'); return; }
+    if (Math.hypot(me.x - call.at.x, me.z - call.at.z) > CALL_REACH) { showCityNotice(call.look ? 'Świadek opisał auto policji. Zmień kolor albo unikaj patroli' : 'Policja dojechała na miejsce, ale ciebie już tam nie ma'); return; }
     called(kind, 1);
     seenAt = call.seenAt;
     lastKnown = call.at;
@@ -499,7 +506,7 @@ function stareAt(w: Witness | null, dt: number): void {
     }
     if (look || hot) {
       stare = { carId: car.id, look, hot, papers: false, wild: 0, got: 0 };
-      nextStare = clock + STARE_EVERY;
+      nextStare = clock + (look?.reported ? REPORT_STARE_EVERY : STARE_EVERY);
     }
   }
   // No valid inspection: every patrol close enough looks, but there is time to get away
