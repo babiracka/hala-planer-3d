@@ -67,19 +67,6 @@
   }
 }
 
-/* Clear of the clock below and the phone beside it */
-.joystick.walking {
-  --joystick-left: 124px;
-  --joystick-bottom: 56px;
-}
-
-@media (orientation: portrait) {
-  .joystick.walking {
-    --joystick-left: 24px;
-    --joystick-bottom: 170px;
-  }
-}
-
 .onfoot-buttons {
   position: fixed;
   right: calc(12px + env(safe-area-inset-right));
