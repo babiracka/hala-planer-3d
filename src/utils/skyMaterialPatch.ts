@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HALL } from '../types';
+import { NOON_FILL, TONE_TOE } from './dayCycle';
 import { RT_AROUND, RT_AROUND_CUBE, RT_AROUND_GLSL } from './rtAround';
 import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
 
@@ -10,14 +11,15 @@ import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
  *
  * 1. Reflections (envMap) come from the sky, but inside the hall they are replaced by a small analytic
  *    "studio" (ceiling + soft side panels): the hall is lit by its lamps, not by the sky.
- * 2. The sky's ambient light keeps its level but loses most of its tint inside the hall.
- * 3. Moving cloud shadows attenuate the directional light.
+ * 2. The sky's ambient light is weaker inside the hall and loses most of its tint.
+ * 3. Moving cloud shadows attenuate the directional light, and its own shadows fade out where their map ends.
  * 4. After dark the nearest street lamps and headlights light everything around them (nightLight.ts).
  *
  * 5. In Ray Tracing mode materials say how much they mirror (`rtMirror`, 0..1) in the alpha of the picture, for
  *    ssrPass.ts; the pavement sets it (paveTexture.ts), the window panes (facades.ts), and the puddles on materials with
  *    the define WET_GROUND (WeatherEffects.tsx) do here.
  * 6. In Ray Tracing mode smooth things mirror the real surroundings (rtAround.ts) instead of 1.
+ * 7. Tone mapping keeps more of the dark tones (TONE_TOE in dayCycle.ts).
  *
  * The shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
  * are passed by reference by that clone, and the shadow texture clones to itself, so all materials read
@@ -41,6 +43,9 @@ export const RT_PARAMS = new Float32Array([0, 0, 1, 0]);
 
 /** Share of a puddle's mirroring that wet ground has between the puddles: a sheen, no picture. GLSL */
 export const WET_FILM = '0.06';
+
+/** The hall has its own lamps: of the daylight outside it gets as much as when these were set (0.83 at noon). GLSL */
+const HALL_SKY = (0.83 / NOON_FILL).toFixed(3);
 
 const PATCH_FLAG = '__halaSkyPatch';
 
@@ -142,6 +147,11 @@ function applyPatch(): void {
     'uniform vec4 rtParams;\n' +
     PUDDLES +
     /* glsl */ `
+// 1 well inside the sun's shadow map, 0 at its edge
+float skyShadowEdge( vec2 uv ) {
+	vec2 e = abs( uv - 0.5 );
+	return 1.0 - smoothstep( 0.41, 0.5, max( e.x, e.y ) );
+}
 uniform vec4 cloudShadowParams;
 uniform sampler2D cloudShadowMap;
 float skyCloudShadow( vec3 viewPosition ) {
@@ -160,6 +170,12 @@ float skyCloudShadow( vec3 viewPosition ) {
     'getDirectionalLightInfo( directionalLight, directLight );',
     'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= skyCloudShadow( geometryPosition );'
   );
+  // Where the shadow map ends the shadows fade out instead of being cut along a line
+  lights = replaceOnce(
+    lights,
+    'directionalLightShadow.shadowIntensity',
+    'directionalLightShadow.shadowIntensity * skyShadowEdge( vDirectionalShadowCoord[ i ].xy )'
+  );
   lights = replaceOnce(
     lights,
     'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );',
@@ -167,10 +183,13 @@ float skyCloudShadow( vec3 viewPosition ) {
 		#if defined( STANDARD ) && defined( USE_ENVMAP )
 			skyFill *= rtParams.z;
 		#endif
-		irradiance += mix( skyFill, dot( skyFill, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.0, 0.99, 0.97 ), 0.85 * skyHallMask( geometryPosition ) );`
+		float hallFill = skyHallMask( geometryPosition );
+		irradiance += mix( skyFill, dot( skyFill, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.0, 0.99, 0.97 ), 0.85 * hallFill ) * mix( 1.0, ${HALL_SKY}, hallFill );`
   );
   lights = replaceOnce(lights, '#if defined( RE_IndirectDiffuse )', `${NIGHT_LIGHTS}\n${MIRROR}\n#if defined( RE_IndirectDiffuse )`);
   chunks.lights_fragment_begin = lights;
+
+  chunks.tonemapping_pars_fragment = replaceOnce(chunks.tonemapping_pars_fragment, 'color -= offset;', `color -= ${TONE_TOE.toFixed(2)} * offset;`);
 
   chunks.common = `${chunks.common}\nfloat rtMirror = 0.0;\n`;
   chunks.opaque_fragment = replaceOnce(chunks.opaque_fragment, 'diffuseColor.a = 1.0;', 'diffuseColor.a = 1.0 - clamp( rtMirror, 0.0, 0.98 );');
