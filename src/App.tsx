@@ -90,7 +90,7 @@ import { HIT_MIN_SPEED } from './utils/carHitDetection';
 import { forgetWalkPose, Scene } from './components/Scene';
 import { preloadCars } from './components/objects/GlbCarModel';
 import { TopBar } from './components/ui/TopBar';
-import { Sidebar } from './components/ui/Sidebar';
+import { lazyPanel, preloadPanels } from './utils/lazyPanel';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
 import { ExamCar } from './licence/ExamCar';
@@ -216,7 +216,7 @@ import { IntroHud, askIntro } from './intro/IntroHud';
 import { useIntro, useIntroOn } from './intro/introStore';
 import { SightsHud } from './sights/SightsHud';
 import { useVisiting } from './sights/visit';
-import { LoadingFade } from './components/SceneWarmup';
+import { LoadingFade, useSceneWarm } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { eat } from './needs/needs';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
@@ -229,7 +229,6 @@ import { usePlayerPresence } from './utils/usePlayerPresence';
 import { SettingsPanel, StatusLine, type SettingsTab } from './components/ui/SettingsPanel';
 import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
-import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useGamepad, usePadHints } from './utils/gamepad';
 import { PhotoMode } from './photo/PhotoMode';
@@ -262,6 +261,10 @@ import { buyThings, carBlock, isCarKind, shopPrice } from './mode/shop';
 import { BOGDAN_CAR, careerStart, withoutFriendsCars } from './mode/start';
 import { isExamCar } from './licence/exam';
 import { isOnSite } from './city/bounds';
+import './components/ui/touchLayout.css';
+import { InteractLayer } from './interact/InteractLayer';
+import { WorldAct } from './interact/WorldAct';
+import { carSide } from './interact/places';
 
 /** Read before the ghost takes itself out of the address bar */
 const openedWithGhost = window.location.hash.length > 1;
@@ -345,6 +348,9 @@ function loadSavedInitialState(): {
   return { objects: startLayout(), fromUrl: false };
 }
 
+const Sidebar = lazyPanel(() => import('./components/ui/Sidebar').then((m) => m.Sidebar));
+const TuningWorkshop = lazyPanel(() => import('./components/ui/TuningWorkshop').then((m) => m.TuningWorkshop));
+
 /** The places one can plan at in the normal mode: the estate and our own place in the city */
 type Area = 'estate' | 'home';
 const areaOf = (x: number, z: number): Area | null => (isOnSite(x, z) ? 'estate' : isNearHome(x, z) ? 'home' : null);
@@ -412,6 +418,8 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const sceneWarm = useSceneWarm();
+  useEffect(() => { if (sceneWarm) void preloadPanels(); }, [sceneWarm]);
   const [raceStore] = useState(createRaceStore);
   const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
@@ -2833,13 +2841,13 @@ export function App() {
 
   const selected = selectedId ? objects.find((o) => o.id === selectedId) : undefined;
   const workshopButton = workshop.canOpen && workshop.liftCar && (
-    <button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); workshop.open(); }} title={`Na podnośniku: ${workshop.liftCar.label}`}>
+    <WorldAct id="workshop" order={3} group={`car:${workshop.liftCar.id}`} at={carSide(workshop.liftCar)} icon={Wrench} label="Warsztat" title={workshop.liftCar.label} run={workshop.open} keyLabel="U"><button type="button" className="btn-secondary" onClick={(e) => { e.currentTarget.blur(); workshop.open(); }} title={`Na podnośniku: ${workshop.liftCar.label}`}>
       <Wrench size={16} /> Warsztat {!isMobile && <kbd>{padHints && cameraMode === 'walkthrough' ? 'Menu' : 'U'}</kbd>}
-    </button>
+    </button></WorldAct>
   );
 
   return (
-    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${cameraMode === 'walkthrough' ? 'in-game' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}
@@ -2867,6 +2875,8 @@ export function App() {
 
       <main className="viewport-wrap">
         <ActStack />
+        <InteractLayer active={cameraMode === 'walkthrough'} hidden={photoActive || Boolean(mapOpen) || workshopOpen} onFoot={!seatedCarId && !sittingSofaId}
+          drivingId={drivingCarId} objects={objects} gateOpen={gateOpen} onToggleGate={handleToggleGate} getLiveCarPose={getLiveCarPose} />
         <CityHud />
         <ResumeFade on={resuming} />
         <LoadingFade />

@@ -1,4 +1,5 @@
 import { assetUrl } from '../../utils/assetUrl';
+import { capTextures } from '../../utils/modelTextures';
 import { packTable } from '../../data/packCar';
 import { MOD_CARS } from '../../data/modCars';
 import { STREET_CARS } from '../../data/streetCars';
@@ -211,8 +212,8 @@ export const GLB_CAR_CONFIGS: Partial<Record<ObjectKind, GlbCarConfig>> = {
 const DRACO_DECODER_PATH = '/draco/';
 
 /** GLB from public/, by its path from the site root. All of them go through here: the decoder's path is shared */
-export const useModel = (url: string) => useGLTF(assetUrl(url.slice(1)), DRACO_DECODER_PATH);
-export const preloadModel = (url: string): void => useGLTF.preload(assetUrl(url.slice(1)), DRACO_DECODER_PATH);
+export const useModel = (url: string) => useGLTF(assetUrl(url.slice(1)), DRACO_DECODER_PATH, undefined, capTextures);
+export const preloadModel = (url: string): void => useGLTF.preload(assetUrl(url.slice(1)), DRACO_DECODER_PATH, undefined, capTextures);
 
 /** Starts fetching the cars of the scene before it is mounted. The loading screen waits for every model, so only for those that are there */
 export function preloadCars(kinds: Iterable<ObjectKind>): void {

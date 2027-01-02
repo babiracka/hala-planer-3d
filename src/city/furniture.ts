@@ -8,4 +8,4 @@ const SHAPES: readonly PostShape[] = [
   { radius: 0.27, half: 0.65 }, { radius: 0.24, half: 0.65 }, { radius: 0.26, half: 0.7 },
   { radius: 0.2, half: 0 }, { radius: 0.27, half: 0 },
 ];
-export const furniture = new Posts(['furniture-city.bin', 'furniture-poznan.bin'], SHAPES, 5, isLandmark);
+export const furniture = new Posts('furniture', SHAPES, 5, isLandmark);

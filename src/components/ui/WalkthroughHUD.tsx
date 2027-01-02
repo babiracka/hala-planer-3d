@@ -1,6 +1,6 @@
 import { isDeadTrabant } from '../../barn/trabant';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { Camera, CircleHelp, DoorClosed, DoorOpen, Scissors, Volume2, VolumeX, Wrench } from 'lucide-react';
+import { Armchair, Camera, CircleHelp, DoorClosed, DoorOpen, LogIn, Scissors, Volume2, VolumeX, Wrench } from 'lucide-react';
 import { getTheftView, startCut, subscribeTheft } from '../../qte/catTheft';
 import { FuelGauge, FuelPromptCard } from '../../fuel/FuelHud';
 import { TireOffCard } from './TireOffCard';
@@ -27,6 +27,9 @@ import { useScooting } from '../../kukirin/scooting';
 import { useLiftAim } from '../../utils/liftMotion';
 import { LiftHint } from './LiftHint';
 import { CarRepairButton } from './CarRepairButton';
+import { WorldAct } from '../../interact/WorldAct';
+import { carSide } from '../../interact/places';
+import { useWorldIcons } from '../../interact/store';
 
 interface WalkthroughHUDProps {
   /** The way into the workshop, when a car stands on the lift nearby */
@@ -115,6 +118,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sittingSofa, onEatKebab]);
 
+  const icons = useWorldIcons();
   const liftAim = useLiftAim();
   const scooting = useScooting();
   const padHints = usePadHints();
@@ -176,6 +180,7 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
     </button>
   );
   const t = drivingTelemetry;
+  const carPlace = nearbyCar && { group: `car:${nearbyCar.id}`, at: carSide(nearbyCar), title: nearbyCar.label };
 
   return (
     <>
@@ -275,9 +280,23 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
         ) : (
           <>
             {/* The lift button under the crosshair goes before a car or sofa nearby, like the E key */}
-            {liftAim && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
+            {liftAim && !icons && <LiftHint liftId={liftAim.liftId} button={liftAim.button} />}
 
-            {!liftAim && nearbyCar && !theft.game && !scooting && (
+            {!liftAim && nearbyCar && !theft.game && !scooting && (icons ? (
+              <>
+                {nearbyFreeSeats !== null ? (
+                  <WorldAct id="ride" {...carPlace!} icon={LogIn} label={nearbyFreeSeats > 0 ? 'Wsiądź jako pasażer' : 'Brak wolnych miejsc'} disabled={nearbyFreeSeats <= 0} run={() => onRideCar(nearbyCar.id)} keyLabel={doorKey} />
+                ) : !isNearbyDoorOpen ? (
+                  <WorldAct id="door" {...carPlace!} icon={DoorOpen} label="Otwórz drzwi" run={() => onOpenDoor(nearbyCar.id)} keyLabel={doorKey} />
+                ) : (
+                  <>
+                    <WorldAct id="door" {...carPlace!} icon={LogIn} label="Wsiądź" run={() => onEnterCar(nearbyCar.id)} keyLabel={doorKey} />
+                    <WorldAct id="close" order={1} {...carPlace!} icon={DoorClosed} label="Zamknij drzwi" run={() => onCloseDoor(nearbyCar.id)} />
+                  </>
+                )}
+                {theft.canCut && <WorldAct id="cut" order={2} {...carPlace!} icon={Scissors} label="Wytnij katalizator" run={startCut} keyLabel="X" />}
+              </>
+            ) : (
               <div className="prompt">
                 <strong>{nearbyCar.label}</strong>
                 {nearbyFreeSeats !== null ? (
@@ -298,13 +317,13 @@ export const WalkthroughHUD: React.FC<WalkthroughHUDProps> = React.memo(({
                   <button type="button" onClick={once(startCut)}><Scissors size={16} /> Wytnij katalizator <kbd>X</kbd></button>
                 )}
               </div>
-            )}
+            ))}
 
             {!liftAim && !nearbyCar && nearbySofa && !scooting && (
-              <div className="prompt">
+              <WorldAct id="sofa" group={`sofa:${nearbySofa.id}`} at={nearbySofa} icon={Armchair} label="Usiądź" title={nearbySofa.label} run={() => onSitSofa(nearbySofa.id)} keyLabel={doorKey}><div className="prompt">
                 <strong>{nearbySofa.label}</strong>
                 <button type="button" onClick={once(() => onSitSofa(nearbySofa.id))}>Usiądź <kbd>{eSits && !padHints ? 'E' : doorKey}</kbd></button>
-              </div>
+              </div></WorldAct>
             )}
 
             {!isMobile && (

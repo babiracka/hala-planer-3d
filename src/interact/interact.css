@@ -1,0 +1,35 @@
+/* Icons of what can be done, standing on the things in the world. The cell and the height are also in InteractProjector.tsx */
+.wi-layer { position: absolute; inset: 0; z-index: 60; overflow: hidden; pointer-events: none; }
+.wi-hidden { display: none; }
+.wi-group, .wi-dot { position: absolute; top: 0; left: 0; visibility: hidden; will-change: transform; }
+:is(.wi-group, .wi-dot).on { visibility: visible; }
+.wi-group { width: 0; height: 0; transform-origin: 0 0; }
+.wi-group.best { z-index: 1; }
+.wi-dot { width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid rgba(20, 22, 26, 0.55); border-radius: 50%; background: #fff; box-sizing: border-box; }
+/* The discs are centred on the place, their words hang under them */
+.wi-in { position: absolute; top: -29px; left: 0; width: max-content; transform: translateX(-50%); }
+.wi-group.on > .wi-in { animation: wi-in 0.16s ease-out; }
+@keyframes wi-in { from { transform: translateX(-50%) scale(0.5); } }
+.wi-row { display: flex; }
+.wi-act {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; padding: 0; border: 0; background: none;
+  color: var(--text); font: inherit; cursor: pointer; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.wi-group.on .wi-act:not(:disabled) { pointer-events: auto; }
+.wi-disc {
+  position: relative; display: grid; place-items: center; width: 54px; height: 54px; border: 2px solid rgba(255, 255, 255, 0.75); border-radius: 50%;
+  background: var(--panel); box-sizing: border-box; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.wi-group.best .wi-act:not(:disabled) .wi-disc { border-color: var(--accent); color: var(--accent); }
+.wi-act:active .wi-disc { background: var(--accent); color: var(--on-accent) !important; }
+.wi-disc[style]::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(var(--accent) var(--wi-done), transparent 0); mask: radial-gradient(closest-side, transparent 88%, #000 90%); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 90%); }
+.wi-disc kbd { position: absolute; right: -6px; bottom: -4px; }
+.wi-label, .wi-title { border-radius: 7px; background: rgba(20, 22, 26, 0.78); color: #fff; font-size: 13px; line-height: 1.15; text-align: center; }
+.wi-label { max-width: 82px; padding: 2px 5px; font-weight: 600; overflow-wrap: break-word; }
+.wi-act:only-child { width: 150px; }
+.wi-act:only-child .wi-label { max-width: 150px; }
+.wi-act:disabled .wi-disc { border-color: rgba(255, 255, 255, 0.35); color: var(--muted); }
+.wi-title { position: absolute; bottom: calc(100% + 5px); left: 50%; max-width: 220px; padding: 2px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateX(-50%); }
+/* Words only on what would be pressed now */
+.wi-group:not(.best) :is(.wi-label, .wi-title) { display: none; }
+@media (prefers-reduced-motion: reduce) { .wi-group.on > .wi-in { animation: none; } }

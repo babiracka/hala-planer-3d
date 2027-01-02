@@ -16,6 +16,7 @@ import { clock, CLOSE, getVisit, LENGTH, setVisit, useVisit } from './visit';
 import { ActSlot } from '../components/ui/ActSlot';
 import '../intro/intro.css';
 import './sights.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 200;
 /** Slower than this one gets the offer (m/s); for a sight seen before one has to stand still */
@@ -122,12 +123,12 @@ export const SightsHud: React.FC<Props> = (props) => {
   }
   if (!active || !offer) return null;
   return (
-    <ActSlot>
+    <WorldAct id="sight" at={{ x: offer.x, z: offer.z }} icon={Landmark} label={isSeen(offer.id) ? 'Zwiedzaj ponownie' : 'Zwiedzaj'} title={offer.name} run={start} keyLabel="E"><ActSlot>
       <button type="button" className="sight-act" onClick={(e) => { e.currentTarget.blur(); start(); }}>
         <Landmark size={16} /> {isSeen(offer.id) ? 'Zwiedzaj ponownie' : 'Zwiedzaj'}: {offer.name}
         {!touch && eActs && <kbd>{pad ? '✚→' : 'E'}</kbd>}
       </button>
-    </ActSlot>
+    </ActSlot></WorldAct>
   );
 };
 

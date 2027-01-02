@@ -582,8 +582,14 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   // Hit by a car: the flight being played (local to this client, like Pan Janek himself)
   const knockdownRef = useRef<ActiveKnockdown | null>(null);
 
-  // His model is 3 MB: it comes once the game is on the screen, so that the loading screen does not wait for it
+  // His model is 3 MB: it comes once the game is on the screen, so that the loading screen does not wait for it, and somebody is near
   const sceneWarm = useSceneWarm();
+  const [modelWanted, setModelWanted] = useState(false);
+  useEffect(() => {
+    if (!sceneWarm || modelWanted) return;
+    const timer = window.setInterval(() => { if (!animStateRef.current.away) setModelWanted(true); }, 500);
+    return () => window.clearInterval(timer);
+  }, [sceneWarm, modelWanted]);
 
   const gateOpenRef = useRef(gateOpen);
   gateOpenRef.current = gateOpen;
@@ -915,7 +921,7 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
         <group ref={bodyRef}>
           <GlbErrorBoundary fallback={null}>
             <Suspense fallback={null}>
-              {sceneWarm && <PanJanekGlbModel animStateRef={animStateRef} />}
+              {modelWanted && <PanJanekGlbModel animStateRef={animStateRef} />}
             </Suspense>
           </GlbErrorBoundary>
         </group>

@@ -6,3 +6,9 @@ export function assetUrl(file: string): string {
   const hash = typeof __ASSET_HASHES__ === 'object' ? __ASSET_HASHES__[file] : undefined;
   return `${import.meta.env.BASE_URL}${file}${hash ? `?v=${hash}` : ''}`;
 }
+
+/** Folder of public/ with a version for all its files at once: `green/`, `relief/` */
+export const folderVersion = (folder: string): string => {
+  const hash = typeof __ASSET_HASHES__ === 'object' ? __ASSET_HASHES__[folder] : undefined;
+  return hash ? `?v=${hash}` : '';
+};

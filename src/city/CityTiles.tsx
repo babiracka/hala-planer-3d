@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { CameraMode } from '../types';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { ENV } from '../utils/envState';
+import { getGraphics, PHONE } from '../utils/graphicsSettings';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import { areaDistance, HOME_AREA, isInMountains, isOnSite, WORLD_AREAS, type WorldArea } from './bounds';
 import { type Bush, plantBushes } from './bushes';
@@ -29,6 +30,8 @@ import { addWalks, dropWalks } from '../pedestrians/paths';
  */
 const LOAD_RADIUS = 520; // a little beyond the fog
 const DROP_RADIUS = 850;
+/** The same on a phone with the short view: half the tiles to keep, draw and build */
+const [LOAD_RADIUS_SHORT, DROP_RADIUS_SHORT] = [320, 600];
 /** Load that much ahead of a fast car (s) */
 const LEAD = 2.5;
 /** The two ends of Mikołaja Reja street, where one leaves the hall's map */
@@ -145,16 +148,17 @@ class CityLoader {
   }
 
   /** Once per frame: (x, z) = camera, (ax, az) = where it will be in a moment; `jump`: far away, so that place comes first */
-  update(x: number, z: number, ax: number, az: number, jump: boolean): void {
+  update(x: number, z: number, ax: number, az: number, jump: boolean, short: boolean): void {
     this.wake();
+    const [load, drop] = short ? [LOAD_RADIUS_SHORT, DROP_RADIUS_SHORT] : [LOAD_RADIUS, DROP_RADIUS];
     // All regions around, so there is no gap where one drives from one to another
     for (const a of WORLD_AREAS) {
       const d = Math.min(areaDistance(a, x, z), jump ? areaDistance(a, ax, az) : Infinity);
-      if (d < LOAD_RADIUS) this.request(a);
-      else if (d > DROP_RADIUS) this.release(a);
+      if (d < load) this.request(a);
+      else if (d > drop) this.release(a);
     }
     const reply = this.ready.shift();
-    const far = (ix: number, iz: number) => tileDistance(x, z, ix, iz) > DROP_RADIUS && !(jump && tileDistance(ax, az, ix, iz) <= DROP_RADIUS);
+    const far = (ix: number, iz: number) => tileDistance(x, z, ix, iz) > drop && !(jump && tileDistance(ax, az, ix, iz) <= drop);
     if (reply) this.accept(reply, far);
     this.live.forEach((t, key) => {
       const [ix, iz] = [Math.floor(key / 1024) - 512, (key % 1024) - 512];
@@ -166,13 +170,13 @@ class CityLoader {
     let road: string | undefined;
     let [bx, bz] = [0, 0];
     const [fx, fz] = jump ? [ax, az] : [x, z];
-    for (let ix = Math.floor((Math.min(fx, ax) - LOAD_RADIUS) / TILE_SIZE); ix <= Math.floor((Math.max(fx, ax) + LOAD_RADIUS) / TILE_SIZE); ix++) {
-      for (let iz = Math.floor((Math.min(fz, az) - LOAD_RADIUS) / TILE_SIZE); iz <= Math.floor((Math.max(fz, az) + LOAD_RADIUS) / TILE_SIZE); iz++) {
+    for (let ix = Math.floor((Math.min(fx, ax) - load) / TILE_SIZE); ix <= Math.floor((Math.max(fx, ax) + load) / TILE_SIZE); ix++) {
+      for (let iz = Math.floor((Math.min(fz, az) - load) / TILE_SIZE); iz <= Math.floor((Math.max(fz, az) + load) / TILE_SIZE); iz++) {
         const key = tileKey(ix, iz);
         if (this.live.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0) > performance.now()) continue;
         const ahead = tileDistance(ax, az, ix, iz);
         const d = jump ? ahead : Math.min(tileDistance(x, z, ix, iz), ahead + 1);
-        if (d >= LOAD_RADIUS || d >= best) continue;
+        if (d >= load || d >= best) continue;
         for (const [area, index] of this.indexes) {
           if (!index.keys.has(key)) continue;
           best = d;
@@ -275,8 +279,10 @@ export const CityTiles: React.FC<{ cameraMode: CameraMode }> = ({ cameraMode }) 
     if (!root.current) return;
     if (!awake) { cropSiteMeadow(scene, true); registerCityMap(); }
     loader.current ??= new CityLoader(root.current);
-    if (jump) loader.current.update(x, z, jump.x, jump.z, true);
-    else loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD, false);
+    // Planning looks from afar
+    const short = PHONE && cameraMode === 'walkthrough' && getGraphics().view === 'short';
+    if (jump) loader.current.update(x, z, jump.x, jump.z, true, short);
+    else loader.current.update(x, z, x + l.vx * LEAD, z + l.vz * LEAD, false, short);
     trees.current ??= new NearTrees(root.current);
     trees.current.update(gl, camera.position, clock.elapsedTime);
     // Lit windows from dusk to dawn

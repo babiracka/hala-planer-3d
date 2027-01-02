@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, PackageOpen, X } from 'lucide-react';
+import { Check, Hand, Package, PackageCheck, PackageOpen, X } from 'lucide-react';
 import { useWallet, zl } from '../economy/wallet';
 import { getTramView } from '../tramrace/tramStore';
 import { usePadHints } from '../utils/gamepad';
@@ -10,9 +10,10 @@ import { acquireUiModal, isUiModalOpen } from '../utils/uiModal';
 import { TRAILERS } from '../utils/trailerTypes';
 import { ActSlot } from '../components/ui/ActSlot';
 import {
-  cancelMoving, closeResult, doMovingAction, payText, repack, startMoving, stepMoving, toggleStrap, useMoving, type MovingView, type Result,
+  cancelMoving, closeResult, doMovingAction, movingPlace, payText, repack, startMoving, stepMoving, toggleStrap, useMoving, type MovingView, type Result,
 } from './moving';
 import './moving.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const STEP_MS = 120;
 const RESULT_MS = 16_000;
@@ -151,9 +152,9 @@ export const MovingHud: React.FC<{ active: boolean; touch: boolean; onTrailer: (
           </div>
         )}
         {action && (
-          <button type="button" className={`moving-do ${action.near ? '' : 'far'}`} onClick={(e) => { e.currentTarget.blur(); doMovingAction(); }}>
+          <WorldAct id="moving" at={action.near ? movingPlace : null} icon={action.id === 'take' ? Hand : action.id === 'finish' ? PackageCheck : Package} label={action.text} run={doMovingAction} keyLabel={keyLabel ?? undefined}><button type="button" className={`moving-do ${action.near ? '' : 'far'}`} onClick={(e) => { e.currentTarget.blur(); doMovingAction(); }}>
             {action.text} {keyLabel && <kbd>{eActs && !pad ? 'E' : keyLabel}</kbd>}
-          </button>
+          </button></WorldAct>
         )}
       </div>
     </ActSlot>

@@ -21,6 +21,8 @@ import { cancelTravel, canOpenTravel, getTravel, setTravel, subscribeTravel, tra
 import { ActSlot } from '../components/ui/ActSlot';
 import './travel.css';
 import { isNormalMode } from '../mode/gameMode';
+import { WorldAct } from '../interact/WorldAct';
+import { ourPlace } from '../interact/places';
 
 const CHECK_MS = 250;
 const REACH = 15;
@@ -124,7 +126,8 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
   return (
     <>
       {at && !open && !going && (
-        <ActSlot>
+        <WorldAct id="travel" at={() => { const p = ourPlace(); return nearestPost(at, p.x, p.z).post; }} icon={at.kind === 0 ? Star : at.kind === TRAIN ? TrainFront : at.kind & TRAM ? TramFront : Bus}
+          label={blocked ?? 'Szybka podróż'} title={at.name} disabled={Boolean(blocked)} keyLabel="T" run={() => { if (canOpenTravel() && !isUiModalOpen()) setTravel({ open: true }); }}><ActSlot>
           <button type="button" className="travel-hint" disabled={Boolean(blocked)} onClick={(e) => {
             e.currentTarget.blur();
             if (canOpenTravel() && !isUiModalOpen()) setTravel({ open: true });
@@ -133,7 +136,7 @@ export const TravelHud: React.FC<TravelHudProps> = React.memo((props) => {
             <span><strong>{at.name}</strong>{blocked ?? 'Szybka podróż'}</span>
             {!blocked && <kbd>{padHints ? '→' : eOpens ? 'E' : 'T'}</kbd>}
           </button>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {at && open && <TravelList at={at} localPeerId={localPeerId} onOpenMap={onOpenMap} />}
       <div className={`poznan-fade ${going ? 'on' : ''}`} aria-hidden={!going}>

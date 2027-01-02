@@ -6,7 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { HALL } from '../types';
-import { ACTIVE_ANTIALIAS, useGraphics } from '../utils/graphicsSettings';
+import { ACTIVE_ANTIALIAS, MSAA_SAMPLES, PHONE, useGraphics } from '../utils/graphicsSettings';
 import { GRADING } from '../utils/palette';
 import { TRACED_PICTURE } from '../utils/ssrPass';
 import { createVignettePass } from '../utils/vignettePass';
@@ -21,7 +21,9 @@ const PlainPostProcessing: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
   const dpr = useThree((s) => s.viewport.dpr);
 
-  const { fog } = useGraphics();
+  const { fog, effects } = useGraphics();
+  // Ten passes of its own: a phone set to few effects goes without
+  const glow = !PHONE || effects === 'full';
 
   const { composer, fogPass, bloomPass, vignettePass, renderTarget } = useMemo(() => {
     const pixelRatio = gl.getPixelRatio();
@@ -29,7 +31,7 @@ const PlainPostProcessing: React.FC = () => {
     const height = Math.max(1, Math.floor(size.height * pixelRatio));
     const rt = new THREE.WebGLRenderTarget(width, height, {
       type: THREE.HalfFloatType,
-      samples: ACTIVE_ANTIALIAS === 'on' ? 4 : 0,
+      samples: ACTIVE_ANTIALIAS === 'on' ? MSAA_SAMPLES : 0,
     });
     const comp = new EffectComposer(gl, rt);
     // Read by the fog. Each buffer needs one of its own: a cloned texture shares its memory on the GPU, and without
@@ -47,12 +49,13 @@ const PlainPostProcessing: React.FC = () => {
       GRADING.bloom.radius,
       GRADING.bloom.threshold
     );
+    bloom.enabled = glow;
     comp.addPass(bloom);
     comp.addPass(new OutputPass());
     const vignette = createVignettePass();
     comp.addPass(vignette);
     return { composer: comp, fogPass: volume, bloomPass: bloom, vignettePass: vignette, renderTarget: rt };
-  }, [gl, scene, camera, fog]);
+  }, [gl, scene, camera, fog, glow]);
 
   const resize = useCallback((pixelRatio: number) => {
     const width = Math.max(1, Math.floor(size.width * pixelRatio));

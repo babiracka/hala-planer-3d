@@ -15,6 +15,8 @@ import { setKukirinNear } from './key';
 import { findNear } from './riders';
 import { ActSlot } from '../components/ui/ActSlot';
 import './kukirin.css';
+import { WorldAct } from '../interact/WorldAct';
+import { ourPlace } from '../interact/places';
 
 const CHECK_MS = 200;
 /** Slower than this counts as standing (m/s) */
@@ -117,19 +119,29 @@ const Hud: React.FC<Props> = (props) => {
   }, [can]);
 
   const { x, z } = localPlayerPose;
+  const deedText = !deed ? '' : deed.do === 'none' ? deed.text : deed.do === 'ward' ? `Oddaj na SOR za ${zl(deed.pay)}`
+    : deed.do === 'scrap' ? `Sprzedaj hulajnogi (${load.scooters.length} szt.) za ${zl(deed.pay)}` : deed.do === 'rider' ? 'Zapakuj kukiriniarza' : 'Zapakuj hulajnogę';
+  const deedPlace = () => {
+    const me = localPlayerPose;
+    const our = ourPlace();
+    if (deed?.do === 'ward') return nearestHospital(our.x, our.z);
+    if (deed?.do === 'scrap') return nearestScrapyard(our.x, our.z);
+    const found = findNear(me.x, me.z, REACH);
+    const body = found?.rider.fallen?.[found.what];
+    return body ? { x: body.restX, z: body.restZ } : null;
+  };
   const click = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
   return (
     <>
-      {deed && (deed.do === 'none' ? <ActSlot><p className="kuki-act kuki-hint" role="status">{deed.text}</p></ActSlot> : (
+      {deed && <WorldAct id="kukirin" at={deedPlace} icon={deed.do === 'ward' ? Ambulance : deed.do === 'scrap' ? Recycle : PackagePlus} label={deedText} disabled={deed.do === 'none'} run={act} keyLabel="E">{deed.do === 'none' ? <ActSlot><p className="kuki-act kuki-hint" role="status">{deed.text}</p></ActSlot> : (
         <ActSlot>
           <button type="button" className="kuki-act" onClick={click(act)}>
             {deed.do === 'ward' ? <Ambulance size={16} /> : deed.do === 'scrap' ? <Recycle size={16} /> : <PackagePlus size={16} />}
-            {deed.do === 'ward' ? `Oddaj na SOR za ${zl(deed.pay)}` : deed.do === 'scrap' ? `Sprzedaj hulajnogi (${load.scooters.length} szt.) za ${zl(deed.pay)}`
-              : deed.do === 'rider' ? 'Zapakuj kukiriniarza' : 'Zapakuj hulajnogę'}
+            {deedText}
             {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
           </button>
         </ActSlot>
-      ))}
+      )}</WorldAct>}
       {(load.riders.length > 0 || load.scooters.length > 0) && (
         <ActSlot own>
           <div className="kuki-load" role="group" aria-label="W bagażniku">
