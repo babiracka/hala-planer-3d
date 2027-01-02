@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { CameraMode, PlanView, CATALOG, HALL, SceneObject, TransformMode } from '../types';
-import { clampWalkthroughPosition, getGroundY } from '../utils/geometry';
+import { clampWalkthroughPosition, getGroundY, HALL_ELEVATION } from '../utils/geometry';
 import {
   checkCarDrivingCollision,
   findCarContact,
@@ -113,6 +113,7 @@ import { getSeatEye } from './objects/seatedDriver';
 import { CockpitShell } from '../utils/cockpitShell';
 import { RayTracingEffects } from './RayTracingEffects';
 import { ScenePostFx } from './ScenePostFx';
+import { NOON_KEY } from '../utils/dayCycle';
 import { SUN_LIGHT } from '../utils/volumeFog';
 import { SoftShadows } from './SoftShadows';
 import { DevRenderProbe } from './DevRenderProbe';
@@ -226,10 +227,10 @@ import { getOffScooter } from '../kukirin/riders';
 import { DECK, driveScooter, getScooter, scooterMoved } from '../kukirin/scooting';
 import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
-import { areaAt, isInHills, isInMountains, isLevel, isOnSite, KRZYWA, POZNAN } from '../city/bounds';
+import { areaAt, isInMountains, isLevel, isOnSite, KRZYWA, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
 import { isAboveCircuit, isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
-import { playerLevel } from '../city/level';
+import { levelAt } from '../city/level';
 import { Mountains } from '../city/MountainScene';
 import { resolveMountainBarriers } from '../city/mountains';
 import { getSurfaceAt } from '../utils/surfaces';
@@ -375,7 +376,8 @@ const SUN_SHADOWS = {
   low: { half: 40, map: 1024, focusDist: 25 },
 } as const;
 type SunShadow = { half: number; map: number; focusDist: number };
-const SUN_DISTANCE = 110;
+/** Casters up to this far towards the sun: a low sun throws the shadow of a tower block over several streets (m) */
+const SUN_DISTANCE = 260;
 const SUN_RECENTER_DIST = 8;
 
 // Light-space basis matching DirectionalLightShadow's lookAt (camera z = sun dir, up = +Y).
@@ -416,8 +418,10 @@ function getShadowFocus(
     out.y = 0;
     return out;
   }
-  // The ground lies up to 600 m up in the mountains
-  const ground = isInHills(camera.position.x, camera.position.z) ? (playerLevel.y || 0) : 0;
+  // Several metres below the hall in Wrocław, up to 600 m above it in the mountains. With a low sun a wrong height
+  // would move the shadow map far off the player
+  const level = levelAt(camera.position.x, camera.position.z);
+  const ground = Number.isFinite(level) ? level - HALL_ELEVATION : 0;
   camera.getWorldDirection(_camDir);
   const pos = camera.position;
   let t = 25;
@@ -523,7 +527,7 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
     <directionalLight
       ref={lightRef}
       // Initial values only: the day cycle drives intensity & colour every palette update
-      intensity={1.7}
+      intensity={NOON_KEY}
       color="#fff4e2"
       castShadow={shadows !== 'off'}
       shadow-mapSize-width={shadow.map}
@@ -534,7 +538,7 @@ const SunLight: React.FC<{ rayTracing: boolean; cameraMode: CameraMode }> = ({ r
       shadow-camera-bottom={-shadow.half}
       shadow-camera-near={1}
       shadow-camera-far={SUN_DISTANCE + 120}
-      shadow-bias={-0.0002}
+      shadow-bias={-0.00012}
       shadow-normalBias={0.03}
     />
   );

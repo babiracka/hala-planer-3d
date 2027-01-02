@@ -5,6 +5,7 @@ import { cityState } from '../city/CityTiles';
 import { cityHeightAt } from '../city/cityWorld';
 import { makeGradientTexture } from '../components/NightLights';
 import { isWorldFrozen } from '../photo/photoState';
+import { softLight } from '../utils/nightLight';
 import { ENV } from '../utils/envState';
 import { HALL_ELEVATION } from '../utils/geometry';
 import { detectMobileDevice } from '../utils/mobileControls';
@@ -71,7 +72,7 @@ function makeMeshes() {
   const dots = new THREE.BufferGeometry();
   dots.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 9), 3));
   dots.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 9), 3));
-  const haze = new THREE.PointsMaterial({ map: glow, size: 1.5, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const haze = softLight(new THREE.PointsMaterial({ map: glow, size: 1.5, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   const halos = new THREE.Points(dots, haze);
   halos.frustumCulled = false;
   halos.renderOrder = 3;
