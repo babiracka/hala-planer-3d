@@ -170,6 +170,8 @@ w przeglądarce, poza ustawieniami komputera (grafika, dźwięk, kierownica, skr
 
 - **Pliki** są w wolumenie `accounts`, w kontenerze w `/accounts`: jeden plik na gracza. Hasła są zahaszowane.
   W `/health` powinno być `"accounts":true`.
+- **Limity:** 5 nowych kont na godzinę z jednego adresu IP i 1000 kont łącznie (`MAX_SIGN_UPS` i `MAX_ACCOUNTS`
+  w `server/src/accounts.ts`). Restart serwera zeruje licznik adresów.
 - **Zapis** idzie co 5 s, gdy coś się zmieniło. Gdy serwer nie odpowiada, zalogowany gracz gra dalej, a postępy
   zapiszą się później.
 - **Jedna gra naraz:** gdy gracz wejdzie na konto w drugiej przeglądarce, pierwsza przestaje zapisywać i mówi o tym.
