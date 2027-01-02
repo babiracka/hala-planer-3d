@@ -2,6 +2,7 @@
  * Routes of the city's traffic -> public/traffic-city.bin (read by src/traffic/routes.ts).
  *
  *   node scripts/city/build-traffic.mjs        (after lay-lanes.mjs; needs Node 22.18+, reads only public/city)
+ *   node scripts/city/build-traffic.mjs poznan        (the traffic of Poznań -> public/traffic-poznan.bin)
  *
  * Main streets (tertiary and up) out of the finished tiles become closed loops of lane centrelines, so a car
  * driving along one never has to appear or vanish: its place follows from the clock alone.
@@ -16,10 +17,11 @@ import { fileURLToPath } from 'node:url';
 import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
 import { BUMP, HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
 import { laneAt } from './lane-place.mjs';
-import { key, streetSegments } from './street-segments.mjs';
+import { key, POZNAN_REGIONS, streetSegments } from './street-segments.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HALF = T / 2;
+const POZNAN = process.argv[2] === 'poznan';
 
 // --- segments out of the tiles ------------------------------------------------
 function terrainAt(h, x, z) { // as in tileMesh.ts
@@ -35,7 +37,7 @@ const segs = streetSegments(LINE.tertiary, (i, j, tile) => {
   const ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   heights.set(`${i}_${j}`, tile.heights);
   for (const q of tile.bumps) if (q.kind !== BUMP.rumble && Math.abs(q.x) <= HALF && Math.abs(q.z) <= HALF) bumps.push([q.x + ox, q.z + oz, Math.cos(q.dir), Math.sin(q.dir), q.length]);
-});
+}, ...(POZNAN ? [POZNAN_REGIONS, true] : []));
 
 // --- graph ----------------------------------------------------------------------
 const nodeOf = new Map(), pos = [];
@@ -274,6 +276,6 @@ for (const r of routes) {
     x = nx; z = nz;
   }
 }
-fs.writeFileSync(path.join(root, 'public/traffic-city.bin'), new Uint8Array(buf.buffer));
+fs.writeFileSync(path.join(root, POZNAN ? 'public/traffic-poznan.bin' : 'public/traffic-city.bin'), new Uint8Array(buf.buffer));
 const km = (es) => +(es.reduce((s, e) => s + e.len, 0) / 1000).toFixed(1);
 console.log({ slowed, edges: [before, edges.length], laneKm: km(edges), twiceKm: km(twice), loops: loops.length, loopKm: loops.map(km).sort((a, b) => b - a).slice(0, 12), uTurns: edges.filter((e) => e.a === e.next.b).length, points: routes.reduce((s, r) => s + r.length, 0), longestStep: +gap.toFixed(1), kB: Math.round(size / 1000) });

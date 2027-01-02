@@ -3,6 +3,7 @@
  * tiles as the game paints them (raster and walls of tileMesh.ts) and at the lanes of the traffic.
  *
  *   node scripts/city/check-lamps.mjs [furniture-city.bin]        (benches and bins have the same format)
+ *   node scripts/city/check-lamps.mjs lamps-poznan.bin
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,8 @@ const buf = (f) => { const b = fs.readFileSync(path.join(root, 'public', f)); re
 const dist = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9))); return [Math.hypot(x - ax - k * dx, z - az - k * dz), k]; };
 const inRing = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
 
+const POZNAN = process.argv[2]?.includes('poznan'), dirs = POZNAN ? ['poznan-miasto/', 'poznan/', 'gokart/', 'trasa/'] : [''];
+const tileFile = (key) => `city/${dirs.find((d) => fs.existsSync(path.join(root, 'public/city', d, `${key}.bin`)))}${key}.bin`;
 const bad = { street: 0, track: 0, zebra: 0, building: 0, lane: 0, stop: 0 }, where = [];
 let n = 0;
 const note = (what, x, z) => { bad[what]++; if (where.length < 8) where.push([what, +x.toFixed(1), +z.toFixed(1)]); };
@@ -21,7 +24,7 @@ const note = (what, x, z) => { bad[what]++; if (where.length < 8) where.push([wh
 // Lanes of the traffic, every stretch in 50 m cells
 const lanes = new Map(), ck = (x, z) => Math.floor(x / 50) * 65536 + Math.floor(z / 50);
 {
-  const d = new DataView(buf('traffic-city.bin'));
+  const d = new DataView(buf(POZNAN ? 'traffic-poznan.bin' : 'traffic-city.bin'));
   let o = 4;
   for (let r = d.getUint32(0, true); r > 0; r--) {
     const m = d.getUint32(o, true); let [x, z] = [d.getInt32(o + 4, true), d.getInt32(o + 8, true)], p = null; o += 12;
@@ -35,7 +38,7 @@ const lanes = new Map(), ck = (x, z) => Math.floor(x / 50) * 65536 + Math.floor(
 }
 const signs = JSON.parse(fs.readFileSync(path.join(root, 'src/travel/stops.json'), 'utf8')).flatMap(([, , , p]) => Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)));
 for (const [key, l] of decodeLamps(buf(process.argv[2] ?? 'lamps-city.bin'))) {
-  const [i, j] = key.split('_').map(Number), tile = shapeLines(decodeTile(buf(`city/${key}.bin`))), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
+  const [i, j] = key.split('_').map(Number), tile = shapeLines(decodeTile(buf(tileFile(key)))), ox = (i + 0.5) * T, oz = (j + 0.5) * T;
   for (let k = 0; k < l.length; k += LAMP_N) {
     n++;
     const [wx, wz, y] = [l[k], l[k + 1], l[k + 2]], [x, z] = [wx - ox, wz - oz];

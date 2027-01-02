@@ -33,6 +33,19 @@ export interface SignalData { junctions: Junction[]; lines: StopLine[]; heads: H
 
 /** The file: rows of numbers */
 export interface SignalFile { junctions: number[][]; lines: number[][]; heads: number[][] }
+/** Those of several cities as one, in this order */
+export const joinSignals = (files: readonly SignalFile[]): SignalFile => {
+  const all: SignalFile = { junctions: [], lines: [], heads: [] };
+  for (const f of files) {
+    const before = all.junctions.length;
+    const moved = (row: number[]): number[] => row.map((v, i) => (i === 5 ? v + before : v));
+    all.lines.push(...f.lines.map(moved));
+    all.heads.push(...f.heads.map(moved));
+    all.junctions.push(...f.junctions);
+  }
+  return all;
+};
+export const SIGNAL_FILES = ['signals-city.json', 'signals-poznan.json'] as const;
 export const decodeSignals = (f: SignalFile): SignalData => ({
   junctions: f.junctions.map(([x, z, groups, offset]) => ({ x, z, groups, offset })),
   lines: f.lines.map(([x, z, y, yaw, half, junction, group]) => ({ x, z, y, yaw, half, junction, group })),

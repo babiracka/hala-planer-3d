@@ -2,7 +2,7 @@
  * Traffic lights -> public/signals-city.json (read by src/traffic/signals.ts).
  *
  *   node scripts/city/osm-extract.mjs dolnoslaskie.osm.pbf wroclaw.v8
- *   node scripts/city/build-signals.mjs wroclaw.v8        (after build-tiles, build-transit and build-lamps; needs Node 22.18+)
+ *   node scripts/city/build-signals.mjs wroclaw.v8 (or: poznan.v8 poznan)        (after build-tiles, build-transit and build-lamps; needs Node 22.18+)
  *
  * Only where OpenStreetMap has them: `highway=traffic_signals` lies on the way at the stop line, crossings with lights
  * on the street they cross.
@@ -22,6 +22,7 @@ import { L_ONEWAY, LINE } from '../../src/city/tileFormat.ts';
 import { CYCLE, GREEN, lightAt } from '../../src/traffic/signalPlan.ts';
 import { decodeTransit, timetableOf, trackOf } from '../../src/traffic/transitRoute.ts';
 import { blockedAt, deckAt, groundAt, linesAt, root, tileOf } from './street-tiles.mjs';
+import { cityFile } from './which-city.mjs';
 
 const { ways, points } = v8.deserialize(fs.readFileSync(process.argv[2]));
 const read = (f) => { const b = fs.readFileSync(path.join(root, 'public', f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
@@ -122,12 +123,12 @@ for (const s of stops) member(s.node).stops.push(s);
 for (const c of crossings) { const [ux, uz] = dirOf(c, (c.arms.find((e) => e.open) ?? c.arms[0]).to); member(c).walks.push({ node: c, ux, uz }); }
 const junctions = [], lines = [], heads = [], stats = { groups: [0, 0, 0], noPost: 0, arms: 0, lonely: 0, offLine: 0 };
 const r2 = (v) => Math.round(v * 100) / 100;
-const lamps = decodeLamps(read('lamps-city.bin')), nearLamp = (x, z) => { const l = lamps.get(`${Math.floor(x / 500)}_${Math.floor(z / 500)}`) ?? []; for (let i = 0; i < l.length; i += LAMP_N) if (Math.hypot(l[i] - x, l[i + 1] - z) < 0.6) return true; return false; };
+const lamps = decodeLamps(read(cityFile('lamps-city.bin'))), nearLamp = (x, z) => { const l = lamps.get(`${Math.floor(x / 500)}_${Math.floor(z / 500)}`) ?? []; for (let i = 0; i < l.length; i += LAMP_N) if (Math.hypot(l[i] - x, l[i + 1] - z) < 0.6) return true; return false; };
 
 // Trams: where they are at which second of the cycle
 const trams = new Map(), tramKey = (x, z) => `${Math.floor(x / 25)},${Math.floor(z / 25)}`;
 {
-  const f = decodeTransit(read('transit-city.bin'));
+  const f = decodeTransit(read(cityFile('transit-city.bin')));
   for (const l of f.lines) {
     if (l.kind !== 'tram') continue;
     if (l.headway % CYCLE) console.warn(`trams every ${l.headway} s do not fit the cycle`);
@@ -207,6 +208,6 @@ for (const c of controllers.values()) {
     }
   }
 }
-const file = path.join(root, 'public/signals-city.json'), text = JSON.stringify({ junctions, lines, heads });
+const file = path.join(root, 'public', cityFile('signals-city.json')), text = JSON.stringify({ junctions, lines, heads });
 fs.writeFileSync(file, text);
 console.log({ missing, junctions: junctions.length, lines: lines.length, heads: heads.length, ...stats, trams: `${tramGreen} of ${tramAll} on green`, kB: Math.round(text.length / 1000) });

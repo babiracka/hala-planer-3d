@@ -3,6 +3,7 @@
  * special places (the hall with Smardzów and Tor Krzywa, Tor Poznań where the game has it).
  *
  *   node scripts/city/build-districts.mjs [overpass.json]     (Node 22.18+; without a file it asks Overpass)
+ *   node scripts/city/build-districts.mjs poznan poznan.v8          (osm-extract.mjs; only adds the 42 osiedla of Poznań)
  *
  * Areas are listed in painting order and may overlap: a later one wins (see src/discovery/areas.ts). So nothing has
  * to be cut out. Borders are simplified way by way, so neighbours keep sharing exactly the same edge.
@@ -10,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { fileURLToPath } from 'node:url';
 import { CITY_BOUNDS as B, SITE_RECTS } from '../../src/city/bounds.ts';
 import { lonLatToHall } from '../../src/city/geo.ts';
@@ -22,7 +24,14 @@ const query = `[out:json][timeout:180];
 (rel["boundary"="administrative"]["admin_level"~"^(7|9)$"](50.99,16.76,51.24,17.24);
  rel["boundary"="administrative"]["admin_level"="8"]["name"="${SPECIAL_SMARDZOW}"](50.99,16.76,51.24,17.24););
 out geom;`;
-const raw = process.argv[2]
+const POZNAN = process.argv[2] === 'poznan';
+/** An extract in the form of an answer of Overpass */
+function fromExtract(file) {
+  const { ways, rels } = v8.deserialize(fs.readFileSync(file)), lines = new Map(ways.map((w) => [w.id, w.ll]));
+  const geometry = (ll) => Array.from({ length: ll.length / 2 }, (_, i) => ({ lon: ll[i * 2], lat: ll[i * 2 + 1] }));
+  return { elements: rels.filter((r) => r.tags.boundary === 'administrative').map((r) => ({ type: 'relation', id: r.id, tags: r.tags, members: r.members.map(([ref, role]) => ({ type: 'way', ref, role: role || 'outer', geometry: lines.has(ref) && geometry(lines.get(ref)) })) })) };
+}
+const raw = POZNAN ? fromExtract(process.argv[3]) : process.argv[2]
   ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
   : await fetch('https://overpass-api.de/api/interpreter', {
       method: 'POST', headers: { 'User-Agent': 'generic-map-script/1.0' }, body: new URLSearchParams({ data: query }),
@@ -94,6 +103,18 @@ const rect = ([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(
 
 const rels = raw.elements.filter((e) => e.type === 'relation');
 const level = (n) => rels.filter((r) => r.tags.admin_level === String(n)).sort((a, b) => a.tags.name.localeCompare(b.tags.name, 'pl'));
+if (POZNAN) {
+  const city = rings(rels.find((r) => r.id === 2989158)), file = path.join(root, 'src/discovery/areas.json');
+  const mid = (part) => { const r = part[0]; return [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length]; };
+  const whole = level(9).filter((r) => r.members.every((m) => m.geometry)).map((r) => [r, rings(r)]).filter(([, part]) => inRings(city, ...mid(part)));
+  const added = whole.map(([r, part]) => { const name = r.tags.name.replace(/^Osiedle /, ''); return area(`poznan/${slug(name)}`, name, [part], (p) => p); });
+  const old = JSON.parse(fs.readFileSync(file, 'utf8')).filter((a) => !added.some((b) => b.id === a.id));
+  const all = [...old, ...added.map((a) => ({ ...a, parts: a.parts.map((p) => p.map((r) => r.flat())) }))];
+  if (new Set(all.map((a) => a.id)).size !== all.length) throw new Error('duplicate ids');
+  fs.writeFileSync(file, `[\n${all.map((a) => JSON.stringify(a)).join(',\n')}\n]\n`);
+  console.log(`${added.length} osiedla of Poznań: ${added.map((a) => a.name).join(', ')}`);
+  process.exit();
+}
 const osiedla = level(9).map((r) => area(`wroclaw/${slug(r.tags.name)}`, r.tags.name, [rings(r)])).filter((a) => a.parts.length);
 let gminy = level(7).filter((r) => r.tags.name !== 'Wrocław').map((r) => {
   const name = r.tags.name.replace(/^gmina /, '');

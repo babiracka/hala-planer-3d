@@ -1,7 +1,7 @@
 /**
  * Routes of the trams and trains -> public/transit-city.bin (read by src/traffic/transitRoute.ts).
  *
- *   node scripts/city/build-transit.mjs [wroclaw.v8]     (after build-tiles.mjs; needs Node 22.18+)
+ *   node scripts/city/build-transit.mjs [wroclaw.v8]     (or: [poznan.v8] poznan; after build-tiles.mjs; needs Node 22.18+)
  *
  * The tracks come out of the finished tiles, the platforms out of transit-stops.json; given the extract of
  * osm-extract.mjs that list is made anew first.
@@ -18,11 +18,12 @@ import { lonLatToHall } from '../../src/city/geo.ts';
 import { isOnSite } from '../../src/city/bounds.ts';
 import { decodeTransit, encodeTransit, PT, timetableOf, trackAt, trackOf, TRANSIT_SPEC } from '../../src/traffic/transitRoute.ts';
 import { directed, graphOf, gridOf, readTiles } from './transit-tracks.mjs';
+import { cityFile, FOLDERS, POZNAN } from './which-city.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const STOPS = path.join(root, 'scripts/city/transit-stops.json');
+const STOPS = path.join(root, POZNAN ? 'scripts/city/transit-stops-poznan.json' : 'scripts/city/transit-stops.json');
 const TRAM_HEADWAY = 240, TRAIN_HEADWAY = 600, FREIGHT_EVERY = 2, TRAM_LINES = 14;
-let seed = 7;
+let seed = POZNAN ? 11 : 7; // of a few tried in Poznań the one that leaves most lines
 const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
 // --- platforms --------------------------------------------------------------------
@@ -38,7 +39,7 @@ if (process.argv[2]) {
 }
 const platforms = JSON.parse(fs.readFileSync(STOPS, 'utf8')).platforms;
 
-const tiles = readTiles(path.join(root, 'public/city'));
+const tiles = readTiles(...FOLDERS.map((d) => path.join(root, 'public/city', d)));
 
 // --- shortest ways over directed edges ----------------------------------------------
 function dijkstra(from, cost) {
@@ -118,7 +119,10 @@ for (const d of railWays) {
   d.platform = platform;
 }
 /** Where the lines leave the map (m), named after where they go */
-const EDGES = {
+const EDGES = POZNAN ? {
+  Wroclaw: [-143970, 19215], Kluczbork: [-142973, 10501], Warszawa: [-152655, 7460], Gniezno: [-156040, 8492],
+  Pila: [-161030, 23021], Szczecin: [-161560, 27464], Berlin: [-148500, 28600],
+} : {
   Strzelin: [2000, -6260], Siechnice: [-958, -9008], Jelcz: [-6970, -7290], Olesnica: [-15460, -6030], Trzebnica: [-17002, -1209], Poznan: [-20500, 9180],
   Glogow: [-18395, 15036], Legnica: [-16060, 19012], Walbrzych: [-4926, 11560], Sobotka: [1530, 7575],
 };
@@ -132,7 +136,11 @@ function trainWay(from, to, freight) {
   const goals = railWays.filter((d) => ending(d.b) && nearEdge(d.b, EDGES[to]) && ways.dist.has(d)).sort((a, b) => ways.dist.get(a) - ways.dist.get(b));
   return goals.length ? ways.to(goals[0]) : null;
 }
-const services = [
+const services = POZNAN ? [
+  ['emu', 'Berlin', 'Warszawa'], ['emu', 'Warszawa', 'Berlin'], ['emu', 'Szczecin', 'Wroclaw'], ['emu', 'Wroclaw', 'Szczecin'],
+  ['emu', 'Pila', 'Kluczbork'], ['emu', 'Kluczbork', 'Pila'], ['emu', 'Wroclaw', 'Gniezno'], ['emu', 'Gniezno', 'Wroclaw'],
+  ['freight', 'Berlin', 'Warszawa'], ['freight', 'Gniezno', 'Berlin'], ['freight', 'Kluczbork', 'Szczecin'],
+] : [
   ['emu', 'Legnica', 'Strzelin'], ['emu', 'Strzelin', 'Legnica'], ['emu', 'Poznan', 'Jelcz'], ['emu', 'Jelcz', 'Poznan'],
   ['emu', 'Walbrzych', 'Olesnica'], ['emu', 'Olesnica', 'Walbrzych'], ['emu', 'Glogow', 'Siechnice'], ['emu', 'Siechnice', 'Glogow'],
   ['emu', 'Sobotka', 'Trzebnica'],
@@ -381,7 +389,7 @@ const final = lines.map((l, i) => [l, i]).filter(([, i]) => !dropped.includes(i)
 const renumber = new Map(), kept = [];
 for (const [l] of final) l.track = l.track.map((r) => { const id = Math.abs(r) - 1; if (!renumber.has(id)) { renumber.set(id, kept.length); kept.push(chains[id]); } return Math.sign(r) * (renumber.get(id) + 1); });
 const bytes = encodeTransit(kept, final.map(([l]) => l));
-fs.writeFileSync(path.join(root, 'public/transit-city.bin'), bytes);
+fs.writeFileSync(path.join(root, 'public', cityFile('transit-city.bin')), bytes);
 
 // --- checks: the whole timetable played through, second by second -----------------------------------------
 {
