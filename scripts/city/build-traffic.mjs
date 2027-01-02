@@ -1,21 +1,21 @@
 /**
  * Routes of the city's traffic -> public/traffic-city.bin (read by src/traffic/routes.ts).
  *
- *   node scripts/city/build-traffic.mjs        (after build-tiles.mjs; needs Node 22.18+, reads only public/city)
+ *   node scripts/city/build-traffic.mjs        (after lay-lanes.mjs; needs Node 22.18+, reads only public/city)
  *
  * Main streets (tertiary and up) out of the finished tiles become closed loops of lane centrelines, so a car
  * driving along one never has to appear or vanish: its place follows from the clock alone.
  *   1. one directed graph out of all tiles, reduced to its largest strongly connected part,
  *   2. junctions with more ways in than out are balanced by driving the shortest way twice,
  *   3. at every junction each way in is paired with a way out, the straightest first: only loops are left,
- *   4. loops are moved to the right-hand lane, corners rounded, heights taken from terrain and bridges.
+ *   4. loops are moved to the right-hand lane that goes on, corners rounded, heights taken from terrain and bridges.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOnSite, SITE_RECTS } from '../../src/city/bounds.ts';
-import { MARGIN, SHOULDER } from '../../src/city/markings.ts';
 import { BUMP, HEIGHT_N, HEIGHT_STEP, LINE, TILE_SIZE as T } from '../../src/city/tileFormat.ts';
+import { laneAt } from './lane-place.mjs';
 import { key, streetSegments } from './street-segments.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -157,14 +157,20 @@ for (let round = 0; round < 12; round++) {
 loops = loops.filter((l) => l.reduce((s, e) => s + e.len, 0) >= 1500);
 
 // --- geometry -----------------------------------------------------------------------
-/** Metres right of the axis, and how much further left the second lane of a wide one-way street lies */
-const laneOf = ({ one, w, kind }) => {
-  if (one && kind === LINE.motorway && w > 6) { // between the edge lines, off the hard shoulder: src/city/markings.ts
-    const right = w / 2 - SHOULDER, all = right - MARGIN + w / 2, n = Math.max(1, Math.round(all / 3.7));
-    return [right - all / n / 2, n > 1 ? all / n : 0];
+/** Metres over which a car moves over to another lane, half of them */
+const MOVE = 16;
+/** Place of the lane `d` metres along edge `i` of a loop, moving over gently where it is not the same as before */
+function offAt(loop, i, d) {
+  let sum = 0;
+  for (let k = -4; k <= 4; k++) {
+    let [j, s] = [i, d + (k * MOVE) / 4];
+    for (let hops = 0; s < 0 && hops < 12; hops++) { const p = (j + loop.length - 1) % loop.length; if (turn(loop[p], loop[j]) > 0.35) break; s += loop[p].len; j = p; }
+    for (let hops = 0; s > loop[j].len && hops < 12; hops++) { const q = (j + 1) % loop.length; if (turn(loop[j], loop[q]) > 0.35) break; s -= loop[j].len; j = q; }
+    const e = loop[j]; s = Math.max(0, Math.min(e.len, s));
+    sum += laneAt(e.s, e.back ? e.len - s : s, e.back)[0];
   }
-  return (!one ? [w / 4, 0] : w >= 6.2 ? [w / 4, Math.min(3.6, w / 2)] : [0, 0]);
-};
+  return sum / 9;
+}
 /** Over speed bumps (m/s) */
 const BUMP_SPEED = 5.6;
 const BUMP_CELL = 50, bumpCells = new Map(), bumpKey = (x, z) => `${Math.floor(x / BUMP_CELL)},${Math.floor(z / BUMP_CELL)}`;
@@ -185,9 +191,9 @@ const SPEED = { [LINE.tertiary]: 12, [LINE.secondary]: 13, [LINE.primary]: 14, [
 let slowed = 0;
 function geometry(loop) {
   const out = []; // x, z, y, left, speed
-  const parts = loop.map((e) => {
-    const [ux, uz] = dirOf(e), [off, left] = laneOf(e.s), y = e.s.y && (e.back ? [e.s.y[1], e.s.y[0]] : e.s.y);
-    const at = (s) => { const x = pos[e.a][0] + ux * s, z = pos[e.a][1] + uz * s; return [x - uz * off, z + ux * off, y ? y[0] + (y[1] - y[0]) * (s / e.len) : ground(x, z)]; };
+  const parts = loop.map((e, i) => {
+    const [ux, uz] = dirOf(e), lane = (s) => laneAt(e.s, e.back ? e.len - s : s, e.back)[1], left = Math.min(lane(0), lane(e.len / 2), lane(e.len)), y = e.s.y && (e.back ? [e.s.y[1], e.s.y[0]] : e.s.y);
+    const at = (s) => { const x = pos[e.a][0] + ux * s, z = pos[e.a][1] + uz * s, off = offAt(loop, i, s); return [x - uz * off, z + ux * off, y ? y[0] + (y[1] - y[0]) * (s / e.len) : ground(x, z), off]; };
     return { e, u: [ux, uz], left, at, v: SPEED[e.s.kind] };
   });
   parts.forEach((p, i) => {
@@ -204,8 +210,8 @@ function geometry(loop) {
     for (let s = s0 + 10; s < s1 - 5; s += 10) {
       past(s);
       if (from >= s) continue;
-      const [a, m, b] = [p.at(from)[2], p.at(s)[2], p.at(Math.min(s1, s + 10))[2]], k = (s - from) / (Math.min(s1, s + 10) - from);
-      if (Math.abs(a + (b - a) * k - m) > 0.12) { put(p.at(s)); from = s; }
+      const [a, m, b] = [p.at(from), p.at(s), p.at(Math.min(s1, s + 10))], k = (s - from) / (Math.min(s1, s + 10) - from);
+      if (Math.abs(a[2] + (b[2] - a[2]) * k - m[2]) > 0.12 || Math.abs(a[3] + (b[3] - a[3]) * k - m[3]) > 0.1) { put(p.at(s)); from = s; }
     }
     past(s1);
     const a = p.at(s1);
