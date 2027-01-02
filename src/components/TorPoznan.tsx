@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { POZNAN_ENTRANCE as ENTRANCE } from '../city/poznanSite';
 import { POZNAN_KART } from '../utils/kartLine';
 import { KART_COURSES } from '../utils/kartTimer';
 import { MergedGeometryBuilder } from '../utils/meshMerge';
 import { ENV } from '../utils/envState';
 import { requestShadowMapUpdate } from '../utils/renderControl';
 import {
-  POZNAN_ACCESS,
-  POZNAN_ACCESS_HALF_WIDTH,
   POZNAN_BARRIERS,
   POZNAN_BOARD,
   POZNAN_CORNER_SIGNS,
@@ -29,25 +28,22 @@ import {
   POZNAN_START,
   POZNAN_STEP,
   POZNAN_TOWER,
-  POZNAN_TREES,
   poznanOffset,
   projectPoznan,
 } from '../utils/poznanTrack';
-import { resample } from '../utils/segmentBarriers';
 import { additive, makeGradientTexture } from './NightLights';
 import { addKartStart, addKartTrack, addKartTyres } from './kartKit';
 import {
-  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, buildTrees, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
+  addGuardrail, addJersey, addSign, BarBuilder, barrierEnds, GroundBuilder, mergeSigns, OX, OZ, Y0, Y_GRAVEL, Y_PADDOCK, Y_PAINT, Y_PIT, Y_ROAD,
   type AwayMaterials, type P2, type Sign,
 } from './roadKit';
 
 /**
  * Tor Poznań: everything that is drawn of the circuit, generated from the centreline (poznanTrack.ts).
  *
- * Built when the player comes near and thrown away behind them (PoznanWorld.tsx), so it costs nothing at the hall. Ground = one mesh per material for the whole lap; barriers and trees in chunks for frustum culling.
+ * Built when the player comes near and thrown away behind them (PoznanWorld.tsx), so it costs nothing at the hall. Ground = one mesh per material for the whole lap; barriers in chunks for frustum culling.
  */
 
-const ACCESS = resample(POZNAN_ACCESS, 8);
 const beside = { s: 0, d: 0, i: -1 };
 
 /** Does the kart track leave or join here? */
@@ -104,20 +100,6 @@ function buildGround() {
     const [ax, az] = POZNAN_PIT_LANE[i];
     const [bx, bz] = POZNAN_PIT_LANE[i + 1];
     road.quad([ax - hw, az], [ax + hw, az], [bx + hw, bz], [bx - hw, bz], Y_PIT, '#c9c9c9', [az, bz]);
-  }
-  // Road in, level across the straight between turns 13 and 14; no lines where it crosses
-  for (let i = 0; i < ACCESS.length - 1; i++) {
-    const side = (n: number, d: number): P2 => {
-      const p = ACCESS[Math.max(0, n - 1)];
-      const q = ACCESS[Math.min(ACCESS.length - 1, n + 1)];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      return [ACCESS[n][0] - ((q[1] - p[1]) / l) * d, ACCESS[n][1] + ((q[0] - p[0]) / l) * d];
-    };
-    const h = POZNAN_ACCESS_HALF_WIDTH;
-    road.quad(side(i, -h), side(i, h), side(i + 1, h), side(i + 1, -h), Y_PIT - 0.015, '#cfcfcf', [i * 8, i * 8 + 8]);
-    if (Math.abs(projectPoznan(ACCESS[i][0], ACCESS[i][1], beside).d) < W + 6) continue;
-    for (const d of [h - 0.25, 0.25 - h]) paint.quad(side(i, d - 0.07), side(i, d + 0.07), side(i + 1, d + 0.07), side(i + 1, d - 0.07), Y_PAINT, '#eef0ee');
-    if (i % 2) paint.quad(side(i, -0.07), side(i, 0.07), side(i + 1, 0.07), side(i + 1, -0.07), Y_PAINT, '#eef0ee');
   }
   const pad = POZNAN_PADDOCK;
   base.rect(pad.xMin, pad.xMax, pad.zMin, pad.zMax, Y_PADDOCK, '#9a9c99');
@@ -179,9 +161,6 @@ const LAMPS: ReadonlyArray<P2> = [
   ...POZNAN_CORNER_SIGNS.map((s): P2 => [s.x, s.z]),
 ];
 const LAMP_H = 9;
-/** Welcome board beside the road in, facing cars that arrive */
-const ENTRANCE = { x: POZNAN_START.x + 317, z: POZNAN_START.z + 474 };
-
 function buildBuildings(): THREE.BufferGeometry {
   const b = new MergedGeometryBuilder();
   const at = (r: { xMin: number; xMax: number; zMin: number; zMax: number }) => ({
@@ -276,7 +255,7 @@ function buildSigns(): THREE.BufferGeometry {
   addSign(parts, 5.8, 1.4, 0, 5.6, z + 0.17, 0, 0, 0, 1, 0.5);
   addSign(parts, 5.8, 1.4, 0, 5.6, z - 0.17, Math.PI, 0, 0, 1, 0.5);
   addSign(parts, 19.6, 4.9, POZNAN_BOARD.xMax - OX + 0.02, 4.1, (POZNAN_BOARD.zMin + POZNAN_BOARD.zMax) / 2 - OZ, Math.PI / 2, 0, 0, 1, 0.5);
-  // Welcome board beside the road in
+  // Welcome board, facing cars that arrive
   addSign(parts, 7.2, 1.8, ENTRANCE.x - OX, 3.4, ENTRANCE.z - OZ + 0.12, 0, 0, 0, 1, 0.5);
   for (const s of POZNAN_CORNER_SIGNS) {
     const n = s.corner - 1;
@@ -296,7 +275,7 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
     const poolTex = makeGradientTexture('pool');
     return {
       ground, signMat, barriers: buildBarriers(), buildings: buildBuildings(), signs: buildSigns(),
-      trees: buildTrees(POZNAN_TREES), poolTex, poolMat: additive(poolTex, '#ffd9a8'),
+      poolTex, poolMat: additive(poolTex, '#ffd9a8'),
       headMat: new THREE.MeshBasicMaterial({ color: '#ffe9c8', toneMapped: false }),
       plane: new THREE.PlaneGeometry(1, 1), head: new THREE.BoxGeometry(0.7, 0.14, 0.7),
     };
@@ -321,7 +300,6 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
   useEffect(() => {
     requestShadowMapUpdate(2);
     return () => {
-      a.trees.fell();
       Object.values(a.ground).forEach((g) => g.dispose());
       [a.buildings, a.signs, a.plane, a.head, ...a.barriers].forEach((g) => g.dispose());
       a.signMat.map?.dispose();
@@ -346,9 +324,6 @@ export const Circuit: React.FC<{ mats: AwayMaterials }> = React.memo(({ mats }) 
       <mesh geometry={a.signs} material={a.signMat} />
       {a.barriers.map((g, i) => (
         <mesh key={i} geometry={g} material={mats.solid} castShadow receiveShadow />
-      ))}
-      {a.trees.groups.map((t, i) => (
-        <primitive key={i} object={t} />
       ))}
       <group ref={lampsOn}>
         <primitive object={lamps.pools} />

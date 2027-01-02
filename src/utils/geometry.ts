@@ -1,6 +1,6 @@
 import { clampKartWalker } from './kartTracks';
 import { clampToWorld, isInKrzywa, isOnSite } from '../city/bounds';
-import { cityHeightAt, clampCityWalker } from '../city/cityWorld';
+import { cityHeightAt, clampCityWalker, isAboveCircuit } from '../city/cityWorld';
 import { CATALOG, objectSize, HALL, SceneObject, WallDistances } from '../types';
 import {
   HALINA_CENTRE,
@@ -323,7 +323,10 @@ export function clampWalkthroughPosition(
   gateOpen = true,
   out: [number, number] = [0, 0]
 ): [number, number] {
-  if (isInPoznan(x, z)) return clampPoznanWalker(x, z, radius, out);
+  if (isInPoznan(x, z)) {
+    clampCityWalker(x, z, radius, out);
+    return isAboveCircuit(x, z) ? out : clampPoznanWalker(out[0], out[1], radius, out);
+  }
   clampR = radius;
   if (isInKrzywa(x, z)) {
     clampX = x;

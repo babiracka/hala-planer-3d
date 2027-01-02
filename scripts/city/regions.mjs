@@ -8,6 +8,10 @@
  *
  * poznan: the surroundings of Tor Poznań. Map: osm-overpass.mjs 52.386,16.755,52.448,16.855; heights: squares 505_345,
  *   505_350, 510_345 and 510_350 (address in heights.mjs).
+ * tor-poznan: the six tiles Tor Poznań itself stands on, with its woods, service roads and the viaduct of the way in.
+ *   Their heights come from the tiles in public/city/poznan, so any folder will do for nmt-folder. Same map as poznan:
+ *   node scripts/city/build-tiles.mjs poznan.v8 empty-folder folder/tor-poznan --region tor-poznan
+ *   then clear-streets.mjs and aerial.mjs on that folder, and copy its *.bin over those in public/city/poznan (new `v` in index.json).
  * gokart: the surroundings of GoKart Poznań. Map: osm-overpass.mjs (or osm-api.mjs) 52.361,16.957,52.389,17.006; heights:
  *   square 500_360. Then mend-tiles, level-rails, grade-streets and clear-streets as for the others.
  * trasa: the strip along the road from Wrocław to it (trasa-line.json: the quickest way there and
@@ -33,7 +37,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KRZYWA_LEVEL, KRZYWA_PLATE } from '../../src/city/krzywaSite.ts';
 import { GOKART_AT, gokartDistance } from '../../src/city/gokartSite.ts';
+import { lonLatToHall } from '../../src/city/geo.ts';
 import { POZNAN_LEVEL, POZNAN_PLATE } from '../../src/city/poznanSite.ts';
+import { POZNAN_LINE, poznanClear, poznanGroundAt } from '../../src/utils/poznanTrack.ts';
 import { decodeRoad, RoadIndex } from '../../src/city/mountainRoad.ts';
 import { decodeTile, HEIGHT_N, HEIGHT_STEP, L_BRIDGE, LINE, TILE_SIZE } from '../../src/city/tileFormat.ts';
 import { HALL_ZERO, siteWeight } from './heights.mjs';
@@ -59,6 +65,95 @@ function circuit(plate, level) {
     fine: (raw) => (x, z) => { const h = raw(x, z); return Number.isNaN(h) ? 0 : (h - zero) * siteWeight(x, z, from(x, z)); },
     // A kilometre of real surroundings, and one more ring of tiles as scenery
     addTiles(around) { for (let x = x0; x <= x1; x += 100) for (let z = z0; z <= z1; z += 100) around(x, z, 1000); },
+  };
+}
+
+/** The way in from ul. Rzemieślnicza to the paddock: the ways that climb over the circuit in order, then the others */
+const OVER_TRACK = [32059074, 457508870, 175404340, 457508871, 32059071], INFIELD = [302972590, 215071428];
+/** Top of the viaduct: a car passes below its slab. Level so far to both sides, then down within that far, round at both ends (m) */
+const CREST = 5.7, LEVEL_TOP = 10, DESCENT = 122, ROUND = 30;
+function torPoznan() {
+  const old = oldGround(['poznan']), [x0, z0, x1, z1] = POZNAN_PLATE;
+  const onPlate = (x, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+  const points = (w) => { const p = []; for (let i = 0; i < w.ll.length; i += 2) p.push(lonLatToHall(w.ll[i], w.ll[i + 1])); return p; };
+  /** The game draws the circuit itself: a little above the ground of the tiles */
+  const underCircuit = (x, z) => { for (let a = -20; a <= 20; a += 4) for (let b = -20; b <= 20; b += 4) if (poznanGroundAt(x + a, z + b) !== 'grass') return true; return false; };
+  const way = []; // x, z, distance from the middle of the viaduct's level part
+  const climb = (s) => {
+    const d = Math.abs(s) - LEVEL_TOP, slope = CREST / (DESCENT - ROUND);
+    if (d <= 0) return CREST;
+    if (d >= DESCENT) return 0;
+    return d < ROUND ? CREST - (slope * d * d) / (2 * ROUND) : d > DESCENT - ROUND ? (slope * (DESCENT - d) ** 2) / (2 * ROUND) : CREST - slope * (d - ROUND / 2);
+  };
+  const at = (x, z) => {
+    let best = Infinity, s = 0;
+    for (let i = 1; i < way.length; i++) {
+      const [a, b] = [way[i - 1], way[i]], dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l));
+      const d = Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+      if (d < best) { best = d; s = a[2] + (b[2] - a[2]) * t; }
+    }
+    return s;
+  };
+  return {
+    SITE_RECTS: [], isOnSite: () => false, finish,
+    bounds: { X_MIN: x0 - 1000, X_MAX: x1 + 1000, Z_MIN: z0 - 1000, Z_MAX: z1 + 1000 },
+    fine: () => (x, z) => { const h = old.at(x, z); return Number.isNaN(h) ? 0 : h; },
+    shape(x, z, h) { if (onPlate(x, z)) return underCircuit(x, z) ? -0.1 : 0; const was = old.node(x, z); return Number.isNaN(was) ? h : was; },
+    tagsOf(w) {
+      const t = w.tags;
+      if (OVER_TRACK.includes(w.id) || INFIELD.includes(w.id)) return { ...t, width: '6', surface: 'asphalt' };
+      if (t.landuse === 'raceway') return { landuse: 'grass' };
+      const p = points(w);
+      if (!p.some(([x, z]) => onPlate(x, z))) return t;
+      // Run-offs, gravel traps and what would stand in the way of the game's own circuit and buildings
+      if (t.area === 'yes' || t.natural === 'sand') return {};
+      if (t.building) for (const [x, z] of p) for (const a of [-3, 0, 3]) for (const b of [-3, 0, 3]) if (poznanClear(x + a, z + b, 12)) return {};
+      return t;
+    },
+    /** Service roads end where the circuit begins */
+    prepare(roads) {
+      for (const id of OVER_TRACK) for (const q of roads.filter((w) => w.id === id)) for (let i = way.length ? 2 : 0; i < q.pts.length; i += 2) way.push([q.pts[i], q.pts[i + 1], way.length ? way.at(-1)[2] + Math.hypot(q.pts[i] - way.at(-1)[0], q.pts[i + 1] - way.at(-1)[1]) : 0]);
+      let top = [Infinity, 0];
+      for (let i = 1; i < way.length; i++) for (let k = 0; k < 20; k++) {
+        const [a, b] = [way[i - 1], way[i]], [x, z, s] = a.map((v, n) => v + ((b[n] - v) * k) / 20);
+        for (let j = 0; j < POZNAN_LINE.x.length; j++) { const d = Math.hypot(POZNAN_LINE.x[j] - x, POZNAN_LINE.z[j] - z); if (d < top[0]) top = [d, s]; }
+      }
+      for (const p of way) p[2] -= top[1];
+      console.log(`way in: ${Math.round(way.at(-1)[2] - way[0][2])} m, over the circuit ${Math.round(top[1])} m from its start`);
+      for (let n = roads.length - 1; n >= 0; n--) {
+        const w = roads[n], p = w.pts;
+        if (OVER_TRACK.includes(w.id) || !p.some((_, i) => i % 2 === 0 && onPlate(p[i], p[i + 1]))) continue;
+        const parts = [];
+        let cur = null;
+        for (let i = 2; i < p.length; i += 2) {
+          const steps = Math.ceil(Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) / 4) || 1;
+          for (let k = i === 2 ? 0 : 1; k <= steps; k++) {
+            const x = p[i - 2] + ((p[i] - p[i - 2]) * k) / steps, z = p[i - 1] + ((p[i + 1] - p[i - 1]) * k) / steps;
+            if (onPlate(x, z) && poznanClear(x, z, w.kind >= LINE.service ? 1 : 3)) cur = null;
+            else if (cur) cur.push(x, z);
+            else parts.push((cur = [x, z]));
+          }
+        }
+        roads.splice(n, 1, ...parts.filter((q) => q.length > 6).map((pts) => ({ ...w, pts })));
+      }
+    },
+    setHeights(w, densify) {
+      if (!OVER_TRACK.includes(w.id)) {
+        // The other streets keep the ramps and dikes they have in the older tiles
+        if (w.kind < LINE.service || w.flags & L_BRIDGE) return false;
+        const p = densify(w.pts, 10), n = p.length - 2;
+        const y = p.flatMap((_, i) => { if (i % 2) return []; const a = Math.max(0, i - 2), b = Math.min(n, i + 2), h = old.deck(p[i], p[i + 1], p[b] - p[a], p[b + 1] - p[a + 1]); return [Number.isNaN(h) ? undefined : h]; });
+        if (y.every((h) => h === undefined)) return false;
+        w.pts = p; w.fixed = y;
+        return true;
+      }
+      w.pts = densify(w.pts, 5);
+      w.fixed = w.pts.flatMap((_, i) => { if (i % 2) return []; const h = climb(at(w.pts[i], w.pts[i + 1])); return [h > 0.02 ? Math.max(h, old.at(w.pts[i], w.pts[i + 1])) : undefined]; });
+      return true;
+    },
+    addTiles(around) { for (let i = Math.floor(x0 / T); i <= Math.floor(x1 / T); i++) for (let j = Math.floor(z0 / T); j <= Math.floor(z1 / T); j++) around((i + 0.5) * T, (j + 0.5) * T, 1); },
+    addScenery() {},
+    ownTrees: true,
   };
 }
 
@@ -388,7 +483,7 @@ function writeGps(outDir, lines, wanted, city) {
   fs.writeFileSync(path.join(outDir, 'gps.json'), JSON.stringify({ there, back, city: streets }));
 }
 
-const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), gokart, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
+const REGIONS = { poznan: () => circuit(POZNAN_PLATE, POZNAN_LEVEL), krzywa: () => circuit(KRZYWA_PLATE, KRZYWA_LEVEL), 'trasa-krzywa': () => along(WAYS['trasa-krzywa']), 'tor-poznan': torPoznan, gokart, bielany, obwodnica: () => along(WAYS.obwodnica), trasa: () => along(WAYS.trasa), 'trasa-sowie': () => along(WAYS['trasa-sowie']) };
 export function loadRegion(name, outDir) {
   if (!REGIONS[name]) throw new Error(`no such region: ${name}`);
   // build-tiles.mjs empties its output folder first

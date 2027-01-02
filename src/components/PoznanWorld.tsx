@@ -1,19 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { CameraMode } from '../types';
 import { ENV } from '../utils/envState';
-import { requestShadowMapUpdate } from '../utils/renderControl';
 import { POZNAN_BOUNDS } from '../utils/poznanTrack';
-import { GroundBuilder, makeAwayMaterials, OX, OZ, Y0, Y_GRASS } from './roadKit';
+import { makeAwayMaterials } from './roadKit';
 import { Circuit } from './TorPoznan';
 import { registerWeatherMaterials } from './WeatherEffects';
 
 type Rect = readonly [number, number, number, number];
 const B = POZNAN_BOUNDS;
 const PLATE: Rect = [B.X_MIN, B.Z_MIN, B.X_MAX, B.Z_MAX];
-/** The tone of the fields around */
-const MEADOW = '#ffd9b0';
 /** Built that far away, thrown away well beyond (m) */
 const BUILD = 1500;
 const DROP = 2500;
@@ -21,34 +18,18 @@ const DROP = 2500;
 const distanceTo = ([x0, z0, x1, z1]: Rect, x: number, z: number): number =>
   Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
 
-/** Grass over a rectangle, relative to its middle */
-function meadow(r: Rect): { geometry: THREE.BufferGeometry; x: number; z: number } {
-  const [x, z] = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
-  const grass = new GroundBuilder(6);
-  grass.rect(r[0] - x + OX, r[2] - x + OX, r[1] - z + OZ, r[3] - z + OZ, Y_GRASS, MEADOW);
-  return { geometry: grass.build(), x, z };
-}
-
-/** The land the tiles leave out, and on it the circuit */
-const Land: React.FC<{ rect: Rect }> = ({ rect }) => {
-  const a = useMemo(() => ({ mats: makeAwayMaterials(), grass: meadow(rect) }), [rect]);
+/** The circuit, laid on the ground of the tiles */
+const Track: React.FC = () => {
+  const mats = useMemo(makeAwayMaterials, []);
   useEffect(() => {
-    const m = a.mats;
-    const unregister = registerWeatherMaterials({ ground: [m.road, m.paint, m.base], grass: [m.grass], roof: [m.solid] });
-    requestShadowMapUpdate(2);
+    const unregister = registerWeatherMaterials({ ground: [mats.road, mats.paint, mats.base], grass: [], roof: [mats.solid] });
     return () => {
       unregister();
       // Their textures are shared with the yard
-      Object.values(m).forEach((mat) => mat.dispose());
-      a.grass.geometry.dispose();
+      Object.values(mats).forEach((mat) => mat.dispose());
     };
-  }, [a]);
-  return (
-    <>
-      <mesh position={[a.grass.x, Y0, a.grass.z]} geometry={a.grass.geometry} material={a.mats.grass} receiveShadow />
-      <Circuit mats={a.mats} />
-    </>
-  );
+  }, [mats]);
+  return <Circuit mats={mats} />;
 };
 
 /** There only while the player is near; hidden as a whole beyond the fog */
@@ -66,5 +47,5 @@ export const Nearby: React.FC<{ rect: Rect; on: boolean; children: React.ReactNo
 /** Tor Poznań */
 export const PoznanWorld: React.FC<{ cameraMode: CameraMode }> = React.memo(({ cameraMode }) => {
   const on = cameraMode === 'walkthrough';
-  return <Nearby rect={PLATE} on={on}><Land rect={PLATE} /></Nearby>;
+  return <Nearby rect={PLATE} on={on}><Track /></Nearby>;
 });

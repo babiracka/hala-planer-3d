@@ -1,7 +1,7 @@
 import { airportWalls } from '../airport/obstacles';
 import { boxContact, deeper, type CarContact } from '../utils/carContact.ts';
 import { HALL_ELEVATION } from '../utils/geometry';
-import { areaAt, areaDistance, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
+import { areaAt, areaDistance, isInKrzywa, isLevel, isOnSite, KEPT_RECTS, WORLD_AREAS } from './bounds';
 import { ditchAt } from './ditches';
 import { flightAt, levelAt, playerLevel, STEP_UP } from './level';
 import { mountainDitch, mountainHeight, mountainSurface, nearestMountainRoad, pushOutOfMountainBarriers } from './mountains';
@@ -171,7 +171,7 @@ export function cityHeightAt(x: number, z: number, near = levelAt(x, z)): number
 function heightBelow(x: number, z: number, near: number): number {
   onDeck = -1;
   inCellar = false;
-  if (isLevel(x, z)) return 0;
+  if (isInKrzywa(x, z)) return 0;
   const floor = halinaFloorAt(x, z);
   if (floor === floor) return floor;
   const road = mountainHeight(x, z);
@@ -179,14 +179,15 @@ function heightBelow(x: number, z: number, near: number): number {
   const ix = Math.floor(x / TILE_SIZE);
   const iz = Math.floor(z / TILE_SIZE);
   const t = tiles.get(tileKey(ix, iz));
-  if (!t) return near === near ? near : 0;
+  const flat = isLevel(x, z);
+  if (!t) return near === near && !flat ? near : 0;
   const under = underpassAt(x, z, near);
   if (under === under) { onDeck = R_ASPHALT; return under; }
   const cellar = cellarAt(x, z, near);
   if (cellar === cellar) { onDeck = R_ASPHALT; inCellar = true; return cellar; }
   const lx = x - (ix + 0.5) * TILE_SIZE;
   const lz = z - (iz + 0.5) * TILE_SIZE;
-  const ground = groundOf(t, lx, lz);
+  const ground = flat ? 0 : groundOf(t, lx, lz);
   const r = t.raster[Math.floor(lz + HALF) * TILE_SIZE + Math.floor(lx + HALF)];
   if (!(r & R_DECK)) return policePlotHeight(x, z, ground + groundLift(t, lx, lz, ground, r));
   const c = Math.floor((lz + HALF) / WALL_CELL) * WALL_CELLS + Math.floor((lx + HALF) / WALL_CELL);
@@ -227,6 +228,9 @@ function heightBelow(x: number, z: number, near: number): number {
   const h = sum / weight;
   return h + groundLift(t, lx, lz, h, r & ~R_KERB);
 }
+
+/** On the viaduct or the ramps of the way into Tor Poznań: nothing of the circuit below counts there */
+export const isAboveCircuit = (x: number, z: number): boolean => isLevel(x, z) && cityHeightAt(x, z) > 1;
 
 /**
  * Follows the player (their car, or themselves on foot) from bridge to street; once per frame. `worldY`: height of
