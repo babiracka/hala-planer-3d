@@ -260,6 +260,7 @@ import { buyThings, carBlock, isCarKind, shopPrice } from './mode/shop';
 import { BOGDAN_CAR, careerStart, withoutFriendsCars } from './mode/start';
 import { isExamCar } from './licence/exam';
 import { isOnSite } from './city/bounds';
+import './components/ui/touchLayout.css';
 
 /** Read before the ghost takes itself out of the address bar */
 const openedWithGhost = window.location.hash.length > 1;
@@ -2841,7 +2842,7 @@ export function App() {
   );
 
   return (
-    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
+    <div className={`app-shell ${isMobileDriving ? 'mobile-driving' : ''} ${cameraMode === 'walkthrough' ? 'in-game' : ''} ${photoActive ? 'photo-mode' : ''} ${introOn ? 'intro-mode' : ''}`}>
       {!isMobileDriving && (
         <TopBar
           cameraMode={cameraMode}

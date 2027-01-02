@@ -1,0 +1,116 @@
+/*
+ * The view on a phone, gathered here because each rule depends on the others: what stands where when there is no room.
+ * The two lower corners belong to the thumbs (about 170 px), so everything else keeps to the top and the middle.
+ * Every selector starts with .app-shell to win over the file of the part itself. Nothing here applies to a mouse.
+ */
+@media (pointer: coarse) {
+  /* iOS zooms the page in on any smaller field */
+  .app-shell :is(input:not([type='range'], [type='checkbox']), select, textarea) { font-size: 16px; }
+
+  /* Under a finger */
+  .app-shell .icon-btn { width: 40px; height: 40px; }
+  .app-shell .segment button,
+  .app-shell .tab-btn,
+  .app-shell :is(.btn-primary, .btn-emerald, .btn-secondary, .btn-danger-outline),
+  .app-shell :is(.race-map, .gps-panel) button,
+  .app-shell .settings select { min-height: 40px; }
+  .app-shell .gps-panel button { min-width: 40px; }
+  .app-shell .sidebar-collapse-btn { left: -40px; width: 40px; height: 44px; }
+  .app-shell .phone-body > header button { width: 44px; height: 40px; }
+  .app-shell .money-panel header button { width: 40px; height: 40px; }
+
+  /* Costs a pass over the picture behind it in every frame */
+  .app-shell * { backdrop-filter: none !important; }
+
+  /* Installed on the home screen, the page starts under the clock and the notch */
+  .app-shell .topbar {
+    height: calc(48px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  }
+  .app-shell .settings {
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    right: max(8px, env(safe-area-inset-right));
+    max-height: calc(100dvh - 62px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .app-shell .mobile-topbar .view-menu-list {
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    right: max(8px, env(safe-area-inset-right));
+    max-height: calc(100dvh - 62px - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+  }
+  .app-shell .status-line { left: max(12px, env(safe-area-inset-left)); }
+  .app-shell .viewport-wrap > :is(.phone-pocket, .rail-btn) { left: max(12px, env(safe-area-inset-left)); }
+
+  /* The clock: in the game at the top, above the health */
+  .app-shell.in-game .status-line {
+    position: fixed;
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: max(10px, env(safe-area-inset-left));
+  }
+  .app-shell.in-game:has(.f1-tower) .status-line > span { display: none; }
+
+  /* Never more than two rows, however hungry, tired and drunk */
+  .app-shell .vitals-hud:has(> :nth-child(3)) { grid-template-rows: auto auto; grid-auto-flow: column; gap: 6px 8px; }
+  .app-shell .vitals-hud:has(> :nth-child(3)) .vital-bar { width: 46px; }
+
+  /* A question while driving: between the thumbs, not over the road */
+  .app-shell .track-timer-overlay:has(.track-timer-prompt) {
+    top: auto;
+    right: auto;
+    bottom: calc(184px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+  }
+  .app-shell .track-timer-prompt { gap: 8px; padding: 8px 12px; }
+  .app-shell .track-timer-prompt .track-timer-sub { display: none; }
+  .app-shell .track-timer-prompt-actions { justify-content: center; }
+
+  .app-shell .voice-hud { bottom: calc(186px + env(safe-area-inset-bottom, 0px)); left: max(14px, env(safe-area-inset-left)); }
+  .app-shell.mobile-driving .chat-panel.mobile:not(.open) { bottom: calc(226px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (pointer: coarse) and (max-width: 600px) {
+  /* The credit of the map takes three lines */
+  .app-shell .world-map .world-map-cards { bottom: max(42px, calc(env(safe-area-inset-bottom) + 26px)); }
+}
+
+/* Held sideways */
+@media (pointer: coarse) and (max-height: 480px) {
+  /* The middle of the top bar is free */
+  .app-shell.in-game .status-line { top: calc(4px + env(safe-area-inset-top, 0px)); left: calc(130px + env(safe-area-inset-left, 0px)); z-index: 71; }
+
+  /* Phone, camera and notebook in one row: a column would reach into the corner */
+  .app-shell .viewport-wrap > :is(.phone-pocket, .rail-btn) { position: fixed; top: calc(142px + env(safe-area-inset-top, 0px)); }
+  .app-shell .viewport-wrap > .photo-enter { left: calc(52px + max(12px, env(safe-area-inset-left))); }
+  .app-shell .viewport-wrap > .barn-note { left: calc(104px + max(12px, env(safe-area-inset-left))); }
+  .app-shell .viewport-wrap > .barn-note span { display: none; }
+
+  /* Level with the minimap next to it */
+  .app-shell.in-game:not(.mobile-driving) .money-hud { top: 12px; }
+
+  /* The left edge is full: what is wrong with the car goes below the minimap */
+  .app-shell .road-state { top: calc(142px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right)); left: auto; }
+
+  .app-shell .track-timer-overlay:has(.track-timer-prompt) {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 372px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .app-shell .voice-hud { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: calc(182px + env(safe-area-inset-left, 0px)); }
+  .app-shell .chat-panel.mobile:not(.open) {
+    top: calc(142px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: calc(168px + env(safe-area-inset-left, 0px));
+    flex-direction: column-reverse;
+  }
+  .app-shell .chat-open { min-height: 40px; }
+
+  /* A third of the height went to the frame around the settings */
+  .app-shell .settings > header { padding: 4px 8px 4px 18px; }
+  .app-shell .settings-body { padding-block: 12px; }
+  .app-shell .settings > footer { padding-block: 5px; }
+
+  .app-shell .world-map .world-map-cards { bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); }
+}

@@ -283,7 +283,7 @@ textarea {
   left: 16px;
   z-index: 55;
   width: 340px;
-  max-height: calc(100vh - 90px);
+  max-height: calc(100dvh - 90px);
   overflow-y: auto;
   background: var(--panel-solid);
   border-radius: var(--r-l);
@@ -2064,7 +2064,7 @@ textarea {
 .f1-tower-rows {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 190px);
+  max-height: calc(100dvh - 190px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
