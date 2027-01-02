@@ -4,6 +4,9 @@ import type { FuelView } from './refuel';
 import { mobileDriveInput } from '../utils/mobileControls';
 import { ActSlot } from '../components/ui/ActSlot';
 import './fuel.css';
+import { WorldAct } from '../interact/WorldAct';
+import { ourPlace } from '../interact/places';
+import { pumpAt, pumpPlace } from './stations';
 
 const litres = (n: number, digits = 0): string => n.toLocaleString('pl-PL', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
@@ -20,6 +23,7 @@ export const FuelGauge: React.FC<{ fuel: FuelView }> = ({ fuel }) => {
   );
 };
 
+const holdFuel = (down: boolean): void => { mobileDriveInput.fuel = down; };
 const hold = (down: boolean) => (e: React.PointerEvent) => {
   e.preventDefault();
   mobileDriveInput.fuel = down;
@@ -38,7 +42,13 @@ export const FuelPromptCard: React.FC<{ fuel: FuelView; keyLabel: string | null 
   const key = <kbd>{keyLabel}</kbd>;
   if (!fuel.on || (!fuel.prompt && !fuel.empty)) return null;
   const share = fuel.prompt === 'can' ? fuel.filling : fuel.litres / fuel.capacity;
+  const at = ourPlace();
+  const station = fuel.prompt === 'pump' ? pumpAt(at.x, at.z) : null;
+  const broke = fuel.broke && fuel.filling === 0;
   return (
+    <WorldAct id="fuel" group={`pump:${station?.id}`} at={station && pumpPlace(station, at.x, at.z)} icon={Fuel} disabled={broke} hold={holdFuel}
+      progress={fuel.filling > 0 ? Math.min(1, share) : undefined} keyLabel={keyLabel ?? undefined}
+      label={broke ? 'Nie masz pieniędzy na paliwo' : fuel.filling > 0 ? `${litres(fuel.filling, 1)} l${fuel.cost > 0 ? ` · ${fuel.cost} zł` : ''}` : 'Trzymaj: tankuj'}>
     <ActSlot>
       <div className={`fuel-prompt ${fuel.empty ? 'empty' : ''}`} role="status">
         <Fuel size={18} />
@@ -56,5 +66,6 @@ export const FuelPromptCard: React.FC<{ fuel: FuelView; keyLabel: string | null 
         {fuel.filling > 0 && <span className="fuel-progress"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>}
       </div>
     </ActSlot>
+    </WorldAct>
   );
 };

@@ -263,6 +263,8 @@ function getStuck(carId: string, ds: DriftCarState, length: number, trap: Trap, 
 
 // --- the friend -----------------------------------------------------------------------------
 
+/** Where the friend's car is that could use a push */
+export const helpPlace = (): { x: number; z: number } | null => others.get(carToHelp() ?? '')?.car ?? null;
 function carToHelp(): string | null {
   const me = localPlayerPose;
   if (!me.valid || me.mode !== 'walk') return null;

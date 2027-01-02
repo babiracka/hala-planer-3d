@@ -1,7 +1,7 @@
 import { localPlayerPose } from '../utils/playerPresence';
 import { OLYMPIC } from '../city/landmarks/plans';
 import { stationsAt, atmAt } from '../fuel/stations';
-import { isAtBooth, PARTYNICE } from '../horses/track';
+import { BOOTH, isAtBooth, PARTYNICE } from '../horses/track';
 
 /**
  * Casinos where Wrocław has them: addresses from the Ministry of Finance's list of licences (March 2025), names made up.
@@ -49,6 +49,10 @@ function slotsAt(x: number, z: number): Venue | null {
   const s = stationsAt(x, z).length ? atmAt(x, z) : null;
   return s && venue(s.id, s.name, 'station');
 }
+
+/** Where its door or window is. Null for a slot machine: those stand at the cash machine */
+export const venuePlace = (v: Venue): { x: number; z: number } | null =>
+  (v.kind === 'casino' ? CASINOS.find((c) => c.id === v.id) ?? null : v.kind === 'speedway' ? OLYMPIC.betting : v.kind === 'horses' ? BOOTH : null);
 
 /** A car stops further from the window than one stands on foot */
 const CAR_REACH = 12;

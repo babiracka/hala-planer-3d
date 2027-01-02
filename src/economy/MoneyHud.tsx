@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Banknote, ClipboardList, Dices, HandCoins, KeyRound, Landmark, Navigation, Recycle, X } from 'lucide-react';
 import { barGoal, nearestBar } from '../bar/places';
-import { atmAt, nearestStation, stationGoal } from '../fuel/stations';
+import { atmAt, atmPlace, nearestStation, stationGoal } from '../fuel/stations';
 import { GamblePanel } from '../gambling/GamblePanel';
-import { casinoGoal, nearestCasino, venueAt, venueFromCar, type Venue } from '../gambling/places';
+import { casinoGoal, nearestCasino, venueAt, venueFromCar, venuePlace, type Venue } from '../gambling/places';
 import { BetPanel as HorseBetPanel } from '../horses/BetPanel';
 import { setGpsGoal } from '../gps/navigation';
 import { BetPanel } from '../speedway/BetPanel';
@@ -33,6 +33,7 @@ import { ActSlot } from '../components/ui/ActSlot';
 import { showCityNotice } from '../city/cityNotice';
 import { isNormalMode } from '../mode/gameMode';
 import { levelAt, LEVELS, powerText } from '../mode/levels';
+import { WorldAct } from '../interact/WorldAct';
 import './money.css';
 
 const CHECK_MS = 200;
@@ -180,6 +181,12 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
   const act = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
   const hint = (key: string) => (touch ? null : <kbd>{key}</kbd>);
   const wanted = spot.fence && driving?.kind === orderedKind();
+  // At the wheel the camera trails the car
+  const here = () => (live.current.driving && live.current.getLiveCarPose(live.current.driving.id)) ?? localPlayerPose;
+  const atm = 'atm';
+  const atmAnchor = () => { const p = here(); const s = atmAt(p.x, p.z); return s && atmPlace(s); };
+  const scrapAnchor = () => { const p = here(); return scrapyardAt(p.x, p.z); };
+  const stealAnchor = () => stealTarget(localPlayerPose.x, localPlayerPose.z)?.car ?? null;
 
   return (
     <>
@@ -224,44 +231,44 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
         <ActSlot>
           <div className="money-actions">
             {canSell && (
-              <button type="button" onClick={act(onSell)}>
+              <WorldAct id="sell" group={atm} at={atmAnchor} icon={HandCoins} label={`Sprzedaj auto za ${zl(spot.price)}${spot.ordered ? ' (zlecenie)' : wanted ? ' (zamówione)' : ''}`} run={onSell} keyLabel="E"><button type="button" onClick={act(onSell)}>
                 <HandCoins size={16} /> Sprzedaj auto za {zl(spot.price)}{spot.ordered ? ' (zlecenie)' : wanted && ' (zamówione)'} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-              </button>
+              </button></WorldAct>
             )}
-            {spot.missing && <span className="money-no">Zlecenie: {spot.missing}</span>}
+            {spot.missing && <WorldAct id="sell-missing" group={atm} at={atmAnchor} icon={ClipboardList} label={`Zlecenie: ${spot.missing}`} disabled><span className="money-no">Zlecenie: {spot.missing}</span></WorldAct>}
             {canOrder && (
-              <button type="button" className="order" onClick={act(() => setChoosing(true))}>
+              <WorldAct id="orders" group={atm} at={atmAnchor} icon={ClipboardList} label="Zlecenia Zenka" run={() => setChoosing(true)} keyLabel="E"><button type="button" className="order" onClick={act(() => setChoosing(true))}>
                 <ClipboardList size={16} /> Zlecenia Zenka {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-              </button>
+              </button></WorldAct>
             )}
-            {spot.price > 0 && shut && <span className="money-no">Zenek na urlopie do końca lutego</span>}
+            {spot.price > 0 && shut && <WorldAct id="sell-shut" group={atm} at={atmAnchor} icon={HandCoins} label="Zenek na urlopie do końca lutego" disabled><span className="money-no">Zenek na urlopie do końca lutego</span></WorldAct>}
             {canScrap && (
-              <button type="button" onClick={act(sellConverters)}>
+              <WorldAct id="scrap" at={scrapAnchor} icon={Recycle} label={`Sprzedaj katalizatory (${converters} szt.) za ${zl(worth)}`} run={sellConverters} keyLabel="E"><button type="button" onClick={act(sellConverters)}>
                 <Recycle size={16} /> Sprzedaj katalizatory ({converters} szt.) za {zl(worth)} {hint(pad ? '✚→' : eSells ? 'E' : '3')}
-              </button>
+              </button></WorldAct>
             )}
-            {spot.scrap && !converters && <span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span>}
+            {spot.scrap && !converters && <WorldAct id="scrap" at={scrapAnchor} icon={Recycle} label="Przywieź katalizatory albo hulajnogi" title="Skup złomu" disabled><span className="money-no">Skup złomu: przywieź katalizatory albo hulajnogi</span></WorldAct>}
             {canDeposit && (
-              <button type="button" onClick={act(deposit)}>
+              <WorldAct id="deposit" group={atm} at={atmAnchor} icon={Landmark} label={`Wpłać ${zl(cash)}`} run={deposit} keyLabel="E"><button type="button" onClick={act(deposit)}>
                 <Landmark size={16} /> Wpłać {zl(cash)} {!(pad && (canSell || canOrder || canGamble)) && hint(pad ? '✚→' : eDeposits ? 'E' : '2')}
-              </button>
+              </button></WorldAct>
             )}
             {canWithdraw && (
-              <button type="button" onClick={act(withdraw)}>
+              <WorldAct id="withdraw" group={atm} at={atmAnchor} icon={Banknote} label={`Wypłać ${zl(withdrawal)}`} run={withdraw} keyLabel="1"><button type="button" onClick={act(withdraw)}>
                 <Banknote size={16} /> Wypłać {zl(withdrawal)} {!pad && hint('1')}
-              </button>
+              </button></WorldAct>
             )}
             {spot.gamble && (
-              <button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
-                <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : spot.gamble.kind === 'speedway' ? 'Obstaw bieg' : spot.gamble.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie'} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
-              </button>
+              <WorldAct id="gamble" group={spot.gamble.kind === 'station' ? atm : 'gamble'} at={spot.gamble.kind === 'station' ? atmAnchor : venuePlace(spot.gamble)} icon={Dices} label={gambleText(spot.gamble)} title={spot.gamble.kind === 'casino' ? spot.gamble.name : undefined} run={() => setPlaying(spot.gamble)} keyLabel="E"><button type="button" className="gamble" onClick={act(() => setPlaying(spot.gamble))}>
+                <Dices size={16} /> {spot.gamble.kind === 'casino' ? `Wejdź: ${spot.gamble.name}` : gambleText(spot.gamble)} {hint(pad ? '✚→' : eGambles ? 'E' : '4')}
+              </button></WorldAct>
             )}
             {spot.getOut && <span className="money-no">{spot.getOut}: wysiądź z auta, żeby zagrać</span>}
             {spot.steal ? (
-              <button type="button" className="steal" onClick={act(onSteal)}>
+              <WorldAct id="steal" at={stealAnchor} icon={KeyRound} label="Ukradnij" title={spot.steal} run={onSteal} keyLabel="F"><button type="button" className="steal" onClick={act(onSteal)}>
                 <KeyRound size={16} /> Ukradnij: {spot.steal} {!scooter && hint(pad ? 'Y' : 'F')}
-              </button>
-            ) : spot.steal === '' && <span className="money-no">Tego auta nie da się ukraść</span>}
+              </button></WorldAct>
+            ) : spot.steal === '' && <WorldAct id="steal" at={stealAnchor} icon={KeyRound} label="Tego auta nie da się ukraść" disabled><span className="money-no">Tego auta nie da się ukraść</span></WorldAct>}
           </div>
         </ActSlot>
       )}
@@ -272,6 +279,8 @@ const Hud: React.FC<Props> = ({ driving, canSteal, besideCar, touch, getLiveCarP
     </>
   );
 };
+
+const gambleText = (v: Venue): string => (v.kind === 'casino' ? 'Wejdź' : v.kind === 'speedway' ? 'Obstaw bieg' : v.kind === 'horses' ? 'Postaw na konia' : 'Zagraj na automacie');
 
 const LevelBar: React.FC<{ earned: number }> = ({ earned }) => {
   const level = levelAt(earned);

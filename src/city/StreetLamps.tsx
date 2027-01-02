@@ -190,7 +190,7 @@ export const StreetLamps: React.FC<KnockProps> = ({ objects, drivingCarId, drift
       laid.current.x = NaN;
       return;
     }
-    posts.load(mobile);
+    posts.load(mobile, camera.position.x, camera.position.z);
     if (!posts.ready) return;
     if (!meshes.current) { meshes.current = makeMeshes(); root.current.add(...meshes.current.all); }
     const ms = meshes.current;

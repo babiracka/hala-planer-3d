@@ -48,7 +48,7 @@ import {
 import { fadedSpec, publishBrakeHeat, stepBrakes } from '../utils/brakeHeat';
 import { carLightFlags, LIGHT_BRAKE, localCarLights, publishLocalCarLights, toggleLocalPopups } from '../utils/carLights';
 import { CarStatePacket, RemoteCarLiveState } from '../utils/multiplayer';
-import { mobileDriveInput, resetMobileDriveInput } from '../utils/mobileControls';
+import { mobileDriveInput, mobileWalkInput, resetMobileDriveInput } from '../utils/mobileControls';
 import { pad, padDriveRumble, padLookInCar, padLookOnFoot } from '../utils/gamepad';
 import { clearCruise, CRUISE_KEY, stepCruise, toggleCruise } from '../utils/cruise';
 import { wheel, wheelSteering } from '../utils/wheel';
@@ -104,7 +104,7 @@ import {
 import { getCockpitSpec, getDriverEye } from '../utils/cockpitSpecs';
 import { getCarSeats, type Ride } from '../utils/carSeats';
 import { createChaseCamera, stepChaseCamera, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN } from '../utils/chaseCamera';
-import { attachTouchLook } from '../utils/touchLook';
+import { attachTouchLook, isMouseFromTouch } from '../utils/touchLook';
 import { filterMouse, lockPointer } from '../utils/mouseFilter';
 import { PhotoSelf } from '../photo/PhotoSelf';
 import { isWorldFrozen, photo, usePhotoActive, usePhotoOutside } from '../photo/photoState';
@@ -123,7 +123,7 @@ import { EnvironmentLights } from './EnvironmentLights';
 import { BrakeGlow } from './BrakeGlow';
 import { NightLights } from './NightLights';
 import { WeatherEffects } from './WeatherEffects';
-import { ACTIVE_ANTIALIAS, CAMERA_FAR, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
+import { ACTIVE_ANTIALIAS, CAMERA_FAR, PHONE, TRACING, dprLimits, getGraphics, useGraphics } from '../utils/graphicsSettings';
 import { ENV } from '../utils/envState';
 import { SceneObjects } from './objects/SceneObjects';
 import { WorkshopCamera, WorkshopFocus } from './WorkshopCamera';
@@ -280,6 +280,7 @@ import {
   setScreenCenterGround,
 } from '../utils/renderControl';
 import type { LiftOccupancy } from '../utils/liftOccupancy';
+import { InteractProjector } from '../interact/InteractProjector';
 
 const STUCK_SLIP = [0.8, 0.8, 0.8, 0.8];
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -552,7 +553,11 @@ const governedDpr = { value: 0 };
  * - Updates the FPS badge directly via DOM ref twice per second
  * - Gently adjusts renderer pixelRatio if sustained FPS dips below 42, and restores up to target when >= 56,
  *   within the range the graphics settings allow (dprLimits)
+ * - On phones: if the lowest resolution did not make it any faster (battery saving caps the frame rate at 30), the
+ *   sharp picture comes back and stays until the frame rate changes
  */
+/** At the lowest resolution that long (half seconds) before it is judged: the sky gets simpler in the meantime (SkyLoadWatch) */
+const FLOOR_TICKS = 20;
 const PerformanceGovernor: React.FC<{
   fpsRef: React.RefObject<HTMLSpanElement>;
   rayTracing: boolean;
@@ -562,6 +567,8 @@ const PerformanceGovernor: React.FC<{
   const lastTime = useRef(performance.now());
   const lowStreak = useRef(0);
   const highStreak = useRef(0);
+  /** `before`: FPS at which the resolution began to fall; `held`: FPS that it cannot help; `done`: it does help after all */
+  const trial = useRef({ before: 0, ticks: 0, held: 0, done: false });
   const { resolution, tracing } = useGraphics();
   const { min: minDpr, max: maxDpr } = dprLimits(rayTracing);
 
@@ -570,6 +577,7 @@ const PerformanceGovernor: React.FC<{
     setDpr(governedDpr.value);
     lowStreak.current = 0;
     highStreak.current = 0;
+    trial.current = { before: 0, ticks: 0, held: 0, done: false };
   }, [rayTracing, resolution, tracing, setDpr]);
 
   useFrame(() => {
@@ -582,7 +590,29 @@ const PerformanceGovernor: React.FC<{
         fpsRef.current.textContent = `${fps} FPS`;
       }
 
-      if (fps < 42) {
+      const t = trial.current;
+      if (fps >= 56) {
+        t.held = 0;
+        t.done = false;
+      } else if (fps < t.held * 0.8) {
+        // Slower with the sharp picture: no second try, or the two would take turns
+        t.held = 0;
+        t.done = true;
+      }
+      if (fps >= 42) t.before = t.ticks = 0;
+      else if (PHONE && !rayTracing && !t.held && !t.done) {
+        t.before ||= fps;
+        t.ticks = governedDpr.value <= minDpr + 0.02 ? t.ticks + 1 : 0;
+        if (t.ticks >= FLOOR_TICKS && fps < t.before * 1.15) {
+          Object.assign(t, { before: 0, ticks: 0, held: fps });
+          governedDpr.value = dprLimits(rayTracing).start;
+          setDpr(governedDpr.value);
+        }
+      }
+
+      if (t.held) {
+        lowStreak.current = 0;
+      } else if (fps < 42) {
         lowStreak.current += 1;
         highStreak.current = 0;
         if (lowStreak.current >= 2 && governedDpr.value > minDpr + 0.02) {
@@ -1617,7 +1647,8 @@ const WalkthroughController: React.FC<{
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0 || getWheel().open || policeHolds()) return;
+      // A tap would capture the cursor on Android, and lift buttons then wait for the crosshair
+      if (e.button !== 0 || getWheel().open || policeHolds() || isMouseFromTouch()) return;
       // Lift buttons first: aimed at with the crosshair, or already pressed with the cursor
       if (getLiftHold() || (isLocked.current && pressAimedLiftButton('pointer'))) return;
       // When already pointer-locked & near a car or sofa on foot, left-click interacts!
@@ -1643,8 +1674,17 @@ const WalkthroughController: React.FC<{
       isDragging.current = false;
     };
 
+    const turnView = (dx: number, dy: number) => {
+      if (drivingCarIdRef.current || rideRef.current) {
+        turnCarView(dx, dy);
+      } else {
+        yaw.current -= dx;
+        pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
+      }
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
-      if (photo.active) return;
+      if (photo.active || isMouseFromTouch()) return;
       // The mouse picks a gesture; while one plays, the view we come back to must not turn
       if (getWheel().open || getGestureEye()) {
         lastMouse.current = { x: e.clientX, y: e.clientY };
@@ -1670,12 +1710,7 @@ const WalkthroughController: React.FC<{
         return;
       }
 
-      if (drivingCarIdRef.current || rideRef.current) {
-        turnCarView(dx, dy);
-      } else {
-        yaw.current -= dx;
-        pitch.current = Math.max(-1.25, Math.min(1.25, pitch.current - dy));
-      }
+      turnView(dx, dy);
     };
 
     const isTypingTarget = (target: EventTarget | null) => {
@@ -1750,9 +1785,14 @@ const WalkthroughController: React.FC<{
     };
 
     document.addEventListener('pointerlockchange', handlePointerLockChange);
-    const detachTouchLook = attachTouchLook(
-      dom, () => Boolean(drivingCarIdRef.current || rideRef.current), turnCarView
-    );
+    const inCar = () => Boolean(drivingCarIdRef.current || rideRef.current);
+    // A finger on a lift button only holds the button
+    const handsFree = () => !photo.active && !isUiModalOpen() && !getLiftHold();
+    const detachTouchLook = attachTouchLook(dom, {
+      canLook: () => inCar() || (handsFree() && !getWheel().open && !getGestureEye()),
+      onLook: turnView,
+      canStick: handsFree,
+    });
     // The wheel moves the outside camera closer or further
     const handleWheel = (e: WheelEvent) => {
       if (!(drivingCarIdRef.current || rideRef.current) || !isChaseView()) return;
@@ -1848,6 +1888,7 @@ const WalkthroughController: React.FC<{
     // Keys held when a modal opened must not keep walking / driving underneath it
     if (isUiModalOpen()) {
       for (const code in keys.current) keys.current[code] = false;
+      mobileWalkInput.moveX = mobileWalkInput.moveY = 0;
     }
     stepVitals(drivingCarIdRef.current ?? rideRef.current?.carId ?? null, dt);
 
@@ -1911,11 +1952,12 @@ const WalkthroughController: React.FC<{
 
       let throttle = keys.current['KeyW'] || keys.current['ArrowUp'] || mobileDriveInput.throttle ? 1 : Math.max(pad.throttle, wheel.throttle);
       let brakeRev = keys.current['KeyS'] || keys.current['ArrowDown'] || mobileDriveInput.brakeRev ? 1 : Math.max(pad.brake, wheel.brake);
-      const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steerLeft;
-      const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steerRight;
-      const steerAnalog = !keyLeft && !keyRight && pad.steer !== 0;
-      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -pad.steer) : 0;
-      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, pad.steer) : 0;
+      const keyLeft = keys.current['KeyA'] || keys.current['ArrowLeft'] || mobileDriveInput.steer <= -1;
+      const keyRight = keys.current['KeyD'] || keys.current['ArrowRight'] || mobileDriveInput.steer >= 1;
+      const stick = pad.steer || mobileDriveInput.steer;
+      const steerAnalog = !keyLeft && !keyRight && stick !== 0;
+      let steerLeft = keyLeft ? 1 : steerAnalog ? Math.max(0, -stick) : 0;
+      let steerRight = keyRight ? 1 : steerAnalog ? Math.max(0, stick) : 0;
       const wheelAt = wheelSteering(steerLeft > 0 || steerRight > 0);
       let steerDirect = wheelAt === null ? null : -wheelAt;
       let handbrake = keys.current['Space'] || mobileDriveInput.handbrake || pad.handbrake || wheel.handbrake ? 1 : 0;
@@ -2484,6 +2526,9 @@ const WalkthroughController: React.FC<{
     }
 
     padLookOnFoot(yaw, pitch, dt);
+    // The gamepad's stick, or the one on the screen
+    const walkX = pad.moveX || mobileWalkInput.moveX;
+    const walkY = pad.moveY || mobileWalkInput.moveY;
 
     // === MODE A2: SITTING ON THE SOFA WATCHING EBISU DRIFT TV ===
     if (sittingSofaIdRef.current) {
@@ -2500,7 +2545,7 @@ const WalkthroughController: React.FC<{
         keys.current['ArrowUp'] ||
         keys.current['ArrowDown'] ||
         keys.current['Space'] ||
-        Math.hypot(pad.moveX, pad.moveY) > 0.5
+        Math.hypot(walkX, walkY) > 0.5
       ) {
         standUpSofaRef.current();
         return;
@@ -2541,7 +2586,7 @@ const WalkthroughController: React.FC<{
     if (scooter) {
       const held = (...codes: string[]) => (codes.some((c) => keys.current[c]) ? 1 : 0);
       yaw.current += driveScooter(
-        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || pad.moveY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || pad.moveX, dt
+        scooter, (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) || walkY, (held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')) || walkX, dt
       );
     }
 
@@ -2563,12 +2608,12 @@ const WalkthroughController: React.FC<{
 
     // Keys always mean full pace, a stick may ask for less
     if (move.current.lengthSq() > 0) move.current.normalize();
-    else move.current.addScaledVector(forward.current, pad.moveY).addScaledVector(right.current, pad.moveX);
+    else move.current.addScaledVector(forward.current, walkY).addScaledVector(right.current, walkX);
 
     if (scooter) move.current.copy(forward.current).multiplyScalar(scooter.speed);
     if (isHelping() || isInTheft()) move.current.set(0, 0, 0);
     const moving = move.current.lengthSq() > 0;
-    const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run);
+    const wantsRun = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight'] || pad.run || mobileWalkInput.run);
     const fullSpeed = trySprint(wantsRun && moving && !scooter && localMoves.crouch < 0.5, dt) ? 6.2 : 3.4;
     const speed = scooter ? 1 : fullSpeed + (CROUCH_SPEED - fullSpeed) * localMoves.crouch;
     if (moving) move.current.multiplyScalar(speed * dt).applyAxisAngle(UP_AXIS, sway() * 0.6);
@@ -2978,7 +3023,8 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       style={{ width: '100%', height: '100%', display: 'block' }}
       camera={{ position: [32.0, 19.5, 25.0], fov: 45, near: 0.1, far: CAMERA_FAR }}
       gl={{
-        antialias: ACTIVE_ANTIALIAS === 'on',
+        // On a phone only the picture itself is smoothed (ScenePostFx), not the canvas it is copied to as well
+        antialias: ACTIVE_ANTIALIAS === 'on' && !PHONE,
         powerPreference: 'high-performance',
         // Khronos PBR Neutral: keeps banner/paint hues true (ACES shifted reds/oranges and blew out white walls)
         toneMapping: THREE.NeutralToneMapping,
@@ -3275,6 +3321,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <AssemblyWorld objects={assemblyObjects} carGroupRefs={carGroupRefs} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
+      <InteractProjector gateOpen={gateOpen} />
     </Canvas>
   );
 });

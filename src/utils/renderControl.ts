@@ -1,3 +1,4 @@
+import { PHONE } from './graphicsSettings';
 import { NO_FUEL, type FuelView } from '../fuel/refuel';
 import { DrivetrainType } from './driftPhysics';
 import { Surface } from './surfaces';
@@ -26,12 +27,13 @@ export function requestShadowMapUpdate(frames = 2): void {
   reflectorDirty = true;
 }
 
-const MOVING_SHADOW_MS = 33;
+/** ~30 Hz, ~20 Hz on phones: each refresh draws the buildings around once more */
+const MOVING_SHADOW_MS = PHONE ? 50 : 33;
 let movingPending = false;
 let lastShadowAt = 0;
 
 /**
- * For whatever keeps moving (cars, walkers): all of them share one ~30 Hz refresh.
+ * For whatever keeps moving (cars, walkers): all of them share one refresh.
  * Each on its own clock would add up to a redraw nearly every frame when driving with friends.
  */
 export function requestMovingShadow(): void {

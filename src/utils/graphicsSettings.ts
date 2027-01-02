@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Graphics settings of this device, kept in localStorage. They only change what is drawn: physics, traffic and
- * the room stay the same for everybody. The defaults are the full picture with the automatic sky tier.
+ * the room stay the same for everybody. The defaults are the full picture with the automatic sky tier; a phone starts
+ * with less (see `defaults`).
  */
 const STORAGE_KEY = 'planer_hali_graphics_v1';
 
@@ -29,14 +30,28 @@ export type GraphicsPreset = 'low' | 'medium' | 'high';
 
 const KEYS = Object.keys(OPTIONS) as GraphicsKey[];
 
+/** A phone or a tablet: some things are drawn more cheaply there whatever the settings */
+export const PHONE = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+
 export const GRAPHICS_PRESETS: Record<GraphicsPreset, Omit<GraphicsSettings, 'tracing'>> = {
   low: { resolution: 'low', shadows: 'off', sky: 'low', view: 'short', grass: 'off', effects: 'low', fog: 'off', mirrors: 'off', antialias: 'off' },
-  medium: { resolution: 'medium', shadows: 'low', sky: 'medium', view: 'full', grass: 'low', effects: 'full', fog: 'low', mirrors: 'on', antialias: 'on' },
+  // On a phone without what draws the scene again (mirrors) or marches through every pixel (fog), and with half the city
+  medium: PHONE
+    ? { resolution: 'medium', shadows: 'low', sky: 'auto', view: 'short', grass: 'low', effects: 'full', fog: 'off', mirrors: 'off', antialias: 'on' }
+    : { resolution: 'medium', shadows: 'low', sky: 'medium', view: 'full', grass: 'low', effects: 'full', fog: 'low', mirrors: 'on', antialias: 'on' },
   high: { resolution: 'full', shadows: 'full', sky: 'auto', view: 'full', grass: 'full', effects: 'full', fog: 'full', mirrors: 'on', antialias: 'on' },
 };
 
+/** For a device where nothing was chosen yet */
+function defaults(): GraphicsPreset {
+  if (!PHONE) return 'high';
+  // Safari does not tell the memory, and its number of cores means nothing: those phones count as good ones
+  const { deviceMemory, hardwareConcurrency } = navigator as Navigator & { deviceMemory?: number };
+  return deviceMemory !== undefined && (deviceMemory <= 4 || hardwareConcurrency <= 4) ? 'low' : 'medium';
+}
+
 function load(): GraphicsSettings {
-  const out: Record<string, string> = { ...GRAPHICS_PRESETS.high, tracing: 'medium' };
+  const out: Record<string, string> = { ...GRAPHICS_PRESETS[defaults()], tracing: 'medium' };
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Record<string, unknown> | null;
     for (const k of KEYS) {
@@ -114,6 +129,9 @@ export const TRACING: Record<GraphicsSettings['tracing'], TracingLevel> = {
   high: { dpr: [1.25, 1.75, 2], samples: 4, steps: 48, growth: 1.095, rays: 2, mirrorScale: 1, bounces: 10, shaftTaps: 48, aoScale: 1, aoSamples: 12, aroundSize: 512, aroundFaces: 2, floor: 1024, floorEveryFrame: true, shadowMap: 4096, yields: true },
   max: { dpr: [2, 2, 2], samples: 4, steps: 64, growth: 1.075, rays: 4, mirrorScale: 1, bounces: 14, shaftTaps: 64, aoScale: 1, aoSamples: 16, aroundSize: 512, aroundFaces: 5, floor: 1024, floorEveryFrame: true, shadowMap: 8192, yields: false },
 };
+
+/** Samples per pixel of the picture with antialiasing on; phones pay for each in memory bandwidth */
+export const MSAA_SAMPLES = PHONE ? 2 : 4;
 
 const RESOLUTION_SCALE = { low: 0.6, medium: 0.8, full: 1 } as const;
 

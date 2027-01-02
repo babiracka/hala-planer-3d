@@ -1,13 +1,14 @@
 import { assetUrl } from '../utils/assetUrl';
 import { deeper, postContact, type CarContact } from '../utils/carContact.ts';
+import { areaDistance, HOME_AREA, POZNAN_MIASTO, type WorldArea } from './bounds.ts';
 import { isGateway } from './landmarks/sites';
 import { decodeLamps, LAMP_N, LAMP_SIZE } from './lampFormat.ts';
 import { TILE_SIZE } from './tileFormat.ts';
 
 /**
  * Things that stand along the streets of the city: where they are, and what happens when somebody drives into one.
- * Street lamps here, benches and bins in furniture.ts. All of a sort lie in one small file (lampFormat.ts), loaded
- * when the city wakes up. They stop a slow car like a wall does; a fast one knocks them over, and they stand up
+ * Street lamps here, benches and bins in furniture.ts. All of a sort lie in one small file per city
+ * (lampFormat.ts), loaded when one comes near it. They stop a slow car like a wall does; a fast one knocks them over, and they stand up
  * again after a while. Only this player sees that.
  */
 const FALL_TIME = 0.55;
@@ -19,13 +20,17 @@ export interface MovingCar { x: number; z: number; y: number; vx: number; vz: nu
 /** What one bumps into: a circle, or one drawn out by `half` to either side, across the way the thing faces */
 export interface PostShape { radius: number; half: number }
 
+/** Each city has a file of its own; a few of its lamps stand up to 3 km outside its rectangle */
+const CITIES: ReadonlyArray<readonly [name: string, area: WorldArea]> = [['city', HOME_AREA], ['poznan', POZNAN_MIASTO]];
+const LOAD_DISTANCE = 6000;
+
 const keyOf = (ix: number, iz: number): number => (ix + 512) * 1024 + (iz + 512);
 const nameOf = (x: number, z: number): string => `${x.toFixed(1)},${z.toFixed(1)}`;
 
 export class Posts {
   readonly fallen = new Map<string, FallenPost>();
-  private tiles = new Map<number, Float64Array>();
-  private requested = false;
+  private readonly tiles = new Map<number, Float64Array>();
+  private requested = new Set<string>();
   /** On phones every other one may be left out, for the eye and the bumper alike */
   private every = 1;
   /** Told when a car knocks one over: the post at `i` of `l`, and the car */
@@ -33,22 +38,23 @@ export class Posts {
   /** Radius and half length at most */
   private readonly reach: number;
 
-  /** `fellSpeed`: knocked over from here on (m/s). `gone`: not where a landmark stands */
-  constructor(private readonly files: readonly string[], readonly shapes: readonly PostShape[], private readonly fellSpeed: number, private readonly gone: (x: number, z: number) => boolean) {
+  /** `sort`: public/<sort>-<city>.bin. `fellSpeed`: knocked over from here on (m/s). `gone`: not where a landmark stands */
+  constructor(private readonly sort: string, readonly shapes: readonly PostShape[], private readonly fellSpeed: number, private readonly gone: (x: number, z: number) => boolean) {
     this.reach = Math.max(...shapes.map((s) => s.radius + s.half));
   }
 
-  load(sparse: boolean): void {
-    if (this.requested) return;
-    this.requested = true;
+  /** Called all the time with where the player is */
+  load(sparse: boolean, x: number, z: number): void {
     this.every = sparse ? 2 : 1;
-    Promise.all(this.files.map((file) => fetch(assetUrl(file)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })))
-      .then((all) => {
-        const next = new Map<number, Float64Array>();
-        for (const b of all) decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); next.set(keyOf(ix, iz), this.without(l)); });
-        this.tiles = next;
-      })
-      .catch(() => window.setTimeout(() => { this.requested = false; }, 10_000));
+    for (const [city, area] of CITIES) {
+      const file = `${this.sort}-${city}.bin`;
+      if (this.requested.has(file) || areaDistance(area, x, z) > LOAD_DISTANCE) continue;
+      this.requested.add(file);
+      fetch(assetUrl(file))
+        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+        .then((b) => decodeLamps(b).forEach((l, name) => { const [ix, iz] = name.split('_').map(Number); this.tiles.set(keyOf(ix, iz), this.without(l)); }))
+        .catch(() => window.setTimeout(() => { this.requested.delete(file); }, 10_000));
+    }
   }
 
   private without(l: Float64Array): Float64Array {
@@ -185,4 +191,4 @@ export class Posts {
   }
 }
 
-export const lamps = new Posts(['lamps-city.bin', 'lamps-poznan.bin'], LAMP_SIZE.map(() => ({ radius: 0.16, half: 0 })), 11, isGateway);
+export const lamps = new Posts('lamps', LAMP_SIZE.map(() => ({ radius: 0.16, half: 0 })), 11, isGateway);

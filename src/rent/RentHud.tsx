@@ -16,12 +16,16 @@ import { monthOf, refundOf, safeCash, type ResultRow, type RoundResult } from '.
 import { useRentRound, type RentDeps } from './useRent';
 import { ActSlot } from '../components/ui/ActSlot';
 import './rent.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 200;
 const LETTER_S = 8;
 /** The clock hangs over the sofa: this far one stands in front of it (m) */
 const CLOCK = { x: 0, z: 1.8, reach: 3.2 };
 const SAFE_REACH = 2.6;
+/** Where their icons stand */
+const SAFE_PLACE = { ...SAFE_POS, y: 0.9 };
+const CLOCK_PLACE = { x: CLOCK.x, z: CLOCK.z, y: 1.9 };
 
 interface Props extends RentDeps {
   active: boolean;
@@ -116,10 +120,11 @@ export const RentHud: React.FC<Props> = (props) => {
         </section>
       )}
       {active && spot === 'safe' && !key && (
-        <ActSlot><div className="money-actions"><span className="money-no">Do sejfu wejdzie tylko to, co zarobisz w tej rundzie</span></div></ActSlot>
+        <WorldAct id="rent" at={SAFE_PLACE} icon={Vault} label="Wejdzie tylko to, co zarobisz w tej rundzie" title="Sejf" disabled><ActSlot><div className="money-actions"><span className="money-no">Do sejfu wejdzie tylko to, co zarobisz w tej rundzie</span></div></ActSlot></WorldAct>
       )}
       {active && key && (
-        <ActSlot>
+        <WorldAct id="rent" at={spot === 'safe' ? SAFE_PLACE : spot === 'clock' ? CLOCK_PLACE : null} icon={key === 'Digit2' ? Vault : Phone}
+          label={key === 'Digit2' ? `Wrzuć do sejfu ${zl(drop)}` : round ? 'Zawołaj właściciela' : 'Zadzwoń do właściciela: czynsz do 21:37'} run={act} keyLabel="E"><ActSlot>
           <div className="money-actions">
             <button type="button" onClick={(e) => { e.currentTarget.blur(); act(); }}>
               {key === 'Digit3' ? <><HandCoins size={16} /> Oddaj auto na czynsz</>
@@ -127,7 +132,7 @@ export const RentHud: React.FC<Props> = (props) => {
                   : <><Phone size={16} /> {round ? 'Zawołaj właściciela' : 'Zadzwoń do właściciela: czynsz do 21:37'}</>} {hint}
             </button>
           </div>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {board && <Board result={board} touch={touch} onClose={closeBoard} />}
     </>

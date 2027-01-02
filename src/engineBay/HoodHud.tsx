@@ -12,6 +12,8 @@ import { partsOf } from './spec';
 import { ActSlot } from '../components/ui/ActSlot';
 import '../barn/barn.css';
 import './hood.css';
+import { WorldAct } from '../interact/WorldAct';
+import { aheadOf } from '../interact/places';
 
 const CHECK_MS = 200;
 /** From the edge of the lid (m) */
@@ -72,13 +74,18 @@ export const HoodHud: React.FC<Props> = (props) => {
   }, [active, id, isOpen]);
 
   if (!active || !near) return null;
-  const lid = engineBayOf(near.kind)!.rear ? 'klapę silnika' : 'maskę';
+  const bay = engineBayOf(near.kind)!;
+  const lid = bay.rear ? 'klapę silnika' : 'maskę';
+  const lidPlace = () => {
+    const pose = live.current.getLiveCarPose(near.id);
+    return aheadOf(pose ?? { x: near.x, z: near.z, rotY: near.rotationY }, bay.z + (bay.rear ? -1 : 1) * bay.length * 0.5);
+  };
   return (
-    <ActSlot>
+    <WorldAct id="hood" group={`hood:${near.id}`} at={lidPlace} icon={Wrench} label={`${isOpen ? 'Zamknij' : 'Otwórz'} ${lid}`} run={() => setHoodOpen(near.id, !isOpen)} keyLabel="Y"><ActSlot>
       <button type="button" className="barn-act hood-act" onClick={(e) => { e.currentTarget.blur(); setHoodOpen(near.id, !isOpen); }}>
         <Wrench size={16} /> {isOpen ? 'Zamknij' : 'Otwórz'} {lid}
         {!touch && <kbd>Y</kbd>}
       </button>
-    </ActSlot>
+    </ActSlot></WorldAct>
   );
 };

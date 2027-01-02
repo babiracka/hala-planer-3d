@@ -4,11 +4,13 @@ import type { MapSources } from '../../../utils/mapMarkers';
 import { isUiModalOpen } from '../../../utils/uiModal';
 import { useDiscovery } from '../../../discovery/useDiscovery';
 import { Minimap } from './Minimap';
-import { WorldMap } from './WorldMap';
+import { lazyPanel } from '../../../utils/lazyPanel';
 import type { RaceRoom } from '../../../race/RaceStore';
 import './GameMap.css';
 
 registerBuiltInMapLayers();
+
+const WorldMap = lazyPanel(() => import('./WorldMap').then((m) => m.WorldMap));
 
 interface GameMapProps extends MapSources {
   raceRoom: RaceRoom | null;

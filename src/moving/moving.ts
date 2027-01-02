@@ -426,6 +426,12 @@ function findAction(): Action | null {
   return null;
 }
 
+/** What the action is about: the piece of furniture on the road, or the trailer */
+export function movingPlace(): { x: number; z: number } | null {
+  const item = job?.items[target];
+  return item?.where === 'road' ? item : rig.exists ? rig : null;
+}
+
 export function doMovingAction(): void {
   const a = view.action;
   if (!a) return;

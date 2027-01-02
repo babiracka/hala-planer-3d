@@ -4,7 +4,7 @@ import { Link2, Moon, ShoppingBasket, Thermometer, Wrench, X } from 'lucide-reac
 import { showCityNotice } from '../city/cityNotice';
 import { funds, pay, useWallet, zl } from '../economy/wallet';
 import { useModalPanel } from '../economy/useModalPanel';
-import { pumpAt, type Station } from '../fuel/stations';
+import { pumpAt, pumpPlace, type Station } from '../fuel/stations';
 import { useMoving } from '../moving/moving';
 import { eat, nap, TIRED, useNeeds } from '../needs/needs';
 import { useSurvival } from '../needs/survival';
@@ -20,6 +20,8 @@ import { ActSlot } from '../components/ui/ActSlot';
 import '../economy/money.css';
 import '../barn/barn.css';
 import './road.css';
+import { WorldAct } from '../interact/WorldAct';
+import { ourPlace } from '../interact/places';
 
 const CHECK_MS = 200;
 const STILL_KMH = 2;
@@ -276,7 +278,7 @@ export const RoadHud: React.FC<Props> = ({ active, carId, free, players }) => {
         <div className="road-acts">
           {canHook && button('rope', <Link2 size={16} />, rope.role === 'offer' ? `Weź na linkę: ${nick}` : 'Odepnij linkę', rope.role === 'offer' ? hookUp : unhook, eHook)}
           {canRepair && button('repair', <Wrench size={16} />, 'Zajrzyj pod maskę', () => setOpen('repair'), eRepair)}
-          {canShop && button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop, shopKey && !pad ? '5' : undefined)}
+          {canShop && shop && <WorldAct id="shop" group={`pump:${shop.id}`} at={() => { const p = ourPlace(); return pumpPlace(shop, p.x, p.z); }} icon={ShoppingBasket} label="Sklep na stacji" run={() => setOpen('shop')} keyLabel="E">{button('shop', <ShoppingBasket size={16} />, 'Sklep na stacji', () => setOpen('shop'), eShop, shopKey && !pad ? '5' : undefined)}</WorldAct>}
           {canNap && button('nap', <Moon size={16} />, 'Zdrzemnij się', nap, eNap)}
           {carId && rope.role === 'waiting' && <p>Ziomek może wziąć cię na linkę: niech stanie tyłem przed twoim autem</p>}
           {rope.role === 'pulled' && !canHook && <p>Na lince: {nick}. Kieruj i hamuj</p>}

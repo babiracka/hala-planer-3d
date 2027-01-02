@@ -3,6 +3,9 @@ import { ArrowUp, ChevronsDown, Hand } from 'lucide-react';
 import { usePadHints } from '../../utils/gamepad';
 import { closeWheel, getWheel, openWheel, pointWheel, subscribeWheel } from '../../utils/gestureWheel';
 import { askJump, WHEEL_GESTURES, localMoves } from '../../utils/playerMoves';
+import { mobileWalkInput, useWakeLock } from '../../utils/mobileControls';
+import { pastDead } from '../../utils/touchLook';
+import { Joystick } from './Joystick';
 import './OnFootControls.css';
 
 const R_OUT = 178;
@@ -60,8 +63,17 @@ const GestureWheel: React.FC = () => {
   );
 };
 
-/** Gesture wheel, plus gesture / jump / crouch buttons on touch screens. Mounted only while on foot */
+const walk = (x: number, y: number, full: boolean): void => {
+  const push = Math.hypot(x, y);
+  const gain = push > 0 ? pastDead(push) / push : 0;
+  mobileWalkInput.moveX = x * gain;
+  mobileWalkInput.moveY = y * gain;
+  mobileWalkInput.run = full;
+};
+
+/** Gesture wheel, plus the walking stick and gesture / jump / crouch buttons on touch screens. Mounted only while on foot */
 export const OnFootControls: React.FC<{ isMobile: boolean }> = React.memo(({ isMobile }) => {
+  useWakeLock(isMobile);
   const [crouched, setCrouched] = useState(false);
   const start = useRef<{ x: number; y: number; slid: boolean } | null>(null);
 
@@ -79,6 +91,7 @@ export const OnFootControls: React.FC<{ isMobile: boolean }> = React.memo(({ isM
   return (
     <>
       <GestureWheel />
+      {isMobile && <Joystick onMove={walk} className="walking" />}
       {isMobile && (
         <div className="onfoot-buttons" onContextMenu={(e) => e.preventDefault()}>
           <button

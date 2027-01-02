@@ -282,6 +282,9 @@ function score(o: OwnCut, who: 0 | 1, beat: number, points: number): void {
 
 // --- the dancer -----------------------------------------------------------------------------------
 
+/** Where the friend is who cuts, and the car whose converter is within reach */
+export const coverPlace = (): { x: number; z: number } | null => others.get(cutToCover() ?? '')?.cut ?? null;
+export const cutPlace = (): { x: number; z: number } | null => carToCut();
 function cutToCover(): string | null {
   const me = localPlayerPose;
   if (!me.valid || me.mode !== 'walk') return null;

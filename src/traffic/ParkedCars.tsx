@@ -19,7 +19,7 @@ import { isTrafficOn, subscribeTraffic } from './trafficSettings';
  * passes for a car from there. They stand still, so the lists are only made again when the player has moved on.
  */
 const NEAR = 110;
-const NEAR_MOBILE = 30;
+const NEAR_MOBILE = 14;
 const FAR = 400;
 const FAR_MOBILE = 120;
 const REACH = 260;
