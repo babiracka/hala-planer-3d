@@ -190,10 +190,13 @@ export interface MoonInput {
 }
 
 const MOON_SRGB: Rgb = [0.66, 0.74, 1];
-const NOON_FILL = 0.83;
-const NOON_KEY = 1.7;
+/** Sun and sky at noon. Sunlit concrete has to come near the brightness of the sky above it, or the day looks like dusk */
+export const NOON_FILL = 1.15;
+export const NOON_KEY = 3;
+/** Night level that `hemiIntensity` counts from, apart from the day's */
+const NIGHT_FILL = 0.83;
 /** Airglow + starlight: the floor that keeps a moonless night drivable */
-const STARLIGHT: Rgb = [0.1, 0.122, 0.178];
+const STARLIGHT: Rgb = [0.14, 0.165, 0.225];
 const MOON_FILL: Rgb = [0.05, 0.07, 0.125];
 
 const sunHere: Rgb = [0, 0, 0];
@@ -218,7 +221,7 @@ export const NIGHT_HORIZON_GAIN = 1.7;
 /**
  * Lighting palette for a sun altitude (degrees), the Moon and the (smoothed) weather. Every colour is
  * derived from the atmosphere model in atmosphere.ts; `sky` must be the state for the same altitude.
- * The midday clear level matches the scene's original fixed lighting (sun 1.7, ambient ~0.83).
+ * The midday clear level is NOON_KEY and NOON_FILL.
  */
 export function computePalette(sunAltDeg: number, w: PaletteWeather, moon: MoonInput, sky: SkyState): LightingPalette {
   const daylight = smoothstep(-8, 8, sunAltDeg);
@@ -248,10 +251,11 @@ export function computePalette(sunAltDeg: number, w: PaletteWeather, moon: MoonI
   const dayLevel = NOON_FILL * Math.min(1.05, sky.ratio ** 0.42) * smoothstep(-14, -5, sunAltDeg);
   const storminess = 0.72 + 0.28 * Math.min(1, w.sunMul / 0.3);
   const cloudFill = (1 + overcast * 0.2) * storminess;
-  // Half-desaturated: the eye white-balances skylight, and a fully blue fill looks wrong on white walls
-  const skyHue = mix(unitLuminance(sky.table.irradiance), [1, 1, 1], 0.68 + overcast * 0.25);
+  // Mostly desaturated: the eye white-balances skylight, and a blue fill turns every shadow navy
+  const skyHue = mix(unitLuminance(sky.table.irradiance), [1, 1, 1], 0.8 + overcast * 0.15);
   const nightFill = scale(add(STARLIGHT, scale(MOON_FILL, moonlight)), 1 - overcast * 0.3);
-  const fillUp = add(scale(skyHue, dayLevel * cloudFill), nightFill);
+  const dayFill = scale(skyHue, dayLevel * cloudFill);
+  const fillUp = add(dayFill, nightFill);
   // Light bounced off the ground: grey-olive albedo under the sky and the sun
   const bounceKey = keyIntensity * Math.max(0.05, Math.sin((Math.max(0, sunAltDeg) * Math.PI) / 180)) * (moonKey ? 0.4 : 1);
   const bounce = 0.24 * luminance(fillUp) + 0.08 * bounceKey;
@@ -282,7 +286,7 @@ export function computePalette(sunAltDeg: number, w: PaletteWeather, moon: MoonI
     keyColor,
     fillUp,
     fillDown,
-    hemiIntensity: 0.75 * Math.min(1.25, luminance(fillUp) / NOON_FILL) ** 0.6,
+    hemiIntensity: 0.75 * Math.min(1.25, luminance(dayFill) / NOON_FILL + luminance(nightFill) / NIGHT_FILL) ** 0.6,
     overcast: greySky,
     nightSky,
     cloudKey,
@@ -300,10 +304,16 @@ export function computePalette(sunAltDeg: number, w: PaletteWeather, moon: MoonI
   };
 }
 
-/** Khronos PBR Neutral, as three.js applies it to lit surfaces (needed for the fog, which three adds after tone mapping) */
+/**
+ * Khronos PBR Neutral takes 0.04 away from every colour, for a sheen that most materials here do not have: nights drown in
+ * black and shadows turn navy. This share of it is left, here and in the shaders (skyMaterialPatch.ts).
+ */
+export const TONE_TOE = 0.5;
+
+/** Tone mapping as the shaders do it, for what is drawn after it */
 export function neutralToneMap(c: Rgb): Rgb {
   const x = Math.min(c[0], c[1], c[2]);
-  const offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  const offset = TONE_TOE * (x < 0.08 ? x - 6.25 * x * x : 0.04);
   const o: Rgb = [c[0] - offset, c[1] - offset, c[2] - offset];
   const peak = Math.max(o[0], o[1], o[2]);
   const start = 0.76;
